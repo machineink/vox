@@ -745,9 +745,12 @@ struct Player {
     /// their directory account, when signed in
     account: Option<u64>,
     /// a witness (admitted by a `w1.` token, a `wt1.` ticket or a listed local name; witness.md
-    /// section 2). The rules that read it come in later steps, so nothing reads it yet.
-    #[allow(dead_code)]
+    /// section 2). Its messages are limited to an allow-list (`world.rs` `message`), and its moves
+    /// and crossings are not checked (witness.md section 3).
     witness: bool,
+    /// messages a witness sent that were dropped, per kind (`ToServer` variant name): each kind is
+    /// logged on its first drop only (witness.md section 3)
+    witness_dropped: HashMap<&'static str, u64>,
     /// where they stood at the last report: a player who has not moved since is not active
     reported_at: Option<[f32; 3]>,
     /// entity edits they may still make (a rate of their own, apart from block edits)

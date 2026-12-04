@@ -206,6 +206,30 @@ fn down_way(y: f32, at: [f32; 3]) -> ([f32; 3], Frame) {
     (arrive, Frame::moved([0.0, y - at[1], 0.0]))
 }
 
+/// The name of a message's kind, as `ToServer` names it, for the log of dropped witness messages.
+/// Matched in full, so a new variant does not compile until it is named here.
+fn to_server_kind(msg: &ToServer) -> &'static str {
+    match msg {
+        ToServer::Hello { .. } => "Hello",
+        ToServer::Edit { .. } => "Edit",
+        ToServer::Pose { .. } => "Pose",
+        ToServer::Climate(_) => "Climate",
+        ToServer::Watch { .. } => "Watch",
+        ToServer::Through { .. } => "Through",
+        ToServer::Voice(_) => "Voice",
+        ToServer::Put { .. } => "Put",
+        ToServer::Remove { .. } => "Remove",
+        ToServer::Build { .. } => "Build",
+        ToServer::Unbuild { .. } => "Unbuild",
+        ToServer::View(_) => "View",
+        ToServer::Fill { .. } => "Fill",
+        ToServer::Respawn => "Respawn",
+        ToServer::Use { .. } => "Use",
+        ToServer::UseBlock { .. } => "UseBlock",
+        ToServer::PutScript { .. } => "PutScript",
+    }
+}
+
 /// Seconds until something `dist` blocks away is reached, closing on it at `closing` blocks a
 /// second; None while not closing on it at all.
 fn seconds_to(dist: f32, closing: f32) -> Option<f32> {
@@ -1725,7 +1749,7 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness: false, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness: false, witness_dropped: HashMap::new(), reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
         let ask = account.filter(|&a| self.role_of(a).is_none());
@@ -1987,6 +2011,7 @@ impl WorldState {
         let Some((_, d)) = vox_core::terrain::EDGES.iter().find(|(n, _)| *n == edge) else { return };
         let Some(p) = self.players.get(&conn) else { return };
         let Some(at) = p.at else { return };
+        let witness = p.witness;
         let b = self.cfg.bounds;
         let (lo, hi) = ([b.lo[0] as f32, b.lo[2] as f32], [b.hi[0] as f32, b.hi[2] as f32]);
         let near = match d {
@@ -1995,7 +2020,7 @@ impl WorldState {
             [0, 1] => at[2] >= hi[1] - THROUGH_SLACK,
             _ => at[2] <= lo[1] + THROUGH_SLACK,
         };
-        if !self.cfg.trust_moves && !near {
+        if !self.cfg.trust_moves && !witness && !near {
             return;
         }
         let Some((url, arrive, frame)) = self.edge_way(edge, at) else { return };
@@ -2037,11 +2062,12 @@ impl WorldState {
         let Some((url, y)) = down_of(&settings) else { return };
         let Some(p) = self.players.get(&conn) else { return };
         let Some(at) = p.at else { return };
+        let witness = p.witness;
         if !at.iter().all(|v| v.is_finite()) {
             return;
         }
         let near = at[1] <= self.cfg.bounds.lo[1] as f32 + DOWN_SLACK.max(THROUGH_SLACK);
-        if !self.cfg.trust_moves && !near {
+        if !self.cfg.trust_moves && !witness && !near {
             return;
         }
         let (arrive, frame) = down_way(y, at);
@@ -5118,6 +5144,17 @@ impl WorldState {
     pub(super) fn message(&mut self, conn: u64, msg: ToServer) {
         let now = self.started.elapsed().as_secs_f64();
         let Some(p) = self.players.get_mut(&conn) else { return };
+        // a witness is a test presence (witness.md section 3): an allow-list, so a message kind not
+        // named here is dropped; each kind is counted, and logged on its first drop
+        if p.witness && !matches!(msg, ToServer::Pose { .. } | ToServer::Through { .. } | ToServer::View(_) | ToServer::Respawn) {
+            let kind = to_server_kind(&msg);
+            let n = p.witness_dropped.entry(kind).or_insert(0);
+            *n += 1;
+            if *n == 1 {
+                eprintln!("{} (witness): {kind} dropped", p.name);
+            }
+            return;
+        }
         // a block that held something and was changed: who changed it, and where (props that
         // stood on it are dealt with once the player is no longer borrowed)
         let mut broke: Option<(String, Option<u64>, [i32; 3])> = None;
@@ -5238,13 +5275,14 @@ impl WorldState {
                     return self.over_edge(conn, edge, motion);
                 }
                 let at = p.at;
+                let witness = p.witness;
                 // a doorway within this world (no url) is not a trip; a world or pair doorway is
                 // resolved by the directory, and `trip_door` finds only those that lead somewhere
                 let Some((door, at)) = self.trip_door(&portal).zip(at) else { return };
                 // they must be in the doorway (or as good as: a pose or two behind), unless this
                 // world takes positions on trust
                 let side = if side < 0 { -1.0 } else { 1.0 };
-                if !self.cfg.trust_moves && !(door.within(at) && door.side_of(at).abs() <= THROUGH_SLACK) {
+                if !self.cfg.trust_moves && !witness && !(door.within(at) && door.side_of(at).abs() <= THROUGH_SLACK) {
                     return;
                 }
                 self.go_through(conn, &door, at, side, motion);
@@ -5269,6 +5307,9 @@ impl WorldState {
             }
             ToServer::Pose { at, blob } => {
                 let b = self.cfg.bounds;
+                // a witness goes anywhere (witness.md section 3): its moves are not checked, and it
+                // reaches no objective; the bounds and the fall to Limbo are the same for it
+                let witness = p.witness;
                 // a fall 64 blocks under the floor goes to Limbo, once per fall, where this world has
                 // one (a Limbo itself has no fall to take). Once they are back in bounds the next
                 // fall counts again; until then the pose is corrected as any out-of-bounds one is.
@@ -5292,7 +5333,7 @@ impl WorldState {
                     && (at[1] as i32) < b.hi[1] + 128;
                 let checked = if !inside {
                     Err(p.moves.last().unwrap_or(self.spawn))
-                } else if self.cfg.trust_moves {
+                } else if self.cfg.trust_moves || witness {
                     Ok(())
                 } else {
                     // the world's falling, from the settings it runs on (the same numbers the client's
@@ -5324,7 +5365,7 @@ impl WorldState {
                         p.fell = false;
                         let m = ToClient::Pose { player: p.id, blob };
                         self.broadcast(&m, Some(conn));
-                        if !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
+                        if !witness && !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
                             self.reach(None);
                         }
                     }
@@ -6644,6 +6685,120 @@ mod net_tests {
         // still below: the same fall is not sent on again
         s.message(conn, ToServer::Pose { at: [AT[0], below - 1.0, AT[2]], blob: vec![] });
         assert!(trips_in(&received(&mut rx)).is_empty(), "once per fall");
+    }
+
+    /// A second signed-in player, on `conn` of `account`, standing at `at`.
+    fn join_as(s: &mut WorldState, conn: u64, account: u64, at: [f32; 3]) -> mpsc::Receiver<Message> {
+        let (tx, rx) = mpsc::channel(16_384);
+        s.join(conn, tx, PROTOCOL, format!("P{conn}"), vec![], Some(account), Some(at), None);
+        rx
+    }
+
+    /// Makes the player on `conn` a witness, as admission does (`Event::Join` with `witness`).
+    fn make_witness(s: &mut WorldState, conn: u64) {
+        s.players.get_mut(&conn).unwrap().witness = true;
+    }
+
+    /// A doorway named "gate" in the z plane at `at` (feet, blocks), leading to `url`.
+    fn gate(s: &mut WorldState, at: [f32; 3], url: &str, arrive: [f32; 3]) {
+        let p = Portal { name: "gate".into(), at, axis: Axis::Z, size: [8.0, 16.0], yaw: 0.0, level: "gate".into(), to: Dest::Url { url: url.into(), arrive }, key: None };
+        let seq = s.seq + 1;
+        s.entities.put(seq, 0, "unit".into(), None, None, Component::Portal(p)).expect("a doorway");
+        s.seq = seq;
+        s.refresh_from_entities();
+    }
+
+    /// The gate's sill (feet, blocks): a player standing on it is in the doorway.
+    const SILL: [f32; 3] = [0.5, 3.0, 1.5];
+    /// Far from the gate and the bottom: a player here is not at the doorway.
+    const FAR_OFF: [f32; 3] = [0.5, 3.0, 300.5];
+
+    /// A witness's far pose is taken as it is, and a player's is corrected (witness.md section 3).
+    #[test]
+    fn witness_far_pose_is_accepted_and_a_players_is_corrected() {
+        let far = [400.5, AT[1], 400.5];
+        let mut s = open("witness-pose");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_as(&mut s, 2, 8, AT);
+        make_witness(&mut s, 2);
+        received(&mut player);
+        s.message(1, ToServer::Pose { at: far, blob: vec![] });
+        s.message(2, ToServer::Pose { at: far, blob: vec![] });
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Correct { .. })), "a player's far pose is corrected");
+        assert_eq!(s.players[&1].at, Some(AT), "a player stays where the world last checked it");
+        assert_eq!(s.players[&2].at, Some(far), "a witness's far pose is taken as it is");
+    }
+
+    /// Through a doorway from its sill, a witness travels as a player does, and to the same place;
+    /// a player far off is refused, and a witness far off goes through from where its pose puts it.
+    #[test]
+    fn witness_through_from_the_sill_travels_and_a_player_far_off_does_not() {
+        let mut s = open("witness-through");
+        gate(&mut s, SILL, ":7781", [9.0, 3.0, 9.0]);
+        let mut player = join_as(&mut s, 1, 7, SILL);
+        let mut witness = join_as(&mut s, 2, 8, SILL);
+        make_witness(&mut s, 2);
+        s.message(1, ToServer::Pose { at: SILL, blob: vec![] });
+        s.message(2, ToServer::Pose { at: SILL, blob: vec![] });
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        s.message(2, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        let (player_trip, witness_trip) = (trips_in(&received(&mut player)), trips_in(&received(&mut witness)));
+        assert_eq!(player_trip.len(), 1, "a player at the sill travels");
+        assert_eq!(witness_trip, player_trip, "a witness at the sill arrives where a player does");
+
+        move_to(&mut s, 1, FAR_OFF);
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        assert!(trips_in(&received(&mut player)).is_empty(), "a player far off is refused");
+        s.message(2, ToServer::Pose { at: FAR_OFF, blob: vec![] });
+        s.message(2, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(trips_in(&received(&mut witness)).len(), 1, "a witness far off goes through");
+    }
+
+    /// Off the bottom, a witness far above the floor is answered and a player there is not.
+    #[test]
+    fn witness_down_from_far_above_the_bottom_travels_and_a_player_does_not() {
+        let mut s = open_with_settings("witness-down", r#"{"down": {"url": ":7790", "y": -100.0}}"#);
+        // the bottom is at -64 blocks; a player goes down only within DOWN_SLACK (40 m) of it
+        let high = [AT[0], 150.0, AT[2]];
+        let mut player = join_as(&mut s, 1, 7, high);
+        let mut witness = join_as(&mut s, 2, 8, AT);
+        make_witness(&mut s, 2);
+        s.message(2, ToServer::Pose { at: high, blob: vec![] });
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        s.message(2, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        assert!(trips_in(&received(&mut player)).is_empty(), "a player far above the bottom is refused");
+        let trips = trips_in(&received(&mut witness));
+        assert_eq!(trips.len(), 1, "a witness far above the bottom is answered");
+        assert_eq!(trips[0].0, ":7790");
+        assert_eq!(trips[0].1[1], -100.0, "it arrives at the height the settings name");
+    }
+
+    /// A witness's edit is dropped: no block changes and nothing is sent back.
+    #[test]
+    fn witness_edit_changes_nothing() {
+        let mut s = open("witness-edit");
+        let (conn, mut rx) = join(&mut s, AT);
+        make_witness(&mut s, conn);
+        received(&mut rx);
+        edit(&mut s, conn, [1, 0, 1], 1);
+        edit(&mut s, conn, [1, 0, 2], 1);
+        assert_eq!(s.world.get([1, 0, 1]), 0, "the block stays");
+        assert_eq!(s.world.get([1, 0, 2]), 0, "no block changes");
+        assert_eq!(s.players[&conn].witness_dropped.get("Edit"), Some(&2), "each dropped edit is counted");
+        assert!(received(&mut rx).is_empty(), "nothing is sent back");
+    }
+
+    /// A witness's pose onto an objective is taken, but reaches nothing.
+    #[test]
+    fn witness_pose_onto_an_objective_does_not_reach_it() {
+        let mut s = open("witness-objective");
+        s.objective = Some(Objective { name: "altar".into(), at: [40.0, 3.0, 40.0], radius: 5.0 });
+        let (conn, mut rx) = join(&mut s, AT);
+        make_witness(&mut s, conn);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [40.0, 3.0, 40.0], blob: vec![] });
+        assert_eq!(s.players[&conn].at, Some([40.0, 3.0, 40.0]), "the pose is taken");
+        assert!(!s.reached, "a witness does not reach an objective");
     }
 
     #[test]
