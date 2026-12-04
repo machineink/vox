@@ -1,6 +1,6 @@
 # Design: the witness
 
-Status: **proposed** · 2026-12-04, on the branch `fix/0.4.3-play`. Nothing here is built. A lead turns
+Status: **approved, building** · 2026-12-04, on the branch `fix/0.4.3-play`. Nothing here is built. A lead turns
 each step in section 8 into a bead for `vox-writer` (see [AGENTS.md](../../AGENTS.md), "Models and
 subagents"). Numbers marked **proposed** are starting points, not measurements. Items marked **owner**
 need a decision from the owner before the step that depends on them starts.
@@ -719,28 +719,20 @@ reviewer pass.
   the design list line), `docs/help/` none.
 - Acceptance: `tools/dev/check_links.sh` -> all links ok.
 
-## 9. Open points for the owner
+## 9. Owner's answers (2026-12-04)
 
-1. **Do all production worlds take witnesses by default?** This note says yes, with `--no-witness` to
-   refuse. The alternative is to list the worlds that take them.
-2. **The ghost's colour.** Pale grey rim (shows in space and at night, faint by day), a dark rim (shows
-   by day, hides in space), or one that follows the sky's brightness. Recommendation: pale grey first,
-   see it in the first run.
-3. **A tag.** None (recommended), or a dim "witness" tag so a player can tell what it is.
-4. **Triggers.** Off (recommended), a world flag for test worlds, or never.
-5. **A faster revocation.** On production a restart is a redeploy (section 6). Options: a deny-list in
-   the answer to the once-a-minute report, or a world checking a witness against the directory on join,
-   as it asks for roles today (`Asking`, `world.rs:1707-1713`), which costs a call on every witness join
-   and makes revocation immediate. Recommendation: the 15-minute token only, and a deny-list if a leak
-   is ever real.
-6. **The token's life.** 15 minutes (proposed, recommended). Shorter costs a new sign-in per run, which
-   is cheap; longer widens a theft.
-7. **The account.** One shared witness account, or one per runner. Recommendation: one per runner, so
-   the audit log says who.
-8. **Cap.** 4 witnesses a world (proposed).
-9. **Keyed portals** (section 6): may a witness pass one? Recommendation: yes.
-10. **Where the harness runs.** A GPU runner in CI, or by hand. The smoke script wants one; this note did
-    not check which runners the repo's CI has.
-11. **Tiles and dungeons.** Witnesses are refused `dungeon:` portals and atlas tiles that the operator
-    has not listed (recommended, section 6). The alternative is a budget of new tiles per witness per
-    hour. Recommendation: refuse.
+All recommendations accepted:
+
+1. All production worlds take witnesses by default; `--no-witness` refuses them.
+2. The ghost's rim is pale grey.
+3. No tag.
+4. Triggers are off for a witness.
+5. Revocation is the 15-minute token only; a deny-list if a leak is ever real.
+6. Tokens live 15 minutes.
+7. One witness account per runner.
+8. At most 4 witnesses a world.
+9. A witness may pass keyed portals.
+10. The harness runs by hand for now.
+11. Witnesses are refused `dungeon:` portals and unlisted atlas tiles.
+
+Support roles and entitlements beyond the witness are a later conversation.
