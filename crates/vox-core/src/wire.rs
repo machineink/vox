@@ -49,8 +49,11 @@ use serde::{Deserialize, Serialize};
 /// signed packs (`ToClient::Welcome`'s `signed_packs`; docs/design/signed-packs.md section 6),
 /// `ToServer::UseBlock` (a lever, door or button used; docs/design/block-catalogue.md section 8),
 /// the reserved players [`CIRCUIT_PLAYER`], [`REACTION_PLAYER`] and [`SCRIPT_PLAYER`], and `state::Kind::Charged`;
-/// the editor's script upload (`ToServer::PutScript`, `ToClient::ScriptDone`; docs/design/scripting.md).
-pub const PROTOCOL: u32 = 17;
+/// the editor's script upload (`ToServer::PutScript`, `ToClient::ScriptDone`; docs/design/scripting.md);
+/// 18: `ToClient::Ghost`, a player who is a witness, drawn as a faint hollow ghost
+/// (docs/design/witness.md). The 0.5 designs (health, char decay, copy-paste, planet edges) append
+/// to 18 rather than bumping again (docs/design/witness.md section 7).
+pub const PROTOCOL: u32 = 18;
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
 /// has it, so a client never takes such an edit for its own confirmation; it is logged as "fire".
@@ -463,6 +466,9 @@ pub enum ToClient {
     /// BLAKE3 hash, as zones and props are named), which a Trigger names. Sent to the sender only.
     /// Added last, so older messages keep their numbers.
     ScriptDone { id: u32, hash: [u8; 16] },
+    /// `player` is a witness (protocol 18, docs/design/witness.md): drawn as a faint hollow ghost,
+    /// not a body. Added last, so older messages keep their numbers.
+    Ghost { player: u32 },
 }
 
 /// Whether a far tile from the network is one to read: not too deep, and no bigger than a frame.
@@ -555,6 +561,7 @@ mod tests {
             ToClient::EntityRefused { id: 5, why: EntityWhy::Changed },
             ToClient::EntityDone { id: 6, entity: EntityId(3), seq: (1 << 40) | 2 },
             ToClient::ScriptDone { id: 9, hash: [7; 16] },
+            ToClient::Ghost { player: 4 },
             ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::moved([0.0, -8000.0, 0.0]), packs: vec![] },
             ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::SAME, packs: vec![source("lunar-dust")] },
             ToClient::DoorState { portal: "Down Gate".into(), state: DoorState::Restricted(crate::travel::Restriction::Party) },
@@ -704,6 +711,7 @@ mod tests {
         assert_eq!(encode(&ToServer::UseBlock { id: 0, cell: [0; 3] })[0], 15);
         assert_eq!(encode(&ToServer::PutScript { id: 0, source: String::new() })[0], 16);
         assert_eq!(encode(&ToClient::ScriptDone { id: 0, hash: [0; 16] })[0], 25);
+        assert_eq!(encode(&ToClient::Ghost { player: 0 })[0], 26);
     }
 
     #[test]
@@ -829,8 +837,8 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_17_and_welcome_carries_signed_packs() {
-        assert_eq!(PROTOCOL, 17);
+    fn protocol_is_18_and_welcome_carries_signed_packs() {
+        assert_eq!(PROTOCOL, 18);
         let pack = |i: usize| PackUse {
             name: format!("pack-{i}"),
             publisher: "ab".repeat(32),
@@ -967,6 +975,8 @@ mod tests {
         let one = StateChange { cell: [0; 3], kind: 1, value: 1 };
         assert!(!ToClient::State(vec![one]).droppable());
         assert!(!ToClient::ChunkState { key: ChunkKey([0; 3]), data: vec![1] }.droppable());
+        // a dropped Ghost would draw a witness as a body for the whole session
+        assert!(!ToClient::Ghost { player: 1 }.droppable());
     }
 
     #[test]

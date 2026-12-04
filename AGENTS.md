@@ -163,7 +163,7 @@ ignores `*.db`).
 ## Conventions
 
 - Rust 2024 edition, Bevy 0.20 (0.20.1). Shaders are WESL (`assets/shaders/*.wesl`: `import …;`,
-  `@if(…)`, `constants::MATERIAL_BIND_GROUP`), as Bevy 0.20 requires; the far-march pass alone is plain WGSL (`assets/shaders/far_march.wgsl`). The wire protocol is version 17 (`vox_core::wire::PROTOCOL`). Positions in `vox-core` are in **blocks**; a block is
+  `@if(…)`, `constants::MATERIAL_BIND_GROUP`), as Bevy 0.20 requires; the far-march pass alone is plain WGSL (`assets/shaders/far_march.wgsl`). The wire protocol is version 18 (`vox_core::wire::PROTOCOL`). Positions in `vox-core` are in **blocks**; a block is
   `vox_core::BLOCK_M` (0.25 m), and sizes that are really metres are written as
   `in_blocks(metres)` (docs/design/block-scale.md).
 - The client crate also compiles to **wasm32**. Do not use threads, blocking I/O, `std::time`
