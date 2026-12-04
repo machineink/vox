@@ -203,6 +203,11 @@ pub struct Config {
     /// play and tests only: a live world asks the directory who may edit, and a world with a
     /// directory refuses this flag. Without it, guests may not edit.
     pub editors_all: bool,
+    /// local names a guest may use to be a witness (`--witnesses`; docs/design/witness.md section 2).
+    /// Only with no directory key: a name is no proof, so a directory refuses this. Empty: none.
+    pub witnesses: Vec<String>,
+    /// `--no-witness`: this world refuses witness tokens and tickets. Worlds take witnesses by default.
+    pub no_witness: bool,
     /// what the host knows about its worlds, for what doorways show ([`doors`]); `vox-host` sets
     /// it. None (a plain `vox-server`): doorways to other worlds show their unchecked look.
     pub ways: Option<Arc<dyn doors::Ways>>,
@@ -298,6 +303,8 @@ impl Config {
             report_every: Duration::from_secs(60),
             rules_every: Duration::from_secs(30),
             editors_all: false,
+            witnesses: Vec::new(),
+            no_witness: false,
             props: PathBuf::from("data/props"),
             signed_packs: None,
             official_key: Some(vox_core::signed_pack::official_key()),
@@ -346,7 +353,7 @@ impl Status {
 }
 
 enum Event {
-    Join { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<vox_core::wire::View> },
+    Join { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<vox_core::wire::View>, witness: bool },
     Watch { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, view: Option<vox_core::wire::View> },
     Msg { conn: u64, msg: ToServer },
     Leave { conn: u64 },
@@ -573,10 +580,14 @@ impl Server {
         if cfg.editors_all && (cfg.directory_url.is_some() || cfg.directory.is_some()) {
             return Err("editors_all is for local play and tests; not with a directory".into());
         }
+        // as flags.rs refuses it: a witness named by a guest's name is for local play only
+        if !cfg.witnesses.is_empty() && (cfg.directory_url.is_some() || cfg.directory.is_some()) {
+            return Err("witnesses is for local play and tests; not with a directory".into());
+        }
         // a directory key without an address and secret: no owner check can be made, so Account
         // triggers wait for ever (fail closed); say so once, as the answers never come
         let keyed = cfg.directory.is_some();
-        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, world: cfg.name.clone(), used: Mutex::new(HashMap::new()) });
+        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, witnesses: cfg.witnesses.clone(), no_witness: cfg.no_witness, world: cfg.name.clone(), used: Mutex::new(HashMap::new()) });
         let office = match (&cfg.directory_url, &cfg.world_secret) {
             (Some(u), Some(s)) => Some((u.trim_end_matches('/').to_string(), s.clone(), cfg.name.clone())),
             _ => None,
@@ -733,6 +744,10 @@ struct Player {
     voice: Bucket,
     /// their directory account, when signed in
     account: Option<u64>,
+    /// a witness (admitted by a `w1.` token, a `wt1.` ticket or a listed local name; witness.md
+    /// section 2). The rules that read it come in later steps, so nothing reads it yet.
+    #[allow(dead_code)]
+    witness: bool,
     /// where they stood at the last report: a player who has not moved since is not active
     reported_at: Option<[f32; 3]>,
     /// entity edits they may still make (a rate of their own, apart from block edits)
@@ -1163,6 +1178,20 @@ mod tests {
         assert_eq!(Server::start(c).err().as_deref(), Some("editors_all is for local play and tests; not with a directory"));
         let mut c = Config::new(":memory:", vec![]);
         c.editors_all = true;
+        c.directory = Some(vox_core::auth::key_from_seed([9; 32]).verifying_key());
+        assert!(Server::start(c).is_err());
+    }
+
+    /// `witnesses` (named guests as witnesses) is for local play too: a world with a directory
+    /// URL or key refuses to start with it, as `editors_all` is.
+    #[test]
+    fn admit_witnesses_is_refused_with_a_directory() {
+        let mut c = Config::new(":memory:", vec![]);
+        c.witnesses = vec!["Sam".into()];
+        c.directory_url = Some("http://127.0.0.1:7700".into());
+        assert_eq!(Server::start(c).err().as_deref(), Some("witnesses is for local play and tests; not with a directory"));
+        let mut c = Config::new(":memory:", vec![]);
+        c.witnesses = vec!["Sam".into()];
         c.directory = Some(vox_core::auth::key_from_seed([9; 32]).verifying_key());
         assert!(Server::start(c).is_err());
     }

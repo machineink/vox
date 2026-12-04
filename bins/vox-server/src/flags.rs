@@ -1,7 +1,8 @@
 //! The command-line flags every world takes, shared by `vox-server` (one world) and `vox-host`
 //! (many worlds in one process), so the two can't drift apart.
 //!
-//! `--directory-url` (with `VOX_WORLD_SECRET`), `--max-players`, `--max-watchers`,
+//! `--directory-url` (with `VOX_WORLD_SECRET`), `--max-players`, `--max-watchers`, `--witnesses <a,b>` (local play only, refused with a
+//! directory: guests of those names are witnesses) and `--no-witness` (refuse witness tokens and tickets),
 //! `--trust-moves`, `--voice-radius <blocks>`, `--directory-key <hex or file>` with `--guests`, `--no-snapshots`,
 //! `--oxen [<binary>]` (or `VOX_OXEN`), `--snapshot-every <seconds>`, `--props <folder>`, `--packs <folder>` (unpacked content packs, by BLAKE3), `--signed-packs <folder>` (the signed packs' folder, by default `<db>.signed-packs`), `--signed-packs-official-key <hex>` (the official signed packs' key), and `--editors-all` (local play and tests
 //! only, refused with a directory: every signed-in player may make advanced edits, with no question to the
@@ -66,6 +67,17 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
     if cfg.editors_all && (has("--directory-url") || has("--directory-key")) {
         return Err("--editors-all is for local play and tests; not with a directory".into());
     }
+    // witnesses: named guests are witnesses (local play only: a name is not a proof, so a directory
+    // refuses the flag, as --editors-all is refused). --no-witness makes the world refuse witness tokens.
+    if has("--witnesses") && (has("--directory-url") || has("--directory-key")) {
+        return Err("--witnesses is for local play and tests; not with a directory".into());
+    }
+    cfg.witnesses = match arg("--witnesses") {
+        Some(list) => list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect(),
+        None if has("--witnesses") => return Err("--witnesses takes names: --witnesses <a,b>".into()),
+        None => Vec::new(),
+    };
+    cfg.no_witness = has("--no-witness");
     // sign-in: the directory's public key (hex, or a file holding it)
     if let Some(k) = arg("--directory-key") {
         let hex = std::fs::read_to_string(&k).unwrap_or(k);
@@ -368,5 +380,21 @@ mod tests {
         // the refusal holds whichever order the flags come in
         let mut c = Config::new("a.db", vec![]);
         assert!(apply(&mut c, &args("x --directory-url http://127.0.0.1:7700 --editors-all")).is_err());
+    }
+
+    #[test]
+    fn admit_witness_flags_are_read_and_refused_with_a_directory() {
+        let mut c = Config::new("a.db", vec![]);
+        apply(&mut c, &args("x --witnesses Sam,Ann,,")).unwrap();
+        assert_eq!(c.witnesses, vec!["Sam".to_string(), "Ann".to_string()]);
+        assert!(!c.no_witness);
+        apply(&mut c, &args("x --no-witness")).unwrap();
+        assert!(c.no_witness);
+        assert!(c.witnesses.is_empty());
+        let err = apply(&mut c, &args("x --witnesses Sam --directory-url http://127.0.0.1:7700")).unwrap_err();
+        assert_eq!(err, "--witnesses is for local play and tests; not with a directory");
+        let mut c = Config::new("a.db", vec![]);
+        assert!(apply(&mut c, &args("x --directory-key abc --witnesses Sam")).is_err());
+        assert!(apply(&mut c, &args("x --witnesses")).is_err());
     }
 }

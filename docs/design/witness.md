@@ -614,7 +614,7 @@ reviewer pass.
   in `Server::start`; `--no-witness`; `Player.witness`; `Event::Join` and `join(..)` carry it.
 - Acceptance: `cargo test -p vox-server admit` -> pass, including: old `v1`/`t1` behave as before,
   `--witnesses` with `--directory-key`, and with `--directory-url`, is an error in the flags and in
-  `Server::start`, and a second connection of one witness account is refused.
+  `Server::start`, and a second connection of one witness account replaces the first.
 
 **W2b. Dispatch and move rules (vox-server).**
 - Read: `world.rs:1964-2050`, `5098-5110`, `5205-5320`.

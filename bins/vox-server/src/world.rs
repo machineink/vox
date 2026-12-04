@@ -1177,7 +1177,29 @@ impl WorldState {
     pub(super) fn run(mut self, mut rx: mpsc::Receiver<Event>) {
         while let Some(ev) = rx.blocking_recv() {
             match ev {
-                Event::Join { conn, tx, protocol, name, avatar, account, arrive, view } => self.join(conn, tx, protocol, name, avatar, account, arrive, view),
+                Event::Join { conn, tx, protocol, name, avatar, account, arrive, view, witness } => {
+                    // a witness holds one place: a new connection of its account (a guest, of its name)
+                    // replaces the live one, which is told why and dropped; it is never refused
+                    if witness && protocol == PROTOCOL {
+                        let old: Vec<u64> = self
+                            .players
+                            .iter()
+                            .filter(|(_, p)| p.witness && p.account == account && (account.is_some() || p.name == name))
+                            .map(|(c, _)| *c)
+                            .collect();
+                        for c in old {
+                            if let Some(p) = self.players.get(&c) {
+                                let _ = p.tx.try_send(Message::Binary(wire::encode(&ToClient::Bye { why: "you joined again from another place".into() }).into()));
+                            }
+                            self.leave(c);
+                        }
+                    }
+                    self.join(conn, tx, protocol, name, avatar, account, arrive, view);
+                    // set after `join` (its arguments stay as they are): nothing in `join` reads it
+                    if let Some(p) = self.players.get_mut(&conn) {
+                        p.witness = witness;
+                    }
+                }
                 Event::Msg { conn, msg } => self.message(conn, msg),
                 Event::Watch { conn, tx, protocol, view } => self.watch(conn, tx, protocol, view),
                 Event::Leave { conn } => self.leave(conn),
@@ -1703,7 +1725,7 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness: false, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
         let ask = account.filter(|&a| self.role_of(a).is_none());
