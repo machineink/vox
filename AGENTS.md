@@ -363,6 +363,8 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [support-bundles.md](docs/design/support-bundles.md) (built, release 0.4.0): a small zip a player can save or send after a crash
   (build, machine, backtrace, scrubbed log tails), for the desktop client, the browser, the launcher and
   the servers; private storage, never in the public issue; symbols; phases S1-S6.
+- [witness.md](docs/design/witness.md) (proposed): a privileged test character that can go anywhere, on production too,
+  drawn to others as a faint hollow ghost; a script runner for the orbit fall and the portal loop.
 
 Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0008; 0003 is accepted and built, 0004 and 0008 built:
 simulation in the octree, BSN scenes, Lua triggers, seamless transitions, traversing servers,
