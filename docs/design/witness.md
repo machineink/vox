@@ -514,8 +514,9 @@ gives no power by itself.
   - `edge:*` from anywhere reaches atlas tiles the directory knows by name only (`game.rs:1577-1580`,
     `tile` at `game.rs:199`), and the host makes a tile on its first visit and records it in
     `atlas-<id>.db`. That is a durable effect on production. **Refused for a witness** unless the tile is
-    one the operator listed with `vox-directory --witness-tile <id>` (repeatable; W1b checks whether the
-    orbit fall's target needs an entry). The other option, a budget of new tiles a witness may make an
+    one the operator listed with `vox-directory --witness-tile <id>` (repeatable), or a tile the directory
+    already lists as a world (`--world`, as the planet's landing tile `atlas-home-39-154` is on vox.fail).
+    The directory keeps no record of which other tiles exist, so an existing but unlisted tile is refused too. The other option, a budget of new tiles a witness may make an
     hour, is left to the owner (section 9, point 11).
   - Each `goto` makes the server stream a full view and far tiles again. `View` is held to 10 a second per
     connection (`MAX_VIEWS_PER_SECOND`), and a fall at 120 m/s already comes near that. The runner does

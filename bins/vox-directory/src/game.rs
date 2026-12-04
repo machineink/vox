@@ -36,6 +36,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::witness::is_witness;
 use crate::{ApiError, Directory, Res, bad, json_only, now, sha};
 
 /// The currency every world shares.
@@ -1569,7 +1570,14 @@ pub(crate) async fn travel(State(d): State<Directory>, h: HeaderMap, Json(t): Js
     if !t.arrive.iter().all(|v| v.is_finite()) {
         return Err(bad("nowhere to arrive"));
     }
+    // A witness (docs/design/witness.md, section 6) may not make dungeon copies or new atlas tiles
+    // the operators did not list. Decided before any quota is spent or any copy is made.
+    let witness = {
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        is_witness(&db, t.account)?
+    };
     let (to_id, to_url) = match t.to.strip_prefix(DUNGEON) {
+        Some(_) if witness => return Err(no(StatusCode::FORBIDDEN, "witnesses can't go to dungeons")),
         Some(template) => {
             let id = instance_for(&d, t.account, template).await?;
             (id.clone(), format!("/w/{id}/ws"))
@@ -1577,6 +1585,11 @@ pub(crate) async fn travel(State(d): State<Directory>, h: HeaderMap, Json(t): Js
         // a tile of an atlas (over its edge): known by its name, not listed
         None if way(&t.to).is_some_and(|w| d.tile(&w)) => {
             let id = way(&t.to).unwrap_or_default();
+            // a tile the operators run as a listed world (the planet's landing tile) is not a new one
+            let listed = d.0.worlds.iter().any(|w| w.id == id);
+            if witness && !listed && !d.witness_tiles().contains(&id) {
+                return Err(no(StatusCode::FORBIDDEN, "witnesses can only go to the atlas tiles the operators listed"));
+            }
             (id.clone(), format!("/w/{id}/ws"))
         }
         None => {
@@ -1613,7 +1626,15 @@ pub(crate) async fn travel(State(d): State<Directory>, h: HeaderMap, Json(t): Js
         // held to what a player can do, whatever the world asking says
         motion: t.motion.sane(vox_core::BLOCK_M),
     };
-    Ok(Json(json!({ "world": to_id, "url": to_url, "ticket": vox_core::auth::sign_ticket(&ticket, &d.0.key), "packs": packs })))
+    // a witness's ticket is signed as one (`wt1.`): a world admits it as a witness. Logged by
+    // account and destination, never the ticket itself.
+    let signed = if witness {
+        eprintln!("vox-directory: witness ticket for {} (account {}) to {to_id}", ticket.claims.name, t.account);
+        vox_core::auth::sign_witness_ticket(&ticket, &d.0.key)
+    } else {
+        vox_core::auth::sign_ticket(&ticket, &d.0.key)
+    };
+    Ok(Json(json!({ "world": to_id, "url": to_url, "ticket": signed, "packs": packs })))
 }
 
 // ---- instances

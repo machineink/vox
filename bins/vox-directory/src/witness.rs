@@ -5,6 +5,10 @@
 //!
 //! The table is cleared at each start, so taking a `--witness` flag away takes the role away at the
 //! next restart. Each token issued is logged by account and name, never the token itself.
+//!
+//! A witness's crossings are tickets too, signed as `wt1.` (`game::travel`, section 2), and the
+//! directory refuses a witness the dungeons and the atlas tiles the operators did not list (section 6).
+//! Each witness ticket is logged by account and destination, never the ticket itself.
 
 #[allow(unused_imports)]
 use super::*;
@@ -88,7 +92,7 @@ mod tests {
     use serde_json::{Value, json};
     use vox_core::auth;
 
-    use crate::{Config, Directory};
+    use crate::{Config, Directory, WorldInfo};
 
     const SEED: [u8; 32] = [7; 32];
 
@@ -228,5 +232,136 @@ mod tests {
         assert!(d.add_witness("Nobody Here").is_err());
         d.set_witness_tiles(vec!["atlas-earth-1-1".into()]);
         assert_eq!(d.witness_tiles(), vec!["atlas-earth-1-1".to_string()]);
+    }
+
+    /// The secret the test world shows the directory (`POST /api/world/travel`).
+    const WORLD_SECRET: &str = "test-world-secret";
+
+    /// A directory with one world, `yard`, on `/w/7781/ws`, and one atlas, `earth`, of 40 by 30 tiles.
+    /// Its instance host is an address nothing listens on: a copy asked for there would fail, so a
+    /// trip that asks for one shows.
+    async fn serve_travel() -> (Directory, String) {
+        let cfg = Config {
+            db: ":memory:".into(),
+            key: auth::key_from_seed(SEED),
+            web: root().join("web"),
+            assets: root().join("assets"),
+            data: root().join("data"),
+            worlds: vec![
+                WorldInfo { id: "yard".into(), name: "Yard".into(), url: "/w/7781/ws".into(), about: String::new() },
+                // a tile run as a listed world, as the planet's landing tile is on vox.fail
+                WorldInfo { id: "atlas-earth-2-2".into(), name: "Landing".into(), url: "/w/7782/ws".into(), about: String::new() },
+            ],
+            secure_cookies: false,
+            downloads: vec![],
+            behind_proxy: false,
+            social: Default::default(),
+            world_secret: Some(WORLD_SECRET.into()),
+            report_every: 0,
+            instance_host: Some("http://127.0.0.1:9".into()),
+            atlases: vec![("earth".into(), [40, 30])],
+            reports: None,
+            release: None,
+        };
+        let d = Directory::open(cfg).unwrap();
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", l.local_addr().unwrap());
+        let app = d.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        (d, base)
+    }
+
+    /// The id of the account named `name`.
+    fn account_of(d: &Directory, name: &str) -> u64 {
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        db.query_row("SELECT id FROM accounts WHERE name = ?1", rusqlite::params![name], |r| r.get::<_, i64>(0)).unwrap() as u64
+    }
+
+    /// One crossing asked for `account` by the yard, as the yard's world asks it.
+    async fn travel(base: &str, account: u64, to: &str) -> (u16, Value) {
+        let r = Client::new()
+            .post(format!("{base}/api/world/travel"))
+            .bearer_auth(WORLD_SECRET)
+            .json(&json!({ "world": "yard", "account": account, "to": to, "arrive": [0.0, 8.0, 0.0] }))
+            .send()
+            .await
+            .unwrap();
+        (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn witness_travel_signs_a_witness_ticket_and_a_player_gets_t1() {
+        let (d, base) = serve_travel().await;
+        let _sam = player(&base, "Sam Hill").await;
+        let _ann = player(&base, "Ann Other").await;
+        d.add_witness("Sam Hill").unwrap();
+        let pubk = auth::key_from_seed(SEED).verifying_key();
+
+        let (st, v) = travel(&base, account_of(&d, "Sam Hill"), "/w/7781/ws").await;
+        assert_eq!(st, 200, "{v}");
+        assert_eq!(v["world"], "yard");
+        let tok = v["ticket"].as_str().unwrap();
+        assert!(tok.starts_with("wt1."), "{tok}");
+        let t = auth::verify_witness_ticket(tok, &pubk, "yard", now()).expect("the witness ticket verifies");
+        assert_eq!(t.claims.name, "Sam Hill");
+        // a player's check does not pass it
+        assert!(auth::verify_ticket(tok, &pubk, "yard", now()).is_err());
+
+        let (st, v) = travel(&base, account_of(&d, "Ann Other"), "/w/7781/ws").await;
+        assert_eq!(st, 200, "{v}");
+        let tok = v["ticket"].as_str().unwrap();
+        assert!(tok.starts_with("t1."), "{tok}");
+        auth::verify_ticket(tok, &pubk, "yard", now()).expect("a player's ticket verifies as before");
+        assert!(auth::verify_witness_ticket(tok, &pubk, "yard", now()).is_err());
+    }
+
+    #[tokio::test]
+    async fn witness_travel_refuses_a_dungeon_without_making_an_instance() {
+        let (d, base) = serve_travel().await;
+        let _sam = player(&base, "Sam Hill").await;
+        d.add_witness("Sam Hill").unwrap();
+        let (st, v) = travel(&base, account_of(&d, "Sam Hill"), "dungeon:crypt").await;
+        assert_eq!(st, 403, "{v}");
+        assert!(v["error"].as_str().unwrap().contains("witnesses can't go to dungeons"), "{v}");
+        assert!(v.get("ticket").is_none());
+        // no copy was asked for and no quota spent: the refusal came before the party check too
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        let opens: i64 = db.query_row("SELECT count(*) FROM instance_opens", [], |r| r.get(0)).unwrap();
+        let made: i64 = db.query_row("SELECT count(*) FROM instances", [], |r| r.get(0)).unwrap();
+        assert_eq!((opens, made), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn witness_travel_refuses_an_unlisted_tile_and_allows_a_listed_one() {
+        let (d, base) = serve_travel().await;
+        let _sam = player(&base, "Sam Hill").await;
+        let sam = account_of(&d, "Sam Hill");
+        let _ann = player(&base, "Ann Other").await;
+        d.add_witness("Sam Hill").unwrap();
+        d.set_witness_tiles(vec!["atlas-earth-3-7".into()]);
+        let pubk = auth::key_from_seed(SEED).verifying_key();
+
+        // not listed: refused, as a tile the witness would make
+        let (st, v) = travel(&base, sam, "/w/atlas-earth-5-5/ws").await;
+        assert_eq!(st, 403, "{v}");
+        assert!(v.get("ticket").is_none());
+
+        // listed: a witness ticket to that tile
+        let (st, v) = travel(&base, sam, "/w/atlas-earth-3-7/ws").await;
+        assert_eq!(st, 200, "{v}");
+        assert_eq!(v["world"], "atlas-earth-3-7");
+        let tok = v["ticket"].as_str().unwrap();
+        assert!(tok.starts_with("wt1."), "{tok}");
+        auth::verify_witness_ticket(tok, &pubk, "atlas-earth-3-7", now()).expect("the tile's witness ticket verifies");
+
+        // a tile listed as a world is not a new tile: a witness may cross into it by its edge
+        let (st, v) = travel(&base, sam, "/w/atlas-earth-2-2/ws").await;
+        assert_eq!(st, 200, "{v}");
+        assert!(v["ticket"].as_str().unwrap().starts_with("wt1."));
+
+        // a player is not held to the list
+        let (st, v) = travel(&base, account_of(&d, "Ann Other"), "/w/atlas-earth-5-5/ws").await;
+        assert_eq!(st, 200, "{v}");
+        assert!(v["ticket"].as_str().unwrap().starts_with("t1."));
     }
 }
