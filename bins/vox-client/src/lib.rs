@@ -29,6 +29,10 @@ use vox_world::wardrobe::{DEFAULT_FIT, Fit, Slot, hat_top, load_bare, load_fits,
 #[cfg(not(target_arch = "wasm32"))]
 pub mod intro;
 
+/// The witness script parser (docs/design/witness.md section 5): text to steps, no engine.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod witness;
+
 /// Resource packs for Bevy's asset server: a file a pack replaces (`vox_world::files::overlay_path`)
 /// is read from the pack, anything else from the assets folder as usual.
 #[cfg(not(target_arch = "wasm32"))]

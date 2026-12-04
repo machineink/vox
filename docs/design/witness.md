@@ -479,6 +479,13 @@ shot home-east
 expect not travelling
 ```
 
+**Limits (as built in `bins/vox-client/src/witness.rs`).** A script has at most 1000 steps and 10,000
+lines; a line at most 512 bytes. `wait` and `until` run 0 to 600 s, `walk` 0 to 30 s. `near` takes a
+radius of 0 or more. `not` may appear once. `#` starts a comment anywhere on a line, so no text argument
+holds one. A `shot` name is ASCII letters, digits, `-` and `_`, at most 64 of them. A portal name for
+`through` is one word with no `:`. Numbers are `f32`.
+
+
 ## 6. Security
 
 Everything is checked on the server. The client's `--witness` flag is a convenience for the tester and
