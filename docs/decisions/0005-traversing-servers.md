@@ -74,6 +74,14 @@ that ever crosses a network needs TLS or a session key derived from the handshak
 margin (vox-7jh.2) sends anything over it. `/w/<id>/link` is refused at the edge (the Worker,
 the tunnel, the Helm nginx), and unproved handshakes are capped at 32 at once.
 
+*As built (vox-7jh.2, planet-edges.md):* the link (`LINK_PROTOCOL` 3) carries the three parts above
+and a fourth, the air. Chunks and edits: the margin always, and on demand the rectangle a neighbour's
+viewers want past it (`Want`, at most 32 chunks a side). Players: `Ghosts` poses within 128 m of the
+edge, and `Voice` within the voice radius, shown to real players as ghosts that never count as players
+or keep a world awake. Weather: the edge air column every 2 s (`Air`), used as the inflow for 10 s.
+Each message is checked as a stranger's. The handshake limit above still holds, so no ghost or voice
+crosses a link that leaves the host until a session key does.
+
 Every block, cell and entity has **one owner**, the server whose area it lies in (world-scaling's
 zones are the unit). A player's edit across the line goes to their own server, which forwards it
 to the owner. The owner decides and answers both servers, and the result reaches both sides'
