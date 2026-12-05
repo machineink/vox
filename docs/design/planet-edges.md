@@ -449,6 +449,40 @@ tiles and real clients: `tile_at`, `join_east`, `until_msgs`, from line 298).
 Run: `cargo test -p vox-core`, `cargo test -p vox-server` (the bead's own acceptance line, `vox-7jh.2`: a player sees and
 hears a player across the line; an edit there reaches both sides), `cargo test -p vox-host` and `cargo test -p vox-world`.
 
+## Measured
+
+The numbers from the E0 commands, as printed on the tree at commit `2dfbcaa2` (one run each; the hop and the memory
+figures are rough, and the memory figure is one process holding four tiles). A built pose, not a captured one.
+
+| What | Value | Command |
+| --- | --- | --- |
+| Voice packet in `ToClient::Voice` (320 samples, 160 data bytes) | 170 B | `cargo test -p vox-server measure_edge -- --ignored --nocapture` |
+| Planet ground chunk (`Chunk::encode`) | 811 B | same |
+| Planet ground chunk with 10 blocks set | 841 B | same |
+| Busy chunk (every 7th block set) | 18,726 B | same |
+| Hop between two linked tiles, min / median / max (20 borders, 1 ms steps) | 44.930 / 49.017 / 56.350 ms | same |
+| Idle planet tile memory | 61.4 MiB per tile (RSS 10,484 KiB before, 262,008 KiB after four) | same |
+| Pose blob (the 22-node pose of `messages_round_trip_and_stay_small`) | 231 B | `cargo test -p vox-world measure_edge -- --ignored --nocapture` |
+| Pose blob with the `Placed` header (12 B `at`, 4 B `yaw`) | 247 B | same |
+| Sky seam, worst difference at `x` and `x + 1`: temperature | 0.109111786 | `cargo test -p vox-core sky_is_continuous -- --nocapture` |
+| Sky seam: wind speed | 0.18303537 | same |
+| Sky seam: humidity | 0.05523449 | same |
+| Sky seam: pressure | 0.13916016 | same |
+| Sky seam: cloud | 0.08592796 | same |
+| Sky seam: rain | 0.9527844 | same |
+
+What the numbers change:
+
+- `GHOST_POSE_BLOB` stays at 1 KiB. The pose blob is 231 B (247 B with the header), under 512 B.
+- `LOSSY_IN_BYTES` is **128 MiB** (134,217,728 B) per `BORDER_WINDOW` (10 s), not 8 MiB. One neighbour's worst case per window is
+  64 ghosts × 1,024 B × 10 a second × 10 s = 6,553,600 B, plus 10 speakers × 170 B × 50 a second × 10 s = 850,000 B: 7,403,600 B.
+  Ten times that is 74,036,000 B (70.6 MiB), rounded up to a power of two. The proposed 8 MiB is only about 1.1 times the worst case.
+  The ghost term uses the 1 KiB cap; at the measured 247 B it would be 1,580,800 B.
+- `MAX_GHOSTS_MESSAGE` (72 KiB) stays. 64 ghosts × (1 KiB + about 32 B) is 67,584 B.
+- `MAX_LINK_VOICE_MESSAGE` (1 KiB) stays. A voice packet is 170 B.
+- The idle tile's memory is 61.4 MiB, under 100 MiB, so nothing changes for it. The decisions stand (no waking, four links).
+- The rate tables agree with the measurements: 170 B × 50 a second is 8.5 KB a second per speaker (the table says 8 KB).
+
 ## Beads
 
 Each bead is for one `vox-writer` (haiku): at most about eight files to read, a few to change, under 100k tokens of
