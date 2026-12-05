@@ -223,7 +223,9 @@ Only the mesher's flow lookup (bead 9) changes if the form changes.
 
 - **Zone format and the database.** Unchanged: a flowing cell is a block id in the chunk blob, zone
   blobs and snapshots ([world-format.md](world-format.md)). The palette gains eight names at its end.
-- **Awake set is never saved.** `rebuild` makes it on open and after a restore: every flowing cell,
+- **Awake set is never saved.** `rebuild` makes it on open and after a restore (on a planet tile it reads only the
+  edited chunks, chunks holding flowing ids, and the one-cell layer of a generated chunk beside an edited one, so
+  the generated sea is never scanned): every flowing cell,
   and every source with a **fillable neighbour**: a neighbour at the same y or below (not above)
   that is air or flowing water below level 8. A flat sea with all chunks held wakes none (a
   test); counting "above" would wake about a million surface sources.

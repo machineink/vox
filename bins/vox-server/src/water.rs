@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use vox_core::flow::{self, FULL, Fill, Pass, Weather};
-use vox_core::world::{CHUNK, Cell, ChunkKey, World};
+use vox_core::world::{CHUNK, Cell, Chunk, ChunkKey, World};
 
 use crate::sim::{Env, Rules, roll};
 
@@ -67,12 +67,29 @@ impl Water {
     /// the set, so flowing water would otherwise stand still. Every flowing cell wakes, and every
     /// source with a fillable neighbour (section 6). A source on a flat sea with its chunks held
     /// wakes nothing, because nothing beside it is air or thin water.
-    pub fn rebuild(&mut self, world: &World, rules: &Rules) {
+    ///
+    /// `stored` says which chunks the world keeps (a planet tile's edited chunks; every chunk of
+    /// another world). Only those, and the chunks that hold flowing water, have their cells read: a
+    /// planet tile's generated sea is inert until an edit wakes it (section 5), so a rebuild costs
+    /// its palettes, not its cells. A generated chunk beside a stored one has the layer on that face
+    /// read, because a stored air cell there can fill its source.
+    pub fn rebuild(&mut self, world: &World, rules: &Rules, stored: &dyn Fn(ChunkKey) -> bool) {
         self.awake.clear();
         self.rescan.clear();
         self.window = None;
-        for k in world.keys() {
-            self.scan(world, rules, k);
+        let keys = world.keys();
+        for &k in &keys {
+            if stored(k) || holds(world, k, |b| is_flowing(rules, b)) {
+                self.scan(world, rules, k);
+            }
+        }
+        for &k in keys.iter().filter(|&&k| stored(k)) {
+            for d in FACES {
+                let n = ChunkKey(std::array::from_fn(|i| k.0[i] + d[i]));
+                if !stored(n) && holds(world, n, |b| rules.water_level(b).is_some()) {
+                    self.scan_face(world, rules, n, d);
+                }
+            }
         }
     }
 
@@ -212,10 +229,36 @@ impl Water {
             return;
         }
         let o = k.origin();
-        for x in 0..CHUNK {
-            for y in 0..CHUNK {
-                for z in 0..CHUNK {
-                    let c = [o[0] + x, o[1] + y, o[2] + z];
+        self.scan_cells(world, rules, chunk, o, o.map(|v| v + CHUNK));
+    }
+
+    /// `scan` for the layer of generated chunk `n` that faces the stored chunk on side `d` of it.
+    /// The layer is one cell thick: a source further in has no stored neighbour.
+    fn scan_face(&mut self, world: &World, rules: &Rules, n: ChunkKey, d: [i32; 3]) {
+        let Some(chunk) = world.chunk(n) else { return };
+        if !chunk.palette().any(|b| rules.water_level(b).is_some()) {
+            return;
+        }
+        let mut lo = n.origin();
+        let mut hi = lo.map(|v| v + CHUNK);
+        for a in 0..3 {
+            // `n` lies on side `d` of the stored chunk, so the face toward it is the near one
+            match d[a] {
+                1 => hi[a] = lo[a] + 1,
+                -1 => lo[a] = hi[a] - 1,
+                _ => {}
+            }
+        }
+        self.scan_cells(world, rules, chunk, lo, hi);
+    }
+
+    /// Wake the cells in [lo, hi) that `chunk` holds (the chunk the cells lie in) and that are
+    /// flowing water, or sources with a fillable neighbour.
+    fn scan_cells(&mut self, world: &World, rules: &Rules, chunk: &Chunk, lo: Cell, hi: Cell) {
+        for x in lo[0]..hi[0] {
+            for y in lo[1]..hi[1] {
+                for z in lo[2]..hi[2] {
+                    let c = [x, y, z];
                     if !world.bounds.contains(c) {
                         continue;
                     }
@@ -230,6 +273,12 @@ impl Water {
             }
         }
     }
+}
+
+/// Does chunk `k` hold a block that `pred` accepts? Its palette is read, not its cells; the palette
+/// may list stale ids, which only makes the answer more careful.
+fn holds(world: &World, k: ChunkKey, pred: impl Fn(u16) -> bool) -> bool {
+    world.chunk(k).is_some_and(|c| c.palette().any(pred))
 }
 
 /// Is `b` flowing water (a liquid with a level, not a source)?
@@ -388,7 +437,7 @@ mod tests {
         fill(&mut w, [0, 0, 0], [64, 1, 64], id("stone"));
         fill(&mut w, [0, 1, 0], [64, 2, 64], id("water"));
         let mut s = Water::default();
-        s.rebuild(&w, &rules);
+        s.rebuild(&w, &rules, &|_| true);
         assert!(
             s.is_empty(),
             "every source has water or the bounds beside it, and air only above"
@@ -405,7 +454,7 @@ mod tests {
         // a source inside a 3 by 3 block of sources on a stone floor: nothing beside it can be filled
         fill(&mut w, [49, 1, 49], [52, 2, 52], id("water"));
         let mut s = Water::default();
-        s.rebuild(&w, &rules);
+        s.rebuild(&w, &rules, &|_| true);
         assert!(
             s.awake.contains(&[10, 1, 10]),
             "a source with air beside it"
@@ -473,7 +522,7 @@ mod tests {
         let (mut w, rules) = basin();
         let before = volume(&w, &rules, [0, 0, 0], [8, 8, 8]);
         let mut s = Water::default();
-        s.rebuild(&w, &rules);
+        s.rebuild(&w, &rules, &|_| true);
         // no film dries and no rain falls: flow must then conserve every eighth. A thin film with
         // no roll that dries it stays awake (flow.rs), so the awake set need not empty here; the
         // changes must stop.
@@ -525,7 +574,7 @@ mod tests {
         let (mut w, rules) = basin();
         let before = volume(&w, &rules, [0, 0, 0], [8, 8, 8]);
         let mut s = Water::default();
-        s.rebuild(&w, &rules);
+        s.rebuild(&w, &rules, &|_| true);
         // the real rolls dry the thin films that wait (about 3 to 8 ticks each), so the set drains
         let mut t = 0;
         while !s.is_empty() && t < 400 {
@@ -565,7 +614,7 @@ mod tests {
         fill(&mut w, [0, 0, 0], [16, 1, 16], id("stone"));
         fill(&mut w, [4, 1, 4], [7, 2, 7], id("water_8"));
         let mut a = Water::default();
-        a.rebuild(&w, &rules);
+        a.rebuild(&w, &rules, &|_| true);
         let mut b = a.clone();
         for t in 0..10 {
             let ca = a.step(
@@ -602,7 +651,7 @@ mod tests {
         fill(&mut w, [0, 0, 0], [32, 1, 32], id("stone"));
         fill(&mut w, [0, 1, 0], [8, 2, 8], id("water_3"));
         let mut s = Water::default();
-        s.rebuild(&w, &rules);
+        s.rebuild(&w, &rules, &|_| true);
         assert!(s.awake.len() > 16);
         let caps = Caps {
             cells: 16,
@@ -632,7 +681,7 @@ mod tests {
         // a column of 400 flowing cells over the floor: every one of them falls at once
         fill(&mut w, [0, 5, 0], [20, 6, 20], id("water_8"));
         let mut s = Water::default();
-        s.rebuild(&w, &rules);
+        s.rebuild(&w, &rules, &|_| true);
         let caps = Caps {
             cells: 2048,
             changes: 64,
@@ -697,5 +746,55 @@ mod tests {
             "the rescan finds the flowing cell once there is room"
         );
         assert!(s.rescan.is_empty());
+    }
+
+    /// A planet tile's sea: a large body of plain sources, a shore with air beside its edge (x 64 and
+    /// on), and no flowing cell. Nothing in it is stored, so none of it wakes at open; a stored
+    /// chunk wakes its sources that have air beside them.
+    fn generated_sea() -> World {
+        let mut w = world([0, 0, 0], [128, 8, 128]);
+        fill(&mut w, [0, 0, 0], [128, 1, 128], id("stone"));
+        fill(&mut w, [0, 1, 0], [64, 4, 128], id("water"));
+        w
+    }
+
+    #[test]
+    fn a_generated_sea_wakes_nothing_when_nothing_is_stored() {
+        let rules = rules();
+        let w = generated_sea();
+        let mut s = Water::default();
+        s.rebuild(&w, &rules, &|_| false);
+        assert!(s.is_empty(), "generated sources are inert until an edit wakes them");
+    }
+
+    #[test]
+    fn a_stored_sea_wakes_its_source_with_air_beside_it() {
+        let rules = rules();
+        let w = generated_sea();
+        let mut s = Water::default();
+        s.rebuild(&w, &rules, &|k| k == ChunkKey([1, 0, 0]));
+        assert!(s.awake.contains(&[63, 1, 0]), "a stored source with air at x 64");
+        assert!(!s.awake.contains(&[10, 1, 10]), "a source inside the sea wakes nothing");
+    }
+
+    #[test]
+    fn a_stored_air_cell_wakes_the_generated_source_beside_it() {
+        let rules = rules();
+        let w = generated_sea();
+        let mut s = Water::default();
+        // the air chunk at x 64 is stored; the sea beside it is generated
+        s.rebuild(&w, &rules, &|k| k == ChunkKey([2, 0, 0]));
+        assert!(s.awake.contains(&[63, 1, 0]), "the layer on the stored face is read");
+    }
+
+    #[test]
+    fn a_generated_flowing_cell_still_wakes() {
+        let rules = rules();
+        let mut w = generated_sea();
+        w.set([10, 1, 10], id("water_3"));
+        let mut s = Water::default();
+        s.rebuild(&w, &rules, &|_| false);
+        assert!(s.awake.contains(&[10, 1, 10]), "a flowing cell wakes wherever it is");
+        assert!(!s.awake.contains(&[20, 1, 20]), "a source far from it does not");
     }
 }

@@ -1252,7 +1252,7 @@ impl WorldState {
             s.snap_prev = latest;
             s.snaps = Some(snaps);
         }
-        s.rebuild_reactions();
+        s.rebuild_reactions()?;
         Ok(s)
     }
 
@@ -3045,18 +3045,23 @@ impl WorldState {
     /// neither keeps one, so the reactions waiting on their rolls would otherwise stop (see
     /// `Reactions::rebuild`), and the flowing water would stand still (`water::Water::rebuild`; open
     /// and a restore both come through here). With reactions off nothing runs, so the set stays empty.
-    pub(super) fn rebuild_reactions(&mut self) {
+    /// A planet's tile reads water only in its edited chunks (`edited_chunks`): its generated sea is
+    /// inert until an edit wakes it (water.md section 5), and reading all of it took minutes.
+    pub(super) fn rebuild_reactions(&mut self) -> Result<(), String> {
         self.water = water::Water::default();
         self.water_rain_from = None;
         if self.cfg.water {
-            self.water.rebuild(&self.world, &self.rules);
+            let planet = self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some());
+            let edited: Option<HashSet<ChunkKey>> = if planet { Some(self.edited_chunks()?.into_iter().collect()) } else { None };
+            self.water.rebuild(&self.world, &self.rules, &|k| edited.as_ref().is_none_or(|e| e.contains(&k)));
         }
         if !self.cfg.reactions {
             self.reactions = reactions::Reactions::default();
-            return;
+            return Ok(());
         }
         let view = reactions::View { world: &self.world, palette: &self.cfg.palette, rules: &self.rules, table: &self.reaction_table };
         self.reactions.rebuild(&view);
+        Ok(())
     }
 
     /// The reactions' tick (docs/design/block-catalogue.md §9), after the circuits. `Reactions::step`
