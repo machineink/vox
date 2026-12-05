@@ -12,7 +12,12 @@
 //! more than 2 blocks from an edge neighbour's has the biome's deep block as its top, so a cliff
 //! reads as stone. It applies only with `landform_permille` above 0 and the column's legacy strength
 //! at full, so a tile made before the release keeps its grass.
+//!
+//! Arches are carved after the columns (`docs/design/procgen.md`, section 1): the air of each
+//! opening in `arch.rs` is cut from the chunk's blocks. Each block is tested on its own position, so
+//! the chunks either side of a face cut the same cells.
 
+use super::arch::Arch;
 use super::features::FULL;
 use super::{Column, Planet};
 use crate::biome;
@@ -162,7 +167,61 @@ fn fill_chunk(key: ChunkKey, cols: &[Layers], blocks: &Blocks) -> Chunk {
     out
 }
 
+/// Cuts the openings of `arches` that meet chunk `key` of `tile` out of `chunk`: air in each
+/// opening's ellipse. The positions are map coordinates, as the columns' are, and an opening's box
+/// is clipped to the chunk before any block is tested.
+fn carve_arches(tile: [i32; 2], key: ChunkKey, arches: &[Arch], chunk: &mut Chunk) {
+    let [kx, ky, kz] = key.0;
+    let origin = [
+        i64::from(map_coord(tile[0], i64::from(kx) * i64::from(CHUNK))),
+        i64::from(ky) * i64::from(CHUNK),
+        i64::from(map_coord(tile[1], i64::from(kz) * i64::from(CHUNK))),
+    ];
+    for arch in arches {
+        let (low, high) = arch.bounds();
+        // the chunk-local range of the opening's box; it misses the chunk when one axis is empty
+        let mut range = [(0i64, 0i64); 3];
+        let mut misses = false;
+        for i in 0..3 {
+            let lo = (i64::from(low[i]) - origin[i]).max(0);
+            let hi = (i64::from(high[i]) - origin[i]).min(i64::from(CHUNK) - 1);
+            misses |= lo > hi;
+            range[i] = (lo, hi);
+        }
+        if misses {
+            continue;
+        }
+        for cy in range[1].0..=range[1].1 {
+            for cz in range[2].0..=range[2].1 {
+                for cx in range[0].0..=range[0].1 {
+                    // inside the opening's box, so the position fits in i32
+                    let (x, y, z) = (origin[0] + cx, origin[1] + cy, origin[2] + cz);
+                    if arch.contains(x as i32, y as i32, z as i32) {
+                        chunk.set([cx as i32, cy as i32, cz as i32], 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
 impl Planet {
+    /// The openings that meet chunk column `(kx, kz)` of `tile`, at any height. Empty with the
+    /// landform switch at 0 (`arches_near` says so), so the default ground costs nothing here.
+    fn chunk_arches(&self, tile: [i32; 2], kx: i32, kz: i32) -> Vec<Arch> {
+        let x0 = map_coord(tile[0], i64::from(kx) * i64::from(CHUNK));
+        let z0 = map_coord(tile[1], i64::from(kz) * i64::from(CHUNK));
+        let x1 = map_coord(
+            tile[0],
+            i64::from(kx) * i64::from(CHUNK) + i64::from(CHUNK) - 1,
+        );
+        let z1 = map_coord(
+            tile[1],
+            i64::from(kz) * i64::from(CHUNK) + i64::from(CHUNK) - 1,
+        );
+        self.arches_near([x0, i32::MIN, z0], [x1, i32::MAX, z1])
+    }
+
     /// The layers of the 32 × 32 columns of chunk column `(kx, kz)` of `tile`, `z` major. The
     /// columns are read from a 34 × 34 ring (one column round the chunk column), so each column's
     /// edge neighbours are at hand for the steep-ground rule.
@@ -221,7 +280,14 @@ impl Planet {
     pub fn chunk(&self, tile: [i32; 2], key: ChunkKey, palette: &[String]) -> Chunk {
         let blocks = Blocks::new(palette);
         let cols = self.chunk_column(tile, key.0[0], key.0[2], &blocks);
-        fill_chunk(key, &cols, &blocks)
+        let mut chunk = fill_chunk(key, &cols, &blocks);
+        carve_arches(
+            tile,
+            key,
+            &self.chunk_arches(tile, key.0[0], key.0[2]),
+            &mut chunk,
+        );
+        chunk
     }
 
     /// Puts the chunks of `tile`'s ground that overlap `world.bounds` into `world`, skipping any
@@ -242,6 +308,7 @@ impl Planet {
         for kz in kz0..=kz1 {
             for kx in kx0..=kx1 {
                 let cols = self.chunk_column(tile, kx, kz, &blocks);
+                let arches = self.chunk_arches(tile, kx, kz);
                 let top = cols
                     .iter()
                     .map(|l| l.height.max(l.water))
@@ -254,7 +321,8 @@ impl Planet {
                 let ky1 = top.div_euclid(i64::from(CHUNK)) as i32;
                 for ky in ky0..=ky1 {
                     let key = ChunkKey([kx, ky, kz]);
-                    let chunk = fill_chunk(key, &cols, &blocks);
+                    let mut chunk = fill_chunk(key, &cols, &blocks);
+                    carve_arches(tile, key, &arches, &mut chunk);
                     if !chunk.is_empty() {
                         world.put_chunk(key, chunk);
                     }
@@ -626,6 +694,134 @@ mod tests {
         .unwrap();
         let steep = window_is_v2(&planet, [42, 1], [0, 480]);
         assert!(steep > 0, "the legacy window has no steep columns to test");
+    }
+
+    /// The chunk keys of `tile` that overlap the map box `lo..=hi` (`[x, y, z]`, inclusive).
+    fn keys_over(tile: [i32; 2], lo: [i32; 3], hi: [i32; 3]) -> Vec<ChunkKey> {
+        let local = |m: i32, t: i32| m - t * TILE;
+        let (Some((x0, x1)), Some((y0, y1)), Some((z0, z1))) = (
+            key_span(local(lo[0], tile[0]), local(hi[0], tile[0]) + 1),
+            key_span(lo[1], hi[1] + 1),
+            key_span(local(lo[2], tile[1]), local(hi[2], tile[1]) + 1),
+        ) else {
+            return Vec::new();
+        };
+        let mut keys = Vec::new();
+        for kz in z0..=z1 {
+            for ky in y0..=y1 {
+                for kx in x0..=x1 {
+                    keys.push(ChunkKey([kx, ky, kz]));
+                }
+            }
+        }
+        keys
+    }
+
+    /// The first opening of the test map (the one `arch.rs`'s tests use), and its tile.
+    fn first_arch(planet: &Planet) -> (Arch, [i32; 2]) {
+        let (w, h) = (planet.width() as i32, planet.height() as i32);
+        let found = planet.arches_near([-512, -4096, -512], [w - 513, 1 << 20, h - 513]);
+        let a = *found.first().expect("an arch on the test map");
+        (a, [a.x.div_euclid(TILE), a.z.div_euclid(TILE)])
+    }
+
+    /// An opening crosses chunk faces, and the chunks either side of each face cut the same cells:
+    /// every chunk over its box is the ground with the opening's blocks taken out.
+    #[test]
+    fn arch_chunks_agree_across_faces() {
+        let planet = Planet::new(
+            7,
+            [64, 32],
+            Params {
+                landform_permille: 1000,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let pal = palette();
+        let blocks = Blocks::new(&pal);
+        let (a, tile) = first_arch(&planet);
+        let (lo, hi) = a.bounds();
+        let keys = keys_over(tile, lo, hi);
+        assert!(
+            keys.len() > 1,
+            "the opening lies in one chunk: no face to test"
+        );
+        let arches = planet.arches_near(lo, hi);
+        let mut cut = 0usize;
+        for key in keys {
+            let cols = planet.chunk_column(tile, key.0[0], key.0[2], &blocks);
+            let ground = fill_chunk(key, &cols, &blocks);
+            let got = planet.chunk(tile, key, &pal);
+            for cy in 0..CHUNK {
+                for cz in 0..CHUNK {
+                    for cx in 0..CHUNK {
+                        let x = map_coord(
+                            tile[0],
+                            i64::from(key.0[0]) * i64::from(CHUNK) + i64::from(cx),
+                        );
+                        let z = map_coord(
+                            tile[1],
+                            i64::from(key.0[2]) * i64::from(CHUNK) + i64::from(cz),
+                        );
+                        let y = key.0[1] * CHUNK + cy;
+                        let open = arches.iter().any(|b| b.contains(x, y, z));
+                        let base = ground.get([cx, cy, cz]);
+                        let want = if open { 0 } else { base };
+                        assert_eq!(
+                            got.get([cx, cy, cz]),
+                            want,
+                            "block ({x}, {y}, {z}) of {key:?}"
+                        );
+                        cut += usize::from(open && base != 0);
+                    }
+                }
+            }
+        }
+        assert!(cut > 0, "the opening cuts no rock");
+    }
+
+    /// With the landform switch at 0 the opening's chunks are version 2's ground: nothing is cut.
+    #[test]
+    fn arch_switch_at_0_equals_version_2() {
+        let on = Planet::new(
+            7,
+            [64, 32],
+            Params {
+                landform_permille: 1000,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let (a, tile) = first_arch(&on);
+        let (lo, hi) = a.bounds();
+        let off = Planet::new(7, [64, 32], Params::default()).unwrap();
+        let pal = palette();
+        let ids = ids_of(&pal);
+        for key in keys_over(tile, lo, hi) {
+            let chunk = off.chunk(tile, key, &pal);
+            for cy in 0..CHUNK {
+                for cz in 0..CHUNK {
+                    for cx in 0..CHUNK {
+                        let mx = map_coord(
+                            tile[0],
+                            i64::from(key.0[0]) * i64::from(CHUNK) + i64::from(cx),
+                        );
+                        let mz = map_coord(
+                            tile[1],
+                            i64::from(key.0[2]) * i64::from(CHUNK) + i64::from(cz),
+                        );
+                        let y = key.0[1] * CHUNK + cy;
+                        let col = off.column(mx, mz);
+                        assert_eq!(
+                            chunk.get([cx, cy, cz]),
+                            expected(&off, &ids, mx, mz, &col, y),
+                            "column ({mx}, {y}, {mz}) of {key:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// For the 32 × 32 corner of each tile in `tiles`, which must all be ice cap: the block on the
