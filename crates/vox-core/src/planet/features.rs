@@ -190,10 +190,9 @@ mod tests {
 
     #[test]
     fn golden_equals_v2_golden() {
-        assert_eq!(
-            crate::planet::golden_with(7, [64, 32], &Params::default()),
-            V2_GOLDEN
-        );
-        assert_eq!(crate::planet::golden(7, [64, 32]), V2_GOLDEN);
+        // Every new switch at 0 is version 2's ground. `golden` now uses the new defaults (pgn.24),
+        // so this test must not use them.
+        let v2 = crate::planet::v2_params();
+        assert_eq!(crate::planet::golden_with(7, [64, 32], &v2), V2_GOLDEN);
     }
 }

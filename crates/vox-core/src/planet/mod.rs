@@ -139,10 +139,10 @@ impl Default for Params {
             systems: 6,
             system_days: 3,
             storm_permille: 150,
-            landform_permille: 0,
-            cave_permille: 0,
-            lake_permille: 0,
-            wildlife_permille: 0,
+            landform_permille: 1000,
+            cave_permille: 300,
+            lake_permille: 1000,
+            wildlife_permille: 1000,
             legacy: Vec::new(),
             legacy_blend: 512,
         }
@@ -527,7 +527,10 @@ impl Planet {
 /// The determinism check (see the module doc): five hashes of the planet made from `seed` and
 /// `size` with the default numbers, in this order: the continent heights; the map (heights after
 /// erosion, downstream cells, flow); the climate (temperature, moisture, coast distance); the
-/// ground of 256 × 256 sampled columns; and the sky (`sky`) over 16 × 16 columns at three times. They are the same folds the module tests pin, so
+/// ground of 256 × 256 sampled columns; and the sky (`sky`) over 16 × 16 columns at three times.
+/// The default numbers are the new-feature defaults (version 3, switches on), not version 2's:
+/// `golden` does not equal version 2's pinned values (`features::golden_equals_v2_golden` pins
+/// those with the switches at 0). They are the same folds the module tests pin, so
 /// `tools/dev/wasm_golden.sh` can compare native with WebAssembly. Panics if `size` is not a
 /// valid planet size (see [`Planet::new`]).
 pub fn golden(seed: u64, size: [i32; 2]) -> [u64; 5] {
@@ -579,6 +582,19 @@ pub fn golden_with(seed: u64, size: [i32; 2], params: &Params) -> [u64; 5] {
         }
     }
     [continent, map, climate, column, sky::golden_hash(p)]
+}
+
+/// Version 2's ground: every new switch off. Tests that compare against version 2's rule (the
+/// column rule, the arches, the ice cap) start from these, so a new switch cannot leak in.
+#[cfg(test)]
+fn v2_params() -> Params {
+    Params {
+        landform_permille: 0,
+        cave_permille: 0,
+        lake_permille: 0,
+        wildlife_permille: 0,
+        ..Params::default()
+    }
 }
 
 #[cfg(test)]
@@ -662,7 +678,7 @@ mod tests {
                 0x4f58_7a5b_2e2c_3d47,
                 0x9914_af72_f74c_80db,
                 0x756d_bc82_a3e3_442f,
-                0x154f_6492_601d_9618,
+                0xb5be_3a0f_c3c7_ed77,
                 sky::GOLDEN,
             ]
         );
@@ -714,10 +730,10 @@ mod tests {
         }
         .sane();
         assert_eq!(negative.legacy_blend, 0);
-        // the defaults keep version 2's ground: every new switch off, no legacy list
+        // the defaults switch the new features on (procgen pgn.24); no legacy list
         let d = Params::default();
         let switches = (d.landform_permille, d.cave_permille, d.lake_permille, d.wildlife_permille);
-        assert_eq!(switches, (0, 0, 0, 0));
+        assert_eq!(switches, (1000, 300, 1000, 1000));
         assert!(d.legacy.is_empty());
         assert_eq!(d.legacy_blend, 512);
     }

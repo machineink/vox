@@ -432,7 +432,15 @@ mod tests {
 
     #[test]
     fn no_caves_with_the_switch_at_0() {
-        let p = Planet::new(7, SIZE, Params::default()).unwrap();
+        let p = Planet::new(
+            7,
+            SIZE,
+            Params {
+                cave_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
         assert!(segments_near(&p, [-3000, -300, -3000], [3000, 300, 3000]).is_empty());
         assert!(!joined(&p, [0, 0, 0], [1, 0, 0]));
     }

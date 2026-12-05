@@ -633,7 +633,17 @@ mod tests {
 
     #[test]
     fn rivers_have_water_above_their_bed() {
-        let p = planet();
+        // Lakes off: a lake cell is a lake whatever river crosses it (pgn.9), and lakes have
+        // their own tests in `map`; these tests are the river's own.
+        let p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                lake_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
         let c = p.cell as i64;
         let mut rivers = 0;
         for cy in 0..p.grid[1] {
@@ -657,7 +667,18 @@ mod tests {
 
     #[test]
     fn river_banks_sit_in_the_ground() {
-        banks_hold(&planet());
+        // lakes off: a lake cell is a lake whatever river crosses it, so the bank checks are
+        // about rivers only
+        let p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                lake_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        banks_hold(&p);
     }
 
     #[test]
@@ -668,6 +689,7 @@ mod tests {
                 [200, 200],
                 Params {
                     landform_permille: 1000,
+                    lake_permille: 0,
                     ..Params::default()
                 },
             )
@@ -786,6 +808,7 @@ mod tests {
             [200, 200],
             Params {
                 landform_permille: 1000,
+                lake_permille: 0,
                 ..Params::default()
             },
         )
@@ -1232,9 +1255,10 @@ mod tests {
         });
         let got = fold(samples, &p);
         println!("golden column hash (seed 7, 64x32 tiles, 256x256 samples): {got:#x}");
-        // Pins today's output (planet VERSION 2). Changing the ground means raising VERSION and
-        // this value together.
-        const GOLDEN: u64 = 0x154f_6492_601d_9618;
+        // Pins today's output (planet VERSION 3, with the new-feature defaults: landforms,
+        // caves, lakes and wildlife on). Changing the ground means raising VERSION and this value
+        // together.
+        const GOLDEN: u64 = 0xb5be_3a0f_c3c7_ed77;
         assert_eq!(got, GOLDEN);
     }
 

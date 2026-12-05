@@ -568,7 +568,9 @@ mod tests {
 
     #[test]
     fn chunk_matches_column_by_column() {
-        let planet = Planet::new(7, [64, 32], Params::default()).unwrap();
+        // The column rule's own test, so the version 2 switches are off. Caves are carved after
+        // the column rule and are checked in `caves`; rock and arches need their own oracle.
+        let planet = Planet::new(7, [64, 32], crate::planet::v2_params()).unwrap();
         let pal = palette();
         let ids = ids_of(&pal);
         let tile = [3, 5];
@@ -775,7 +777,7 @@ mod tests {
 
     #[test]
     fn steep_columns_unchanged_with_the_switch_at_0() {
-        let planet = Planet::new(7, [64, 32], Params::default()).unwrap();
+        let planet = Planet::new(7, [64, 32], crate::planet::v2_params()).unwrap();
         // tile 42, 1's steep columns are on its west edge, at local z 496..500
         let steep = window_is_v2(&planet, [42, 1], [0, 480]);
         assert!(steep > 0, "the window has no steep columns to test");
@@ -835,6 +837,7 @@ mod tests {
             [64, 32],
             Params {
                 landform_permille: 1000,
+                cave_permille: 0,
                 ..Params::default()
             },
         )
@@ -896,7 +899,7 @@ mod tests {
         .unwrap();
         let (a, tile) = first_arch(&on);
         let (lo, hi) = a.bounds();
-        let off = Planet::new(7, [64, 32], Params::default()).unwrap();
+        let off = Planet::new(7, [64, 32], crate::planet::v2_params()).unwrap();
         let pal = palette();
         let ids = ids_of(&pal);
         for key in keys_over(tile, lo, hi) {
@@ -966,13 +969,13 @@ mod tests {
     #[test]
     fn ice_cap_has_snow_on_top() {
         // Seed 7's north cap (tile row 0, `ice_rows` 3 tiles deep) is all sea: snow on the water.
-        let planet = Planet::new(7, [64, 32], Params::default()).unwrap();
+        let planet = Planet::new(7, [64, 32], crate::planet::v2_params()).unwrap();
         let (on_water, _) = snow_on_top(&planet, (0..64).map(|i| [i, 0]));
         assert!(on_water > 0, "no ice-cap column with water in tile row 0");
         // With the cap over the whole map, land is ice too: snow on the ground.
         let all_ice = Params {
             ice_rows: 1000,
-            ..Params::default()
+            ..crate::planet::v2_params()
         };
         let planet = Planet::new(7, [64, 32], all_ice).unwrap();
         let (on_water, on_ground) = snow_on_top(
