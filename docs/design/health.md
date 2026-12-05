@@ -1,7 +1,7 @@
 # Design: health and damage (0.4.3)
 
-- **Status:** approved, building (0.4.3). Nothing here is built yet; the owner's answers are under
-  "Decisions taken for 0.4.3" and the work is split into the beads below.
+- **Status:** built (0.4.3). The owner's answers are under "Decisions taken for 0.4.3"; the work
+  was split into the beads below.
 - **Builds on:** [controls-and-hud.md](controls-and-hud.md) ("Inventory and health: who decides",
   phase 5), [block-state.md](block-state.md) (fire),
   [ADR 0008](../decisions/0008-the-planet-and-limbo.md) (Limbo and respawning),

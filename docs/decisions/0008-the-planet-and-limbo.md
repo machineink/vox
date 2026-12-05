@@ -99,7 +99,7 @@ What exists (December 2026):
      year length in the world file.
 9. **Severe weather has gameplay**: lightning can start fires through the existing fire rules
    (which already keep fire out of plots its starter couldn't build in); blizzards cut
-   visibility through the fog. No damage to players until health exists.
+   visibility through the fog. Players take damage only in worlds whose settings say `"damage": true` (docs/design/health.md).
 10. **A tile that wakes catches up** (snow cover, puddles, wet ground) from the planet layer's
     recent history, instead of resuming as it was left.
 11. **A real global simulation is the future**, not this build. Everything reads planet weather
@@ -124,7 +124,7 @@ What exists (December 2026):
     a release; the directory's references move once, and Limbo starts new from its level (a
     world is seeded once, so the Void's database would keep the Void).
 14. **What sends you to Limbo:** joining the game, falling out of a world, `/respawn`, and death
-    once health exists.
+    once health exists (health.md).
 15. **Leaving Limbo:** a Respawn button that becomes active after a short wait, and an automatic
     respawn after a longer one (both tunable).
 16. **Where you respawn is the server's choice**, through a ticket from the directory: with no
