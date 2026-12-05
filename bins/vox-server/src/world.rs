@@ -1150,6 +1150,7 @@ impl WorldState {
             held: Vec::new(),
             doors_at: Instant::now(),
             limbo_at: Instant::now(),
+            health_at: Instant::now(),
             refunds_due: Vec::new(),
             last_keyed_commit: None,
             rules_now: None,
@@ -1323,6 +1324,8 @@ impl WorldState {
                     self.broadcast_states();
                     self.stream_step();
                     self.limbo_step();
+                    self.health_step();
+                    self.health_flush();
                     if self.doors_at.elapsed() >= DOOR_CHECK {
                         self.doors_at = Instant::now();
                         self.check_doors();
@@ -1827,6 +1830,13 @@ impl WorldState {
         if !ok {
             return;
         }
+        // a player in a damage world starts at full health, and is told before anyone hears of them
+        // (health.md section g); a witness takes no damage (health.md, decisions for 0.4.3)
+        let health = (!witness && self.damage_here()).then(|| vox_core::health::Health::full(self.started.elapsed().as_secs_f64()));
+        if let Some(h) = health {
+            let _ = Self::send_to(&tx, &ToClient::Health { hp: h.hp(), max: vox_core::health::MAX_HP });
+        }
+        let health_told = health.map_or(0, |h| h.hp());
         if witness {
             // the others learn of it under `WITNESS_NAME`, never its real name, and draw it as a ghost
             // (witness.md section 4); the real name goes to the log only
@@ -1857,7 +1867,7 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false });
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
         // a witness is no editor: no role is asked of the directory and no rights are sent
@@ -1943,6 +1953,75 @@ impl WorldState {
                 p.auto_sent = true;
             }
             self.send_on(conn, account, &tx, url.clone(), r.arrive, Motion::still(r.yaw), Frame::SAME);
+        }
+    }
+
+    /// Whether damage is on here: the world's `"damage": true`, and not a Limbo (a Limbo never
+    /// hurts, whatever its settings say, health.md section b).
+    fn damage_here(&self) -> bool {
+        vox_core::health::damage_on(&self.applied) && !is_limbo(&self.applied)
+    }
+
+    /// Takes `n` half-hearts from a player. Nothing when damage is off here or they have no health.
+    /// Sends nothing: `health_flush` sends the change once a tick, so a burst of hits is one message.
+    #[allow(dead_code)] // the first callers come with the damage sources (health.md H6 to H9, H11)
+    fn hurt(&mut self, conn: u64, n: u8) {
+        if !self.damage_here() {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f64();
+        if let Some(h) = self.players.get_mut(&conn).and_then(|p| p.health.as_mut()) {
+            h.hurt(n, now);
+        }
+    }
+
+    /// Gives `n` half-hearts back to a player, up to full. Nothing when damage is off here or they
+    /// have no health. Sends nothing (see `hurt`).
+    #[allow(dead_code)] // the first callers come with the scripts (health.md H11)
+    fn heal(&mut self, conn: u64, n: u8) {
+        if !self.damage_here() {
+            return;
+        }
+        if let Some(h) = self.players.get_mut(&conn).and_then(|p| p.health.as_mut()) {
+            h.heal(n);
+        }
+    }
+
+    /// Regenerates each player with health, once a second (`Health::regen`: after a quiet time,
+    /// then one half-heart a few seconds). Looked at once a second, as `limbo_step` is.
+    fn health_step(&mut self) {
+        if self.health_at.elapsed().as_secs_f32() < 1.0 {
+            return;
+        }
+        self.health_at = Instant::now();
+        if !self.damage_here() {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f64();
+        for p in self.players.values_mut() {
+            if let Some(h) = p.health.as_mut() {
+                h.regen(now);
+            }
+        }
+    }
+
+    /// Sends each player whose half-hearts changed since they were last told one `Health` message
+    /// (health.md section g). Called every tick, so a player is sent at most one a tick.
+    fn health_flush(&mut self) {
+        let mut gone = Vec::new();
+        for (conn, p) in self.players.iter_mut() {
+            let Some(h) = p.health else { continue };
+            let hp = h.hp();
+            if hp == p.health_told {
+                continue;
+            }
+            p.health_told = hp;
+            if !Self::send_to(&p.tx, &ToClient::Health { hp, max: vox_core::health::MAX_HP }) {
+                gone.push(*conn);
+            }
+        }
+        for conn in gone {
+            self.leave(conn);
         }
     }
 
@@ -6776,6 +6855,88 @@ mod net_tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A world with damage on (`"damage": true`), for the health tests.
+    fn open_damage(name: &str) -> WorldState {
+        open_with_settings(name, r#"{"damage": true}"#)
+    }
+
+    #[test]
+    fn health_joiner_is_sent_full_health_after_the_welcome() {
+        let mut s = open_damage("health-join");
+        let (_conn, mut rx) = join(&mut s, AT);
+        let got = received(&mut rx);
+        let welcome = got.iter().position(|m| matches!(m, ToClient::Welcome { .. })).expect("a welcome");
+        let health = got.iter().position(|m| *m == ToClient::Health { hp: 20, max: 20 }).expect("full health");
+        assert!(health > welcome, "health comes after the welcome: {got:?}");
+    }
+
+    #[test]
+    fn health_is_not_sent_without_damage() {
+        for json in [r#"{}"#, r#"{"damage": false}"#, r#"{"damage": "true"}"#, r#"{"limbo": true, "damage": true}"#] {
+            let mut s = open_with_settings("health-off", json);
+            let (_conn, mut rx) = join(&mut s, AT);
+            assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no health in {json}");
+        }
+    }
+
+    #[test]
+    fn health_witness_is_sent_none() {
+        let mut s = open_damage("health-witness");
+        let (tx, mut rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Wit".into(), vec![], Some(7), Some(AT), None, true);
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a witness has no health");
+    }
+
+    #[test]
+    fn health_hurts_send_one_message_a_tick() {
+        let mut s = open_damage("health-hurt");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 5);
+        s.hurt(conn, 3);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "nothing is sent before the flush");
+        s.health_flush();
+        assert_eq!(received(&mut rx).iter().filter(|m| **m == ToClient::Health { hp: 12, max: 20 }).count(), 1, "two hits, one message");
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no change, no message");
+    }
+
+    #[test]
+    fn health_heal_is_capped_at_full() {
+        let mut s = open_damage("health-heal");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 4);
+        s.heal(conn, 9);
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "healed back to full: no change to send");
+        s.hurt(conn, 1);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }));
+    }
+
+    #[test]
+    fn health_regenerates_after_a_quiet_time() {
+        let mut s = open_damage("health-regen");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 5);
+        s.health_flush();
+        received(&mut rx);
+        // a hit a moment ago: nothing comes back yet
+        s.health_at = Instant::now().checked_sub(Duration::from_secs(2)).expect("a clock that far back");
+        s.health_step();
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "too soon after a hit");
+        // the quiet time has passed: one half-heart back
+        s.started = Instant::now().checked_sub(Duration::from_secs(100)).expect("a clock that far back");
+        s.health_at = Instant::now().checked_sub(Duration::from_secs(2)).expect("a clock that far back");
+        s.health_step();
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 16, max: 20 }));
     }
 
     #[test]

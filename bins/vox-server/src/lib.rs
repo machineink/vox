@@ -806,6 +806,18 @@ struct Player {
     velocity: [f32; 3],
     /// when each crossing was last prepared for them, by target (`check_prepare`)
     prepared: HashMap<String, Instant>,
+    /// half-hearts, in a world with damage on (`world.rs` `damage_here`); None for a witness and
+    /// in a world where damage is off
+    health: Option<vox_core::health::Health>,
+    /// the half-hearts last sent to them: `health_flush` sends a message only when they change
+    health_told: u8,
+    /// the highest point since they last stood on something or were in water (a fall)
+    #[allow(dead_code)] // read by the fall rule (health.md H7)
+    fall: vox_core::health::Fall,
+    /// dead from damage and sent on once already: a second hit before they are back does not send
+    /// them again (`world.rs` `hurt`)
+    #[allow(dead_code)] // read by the death rule (health.md H6)
+    dead: bool,
 }
 
 /// A player held at a waking doorway's sill until the world it leads to is up (ADR 0004
@@ -941,6 +953,8 @@ struct WorldState {
     doors_at: Instant,
     /// when a Limbo last looked for players whose automatic respawn is due (once a second)
     limbo_at: Instant,
+    /// when player health last regenerated (once a second, `health_step`)
+    health_at: Instant,
     /// woken after a keyed-portal change here, so the rules are fetched again at once and the
     /// fetch that follows is one that began after the change (None: no directory)
     rules_now: Option<Arc<Notify>>,
