@@ -343,6 +343,9 @@ struct Other {
     /// a witness (`ToClient::Ghost`): drawn as a ghost, announced by no notice, left out of the
     /// control page's list and of `others_at`, so it never pushes anyone (witness.md section 4)
     ghost: bool,
+    /// where this player's tile is from this one, in metres (`ToClient::Elsewhere`; zero on
+    /// this tile): added to each pose's position (planet-edges.md)
+    offset: Vec3,
 }
 
 /// The notice for a player who has joined. A witness's is taken back when its `Ghost` comes.
@@ -1717,7 +1720,7 @@ impl WorldClient {
     /// A test's other player, by number and name (no entity, no poses).
     #[cfg(test)]
     pub(crate) fn add_other_for_test(&mut self, player: u32, name: &str) {
-        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false });
+        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
     }
 
     /// A test's world with the expanded base blocks and pack `cave-stone`'s two (`rock` and `vein`,
@@ -1747,7 +1750,7 @@ impl WorldClient {
     /// any) for the caller to despawn.
     pub(crate) fn joined(&mut self, player: u32, name: String, entity: Entity) -> Option<Entity> {
         self.notice(here_text(&name));
-        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false });
+        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
         old.and_then(|o| o.entity)
     }
 
@@ -1773,6 +1776,20 @@ impl WorldClient {
             self.notice = None;
         }
         entity
+    }
+
+    /// `ToClient::Elsewhere`: the player stands on the tile across an edge, `offset` blocks from
+    /// this tile (protocol 18, docs/design/planet-edges.md). Their poses are placed at that offset
+    /// from now on. It is kept in metres, as the poses are. An unknown player changes nothing.
+    pub(crate) fn elsewhere(&mut self, player: u32, offset: [i32; 3]) {
+        let size = if self.block_size > 0.0 { self.block_size } else { vox_core::BLOCK_M };
+        let m = Vec3::new(offset[0] as f32, offset[1] as f32, offset[2] as f32) * size;
+        if !m.is_finite() {
+            return;
+        }
+        if let Some(o) = self.others.get_mut(&player) {
+            o.offset = m;
+        }
     }
 
     fn mark(&mut self, c: [i32; 3]) {
@@ -2236,7 +2253,7 @@ mod tests {
         // one block away from the listener: poses are in metres, so scale the listener's place
         let m = vox_core::BLOCK_M;
         places.push_back((1, Vec3::new(101.0 * m, 0.0, 100.0 * m), 0.0));
-        w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places, ghost: false });
+        w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places, ghost: false, offset: Vec3::ZERO });
         assert_eq!(w.place_of(7), Some([101.0, 0.0, 100.0]));
         assert_eq!(w.place_of(8), None);
         let (at, yaw) = w.listener();

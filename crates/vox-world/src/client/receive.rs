@@ -12,6 +12,21 @@ impl WorldClient {
     pub(crate) fn linked(&self) -> bool {
         self.ready && self.link.is_some()
     }
+
+    /// A player's pose (`ToClient::Pose`), stored with the player's offset to this tile added
+    /// (`Elsewhere`), so a player across the edge is placed where they stand on the planet.
+    fn take_pose(&mut self, player: u32, p: Placed, now: f64) {
+        if let Some(o) = self.others.get_mut(&player) {
+            let tick = p.pose.tick;
+            let at = Vec3::from(p.at) + o.offset;
+            o.stream.push(p.pose, now);
+            let i = o.places.partition_point(|q| q.0 < tick);
+            o.places.insert(i, (tick, at, p.yaw));
+            while o.places.len() > 120 {
+                o.places.pop_front();
+            }
+        }
+    }
 }
 
 impl WorldClient {
@@ -689,16 +704,11 @@ pub fn receive(
                         if !p.at.iter().all(|v| v.is_finite()) || !p.yaw.is_finite() {
                             continue;
                         }
-                        if let Some(o) = w.others.get_mut(&player) {
-                            let tick = p.pose.tick;
-                            o.stream.push(p.pose, now);
-                            let i = o.places.partition_point(|q| q.0 < tick);
-                            o.places.insert(i, (tick, Vec3::from(p.at), p.yaw));
-                            while o.places.len() > 120 {
-                                o.places.pop_front();
-                            }
-                        }
+                        w.take_pose(player, p, now);
                     }
+                    // protocol 18 (docs/design/planet-edges.md): a player on the tile across an edge; their
+                    // poses are placed at this offset from now on
+                    ToClient::Elsewhere { player, offset } => w.elsewhere(player, offset),
                     ToClient::Weather(k) => match Weather::from_keyframe(&k) {
                         Ok(mut wx) => {
                             // a planet's tile steps with the planet's forcing, as the server does. The
@@ -1371,5 +1381,27 @@ mod ghost_tests {
         assert!(!w.others[&3].ghost);
         assert_eq!(w.left(3), Some(entity(1)));
         assert_eq!(w.notice.as_ref().map(|n| n.0.as_str()), Some("Sam left"));
+    }
+}
+
+/// A player across the edge (`ToClient::Elsewhere`): their poses are placed at their offset.
+#[cfg(test)]
+mod elsewhere_tests {
+    use super::super::{Placed, WorldClient};
+    use crate::proto::{Packed, Pose, Rot};
+    use bevy::prelude::Vec3;
+
+    #[test]
+    fn a_pose_with_an_elsewhere_offset_is_placed_at_at_plus_offset() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.add_other_for_test(7, "Ann");
+        // 1024 blocks west is 256 m at a quarter of a metre a block
+        w.elsewhere(7, [-1024, 0, 0]);
+        let root = Packed { rot: Rot(0, [0; 3]), pos: [0; 3], scale: [0; 3] };
+        let pose = Pose { tick: 5, who: 1, root, camera: None, face: 0, nodes: vec![] };
+        w.take_pose(7, Placed { at: [300.0, 1.0, 2.0], yaw: 0.5, pose }, 1.0);
+        let (tick, at, _) = w.others[&7].places.back().copied().unwrap();
+        assert_eq!(tick, 5);
+        assert!(at.distance(Vec3::new(300.0 - 256.0, 1.0, 2.0)) < 1e-3, "{at:?}");
     }
 }
