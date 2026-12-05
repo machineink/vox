@@ -118,6 +118,7 @@ impl WorldClient {
         self.deferred.clear();
         self.ready = false;
         self.link = None;
+        self.greeted = false;
         if self.travel.is_none() {
             self.travel = self.back.take();
         }
@@ -481,12 +482,17 @@ pub fn receive(
                     if !w.crossing_scene() {
                         w.far.clear();
                     }
-                    if let Some(v) = w.stream() {
-                        w.send(&ToServer::View(v));
+                    // the one View that goes out ahead of Hello: raw, as `send` holds everything but
+                    // Hello back until it is greeted (the server takes one View before its Hello)
+                    if let Some(v) = w.stream()
+                        && let Some(l) = &w.link
+                    {
+                        l.send(wire::encode(&ToServer::View(v)));
                     }
                 }
                 if s == "Connected" && w.watch {
                     w.send(&ToServer::Watch { protocol: PROTOCOL });
+                    w.greeted = true;
                 } else if s == "Connected" {
                     // say hello with what you look like
                     let hello = proto::Hello {
@@ -506,9 +512,15 @@ pub fn receive(
                         None => None,
                     };
                     w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
-                } else if !w.crossing_scene() {
+                    w.greeted = true;
+                } else {
+                    // the link is not up for us (connecting, dropped, reconnecting): nothing but
+                    // Hello goes out on it until it says Connected again
+                    w.greeted = false;
                     // (a crossing walks on while its link connects: `travel_check` ends that)
-                    w.ready = false;
+                    if !w.crossing_scene() {
+                        w.ready = false;
+                    }
                 }
                 w.status = s;
             }
@@ -925,6 +937,7 @@ pub fn receive(
     // (Not while watching: a watcher may send nothing after its Watch.)
     if w.ready
         && !w.watch
+        && w.greeted
         && w.link.is_some()
         && let Some(v) = w.stream()
     {
@@ -1207,6 +1220,40 @@ mod pack_tests {
         through(&mut r, twice);
         assert!(!r.w.travel_pending());
         assert_eq!(r.w.url.as_deref(), Some("ws://a.test/w/1/ws"));
+    }
+
+    /// A held crossing keeps `ready` while the new link connects: until its Hello is sent, only Hello
+    /// and Watch may go out on it (the server answers anything else with a Bye). The Poses and Views
+    /// the frame's systems queue would otherwise go out first.
+    #[test]
+    fn nothing_but_hello_goes_out_on_a_new_link_until_it_is_greeted() {
+        use vox_core::wire::ToServer;
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/w/1/ws".into()), "me".into());
+        w.ready = true;
+        let pose = ToServer::Pose { at: [0.0; 3], blob: Vec::new() };
+        let view = ToServer::View(vox_core::wire::View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
+        let hello = ToServer::Hello { protocol: vox_core::wire::PROTOCOL, name: "me".into(), avatar: Vec::new(), token: None };
+        assert!(!w.greeted && !w.may_send(&pose) && !w.may_send(&view) && !w.may_send(&ToServer::Respawn));
+        assert!(w.may_send(&hello) && w.may_send(&ToServer::Watch { protocol: vox_core::wire::PROTOCOL }));
+        w.greeted = true;
+        assert!(w.may_send(&pose) && w.may_send(&view));
+        // a new link (a connect, or a trip through a portal) starts not greeted again
+        w.connect();
+        assert!(!w.greeted && !w.may_send(&pose));
+        w.greeted = true;
+        w.travel("ws://b.test/w/2/ws", Arrival { pos: [0.0; 3], yaw: 0.0, cam_yaw: 0.0, zoom: 1.0, move_yaw: None, vy: 0.0 });
+        assert!(!w.greeted && !w.may_send(&pose), "a trip through a portal waits for the new world's hello");
+    }
+
+    #[test]
+    fn only_hello_and_watch_are_allowed_before_hello() {
+        use vox_core::wire::ToServer;
+        let view = ToServer::View(vox_core::wire::View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
+        assert!(super::super::allowed_before_hello(&ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None }));
+        assert!(super::super::allowed_before_hello(&ToServer::Watch { protocol: 1 }));
+        // a Pose, and the second View the server would answer with a Bye, are held back
+        assert!(!super::super::allowed_before_hello(&ToServer::Pose { at: [0.0; 3], blob: Vec::new() }));
+        assert!(!super::super::allowed_before_hello(&view));
     }
 
     fn base_palette() -> crate::blocks::Palette {

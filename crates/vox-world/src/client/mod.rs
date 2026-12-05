@@ -189,6 +189,13 @@ fn open_link(url: String) -> Link {
     }
 }
 
+/// What may go out on a new link before its Hello. The server takes a Hello (or a Watch) first and
+/// answers anything else with "say hello first" and a Bye. The one View a client sends on
+/// connecting goes out raw, ahead of the Hello (`receive`).
+fn allowed_before_hello(m: &ToServer) -> bool {
+    matches!(m, ToServer::Hello { .. } | ToServer::Watch { .. })
+}
+
 /// How far ahead (seconds) of a crossing the prepared view looks: where you will be by then.
 const PREPARE_LEAD: f32 = 3.0;
 /// A prepared world is dropped this many seconds after its Prepare if no crossing came.
@@ -495,6 +502,10 @@ pub struct WorldClient {
     /// (set in `apply_settings`); the server's move check reads the same settings
     pub falling: Falling,
     pub ready: bool,
+    /// the new link's Hello (or Watch) is sent: until then only [`allowed_before_hello`] goes out
+    /// on it. A held crossing keeps `ready` while the link connects, so this is what holds back
+    /// the frame's Poses and Views.
+    greeted: bool,
     dirty: HashSet<ChunkKey>,
     /// the load of packs in progress, if any
     pack_job: Option<PackJob>,
@@ -715,6 +726,7 @@ impl Default for WorldClient {
             missing: 1,
             block_size: vox_core::BLOCK_M,
             ready: false,
+            greeted: false,
             dirty: HashSet::new(),
             pack_job: None,
             pack_active: None,
@@ -867,9 +879,18 @@ impl WorldClient {
     }
 
     fn send(&self, m: &ToServer) {
+        if !self.may_send(m) {
+            return;
+        }
         if let Some(l) = &self.link {
             l.send(wire::encode(m));
         }
+    }
+
+    /// Whether `m` may go out on the link now: anything once it is greeted, else only what
+    /// [`allowed_before_hello`] lets through.
+    fn may_send(&self, m: &ToServer) -> bool {
+        self.greeted || allowed_before_hello(m)
     }
 
     /// Sends one packet of your voice to the world (the caller checks [`Self::voice_ready`]).
@@ -1107,6 +1128,7 @@ impl WorldClient {
         self.back = None;
         self.pack_reset();
         self.link = None;
+        self.greeted = false;
         self.status.clear();
         // nothing goes out until the new world has said hello (a pose first would be refused); a
         // crossing that holds ground keeps you moving while the link connects
@@ -1501,6 +1523,7 @@ impl WorldClient {
         self.url = Some(back);
         self.pack_reset();
         self.link = None;
+        self.greeted = false;
         self.status.clear();
         self.ready = false;
         self.arrival = Some(a);
@@ -1859,6 +1882,7 @@ impl WorldClient {
     fn connect(&mut self) {
         let Some(url) = self.url.clone() else { return };
         self.link = Some(open_link(url));
+        self.greeted = false;
         self.status = "Connecting".into();
     }
 

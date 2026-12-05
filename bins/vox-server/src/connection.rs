@@ -145,6 +145,20 @@ pub(super) async fn watch_connection(
 /// Views a player may send in a second (see the cap in [`run_connection`]).
 const MAX_VIEWS_PER_SECOND: u32 = 10;
 
+/// One message before a connection's hello. A view is kept (the latest one): a client may send a
+/// second view ahead of its hello, when its link came up with one (vox-world's `receive`), and the
+/// second replaces the first instead of ending the wait with a Bye. Anything else ends the wait
+/// and is returned.
+pub(super) fn before_hello(view: &mut Option<vox_core::wire::View>, m: ToServer) -> Option<ToServer> {
+    match m {
+        ToServer::View(v) => {
+            *view = Some(v.sane());
+            None
+        }
+        other => Some(other),
+    }
+}
+
 pub(super) async fn run_connection(server: Server, socket: WebSocket) {
     let conn = server.next_conn.fetch_add(1, Ordering::Relaxed);
     let (mut sink, mut stream) = socket.split();
@@ -154,9 +168,10 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
     let hello = tokio::time::timeout(HELLO_WITHIN, async {
         while let Some(Ok(m)) = stream.next().await {
             if let Message::Binary(b) = m {
-                match wire::decode::<ToServer>(&b).ok() {
-                    Some(ToServer::View(v)) if view.is_none() => view = Some(v.sane()),
-                    other => return other,
+                // (a message that does not decode ends the wait too: it is answered with a Bye)
+                let m = wire::decode::<ToServer>(&b).ok()?;
+                if let Some(other) = before_hello(&mut view, m) {
+                    return Some(other);
                 }
             }
         }
@@ -469,8 +484,23 @@ pub(super) async fn owner_office(tx: mpsc::Sender<Event>, mut asks: mpsc::Receiv
 
 #[cfg(test)]
 mod tests {
-    use super::parse_parties;
+    use super::{before_hello, parse_parties};
     use serde_json::json;
+
+    /// A client that sent its view as it connected may send another before its hello: the second
+    /// replaces the first (it used to end the wait with a Bye, "say hello first"). The hello after
+    /// them is what the wait returns; a Pose ends it too.
+    #[test]
+    fn a_repeated_view_before_hello_replaces_the_first() {
+        let view = |x: i32| vox_core::wire::View { centre: vox_core::world::ChunkKey([x, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        let mut kept = None;
+        assert!(before_hello(&mut kept, ToServer::View(view(1))).is_none());
+        assert!(before_hello(&mut kept, ToServer::View(view(2))).is_none(), "a second view is taken, not a Bye");
+        assert_eq!(kept.map(|v| v.centre.0), Some([2, 0, 0]), "the second one is the view");
+        let hello = ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None };
+        assert!(matches!(before_hello(&mut kept, hello), Some(ToServer::Hello { .. })));
+        assert!(matches!(before_hello(&mut kept, ToServer::Pose { at: [0.0; 3], blob: Vec::new() }), Some(ToServer::Pose { .. })));
+    }
 
     #[test]
     fn parses_parties() {
