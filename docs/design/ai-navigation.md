@@ -155,8 +155,8 @@ in version 1; a new kind needs code, a new tree does not.
 
 | Group | Kinds |
 | --- | --- |
-| Composites | `sequence`, `selector`, `parallel` (at most 4 children, succeeds on N), `random` (weighted), `utility` (scores each child by curves over blackboard values and senses; picks the best, with hysteresis) |
-| Decorators | `invert`, `succeed`, `repeat` (n, or until failure), `cooldown` (seconds), `timeout` (seconds), `guard` (a condition checked every tick; aborts the child when it turns false) |
+| Composites | `sequence`, `selector`, `parallel` (at most 4 children; succeeds when `need` of them do), `random` (weighted), `utility` (scores each child by curves over blackboard values and senses; picks the best, with hysteresis) |
+| Decorators | `invert`, `succeed`, `repeat` (`times`, 1 to 1000; left out, until failure), `cooldown` (seconds), `timeout` (seconds), `guard` (a condition checked every tick; aborts the child when it turns false) |
 | Senses (conditions) | `player_near` (r), `player_in_sight` (r, a `vox_core::ray` cast), `at` (cell, r), `time_of_day` (from, to), `blackboard` (key, op, value), `memory` (a per-player flag of the player in focus), `chance` (p), `prop_state` (prop, state), `health_below` (once health exists), `stuck` |
 | Actions | `move_to` (cell, a blackboard key, or a named place), `wander` (r, around home), `patrol` (a list of cells or a named route), `follow` (target, distance), `flee` (from, distance), `return_home`, `face` (target), `wait` (seconds), `animate` (a state name), `emote`, `say` (a line id; a bubble over the head to players within 16 m), `talk` (open dialogue with the player who used it), `set` (blackboard key, value), `remember` (a per-player flag), `use_prop` (a door or a switch, under the agent's authority), `attack` (section 7, "Damage"), `emit` (a signal to the world's triggers), `subtree` (another tree's id) |
 | Escape hatch | `script` (a Luau function: section 4) |
@@ -177,7 +177,8 @@ A tree, for a market guard:
 - **Determinism**: `chance`, `random` and `wander` draw from a generator seeded by the world, the
   agent and the tick, as scripts' `vox.random` is. The same inputs make the same choices; ties in
   `utility` break by child order.
-- **Checked at load**: depth at most 16, at most 256 nodes a tree, 64 trees a pack; every
+- **Checked at load**: depth at most 16, at most 256 nodes a tree, 64 trees a pack, and at most
+  64 levels counted through inlined subtrees (the interpreter's walk recurses); every
   `subtree` and line id resolves; `subtree` cycles are refused; every number is finite and in
   range. One pure function in `vox-core`, `brain::validate`, used by the server, by `vox-pack`
   and by the directory's pack checks alike.
