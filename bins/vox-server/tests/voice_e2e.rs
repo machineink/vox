@@ -110,7 +110,7 @@ async fn heard(ws: &mut Ws) -> Vec<(u32, VoicePacket)> {
 /// The recording as 16 kHz mono samples and as the packets a client would send.
 fn speech() -> (Vec<f32>, Vec<Packet>) {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/real/LJ001-0004.wav");
-    let (rate, channels, interleaved) = avatar_voice::wav::read_wav(path).expect("a real recording");
+    let (rate, channels, interleaved) = vox_voice::wav::read_wav(path).expect("a real recording");
     let mono: Vec<f32> = interleaved.chunks(channels.max(1)).map(|f| f.iter().sum::<f32>() / f.len() as f32).collect();
     let mut at16k = Vec::new();
     Resampler::new(rate, RATE).push(&mono, &mut at16k);

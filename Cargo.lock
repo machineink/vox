@@ -7248,7 +7248,6 @@ dependencies = [
 name = "vox-server"
 version = "0.4.2"
 dependencies = [
- "avatar-voice",
  "axum",
  "futures-util",
  "getrandom 0.3.4",
@@ -7328,7 +7327,6 @@ name = "vox_avatar"
 version = "0.4.2"
 dependencies = [
  "ab_glyph",
- "avatar-voice",
  "bevy",
  "cpal",
  "getrandom 0.3.4",
