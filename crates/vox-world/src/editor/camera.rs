@@ -49,6 +49,8 @@ pub fn fly_target(component: &Component) -> Option<[f32; 3]> {
             vox_core::trigger::Watch::Box { min, .. } => (min.map(|c| c as f32), 0.0),
             _ => return None,
         },
+        // an agent flies to its home point, which has no facing
+        Component::Agent(a) => (a.home, 0.0),
         // a prop's position is in units of a tenth of a block; its facing is in 15 degree steps
         Component::Prop(p) => (p.at.map(|c| c as f32 / PROP_UNITS_PER_BLOCK as f32), p.yaw as f32 * 15.0),
         // a painted biome lies on the ground: its middle, from a height that sees most of it

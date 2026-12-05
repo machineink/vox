@@ -443,6 +443,7 @@ pub fn check_put(ctx: &Ctx, old: Option<&Component>, new: &Component) -> Result<
             crate::trigger::Watch::Box { min, .. } => Some(*min),
             _ => None,
         },
+        Component::Agent(a) => Some(cell_of(a.home)),
         Component::Settings(_) => None,
     };
     if let Some(cell) = cell {
@@ -526,6 +527,7 @@ pub fn check_remove(ctx: &Ctx, old: &Component) -> Result<(), EntityWhy> {
             crate::trigger::Watch::Box { min, .. } => Some(*min),
             _ => None,
         },
+        (Role::Editor, Component::Agent(a)) => Some(cell_of(a.home)),
     };
     if let Some(cell) = cell {
         check_cell(ctx, cell)?;
@@ -1807,6 +1809,19 @@ mod tests {
         let mut paused_and_edited_kept = trig(Some(2), false);
         paused_and_edited_kept.func = "on_leave".into();
         assert_eq!(check_put(&c, Some(&old), &Component::Trigger(paused_and_edited_kept)), Err(EntityWhy::NotYours));
+    }
+
+    #[test]
+    fn agent_is_placed_by_an_editor_and_not_a_builder() {
+        use crate::agent::Agent;
+        let plots = [plot(&[7])];
+        let a = Component::Agent(Agent { def: "guard".into(), home: [5.0, 0.0, 5.0], leash_m: 8.0, params: "{}".into() });
+        let builder = ctx(Role::Builder, Some(7), Some([5.0, 0.0, 5.0]), &plots, &floor);
+        assert_eq!(check_put(&builder, None, &a), Err(EntityWhy::NotYours));
+        assert_eq!(check_remove(&builder, &a), Err(EntityWhy::NotYours));
+        let editor = ctx(Role::Editor, Some(1), Some([5.0, 0.0, 5.0]), &plots, &floor);
+        assert_eq!(check_put(&editor, None, &a), Ok(()));
+        assert_eq!(check_remove(&editor, &a), Ok(()));
     }
 
     #[test]

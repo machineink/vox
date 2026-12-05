@@ -260,6 +260,7 @@ pub enum Component {
     Node(Node),
     BiomePaint(BiomePaint),
     Trigger(crate::trigger::Trigger),
+    Agent(crate::agent::Agent),
 }
 
 impl Component {
@@ -274,6 +275,7 @@ impl Component {
             Component::Node(_) => "vox::Node",
             Component::BiomePaint(_) => "vox::BiomePaint",
             Component::Trigger(_) => "vox::Trigger",
+            Component::Agent(_) => "vox::Agent",
         }
     }
 
@@ -288,6 +290,7 @@ impl Component {
             Component::Node(_) => Node::VERSION,
             Component::BiomePaint(_) => BiomePaint::VERSION,
             Component::Trigger(_) => crate::trigger::Trigger::VERSION,
+            Component::Agent(_) => crate::agent::Agent::VERSION,
         }
     }
 
@@ -330,6 +333,7 @@ impl Component {
                 b.size = b.size.map(|s| s.clamp(1, MAX_PAINT_SIDE));
             }
             Component::Trigger(t) => t.tidy(),
+            Component::Agent(a) => a.tidy(),
             Component::Spawn(_) | Component::Settings(_) => {}
         }
     }
@@ -423,6 +427,7 @@ impl Component {
                 Ok(())
             }
             Component::Trigger(t) => t.validate(),
+            Component::Agent(a) => a.validate(),
         }
     }
 }
@@ -571,6 +576,18 @@ mod tests {
             let back: Component = decode(&encode(&c)).expect("decodes");
             assert_eq!(back, c);
         }
+    }
+
+    #[test]
+    fn agent_component_round_trips_as_the_last_variant() {
+        let c = Component::Agent(crate::agent::Agent { def: "guard".into(), home: [1.0, 0.0, -2.5], leash_m: 8.0, params: "{}".into() });
+        let bytes = encode(&c);
+        // the variant index: Trigger is 7 (Portal is 0), so Agent is 8
+        assert_eq!(bytes[0], 8);
+        assert_eq!(decode::<Component>(&bytes).expect("decodes"), c);
+        assert_eq!(c.name(), "vox::Agent");
+        assert_eq!(c.version(), crate::agent::Agent::VERSION);
+        assert_eq!(c.validate(), Ok(()));
     }
 
     #[test]

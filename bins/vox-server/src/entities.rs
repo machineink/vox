@@ -608,6 +608,7 @@ pub(crate) fn position(c: &Component) -> Option<[f32; 3]> {
             vox_core::trigger::Watch::Box { min, .. } => Some(min.map(|c| c as f32)),
             _ => None,
         },
+        Component::Agent(a) => Some(a.home),
         // a painted biome is kept in the zone of its middle
         Component::BiomePaint(b) => {
             let m = b.middle();
