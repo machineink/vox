@@ -583,6 +583,11 @@ pub fn receive(
                         }
                         w.portals_gen = w.portals_gen.wrapping_add(1);
                         w.back = w.travel.take();
+                        // a join or rejoin has no arrival of its own: an old one's step must not run here
+                        // (arrive() sets it again when there is one)
+                        if crossing != Some(true) {
+                            w.arrived_at = None;
+                        }
                         if let Some(a) = w.arrival.take()
                             && crossing != Some(true)
                         {

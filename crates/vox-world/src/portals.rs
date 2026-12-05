@@ -63,6 +63,16 @@ const AWAY: f32 = 6000.0;
 const APART: f32 = 3000.0;
 /// No going straight back through a portal for this long after coming out (s).
 const COOLDOWN: f64 = 1.0;
+/// Within this much of a doorway's plane, in its opening, you are still coming out of it (2 m, the
+/// same reach `WorldClient::arrive` counts as coming out): walking on from there is no crossing.
+/// Arrivals sit in the other world's return doorway, so without this the walk out crosses it back.
+/// So a player who turns straight back must first step 2 m out before a crossing counts.
+const LATCH: f32 = vox_core::in_blocks(2.0);
+
+/// Is `body` still latched to doorway `def`: in its opening and within `LATCH` of its plane.
+fn latched(def: &PortalDef, body: Vec3) -> bool {
+    def.within(body) && def.side_of(body).abs() <= LATCH
+}
 
 /// A doorway to somewhere else (see the module's docs).
 #[derive(Clone, Debug, PartialEq)]
@@ -301,6 +311,9 @@ struct Live {
     shown: f32,
     /// what it shows about where it leads, and its blend
     look: DoorLook,
+    /// you were standing in this doorway when it was (re)built: until you walk clear of it
+    /// (`LATCH`), it is not a crossing
+    latched: bool,
 }
 
 #[derive(Resource, Default)]
@@ -484,6 +497,8 @@ pub fn update(
         p.from_entities = !defs.is_empty();
         if p.from_entities || was {
             w.portals = defs;
+            // the doorway step of an arrival waits for these (see `WorldClient::arrive`)
+            w.step_out_after_arrival();
         }
     }
     if p.built_for != w.portals_gen || entities_changed {
@@ -493,7 +508,9 @@ pub fn update(
             commands.entity(l.quad).try_despawn();
             commands.entity(l.cam).try_despawn();
         }
+        let here = Vec3::from(w.body.pos);
         for def in w.portals.clone() {
+            let latched = latched(&def, here);
             let url = def.url.as_deref().map(|u| crate::client::ws_url(&crate::client::portal_url(w.url.as_deref(), u)));
             let scene = match p.scenes.iter().position(|s| s.level == def.level && s.url == url && covers(&s.region, def.arrive, echo_m)) {
                 Some(i) => i,
@@ -553,7 +570,7 @@ pub fn update(
                     Name::new(format!("echo {}", def.name)),
                 ))
                 .id();
-            p.live.push(Live { def, scene, quad, cam, image, mat, px, last_side: None, dressed: false, shown: 0.0, look: DoorLook::default() });
+            p.live.push(Live { def, scene, quad, cam, image, mat, px, last_side: None, dressed: false, shown: 0.0, look: DoorLook::default(), latched });
         }
         // scenes no doorway shows any more (a doorway moved or removed, another world): gone,
         // with what they spawned, so they don't pile up while a world is edited
@@ -710,8 +727,11 @@ pub fn update(
         // walking through: you were on one side last frame and are on the other now, inside
         // the opening
         let side_now = l.def.side_of(body);
+        if l.latched && !latched(&l.def, body) {
+            l.latched = false;
+        }
         if let Some(before) = l.last_side {
-            if before * side_now < 0.0 && l.def.within(body) && now >= p.calm_until && !travelling && through.is_none() {
+            if before * side_now < 0.0 && l.def.within(body) && !l.latched && now >= p.calm_until && !travelling && through.is_none() {
                 let side = before.signum();
                 through = Some((l.def.clone(), body, side));
             }
@@ -927,6 +947,16 @@ mod tests {
         assert!(!g.within(Vec3::new(4.5, 0.0, -39.5)));
         assert!(!g.within(Vec3::new(0.0, 16.0, -39.5)));
         assert!(g.side_of(Vec3::new(0.0, 0.0, -30.0)) > 0.0);
+    }
+
+    #[test]
+    fn latched_only_within_the_opening_and_the_band() {
+        let g = gate();
+        let plane = Vec3::new(0.0, 0.0, -39.5);
+        assert!(latched(&g, plane), "on the plane");
+        assert!(latched(&g, plane + Vec3::Z * vox_core::in_blocks(1.9)), "1.9 m out");
+        assert!(!latched(&g, plane + Vec3::Z * vox_core::in_blocks(2.1)), "2.1 m out");
+        assert!(!latched(&g, Vec3::new(5.0, 0.0, -39.5)), "on the plane, outside the opening");
     }
 
     #[test]

@@ -631,6 +631,9 @@ pub struct WorldClient {
     /// painted over it (its `BiomePaint` entities, kept up by `crate::biomes::paint`)
     pub biomes: vox_core::biome::Lookup,
     pub portals_gen: u32,
+    /// where the last arrival put you, until its doorway step is done or you have walked off:
+    /// the step needs this world's portals, which can come after the Welcome (`step_out_after_arrival`)
+    pub(crate) arrived_at: Option<[f32; 3]>,
     /// where to come out in the next world (going through a portal)
     arrival: Option<Arrival>,
     /// on the way to another world: the one you came from, when you left and where you stood
@@ -788,6 +791,7 @@ impl Default for WorldClient {
             biome_shift: [0.0, 0.0],
             biomes: vox_core::biome::Lookup::default(),
             portals_gen: 0,
+            arrived_at: None,
             arrival: None,
             travel: None,
             back: None,
@@ -1054,17 +1058,35 @@ impl WorldClient {
         self.zoom = a.zoom;
         self.zoom_now = a.zoom;
         self.move_yaw = a.move_yaw;
+        self.arrived_at = Some(a.pos);
         if let Some(away) = away_from_doorway(&self.portals, Vec3::from(a.pos), a.cam_yaw) {
             self.cam_yaw = away;
             self.yaw = away + std::f32::consts::PI;
             // still walking: on, away from it
             self.move_yaw = a.move_yaw.map(|_| away);
+            self.arrived_at = None;
         }
         // the place you were walking to is in the world you left
         if self.goal.is_some() {
             self.goal = None;
         }
         self.focus = None;
+    }
+
+    /// The doorway step for an arrival whose portals came after its Welcome (`arrive` found none
+    /// then): once they are known, step out of the doorway you stand in onto the side you face
+    /// (`step_out`). The facing stays. Only while you are still where you came out; after that you
+    /// walk on as you are.
+    pub(crate) fn step_out_after_arrival(&mut self) {
+        let Some(at) = self.arrived_at.take() else { return };
+        let pos = self.body.pos;
+        // 1 m: a walk away from the sill is not the arrival any more
+        if (pos[0] - at[0]).hypot(pos[2] - at[2]) > vox_core::in_blocks(1.0) {
+            return;
+        }
+        if let Some(p) = step_out(&self.portals, Vec3::from(pos), self.cam_yaw) {
+            self.body.pos = p.to_array();
+        }
     }
 
     /// Go through a portal to another world (another server): come out at `a`.
@@ -1330,6 +1352,7 @@ impl WorldClient {
         self.zoom = a.zoom;
         self.zoom_now = a.zoom;
         self.move_yaw = a.move_yaw;
+        self.arrived_at = Some(a.pos);
         self.goal = None;
         self.focus = None;
     }
@@ -2040,6 +2063,40 @@ fn away_from_doorway(portals: &[crate::portals::PortalDef], pos: Vec3, facing: f
     Some((-out.x).atan2(-out.z))
 }
 
+/// How far out of a doorway's plane `step_out` puts you (blocks): half a metre. The body is then
+/// clearly on the side it faces, not left on the plane, where the next step would count as a
+/// crossing back.
+const STEP: f32 = vox_core::in_blocks(0.5);
+
+/// Where to stand to be out of the doorway you are in, on the side you face, keeping the facing:
+/// `pos` moved along the doorway's normal to `STEP` on the faced side. Only for someone in a
+/// doorway's opening within 2 m of its plane (as `away_from_doorway`) and behind the plane for
+/// the way they face. `None` when already out on the faced side, when facing along the plane, or
+/// away from every doorway. `side_of` is the signed distance along `normal()`: positive on the
+/// side the normal points to, so `want` (the sign of `ahead · normal`) is the side you face.
+pub(crate) fn step_out(portals: &[crate::portals::PortalDef], pos: Vec3, facing: f32) -> Option<Vec3> {
+    // how far out of a doorway still counts as coming out of it (blocks: 2 m)
+    const NEAR: f32 = vox_core::in_blocks(2.0);
+    let (p, side) = portals
+        .iter()
+        .filter(|p| p.within(pos))
+        .map(|p| (p, p.side_of(pos)))
+        .filter(|(_, d)| d.abs() <= NEAR)
+        .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))?;
+    let n = p.normal();
+    // forward for yaw `y` is (-sin y, 0, -cos y), as in `away_from_doorway`
+    let ahead = Vec3::new(-facing.sin(), 0.0, -facing.cos());
+    let along = ahead.dot(n);
+    if along.abs() < 1e-3 {
+        return None;
+    }
+    let want = along.signum();
+    if side * want >= STEP {
+        return None;
+    }
+    Some(pos + n * (want * STEP - side))
+}
+
 /// The world's palette ids as this app's ids, by name, with air (0) first. A name this app does
 /// not have becomes stone, so the block shows up instead of vanishing.
 #[cfg(test)]
@@ -2107,6 +2164,57 @@ mod tests {
         // nowhere near one, or beside its frame: as you were
         assert_eq!(away_from_doorway(&portals, Vec3::new(10.0, 0.0, 10.0), 0.0), None);
         assert_eq!(away_from_doorway(&portals, Vec3::new(5.0, 0.0, 1.0), 0.0), None, "beside the opening");
+    }
+
+    #[test]
+    fn step_out_moves_a_player_behind_the_plane_to_the_side_they_face() {
+        use std::f32::consts::FRAC_PI_2;
+        // an east-west doorway at x = 0, 4 blocks wide; facing east (yaw -PI/2) is facing through it
+        let portals = crate::portals::parse(&serde_json::json!({ "portals": [
+            { "name": "east", "at": [0, 0, 0], "axis": "x", "size": [4, 6], "level": "islands", "arrive": [0, 0, 0] },
+        ]}));
+        let east = -FRAC_PI_2;
+        // 0.37 blocks behind the plane, facing through: out on the side you face, same height and place
+        let behind = Vec3::new(-0.37, 0.5, 0.5);
+        let p = step_out(&portals, behind, east).expect("behind the plane");
+        assert!((p.x - STEP).abs() < 1e-5, "{p}");
+        assert!((p.y - behind.y).abs() < 1e-6 && (p.z - behind.z).abs() < 1e-6, "{p}");
+        // a metre out on the side you face: already out, nothing to do
+        assert_eq!(step_out(&portals, Vec3::new(vox_core::in_blocks(1.0), 0.5, 0.5), east), None);
+        // facing along the plane (north): nothing to decide
+        assert_eq!(step_out(&portals, behind, 0.0), None);
+        // nowhere near the doorway: nothing
+        assert_eq!(step_out(&portals, Vec3::new(10.0, 0.0, 10.0), east), None);
+    }
+
+    #[test]
+    fn step_out_after_arrival_moves_once_and_keeps_the_facing() {
+        use std::f32::consts::FRAC_PI_2;
+        let mut w = WorldClient::default();
+        w.portals = crate::portals::parse(&serde_json::json!({ "portals": [
+            { "name": "east", "at": [0, 0, 0], "axis": "x", "size": [4, 6], "level": "islands", "arrive": [0, 0, 0] },
+        ]}));
+        let east = -FRAC_PI_2;
+        w.body.pos = [-0.37, 0.5, 0.5];
+        w.cam_yaw = east;
+        w.yaw = 0.3;
+        w.move_yaw = Some(east);
+        w.arrived_at = Some([-0.37, 0.5, 0.5]);
+        w.step_out_after_arrival();
+        assert!((w.body.pos[0] - STEP).abs() < 1e-5, "{:?}", w.body.pos);
+        assert_eq!((w.body.pos[1], w.body.pos[2]), (0.5, 0.5));
+        assert_eq!((w.cam_yaw, w.yaw, w.move_yaw), (east, 0.3, Some(east)), "the facing is kept");
+        assert_eq!(w.arrived_at, None, "done once");
+        // a second call does nothing, even with the arrival set again
+        let after = w.body.pos;
+        w.step_out_after_arrival();
+        assert_eq!(w.body.pos, after);
+        // (a metre out, not the step's own edge: a body exactly at STEP can move by float noise)
+        let out = [vox_core::in_blocks(1.0), 0.5, 0.5];
+        w.body.pos = out;
+        w.arrived_at = Some(out);
+        w.step_out_after_arrival();
+        assert_eq!(w.body.pos, out, "already out: no step");
     }
 
     fn armed() -> BuildRepeat {
