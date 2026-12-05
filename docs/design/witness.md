@@ -1,7 +1,7 @@
 # Design: the witness
 
-Status: **approved, building** · 2026-12-04, on the branch `fix/0.4.3-play`. Nothing here is built. A lead turns
-each step in section 8 into a bead for `vox-writer` (see [AGENTS.md](../../AGENTS.md), "Models and
+Status: **built (0.4.3)** · 2026-12-04, on the branch `fix/0.4.3-play`. Steps W1 to W5 and W7 are built; W6
+is prepared (see "As built"). Each step in section 8 was a bead for `vox-writer` (see [AGENTS.md](../../AGENTS.md), "Models and
 subagents"). Numbers marked **proposed** are starting points, not measurements. Items marked **owner**
 need a decision from the owner before the step that depends on them starts.
 
@@ -726,6 +726,33 @@ reviewer pass.
 - Change: this note (status to "built"), `AGENTS.md` (the layout row of the directory and server flags;
   the design list line), `docs/help/` none.
 - Acceptance: `tools/dev/check_links.sh` -> all links ok.
+
+### As built
+
+Steps W1a to W5 are built as this note says.
+
+| Step | Built | Where |
+| --- | --- | --- |
+| W1a signed role | done | `crates/vox-core/src/auth.rs` |
+| W1b, W1c directory role, token, tickets | done | `bins/vox-directory/src/witness.rs`, `--witness`, `--witness-tile` |
+| W2a to W2d admitting, rules, exclusions, audit lines | done | `bins/vox-server/src/connection.rs`, `world.rs`, `flags.rs` (`--witnesses`, `--no-witness`, `--max-witnesses`, `--witness-triggers`) |
+| W3a `ToClient::Ghost` | done, slot 26 | `crates/vox-core/src/wire.rs` |
+| W3b, W3c the server sends it, the client draws it | done | `bins/vox-server/src/world.rs`, `crates/vox-world/src/ghost.rs` |
+| W4a to W4c parser, sign-in, runner | done | `bins/vox-client/src/witness.rs`, `witness_login.rs` |
+| W5 local run and scripts | done | `tools/dev/witness.sh`; scripts in `tools/witness/`: `orbit-fall`, `portal-loop`, `portal-walk`, `smoke`, `edge-cross`, `health`, `water-sea`, `procgen` |
+| W6 production run | prepared, not confirmed here | `deploy/docker/directory.args` names the account `witness-runner`; its password is the operator's and is not in the repository. `deploy/README.md` does not describe it yet. |
+| W7 docs | done | this note, `AGENTS.md`, the 0.4.3 release notes |
+
+What the runs found:
+
+- **The portal loop** was reproduced by `tools/witness/portal-walk.witness` (exit 1) and is fixed: you step out
+  of the doorway you arrive in, onto the side you face, and the doorway stays latched until you leave it
+  (`crates/vox-world/src/portals.rs`, `LATCH`).
+- **The hello gate.** A held crossing sent a `View` and a `Pose` before its `Hello`, and the new world answered
+  "say hello first". The client now sends nothing but its one `View` and its `Hello` until the new world
+  greets it, and the server takes a repeated `View` before `Hello` (`bins/vox-server/src/connection.rs`,
+  `before_hello`). `tools/witness/edge-cross.witness` covers it.
+- **The orbit fall** from production is **not reproduced**: the local runs pass.
 
 ## 9. Owner's answers (2026-12-04)
 

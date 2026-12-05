@@ -38,16 +38,18 @@ loading screen: the next world is prepared before you reach it.
 
 **Worlds that feel alive.** The server runs the weather (fog, rain, wind) and sends it to
 every player. The sea rolls in swells under a gale, and natural ground dips a few centimetres
-here and there. Home is a whole generated planet: continents, mountain ranges and rivers, with
-fifteen kinds of land from meadow and jungle to desert, alpine snow, ice caps and deep ocean, each
-with its own ground, plants, air and sounds. Its weather has seasons, storms, blizzards and
-lightning, and you can see the next stretch of land before you cross onto it. The stormy sea holds a steady 60
+here and there. Home is a whole generated planet: continents, mountain ranges with arches, caves,
+rivers that wind to the sea and lakes, with fifteen kinds of land from meadow and jungle to desert, alpine snow, ice caps and deep ocean, each
+with its own ground, plants, ground cover, wildlife, air and sounds. Its weather has seasons, storms, blizzards and
+lightning, and you can see the next stretch of land, and the people on it, before you cross onto it. The stormy sea holds a steady 60
 frames a second on a laptop's built-in graphics in the desktop game.
 
 Trees have solid trunks, and their crowns and ground cover slow you. A fire block lights the wood
 beside it, fire spreads through leaves and logs and burns trees down to charred trunks, and rain
 puts it out. Burnt plants grow back in time. Snow settles on the ground, the leaves and the roofs, and
-icicles hang under snowy roof edges.
+icicles hang under snowy roof edges. Water runs downhill, spreads and fills a ditch beside the sea. In a world
+that turns damage on (the Dark Sea does), you have hearts: fire, hot blocks and long falls hurt, and death sends
+you to Limbo.
 
 ![Home's generated land round the yard: meadow, oak and birch](docs/screenshots/home.png)
 
@@ -58,8 +60,7 @@ you the world is drawn block by block, out to 128 m on the desktop and 64 m in t
 Beyond that a simpler copy of the land carries on into the distance, drawn as rings of coarser
 mesh (or, as an option that is off by default, ray-marched).
 
-**Blocks with photo textures, and blocks that work.** There are 160 base blocks (plus a hidden one
-for soaked dirt) in groups: natural, stone, wood, ores, sixteen colours of cloth, stucco and clay,
+**Blocks with photo textures, and blocks that work.** There are 160 base blocks (plus hidden ones: sodden dirt and the eight levels of flowing water) in groups: natural, stone, wood, ores, sixteen colours of cloth, stucco and clay,
 glass, and working blocks. Their looks come from 148 CC0 photo materials with their own normals,
 roughness and glow, in texture arrays sized to the device: 512 px on the desktop, 256 in the
 browser, 128 on mobile. Many blocks come as slabs, stairs, fences, walls, panes, carpets, doors
@@ -124,7 +125,7 @@ is a visual-test reference, refreshed with `tools/test/visual_test.py --update`.
 
 ## Where it stands
 
-The latest version is 0.4.2 ([release notes](docs/releases/0.4.2.md)); 0.4.1 ([release notes](docs/releases/0.4.1.md)) and 0.4.2 fix 0.4.0's first days on vox.fail; 0.4.0 ([release notes](docs/releases/0.4.0.md)) brought the photo-textured
+The latest version is 0.4.3 ([release notes](docs/releases/0.4.3.md)); 0.4.1 ([release notes](docs/releases/0.4.1.md)) and 0.4.2 ([release notes](docs/releases/0.4.2.md)) fix 0.4.0's first days on vox.fail; 0.4.0 ([release notes](docs/releases/0.4.0.md)) brought the photo-textured
 blocks with circuits, the planet Home and Limbo, the launcher, scripting, content packs and support bundles. Earlier:
 [0.3.0](docs/releases/0.3.0.md), [0.2.1](docs/releases/0.2.1.md) and [0.2.0](docs/releases/0.2.0.md); each lists what changes for
 players, server runners and developers. Tagging a version builds the desktop game for Windows and Linux and deploys vox.fail.
@@ -231,7 +232,7 @@ contributors and AI agents, and where the project's long-term notes are kept, is
   by doorways, the far view, kinds of land, props, the editor, controls, hosting.
 - [docs/decisions](docs/decisions/README.md): decisions that are hard to undo, and why they were
   made.
-- [docs/releases](docs/releases): release notes, latest [0.4.2](docs/releases/0.4.2.md), then [0.4.1](docs/releases/0.4.1.md), [0.4.0](docs/releases/0.4.0.md), [0.3.0](docs/releases/0.3.0.md), [0.2.1](docs/releases/0.2.1.md) and [0.2.0](docs/releases/0.2.0.md).
+- [docs/releases](docs/releases): release notes, latest [0.4.3](docs/releases/0.4.3.md), then [0.4.2](docs/releases/0.4.2.md), [0.4.1](docs/releases/0.4.1.md), [0.4.0](docs/releases/0.4.0.md), [0.3.0](docs/releases/0.3.0.md), [0.2.1](docs/releases/0.2.1.md) and [0.2.0](docs/releases/0.2.0.md).
 - [AGENTS.md](AGENTS.md): for contributors and AI agents: layout, commands, conventions.
 
 ## Sources

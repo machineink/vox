@@ -1,6 +1,6 @@
 # Char decay, regrowth and state in far tiles (0.4.3)
 
-Status: approved, building (0.4.3). Bead `vox-5b3.10`, 2026-12. It takes up two things
+Status: built (0.4.3). Bead `vox-5b3.10`, 2026-12. It takes up two things
 [block-state.md](block-state.md) cut from 0.2 ("char decay and regrowth, state in far tiles",
 section 6) and [the 0.2.0 notes](../releases/0.2.0.md) list as known gaps. It uses the reaction
 table of [block-catalogue.md](block-catalogue.md) section 9 and the far tiles of

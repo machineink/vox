@@ -1,6 +1,6 @@
 # Design: water, simulated and drawn
 
-Status: **approved, building (0.4.3)** (wire protocol 18, no new messages).
+Status: **built (0.4.3)** (wire protocol 18, no new messages; the optional flow demo, bead 18, was not built; bead 17 is tools/witness/procgen-sights-lake.witness).
 
 Related: [block-state.md](block-state.md) (the sim tick, awake sets),
 [block-catalogue.md](block-catalogue.md) (block ids as variants), [planet.md](planet.md) (sea,

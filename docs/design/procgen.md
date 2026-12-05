@@ -1,6 +1,6 @@
 # Design: procedural generation on the planet (0.4.3)
 
-Status: **approved, building (0.4.3)**. Nothing here is built. Wire protocol stays 18 and gets no new
+Status: **built (0.4.3)**. Wire protocol stays 18 and gets no new
 message (see "Wire and storage").
 
 Related: [planet.md](planet.md) (the generator this extends), [biomes.md](biomes.md),
