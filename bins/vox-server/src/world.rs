@@ -14537,11 +14537,16 @@ mod copy_paste_tests {
     use super::*;
 
     fn open(name: &str) -> WorldState {
+        open_with(name, &["grass", "stone"])
+    }
+
+    /// A world of its own with `palette` (block ids are the names' places, from 1).
+    fn open_with(name: &str, palette: &[&str]) -> WorldState {
         let dir = std::env::temp_dir().join(format!("vox-copy-unit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join(format!("{name}.db"));
         let _ = std::fs::remove_file(&p);
-        let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into(), "stone".into()]);
+        let mut c = Config::new(p.to_str().unwrap(), palette.iter().map(|n| n.to_string()).collect());
         c.name = "unit".into();
         WorldState::open(c).unwrap()
     }
@@ -14758,6 +14763,17 @@ mod copy_paste_tests {
         assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [64, 64, 64], solid: 131_072 })));
     }
 
+    /// Runs the queued builds to the end (a fill or paste bigger than one batch is queued).
+    fn finish(s: &mut WorldState) {
+        for _ in 0..10_000 {
+            if s.builds.is_empty() {
+                return;
+            }
+            s.build_step();
+        }
+        panic!("the queue did not empty");
+    }
+
     fn paste(s: &mut WorldState, conn: u64, id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool) {
         s.message(conn, ToServer::Paste { id, at, turn, mirror, air });
     }
@@ -14865,5 +14881,165 @@ mod copy_paste_tests {
         let got = drain(&mut rx);
         assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 12, left: 0, .. })), "{got:?}");
         assert_eq!(s.world.get([5, 2, 2]), 1);
+    }
+
+    /// Stairs: ids 3 to 6 are the north, east, south and west stairs (bottom half).
+    const STAIRS: [&str; 6] = ["stone", "planks", "planks_stairs_n_bottom", "planks_stairs_e_bottom", "planks_stairs_s_bottom", "planks_stairs_w_bottom"];
+
+    #[test]
+    fn paste_turns_and_mirrors_a_stair_as_the_cell_map_says() {
+        let mut s = open_with("paste-stair", &STAIRS);
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.world.edit([0, 1, 0], 3).unwrap();
+        copy(&mut s, 1, 5, [0, 1, 0], [0, 1, 0]);
+        drain(&mut rx);
+        // a north stair turned once is the east one
+        paste(&mut s, 1, 6, [4, 1, 0], 1, false, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 1, left: 0, .. })));
+        assert_eq!(s.world.get([4, 1, 0]), 4);
+        // an east stair mirrored is the west one
+        s.world.edit([0, 1, 0], 4).unwrap();
+        copy(&mut s, 1, 7, [0, 1, 0], [0, 1, 0]);
+        paste(&mut s, 1, 8, [8, 1, 0], 0, true, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 8, changed: 1, left: 0, .. })));
+        assert_eq!(s.world.get([8, 1, 0]), 6);
+    }
+
+    #[test]
+    fn paste_turn_without_the_turned_twin_keeps_the_id_and_goes_ahead() {
+        // the palette has the north stair and its base, but not the east stair the turn asks for, so
+        // the stair is a variant that cannot turn: it keeps id 3 and is counted as unturned
+        let mut s = open_with("paste-stair-missing", &["stone", "planks", "planks_stairs_n_bottom"]);
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.world.edit([0, 1, 0], 3).unwrap();
+        copy(&mut s, 1, 5, [0, 1, 0], [0, 1, 0]);
+        drain(&mut rx);
+        let (_, unturned) = s.turned_ids(&BTreeSet::from([3u16]), 1, false);
+        assert_eq!(unturned, 1, "the north stair's east twin is not in this palette");
+        paste(&mut s, 1, 6, [4, 1, 0], 1, false, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 1, left: 0, .. })));
+        assert_eq!(s.world.get([4, 1, 0]), 3);
+    }
+
+    #[test]
+    fn paste_an_editor_skips_a_foreign_plot_and_counts_it_as_left() {
+        let mut s = open("paste-foreign");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        // builder 9's plot holds x 0 to 3 and z 0 to 3: the paste's z 3 row lands in it
+        s.set_plots(vec![Plot { x0: 0, z0: 0, x1: 4, z1: 4, builders: vec![9] }]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        // the 4 solid cells at z 3 are left; the other 7 solid cells are written
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 7, left: 4, .. })), "{got:?}");
+        assert_eq!(s.world.get([0, 1, 3]), 0, "a foreign plot's cell is not written");
+        assert_eq!(s.world.get([0, 1, 4]), 1);
+    }
+
+    #[test]
+    fn paste_undo_puts_back_only_the_cells_still_as_pasted() {
+        let mut s = open("paste-undo");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        finish(&mut s);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 11, .. })));
+        // someone changes one pasted cell since: the undo leaves it
+        s.world.edit([0, 1, 3], 2).unwrap();
+        s.message(1, ToServer::Unbuild { id: 70, build: 6 });
+        finish(&mut s);
+        assert_eq!(s.world.get([0, 1, 3]), 2, "left as it was");
+        assert_eq!(s.world.get([1, 1, 5]), 0, "put back to air");
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 70, changed: 10, left: 1, .. })));
+    }
+
+    #[test]
+    fn paste_over_the_cell_bucket_is_too_fast() {
+        let mut s = open("paste-bucket");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [32.5, 3.0, 32.5]);
+        // a full-size copy takes the whole burst; a paste with air writes the whole box, so it is over
+        copy(&mut s, 1, 5, [0, 0, 0], [63, 63, 63]);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [64, 64, 64], .. })));
+        paste(&mut s, 1, 6, [0, 0, 0], 0, false, true);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::TooFast));
+    }
+
+    #[test]
+    fn a_copy_that_would_overdraw_the_cell_bucket_after_a_paste_is_too_fast() {
+        let mut s = open("paste-overdraw");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [32.5, 3.0, 32.5]);
+        // a half-size air copy and an air paste of it spend 131,072 cells of the burst
+        copy(&mut s, 1, 5, [0, 0, 0], [63, 31, 63]);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [0, 0, 0], 0, false, true);
+        finish(&mut s);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 0, .. })));
+        // a full box needs the other half and more: over the rate, though the bucket was full
+        copy(&mut s, 1, 7, [0, 0, 0], [63, 63, 63]);
+        assert!(refused(&drain(&mut rx), 7, EntityWhy::TooFast));
+    }
+
+    /// A world where account 7's rights are asked of a directory channel. The small box is copied as
+    /// `5` (the answer is kept), then the kept answer is cleared and a paste `6` is held at (0, 1, 3).
+    fn held_paste(name: &str) -> (WorldState, mpsc::Receiver<Message>) {
+        let mut s = open(name);
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        while asks.try_recv().is_ok() {}
+        s.editor_answer(1, 7, Some(true));
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        s.editor_cache.clear();
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        assert!(asks.try_recv().is_ok(), "the directory is asked");
+        assert!(!drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { .. } | ToClient::EntityRefused { .. })));
+        (s, rx)
+    }
+
+    #[test]
+    fn a_held_paste_is_judged_when_the_directory_answers() {
+        let (mut s, mut rx) = held_paste("paste-held");
+        // one held edit at a time: a copy sent meanwhile is refused, so the clipboard cannot change
+        // while the paste waits. Clipboard B is then put on the connection directly, so the answer
+        // shows the paste wrote clipboard A (held) and not the live one (B).
+        copy(&mut s, 1, 7, [5, 1, 0], [5, 1, 0]);
+        assert!(refused(&drain(&mut rx), 7, EntityWhy::Unavailable));
+        s.players.get_mut(&1).unwrap().clipboard = Some(Clipboard { size: [1, 1, 1], cells: vec![1] });
+        s.editor_answer(1, 7, Some(true));
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 11, left: 0, .. })));
+        assert_eq!(s.world.get([0, 1, 3]), 1);
+        assert_eq!(s.world.get([0, 1, 5]), 1, "clipboard A's far cell is written");
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([1, 1, 1]));
+    }
+
+    #[test]
+    fn a_held_paste_the_directory_does_not_answer_is_refused_and_keeps_the_clipboard() {
+        let (mut s, mut rx) = held_paste("paste-held-none");
+        s.editor_answer(1, 7, None);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::Unavailable));
+        assert_eq!(s.world.get([0, 1, 3]), 0, "a refused paste writes nothing");
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([2, 2, 3]));
+    }
+
+    #[test]
+    fn paste_after_the_connection_left_and_joined_again_is_changed() {
+        let mut s = open("paste-leave");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        s.leave(1);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::Changed));
     }
 }
