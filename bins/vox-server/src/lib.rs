@@ -394,6 +394,20 @@ enum Event {
     Border { from: String, border: vox_core::neighbour::Border },
     /// a neighbour's link came up (neighbours.rs)
     LinkUp { id: String },
+    /// a neighbour's link went down, if it was up (neighbours.rs)
+    // the four below are read by the world in later beads (`ghosts.rs`, `wants.rs`); until then the
+    // world drops them, so their fields are never read
+    #[allow(dead_code)]
+    LinkDown { id: String },
+    /// ghosts a neighbour sent over its link (neighbours.rs; the world reads them in `ghosts.rs`)
+    #[allow(dead_code)]
+    Ghosts { from: String, ghosts: vox_core::neighbour::Ghosts },
+    /// a voice packet a neighbour relayed from a player near the edge (neighbours.rs)
+    #[allow(dead_code)]
+    LinkVoice { from: String, voice: vox_core::neighbour::LinkVoice },
+    /// a neighbour's want for chunks (neighbours.rs; the world reads it in `wants.rs`)
+    #[allow(dead_code)]
+    Want { from: String, want: vox_core::neighbour::Want },
     Shutdown,
 }
 
@@ -749,6 +763,13 @@ impl Server {
     /// is for tests and the host.
     pub fn send_border(&self, to: &str, border: vox_core::neighbour::Border) -> bool {
         self.links.send_border(to, border)
+    }
+
+    /// Queue ghosts for neighbour `to`, sent over its link ahead of the borders. False when `to` is
+    /// not a neighbour now, or the message would be refused. For tests and the host; the world
+    /// queues its own in a later step.
+    pub fn send_ghosts(&self, to: &str, g: vox_core::neighbour::Ghosts) -> bool {
+        self.links.put_ghosts(to, g)
     }
 
     pub async fn status(&self) -> Option<Status> {

@@ -28,7 +28,7 @@ use std::{
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, watch};
-use vox_core::neighbour::{self, Answer, Border, BorderChunk, Hail, LINK_PROTOCOL, Side};
+use vox_core::neighbour::{self, Answer, Border, BorderChunk, Ghosts, Hail, LINK_PROTOCOL, LinkVoice, Side, Want};
 
 /// How often the dialler pings, and how long without hearing from the far end counts as down.
 const PING_EVERY: Duration = Duration::from_secs(5);
@@ -60,6 +60,16 @@ const CHUNK_OVERHEAD: usize = 32;
 const BORDER_IN_BYTES: usize = 16 << 20;
 /// The window [`BORDER_IN_BYTES`] is counted over.
 const BORDER_WINDOW: Duration = Duration::from_secs(10);
+/// The most border messages one step of a link sends. A border can be 4 MiB, so the lanes (ghosts,
+/// voice and wants) go first and the borders follow a few at a time rather than all at once.
+const BORDERS_PER_STEP: usize = 4;
+/// The most voice packets queued for one neighbour. A speaker sends one every 20 ms, so this is two
+/// seconds of one speaker; past it the oldest go.
+const VOICE_LANE_MOST: usize = 100;
+/// The most ghost, voice and want bytes one neighbour may send this world in one [`BORDER_WINDOW`].
+/// Set from the measurements (design `planet-edges.md`, *Measured*: ten times one neighbour's worst
+/// case per window). Past it these messages are dropped; the link stays up.
+const LOSSY_IN_BYTES: usize = 128 << 20;
 
 /// The bytes a border takes, as the outbox counts them.
 fn border_size(b: &Border) -> usize {
@@ -79,11 +89,16 @@ struct Budget {
 /// the first refusal in this window, so the caller logs once per window, not per border. A window
 /// that has run its full length starts afresh with nothing counted.
 fn admit(b: &mut Budget, now: Instant, bytes: usize) -> Result<(), bool> {
+    admit_within(b, now, bytes, BORDER_IN_BYTES)
+}
+
+/// [`admit`] with its own most bytes per window (the lossy messages have a bigger one).
+fn admit_within(b: &mut Budget, now: Instant, bytes: usize, most: usize) -> Result<(), bool> {
     let fresh = b.start.is_none_or(|s| now.duration_since(s) >= BORDER_WINDOW);
     if fresh {
         *b = Budget { start: Some(now), bytes: 0, refused: 0 };
     }
-    if b.bytes.saturating_add(bytes) > BORDER_IN_BYTES {
+    if b.bytes.saturating_add(bytes) > most {
         b.refused += 1;
         return Err(b.refused == 1);
     }
@@ -121,6 +136,93 @@ pub(crate) fn split_border(from: [i32; 2], chunks: Vec<BorderChunk>) -> Vec<Bord
 struct Queue {
     items: VecDeque<(Border, usize)>,
     bytes: usize,
+}
+
+/// What one neighbour's lanes hold. They go out ahead of the borders (see [`Links::drain`]): the
+/// ghosts are one message, merged as newer ones come in; the voice packets are a ring; the want is
+/// the latest one.
+#[derive(Default)]
+struct Lanes {
+    ghosts: Option<Ghosts>,
+    voice: VecDeque<LinkVoice>,
+    /// when the voice lane last logged a drop (one line a window)
+    voice_dropped: Option<Instant>,
+    want: Option<Want>,
+}
+
+/// One message a link sends, as [`Links::drain`] hands them out. A dialler sends it as a [`Hail`],
+/// a listener as an [`Answer`].
+enum Out {
+    Border(Border),
+    Ghosts(Ghosts),
+    Voice(LinkVoice),
+    Want(Want),
+}
+
+impl Out {
+    fn hail(self) -> Hail {
+        match self {
+            Out::Border(b) => Hail::Border(b),
+            Out::Ghosts(g) => Hail::Ghosts(g),
+            Out::Voice(v) => Hail::Voice(v),
+            Out::Want(w) => Hail::Want(w),
+        }
+    }
+
+    fn answer(self) -> Answer {
+        match self {
+            Out::Border(b) => Answer::Border(b),
+            Out::Ghosts(g) => Answer::Ghosts(g),
+            Out::Voice(v) => Answer::Voice(v),
+            Out::Want(w) => Answer::Want(w),
+        }
+    }
+}
+
+/// Whether the far end would take `m`: a round trip through the decoder it uses. The far end ends
+/// the link on a message it refuses, so a message that would fail is never queued.
+fn would_pass(m: &Answer) -> bool {
+    neighbour::decode_answer(&neighbour::encode(m)).is_ok()
+}
+
+/// A newer ghost message merged into a waiting one (see [`Links::put_ghosts`]): the newer poses
+/// replace the waiting ones by id; a gone id takes its pose out; a newer pose brings its id back
+/// from gone. Then the caps: the poses at the front go while there are too many or the message is
+/// too big for the far end. A replaced pose keeps its place, so the front is the oldest by first
+/// arrival, not strictly by last update; that is harmless at these caps. None when even the gone
+/// ids alone would be refused.
+fn merge_ghosts(mut old: Ghosts, new: Ghosts) -> Option<Ghosts> {
+    old.from = new.from;
+    for id in new.gone {
+        old.players.retain(|p| p.id != id);
+        if !old.gone.contains(&id) {
+            old.gone.push(id);
+        }
+    }
+    for p in new.players {
+        old.gone.retain(|&id| id != p.id);
+        match old.players.iter_mut().find(|q| q.id == p.id) {
+            Some(q) => {
+                // `intro` is sent once (the exporter does not repeat it), so a newer pose without
+                // one keeps the waiting pose's intro, or the ghost would show anonymous for good
+                let intro = p.intro.clone().or(q.intro.take());
+                *q = neighbour::GhostPose { intro, ..p };
+            }
+            None => old.players.push(p),
+        }
+    }
+    while old.gone.len() > neighbour::MAX_GHOST_GONE {
+        old.gone.remove(0);
+    }
+    loop {
+        if old.players.len() <= neighbour::MAX_GHOSTS && would_pass(&Answer::Ghosts(old.clone())) {
+            return Some(old);
+        }
+        if old.players.is_empty() {
+            return None;
+        }
+        old.players.remove(0);
+    }
 }
 
 /// A world this one meets: its id when known (an atlas tile), or a status page that names it
@@ -184,6 +286,8 @@ pub struct Neighbour {
     pub linked: bool,
     /// borders received from it over its link since this world started
     pub borders_in: u64,
+    /// ghosts, voice packets and wants received from it and let through (see [`LOSSY_IN_BYTES`])
+    pub lossy_in: u64,
 }
 
 #[derive(Debug, Default)]
@@ -193,6 +297,7 @@ struct Entry {
     /// which link set `linked` (a listener that ends late mustn't mark a newer link down)
     link: u64,
     borders_in: u64,
+    lossy_in: u64,
 }
 
 /// This world's neighbours and which are linked, shared by the link task, the `/link` handler
@@ -206,17 +311,21 @@ pub(crate) struct Links {
     outbox: Mutex<HashMap<String, Queue>>,
     /// the borders each neighbour has sent in the current window (see [`admit`])
     budgets: Mutex<HashMap<String, Budget>>,
+    /// the ghosts, voice and wants each neighbour has sent in the current window (see [`LOSSY_IN_BYTES`])
+    lossy: Mutex<HashMap<String, Budget>>,
+    /// the lanes each neighbour is owed (see [`Lanes`])
+    lanes: Mutex<HashMap<String, Lanes>>,
     next: AtomicU64,
 }
 
 impl Links {
     pub fn new(world: String, secret: Option<String>) -> Links {
-        Links { world, secret, table: Mutex::new(BTreeMap::new()), outbox: Mutex::default(), budgets: Mutex::default(), next: AtomicU64::new(1) }
+        Links { world, secret, table: Mutex::new(BTreeMap::new()), outbox: Mutex::default(), budgets: Mutex::default(), lossy: Mutex::default(), lanes: Mutex::default(), next: AtomicU64::new(1) }
     }
 
     pub fn list(&self) -> Vec<Neighbour> {
         let t = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        t.iter().map(|(w, e)| Neighbour { world: w.clone(), dials: e.dials, linked: e.linked, borders_in: e.borders_in }).collect()
+        t.iter().map(|(w, e)| Neighbour { world: w.clone(), dials: e.dials, linked: e.linked, borders_in: e.borders_in, lossy_in: e.lossy_in }).collect()
     }
 
     /// Queue `b` for neighbour `to`, sent over its link as soon as it is up. False when `to` is
@@ -250,6 +359,124 @@ impl Links {
         Some(b)
     }
 
+    fn is_neighbour(&self, to: &str) -> bool {
+        self.table.lock().unwrap_or_else(|e| e.into_inner()).contains_key(to)
+    }
+
+    /// Queue ghosts for `to`, sent ahead of its borders. A newer message merges into the one waiting
+    /// (see [`merge_ghosts`]). False when `to` is not a neighbour, or the message would be refused.
+    pub fn put_ghosts(&self, to: &str, g: Ghosts) -> bool {
+        if !self.is_neighbour(to) || !would_pass(&Answer::Ghosts(g.clone())) {
+            return false;
+        }
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        let l = lanes.entry(to.to_string()).or_default();
+        let merged = match &l.ghosts {
+            None => Some(g),
+            Some(old) => merge_ghosts(old.clone(), g),
+        };
+        match merged {
+            Some(m) => {
+                l.ghosts = Some(m);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Queue a voice packet for `to`, sent ahead of its borders. When the lane is full the oldest
+    /// packet goes. False when `to` is not a neighbour, or the packet would be refused.
+    // nothing queues voice until the world relays it (a later bead); until then only the tests call this
+    #[allow(dead_code)]
+    pub fn put_voice(&self, to: &str, v: LinkVoice) -> bool {
+        if !self.is_neighbour(to) || !would_pass(&Answer::Voice(v.clone())) {
+            return false;
+        }
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        let l = lanes.entry(to.to_string()).or_default();
+        if l.voice.len() >= VOICE_LANE_MOST {
+            l.voice.pop_front();
+            // one line a window, as the borders' budget logs
+            if l.voice_dropped.is_none_or(|t| t.elapsed() >= BORDER_WINDOW) {
+                l.voice_dropped = Some(Instant::now());
+                eprintln!("{}: the voice lane to {to} is full; dropped its oldest packet", self.world);
+            }
+        }
+        l.voice.push_back(v);
+        true
+    }
+
+    /// Queue a want for `to`; the latest one replaces the one waiting. False when `to` is not a
+    /// neighbour, or the want would be refused.
+    // nothing queues wants until the world asks for chunks (a later bead); until then only the tests call this
+    #[allow(dead_code)]
+    pub fn put_want(&self, to: &str, w: Want) -> bool {
+        if !self.is_neighbour(to) || !would_pass(&Answer::Want(w.clone())) {
+            return false;
+        }
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        lanes.entry(to.to_string()).or_default().want = Some(w);
+        true
+    }
+
+    /// The ghosts waiting for `to`, if any; they are taken.
+    fn take_ghosts(&self, to: &str) -> Option<Ghosts> {
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        lanes.get_mut(to)?.ghosts.take()
+    }
+
+    /// The voice packets waiting for `to`, oldest first; they are taken.
+    fn take_voice(&self, to: &str) -> Vec<LinkVoice> {
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        lanes.get_mut(to).map(|l| l.voice.drain(..).collect()).unwrap_or_default()
+    }
+
+    /// The want waiting for `to`, if any; it is taken.
+    fn take_want(&self, to: &str) -> Option<Want> {
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        lanes.get_mut(to)?.want.take()
+    }
+
+    /// What goes out to `to` now: the ghosts, the voice packets and the want first (a pose must not
+    /// wait behind a border), then at most [`BORDERS_PER_STEP`] borders. Both loops of a link send
+    /// this, so the order is in one place.
+    fn drain(&self, to: &str) -> Vec<Out> {
+        let mut out = Vec::new();
+        out.extend(self.take_ghosts(to).map(Out::Ghosts));
+        out.extend(self.take_voice(to).into_iter().map(Out::Voice));
+        out.extend(self.take_want(to).map(Out::Want));
+        for _ in 0..BORDERS_PER_STEP {
+            match self.next_border(to) {
+                Some(b) => out.push(Out::Border(b)),
+                None => break,
+            }
+        }
+        out
+    }
+
+    /// Counts a ghost, voice or want message of `bytes` from `from` against its lossy budget. False
+    /// past it: the message is dropped, the link is not.
+    fn admit_lossy(&self, from: &str, bytes: usize) -> bool {
+        let mut budgets = self.lossy.lock().unwrap_or_else(|e| e.into_inner());
+        match admit_within(budgets.entry(from.to_string()).or_default(), Instant::now(), bytes, LOSSY_IN_BYTES) {
+            Ok(()) => true,
+            Err(first) => {
+                if first {
+                    eprintln!("{}: {from} sent more than {} MiB of ghosts, voice and wants in {}s; the rest are dropped until the window passes", self.world, LOSSY_IN_BYTES >> 20, BORDER_WINDOW.as_secs());
+                }
+                false
+            }
+        }
+    }
+
+    /// A ghost, voice or want came in from `from` over its link and passed its budget.
+    fn heard_lossy(&self, from: &str) {
+        let mut t = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = t.get_mut(from) {
+            e.lossy_in += 1;
+        }
+    }
+
     /// May a border `b` from neighbour `from` reach the world now? Refused ones are dropped, which
     /// the world only learns of as missing chunks. They come back when the neighbour next sends its
     /// margin: on a link-up (each side sends its margins when a link comes up), or when it edits
@@ -275,6 +502,14 @@ impl Links {
         }
     }
 
+    /// Drops what waits for `id` on its lanes (ghosts, voice, want). Called when its link comes up or
+    /// goes down: a pose queued while the link was down must not go out on the next link, where it
+    /// could bring back a ghost the exporter has since forgotten.
+    fn clear_lanes(&self, id: &str) {
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        lanes.remove(id);
+    }
+
     /// The neighbours now: new ones are added (not linked), gone ones forgotten.
     fn set(&self, ids: impl Iterator<Item = String>) {
         let mut t = self.table.lock().unwrap_or_else(|e| e.into_inner());
@@ -290,6 +525,10 @@ impl Links {
         o.retain(|id, _| t.contains_key(id));
         let mut b = self.budgets.lock().unwrap_or_else(|e| e.into_inner());
         b.retain(|id, _| t.contains_key(id));
+        let mut lossy = self.lossy.lock().unwrap_or_else(|e| e.into_inner());
+        lossy.retain(|id, _| t.contains_key(id));
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        lanes.retain(|id, _| t.contains_key(id));
     }
 
     /// May `from` dial us? Only a neighbour whose id sorts before ours: one link per pair.
@@ -306,17 +545,28 @@ impl Links {
         let e = t.get_mut(id)?;
         e.linked = true;
         e.link = n;
+        drop(t);
+        self.clear_lanes(id);
         Some(n)
     }
 
-    /// Link `n` to `id` is down (a newer link, if there is one, stays up).
-    fn down(&self, id: &str, n: u64) {
-        let mut t = self.table.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(e) = t.get_mut(id)
-            && e.link == n
-        {
-            e.linked = false;
+    /// Link `n` to `id` is down (a newer link, if there is one, stays up). True when that ended the
+    /// neighbour's link, so the world is told (`LinkDown`).
+    fn down(&self, id: &str, n: u64) -> bool {
+        let ended = {
+            let mut t = self.table.lock().unwrap_or_else(|e| e.into_inner());
+            match t.get_mut(id) {
+                Some(e) if e.link == n && e.linked => {
+                    e.linked = false;
+                    true
+                }
+                _ => false,
+            }
+        };
+        if ended {
+            self.clear_lanes(id);
         }
+        ended
     }
 }
 
@@ -442,8 +692,8 @@ pub(crate) async fn listen(links: Arc<Links>, world: mpsc::Sender<crate::Event>,
         }
         // what the world queued for this neighbour goes out first
         let mut gone = false;
-        while let Some(b) = links.next_border(&from) {
-            if sink.send(binary(&Answer::Border(b))).await.is_err() {
+        for o in links.drain(&from) {
+            if sink.send(binary(&o.answer())).await.is_err() {
                 gone = true;
                 break;
             }
@@ -467,6 +717,27 @@ pub(crate) async fn listen(links: Arc<Links>, world: mpsc::Sender<crate::Event>,
                         tell(&me, &world, crate::Event::Border { from: from.clone(), border });
                     }
                 }
+                Ok(Hail::Ghosts(ghosts)) => {
+                    heard = Instant::now();
+                    if links.admit_lossy(&from, b.len()) {
+                        links.heard_lossy(&from);
+                        tell(&me, &world, crate::Event::Ghosts { from: from.clone(), ghosts });
+                    }
+                }
+                Ok(Hail::Voice(voice)) => {
+                    heard = Instant::now();
+                    if links.admit_lossy(&from, b.len()) {
+                        links.heard_lossy(&from);
+                        tell(&me, &world, crate::Event::LinkVoice { from: from.clone(), voice });
+                    }
+                }
+                Ok(Hail::Want(want)) => {
+                    heard = Instant::now();
+                    if links.admit_lossy(&from, b.len()) {
+                        links.heard_lossy(&from);
+                        tell(&me, &world, crate::Event::Want { from: from.clone(), want });
+                    }
+                }
                 // nothing else is spoken once linked
                 _ => break,
             },
@@ -474,7 +745,9 @@ pub(crate) async fn listen(links: Arc<Links>, world: mpsc::Sender<crate::Event>,
             Ok(Some(Ok(_))) => {}
         }
     }
-    links.down(&from, n);
+    if links.down(&from, n) {
+        tell(&me, &world, crate::Event::LinkDown { id: from.clone() });
+    }
     eprintln!("{me}: link with {from} down");
     let _ = sink.close().await;
 }
@@ -530,7 +803,7 @@ impl Dialler {
                     self.phase = Phase::Hailed(n);
                     self.heard = Instant::now();
                 }
-                vox_link::Event::Status(_) => self.lost(links, id),
+                vox_link::Event::Status(_) => self.lost(links, world, id),
                 vox_link::Event::Data(b, _) => {
                     // before the link is up an answer is short; checked before it is decoded
                     if !matches!(self.phase, Phase::Linked(_)) && b.len() > neighbour::MAX_LINK_MESSAGE {
@@ -564,6 +837,24 @@ impl Dialler {
                                 tell(me, world, crate::Event::Border { from: id.to_string(), border });
                             }
                         }
+                        (Answer::Ghosts(ghosts), Phase::Linked(_)) => {
+                            if links.admit_lossy(id, b.len()) {
+                                links.heard_lossy(id);
+                                tell(me, world, crate::Event::Ghosts { from: id.to_string(), ghosts });
+                            }
+                        }
+                        (Answer::Voice(voice), Phase::Linked(_)) => {
+                            if links.admit_lossy(id, b.len()) {
+                                links.heard_lossy(id);
+                                tell(me, world, crate::Event::LinkVoice { from: id.to_string(), voice });
+                            }
+                        }
+                        (Answer::Want(want), Phase::Linked(_)) => {
+                            if links.admit_lossy(id, b.len()) {
+                                links.heard_lossy(id);
+                                tell(me, world, crate::Event::Want { from: id.to_string(), want });
+                            }
+                        }
                         (Answer::Bye { why }, _) => return Some(why),
                         (a, _) => return Some(format!("{a:?} out of turn")),
                     }
@@ -575,8 +866,8 @@ impl Dialler {
             return Some("silent".into());
         }
         if matches!(self.phase, Phase::Linked(_)) {
-            while let Some(b) = links.next_border(id) {
-                self.link.send(neighbour::encode(&Hail::Border(b)));
+            for o in links.drain(id) {
+                self.link.send(neighbour::encode(&o.hail()));
             }
         }
         if matches!(self.phase, Phase::Linked(_)) && self.pinged.elapsed() >= PING_EVERY {
@@ -588,9 +879,11 @@ impl Dialler {
     }
 
     /// The connection went: if it was linked, it's down (vox-link dials again by itself).
-    fn lost(&mut self, links: &Links, id: &str) {
+    fn lost(&mut self, links: &Links, world: &mpsc::Sender<crate::Event>, id: &str) {
         if let Phase::Linked(n) = self.phase {
-            links.down(id, n);
+            if links.down(id, n) {
+                tell(&links.world, world, crate::Event::LinkDown { id: id.to_string() });
+            }
             eprintln!("{}: link with {id} down", links.world);
         }
         self.phase = Phase::Away;
@@ -672,7 +965,7 @@ pub(crate) async fn keep_links(links: Arc<Links>, plan: watch::Receiver<Vec<Targ
         let mut dropped = Vec::new();
         for (id, d) in dialling.iter_mut() {
             if let Some(why) = d.step(&links, &world, id, &secret, clock) {
-                d.lost(&links, id);
+                d.lost(&links, &world, id);
                 eprintln!("{}: link to {id} refused: {why}", links.world);
                 dropped.push(id.clone());
             }
@@ -684,7 +977,7 @@ pub(crate) async fn keep_links(links: Arc<Links>, plan: watch::Receiver<Vec<Targ
     }
     // dropping the diallers stops their threads
     for (id, mut d) in dialling {
-        d.lost(&links, &id);
+        d.lost(&links, &world, &id);
     }
 }
 
@@ -725,6 +1018,93 @@ mod tests {
         assert!(l.list()[0].linked, "the newer link stays up");
         l.down("atlas-earth-0-0", m);
         assert!(!l.list()[0].linked);
+    }
+
+    /// A ghost pose of connection `id` at `x`, with a small blob and no intro.
+    fn pose(id: u32, x: f32) -> vox_core::neighbour::GhostPose {
+        vox_core::neighbour::GhostPose { id, account: None, at: [x, 0.0, 0.0], blob: vec![1; 8], intro: None }
+    }
+
+    /// A voice packet of connection `id`: a valid packet of silence.
+    fn voice(id: u32) -> LinkVoice {
+        let packet = vox_core::wire::VoicePacket {
+            channel: vox_core::wire::VOICE_NEARBY,
+            seq: id,
+            samples: vox_core::wire::VOICE_SAMPLES,
+            pred: 0,
+            index: 0,
+            data: vec![0; vox_core::wire::VOICE_BYTES],
+        };
+        LinkVoice { from: [0, 1], id, at: [0.0, 0.0, 0.0], packet }
+    }
+
+    #[test]
+    fn lanes_are_latest_wins() {
+        let to = "atlas-earth-0-0";
+        let l = Links::new("atlas-earth-1-0".into(), Some("s".into()));
+        l.set([to.to_string()].into_iter());
+        assert!(!l.put_ghosts("yard", Ghosts { from: [0, 1], players: vec![pose(5, 1.0)], gone: vec![] }), "not a neighbour");
+        // a newer message replaces pose 5 and takes pose 6 out of the waiting message
+        assert!(l.put_ghosts(to, Ghosts { from: [0, 1], players: vec![pose(5, 1.0), pose(6, 1.0)], gone: vec![] }));
+        assert!(l.put_ghosts(to, Ghosts { from: [0, 1], players: vec![pose(5, 2.0)], gone: vec![6] }));
+        let g = l.take_ghosts(to).unwrap();
+        assert_eq!(g.players.len(), 1);
+        assert_eq!(g.players[0].at[0], 2.0, "the newer pose replaces the older one");
+        assert_eq!(g.gone, vec![6]);
+        assert!(l.take_ghosts(to).is_none(), "the lane holds one message, taken once");
+        // an intro is sent once: a newer pose without one keeps the waiting pose's intro
+        let intro = vox_core::neighbour::Intro { name: "Sam".into(), avatar: vec![2; 4] };
+        let mut named = pose(7, 1.0);
+        named.intro = Some(intro.clone());
+        assert!(l.put_ghosts(to, Ghosts { from: [0, 1], players: vec![named], gone: vec![] }));
+        assert!(l.put_ghosts(to, Ghosts { from: [0, 1], players: vec![pose(7, 3.0)], gone: vec![] }));
+        let g = l.take_ghosts(to).unwrap();
+        assert_eq!(g.players.len(), 1);
+        assert_eq!(g.players[0].at[0], 3.0, "the newer pose's place");
+        assert_eq!(g.players[0].intro, Some(intro), "the intro it replaces is kept");
+        // the voice lane is a ring: when it is full the oldest packet goes
+        for id in 0..=VOICE_LANE_MOST as u32 {
+            assert!(l.put_voice(to, voice(id)));
+        }
+        let v = l.take_voice(to);
+        assert_eq!(v.len(), VOICE_LANE_MOST);
+        assert_eq!(v[0].id, 1, "packet 0 was the oldest and went");
+        // the want is the latest one
+        assert!(l.put_want(to, Want { from: [0, 1], rect: Some([[0, 0], [1, 1]]) }));
+        assert!(l.put_want(to, Want { from: [0, 1], rect: Some([[2, 2], [3, 3]]) }));
+        assert_eq!(l.take_want(to).unwrap().rect, Some([[2, 2], [3, 3]]));
+        assert!(l.take_want(to).is_none());
+    }
+
+    #[test]
+    fn lanes_are_cleared_when_the_link_changes() {
+        let to = "atlas-earth-0-0";
+        let l = Links::new("atlas-earth-1-0".into(), Some("s".into()));
+        l.set([to.to_string()].into_iter());
+        assert!(l.put_ghosts(to, Ghosts { from: [0, 1], players: vec![pose(5, 1.0)], gone: vec![] }));
+        assert!(l.put_want(to, Want { from: [0, 1], rect: None }));
+        let n = l.up(to).unwrap();
+        assert!(l.take_ghosts(to).is_none(), "what waited while the link was down is dropped at link-up");
+        assert!(l.take_want(to).is_none());
+        assert!(l.put_ghosts(to, Ghosts { from: [0, 1], players: vec![pose(5, 1.0)], gone: vec![] }));
+        assert!(l.down(to, n));
+        assert!(l.take_ghosts(to).is_none(), "and at link-down");
+    }
+
+    #[test]
+    fn poses_do_not_wait_behind_borders() {
+        let to = "atlas-earth-0-0";
+        let l = Links::new("atlas-earth-1-0".into(), Some("s".into()));
+        l.set([to.to_string()].into_iter());
+        for _ in 0..OUTBOX_MOST {
+            assert!(l.send_border(to, border_of(100)));
+        }
+        assert!(l.put_ghosts(to, Ghosts { from: [0, 1], players: vec![pose(5, 1.0)], gone: vec![] }));
+        let first = l.drain(to);
+        assert!(matches!(first.first(), Some(Out::Ghosts(_))), "the ghost lane goes first");
+        assert_eq!(first.len(), 1 + BORDERS_PER_STEP, "then at most four borders");
+        assert!(first[1..].iter().all(|o| matches!(o, Out::Border(_))));
+        assert_eq!(l.drain(to).len(), BORDERS_PER_STEP, "the next step sends the next four");
     }
 
     #[test]

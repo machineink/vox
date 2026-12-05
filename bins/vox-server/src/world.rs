@@ -1405,6 +1405,9 @@ impl WorldState {
                 }
                 Event::Border { from, border } => self.border_in(from, border),
                 Event::LinkUp { id } => self.link_up(id),
+                // the world reads ghosts, voice and wants in `ghosts.rs` and `wants.rs` (later beads);
+                // until then they are dropped here, and a link going down needs nothing yet
+                Event::Ghosts { .. } | Event::LinkVoice { .. } | Event::Want { .. } | Event::LinkDown { .. } => {}
                 Event::Shutdown => break,
             }
         }
