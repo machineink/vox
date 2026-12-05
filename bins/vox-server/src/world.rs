@@ -2014,7 +2014,6 @@ impl WorldState {
 
     /// Gives `n` half-hearts back to a player, up to full. Nothing when damage is off here or they
     /// have no health. Sends nothing (see `hurt`).
-    #[allow(dead_code)] // the first callers come with the scripts (health.md H11)
     fn heal(&mut self, conn: u64, n: u8) {
         if !self.damage_here() {
             return;
@@ -7306,6 +7305,41 @@ mod net_tests {
         assert!(received(&mut rx).contains(&ToClient::Health { hp: 8, max: 20 }), "a 10 m drop onto stone costs 6");
     }
 
+    /// The actions a script's call hands the world after the judge, applied as `script_apply` applies
+    /// them (the trigger's id only names the block edits' author, so any id will do here).
+    fn apply_script(s: &mut WorldState, actions: &[vox_core::trigger::Action]) {
+        s.script_apply(EntityId(0), "health-test", 0, &vox_core::trigger::Authority::World, actions, &[]);
+    }
+
+    #[test]
+    fn health_a_script_hurts_and_heals_a_player() {
+        use vox_core::trigger::Action;
+        let mut s = open_damage("health-script");
+        let (conn, mut rx) = join(&mut s, AT);
+        let id = s.players[&conn].id;
+        received(&mut rx);
+        apply_script(&mut s, &[Action::Damage { player: id, half_hearts: 5 }]);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 15, max: 20 }), "a script's damage 5 leaves 15");
+        apply_script(&mut s, &[Action::Heal { player: id, half_hearts: 2 }]);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 17, max: 20 }), "a script's heal 2 gives 2 back");
+        // a player who has left since the judge is skipped, not an error
+        apply_script(&mut s, &[Action::Damage { player: id + 100, half_hearts: 5 }]);
+    }
+
+    #[test]
+    fn health_a_script_does_nothing_with_damage_off() {
+        use vox_core::trigger::Action;
+        let mut s = open_with_settings("health-script-off", r#"{"damage": false}"#);
+        let (conn, mut rx) = join(&mut s, AT);
+        let id = s.players[&conn].id;
+        received(&mut rx);
+        apply_script(&mut s, &[Action::Damage { player: id, half_hearts: 5 }, Action::Heal { player: id, half_hearts: 1 }]);
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a script sends no health in a world with damage off");
+    }
+
     #[test]
     fn respawn_too_soon_is_ignored() {
         let mut s = open_with_settings("respawn-soon", r#"{"limbo": true, "respawn": {"url": ":7784", "arrive": [1, 2, 3], "yaw": 90, "wait_s": 5, "auto_s": 60}}"#);
@@ -12182,9 +12216,18 @@ impl WorldState {
                     }
                 }
                 Action::ObjectiveReset => self.reached = false,
-                // H11 applies these (`hurt` and `heal`, which do nothing with damage off); until then
-                // the judge admits them and nothing changes
-                Action::Damage { .. } | Action::Heal { .. } => {}
+                // `hurt` and `heal` do nothing in a world with damage off, or for a witness (health.md e).
+                // A player who left since the judge is skipped.
+                Action::Damage { player, half_hearts } => {
+                    if let Some(conn) = self.players.iter().find(|(_, q)| q.id == *player).map(|(c, _)| *c) {
+                        self.hurt(conn, *half_hearts);
+                    }
+                }
+                Action::Heal { player, half_hearts } => {
+                    if let Some(conn) = self.players.iter().find(|(_, q)| q.id == *player).map(|(c, _)| *c) {
+                        self.heal(conn, *half_hearts);
+                    }
+                }
             }
         }
     }
