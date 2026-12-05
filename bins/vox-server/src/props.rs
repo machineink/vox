@@ -108,6 +108,20 @@ pub struct PropLibrary {
     /// Every prop placed in the world (colliding or not, orphans too), by the column its pivot
     /// stands in: a plot's prop cap counts these, not every entity in the world.
     columns: HashMap<[i32; 2], HashSet<EntityId>>,
+    /// The colliding cells props took or left since the agents last asked (`take_moved`), for
+    /// their nav layers; past [`MAX_MOVED`] cells only "everything" is kept.
+    moved: Moved,
+}
+
+/// The most changed prop cells kept for the agents between two ticks; more means everything.
+const MAX_MOVED: usize = 4096;
+
+/// What changed of the colliding props' cells since the last `take_moved`.
+#[derive(Debug, Default, PartialEq)]
+pub struct Moved {
+    pub cells: Vec<[i32; 3]>,
+    /// too many to list, or the whole index was rebuilt: treat every prop cell as changed
+    pub all: bool,
 }
 
 /// The colliding props placed in a world, by the chunks their cells fall in. A footprint check
@@ -210,6 +224,7 @@ impl PropLibrary {
     /// Rebuilds the index from the entities a world holds (at open, once they are loaded).
     pub fn index_all<'a>(&mut self, placed: impl Iterator<Item = (EntityId, &'a Component)>) {
         self.index = PropIndex::default();
+        self.moved = Moved { cells: Vec::new(), all: true };
         self.columns.clear();
         for (id, c) in placed {
             if let Component::Prop(p) = c {
@@ -223,9 +238,34 @@ impl PropLibrary {
     pub fn index_change(&mut self, id: EntityId, old: Option<&Component>, new: Option<&Component>) {
         if let Some(Component::Prop(p)) = old {
             self.index_remove(id, p);
+            self.note_moved(p);
         }
         if let Some(Component::Prop(p)) = new {
             self.index_add(id, p);
+            self.note_moved(p);
+        }
+    }
+
+    /// The cells a placed prop stops a body in: its cells when it collides and its hash is
+    /// accepted, none otherwise (a rug, an orphan). The same cells the index holds.
+    pub fn colliding_cells(&self, prop: &Prop) -> Vec<[i32; 3]> {
+        self.defs.get(&prop.prop).filter(|f| f.collides).map(|fp| fp.covers(prop)).unwrap_or_default()
+    }
+
+    /// What changed of the colliding props' cells since the last call, and starts again.
+    pub fn take_moved(&mut self) -> Moved {
+        std::mem::take(&mut self.moved)
+    }
+
+    fn note_moved(&mut self, prop: &Prop) {
+        if self.moved.all {
+            return;
+        }
+        let cells = self.colliding_cells(prop);
+        if self.moved.cells.len() + cells.len() > MAX_MOVED {
+            self.moved = Moved { cells: Vec::new(), all: true };
+        } else {
+            self.moved.cells.extend(cells);
         }
     }
 
@@ -625,6 +665,34 @@ mod tests {
                 assert_eq!(free_near(&lib, &placed, &p, None), free_scan(&lib, &placed, &p, None));
             }
         }
+    }
+
+    #[test]
+    fn moved_lists_the_colliding_cells_props_took_and_left() {
+        let mut lib = library();
+        let crate_ = at(CRATE, 3, 3);
+        let moved_to = at(CRATE, 8, 3);
+        let rug = Component::Prop(at(RUG, 5, 5));
+        lib.index_change(EntityId(1), None, Some(&Component::Prop(crate_.clone())));
+        lib.index_change(EntityId(2), None, Some(&rug));
+        let m = lib.take_moved();
+        assert!(!m.all);
+        assert_eq!(m.cells, lib.colliding_cells(&crate_), "the crate's cells, none of the rug's");
+        assert!(!m.cells.is_empty());
+        // a move lists where it was and where it is; taking empties the list
+        lib.index_change(EntityId(1), Some(&Component::Prop(crate_.clone())), Some(&Component::Prop(moved_to.clone())));
+        let m = lib.take_moved();
+        let mut want = lib.colliding_cells(&crate_);
+        want.extend(lib.colliding_cells(&moved_to));
+        assert_eq!(m.cells, want);
+        assert_eq!(lib.take_moved(), Moved::default());
+        // a rebuild of the index, or too many cells, is everything
+        lib.index_all(std::iter::empty());
+        assert!(lib.take_moved().all);
+        for i in 0..5000 {
+            lib.index_change(EntityId(i), None, Some(&Component::Prop(at(CRATE, i as i32 * 2, 0))));
+        }
+        assert!(lib.take_moved().all);
     }
 
     #[test]

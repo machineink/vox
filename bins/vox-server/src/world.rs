@@ -943,6 +943,9 @@ impl WorldState {
         rules.take_wet_thresholds(&reaction_table);
         let mut reactions = reactions::Reactions::default();
         let presses = works::Presses::from_palette(&cfg.palette);
+        // the agents' cost tables read the same names and rules the sim does
+        let agent_files = cfg.seed_world.as_ref().map(|l| l.agents.clone()).unwrap_or_default();
+        let agents = crate::agents::tick::AgentWorld::new(agent_files, names, rules_json, &cfg.palette, &cfg.name);
         let sim_seed = name_seed(&cfg.name);
         // a fire that was burning when the world closed goes on: its states are woken here (the
         // end ticks are compared with the saved sim tick, so they still read right). A woken fire
@@ -998,6 +1001,7 @@ impl WorldState {
             .and_then(|t| t.planet.as_deref())
             .map_or(0, |p| far::identity(p, cfg.bounds, &cfg.places, &cfg.palette, &cfg.far_classes));
         let mut s = WorldState {
+            agents,
             cfg,
             db,
             world,
@@ -1199,6 +1203,7 @@ impl WorldState {
                     self.build_step();
                     self.sim_step();
                     self.script_step();
+                    self.agent_step();
                     self.owner_step(Instant::now());
                     self.broadcast_states();
                     self.stream_step();
@@ -4309,7 +4314,7 @@ impl WorldState {
 
     /// The height below which the world is solid with no blocks (the Void's endless floor): the
     /// live Settings' `floor`, read as the client reads it, so both agree on what is ground.
-    fn endless_floor(&self) -> Option<i32> {
+    pub(crate) fn endless_floor(&self) -> Option<i32> {
         self.applied.get("floor").and_then(|v| v.as_i64()).map(|f| f as i32)
     }
 
@@ -6873,6 +6878,40 @@ mod net_tests {
     #[test]
     fn fire_lit_by_nobody_charges_nobody() {
         assert_eq!(burn_out_placed_leaves("nobody", None), 200, "the burnt leaves are not charged to anyone");
+    }
+
+    /// A placed agent comes alive in a running world: it walks while a player is near (the tick
+    /// calls `agent_step` after the scripts), and stands still once the player is gone.
+    #[test]
+    fn a_placed_agent_walks_while_a_player_is_near() {
+        let mut s = open("agent-walks");
+        let agents = crate::agents::tick::AgentWorld::new(crate::agents::tests::files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
+        s.agents = agents;
+        let stone = block_id(&s, "stone");
+        for x in -20..20 {
+            for z in -20..20 {
+                s.world.set([x, 0, z], stone);
+            }
+        }
+        let home = [0.5, 1.0, 0.5];
+        let agent = Component::Agent(vox_core::agent::Agent { def: "villager".into(), home, leash_m: 2.0, params: "{}".into() });
+        let id = s.entities.put(1, 0, "p".into(), None, None, agent).unwrap();
+        let (conn, _rx) = join(&mut s, [3.5, 1.0, 0.5]);
+        let mut moved = false;
+        for _ in 0..50 {
+            s.agent_step();
+            let p = s.agents.agents.position(id).expect("the agent is live");
+            moved |= (p[0] - home[0]).abs() + (p[2] - home[2]).abs() > 0.05;
+        }
+        assert!(moved, "the agent never moved");
+        // the player leaves: the agent sleeps where it stands
+        s.leave(conn);
+        s.agent_step();
+        let still = s.agents.agents.position(id).unwrap();
+        for _ in 0..20 {
+            s.agent_step();
+        }
+        assert_eq!(s.agents.agents.position(id), Some(still));
     }
 }
 
@@ -10369,7 +10408,7 @@ impl WorldState {
     }
 
     /// The time of day the world's `time` setting gives (15 when it has none), as the sun reads it.
-    fn script_time(&self) -> f64 {
+    pub(crate) fn script_time(&self) -> f64 {
         settings_of(&self.entities).get("time").and_then(|v| v.as_f64()).unwrap_or(15.0)
     }
 
@@ -11823,6 +11862,25 @@ mod script_index_tests {
         assert_eq!(state_of(&s, id)["later"], "hi", "the call did not run when due");
         assert_eq!(state_of(&s, id)["kind"], "after");
         assert!(s.script_after.is_empty(), "a called request is taken off the queue");
+    }
+
+    /// Props placed while a world has no agents are still there for the agents placed later: the
+    /// world opens with a colliding prop, ticks with no agents, then an agent is placed.
+    #[test]
+    fn agents_placed_later_see_the_props_already_there() {
+        let mut s = open(&db("agent-props"));
+        let (folder, _) = put_prop(&mut s, "agent-props");
+        s.props.index_all(s.entities.map.iter().map(|(id, (_, c))| (*id, c)));
+        let under = cell_under_prop(&s).expect("the prop covers a cell");
+        for _ in 0..3 {
+            s.agent_step();
+        }
+        s.agents = crate::agents::tick::AgentWorld::new(crate::agents::tests::files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
+        let agent = Component::Agent(vox_core::agent::Agent { def: "villager".into(), home: [8.5, 1.0, 8.5], leash_m: 2.0, params: "{}".into() });
+        s.entities.put(1, 0, "p".into(), None, None, agent).unwrap();
+        s.agent_step();
+        assert!(s.agents.prop_at(under), "the agents do not see the prop at {under:?}");
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     /// The first cell near the origin that a solid block may take as far as the world is concerned,

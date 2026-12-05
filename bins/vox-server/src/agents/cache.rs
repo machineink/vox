@@ -3,8 +3,8 @@
 //! lookups per cell. A layer is built from one read of the blocks round its chunk
 //! (`nav::standable_box`). Geometry only; costs are read live. A changed block marks the layers its box
 //! can reach stale. A stale layer still answers, and `rebuild` redoes stale and wanted layers a
-//! budget at a time (`docs/design/ai-navigation.md`, "The cache"). Not wired into the world yet
-//! (vox-agt.14).
+//! budget at a time (`docs/design/ai-navigation.md`, "The cache"). A changed block is found by
+//! its chunk's version (`check_versions`), a changed prop by its cells (`mark_stale_cells`).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,6 +40,9 @@ struct Layer {
     bits: Box<[u64; WORDS]>,
     stale: bool,
     last_demand: u64,
+    /// the versions of the 27 chunks round it when last checked (`check_versions`), hashed; None
+    /// until the first check after it is built
+    seen: Option<u64>,
 }
 
 /// The layers of every chunk and size, and the layers asked for but not built yet.
@@ -99,10 +102,11 @@ impl NavCache {
                 Some(layer) => {
                     layer.bits = bits;
                     layer.stale = false;
+                    layer.seen = None;
                 }
                 None => {
                     self.make_room(sk);
-                    self.layers.insert(key, Layer { bits, stale: false, last_demand: demand });
+                    self.layers.insert(key, Layer { bits, stale: false, last_demand: demand, seen: None });
                 }
             }
         }
@@ -139,13 +143,41 @@ impl NavCache {
         }
     }
 
-    /// Marks stale the chunk's layers and those of its 26 neighbours, for a whole-chunk change.
-    pub(crate) fn mark_stale(&mut self, key: ChunkKey) {
+    /// Marks stale every layer one of whose 27 chunks (its own and the 26 round it, all a body's
+    /// box can reach: `MAX_HALF_WIDTH` and `MAX_HEIGHT` are under a chunk) has a different
+    /// `version` from when it was last checked; `version` gives a chunk's (None when there is no
+    /// chunk). A layer built since the last check takes the versions now as its own, so call this
+    /// right after `rebuild`, before any block can change. Every block change bumps its chunk's
+    /// version, so this catches them all however they were made; props are not blocks
+    /// (`mark_stale_cells`).
+    pub(crate) fn check_versions(&mut self, version: impl Fn(ChunkKey) -> Option<u32>) {
         for ((_, k), layer) in self.layers.iter_mut() {
-            if (0..3).all(|i| k.0[i].abs_diff(key.0[i]) <= 1) {
+            let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    for dx in -1..=1 {
+                        let n = [k.0[0].wrapping_add(dx), k.0[1].wrapping_add(dy), k.0[2].wrapping_add(dz)];
+                        let v = version(ChunkKey(n)).map_or(0, |v| u64::from(v) + 1);
+                        h = (h ^ v).wrapping_mul(0x0100_0000_01b3);
+                    }
+                }
+            }
+            if layer.seen.is_some_and(|s| s != h) {
                 layer.stale = true;
             }
+            layer.seen = Some(h);
         }
+    }
+
+    /// Are any layers wanted or stale, so a `rebuild` has work?
+    pub(crate) fn waiting(&self) -> bool {
+        !self.wanted.is_empty() || self.layers.values().any(|l| l.stale)
+    }
+
+    /// Forgets every layer, for when the blocks are replaced wholesale (a restore).
+    pub(crate) fn clear(&mut self) {
+        self.layers.clear();
+        self.wanted.clear();
     }
 
     /// Makes room for one more layer of `sk`: drops the least recently demanded one when there
@@ -363,10 +395,37 @@ mod tests {
         cache.rebuild(&w, &mut budget);
         assert!(cache.layers.is_empty());
         // a layer of an insane size put in by hand is skipped, not overflowed over
-        let layer = Layer { bits: Box::new([0u64; WORDS]), stale: false, last_demand: 1 };
+        let layer = Layer { bits: Box::new([0u64; WORDS]), stale: false, last_demand: 1, seen: None };
         cache.layers.insert((sk(huge), ChunkKey([0, 0, 0])), layer);
         cache.mark_stale_cells([[0, 1, 0]]);
         assert!(!cache.layers[&(sk(huge), ChunkKey([0, 0, 0]))].stale);
+    }
+
+    #[test]
+    fn a_changed_chunk_version_marks_the_layers_round_it() {
+        let w = random_world(7);
+        let size = Size::PLAYER;
+        let mut cache = NavCache::default();
+        cache.standable(&w, size, [0, 1, 0]);
+        cache.standable(&w, size, [96, 1, 0]);
+        let mut budget = 8;
+        cache.rebuild(&w, &mut budget);
+        let mut versions: BTreeMap<ChunkKey, u32> = BTreeMap::new();
+        versions.insert(ChunkKey([1, 0, 0]), 4);
+        // the first check after a build is the baseline: nothing is stale
+        cache.check_versions(|k| versions.get(&k).copied());
+        assert!(cache.layers.values().all(|l| !l.stale));
+        cache.check_versions(|k| versions.get(&k).copied());
+        assert!(cache.layers.values().all(|l| !l.stale), "nothing changed");
+        // a block set in chunk (1, 0, 0): the layer at (0, 0, 0) is its neighbour, (3, 0, 0) is not
+        versions.insert(ChunkKey([1, 0, 0]), 5);
+        cache.check_versions(|k| versions.get(&k).copied());
+        assert!(cache.layers[&(sk(size), ChunkKey([0, 0, 0]))].stale);
+        assert!(!cache.layers[&(sk(size), ChunkKey([3, 0, 0]))].stale);
+        // a chunk appearing where there was none counts too
+        versions.insert(ChunkKey([4, 1, 0]), 0);
+        cache.check_versions(|k| versions.get(&k).copied());
+        assert!(cache.layers[&(sk(size), ChunkKey([3, 0, 0]))].stale);
     }
 
     #[test]
@@ -390,8 +449,8 @@ mod tests {
         assert!(cache.wanted.is_empty());
 
         // stale layers share the budget the same way: 8 of 20 are redone, 12 stay stale
-        for i in 0..20 {
-            cache.mark_stale(ChunkKey([i, 0, 0]));
+        for layer in cache.layers.values_mut() {
+            layer.stale = true;
         }
         assert!(cache.layers.values().all(|l| l.stale));
         let mut budget = 8;
@@ -429,7 +488,7 @@ mod tests {
         // 256 layers already built (empty bits will do: only their demand matters here), demanded
         // in order: chunk 0 least recently, chunk 255 most recently
         for i in 0..256 {
-            let layer = Layer { bits: Box::new([0u64; WORDS]), stale: false, last_demand: i as u64 + 1 };
+            let layer = Layer { bits: Box::new([0u64; WORDS]), stale: false, last_demand: i as u64 + 1, seen: None };
             cache.layers.insert((sk(size), ChunkKey([i, 0, 0])), layer);
         }
         cache.clock = 256;

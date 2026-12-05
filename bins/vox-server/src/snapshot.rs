@@ -308,6 +308,8 @@ impl WorldState {
         self.button_timers.clear();
         // the far tiles were built from the old blocks: they are built again from the new ones
         self.far.clear();
+        // so are the agents' nav layers
+        self.agents.agents.clear_layers();
         if planet {
             // a dirty chunk that was forgotten must not be written back by the flush below
             self.dirty.clear();

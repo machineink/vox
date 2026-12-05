@@ -1,14 +1,11 @@
-//! Agents (NPCs and automata) on the server. Their moves live here; the world does not call
-//! them yet (vox-agt.14 wires them in).
+//! Agents (NPCs and automata) on the server. Their moves live here; the world ticks them after
+//! its scripts (`tick`, `WorldState::agent_step`).
 //!
 //! [`Agents`] holds a world's live agents: each one's body ([`steer::Mover`]), its brain's memory
 //! and its goal. [`Agents::step`] moves them one tick: an agent wakes only when a player is near
 //! and at most [`MAX_AWAKE`] do; each awake agent runs its behaviour tree (`vox_core::brain`),
 //! turns the movement intents into a goal on the nav grid, plans a path over the cached layers
 //! and walks it with the players' body rules.
-
-// not called by the world until vox-agt.14; the tests use it
-#![cfg_attr(not(test), allow(dead_code))]
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,6 +24,7 @@ use vox_format::level::AgentFiles;
 pub(crate) mod steer;
 pub(crate) mod cache;
 pub(crate) mod ground;
+pub(crate) mod tick;
 
 use cache::{Cached, NavCache};
 use steer::{Mover, StepResult};
@@ -82,6 +80,48 @@ pub(crate) struct Agents {
 impl Agents {
     pub(crate) fn new(files: AgentFiles) -> Self {
         Agents { live: BTreeMap::new(), files, cache: RefCell::new(NavCache::default()) }
+    }
+
+    /// The nav profiles the agent files hold, by id (the world builds a cost table for each).
+    pub(crate) fn profiles(&self) -> &BTreeMap<String, Profile> {
+        &self.files.profiles
+    }
+
+    /// Where a live agent's feet are, in blocks.
+    #[cfg(test)]
+    pub(crate) fn position(&self, id: EntityId) -> Option<[f32; 3]> {
+        self.live.get(&id).map(|l| l.mover.at())
+    }
+
+    /// How many agents live now (placed, with a def and profile the files hold).
+    pub(crate) fn len(&self) -> usize {
+        self.live.len()
+    }
+
+    /// Builds or rebuilds up to `budget` nav layers, most demanded first.
+    pub(crate) fn rebuild_layers(&self, ground: &impl NavWorld, budget: &mut u32) {
+        self.cache.borrow_mut().rebuild(ground, budget);
+    }
+
+    /// Are layers waiting to be built or rebuilt?
+    pub(crate) fn layers_waiting(&self) -> bool {
+        self.cache.borrow().waiting()
+    }
+
+    /// Marks stale the layers whose chunks' versions changed (`NavCache::check_versions`); call it
+    /// after the tick's rebuilds.
+    pub(crate) fn check_versions(&self, version: impl Fn(vox_core::ChunkKey) -> Option<u32>) {
+        self.cache.borrow_mut().check_versions(version);
+    }
+
+    /// Marks stale the layers a changed cell (a prop's) can reach.
+    pub(crate) fn mark_stale_cells(&self, cells: impl IntoIterator<Item = Cell>) {
+        self.cache.borrow_mut().mark_stale_cells(cells);
+    }
+
+    /// Forgets the nav layers: the blocks were replaced wholesale.
+    pub(crate) fn clear_layers(&self) {
+        self.cache.borrow_mut().clear();
     }
 
     /// Makes the live agents match the placed ones: a placed agent whose def and profile are
@@ -484,7 +524,7 @@ fn blackboard(text: &str) -> BTreeMap<String, Value> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::ground::Ground;
     use super::*;
     use std::collections::BTreeMap;
@@ -510,7 +550,8 @@ mod tests {
       {"id":"guard","name":"Guard","look":"none","profile":"walker","brain":"trapped","speed":1.5},
       {"id":"bird","name":"Bird","look":"none","profile":"walker","brain":"skyward","speed":1.5}]}"#;
 
-    fn files() -> AgentFiles {
+    /// A villager that wanders (`WANDER`) with the walker profile, plus two test brains.
+    pub(crate) fn files() -> AgentFiles {
         let mut s = BTreeMap::new();
         s.insert("agents/defs.json".to_string(), DEFS.to_string());
         s.insert("agents/brains/wander.json".to_string(), WANDER.to_string());

@@ -258,12 +258,17 @@ heights, packed as bits (a 32-block chunk is 4 KiB a size class), and its **port
   fire spreading or snow settling never invalidates a layer.
 - **Stale, then rebuilt lazily.** A chunk whose blocks change (an edit, a fill, a block burning
   away) or whose prop occupancy changes (a prop placed, removed or moved) marks its layer
-  **stale**. A stale layer is still used. Stale layers are rebuilt in order of demand (the world's
+  **stale**. Block changes are found by the chunks' versions, which every block change bumps,
+  compared after each tick's rebuilds (so no edit path can forget to mark); prop changes by the
+  cells the props took or left. A stale layer is still used. Stale layers are rebuilt in order of demand (the world's
   tick decides how many, `vox-agt.14`): one a tick whenever any is waiting, then more while the agents' time lasts, **at most 8 a tick**. A layer
   takes about 1 ms to build (one read of the blocks round the chunk and a summed-volume table,
   `nav::standable_box`; [nav-bench-2026-12.md](nav-bench-2026-12.md#layer-builds)). Until a
   chunk's layer is built, a search asks `nav::standable` cell by cell there, at the uncached
-  cost. A path a tick or two out of date is safe: the body underneath is exact, and stuck
+  cost. How many layers a tick rebuilds past the first depends on the CPU time
+  left, so on the machine's load; that changes how soon a path sees an edit, never what a body
+  can walk through. The endless floor is a setting, not a block: changing it rebuilds every
+  layer. A path a tick or two out of date is safe: the body underneath is exact, and stuck
   recovery handles the rest. Doors opening and closing do not mark anything: doors are nav links.
 - **Capped**: 256 chunks a size class, least recently used dropped. Size classes, not profiles,
   so ten profiles of the player's size share one layer. A size class is one exact size (the
