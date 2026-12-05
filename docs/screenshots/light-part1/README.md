@@ -18,4 +18,8 @@ clay block in frame — the honest way to see it is the swatches. Glass and ice 
 in it: their blocks draw a tile from the atlas, so their manifest tint is never read
 ([light.md](../../design/light.md) 1.4).
 
+`glass-tiles.png` is the same pull applied to the glass and ice tiles (bead `vox-lo1.23`), before
+above and after below. Those faces draw from the atlas rather than from a material, so they needed
+the tile regenerating, not a manifest edit.
+
 The owner judges the look; this pass claims only that the numbers and the tests hold.
