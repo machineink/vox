@@ -4,7 +4,7 @@
 #   tools/dev/witness.sh [--directory] <script.witness> [out-dir]
 #
 # Two modes:
-#   default      Limbo, Home (the planet) and Orbit in one vox-host with `--witnesses ghost` and no
+#   default      Limbo, Home (the planet), the Islands, the Sea and Orbit in one vox-host with `--witnesses ghost` and no
 #                directory. The witness joins as the guest "ghost". Physics only: no tickets, no
 #                sign-in, so a fault in tickets, auth or waking a world cannot show here.
 #   --directory  The same worlds behind a local vox-directory, with `--directory-key` and
@@ -57,15 +57,19 @@ cargo build -q --release -p vox-host -p vox-client -p vox-directory
 
 # as production runs them (deploy/docker/host.args): every world but Limbo starts when asked for and
 # stops when unused, so a crossing also tests waking the world there
-worlds=(--world limbo@7780 --world home@7781 --world orbit@7784 --limbo :7780 --no-snapshots
+worlds=(--world limbo@7780 --world home@7781 --world islands@7782 --world sea@7783 --world orbit@7784 --limbo :7780 --no-snapshots
   --idle-stop 10 --keep limbo)
 free "$HOST_PORT"
 
 if [ "$directory" = 1 ]; then
   free "$DIR_PORT"
   dir_url="http://127.0.0.1:$DIR_PORT"
+  # the worlds and the directory share a secret: without it a world asks for no tickets and the run
+  # would cross without them (`vox-server` flags: "--directory-url without VOX_WORLD_SECRET")
+  VOX_WORLD_SECRET="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+  export VOX_WORLD_SECRET
   dir_args=(--listen "127.0.0.1:$DIR_PORT" --db "$run/directory.db" --key "$run/directory.key"
-    --world "limbo=Limbo=/w/7780/ws" --world "atlas-home-39-154=Home=/w/7781/ws" --world "orbit=Orbit=/w/7784/ws"
+    --world "limbo=Limbo=/w/7780/ws" --world "atlas-home-39-154=Home=/w/7781/ws" --world "islands=The Islands=/w/7782/ws" --world "sea=The Dark Sea=/w/7783/ws" --world "orbit=Orbit=/w/7784/ws"
     --atlas home=200x200)
   # first start: make the account (a witness must exist before --witness names it)
   ./target/release/vox-directory "${dir_args[@]}" > "$run/directory.log" 2>&1 &
@@ -86,6 +90,10 @@ if [ "$directory" = 1 ]; then
     --directory-key "$run/directory.key.pub" --directory-url "$dir_url" > "$run/host.log" 2>&1 &
   pids+=($!)
   wait_port "$HOST_PORT" "${pids[-1]}" vox-host "$run/host.log"
+  if grep -q "no directory address and world secret\|without VOX_WORLD_SECRET" "$run/host.log"; then
+    echo "the worlds run without the directory secret: no tickets" >&2
+    exit 2
+  fi
   client=(--directory "$dir_url" --witness-login ghost)
   export VOX_WITNESS_PASSWORD="$password"
 else
@@ -99,7 +107,7 @@ fi
 code=0
 ./target/release/vox-client --witness "${client[@]}" --data-dir "$run/home" \
   --world "ws://127.0.0.1:$HOST_PORT/w/7784/ws" --script "$script" --out "$out" > "$run/client.log" 2>&1 || code=$?
-unset VOX_WITNESS_PASSWORD
+unset VOX_WITNESS_PASSWORD VOX_WORLD_SECRET
 echo "witness.log: $out/witness.log"
 tail -n 3 "$out/witness.log" 2>/dev/null || true
 echo "exit $code"
