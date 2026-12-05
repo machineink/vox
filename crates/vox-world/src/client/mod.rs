@@ -1485,6 +1485,13 @@ impl WorldClient {
         self.travel.is_some()
     }
 
+    /// Whether a way through a doorway is asked for and not yet answered, or its packs are still being
+    /// fetched. A `through` now would not send a new ask (or would start a trip to no url), so a
+    /// caller that needs its own ask out checks this first and then looks again after `through`.
+    pub fn ask_open(&self) -> bool {
+        self.asked.is_some() || self.travel_pending()
+    }
+
     /// Solid to walk into (water and fire aren't; the endless floor is).
     pub(crate) fn stands_on(&self, c: [i32; 3]) -> bool {
         if self.floor.is_some_and(|f| c[1] < f) {

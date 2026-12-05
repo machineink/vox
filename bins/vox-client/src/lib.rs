@@ -29,7 +29,8 @@ use vox_world::wardrobe::{DEFAULT_FIT, Fit, Slot, hat_top, load_bare, load_fits,
 #[cfg(not(target_arch = "wasm32"))]
 pub mod intro;
 
-/// The witness script parser (docs/design/witness.md section 5): text to steps, no engine.
+/// The witness script (docs/design/witness.md section 5): its parser (text to steps, no engine) and
+/// the runner that takes the steps through the game (`witness_app`).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod witness;
 
@@ -363,6 +364,16 @@ pub fn app(start: Start, assets: String) -> App {
             .add_systems(Last, measure::record);
     }
     app
+}
+
+/// Adds a witness run to an app from `app()`: the runner's script steps go through the game, one per
+/// frame, and its log and pictures go to the runner's folder (docs/design/witness.md section 5). The
+/// returned `Outcome` is read by `main` after the app has ended: the exit code is the run's verdict.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn witness_app(app: &mut App, runner: witness::Runner) -> witness::Outcome {
+    let outcome = runner.outcome();
+    app.insert_resource(runner).add_systems(Update, witness::run.after(world::receive).before(world::controls));
+    outcome
 }
 
 /// For checking the screen without looking: `VOX_SCREENSHOT=shot.png` saves a picture of the

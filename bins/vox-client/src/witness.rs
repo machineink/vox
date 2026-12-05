@@ -1,10 +1,23 @@
-//! The witness script parser: a pure function from the text of a `.witness` script to the steps the
-//! runner takes, one per line. No engine and no I/O, so it is tested on its own.
+//! The witness script: the parser (a pure function from the text of a `.witness` script to the steps,
+//! one per line, with no engine and no I/O) and the runner that takes those steps through the game
+//! (`run`, a Bevy system; its log and exit code are the run's record).
 //!
 //! The grammar is section 5 of docs/design/witness.md. Numbers are blocks; seconds are real time.
 //! A `#` starts a comment anywhere on a line, so no text argument can contain `#`.
 
 use std::fmt;
+use std::fs::File;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use bevy::app::AppExit;
+use bevy::prelude::{Commands, MessageWriter, Res, ResMut, Resource};
+use bevy::ecs::observer::On;
+use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
+use bevy::time::{Real, Time};
+use vox_world::client::WorldClient;
 
 /// The most steps a script may have. A longer script is refused, not run.
 pub const MAX_STEPS: usize = 1000;
@@ -372,6 +385,522 @@ fn text_arg(cmd: &str, rest: &str) -> Result<String, String> {
         Err(format!("missing argument: `{cmd}` needs a text"))
     } else {
         Ok(rest.to_string())
+    }
+}
+
+/// The most bytes a script file may have. Read one byte past it, so a longer file is refused.
+pub const MAX_SCRIPT_BYTES: u64 = 1024 * 1024;
+/// The log's file name in the output folder.
+pub const LOG_FILE: &str = "witness.log";
+/// How long an `edge` waits for the client to be ready and not travelling before it fails, in seconds.
+pub const EDGE_WAIT_S: f64 = 30.0;
+/// How long after its ask an `edge` may ask again, in seconds. The client does not say whether an
+/// ask was refused (`WorldClient::through` keeps its pending ask private), so a second ask waits
+/// out a round trip with a margin: a second ask while one is open would start a trip to no url.
+pub const EDGE_ASK_S: f64 = 10.0;
+/// How long a `shot` waits for its picture to be written, in seconds.
+pub const SHOT_WAIT_S: f64 = 15.0;
+
+/// What the runner reads from the client on one frame: the state `commands.rs` shows on the control
+/// page (`ready`, `travelling`, `status`, `world`, `url`, `pos`).
+#[derive(Debug, Clone, Copy)]
+pub struct Facts<'a> {
+    pub ready: bool,
+    pub travelling: bool,
+    pub status: &'a str,
+    pub world: &'a str,
+    pub url: &'a str,
+    pub pos: [f32; 3],
+}
+
+/// Whether a condition holds on these facts now (a leading `not` negates it).
+pub fn holds(cond: &Cond, f: &Facts) -> bool {
+    let value = match &cond.kind {
+        CondKind::Ready => f.ready,
+        CondKind::Travelling => f.travelling,
+        // `status` is a prefix, as the control page's text is (`In <world>`, `Can't reach the world: ...`)
+        CondKind::Status(text) => f.status.starts_with(text.as_str()),
+        CondKind::World(text) => f.world.contains(text.as_str()),
+        CondKind::Url(text) => f.url.contains(text.as_str()),
+        CondKind::Near { x, y, z, r } => {
+            let d = [f.pos[0] - *x, f.pos[1] - *y, f.pos[2] - *z];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= r * r
+        }
+    };
+    value != cond.negated
+}
+
+/// A condition as the script wrote it, for the log.
+pub fn describe_cond(cond: &Cond) -> String {
+    let neg = if cond.negated { "not " } else { "" };
+    let text = match &cond.kind {
+        CondKind::Ready => "ready".to_string(),
+        CondKind::Travelling => "travelling".to_string(),
+        CondKind::Status(t) => format!("status {t}"),
+        CondKind::World(t) => format!("world {t}"),
+        CondKind::Url(t) => format!("url {t}"),
+        CondKind::Near { x, y, z, r } => format!("near {x} {y} {z} {r}"),
+    };
+    format!("{neg}{text}")
+}
+
+/// A step as the script wrote it, for the log.
+pub fn describe(step: &Step) -> String {
+    match step {
+        Step::Goto { x, y, z } => format!("goto {x} {y} {z}"),
+        Step::Look { yaw, pitch } => format!("look {yaw} {pitch}"),
+        Step::Wait { secs } => format!("wait {secs}"),
+        Step::Walk { dir, secs } => format!("walk {} {secs}", dir_word(*dir)),
+        Step::Through { portal } => format!("through {portal}"),
+        Step::Edge { side } => format!("edge {}", side_word(*side)),
+        Step::Until { cond, secs } => format!("until {} {secs}", describe_cond(cond)),
+        Step::Expect { cond } => format!("expect {}", describe_cond(cond)),
+        Step::Shot { name } => format!("shot {name}"),
+        Step::Fail { text } => format!("fail {text}"),
+    }
+}
+
+fn dir_word(dir: Dir) -> &'static str {
+    match dir {
+        Dir::Forward => "forward",
+        Dir::Back => "back",
+        Dir::Left => "left",
+        Dir::Right => "right",
+    }
+}
+
+fn side_word(side: EdgeSide) -> &'static str {
+    match side {
+        EdgeSide::East => "east",
+        EdgeSide::West => "west",
+        EdgeSide::South => "south",
+        EdgeSide::North => "north",
+        EdgeSide::Down => "down",
+    }
+}
+
+/// The control page's `world:goto:x:y:z` (`commands.rs`), as the runner pushes it.
+pub fn goto_command(x: f32, y: f32, z: f32) -> String {
+    format!("goto:{x}:{y}:{z}")
+}
+
+/// The control page's `world:look:yaw:pitch`, in degrees.
+pub fn look_command(yaw: f32, pitch: f32) -> String {
+    format!("look:{yaw}:{pitch}")
+}
+
+/// The control page's `world:walk:x:y:seconds`: `x` is right, `y` forward (`commands.rs`).
+pub fn walk_command(dir: Dir, secs: f32) -> String {
+    let (x, y) = match dir {
+        Dir::Forward => (0.0, 1.0),
+        Dir::Back => (0.0, -1.0),
+        Dir::Left => (-1.0, 0.0),
+        Dir::Right => (1.0, 0.0),
+    };
+    format!("walk:{x}:{y}:{secs}")
+}
+
+/// The control page's `world:portal:<name>`.
+pub fn portal_command(portal: &str) -> String {
+    format!("portal:{portal}")
+}
+
+/// The warning for a `through` with no `goto` or `walk` before it in this world: the crossing then
+/// starts from wherever the character stands, which is seldom the doorway the script means.
+pub fn through_warning(moved_in_world: bool) -> Option<&'static str> {
+    (!moved_in_world).then_some("through with no goto or walk before it in this world: the crossing starts where you stand")
+}
+
+/// Whether an `edge` may ask now: no ask is open, or the last one is older than `EDGE_ASK_S`.
+pub fn edge_may_ask(asked_at: Option<f64>, now: f64) -> bool {
+    asked_at.is_none_or(|t| now - t >= EDGE_ASK_S)
+}
+
+/// One line of the log for a step: its time, line, the step, the state it saw, and the result.
+pub fn step_line(elapsed: f64, line: usize, step: &str, f: &Facts, result: &str) -> String {
+    format!(
+        "{elapsed:9.2}s line {line:>5}  {step}  | world {:?} url {:?} pos {:.2} {:.2} {:.2} | {result}",
+        f.world, f.url, f.pos[0], f.pos[1], f.pos[2]
+    )
+}
+
+/// One line of the log that is not a step: a warning, the start, or the end.
+pub fn event_line(elapsed: f64, text: &str) -> String {
+    format!("{elapsed:9.2}s {text}")
+}
+
+/// How the run ended: every check held, a check failed, or the run could not start (a script that
+/// does not read or parse, or a sign-in that failed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    Held,
+    Failed(String),
+    Error(String),
+}
+
+/// The process exit code for a verdict: 0 held, 1 an `expect` or `until` failed (or the app ended
+/// before the script did), 2 the run could not start (section 5). A client that never connects fails
+/// its first `until ready` with 1.
+pub fn exit_code(v: &Verdict) -> u8 {
+    match v {
+        Verdict::Held => 0,
+        Verdict::Failed(_) => 1,
+        Verdict::Error(_) => 2,
+    }
+}
+
+/// The size check on a script's bytes, before it is read as text.
+pub fn check_size(len: u64) -> Result<(), String> {
+    if len > MAX_SCRIPT_BYTES {
+        Err(format!("the script is {len} bytes; the limit is {MAX_SCRIPT_BYTES}"))
+    } else {
+        Ok(())
+    }
+}
+
+/// A script from its bytes: the size cap, UTF-8, then the parser (its errors name the line).
+pub fn script_from_bytes(bytes: &[u8]) -> Result<Script, String> {
+    check_size(bytes.len() as u64)?;
+    let text = std::str::from_utf8(bytes).map_err(|_| "the script is not UTF-8 text".to_string())?;
+    parse(text).map_err(|e| e.to_string())
+}
+
+fn read_script(path: &Path) -> Result<Script, String> {
+    let file = File::open(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let mut bytes = Vec::new();
+    // one byte past the cap, so a file over it is seen as over it
+    file.take(MAX_SCRIPT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    script_from_bytes(&bytes)
+}
+
+/// What one frame decided about the current step.
+enum Progress {
+    /// the step is over; the next one starts on the next frame
+    Done,
+    /// the step waits (a wait, an until, a picture being written)
+    Pending,
+    /// the step failed: the run stops with exit code 1
+    Failed(String),
+}
+
+/// The run's end, shared with `main`: once the app has ended, the runner (a resource in it) is gone, so
+/// the process reads its exit code here. `own` is true when the runner's script ended the run, and false
+/// when the app ended first (its verdict is then a failure, `Runner`'s `Drop`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ended {
+    pub verdict: Verdict,
+    pub own: bool,
+}
+
+/// The shared slot for a run's `Ended`. The first end is kept.
+#[derive(Debug, Clone, Default)]
+pub struct Outcome(Arc<Mutex<Option<Ended>>>);
+
+impl Outcome {
+    /// The run's end, once it has one.
+    pub fn ended(&self) -> Option<Ended> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// The run's verdict, once it has one.
+    pub fn verdict(&self) -> Option<Verdict> {
+        self.ended().map(|e| e.verdict)
+    }
+
+    /// Whether the runner's own script ended the run (not an app exit it did not expect).
+    pub fn own(&self) -> bool {
+        self.ended().is_some_and(|e| e.own)
+    }
+
+    fn set(&self, verdict: Verdict, own: bool) {
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if slot.is_none() {
+            *slot = Some(Ended { verdict, own });
+        }
+    }
+}
+
+/// The runner: the script's steps, taken one at a time, and the log they are written to.
+#[derive(Resource)]
+pub struct Runner {
+    script: Script,
+    source: String,
+    out: PathBuf,
+    log: Option<File>,
+    /// the run's end, shared with `main` (`Outcome`)
+    outcome: Outcome,
+    /// the last frame's time, for the line an early end writes in `Drop`
+    last_now: f64,
+    /// the index of the current step
+    at: usize,
+    /// the current step has started (its deadline is set)
+    started: bool,
+    /// real seconds (`Time<Real>`) when the current wait, until or picture gives up
+    deadline: f64,
+    /// a goto or walk has run in the world the client is in now
+    moved: bool,
+    last_world: String,
+    /// when the last `edge` asked, until the client starts a trip (`travelling`) or the wait is over
+    edge_asked: Option<f64>,
+    /// the picture of the current `shot`: whether it is written, and its file
+    picture: Option<(Arc<AtomicBool>, PathBuf)>,
+}
+
+impl Runner {
+    /// Makes the output folder, opens `witness.log` in it, and reads the script. A script that does not
+    /// read or parse is logged there too, and its error (naming the line) is returned.
+    pub fn open(script_path: &Path, out: &Path) -> Result<Runner, String> {
+        std::fs::create_dir_all(out).map_err(|e| format!("can't make {}: {e}", out.display()))?;
+        let log_path = out.join(LOG_FILE);
+        let mut log = File::create(&log_path).map_err(|e| format!("can't write {}: {e}", log_path.display()))?;
+        let source = script_path.display().to_string();
+        let script = match read_script(script_path) {
+            Ok(script) => script,
+            Err(why) => {
+                let _ = writeln!(log, "{}", event_line(0.0, &format!("script error in {source}: {why}")));
+                return Err(format!("{source}: {why}"));
+            }
+        };
+        let _ = writeln!(
+            log,
+            "{}",
+            event_line(0.0, &format!("witness run: {source}, {} steps, pictures to {}", script.steps.len(), out.display()))
+        );
+        Ok(Runner {
+            script,
+            source,
+            out: out.to_path_buf(),
+            log: Some(log),
+            at: 0,
+            started: false,
+            deadline: 0.0,
+            moved: false,
+            last_world: String::new(),
+            edge_asked: None,
+            picture: None,
+            outcome: Outcome::default(),
+            last_now: 0.0,
+        })
+    }
+
+    /// The shared end of this run, to read after the app has ended (`main`'s exit code).
+    pub fn outcome(&self) -> Outcome {
+        self.outcome.clone()
+    }
+
+    /// Whether the run has its end (its verdict is set).
+    fn ended(&self) -> bool {
+        self.outcome.verdict().is_some()
+    }
+
+    /// Witness sign-in failed: the log says why and the run ends with exit code 2 (the caller exits).
+    pub fn refuse(&mut self, why: &str) {
+        self.write(&event_line(self.last_now, &format!("sign-in failed: {why}: exit 2")));
+        self.outcome.set(Verdict::Error(why.to_string()), true);
+    }
+
+    /// One line to the log, flushed at once so it survives the exit; also to `vox.log`.
+    fn write(&mut self, text: &str) {
+        vox_world::note!("[witness] {text}");
+        if let Some(log) = self.log.as_mut() {
+            let _ = writeln!(log, "{text}");
+            let _ = log.flush();
+        }
+    }
+
+    fn begin(&mut self, now: f64, secs: f64) {
+        self.started = true;
+        self.deadline = now + secs;
+    }
+
+    fn advance(&mut self) {
+        self.at += 1;
+        self.started = false;
+        self.picture = None;
+    }
+
+    fn finish(&mut self, verdict: Verdict, now: f64, text: &str, exit: &mut MessageWriter<AppExit>) {
+        self.write(&event_line(now, text));
+        exit.write(AppExit::from_code(exit_code(&verdict)));
+        self.outcome.set(verdict, true);
+    }
+}
+
+impl Drop for Runner {
+    /// The app ended before the script did (a closed window, an exit from another system): the log says
+    /// where the script was, and the run fails, so its exit code is never a pass for a script that did not
+    /// finish. Runs when `main` drops the app, after `app.run()` has returned.
+    fn drop(&mut self) {
+        if self.ended() {
+            return;
+        }
+        let line = self.script.steps.get(self.at).map_or(0, |(line, _)| *line);
+        self.write(&event_line(self.last_now, &format!("ended early: the app exited before the script finished, at line {line}: exit 1")));
+        self.outcome.set(Verdict::Failed(format!("ended early at line {line}")), false);
+    }
+}
+
+/// The runner's system: one step per frame. It runs after the client has received its messages and
+/// before `controls`, so the `world:` commands it pushes run in the same frame, and the next step
+/// sees their effect.
+pub fn run(
+    time: Res<Time<Real>>,
+    mut runner: ResMut<Runner>,
+    mut w: ResMut<WorldClient>,
+    mut commands: Commands,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if runner.ended() {
+        return;
+    }
+    let now = time.elapsed_secs_f64();
+    runner.last_now = now;
+    let travelling = w.travelling();
+    // a trip started: the crossing was answered, so the next ask may go out at once
+    if travelling {
+        runner.edge_asked = None;
+    }
+    let world = w.world.clone();
+    if world != runner.last_world {
+        runner.last_world = world.clone();
+        runner.moved = false;
+    }
+    let status = w.status.clone();
+    let url = w.url.clone().unwrap_or_default();
+    let pos = w.body.pos;
+    // read before this frame's commands run: a `goto` or `through` logs the state from before it
+    let facts = Facts {
+        ready: w.ready,
+        travelling,
+        status: &status,
+        world: &world,
+        url: &url,
+        pos,
+    };
+    let Some((line, step)) = runner.script.steps.get(runner.at).cloned() else {
+        let n = runner.script.steps.len();
+        let source = runner.source.clone();
+        runner.finish(Verdict::Held, now, &format!("all {n} steps held in {source}: exit 0"), &mut exit);
+        return;
+    };
+
+    let progress = match &step {
+        Step::Goto { x, y, z } => {
+            w.cmds.push(goto_command(*x, *y, *z));
+            runner.moved = true;
+            Progress::Done
+        }
+        Step::Look { yaw, pitch } => {
+            w.cmds.push(look_command(*yaw, *pitch));
+            Progress::Done
+        }
+        Step::Walk { dir, secs } => {
+            if !runner.started {
+                w.cmds.push(walk_command(*dir, *secs));
+                runner.moved = true;
+                runner.begin(now, f64::from(*secs));
+            }
+            if now >= runner.deadline { Progress::Done } else { Progress::Pending }
+        }
+        Step::Wait { secs } => {
+            if !runner.started {
+                runner.begin(now, f64::from(*secs));
+            }
+            if now >= runner.deadline { Progress::Done } else { Progress::Pending }
+        }
+        Step::Through { portal } => {
+            if let Some(why) = through_warning(runner.moved) {
+                runner.write(&event_line(now, &format!("WARN line {line}: {why}")));
+            }
+            w.cmds.push(portal_command(portal));
+            Progress::Done
+        }
+        Step::Edge { side } => {
+            if !runner.started {
+                runner.begin(now, EDGE_WAIT_S);
+            }
+            // the same guard as `WorldClient::edge_check`: asking while not ready, or while a trip is
+            // on, would start a trip to no url
+            // an ask the client already has open (its own edge check) is waited out, not counted as ours
+            if w.ready && !travelling && !w.ask_open() && edge_may_ask(runner.edge_asked, now) {
+                let arrival = w.arrival(pos, 0.0);
+                w.through(&format!("edge:{}", side_word(*side)), 1.0, "", arrival);
+                // `through` returns quietly when it sends nothing, so the step checks that the ask is open
+                if w.ask_open() {
+                    runner.edge_asked = Some(now);
+                    Progress::Done
+                } else {
+                    Progress::Pending
+                }
+            } else if now >= runner.deadline {
+                Progress::Failed(format!("not asked: the client was not ready and free to ask within {EDGE_WAIT_S} s"))
+            } else {
+                Progress::Pending
+            }
+        }
+        Step::Until { cond, secs } => {
+            if !runner.started {
+                runner.begin(now, f64::from(*secs));
+            }
+            if holds(cond, &facts) {
+                Progress::Done
+            } else if now >= runner.deadline {
+                Progress::Failed(format!("timed out after {secs} s: {}", describe_cond(cond)))
+            } else {
+                Progress::Pending
+            }
+        }
+        Step::Expect { cond } => {
+            if holds(cond, &facts) {
+                Progress::Done
+            } else {
+                Progress::Failed(format!("not true now: {}", describe_cond(cond)))
+            }
+        }
+        Step::Shot { name } => {
+            if !runner.started {
+                let path = runner.out.join(format!("{name}.png"));
+                // a picture an earlier run left here must not pass for this one
+                let _ = std::fs::remove_file(&path);
+                let written = Arc::new(AtomicBool::new(false));
+                let flag = Arc::clone(&written);
+                // as the screenshot mode does (`lib.rs`, `save_to_disk`), and then the flag says it is written
+                let mut save = save_to_disk(path.clone());
+                commands.spawn(Screenshot::primary_window()).observe(move |captured: On<ScreenshotCaptured>| {
+                    save(captured);
+                    flag.store(true, Ordering::SeqCst);
+                });
+                runner.begin(now, SHOT_WAIT_S);
+                runner.picture = Some((written, path));
+            }
+            match &runner.picture {
+                Some((written, path)) if written.load(Ordering::SeqCst) => {
+                    if path.is_file() {
+                        Progress::Done
+                    } else {
+                        Progress::Failed(format!("no picture was written to {}", path.display()))
+                    }
+                }
+                _ if now >= runner.deadline => Progress::Failed(format!("no picture after {SHOT_WAIT_S} s")),
+                _ => Progress::Pending,
+            }
+        }
+        Step::Fail { text } => Progress::Failed(text.clone()),
+    };
+
+    match progress {
+        Progress::Pending => {}
+        Progress::Done => {
+            runner.write(&step_line(now, line, &describe(&step), &facts, "ok"));
+            runner.advance();
+        }
+        Progress::Failed(why) => {
+            runner.write(&step_line(now, line, &describe(&step), &facts, &format!("FAIL: {why}")));
+            let text = format!("stopped at line {line}: exit 1");
+            runner.finish(Verdict::Failed(why), now, &text, &mut exit);
+        }
     }
 }
 
@@ -958,5 +1487,175 @@ expect not travelling
                 }
             )
         );
+    }
+}
+
+#[cfg(test)]
+mod runner_tests {
+    use super::*;
+
+    fn facts<'a>(status: &'a str, world: &'a str, url: &'a str, pos: [f32; 3]) -> Facts<'a> {
+        Facts {
+            ready: true,
+            travelling: false,
+            status,
+            world,
+            url,
+            pos,
+        }
+    }
+
+    fn cond(negated: bool, kind: CondKind) -> Cond {
+        Cond { negated, kind }
+    }
+
+    #[test]
+    fn witness_runner_holds_each_condition() {
+        let f = Facts {
+            ready: true,
+            travelling: false,
+            status: "In Limbo",
+            world: "Limbo",
+            url: "wss://vox.fail/w/7780/ws",
+            pos: [1.0, 2.0, 2.0],
+        };
+        assert!(holds(&cond(false, CondKind::Ready), &f));
+        assert!(!holds(&cond(false, CondKind::Travelling), &f));
+        assert!(holds(&cond(false, CondKind::Status("In".into())), &f));
+        assert!(holds(&cond(false, CondKind::World("Lim".into())), &f));
+        assert!(holds(&cond(false, CondKind::Url("/w/7780".into())), &f));
+        // 1, 2, 2 is 3 blocks from the origin
+        assert!(holds(&cond(false, CondKind::Near { x: 0.0, y: 0.0, z: 0.0, r: 3.0 }), &f));
+        assert!(!holds(&cond(false, CondKind::Near { x: 0.0, y: 0.0, z: 0.0, r: 2.9 }), &f));
+    }
+
+    #[test]
+    fn witness_runner_not_negates_any_condition() {
+        let f = facts("In Limbo", "Limbo", "", [0.0; 3]);
+        assert!(!holds(&cond(true, CondKind::Ready), &f));
+        assert!(holds(&cond(true, CondKind::Travelling), &f));
+        assert!(!holds(&cond(true, CondKind::Status("In".into())), &f));
+        assert!(holds(&cond(true, CondKind::Url("/w/".into())), &f));
+    }
+
+    #[test]
+    fn witness_runner_status_is_a_prefix() {
+        // a failed trip reads "Can't reach the world: ..."; `status In` must not hold for it
+        let failed = facts("Can't reach the world: refused", "Limbo", "", [0.0; 3]);
+        assert!(!holds(&cond(false, CondKind::Status("In".into())), &failed));
+        assert!(holds(&cond(false, CondKind::Status("Can't reach".into())), &failed));
+        assert!(!holds(&cond(false, CondKind::Status("reach".into())), &failed));
+    }
+
+    #[test]
+    fn witness_runner_commands_match_the_world() {
+        // commands.rs: goto:x:y:z, look:yaw:pitch, walk:x:y:seconds (x right, y forward), portal:<name>
+        assert_eq!(goto_command(0.0, -24000.0, 0.5), "goto:0:-24000:0.5");
+        assert_eq!(look_command(90.0, -10.0), "look:90:-10");
+        assert_eq!(walk_command(Dir::Forward, 4.0), "walk:0:1:4");
+        assert_eq!(walk_command(Dir::Back, 1.0), "walk:0:-1:1");
+        assert_eq!(walk_command(Dir::Left, 2.0), "walk:-1:0:2");
+        assert_eq!(walk_command(Dir::Right, 3.0), "walk:1:0:3");
+        assert_eq!(portal_command("home"), "portal:home");
+    }
+
+    #[test]
+    fn witness_runner_through_warns_without_a_move() {
+        assert!(through_warning(false).is_some_and(|w| w.contains("no goto or walk")));
+        assert_eq!(through_warning(true), None);
+    }
+
+    #[test]
+    fn witness_runner_edge_waits_for_its_ask() {
+        assert!(edge_may_ask(None, 5.0));
+        assert!(!edge_may_ask(Some(5.0), 9.9));
+        assert!(edge_may_ask(Some(5.0), 15.0));
+    }
+
+    #[test]
+    fn witness_runner_exit_codes() {
+        assert_eq!(exit_code(&Verdict::Held), 0);
+        assert_eq!(exit_code(&Verdict::Failed("timed out after 30 s".into())), 1);
+        assert_eq!(exit_code(&Verdict::Error("line 3: unknown command".into())), 2);
+        assert!(AppExit::from_code(exit_code(&Verdict::Held)).is_success());
+        assert!(AppExit::from_code(exit_code(&Verdict::Failed(String::new()))).is_error());
+    }
+
+    #[test]
+    fn witness_runner_log_line_format() {
+        let f = facts("In Limbo", "Limbo", "wss://vox.fail/w/7780/ws", [1.0, -2.5, 0.126]);
+        let line = step_line(12.5, 14, "until ready 30", &f, "ok");
+        assert_eq!(
+            line,
+            "    12.50s line    14  until ready 30  | world \"Limbo\" url \"wss://vox.fail/w/7780/ws\" pos 1.00 -2.50 0.13 | ok"
+        );
+        let failed = step_line(0.0, 3, "expect status In", &f, "FAIL: not true now: status In");
+        assert!(failed.ends_with("| FAIL: not true now: status In"));
+        assert_eq!(event_line(1.0, "all 3 steps held: exit 0"), "     1.00s all 3 steps held: exit 0");
+    }
+
+    #[test]
+    fn witness_runner_describes_steps_and_conditions() {
+        let until = Step::Until {
+            cond: cond(true, CondKind::Travelling),
+            secs: 60.0,
+        };
+        assert_eq!(describe(&until), "until not travelling 60");
+        let world = Step::Until {
+            cond: cond(false, CondKind::World("atlas-home".into())),
+            secs: 120.0,
+        };
+        assert_eq!(describe(&world), "until world atlas-home 120");
+        assert_eq!(describe(&Step::Walk { dir: Dir::Forward, secs: 4.0 }), "walk forward 4");
+        assert_eq!(describe(&Step::Edge { side: EdgeSide::Down }), "edge down");
+        assert_eq!(describe(&Step::Shot { name: "landed".into() }), "shot landed");
+    }
+
+    #[test]
+    fn witness_runner_script_bytes_are_capped_and_parsed() {
+        assert!(check_size(MAX_SCRIPT_BYTES).is_ok());
+        assert!(check_size(MAX_SCRIPT_BYTES + 1).is_err());
+        let script = script_from_bytes(b"ready\n").err();
+        assert!(script.is_some(), "a bare condition is not a command");
+        let ok = script_from_bytes(b"until ready 30\nexpect not travelling\n").expect("parses");
+        assert_eq!(ok.steps.len(), 2);
+        // the parser's error names the line, and the bytes give it on
+        let bad = script_from_bytes(b"until ready 30\n\nwait x\n").expect_err("a bad number");
+        assert!(bad.starts_with("line 3: "), "{bad}");
+        assert!(script_from_bytes(&[0xff, 0xfe]).is_err());
+    }
+
+    /// A run's end is written to its log and its outcome: an app that ends before the script does fails
+    /// the run ("ended early", exit 1), and a sign-in that is refused is exit 2 (the caller exits).
+    #[test]
+    fn an_end_the_script_did_not_reach_fails_the_run() {
+        let dir = std::env::temp_dir().join(format!("witness-ended-{}", std::process::id()));
+        let script = dir.join("early.witness");
+        std::fs::create_dir_all(&dir).expect("a temp folder");
+        std::fs::write(&script, "wait 1\nexpect ready\n").expect("a script");
+        let out = dir.join("out");
+        let runner = Runner::open(&script, &out).expect("opens");
+        let outcome = runner.outcome();
+        drop(runner);
+        assert_eq!(outcome.verdict(), Some(Verdict::Failed("ended early at line 1".into())));
+        assert!(!outcome.own(), "the app ended the run, not the script");
+        let log = std::fs::read_to_string(out.join(LOG_FILE)).expect("the log");
+        assert!(log.contains("ended early") && log.contains("exit 1"), "{log}");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let dir = std::env::temp_dir().join(format!("witness-refused-{}", std::process::id()));
+        let script = dir.join("refused.witness");
+        std::fs::create_dir_all(&dir).expect("a temp folder");
+        std::fs::write(&script, "expect ready\n").expect("a script");
+        let out = dir.join("out");
+        let mut runner = Runner::open(&script, &out).expect("opens");
+        let outcome = runner.outcome();
+        runner.refuse("no token");
+        drop(runner);
+        assert_eq!(outcome.verdict(), Some(Verdict::Error("no token".into())));
+        assert!(outcome.own());
+        let log = std::fs::read_to_string(out.join(LOG_FILE)).expect("the log");
+        assert!(log.contains("sign-in failed: no token: exit 2"), "{log}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -295,7 +295,7 @@ mod tests {
     #[test]
     fn witness_login_a_good_answer_gives_the_token_name_and_expiry() {
         let answer = json!({ "token": GOOD, "expires": 1_800_000_000u64, "name": " Sam " });
-        let w = parse_answer(&answer).ok().expect("a good answer");
+        let w = parse_answer(&answer).unwrap_or_else(|e| panic!("a good answer: {e:?}"));
         assert_eq!(w.token, GOOD);
         assert_eq!(w.expires, 1_800_000_000);
         assert_eq!(w.name, "Sam");
