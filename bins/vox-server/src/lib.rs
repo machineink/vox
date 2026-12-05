@@ -284,6 +284,10 @@ pub struct Config {
     /// `--packs`: a folder of unpacked content packs, each in a folder named by the BLAKE3 of its
     /// `pack.json` (see packs.rs). None: a world that requires packs does not start.
     pub packs: Option<PathBuf>,
+    /// a planet's sky (`vox_core::planet::PlanetWeather`), read for the air a planet's tile is forced
+    /// by. `vox-host` makes one for each planet atlas and sets it in the atlas's base config, so every
+    /// tile of the planet reads the same sky. None: each tile makes its own from its planet (`world`).
+    pub sky: Option<std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
 }
 
 impl Config {
@@ -346,6 +350,7 @@ impl Config {
             limbo: None,
             places: Vec::new(),
             packs: None,
+            sky: None,
         }
     }
 }

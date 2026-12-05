@@ -492,6 +492,11 @@ impl Host {
         for a in &mut atlases {
             a.base.ways = Some(dyn_ways.clone());
             a.base.far_cache = Some(far_cache.clone());
+            // one sky for a planet's tiles: each tile would otherwise make its own from the planet
+            // (`vox_server` world.rs, `planet_sky`); the sky's values are the same either way
+            if let Some(p) = &a.planet {
+                a.base.sky = Some(Arc::new(vox_core::planet::Formula { planet: p.clone() }));
+            }
         }
         let instances = options.instances.map(|mut i| {
             i.base.ways = Some(dyn_ways.clone());
@@ -846,6 +851,29 @@ mod tests {
         let b = host.world_or_tile("atlas-earth-1-0").expect("tile 1,0");
         let (ca, cb) = (a.cfg.far_cache.as_ref().expect("a cache"), b.cfg.far_cache.as_ref().expect("a cache"));
         assert!(ca.same_as(cb), "two tiles of one host, one cache");
+        host.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The tiles of a planet all hold the host's one sky (`Config::sky`), and a plain atlas has none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_host_shares_one_sky() {
+        const BLOCKS: &str = include_str!("../../../data/blocks.json");
+        let palette = vox_core::palette_names(BLOCKS).unwrap();
+        let dir = std::env::temp_dir().join(format!("vox-host-sky-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let planet = Planet::new(7, [2, 1], vox_core::planet::Params::default()).unwrap();
+        let base = hosted_config(":memory:", palette, BLOCKS, &[], "127.0.0.1:7790").unwrap();
+        let home = Atlas { name: "home".into(), seed: 7, size: [2, 1], base: base.clone(), data: dir.clone(), snapshots: false, planet: Some(Arc::new(planet)), places: Vec::new(), landing: None, aliases: Vec::new(), keep: false };
+        let plain = Atlas { name: "earth".into(), seed: 1, size: [2, 1], base, data: dir.clone(), snapshots: false, planet: None, places: Vec::new(), landing: None, aliases: Vec::new(), keep: false };
+        let options = Options { idle: Some(Duration::from_secs(60)), atlases: vec![home, plain], ..Default::default() };
+        let host = Host::start(Vec::new(), options).await.unwrap();
+        let a = host.world_or_tile("atlas-home-0-0").expect("tile 0,0");
+        let b = host.world_or_tile("atlas-home-1-0").expect("tile 1,0");
+        let (sa, sb) = (a.cfg.sky.as_ref().expect("a planet's sky"), b.cfg.sky.as_ref().expect("a planet's sky"));
+        assert!(Arc::ptr_eq(sa, sb), "two tiles of one planet, one sky");
+        let c = host.world_or_tile("atlas-earth-0-0").expect("a plain tile");
+        assert!(c.cfg.sky.is_none(), "a plain atlas has no planet sky");
         host.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

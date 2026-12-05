@@ -1045,7 +1045,7 @@ impl WorldState {
             Some(c) if !fresh => c.sane(),
             _ => Climate::from_settings(set.get("weather"), ground),
         };
-        let mut weather = weather_from(climate, &set, name_seed(&cfg.name), cfg.tile.as_ref());
+        let mut weather = weather_from(climate, &set, name_seed(&cfg.name), cfg.tile.as_ref(), cfg.sky.as_ref());
         catch_up_planet(&mut weather, cfg.tile.as_ref(), meta("saved_at").and_then(|s| s.parse::<u64>().ok()), now);
         // a Build names blocks of the world's palette; only defined blocks go in (no placeholder
         // reaches vox-art), and only blocks a Build can lay: the base blocks and the signed packs'
@@ -1692,7 +1692,7 @@ impl WorldState {
         let ground = ground_of(&set, self.cfg.block_size);
         if weather_changed {
             let climate = Climate::from_settings(set.get("weather"), ground);
-            self.weather = weather_from(climate, &set, name_seed(&self.cfg.name), self.cfg.tile.as_ref());
+            self.weather = weather_from(climate, &set, name_seed(&self.cfg.name), self.cfg.tile.as_ref(), self.cfg.sky.as_ref());
         } else if floor_changed && let Some(w) = &mut self.weather {
             w.climate.ground = ground;
         }
@@ -8815,13 +8815,20 @@ fn sun_for(set: &serde_json::Value) -> f32 {
 /// anyone arrives. The settling is `VOX_WEATHER_PRESTEP` seconds (default 120, at most 3600): a
 /// test knob, so a shot can start with the weather already in its state (`tools/dev/state_shots.sh`).
 /// A planet's tile takes the planet's air over its grid (`planet_forcing`); other worlds keep one climate.
-fn weather_from(climate: Climate, set: &serde_json::Value, seed: u32, tile: Option<&vox_core::terrain::Tile>) -> Option<Weather> {
+/// `sky` is the config's shared sky, if the host set one (see `planet_sky`).
+fn weather_from(
+    climate: Climate,
+    set: &serde_json::Value,
+    seed: u32,
+    tile: Option<&vox_core::terrain::Tile>,
+    sky: Option<&std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
+) -> Option<Weather> {
     let airless = set.get("weather").and_then(|v| v.as_str()) == Some("none");
     (!airless).then(|| {
         let mut weather = Weather::new(climate, seed);
         weather.sun = sun_for(set);
         // before the first step: the targets are set and the air starts at them, as a new weather does
-        if let Some(forcing) = tile.and_then(|t| planet_forcing(t, weather.origin)) {
+        if let Some(forcing) = tile.and_then(|t| planet_forcing(t, weather.origin, sky)) {
             weather.set_forcing(Some(forcing));
         }
         // one step: Weather::step cuts it into pieces of 2 s itself (exact in time, unlike
@@ -8840,12 +8847,16 @@ fn weather_from(climate: Climate, set: &serde_json::Value, seed: u32, tile: Opti
 /// A planet tile's forcing for its weather (`vox_core::weather::Forcing`): the planet's sky over the
 /// grid, whose corner is the tile's origin plus the grid's origin (`origin`, in metres; a block is
 /// `BLOCK_M`), and the planet's time now. None for a world that is not a planet's tile.
-fn planet_forcing(tile: &vox_core::terrain::Tile, origin: [f32; 2]) -> Option<vox_core::weather::Forcing> {
+fn planet_forcing(
+    tile: &vox_core::terrain::Tile,
+    origin: [f32; 2],
+    sky: Option<&std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
+) -> Option<vox_core::weather::Forcing> {
     let planet = tile.planet.as_ref()?;
     let unix_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let grid = |m: f32| (m / vox_core::BLOCK_M).round() as i32;
     Some(vox_core::weather::Forcing {
-        sky: planet_sky(planet),
+        sky: planet_sky(planet, sky),
         // saturating, as `terrain.rs` does: the tile's index comes from its world id, and the sum must not wrap
         corner: [
             tile.at[0].saturating_mul(vox_core::terrain::TILE).saturating_add(grid(origin[0])),
@@ -8866,9 +8877,16 @@ fn catch_up_planet(weather: &mut Option<Weather>, tile: Option<&vox_core::terrai
     w.catch_up(at(saved), at(now));
 }
 
-/// The planet's sky over a tile: the planet's own (`Formula`). A test puts its own sky in place
+/// The planet's sky over a tile: the host's shared sky when the config has one (so a planet's tiles
+/// hold one `Arc`), else the planet's own (`Formula`). A test puts its own sky in place
 /// (`TEST_SKY`), read on the test's thread only.
-fn planet_sky(planet: &std::sync::Arc<vox_core::planet::Planet>) -> std::sync::Arc<dyn vox_core::planet::PlanetWeather> {
+fn planet_sky(
+    planet: &std::sync::Arc<vox_core::planet::Planet>,
+    sky: Option<&std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
+) -> std::sync::Arc<dyn vox_core::planet::PlanetWeather> {
+    if let Some(sky) = sky {
+        return sky.clone();
+    }
     #[cfg(test)]
     {
         if let Some(sky) = TEST_SKY.with(|s| s.borrow().clone()) {
@@ -8926,11 +8944,11 @@ mod planet_weather_tests {
         let planet = Arc::new(Planet::new(7, [4, 3], Params::default()).unwrap());
         let tile = Tile::of_planet(&tile_id("earth", [2, 1]), "earth", planet).unwrap();
         let settings = serde_json::json!({});
-        let w = weather_from(Climate::default(), &settings, 7, Some(&tile)).unwrap();
+        let w = weather_from(Climate::default(), &settings, 7, Some(&tile), None).unwrap();
         let f = w.forcing.as_ref().expect("a planet's tile has forcing");
         // the grid's corner is the tile's origin less the grid's half-width (512 blocks)
         assert_eq!(f.corner, [2 * TILE - 512, TILE - 512]);
-        let plain = weather_from(Climate::default(), &settings, 7, None).unwrap();
+        let plain = weather_from(Climate::default(), &settings, 7, None, None).unwrap();
         assert!(plain.forcing.is_none());
     }
 }
