@@ -92,7 +92,7 @@ const JUMP_HEIGHT: f32 = 0.7;
 const CAM_DIST: f32 = 3.4;
 const POSE_EVERY: f64 = 1.0 / proto::POSE_HZ as f64;
 /// The blocks on the bar when a world doesn't say otherwise.
-const HOTBAR: [&str; 9] = ["grass", "dirt", "stone", "cobblestone", "bricks", "planks", "glass", "water", "lamp"];
+const HOTBAR: [&str; 9] = ["grass", "dirt", "stone", "cobblestone", "bricks", "planks", "glass", "water_8", "lamp"];
 
 enum Incoming {
     Status(String),
