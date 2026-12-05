@@ -34,6 +34,20 @@ Every block is 0.25 m. These are the blocks in the game:
 grass, dirt, stone, cobblestone, bricks, planks, log, sand, gravel, snow, leaves, glass,
 concrete, metal, tile, lamp, water, obsidian, basalt, magma, ash, crystal, fire, pearl, lumen
 
+## Water
+
+Water falls, spreads and levels out on a floor. It runs down a slope and stops at stone, glass
+and stairs. It never flows uphill, so two pools joined low do not level out. The sea, the lakes
+and the rivers are sources: they never run dry. Water you place is finite.
+
+A ditch dug beside the sea or a river fills from the water there, one level at a time. On a flat
+floor it reaches about seven blocks along, and further downhill. A shaft dug into the seabed fills
+to the sea's level from above.
+
+The water you place is one block's worth (`water_8`); the default quick blocks put it in slot 8. It spreads and can
+drain away. A solid block placed over it removes the water. A server started with `--water off`
+stops the flow: nothing moves, and the water already there stays put.
+
 ## Where you can build
 
 A **plot** is a square of 64 × 64 blocks (16 × 16 m). You claim one for 20 authority, and you
