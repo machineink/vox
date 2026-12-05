@@ -2,14 +2,23 @@
 //! that each return success, failure or running. This module reads a tree file's JSON into typed
 //! values, refusing anything outside the grammar, and checks a set of trees together: every
 //! subtree resolves, no subtree cycles, and the depth counted through subtrees stays bounded.
-//! Running a tree is the interpreter's job. The checks here are the same wherever a pack is
-//! loaded (the server, `vox-pack`, the directory), so they live in one place.
+//! The checks are the same wherever a pack is loaded (the server, `vox-pack`, the directory), so
+//! they live in one place. The second half is the interpreter: [`tick`] walks a tree from the root
+//! to its running leaf against a world it sees only through [`Senses`], charged one unit of
+//! budget a node visited, and returns [`Intent`]s for the movement layer. It is deterministic: the
+//! agent's state ([`Mind`]) is in ordered maps and every random draw comes from [`seed`].
+//!
+//! Left for later: utility curves read blackboard values only (the design also lists senses), and
+//! the blackboard is capped at 32 keys rather than the design's 4 KiB (keys and values are short
+//! by the parser's rules, so the key cap bounds it).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value as Json};
 
-use crate::trigger::{MAX_FUNC, MAX_STATE_STR, MAX_TRIGGER_COORD};
+use crate::trigger::{MAX_FUNC, MAX_STATE_KEYS, MAX_STATE_STR, MAX_TRIGGER_COORD};
+use crate::world::Cell;
 
 /// Most bytes in a tree file's text. Refused before it is parsed.
 pub const MAX_TREE_BYTES: usize = 64 * 1024;
@@ -759,6 +768,750 @@ fn int_in<T: TryFrom<i64>>(v: &Json, path: &str, lo: i64, hi: i64) -> Result<T, 
     T::try_from(n).map_err(|_| format!("{path}: integer out of range"))
 }
 
+// ---- The interpreter -------------------------------------------------------------------------
+
+/// A player, as the world numbers them.
+pub type PlayerId = u32;
+
+/// Ticks per second: a tick is 100 ms.
+const TICKS_PER_SECOND: f64 = 10.0;
+/// Deepest a walk goes, in nodes: the bound `validate` holds a set to.
+const MAX_PATH: usize = MAX_DEPTH * 4;
+
+/// How a node ended this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Success,
+    Failure,
+    Running,
+}
+
+/// The world as the brain sees it. The caller answers; the interpreter never reads the world
+/// itself, so a tree runs the same in a test as in a world.
+pub trait Senses {
+    /// The nearest player within `r_m` metres.
+    fn player_near(&self, r_m: f64) -> Option<PlayerId>;
+    /// The nearest player within `r_m` metres whom the agent can see.
+    fn player_in_sight(&self, r_m: f64) -> Option<PlayerId>;
+    /// Where a player stands, if the player is in the world.
+    fn player_cell(&self, p: PlayerId) -> Option<Cell>;
+    /// The agent's feet.
+    fn here(&self) -> Cell;
+    /// A named place of the world.
+    fn place(&self, name: &str) -> Option<Cell>;
+    /// A named patrol route of the world.
+    fn route(&self, name: &str) -> Option<Vec<Cell>>;
+    /// The hour of the day, 0 to under 24.
+    fn time_of_day(&self) -> f64;
+    /// The state of a prop, if the world has it.
+    fn prop_state(&self, prop: u32) -> Option<u8>;
+    /// The agent's health, or None while health does not exist.
+    fn health(&self) -> Option<u8>;
+    /// Whether the agent is stuck (section 1, step 4).
+    fn stuck(&self) -> bool;
+    /// The movement layer's answer for the last goal intent: None still going, Some(true)
+    /// reached, Some(false) given up.
+    fn goal_done(&self) -> Option<bool>;
+}
+
+/// What a tick asks the agent to do. The movement layer carries out goals; the rest are the
+/// world's to show.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Intent {
+    Goal(Cell),
+    Follow { player: PlayerId, distance: f64 },
+    Flee { from: PlayerId, distance: f64 },
+    Wander { radius: f64 },
+    Home,
+    Stop,
+    Face(Cell),
+    Say(String),
+    Animate(String),
+    Emote(String),
+    UseProp(u32),
+    Wait,
+}
+
+/// An agent's memory of its brain: the blackboard, and the state of each node that is part way
+/// through (keyed by the node's path, the child indices from the root). A node that finishes
+/// drops its state, so the next entry starts fresh.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mind {
+    pub blackboard: BTreeMap<String, Value>,
+    states: BTreeMap<Vec<u16>, NodeState>,
+}
+
+/// What a node keeps between ticks.
+#[derive(Clone, Debug, PartialEq)]
+enum NodeState {
+    /// A sequence, selector or utility node: the child that is running. A random node: its pick.
+    Child(usize),
+    /// A parallel node: each child's result so far (true for success).
+    Parallel(Vec<Option<bool>>),
+    /// A repeat node: how many times its child has succeeded.
+    Count(u32),
+    /// A cooldown: the tick it is ready again. Kept when a node finishes (see `Walker::clear`).
+    Ready(u64),
+    /// A timeout or a wait: the tick it began.
+    Started(u64),
+    /// A goal action: its goal is out, and `goal_done` decides it.
+    Goal,
+    /// A patrol: the leg it is on, and whether that leg's goal has been issued.
+    Patrol { leg: usize, issued: bool },
+}
+
+/// Runs the tree `tree` for one tick. `now_tick` counts ticks from the world's start; `budget`
+/// is the nodes this tick may visit, shared by every brain the caller runs this tick. Returns the
+/// tree's status and the intents it gave, in order.
+///
+/// Rules, where they are not obvious from the code:
+/// - A tree that is not in `brains` fails.
+/// - Every node visit takes one unit of `budget` first. With none left the visit is `Running`
+///   and changes no state, so the next tick walks from the root to the same place.
+/// - A node that finishes (success or failure) drops its own state and that of every node below
+///   it, except a cooldown's ready tick.
+/// - A walk nests at most [`MAX_DEPTH`] * 4 nodes, subtrees included. Past that a visit fails,
+///   which also stops a subtree cycle in a set that was not validated.
+pub fn tick(
+    brains: &Brains,
+    tree: &str,
+    mind: &mut Mind,
+    senses: &impl Senses,
+    rng: &mut vox_art::Rng,
+    now_tick: u64,
+    budget: &mut u32,
+) -> (Status, Vec<Intent>) {
+    let Some(root) = brains.get(tree) else {
+        return (Status::Failure, Vec::new());
+    };
+    let mut walker = Walker {
+        brains,
+        mind,
+        senses,
+        rng,
+        now: now_tick,
+        budget,
+        frames: 0,
+        intents: Vec::new(),
+    };
+    let mut path = Vec::new();
+    let status = walker.visit(&root.root, &mut path);
+    (status, walker.intents)
+}
+
+/// The generator for one agent's choices on one tick: the same world seed, agent and tick give
+/// the same numbers, on every target.
+pub fn seed(world_seed: u64, agent: u32, tick: u64) -> vox_art::Rng {
+    let mut z = world_seed
+        ^ u64::from(agent).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ tick.wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    vox_art::Rng::new(z ^ (z >> 31))
+}
+
+/// Seconds as whole ticks. Seconds are checked to 0..=3600 by the parser.
+fn ticks(seconds: f64) -> u64 {
+    (seconds * TICKS_PER_SECOND).round() as u64
+}
+
+/// One tick's walk over a tree.
+struct Walker<'a, S: Senses> {
+    brains: &'a Brains,
+    mind: &'a mut Mind,
+    senses: &'a S,
+    rng: &'a mut vox_art::Rng,
+    now: u64,
+    budget: &'a mut u32,
+    /// Nodes on the walk's stack, subtrees included.
+    frames: usize,
+    intents: Vec<Intent>,
+}
+
+impl<'a, S: Senses> Walker<'a, S> {
+    /// Takes one unit of budget. False when none is left.
+    fn take(&mut self) -> bool {
+        if *self.budget == 0 {
+            return false;
+        }
+        *self.budget -= 1;
+        true
+    }
+
+    /// One node visit: the budget unit, the node's step, and the drop of its state on a finish.
+    fn visit(&mut self, node: &'a Node, path: &mut Vec<u16>) -> Status {
+        if !self.take() {
+            return Status::Running;
+        }
+        let status = if path.len() > MAX_PATH || self.frames >= MAX_PATH {
+            Status::Failure
+        } else {
+            self.frames += 1;
+            let status = self.step(node, path);
+            self.frames -= 1;
+            status
+        };
+        if status != Status::Running {
+            self.clear(path);
+        }
+        status
+    }
+
+    fn step(&mut self, node: &'a Node, path: &mut Vec<u16>) -> Status {
+        match node {
+            Node::Sequence(kids) => self.sequence(kids, path),
+            Node::Selector(kids) => self.selector(kids, path),
+            Node::Parallel { children, need } => self.parallel(children, *need, path),
+            Node::Random { children, weights } => self.random(children, weights.as_deref(), path),
+            Node::Utility(options) => self.utility(options, path),
+            Node::Invert(inner) => match self.run_child(inner, path, 0) {
+                Status::Success => Status::Failure,
+                Status::Failure => Status::Success,
+                Status::Running => Status::Running,
+            },
+            Node::Succeed(inner) => match self.run_child(inner, path, 0) {
+                Status::Failure => Status::Success,
+                other => other,
+            },
+            Node::Repeat { times, node: inner } => self.repeat(*times, inner, path),
+            Node::Cooldown { seconds, node: inner } => self.cooldown(*seconds, inner, path),
+            Node::Timeout { seconds, node: inner } => self.timeout(*seconds, inner, path),
+            Node::Guard { condition, node: inner } => {
+                if self.cond_holds(condition) {
+                    self.run_child(inner, path, 0)
+                } else {
+                    Status::Failure
+                }
+            }
+            Node::Sense(sense) => {
+                if self.sense_holds(sense) {
+                    Status::Success
+                } else {
+                    Status::Failure
+                }
+            }
+            Node::MoveTo(target) => {
+                let first = self.target_cell(target).map(Intent::Goal);
+                self.goal(path, first)
+            }
+            Node::Wander(radius) => self.goal(path, Some(Intent::Wander { radius: *radius })),
+            Node::ReturnHome => self.goal(path, Some(Intent::Home)),
+            Node::Flee { who, distance } => {
+                let first = self.who_player(who).map(|from| Intent::Flee { from, distance: *distance });
+                self.goal(path, first)
+            }
+            Node::Patrol(patrol) => self.patrol(patrol, path),
+            Node::Follow { who, distance } => match self.who_player(who) {
+                // Follow is never done on its own: it runs while the player is there.
+                Some(player) => {
+                    self.intents.push(Intent::Follow { player, distance: *distance });
+                    Status::Running
+                }
+                None => Status::Failure,
+            },
+            Node::Face(facing) => {
+                let cell = match facing {
+                    Facing::NearestPlayer => {
+                        self.senses.player_near(MAX_RADIUS_M).and_then(|p| self.senses.player_cell(p))
+                    }
+                    Facing::Target(target) => self.target_cell(target),
+                };
+                match cell {
+                    Some(c) => self.fire(Intent::Face(c)),
+                    None => Status::Failure,
+                }
+            }
+            Node::Wait(seconds) => self.wait(*seconds, path),
+            Node::Animate(name) => self.fire(Intent::Animate(name.clone())),
+            Node::Emote(name) => self.fire(Intent::Emote(name.clone())),
+            Node::Say(line) => self.fire(Intent::Say(line.clone())),
+            Node::UseProp(prop) => self.fire(Intent::UseProp(*prop)),
+            Node::Set { key, value } => self.write_key(key, value),
+            Node::Subtree(id) => {
+                // The tree's root runs under this node's own path, so the same tree used in two
+                // places keeps two states.
+                let brains = self.brains;
+                match brains.get(id) {
+                    Some(tree) => self.visit(&tree.root, path),
+                    None => Status::Failure,
+                }
+            }
+        }
+    }
+
+    /// Runs the children in order, from the one that was running. Success needs them all.
+    fn sequence(&mut self, kids: &'a [Node], path: &mut Vec<u16>) -> Status {
+        let start = self.child_at(path).unwrap_or(0);
+        for (k, kid) in kids.iter().enumerate().skip(start) {
+            match self.run_child(kid, path, k) {
+                Status::Success => {}
+                Status::Failure => return Status::Failure,
+                Status::Running => {
+                    self.set(path, NodeState::Child(k));
+                    return Status::Running;
+                }
+            }
+        }
+        Status::Success
+    }
+
+    /// Runs the first child that succeeds. While a child runs, the guards before it are run
+    /// every tick, so a selector reacts to what it was guarding against. A guard takes over only
+    /// if it does not fail (its condition held and its child did not fail at once); only then is
+    /// the running child aborted. Running the guard itself, rather than checking its condition
+    /// and running it after, reads the condition once, so a `chance` draws once.
+    fn selector(&mut self, kids: &'a [Node], path: &mut Vec<u16>) -> Status {
+        let mut start = 0;
+        if let Some(running) = self.child_at(path) {
+            start = running;
+            for (j, kid) in kids.iter().enumerate().take(running) {
+                if !matches!(kid, Node::Guard { .. }) {
+                    continue;
+                }
+                // With no budget the guard's visit would say Running without looking: that must
+                // not count as taking over.
+                if *self.budget == 0 {
+                    return Status::Running;
+                }
+                match self.run_child(kid, path, j) {
+                    Status::Failure => {}
+                    status => {
+                        self.clear_child(path, running);
+                        if status == Status::Running {
+                            self.set(path, NodeState::Child(j));
+                        }
+                        return status;
+                    }
+                }
+            }
+        }
+        for (k, kid) in kids.iter().enumerate().skip(start) {
+            match self.run_child(kid, path, k) {
+                Status::Failure => {}
+                Status::Success => return Status::Success,
+                Status::Running => {
+                    self.set(path, NodeState::Child(k));
+                    return Status::Running;
+                }
+            }
+        }
+        Status::Failure
+    }
+
+    /// Ticks every child not yet finished, each tick. Success once `need` have succeeded; failure
+    /// once `need` can no longer be reached.
+    fn parallel(&mut self, kids: &'a [Node], need: Option<usize>, path: &mut Vec<u16>) -> Status {
+        let n = kids.len();
+        let mut done = self
+            .done_at(path)
+            .filter(|d| d.len() == n)
+            .unwrap_or_else(|| vec![None; n]);
+        for (k, kid) in kids.iter().enumerate() {
+            if done[k].is_none() {
+                match self.run_child(kid, path, k) {
+                    Status::Success => done[k] = Some(true),
+                    Status::Failure => done[k] = Some(false),
+                    Status::Running => {}
+                }
+            }
+        }
+        let need = need.unwrap_or(n);
+        let ok = done.iter().filter(|d| **d == Some(true)).count();
+        let bad = done.iter().filter(|d| **d == Some(false)).count();
+        if ok >= need {
+            Status::Success
+        } else if n - bad < need {
+            Status::Failure
+        } else {
+            self.set(path, NodeState::Parallel(done));
+            Status::Running
+        }
+    }
+
+    /// Picks one child on entry (weighted, or equally) and keeps the pick until it finishes.
+    fn random(&mut self, kids: &'a [Node], weights: Option<&[f64]>, path: &mut Vec<u16>) -> Status {
+        let pick = match self.child_at(path) {
+            Some(pick) => pick,
+            None => self.draw(kids.len(), weights),
+        };
+        let Some(kid) = kids.get(pick) else {
+            return Status::Failure;
+        };
+        let status = self.run_child(kid, path, pick);
+        if status == Status::Running {
+            self.set(path, NodeState::Child(pick));
+        }
+        status
+    }
+
+    /// A weighted pick: a point along the running sum of the weights, from the generator.
+    fn draw(&mut self, n: usize, weights: Option<&[f64]>) -> usize {
+        let weight = |i: usize| weights.map_or(1.0, |w| w.get(i).copied().unwrap_or(1.0));
+        let total: f64 = (0..n).map(weight).sum();
+        let x = f64::from(self.rng.unit()) * total;
+        let mut acc = 0.0;
+        for i in 0..n {
+            acc += weight(i);
+            if x < acc {
+                return i;
+            }
+        }
+        n.saturating_sub(1)
+    }
+
+    /// Scores every option each tick and runs the best. The running option is kept unless
+    /// another scores more than 1.1 times its score (hysteresis); ties go to the lower index.
+    fn utility(&mut self, options: &'a [UtilityOption], path: &mut Vec<u16>) -> Status {
+        if options.is_empty() {
+            return Status::Failure;
+        }
+        let scores: Vec<f64> = options.iter().map(|o| self.score(o)).collect();
+        let mut best = 0;
+        for (i, s) in scores.iter().enumerate() {
+            if *s > scores[best] {
+                best = i;
+            }
+        }
+        let previous = self.child_at(path);
+        let chosen = match previous {
+            Some(cur) if cur < options.len() && scores[best] <= scores[cur] * 1.1 => cur,
+            _ => best,
+        };
+        if let Some(cur) = previous.filter(|cur| *cur != chosen) {
+            self.clear_child(path, cur);
+        }
+        let status = self.run_child(options[chosen].node.as_ref(), path, chosen);
+        if status == Status::Running {
+            self.set(path, NodeState::Child(chosen));
+        }
+        status
+    }
+
+    /// The mean over the option's curves of its blackboard value scaled to 0..1. A missing or
+    /// non-number value scores 0 on its curve.
+    fn score(&self, option: &UtilityOption) -> f64 {
+        if option.score.is_empty() {
+            return 0.0;
+        }
+        let sum: f64 = option
+            .score
+            .iter()
+            .map(|c| match self.mind.blackboard.get(&c.key) {
+                Some(Value::Num(x)) => ((x - c.lo) / (c.hi - c.lo)).clamp(0.0, 1.0),
+                _ => 0.0,
+            })
+            .sum();
+        sum / option.score.len() as f64
+    }
+
+    /// Runs the child `inner` up to `times` times (0: until it fails). The count is kept between
+    /// ticks; the next run starts on the next tick, never within this one.
+    fn repeat(&mut self, times: u32, inner: &'a Node, path: &mut Vec<u16>) -> Status {
+        let count = self.count_at(path);
+        match self.run_child(inner, path, 0) {
+            Status::Success => {
+                let count = count.saturating_add(1);
+                if times > 0 && count == times {
+                    Status::Success
+                } else {
+                    self.set(path, NodeState::Count(count));
+                    Status::Running
+                }
+            }
+            Status::Failure => {
+                if times == 0 {
+                    Status::Success
+                } else {
+                    Status::Failure
+                }
+            }
+            Status::Running => {
+                self.set(path, NodeState::Count(count));
+                Status::Running
+            }
+        }
+    }
+
+    /// Fails without visiting the child while cooling down; when the child finishes, the cooldown
+    /// starts. The ready tick is kept when the node finishes (see `clear`).
+    fn cooldown(&mut self, seconds: f64, inner: &'a Node, path: &mut Vec<u16>) -> Status {
+        if self.ready_at(path).is_some_and(|ready| self.now < ready) {
+            return Status::Failure;
+        }
+        let status = self.run_child(inner, path, 0);
+        if status != Status::Running {
+            let ready = self.now.saturating_add(ticks(seconds));
+            self.set(path, NodeState::Ready(ready));
+        }
+        status
+    }
+
+    /// Fails once `seconds` have passed since the node began, aborting the child.
+    fn timeout(&mut self, seconds: f64, inner: &'a Node, path: &mut Vec<u16>) -> Status {
+        let start = match self.started_at(path) {
+            Some(start) => start,
+            None => {
+                let now = self.now;
+                self.set(path, NodeState::Started(now));
+                now
+            }
+        };
+        if self.now.saturating_sub(start) >= ticks(seconds) {
+            // Failure clears the node and everything below, which aborts the child.
+            return Status::Failure;
+        }
+        self.run_child(inner, path, 0)
+    }
+
+    /// Walks the patrol's cells in order, one goal each. A route the world does not know, or an
+    /// empty one, fails.
+    fn patrol(&mut self, patrol: &'a Patrol, path: &[u16]) -> Status {
+        let cells: Cow<'a, [Cell]> = match patrol {
+            Patrol::Cells(cells) => Cow::Borrowed(cells.as_slice()),
+            Patrol::Route(name) => match self.senses.route(name) {
+                Some(route) if !route.is_empty() => Cow::Owned(route),
+                _ => return Status::Failure,
+            },
+        };
+        let (mut leg, mut issued) = self.patrol_at(path).unwrap_or((0, false));
+        loop {
+            if leg >= cells.len() {
+                return Status::Success;
+            }
+            if !issued {
+                self.intents.push(Intent::Goal(cells[leg]));
+                self.set(path, NodeState::Patrol { leg, issued: true });
+                return Status::Running;
+            }
+            match self.senses.goal_done() {
+                None => return Status::Running,
+                Some(false) => return Status::Failure,
+                Some(true) => {
+                    leg += 1;
+                    issued = false;
+                }
+            }
+        }
+    }
+
+    /// A goal action. On its first tick it issues `first` (None: the goal cannot be named, so it
+    /// fails) and runs; after that it reads the movement layer's answer.
+    fn goal(&mut self, path: &[u16], first: Option<Intent>) -> Status {
+        if self.has_goal(path) {
+            return match self.senses.goal_done() {
+                None => Status::Running,
+                Some(true) => Status::Success,
+                Some(false) => Status::Failure,
+            };
+        }
+        match first {
+            Some(intent) => {
+                self.intents.push(intent);
+                self.set(path, NodeState::Goal);
+                Status::Running
+            }
+            None => Status::Failure,
+        }
+    }
+
+    /// Runs for `seconds`: the intent on entry, then success once the time has passed.
+    fn wait(&mut self, seconds: f64, path: &[u16]) -> Status {
+        let start = match self.started_at(path) {
+            Some(start) => start,
+            None => {
+                self.intents.push(Intent::Wait);
+                let now = self.now;
+                self.set(path, NodeState::Started(now));
+                now
+            }
+        };
+        if self.now.saturating_sub(start) >= ticks(seconds) {
+            Status::Success
+        } else {
+            Status::Running
+        }
+    }
+
+    /// Writes the blackboard. A new key past the cap fails.
+    fn write_key(&mut self, key: &str, value: &Value) -> Status {
+        if !self.mind.blackboard.contains_key(key) && self.mind.blackboard.len() >= MAX_STATE_KEYS {
+            return Status::Failure;
+        }
+        self.mind.blackboard.insert(key.to_string(), value.clone());
+        Status::Success
+    }
+
+    /// An action that only shows its intent.
+    fn fire(&mut self, intent: Intent) -> Status {
+        self.intents.push(intent);
+        Status::Success
+    }
+
+    /// Runs the child at `index` of the node at `path`.
+    fn run_child(&mut self, node: &'a Node, path: &mut Vec<u16>, index: usize) -> Status {
+        // A node has at most 16 children, so the index fits in a u16.
+        path.push(index as u16);
+        let status = self.visit(node, path);
+        path.pop();
+        status
+    }
+
+    /// Drops the state of the node at `path` and of every node below it. The one state kept is a
+    /// cooldown's ready tick: how long the agent has been resting, which a parent finishing must
+    /// not reset.
+    fn clear(&mut self, path: &[u16]) {
+        self.mind
+            .states
+            .retain(|key, state| !key.starts_with(path) || matches!(state, NodeState::Ready(_)));
+    }
+
+    fn clear_child(&mut self, path: &[u16], index: usize) {
+        let mut child = path.to_vec();
+        child.push(index as u16);
+        self.clear(&child);
+    }
+
+    fn set(&mut self, path: &[u16], state: NodeState) {
+        self.mind.states.insert(path.to_vec(), state);
+    }
+
+    fn child_at(&self, path: &[u16]) -> Option<usize> {
+        match self.mind.states.get(path) {
+            Some(NodeState::Child(k)) => Some(*k),
+            _ => None,
+        }
+    }
+
+    fn done_at(&self, path: &[u16]) -> Option<Vec<Option<bool>>> {
+        match self.mind.states.get(path) {
+            Some(NodeState::Parallel(done)) => Some(done.clone()),
+            _ => None,
+        }
+    }
+
+    fn count_at(&self, path: &[u16]) -> u32 {
+        match self.mind.states.get(path) {
+            Some(NodeState::Count(c)) => *c,
+            _ => 0,
+        }
+    }
+
+    fn ready_at(&self, path: &[u16]) -> Option<u64> {
+        match self.mind.states.get(path) {
+            Some(NodeState::Ready(t)) => Some(*t),
+            _ => None,
+        }
+    }
+
+    fn started_at(&self, path: &[u16]) -> Option<u64> {
+        match self.mind.states.get(path) {
+            Some(NodeState::Started(t)) => Some(*t),
+            _ => None,
+        }
+    }
+
+    fn patrol_at(&self, path: &[u16]) -> Option<(usize, bool)> {
+        match self.mind.states.get(path) {
+            Some(NodeState::Patrol { leg, issued }) => Some((*leg, *issued)),
+            _ => None,
+        }
+    }
+
+    fn has_goal(&self, path: &[u16]) -> bool {
+        matches!(self.mind.states.get(path), Some(NodeState::Goal))
+    }
+
+    /// Every sense of the condition holds.
+    fn cond_holds(&mut self, cond: &Condition) -> bool {
+        cond.0.iter().all(|sense| self.sense_holds(sense))
+    }
+
+    fn sense_holds(&mut self, sense: &Sense) -> bool {
+        match sense {
+            Sense::PlayerNear(r) => self.senses.player_near(*r).is_some(),
+            Sense::PlayerInSight(r) => self.senses.player_in_sight(*r).is_some(),
+            Sense::At { target, r } => match self.target_cell(target) {
+                Some(cell) => {
+                    // The largest axis distance, in cells (blocks), against the radius in metres.
+                    let here = self.senses.here();
+                    let d = (0..3)
+                        .map(|a| (i64::from(cell[a]) - i64::from(here[a])).abs())
+                        .max()
+                        .unwrap_or(0);
+                    d as f32 <= crate::in_blocks(*r as f32)
+                }
+                None => false,
+            },
+            Sense::TimeOfDay { from, to } => {
+                let t = self.senses.time_of_day();
+                // From a later hour than to, the window wraps past midnight.
+                if from <= to {
+                    *from <= t && t < *to
+                } else {
+                    t >= *from || t < *to
+                }
+            }
+            Sense::Blackboard { key, op, value } => compare(self.mind.blackboard.get(key), *op, value),
+            // One draw per check, from the generator.
+            Sense::Chance(p) => f64::from(self.rng.unit()) < *p,
+            Sense::PropState { prop, state } => self.senses.prop_state(*prop) == Some(*state),
+            Sense::HealthBelow(n) => self.senses.health().is_some_and(|h| h < *n),
+            Sense::Stuck => self.senses.stuck(),
+        }
+    }
+
+    /// A cell for a target: a cell as it is, a named place, or the place a blackboard key names.
+    fn target_cell(&self, target: &Target) -> Option<Cell> {
+        match target {
+            Target::Cell(c) => Some(*c),
+            Target::Place(name) => self.senses.place(name),
+            Target::Key(key) => match self.mind.blackboard.get(key) {
+                Some(Value::Str(name)) => self.senses.place(name),
+                _ => None,
+            },
+        }
+    }
+
+    /// The player a `who` names, if that player is in the world with a cell. A blackboard key
+    /// must hold a whole number from 0 to u32::MAX.
+    fn who_player(&self, who: &Who) -> Option<PlayerId> {
+        let p = match who {
+            Who::NearestPlayer => self.senses.player_near(MAX_RADIUS_M)?,
+            Who::Key(key) => match self.mind.blackboard.get(key) {
+                Some(&Value::Num(x)) if x.fract() == 0.0 && x >= 0.0 && x <= f64::from(u32::MAX) => x as u32,
+                _ => return None,
+            },
+        };
+        self.senses.player_cell(p).map(|_| p)
+    }
+}
+
+/// A blackboard comparison. A missing key is false. Numbers compare with every op; booleans and
+/// strings only with == and !=; values of different types are not equal.
+fn compare(have: Option<&Value>, op: Op, want: &Value) -> bool {
+    let Some(have) = have else {
+        return false;
+    };
+    let eq = |same: bool| match op {
+        Op::Eq => same,
+        Op::Ne => !same,
+        _ => false,
+    };
+    match (have, want) {
+        (Value::Num(a), Value::Num(b)) => match op {
+            Op::Eq => a == b,
+            Op::Ne => a != b,
+            Op::Lt => a < b,
+            Op::Le => a <= b,
+            Op::Gt => a > b,
+            Op::Ge => a >= b,
+        },
+        (Value::Bool(a), Value::Bool(b)) => eq(a == b),
+        (Value::Str(a), Value::Str(b)) => eq(a == b),
+        _ => eq(false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1070,5 +1823,258 @@ mod tests {
         assert!(diamond(20).validate().is_ok());
         let err = diamond(60).validate().unwrap_err();
         assert!(err.contains("levels"), "{err}");
+    }
+
+    /// A world the tests set by hand.
+    #[derive(Default)]
+    struct Fake {
+        near: Option<PlayerId>,
+        sight: Option<PlayerId>,
+        cells: BTreeMap<PlayerId, Cell>,
+        places: BTreeMap<String, Cell>,
+        routes: BTreeMap<String, Vec<Cell>>,
+        time: f64,
+        health: Option<u8>,
+        stuck: bool,
+        goal: Option<bool>,
+    }
+
+    impl Senses for Fake {
+        fn player_near(&self, _r_m: f64) -> Option<PlayerId> {
+            self.near
+        }
+        fn player_in_sight(&self, _r_m: f64) -> Option<PlayerId> {
+            self.sight
+        }
+        fn player_cell(&self, p: PlayerId) -> Option<Cell> {
+            self.cells.get(&p).copied()
+        }
+        fn here(&self) -> Cell {
+            [0, 0, 0]
+        }
+        fn place(&self, name: &str) -> Option<Cell> {
+            self.places.get(name).copied()
+        }
+        fn route(&self, name: &str) -> Option<Vec<Cell>> {
+            self.routes.get(name).cloned()
+        }
+        fn time_of_day(&self) -> f64 {
+            self.time
+        }
+        fn prop_state(&self, _prop: u32) -> Option<u8> {
+            None
+        }
+        fn health(&self) -> Option<u8> {
+            self.health
+        }
+        fn stuck(&self) -> bool {
+            self.stuck
+        }
+        fn goal_done(&self) -> Option<bool> {
+            self.goal
+        }
+    }
+
+    fn brains_of(text: &str) -> Brains {
+        let mut brains = Brains::new();
+        brains.insert(Tree::parse(text).unwrap()).unwrap();
+        brains
+    }
+
+    /// One tick of tree `id` at `now`, with the generator seeded as a world would seed it.
+    fn run_tree(brains: &Brains, id: &str, mind: &mut Mind, world: &Fake, now: u64) -> (Status, Vec<Intent>) {
+        let mut rng = seed(9, 1, now);
+        let mut budget = 1000;
+        tick(brains, id, mind, world, &mut rng, now, &mut budget)
+    }
+
+    #[test]
+    fn guard_tree_patrols_then_follows_then_patrols_again() {
+        let brains = brains_of(GUARD_TREE);
+        let mut world = Fake { time: 12.0, ..Fake::default() };
+        world.routes.insert("market_round".into(), vec![[0, 0, 0], [4, 0, 0]]);
+        let mut mind = Mind::default();
+
+        // No player: the patrol walks its route, one goal per cell.
+        world.goal = None;
+        assert_eq!(run_tree(&brains, "guard", &mut mind, &world, 0), (Status::Running, vec![Intent::Goal([0, 0, 0])]));
+        world.goal = Some(true);
+        assert_eq!(run_tree(&brains, "guard", &mut mind, &world, 1), (Status::Running, vec![Intent::Goal([4, 0, 0])]));
+        world.goal = None;
+        assert_eq!(run_tree(&brains, "guard", &mut mind, &world, 2), (Status::Running, vec![]));
+
+        // A player near and hostile: the guard holds, says halt, and follows; the patrol is aborted.
+        world.near = Some(7);
+        world.cells.insert(7, [1, 0, 0]);
+        mind.blackboard.insert("hostile".into(), Value::Bool(true));
+        let follow = Intent::Follow { player: 7, distance: 2.0 };
+        assert_eq!(
+            run_tree(&brains, "guard", &mut mind, &world, 3),
+            (Status::Running, vec![Intent::Say("halt".into()), follow.clone()])
+        );
+        assert_eq!(run_tree(&brains, "guard", &mut mind, &world, 4), (Status::Running, vec![follow]));
+
+        // The player gone: back to the patrol, from its first cell.
+        world.near = None;
+        assert_eq!(run_tree(&brains, "guard", &mut mind, &world, 5), (Status::Running, vec![Intent::Goal([0, 0, 0])]));
+    }
+
+    #[test]
+    fn a_guard_that_holds_but_fails_leaves_the_running_child_alone() {
+        let brains = brains_of(&tree_text(
+            "t",
+            r#"{"selector":[
+                {"guard":{"player_near":6},"do":{"cooldown":100,"do":{"say":"hi"}}},
+                {"patrol":[[1,0,0],[2,0,0]]}]}"#,
+        ));
+        let mut world = Fake { near: Some(3), ..Fake::default() };
+        let mut mind = Mind::default();
+        // The guard holds and its child succeeds: the selector is done.
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 0), (Status::Success, vec![Intent::Say("hi".into())]));
+        // Cooling down, the guard fails, so the patrol starts...
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 1), (Status::Running, vec![Intent::Goal([1, 0, 0])]));
+        // ...and keeps its leg on the next ticks instead of restarting it.
+        for now in 2..5 {
+            assert_eq!(run_tree(&brains, "t", &mut mind, &world, now), (Status::Running, vec![]), "tick {now}");
+        }
+        world.goal = Some(true);
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 5), (Status::Running, vec![Intent::Goal([2, 0, 0])]));
+    }
+
+    #[test]
+    fn a_finished_tree_keeps_only_cooldowns() {
+        let brains = brains_of(&tree_text(
+            "t",
+            r#"{"sequence":[{"cooldown":1,"do":{"say":"a"}},{"parallel":[{"say":"b"},{"wait":0}]},{"repeat":{"say":"c"},"times":1}]}"#,
+        ));
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        let mut now = 0;
+        while run_tree(&brains, "t", &mut mind, &world, now).0 == Status::Running {
+            now += 1;
+            assert!(now < 10, "never finished");
+        }
+        assert!(mind.states.values().all(|s| matches!(s, NodeState::Ready(_))), "{:?}", mind.states);
+        assert_eq!(mind.states.len(), 1);
+    }
+
+    #[test]
+    fn timeout_of_a_wait_fails_on_the_eleventh_tick() {
+        let brains = brains_of(&tree_text("t", r#"{"timeout":1,"do":{"wait":5}}"#));
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        for now in 0..10 {
+            assert_eq!(run_tree(&brains, "t", &mut mind, &world, now).0, Status::Running, "tick {now}");
+        }
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 10).0, Status::Failure);
+    }
+
+    #[test]
+    fn a_spent_budget_stops_mid_tree_and_the_next_tick_resumes() {
+        let brains = brains_of(&tree_text(
+            "t",
+            r#"{"sequence":[{"say":"a"},{"sequence":[{"say":"b"},{"say":"c"},{"wait":1}]}]}"#,
+        ));
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        // Three visits: the root, say a, the inner sequence. Say b is the one that runs out.
+        let mut rng = seed(9, 1, 0);
+        let mut budget = 3;
+        let (status, intents) = tick(&brains, "t", &mut mind, &world, &mut rng, 0, &mut budget);
+        assert_eq!(status, Status::Running);
+        assert_eq!(intents, vec![Intent::Say("a".into())]);
+        assert_eq!(budget, 0);
+        // A fresh budget walks down to the same leaf: the wait, after b and c.
+        let (status, intents) = run_tree(&brains, "t", &mut mind, &world, 1);
+        assert_eq!(status, Status::Running);
+        assert_eq!(intents, vec![Intent::Say("b".into()), Intent::Say("c".into()), Intent::Wait]);
+    }
+
+    #[test]
+    fn the_same_inputs_give_the_same_choices() {
+        let brains = brains_of(&tree_text(
+            "t",
+            r#"{"random":[{"say":"a"},{"say":"b"},{"say":"c"}],"weights":[1,2,3]}"#,
+        ));
+        let world = Fake::default();
+        let run = || {
+            let mut mind = Mind::default();
+            (0..30).map(|now| run_tree(&brains, "t", &mut mind, &world, now)).collect::<Vec<_>>()
+        };
+        let first = run();
+        assert_eq!(first, run());
+        assert!(first.iter().any(|(_, intents)| *intents != first[0].1), "the random node picks more than one child");
+    }
+
+    #[test]
+    fn repeat_times_runs_its_child_that_many_times() {
+        let brains = brains_of(&tree_text("t", r#"{"repeat":{"set":["n",true]},"times":3}"#));
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 0).0, Status::Running);
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 1).0, Status::Running);
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 2).0, Status::Success);
+        assert_eq!(mind.blackboard.get("n"), Some(&Value::Bool(true)));
+    }
+
+    #[test]
+    fn repeat_without_times_over_a_failing_child_succeeds() {
+        let brains = brains_of(&tree_text("t", r#"{"repeat":{"guard":{"stuck":true},"do":{"wait":1}}}"#));
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 0).0, Status::Success);
+    }
+
+    #[test]
+    fn utility_keeps_its_option_unless_another_beats_it_by_ten_per_cent() {
+        let brains = brains_of(&tree_text(
+            "t",
+            r#"{"utility":[{"do":{"wait":1},"score":[{"key":"a","lo":0,"hi":10}]},{"do":{"wait":2},"score":[{"key":"b","lo":0,"hi":10}]}]}"#,
+        ));
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        mind.blackboard.insert("a".into(), Value::Num(5.0));
+        mind.blackboard.insert("b".into(), Value::Num(5.0));
+        // A tie goes to the lower index.
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 0), (Status::Running, vec![Intent::Wait]));
+        // 0.54 is not more than 1.1 times 0.5: option 0 is kept, so no new wait starts.
+        mind.blackboard.insert("b".into(), Value::Num(5.4));
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 1), (Status::Running, vec![]));
+        // 0.6 is: option 1 starts.
+        mind.blackboard.insert("b".into(), Value::Num(6.0));
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 2), (Status::Running, vec![Intent::Wait]));
+    }
+
+    #[test]
+    fn cooldown_refuses_a_second_run_until_it_has_passed() {
+        let brains = brains_of(&tree_text("t", r#"{"selector":[{"cooldown":5,"do":{"set":["k",true]}}]}"#));
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 0).0, Status::Success);
+        // One second later (10 ticks) the cooldown of 5 s still holds.
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 10).0, Status::Failure);
+        // Ready 5 s after the child finished.
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 50).0, Status::Success);
+    }
+
+    #[test]
+    fn set_refuses_a_33rd_key() {
+        let brains = brains_of(&tree_text("t", r#"{"set":["k33",1]}"#));
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        for i in 0..MAX_STATE_KEYS {
+            mind.blackboard.insert(format!("k{i}"), Value::Num(0.0));
+        }
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 0).0, Status::Failure);
+        mind.blackboard.remove("k0");
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 1).0, Status::Success);
+    }
+
+    #[test]
+    fn a_missing_tree_fails_with_no_intents() {
+        let brains = Brains::new();
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        assert_eq!(run_tree(&brains, "ghost", &mut mind, &world, 0), (Status::Failure, vec![]));
     }
 }
