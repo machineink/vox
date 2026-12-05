@@ -1,6 +1,6 @@
 # Design: copy and paste of a box
 
-Status: **approved, building (0.4.3)** · settles bead `vox-5b3.11`
+Status: **built (0.4.3)** · settles bead `vox-5b3.11`
 
 Builds on: [editor-camera-and-volumes.md](editor-camera-and-volumes.md) (box fills as built; its
 open question 3 asks for this, line 313), [world-editor-workshops.md](world-editor-workshops.md)
@@ -789,6 +789,33 @@ and `Ghost` is 26 (`wire.rs:712,714`). In that order the slots are: `ToServer::C
 - **Do not**: write a claim you cannot point at in code.
 - **Acceptance**: `tools/dev/check_links.sh` -> all links ok.
 - **Depends on**: P6a.
+
+## As built
+
+What the beads settled that the sections above did not:
+
+- **Measured copy time.** A full box of 64 × 64 × 64 blocks, its lower half solid (131,072 solid
+  cells), was read on the world thread in 8.8 ms, in a debug build (`cargo test -p vox-server
+  a_full_box_copy_is_timed`, re-run for P6b). The sim tick is 500 ms (`sim::TICK_MS`). So the read stays
+  on the world thread: section 7's fallback to a job is not built. The number from P3a is not kept
+  in the repository; this one is the record. A release build was not timed.
+- **Protocol numbers.** `ToServer::Copy` encodes as 17, `ToServer::Paste` as 18 and
+  `ToClient::CopyDone` as 28 (pinned in `wire.rs`). `PROTOCOL` stays 18.
+- **`PasteMode` is local.** The page's `paste_mode` command sets the turn, mirror and air that the
+  outline follows (`bridge.rs`, `editor/mod.rs`). It sends nothing by itself. Each `Paste` message
+  carries the options as they were when the page sent it.
+- **Held paste keeps its clipboard.** `HeldFill::Paste` carries the clipboard as it was when the
+  paste arrived (`bins/vox-server/src/lib.rs`), so a copy sent while the directory is asked does
+  not change what is pasted.
+- **Copy keeps the box marked.** The Box tool's box stays marked after a copy (`editor/fill.rs`).
+- **Enter pastes too.** In the Paste tool, Enter sends the paste as the page's Paste now does
+  (`editor/paste.rs`). Esc drops the spot.
+- **Keys.** Ctrl (or Cmd) with `c` and `v` (not with Shift); a plain `r` and `m`, acting only with the
+  Paste tool held (`shortcuts.ts`, `EditorPage.tsx`). The client's diablo camera also turns on `R`
+  (`client/controls.rs`, *Q and R turn the view*); this is not changed.
+- **Undo.** A paste's undo drops the step when its answer comes, so there is no redo (`editor/undo.rs`).
+- **Blocks that did not turn** are counted in the server's log only (`turned_ids` in
+  `bins/vox-server/src/world.rs`), as decided in the answers above.
 
 ## Open questions
 
