@@ -1,0 +1,18 @@
+# A lake shore in planet tile atlas-home-63-88 (docs/design/procgen.md, pgn.27): the lake (water top face
+# 135) fills the tile's east side, and the shore is a straight edge of dry ground at tile-local x -265, flush
+# with the water. Run it by day:
+#   VOX_TIME=12 tools/dev/witness.sh --start atlas-home-63-88 tools/witness/procgen-sights-lake.witness <out-dir>
+# The stand is on the shore, 2 blocks above the water's top face (ground top face 135, body at 137).
+# Yaw -90 faces +x (east), across the lake; the lake runs at least 120 blocks that way.
+until ready 90
+expect not travelling
+expect status In
+wait 3
+
+until ready 30
+expect not travelling
+land -265 137 -300
+wait 8
+look -90 -4
+wait 1
+shot lake

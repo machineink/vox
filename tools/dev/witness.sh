@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Run a witness script (docs/design/witness.md, section 5) against local worlds, and print its exit code.
 #
-#   tools/dev/witness.sh [--directory] <script.witness> [out-dir]
+#   tools/dev/witness.sh [--directory] [--start <world>] <script.witness> [out-dir]
+#
+#   --start <world>  the client starts in this world (its id, such as atlas-home-5-35) instead of the
+#                    default start. A script that starts there does not go through `home` first
+#                    (witness.md section 5, "The command").
 #
 # Two modes:
 #   default      Limbo, Home (the planet), the Islands, the Sea and Orbit in one vox-host with `--witnesses ghost` and no
@@ -17,8 +21,19 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 directory=0
-if [ "${1:-}" = "--directory" ]; then directory=1; shift; fi
-script="${1:?usage: tools/dev/witness.sh [--directory] <script.witness> [out-dir]}"
+world_path="/w/7784/ws"
+while [ $# -gt 0 ] && [ "${1#--}" != "$1" ]; do
+  case "$1" in
+    --directory) directory=1; shift ;;
+    --start)
+      start="${2:?--start needs a world id, such as atlas-home-5-35}"
+      # spelt out, not a- or A-z ranges, which a locale may collate; and no leading dash, so `--start --x` fails
+      case "$start" in ""|-*|*[!abcdefghijklmnopqrstuvwxyz0-9-]*) echo "--start: a world id of lower-case letters, digits and dashes, not starting with a dash: $start" >&2; exit 2 ;; esac
+      world_path="/w/$start/ws"; shift 2 ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+script="${1:?usage: tools/dev/witness.sh [--directory] [--start <world>] <script.witness> [out-dir]}"
 [ -f "$script" ] || { echo "no script at $script" >&2; exit 2; }
 TMPDIR="${TMPDIR:-$HOME/.cache/voxtmp}"
 run="$TMPDIR/witness-$(date +%s)"
@@ -106,7 +121,7 @@ fi
 
 code=0
 ./target/release/vox-client --witness "${client[@]}" --data-dir "$run/home" \
-  --world "ws://127.0.0.1:$HOST_PORT/w/7784/ws" --script "$script" --out "$out" > "$run/client.log" 2>&1 || code=$?
+  --world "ws://127.0.0.1:$HOST_PORT$world_path" --script "$script" --out "$out" > "$run/client.log" 2>&1 || code=$?
 unset VOX_WITNESS_PASSWORD VOX_WORLD_SECRET
 echo "witness.log: $out/witness.log"
 tail -n 3 "$out/witness.log" 2>/dev/null || true

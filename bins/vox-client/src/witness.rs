@@ -80,6 +80,8 @@ pub struct Cond {
 pub enum Step {
     /// `goto x y z`: teleport.
     Goto { x: f32, y: f32, z: f32 },
+    /// `land x y z`: teleport, wait for the ground under the target to stream in, then teleport again.
+    Land { x: f32, y: f32, z: f32 },
     /// `look yaw pitch`: turn, in degrees.
     Look { yaw: f32, pitch: f32 },
     /// `wait s`: wait `secs` seconds.
@@ -163,6 +165,10 @@ fn parse_step(body: &str) -> Result<Step, String> {
         "goto" => {
             let [x, y, z] = numbers::<3>(cmd, args)?;
             Ok(Step::Goto { x, y, z })
+        }
+        "land" => {
+            let [x, y, z] = numbers::<3>(cmd, args)?;
+            Ok(Step::Land { x, y, z })
         }
         "look" => {
             let [yaw, pitch] = numbers::<2>(cmd, args)?;
@@ -400,6 +406,47 @@ pub const EDGE_WAIT_S: f64 = 30.0;
 pub const EDGE_ASK_S: f64 = 10.0;
 /// How long a `shot` waits for its picture to be written, in seconds.
 pub const SHOT_WAIT_S: f64 = 15.0;
+/// How long a `land` waits for the ground under its target to stream in, in seconds.
+pub const LAND_WAIT_S: f64 = 30.0;
+
+/// What a `land` does after its first teleport: the view streams the chunks around the body, so the
+/// body must not stand (and fall) until they are in. The second teleport puts it back on loaded ground.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LandSettle {
+    /// the ground is not in yet, the time is not up, and the body is still where it landed: keep waiting
+    Wait,
+    /// the step ends. `teleport`: teleport again; `warn`: the time was up, so log a WARN first.
+    Settled { teleport: bool, warn: bool },
+}
+
+/// The `land` decision, from whether the ground under the target is loaded, how long the step has waited
+/// (seconds), and whether the body is still in the world it landed in and not on a trip. If it is not
+/// (the world changed, or a crossing began), the step ends at once and the body is not set down again:
+/// the client is doing its own arrival then. Loaded wins over the time, so a land that arrives on the
+/// last frame passes without a WARN.
+pub fn land_settle(loaded: bool, elapsed: f64, still_there: bool) -> LandSettle {
+    if !still_there {
+        LandSettle::Settled { teleport: false, warn: false }
+    } else if loaded {
+        LandSettle::Settled { teleport: true, warn: false }
+    } else if elapsed >= LAND_WAIT_S {
+        LandSettle::Settled { teleport: true, warn: true }
+    } else {
+        LandSettle::Wait
+    }
+}
+
+/// Whether the view holds the ground under a `goto` to `target`: a chunk with blocks in the target's
+/// column, at the target's chunk or below it, down to the world's floor. The server sends no chunk of
+/// air (a chunk above the ground is absent, not empty), so the target's own chunk may never arrive;
+/// the first chunk with blocks is taken as the ground. The view streams the nearest chunks first, so
+/// the ground under the stand comes before what lies below it.
+pub fn ground_loaded(view: &vox_core::World, target: [f32; 3]) -> bool {
+    let cell = target.map(|v| v.floor() as i32);
+    let column = vox_core::ChunkKey::of(cell).0;
+    let floor = vox_core::ChunkKey::of(view.bounds.lo).0[1];
+    (floor..=column[1]).rev().any(|y| view.chunk(vox_core::ChunkKey([column[0], y, column[2]])).is_some_and(|ch| !ch.is_empty()))
+}
 
 /// What the runner reads from the client on one frame: the state `commands.rs` shows on the control
 /// page (`ready`, `travelling`, `status`, `world`, `url`, `pos`).
@@ -448,6 +495,7 @@ pub fn describe_cond(cond: &Cond) -> String {
 pub fn describe(step: &Step) -> String {
     match step {
         Step::Goto { x, y, z } => format!("goto {x} {y} {z}"),
+        Step::Land { x, y, z } => format!("land {x} {y} {z}"),
         Step::Look { yaw, pitch } => format!("look {yaw} {pitch}"),
         Step::Wait { secs } => format!("wait {secs}"),
         Step::Walk { dir, secs } => format!("walk {} {secs}", dir_word(*dir)),
@@ -642,6 +690,8 @@ pub struct Runner {
     /// a goto or walk has run in the world the client is in now
     moved: bool,
     last_world: String,
+    /// the world a `land` started in: its wait ends if the client is in another one
+    land_world: String,
     /// when the last `edge` asked, until the client starts a trip (`travelling`) or the wait is over
     edge_asked: Option<f64>,
     /// the picture of the current `shot`: whether it is written, and its file
@@ -678,6 +728,7 @@ impl Runner {
             deadline: 0.0,
             moved: false,
             last_world: String::new(),
+            land_world: String::new(),
             edge_asked: None,
             picture: None,
             outcome: Outcome::default(),
@@ -791,6 +842,34 @@ pub fn run(
             w.cmds.push(goto_command(*x, *y, *z));
             runner.moved = true;
             Progress::Done
+        }
+        Step::Land { x, y, z } => {
+            if !runner.started {
+                w.cmds.push(goto_command(*x, *y, *z));
+                runner.moved = true;
+                runner.land_world = world.clone();
+                runner.begin(now, LAND_WAIT_S);
+                Progress::Pending
+            } else {
+                // the wait began `LAND_WAIT_S` before the deadline (`begin`)
+                let elapsed = now - (runner.deadline - LAND_WAIT_S);
+                let still_there = world == runner.land_world && !travelling;
+                let loaded = ground_loaded(&w.view.confirmed, [*x, *y, *z]);
+                match land_settle(loaded, elapsed, still_there) {
+                    LandSettle::Wait => Progress::Pending,
+                    LandSettle::Settled { teleport, warn } => {
+                        if warn {
+                            runner.write(&event_line(now, &format!("WARN line {line}: the ground at {x} {y} {z} did not load in {LAND_WAIT_S} s; going on")));
+                        }
+                        if teleport {
+                            w.cmds.push(goto_command(*x, *y, *z));
+                        } else {
+                            runner.write(&event_line(now, &format!("line {line}: the world changed or a crossing began; the body is not set down again")));
+                        }
+                        Progress::Done
+                    }
+                }
+            }
         }
         Step::Look { yaw, pitch } => {
             w.cmds.push(look_command(*yaw, *pitch));
@@ -1657,5 +1736,54 @@ mod runner_tests {
         let log = std::fs::read_to_string(out.join(LOG_FILE)).expect("the log");
         assert!(log.contains("sign-in failed: no token: exit 2"), "{log}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn land_parses_three_numbers_like_goto() {
+        let script = parse("land 1.5 -2 0").expect("parses");
+        assert_eq!(script.steps[0].1, Step::Land { x: 1.5, y: -2.0, z: 0.0 });
+        assert_eq!(describe(&script.steps[0].1), "land 1.5 -2 0");
+        let err = parse("land 1 2").expect_err("two numbers");
+        assert!(err.message.contains("`land` needs 3 numbers"), "{err}");
+        assert!(parse("land 1 2 3 4").is_err());
+        assert!(parse("land 1 nan 3").is_err());
+    }
+
+    #[test]
+    fn land_waits_for_the_ground_then_settles() {
+        // the ground is in, and the body is where it landed: teleport again at once, whatever the time
+        assert_eq!(land_settle(true, 0.0, true), LandSettle::Settled { teleport: true, warn: false });
+        assert_eq!(land_settle(true, LAND_WAIT_S + 5.0, true), LandSettle::Settled { teleport: true, warn: false });
+        // not in yet: wait until the time is up, then teleport again with a WARN
+        assert_eq!(land_settle(false, 0.0, true), LandSettle::Wait);
+        assert_eq!(land_settle(false, LAND_WAIT_S - 0.01, true), LandSettle::Wait);
+        assert_eq!(land_settle(false, LAND_WAIT_S, true), LandSettle::Settled { teleport: true, warn: true });
+        // a world change or a crossing ends the wait at once, with no second teleport, loaded or not
+        assert_eq!(land_settle(false, 0.0, false), LandSettle::Settled { teleport: false, warn: false });
+        assert_eq!(land_settle(true, 0.0, false), LandSettle::Settled { teleport: false, warn: false });
+        assert_eq!(land_settle(false, LAND_WAIT_S, false), LandSettle::Settled { teleport: false, warn: false });
+    }
+
+    #[test]
+    fn land_needs_ground_under_the_target() {
+        use vox_core::{CHUNK, World};
+        let mut view = World::new(vox_core::Bounds::default(), 2);
+        // a stand 30 blocks above a river: its own chunk is air, so it is never sent
+        let river = [38.0, 40.0, -496.0];
+        assert!(!ground_loaded(&view, river), "nothing loaded");
+        // the water's chunk arrives: that is the ground under the stand
+        view.set([38, 10, -496], 1);
+        assert!(ground_loaded(&view, river));
+        // a stand 7 blocks into chunk 44, the ground in chunk 43 (the chunk below)
+        let high = [5.5, (CHUNK * 44 + 7) as f32, -3.0];
+        assert!(!ground_loaded(&view, high), "another column's blocks do not count");
+        view.set([5, CHUNK * 43 + 3, -3], 1);
+        assert!(ground_loaded(&view, high));
+        // blocks above the stand do not count: a stand in chunk 40 with ground only in chunk 41
+        let low = [5.5, (CHUNK * 40 + 2) as f32, -3.0];
+        view.set([5, CHUNK * 41 + 1, -3], 1);
+        assert!(!ground_loaded(&view, low), "ground above the stand is not under it");
+        view.set([5, CHUNK * 39, -3], 1);
+        assert!(ground_loaded(&view, low));
     }
 }

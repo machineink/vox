@@ -337,6 +337,10 @@ witness token in place of the player's (the client's `--token` and `VOX_TOKEN` a
 pictures. The client needs a display and a GPU, as `tools/dev/support_e2e.sh` does; a headless runner
 needs a virtual display (**unverified**: not tried here).
 
+`tools/dev/witness.sh --start <world-id> <script>` starts the client in that world (`/w/<world-id>/ws`)
+instead of the default start. A script that starts in a planet tile (such as `atlas-home-5-35`) does not
+go through `home` first. The id is checked to be lower-case letters, digits and dashes.
+
 ### Script commands
 
 One command per line. `#` starts a comment. Numbers are blocks, as the client's commands are
@@ -345,6 +349,7 @@ One command per line. `#` starts a comment. Numbers are blocks, as the client's 
 | Command | Does | Built on |
 | --- | --- | --- |
 | `goto x y z` | Teleport (a `Pose` the server does not check) | `world:goto` (`commands.rs:20`) |
+| `land x y z` | Teleport, then waits up to 30 s for the ground under the target to stream in (a WARN if it does not), and teleports again so the body stands on it. If the world has changed or a crossing has begun in the meantime, it does not teleport again and ends at once | `world:goto` (`commands.rs:20`); the wait is `ground_loaded` in `witness.rs` |
 | `look yaw pitch` | Turn, in degrees | `world:look` (`commands.rs:26`) |
 | `wait s` | Wait `s` seconds | none |
 | `walk forward\|back\|left\|right s` | Push the stick for `s` seconds (at most 30) | `world:walk:x:y:s` (`commands.rs:105-110`) |
@@ -370,7 +375,7 @@ Conditions (the names are the control page's state: `commands.rs:136-180`):
   the connection is still being made, which is the very bug being hunted.
 
 `not` may precede any condition. **Arrived** means `until ready`, then `expect not travelling`, then
-`expect status In`. Every `goto`, `through`, `edge` and `walk` is preceded by `until ready` and
+`expect status In`. Every `goto`, `land`, `through`, `edge` and `walk` is preceded by `until ready` and
 `expect not travelling`: a `goto` sent before the welcome can be overwritten by the arrival.
 
 `fall` is not a command of its own: it is `goto` to a point above a floor and a wait. The client falls
@@ -519,8 +524,10 @@ gives no power by itself.
     The directory keeps no record of which other tiles exist, so an existing but unlisted tile is refused too. The other option, a budget of new tiles a witness may make an
     hour, is left to the owner (section 9, point 11).
   - Each `goto` makes the server stream a full view and far tiles again. `View` is held to 10 a second per
-    connection (`MAX_VIEWS_PER_SECOND`), and a fall at 120 m/s already comes near that. The runner does
-    not send more than one `goto` a second, and a script follows a `goto` with a `wait`.
+    connection (`MAX_VIEWS_PER_SECOND`), and a fall at 120 m/s already comes near that. Scripts keep
+    scripted `goto`s at least a second apart and follow each with a `wait`; `land` is the exception: it sends its
+    second `goto` as soon as the ground is in, which is the next frame when that ground was loaded already,
+    so a script follows a `land` with a `wait` too.
 - **A stolen witness token.** It lasts at most 15 minutes. In that time it can join any world that takes
   witnesses, move anywhere, cross by ticket (not to a dungeon or an unlisted tile), and watch. It sees
   what any player sees, and is not seen as anyone. It cannot edit, fill, use, claim, earn, talk or set the
