@@ -482,19 +482,22 @@ pub(crate) const KEPT_ACCOUNTS: usize = 1024;
 pub(crate) const KEPT_CELLS_AWAY: usize = 1 << 21;
 
 /// A box edit held while the directory answers on rights, with what it needs to be judged again
-/// (`editor_answer` calls the matching `start_*`). Paste adds its variant beside these.
+/// (`editor_answer` calls the matching `start_*`).
 pub(crate) enum HeldFill {
     /// request number, corners, block, mode
     Fill(u32, [i32; 3], [i32; 3], u16, vox_core::edit::FillMode),
     /// request number and corners: a copy is judged by role as a fill is (docs/design/copy-paste.md, section 3)
     Copy { id: u32, min: [i32; 3], max: [i32; 3] },
+    /// request number, the paste's place, turn, mirror and air, and the clipboard as it was when the
+    /// paste arrived: a copy sent while the directory is asked must not change what is pasted
+    Paste { id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Clipboard },
 }
 
 impl HeldFill {
     /// The request number the edit is refused under.
     pub(crate) fn id(&self) -> u32 {
         match self {
-            HeldFill::Fill(id, ..) | HeldFill::Copy { id, .. } => *id,
+            HeldFill::Fill(id, ..) | HeldFill::Copy { id, .. } | HeldFill::Paste { id, .. } => *id,
         }
     }
 }
@@ -502,8 +505,6 @@ impl HeldFill {
 /// What a player copied (`ToServer::Copy`, docs/design/copy-paste.md, section 1): the box's size and
 /// its blocks in `edit::clip_index` order. The ids are this world's palette's, so it means nothing in
 /// another world. It lives on the player's connection and is dropped with the player.
-// P3b's paste is the first reader of these fields; until it lands, nothing reads them.
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub(crate) struct Clipboard {
     pub size: [u8; 3],

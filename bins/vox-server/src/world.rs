@@ -4231,6 +4231,7 @@ impl WorldState {
                 match held {
                     HeldFill::Fill(id, min, max, block, mode) => self.start_fill(conn, id, min, max, block, mode),
                     HeldFill::Copy { id, min, max } => self.start_copy(conn, id, min, max),
+                    HeldFill::Paste { id, at, turn, mirror, air, clip } => self.start_paste(conn, id, at, turn, mirror, air, Some(clip)),
                 }
             } else if let Some(tx) = self.players.get(&conn).map(|p| p.tx.clone()) {
                 self.refuse_entity(conn, &tx, held.id(), EntityWhy::Unavailable);
@@ -5017,6 +5018,126 @@ impl WorldState {
         }
     }
 
+    /// A paste (`ToServer::Paste`, protocol 18, docs/design/copy-paste.md, sections 3 to 5): the clipboard
+    /// is written at `at`, turned and mirrored, as one job, and answered with `FillDone` as a fill is. `clip`
+    /// is the clipboard a held paste carried (`HeldFill::Paste`); None reads the sender's own now. Judged by
+    /// `check_paste` and `rights_or_hold`, as a fill is; paid from the fill bucket, the solid cells when
+    /// `air` is false (clipboard air writes nothing) and the whole box when it is true.
+    #[allow(clippy::too_many_arguments)]
+    fn start_paste(&mut self, conn: u64, id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Option<Clipboard>) {
+        let now = self.started.elapsed().as_secs_f64();
+        let Some(p) = self.players.get(&conn) else { return };
+        let (player, name, account, tx) = (p.id, p.name.clone(), p.account, p.tx.clone());
+        // a world that refuses building says so before anyone is asked for rights (see `building_allowed`)
+        if !building_allowed(&self.applied) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+        }
+        let Some(clip) = clip.or_else(|| p.clipboard.clone()) else {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Changed);
+        };
+        // who is judged, and as what; a held paste waits for the directory (see `rights_or_hold`)
+        let held = HeldFill::Paste { id, at, turn, mirror, air, clip: clip.clone() };
+        let Some((role, judged)) = self.rights_or_hold(conn, id, held) else { return };
+        // a pack may have changed since the copy: every block the clipboard holds must still be defined
+        let ids: BTreeSet<u16> = clip.cells.iter().copied().collect();
+        if ids.iter().any(|b| !self.block_defined(*b)) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Invalid);
+        }
+        let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
+        let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
+        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len };
+        let (min, max, count) = match edit::check_paste(&check, at, clip.size, turn) {
+            Ok(ok) => ok,
+            Err(why) => return self.refuse_entity(conn, &tx, id, why),
+        };
+        if !self.box_in_view(conn, min, max) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::TooFar);
+        }
+        // one job at a time per account, as `start_fill` allows
+        if self.builds.iter().any(|j| j.conn == conn || (account.is_some() && j.account == account)) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+        }
+        let solid = clip.cells.iter().filter(|&&b| b != 0).count();
+        let cost = if air { count as usize } else { solid };
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        if !p.edits.take(now) || !p.fill_cells.take_n(now, cost as f32) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::TooFast);
+        }
+        let (table, unturned) = self.turned_ids(&ids, turn, mirror);
+        if unturned > 0 {
+            eprintln!("{}: a paste by {name} kept the id of {unturned} block(s) it could not turn", self.cfg.name);
+        }
+        // cells are walked in `clip_index` order (x, then z, then y), so each is read at its own index.
+        // A cell in a plot the judged account does not build in is left out and counted, as `start_fill` does.
+        let size = clip.size;
+        let mut blocks: VecDeque<([i32; 3], u16)> = VecDeque::with_capacity(clip.cells.len());
+        let mut left = 0u32;
+        for x in 0..size[0] {
+            for z in 0..size[2] {
+                for y in 0..size[1] {
+                    let local = [x, y, z];
+                    let block = clip.cells[edit::clip_index(size, local)];
+                    if block == 0 && !air {
+                        continue;
+                    }
+                    let [dx, dy, dz] = edit::turn_cell(size, local, turn, mirror);
+                    let cell = [at[0] + i32::from(dx), at[1] + i32::from(dy), at[2] + i32::from(dz)];
+                    if self.plots.iter().any(|pl| pl.holds(cell) && !judged.is_some_and(|a| pl.builders.contains(&a))) {
+                        left += 1;
+                        continue;
+                    }
+                    blocks.push_back((cell, table.get(&block).copied().unwrap_or(block)));
+                }
+            }
+        }
+        if blocks.is_empty() {
+            if !Self::send_to(&tx, &ToClient::FillDone { id, seq: self.seq, changed: 0, left }) {
+                self.leave(conn);
+            }
+            return;
+        }
+        let small = blocks.len() <= FILL_AT_ONCE;
+        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left };
+        if small {
+            self.builds.push_front(job);
+            self.build_step();
+        } else {
+            self.builds.push_back(job);
+        }
+    }
+
+    /// The id each block of a paste takes when it is turned and mirrored (docs/design/copy-paste.md,
+    /// section 4): its variant's key turned by `turn_variant`, named again and looked up in this world's
+    /// palette. A block that is not a variant keeps its id without a count. A variant whose turned form
+    /// has no id here (a pack's names, or a turn the family has no key for) keeps its id and is counted,
+    /// so the server's log says how many did not turn. The names are the merged palette's when packs are
+    /// on, as `new` picks them, so the lookup agrees with `block_of`.
+    fn turned_ids(&self, ids: &BTreeSet<u16>, turn: u8, mirror: bool) -> (HashMap<u16, u16>, u32) {
+        let mut table: HashMap<u16, u16> = ids.iter().map(|&b| (b, b)).collect();
+        // nothing turns with no turn and no mirror, so nothing is looked up
+        if turn.is_multiple_of(4) && !mirror {
+            return (table, 0);
+        }
+        let names: &[String] = self.packs.as_ref().map_or(&self.cfg.palette, |p| &p.merged.names);
+        let mut unturned = 0u32;
+        for &id in ids {
+            // id 0 is air and has no name; an id past the names is not a block of this world
+            let Some(name) = usize::from(id).checked_sub(1).and_then(|i| names.get(i)) else { continue };
+            let Some(v) = vox_core::shape::variant_of_any(name, names) else { continue };
+            let Some(key) = vox_core::shape::turn_variant(v.family, &v.key, turn, mirror) else {
+                unturned += 1;
+                continue;
+            };
+            match self.block_of(&vox_core::shape::variant_name(v.base, v.family, &key)) {
+                Some(to) => {
+                    table.insert(id, to);
+                }
+                None => unturned += 1,
+            }
+        }
+        (table, unturned)
+    }
+
     /// Who a box edit is judged as, or whether it is held. `Some((role, judged))` when the rights are
     /// known now: a guest is an editor only on a local `--editors-all` world (judged as its local
     /// account, see `guest_account`). A signed-in account whose rights are not known (the kept answer
@@ -5565,8 +5686,8 @@ impl WorldState {
             ToServer::PutScript { id, source } => self.entity_edit(conn, id, Edit::Script { source }),
             // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`
             ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
-            // a paste (protocol 18): not served yet; P3b does
-            ToServer::Paste { .. } => {}
+            // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
+            ToServer::Paste { id, at, turn, mirror, air } => self.start_paste(conn, id, at, turn, mirror, air, None),
             ToServer::Unbuild { id, build } => self.start_unbuild(conn, id, build),
             // a box fill (protocol 14): judged and queued by `start_fill`
             ToServer::Fill { id, min, max, block, mode } => self.start_fill(conn, id, min, max, block, mode),
@@ -14635,5 +14756,114 @@ mod copy_paste_tests {
         let took = started.elapsed();
         eprintln!("copy-paste: a 64 x 64 x 64 copy took {took:?} (sim tick {} ms)", sim::TICK_MS);
         assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [64, 64, 64], solid: 131_072 })));
+    }
+
+    fn paste(s: &mut WorldState, conn: u64, id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool) {
+        s.message(conn, ToServer::Paste { id, at, turn, mirror, air });
+    }
+
+    /// Lays the 2 x 2 x 3 box from (0, 1, 0) with one air cell at (1, 2, 2), and copies it as `conn`.
+    fn copy_small_box(s: &mut WorldState, conn: u64, id: u32) {
+        lay(s, [0, 1, 0], [1, 2, 2], 1);
+        s.world.edit([1, 2, 2], 0).unwrap();
+        copy(s, conn, id, [0, 1, 0], [1, 2, 2]);
+    }
+
+    #[test]
+    fn paste_applies_a_copy_and_answers_fill_done_with_the_count() {
+        let mut s = open("paste-apply");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        // the target box is at z 3 to 5, beside the source: one turn 0 paste, air left out
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 11, left: 0, .. })), "{got:?}");
+        assert_eq!(s.world.get([0, 1, 3]), 1);
+        assert_eq!(s.world.get([1, 2, 5]), 0, "the clipboard's air cell is left alone");
+        assert_eq!(s.world.get([1, 1, 5]), 1);
+    }
+
+    #[test]
+    fn paste_turned_a_quarter_moves_the_cells_as_the_cell_map_says() {
+        let mut s = open("paste-turn");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        // a quarter turn: the 2 x 3 box becomes 3 x 2, and (x, z) -> (sz - 1 - z, x), so the source's
+        // (0, 1, 2) lands at (0, 1, 0) of the turned box
+        paste(&mut s, 1, 6, [0, 1, 3], 1, false, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 11, .. })));
+        assert_eq!(s.world.get([0, 1, 3]), 1);
+        assert_eq!(s.world.get([2, 1, 4]), 1);
+    }
+
+    #[test]
+    fn paste_with_no_clipboard_is_changed() {
+        let mut s = open("paste-none");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::Changed));
+    }
+
+    #[test]
+    fn paste_with_a_turn_over_three_is_invalid() {
+        let mut s = open("paste-turn4");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [0, 1, 3], 4, false, false);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::Invalid));
+        assert_eq!(s.world.get([0, 1, 3]), 0, "a refused paste writes nothing");
+    }
+
+    #[test]
+    fn paste_keeps_target_cells_under_clipboard_air_unless_air_is_on() {
+        let mut s = open("paste-air");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        // the target's (1, 2, 5) is stone, under the clipboard's air at (1, 2, 2)
+        lay(&mut s, [1, 2, 5], [1, 2, 5], 2);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, .. })));
+        assert_eq!(s.world.get([1, 2, 5]), 2, "air: false leaves it");
+        paste(&mut s, 1, 7, [0, 1, 3], 0, false, true);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 7, .. })));
+        assert_eq!(s.world.get([1, 2, 5]), 0, "air: true clears it");
+    }
+
+    #[test]
+    fn a_builder_may_not_paste_on_open_ground() {
+        let mut s = open("paste-open");
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.set_plots(vec![Plot { x0: 2, z0: 0, x1: 6, z1: 4, builders: vec![7] }]);
+        // the source is open ground (x -3 and -2 are in no plot)
+        lay(&mut s, [-3, 1, 0], [-2, 2, 2], 1);
+        copy(&mut s, 1, 5, [-3, 1, 0], [-2, 2, 2]);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [-3, 1, 3], 0, false, false);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::NotYours));
+        assert_eq!(s.world.get([-3, 1, 3]), 0);
+    }
+
+    #[test]
+    fn a_builder_pastes_inside_their_own_plot() {
+        let mut s = open("paste-plot");
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.set_plots(vec![Plot { x0: 2, z0: 0, x1: 6, z1: 4, builders: vec![7] }]);
+        // the source is inside the builder's plot (x 2 and 3), and so is the target (x 4 and 5)
+        lay(&mut s, [2, 1, 0], [3, 2, 2], 1);
+        copy(&mut s, 1, 5, [2, 1, 0], [3, 2, 2]);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [4, 1, 0], 0, false, false);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 12, left: 0, .. })), "{got:?}");
+        assert_eq!(s.world.get([5, 2, 2]), 1);
     }
 }
