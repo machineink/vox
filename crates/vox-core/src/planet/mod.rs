@@ -45,7 +45,7 @@ mod river;
 mod sky;
 
 pub use chunk::Detail;
-pub use ground::Column;
+pub use ground::{Column, WaterKind};
 pub use sky::{Formula, PlanetWeather, Sky, atan2_deg, declination_deg, planet_time, sun_height, tri, wave};
 
 /// Most places a planet can hold (see [`Planet::set_places`]).
