@@ -148,6 +148,10 @@ pub struct Rules {
     water: Vec<bool>,
     /// index = block id: liquid or flame (see `root_skips`)
     skip_root: Vec<bool>,
+    /// index = block id: the top of the block in sixteenths, 0 for none (liquid, flame, air);
+    /// read by `floor_top`. A shape gives its own top; a block with no shape is a full block.
+    #[allow(dead_code)] // read by the falls (H7); until then only the tests read it
+    floor: Vec<u8>,
     /// the hearth: its id, 0 when the palette has none. It never burns or spreads.
     pub fire_block: u16,
     /// index = block id: how much snow the block's top holds, in 1/16 of a block (0: none)
@@ -192,6 +196,7 @@ impl Rules {
         let mut burn = vec![None; palette.len() + 1];
         let mut water = vec![false; palette.len() + 1];
         let mut skip_root = vec![false; palette.len() + 1];
+        let mut floor = vec![0u8; palette.len() + 1];
         let mut fire_block = 0;
         let mut snow = vec![0u8; palette.len() + 1];
         let mut soak = vec![0u8; palette.len() + 1];
@@ -221,6 +226,12 @@ impl Rules {
             // clients place the same plants
             let flame = entry.and_then(|e| e.get("flame")).and_then(|f| f.as_bool()).unwrap_or(false);
             skip_root[id] = water[id] || flame;
+            // a liquid or a flame is no floor: a player falls through it (health.md, section c)
+            floor[id] = if skip_root[id] {
+                0
+            } else {
+                vox_core::shape::shape_of_name(name, &bases).map_or(16, |s| s.top16())
+            };
             snow[id] = entry.and_then(|e| e.get("snow_hold")).and_then(parse_snow_hold).unwrap_or(0);
             soak[id] = entry.and_then(|e| e.get("soak")).and_then(parse_soak).unwrap_or(0);
             // the tags the file gives; `burnable` is implied by a burn (the file lists it too, but a
@@ -239,7 +250,7 @@ impl Rules {
                 burn[id] = None;
             }
         }
-        Rules { burn, water, skip_root, fire_block, snow, soak, tags, wet_no_catch: WET_NO_CATCH, wet_out: WET_OUT }
+        Rules { burn, water, skip_root, floor, fire_block, snow, soak, tags, wet_no_catch: WET_NO_CATCH, wet_out: WET_OUT }
     }
 
     /// Fire's `Wet` at which a cell cannot catch fire (`WET_NO_CATCH` unless the table says otherwise).
@@ -293,6 +304,17 @@ impl Rules {
         match self.tags.get(usize::from(block)) {
             Some(t) => t.as_slice(),
             None => &[],
+        }
+    }
+
+    /// How high block `block`'s floor is, in sixteenths of a block: the top of its shape (a full
+    /// block is 16, a slab bottom 8). `None` for air, a liquid, a flame and an unknown id, which a
+    /// player does not stand on (health.md, section c).
+    #[allow(dead_code)] // the falls (H7) call this; until then only the tests do
+    pub fn floor_top(&self, block: u16) -> Option<u8> {
+        match self.floor.get(usize::from(block)).copied() {
+            Some(0) | None => None,
+            Some(top) => Some(top),
         }
     }
 
@@ -896,6 +918,19 @@ mod tests {
     }
 
     const SHAPES: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/shapes.json"));
+
+    #[test]
+    fn health_floor_is_a_full_block_or_a_shapes_top() {
+        let names = vox_core::palette_names_with(BLOCKS, SHAPES).unwrap();
+        let at = |n: &str| (names.iter().position(|x| x == n).unwrap() + 1) as u16;
+        let r = Rules::from_palette(&names, Some(BLOCKS));
+        assert_eq!(r.floor_top(at("stone")), Some(16));
+        assert_eq!(r.floor_top(at("planks_slab_bottom")), Some(8));
+        assert_eq!(r.floor_top(at("water")), None, "a liquid is no floor");
+        assert_eq!(r.floor_top(at("fire")), None, "a flame is no floor");
+        assert_eq!(r.floor_top(0), None, "air is no floor");
+        assert_eq!(r.floor_top(60_000), None, "an unknown id is no floor");
+    }
 
     #[test]
     fn a_planks_stair_burns_as_planks_does() {
