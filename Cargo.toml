@@ -15,7 +15,6 @@ edition = "2024"
 [workspace.dependencies]
 vox-core = { path = "crates/vox-core" }
 vox-world = { path = "crates/vox-world" }
-avatar-voice = { path = "crates/avatar-voice" }
 vox-voice = { path = "crates/vox-voice" }
 vox-link = { path = "crates/vox-link" }
 vox-format = { path = "crates/vox-format" }
