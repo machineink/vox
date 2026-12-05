@@ -80,6 +80,13 @@ interface ShortcutActions {
   redo: () => boolean;
   remove: () => boolean;
   deselect: () => boolean;
+  /** copies the marked box (the Copy button) */
+  copy: () => boolean;
+  /** picks the Paste tool, when there is a clipboard */
+  paste: () => boolean;
+  /** turns the Paste tool a quarter, and mirrors it: only with the Paste tool held */
+  turn: () => boolean;
+  mirror: () => boolean;
   /** the link to the world is up: undo and redo wait for it */
   linkUp: boolean;
 }
@@ -403,6 +410,27 @@ export function EditorPage() {
     redo: () => takeStep("redo"),
     remove: askRemove,
     deselect,
+    // the same as the buttons: a copy needs a marked box, a paste needs a clipboard (the rail shows it then)
+    copy: () => {
+      if (tools.box === null) return false;
+      copyBox();
+      return true;
+    },
+    paste: () => {
+      if (tools.clip === null) return false;
+      pickTool("paste");
+      return true;
+    },
+    turn: () => {
+      if (tool !== "paste") return false;
+      pickPaste({ ...tools.paste, turn: ((tools.paste.turn + 1) % 4) as PasteMode["turn"] });
+      return true;
+    },
+    mirror: () => {
+      if (tool !== "paste") return false;
+      pickPaste({ ...tools.paste, mirror: !tools.paste.mirror });
+      return true;
+    },
     linkUp: presence.up !== false,
   });
 
