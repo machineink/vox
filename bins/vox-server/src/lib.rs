@@ -629,6 +629,8 @@ pub struct Server {
     next_conn: Arc<AtomicU64>,
     /// the neighbours and which are linked
     links: Arc<neighbours::Links>,
+    /// the task that keeps the links (`neighbours::keep_links`), if this world links; `shutdown` waits for it
+    keeper: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
 }
 
 impl Server {
@@ -709,9 +711,7 @@ impl Server {
         if let Some(link) = link {
             tokio::spawn(directory_link(tx.clone(), link, rules_now.clone(), door_urls.clone()));
         }
-        if let Some(plan) = plan {
-            tokio::spawn(neighbours::keep_links(links.clone(), plan, tx.clone()));
-        }
+        let keeper = plan.map(|plan| tokio::spawn(neighbours::keep_links(links.clone(), plan, tx.clone())));
         if let Some((url, secret, world)) = office {
             tokio::spawn(objective_reached(goal_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(editor_office(tx.clone(), ask_rx, url.clone(), secret.clone(), world.clone()));
@@ -719,7 +719,7 @@ impl Server {
             tokio::spawn(connection::owner_office(tx.clone(), owner_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(ticket_office(tx.clone(), trip_rx, url, secret, world));
         }
-        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links })
+        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links, keeper: Arc::new(Mutex::new(keeper)) })
     }
 
     pub fn router(&self) -> Router {
@@ -784,12 +784,20 @@ impl Server {
         rx.await.ok()
     }
 
-    /// Save everything and stop. Players are disconnected.
+    /// Save everything and stop. Players are disconnected. Its links go down and stay down: no
+    /// neighbour's link comes up again while this world winds down (`Links::stop`), and the task
+    /// that dials them has ended when this returns.
     pub async fn shutdown(&self) {
+        self.links.stop();
         let _ = self.tx.send(Event::Shutdown).await;
         let thread = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(t) = thread {
             let _ = tokio::task::spawn_blocking(move || t.join()).await;
+        }
+        // the link task ends once the world's thread has (its channel closes); a stuck one is not waited for
+        let keeper = self.keeper.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(k) = keeper {
+            let _ = tokio::time::timeout(Duration::from_secs(5), k).await;
         }
     }
 }

@@ -20,7 +20,7 @@ use std::{
     collections::{BTreeMap, HashMap, VecDeque},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -315,12 +315,27 @@ pub(crate) struct Links {
     lossy: Mutex<HashMap<String, Budget>>,
     /// the lanes each neighbour is owed (see [`Lanes`])
     lanes: Mutex<HashMap<String, Lanes>>,
+    /// set by [`Links::stop`] (under `table`): no link comes up again
+    stopped: AtomicBool,
     next: AtomicU64,
 }
 
 impl Links {
     pub fn new(world: String, secret: Option<String>) -> Links {
-        Links { world, secret, table: Mutex::new(BTreeMap::new()), outbox: Mutex::default(), budgets: Mutex::default(), lossy: Mutex::default(), lanes: Mutex::default(), next: AtomicU64::new(1) }
+        Links { world, secret, table: Mutex::new(BTreeMap::new()), outbox: Mutex::default(), budgets: Mutex::default(), lossy: Mutex::default(), lanes: Mutex::default(), stopped: AtomicBool::new(false), next: AtomicU64::new(1) }
+    }
+
+    /// The world is stopping (`Server::shutdown`): no link comes up from now on, so a neighbour that
+    /// dials this world while it winds down is refused, and its link is not counted as up (its
+    /// `LinkUp` would clear what that neighbour was asked for, `want_step`). Set under the table's
+    /// lock, so `up` cannot pass the check and then set the link after it.
+    pub fn stop(&self) {
+        let _t = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        self.stopped.store(true, Ordering::Relaxed);
+    }
+
+    fn stopping(&self) -> bool {
+        self.stopped.load(Ordering::Relaxed)
     }
 
     pub fn list(&self) -> Vec<Neighbour> {
@@ -542,6 +557,9 @@ impl Links {
     fn up(&self, id: &str) -> Option<u64> {
         let n = self.next.fetch_add(1, Ordering::Relaxed);
         let mut t = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        if self.stopping() {
+            return None;
+        }
         let e = t.get_mut(id)?;
         e.linked = true;
         e.link = n;
@@ -637,6 +655,9 @@ pub(crate) async fn listen(links: Arc<Links>, world: mpsc::Sender<crate::Event>,
     let Some(secret) = links.secret.clone() else {
         return refuse(&mut sink, "", "this world keeps no links".into()).await;
     };
+    if links.stopping() {
+        return refuse(&mut sink, "", "this world is stopping".into()).await;
+    }
     let mut next_hail = async || -> Option<Result<Hail, String>> {
         loop {
             match tokio::time::timeout(HANDSHAKE_WITHIN, stream.next()).await.ok()?? {
@@ -679,10 +700,13 @@ pub(crate) async fn listen(links: Arc<Links>, world: mpsc::Sender<crate::Event>,
     }
     // proved: no longer counted against the cap
     drop(unproved);
+    // counted up before the dialler hears `Linked`: a world that stops meanwhile refuses here, so the
+    // dialler never learns it linked (it would count the link up and clear what it asked for)
+    let Some(n) = links.up(&from) else { return refuse(&mut sink, &from, "this world is stopping".into()).await };
     if sink.send(binary(&Answer::Linked)).await.is_err() {
+        links.down(&from, n);
         return;
     }
-    let Some(n) = links.up(&from) else { return };
     eprintln!("{me}: linked with {from}");
     tell(&me, &world, crate::Event::LinkUp { id: from.clone() });
     let mut heard = Instant::now();
@@ -913,7 +937,9 @@ pub(crate) async fn keep_links(links: Arc<Links>, plan: watch::Receiver<Vec<Targ
     let clock = Instant::now();
     let mut every = tokio::time::interval(STEP);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    while !world.is_closed() {
+    // a stopping world (`Links::stop`) ends this loop too: its diallers stop with it, so no link is
+    // dialled from a world that is going down
+    while !world.is_closed() && !links.stopping() {
         every.tick().await;
         let targets = plan.borrow().clone();
         // worlds known by a url: ask their status pages what they're called, now and then

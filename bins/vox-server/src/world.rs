@@ -516,8 +516,11 @@ fn wrap(v: i64, span: i64) -> i64 {
 }
 
 /// The chunks in `lo..=hi` on x (or z) of a neighbour's database, read-only, as border chunks in
-/// map keys (its origin `at`). None when there is no file (a tile never made, or on another host).
-fn read_margin(path: &std::path::Path, at: [i32; 2], is_x: bool, lo: i32, hi: i32) -> Result<Option<Vec<vox_core::neighbour::BorderChunk>>, String> {
+/// map keys (its origin `at`), and then the chunks in `rect` (the neighbour's own keys, both ends
+/// inclusive: what this tile asked it for, `want_step`), read the same way as `want_in` reads them.
+/// A chunk in both is sent twice, and `border_in` takes it once. None when there is no file (a tile
+/// never made, or on another host).
+fn read_margin(path: &std::path::Path, at: [i32; 2], is_x: bool, lo: i32, hi: i32, rect: Option<[[i32; 2]; 2]>) -> Result<Option<Vec<vox_core::neighbour::BorderChunk>>, String> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -531,9 +534,23 @@ fn read_margin(path: &std::path::Path, at: [i32; 2], is_x: bool, lo: i32, hi: i3
     } else {
         "SELECT x, y, z, version, data FROM chunks WHERE z BETWEEN ?1 AND ?2"
     };
+    let mut out = border_rows(&db, at, sql, params![lo, hi])?;
+    // the rectangle is what this tile itself asked for (`asked`, from its own views), so the read is
+    // bounded by that, not by anything the neighbour sends; `border_in` applies the caps after it
+    if let Some(r) = rect {
+        let sql = "SELECT x, y, z, version, data FROM chunks WHERE x BETWEEN ?1 AND ?2 AND z BETWEEN ?3 AND ?4";
+        out.extend(border_rows(&db, at, sql, params![r[0][0], r[0][1], r[1][0], r[1][1]])?);
+    }
+    Ok(Some(out))
+}
+
+/// The rows of `sql` (`x, y, z, version, data` of the `chunks` table) as border chunks in map keys
+/// (`at` is the tile's origin). The statement is a constant; its parameters are `p`.
+fn border_rows(db: &rusqlite::Connection, at: [i32; 2], sql: &str, p: impl rusqlite::Params) -> Result<Vec<vox_core::neighbour::BorderChunk>, String> {
+    let e = |e: rusqlite::Error| e.to_string();
     let mut q = db.prepare(sql).map_err(e)?;
     let rows = q
-        .query_map(params![lo, hi], |r| Ok((r.get::<_, i32>(0)?, r.get::<_, i32>(1)?, r.get::<_, i32>(2)?, r.get::<_, u32>(3)?, r.get::<_, Vec<u8>>(4)?)))
+        .query_map(p, |r| Ok((r.get::<_, i32>(0)?, r.get::<_, i32>(1)?, r.get::<_, i32>(2)?, r.get::<_, u32>(3)?, r.get::<_, Vec<u8>>(4)?)))
         .map_err(e)?;
     let mut out = Vec::new();
     for row in rows {
@@ -541,7 +558,7 @@ fn read_margin(path: &std::path::Path, at: [i32; 2], is_x: bool, lo: i32, hi: i3
         let key = map_key(at, ChunkKey([x, y, z]));
         out.push(vox_core::neighbour::BorderChunk { key, version, data });
     }
-    Ok(Some(out))
+    Ok(out)
 }
 
 /// Chunk `key` of a planet's tile, past the tile's own bounds: the ground the neighbouring tile makes
@@ -2845,10 +2862,12 @@ impl WorldState {
             if linked.contains(&id) {
                 continue;
             }
-            // the neighbour's margin facing us lies on the far side from `d`
+            // the neighbour's margin facing us lies on the far side from `d`; what this tile asked it
+            // for (`asked`, kept while the link is down) is read too, in its own keys
             let (is_x, lo, hi) = margin_span([-d[0], -d[1]]);
             let path = dir.join(format!("{}-{}.db", n.at[0], n.at[1]));
-            match read_margin(&path, n.at, is_x, lo, hi) {
+            let rect = self.asked.get(&id).map(|r| wants::from_map(*r, n.at, tile.planet.as_ref().map(|p| p.size[0])));
+            match read_margin(&path, n.at, is_x, lo, hi, rect) {
                 Ok(Some(chunks)) => self.border_in(id, vox_core::neighbour::Border { from: n.at, chunks }),
                 Ok(None) => {
                     if self.offline_logged.insert(id.clone()) {
