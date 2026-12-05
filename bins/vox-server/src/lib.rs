@@ -56,6 +56,9 @@ mod wet;
 mod works;
 mod snapshot;
 mod world;
+// the rectangles of chunks a planet tile asks its neighbour for (planet-edges.md, E4b): pure maths,
+// used by the receiver's Want (E4c) and the sender's answer (E4d)
+mod wants;
 #[allow(unused_imports)]
 pub use connection::*;
 #[allow(unused_imports)]
