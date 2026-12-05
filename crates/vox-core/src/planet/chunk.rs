@@ -7,7 +7,13 @@
 //! For each column, with `h` its height and `w` its water top: the top block at `h`, the biome's
 //! under block for `under_m` below it, its deep block below that; above `h` up to `w`, water, or
 //! snow where the column is an ice cap (an ice sheet); air above `w`.
+//!
+//! Steep ground shows rock (`docs/design/procgen.md`, section 1): a column whose height differs by
+//! more than 2 blocks from an edge neighbour's has the biome's deep block as its top, so a cliff
+//! reads as stone. It applies only with `landform_permille` above 0 and the column's legacy strength
+//! at full, so a tile made before the release keeps its grass.
 
+use super::features::FULL;
 use super::{Column, Planet};
 use crate::biome;
 use crate::terrain::{TILE, mix};
@@ -81,16 +87,25 @@ fn key_span(lo: i32, hi: i32) -> Option<(i32, i32)> {
     Some((lo.div_euclid(CHUNK), last as i32))
 }
 
-/// The layers of one column at map position `(mx, mz)`.
-fn layers(seed: u64, mx: i32, mz: i32, col: &Column, blocks: &Blocks) -> Layers {
+/// How far a column's height may differ from an edge neighbour's before it is steep, in blocks.
+const STEEP_BLOCKS: i64 = 2;
+
+/// The layers of one column at map position `(mx, mz)`. A `steep` column shows the deep block as
+/// its top (see the module doc).
+fn layers(seed: u64, mx: i32, mz: i32, col: &Column, steep: bool, blocks: &Blocks) -> Layers {
     let b = &blocks.biomes[usize::from(col.biome)];
     // a biome with several tops picks one per column, by the same hash `terrain::fill` uses
     let pick = mix(seed ^ ((mx as u64) << 32) ^ (mz as u64)) % b.tops.len().max(1) as u64;
+    let top = if steep {
+        b.deep
+    } else {
+        b.tops.get(pick as usize).copied().flatten()
+    };
     Layers {
         height: i64::from(col.height),
         water: i64::from(col.water),
         ice: col.ice,
-        top: b.tops.get(pick as usize).copied().flatten(),
+        top,
         under: b.under,
         depth: b.depth,
         deep: b.deep,
@@ -106,7 +121,11 @@ fn fill_chunk(key: ChunkKey, cols: &[Layers], blocks: &Blocks) -> Chunk {
     // like this, so it is made without a cell-by-cell pass.
     let top_y = y0 + i64::from(CHUNK) - 1;
     let deep = cols.first().and_then(|l| l.deep);
-    if !cols.is_empty() && cols.iter().all(|l| l.deep == deep && top_y < l.height - i64::from(l.depth)) {
+    if !cols.is_empty()
+        && cols
+            .iter()
+            .all(|l| l.deep == deep && top_y < l.height - i64::from(l.depth))
+    {
         return Chunk::filled(deep.unwrap_or(0));
     }
     let mut out = Chunk::default();
@@ -144,17 +163,53 @@ fn fill_chunk(key: ChunkKey, cols: &[Layers], blocks: &Blocks) -> Chunk {
 }
 
 impl Planet {
-    /// The layers of the 32 × 32 columns of chunk column `(kx, kz)` of `tile`, `z` major.
+    /// The layers of the 32 × 32 columns of chunk column `(kx, kz)` of `tile`, `z` major. The
+    /// columns are read from a 34 × 34 ring (one column round the chunk column), so each column's
+    /// edge neighbours are at hand for the steep-ground rule.
     fn chunk_column(&self, tile: [i32; 2], kx: i32, kz: i32, blocks: &Blocks) -> Vec<Layers> {
+        // the rock rule is off for a planet with no landforms: then no ring is read and each
+        // column is taken alone, so the default path costs what it did before the rule
+        let rock = self.params.landform_permille > 0;
+        let side = (CHUNK + 2) as usize;
+        let mut ring = Vec::new();
+        if rock {
+            ring.reserve_exact(side * side);
+            for rz in 0..CHUNK + 2 {
+                for rx in 0..CHUNK + 2 {
+                    let mx = map_coord(
+                        tile[0],
+                        i64::from(kx) * i64::from(CHUNK) + i64::from(rx) - 1,
+                    );
+                    let mz = map_coord(
+                        tile[1],
+                        i64::from(kz) * i64::from(CHUNK) + i64::from(rz) - 1,
+                    );
+                    ring.push(self.column(mx, mz));
+                }
+            }
+        }
         let mut out = Vec::with_capacity((CHUNK * CHUNK) as usize);
         for cz in 0..CHUNK {
             for cx in 0..CHUNK {
                 let mx = map_coord(tile[0], i64::from(kx) * i64::from(CHUNK) + i64::from(cx));
                 let mz = map_coord(tile[1], i64::from(kz) * i64::from(CHUNK) + i64::from(cz));
-                let col = self.column(mx, mz);
+                // the ring's index of this column, one in from the ring's corner
+                let i = (cz as usize + 1) * side + cx as usize + 1;
+                let centre = if rock { ring[i] } else { self.column(mx, mz) };
+                let steep =
+                    rock && [i - 1, i + 1, i - side, i + side].iter().any(|&n| {
+                        (i64::from(ring[n].height) - i64::from(centre.height)).abs() > STEEP_BLOCKS
+                    }) && self.strength(mx, mz) == FULL;
                 // hashed on the wrapped column (as `column` itself is), so the same ground gets
                 // the same top whichever tile, or lap of the map, it is reached from
-                out.push(layers(self.seed, self.u_of(mx) as i32, mz, &col, blocks));
+                out.push(layers(
+                    self.seed,
+                    self.u_of(mx) as i32,
+                    mz,
+                    &centre,
+                    steep,
+                    blocks,
+                ));
             }
         }
         out
@@ -231,17 +286,30 @@ mod tests {
 
     /// A column that is deep through the whole chunk (below its under-layer, with the same deep block).
     fn deep_column(deep: Option<u16>) -> Layers {
-        Layers { height: 1000, water: 1000, ice: false, top: Some(1), under: Some(2), depth: 3, deep }
+        Layers {
+            height: 1000,
+            water: 1000,
+            ice: false,
+            top: Some(1),
+            under: Some(2),
+            depth: 3,
+            deep,
+        }
     }
 
     /// Every cell of `a` and `b` is the same block.
     fn same_cells(a: &Chunk, b: &Chunk) -> bool {
-        (0..CHUNK).all(|y| (0..CHUNK).all(|z| (0..CHUNK).all(|x| a.get([x, y, z]) == b.get([x, y, z]))))
+        (0..CHUNK)
+            .all(|y| (0..CHUNK).all(|z| (0..CHUNK).all(|x| a.get([x, y, z]) == b.get([x, y, z]))))
     }
 
     #[test]
     fn a_deep_stone_chunk_is_the_same_as_one_made_cell_by_cell() {
-        let blocks = Blocks { biomes: Vec::new(), water: None, snow: None };
+        let blocks = Blocks {
+            biomes: Vec::new(),
+            water: None,
+            snow: None,
+        };
         // chunk 0 is y 0..31: under every column's ground (its deep layer starts 997 down)
         let cols = vec![deep_column(Some(3)); (CHUNK * CHUNK) as usize];
         let fast = fill_chunk(ChunkKey([0, 0, 0]), &cols, &blocks);
@@ -397,6 +465,167 @@ mod tests {
             }
         }
         assert!(any, "the window holds no ground at all");
+    }
+
+    /// Steep by the rule's own words: the height differs by more than 2 blocks from an edge
+    /// neighbour's. The test's oracle, written apart from `chunk_column`.
+    fn steep_by_hand(planet: &Planet, mx: i32, mz: i32) -> bool {
+        let h = planet.column(mx, mz).height;
+        [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            .into_iter()
+            .any(|(dx, dz)| (planet.column(mx + dx, mz + dz).height - h).abs() > 2)
+    }
+
+    /// Every cell of the chunks over the 64 × 64 window at tile-local `origin` in `tile` equals
+    /// the rule `expected` gives, which is version 2's (no rock). Returns how many of the window's
+    /// columns are steep, so the caller knows the window was a real test. The window must lie in
+    /// `tile` (both coordinates of `origin` a multiple of `CHUNK` in `0..=960`).
+    fn window_is_v2(planet: &Planet, tile: [i32; 2], origin: [i64; 2]) -> usize {
+        let pal = palette();
+        let ids = ids_of(&pal);
+        let at = |lx: i64, lz: i64| {
+            (
+                map_coord(tile[0], origin[0] + lx),
+                map_coord(tile[1], origin[1] + lz),
+            )
+        };
+        let cols: Vec<Column> = (0..64)
+            .flat_map(|lz| (0..64).map(move |lx| (lx, lz)))
+            .map(|(lx, lz)| {
+                let (mx, mz) = at(lx, lz);
+                planet.column(mx, mz)
+            })
+            .collect();
+        let top = cols.iter().map(|c| c.height.max(c.water)).max().unwrap();
+        let (ky_lo, ky_hi) = ((-256i32).div_euclid(CHUNK), top.div_euclid(CHUNK));
+        // the origin is a whole number of chunk columns, so the window's chunks are whole chunks
+        let (ox, oz) = (origin[0] as i32 / CHUNK, origin[1] as i32 / CHUNK);
+        for kz in 0..2 {
+            for kx in 0..2 {
+                for ky in ky_lo..=ky_hi {
+                    let key = [ox + kx, ky, oz + kz];
+                    let chunk = planet.chunk(tile, ChunkKey(key), &pal);
+                    for cz in 0..CHUNK {
+                        for cx in 0..CHUNK {
+                            let (lx, lz) = (kx * CHUNK + cx, kz * CHUNK + cz);
+                            let col = cols[(lz * 64 + lx) as usize];
+                            let (mx, mz) = at(lx.into(), lz.into());
+                            for cy in 0..CHUNK {
+                                let y = ky * CHUNK + cy;
+                                let want = expected(planet, &ids, mx, mz, &col, y);
+                                assert_eq!(
+                                    chunk.get([cx, cy, cz]),
+                                    want,
+                                    "column ({mx}, {y}, {mz}) of chunk {key:?}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        (0..64)
+            .flat_map(|lz| (0..64).map(move |lx| (lx, lz)))
+            .filter(|&(lx, lz)| {
+                let (mx, mz) = at(lx, lz);
+                steep_by_hand(planet, mx, mz)
+            })
+            .count()
+    }
+
+    #[test]
+    fn steep_columns_show_rock() {
+        let planet = Planet::new(
+            7,
+            [64, 32],
+            Params {
+                landform_permille: 1000,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let pal = palette();
+        let ids = ids_of(&pal);
+        let mut chunks: HashMap<([i32; 2], [i32; 3]), Chunk> = HashMap::new();
+        let mut steep = 0usize;
+        // steep columns whose deep block is not one of their biome's tops, so the rule changes
+        // the top; a steep column of any other kind would pass with the rule off
+        let mut visible = 0usize;
+        // Steep columns are rare (under one column in a hundred with the switch on), so these
+        // tiles were found by a scan, and each has one in its first 64 × 64 corner.
+        for tile in [[49, 3], [49, 2], [48, 4]] {
+            for kz in 0..2 {
+                for kx in 0..2 {
+                    for lz in 0..CHUNK {
+                        for lx in 0..CHUNK {
+                            let (mx, mz) = (
+                                map_coord(tile[0], i64::from(kx * CHUNK + lx)),
+                                map_coord(tile[1], i64::from(kz * CHUNK + lz)),
+                            );
+                            let col = planet.column(mx, mz);
+                            // the top block is at the column's height, in the chunk that holds it
+                            let ky = col.height.div_euclid(CHUNK);
+                            let key = [kx, ky, kz];
+                            let chunk = chunks
+                                .entry((tile, key))
+                                .or_insert_with(|| planet.chunk(tile, ChunkKey(key), &pal));
+                            let cy = col.height.rem_euclid(CHUNK);
+                            let got = chunk.get([lx, cy, lz]);
+                            if !steep_by_hand(&planet, mx, mz) {
+                                // a flat column keeps the top its biome gives it
+                                assert_eq!(
+                                    got,
+                                    expected(&planet, &ids, mx, mz, &col, col.height),
+                                    "flat column ({mx}, {}, {mz}) keeps its normal top",
+                                    col.height
+                                );
+                                continue;
+                            }
+                            let ground = &biome::table().biomes[usize::from(col.biome)].ground;
+                            assert_eq!(
+                                got,
+                                ids[ground.deep.as_str()],
+                                "steep column ({mx}, {}, {mz}) shows its deep block",
+                                col.height
+                            );
+                            if !ground.top.contains(&ground.deep) {
+                                visible += 1;
+                            }
+                            steep += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(steep > 0, "no steep columns in the windows");
+        assert!(
+            visible > 0,
+            "every steep column's deep block is one of its biome's tops, so the rule is not seen"
+        );
+    }
+
+    #[test]
+    fn steep_columns_unchanged_with_the_switch_at_0() {
+        let planet = Planet::new(7, [64, 32], Params::default()).unwrap();
+        // tile 42, 1's steep columns are on its west edge, at local z 496..500
+        let steep = window_is_v2(&planet, [42, 1], [0, 480]);
+        assert!(steep > 0, "the window has no steep columns to test");
+    }
+
+    #[test]
+    fn steep_columns_unchanged_inside_a_legacy_tile() {
+        let planet = Planet::new(
+            7,
+            [64, 32],
+            Params {
+                landform_permille: 1000,
+                legacy: vec![[42, 1]],
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let steep = window_is_v2(&planet, [42, 1], [0, 480]);
+        assert!(steep > 0, "the legacy window has no steep columns to test");
     }
 
     /// For the 32 × 32 corner of each tile in `tiles`, which must all be ice cap: the block on the
