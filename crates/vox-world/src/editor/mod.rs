@@ -23,6 +23,7 @@ pub mod fill;
 pub mod gizmo;
 pub mod ghost;
 pub mod node;
+pub mod paste;
 pub mod pick;
 pub mod slice;
 pub mod trigger;
@@ -360,6 +361,7 @@ impl Plugin for EditorPlugin {
             .init_resource::<slice::EditorSlice>()
             .init_resource::<gizmo::GizmoDrag>()
             .init_resource::<fill::BoxTool>()
+            .init_resource::<paste::PasteTool>()
             .add_systems(Update, (apply_commands, send_changes, send_presence, send_depths).chain().in_set(EditorSystems).after(receive))
             .add_systems(Update, camera::fly_to.after(EditorSystems).before(crate::client::controls))
             // the editor's view: started when the world is ready, then fed the pointer and keys before
@@ -379,6 +381,8 @@ impl Plugin for EditorPlugin {
             .add_systems(Update, pick::select.after(EditorSystems).after(crate::client::controls))
             // the Box tool takes the click (its press is `pointer_claimed`-checked), so it runs after the controls
             .add_systems(Update, fill::box_tool.after(EditorSystems).after(crate::client::controls))
+            // the Paste tool's spot is set by the same click, so it runs after the controls too
+            .add_systems(Update, paste::paste_tool.after(EditorSystems).after(crate::client::controls))
             .add_systems(Update, ghost::ghost.after(EditorSystems).after(crate::client::controls))
             .add_systems(Update, (node::outlines, node::paint_outlines, trigger::outlines, node::node_preview).after(EditorSystems));
     }
