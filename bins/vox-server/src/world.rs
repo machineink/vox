@@ -1867,7 +1867,7 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false, breath: vox_core::health::Breath::full() });
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
         // a witness is no editor: no role is asked of the directory and no rights are sent
@@ -2005,6 +2005,7 @@ impl WorldState {
         let _ = Self::send_to(&p.tx, &ToClient::Correct { at: spawn });
         p.fall.reset();
         p.dead = false;
+        p.breath = vox_core::health::Breath::full();
         if let Some(h) = p.health.as_mut() {
             h.heal(vox_core::health::MAX_HP);
         }
@@ -2024,8 +2025,9 @@ impl WorldState {
     }
 
     /// Once a second: the heat hurts each player standing in it (`in_heat`, health.md section c), then
-    /// each player regenerates (`Health::regen`: after a quiet time, then one half-heart a few seconds).
-    /// Looked at once a second, as `limbo_step` is.
+    /// the breath of each player with their head under water runs down (`Breath::step`), and each
+    /// player regenerates (`Health::regen`: after a quiet time, then one half-heart a few seconds).
+    /// Looked at once a second, as `limbo_step` is; each step counts as one second.
     fn health_step(&mut self) {
         if self.health_at.elapsed().as_secs_f32() < 1.0 {
             return;
@@ -2045,6 +2047,23 @@ impl WorldState {
             }
         }
         for conn in hot {
+            self.hurt(conn, vox_core::health::HEAT_PER_SECOND);
+        }
+        // the head cell is 0.9 of a player's height above the feet (health.md section c). A player
+        // out of breath loses the same half-heart a second as one in heat.
+        let mut drowning = Vec::new();
+        for (conn, p) in self.players.iter_mut() {
+            let Some(at) = p.at else { continue };
+            if p.health.is_none() {
+                continue;
+            }
+            let head = [at[0].floor() as i32, (at[1] + vox_core::body::PLAYER_HEIGHT * 0.9).floor() as i32, at[2].floor() as i32];
+            let wet = self.rules.is_water(self.world.get(head));
+            if p.breath.step(wet, 1.0) {
+                drowning.push(*conn);
+            }
+        }
+        for conn in drowning {
             self.hurt(conn, vox_core::health::HEAT_PER_SECOND);
         }
         for p in self.players.values_mut() {
@@ -5511,6 +5530,7 @@ impl WorldState {
                     // the tick's `health_flush` sends the health
                     p.fall.reset();
                     p.dead = false;
+                    p.breath = vox_core::health::Breath::full();
                     if let Some(h) = p.health.as_mut() {
                         h.heal(vox_core::health::MAX_HP);
                     }
@@ -7051,6 +7071,48 @@ mod net_tests {
         s.health_flush();
         let got = received(&mut rx);
         assert!(got.contains(&ToClient::Health { hp: 20, max: 20 }), "healed by the respawn: {got:?}");
+    }
+
+    #[test]
+    fn health_drowning_hurts_once_the_breath_is_gone() {
+        let mut s = open_falls("health-drown", r#"{"damage": true}"#);
+        let water = block_id(&s, "water");
+        // the feet and the head (0.9 of the height above the feet: cell 9, the height is in blocks) are in water
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 9, 0], water);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        for _ in 0..15 {
+            heat_second(&mut s);
+        }
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "15 s of breath: no hurt");
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }), "out of breath costs a half-heart");
+    }
+
+    #[test]
+    fn health_a_dip_under_water_does_not_drown() {
+        let mut s = open_falls("health-dip", r#"{"damage": true}"#);
+        let water = block_id(&s, "water");
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 9, 0], water);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        for _ in 0..10 {
+            heat_second(&mut s);
+        }
+        // up for two seconds, then under again for ten: the breath is full each time
+        s.world.set([0, 3, 0], 0);
+        s.world.set([0, 9, 0], 0);
+        for _ in 0..2 {
+            heat_second(&mut s);
+        }
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 9, 0], water);
+        for _ in 0..10 {
+            heat_second(&mut s);
+        }
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a short dip is no hurt");
     }
 
     /// The real palette (slabs and their shapes too, so `planks_slab_bottom` is a name) in a world with

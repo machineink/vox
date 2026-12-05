@@ -816,6 +816,8 @@ struct Player {
     /// dead from damage and sent on once already: a second hit before they are back does not send
     /// them again (`world.rs` `hurt`)
     dead: bool,
+    /// breath under water (health.md section c, "Drowning"); stepped once a second by `health_step`
+    breath: vox_core::health::Breath,
 }
 
 /// A player held at a waking doorway's sill until the world it leads to is up (ADR 0004
