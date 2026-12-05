@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # The determinism check for the planet generator (`vox_core::planet`, docs/design/planet.md): the
-# same seed and size must give the same five hashes in WebAssembly as natively, or a browser
+# same seed and size must give the same seven hashes in WebAssembly as natively, or a browser
 # client would draw a different planet from the server's.
 #
-#   tools/dev/wasm_golden.sh          exit 0 when the five hashes match, 1 otherwise
+#   tools/dev/wasm_golden.sh          exit 0 when the seven hashes match, 1 otherwise
 #
 # It builds `planet_golden_wasm` (a cdylib with no imports) for wasm32-unknown-unknown, prints the
-# hashes that `planet_golden_native` gives, and calls the wasm's `golden(0..5)` from node. Needs the
+# hashes that `planet_golden_native` gives, and calls the wasm's `golden(0..7)` from node. Needs the
 # wasm32 target (`rustup target add wasm32-unknown-unknown`) and node on the PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -34,16 +34,16 @@ if (typeof golden !== 'function') {
   console.error('planet_golden_wasm does not export golden');
   process.exit(1);
 }
-for (let i = 0; i < 5; i++) {
+for (let i = 0; i < 7; i++) {
   console.log(BigInt.asUintN(64, golden(i)).toString(16).padStart(16, '0'));
 }
 JS
 wasm_hashes="$(WASM="$wasm" node -e "$js")"
 
-labels=(continent map climate column sky)
+labels=(continent map climate column sky water chunks)
 fail=0
 echo "hash       native            wasm"
-for i in 0 1 2 3 4; do
+for i in 0 1 2 3 4 5 6; do
   n="$(sed -n "$((i + 1))p" <<<"$native")"
   w="$(sed -n "$((i + 1))p" <<<"$wasm_hashes")"
   if [ -n "$n" ] && [ "$n" = "$w" ]; then
@@ -59,4 +59,4 @@ if [ "$fail" -ne 0 ]; then
   echo "wasm_golden: the wasm and native hashes differ" >&2
   exit 1
 fi
-echo "wasm_golden: all five hashes match"
+echo "wasm_golden: all seven hashes match"
