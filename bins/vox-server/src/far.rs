@@ -1871,10 +1871,12 @@ mod cache_tests {
         let solid = Classes::all_solid();
         let bounds = Bounds { lo: [-(1 << 20), -1024, -(1 << 20)], hi: [1 << 20, 3072, 1 << 20] };
         let make = |params: Params| Planet::new(7, SIZE, params).unwrap();
-        let base = identity(&make(Params::default()), bounds, &[], &names, &solid);
-        let landform = Params { landform_permille: 1000, ..Params::default() };
-        assert_ne!(base, identity(&make(landform), bounds, &[], &names, &solid), "the landform switch: other ground");
+        // the landform switch is on by default (pgn.24), so the base is the switch off
+        let flat = Params { landform_permille: 0, ..Params::default() };
+        let base = identity(&make(flat), bounds, &[], &names, &solid);
+        assert_ne!(base, identity(&make(Params::default()), bounds, &[], &names, &solid), "the landform switch: other ground");
+        // against the same switches, so only the legacy list differs
         let legacy = Params { legacy: vec![[0, 0]], ..Params::default() };
-        assert_ne!(base, identity(&make(legacy), bounds, &[], &names, &solid), "a legacy tile: other ground");
+        assert_ne!(identity(&make(Params::default()), bounds, &[], &names, &solid), identity(&make(legacy), bounds, &[], &names, &solid), "a legacy tile: other ground");
     }
 }
