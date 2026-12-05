@@ -1,0 +1,24 @@
+# The portal loop: go through orbit's "home" doorway, walk straight on, and stay in the yard.
+# Orbit's "home" portal is at (0, 0, -27) and leads to the yard (data/worlds/orbit/world.ron).
+until ready 30
+expect not travelling
+# Stand in the doorway and let a pose or two reach the server: it works the arrival out from the last
+# pose it has, so this crossing is then a player's.
+goto 0 0 -27
+wait 1
+through home
+# let the trip start before waiting for it to end
+wait 1
+until not travelling 60
+until ready 60
+expect status In
+shot just-arrived
+# Walk on, away from where you came in. The bug takes you back to orbit.
+walk forward 4
+shot after-walk
+expect not travelling
+expect status In
+walk forward 4
+expect not travelling
+expect status In
+shot after-second-walk
