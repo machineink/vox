@@ -1,5 +1,5 @@
-//! Landforms: the ridged crests and the valleys the new terrain adds on land
-//! (`docs/design/procgen.md`, section 1). Plateaus and cliffs come later in this file.
+//! Landforms: the ridged crests, the valleys and the mesa terraces the new terrain adds on land
+//! (`docs/design/procgen.md`, section 1).
 //!
 //! The result is a height in blocks, added to the regional hills in `natural_column` before the
 //! river fade, so a river's banks flatten the new relief as they flatten the hills. It takes the
@@ -31,6 +31,34 @@ const VALLEY_BAND: i64 = 4096;
 
 /// The deepest a valley cuts, in blocks (the U's floor, on its zero line).
 const VALLEY_DEPTH: i64 = 40;
+
+/// The mesa mask's octave and step. Octave 65 is the next free one after the valleys (64).
+const MESA_OCTAVE: u32 = 65;
+const MESA_STEP: i64 = 1024;
+
+/// The mesa mask (0..65536) is 0 below `MESA_LOW` and full at `MESA_LOW + MESA_SPAN`, so mesa
+/// country is the high part of the mask, a fraction of the map.
+const MESA_LOW: i64 = 40960;
+const MESA_SPAN: i64 = 8192;
+
+/// The terrace's level spacing in blocks: 64 blocks is 16 m. Flat tops sit on multiples of it.
+const LEVEL: i64 = 64;
+
+/// Half the width, in blocks, of the riser that joins two levels. The riser sits on the midpoint
+/// between levels and rises a whole level over 16 blocks, so the step reads as a cliff.
+const RISER_HALF: i64 = 8;
+
+/// The most the terrace can pull a column, in blocks. Over a riser `out - h` peaks at about
+/// 24 blocks either side; 25 is the bound the tests use.
+#[cfg(test)]
+const TERRACE_PULL: i64 = 25;
+
+/// The steepest the terrace's surface climbs, in blocks per block of height: `LEVEL * 1.5 / (2 *
+/// RISER_HALF)`, since the ease's peak slope is 1.5 and the riser spans `2 * RISER_HALF` blocks.
+/// A one-block step of the map across a riser moves the surface by up to this much. The tests use
+/// it.
+#[cfg(test)]
+const RISER_SLOPE: i64 = LEVEL * 3 / (4 * RISER_HALF);
 
 impl Planet {
     /// The height the landforms add to map column `(x, z)`, in blocks: positive on a crest,
@@ -69,10 +97,25 @@ impl Planet {
         let t = (1024 - inverted * 1024 / VALLEY_BAND).clamp(0, 1024);
         let down = ease(t) * VALLEY_DEPTH / 1024;
 
+        // Plateaus and cliffs: in mesa country the height is pulled to the nearest multiple of
+        // `LEVEL`. The pull is `out - h`, where `out` is a terrace of the height `h` (crests and
+        // valleys included): flat at each level, with a riser on the midpoint that climbs a whole
+        // level over `2 * RISER_HALF` blocks. `mesa` (0..1024) blends the terrace in, so the edge
+        // of mesa country is smooth in the mask.
+        let mesa = (wnoise(seed, MESA_OCTAVE, u, v, MESA_STEP, w) - MESA_LOW).clamp(0, MESA_SPAN)
+            * 1024
+            / MESA_SPAN;
+        let h = map + up - down;
+        let f = h.rem_euclid(LEVEL);
+        let riser = ((f - (LEVEL / 2 - RISER_HALF)) * 1024 / (2 * RISER_HALF)).clamp(0, 1024);
+        let out = h - f + LEVEL * ease(riser) / 1024;
+        let pull = (out - h) * mesa / 1024;
+        let delta = up - down + pull;
+
         // The hills' shore ramp: 0 at the sea, full 32 blocks above it. The switch and the strength
         // are both out of 1000 and 1024.
         let ramp = (map - sea).min(32);
-        (up - down) * ramp * switch * strength / (32 * 1000 * FULL)
+        delta * ramp * switch * strength / (32 * 1000 * FULL)
     }
 }
 
@@ -161,8 +204,10 @@ mod tests {
         // A sanity check, not a proof. The delta is a function of the map position alone (no tile
         // origin enters it), so a seam could only come from a noise that is not continuous there.
         // Each window of 79 columns crosses a tile edge; the step across the edge must be no bigger
-        // than four times the mean step inside the window, plus 2 for a shore's onset. The slope
-        // on a high crest is several blocks a column, so no fixed bound would do.
+        // than four times the mean step inside the window, plus 2 for a shore's onset, plus the
+        // terrace's riser slope (a one-block tick of the map across a riser moves the surface by that
+        // much even when the window is flat). The slope on a high crest is several blocks a column,
+        // so no fixed bound would do.
         let p = planet(1000);
         let (mut windows, mut moving) = (0, 0);
         for i in (0..200).step_by(3) {
@@ -183,7 +228,7 @@ mod tests {
                 }
                 let inside_mean = inside_sum / 79;
                 assert!(
-                    at_edge <= 4 * inside_mean + 2,
+                    at_edge <= 4 * inside_mean + 2 + RISER_SLOPE,
                     "step {at_edge} across the edge at {edge},{z}, mean inside {inside_mean}"
                 );
                 if inside_sum > 0 {
@@ -238,6 +283,27 @@ mod tests {
     }
 
     #[test]
+    fn cliffs_exist() {
+        // A cliff is a step of 8 blocks or more between neighbouring columns of the landform's
+        // surface (the map height plus the delta). Scan 4,096-block windows along x, a few rows
+        // apart, and stop at the first window with one. Mesa country is a fraction of the map, so
+        // the scan reaches it within the first rows.
+        let p = planet(1000);
+        let surface = |x: i32, z: i32| {
+            let (u, v) = (p.u_of(x), p.v_of(z));
+            p.blend(|i| i64::from(p.height[i]), u, v) + delta_at(&p, x, z)
+        };
+        let found = (0..50).any(|row| {
+            let z = -512 + row * 1024 + 300;
+            (0..50).any(|win| {
+                let x0 = -512 + win * 4096;
+                (x0..x0 + 4096 - 1).any(|x| (surface(x + 1, z) - surface(x, z)).abs() >= 8)
+            })
+        });
+        assert!(found, "no 8-block step in 2,500 windows of 4,096 blocks");
+    }
+
+    #[test]
     fn peaks_stay_under_the_clamp() {
         let p = planet(1000);
         let cap = i64::from(p.params.mountain_m) * 4 / 3;
@@ -250,8 +316,12 @@ mod tests {
                 let x = (a * w / 64 - 512) as i32;
                 let z = (b * h / 64 - 512) as i32;
                 let d = delta_at(&p, x, z);
-                // the meaningful bound: a crest adds at most `cap`, a valley cuts at most its depth
-                assert!((-VALLEY_DEPTH..=cap).contains(&d), "delta {d} at {x},{z}");
+                // the meaningful bound: a crest adds at most `cap`, a valley cuts at most its
+                // depth, and the terrace pulls at most `TERRACE_PULL` either way
+                assert!(
+                    (-VALLEY_DEPTH - TERRACE_PULL..=cap + TERRACE_PULL).contains(&d),
+                    "delta {d} at {x},{z}"
+                );
                 // only guards the clamp in `natural_column`, which holds whatever the delta is
                 let c = i64::from(p.natural_column(x, z).height);
                 assert!((lo..=hi).contains(&c), "height {c} at {x},{z}");
