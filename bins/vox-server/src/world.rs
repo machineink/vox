@@ -156,6 +156,9 @@ impl OwnerChecks {
     }
 }
 
+/// The name a witness is announced under. Others never learn its real name (witness.md section 4):
+/// it is drawn as a ghost, and the real name stays in the log.
+const WITNESS_NAME: &str = "witness";
 /// How far from a doorway's plane (blocks) a player may be and still go through it: their last
 /// checked pose can be a step or two behind the client's.
 const THROUGH_SLACK: f32 = vox_core::in_blocks(1.5);
@@ -1736,12 +1739,19 @@ impl WorldState {
             ok &= Self::send_to(tx, &ToClient::Weather(Box::new(w.keyframe())));
         }
         for p in self.players.values() {
-            // no one learns of a witness (witness.md section 3; W3b shows it as a ghost)
-            if p.witness {
-                continue;
-            }
-            let name = if names { p.name.clone() } else { String::new() };
+            // a witness comes as `WITNESS_NAME` and a ghost, as it is announced to the others (witness.md
+            // section 4); watchers get no names at all, as before
+            let name = if !names {
+                String::new()
+            } else if p.witness {
+                WITNESS_NAME.to_string()
+            } else {
+                p.name.clone()
+            };
             ok &= Self::send_to(tx, &ToClient::Joined { player: p.id, name, avatar: p.avatar.clone() });
+            if p.witness {
+                ok &= Self::send_to(tx, &ToClient::Ghost { player: p.id });
+            }
         }
         ok
     }
@@ -1786,8 +1796,9 @@ impl WorldState {
         self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, false);
     }
 
-    /// `join`, or a witness's join (`witness`, witness.md section 3). A witness is announced to no
-    /// one, asks the directory for no rights, and counts against `max_witnesses`, not `max_players`.
+    /// `join`, or a witness's join (`witness`, witness.md section 3). A witness is announced to the
+    /// others as `WITNESS_NAME` and a ghost (section 4), asks the directory for no rights, and counts
+    /// against `max_witnesses`, not `max_players`.
     /// It is set before anything else reads the player, so no one sees it come in as a player.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn join_as(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<View>, witness: bool) {
@@ -1817,6 +1828,10 @@ impl WorldState {
             return;
         }
         if witness {
+            // the others learn of it under `WITNESS_NAME`, never its real name, and draw it as a ghost
+            // (witness.md section 4); the real name goes to the log only
+            self.broadcast(&ToClient::Joined { player: id, name: WITNESS_NAME.to_string(), avatar: avatar.clone() }, None);
+            self.broadcast(&ToClient::Ghost { player: id }, None);
             audit(&name, account, &format!("joined at {}", at_text(from)));
         } else {
             self.broadcast(&ToClient::Joined { player: id, name: name.clone(), avatar: avatar.clone() }, None);
@@ -2591,7 +2606,7 @@ impl WorldState {
         self.watcher_interest.remove(&conn);
         self.watcher_far.remove(&conn);
         if let Some(mut p) = self.players.remove(&conn) {
-            // a witness leaves quietly: no one is told, and the count is of players (witness.md section 3)
+            // a witness's leaving is written to its own audit log; the count is of players (witness.md section 3)
             if p.witness {
                 audit_flush(&mut p);
                 audit(&p.name, p.account, "left");
@@ -2606,9 +2621,8 @@ impl WorldState {
                 }
                 self.keep_away(account, list);
             }
-            if !p.witness {
-                self.broadcast(&ToClient::Left { player: p.id }, None);
-            }
+            // a witness's leaving is told to the others as a player's is: they drop its ghost (section 4)
+            self.broadcast(&ToClient::Left { player: p.id }, None);
         }
     }
 
@@ -5507,11 +5521,9 @@ impl WorldState {
                         }
                         p.at = Some(at);
                         p.fell = false;
-                        // a witness's pose is seen by no one: it is not in the world to others (witness.md section 3)
-                        if !witness {
-                            let m = ToClient::Pose { player: p.id, blob };
-                            self.broadcast(&m, Some(conn));
-                        }
+                        // a witness's pose goes to the others as a player's does; they draw it as a ghost (witness.md section 4)
+                        let m = ToClient::Pose { player: p.id, blob };
+                        self.broadcast(&m, Some(conn));
                         if !witness && !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
                             self.reach(None);
                         }
@@ -6938,6 +6950,18 @@ mod net_tests {
         assert_eq!(s.player_names(), vec!["P1".to_string()], "a witness is not named on the status page");
     }
 
+    /// Under `witness_triggers` a script can see a witness's box events, but it is named `witness`,
+    /// never by its real name.
+    #[test]
+    fn a_script_names_a_witness_witness() {
+        let mut s = open("witness-script-name");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        s.cfg.witness_triggers = true;
+        let names: Vec<(u32, String)> = s.script_players().into_iter().map(|(p, _)| (p.id, p.name)).collect();
+        assert_eq!(names, vec![(1, "P1".to_string()), (2, "witness".to_string())], "a script names a witness witness");
+    }
+
     /// A script's player lists leave a witness out, with or without `witness_triggers`.
     #[test]
     fn witness_is_in_no_script_player_list() {
@@ -6957,24 +6981,81 @@ mod net_tests {
         }
     }
 
-    /// A witness is announced to no one, a player who joins later is not told of it, and its pose
-    /// and leaving reach no other player. Other players still see each other.
+    /// The names carried by the `Joined` messages in `got`.
+    fn joined_names(got: &[ToClient]) -> Vec<(u32, String)> {
+        got.iter()
+            .filter_map(|m| match m {
+                ToClient::Joined { player, name, .. } => Some((*player, name.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A player present when a witness joins is told of it as `witness` and a ghost, in that order.
     #[test]
-    fn witness_joins_poses_and_leaves_unseen_by_other_players() {
-        let mut s = open("witness-unseen");
+    fn ghost_a_player_present_sees_a_joining_witness_as_a_ghost() {
+        let mut s = open("ghost-present");
         let mut player = join_as(&mut s, 1, 7, AT);
         let _witness = join_witness(&mut s, 2, 8, AT);
-        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Joined { .. })), "a witness is announced to no one");
+        let got = received(&mut player);
+        let joined = got.iter().position(|m| matches!(m, ToClient::Joined { player: 2, .. })).expect("a joined message for the witness");
+        assert_eq!(joined_names(&got).iter().find(|(p, _)| *p == 2).map(|(_, n)| n.as_str()), Some("witness"), "the witness is named witness");
+        assert!(matches!(got.get(joined + 1), Some(ToClient::Ghost { player: 2 })), "Ghost follows the witness's Joined at once");
+        assert!(!joined_names(&got).iter().any(|(_, n)| n == "W2"), "the witness's real name is in no Joined");
+    }
+
+    /// A player joining later is told of each witness present: `witness` and a ghost.
+    #[test]
+    fn ghost_a_player_joining_later_is_told_of_the_witness() {
+        let mut s = open("ghost-late");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
         let mut late = join_as(&mut s, 3, 9, AT);
         let got = received(&mut late);
-        assert!(got.iter().any(|m| matches!(m, ToClient::Joined { player: 1, .. })), "a player sees the players here");
-        assert!(!got.iter().any(|m| matches!(m, ToClient::Joined { player: 2, .. })), "a player is not told of a witness");
+        assert!(joined_names(&got).contains(&(2, "witness".to_string())), "a later player is told of the witness as witness");
+        let joined = got.iter().position(|m| matches!(m, ToClient::Joined { player: 2, .. })).expect("a joined message for the witness");
+        assert!(matches!(got.get(joined + 1), Some(ToClient::Ghost { player: 2 })), "a later player's Ghost follows the witness's Joined at once");
+        assert!(!joined_names(&got).iter().any(|(_, n)| n == "W2"), "the witness's real name is in no Joined");
+    }
+
+    /// A watcher, present before or joining after a witness, is told of it as a ghost, with no real name.
+    #[test]
+    fn ghost_a_watcher_is_told_of_the_witness() {
+        let mut s = open("ghost-watch");
+        let (tx, mut before) = mpsc::channel(16_384);
+        s.watch(9, tx, PROTOCOL, None);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        let got = received(&mut before);
+        let joined = got.iter().position(|m| matches!(m, ToClient::Joined { player: 2, .. })).expect("a joined message for the witness");
+        assert!(matches!(got.get(joined + 1), Some(ToClient::Ghost { player: 2 })), "a watcher's Ghost follows the witness's Joined at once");
+        let (tx, mut after) = mpsc::channel(16_384);
+        s.watch(10, tx, PROTOCOL, None);
+        let got = received(&mut after);
+        let joined = got.iter().position(|m| matches!(m, ToClient::Joined { player: 2, .. })).expect("a joined message for the witness");
+        assert!(matches!(got.get(joined + 1), Some(ToClient::Ghost { player: 2 })), "a watcher joining later is told of the witness, its Ghost right after");
+        assert!(!joined_names(&got).iter().any(|(_, n)| n == "W2"), "a watcher never learns the witness's real name");
+    }
+
+    /// A witness's poses reach the other players, and its leaving is told to them.
+    #[test]
+    fn ghost_its_poses_and_leaving_reach_other_players() {
+        let mut s = open("ghost-pose");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        received(&mut player);
         s.message(2, ToServer::Pose { at: SILL, blob: vec![] });
-        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Pose { .. })), "a witness's pose reaches no one");
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Pose { player: 2, .. })), "a witness's pose reaches a player");
         s.leave(2);
-        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Left { .. })), "a witness leaves quietly");
-        s.leave(3);
-        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Left { player: 3 })), "a player's leaving is still told");
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Left { player: 2 })), "a witness's leaving is told to a player");
+    }
+
+    /// The status page's names still leave a witness out, though it is shown as a ghost.
+    #[test]
+    fn ghost_status_names_still_leave_the_witness_out() {
+        let mut s = open("ghost-status");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        assert_eq!(s.player_names(), vec!["P1".to_string()], "the status page does not name a witness");
     }
 
     /// Lightning near a witness tells the players near it, not the witness.
@@ -10901,7 +10982,10 @@ impl WorldState {
             .filter(|p| self.cfg.witness_triggers || !p.witness)
             .filter_map(|p| {
                 let at = p.at?;
-                Some((script_host::PlayerInfo { id: p.id, name: p.name.clone(), at: at.map(f64::from) }, Some(at)))
+                // a witness is named `witness` to scripts too: under `witness_triggers` a script
+                // can read its box events, but never the real name (witness.md section 4)
+                let name = if p.witness { WITNESS_NAME.to_string() } else { p.name.clone() };
+                Some((script_host::PlayerInfo { id: p.id, name, at: at.map(f64::from) }, Some(at)))
             })
             .collect();
         out.sort_by_key(|(p, _)| p.id);
