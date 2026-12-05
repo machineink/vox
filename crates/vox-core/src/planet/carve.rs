@@ -13,15 +13,18 @@
 //! agree. Integers only.
 
 use super::Planet;
-use super::caves::Segment;
+use super::caves::{Segment, segments_near};
 use crate::terrain::{TILE, mix};
 use crate::world::{CHUNK, ChunkKey};
 
 /// Columns in a chunk's footprint. Index `cz * CHUNK + cx`, `z` major, as the chunk's columns are.
 const FOOT: usize = (CHUNK * CHUNK) as usize;
 
-/// The rock kept under dry ground, in blocks.
-const ROOF: i64 = 12;
+/// The rock kept under dry ground, in blocks. `chunk.rs` reads it to find the cave band.
+pub(super) const ROOF: i64 = 12;
+
+/// How far under the lowest column a cave may start, in blocks: the band's floor.
+pub(super) const CAVE_DEPTH: i64 = 200;
 
 /// The rock kept over a water column's bed, in blocks.
 const WATER_ROOF: i64 = 8;
@@ -123,7 +126,7 @@ const CELLS: usize = (CHUNK * CHUNK * CHUNK) as usize;
 /// adds one, so a tunnel does not look turned on a lathe. The hash reads only the position, so
 /// every chunk that holds `g` decides the same way. Cells outside the sphere's box are never
 /// inside, which also keeps the squared distance small.
-fn inside(p: [i64; 3], r: i64, g: [i64; 3]) -> bool {
+pub(super) fn inside(p: [i64; 3], r: i64, g: [i64; 3]) -> bool {
     if (0..3).any(|i| (g[i] - p[i]).abs() > r + 1) {
         return false;
     }
@@ -174,6 +177,14 @@ pub(super) fn stamp(segments: &[Segment], ceilings: &[i64; FOOT], origin: [i64; 
         }
     }
     mask
+}
+
+/// The cave segments that can reach chunk `origin`'s box (its low corner, in map blocks): what
+/// `chunk.rs` stamps into the chunk. pgn.16 adds the mouths here, so `chunk.rs` keeps its one call.
+pub(super) fn chunk_segments(planet: &Planet, origin: [i64; 3]) -> Vec<Segment> {
+    let lo = origin.map(to_i32);
+    let hi = origin.map(|v| to_i32(v + i64::from(CHUNK) - 1));
+    segments_near(planet, lo, hi)
 }
 
 /// The ceiling tests (`cargo test carve::ceiling`).

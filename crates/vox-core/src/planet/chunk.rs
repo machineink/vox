@@ -16,8 +16,12 @@
 //! Arches are carved after the columns (`docs/design/procgen.md`, section 1): the air of each
 //! opening in `arch.rs` is cut from the chunk's blocks. Each block is tested on its own position, so
 //! the chunks either side of a face cut the same cells.
+//!
+//! Caves are stamped after the arches, in chunks whose y range meets the cave band (`carve.rs`,
+//! section 2): the rock of each stamped sphere under its column's ceiling is cut out.
 
 use super::arch::Arch;
+use super::carve;
 use super::features::FULL;
 use super::{Column, Planet};
 use crate::biome;
@@ -205,6 +209,62 @@ fn carve_arches(tile: [i32; 2], key: ChunkKey, arches: &[Arch], chunk: &mut Chun
     }
 }
 
+/// Whether chunk `key` may hold cave: its y range meets the band from the lowest column's
+/// `height - CAVE_DEPTH` up to the highest column's ceiling `height - ROOF` (procgen.md section 2).
+/// A chunk outside the band, such as the deep stone, skips the cave work and keeps the fast path.
+/// This is only a quick skip: `carve_caves` applies each column's own floor, so a cell's answer
+/// does not depend on which chunk holds it.
+fn cave_candidate(key: ChunkKey, cols: &[Layers]) -> bool {
+    let (Some(low), Some(high)) = (
+        cols.iter().map(|l| l.height).min(),
+        cols.iter().map(|l| l.height).max(),
+    ) else {
+        return false;
+    };
+    let y0 = i64::from(key.0[1]) * i64::from(CHUNK);
+    let y1 = y0 + i64::from(CHUNK) - 1;
+    y0 <= high - carve::ROOF && y1 >= low - carve::CAVE_DEPTH
+}
+
+/// Cuts the caves that meet chunk `key` of `tile` out of `chunk`: the rock inside each stamped
+/// sphere, under its column's ceiling and over its column's floor (`height - CAVE_DEPTH`). The
+/// graph and the ceilings are read in map coordinates, so the chunks either side of a face cut the
+/// same cells. Off with the cave switch at 0, and skipped for a chunk outside the cave band.
+fn carve_caves(planet: &Planet, tile: [i32; 2], key: ChunkKey, cols: &[Layers], chunk: &mut Chunk) {
+    if planet.params.cave_permille == 0 || !cave_candidate(key, cols) {
+        return;
+    }
+    let [kx, ky, kz] = key.0;
+    // unclamped, unlike `carve_arches`' origin: the cave code works in map blocks as they are and
+    // clamps only where it asks the planet (`to_i32`, `ceilings`)
+    let origin = [
+        i64::from(tile[0]) * i64::from(TILE) + i64::from(kx) * i64::from(CHUNK),
+        i64::from(ky) * i64::from(CHUNK),
+        i64::from(tile[1]) * i64::from(TILE) + i64::from(kz) * i64::from(CHUNK),
+    ];
+    let segments = carve::chunk_segments(planet, origin);
+    if segments.is_empty() {
+        return;
+    }
+    let roof = carve::ceilings(planet, tile, key);
+    let mask = carve::stamp(&segments, &roof, origin);
+    for ly in 0..CHUNK {
+        // this row's y in the world; the floor is the cell's own column's, so the same cell is
+        // kept or carved whichever chunk holds it
+        let y = origin[1] + i64::from(ly);
+        for lz in 0..CHUNK {
+            for lx in 0..CHUNK {
+                let col = (lz * CHUNK + lx) as usize;
+                if mask[((ly * CHUNK + lz) * CHUNK + lx) as usize]
+                    && y >= cols[col].height - carve::CAVE_DEPTH
+                {
+                    chunk.set([lx, ly, lz], 0);
+                }
+            }
+        }
+    }
+}
+
 impl Planet {
     /// The openings that meet chunk column `(kx, kz)` of `tile`, at any height. Empty with the
     /// landform switch at 0 (`arches_near` says so), so the default ground costs nothing here.
@@ -287,6 +347,7 @@ impl Planet {
             &self.chunk_arches(tile, key.0[0], key.0[2]),
             &mut chunk,
         );
+        carve_caves(self, tile, key, &cols, &mut chunk);
         chunk
     }
 
@@ -323,6 +384,7 @@ impl Planet {
                     let key = ChunkKey([kx, ky, kz]);
                     let mut chunk = fill_chunk(key, &cols, &blocks);
                     carve_arches(tile, key, &arches, &mut chunk);
+                    carve_caves(self, tile, key, &cols, &mut chunk);
                     if !chunk.is_empty() {
                         world.put_chunk(key, chunk);
                     }
@@ -915,6 +977,395 @@ mod tests {
         println!(
             "chunk(): {} surface chunks ({solid} with blocks) in {took:?}",
             keys.len()
+        );
+    }
+}
+
+/// Caves carved into chunks (`docs/design/procgen.md`, section 2). The rock a cave takes is the
+/// difference between a planet with caves and the same planet with the cave switch at 0.
+#[cfg(test)]
+mod carve_chunks {
+    use super::*;
+    use crate::planet::Params;
+    use crate::planet::caves::{Segment, segments_near};
+    use crate::planet::ground::WaterKind;
+    use crate::world::Bounds;
+    use std::collections::HashMap;
+
+    /// A palette with every block name the biome table uses, plus water and snow, sorted.
+    fn palette() -> Vec<String> {
+        let mut names = vec!["water".to_string(), "snow".to_string()];
+        for b in &biome::table().biomes {
+            names.extend(b.ground.top.iter().cloned());
+            names.push(b.ground.under.clone());
+            names.push(b.ground.deep.clone());
+        }
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// The test planet with caves, and the same planet with the cave switch at 0. Lakes and
+    /// landforms are on, so both kinds of water and the arches are there.
+    fn pair() -> (Planet, Planet) {
+        let make = |cave_permille| {
+            Planet::new(
+                7,
+                [200, 200],
+                Params {
+                    landform_permille: 1000,
+                    lake_permille: 1000,
+                    cave_permille,
+                    ..Params::default()
+                },
+            )
+            .unwrap()
+        };
+        (make(300), make(0))
+    }
+
+    /// The map's middle, in block coordinates on tile `[0, 0]`: a chunk corner.
+    fn centre(p: &Planet) -> (i32, i32) {
+        ((p.width() / 2 - 512) as i32, (p.height() / 2 - 512) as i32)
+    }
+
+    /// The world of `planet`'s ground over the chunk-aligned box `lo..hi` (blocks), on tile `[0, 0]`.
+    fn world_over(planet: &Planet, lo: [i32; 3], hi: [i32; 3]) -> World {
+        let mut world = World::new(Bounds { lo, hi }, 1000);
+        planet.fill(&mut world, [0, 0], &palette());
+        world
+    }
+
+    /// Whether block `g` is carved: solid ground that the cave world leaves as air.
+    fn carved(ground: &World, caves: &World, g: [i32; 3]) -> bool {
+        ground.get(g) != 0 && caves.get(g) == 0
+    }
+
+    /// The spheres a segment is stamped with, in `stamp`'s steps. No culling: the reference.
+    fn sphere_steps(s: &Segment) -> Vec<([i64; 3], i64)> {
+        let a = s.a.map(i64::from);
+        let b = s.b.map(i64::from);
+        let span = (0..3).map(|i| (b[i] - a[i]).abs()).max().unwrap_or(0);
+        let n = ((span + 1) / 2).max(1);
+        (0..=n)
+            .map(|k| {
+                let p = [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * k / n);
+                let r = i64::from(s.ra) + (i64::from(s.rb) - i64::from(s.ra)) * k / n;
+                (p, r)
+            })
+            .collect()
+    }
+
+    /// The six face neighbours of a block.
+    const FACES: [[i32; 3]; 6] = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+    ];
+
+    /// Whether block `n` is generated water: above its column's ground, under the column's water
+    /// top.
+    fn is_water(p: &Planet, n: [i32; 3]) -> bool {
+        p.water_at(n[0], n[2])
+            .is_some_and(|w| n[1] > p.column(n[0], n[2]).height && n[1] <= w.level)
+    }
+
+    /// Grid points (block x, z) where the water is of `want`, in cell order, at most `limit`. A
+    /// point is looked for in each cell that holds such water, on an 8-block grid.
+    fn water_points(p: &Planet, want: WaterKind, limit: usize) -> Vec<(i32, i32)> {
+        let cell = i64::from(p.cell);
+        let mut out = Vec::new();
+        for cy in 0..p.grid[1] {
+            for cx in 0..p.grid[0] {
+                let holds = match want {
+                    WaterKind::River => p.is_river(cx, cy),
+                    WaterKind::Lake => p.lake_level(cx, cy).is_some(),
+                    WaterKind::Sea => true,
+                };
+                if !holds {
+                    continue;
+                }
+                let (u0, v0) = (cx as i64 * cell, cy as i64 * cell);
+                for v in (v0..v0 + cell).step_by(8) {
+                    for u in (u0..u0 + cell).step_by(8) {
+                        let (x, z) = ((u - 512) as i32, (v - 512) as i32);
+                        // a sea point must have dry land within 24 blocks, so it is a coast
+                        let coast = want != WaterKind::Sea
+                            || [(24, 0), (-24, 0), (0, 24), (0, -24)]
+                                .iter()
+                                .any(|&(dx, dz)| {
+                                    let c = p.column(x + dx, z + dz);
+                                    c.water <= c.height
+                                });
+                        if coast && p.water_at(x, z).is_some_and(|w| w.kind == want) {
+                            out.push((x, z));
+                            if out.len() == limit {
+                                return out;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// A cave crossing a chunk face cuts the same blocks on both sides: the chunks either side of
+    /// the face agree with the rule applied to the whole row of blocks at once. Four faces are
+    /// checked, each where carving reaches one side of the face (so a chunk the other side skips
+    /// shows up). The rule includes each column's floor, `height - CAVE_DEPTH`.
+    #[test]
+    fn cave_chunks_agree_across_faces() {
+        let (caves_p, ground_p) = pair();
+        let (cx, cz) = centre(&caves_p);
+        let lo = [cx - 256, -256, cz - 256];
+        let hi = [cx + 256, 512, cz + 256];
+        let caves = world_over(&caves_p, lo, hi);
+        let ground = world_over(&ground_p, lo, hi);
+        let mut faces = Vec::new();
+        'search: for ay in (lo[1]..hi[1]).step_by(32) {
+            for az in (lo[2]..hi[2] - 32).step_by(32) {
+                for ax in (lo[0]..hi[0] - 32).step_by(32) {
+                    let touches = (0..32).any(|ly| {
+                        (0..32).any(|lz| {
+                            carved(&ground, &caves, [ax + 31, ay + ly, az + lz])
+                                || carved(&ground, &caves, [ax + 32, ay + ly, az + lz])
+                        })
+                    });
+                    if touches {
+                        faces.push([ax, ay, az]);
+                        if faces.len() == 4 {
+                            break 'search;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            !faces.is_empty(),
+            "no cave meets a chunk face in the test window"
+        );
+        for [ax, ay, az] in faces {
+            check_face(&caves_p, &ground, &caves, [ax, ay, az]);
+        }
+    }
+
+    /// The 64 × 32 × 32 box from `[ax, ay, az]` checked block by block against the rule: a block
+    /// is cut when a sphere of the segments that reach the box holds it, under its column's ceiling
+    /// and over its column's floor.
+    fn check_face(caves_p: &Planet, ground: &World, caves: &World, [ax, ay, az]: [i32; 3]) {
+        // The reference: every block of the two chunks against every sphere of the segments that
+        // reach them, under the ceiling of its column (each chunk's ceilings, read once).
+        let spheres: Vec<([i64; 3], i64)> =
+            segments_near(caves_p, [ax, ay, az], [ax + 63, ay + 31, az + 31])
+                .iter()
+                .flat_map(sphere_steps)
+                .collect();
+        // per chunk column: the ceilings and the floors (`z` major, as the chunk's columns are)
+        let mut roofs: HashMap<(i32, i32), ([i64; 1024], [i64; 1024])> = HashMap::new();
+        for x in ax..ax + 64 {
+            for y in ay..ay + 32 {
+                for z in az..az + 32 {
+                    let g = [x, y, z];
+                    let key = (x.div_euclid(CHUNK), z.div_euclid(CHUNK));
+                    let (roof, floor) = roofs.entry(key).or_insert_with(|| {
+                        let floor: [i64; 1024] = std::array::from_fn(|i| {
+                            let fx = key.0 * CHUNK + (i as i32) % CHUNK;
+                            let fz = key.1 * CHUNK + (i as i32) / CHUNK;
+                            i64::from(caves_p.column(fx, fz).height) - carve::CAVE_DEPTH
+                        });
+                        (
+                            carve::ceilings(caves_p, [0, 0], ChunkKey([key.0, 0, key.1])),
+                            floor,
+                        )
+                    });
+                    let col = ((z - key.1 * CHUNK) * CHUNK + (x - key.0 * CHUNK)) as usize;
+                    let gi = g.map(i64::from);
+                    let cut = gi[1] <= roof[col]
+                        && gi[1] >= floor[col]
+                        && spheres.iter().any(|&(q, r)| carve::inside(q, r, gi));
+                    let want = if cut { 0 } else { ground.get(g) };
+                    assert_eq!(caves.get(g), want, "block {g:?}");
+                }
+            }
+        }
+    }
+
+    /// No carved block touches generated water (the ceiling rule, `carve.rs`), over the chunks
+    /// around a river, a lake and a coast.
+    #[test]
+    fn no_cave_cell_touches_water() {
+        let (caves_p, ground_p) = pair();
+        for want in [WaterKind::River, WaterKind::Lake, WaterKind::Sea] {
+            let points = water_points(&caves_p, want, 3);
+            assert!(!points.is_empty(), "no {want:?} on the test planet");
+            // carved blocks near this kind of water, over its points
+            let mut carved_near = 0usize;
+            for (wx, wz) in points {
+                let h = caves_p.column(wx, wz).height;
+                let (kx0, kx1) = ((wx - 64).div_euclid(CHUNK), (wx + 64).div_euclid(CHUNK));
+                let (kz0, kz1) = ((wz - 64).div_euclid(CHUNK), (wz + 64).div_euclid(CHUNK));
+                let lo = [
+                    kx0 * CHUNK,
+                    (h - 264).div_euclid(CHUNK) * CHUNK,
+                    kz0 * CHUNK,
+                ];
+                let hi = [
+                    (kx1 + 1) * CHUNK,
+                    (h + 96).div_euclid(CHUNK) * CHUNK + CHUNK,
+                    (kz1 + 1) * CHUNK,
+                ];
+                let caves = world_over(&caves_p, lo, hi);
+                let ground = world_over(&ground_p, lo, hi);
+                for ky in lo[1].div_euclid(CHUNK)..hi[1].div_euclid(CHUNK) {
+                    for kz in kz0..=kz1 {
+                        for kx in kx0..=kx1 {
+                            let key = ChunkKey([kx, ky, kz]);
+                            // a chunk the caves left alone holds no carved block
+                            if caves.chunk(key) == ground.chunk(key) {
+                                continue;
+                            }
+                            let o = [kx * CHUNK, ky * CHUNK, kz * CHUNK];
+                            for ly in 0..CHUNK {
+                                for lz in 0..CHUNK {
+                                    for lx in 0..CHUNK {
+                                        let g = [o[0] + lx, o[1] + ly, o[2] + lz];
+                                        if !carved(&ground, &caves, g) {
+                                            continue;
+                                        }
+                                        carved_near += 1;
+                                        for d in FACES {
+                                            let n = [g[0] + d[0], g[1] + d[1], g[2] + d[2]];
+                                            assert!(
+                                                !is_water(&caves_p, n),
+                                                "cave block {g:?} touches water at {n:?} ({want:?})"
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(
+                carved_near > 0,
+                "no cave near {want:?} water on the test planet"
+            );
+        }
+    }
+
+    /// With the cave switch at 0 a chunk is the columns and the arches and nothing more: the cave
+    /// pass changes no block, so the ground is version 2's.
+    #[test]
+    fn cave_permille_zero_equals_version_2() {
+        let (_, ground_p) = pair();
+        let pal = palette();
+        let blocks = Blocks::new(&pal);
+        let tile = [0, 0];
+        let (cx, cz) = centre(&ground_p);
+        let (kx0, kz0) = (cx.div_euclid(CHUNK), cz.div_euclid(CHUNK));
+        let mut solid = 0usize;
+        for kz in kz0 - 2..kz0 + 2 {
+            for kx in kx0 - 2..kx0 + 2 {
+                let cols = ground_p.chunk_column(tile, kx, kz, &blocks);
+                let arches = ground_p.chunk_arches(tile, kx, kz);
+                for ky in -8..16 {
+                    let key = ChunkKey([kx, ky, kz]);
+                    let mut want = fill_chunk(key, &cols, &blocks);
+                    carve_arches(tile, key, &arches, &mut want);
+                    let got = ground_p.chunk(tile, key, &pal);
+                    assert!(
+                        got == want,
+                        "chunk {:?} changed by the cave pass with the switch at 0",
+                        key.0
+                    );
+                    solid += usize::from(!got.is_empty());
+                }
+            }
+        }
+        assert!(solid > 0, "no ground in the window");
+    }
+
+    /// A chunk below the cave band (under every column's `height - 200`) skips the cave work and
+    /// is one deep block, made by the fast path.
+    #[test]
+    fn a_deep_chunk_keeps_the_fast_path() {
+        let (caves_p, ground_p) = pair();
+        let pal = palette();
+        let blocks = Blocks::new(&pal);
+        let tile = [3, 5];
+        let mut checked = 0;
+        for kz in 0..2 {
+            for kx in 0..2 {
+                let cols = caves_p.chunk_column(tile, kx, kz, &blocks);
+                let lowest = cols.iter().map(|l| l.height).min().unwrap_or(0);
+                // the chunk whose top lies under the band's floor (`lowest - CAVE_DEPTH`)
+                let ky =
+                    (lowest - carve::CAVE_DEPTH - i64::from(CHUNK)).div_euclid(i64::from(CHUNK));
+                let key = ChunkKey([kx, ky as i32, kz]);
+                assert!(
+                    !cave_candidate(key, &cols),
+                    "{:?} is in the cave band",
+                    key.0
+                );
+                assert!(
+                    cols.iter().all(|l| l.deep == cols[0].deep),
+                    "the columns name different deep blocks"
+                );
+                let got = caves_p.chunk(tile, key, &pal);
+                let stone = got.get([0, 0, 0]);
+                assert!(
+                    stone != 0 && got == Chunk::filled(stone),
+                    "{:?} is not one block",
+                    key.0
+                );
+                assert!(
+                    got == ground_p.chunk(tile, key, &pal),
+                    "{:?} differs from no caves",
+                    key.0
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 4);
+    }
+
+    /// How long `chunk` takes for the cave band's chunks, in release. Run by hand:
+    /// `cargo test -p vox-core carve_chunks::timing --release -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing only; run in release"]
+    fn timing_cave_chunks() {
+        let (caves_p, _) = pair();
+        let pal = palette();
+        let blocks = Blocks::new(&pal);
+        let tile = [0, 0];
+        let (cx, cz) = centre(&caves_p);
+        let mut keys = Vec::new();
+        for kz in cz / CHUNK - 4..cz / CHUNK + 4 {
+            for kx in cx / CHUNK - 4..cx / CHUNK + 4 {
+                let cols = caves_p.chunk_column(tile, kx, kz, &blocks);
+                let top = cols.iter().map(|l| l.height).max().unwrap_or(0);
+                let lo = (top - carve::CAVE_DEPTH).div_euclid(i64::from(CHUNK));
+                let hi = (top - carve::ROOF).div_euclid(i64::from(CHUNK));
+                for ky in lo..=hi {
+                    keys.push(ChunkKey([kx, ky as i32, kz]));
+                }
+            }
+        }
+        let start = std::time::Instant::now();
+        for key in &keys {
+            let c = caves_p.chunk(tile, *key, &pal);
+            std::hint::black_box(&c);
+        }
+        let took = start.elapsed();
+        println!(
+            "chunk(): {} cave-band chunks in {took:?} ({:.3} ms each)",
+            keys.len(),
+            took.as_secs_f64() * 1e3 / keys.len().max(1) as f64
         );
     }
 }
