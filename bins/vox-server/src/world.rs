@@ -686,7 +686,8 @@ fn build_far_column(job: FarJob, mut done: impl FnMut(TileKey, far::Encodings)) 
         return;
     }
     let mut scratch = World::new(job.scratch, job.palette.len() as u16);
-    job.planet.fill(&mut scratch, job.at, &job.palette);
+    // far tiles skip the deep caves (`Detail::Far`): no far tile shows them
+    job.planet.fill_with(&mut scratch, job.at, &job.palette, vox_core::planet::Detail::Far);
     // a far tile's box is 1024 blocks in the tile's own frame, which the planet's tiles (1024 wide,
     // 512 blocks off, see `borrowed_chunk`) reach at offsets kx and kx + 1, and likewise in z
     let [w, h] = job.planet.size;

@@ -28,6 +28,19 @@ use crate::biome;
 use crate::terrain::{TILE, mix};
 use crate::world::{CHUNK, Chunk, ChunkKey, World};
 
+/// Caves below this depth under the surface are left out of a far chunk (procgen.md, Decisions,
+/// "Far field"): a far tile is seen from afar, and nothing that deep shows through the ground.
+const FAR_CAVE_DEPTH: i64 = 24;
+
+/// How much of the ground a fill makes. `Full` is what a player's own chunks get. `Far` is what the
+/// far field is built from (`Planet::fill_with`): it skips the caves deeper than 24 blocks, and
+/// keeps everything else the same, so far and full agree above that depth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    Full,
+    Far,
+}
+
 /// The palette ids of the ground's blocks, looked up once per palette. A name the palette lacks
 /// is `None`: that block is left out, as `terrain::fill` leaves it out. Id = position + 1; 0 is air.
 struct Blocks {
@@ -232,10 +245,23 @@ fn cave_candidate(key: ChunkKey, cols: &[Layers]) -> bool {
 /// the mouth tails under their surface roofs (`carve::tail_roofs`). The graph and the ceilings are
 /// read in map coordinates, so the chunks either side of a face cut the same cells. Off with the
 /// cave switch at 0, and skipped for a chunk outside the cave band.
-fn carve_caves(planet: &Planet, tile: [i32; 2], key: ChunkKey, cols: &[Layers], chunk: &mut Chunk) {
+fn carve_caves(
+    planet: &Planet,
+    tile: [i32; 2],
+    key: ChunkKey,
+    cols: &[Layers],
+    chunk: &mut Chunk,
+    detail: Detail,
+) {
     if planet.params.cave_permille == 0 || !cave_candidate(key, cols) {
         return;
     }
+    // the depth a cave may reach under its column's surface: all of it for a full chunk, and the
+    // far field's depth for a far one (the cut below it is never made, so both agree above it)
+    let depth = match detail {
+        Detail::Full => carve::CAVE_DEPTH,
+        Detail::Far => FAR_CAVE_DEPTH,
+    };
     let [kx, ky, kz] = key.0;
     // unclamped, unlike `carve_arches`' origin: the cave code works in map blocks as they are and
     // clamps only where it asks the planet (`to_i32`, `ceilings`)
@@ -264,7 +290,7 @@ fn carve_caves(planet: &Planet, tile: [i32; 2], key: ChunkKey, cols: &[Layers], 
             for lx in 0..CHUNK {
                 let col = (lz * CHUNK + lx) as usize;
                 if mask[((ly * CHUNK + lz) * CHUNK + lx) as usize]
-                    && y >= cols[col].height - carve::CAVE_DEPTH
+                    && y >= cols[col].height - depth
                 {
                     chunk.set([lx, ly, lz], 0);
                 }
@@ -355,15 +381,20 @@ impl Planet {
             &self.chunk_arches(tile, key.0[0], key.0[2]),
             &mut chunk,
         );
-        carve_caves(self, tile, key, &cols, &mut chunk);
+        carve_caves(self, tile, key, &cols, &mut chunk, Detail::Full);
         chunk
     }
 
     /// Puts the chunks of `tile`'s ground that overlap `world.bounds` into `world`, skipping any
-    /// that are empty. Each chunk replaces what the world had there, so call it on a world with no
-    /// edits in those chunks. The columns of a chunk column are made once and shared by every
-    /// chunk of it, and a chunk column's chunks above its highest block are not made.
+    /// that are empty (full detail; see [`Planet::fill_with`]).
     pub fn fill(&self, world: &mut World, tile: [i32; 2], palette: &[String]) {
+        self.fill_with(world, tile, palette, Detail::Full);
+    }
+
+    /// [`Planet::fill`] at a given `detail`. Each chunk replaces what the world had there, so call it
+    /// on a world with no edits in those chunks. The columns of a chunk column are made once and
+    /// shared by every chunk of it, and a chunk column's chunks above its highest block are not made.
+    pub fn fill_with(&self, world: &mut World, tile: [i32; 2], palette: &[String], detail: Detail) {
         let b = world.bounds;
         let (Some((kx0, kx1)), Some((kz0, kz1)), Some((ky0, _))) = (
             key_span(b.lo[0], b.hi[0]),
@@ -392,7 +423,7 @@ impl Planet {
                     let key = ChunkKey([kx, ky, kz]);
                     let mut chunk = fill_chunk(key, &cols, &blocks);
                     carve_arches(tile, key, &arches, &mut chunk);
-                    carve_caves(self, tile, key, &cols, &mut chunk);
+                    carve_caves(self, tile, key, &cols, &mut chunk, detail);
                     if !chunk.is_empty() {
                         world.put_chunk(key, chunk);
                     }
@@ -1354,6 +1385,61 @@ mod carve_chunks {
             }
         }
         assert_eq!(checked, 4);
+    }
+
+    /// The far fill and the full fill agree in every block at or above `height - 24` under each
+    /// column's surface, and differ somewhere deeper: the far skip is in use.
+    #[test]
+    fn fill_far_agrees_above_24_under_the_surface() {
+        let (caves_p, _) = pair();
+        let (cx, cz) = centre(&caves_p);
+        let lo = [cx - 256, -256, cz - 256];
+        let hi = [cx + 256, 512, cz + 256];
+        let mut full = World::new(Bounds { lo, hi }, 1000);
+        caves_p.fill_with(&mut full, [0, 0], &palette(), Detail::Full);
+        let mut far = World::new(Bounds { lo, hi }, 1000);
+        caves_p.fill_with(&mut far, [0, 0], &palette(), Detail::Far);
+        let mut deeper = 0;
+        for z in lo[2]..hi[2] {
+            for x in lo[0]..hi[0] {
+                let height = i64::from(caves_p.column(x, z).height);
+                for y in lo[1]..hi[1] {
+                    let (f, n) = (full.get([x, y, z]), far.get([x, y, z]));
+                    if i64::from(y) >= height - FAR_CAVE_DEPTH {
+                        assert_eq!(f, n, "block {:?} is above the far depth", [x, y, z]);
+                    } else if f != n {
+                        deeper += 1;
+                    }
+                }
+            }
+        }
+        assert!(deeper > 0, "no cave deeper than 24 in the window: the far skip did nothing");
+    }
+
+    /// With the cave switch at 0 there is nothing to skip: the far fill is the full fill, chunk
+    /// for chunk.
+    #[test]
+    fn fill_far_is_full_with_the_cave_switch_at_0() {
+        let (_, ground_p) = pair();
+        let (cx, cz) = centre(&ground_p);
+        let lo = [cx - 64, -64, cz - 64];
+        let hi = [cx + 64, 320, cz + 64];
+        let mut full = World::new(Bounds { lo, hi }, 1000);
+        ground_p.fill_with(&mut full, [0, 0], &palette(), Detail::Full);
+        let mut far = World::new(Bounds { lo, hi }, 1000);
+        ground_p.fill_with(&mut far, [0, 0], &palette(), Detail::Far);
+        let span = |a: i32, b: i32| a.div_euclid(CHUNK)..=(b - 1).div_euclid(CHUNK);
+        let mut made = 0;
+        for kz in span(lo[2], hi[2]) {
+            for ky in span(lo[1], hi[1]) {
+                for kx in span(lo[0], hi[0]) {
+                    let key = ChunkKey([kx, ky, kz]);
+                    assert_eq!(full.chunk(key), far.chunk(key), "chunk {:?}", key.0);
+                    made += usize::from(full.chunk(key).is_some());
+                }
+            }
+        }
+        assert!(made > 0, "no ground in the window");
     }
 
     /// How long `chunk` takes for the cave band's chunks, in release. Run by hand:

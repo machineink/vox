@@ -44,6 +44,7 @@ mod noise3;
 mod river;
 mod sky;
 
+pub use chunk::Detail;
 pub use ground::Column;
 pub use sky::{Formula, PlanetWeather, Sky, atan2_deg, declination_deg, planet_time, sun_height, tri, wave};
 

@@ -1863,4 +1863,18 @@ mod cache_tests {
         assert_ne!(base, identity(&planet, bounds, &[], &["stone".to_string()], &solid), "another palette");
         assert_ne!(base, identity(&planet, bounds, &[], &names, &Classes::new(vec![true])), "other classes");
     }
+
+    #[test]
+    fn the_identity_changes_with_the_landform_switch_and_the_legacy_tiles() {
+        use vox_core::planet::{Params, Planet};
+        let names: Vec<String> = vec!["stone".into(), "dirt".into()];
+        let solid = Classes::all_solid();
+        let bounds = Bounds { lo: [-(1 << 20), -1024, -(1 << 20)], hi: [1 << 20, 3072, 1 << 20] };
+        let make = |params: Params| Planet::new(7, SIZE, params).unwrap();
+        let base = identity(&make(Params::default()), bounds, &[], &names, &solid);
+        let landform = Params { landform_permille: 1000, ..Params::default() };
+        assert_ne!(base, identity(&make(landform), bounds, &[], &names, &solid), "the landform switch: other ground");
+        let legacy = Params { legacy: vec![[0, 0]], ..Params::default() };
+        assert_ne!(base, identity(&make(legacy), bounds, &[], &names, &solid), "a legacy tile: other ground");
+    }
 }
