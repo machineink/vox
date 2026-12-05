@@ -597,4 +597,18 @@ mod tests {
         let bad = MAGMA.replace("\"then\":[{\"set_block\":\"basalt\"}]", "\"then\":[{\"set_state\":\"wet\",\"value\":8,\"on\":\"up\"}]");
         assert!(parse(&bad).unwrap_err().contains("below"));
     }
+
+    #[test]
+    fn reaction_charred_dirt_is_not_dry_dirt() {
+        // the shipped mud row reads a missing `Char` as 0, so clean dirt matches it; charred dirt does not
+        let mut names = crate::palette_names(include_str!("../../../data/blocks.json")).unwrap();
+        names.push("air".to_string());
+        let tags: Vec<String> = ["heat", "burnable", "cold", "liquid"].iter().map(|s| s.to_string()).collect();
+        let shipped = Table::parse(include_str!("../../../data/reactions.json"), &names, &tags).unwrap();
+        let mud = shipped.rows.iter().find(|r| r.id == "dirt_turns_to_mud").unwrap();
+        let char_of = |v: u16| move |k: Kind| if k == Kind::Char { v } else { 0 };
+        assert!(matches(&mud.when, "dirt", &[], char_of(0)), "clean dirt did not match");
+        assert!(!matches(&mud.when, "dirt", &[], char_of(1)), "dirt with Char 1 matched");
+        assert!(!matches(&mud.when, "dirt", &[], char_of(255)), "scorched dirt matched");
+    }
 }
