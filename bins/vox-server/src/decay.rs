@@ -5,9 +5,11 @@
 //! from the same ticks. Nothing here touches the network or the world's blocks; the sweep applies
 //! the values these return.
 
-use vox_core::world::Cell;
+use vox_core::state::Kind;
+use vox_core::world::{Cell, World};
 
 use crate::sim::roll;
+use crate::snow::{ChunkRotation, states_at};
 
 /// Ticks between two regrow rolls of one cell. Each cell rolls once per period, at a phase of its
 /// own (see [`phase`]), so the cells of one patch do not all roll on the same tick. A value of
@@ -67,9 +69,58 @@ pub fn next_value(seed: u32, cell: Cell, tick: u64, gap: u64, value: u16) -> u16
     value.saturating_sub(steps)
 }
 
+/// The sweep over the world's chunks for char decay. It reads the chunks the snow and wet sweeps
+/// read (`snow::ChunkRotation`), so a chunk is read once in `n / 4` ticks, and a read covers the
+/// ticks since the chunk's last read. The value of a burnt plant is kept in the world, so a restart
+/// carries on from it.
+#[derive(Debug, Default)]
+pub struct DecaySweep {
+    rot: ChunkRotation,
+}
+
+impl DecaySweep {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// One sim tick. Returns the new `PlantChar` value of each burnt plant that changed, chunk by
+    /// chunk in the order read, each chunk's cells in cell order. A value of 0 means the state is
+    /// removed. The caller applies the changes; this only reads the world.
+    pub fn step(&mut self, world: &World, tick: u64, seed: u32) -> Vec<(Cell, u16)> {
+        let mut out = Vec::new();
+        for (key, gap) in self.rot.reads(world, tick) {
+            // sorted, because `states_at` returns a set whose order is not fixed, and the changes
+            // must not depend on it
+            let mut cells: Vec<Cell> = states_at(world, key, Kind::PlantChar).into_iter().collect();
+            cells.sort();
+            for cell in cells {
+                // a block change clears its cell's states, so air here is a stale state: leave it
+                if world.get(cell) == 0 {
+                    continue;
+                }
+                // a burning plant is burning again, so it does not grow back yet
+                if world.state(cell, Kind::Burning) != 0 {
+                    continue;
+                }
+                // scorched ground (`Char` on the anchor) waits for its grass to come back (decision 3)
+                if world.state(cell, Kind::Char) != 0 {
+                    continue;
+                }
+                let stored = world.state(cell, Kind::PlantChar);
+                let new = next_value(seed, cell, tick, gap, stored);
+                if new != stored {
+                    out.push((cell, new));
+                }
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vox_core::world::ChunkKey;
 
     const SEED: u32 = 0x5EED_0001;
 
@@ -172,5 +223,149 @@ mod tests {
             assert_eq!(passes(SEED, cell, 4_000, 0), 0);
             assert_eq!(next_value(SEED, cell, 4_000, 0, 200), 200);
         }
+    }
+
+    const BLOCKS: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../data/blocks.json"
+    ));
+
+    fn palette() -> Vec<String> {
+        vox_core::palette_names(BLOCKS).unwrap()
+    }
+
+    fn id(name: &str) -> u16 {
+        (palette().iter().position(|n| n == name).unwrap() + 1) as u16
+    }
+
+    /// Twenty burnt anchors, ten in each of two chunks (x 0 to 27 and x 40 to 67), on y 5.
+    fn anchors() -> Vec<Cell> {
+        (0..10)
+            .flat_map(|i| [[i * 3, 5, 4], [40 + i * 3, 5, 4]])
+            .collect()
+    }
+
+    /// A world with stone at each anchor and `PlantChar` 255 there.
+    fn burnt_world() -> World {
+        let p = palette();
+        let mut w = World::new(vox_core::world::Bounds::default(), p.len() as u16);
+        for a in anchors() {
+            w.set(a, id("stone"));
+            w.set_state(a, Kind::PlantChar, 255).unwrap();
+        }
+        w
+    }
+
+    /// Runs the sweep over ticks `from..=to`, applying each change as the server does, and returns
+    /// the changes in the order made.
+    fn run(
+        w: &mut World,
+        sweep: &mut DecaySweep,
+        seed: u32,
+        from: u64,
+        to: u64,
+    ) -> Vec<(Cell, u16)> {
+        let mut all = Vec::new();
+        for tick in from..=to {
+            for (cell, v) in sweep.step(w, tick, seed) {
+                w.set_state(cell, Kind::PlantChar, v).unwrap();
+                all.push((cell, v));
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn decay_same_schedule_gives_the_same_bytes() {
+        let mut a = burnt_world();
+        let mut b = burnt_world();
+        let ca = run(&mut a, &mut DecaySweep::new(), SEED, 1, 2_000);
+        let cb = run(&mut b, &mut DecaySweep::new(), SEED, 1, 2_000);
+        assert!(!ca.is_empty(), "no plant grew back in 2,000 ticks");
+        assert_eq!(ca, cb);
+        for key in [ChunkKey::of([0, 5, 4]), ChunkKey::of([40, 5, 4])] {
+            assert_eq!(
+                a.states(key).map(|s| s.encode()),
+                b.states(key).map(|s| s.encode())
+            );
+        }
+    }
+
+    #[test]
+    fn decay_a_new_sweep_carries_on_and_values_only_fall() {
+        let mut w = burnt_world();
+        let mut first = run(&mut w, &mut DecaySweep::new(), SEED, 1, 1_000);
+        // a replaced sweep has forgotten its last reads: its first read covers one tick only
+        let second = run(&mut w, &mut DecaySweep::new(), SEED, 1_001, 3_000);
+        assert!(!second.is_empty(), "no fall after the swap");
+        first.extend(second);
+        let mut last: std::collections::HashMap<Cell, u16> =
+            anchors().into_iter().map(|a| (a, 255)).collect();
+        for (cell, v) in first {
+            let prev = last[&cell];
+            assert!(v < prev, "{cell:?} went from {prev} to {v}");
+            last.insert(cell, v);
+        }
+    }
+
+    #[test]
+    fn decay_burning_and_charred_anchors_are_left_alone() {
+        let mut w = burnt_world();
+        let burning = anchors()[0];
+        let charred = anchors()[1];
+        w.set_state(burning, Kind::Burning, 60_000).unwrap();
+        w.set_state(charred, Kind::Char, 255).unwrap();
+        let changes = run(&mut w, &mut DecaySweep::new(), SEED, 1, 5_000);
+        assert!(
+            changes.iter().all(|(c, _)| *c != burning && *c != charred),
+            "a skipped anchor changed"
+        );
+        assert_eq!(w.state(burning, Kind::PlantChar), 255);
+        assert_eq!(w.state(charred, Kind::PlantChar), 255);
+        assert!(!changes.is_empty(), "the other anchors did not change");
+    }
+
+    #[test]
+    fn decay_a_value_reaches_zero_in_at_most_sixteen_changes() {
+        let mut w = burnt_world();
+        let mut s = DecaySweep::new();
+        let mut count: std::collections::HashMap<Cell, usize> = std::collections::HashMap::new();
+        let mut tick = 1u64;
+        // about 156 periods: far more than the 32 a value of 255 needs on average
+        while tick <= 40_000 && anchors().iter().any(|&a| w.state(a, Kind::PlantChar) != 0) {
+            for (cell, v) in s.step(&w, tick, SEED) {
+                w.set_state(cell, Kind::PlantChar, v).unwrap();
+                *count.entry(cell).or_default() += 1;
+            }
+            tick += 1;
+        }
+        for a in anchors() {
+            assert_eq!(w.state(a, Kind::PlantChar), 0, "{a:?} did not reach 0");
+            assert!(
+                count.get(&a).copied().unwrap_or(0) <= 16,
+                "{a:?} took more than 16 changes"
+            );
+            assert!(
+                w.states(ChunkKey::of(a)).is_none(),
+                "the state at {a:?} was not removed"
+            );
+        }
+    }
+
+    #[test]
+    fn decay_a_block_change_stops_the_sweep_for_that_cell() {
+        let mut w = burnt_world();
+        let a = anchors()[2];
+        w.set(a, id("dirt"));
+        assert_eq!(
+            w.state(a, Kind::PlantChar),
+            0,
+            "the block change did not clear the state"
+        );
+        let changes = run(&mut w, &mut DecaySweep::new(), SEED, 1, 3_000);
+        assert!(
+            changes.iter().all(|(c, _)| *c != a),
+            "the sweep changed a cell with no state"
+        );
     }
 }
