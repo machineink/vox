@@ -230,6 +230,76 @@ fn to_server_kind(msg: &ToServer) -> &'static str {
     }
 }
 
+/// One line of the audit log (witness.md section 6): `witness <name> (account <n|guest>): <what>`.
+/// It goes to stderr beside the join and leave lines; under test it is also kept for the tests.
+fn audit(name: &str, account: Option<u64>, what: &str) {
+    let who = account.map_or_else(|| "guest".to_string(), |a| a.to_string());
+    let line = format!("witness {name} (account {who}): {what}");
+    eprintln!("{line}");
+    keep_audit(line);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The audit lines written on this thread (each test runs on its own), taken by `audit_lines`.
+    static AUDIT: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keeps an audit line for the tests; nothing is kept outside them.
+#[cfg(test)]
+fn keep_audit(line: String) {
+    AUDIT.with(|a| a.borrow_mut().push(line));
+}
+
+#[cfg(not(test))]
+fn keep_audit(_line: String) {}
+
+/// The audit lines written on this thread since the last call, emptied.
+#[cfg(test)]
+fn audit_lines() -> Vec<String> {
+    AUDIT.with(|a| std::mem::take(&mut *a.borrow_mut()))
+}
+
+/// A place in blocks, as the audit lines write it.
+fn at_text(at: [f32; 3]) -> String {
+    format!("[{:.2}, {:.2}, {:.2}] blocks", at[0], at[1], at[2])
+}
+
+/// Text from the wire as an audit line takes it: control characters are stripped (a newline would
+/// start a forged line), and it stops at 64 characters with `...` so one line stays one line.
+fn audit_text(s: &str) -> String {
+    const CAP: usize = 64;
+    let clean: Vec<char> = s.chars().filter(|c| !c.is_control()).collect();
+    let mut out: String = clean.iter().take(CAP).collect();
+    if clean.len() > CAP {
+        out.push_str("...");
+    }
+    out
+}
+
+/// Writes the count of paced lines held back, if there are any, and clears it. Called before the
+/// next paced line and before a witness's leave line, so a count is never lost.
+fn audit_flush(p: &mut Player) {
+    let (last, more) = p.audit.unwrap_or((f64::NEG_INFINITY, 0));
+    if more > 0 {
+        audit(&p.name, p.account, &format!("({more} more)"));
+        p.audit = Some((last, 0));
+    }
+}
+
+/// A witness's teleport or crossing line, at most one a second (witness.md section 6): a line that
+/// comes within a second of the last one is counted, and the count is written before the next line.
+fn audit_paced(p: &mut Player, now: f64, what: &str) {
+    let (last, more) = p.audit.unwrap_or((f64::NEG_INFINITY, 0));
+    if now - last < 1.0 {
+        p.audit = Some((last, more + 1));
+        return;
+    }
+    audit_flush(p);
+    audit(&p.name, p.account, what);
+    p.audit = Some((now, 0));
+}
+
 /// Seconds until something `dist` blocks away is reached, closing on it at `closing` blocks a
 /// second; None while not closing on it at all.
 fn seconds_to(dist: f32, closing: f32) -> Option<f32> {
@@ -1747,7 +1817,7 @@ impl WorldState {
             return;
         }
         if witness {
-            eprintln!("{name} joined (witness, {} here)", self.players_here());
+            audit(&name, account, &format!("joined at {}", at_text(from)));
         } else {
             self.broadcast(&ToClient::Joined { player: id, name: name.clone(), avatar: avatar.clone() }, None);
             eprintln!("{name} joined ({} here)", self.players_here() + 1);
@@ -1772,7 +1842,7 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
         // a witness is no editor: no role is asked of the directory and no rights are sent
@@ -2523,7 +2593,8 @@ impl WorldState {
         if let Some(mut p) = self.players.remove(&conn) {
             // a witness leaves quietly: no one is told, and the count is of players (witness.md section 3)
             if p.witness {
-                eprintln!("{} left (witness, {} here)", p.name, self.players_here());
+                audit_flush(&mut p);
+                audit(&p.name, p.account, "left");
             } else {
                 eprintln!("{} left ({} here)", p.name, self.players_here());
             }
@@ -5210,7 +5281,7 @@ impl WorldState {
             let n = p.witness_dropped.entry(kind).or_insert(0);
             *n += 1;
             if *n == 1 {
-                eprintln!("{} (witness): {kind} dropped", p.name);
+                audit(&p.name, p.account, &format!("{kind} dropped"));
             }
             return;
         }
@@ -5322,6 +5393,12 @@ impl WorldState {
                 }
             }
             ToServer::Through { portal, side, motion } => {
+                // a witness's crossing, and where it stood, at most one line a second (witness.md section 6);
+                // logged before the rate check, so a crossing the bucket refuses is in the log too
+                if p.witness {
+                    let at = p.at.map_or_else(|| "no place yet".to_string(), at_text);
+                    audit_paced(p, now, &format!("through {} from {at}", audit_text(&portal)));
+                }
                 if !p.bucket.take(now) {
                     return;
                 }
@@ -5407,6 +5484,14 @@ impl WorldState {
                         // speed over PREPARE_SECS is a teleport (a correction, a doorway), not a velocity: the
                         // baseline moves to it and the velocity is zero.
                         let fastest = vox_core::in_blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(FOOT_SPEED);
+                        // a witness's teleport (witness.md section 6): a pose farther than a player could go over
+                        // PREPARE_SECS from where it stood. Its moves are not checked, so this is only logged.
+                        if let (true, Some(from)) = (witness, p.at) {
+                            let jump = (0..3).map(|i| (at[i] - from[i]).powi(2)).sum::<f32>().sqrt();
+                            if jump > fastest * PREPARE_SECS {
+                                audit_paced(p, now, &format!("teleport from {} to {}", at_text(from), at_text(at)));
+                            }
+                        }
                         match p.last_pose {
                             Some((_, t)) if now - t < VELOCITY_MIN_DT => {}
                             Some((from, t)) => {
@@ -6954,6 +7039,106 @@ mod net_tests {
         assert_eq!(s.world.get([1, 0, 2]), 0, "no block changes");
         assert_eq!(s.players[&conn].witness_dropped.get("Edit"), Some(&2), "each dropped edit is counted");
         assert!(received(&mut rx).is_empty(), "nothing is sent back");
+    }
+
+    /// A witness's join and leave are each written once, with its name and account (witness.md section 6).
+    #[test]
+    fn witness_join_and_leave_are_audited() {
+        let mut s = open("witness-audit-join");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(AT), None, true);
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): joined at {}", at_text(AT))], "a join is written once");
+        s.leave(1);
+        assert_eq!(audit_lines(), vec!["witness Ada (account 8): left".to_string()], "a leave is written once");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(2, tx, PROTOCOL, "Bo".into(), vec![], None, Some(AT), None, true);
+        assert_eq!(audit_lines(), vec![format!("witness Bo (account guest): joined at {}", at_text(AT))], "a guest is named as one");
+    }
+
+    /// A witness's crossing is written once, with the doorway and where it stood (witness.md section 6).
+    #[test]
+    fn witness_through_is_audited_with_where_it_stood() {
+        let mut s = open("witness-audit-through");
+        gate(&mut s, SILL, ":7781", [9.0, 3.0, 9.0]);
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(SILL), None, true);
+        audit_lines();
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): through gate from {}", at_text(SILL))], "a crossing is written once");
+    }
+
+    /// A portal name from the wire cannot start a line of its own, and is capped (witness.md section 6).
+    #[test]
+    fn witness_portal_text_is_cleaned_and_capped() {
+        assert_eq!(audit_text("gate\nwitness Mal (account 1): left"), "gatewitness Mal (account 1): left", "a newline is stripped");
+        let long = "x".repeat(100);
+        assert_eq!(audit_text(&long), format!("{}...", "x".repeat(64)), "a long name stops at 64");
+        let mut s = open("witness-audit-newline");
+        gate(&mut s, SILL, ":7781", [9.0, 3.0, 9.0]);
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(SILL), None, true);
+        audit_lines();
+        s.message(1, ToServer::Through { portal: "gate\nwitness Mal (account 1): left".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): through gatewitness Mal (account 1): left from {}", at_text(SILL))], "the newline is gone and the line is one line");
+    }
+
+    /// A crossing the bucket refuses is still written, so the log has every crossing a witness tried.
+    #[test]
+    fn witness_refused_through_is_audited() {
+        let mut s = open("witness-audit-refused");
+        gate(&mut s, SILL, ":7781", [9.0, 3.0, 9.0]);
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(SILL), None, true);
+        s.players.get_mut(&1).unwrap().bucket = vox_core::world::Bucket::new(0.0, 0.0);
+        audit_lines();
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): through gate from {}", at_text(SILL))], "a refused crossing is written");
+    }
+
+    /// A held count is written before the witness's leave line, not lost (witness.md section 6).
+    #[test]
+    fn witness_held_count_is_written_before_it_leaves() {
+        let start = [-400.5, AT[1], -400.5];
+        let far = [400.5, AT[1], 400.5];
+        let mut s = open("witness-audit-leave");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(start), None, true);
+        audit_lines();
+        s.message(1, ToServer::Pose { at: far, blob: vec![] });
+        s.message(1, ToServer::Pose { at: start, blob: vec![] });
+        s.leave(1);
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): teleport from {} to {}", at_text(start), at_text(far)), "witness Ada (account 8): (1 more)".to_string(), "witness Ada (account 8): left".to_string()], "the count comes before the leave");
+    }
+
+    /// A witness's jump is written once; a second jump within a second is counted, and the count is
+    /// written before the next line (witness.md section 6).
+    #[test]
+    fn witness_jumps_are_audited_one_a_second() {
+        // across the bounds' middle: 1131 blocks, past the fastest fall over PREPARE_SECS (840 blocks)
+        let start = [-400.5, AT[1], -400.5];
+        let far = [400.5, AT[1], 400.5];
+        let mut s = open("witness-audit-jump");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(start), None, true);
+        audit_lines();
+        s.message(1, ToServer::Pose { at: far, blob: vec![] });
+        s.message(1, ToServer::Pose { at: start, blob: vec![] });
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): teleport from {} to {}", at_text(start), at_text(far))], "the second jump is held back");
+        let later = s.started.elapsed().as_secs_f64() + 2.0;
+        audit_paced(s.players.get_mut(&1).unwrap(), later, "through gate from nowhere");
+        assert_eq!(audit_lines(), vec!["witness Ada (account 8): (1 more)".to_string(), "witness Ada (account 8): through gate from nowhere".to_string()], "the count comes first, on the next line");
+    }
+
+    /// A kind a witness may not send is written once per connection (witness.md section 6).
+    #[test]
+    fn witness_dropped_kinds_are_audited_once() {
+        let mut s = open("witness-audit-drop");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(AT), None, true);
+        audit_lines();
+        edit(&mut s, 1, [1, 0, 1], 1);
+        edit(&mut s, 1, [1, 0, 2], 1);
+        assert_eq!(audit_lines(), vec!["witness Ada (account 8): Edit dropped".to_string()], "the first drop of a kind is written, the next is counted");
     }
 
     /// A witness's pose onto an objective is taken, but reaches nothing.

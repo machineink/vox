@@ -762,6 +762,9 @@ struct Player {
     /// messages a witness sent that were dropped, per kind (`ToServer` variant name): each kind is
     /// logged on its first drop only (witness.md section 3)
     witness_dropped: HashMap<&'static str, u64>,
+    /// the pace of a witness's teleport and crossing lines (witness.md section 6): when the last one
+    /// was written, and how many were skipped since (at most one a second)
+    audit: Option<(f64, u32)>,
     /// where they stood at the last report: a player who has not moved since is not active
     reported_at: Option<[f32; 3]>,
     /// entity edits they may still make (a rate of their own, apart from block edits)
