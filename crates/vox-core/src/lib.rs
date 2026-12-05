@@ -38,6 +38,7 @@ pub mod entity;
 pub mod icicle;
 pub mod level;
 pub mod moves;
+pub mod nav;
 pub mod neighbour;
 pub mod noise;
 pub mod octree;
