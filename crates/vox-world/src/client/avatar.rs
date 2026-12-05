@@ -104,7 +104,7 @@ pub fn apply_others(
             if let (Some(inner), Some(rig)) = (r.inner, &r.rig) {
                 net::put(rig, inner, &a, &b, s, &mut tf);
                 // the mouth from their voice goes on after the pose's own face mask
-                let mouth = mouths.as_ref().map_or(avatar_voice::lipsync::Mouth::Rest, |m| m.shown_remote(*id, now));
+                let mouth = mouths.as_ref().map_or(vox_voice::lipsync::Mouth::Rest, |m| m.shown_remote(*id, now));
                 crate::voice::lipsync::set_face(rig, mouth, &mut tf);
             }
         }

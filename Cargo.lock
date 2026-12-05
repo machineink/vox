@@ -7300,7 +7300,6 @@ version = "0.4.2"
 name = "vox-world"
 version = "0.4.2"
 dependencies = [
- "avatar-voice",
  "bevy",
  "blake3",
  "cpal",

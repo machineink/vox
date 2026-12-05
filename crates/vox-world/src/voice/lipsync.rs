@@ -1,5 +1,5 @@
 //! Mouths from voice: each speaker's decoded voice goes through the same analysis and mouth
-//! picker that Vox Avatar uses ([`avatar_voice::lipsync`]), and the mouth it picks is shown
+//! picker that Vox Avatar uses ([`vox_voice::lipsync`]), and the mouth it picks is shown
 //! as one of the character's face parts (the same names Vox Avatar uses, see
 //! [`crate::pose::FACE_PARTS`]).
 //!
@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use avatar_voice::lipsync::{Analyzer, LipMode, LipSync, Mouth, PickerSettings};
+use vox_voice::lipsync::{Analyzer, LipMode, LipSync, Mouth, PickerSettings};
 use bevy::prelude::*;
 
 use crate::pose::{FACE_PARTS, Rig};
@@ -202,7 +202,7 @@ pub fn local_face(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use avatar_voice::lipsync::decode_wav_mono;
+    use vox_voice::wav::decode_wav_mono;
     use vox_voice::resample::Resampler;
 
     /// A real recording from testdata/real, at [`RATE`] mono, as 20 ms packets' worth of samples.

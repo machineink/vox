@@ -21,7 +21,6 @@ blake3.workspace = true
 vox-voice.workspace = true
 # the player's settings files (controls.json, voice.json), shared with the launcher
 vox-settings.workspace = true
-avatar-voice.workspace = true
 # the editor's random session base for edit numbers (see editor::session_base)
 getrandom.workspace = true
 
