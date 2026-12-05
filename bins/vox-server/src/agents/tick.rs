@@ -15,8 +15,12 @@ use vox_core::entity::Component;
 use vox_core::nav::CostTable;
 use vox_format::level::AgentFiles;
 
+use rusqlite::{Connection, Transaction};
+use vox_core::nav::NavWorld;
+
 use super::Agents;
 use super::ground::{Ground, water_id};
+use super::persist::{self, Written};
 use crate::WorldState;
 use crate::scripting::cpu_now;
 
@@ -41,9 +45,12 @@ pub(crate) struct AgentWorld {
     seed: u64,
     /// the endless floor the layers were built with: they are all built again when it changes
     floor: Option<i32>,
-    /// agent steps since the world opened: the brains' and the steering's clock (the script tick
-    /// stands still while no trigger runs, so it is not this)
+    /// agent steps the world has run, kept across restarts (the meta row `agent_tick`): the
+    /// brains' and the steering's clock (the script tick stands still while no trigger runs, so
+    /// it is not this)
     tick: u64,
+    /// the clock as last written
+    tick_saved: u64,
 }
 
 impl AgentWorld {
@@ -64,7 +71,37 @@ impl AgentWorld {
         }
         // FNV-1a of the name: a seed that stays put across restarts
         let seed = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-        AgentWorld { agents, props: Occupancy::default(), costs, water: water_id(palette), seed, floor: None, tick: 0 }
+        AgentWorld { agents, props: Occupancy::default(), costs, water: water_id(palette), seed, floor: None, tick: 0, tick_saved: 0 }
+    }
+
+    /// Reads what a flush kept (`persist`): the clock, and the agents' rows, which the agents use
+    /// as they come alive.
+    pub(crate) fn load_saved(&mut self, db: &Connection) -> Result<(), String> {
+        self.tick = persist::load_tick(db)?;
+        self.tick_saved = self.tick;
+        self.agents.restore_from(persist::load(db)?);
+        Ok(())
+    }
+
+    /// Is there anything for a flush to write? The clock moves on every step of a world with
+    /// agents, so such a world writes at every flush (as one with a fire burning does); the rows
+    /// of agents that did not change are skipped.
+    pub(crate) fn unsaved(&self) -> bool {
+        self.tick != self.tick_saved || self.agents.rows_gone()
+    }
+
+    /// Writes the clock and the changed agents' rows inside the caller's transaction; pass the
+    /// result to `written` once it has committed.
+    pub(crate) fn write(&self, tx: &Transaction) -> Result<(u64, Written), String> {
+        tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('agent_tick', ?1)", [self.tick.to_string()])
+            .map_err(|e| e.to_string())?;
+        Ok((self.tick, self.agents.write(tx, self.tick)?))
+    }
+
+    /// Records what `write` wrote. Call only after the transaction committed.
+    pub(crate) fn written(&mut self, (tick, rows): (u64, Written)) {
+        self.tick_saved = tick;
+        self.agents.written(rows);
     }
 }
 
@@ -73,6 +110,11 @@ impl AgentWorld {
     /// Do the agents take `c` for a colliding prop's cell?
     pub(crate) fn prop_at(&self, c: vox_core::Cell) -> bool {
         self.props.contains(c)
+    }
+
+    /// The agents' clock.
+    pub(crate) fn clock(&self) -> u64 {
+        self.tick
     }
 }
 
@@ -83,14 +125,14 @@ impl WorldState {
     /// [`MAX_LAYER_BUILDS`]) and the layers whose blocks changed are marked for rebuilding.
     pub(crate) fn agent_step(&mut self) {
         let start = cpu_now();
-        {
+        // rows read at open are checked against the ground, which needs the props first
+        let restoring = self.agents.agents.restoring();
+        if !restoring {
             let WorldState { agents: aw, entities, .. } = self;
-            aw.agents.sync(entities.map.iter().filter_map(|(id, (_, c))| match c {
-                Component::Agent(a) => Some((*id, a.home, a)),
-                _ => None,
-            }));
-            // a world with no agents pays for the scan alone. The props' changes stay where they
-            // are (`Moved` is capped), so agents placed later start from them.
+            aw.agents.sync(placed(entities), &|_| false, aw.tick);
+            // a world with no agents pays for the scan alone (not the time of day, which reads
+            // the settings). The props' changes stay where they are (`Moved` is capped), so
+            // agents placed later start from them.
             if aw.agents.len() == 0 {
                 return;
             }
@@ -103,8 +145,6 @@ impl WorldState {
             aw.floor = floor;
             aw.agents.clear_layers();
         }
-        aw.tick += 1;
-        let tick = aw.tick;
 
         // a prop placed, moved or removed: the occupancy again, and the layers it reaches
         let moved = props.take_moved();
@@ -122,10 +162,18 @@ impl WorldState {
                 aw.agents.mark_stale_cells(moved.cells);
             }
         }
+        let ground = Ground { world, water: aw.water, floor, props: &aw.props };
+        if restoring {
+            aw.agents.sync(placed(entities), &|c| ground.solid(c), aw.tick);
+            if aw.agents.len() == 0 {
+                return;
+            }
+        }
+        aw.tick += 1;
+        let tick = aw.tick;
 
         let mut seen: Vec<(u32, [f32; 3])> = players.values().filter_map(|p| Some((p.id, p.at?))).collect();
         seen.sort_by_key(|(id, _)| *id);
-        let ground = Ground { world, water: aw.water, floor, props: &aw.props };
         let costs = &aw.costs;
         let cost = |profile: &vox_core::nav::Profile, c: vox_core::Cell| match costs.get(&profile.id) {
             Some(t) => t.cost(world.get(c)),
@@ -141,4 +189,12 @@ impl WorldState {
         }
         aw.agents.check_versions(|k| world.chunk(k).map(|c| c.version));
     }
+}
+
+/// The placed agents: each `Agent` entity's id, home and component.
+fn placed(entities: &crate::entities::Entities) -> impl Iterator<Item = (vox_core::entity::EntityId, [f32; 3], &vox_core::agent::Agent)> {
+    entities.map.iter().filter_map(|(id, (_, c))| match c {
+        Component::Agent(a) => Some((*id, a.home, a)),
+        _ => None,
+    })
 }

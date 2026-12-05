@@ -860,6 +860,153 @@ enum NodeState {
     Patrol { leg: usize, issued: bool },
 }
 
+/// Most node states a saved mind may hold. A walk keeps one state a node on its running path
+/// ([`MAX_DEPTH`] * 4) for each branch a parallel node runs, plus the cooldowns that rest.
+pub const MAX_SAVED_STATES: usize = 256;
+/// Most bytes of a saved mind's text.
+pub const MAX_MIND_BYTES: usize = 32 * 1024;
+
+impl Mind {
+    /// The mind as JSON text for the server to keep: `{"bb": {key: value}, "s": [[path, state],
+    /// ...]}`. A state's ticks are on the caller's clock (`tick`'s `now_tick`), so a caller that
+    /// keeps a mind keeps that clock with it.
+    pub fn to_json(&self) -> String {
+        let bb: Map<String, Json> = self
+            .blackboard
+            .iter()
+            .map(|(k, v)| {
+                let v = match v {
+                    Value::Bool(b) => Json::Bool(*b),
+                    // a number that is not finite never reaches the blackboard; null if one did
+                    Value::Num(x) => serde_json::Number::from_f64(*x).map_or(Json::Null, Json::Number),
+                    Value::Str(s) => Json::String(s.clone()),
+                };
+                (k.clone(), v)
+            })
+            .collect();
+        let states: Vec<Json> = self
+            .states
+            .iter()
+            .map(|(path, state)| {
+                let state = match state {
+                    NodeState::Child(k) => serde_json::json!({ "child": k }),
+                    NodeState::Parallel(done) => serde_json::json!({ "parallel": done }),
+                    NodeState::Count(n) => serde_json::json!({ "count": n }),
+                    NodeState::Ready(t) => serde_json::json!({ "ready": t }),
+                    NodeState::Started(t) => serde_json::json!({ "started": t }),
+                    NodeState::Goal => serde_json::json!({ "goal": true }),
+                    NodeState::Patrol { leg, issued } => serde_json::json!({ "patrol": [leg, issued] }),
+                };
+                serde_json::json!([path, state])
+            })
+            .collect();
+        serde_json::json!({ "bb": bb, "s": states }).to_string()
+    }
+
+    /// A mind saved by [`Mind::to_json`], read as untrusted input. `now` is the caller's clock as
+    /// it stands. Refused: text over [`MAX_MIND_BYTES`]; a blackboard that breaks the trigger
+    /// state rule (`trigger::check_state_json`); more than [`MAX_SAVED_STATES`] states; a path
+    /// longer than a walk nests or with an index of [`MAX_CHILDREN`] or more; a state of an
+    /// unknown kind or out of range. The walker reads a state that does not fit its node as no
+    /// state, so a valid mind run on a changed tree does no harm, but the caller should
+    /// [`Mind::forget_running`] then all the same.
+    ///
+    /// Two states are not kept as they were. A goal that was out is dropped, so its node issues
+    /// the goal again (the movement layer's goal is not part of the mind), and a patrol issues
+    /// its leg again for the same reason. A tick ahead of `now` is brought back: a start to `now`,
+    /// a cooldown's ready tick to `now` plus [`MAX_SECONDS`].
+    pub fn from_json(text: &str, now: u64) -> Result<Mind, String> {
+        if text.len() > MAX_MIND_BYTES {
+            return Err(format!("a saved mind is at most {MAX_MIND_BYTES} bytes"));
+        }
+        let json: Json = serde_json::from_str(text).map_err(|e| format!("not JSON: {e}"))?;
+        let top = json.as_object().ok_or("a saved mind is an object")?;
+        let bb = top.get("bb").ok_or("missing \"bb\"")?;
+        crate::trigger::check_state_json(&bb.to_string()).map_err(|why| format!("bb: {why:?}"))?;
+        let mut blackboard = BTreeMap::new();
+        for (k, v) in bb.as_object().ok_or("bb: not an object")? {
+            let v = match v {
+                Json::Bool(b) => Value::Bool(*b),
+                Json::Number(n) => Value::Num(n.as_f64().filter(|x| x.is_finite()).ok_or("bb: a number out of range")?),
+                Json::String(s) => Value::Str(s.clone()),
+                _ => return Err(format!("bb.{k}: not a boolean, number or string")),
+            };
+            blackboard.insert(k.clone(), v);
+        }
+        let saved = top.get("s").and_then(Json::as_array).ok_or("s: not a list")?;
+        if saved.len() > MAX_SAVED_STATES {
+            return Err(format!("s: at most {MAX_SAVED_STATES} states"));
+        }
+        let mut states = BTreeMap::new();
+        for (i, item) in saved.iter().enumerate() {
+            let pair = item.as_array().filter(|p| p.len() == 2).ok_or_else(|| format!("s[{i}]: not [path, state]"))?;
+            let path = saved_path(&pair[0]).ok_or_else(|| format!("s[{i}]: a bad path"))?;
+            let state = saved_state(&pair[1], now).ok_or_else(|| format!("s[{i}]: a bad state"))?;
+            if let Some(state) = state {
+                states.insert(path, state);
+            }
+        }
+        Ok(Mind { blackboard, states })
+    }
+
+    /// Forgets which nodes were part way through, and the cooldowns' ready ticks, keeping the
+    /// blackboard: for a mind saved under another version of its tree, whose paths may name other
+    /// nodes now.
+    pub fn forget_running(&mut self) {
+        self.states.clear();
+    }
+}
+
+/// A saved path: at most [`MAX_PATH`] child indices, each below [`MAX_CHILDREN`].
+fn saved_path(v: &Json) -> Option<Vec<u16>> {
+    let items = v.as_array().filter(|p| p.len() <= MAX_PATH)?;
+    items
+        .iter()
+        .map(|x| x.as_u64().filter(|k| *k < MAX_CHILDREN as u64).map(|k| k as u16))
+        .collect()
+}
+
+/// A saved state, checked and brought up to `now` (see [`Mind::from_json`]). `Some(None)` is a
+/// good state that is not kept.
+fn saved_state(v: &Json, now: u64) -> Option<Option<NodeState>> {
+    let m = v.as_object().filter(|m| m.len() == 1)?;
+    let (kind, x) = m.iter().next()?;
+    let index = |x: &Json| x.as_u64().filter(|k| *k < MAX_CHILDREN as u64).map(|k| k as usize);
+    let state = match kind.as_str() {
+        "child" => NodeState::Child(index(x)?),
+        "parallel" => {
+            let done = x.as_array().filter(|d| !d.is_empty() && d.len() <= MAX_PARALLEL)?;
+            NodeState::Parallel(
+                done.iter()
+                    .map(|d| match d {
+                        Json::Null => Some(None),
+                        Json::Bool(b) => Some(Some(*b)),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()?,
+            )
+        }
+        // a repeat with no count runs until it fails, so its count may be any u32
+        "count" => NodeState::Count(u32::try_from(x.as_u64()?).ok()?),
+        "ready" => NodeState::Ready(x.as_u64()?.min(now.saturating_add(ticks(MAX_SECONDS)))),
+        "started" => NodeState::Started(x.as_u64()?.min(now)),
+        "goal" => {
+            x.as_bool().filter(|b| *b)?;
+            return Some(None);
+        }
+        "patrol" => {
+            let p = x.as_array().filter(|p| p.len() == 2)?;
+            // a route the world names may be longer than a tree's own list; a leg past its end
+            // finishes the patrol
+            let leg = usize::try_from(u32::try_from(p[0].as_u64()?).ok()?).ok()?;
+            p[1].as_bool()?;
+            NodeState::Patrol { leg, issued: false }
+        }
+        _ => return None,
+    };
+    Some(Some(state))
+}
+
 /// Runs the tree `tree` for one tick. `now_tick` counts ticks from the world's start; `budget`
 /// is the nodes this tick may visit, shared by every brain the caller runs this tick. Returns the
 /// tree's status and the intents it gave, in order.
@@ -2076,5 +2223,91 @@ mod tests {
         let world = Fake::default();
         let mut mind = Mind::default();
         assert_eq!(run_tree(&brains, "ghost", &mut mind, &world, 0), (Status::Failure, vec![]));
+    }
+
+    /// A mind saved part way through a tree and read back goes on where it was: the wait keeps
+    /// its start, the sequence its place, the parallel what each branch did, the cooldown its
+    /// ready tick; a patrol issues its leg again, since the movement layer's goal is not saved.
+    #[test]
+    fn a_saved_mind_goes_on_where_it_was() {
+        let brains = brains_of(&tree_text(
+            "t",
+            r#"{"sequence":[
+                {"set":["seen",3]},
+                {"parallel":[{"say":"a"},{"wait":1}]},
+                {"cooldown":60,"do":{"say":"b"}},
+                {"patrol":[[1,0,0],[2,0,0]]}]}"#,
+        ));
+        let mut world = Fake::default();
+        let mut mind = Mind::default();
+        mind.blackboard.insert("name".into(), Value::Str("ada".into()));
+        // tick 0: the set, the say, the wait starts
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 0), (Status::Running, vec![Intent::Say("a".into()), Intent::Wait]));
+        // saved at tick 5, read back: the wait still ends at tick 10
+        let back = Mind::from_json(&mind.to_json(), 5).unwrap();
+        assert_eq!(back, mind, "a mind with no goal out reads back as it was");
+        let mut back = back;
+        assert_eq!(run_tree(&brains, "t", &mut back, &world, 9), (Status::Running, vec![]));
+        assert_eq!(
+            run_tree(&brains, "t", &mut back, &world, 10),
+            (Status::Running, vec![Intent::Say("b".into()), Intent::Goal([1, 0, 0])])
+        );
+        // the first leg is reached and the second is out
+        world.goal = Some(true);
+        assert_eq!(run_tree(&brains, "t", &mut back, &world, 11), (Status::Running, vec![Intent::Goal([2, 0, 0])]));
+        world.goal = None;
+        let mut again = Mind::from_json(&back.to_json(), 11).unwrap();
+        assert_eq!(again.blackboard.get("seen"), Some(&Value::Num(3.0)));
+        assert_eq!(again.blackboard.get("name"), Some(&Value::Str("ada".into())));
+        // the one kept running waits on the goal; the one read back issues it again
+        assert_eq!(run_tree(&brains, "t", &mut back, &world, 12), (Status::Running, vec![]));
+        assert_eq!(run_tree(&brains, "t", &mut again, &world, 12), (Status::Running, vec![Intent::Goal([2, 0, 0])]));
+        // forgetting the running nodes keeps the blackboard and starts the tree over
+        again.forget_running();
+        assert_eq!(again.blackboard.len(), 2);
+        assert_eq!(again.states, BTreeMap::new());
+    }
+
+    #[test]
+    fn a_saved_mind_is_checked_and_its_ticks_brought_back() {
+        let ok = |s: &str| Mind::from_json(&format!(r#"{{"bb":{{}},"s":[[[0,1],{s}]]}}"#), 100);
+        assert_eq!(ok(r#"{"started":500}"#).unwrap().states.values().next(), Some(&NodeState::Started(100)));
+        assert_eq!(ok(r#"{"ready":1000000}"#).unwrap().states.values().next(), Some(&NodeState::Ready(100 + 36_000)));
+        assert_eq!(ok(r#"{"ready":7}"#).unwrap().states.values().next(), Some(&NodeState::Ready(7)));
+        assert!(ok(r#"{"goal":true}"#).unwrap().states.is_empty(), "a goal that was out is issued again");
+        assert_eq!(
+            ok(r#"{"patrol":[3,true]}"#).unwrap().states.values().next(),
+            Some(&NodeState::Patrol { leg: 3, issued: false })
+        );
+        assert_eq!(ok(r#"{"count":4000000000}"#).unwrap().states.values().next(), Some(&NodeState::Count(4_000_000_000)));
+        for bad in [
+            r#"{"child":16}"#,
+            r#"{"child":-1}"#,
+            r#"{"parallel":[]}"#,
+            r#"{"parallel":[null,null,null,null,null]}"#,
+            r#"{"parallel":[1]}"#,
+            r#"{"count":4294967296}"#,
+            r#"{"started":-1}"#,
+            r#"{"goal":false}"#,
+            r#"{"patrol":[1]}"#,
+            r#"{"jump":1}"#,
+            r#"{"child":1,"count":1}"#,
+            r#"[1]"#,
+        ] {
+            assert!(ok(bad).is_err(), "{bad} was read");
+        }
+        let bad_path = |p: &str| Mind::from_json(&format!(r#"{{"bb":{{}},"s":[[{p},{{"child":0}}]]}}"#), 0);
+        assert!(bad_path("[16]").is_err());
+        assert!(bad_path("[-1]").is_err());
+        assert!(bad_path(&format!("[{}]", vec!["0"; MAX_PATH + 1].join(","))).is_err());
+        assert!(bad_path(&format!("[{}]", vec!["0"; MAX_PATH].join(","))).is_ok());
+        let many = vec![r#"[[0],{"count":1}]"#; MAX_SAVED_STATES + 1].join(",");
+        assert!(Mind::from_json(&format!(r#"{{"bb":{{}},"s":[{many}]}}"#), 0).is_err());
+        for bb in [r#"{"1x":1}"#, r#"{"a":null}"#, r#"{"a":[1]}"#, r#"[]"#] {
+            assert!(Mind::from_json(&format!(r#"{{"bb":{bb},"s":[]}}"#), 0).is_err(), "{bb} was read");
+        }
+        assert!(Mind::from_json(r#"{"bb":{}}"#, 0).is_err());
+        assert!(Mind::from_json(&format!(r#"{{"bb":{{}},"s":[],"x":"{}"}}"#, "a".repeat(MAX_MIND_BYTES)), 0).is_err());
+        assert!(Mind::from_json("not json", 0).is_err());
     }
 }

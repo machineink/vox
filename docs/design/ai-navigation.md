@@ -110,7 +110,17 @@ An agent in a world is one of two:
   **leash** radius (at most 64 m) and its own `params`. It is saved, versioned and sent like any
   entity, so the editor can show and move it. Its passing state (where it is, its blackboard, the
   node it is in) is a row in a new `agent_state` table, like `trigger_state`, so a guard is still
-  on its route after a restart.
+  on its route after a restart. As built (`vox-agt.15`, `bins/vox-server/src/agents/persist.rs`):
+  the flush writes the row of each live agent that changed (at most 256, by id) with its def, a
+  hash of the brain files, its feet and its mind (`Mind::to_json`); the agents' clock is the meta
+  row `agent_tick`, so the ticks in a mind keep their meaning. At open the rows are read as
+  untrusted input. A row is used only by an agent of the same def; its position only within the
+  leash (plus a metre) and outside the ground, else the agent starts at home; a mind that does not
+  read starts fresh, and one saved under other brain files keeps its blackboard but starts its
+  tree over. A goal that was out, and a patrol's leg, are issued again (the path is not saved).
+  A mind that would not read back (a blackboard over the trigger state rule's 4,096 bytes) is
+  saved as none. The next flush deletes the rows whose entity is gone or is no longer an agent;
+  the row of an agent whose def the files do not hold now is kept, unused.
 - **Spawned**: made by a script (`vox.agents.spawn`). Not saved; gone when the world stops.
   Capped hard (section 8).
 

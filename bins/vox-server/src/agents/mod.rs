@@ -25,6 +25,7 @@ pub(crate) mod steer;
 pub(crate) mod cache;
 pub(crate) mod ground;
 pub(crate) mod tick;
+pub(crate) mod persist;
 
 use cache::{Cached, NavCache};
 use steer::{Mover, StepResult};
@@ -75,11 +76,28 @@ pub(crate) struct Agents {
     live: BTreeMap<EntityId, Live>,
     files: AgentFiles,
     cache: RefCell<NavCache>,
+    /// the rows read at open, each used by its agent as it comes alive (`persist`)
+    restore: BTreeMap<EntityId, persist::SavedAgent>,
+    /// rows of placed agents whose def or profile the files do not hold: kept, unused
+    parked: BTreeMap<EntityId, persist::SavedAgent>,
+    /// the hash of each agent's row as last written (or read at open)
+    written: BTreeMap<EntityId, u64>,
+    /// the hash of the brain files (`persist::brains_print`)
+    brains: String,
 }
 
 impl Agents {
     pub(crate) fn new(files: AgentFiles) -> Self {
-        Agents { live: BTreeMap::new(), files, cache: RefCell::new(NavCache::default()) }
+        let brains = persist::brains_print(&files);
+        Agents {
+            live: BTreeMap::new(),
+            files,
+            cache: RefCell::new(NavCache::default()),
+            restore: BTreeMap::new(),
+            parked: BTreeMap::new(),
+            written: BTreeMap::new(),
+            brains,
+        }
     }
 
     /// The nav profiles the agent files hold, by id (the world builds a cost table for each).
@@ -91,6 +109,12 @@ impl Agents {
     #[cfg(test)]
     pub(crate) fn position(&self, id: EntityId) -> Option<[f32; 3]> {
         self.live.get(&id).map(|l| l.mover.at())
+    }
+
+    /// A live agent's mind.
+    #[cfg(test)]
+    pub(crate) fn mind_mut(&mut self, id: EntityId) -> Option<&mut Mind> {
+        self.live.get_mut(&id).map(|l| &mut l.mind)
     }
 
     /// How many agents live now (placed, with a def and profile the files hold).
@@ -126,8 +150,15 @@ impl Agents {
 
     /// Makes the live agents match the placed ones: a placed agent whose def and profile are
     /// held is added at its position, the live ones not placed any more are dropped, the rest
-    /// are left as they are.
-    pub(crate) fn sync<'a>(&mut self, placed: impl Iterator<Item = (EntityId, [f32; 3], &'a Agent)>) {
+    /// are left as they are. An agent added with a row read at open for the same def starts
+    /// from it (`restored`); the rows no agent used are dropped. `solid` is the ground, `now` the
+    /// agents' clock.
+    pub(crate) fn sync<'a>(
+        &mut self,
+        placed: impl Iterator<Item = (EntityId, [f32; 3], &'a Agent)>,
+        solid: &impl Fn(Cell) -> bool,
+        now: u64,
+    ) {
         let mut seen = BTreeSet::new();
         for (id, pos, agent) in placed {
             seen.insert(id);
@@ -139,7 +170,11 @@ impl Agents {
             let size = profile.size();
             let mut mind = Mind::default();
             mind.blackboard = blackboard(&def.blackboard);
-            let body = Body { pos, half: size.half_width, height: size.height };
+            let mut body = Body { pos, half: size.half_width, height: size.height };
+            let leash = in_blocks(agent.leash_m);
+            if let Some(saved) = self.restore.remove(&id).filter(|r| r.def == agent.def) {
+                restored(id, &saved, &self.brains, now, &mut mind, &mut body, agent.home, leash, solid);
+            }
             let live = Live {
                 id,
                 def: agent.def.clone(),
@@ -149,13 +184,20 @@ impl Agents {
                 pending: false,
                 partial: false,
                 home: agent.home,
-                leash: in_blocks(agent.leash_m),
+                leash,
                 awake: false,
                 last: None,
             };
             self.live.insert(id, live);
         }
         self.live.retain(|id, _| seen.contains(id));
+        // a row of an agent still placed but not alive (its def or profile not held) is kept as
+        // it is; one whose entity is gone or is no longer an agent is dropped, and the next flush
+        // deletes it
+        let rest = std::mem::take(&mut self.restore);
+        self.parked.extend(rest.into_iter().filter(|(id, _)| seen.contains(id) && !self.live.contains_key(id)));
+        // a parked agent removed since: its row goes at the next flush too
+        self.parked.retain(|id, _| seen.contains(id));
     }
 
     /// Moves the agents one tick. `ground` is the world's cells, `players` their ids and feet,
@@ -169,7 +211,7 @@ impl Agents {
         world_seed: u64,
         hour: f64,
     ) {
-        let Agents { live, files, cache } = self;
+        let Agents { live, files, cache, .. } = self;
         let cache: &RefCell<NavCache> = cache;
 
         // wake: the agents nearest a player, up to MAX_AWAKE, ties by id
@@ -505,6 +547,38 @@ fn snap(cache: &RefCell<NavCache>, ground: &impl NavWorld, size: Size, c: Cell) 
     best.map(|(_, cell)| cell)
 }
 
+/// Starts an agent from its saved row: the mind, if it reads (its running nodes forgotten if the
+/// brain files changed since), and the position, if it is within the leash of home (with a metre
+/// to spare) and not inside the ground. Otherwise that part starts fresh, at home with the def's
+/// blackboard.
+#[allow(clippy::too_many_arguments)]
+fn restored(
+    id: EntityId,
+    saved: &persist::SavedAgent,
+    brains: &str,
+    now: u64,
+    mind: &mut Mind,
+    body: &mut Body,
+    home: [f32; 3],
+    leash: f32,
+    solid: &impl Fn(Cell) -> bool,
+) {
+    match Mind::from_json(&saved.mind, now) {
+        Ok(mut m) => {
+            if saved.brains != brains {
+                m.forget_running();
+            }
+            *mind = m;
+        }
+        Err(why) => eprintln!("agent {}: its saved mind isn't valid ({why}): it starts fresh", id.0),
+    }
+    // a body walks a little past its goal, which is clamped to the leash
+    let reach = leash + in_blocks(1.0);
+    if dist2(saved.at, home) <= reach * reach && !body.blocked(solid, saved.at) {
+        body.pos = saved.at;
+    }
+}
+
 /// A def's blackboard text as values: booleans, numbers and strings (other values are left out).
 fn blackboard(text: &str) -> BTreeMap<String, Value> {
     let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(text) else {
@@ -597,7 +671,7 @@ pub(crate) mod tests {
 
     fn agents_with(placed: &[(u32, [f32; 3], Agent)]) -> Agents {
         let mut a = Agents::new(files());
-        a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)));
+        a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
         a
     }
 
@@ -694,8 +768,57 @@ pub(crate) mod tests {
         let kept = villager(home, 2.0);
         let mut unknown = villager(home, 2.0);
         unknown.def = "ghost".into();
-        a.sync([(EntityId(1), home, &kept), (EntityId(3), home, &unknown)].into_iter());
+        a.sync([(EntityId(1), home, &kept), (EntityId(3), home, &unknown)].into_iter(), &|_| false, 0);
         let ids: Vec<EntityId> = a.live.keys().copied().collect();
         assert_eq!(ids, [EntityId(1)]);
+    }
+
+    /// Rows read at open start their agents where they were, and fall back to a fresh start where
+    /// they do not fit: another def, a position inside the ground or past the leash, a mind that
+    /// does not read; a mind saved under other brain files keeps its blackboard only.
+    #[test]
+    fn sync_starts_agents_from_their_rows_where_they_fit() {
+        use persist::SavedAgent;
+        let home = [0.5, 1.0, 0.5];
+        let mut a = Agents::new(files());
+        let brains = a.brains.clone();
+        // a mind with a running node (a sequence on its second child) and a blackboard key
+        let mind = r#"{"bb":{"met":"Ann"},"s":[[[],{"child":1}]]}"#;
+        let row = |def: &str, at: [f32; 3], brains: &str, mind: &str| SavedAgent { def: def.into(), brains: brains.into(), at, mind: mind.into() };
+        let near = [1.5, 1.0, 0.5];
+        a.restore_from(BTreeMap::from([
+            (EntityId(1), row("villager", near, &brains, mind)),
+            (EntityId(2), row("guard", near, &brains, mind)),
+            (EntityId(3), row("villager", [0.5, 1.0, 13.5], &brains, mind)),
+            (EntityId(4), row("villager", near, "0000000000000000", mind)),
+            (EntityId(5), row("villager", near, &brains, "{}")),
+            (EntityId(6), row("villager", [0.5, 1.0, 2.5], &brains, mind)),
+            (EntityId(7), row("ghost", near, &brains, mind)),
+            (EntityId(9), row("villager", near, &brains, mind)),
+        ]));
+        assert!(a.restoring());
+        let v = villager(home, 2.0);
+        let mut ghost = villager(home, 2.0);
+        ghost.def = "ghost".into();
+        let placed = [1, 2, 3, 4, 5, 6].map(|i| (EntityId(i), home, &v)).into_iter().chain([(EntityId(7), home, &ghost)]);
+        // the ground is a stone column at x 0, z 2
+        a.sync(placed, &|c: Cell| c[0] == 0 && c[2] == 2, 50);
+        assert!(!a.restoring(), "rows no agent used are dropped");
+        let at = |i: u32| a.live[&EntityId(i)].mover.at();
+        let met = |a: &Agents, i: u32| a.live[&EntityId(i)].mind.blackboard.get("met").cloned();
+        let running = |a: &Agents, i: u32| a.live[&EntityId(i)].mind.to_json().contains("child");
+        assert_eq!((at(1), met(&a, 1), running(&a, 1)), (near, Some(Value::Str("Ann".into())), true));
+        assert_eq!((at(2), met(&a, 2)), (home, None), "another def's row starts fresh");
+        assert_eq!((at(3), met(&a, 3), running(&a, 3)), (home, Some(Value::Str("Ann".into())), true), "past the leash: home");
+        assert_eq!((at(4), met(&a, 4), running(&a, 4)), (near, Some(Value::Str("Ann".into())), false), "other brains: no running nodes");
+        assert_eq!((at(5), met(&a, 5)), (near, None), "a bad mind starts fresh");
+        assert_eq!(at(6), home, "inside the ground: home");
+        // the ghost's def is not held: its row is kept, unused. Entity 9 is not placed: its row
+        // goes at the next write.
+        assert!(!a.live.contains_key(&EntityId(7)));
+        assert!(a.parked.contains_key(&EntityId(7)));
+        assert!(a.rows_gone());
+        a.written.retain(|id, _| *id != EntityId(9));
+        assert!(!a.rows_gone(), "a parked row is not a row gone");
     }
 }

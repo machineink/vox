@@ -667,6 +667,7 @@ impl WorldState {
         // a log from before accounts were recorded gets the column (the table is kept as it is)
         crate::entities::ensure_account_column(&db, "edits")?;
         crate::entities::create_tables(&db)?;
+        crate::agents::persist::create_table(&db)?;
         // a world saved at half-metre blocks is converted once, before anything reads it
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let converted = crate::rescale::migrate(&db, now)?;
@@ -945,7 +946,9 @@ impl WorldState {
         let presses = works::Presses::from_palette(&cfg.palette);
         // the agents' cost tables read the same names and rules the sim does
         let agent_files = cfg.seed_world.as_ref().map(|l| l.agents.clone()).unwrap_or_default();
-        let agents = crate::agents::tick::AgentWorld::new(agent_files, names, rules_json, &cfg.palette, &cfg.name);
+        let mut agents = crate::agents::tick::AgentWorld::new(agent_files, names, rules_json, &cfg.palette, &cfg.name);
+        // the agents' clock and rows, kept by the last flush; rows no agent uses go at the next one
+        agents.load_saved(&db)?;
         let sim_seed = name_seed(&cfg.name);
         // a fire that was burning when the world closed goes on: its states are woken here (the
         // end ticks are compared with the saved sim tick, so they still read right). A woken fire
@@ -1317,7 +1320,7 @@ impl WorldState {
         let required = self.packs.as_ref().map_or_else(Vec::new, |a| a.required_ids());
         self.scripts.prune(&self.entities, &required);
         // a burning fire keeps the sim tick moving, so it is written too (the tick is in the meta rows)
-        if self.dirty.is_empty() && self.state_dirty.is_empty() && self.log.is_empty() && !self.entities.changed() && !self.scripts.changed() && !self.settings_unsaved && !self.clear_state_table && self.fire.is_empty() && self.script_tick == self.script_tick_saved && self.seq > 0 {
+        if self.dirty.is_empty() && self.state_dirty.is_empty() && self.log.is_empty() && !self.entities.changed() && !self.scripts.changed() && !self.settings_unsaved && !self.clear_state_table && self.fire.is_empty() && self.script_tick == self.script_tick_saved && !self.agents.unsaved() && self.seq > 0 {
             return Ok(());
         }
         let e = |e: rusqlite::Error| e.to_string();
@@ -1387,6 +1390,7 @@ impl WorldState {
         t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('settings', ?1)", [self.settings.clone()]).map_err(e)?;
         self.entities.write(&t)?;
         self.scripts.write(&t)?;
+        let agents_written = self.agents.write(&t)?;
         t.commit().map_err(e)?;
         // forget what was written only now: a failed write keeps it for the next flush
         self.dirty.clear();
@@ -1395,6 +1399,7 @@ impl WorldState {
         self.log.clear();
         self.entities.written();
         self.scripts.written();
+        self.agents.written(agents_written);
         self.script_tick_saved = self.script_tick;
         self.settings_unsaved = false;
         Ok(())
@@ -6912,6 +6917,62 @@ mod net_tests {
             s.agent_step();
         }
         assert_eq!(s.agents.agents.position(id), Some(still));
+    }
+
+    /// Agents are kept across a restart (vox-agt.15): an agent starts where it was, with its
+    /// blackboard and the agents' clock; the row of an agent whose entity went while the world
+    /// was closed is not used, and the next flush deletes it.
+    #[test]
+    fn persist_agents_across_a_restart() {
+        use crate::agents::tick::AgentWorld;
+        use vox_core::brain::Value;
+        let files = crate::agents::tests::files;
+        let mut s = open("agent-persist");
+        let path = s.cfg.db.clone();
+        s.agents = AgentWorld::new(files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
+        let stone = block_id(&s, "stone");
+        for x in -20..20 {
+            for z in -20..20 {
+                s.world.set([x, 0, z], stone);
+            }
+        }
+        let agent = |home: [f32; 3]| Component::Agent(vox_core::agent::Agent { def: "villager".into(), home, leash_m: 2.0, params: "{}".into() });
+        let home = [0.5, 1.0, 0.5];
+        let id = s.entities.put(1, 0, "p".into(), None, None, agent(home)).unwrap();
+        let gone = s.entities.put(2, 0, "p".into(), None, None, agent([8.5, 1.0, 8.5])).unwrap();
+        let (_conn, _rx) = join(&mut s, [3.5, 1.0, 0.5]);
+        for _ in 0..30 {
+            s.agent_step();
+        }
+        let at = s.agents.agents.position(id).unwrap();
+        assert!((at[0] - home[0]).abs() + (at[2] - home[2]).abs() > 0.05, "the agent never moved");
+        s.agents.agents.mind_mut(id).unwrap().blackboard.insert("met".into(), Value::Str("Ann".into()));
+        let clock = s.agents.clock();
+        s.flush().unwrap();
+        let rows = |s: &WorldState| -> i64 { s.db.query_row("SELECT COUNT(*) FROM agent_state", [], |r| r.get(0)).unwrap() };
+        assert_eq!(rows(&s), 2);
+        drop(s);
+
+        // the second agent's entity goes while the world is closed
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute("DELETE FROM entities WHERE id = ?1", [gone.0]).unwrap();
+        }
+        let mut c = Config::new(path.to_str().unwrap(), vec!["grass".into(), "stone".into()]);
+        c.name = "unit".into();
+        let mut s = WorldState::open(c).unwrap();
+        s.agents = AgentWorld::new(files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
+        s.agents.load_saved(&s.db).unwrap();
+        assert_eq!(s.agents.clock(), clock, "the agents' clock was not kept");
+        // no player: the agent is asleep, so it stands where it was kept
+        s.agent_step();
+        assert_eq!(s.agents.agents.position(id), Some(at), "the agent did not start where it was");
+        assert_eq!(s.agents.agents.mind_mut(id).unwrap().blackboard.get("met"), Some(&Value::Str("Ann".into())));
+        assert_eq!(s.agents.agents.position(gone), None);
+        s.flush().unwrap();
+        assert_eq!(rows(&s), 1, "the gone agent's row was not deleted");
+        let kept: i64 = s.db.query_row("SELECT entity FROM agent_state", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, i64::from(id.0));
     }
 }
 
