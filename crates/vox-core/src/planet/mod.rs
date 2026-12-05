@@ -31,6 +31,8 @@ use crate::terrain::{SEA, TILE, mix};
 mod arch;
 #[cfg_attr(not(test), allow(dead_code))] // used by the cave carving bead (pgn.14)
 mod caves;
+#[cfg_attr(not(test), allow(dead_code))] // used by the cave beads (pgn.14, pgn.15)
+mod carve;
 mod chunk;
 mod climate;
 mod features;
