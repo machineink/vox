@@ -1,13 +1,15 @@
 //! The grid agents search: the standable cells (a body's box fits with its feet on something
 //! solid), the moves between them, and a block-level A* over them with a node cap and partial
-//! paths (`docs/design/ai-navigation.md` section 3). Profiles, costs per block state and the
-//! two-level search come later. Engine-free and wasm-safe.
+//! paths (`docs/design/ai-navigation.md` section 3). Profiles (`Profile`, read from JSON) and the
+//! per-block costs for a palette (`CostTable`) are here; costs per block state and the two-level
+//! search come later. Engine-free and wasm-safe.
 
 use crate::body::{PLAYER_HALF, PLAYER_HEIGHT, STEP_UP};
 use crate::in_blocks;
 use crate::world::Cell;
+use serde_json::{Map, Value};
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BTreeMap, BinaryHeap, HashMap};
 
 /// What the grid asks about the blocks: is this cell solid? The caller combines blocks and props
 /// first, as [`crate::body::with_props`] does for a body, so a prop's cells count here.
@@ -337,9 +339,307 @@ pub fn find_path(
     Some(PathResult { cells: trace(&parent, from, end), partial: true, expanded })
 }
 
+/// A profile's JSON is read at most this long, before any parsing.
+pub const PROFILE_MAX_BYTES: usize = 16 * 1024;
+/// The most entries a profile's `flags`, `tags` and `blocks` may hold.
+const MAX_ENTRIES: usize = 64;
+/// The block flags a profile may name: keys of a block's entry in `data/blocks.json` that
+/// [`CostTable`] reads.
+pub const BLOCK_FLAGS: [&str; 5] = ["liquid", "flame", "burn", "glass", "glow"];
+/// The state flags a profile may name. The table does not hold them: the caller reads a block's
+/// live state and a cell's slowness while it searches, and looks these entries up in
+/// [`Profile::flags`].
+pub const STATE_FLAGS: [&str; 4] = ["burning", "wet", "snow", "slow"];
+const TOP_KEYS: [&str; 13] = [
+    "profile",
+    "version",
+    "half_width_m",
+    "height_m",
+    "step_m",
+    "drop_m",
+    "swims",
+    "opens_doors",
+    "flags",
+    "tags",
+    "blocks",
+    "search",
+    "smooth",
+];
+const SEARCH_KEYS: [&str; 3] = ["radius_m", "max_nodes", "heuristic_weight"];
+
+/// One rule's cost: a multiplier on entering a cell, or never (a wall for this profile).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cost {
+    /// a multiplier from 0.1 to 100
+    Times(f32),
+    /// the cell is never entered
+    Never,
+}
+
+impl Cost {
+    /// The dearer of two rules: "never" beats any number, and of numbers the larger.
+    fn dearer(self, other: Cost) -> Cost {
+        match (self, other) {
+            (Cost::Never, _) | (_, Cost::Never) => Cost::Never,
+            (Cost::Times(a), Cost::Times(b)) => Cost::Times(a.max(b)),
+        }
+    }
+}
+
+/// A body kind's movement, read from a profile's JSON (`docs/design/ai-navigation.md` section 3).
+/// Metres are kept as written; [`Profile::size`], [`Profile::moves`] and [`Profile::search`] turn
+/// them into the grid's units. `flags` holds both kinds: the block flags are applied by
+/// [`CostTable`], and the state flags stay here for the caller.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Profile {
+    /// the profile's id: 1 to 32 of a-z, 0-9, _ and -
+    pub id: String,
+    pub half_width_m: f32,
+    pub height_m: f32,
+    pub step_m: f32,
+    pub drop_m: f32,
+    pub swims: bool,
+    pub opens_doors: bool,
+    pub flags: BTreeMap<String, Cost>,
+    pub tags: BTreeMap<String, Cost>,
+    pub blocks: BTreeMap<String, Cost>,
+    pub search_radius_m: f32,
+    pub max_nodes: u32,
+    pub heuristic_weight: f32,
+    pub smooth: bool,
+}
+
+impl Profile {
+    /// Parse and check a profile. Refuses text over [`PROFILE_MAX_BYTES`] before parsing it,
+    /// unknown keys (top level and in `search`), missing keys (all but `swims`, `opens_doors`,
+    /// `smooth`, `flags`, `tags`, `blocks` and `heuristic_weight`, which default), numbers out of
+    /// range or not finite, names outside their rules, and more than 64 entries in a map.
+    pub fn parse(text: &str) -> Result<Profile, String> {
+        if text.len() > PROFILE_MAX_BYTES {
+            return Err(format!("a profile is at most {PROFILE_MAX_BYTES} bytes"));
+        }
+        let v: Value = serde_json::from_str(text).map_err(|e| format!("the profile is not JSON: {e}"))?;
+        let top = v.as_object().ok_or("the profile must be a JSON object")?;
+        known_keys(top, &TOP_KEYS, "the profile")?;
+        let id = top
+            .get("profile")
+            .and_then(Value::as_str)
+            .filter(|s| name_ok(s, 32, false))
+            .ok_or("\"profile\" must be 1 to 32 of a-z, 0-9, _ and -")?;
+        if top.get("version").and_then(Value::as_u64) != Some(1) {
+            return Err("\"version\" must be 1".into());
+        }
+        let search = top.get("search").and_then(Value::as_object).ok_or("\"search\" must be an object")?;
+        known_keys(search, &SEARCH_KEYS, "search")?;
+        let max_nodes = search
+            .get("max_nodes")
+            .and_then(Value::as_u64)
+            .filter(|n| (64..=32_768).contains(n))
+            .ok_or("search.max_nodes must be a whole number from 64 to 32768")?;
+        Ok(Profile {
+            id: id.to_string(),
+            half_width_m: num(top, "half_width_m", 0.1, 2.0)?,
+            height_m: num(top, "height_m", 0.25, 4.0)?,
+            step_m: num(top, "step_m", 0.0, 1.5)?,
+            drop_m: num(top, "drop_m", 0.0, 20.0)?,
+            swims: flag(top, "swims")?,
+            opens_doors: flag(top, "opens_doors")?,
+            flags: costs(top, "flags", |k| BLOCK_FLAGS.contains(&k) || STATE_FLAGS.contains(&k))?,
+            tags: costs(top, "tags", |k| name_ok(k, 32, false))?,
+            blocks: costs(top, "blocks", |k| name_ok(k, 64, true))?,
+            search_radius_m: num(search, "radius_m", 1.0, 64.0)?,
+            max_nodes: max_nodes as u32,
+            heuristic_weight: if search.contains_key("heuristic_weight") {
+                num(search, "heuristic_weight", 1.0, 4.0)?
+            } else {
+                1.0
+            },
+            smooth: flag(top, "smooth")?,
+        })
+    }
+
+    /// The body's box in blocks.
+    pub fn size(&self) -> Size {
+        Size { half_width: in_blocks(self.half_width_m), height: in_blocks(self.height_m) }
+    }
+
+    /// The move set in cells. Both round down: `Body::travel` lifts the box by `lift` blocks, so a
+    /// climb of more whole cells than that would be planned and then refused by the body, and no
+    /// drop may go further than the profile allows. The design's walker (step 0.525 m = 2.1
+    /// blocks, drop 3 m) so gives exactly [`Moves::PLAYER`].
+    pub fn moves(&self) -> Moves {
+        let step = in_blocks(self.step_m);
+        Moves { step: step.floor() as i32, drop: in_blocks(self.drop_m).floor() as i32, lift: step }
+    }
+
+    /// The search's node cap and heuristic weight.
+    pub fn search(&self) -> Search {
+        Search { max_nodes: self.max_nodes, heuristic_weight: self.heuristic_weight }
+    }
+}
+
+/// The keys of `obj` must all be in `known`; the first that is not is named (cut short).
+fn known_keys(obj: &Map<String, Value>, known: &[&str], what: &str) -> Result<(), String> {
+    match obj.keys().find(|k| !known.contains(&k.as_str())) {
+        Some(k) => Err(format!("{what} has an unknown key \"{}\"", shown(k))),
+        None => Ok(()),
+    }
+}
+
+/// A name from untrusted text, cut short for an error message.
+fn shown(s: &str) -> String {
+    s.chars().take(40).collect()
+}
+
+/// Is `s` a name: 1 to `max` bytes of a-z, 0-9, _ and -, with at most one ':' (a pack's prefix)
+/// that is not at either end when `colon` is allowed?
+fn name_ok(s: &str, max: usize, colon: bool) -> bool {
+    let chars_ok = s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-') || (colon && b == b':'));
+    chars_ok && !s.is_empty() && s.len() <= max && s.matches(':').count() <= 1 && !s.starts_with(':') && !s.ends_with(':')
+}
+
+/// The number at `key` of `obj`, required to be finite and from `lo` to `hi`.
+fn num(obj: &Map<String, Value>, key: &str, lo: f64, hi: f64) -> Result<f32, String> {
+    let v = obj.get(key).ok_or_else(|| format!("missing \"{key}\""))?;
+    let x = v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| format!("\"{key}\" must be a number"))?;
+    if !(lo..=hi).contains(&x) {
+        return Err(format!("\"{key}\" must be from {lo} to {hi}"));
+    }
+    Ok(x as f32)
+}
+
+/// The true or false at `key` of `obj`; absent means false.
+fn flag(obj: &Map<String, Value>, key: &str) -> Result<bool, String> {
+    match obj.get(key) {
+        None => Ok(false),
+        Some(v) => v.as_bool().ok_or_else(|| format!("\"{key}\" must be true or false")),
+    }
+}
+
+/// A cost: a number from 0.1 to 100, or the text "never".
+fn cost(v: &Value, name: &str) -> Result<Cost, String> {
+    if v.as_str() == Some("never") {
+        return Ok(Cost::Never);
+    }
+    let x = v
+        .as_f64()
+        .filter(|x| x.is_finite() && (0.1..=100.0).contains(x))
+        .ok_or_else(|| format!("the cost of \"{}\" must be from 0.1 to 100, or \"never\"", shown(name)))?;
+    Ok(Cost::Times(x as f32))
+}
+
+/// The map at `key` of `obj` (absent is empty), with each name checked by `valid` and each
+/// value a [`cost`].
+fn costs(obj: &Map<String, Value>, key: &str, valid: impl Fn(&str) -> bool) -> Result<BTreeMap<String, Cost>, String> {
+    let Some(v) = obj.get(key) else { return Ok(BTreeMap::new()) };
+    let m = v.as_object().ok_or_else(|| format!("\"{key}\" must be an object"))?;
+    if m.len() > MAX_ENTRIES {
+        return Err(format!("\"{key}\" holds at most {MAX_ENTRIES} entries"));
+    }
+    let mut out = BTreeMap::new();
+    for (name, c) in m {
+        if !valid(name.as_str()) {
+            return Err(format!("\"{key}\" has an invalid name \"{}\"", shown(name)));
+        }
+        out.insert(name.clone(), cost(c, name)?);
+    }
+    Ok(out)
+}
+
+/// The cost of each block of a palette for one profile, by block id: id 0 is air, and palette
+/// index `i` is id `i + 1`, as in `octree::Classes::from_palette`. State flags are not in the
+/// table (see [`STATE_FLAGS`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CostTable {
+    /// `None` is never; index is the block id
+    costs: Vec<Option<f32>>,
+}
+
+impl CostTable {
+    /// The table for `names` (the palette, in id order) from `blocks_json` (`data/blocks.json`).
+    /// Per name the rule is the profile's `blocks` entry for that exact name; else the dearest
+    /// matching `tags` entry among the block's tags; else the dearest matching block flag the
+    /// block's entry has (a key present whose value is not false or null); else 1.0. A name
+    /// blocks.json does not know keeps the default unless `blocks` names it. Errs if the JSON
+    /// does not parse or the palette is too big for a `u16` id.
+    pub fn from_palette(profile: &Profile, names: &[String], blocks_json: &str) -> Result<CostTable, String> {
+        if u16::try_from(names.len()).is_err() {
+            return Err("a palette holds at most 65535 blocks".into());
+        }
+        let v: Value = serde_json::from_str(blocks_json).map_err(|e| e.to_string())?;
+        let blocks = v.get("blocks").and_then(Value::as_array).ok_or("the palette has no blocks array")?;
+        // the first entry with a name wins, as the palette's own reader takes it
+        let mut entry_of: HashMap<&str, &Value> = HashMap::new();
+        let mut bases: Vec<String> = Vec::new();
+        for b in blocks {
+            if let Some(name) = b.get("name").and_then(Value::as_str)
+                && !entry_of.contains_key(name)
+            {
+                entry_of.insert(name, b);
+                bases.push(name.to_string());
+            }
+        }
+        let mut costs = Vec::with_capacity(names.len() + 1);
+        costs.push(Some(1.0));
+        for name in names {
+            // A shaped variant (a slab, stairs, a door) is not in blocks.json: it takes its base's
+            // tags and flags, as octree::Classes does, so a planks slab burns like planks.
+            let base = if entry_of.contains_key(name.as_str()) {
+                name.as_str()
+            } else {
+                crate::shape::base_of_any(name, &bases).unwrap_or(name.as_str())
+            };
+            let entry = entry_of.get(base).copied();
+            costs.push(match rule(profile, name, base, entry).unwrap_or(Cost::Times(1.0)) {
+                Cost::Times(x) => Some(x),
+                Cost::Never => None,
+            });
+        }
+        Ok(CostTable { costs })
+    }
+
+    /// The cost of entering a block of this id: `None` is never. Air is 1.0, and so is an id past
+    /// the palette.
+    pub fn cost(&self, id: u16) -> Option<f32> {
+        match self.costs.get(usize::from(id)) {
+            Some(c) => *c,
+            None => Some(1.0),
+        }
+    }
+}
+
+/// The rule for one palette name, if any: its own `blocks` entry, else its base's; else the
+/// dearest of its matching tags; else the dearest of its block flags the profile names.
+fn rule(profile: &Profile, name: &str, base: &str, entry: Option<&Value>) -> Option<Cost> {
+    if let Some(&c) = profile.blocks.get(name).or_else(|| profile.blocks.get(base)) {
+        return Some(c);
+    }
+    let entry = entry?;
+    let by_tag = entry
+        .get("tags")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|t| profile.tags.get(t).copied())
+        .reduce(Cost::dearer);
+    by_tag.or_else(|| {
+        BLOCK_FLAGS
+            .iter()
+            .copied()
+            // a flag is set unless absent, null, false or 0 (an unlit lamp has `glow: 0.0`)
+            .filter(|f| {
+                entry.get(*f).is_some_and(|v| !(v.is_null() || v.as_bool() == Some(false) || v.as_f64() == Some(0.0)))
+            })
+            .filter_map(|f| profile.flags.get(f).copied())
+            .reduce(Cost::dearer)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     use std::collections::HashSet;
     use std::ops::RangeInclusive;
 
@@ -635,5 +935,171 @@ mod tests {
     fn a_start_that_is_not_standable_gives_none() {
         let w = world(|s| fill(s, -10..=10, -1..=-1, -10..=10));
         assert!(route(&w, unit, [0, 5, 0], [4, 0, 0], search(100)).is_none());
+    }
+
+    /// The design's walker example (docs/design/ai-navigation.md section 3).
+    const WALKER: &str = r#"{ "profile": "walker", "version": 1,
+      "half_width_m": 0.3, "height_m": 1.8, "step_m": 0.525, "drop_m": 3.0,
+      "swims": false, "opens_doors": true,
+      "flags": { "flame": "never", "liquid": "never", "burning": "never", "slow": 2.0 },
+      "tags": { "burnable": 1.2 },
+      "blocks": { "cobblestone": 0.6, "mud": 4.0, "acme-castle:carpet": 0.8 },
+      "search": { "radius_m": 64, "max_nodes": 8192, "heuristic_weight": 1.2 },
+      "smooth": true }"#;
+
+    const REAL_BLOCKS: &str = include_str!("../../../data/blocks.json");
+
+    /// The walker with `edit` applied to its JSON, then parsed.
+    fn edited(edit: impl FnOnce(&mut Value)) -> Result<Profile, String> {
+        let mut v: Value = serde_json::from_str(WALKER).unwrap();
+        edit(&mut v);
+        Profile::parse(&v.to_string())
+    }
+
+    fn walker() -> Profile {
+        Profile::parse(WALKER).expect("the walker parses")
+    }
+
+    fn palette(names: &[&str]) -> Vec<String> {
+        names.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn the_design_example_parses() {
+        let p = walker();
+        assert_eq!(p.id, "walker");
+        assert_eq!((p.half_width_m, p.height_m, p.step_m, p.drop_m), (0.3, 1.8, 0.525, 3.0));
+        assert!(!p.swims && p.opens_doors && p.smooth);
+        assert_eq!(p.flags.get("burning"), Some(&Cost::Never));
+        assert_eq!(p.flags.get("slow"), Some(&Cost::Times(2.0)));
+        assert_eq!(p.tags.get("burnable"), Some(&Cost::Times(1.2)));
+        assert_eq!(p.blocks.get("acme-castle:carpet"), Some(&Cost::Times(0.8)));
+        assert_eq!((p.search_radius_m, p.max_nodes, p.heuristic_weight), (64.0, 8192, 1.2));
+    }
+
+    #[test]
+    fn defaults_fill_the_optional_keys() {
+        let p = edited(|v| {
+            let top = v.as_object_mut().unwrap();
+            for k in ["swims", "opens_doors", "smooth", "flags", "tags", "blocks"] {
+                top.remove(k);
+            }
+            v["search"].as_object_mut().unwrap().remove("heuristic_weight");
+        })
+        .expect("optional keys may be left out");
+        assert!(!p.swims && !p.opens_doors && !p.smooth);
+        assert!(p.flags.is_empty() && p.tags.is_empty() && p.blocks.is_empty());
+        assert_eq!(p.heuristic_weight, 1.0);
+    }
+
+    #[test]
+    fn each_refusal_holds() {
+        let long = format!("{WALKER}{}", " ".repeat(PROFILE_MAX_BYTES));
+        assert!(Profile::parse(&long).is_err(), "text over 16 KiB");
+        assert!(edited(|v| v["speed"] = json!(1)).is_err(), "unknown top-level key");
+        assert!(edited(|v| v["search"]["depth"] = json!(1)).is_err(), "unknown search key");
+        assert!(edited(|v| v["version"] = json!(2)).is_err(), "version other than 1");
+        assert!(edited(|v| { v.as_object_mut().unwrap().remove("half_width_m"); }).is_err(), "missing key");
+        assert!(edited(|v| v["half_width_m"] = json!(2.5)).is_err(), "half_width_m above 2");
+        assert!(edited(|v| v["height_m"] = json!(0.1)).is_err(), "height_m below 0.25");
+        assert!(edited(|v| v["search"]["max_nodes"] = json!(100_000)).is_err(), "max_nodes above 32768");
+        assert!(edited(|v| v["search"]["max_nodes"] = json!(8192.5)).is_err(), "max_nodes not whole");
+        assert!(edited(|v| v["search"]["heuristic_weight"] = json!(0.5)).is_err(), "weight below 1");
+        assert!(edited(|v| v["flags"]["fire"] = json!("never")).is_err(), "flag name not in the list");
+        assert!(edited(|v| v["tags"]["Burn!"] = json!(1.0)).is_err(), "tag name");
+        assert!(edited(|v| v["blocks"]["a:b:c"] = json!(1.0)).is_err(), "block name with two colons");
+        assert!(edited(|v| v["blocks"]["mud"] = json!(0.0)).is_err(), "cost below 0.1");
+        assert!(edited(|v| v["blocks"]["mud"] = json!("always")).is_err(), "cost as other text");
+        assert!(edited(|v| v["profile"] = json!("Walker")).is_err(), "profile id in capitals");
+        assert!(edited(|v| v["tags"] = Value::Object((0..65).map(|i| (format!("t{i}"), json!(1.0))).collect())).is_err(), "65 entries");
+    }
+
+    #[test]
+    fn size_moves_and_search_come_from_the_metres() {
+        let p = walker();
+        assert_eq!(p.size(), Size::PLAYER);
+        // 0.525 m is 2.1 blocks: two whole cells of climb, the body's lift, as Moves::PLAYER
+        assert_eq!(p.moves(), Moves::PLAYER);
+        assert_eq!(Moves::PLAYER.step, 2);
+        assert_eq!(p.search(), Search { max_nodes: 8192, heuristic_weight: 1.2 });
+    }
+
+    #[test]
+    fn name_beats_tag_beats_flag() {
+        let real = |p: &Profile, names: &[&str]| CostTable::from_palette(p, &palette(names), REAL_BLOCKS).unwrap();
+        // the walker's blocks entry for cobblestone, against nothing else
+        assert_eq!(real(&walker(), &["cobblestone"]).cost(1), Some(0.6));
+        // a name beats the planks' burnable tag (1.2)
+        let by_name = edited(|v| v["blocks"]["planks"] = json!(0.6)).unwrap();
+        assert_eq!(real(&by_name, &["planks"]).cost(1), Some(0.6));
+        // the tag beats a block flag: planks has a `burn` key and the walker tags it 1.2
+        let flagged = edited(|v| v["flags"]["burn"] = json!(3.0)).unwrap();
+        assert_eq!(real(&flagged, &["planks"]).cost(1), Some(1.2));
+        // with no tag, the block flag applies
+        let flag_only = edited(|v| {
+            v["tags"] = json!({});
+            v["flags"]["burn"] = json!(3.0);
+        })
+        .unwrap();
+        assert_eq!(real(&flag_only, &["planks"]).cost(1), Some(3.0));
+    }
+
+    #[test]
+    fn never_gives_none_and_beats_numbers_in_a_tag() {
+        let never_tag = edited(|v| v["tags"]["burnable"] = json!("never")).unwrap();
+        let t = CostTable::from_palette(&never_tag, &palette(&["planks"]), REAL_BLOCKS).unwrap();
+        assert_eq!(t.cost(1), None);
+        // two tags on one block: the dearer rule wins, and "never" beats any number
+        let two = r#"{"blocks":[{"name":"x","tags":["a","b"]}]}"#;
+        let p = edited(|v| v["tags"] = json!({"a": 0.5, "b": 2.0})).unwrap();
+        assert_eq!(CostTable::from_palette(&p, &palette(&["x"]), two).unwrap().cost(1), Some(2.0));
+        let p = edited(|v| v["tags"] = json!({"a": 0.5, "b": "never"})).unwrap();
+        assert_eq!(CostTable::from_palette(&p, &palette(&["x"]), two).unwrap().cost(1), None);
+    }
+
+    #[test]
+    fn air_and_unknown_ids_cost_one() {
+        let t = CostTable::from_palette(&walker(), &palette(&["stone", "not-a-block"]), REAL_BLOCKS).unwrap();
+        assert_eq!(t.cost(0), Some(1.0), "air");
+        assert_eq!(t.cost(1), Some(1.0), "stone has no rule");
+        assert_eq!(t.cost(2), Some(1.0), "a name blocks.json does not know");
+        assert_eq!(t.cost(9), Some(1.0), "past the palette");
+    }
+
+    #[test]
+    fn the_walker_on_real_blocks() {
+        let names = palette(&["planks", "cobblestone", "stone"]);
+        let t = CostTable::from_palette(&walker(), &names, REAL_BLOCKS).unwrap();
+        assert_eq!((t.cost(0), t.cost(1), t.cost(2), t.cost(3)), (Some(1.0), Some(1.2), Some(0.6), Some(1.0)));
+    }
+
+    #[test]
+    fn a_shaped_variant_takes_its_base_rule() {
+        let names = palette(&["planks_slab_bottom", "cobblestone_slab_top", "stone_slab_bottom"]);
+        let t = CostTable::from_palette(&walker(), &names, REAL_BLOCKS).unwrap();
+        assert_eq!((t.cost(1), t.cost(2), t.cost(3)), (Some(1.2), Some(0.6), Some(1.0)));
+    }
+
+    #[test]
+    fn a_zero_glow_is_no_glow() {
+        let mut p = walker();
+        p.flags.insert("glow".into(), Cost::Never);
+        let t = CostTable::from_palette(&p, &palette(&["switch_lamp", "stone"]), REAL_BLOCKS).unwrap();
+        assert_eq!((t.cost(1), t.cost(2)), (Some(1.0), Some(1.0)));
+        // the lantern's glow is 4.0
+        let t = CostTable::from_palette(&p, &palette(&["lantern"]), REAL_BLOCKS).unwrap();
+        assert_eq!(t.cost(1), None);
+    }
+
+    #[test]
+    fn a_pack_name_is_accepted_and_costed() {
+        let t = CostTable::from_palette(&walker(), &palette(&["acme-castle:carpet"]), REAL_BLOCKS).unwrap();
+        assert_eq!(t.cost(1), Some(0.8));
+    }
+
+    #[test]
+    fn a_palette_too_big_for_u16_is_refused() {
+        let names = vec!["stone".to_string(); 65_536];
+        assert!(CostTable::from_palette(&walker(), &names, REAL_BLOCKS).is_err());
     }
 }
