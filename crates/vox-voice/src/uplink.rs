@@ -8,20 +8,6 @@ use crate::RATE;
 use crate::packet::{Packet, Packetizer};
 use crate::resample::Resampler;
 
-/// Averages each frame of interleaved samples into one mono sample. A partial last frame is
-/// dropped, and `ch == 0` gives nothing.
-pub fn downmix(interleaved: &[f32], ch: usize, out: &mut Vec<f32>) {
-    out.clear();
-    if ch == 0 {
-        return;
-    }
-    out.extend(
-        interleaved
-            .chunks_exact(ch)
-            .map(|fr| fr.iter().sum::<f32>() / ch as f32),
-    );
-}
-
 /// Mono audio at any rate in, 16 kHz packets out. The resampler is rebuilt when the rate changes.
 pub struct Uplink {
     /// the rate the resampler was built for, and the resampler
@@ -84,31 +70,6 @@ mod tests {
             assert_eq!(x.index, y.index);
             assert_eq!(x.data, y.data);
         }
-    }
-
-    #[test]
-    fn downmix_averages_each_frame() {
-        let mut out = Vec::new();
-        downmix(&[0.2, 0.4, -1.0, 1.0], 2, &mut out);
-        assert_eq!(out.len(), 2);
-        assert!((out[0] - 0.3).abs() < 1e-6);
-        assert!(out[1].abs() < 1e-6);
-    }
-
-    #[test]
-    fn downmix_mono_is_a_copy_and_zero_channels_is_empty() {
-        let mut out = Vec::new();
-        downmix(&[0.5, -0.5], 1, &mut out);
-        assert_eq!(out, vec![0.5, -0.5]);
-        downmix(&[0.5, -0.5], 0, &mut out);
-        assert!(out.is_empty());
-    }
-
-    #[test]
-    fn downmix_drops_a_partial_frame() {
-        let mut out = Vec::new();
-        downmix(&[1.0, 1.0, 1.0], 2, &mut out);
-        assert_eq!(out, vec![1.0]);
     }
 
     #[test]

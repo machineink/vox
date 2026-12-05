@@ -40,7 +40,7 @@ impl MicShared {
         // the shared downmix: a partial last frame is dropped, as the game's capture does
         let mono = || -> Vec<f32> {
             let mut m = Vec::new();
-            vox_voice::uplink::downmix(d, ch, &mut m);
+            vox_voice::downmix(d, ch, &mut m);
             m
         };
         if let Ok(g) = self.tap.try_lock() {
