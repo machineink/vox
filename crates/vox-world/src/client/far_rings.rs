@@ -489,7 +489,7 @@ pub fn far_rings(
             // the same cells as its mesh: keep the mesh, and spawn nothing
             continue;
         }
-        let sp = st.tables.entry(k.level).or_insert_with(|| MeshTables::new(&scaled_palette(pal, k.level), &blocks.rects, &blocks.materials));
+        let sp = st.tables.entry(k.level).or_insert_with(|| MeshTables::for_rings(&scaled_palette(pal, k.level), &blocks.rects, &blocks.materials));
         match spawn_ring(k, &grid, &w, sp, &blocks, &mut meshes, &mut commands) {
             Some(s) => {
                 meshed += 1;
@@ -566,7 +566,7 @@ pub fn hide_far_chunks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blocks::{mesh_cells, test_tables};
+    use crate::blocks::{RING_DEPTH, mesh_cells, mesh_cells_with_tables, test_tables};
 
     fn palette() -> Palette {
         Palette::load(&crate::files::base().join("data/blocks.json")).expect("data/blocks.json")
@@ -612,7 +612,7 @@ mod tests {
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let mut commands = Commands::new(&mut queue, &world);
         st.follow_generation(0, &mut commands);
-        st.tables.insert(1, MeshTables::new(&pal, &HashMap::new(), &crate::materials::MaterialIndex::empty()));
+        st.tables.insert(1, MeshTables::for_rings(&pal, &HashMap::new(), &crate::materials::MaterialIndex::empty()));
         st.hashes.insert(ring(0), 7);
         st.plan.inputs = Some(inputs());
         st.follow_generation(0, &mut commands);
@@ -836,6 +836,39 @@ mod tests {
         // x from 1 × 0.25 × 4 = 1.0 m to 2.0 m; y from 0 to 1.0 m (the top)
         assert_eq!(lo, [1.0, 0.0, 0.0]);
         assert_eq!(hi, [2.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn far_ring_water_is_flat_and_deep_with_no_flow() {
+        // a level-2 ring of water: a full cell beside a level-3 one, on air, with no neighbours
+        // to scan. Its water is 4 m deep at every vertex, no flow, and bits 1 (open top) and 2
+        // (side) as its faces demand: no foot and no fall.
+        let pal = palette();
+        let scaled = scaled_palette(&pal, 2);
+        let (mats, rects) = tables();
+        let (full, low) = (pal.id("water_8").unwrap(), pal.id("water_3").unwrap());
+        let cells: HashMap<IVec3, u16> = [(IVec3::ZERO, full), (IVec3::X, low)].into();
+        let get = |p: IVec3| cells.get(&p).copied().unwrap_or(0);
+        let list: Vec<(IVec3, u16)> = cells.iter().map(|(p, id)| (*p, *id)).collect();
+        let ring = MeshTables::for_rings(&scaled, &rects, &mats);
+        let w = mesh_cells_with_tables(list.clone(), get, |_| 0, &ring, true).water;
+        assert!(w.faces() > 0, "the ring's water is drawn");
+        for ((n, c), p) in w.nrm.iter().zip(&w.col).zip(&w.pos) {
+            assert_eq!(c[0], RING_DEPTH, "depth at {p:?} is 4 m");
+            assert_eq!((c[1], c[2]), (0.0, 0.0), "no flow at {p:?}");
+            let want = if *n == [0.0, 1.0, 0.0] {
+                1.0
+            } else if *n == [0.0, -1.0, 0.0] {
+                0.0
+            } else {
+                2.0
+            };
+            assert_eq!(c[3], want, "bits at {p:?} facing {n:?}");
+        }
+        // the same cells scanned (the chunks' tables) do have flow, so the ring's zero is the rule
+        let scan = MeshTables::new(&scaled, &rects, &mats);
+        let s = mesh_cells_with_tables(list, get, |_| 0, &scan, true).water;
+        assert!(s.col.iter().any(|c| c[1] != 0.0 || c[2] != 0.0), "a scanned level step has flow");
     }
 
     #[test]

@@ -92,7 +92,7 @@ const JUMP_HEIGHT: f32 = 0.7;
 const CAM_DIST: f32 = 3.4;
 const POSE_EVERY: f64 = 1.0 / proto::POSE_HZ as f64;
 /// The blocks on the bar when a world doesn't say otherwise.
-const HOTBAR: [&str; 9] = ["grass", "dirt", "stone", "cobblestone", "bricks", "planks", "glass", "water", "lamp"];
+const HOTBAR: [&str; 9] = ["grass", "dirt", "stone", "cobblestone", "bricks", "planks", "glass", "water_8", "lamp"];
 
 enum Incoming {
     Status(String),
@@ -522,6 +522,9 @@ pub struct WorldClient {
     fire_id: u16,
     /// by server id: water, fire and the like, which you walk through
     liquid: Vec<bool>,
+    /// by server id: a water block's level, 1 to 8 (8 for the source `water`), 0 for not water
+    /// (docs/design/water.md section 7); the mesher and the underwater tests read it
+    water_level: Vec<u8>,
     /// the world's settings (its sky, its time), until the sky takes them
     settings: Option<serde_json::Value>,
     /// the settings as last applied (Welcome, or a live change), through `settings_key`: a
@@ -740,6 +743,7 @@ impl Default for WorldClient {
             settings_seen: None,
             limbo: None,
             liquid: Vec::new(),
+            water_level: Vec::new(),
             sky_cmds: Vec::new(),
             hours: 0.0,
             weather: None,
@@ -1670,6 +1674,34 @@ impl WorldClient {
         self.liquid.get(block as usize).copied().unwrap_or(false)
     }
 
+    /// A block's water level (docs/design/water.md section 3): 1 to 8 for flowing water, 8 for
+    /// the source, 0 for anything that is not water.
+    pub fn water_level(&self, block: u16) -> u8 {
+        self.water_level.get(block as usize).copied().unwrap_or(0)
+    }
+
+    /// How far `eye` (in blocks) is below the surface of the water it is in, in metres; None when
+    /// it is not under water (docs/design/water.md sections 7 and 8). The surface of a cell is
+    /// `0.88 * level / 8` of a block above its foot, as the mesher draws it, or a full block when
+    /// water stands above the cell. Only the cell the eye is in counts: a surface above the eye
+    /// is air to it.
+    pub fn depth_below_surface(&self, eye: Vec3) -> Option<f32> {
+        let c = eye.floor();
+        let at = [c.x as i32, c.y as i32, c.z as i32];
+        let level = self.water_level(self.view.get(at));
+        if level == 0 {
+            return None;
+        }
+        // the same formula as `blocks::water_surface`, which is private to the mesher
+        let top = if self.water_level(self.view.get([at[0], at[1] + 1, at[2]])) > 0 {
+            1.0
+        } else {
+            0.88 * f32::from(level) / 8.0
+        };
+        let below = c.y + top - eye.y;
+        (below > 0.0).then_some(below * vox_core::BLOCK_M)
+    }
+
     /// The blocks in the hotbar, by slot.
     pub fn hotbar(&self) -> &[u16] {
         &self.hotbar
@@ -1707,6 +1739,7 @@ impl WorldClient {
         self.view.confirmed.kinds = u16::try_from(names.len()).unwrap_or(u16::MAX);
         self.remap = remap_of(&names, local);
         self.liquid = liquid_of(&names, local);
+        self.water_level = water_level_of(&names, local);
         self.missing = local.missing().unwrap_or(1);
         self.names = names;
     }
@@ -1896,6 +1929,7 @@ impl WorldClient {
         self.lamp_id = self.block_id("lamp").unwrap_or(0);
         self.fire_id = self.block_id("fire").unwrap_or(0);
         self.liquid = liquid_of(&self.names, local);
+        self.water_level = water_level_of(&self.names, local);
     }
 
     /// Whether a crossing is carrying the scene (set by `travelled`, until the new world's Welcome
@@ -2040,6 +2074,14 @@ fn liquid_of(names: &[String], local: &crate::blocks::Palette) -> Vec<bool> {
     let index = local.index();
     std::iter::once(false)
         .chain(names.iter().map(|n| index.get(n.as_str()).and_then(|i| local.def(*i)).is_some_and(|d| d.liquid || d.flame)))
+        .collect()
+}
+
+/// Each server id's water level, by id (index 0 is air); see [`WorldClient::water_level`].
+fn water_level_of(names: &[String], local: &crate::blocks::Palette) -> Vec<u8> {
+    let index = local.index();
+    std::iter::once(0)
+        .chain(names.iter().map(|n| index.get(n.as_str()).and_then(|i| local.def(*i)).map_or(0, crate::blocks::water_level)))
         .collect()
 }
 
@@ -2306,6 +2348,25 @@ mod tests {
         assert!(facing(0.0, -0.5).y < 0.0);
         // a quarter turn left
         assert!((facing(std::f32::consts::FRAC_PI_2, 0.0) - Vec3::NEG_X).length() < 1e-6);
+    }
+
+    #[test]
+    fn under_water_by_level_and_depth() {
+        let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
+        // id 2 is a level-3 cell; id 3 a source
+        w.water_level = vec![0, 0, 3, 8];
+        w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
+        w.view.confirmed.set([0, 0, 0], 2);
+        // its surface is 0.88 * 3 / 8 = 0.33 of a block up
+        let below = w.depth_below_surface(Vec3::new(0.5, 0.2, 0.5)).expect("under the surface");
+        assert!((below - 0.13 * vox_core::BLOCK_M).abs() < 1e-5, "{below}");
+        assert_eq!(w.depth_below_surface(Vec3::new(0.5, 0.5, 0.5)), None, "above a level-3 surface");
+        assert_eq!(w.depth_below_surface(Vec3::new(0.5, 1.5, 0.5)), None, "in the air above");
+        assert_eq!(w.depth_below_surface(Vec3::new(0.5, -0.5, 0.5)), None, "in the cell below");
+        // water above the cell makes it full: its surface is the block's top
+        w.view.confirmed.set([0, 1, 0], 3);
+        let full = w.depth_below_surface(Vec3::new(0.5, 0.9, 0.5)).expect("under a full cell");
+        assert!((full - 0.1 * vox_core::BLOCK_M).abs() < 1e-5, "{full}");
     }
 
     #[test]

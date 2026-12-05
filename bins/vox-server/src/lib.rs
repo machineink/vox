@@ -53,6 +53,9 @@ mod wet;
 // char decay: how a burnt plant's state counts down and the ground grows back (decay.rs), run by
 // the world's sim tick (`world::decay_one`)
 mod decay;
+// water's sweep (docs/design/water.md, section 6): the awake set of flowing cells and the two passes
+// a tick runs over it, on the rule of `vox_core::flow`. The world's tick calls it (`water_one`).
+mod water;
 mod works;
 mod snapshot;
 mod world;
@@ -270,6 +273,13 @@ pub struct Config {
     pub reaction_cap: usize,
     /// the text of `data/reactions.json`; None reads as a table with no rows
     pub reactions_json: Option<String>,
+    /// water (docs/design/water.md): flowing water moves, one cell a pass, two passes a tick. Off: no
+    /// flowing water moves (sources stay put, as they do now).
+    pub water: bool,
+    /// most cells one pass takes (`--water-cap`); the rest wait for the next pass, in a rotating window
+    pub water_cap: usize,
+    /// most net block changes one tick makes (`--water-changes`); a pass stops taking cells past it
+    pub water_changes: usize,
     /// `data/blocks.json`'s text, for the burn rules (`sim::Rules`). None: the built-in defaults.
     pub blocks_json: Option<String>,
     /// the toggle pairs and free bases a `Use` acts on (`data/works.json`, see `works.rs`)
@@ -342,6 +352,9 @@ impl Config {
             reactions: true,
             reaction_cap: 4096,
             reactions_json: None,
+            water: true,
+            water_cap: 2048,
+            water_changes: 1024,
             blocks_json: None,
             works: works::Works::builtin(),
             limbo: None,
@@ -1132,6 +1145,12 @@ struct WorldState {
     /// pressed buttons waiting to be released: cell -> the sim tick they go up. In memory only: a
     /// reopened world releases them (block-catalogue.md §8, "Persistence")
     button_timers: std::collections::BTreeMap<[i32; 3], u64>,
+    /// the awake flowing cells and the chunks waiting for a rescan (`water.rs`, docs/design/water.md);
+    /// in memory only, rebuilt on open and after a restore (`rebuild_reactions`)
+    water: water::Water,
+    /// the tick the rain's rescan of the flowing chunks was last made, while it rains (`water_one`);
+    /// None when it does not rain
+    water_rain_from: Option<u64>,
 }
 
 /// A place in a world to reach: a dungeon's objective.

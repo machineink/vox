@@ -9,10 +9,12 @@
 //! - regional noise adds hills on land, rougher where the map's plate ridges are (`ridge`), and
 //!   faded in over the first 32 blocks above the sea, so a shore stays where the map put it;
 //! - local noise adds a few blocks of bumps everywhere;
-//! - channels cut the rivers. A river is a straight line from each river cell's centre to the
-//!   centre of the cell it drains into. The cell you stand in and its eight neighbours give the
-//!   lines, and the map is the same on every tile, so a river lines up across a tile edge
-//!   without the tiles talking to each other;
+//! - channels cut the rivers. A river runs from each river cell's centre to the centre of the
+//!   cell it drains into, bent into four pieces and falling monotonically (`river.rs`). The cell
+//!   you stand in and its eight neighbours give the lines, and the map is the same on every tile,
+//!   so a river lines up across a tile edge without the tiles talking to each other. A lake (the
+//!   basins `map.rs` finds) is flat water at its level over the routed ground, and it wins over a
+//!   river;
 //! - the sea fills every column below sea level up to sea level, and the ice caps lie over the
 //!   two ends of the map (rows of tiles at north and south), as a flag: the ground layer above
 //!   them is snow.
@@ -24,6 +26,7 @@
 use std::sync::OnceLock;
 
 use super::map::for_neighbours;
+use super::river::{self, Line};
 use super::{PlaceShape, Planet, wnoise};
 use crate::biome::{self, BiomeId};
 use crate::terrain::{SEA, TILE};
@@ -43,13 +46,34 @@ pub struct Column {
     pub ice: bool,
 }
 
+/// What a column's water is (`Planet::water_at`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaterKind {
+    /// The sea, under sea level.
+    Sea,
+    /// A lake: a column in a lake cell.
+    Lake,
+    /// A river: a column in a channel outside a lake cell.
+    River,
+}
+
+/// The water of a column that holds some (see [`Planet::water_at`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WaterCol {
+    /// The top water block's height, in blocks: the column's `water`.
+    pub level: i32,
+    pub kind: WaterKind,
+    /// The way the water runs, each axis -1, 0 or 1. `[0, 0]` for the sea and a lake.
+    pub flow: [i8; 2],
+}
+
 /// Blends `a` towards `b` by `w` in 0..=1024.
 fn lerp(a: i64, b: i64, w: i64) -> i64 {
     a + (b - a) * w / 1024
 }
 
 /// Smoothstep: `t` in 0..1024 to 0..1024, flat at both ends.
-fn ease(t: i64) -> i64 {
+pub(super) fn ease(t: i64) -> i64 {
     t * t * (3 * 1024 - 2 * t) / (1024 * 1024)
 }
 
@@ -113,7 +137,7 @@ impl Planet {
 
     /// `value` at `(u, v)`, blended from the four cell centres around it. `value` reads one cell
     /// by its index (`cy * grid[0] + cx`). Columns wrap east to west; rows clamp at the ends.
-    fn blend(&self, value: impl Fn(usize) -> i64, u: i64, v: i64) -> i64 {
+    pub(super) fn blend(&self, value: impl Fn(usize) -> i64, u: i64, v: i64) -> i64 {
         let c = i64::from(self.cell);
         let (gx, gy) = (self.grid[0] as i64, self.grid[1] as i64);
         // measured from the first cell centre: the cell `(x0, y0)` and the place inside it
@@ -129,6 +153,18 @@ impl Planet {
         let top = lerp(at(x0, y0), at(x0 + 1, y0), fx);
         let bottom = lerp(at(x0, y0 + 1), at(x0 + 1, y0 + 1), fx);
         lerp(top, bottom, fy)
+    }
+
+    /// The height a river line starts or ends at in cell `(cx, cy)`. A cell with no lake gives its
+    /// filled height. A lake cell gives its level at the start (the pour point, so a river leaving
+    /// a lake starts two blocks under it, which `river::surface` takes off) and its level plus two
+    /// at the end (so a river entering a lake ends at the level).
+    fn channel_height(&self, cx: usize, cy: usize, upstream: bool) -> i64 {
+        match self.lake_level(cx, cy) {
+            Some(level) if upstream => i64::from(level),
+            Some(level) => i64::from(level) + 2,
+            None => i64::from(self.height[cy * self.grid[0] + cx]),
+        }
     }
 
     /// The biome of a column, from its height and its climate (`docs/design/biomes.md`).
@@ -199,9 +235,28 @@ impl Planet {
     /// Columns wrap east to west and clamp north to south, so the ground of a column is the same
     /// from whichever tile it is reached.
     pub fn column(&self, x: i32, z: i32) -> Column {
-        let natural = self.natural_column(x, z);
+        self.column_water(x, z).0
+    }
+
+    /// The water of column `(x, z)` if it holds some (its `water` is above its `height`): the
+    /// level, the kind and the flow. `None` where the column is dry. It agrees with
+    /// [`Planet::column`] by construction, since both come from `column_water`.
+    pub fn water_at(&self, x: i32, z: i32) -> Option<WaterCol> {
+        let (c, kind, flow) = self.column_water(x, z);
+        (c.water > c.height).then_some(WaterCol {
+            level: c.water,
+            kind,
+            flow,
+        })
+    }
+
+    /// [`Planet::column`] with the kind and flow of its natural water beside it. A place never
+    /// makes water (it only keeps the natural water where that lies above its new height), so the
+    /// natural kind and flow are the column's whenever it holds water.
+    fn column_water(&self, x: i32, z: i32) -> (Column, WaterKind, [i8; 2]) {
+        let (natural, kind, flow) = self.natural_water(x, z);
         let Some((index, place, d)) = self.nearest_place(x, z) else {
-            return natural;
+            return (natural, kind, flow);
         };
         // The place's floor in map blocks: its origin's y plus its own floor.
         let target = place.at[1].saturating_add(place.floor);
@@ -209,13 +264,14 @@ impl Planet {
         // looked up once, when the places were set
         let place_biome = self.place_biomes[index];
         if d == 0 {
-            return Column {
+            let column = Column {
                 height: target,
                 water: target,
                 biome: place_biome,
                 river: false,
                 ice: false,
             };
+            return (column, kind, flow);
         }
         // Here 0 < d < blend, so t is in 0..1024. A column at d >= blend is not reached.
         let t = d * 1024 / i64::from(place.blend);
@@ -236,13 +292,14 @@ impl Planet {
         } else {
             natural.biome
         };
-        Column {
+        let column = Column {
             height: height as i32,
             water: water as i32,
             biome,
             river: natural.river && water > height,
             ice: natural.ice,
-        }
+        };
+        (column, kind, flow)
     }
 
     /// The place that reaches map column `(x, z)` nearest, with its distance `d` in blocks (0
@@ -276,6 +333,12 @@ impl Planet {
     /// The ground of map column `(x, z)` with no place set into it (the module doc has the
     /// layers). [`Planet::column`] is this with the places applied.
     pub fn natural_column(&self, x: i32, z: i32) -> Column {
+        self.natural_water(x, z).0
+    }
+
+    /// [`Planet::natural_column`] with the kind and flow of its water: `Lake` for a column in a
+    /// lake cell's water, `River` for a channel's, else `Sea` (with `[0, 0]` unless it is a river).
+    fn natural_water(&self, x: i32, z: i32) -> (Column, WaterKind, [i8; 2]) {
         let (u, v) = (self.u_of(x), self.v_of(z));
         let w = self.width();
         let seed = self.seed;
@@ -295,6 +358,9 @@ impl Planet {
         }
         // Local bumps, a few blocks, everywhere.
         hills += (wnoise(seed, 42, u, v, 64, w) - 32768) * 3 / 32768;
+        // Landforms: ridged crests and valleys (`landform.rs`). Zero at or under the sea, and with
+        // the switch at 0 or inside a legacy tile.
+        hills += self.landform(x, z, u, v, map, ridge);
 
         // Channels. The cell this column is in and its eight neighbours; each river cell gives
         // a line from its centre to its downstream cell's centre. The line whose nearest point is
@@ -309,8 +375,37 @@ impl Planet {
         });
 
         let c = i64::from(self.cell);
-        let mut best: Option<(i64, i64, i64)> = None; // (d, width, surface)
-        for &cell in &cells[..n] {
+        // Lakes (`map.rs`). In a lake cell the lake wins: the ground is the routed height (`bed`)
+        // blended in and the water is the lake's level, and a lake column has no river. Both are
+        // scaled by the strength, so inside a legacy tile (strength 0) the column is version 2's.
+        let strength = self.strength(x, z);
+        let lake = self.lake_level(cx0, cy0).filter(|_| strength > 0);
+        let lake_w = if lake.is_some() { strength } else { 0 };
+        let ground_map = if lake_w > 0 {
+            let g0 = self.grid[0];
+            let bed = self.blend(
+                |i| {
+                    if self.lake_level(i % g0, i / g0).is_some() {
+                        i64::from(self.bed[i])
+                    } else {
+                        i64::from(self.height[i])
+                    }
+                },
+                u,
+                v,
+            );
+            lerp(map, bed, lake_w)
+        } else {
+            map
+        };
+        // The meander and the monotone surface are scaled by this: `landform_permille` times the
+        // strength, 0..=1024. At 0 the river is version 2's straight line and surface.
+        let landform = i64::from(self.params.landform_permille).min(1000);
+        let bend_w = landform * strength / 1000;
+        let scan = if lake.is_some() { 0 } else { n };
+
+        let mut best: Option<(i64, i64, i64, [i8; 2])> = None; // (d, width, surface, flow)
+        for &cell in &cells[..scan] {
             let (cx, cy) = (cell % self.grid[0], cell / self.grid[0]);
             if !self.is_river(cx, cy) {
                 continue;
@@ -324,7 +419,8 @@ impl Planet {
             let by = dy as i64 * c + c / 2;
             let bx = nearest(dx as i64 * c + c / 2, ax, w);
 
-            // the nearest point on the line, as t in 0..1024 along it, and the distance to it
+            // The straight line (version 2): its nearest point, as t in 0..1024 along it, and the
+            // distance to it.
             let (ex, ey) = (bx - ax, by - ay);
             let len2 = ex * ex + ey * ey;
             let t = (((u - ax) * ex + (v - ay) * ey) * 1024)
@@ -332,33 +428,55 @@ impl Planet {
                 .unwrap_or(0)
                 .clamp(0, 1024);
             let (qx, qy) = (ax + ex * t / 1024, ay + ey * t / 1024);
-            let d = ((u - qx) * (u - qx) + (v - qy) * (v - qy)).isqrt();
-            if best.is_some_and(|(best_d, _, _)| d >= best_d) {
+            let straight = ((u - qx) * (u - qx) + (v - qy) * (v - qy)).isqrt();
+            // With a bend, the line is four pieces (`river.rs`) and gives the distance and share.
+            let push = river::push(c, strength, landform);
+            let (d, share, bent) = if push > 0 {
+                let line = Line::new(self.seed, w, [ax, ay], [bx, by], push);
+                let near = line.nearest(u, v);
+                (near.d, near.share, Some((line, near.piece)))
+            } else {
+                (straight, t, None)
+            };
+            if best.is_some_and(|(best_d, _, _, _)| d >= best_d) {
                 continue;
             }
+            // The way the water runs: the nearest piece's direction, or the straight line's when
+            // there is no bend. Worked out only for a line that wins (`water_at` reads it).
+            let dir = match bent {
+                Some((line, piece)) => line.flow(piece),
+                None => Line::new(self.seed, w, [ax, ay], [bx, by], 0).flow(0),
+            };
 
             // a wider river where more water drains through its source cell
             let flow = i64::from(self.flow(cx, cy)).isqrt();
             let width = (8 + flow * 2).clamp(8, 64);
-            // The map under the nearest point, not a lerp of the two ends: the water lies on the
-            // ground it runs over. Never under the sea, so a river mouth meets the sea at its level.
-            let surface = (self.blend(|i| i64::from(self.height[i]), qx, qy) - 2).max(sea);
-            best = Some((d, width, surface));
+            // Version 2: the map under the straight line's nearest point, not a lerp of the two
+            // ends. Never under the sea, so a river mouth meets the sea at its level.
+            let old = (self.blend(|i| i64::from(self.height[i]), qx, qy) - 2).max(sea);
+            // The monotone surface: the two ends' heights along the line, so it cannot rise
+            // downstream. A lake end is its level (see `channel_height`).
+            let from = self.channel_height(cx, cy, true);
+            let to = self.channel_height(dx, dy, false).min(from);
+            let surface = lerp(old, river::surface(from, to, share, sea), bend_w);
+            best = Some((d, width, surface, dir));
         }
 
         // The hills fade in away from a river's bank, so none stand in or next to a channel.
         let fade = match best {
-            Some((d, width, _)) => ((d - width / 2) * 1024 / (3 * width)).clamp(0, 1024),
+            Some((d, width, _, _)) => ((d - width / 2) * 1024 / (3 * width)).clamp(0, 1024),
             None => 1024,
         };
-        let height = map + hills * fade / 1024;
+        // A lake is flat: its hills fade out with its weight.
+        let fade = fade * (1024 - lake_w) / 1024;
+        let height = ground_map + hills * fade / 1024;
 
         // In the channel the bed sits under the water. Out to four widths the ground is pulled
         // to the bank's level along a smooth curve: high ground is lowered and low ground is
         // raised, so there is no wall and no water above the ground.
         let mut top = height;
         let mut surface = None;
-        if let Some((d, width, s)) = best {
+        if let Some((d, width, s, _)) = best {
             let half = width / 2;
             if d < half {
                 top = s - (4 + width / 8);
@@ -384,20 +502,39 @@ impl Planet {
         if let Some(s) = surface {
             water = s;
         }
+        // A lake column is water at the lake's level wherever its ground lies under the level.
+        let lake_water = lake.filter(|&level| top < i64::from(level));
+        if let Some(level) = lake_water {
+            water = i64::from(level);
+        }
         let river = surface.is_some();
+        // The kind of the water, for `water_at`: a lake wins over a river, and the sea is the rest.
+        // Only a river runs, so only it has a flow.
+        let kind = if lake_water.is_some() {
+            WaterKind::Lake
+        } else if river {
+            WaterKind::River
+        } else {
+            WaterKind::Sea
+        };
+        let flow = match best {
+            Some((_, _, _, dir)) if river => dir,
+            _ => [0, 0],
+        };
 
         // Ice caps: the end rows of tiles, where the map has them.
         let band = i64::from(p.ice_rows) * i64::from(TILE);
         let ice = v < band || v >= self.height() - band;
 
         let biome = self.biome_at(z, u, v, top, river, ice);
-        Column {
+        let column = Column {
             height: top as i32,
             water: water as i32,
             biome,
             river,
             ice,
-        }
+        };
+        (column, kind, flow)
     }
 }
 
@@ -520,7 +657,26 @@ mod tests {
 
     #[test]
     fn river_banks_sit_in_the_ground() {
-        let p = planet();
+        banks_hold(&planet());
+    }
+
+    #[test]
+    fn river_banks_sit_in_the_ground_with_meanders() {
+        banks_hold(
+            &Planet::new(
+                7,
+                [200, 200],
+                Params {
+                    landform_permille: 1000,
+                    ..Params::default()
+                },
+            )
+            .unwrap(),
+        );
+    }
+
+    /// The bank checks on a river window of `p` (see the test above).
+    fn banks_hold(p: &Planet) {
         let c = i64::from(p.cell);
         // the first river cell well above the sea, so its window holds no shore
         let (cx, cy) = (0..p.grid[1])
@@ -580,6 +736,430 @@ mod tests {
         }
         println!("river window at {mx},{mz}: {rivers} river columns, largest step {worst} blocks");
         assert!(worst <= 12, "a step of {worst} blocks (3 m) at {mx},{mz}");
+    }
+
+    /// A river cell well above the sea on `p`, with a downstream cell: the first in row order.
+    fn river_cell_away_from_sea(p: &Planet) -> (usize, usize) {
+        (0..p.grid[1])
+            .flat_map(|cy| (0..p.grid[0]).map(move |cx| (cx, cy)))
+            .find(|&(cx, cy)| {
+                p.is_river(cx, cy)
+                    && p.downstream(cx, cy).is_some()
+                    && p.height_at_cell(cx, cy) > SEA + 100
+            })
+            .expect("a river cell away from the sea")
+    }
+
+    #[test]
+    fn meander_zero_equals_version_2() {
+        // With both new switches at 0 the rivers and lakes are version 2's. The hash of a 402 by
+        // 402 window over a river is pinned from version 2's output, before the meander existed.
+        let p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                landform_permille: 0,
+                lake_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let c = i64::from(p.cell);
+        let (cx, cy) = river_cell_away_from_sea(&p);
+        let mx = (cx as i64 * c + c / 2 - 512) as i32;
+        let mz = (cy as i64 * c + c / 2 - 512) as i32;
+        const N: i32 = 402;
+        let (x0, z0) = (mx - 201, mz - 201);
+        let got = fold((0..N * N).map(|k| (x0 + k % N, z0 + k / N)), &p);
+        println!("river window hash at {mx},{mz}: {got:#x}");
+        // Pinned from version 2's output before the meander and the lakes (`river window hash`).
+        assert_eq!(got, 0x7f64_c9e4_fe99_993b);
+    }
+
+    #[test]
+    fn river_surface_never_rises_downstream() {
+        // Every river line that starts in a 40 by 40 cell window. Its water is sampled at each
+        // column within 4 blocks of the line, nearest to it, with a river in the channel; sorted by
+        // the share along the line, the water never rises.
+        let p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                landform_permille: 1000,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let c = i64::from(p.cell);
+        let (w, sea) = (p.width(), i64::from(SEA));
+        // The line of river cell `(cx, cy)` as the generator draws it at full bend: its ends and
+        // the line itself. None for a cell with no line of its own.
+        let line_of = |cx: usize, cy: usize| -> Option<(Line, [i64; 2], [i64; 2], i64)> {
+            if !p.is_river(cx, cy) || p.lake_level(cx, cy).is_some() {
+                return None;
+            }
+            let (dx, dy) = p.downstream(cx, cy)?;
+            let a = [cx as i64 * c + c / 2, cy as i64 * c + c / 2];
+            let b = [dx as i64 * c + c / 2, dy as i64 * c + c / 2];
+            let width = (8 + 2 * i64::from(p.flow(cx, cy)).isqrt()).clamp(8, 64);
+            let line = Line::new(p.seed, w, a, b, river::push(c, 1024, 1000));
+            Some((line, a, b, width))
+        };
+        let (mut lines, mut samples) = (0, 0);
+        for cy in 60..100 {
+            for cx in 60..100 {
+                let Some((line, a, b, width)) = line_of(cx, cy) else {
+                    continue;
+                };
+                lines += 1;
+                let mut on_line: Vec<(i64, i64)> = Vec::new();
+                let (lo, hi) = (
+                    [a[0].min(b[0]) - width * 4, a[1].min(b[1]) - width * 4],
+                    [a[0].max(b[0]) + width * 4, a[1].max(b[1]) + width * 4],
+                );
+                for v in (lo[1]..hi[1]).step_by(4) {
+                    for u in (lo[0]..hi[0]).step_by(4) {
+                        let near = line.nearest(u, v);
+                        if near.d > 4 {
+                            continue;
+                        }
+                        // Only where this line is the strict nearest of the lines around it: at a
+                        // junction the column takes another line's surface, which is not this one's.
+                        let rival = (cy.max(2) - 2..=cy + 2)
+                            .flat_map(|ry| (cx.max(2) - 2..=cx + 2).map(move |rx| (rx, ry)))
+                            .filter(|&(rx, ry)| (rx, ry) != (cx, cy))
+                            .any(|(rx, ry)| {
+                                line_of(rx, ry)
+                                    .is_some_and(|(other, ..)| other.nearest(u, v).d <= near.d)
+                            });
+                        if rival {
+                            continue;
+                        }
+                        let col = p.column((u - 512) as i32, (v - 512) as i32);
+                        if col.river {
+                            on_line.push((near.share, i64::from(col.water)));
+                        }
+                    }
+                }
+                on_line.sort_unstable();
+                samples += on_line.len();
+                for pair in on_line.windows(2) {
+                    assert!(
+                        pair[1].1 <= pair[0].1,
+                        "line from {a:?} to {b:?}: water {} at share {} then {} at {}",
+                        pair[0].1,
+                        pair[0].0,
+                        pair[1].1,
+                        pair[1].0
+                    );
+                }
+                assert!(on_line.iter().all(|&(_, wat)| wat >= sea));
+            }
+        }
+        println!("river lines {lines}, samples {samples}");
+        assert!(lines > 0 && samples > 0, "no river line in the window");
+    }
+
+    #[test]
+    fn river_columns_agree_across_tile_edges() {
+        // Every cell edge is a tile edge: a river crossing it has one column either side. Where
+        // both are in the channel their water and ground move little, the same bound as the
+        // tile-edge step test above.
+        let p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                landform_permille: 1000,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let c = i64::from(p.cell);
+        let mut crossings = 0;
+        for cy in 60..100 {
+            for cx in 60..100 {
+                if !p.is_river(cx, cy) {
+                    continue;
+                }
+                let edge = cx as i64 * c;
+                for v in (cy as i64 * c..(cy as i64 + 1) * c).step_by(8) {
+                    let (x, z) = ((edge - 512) as i32, (v - 512) as i32);
+                    let (left, right) = (p.column(x - 1, z), p.column(x, z));
+                    if left.river && right.river {
+                        crossings += 1;
+                        assert!(
+                            (left.water - right.water).abs() <= 16
+                                && (left.height - right.height).abs() <= 16,
+                            "river across the tile edge at {x},{z}: {left:?} then {right:?}"
+                        );
+                    }
+                }
+            }
+        }
+        println!("river crossings of tile edges: {crossings}");
+        assert!(crossings > 0, "no river crosses a tile edge in the window");
+    }
+
+    #[test]
+    fn a_lake_column_is_flat_water_over_lower_ground() {
+        let p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                landform_permille: 1000,
+                lake_permille: 1000,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let c = i64::from(p.cell);
+        // a lake's pour cell: its filled height is the lake's level, and its bed lies under it
+        let (cx, cy) = (0..p.grid[1])
+            .flat_map(|cy| (0..p.grid[0]).map(move |cx| (cx, cy)))
+            .find(|&(cx, cy)| p.lake_level(cx, cy) == Some(p.height_at_cell(cx, cy)))
+            .expect("a lake's pour cell on the test planet");
+        let level = i64::from(p.lake_level(cx, cy).unwrap());
+        let centre = p.column(
+            (cx as i64 * c + c / 2 - 512) as i32,
+            (cy as i64 * c + c / 2 - 512) as i32,
+        );
+        assert!(!centre.river, "{centre:?}");
+        assert!(
+            i64::from(centre.height) < level,
+            "{centre:?} under level {level}"
+        );
+        assert_eq!(i64::from(centre.water), level, "{centre:?}");
+        // across the cell: wherever there is water it is the lake's level, over lower ground
+        let mut wet = 0;
+        for v in (cy as i64 * c..(cy as i64 + 1) * c).step_by(16) {
+            for u in (cx as i64 * c..(cx as i64 + 1) * c).step_by(16) {
+                let col = p.column((u - 512) as i32, (v - 512) as i32);
+                if col.water > col.height {
+                    wet += 1;
+                    assert_eq!(i64::from(col.water), level, "{col:?} at {u},{v}");
+                    assert!(!col.river, "{col:?} at {u},{v}");
+                }
+            }
+        }
+        println!("lake cell {cx},{cy}: level {level}, wet columns {wet}");
+        assert!(wet > 0);
+    }
+
+    /// The flow of a river line from cell `from` to `to` in blocks, as `Line::flow` rounds it: an
+    /// axis is -1, 0 or 1, and an axis of at least half the length's share is non-zero.
+    fn expected_flow(p: &Planet, from: (usize, usize), to: (usize, usize)) -> [i8; 2] {
+        let c = i64::from(p.cell);
+        let g = p.grid[0] as i64;
+        // the downstream cell may lie across the east-west wrap: take the nearer copy
+        let dx = (to.0 as i64 - from.0 as i64).rem_euclid(g);
+        let dx = (if dx > g / 2 { dx - g } else { dx }) * c;
+        let dy = (to.1 as i64 - from.1 as i64) * c;
+        let len2 = dx * dx + dy * dy;
+        let axis = |d: i64| {
+            if 4 * d * d >= len2 {
+                d.signum() as i8
+            } else {
+                0
+            }
+        };
+        [axis(dx), axis(dy)]
+    }
+
+    #[test]
+    fn water_at_sea_is_sea() {
+        let p = planet();
+        let mut sea = 0;
+        for z in (0..p.height() as i32).step_by(509) {
+            for x in (0..p.width() as i32).step_by(1021) {
+                let col = p.column(x, z);
+                if col.height < SEA && !col.river {
+                    sea += 1;
+                    let w = p.water_at(x, z);
+                    assert_eq!(
+                        w,
+                        Some(WaterCol {
+                            level: SEA,
+                            kind: WaterKind::Sea,
+                            flow: [0, 0],
+                        }),
+                        "{col:?} at {x},{z}"
+                    );
+                }
+            }
+        }
+        assert!(sea > 0, "no sea column sampled");
+    }
+
+    #[test]
+    fn water_at_river_flows_downstream() {
+        // With no bend (landform 0) a river's flow is its straight line's, rounded per axis. With
+        // the bends (landform 1000) it is the nearest piece's, which still points downstream.
+        for landform in [0, 1000] {
+            let p = Planet::new(
+                7,
+                [200, 200],
+                Params {
+                    landform_permille: landform,
+                    ..Params::default()
+                },
+            )
+            .unwrap();
+            let c = i64::from(p.cell);
+            let mut rivers = 0;
+            for cy in 0..p.grid[1] {
+                for cx in 0..p.grid[0] {
+                    // edge rows have no downstream, and a lake cell's water is a lake
+                    let Some(to) = p.downstream(cx, cy) else {
+                        continue;
+                    };
+                    if !p.is_river(cx, cy) || p.lake_level(cx, cy).is_some() {
+                        continue;
+                    }
+                    // the cell's centre is on its own line, which is the nearest one
+                    let x = (cx as i64 * c + c / 2 - 512) as i32;
+                    let z = (cy as i64 * c + c / 2 - 512) as i32;
+                    let w = p
+                        .water_at(x, z)
+                        .unwrap_or_else(|| panic!("no water at river cell {cx},{cy}"));
+                    assert_eq!(w.kind, WaterKind::River, "cell {cx},{cy}: {w:?}");
+                    assert_ne!(w.flow, [0, 0], "cell {cx},{cy}");
+                    let want = expected_flow(&p, (cx, cy), to);
+                    if landform == 0 {
+                        assert_eq!(w.flow, want, "cell {cx},{cy}");
+                    } else {
+                        // a bent piece runs downstream: its flow has a positive dot product with
+                        // the straight line from this cell to the next
+                        let (dx, dy) = (want[0] as i64, want[1] as i64);
+                        let dot =
+                            i64::from(w.flow[0]) * dx.signum() + i64::from(w.flow[1]) * dy.signum();
+                        assert!(
+                            dot > 0,
+                            "flow {:?} against {want:?} at cell {cx},{cy}",
+                            w.flow
+                        );
+                    }
+                    rivers += 1;
+                }
+            }
+            assert!(rivers > 0, "no river cell on the test planet");
+        }
+    }
+
+    #[test]
+    fn water_at_lake_is_one_flat_level() {
+        let p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                landform_permille: 1000,
+                lake_permille: 1000,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let c = i64::from(p.cell);
+        let (cx, cy) = (0..p.grid[1])
+            .flat_map(|cy| (0..p.grid[0]).map(move |cx| (cx, cy)))
+            .find(|&(cx, cy)| p.lake_level(cx, cy) == Some(p.height_at_cell(cx, cy)))
+            .expect("a lake's pour cell on the test planet");
+        let level = p.lake_level(cx, cy).unwrap();
+        let lake = |kind_level| WaterCol {
+            level: kind_level,
+            kind: WaterKind::Lake,
+            flow: [0, 0],
+        };
+        let centre = p
+            .water_at(
+                (cx as i64 * c + c / 2 - 512) as i32,
+                (cy as i64 * c + c / 2 - 512) as i32,
+            )
+            .expect("a lake's centre holds water");
+        assert_eq!(centre, lake(level));
+        let mut wet = 0;
+        for v in (cy as i64 * c..(cy as i64 + 1) * c).step_by(16) {
+            for u in (cx as i64 * c..(cx as i64 + 1) * c).step_by(16) {
+                if let Some(w) = p.water_at((u - 512) as i32, (v - 512) as i32) {
+                    wet += 1;
+                    assert_eq!(w, lake(level), "at {u},{v}");
+                }
+            }
+        }
+        assert!(wet > 0, "no wet column in the lake cell");
+    }
+
+    #[test]
+    fn water_at_dry_land_is_none() {
+        let p = planet();
+        let mut dry = 0;
+        for z in (0..p.height() as i32).step_by(509) {
+            for x in (0..p.width() as i32).step_by(1021) {
+                let col = p.column(x, z);
+                let w = p.water_at(x, z);
+                assert_eq!(w.is_some(), col.water > col.height, "{col:?} at {x},{z}");
+                dry += u32::from(w.is_none());
+            }
+        }
+        assert!(dry > 0, "no dry column sampled");
+    }
+
+    #[test]
+    fn water_at_level_is_the_column_water() {
+        // Every kind on a planet with rivers, lakes and the sea, and a window across a placed
+        // shape: `water_at` and `column` agree at each sample.
+        let mut p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                landform_permille: 1000,
+                lake_permille: 1000,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let c = i64::from(p.cell);
+        let mut kinds = [0u32; 3];
+        for cy in (0..p.grid[1]).step_by(2) {
+            for cx in (0..p.grid[0]).step_by(2) {
+                for (fu, fv) in [(1, 1), (3, 1), (1, 3), (3, 3)] {
+                    let u = cx as i64 * c + fu * c / 4;
+                    let v = cy as i64 * c + fv * c / 4;
+                    agree_at(&p, (u - 512) as i32, (v - 512) as i32, &mut kinds);
+                }
+            }
+        }
+        assert!(kinds[WaterKind::Sea as usize] > 0, "no sea sampled");
+        assert!(kinds[WaterKind::River as usize] > 0, "no river sampled");
+        println!("water kinds sampled (sea, lake, river): {kinds:?}");
+
+        // a place set into the sea's edge, with its blend: the window round it still agrees
+        p.set_places(vec![place(
+            [10, 10],
+            [0, SEA + 4, 0],
+            [-40, -40],
+            [40, 40],
+            64,
+        )])
+        .unwrap();
+        let (ox, oz) = (10 * TILE, 10 * TILE);
+        let mut placed = [0u32; 3];
+        for z in (oz - 120..oz + 120).step_by(3) {
+            for x in (ox - 120..ox + 120).step_by(3) {
+                agree_at(&p, x, z, &mut placed);
+            }
+        }
+    }
+
+    /// Checks that `water_at` and `column` agree at `(x, z)`, and counts the kind of water there
+    /// into `kinds` (indexed by `WaterKind as usize`).
+    fn agree_at(p: &Planet, x: i32, z: i32, kinds: &mut [u32; 3]) {
+        let col = p.column(x, z);
+        let w = p.water_at(x, z);
+        assert_eq!(w.is_some(), col.water > col.height, "{col:?} at {x},{z}");
+        if let Some(w) = w {
+            assert_eq!(w.level, col.water, "{col:?} at {x},{z}");
+            assert_eq!(w.kind == WaterKind::River, col.river, "{col:?} at {x},{z}");
+            kinds[w.kind as usize] += 1;
+        }
     }
 
     #[test]

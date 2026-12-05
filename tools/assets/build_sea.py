@@ -237,7 +237,7 @@ def main():
                 {"name": "orbit", "at": [8.5, 2 - DROP, 0], "axis": "x", "size": [8, 14], "level": "orbit",
                  "url": ":7784", "arrive": [-11.5, 0, 0], "yaw": 90},
             ],
-            "hotbar": ["basalt", "obsidian", "planks", "log", "stone", "glass", "lamp", "fire", "water"],
+            "hotbar": ["basalt", "obsidian", "planks", "log", "stone", "glass", "lamp", "fire", "water_8"],
         },
         "boxes": boxes,
         "blocks": cells,

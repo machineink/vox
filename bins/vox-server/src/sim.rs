@@ -144,8 +144,13 @@ pub struct Burn {
 pub struct Rules {
     /// index = block id (0 is air, always `None`)
     burn: Vec<Option<Burn>>,
-    /// index = block id
-    water: Vec<bool>,
+    /// index = block id: a liquid's eighths (1 to 8, a source 8) and whether it is a source; None
+    /// for every other block (`water_level`, `water_source`)
+    liquid: Vec<Option<(u8, bool)>>,
+    /// index = level: the id of `water_<level>`, 0 when the palette has none (`block_for_level`)
+    // read by the water sweep (docs/design/water.md bead 3); tests read it before that
+    #[cfg_attr(not(test), allow(dead_code))]
+    flowing: [u16; 9],
     /// index = block id: liquid or flame (see `root_skips`)
     skip_root: Vec<bool>,
     /// index = block id: the top of the block in sixteenths, 0 for none (liquid, flame, air);
@@ -198,7 +203,8 @@ impl Rules {
             }
         }
         let mut burn = vec![None; palette.len() + 1];
-        let mut water = vec![false; palette.len() + 1];
+        let mut liquid: Vec<Option<(u8, bool)>> = vec![None; palette.len() + 1];
+        let mut flowing = [0u16; 9];
         let mut skip_root = vec![false; palette.len() + 1];
         let mut floor = vec![0u8; palette.len() + 1];
         let mut fire_block = 0;
@@ -224,14 +230,27 @@ impl Rules {
                 Some(b) => parse_burn(b),
                 None => default_burn(base),
             };
-            water[id] = match entry {
-                Some(e) => e.get("liquid").and_then(|l| l.as_bool()).unwrap_or(false),
-                None => base == "water",
+            // a liquid with a `level` is flowing water of that many eighths; a liquid with none is a
+            // source (docs/design/water.md, section 3)
+            let level = entry.and_then(|e| e.get("level")).and_then(|l| l.as_u64()).and_then(|l| u8::try_from(l).ok()).filter(|l| (1..=8).contains(l));
+            liquid[id] = match entry {
+                Some(e) if e.get("liquid").and_then(|l| l.as_bool()).unwrap_or(false) => Some(match level {
+                    Some(n) => (n, false),
+                    None => (8, true),
+                }),
+                Some(_) => None,
+                None => (base == "water").then_some((8, true)),
             };
+            if let Some((n, false)) = liquid[id] {
+                // the first block of a level wins: the base's, as the palette lists it first
+                if flowing[usize::from(n)] == 0 {
+                    flowing[usize::from(n)] = id as u16;
+                }
+            }
             // flame is read as the clients read it (`flame` in blocks.json), so the server and the
             // clients place the same plants
             let flame = entry.and_then(|e| e.get("flame")).and_then(|f| f.as_bool()).unwrap_or(false);
-            skip_root[id] = water[id] || flame;
+            skip_root[id] = liquid[id].is_some() || flame;
             // a liquid or a flame is no floor: a player falls through it (health.md, section c)
             floor[id] = if skip_root[id] {
                 0
@@ -262,7 +281,7 @@ impl Rules {
                 dirt_block = id as u16;
             }
         }
-        Rules { burn, water, skip_root, floor, fire_block, grass_block, dirt_block, snow, soak, tags, wet_no_catch: WET_NO_CATCH, wet_out: WET_OUT }
+        Rules { burn, liquid, flowing, skip_root, floor, fire_block, grass_block, dirt_block, snow, soak, tags, wet_no_catch: WET_NO_CATCH, wet_out: WET_OUT }
     }
 
     /// Fire's `Wet` at which a cell cannot catch fire (`WET_NO_CATCH` unless the table says otherwise).
@@ -292,9 +311,46 @@ impl Rules {
         self.burn.get(usize::from(block)).copied().flatten()
     }
 
-    /// Is `block` water? Water next to a block stops fire from reaching it.
+    /// Is `block` water? Water next to a block stops fire from reaching it. Flowing water counts too.
     pub fn is_water(&self, block: u16) -> bool {
-        self.water.get(usize::from(block)).copied().unwrap_or(false)
+        self.liquid(block).is_some()
+    }
+
+    /// The eighths `block` holds: 1 to 8 for flowing water, 8 for a source. None when it is not a liquid.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn water_level(&self, block: u16) -> Option<u8> {
+        self.liquid(block).map(|(n, _)| n)
+    }
+
+    /// Is `block` a source (a liquid with no level, `water`)? A source never changes and feeds its neighbours.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn water_source(&self, block: u16) -> bool {
+        self.liquid(block).is_some_and(|(_, source)| source)
+    }
+
+    /// The flowing block that holds `level` eighths (`water_1` to `water_8`). None when the palette has
+    /// no such block, or the level is outside 1 to 8.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn block_for_level(&self, level: u8) -> Option<u16> {
+        match self.flowing.get(usize::from(level)) {
+            Some(&id) if id != 0 => Some(id),
+            _ => None,
+        }
+    }
+
+    /// May a player place `block` by hand? Anything that is not a liquid, and `water_8`: one cell of
+    /// finite water. A source and the lower levels are for editors (docs/design/water.md, section 6).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn hand_water(&self, block: u16) -> bool {
+        match self.liquid(block) {
+            None => true,
+            Some(_) => self.block_for_level(8) == Some(block),
+        }
+    }
+
+    /// A block's liquid entry: its level and whether it is a source. None for a block that is not one.
+    fn liquid(&self, block: u16) -> Option<(u8, bool)> {
+        self.liquid.get(usize::from(block)).copied().flatten()
     }
 
     /// How much snow block `block` holds on its top, in 1/16 of a block (0 for none: air, and
@@ -2071,6 +2127,33 @@ mod tests {
             assert_eq!(world.state(anchor, Kind::Char), 0, "{block} charred");
             assert!(!changes.iter().any(|c| matches!(c, Change::Block { .. })), "{block}: {changes:?}");
         }
+    }
+
+    #[test]
+    fn rules_water_levels() {
+        let rules = rules();
+        let flowing = |n: u8| rules.block_for_level(n).expect("a flowing block for each level");
+        for n in 1..=8u8 {
+            assert_eq!(flowing(n), id(&format!("water_{n}")), "level {n} is water_{n}");
+            assert_eq!(rules.water_level(flowing(n)), Some(n));
+            assert!(rules.is_water(flowing(n)) && !rules.water_source(flowing(n)));
+        }
+        assert_eq!(rules.block_for_level(0), None, "no level 0");
+        assert_eq!(rules.block_for_level(9), None, "no level 9");
+        // the source holds a full cell and is not a flowing block
+        assert_eq!(rules.water_level(id("water")), Some(8));
+        assert!(rules.water_source(id("water")) && rules.is_water(id("water")));
+        assert_eq!(rules.water_level(id("stone")), None);
+        assert_eq!(rules.water_level(0), None);
+        assert!(!rules.is_water(id("stone")));
+        // players place water_8 by hand, and nothing else that is liquid; anything solid is free
+        assert!(rules.hand_water(id("stone")) && rules.hand_water(0) && rules.hand_water(id("fire")));
+        assert!(rules.hand_water(flowing(8)));
+        assert!(!rules.hand_water(id("water")) && !rules.hand_water(flowing(3)) && !rules.hand_water(flowing(1)));
+        // a palette without the flowing names has no flowing block, and its source is still a source
+        let bare = Rules::from_palette(&["stone".to_string(), "water".to_string()], Some(BLOCKS));
+        assert_eq!(bare.block_for_level(3), None);
+        assert!(bare.water_source(2) && !bare.hand_water(2) && bare.hand_water(1));
     }
 
     #[test]
