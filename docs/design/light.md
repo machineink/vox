@@ -431,10 +431,50 @@ and reports, for the sea, the islands and the Void, and for both merge keys:
 It reports faces, vertex bytes and milliseconds a chunk against today's numbers (0.80, 0.47 and
 0.20 ms a chunk), and the encoded size of the light field over a real world's chunks.
 
-**The decision rule, set now so the measurement settles it:** ship **quantised** unless it is
-within 10 % of full on faces, in which case ship full and keep the simpler shader. Quantised bands
-the light where it changes sharply, which is where faces should not merge anyway. The numbers go
-back into this document before bead 7 starts.
+**The decision rule, set before the measurement so the numbers settle it:** ship **quantised**
+unless it is within 10 % of full on faces, in which case ship full and keep the simpler shader.
+
+### Measured, 2026-12-05 (bead `vox-lo1.6`)
+
+Means per chunk, one run per level, against (a) today's key. Opaque faces are the ones the key
+acts on; water, glass and flame never merge, so the all-faces column dilutes it.
+
+| level | key | opaque faces | change | vertex bytes | change |
+| --- | --- | --- | --- | --- | --- |
+| sea | today | 106.7 | — | 138,778 | — |
+| sea | full | 130.4 | +22.2 % | 140,674 | +1.4 % |
+| sea | **quantised** | 111.8 | **+4.8 %** | 139,189 | +0.3 % |
+| islands | today | 508.3 | — | 43,033 | — |
+| islands | full | 592.7 | +16.6 % | 49,787 | +15.7 % |
+| islands | **quantised** | 525.9 | **+3.5 %** | 44,438 | +3.3 % |
+| void | today | 25.3 | — | 2,105 | — |
+| void | full | 75.9 | +200.2 % | 6,153 | +192.4 % |
+| void | **quantised** | 35.6 | **+41.0 %** | 2,933 | +39.4 % |
+
+**The rule says quantised**: against full it saves 14.3 % of the opaque faces on the sea, 11.3 % on
+the islands and 53 % in the Void, all outside the 10 % band. The islands are closest to the line.
+**So: the merge key is the top 2 bits of each nibble, and the vertex carries all four.**
+
+The millisecond column is not reported here on purpose. The harness groups cells and calls the
+mesher once per group, so it pays for work a real merge key would not; the reviewer asked that the
+decision rest on faces and bytes, and it does.
+
+### The field's size, measured on the same run
+
+| level | chunks | mean bytes a chunk | worst chunk | share of the dense 32 KiB |
+| --- | --- | --- | --- | --- |
+| sea | 2,179 | 1,354 | 11,915 | 4.1 % |
+| islands | 716 | 2,580 | 16,524 | 7.9 % |
+| void | 124 | 1,677 | 11,157 | 5.1 % |
+
+The 32 KiB worst case is never approached: the heaviest chunk measured is about half of it, and the
+mean is a few per cent. The browser's budget in §2.2 is therefore comfortable.
+
+**What these numbers are not.** The field is synthetic — a daylight gradient under each column's
+top plus one point source in every eighth chunk — so they bound the cost for band-shaped light,
+which is the shape real light takes. A face also takes its own cell's light here, where the real
+mesher will take the air in front of it. Both are noted so bead 12a can check them against the
+real field.
 
 ## 2.9 What part 2 touches that is easy to forget
 
