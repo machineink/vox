@@ -13,7 +13,8 @@
 //! agree. Integers only.
 
 use super::Planet;
-use crate::terrain::TILE;
+use super::caves::Segment;
+use crate::terrain::{TILE, mix};
 use crate::world::{CHUNK, ChunkKey};
 
 /// Columns in a chunk's footprint. Index `cz * CHUNK + cx`, `z` major, as the chunk's columns are.
@@ -114,7 +115,68 @@ pub(super) fn ceilings(planet: &Planet, tile: [i32; 2], key: ChunkKey) -> [i64; 
     out
 }
 
-/// The ceiling tests (`cargo test carve::ceiling`). Stamping gets its own module later.
+/// Cells in a chunk's mask: 32³.
+const CELLS: usize = (CHUNK * CHUNK * CHUNK) as usize;
+
+/// Whether global cell `g` is inside the rough sphere of radius `r` centred on `p`. The edge is
+/// ragged: a hash of the cell's own position takes a radius's width off the squared radius, or
+/// adds one, so a tunnel does not look turned on a lathe. The hash reads only the position, so
+/// every chunk that holds `g` decides the same way. Cells outside the sphere's box are never
+/// inside, which also keeps the squared distance small.
+fn inside(p: [i64; 3], r: i64, g: [i64; 3]) -> bool {
+    if (0..3).any(|i| (g[i] - p[i]).abs() > r + 1) {
+        return false;
+    }
+    let d2: i64 = (0..3).map(|i| (g[i] - p[i]) * (g[i] - p[i])).sum();
+    let h = mix((g[0] as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        ^ (g[1] as u64).wrapping_mul(0x8cb9_2ba7_2f3d_8dd7)
+        ^ (g[2] as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f));
+    let rough = r * ((h % 3) as i64 - 1);
+    d2 <= r * r + rough
+}
+
+/// Clears (marks) the cells of one rough sphere that fall in the chunk at `origin` and under the
+/// ceilings. `ceilings` and `mask` are laid out as [`ceilings`] and [`stamp`] describe.
+fn mark_sphere(mask: &mut [bool], ceilings: &[i64; FOOT], origin: [i64; 3], p: [i64; 3], r: i64) {
+    let lo = |i: usize| (p[i] - r - 1).max(origin[i]);
+    let hi = |i: usize| (p[i] + r + 1).min(origin[i] + i64::from(CHUNK) - 1);
+    for y in lo(1)..=hi(1) {
+        for z in lo(2)..=hi(2) {
+            for x in lo(0)..=hi(0) {
+                let (lx, ly, lz) = (x - origin[0], y - origin[1], z - origin[2]);
+                let col = (lz * i64::from(CHUNK) + lx) as usize;
+                if y > ceilings[col] || !inside(p, r, [x, y, z]) {
+                    continue;
+                }
+                mask[((ly * i64::from(CHUNK) + lz) * i64::from(CHUNK) + lx) as usize] = true;
+            }
+        }
+    }
+}
+
+/// The rock a chunk's caves remove: one flag per block of the chunk at `origin` (its low corner,
+/// in map blocks), index `(ly * CHUNK + lz) * CHUNK + lx`, `true` where a cave is. A segment is
+/// walked in steps of at most 2 blocks, and each step clears a sphere whose radius moves from
+/// one end's to the other's. The walk runs over the whole segment, not the chunk, so the same
+/// segment gives the same stamps in every chunk it crosses. Nothing above a column's ceiling is
+/// marked. The chunk itself is not touched.
+pub(super) fn stamp(segments: &[Segment], ceilings: &[i64; FOOT], origin: [i64; 3]) -> Vec<bool> {
+    let mut mask = vec![false; CELLS];
+    for s in segments {
+        let a = [0, 1, 2].map(|i| i64::from(s.a[i]));
+        let d = [0, 1, 2].map(|i| i64::from(s.b[i]) - a[i]);
+        let span = d.iter().map(|v| v.abs()).max().unwrap_or(0);
+        let steps = ((span + 1) / 2).max(1);
+        for k in 0..=steps {
+            let p = [0, 1, 2].map(|i| a[i] + d[i] * k / steps);
+            let r = i64::from(s.ra) + (i64::from(s.rb) - i64::from(s.ra)) * k / steps;
+            mark_sphere(&mut mask, ceilings, origin, p, r);
+        }
+    }
+    mask
+}
+
+/// The ceiling tests (`cargo test carve::ceiling`).
 #[cfg(test)]
 mod ceiling {
     use super::*;
@@ -289,6 +351,177 @@ mod ceiling {
                         "chunk {:?} at {cx},{cz}",
                         key.0
                     );
+                }
+            }
+        }
+    }
+}
+
+/// The stamp tests (`cargo test carve::stamp`).
+#[cfg(test)]
+mod stamp {
+    use super::*;
+    use crate::planet::Params;
+    use crate::planet::caves::segments_near;
+
+    fn planet(cave_permille: u16) -> Planet {
+        Planet::new(
+            7,
+            [200, 200],
+            Params {
+                cave_permille,
+                ..Params::default()
+            },
+        )
+        .unwrap()
+    }
+
+    /// The map's middle, in block coordinates on tile `[0, 0]`, a chunk boundary (as the ceiling
+    /// tests take it).
+    fn centre(p: &Planet) -> (i32, i32) {
+        ((p.width() / 2 - 512) as i32, (p.height() / 2 - 512) as i32)
+    }
+
+    /// The low corner of chunk `key` on tile `[0, 0]`, in map blocks.
+    fn origin(key: ChunkKey) -> [i64; 3] {
+        key.0.map(|k| i64::from(k) * i64::from(CHUNK))
+    }
+
+    /// Index of local block `(lx, ly, lz)` in a chunk's mask.
+    fn cell(lx: i64, ly: i64, lz: i64) -> usize {
+        ((ly * i64::from(CHUNK) + lz) * i64::from(CHUNK) + lx) as usize
+    }
+
+    /// The mask of chunk `key` on tile `[0, 0]`, from the segments the planet's graph gives.
+    fn chunk_mask(p: &Planet, key: ChunkKey) -> Vec<bool> {
+        let o = origin(key);
+        let lo = o.map(|v| v as i32);
+        let hi = o.map(|v| v as i32 + CHUNK - 1);
+        stamp(&segments_near(p, lo, hi), &ceilings(p, [0, 0], key), o)
+    }
+
+    /// Every sphere a segment walks through, by the same steps `stamp` takes, with no culling.
+    fn walk(s: &Segment) -> Vec<([i64; 3], i64)> {
+        let a = s.a.map(i64::from);
+        let b = s.b.map(i64::from);
+        let span = (0..3).map(|i| (b[i] - a[i]).abs()).max().unwrap();
+        let n = ((span + 1) / 2).max(1);
+        (0..=n)
+            .map(|k| {
+                let p = [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * k / n);
+                let r = i64::from(s.ra) + (i64::from(s.rb) - i64::from(s.ra)) * k / n;
+                (p, r)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_segments_carve_nothing() {
+        assert!(stamp(&[], &[i64::MAX; FOOT], [0, 0, 0]).iter().all(|v| !v));
+        // with the cave switch at 0 the graph gives no segments, so no chunk is carved
+        let p = planet(0);
+        let (cx, cz) = centre(&p);
+        for ky in 0..6 {
+            let key = ChunkKey([cx.div_euclid(CHUNK), ky, cz.div_euclid(CHUNK)]);
+            assert!(chunk_mask(&p, key).iter().all(|v| !v), "chunk {:?}", key.0);
+        }
+    }
+
+    #[test]
+    fn nothing_is_carved_above_the_ceiling() {
+        // a horizontal tunnel at y 20, with a ceiling of 14 over the whole chunk
+        let s = Segment {
+            a: [4, 20, 16],
+            b: [28, 20, 16],
+            ra: 6,
+            rb: 6,
+        };
+        let open = stamp(&[s], &[i64::MAX; FOOT], [0, 0, 0]);
+        let low = stamp(&[s], &[14; FOOT], [0, 0, 0]);
+        let carved: Vec<usize> = (0..CELLS).filter(|&i| low[i]).collect();
+        assert!(
+            !carved.is_empty(),
+            "the tunnel carved nothing under the ceiling"
+        );
+        assert!(carved.len() < open.iter().filter(|v| **v).count());
+        for i in carved {
+            let ly = i / (CHUNK * CHUNK) as usize;
+            assert!(ly <= 14, "block at y {ly} is above the ceiling");
+        }
+        // and with the planet's own ceilings, every carved block is under its column's roof
+        let p = planet(300);
+        let (cx, cz) = centre(&p);
+        let mut carved_any = false;
+        for ky in -4..8 {
+            for kz in cz.div_euclid(CHUNK) - 12..cz.div_euclid(CHUNK) + 12 {
+                for kx in cx.div_euclid(CHUNK) - 12..cx.div_euclid(CHUNK) + 12 {
+                    let key = ChunkKey([kx, ky, kz]);
+                    let (o, roof) = (origin(key), ceilings(&p, [0, 0], key));
+                    let mask = chunk_mask(&p, key);
+                    for ly in 0..i64::from(CHUNK) {
+                        for lz in 0..i64::from(CHUNK) {
+                            for lx in 0..i64::from(CHUNK) {
+                                if !mask[cell(lx, ly, lz)] {
+                                    continue;
+                                }
+                                carved_any = true;
+                                let col = (lz * i64::from(CHUNK) + lx) as usize;
+                                assert!(
+                                    o[1] + ly <= roof[col],
+                                    "carved above the roof in {:?}",
+                                    key.0
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(carved_any, "no cave on the test planet");
+    }
+
+    #[test]
+    fn stamps_agree_across_faces() {
+        let p = planet(300);
+        let (cx, cz) = centre(&p);
+        let (kx0, kz0) = (cx.div_euclid(CHUNK), cz.div_euclid(CHUNK));
+        // a pair of neighbours with a cave crossing their shared face: carved on both sides in
+        // one row of blocks
+        let mut found = None;
+        'search: for ky in -4..8 {
+            for kz in kz0 - 12..kz0 + 12 {
+                for kx in kx0 - 12..kx0 + 12 {
+                    let (a, b) = (ChunkKey([kx, ky, kz]), ChunkKey([kx + 1, ky, kz]));
+                    let (ma, mb) = (chunk_mask(&p, a), chunk_mask(&p, b));
+                    let crosses = (0..i64::from(CHUNK)).any(|ly| {
+                        (0..i64::from(CHUNK)).any(|lz| ma[cell(31, ly, lz)] && mb[cell(0, ly, lz)])
+                    });
+                    if crosses {
+                        found = Some((a, b, ma, mb));
+                        break 'search;
+                    }
+                }
+            }
+        }
+        let (a, b, ma, mb) = found.expect("no cave crosses a chunk face on the test planet");
+        // The reference: every block of both chunks, against every sphere of every segment near
+        // the pair, with the ceiling of its column. The chunks must agree with it, and so with
+        // each other across the face.
+        let lo = origin(a).map(|v| v as i32);
+        let hi = origin(b).map(|v| v as i32 + CHUNK - 1);
+        let segs = segments_near(&p, lo, hi);
+        let spheres: Vec<([i64; 3], i64)> = segs.iter().flat_map(walk).collect();
+        for (key, mask) in [(a, ma), (b, mb)] {
+            let (o, roof) = (origin(key), ceilings(&p, [0, 0], key));
+            for ly in 0..i64::from(CHUNK) {
+                for lz in 0..i64::from(CHUNK) {
+                    for lx in 0..i64::from(CHUNK) {
+                        let g = [o[0] + lx, o[1] + ly, o[2] + lz];
+                        let col = (lz * i64::from(CHUNK) + lx) as usize;
+                        let want =
+                            g[1] <= roof[col] && spheres.iter().any(|&(q, r)| inside(q, r, g));
+                        assert_eq!(mask[cell(lx, ly, lz)], want, "block {g:?} of {:?}", key.0);
+                    }
                 }
             }
         }
