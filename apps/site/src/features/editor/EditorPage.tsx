@@ -56,8 +56,12 @@ import {
   sortedRows,
   type Spot,
   brushCommand,
+  copyCommand,
   fillCommand,
   fillModeCommand,
+  type PasteMode,
+  pasteCommand,
+  pasteModeCommand,
   playCommand,
   sliceCommand,
   startTools,
@@ -282,6 +286,7 @@ export function EditorPage() {
         case "view":
         case "play":
         case "rights":
+        case "copy_done":
           setTools((prev) => toolStateOf(prev, e));
           break;
         default:
@@ -478,6 +483,23 @@ export function EditorPage() {
     nextRef.current += 1;
     send(fillCommand(ref));
   };
+  // sends the Box tool's box as a copy, and a paste at the held spot, each with a fresh ref; the client
+  // answers with copy_done or fill_done carrying it
+  const copyBox = () => {
+    const ref = nextRef.current;
+    nextRef.current += 1;
+    send(copyCommand(ref));
+  };
+  const pasteNow = () => {
+    const ref = nextRef.current;
+    nextRef.current += 1;
+    send(pasteCommand(ref));
+  };
+  // the Paste tool's options: the page's own, set here and sent before the click so the outline follows them
+  const pickPaste = (paste: PasteMode) => {
+    setTools((prev) => ({ ...prev, paste }));
+    send(pasteModeCommand(paste));
+  };
 
   // the Node tool is hidden in Basic, so leaving Advanced while it is active puts the Select tool back
   const changeMode = (m: Mode) => {
@@ -608,6 +630,7 @@ export function EditorPage() {
           onFillMode={pickFillMode}
           brush={tools.brush}
           onBrush={pickBrush}
+          hasClip={tools.clip !== null}
         />
         <Box flex={1} mih={420} pos="relative" style={{ minWidth: 0 }}>
           <canvas
@@ -771,6 +794,11 @@ export function EditorPage() {
             box={tools.box}
             lastFill={tools.lastFill}
             onFill={fillBox}
+            clip={tools.clip}
+            onCopy={copyBox}
+            paste={tools.paste}
+            onPasteMode={pickPaste}
+            onPaste={pasteNow}
           />
         )}
       </Flex>

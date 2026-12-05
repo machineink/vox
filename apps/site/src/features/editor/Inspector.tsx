@@ -1,7 +1,7 @@
 // The right column: a selected portal or prop gets its form, and a node its form in Advanced; any
 // other entity shows its raw data.
 
-import { Button, Code, Stack, Text } from "@mantine/core";
+import { Button, Code, Group, SegmentedControl, Stack, Switch, Text } from "@mantine/core";
 import type { Item, WorldEntry } from "../../api/types";
 import type { Command, NodePreview, Tool } from "../../game/editor";
 import { BiomePaintInspector } from "./BiomePaint";
@@ -16,8 +16,11 @@ import {
   type FillDone,
   labelOf,
   type PropEntry,
+  type PasteMode,
   propNameOf,
   type Row,
+  type ToolState,
+  turnedSize,
 } from "./state";
 
 interface Props {
@@ -41,13 +44,39 @@ interface Props {
   lastFill: FillDone | null;
   /** sends the box as a fill */
   onFill: () => void;
+  /** the clipboard from the last copy, if any */
+  clip: { size: [number, number, number]; solid: number } | null;
+  /** sends the box as a copy */
+  onCopy: () => void;
+  /** the Paste tool's options, and the setters that send them */
+  paste: PasteMode;
+  onPasteMode: (paste: PasteMode) => void;
+  /** sends a paste at the held spot */
+  onPaste: () => void;
 }
 
-/** The Box tool's box: its size, its cells, why the rules refuse it (if they do), and the Fill button. */
-function BoxSection({ box, lastFill, onFill }: { box: BoxSpan | null; lastFill: FillDone | null; onFill: () => void }) {
+/** The Box tool's box: its size, its cells, why the rules refuse it (if they do), and the Fill and Copy buttons. */
+function BoxSection({
+  box,
+  lastFill,
+  onFill,
+  clip,
+  onCopy,
+}: {
+  box: BoxSpan | null;
+  lastFill: FillDone | null;
+  onFill: () => void;
+  clip: ToolState["clip"];
+  onCopy: () => void;
+}) {
   const filled = lastFill && (
     <Text fz="sm" aria-live="polite">
       {`Filled: ${lastFill.changed} changed, ${lastFill.left} left`}
+    </Text>
+  );
+  const copied = clip && (
+    <Text fz="sm" aria-live="polite">
+      {`Copied: ${clip.size[0]} × ${clip.size[1]} × ${clip.size[2]}, ${clip.solid} solid`}
     </Text>
   );
   if (box === null) {
@@ -57,6 +86,7 @@ function BoxSection({ box, lastFill, onFill }: { box: BoxSpan | null; lastFill: 
           Press on a block face and drag to mark a box.
         </Text>
         {filled}
+        {copied}
       </Stack>
     );
   }
@@ -72,10 +102,81 @@ function BoxSection({ box, lastFill, onFill }: { box: BoxSpan | null; lastFill: 
           {box.why}
         </Text>
       )}
-      <Button size="sm" onClick={onFill} disabled={box.why !== null}>
-        Fill
-      </Button>
+      <Group gap="xs">
+        <Button size="sm" onClick={onFill} disabled={box.why !== null}>
+          Fill
+        </Button>
+        {/* not gated on box.why: a builder may copy open ground that a fill would refuse; the server judges it */}
+        <Button size="sm" variant="default" onClick={onCopy}>
+          Copy
+        </Button>
+      </Group>
       {filled}
+      {copied}
+    </Stack>
+  );
+}
+
+/** The Paste tool's section: the clipboard's size after the turn, the options, Paste now, and what the
+ *  last paste wrote (it shares `lastFill` with the box fill). */
+function PasteSection({
+  clip,
+  paste,
+  lastFill,
+  onPasteMode,
+  onPaste,
+}: {
+  clip: ToolState["clip"];
+  paste: PasteMode;
+  lastFill: FillDone | null;
+  onPasteMode: (paste: PasteMode) => void;
+  onPaste: () => void;
+}) {
+  if (clip === null) {
+    return (
+      <Text c="moon.5" fz="sm">
+        Copy a box first.
+      </Text>
+    );
+  }
+  const [w, h, d] = turnedSize(clip.size, paste.turn);
+  const pasted = lastFill && (
+    <Text fz="sm" aria-live="polite">
+      {`Pasted: ${lastFill.changed} changed, ${lastFill.left} left`}
+    </Text>
+  );
+  return (
+    <Stack gap="xs">
+      <Text fz="sm">{`Clipboard: ${w} × ${h} × ${d} blocks, ${clip.solid} solid`}</Text>
+      <SegmentedControl
+        size="xs"
+        fullWidth
+        aria-label="Turn"
+        value={String(paste.turn)}
+        onChange={(v) => onPasteMode({ ...paste, turn: Number(v) as PasteMode["turn"] })}
+        data={[
+          { label: "0°", value: "0" },
+          { label: "90°", value: "1" },
+          { label: "180°", value: "2" },
+          { label: "270°", value: "3" },
+        ]}
+      />
+      <Switch
+        size="xs"
+        label="Mirror"
+        checked={paste.mirror}
+        onChange={(e) => onPasteMode({ ...paste, mirror: e.currentTarget.checked })}
+      />
+      <Switch
+        size="xs"
+        label="Paste air"
+        checked={paste.air}
+        onChange={(e) => onPasteMode({ ...paste, air: e.currentTarget.checked })}
+      />
+      <Button size="sm" onClick={onPaste}>
+        Paste now
+      </Button>
+      {pasted}
     </Stack>
   );
 }
@@ -96,13 +197,21 @@ export function Inspector({
   box,
   lastFill,
   onFill,
+  clip,
+  onCopy,
+  paste,
+  onPasteMode,
+  onPaste,
 }: Props) {
   return (
     <Stack gap="xs" p="sm" w={{ base: "100%", md: 280 }} style={{ flexShrink: 0 }}>
       <Text fw={700} fz="sm">
         Inspector
       </Text>
-      {tool === "box" && <BoxSection box={box} lastFill={lastFill} onFill={onFill} />}
+      {tool === "box" && <BoxSection box={box} lastFill={lastFill} onFill={onFill} clip={clip} onCopy={onCopy} />}
+      {tool === "paste" && (
+        <PasteSection clip={clip} paste={paste} lastFill={lastFill} onPasteMode={onPasteMode} onPaste={onPaste} />
+      )}
       {row && "Portal" in row.component ? (
         <PortalInspector
           key={row.entity}
