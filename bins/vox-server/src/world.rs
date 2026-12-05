@@ -1869,7 +1869,7 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false });
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
         // a witness is no editor: no role is asked of the directory and no rights are sent
@@ -4225,13 +4225,15 @@ impl WorldState {
         }
         // the answer may change their rights, whether or not an edit waits on it
         self.send_rights(conn, false);
-        // a fill held for this answer is judged now (with the answer kept), or refused without one
+        // a fill or copy held for this answer is judged now (with the answer kept), or refused without one
         if let Some(held) = self.players.get_mut(&conn).and_then(|p| p.pending_fill.take()) {
-            let HeldFill::Fill(id, min, max, block, mode) = held;
             if editor.is_some() {
-                self.start_fill(conn, id, min, max, block, mode);
+                match held {
+                    HeldFill::Fill(id, min, max, block, mode) => self.start_fill(conn, id, min, max, block, mode),
+                    HeldFill::Copy { id, min, max } => self.start_copy(conn, id, min, max),
+                }
             } else if let Some(tx) = self.players.get(&conn).map(|p| p.tx.clone()) {
-                self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+                self.refuse_entity(conn, &tx, held.id(), EntityWhy::Unavailable);
             }
         }
         let Some(p) = self.players.get_mut(&conn) else { return };
@@ -4959,6 +4961,62 @@ impl WorldState {
         }
     }
 
+    /// A copy (`ToServer::Copy`, protocol 18, docs/design/copy-paste.md, section 3): the box's blocks are
+    /// read on the world thread into the sender's clipboard, which replaces the old one, and the sender
+    /// is answered with `CopyDone`. Judged by `vox_core::edit::check_copy`. It writes nothing, so it
+    /// needs no building right; it is paid for from the fill bucket as a fill is, so repeated full-box
+    /// copies cannot starve the tick. It starts no job, but it waits while the account's job runs. A
+    /// refusal goes to its sender alone.
+    fn start_copy(&mut self, conn: u64, id: u32, a: [i32; 3], b: [i32; 3]) {
+        let now = self.started.elapsed().as_secs_f64();
+        let Some(p) = self.players.get(&conn) else { return };
+        let (account, tx) = (p.account, p.tx.clone());
+        // who is judged, and as what; a held copy waits for the directory (see `rights_or_hold`)
+        let Some((role, judged)) = self.rights_or_hold(conn, id, HeldFill::Copy { id, min: a, max: b }) else { return };
+        let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
+        let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
+        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len };
+        let (min, max, volume) = match edit::check_copy(&check, a, b) {
+            Ok(ok) => ok,
+            Err(why) => return self.refuse_entity(conn, &tx, id, why),
+        };
+        if !self.box_in_view(conn, min, max) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::TooFar);
+        }
+        // one job at a time per account, as `start_fill` allows
+        if self.builds.iter().any(|j| j.conn == conn || (account.is_some() && j.account == account)) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+        }
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        if !p.edits.take(now) || !p.fill_cells.take_n(now, volume as f32) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::TooFast);
+        }
+        // a side is 1 to 64 (`fill_box`), so it fits a u8. The cells are read in `clip_index` order:
+        // x outer, then z, then y, as the loops below walk them.
+        let size: [u8; 3] = std::array::from_fn(|i| (i64::from(max[i]) - i64::from(min[i]) + 1) as u8);
+        let mut cells: Vec<u16> = Vec::with_capacity(volume as usize);
+        let mut solid = 0u32;
+        for x in min[0]..=max[0] {
+            for z in min[2]..=max[2] {
+                for y in min[1]..=max[1] {
+                    debug_assert_eq!(
+                        edit::clip_index(size, [(x - min[0]) as u8, (y - min[1]) as u8, (z - min[2]) as u8]),
+                        cells.len()
+                    );
+                    let block = self.world.get([x, y, z]);
+                    solid += u32::from(block != 0);
+                    cells.push(block);
+                }
+            }
+        }
+        if let Some(p) = self.players.get_mut(&conn) {
+            p.clipboard = Some(Clipboard { size, cells });
+        }
+        if !Self::send_to(&tx, &ToClient::CopyDone { id, size, solid }) {
+            self.leave(conn);
+        }
+    }
+
     /// Who a box edit is judged as, or whether it is held. `Some((role, judged))` when the rights are
     /// known now: a guest is an editor only on a local `--editors-all` world (judged as its local
     /// account, see `guest_account`). A signed-in account whose rights are not known (the kept answer
@@ -5505,8 +5563,10 @@ impl WorldState {
             ToServer::Build { id, node } => self.entity_edit(conn, id, Edit::Build { node }),
             // an editor's script (protocol 17): rate limited and judged as an edit, then kept by `store_script`
             ToServer::PutScript { id, source } => self.entity_edit(conn, id, Edit::Script { source }),
-            // a copy and a paste (protocol 18, docs/design/copy-paste.md): not served yet; P3a and P3b do
-            ToServer::Copy { .. } | ToServer::Paste { .. } => {}
+            // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`
+            ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
+            // a paste (protocol 18): not served yet; P3b does
+            ToServer::Paste { .. } => {}
             ToServer::Unbuild { id, build } => self.start_unbuild(conn, id, build),
             // a box fill (protocol 14): judged and queued by `start_fill`
             ToServer::Fill { id, min, max, block, mode } => self.start_fill(conn, id, min, max, block, mode),
@@ -14343,5 +14403,237 @@ mod script_upload_tests {
         put(&mut s, 6, "local n = 0\n");
         let got = drain(&mut rx);
         assert!(got.iter().any(|m| matches!(m, ToClient::ScriptDone { id: 6, .. })), "{got:?}");
+    }
+}
+
+#[cfg(test)]
+mod copy_paste_tests {
+    //! Copy (`ToServer::Copy`, docs/design/copy-paste.md, section 3): what is read into the clipboard,
+    //! who may copy, the limits, and that a clipboard belongs to its connection and is gone when it
+    //! leaves. No socket: messages go to `WorldState::message` and the answers are read from the
+    //! player's channel.
+
+    use super::*;
+
+    fn open(name: &str) -> WorldState {
+        let dir = std::env::temp_dir().join(format!("vox-copy-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into(), "stone".into()]);
+        c.name = "unit".into();
+        WorldState::open(c).unwrap()
+    }
+
+    /// Joins `conn` standing at `at`: signed in as `account`, or a guest when None. The receiver must
+    /// live as long as the test: a player whose channel is closed is removed.
+    fn join(s: &mut WorldState, conn: u64, account: Option<u64>, at: [f32; 3]) -> mpsc::Receiver<Message> {
+        let (tx, rx) = mpsc::channel(16_384);
+        s.join(conn, tx, PROTOCOL, format!("P{conn}"), vec![], account, Some(at), None);
+        rx
+    }
+
+    /// Everything waiting in a player's channel, decoded.
+    fn drain(rx: &mut mpsc::Receiver<Message>) -> Vec<ToClient> {
+        let mut out = Vec::new();
+        while let Ok(m) = rx.try_recv() {
+            if let Message::Binary(b) = m {
+                out.push(wire::decode(&b).unwrap());
+            }
+        }
+        out
+    }
+
+    fn copy(s: &mut WorldState, conn: u64, id: u32, a: [i32; 3], b: [i32; 3]) {
+        s.message(conn, ToServer::Copy { id, min: a, max: b });
+    }
+
+    /// Sets every cell of the box from `min` to `max` to `block`, as the world's own edit (no job, no rights).
+    fn lay(s: &mut WorldState, min: [i32; 3], max: [i32; 3], block: u16) {
+        for x in min[0]..=max[0] {
+            for y in min[1]..=max[1] {
+                for z in min[2]..=max[2] {
+                    s.world.edit([x, y, z], block).unwrap();
+                }
+            }
+        }
+    }
+
+    /// The copy refused under `id`, with `why`, is among what `rx` holds.
+    fn refused(got: &[ToClient], id: u32, why: EntityWhy) -> bool {
+        got.iter().any(|m| matches!(m, ToClient::EntityRefused { id: i, why: w } if *i == id && *w == why))
+    }
+
+    #[test]
+    fn a_copy_answers_with_its_size_and_solid_count_and_fills_the_clipboard() {
+        let mut s = open("answer");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        s.world.edit([1, 2, 2], 0).unwrap();
+        // corners in any order: the box is the same
+        copy(&mut s, 1, 5, [1, 2, 2], [0, 1, 0]);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [2, 2, 3], solid: 11 })), "{got:?}");
+        let clip = s.players[&1].clipboard.as_ref().expect("a clipboard");
+        assert_eq!(clip.size, [2, 2, 3]);
+        assert_eq!(clip.cells.len(), 12);
+        // the cell at the far corner is the one left as air, at its place in clip_index order (11)
+        assert_eq!(clip.cells[11], 0);
+        assert_eq!(clip.cells.iter().filter(|&&b| b == 1).count(), 11);
+    }
+
+    #[test]
+    fn a_second_copy_replaces_the_clipboard() {
+        let mut s = open("replace");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 5, [0, 1, 0], [1, 2, 2]);
+        copy(&mut s, 1, 6, [0, 1, 0], [0, 1, 0]);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::CopyDone { id: 6, size: [1, 1, 1], solid: 1 })), "{got:?}");
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([1, 1, 1]));
+    }
+
+    #[test]
+    fn an_editor_copies_a_foreign_plot_and_anywhere() {
+        let mut s = open("editor-copy");
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        while asks.try_recv().is_ok() {}
+        s.editor_answer(1, 7, Some(true));
+        s.set_plots(vec![Plot { x0: 0, z0: 0, x1: 4, z1: 4, builders: vec![9] }]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 5, [0, 1, 0], [1, 2, 2]);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, .. })));
+    }
+
+    #[test]
+    fn a_builder_copies_open_ground_and_their_own_plot_but_not_a_foreign_one() {
+        let mut s = open("builder-copy");
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.set_plots(vec![Plot { x0: 0, z0: 0, x1: 4, z1: 4, builders: vec![9] }, Plot { x0: 10, z0: 0, x1: 14, z1: 4, builders: vec![7] }]);
+        // open ground: x -3 and -2 are in no plot
+        lay(&mut s, [-3, 1, 0], [-2, 2, 2], 1);
+        copy(&mut s, 1, 5, [-3, 1, 0], [-2, 2, 2]);
+        // the foreign plot, x 0 and 1: refused, and the clipboard stays as it was
+        copy(&mut s, 1, 6, [0, 1, 0], [1, 2, 2]);
+        // the builder's own plot, x 10 and 11
+        lay(&mut s, [10, 1, 0], [11, 2, 2], 1);
+        copy(&mut s, 1, 7, [10, 1, 0], [11, 2, 2]);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [2, 2, 3], solid: 12 })), "{got:?}");
+        assert!(refused(&got, 6, EntityWhy::NotYours), "{got:?}");
+        assert!(got.iter().any(|m| matches!(m, ToClient::CopyDone { id: 7, size: [2, 2, 3], solid: 12 })), "{got:?}");
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([2, 2, 3]));
+    }
+
+    #[test]
+    fn a_guest_may_not_copy() {
+        let mut s = open("guest-copy");
+        let mut rx = join(&mut s, 1, None, [0.5, 3.0, 0.5]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 5, [0, 1, 0], [1, 2, 2]);
+        assert!(refused(&drain(&mut rx), 5, EntityWhy::NotYours));
+        assert!(s.players[&1].clipboard.is_none());
+    }
+
+    #[test]
+    fn a_side_of_65_is_too_big() {
+        let mut s = open("too-big");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy(&mut s, 1, 5, [0, 0, 0], [64, 0, 0]);
+        assert!(refused(&drain(&mut rx), 5, EntityWhy::TooBig));
+        assert!(s.players[&1].clipboard.is_none());
+    }
+
+    #[test]
+    fn a_copy_over_the_cell_bucket_is_too_fast() {
+        let mut s = open("bucket");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [32.5, 3.0, 32.5]);
+        copy(&mut s, 1, 5, [0, 0, 0], [63, 63, 63]);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [64, 64, 64], solid: 0 })));
+        // the burst is spent: a second full box in the same instant is over the rate
+        copy(&mut s, 1, 6, [0, 0, 0], [63, 63, 63]);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::TooFast));
+    }
+
+    #[test]
+    fn a_copy_while_the_accounts_job_runs_is_unavailable() {
+        let mut s = open("job");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        // a big fill is queued (more than one batch), so its job runs over the next ticks
+        s.message(1, ToServer::Fill { id: 40, min: [0, 1, 0], max: [63, 63, 63], block: 1, mode: edit::FillMode::Solid });
+        assert!(!s.builds.is_empty(), "the fill is queued");
+        copy(&mut s, 1, 41, [0, 1, 0], [1, 2, 2]);
+        assert!(refused(&drain(&mut rx), 41, EntityWhy::Unavailable));
+    }
+
+    #[test]
+    fn a_held_copy_is_judged_when_the_directory_answers() {
+        let mut s = open("held");
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        while asks.try_recv().is_ok() {}
+        // the kept answer has run out: the copy is held while the directory is asked again
+        s.editor_cache.clear();
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 60, [0, 1, 0], [1, 2, 2]);
+        assert!(asks.try_recv().is_ok(), "the directory is asked");
+        let held = drain(&mut rx);
+        assert!(!held.iter().any(|m| matches!(m, ToClient::CopyDone { .. } | ToClient::EntityRefused { .. })), "{held:?}");
+        assert!(s.players[&1].clipboard.is_none());
+        // a builder (not an editor) is judged when the answer comes: open ground is theirs to copy
+        s.editor_answer(1, 7, Some(false));
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 60, size: [2, 2, 3], solid: 12 })));
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([2, 2, 3]));
+    }
+
+    #[test]
+    fn a_held_copy_the_directory_does_not_answer_is_refused() {
+        let mut s = open("held-none");
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        while asks.try_recv().is_ok() {}
+        s.editor_cache.clear();
+        copy(&mut s, 1, 61, [0, 1, 0], [1, 2, 2]);
+        s.editor_answer(1, 7, None);
+        assert!(refused(&drain(&mut rx), 61, EntityWhy::Unavailable));
+        assert!(s.players[&1].clipboard.is_none());
+    }
+
+    #[test]
+    fn the_clipboard_is_gone_when_the_connection_leaves() {
+        let mut s = open("leave");
+        s.cfg.editors_all = true;
+        let _rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 5, [0, 1, 0], [1, 2, 2]);
+        assert!(s.players[&1].clipboard.is_some());
+        s.leave(1);
+        assert!(!s.players.contains_key(&1));
+        let _rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        assert!(s.players[&1].clipboard.is_none());
+    }
+
+    #[test]
+    fn a_full_box_copy_is_timed() {
+        // no time bound: a slow machine must not fail it. The time is printed for the design note.
+        let mut s = open("timed");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [32.5, 3.0, 32.5]);
+        lay(&mut s, [0, 0, 0], [63, 31, 63], 2);
+        let started = Instant::now();
+        copy(&mut s, 1, 5, [0, 0, 0], [63, 63, 63]);
+        let took = started.elapsed();
+        eprintln!("copy-paste: a 64 x 64 x 64 copy took {took:?} (sim tick {} ms)", sim::TICK_MS);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [64, 64, 64], solid: 131_072 })));
     }
 }
