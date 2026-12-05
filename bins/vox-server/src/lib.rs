@@ -27,6 +27,9 @@ pub mod flags;
 // which blocks it fills. Only fire reads them (sim.rs and the world's fire steps)
 mod flora;
 mod far;
+// the ghosts a neighbouring planet tile sends (docs/design/planet-edges.md, E2b): the book, its
+// checks and its change list; the world reads them from E2d
+mod ghosts;
 mod interest;
 mod neighbours;
 // content packs: a world's required packs from --packs (docs/design/content-packs.md)
