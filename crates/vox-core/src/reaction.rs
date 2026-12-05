@@ -19,9 +19,9 @@ use crate::state::Kind;
 pub const MAX_JSON: usize = 64 * 1024;
 /// Most rows a table may hold.
 pub const MAX_ROWS: usize = 256;
-/// The lowest salt a row may use. Salts below it belong to fire, snow and wet: `sim.rs` rolls with
-/// 1, 2, 3 to 12, 13 and 20 to 25, `snow.rs` with 40 to 42, and `wet.rs` with 50 and 51. A collision
-/// would correlate two rolls without any error.
+/// The lowest salt a row may use. Salts below it belong to fire, snow, wet and decay: `sim.rs`
+/// rolls with 1, 2, 3 to 12, 13 and 20 to 25, `snow.rs` with 40 to 42, `wet.rs` with 50 and 51,
+/// and `decay.rs` with 60 and 61. A collision would correlate two rolls without any error.
 pub const MIN_SALT: u8 = 100;
 /// The longest a row's id may be.
 const MAX_ID: usize = 64;

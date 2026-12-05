@@ -50,6 +50,10 @@ mod sim;
 // snow on the tops of blocks and plants (docs/design/block-state.md §2), read by the world's sim tick
 mod snow;
 mod wet;
+// char decay: the pure rules of how a burnt plant's state counts down (decay.rs; C1). Nothing
+// calls them until the sweep (C2) does, so only the tests do: C2 removes this allow.
+#[allow(dead_code)]
+mod decay;
 mod works;
 mod snapshot;
 mod world;
