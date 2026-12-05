@@ -1,5 +1,9 @@
-//! The ghosts a neighbouring planet tile sends: the players near the edge between the two tiles,
-//! as this tile shows them (docs/design/planet-edges.md, *Players across the edge*; bead E2b).
+//! The ghosts between neighbouring planet tiles (docs/design/planet-edges.md, *Players across the
+//! edge*; beads E2b and E2c). Two halves:
+//!
+//! - [`Book`] is the receiving side: the ghosts a neighbour sends us, as this tile shows them.
+//! - [`Exporter`] is the sending side: the players near the edge a neighbour shares with us, and
+//!   what changed for them since the last message to it.
 //!
 //! The book keeps them apart from the world's players, so a ghost is never a player: it is not
 //! counted by the status, `max_players`, the presence report or the idle check, and no script can
@@ -8,20 +12,21 @@
 //! the whole message. A ghost goes when its neighbour says it has gone, when the link drops, when
 //! its account joins this tile for real, or after two seconds of silence.
 //!
-//! Pure: no sockets and no `WorldState`. The world turns the [`Change`]s into messages.
+//! Pure: neither half opens a socket or touches `WorldState`. The world turns the [`Change`]s into
+//! messages, and gives the [`Exporter`] its [`Candidate`]s.
 
 // the world calls these from `ghosts.rs`'s users in later beads (E2c to E2e); until then only the
 // tests do, so the module's items read as unused
 #![allow(dead_code)]
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     time::{Duration, Instant},
 };
 
 use vox_core::{
     Bounds,
-    neighbour::{GHOST_AVATAR, GHOST_ID_BASE, GHOST_ID_LAST, GHOST_POSE_BLOB, Ghosts, MAX_GHOST_GONE, MAX_GHOSTS, MAX_NAME},
+    neighbour::{GHOST_AVATAR, GHOST_ID_BASE, GHOST_ID_LAST, GHOST_POSE_BLOB, GhostPose, Ghosts, Intro, MAX_GHOST_GONE, MAX_GHOSTS, MAX_GHOSTS_MESSAGE, MAX_NAME},
     terrain::{EDGES, TILE, Tile},
     world::{Bucket, CHUNK},
 };
@@ -100,6 +105,12 @@ fn in_sender_bounds(at: [f32; 3], b: Bounds) -> bool {
         && at[1] > (b.lo[1] - 64) as f32
         && at[1] < (b.hi[1] + 128) as f32
 }
+
+/// What a pose costs in a message besides its blob and its intro's name and avatar: the id, the
+/// account, the position and the lengths, rounded up. Counted against [`MAX_GHOSTS_MESSAGE`], which
+/// the receiver checks on the encoded message, so a message with many first-time intros is cut
+/// short and the rest wait for the next.
+const POSE_BYTES: usize = 96;
 
 /// What the world must do after a message. The world sends the messages: `Appeared` and `Moved`
 /// to the players who should see the ghost, `Gone` as `Left` to those in `told`.
@@ -316,12 +327,135 @@ impl Book {
     }
 }
 
+/// A player near the edge, as the world gives it to the export.
+pub struct Candidate<'a> {
+    /// the player's connection number. `build` does not send it: a ghost is known by `id`.
+    pub conn: u64,
+    /// its id on the wire: the connection number, below `GHOST_ID_BASE`
+    pub id: u32,
+    /// the player's account, if it is signed in; sent with each pose, so the receiver can drop the
+    /// ghost when the account joins it for real
+    pub account: Option<u64>,
+    /// the display name; the intro sends it cut to `MAX_NAME` characters, without control characters
+    pub name: &'a str,
+    /// the avatar's bytes; the intro sends them only up to `GHOST_AVATAR`, otherwise none
+    pub avatar: &'a [u8],
+    /// where it stands, in the sender's blocks
+    pub at: [f32; 3],
+    /// its pose as the clients send it
+    pub blob: &'a [u8],
+    /// counts the player's pose changes: a pose is sent only when this moved
+    pub pose_n: u64,
+}
+
+/// What each neighbour has been sent: for each player it holds, the pose count it holds it at.
+/// Only what was sent is kept, so a neighbour holds at most [`MAX_GHOSTS`] players, as its check
+/// on a message wants.
+#[derive(Default)]
+pub struct Exporter {
+    sent: HashMap<String, HashMap<u32, u64>>,
+}
+
+impl Exporter {
+    /// The message for neighbour `to`, which lies at `d` from this tile (`from` is this tile):
+    /// the players within [`REACH`] of the edge it shares with us, and not past it, that it does
+    /// not hold yet (with an intro) or whose pose changed; and the players it holds that are no
+    /// longer near, as `gone`. The caller never passes a witness. `None` when there is nothing to
+    /// say.
+    pub fn build<'a>(
+        &mut self,
+        to: &str,
+        from: [i32; 2],
+        d: [i32; 2],
+        bounds: Bounds,
+        players: impl Iterator<Item = Candidate<'a>>,
+    ) -> Option<Ghosts> {
+        // by id, so the cut to MAX_GHOSTS is the same every time
+        let near: BTreeMap<u32, Candidate<'a>> = players
+            .filter(|c| c.id < GHOST_ID_BASE && near_edge(c.at, d, bounds))
+            .map(|c| (c.id, c))
+            .collect();
+        let sent = self.sent.entry(to.to_string()).or_default();
+        let mut gone: Vec<u32> = sent.keys().filter(|id| !near.contains_key(id)).copied().collect();
+        gone.sort_unstable();
+        // past the cap the rest stay held, and go in a later message
+        gone.truncate(MAX_GHOST_GONE);
+        for id in &gone {
+            sent.remove(id);
+        }
+
+        let mut out = Vec::new();
+        let mut bytes = 0;
+        for (id, c) in &near {
+            if out.len() >= MAX_GHOSTS {
+                break;
+            }
+            // one oversize pose is skipped, not the rest of the message: the players after it
+            // still go, and a player never sent stays unsent until its blob fits
+            if c.blob.len() > GHOST_POSE_BLOB {
+                continue;
+            }
+            let intro = match sent.get(id) {
+                Some(n) if *n == c.pose_n => continue,
+                Some(_) => None,
+                None => {
+                    if sent.len() >= MAX_GHOSTS {
+                        continue;
+                    }
+                    // the receiver refuses control characters in a name, and an avatar over its
+                    // cap; neither is sent
+                    Some(Intro {
+                        name: c.name.chars().filter(|ch| !ch.is_control()).take(MAX_NAME).collect(),
+                        avatar: if c.avatar.len() > GHOST_AVATAR { Vec::new() } else { c.avatar.to_vec() },
+                    })
+                }
+            };
+            let size = POSE_BYTES + c.blob.len() + intro.as_ref().map_or(0, |i| i.name.len() + i.avatar.len());
+            if bytes + size > MAX_GHOSTS_MESSAGE {
+                break;
+            }
+            bytes += size;
+            sent.insert(*id, c.pose_n);
+            out.push(GhostPose { id: *id, account: c.account, at: c.at, blob: c.blob.to_vec(), intro });
+        }
+        if out.is_empty() && gone.is_empty() {
+            return None;
+        }
+        Some(Ghosts { from, players: out, gone })
+    }
+
+    /// Forgets what neighbour `to` holds: its link dropped, so every player is new to it again.
+    pub fn forget_link(&mut self, to: &str) {
+        self.sent.remove(to);
+    }
+}
+
+/// Within [`REACH`] of the edge the neighbour at `d` shares with us, and not past it. `d` is the
+/// direction from us to the neighbour, so the edge is our high side for `[1, 0]` and `[0, 1]`, and
+/// our low side otherwise.
+fn near_edge(at: [f32; 3], d: [i32; 2], b: Bounds) -> bool {
+    let (axis, edge, toward) = match d {
+        [1, 0] => (0, b.hi[0], 1.0),
+        [-1, 0] => (0, b.lo[0], -1.0),
+        [0, 1] => (2, b.hi[2], 1.0),
+        [0, -1] => (2, b.lo[2], -1.0),
+        // the callers pass one of EDGES' directions; anything else has no edge, so no player is near it
+        _ => {
+            debug_assert!(EDGES.iter().any(|(_, e)| *e == d), "not an edge direction: {d:?}");
+            return false;
+        }
+    };
+    // how far inside our tile the player is from the edge: 0 at the edge, negative past it
+    let dist = (edge as f32 - at[axis]) * toward;
+    (0.0..=REACH).contains(&dist)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
     use vox_core::{
-        neighbour::{GhostPose, Intro},
+        neighbour::{Hail, encode},
         planet::{Params, Planet},
         terrain::tile_id,
     };
@@ -468,5 +602,136 @@ mod tests {
         assert_eq!(gone_of(&book.drop_link(&east)).len(), 1);
         assert!(book.used.is_empty(), "every local id is freed");
         assert!(book.ghosts.is_empty());
+    }
+
+    #[test]
+    fn the_export_sends_who_is_near_and_who_left() {
+        const SAM: &[u8] = &[4];
+        const POSE: &[u8] = &[1, 2, 3];
+        let b = Bounds::default(); // the east edge is at x = 512 blocks
+        let d = [1, 0];
+        let (me, to) = ([1, 1], id_of([2, 1]));
+        let cand = |id: u32, x: f32, pose_n: u64, blob: &'static [u8]| Candidate {
+            conn: u64::from(id),
+            id,
+            account: Some(u64::from(id) + 100),
+            name: "Sam",
+            avatar: SAM,
+            at: [x, 0.0, 0.0],
+            blob,
+            pose_n,
+        };
+        let mut ex = Exporter::default();
+        // in reach (x = 500 is 12 blocks, 3 m, inside the edge at 512), out of it (x = -100 is 612
+        // blocks from it), and past the edge (x = 520)
+        let g = ex.build(&to, me, d, b, vec![cand(1, 500.0, 1, POSE), cand(2, -100.0, 1, POSE), cand(3, 520.0, 1, POSE)].into_iter()).unwrap();
+        assert_eq!(g.from, me);
+        assert_eq!(g.players.len(), 1, "{g:?}");
+        assert_eq!(g.players[0].id, 1);
+        assert_eq!(g.players[0].account, Some(101));
+        assert_eq!(g.players[0].intro, Some(Intro { name: "Sam".into(), avatar: vec![4] }));
+        assert!(g.gone.is_empty());
+        // the same pose again: nothing
+        assert!(ex.build(&to, me, d, b, vec![cand(1, 500.0, 1, POSE)].into_iter()).is_none());
+        // a new pose: the pose only, no intro
+        let g = ex.build(&to, me, d, b, vec![cand(1, 500.0, 2, &[9])].into_iter()).unwrap();
+        assert_eq!((g.players.len(), g.players[0].intro.is_none(), g.players[0].blob.as_slice()), (1, true, &[9][..]));
+        assert!(g.gone.is_empty());
+        // it walks out of reach: gone, and nothing else
+        let g = ex.build(&to, me, d, b, vec![cand(1, -100.0, 2, POSE)].into_iter()).unwrap();
+        assert_eq!((g.players.len(), g.gone.as_slice()), (0, &[1][..]));
+        // back in reach, it is new again, with its intro
+        let g = ex.build(&to, me, d, b, vec![cand(1, 500.0, 3, POSE)].into_iter()).unwrap();
+        assert!(g.players[0].intro.is_some());
+        // it leaves the world: gone; then nothing to say
+        let g = ex.build(&to, me, d, b, std::iter::empty()).unwrap();
+        assert_eq!(g.gone, vec![1]);
+        assert!(ex.build(&to, me, d, b, std::iter::empty()).is_none());
+        // a link that drops is forgotten: the same player comes with its intro again
+        assert!(ex.build(&to, me, d, b, vec![cand(1, 500.0, 3, POSE)].into_iter()).unwrap().players[0].intro.is_some());
+        ex.forget_link(&to);
+        assert!(ex.build(&to, me, d, b, vec![cand(1, 500.0, 3, POSE)].into_iter()).unwrap().players[0].intro.is_some());
+
+        // at most MAX_GHOSTS players a message; the rest wait for a free place
+        let mut ex = Exporter::default();
+        let many: Vec<Candidate> = (1..=MAX_GHOSTS as u32 + 6).map(|id| cand(id, 500.0, 1, POSE)).collect();
+        let g = ex.build(&to, me, d, b, many.into_iter()).unwrap();
+        assert_eq!(g.players.len(), MAX_GHOSTS);
+        let again: Vec<Candidate> = (1..=MAX_GHOSTS as u32 + 6).map(|id| cand(id, 500.0, 1, POSE)).collect();
+        assert!(ex.build(&to, me, d, b, again.into_iter()).is_none());
+
+        // a message full of first-time intros stays under the cap the receiver checks on the
+        // encoded message, so the rest wait
+        const BIG: &[u8] = &[0; GHOST_AVATAR];
+        const BLOB: &[u8] = &[0; GHOST_POSE_BLOB];
+        let mut ex = Exporter::default();
+        let fat: Vec<Candidate> = (1..=MAX_GHOSTS as u32)
+            .map(|id| Candidate { avatar: BIG, blob: BLOB, ..cand(id, 500.0, 1, POSE) })
+            .collect();
+        let g = ex.build(&to, me, d, b, fat.into_iter()).unwrap();
+        assert!(!g.players.is_empty() && g.players.len() < MAX_GHOSTS, "{}", g.players.len());
+        assert!(encode(&Hail::Ghosts(g)).len() <= MAX_GHOSTS_MESSAGE);
+    }
+
+    #[test]
+    fn the_export_skips_what_it_cannot_send_and_sends_the_rest() {
+        const POSE: &[u8] = &[1, 2, 3];
+        const SAM: &[u8] = &[4];
+        const OVER: &[u8] = &[0; GHOST_POSE_BLOB + 1];
+        const FAT: &[u8] = &[0; GHOST_AVATAR + 1];
+        let b = Bounds::default();
+        let d = [1, 0];
+        let (me, to) = ([1, 1], id_of([2, 1]));
+        let cand = |id: u32, x: f32, blob: &'static [u8]| Candidate {
+            conn: u64::from(id),
+            id,
+            account: None,
+            name: "Sam",
+            avatar: SAM,
+            at: [x, 0.0, 0.0],
+            blob,
+            pose_n: 1,
+        };
+
+        // an oversize pose at a low id does not end the message: the player after it is sent
+        let mut ex = Exporter::default();
+        let g = ex.build(&to, me, d, b, vec![cand(1, 500.0, OVER), cand(2, 500.0, POSE)].into_iter()).unwrap();
+        assert_eq!(g.players.iter().map(|p| p.id).collect::<Vec<_>>(), vec![2]);
+        assert!(g.gone.is_empty());
+
+        // a name is cut to MAX_NAME characters, and its control characters are dropped
+        let mut ex = Exporter::default();
+        let long = format!("S\u{7}a{}", "x".repeat(40));
+        let named = Candidate { name: &long, ..cand(1, 500.0, POSE) };
+        let g = ex.build(&to, me, d, b, vec![named].into_iter()).unwrap();
+        let intro = g.players[0].intro.clone().unwrap();
+        assert_eq!(intro.name, format!("Sa{}", "x".repeat(MAX_NAME - 2)));
+        assert_eq!(intro.name.chars().count(), MAX_NAME);
+
+        // an avatar over GHOST_AVATAR is sent empty, and the pose still goes
+        let mut ex = Exporter::default();
+        let fat = Candidate { avatar: FAT, ..cand(1, 500.0, POSE) };
+        let g = ex.build(&to, me, d, b, vec![fat].into_iter()).unwrap();
+        assert_eq!(g.players.len(), 1);
+        assert_eq!(g.players[0].intro.as_ref().map(|i| i.avatar.len()), Some(0));
+
+        // a player whose id is in the witness range is never a ghost to send
+        let mut ex = Exporter::default();
+        assert!(ex.build(&to, me, d, b, vec![cand(GHOST_ID_BASE, 500.0, POSE)].into_iter()).is_none());
+        assert!(ex.sent[&to].is_empty());
+
+        // waves of players that come and go: the held set never passes MAX_GHOSTS, so `gone`
+        // stays within MAX_GHOST_GONE, and the second wave's `gone` is the whole first wave
+        let mut ex = Exporter::default();
+        for wave in 0..4u32 {
+            let crowd: Vec<Candidate> = (1..=200u32).map(|i| cand(wave * 1000 + i, 500.0, POSE)).collect();
+            if let Some(g) = ex.build(&to, me, d, b, crowd.into_iter()) {
+                assert!(g.players.len() <= MAX_GHOSTS && g.gone.len() <= MAX_GHOST_GONE);
+                if wave == 1 {
+                    assert_eq!(g.gone.len(), MAX_GHOSTS);
+                }
+            }
+            assert!(ex.sent[&to].len() <= MAX_GHOSTS);
+        }
     }
 }
