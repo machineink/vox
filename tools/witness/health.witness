@@ -1,0 +1,26 @@
+# Health: the Dark Sea is a damage world ("damage": true in data/levels/sea.json). A witness takes no
+# damage (docs/design/witness.md, section 3), so a drop from 10 m above the Landing does not send it to
+# Limbo. Start in orbit, walk through the sea's doorway, then drop.
+until ready 60
+expect not travelling
+expect status In
+expect world orbit
+# the doorway to the sea is at (-23, 0, 0) in orbit (data/worlds/orbit/world.ron: the portal "sea"),
+# facing west (yaw 90). Standing exactly in its plane, `through` does not send the trip; walking in does.
+goto -19 0 0
+look 90 0
+wait 6
+walk forward 3
+until not travelling 60
+until ready 60
+expect status In
+expect world sea
+# 40 blocks (10 m) above the Landing. The Landing is the basalt box from (-32, -2, -32) to (33, -1, 33)
+# in data/levels/sea.json, so its top is y -1. x 10 is clear of the Sky Door's frame (x 16 to 17,
+# y 28 to 31) that sits over the arrival at (17, 0, 0) (data/worlds/sea/world.ron).
+goto 10 39 0
+wait 6
+expect not travelling
+expect world sea
+expect status In
+shot after-the-drop

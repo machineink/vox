@@ -16,7 +16,8 @@
 //! world closed (docs/design/content-packs.md, d).
 //!
 //! `--fire off|on` and `--fire-cap <1 to 4096>` (fire, docs/design/block-state.md §3), `--snow off|on`
-//! (snow, §2), `--wet off|on` (wetness, §4), `--circuits off|on` and `--circuit-cap <1 to 16384>` (circuits,
+//! (snow, §2), `--wet off|on` (wetness, §4), `--decay off|on` (char decay, docs/design/char-decay-and-far-state.md),
+//! `--circuits off|on` and `--circuit-cap <1 to 16384>` (circuits,
 //! block-catalogue.md §8), `--reactions off|on` and `--reaction-cap <1 to 65536>` (reactions, §9) are here too,
 //! so `vox-host` takes them for every world it runs.
 //! `--limbo <url>` (where a respawn or a fall out of the world goes, ADR 0008) is shared the same way.
@@ -162,6 +163,11 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
         None | Some("on") => cfg.wet = true,
         Some("off") => cfg.wet = false,
         Some(other) => return Err(format!("--wet takes off or on, not {other}")),
+    }
+    match arg("--decay").as_deref() {
+        None | Some("on") => cfg.decay = true,
+        Some("off") => cfg.decay = false,
+        Some(other) => return Err(format!("--decay takes off or on, not {other}")),
     }
     match arg("--circuits").as_deref() {
         None | Some("on") => cfg.circuits = true,
@@ -341,7 +347,12 @@ mod tests {
         assert!(!c.wet);
         apply(&mut c, &args("x --wet on")).unwrap();
         assert!(c.wet);
-        for bad in ["x --fire maybe", "x --fire-cap 0", "x --fire-cap 4097", "x --fire-cap many", "x --snow maybe", "x --wet maybe"] {
+        assert!(c.decay);
+        apply(&mut c, &args("x --decay off")).unwrap();
+        assert!(!c.decay);
+        apply(&mut c, &args("x --decay on")).unwrap();
+        assert!(c.decay);
+        for bad in ["x --fire maybe", "x --fire-cap 0", "x --fire-cap 4097", "x --fire-cap many", "x --snow maybe", "x --wet maybe", "x --decay maybe"] {
             let mut c = Config::new("a.db", vec![]);
             assert!(apply(&mut c, &args(bad)).is_err(), "{bad} was taken");
         }

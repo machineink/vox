@@ -312,7 +312,7 @@ pub struct Sky { climate: Climate, cloud, rain, snow: bool, storm, blizzard, lig
 - **Blizzards** lower visibility through the existing fog (`weather::visibility`).
 - **Wind:** gusts (a storm raises them), flames and water already follow the local wind, which is
   pulled towards the planet's wind.
-- No damage to players until health exists.
+- Players take damage only in worlds whose settings say `"damage": true` (docs/design/health.md).
 
 ### The clock
 

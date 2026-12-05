@@ -12,6 +12,14 @@ impl WorldClient {
     pub(crate) fn linked(&self) -> bool {
         self.ready && self.link.is_some()
     }
+
+    /// The server's hearts (`ToClient::Health`): kept as `health`, with hp capped at max. A max of
+    /// 0 or over [`vox_core::health::MAX_HP`] is network input we do not trust, so it is dropped.
+    pub(crate) fn health_said(&mut self, hp: u8, max: u8) {
+        if (1..=vox_core::health::MAX_HP).contains(&max) {
+            self.health = Some((hp.min(max), max));
+        }
+    }
 }
 
 impl WorldClient {
@@ -903,8 +911,8 @@ pub fn receive(
                             break;
                         }
                     }
-                    // the player's hearts (protocol 18): the client keeps them from H12 on
-                    ToClient::Health { .. } => {}
+                    // the player's hearts (protocol 18): the HUD shows them (H13)
+                    ToClient::Health { hp, max } => w.health_said(hp, max),
                     // a copy's answer (protocol 18, docs/design/copy-paste.md): the box is the editor's
                     // clipboard, and the page hears its size under the copy's ref (edit mode only)
                     ToClient::CopyDone { id, size, solid } => {
@@ -1283,6 +1291,41 @@ mod pack_tests {
         r.run();
         assert!(r.w.status.contains("not the ones this world was built with"), "{}", r.w.status);
         let _ = std::fs::remove_dir_all(&r.store.0);
+    }
+}
+
+/// The hearts (`ToClient::Health`): what the arm leaves in `health`, and what a welcome clears.
+#[cfg(test)]
+mod health_tests {
+    use super::super::WorldClient;
+
+    #[test]
+    fn a_health_message_sets_the_hearts() {
+        let mut w = WorldClient::new(None, "me".into());
+        assert_eq!(w.health, None);
+        w.health_said(14, 20);
+        assert_eq!(w.health, Some((14, 20)));
+        w.health_said(0, 20);
+        assert_eq!(w.health, Some((0, 20)), "zero is a dead player, not no word");
+    }
+
+    #[test]
+    fn a_hp_over_its_max_is_capped_to_it() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.health_said(25, 20);
+        assert_eq!(w.health, Some((20, 20)));
+    }
+
+    #[test]
+    fn a_bad_max_is_ignored() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.health_said(7, 20);
+        w.health_said(3, 0);
+        assert_eq!(w.health, Some((7, 20)), "a max of 0 keeps the last hearts");
+        w.health_said(3, 21);
+        assert_eq!(w.health, Some((7, 20)), "a max over MAX_HP keeps the last hearts");
+        w.health_said(3, 255);
+        assert_eq!(w.health, Some((7, 20)));
     }
 }
 

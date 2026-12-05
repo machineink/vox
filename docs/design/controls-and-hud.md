@@ -22,8 +22,9 @@ the brand's equivalent) chooses, B goes back.
   flying, the triggers break and place, the left stick click runs.
 - The camera is Diablo-style (click to walk) or behind the shoulder (`V`); there is no
   first-person view and no pointer lock in the browser.
-- Building is unlimited: there is no block inventory, no health and no damage. The
-  directory's inventory (coins, deeds, wardrobe) is a separate thing on the web pages.
+- Building is unlimited: there is no block inventory. Health and damage are off unless a
+  world's settings say `"damage": true` (see [health.md](health.md)). The directory's
+  inventory (coins, deeds, wardrobe) is a separate thing on the web pages.
 - There are no in-game menus; settings come from the command line or the control page.
 
 ## Goals
@@ -261,9 +262,12 @@ predict. Glyph sheets live in `assets/ui/glyphs/<brand>.png`.
 3. Menus with directional navigation: pause, controls (rebinding), settings.
 4. The inventory screen as a creative block palette (the default mode); then server-side
    survival inventories for worlds that opt in.
-5. Health and damage for survival worlds, after server-side movement checks.
+5. Health and damage for survival worlds, after server-side movement checks. **Built for 0.4.3**
+   as the world setting `"damage": true`; the survival mode is not built (see [health.md](health.md)).
 
 ## Open questions
 
-- Which damage sources come first, and is there a penalty for dying beyond respawning?
+- Which damage sources come first, and is there a penalty for dying beyond respawning? Answered
+  in [health.md](health.md) (section c and decision 7): fire and heat, falls, scripts and drowning;
+  no penalty for dying beyond the trip to Limbo.
 - Does the account inventory (coins, wardrobe) need actions in game, or only viewing?

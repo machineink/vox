@@ -86,6 +86,14 @@ you may build on, and the fire spreads through the wood, faster in warm, dry, wi
 Leaves burn away. Logs and planks char and stay where they are, and a whole tree burns down to
 a charred trunk. Rain puts a fire out where the rain can reach it.
 
+Burnt plants grow back in time. Fire that burns a plant on grass also scorches the grass to dirt, and the
+grass greens again from its edge in, so the plant returns with it. On grass in a meadow or savanna the burnt
+plant disappears with its ground and returns with the grass. On grass in a forest, swamp or jungle its
+charred stub stays until then. A plant on sand or bare dirt, or one that rain put out, is not scorched: its
+stub fades by itself over about an hour (about 34 minutes after rain). A world that is asleep does not count
+that time. Logs and planks that burn keep their char: a burnt house stays charred until someone clears it.
+In a plot that someone has claimed, the grass is not scorched, but a plant there is still charred.
+
 Fire does not spread into a plot that the person who lit it may not build on. Claim a plot to
 keep your builds safe; a build outside a plot can burn.
 
@@ -94,6 +102,27 @@ the roots of trees, and a strong gust blows it off. When the air is between -6 a
 hang under the edge of a snowy roof.
 
 In rain, ground the sky can see gets wet and dries again in dry air, and wet ground resists fire.
+
+## Health
+
+The Dark Sea has health. The other worlds do not: nothing hurts you there, and no hearts show.
+
+You have ten hearts, in half-heart steps. They are green. These take them away:
+
+- Fire and magma. Standing in fire or magma, or next to a burning block, costs a half-heart each
+  second. Water puts a fire out, so a burning cell under water does not hurt.
+- Falls. A fall of up to 4 m does no harm. Past 4 m, each whole metre costs a half-heart. A fall
+  of 24 m kills you at full health. Landing in water costs nothing.
+- Scripts. A script in the world can hurt you by up to 20 half-hearts at a time.
+- Drowning. Under water you have 15 seconds of breath. When it runs out, you lose a half-heart
+  each second. Coming up refills your breath in 2 seconds.
+
+You heal slowly. After 10 seconds without damage, you gain a half-heart every 4 seconds.
+
+At zero hearts you go to Limbo. You wait there, then you come back at full health. Going through
+a doorway also gives you full health. There is no other penalty.
+
+You cannot fly in a world with health. Nobody hurts anyone else.
 
 ## Plots, authority and raids
 

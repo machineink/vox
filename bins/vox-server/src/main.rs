@@ -4,7 +4,7 @@
 //! [--directory-key <hex or file> [--guests]] [--directory-url http://127.0.0.1:7700]
 //! [--support-bundle <out.zip>: a bundle of the crash records beside the database and this command line, secrets removed; the world stays closed]
 //! [--snapshots <dir> | --no-snapshots] [--snapshot-every <seconds>] [--oxen [<binary>]]
-//! [--packs <folder of unpacked content packs>] [--fire off|on] [--fire-cap <1 to 4096: burning cells spreading per tick, default 256>] [--snow off|on] [--wet off|on]`.
+//! [--packs <folder of unpacked content packs>] [--fire off|on] [--fire-cap <1 to 4096: burning cells spreading per tick, default 256>] [--snow off|on] [--wet off|on] [--decay off|on]`.
 //!
 //! Snapshots (vox-format) go to `<db>.snapshots/` by default: the zones that changed (and their regions), every
 //! five minutes and on closing, kept a week. With `--oxen` (or `VOX_OXEN=<binary>`; the
@@ -30,6 +30,7 @@
 //!
 //! Snow (docs/design/block-state.md §2) falls on exposed tops in cold snowfall and melts or blows off;
 //! `--snow off` turns it off. Wetness (§4) wets exposed tops in rain; `--wet off` turns it off.
+//! Char decay (docs/design/char-decay-and-far-state.md) lets a burnt plant grow back over time; `--decay off` keeps it charred.
 //!
 //! A new database is filled from the seed: a world folder (`--seed <folder>`, read with
 //! `vox_format::level::Level::read_dir`) or a JSON level file. The default is `data/worlds/limbo/`

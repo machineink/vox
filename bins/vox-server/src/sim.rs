@@ -154,6 +154,10 @@ pub struct Rules {
     floor: Vec<u8>,
     /// the hearth: its id, 0 when the palette has none. It never burns or spreads.
     pub fire_block: u16,
+    /// grass and dirt: their ids, 0 when the palette has none. A plant that burns out on grass
+    /// scorches it to dirt (see [`Fire::step`]).
+    pub grass_block: u16,
+    pub dirt_block: u16,
     /// index = block id: how much snow the block's top holds, in 1/16 of a block (0: none)
     snow: Vec<u8>,
     /// index = block id: how wet the block's top gets, in 1/16 of a block (`soak` times 16; 0: none)
@@ -198,6 +202,8 @@ impl Rules {
         let mut skip_root = vec![false; palette.len() + 1];
         let mut floor = vec![0u8; palette.len() + 1];
         let mut fire_block = 0;
+        let mut grass_block = 0;
+        let mut dirt_block = 0;
         let mut snow = vec![0u8; palette.len() + 1];
         let mut soak = vec![0u8; palette.len() + 1];
         let mut tags: Vec<Vec<String>> = vec![Vec::new(); palette.len() + 1];
@@ -249,8 +255,14 @@ impl Rules {
                 fire_block = id as u16;
                 burn[id] = None;
             }
+            if name == "grass" {
+                grass_block = id as u16;
+            }
+            if name == "dirt" {
+                dirt_block = id as u16;
+            }
         }
-        Rules { burn, water, skip_root, floor, fire_block, snow, soak, tags, wet_no_catch: WET_NO_CATCH, wet_out: WET_OUT }
+        Rules { burn, water, skip_root, floor, fire_block, grass_block, dirt_block, snow, soak, tags, wet_no_catch: WET_NO_CATCH, wet_out: WET_OUT }
     }
 
     /// Fire's `Wet` at which a cell cannot catch fire (`WET_NO_CATCH` unless the table says otherwise).
@@ -378,7 +390,7 @@ pub enum Change {
     /// remove the `Burning` state only
     Clear { cell: Cell },
     /// the char at a grown plant's anchor (the ground block under its root): 255 when it burns out,
-    /// 128 when rain puts it out
+    /// 128 when rain puts it out. A scorched anchor (grass turned to dirt) gets 255 too.
     PlantChar { cell: Cell, value: u8 },
 }
 
@@ -539,7 +551,8 @@ impl Fire {
     /// `plants_near(cell)` gives the plants with a block cell within one of `cell` (with their
     /// burn; `None` for one that does not burn). `plant_cells(anchor)` gives a burning plant's burn
     /// and its block cells in cell order, or `None` when there is no such plant now. A plant ends as
-    /// `PlantChar` 255 on its anchor, and rain puts it out as 128.
+    /// `PlantChar` 255 on its anchor, and rain puts it out as 128. A plant that burns out on grass
+    /// that may burn turns the grass to dirt, charred, as well (see [`scorches`]).
     ///
     /// `env` gives the weather of a chunk (asked once per chunk per call). `exposed` says whether
     /// rain can reach a cell (see [`exposed_in`]); it is asked only when it rains, and only for the
@@ -622,6 +635,12 @@ impl Fire {
             }
             ended_plants.push(anchor);
             out.push(Change::Clear { cell: anchor });
+            // the block change comes before the states: a block change clears the cell's states
+            let account = self.plants.get(&anchor).copied().flatten();
+            if scorches(world, rules, may_burn, anchor, account) {
+                out.push(Change::Block { cell: anchor, block: rules.dirt_block });
+                out.push(Change::Char { cell: anchor, value: 255 });
+            }
             out.push(Change::PlantChar { cell: anchor, value: 255 });
         }
 
@@ -819,6 +838,12 @@ struct Dice<'a> {
     seed: u32,
     tick: u64,
     may_burn: &'a dyn Fn(Cell, Option<u64>) -> bool,
+}
+
+/// Does a plant that burns out on `anchor` scorch its ground? Only grass that the plot rule lets
+/// burn does: a claimed plot keeps its grass, as its plants and blocks are kept.
+fn scorches(world: &World, rules: &Rules, may_burn: &dyn Fn(Cell, Option<u64>) -> bool, anchor: Cell, account: Option<u64>) -> bool {
+    rules.grass_block != 0 && rules.dirt_block != 0 && world.get(anchor) == rules.grass_block && may_burn(anchor, account)
 }
 
 /// The fires one tick starts, by cell: the igniter's account and the stored end value. Blocks and
@@ -1945,6 +1970,107 @@ mod tests {
             assert!(!changes.iter().any(|c| matches!(c, Change::Burning { cell, .. } if *cell == anchor)), "tick {tick}: lit");
         }
         assert_eq!(world.state(anchor, Kind::PlantChar), 255);
+    }
+
+    /// A plant of oaks lit on `anchor`, which holds `block`, run until it burns out (or 200 ticks).
+    /// Returns the world and whether it burnt out; `may` is the plot check for the whole run.
+    fn burn_out_on(block: &str, may: &dyn Fn(Cell, Option<u64>) -> bool) -> (World, bool, Vec<Change>) {
+        let rules = rules();
+        let mut world = new_world();
+        let anchor = [2, 9, 0];
+        world.set(anchor, id(block));
+        let fake = Fake { plants: vec![(anchor, Some(oak()), column_above(anchor, 3))] };
+        let mut fire = Fire::new();
+        let lit = fire.ignite_plant(anchor, None, &world, &rules, oak(), 0, SEED).unwrap();
+        apply(&mut world, &[lit]);
+        let mut all = Vec::new();
+        for tick in 1..=200 {
+            let changes = tick_plants(&mut world, &mut fire, &rules, tick, Env::dry(), &|_: Cell| true, may, &fake);
+            let out = changes.contains(&Change::PlantChar { cell: anchor, value: 255 });
+            all.extend(changes);
+            if out {
+                return (world, true, all);
+            }
+        }
+        (world, false, all)
+    }
+
+    #[test]
+    fn scorch_a_plant_on_grass_that_burns_out_leaves_scorched_dirt() {
+        let rules = rules();
+        assert_eq!(rules.grass_block, id("grass"));
+        assert_eq!(rules.dirt_block, id("dirt"));
+        let anchor = [2, 9, 0];
+        let (world, out, changes) = burn_out_on("grass", &allow);
+        assert!(out, "not burnt out in 200 ticks");
+        assert_eq!(world.get(anchor), id("dirt"));
+        assert_eq!(world.state(anchor, Kind::Char), 255);
+        assert_eq!(world.state(anchor, Kind::PlantChar), 255);
+        assert_eq!(world.state(anchor, Kind::Burning), 0);
+        assert!(changes.contains(&Change::Block { cell: anchor, block: id("dirt") }), "{changes:?}");
+    }
+
+    #[test]
+    fn scorch_rain_puts_out_a_plant_on_grass_and_keeps_the_grass() {
+        let rules = rules();
+        let rain = Env { rain_tenths: 50, ..Env::dry() };
+        let anchor = [2, 9, 0];
+        let mut world = new_world();
+        world.set(anchor, id("grass"));
+        let fake = Fake { plants: vec![(anchor, Some(oak()), column_above(anchor, 3))] };
+        let mut fire = Fire::new();
+        let lit = fire.ignite_plant(anchor, None, &world, &rules, oak(), 0, SEED).unwrap();
+        apply(&mut world, &[lit]);
+        let mut out = false;
+        for tick in 1..=60 {
+            let changes = tick_plants(&mut world, &mut fire, &rules, tick, rain, &|_: Cell| true, &allow, &fake);
+            if changes.contains(&Change::PlantChar { cell: anchor, value: 128 }) {
+                out = true;
+                break;
+            }
+        }
+        assert!(out, "rain did not put the plant out");
+        assert_eq!(world.state(anchor, Kind::PlantChar), 128);
+        assert_eq!(world.get(anchor), id("grass"));
+        assert_eq!(world.state(anchor, Kind::Char), 0);
+    }
+
+    #[test]
+    fn scorch_a_plot_keeps_its_grass_and_the_plant_still_goes_out() {
+        // the plot holds the anchor: the plant is lit (by `allow`, before the plot), then burns out
+        let rules = rules();
+        let anchor = [2, 9, 0];
+        let mut world = new_world();
+        world.set(anchor, id("grass"));
+        let fake = Fake { plants: vec![(anchor, Some(oak()), column_above(anchor, 3))] };
+        let mut fire = Fire::new();
+        let lit = fire.ignite_plant(anchor, None, &world, &rules, oak(), 0, SEED).unwrap();
+        apply(&mut world, &[lit]);
+        let keep_out = |c: Cell, _: Option<u64>| c != anchor;
+        let mut out = false;
+        for tick in 1..=200 {
+            let changes = tick_plants(&mut world, &mut fire, &rules, tick, Env::dry(), &|_: Cell| true, &keep_out, &fake);
+            if changes.contains(&Change::PlantChar { cell: anchor, value: 255 }) {
+                out = true;
+                break;
+            }
+        }
+        assert!(out, "not burnt out in 200 ticks");
+        assert_eq!(world.get(anchor), id("grass"));
+        assert_eq!(world.state(anchor, Kind::Char), 0);
+        assert_eq!(world.state(anchor, Kind::PlantChar), 255);
+    }
+
+    #[test]
+    fn scorch_a_plant_on_sand_or_stone_is_not_scorched() {
+        let anchor = [2, 9, 0];
+        for block in ["sand", "stone"] {
+            let (world, out, changes) = burn_out_on(block, &allow);
+            assert!(out, "{block}: not burnt out in 200 ticks");
+            assert_eq!(world.get(anchor), id(block), "{block} changed");
+            assert_eq!(world.state(anchor, Kind::Char), 0, "{block} charred");
+            assert!(!changes.iter().any(|c| matches!(c, Change::Block { .. })), "{block}: {changes:?}");
+        }
     }
 
     #[test]

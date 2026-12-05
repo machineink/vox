@@ -220,6 +220,8 @@ def main():
                  "Lighthouse; stacks of basalt standing out of the sea, an arch, and a wreck in the shallows "
                  "to the east. Made by tools/assets/build_sea.py.",
         "world": {
+            # the try-out world for health (docs/design/health.md): players take damage here
+            "damage": True,
             "biome": "sea",
             "sky": "sea",
             "time": 0.0,

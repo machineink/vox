@@ -40,12 +40,16 @@
       "near": { "where": "self", "state": "wet", "min": 4 },
       "then": [ { "clear": "burning" } ] },
     { "id": "dirt_turns_to_mud", "salt": 109, "chance": 16,
-      "when": { "block": "dirt" },
+      "when": { "block": "dirt", "state": "char", "min": 0, "max": 0 },
       "near": { "where": "self", "state": "wet", "min": 10 },
       "then": [ { "set_block": "sodden_dirt" } ] },
     { "id": "mud_dries_to_dirt", "salt": 110, "chance": 16,
       "when": { "block": "sodden_dirt" },
       "near": { "where": "self", "state": "wet", "min": 0, "max": 0 },
-      "then": [ { "set_block": "dirt" } ] }
+      "then": [ { "set_block": "dirt" } ] },
+    { "id": "scorched_dirt_greens", "salt": 111, "chance": 1,
+      "when": { "block": "dirt", "state": "char", "min": 1 },
+      "near": { "where": "ten", "block": "grass", "count": 1 },
+      "then": [ { "set_block": "grass" } ] }
   ]
 }

@@ -50,6 +50,9 @@ mod sim;
 // snow on the tops of blocks and plants (docs/design/block-state.md §2), read by the world's sim tick
 mod snow;
 mod wet;
+// char decay: how a burnt plant's state counts down and the ground grows back (decay.rs), run by
+// the world's sim tick (`world::decay_one`)
+mod decay;
 mod works;
 mod snapshot;
 mod world;
@@ -247,6 +250,10 @@ pub struct Config {
     /// wetness (docs/design/block-state.md §4): rain wets exposed tops, dry air dries them, and wet
     /// ground does not catch fire. Off: no wetness is made or dried. A world with no weather has none.
     pub wet: bool,
+    /// char decay (docs/design/char-decay-and-far-state.md, decision 1): a burnt plant's char counts
+    /// down and its ground grows back, on every tick, with or without weather. Off: a burnt plant
+    /// stays charred.
+    pub decay: bool,
     /// circuits (docs/design/block-catalogue.md §8): charge runs from the sources through the
     /// conductors and sinks take it, a door panel opening while it is charged. Off: no circuit is
     /// solved. A world with no circuit part in its palette has nothing to solve.
@@ -328,6 +335,7 @@ impl Config {
             fire_cap: 256,
             snow: true,
             wet: true,
+            decay: true,
             circuits: true,
             circuit_cap: 4096,
             circuits_json: None,
@@ -845,6 +853,8 @@ struct Player {
     /// dead from damage and sent on once already: a second hit before they are back does not send
     /// them again (`world.rs` `hurt`)
     dead: bool,
+    /// breath under water (health.md section c, "Drowning"); stepped once a second by `health_step`
+    breath: vox_core::health::Breath,
 }
 
 /// A player held at a waking doorway's sill until the world it leads to is up (ADR 0004
@@ -1101,6 +1111,8 @@ struct WorldState {
     wet_logged_at: u64,
     /// the wetness changes refused in all (a full chunk), for the tests and the log
     wet_refused: usize,
+    /// the char decay sweep (decay.rs): the same chunk rotation as snow's
+    decay: decay::DecaySweep,
     /// the circuit's rules (block-catalogue.md §8), read at open against the palette
     circuit_rules: vox_core::circuit::Rules,
     /// the palette ids the circuit tick scans for; empty: the palette has no circuit part, so no tick runs

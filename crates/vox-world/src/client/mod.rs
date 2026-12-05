@@ -662,6 +662,13 @@ pub struct WorldClient {
     /// it says, and again after a new connection or world: the editor's previews judge with it (see
     /// [`WorldClient::judge_as`]).
     pub rights: Option<Rights>,
+    /// this player's hearts, as the server last said (`ToClient::Health`, protocol 18): half-hearts
+    /// left and the most. None until it says, and again after a new connection or world, and never
+    /// set in a world with damage off (health.md section g)
+    pub health: Option<(u8, u8)>,
+    /// whether this world has damage on (its settings' `"damage": true`, `apply_settings`): flight is
+    /// off here (`controls::fly_allowed`), as the server cannot tell a flight from a fall
+    pub damage: bool,
     /// the world a Prepare named, watched ahead of the crossing (at most one)
     pub(crate) prepared: Option<Prepared>,
     /// set from a Travel to the world's Welcome when the scene on screen is kept through it
@@ -802,6 +809,8 @@ impl Default for WorldClient {
             voice_in: Vec::new(),
             voice_radius: crate::voice::plugin::NEARBY_RADIUS,
             rights: None,
+            health: None,
+            damage: false,
             prepared: None,
             crossing: None,
         }
@@ -955,6 +964,7 @@ impl WorldClient {
     /// live change leaves the camera where you have it, and keeps the hotbar slot in range.
     pub fn apply_settings(&mut self, set: &serde_json::Value, join: bool) {
         self.falling = Falling::from_settings(set);
+        self.damage = vox_core::health::damage_on(set);
         // a live change that keeps the same respawn timing keeps the time you arrived
         let kept = self.limbo.filter(|_| !join);
         self.limbo = LimboWait::from_settings(set, self.now()).map(|fresh| match kept {
@@ -1921,6 +1931,8 @@ impl WorldClient {
         self.door_states.clear();
         // the last world's rights are not this one's; the server says them again after Welcome
         self.rights = None;
+        // and its hearts: the server says them again, if this world has damage
+        self.health = None;
         self.you = Some(you);
         self.world = world;
         // the last world's air stays behind: this one sends its own, or has none (orbit)
@@ -2359,6 +2371,21 @@ mod tests {
         let mut w = WorldClient::new(None, "me".into());
         w.names = vec!["grass".into(), "dirt".into(), "stone".into()];
         w
+    }
+
+    #[test]
+    fn a_welcome_clears_the_hearts_and_damage_comes_from_the_settings() {
+        let pal = palette();
+        let mut w = settings_world();
+        w.health_said(9, 20);
+        assert_eq!(w.health, Some((9, 20)));
+        w.welcome(7, "b".into(), vec!["grass".into(), "dirt".into()], vox_core::BLOCK_M, vox_core::Bounds::default(), [0.5, 8.0, 0.5], &pal, None);
+        assert_eq!(w.health, None, "the last world's hearts are not this one's");
+        assert!(!w.damage, "no setting: damage off, as before");
+        w.apply_settings(&serde_json::json!({"damage": true}), true);
+        assert!(w.damage);
+        w.apply_settings(&serde_json::json!({"damage": "yes"}), false);
+        assert!(!w.damage, "only true turns damage on");
     }
 
     #[test]

@@ -24,6 +24,13 @@ pub const MAX_TILE_NODES: usize = 1 << 20;
 /// The largest |key| on any axis. Past it a tile's lowest block (key × TILE_BLOCKS) would not
 /// fit an i32, so [`Tile::build`] returns an empty tile and [`Tile::decode`] an error.
 pub const MAX_TILE_KEY: i32 = (1 << 21) - 1;
+/// A patch is PATCH_BLOCKS blocks a side: the unit of a tile's [`MoodLayer`] (a charred patch is
+/// drawn as one thing from far away, so it does not need its blocks listed).
+pub const PATCH_BLOCKS: i32 = 8;
+/// Patches a side in a tile (TILE_BLOCKS / PATCH_BLOCKS).
+pub const PATCHES_PER_SIDE: i32 = 128;
+/// The most patches a tile's mood layer may list (every patch of the tile at most once).
+pub const MAX_PATCHES: usize = 16_384;
 
 /// Which tile: cell position div TILE_BLOCKS.
 pub type TileKey = [i32; 3];
@@ -149,6 +156,114 @@ fn is_clear_entry(b: &serde_json::Value) -> bool {
         .any(|flag| b.get(flag).and_then(|f| f.as_bool()).unwrap_or(false))
 }
 
+/// The char levels of a tile's patches, a sparse list beside the tree (char-decay-and-far-state.md,
+/// decision 4). A patch is listed only when its level is 1 to 3; the tree itself does not change, so
+/// a tile with no char encodes exactly as before. Entries are sorted by patch index.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MoodLayer {
+    patches: Vec<(u16, u8)>,
+}
+
+impl MoodLayer {
+    /// No patch is listed.
+    pub fn is_empty(&self) -> bool {
+        self.patches.is_empty()
+    }
+
+    /// How many patches are listed.
+    pub fn len(&self) -> usize {
+        self.patches.len()
+    }
+
+    /// The level of `patch`, 0 when it is not listed.
+    pub fn get(&self, patch: u16) -> u8 {
+        match self.patches.binary_search_by_key(&patch, |&(p, _)| p) {
+            Ok(i) => self.patches[i].1,
+            Err(_) => 0,
+        }
+    }
+
+    /// Sets `patch` to `level` (0 removes it, a level above 3 is 3). Returns true when the layer
+    /// changed. A patch past [`MAX_PATCHES`] is refused (false), as [`Tile::decode`] would refuse it.
+    pub fn set(&mut self, patch: u16, level: u8) -> bool {
+        if usize::from(patch) >= MAX_PATCHES {
+            return false;
+        }
+        let level = level.min(3);
+        match (self.patches.binary_search_by_key(&patch, |&(p, _)| p), level) {
+            (Ok(i), 0) => {
+                self.patches.remove(i);
+                true
+            }
+            (Ok(i), l) if self.patches[i].1 != l => {
+                self.patches[i].1 = l;
+                true
+            }
+            (Ok(_), _) => false,
+            (Err(_), 0) => false,
+            (Err(i), l) => {
+                self.patches.insert(i, (patch, l));
+                true
+            }
+        }
+    }
+
+    /// Each listed `(patch, level)`, in patch order.
+    pub fn iter(&self) -> impl Iterator<Item = (u16, u8)> + '_ {
+        self.patches.iter().copied()
+    }
+
+    /// The patch that holds the block at (`local_x`, `local_z`), offsets within the tile
+    /// (0 to TILE_BLOCKS - 1): `(z / 8) * 128 + x / 8`, the index the wire form lists.
+    pub fn patch_of(local_x: i32, local_z: i32) -> u16 {
+        (local_z.div_euclid(PATCH_BLOCKS) * PATCHES_PER_SIDE + local_x.div_euclid(PATCH_BLOCKS)) as u16
+    }
+
+    /// The level a `Char` state value shows: 0 for none, then thirds of 1 to 255 (1 to 85 is 1,
+    /// 86 to 170 is 2, above is 3). The same thirds as `vox-world`'s `char_mood`, which draws it.
+    pub fn level_of_char(value: u16) -> u8 {
+        match value {
+            0 => 0,
+            1..=85 => 1,
+            86..=170 => 2,
+            _ => 3,
+        }
+    }
+}
+
+/// Reads a mood layer (its count, then each `(step, level)`) as [`MoodLayer::iter`] writes it.
+/// Every byte is untrusted: the count is checked before anything is allocated.
+fn read_mood(bytes: &[u8], pos: &mut usize) -> Result<MoodLayer, String> {
+    let count = read_varint(bytes, pos)? as usize;
+    if count == 0 || count > MAX_PATCHES {
+        return Err(format!("a mood layer of {count} patches is not 1 to {MAX_PATCHES}"));
+    }
+    let mut patches: Vec<(u16, u8)> = Vec::with_capacity(count);
+    let mut prev: Option<u32> = None;
+    for _ in 0..count {
+        let step = read_varint(bytes, pos)?;
+        // Each later step is the gap to the patch before, minus one, so the index only rises.
+        let patch = match prev {
+            None => step,
+            Some(p) => p
+                .checked_add(1)
+                .and_then(|q| q.checked_add(step))
+                .ok_or("mood patch index overflows")?,
+        };
+        if patch >= MAX_PATCHES as u32 {
+            return Err(format!("mood patch {patch} is past {}", MAX_PATCHES - 1));
+        }
+        let level = *bytes.get(*pos).ok_or("tile data ends in its mood layer")?;
+        *pos += 1;
+        if !(1..=3).contains(&level) {
+            return Err(format!("a mood of {level} is not 1 to 3"));
+        }
+        patches.push((patch as u16, level));
+        prev = Some(patch);
+    }
+    Ok(MoodLayer { patches })
+}
+
 /// One node: its representative block, which children exist, and their indices.
 /// `kids[i]` is only read when bit `i` of `mask` is set. At depth 9 the kids are unused and
 /// `mask` is 0xFF for a full cell (all 8 blocks alike) or 0 otherwise.
@@ -170,6 +285,8 @@ pub struct Tile {
     /// The deepest level held: [`MAX_DEPTH`] when built or edited here, the depth written when
     /// decoded.
     depth: u8,
+    /// The char levels of the patches (empty for a tile with no char).
+    mood: MoodLayer,
 }
 
 /// The representative of 8 values (the children's blocks, or a depth-9 cell's blocks).
@@ -238,6 +355,7 @@ impl Tile {
             free: Vec::new(),
             root: None,
             depth: MAX_DEPTH,
+            mood: MoodLayer::default(),
         }
     }
 
@@ -514,6 +632,16 @@ impl Tile {
         self.depth
     }
 
+    /// The tile's mood layer: the char level of each patch that has char.
+    pub fn mood(&self) -> &MoodLayer {
+        &self.mood
+    }
+
+    /// The mood layer, for the server to set the levels it works out.
+    pub fn mood_mut(&mut self) -> &mut MoodLayer {
+        &mut self.mood
+    }
+
     /// The root node's index in the arena, or `None` for an empty tile. For [`crate::tree64`],
     /// which reads the tree without its private fields.
     pub(crate) fn root_id(&self) -> Option<u32> {
@@ -566,7 +694,9 @@ impl Tile {
         palette.dedup();
         let width: u8 = if palette.len() < 256 { 1 } else { 2 };
 
-        let mut out = vec![1, used];
+        // A tile with no char (or no nodes) is version 1, as it was before the mood layer.
+        let mood = !self.mood.is_empty() && self.root.is_some();
+        let mut out = vec![if mood { 2 } else { 1 }, used];
         varint(&mut out, palette.len() as u32);
         for &id in &palette {
             varint(&mut out, u32::from(id));
@@ -591,6 +721,20 @@ impl Tile {
                 }
             }
         }
+        if mood {
+            varint(&mut out, self.mood.patches.len() as u32);
+            let mut prev: Option<u32> = None;
+            for &(patch, level) in &self.mood.patches {
+                // Sorted and distinct, so each step is at least 0.
+                let step = match prev {
+                    None => u32::from(patch),
+                    Some(p) => u32::from(patch) - p - 1,
+                };
+                varint(&mut out, step);
+                out.push(level);
+                prev = Some(u32::from(patch));
+            }
+        }
         out
     }
 
@@ -603,8 +747,9 @@ impl Tile {
             return Err(format!("tile key {key:?} is past {MAX_TILE_KEY} on an axis"));
         }
         let version = *bytes.first().ok_or("tile data is empty")?;
-        if version != 1 {
-            return Err(format!("tile version {version} is not 1"));
+        // Version 2 is version 1 with a mood layer after the last level (char-decay-and-far-state.md).
+        if version != 1 && version != 2 {
+            return Err(format!("tile version {version} is not 1 or 2"));
         }
         let depth = *bytes.get(1).ok_or("tile data ends in its header")?;
         if depth > MAX_DEPTH {
@@ -640,12 +785,17 @@ impl Tile {
         if pos == bytes.len() {
             // Only the empty tile is written with no nodes.
             if depth == 0 && palette.is_empty() {
+                // A layer is only written beside nodes, so a version 2 tile with none is refused.
+                if version == 2 {
+                    return Err("a version 2 tile holds no nodes, so it cannot hold a mood layer".into());
+                }
                 return Ok(Tile {
                     key,
                     nodes: Vec::new(),
                     free: Vec::new(),
                     root: None,
                     depth,
+                    mood: MoodLayer::default(),
                 });
             }
             return Err("tile data ends before its nodes".into());
@@ -716,8 +866,17 @@ impl Tile {
             }
             count = below;
         }
+        let mood = if version == 2 {
+            read_mood(bytes, &mut pos)?
+        } else {
+            MoodLayer::default()
+        };
         if pos != bytes.len() {
-            return Err("tile data has bytes after its last level".into());
+            return Err(if version == 2 {
+                "tile data has bytes after its last mood entry".into()
+            } else {
+                "tile data has bytes after its last level".into()
+            });
         }
         Ok(Tile {
             key,
@@ -725,6 +884,7 @@ impl Tile {
             free: Vec::new(),
             root: Some(0),
             depth,
+            mood,
         })
     }
 
@@ -1401,6 +1561,167 @@ mod tests {
                 );
                 visits(&t, 9);
                 t.lookup([1, 1, 1]);
+            }
+        }
+    }
+
+    /// A hill tile with a mood layer of four patches, the first and last at the ends of the range.
+    fn mooded_hill() -> Tile {
+        let w = hill_world();
+        let mut tile = Tile::build([0, 0, 0], |k| w.chunk(k), 0..=2, &classes());
+        for (patch, level) in [(0, 2), (500, 1), (16_383, 3), (127, 3)] {
+            assert!(tile.mood_mut().set(patch, level), "patch {patch}");
+        }
+        tile
+    }
+
+    #[test]
+    fn mood_tile_without_char_is_version_1() {
+        let w = hill_world();
+        let tile = Tile::build([0, 0, 0], |k| w.chunk(k), 0..=2, &classes());
+        assert!(tile.mood().is_empty());
+        assert_eq!(tile.encode(9)[0], 1);
+        // a layer on a tree with no nodes is not written: there is nothing for it to sit beside
+        let mut empty = Tile::new([0, 0, 0]);
+        assert!(empty.mood_mut().set(3, 2));
+        assert_eq!(empty.encode(9), vec![1, 0, 0, 1]);
+    }
+
+    #[test]
+    fn mood_layer_round_trips_at_every_depth() {
+        let tile = mooded_hill();
+        for depth in 1..=9 {
+            check_round_trip(&tile, depth);
+            let back = Tile::decode([0, 0, 0], &tile.encode(depth), 6).unwrap();
+            assert_eq!(back.mood(), tile.mood(), "layer at depth {depth}");
+            assert_eq!(back.encode(depth)[0], 2, "version 2 at depth {depth}");
+        }
+    }
+
+    #[test]
+    fn mood_layer_set_and_get() {
+        let mut m = MoodLayer::default();
+        assert!(m.is_empty() && m.get(5) == 0);
+        assert!(!m.set(5, 0), "removing nothing changes nothing");
+        assert!(m.set(9, 1) && m.set(2, 7), "a level above 3 is 3");
+        assert_eq!((m.get(2), m.get(9), m.len()), (3, 1, 2));
+        assert!(!m.set(9, 1), "same level, no change");
+        assert!(m.set(9, 2) && m.get(9) == 2);
+        assert_eq!(m.iter().collect::<Vec<_>>(), vec![(2, 3), (9, 2)], "sorted by patch");
+        assert!(m.set(2, 0) && m.get(2) == 0 && m.len() == 1);
+        assert!(!m.set(MAX_PATCHES as u16, 1), "past the last patch");
+        assert!(m.set((MAX_PATCHES - 1) as u16, 1));
+    }
+
+    #[test]
+    fn mood_patch_and_level_helpers() {
+        assert_eq!(MoodLayer::patch_of(0, 0), 0);
+        assert_eq!(MoodLayer::patch_of(7, 7), 0);
+        assert_eq!(MoodLayer::patch_of(8, 0), 1);
+        assert_eq!(MoodLayer::patch_of(0, 8), 128);
+        assert_eq!(MoodLayer::patch_of(1023, 1023), 16_383);
+        assert_eq!(PATCH_BLOCKS * PATCHES_PER_SIDE, TILE_BLOCKS);
+        assert_eq!(MAX_PATCHES, (PATCHES_PER_SIDE * PATCHES_PER_SIDE) as usize);
+        let levels: Vec<u8> = [0, 1, 85, 86, 170, 171, 255, 300].iter().map(|&v| MoodLayer::level_of_char(v)).collect();
+        assert_eq!(levels, vec![0, 1, 1, 2, 2, 3, 3, 3]);
+    }
+
+    /// A version 2 tile: the one-level chain of [`chain`] with `layer` after it.
+    fn v2(layer: &[u8]) -> Vec<u8> {
+        let mut b = chain(&[1, 0]);
+        b[0] = 2;
+        b.extend_from_slice(layer);
+        b
+    }
+
+    /// One layer entry: its step (a varint) and its level.
+    fn entry(step: u32, level: u8) -> Vec<u8> {
+        let mut v = Vec::new();
+        varint(&mut v, step);
+        v.push(level);
+        v
+    }
+
+    #[test]
+    fn mood_layer_decodes_and_refuses_by_hand() {
+        let good = v2(&[1, 0, 2]);
+        let t = Tile::decode([0, 0, 0], &good, 6).expect("a good version 2 tile");
+        assert_eq!(t.mood().iter().collect::<Vec<_>>(), vec![(0, 2)]);
+        assert_eq!(t.encode(1), good, "encodes back to the same bytes");
+        assert!(refused(&[2, 0, 0, 1]).contains("version"), "version 2 with no nodes");
+        assert!(refused(&v2(&[0])).contains("not 1 to"), "a count of 0");
+        let mut big = Vec::new();
+        varint(&mut big, 16_385);
+        assert!(refused(&v2(&big)).contains("not 1 to"), "a count past 16384");
+        big.clear();
+        varint(&mut big, u32::MAX);
+        assert!(refused(&v2(&big)).contains("not 1 to"), "a huge count, refused before any allocation");
+        let mut past = vec![1];
+        past.extend(entry(16_384, 1));
+        assert!(refused(&v2(&past)).contains("past 16383"), "an index past the last patch");
+        assert!(refused(&v2(&[1, 0, 0])).contains("not 1 to 3"), "a level of 0");
+        assert!(refused(&v2(&[1, 0, 4])).contains("not 1 to 3"), "a level of 4");
+        let mut overflow = vec![2];
+        overflow.extend(entry(16_383, 1));
+        overflow.extend(entry(0, 1));
+        assert!(refused(&v2(&overflow)).contains("past 16383"), "the second index runs past");
+        assert!(Tile::decode([0, 0, 0], &v2(&[2, 0, 1]), 6).is_err(), "two entries promised, one given");
+        assert!(Tile::decode([0, 0, 0], &v2(&[]), 6).is_err(), "no layer at all");
+        assert!(refused(&v2(&[1, 0, 2, 0])).contains("after"), "a byte after the last entry");
+    }
+
+    #[test]
+    fn mood_layer_refuses_every_prefix() {
+        let tile = mooded_hill();
+        let bytes = tile.encode(6);
+        assert_eq!(bytes[0], 2);
+        for n in 0..bytes.len() {
+            assert!(Tile::decode([0, 0, 0], &bytes[..n], 6).is_err(), "prefix of {n} bytes decoded");
+        }
+        assert!(Tile::decode([0, 0, 0], &bytes, 6).is_ok());
+    }
+
+    #[test]
+    fn mood_layer_survives_random_and_mutated_bytes() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        for i in 0..20_000 {
+            let len = (next(&mut seed) % 301) as usize;
+            let mut buf: Vec<u8> = (0..len).map(|_| next(&mut seed) as u8).collect();
+            if let Some(first) = buf.first_mut().filter(|_| i % 2 == 0) {
+                *first = 2;
+            }
+            if let Ok(t) = Tile::decode([0, 0, 0], &buf, 6) {
+                assert!(Tile::decode([0, 0, 0], &t.encode(9), 6).is_ok(), "input {i}");
+                visits(&t, 9);
+            }
+        }
+        fn below(s: &mut u64, n: usize) -> usize {
+            (next(s) % n as u64) as usize
+        }
+        let tile = mooded_hill();
+        let seeds: Vec<Vec<u8>> = [9, 6, 3].iter().map(|&d| tile.encode(d)).collect();
+        for i in 0..20_000 {
+            let mut buf = seeds[i % seeds.len()].clone();
+            match below(&mut seed, 3) {
+                0 => {
+                    let at = below(&mut seed, buf.len());
+                    buf[at] ^= 1u8 << below(&mut seed, 8);
+                }
+                1 => {
+                    let keep = below(&mut seed, buf.len());
+                    buf.truncate(keep);
+                }
+                _ => {
+                    // the layer's tail: a run of up to 8 bytes replaced by random ones
+                    let at = buf.len() - 1 - below(&mut seed, buf.len().min(8));
+                    let put: Vec<u8> = (0..below(&mut seed, 9)).map(|_| next(&mut seed) as u8).collect();
+                    buf.splice(at.., put);
+                }
+            }
+            if let Ok(t) = Tile::decode([0, 0, 0], &buf, 6) {
+                let again = t.encode(t.depth_limit());
+                assert!(Tile::decode([0, 0, 0], &again, 6).is_ok(), "iteration {i}");
+                visits(&t, 9);
             }
         }
     }

@@ -1,5 +1,6 @@
 //! Health and damage as rules with no engine: the damage table, half-hearts, regeneration, the
-//! floor under a player's feet and the fall tracker (docs/design/health.md, sections c and d).
+//! floor under a player's feet, the fall tracker and breath under water (docs/design/health.md,
+//! sections c and d).
 //!
 //! The server computes all of it from the poses it receives and the blocks it holds; a client
 //! only shows the result. Health is counted in half-hearts, from 0 to [`MAX_HP`]. Every number
@@ -28,6 +29,10 @@ pub const LOW_HP: u8 = 6;
 /// How far under a feet height the cell is looked up, so feet standing exactly on a top are
 /// not read as sunk into it. About a centimetre, a starting value.
 pub const SUPPORT_EPS: f32 = in_blocks(0.01);
+/// Seconds of breath a player has under water. A starting value: the note gives none.
+pub const BREATH_S: f32 = 15.0;
+/// Seconds above water to fill breath back from empty. A starting value.
+pub const BREATH_REFILL_S: f32 = 2.0;
 
 /// Is damage on in a world with these applied settings? Only `"damage": true` says yes: a
 /// missing key, `false`, or any other value (a string, a number) leaves it off, so every
@@ -186,6 +191,36 @@ impl Fall {
     }
 }
 
+/// A player's breath under water: [`BREATH_S`] seconds at most, refilled from empty in
+/// [`BREATH_REFILL_S`] seconds above water.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Breath {
+    /// seconds of breath left, 0 to [`BREATH_S`]
+    left: f32,
+}
+
+impl Breath {
+    /// Full breath, as at a join or a respawn.
+    pub fn full() -> Breath {
+        Breath { left: BREATH_S }
+    }
+
+    /// One step of `dt` seconds, with the head under water or not. Returns whether the player
+    /// should be hurt this step: their breath was already at zero when the step began. So the
+    /// breath lasts [`BREATH_S`] seconds under water, and every step after that hurts. Coming up
+    /// refills them, so a short dip costs nothing.
+    pub fn step(&mut self, head_in_water: bool, dt: f32) -> bool {
+        if head_in_water {
+            let out = self.left <= 0.0;
+            self.left = (self.left - dt).max(0.0);
+            out
+        } else {
+            self.left = (self.left + dt * BREATH_S / BREATH_REFILL_S).min(BREATH_S);
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -313,5 +348,43 @@ mod tests {
         f.step(m(10.0), Ground::Air, crate::BLOCK_M);
         assert_eq!(f.step(f32::NAN, Ground::Air, crate::BLOCK_M), 0);
         assert_eq!(f.step(m(0.0), Ground::Floor, crate::BLOCK_M), 6);
+    }
+
+    #[test]
+    fn breath_lasts_fifteen_seconds_then_hurts_each_step() {
+        let mut b = Breath::full();
+        for _ in 0..15 {
+            assert!(!b.step(true, 1.0));
+        }
+        assert!(b.step(true, 1.0), "the sixteenth second under water hurts");
+        assert!(b.step(true, 1.0), "and so does each one after");
+    }
+
+    #[test]
+    fn breath_refills_from_empty_in_two_seconds_above_water() {
+        let mut b = Breath::full();
+        for _ in 0..15 {
+            b.step(true, 1.0);
+        }
+        assert!(!b.step(false, 1.0));
+        assert_eq!(b.left, BREATH_S / 2.0, "half the refill after one second");
+        assert!(!b.step(false, 1.0));
+        assert_eq!(b.left, BREATH_S, "full after two");
+        assert!(!b.step(true, 1.0), "full breath lasts again");
+    }
+
+    #[test]
+    fn a_short_dip_does_not_hurt() {
+        let mut b = Breath::full();
+        for _ in 0..10 {
+            assert!(!b.step(true, 1.0));
+        }
+        for _ in 0..2 {
+            assert!(!b.step(false, 1.0));
+        }
+        assert_eq!(b.left, BREATH_S);
+        for _ in 0..15 {
+            assert!(!b.step(true, 1.0), "a fresh dip has its full breath");
+        }
     }
 }

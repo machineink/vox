@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::decay;
 use crate::entities::{self, Entities};
 use crate::flora;
 use crate::neighbours;
@@ -1184,6 +1185,7 @@ impl WorldState {
             wet: wet::WetSweep::new(),
             wet_logged_at: 0,
             wet_refused: 0,
+            decay: decay::DecaySweep::new(),
             circuit_rules,
             circuit_scan,
             reaction_table,
@@ -1869,7 +1871,7 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false, breath: vox_core::health::Breath::full() });
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
         // a witness is no editor: no role is asked of the directory and no rights are sent
@@ -2007,6 +2009,7 @@ impl WorldState {
         let _ = Self::send_to(&p.tx, &ToClient::Correct { at: spawn });
         p.fall.reset();
         p.dead = false;
+        p.breath = vox_core::health::Breath::full();
         if let Some(h) = p.health.as_mut() {
             h.heal(vox_core::health::MAX_HP);
         }
@@ -2016,7 +2019,6 @@ impl WorldState {
 
     /// Gives `n` half-hearts back to a player, up to full. Nothing when damage is off here or they
     /// have no health. Sends nothing (see `hurt`).
-    #[allow(dead_code)] // the first callers come with the scripts (health.md H11)
     fn heal(&mut self, conn: u64, n: u8) {
         if !self.damage_here() {
             return;
@@ -2027,8 +2029,9 @@ impl WorldState {
     }
 
     /// Once a second: the heat hurts each player standing in it (`in_heat`, health.md section c), then
-    /// each player regenerates (`Health::regen`: after a quiet time, then one half-heart a few seconds).
-    /// Looked at once a second, as `limbo_step` is.
+    /// the breath of each player with their head under water runs down (`Breath::step`), and each
+    /// player regenerates (`Health::regen`: after a quiet time, then one half-heart a few seconds).
+    /// Looked at once a second, as `limbo_step` is; each step counts as one second.
     fn health_step(&mut self) {
         if self.health_at.elapsed().as_secs_f32() < 1.0 {
             return;
@@ -2048,6 +2051,23 @@ impl WorldState {
             }
         }
         for conn in hot {
+            self.hurt(conn, vox_core::health::HEAT_PER_SECOND);
+        }
+        // the head cell is 0.9 of a player's height above the feet (health.md section c). A player
+        // out of breath loses the same half-heart a second as one in heat.
+        let mut drowning = Vec::new();
+        for (conn, p) in self.players.iter_mut() {
+            let Some(at) = p.at else { continue };
+            if p.health.is_none() {
+                continue;
+            }
+            let head = [at[0].floor() as i32, (at[1] + vox_core::body::PLAYER_HEIGHT * 0.9).floor() as i32, at[2].floor() as i32];
+            let wet = self.rules.is_water(self.world.get(head));
+            if p.breath.step(wet, 1.0) {
+                drowning.push(*conn);
+            }
+        }
+        for conn in drowning {
             self.hurt(conn, vox_core::health::HEAT_PER_SECOND);
         }
         for p in self.players.values_mut() {
@@ -2928,6 +2948,10 @@ impl WorldState {
         self.state_dirty.insert(ChunkKey::of(c));
         // a key queued twice stays one key: the tick sends the value the state has then
         self.pending_states.insert((c, kind as u8));
+        // a char is drawn on far tiles as a mood layer (char-decay-and-far-state.md, decision 4)
+        if kind == Kind::Char {
+            self.far.note_mood(c);
+        }
         // a state change can start a reaction here or next to it (block-catalogue.md §9)
         self.reactions.wake(c);
         true
@@ -2936,14 +2960,16 @@ impl WorldState {
     /// The fire's tick, run by the world thread on every `Tick` before the states go out. Each
     /// `sim::TICK_MS` of wall clock is one sim tick, at most four in a row, so a stall catches up
     /// over a few ticks rather than in one burst. Fire runs only while something burns, and snow
-    /// (`snow_one`) runs on every tick of a world with weather. With both off nothing runs.
+    /// (`snow_one`) runs on every tick of a world with weather. Char decay (`decay_one`) runs on
+    /// every tick, with or without weather, as a burnt plant grows back with no weather at all.
+    /// With all of them off nothing runs.
     ///
     /// Determinism: the rules are integers over the tick, the cell and the seed. The weather is
     /// floats, sampled once per chunk per tick and quantised by `Env::from_air`, so the guarantee
     /// is that the rules give the same changes for the same Env sequence (`sim::tests`), and two
     /// servers agree while they see the same weather.
     pub(super) fn sim_step(&mut self) {
-        if !self.cfg.fire && !self.cfg.snow && !self.cfg.wet && !self.cfg.circuits && !self.cfg.reactions {
+        if !self.cfg.fire && !self.cfg.snow && !self.cfg.wet && !self.cfg.decay && !self.cfg.circuits && !self.cfg.reactions {
             return;
         }
         let tick = Duration::from_millis(sim::TICK_MS);
@@ -2974,6 +3000,9 @@ impl WorldState {
             }
             if self.cfg.wet {
                 self.wet_one(tick);
+            }
+            if self.cfg.decay {
+                self.decay_one(tick);
             }
             if self.cfg.circuits {
                 self.circuit_one(tick);
@@ -3227,6 +3256,18 @@ impl WorldState {
         if refused > 0 && tick.saturating_sub(self.wet_logged_at) >= 120 {
             self.wet_logged_at = tick;
             eprintln!("{}: wet: {refused} change(s) refused at tick {tick} (a full chunk)", self.cfg.name);
+        }
+    }
+
+    /// The char decay's tick (docs/design/char-decay-and-far-state.md, C1 to C2): the sweep reads
+    /// the chunks as the snow and wet sweeps do and returns the new `PlantChar` value of each burnt
+    /// plant that changed. A value of 0 removes the state. Unlike snow and wetness this runs
+    /// without weather, as a burnt plant grows back in a world with none.
+    fn decay_one(&mut self, tick: u64) {
+        for (cell, value) in self.decay.step(&self.world, tick, self.sim_seed) {
+            // a full chunk refuses its value: the cell keeps what it had, and the passes this read
+            // counted are not kept (a refused value is not retried before the chunk's next read)
+            self.set_cell_state(cell, Kind::PlantChar, value);
         }
     }
 
@@ -3876,6 +3917,9 @@ impl WorldState {
         }
         let tick = self.far.next_tick();
         let chunk_y = chunk_y(self.cfg.bounds);
+        // the mood layers of the tiles whose chars changed, before they are sent. `now` is the clock
+        // `edit` (`now_secs`) and `take_paced` use: `started.elapsed()` in `stream_step`.
+        self.far.flush_mood(&self.world, chunk_y.clone(), &self.cfg.far_classes, now);
         for f in self.players.values().filter_map(|p| p.far.as_ref()).chain(self.watcher_far.values()) {
             f.touch_held(&mut self.far, tick);
         }
@@ -3910,7 +3954,16 @@ impl WorldState {
                         self.start_far_build(key, mates, now);
                     } else {
                         let started = Instant::now();
-                        self.far.ensure(key, |k| self.world.chunk(k), chunk_y.clone(), &self.cfg.far_classes, tick);
+                        let built = self.far.ensure(
+                            key,
+                            |k| self.world.chunk(k),
+                            chunk_y.clone(),
+                            &self.cfg.far_classes,
+                            tick,
+                        );
+                        if built {
+                            self.far.build_mood(key, &self.world, chunk_y.clone(), &self.cfg.far_classes);
+                        }
                         self.far.note_build(started.elapsed());
                     }
                 }
@@ -5716,6 +5769,7 @@ impl WorldState {
                     // the tick's `health_flush` sends the health
                     p.fall.reset();
                     p.dead = false;
+                    p.breath = vox_core::health::Breath::full();
                     if let Some(h) = p.health.as_mut() {
                         h.heal(vox_core::health::MAX_HP);
                     }
@@ -7258,6 +7312,48 @@ mod net_tests {
         assert!(got.contains(&ToClient::Health { hp: 20, max: 20 }), "healed by the respawn: {got:?}");
     }
 
+    #[test]
+    fn health_drowning_hurts_once_the_breath_is_gone() {
+        let mut s = open_falls("health-drown", r#"{"damage": true}"#);
+        let water = block_id(&s, "water");
+        // the feet and the head (0.9 of the height above the feet: cell 9, the height is in blocks) are in water
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 9, 0], water);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        for _ in 0..15 {
+            heat_second(&mut s);
+        }
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "15 s of breath: no hurt");
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }), "out of breath costs a half-heart");
+    }
+
+    #[test]
+    fn health_a_dip_under_water_does_not_drown() {
+        let mut s = open_falls("health-dip", r#"{"damage": true}"#);
+        let water = block_id(&s, "water");
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 9, 0], water);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        for _ in 0..10 {
+            heat_second(&mut s);
+        }
+        // up for two seconds, then under again for ten: the breath is full each time
+        s.world.set([0, 3, 0], 0);
+        s.world.set([0, 9, 0], 0);
+        for _ in 0..2 {
+            heat_second(&mut s);
+        }
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 9, 0], water);
+        for _ in 0..10 {
+            heat_second(&mut s);
+        }
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a short dip is no hurt");
+    }
+
     /// The real palette (slabs and their shapes too, so `planks_slab_bottom` is a name) in a world with
     /// the Settings `json`, trusting the moves so a test may pose anywhere. For the fall tests.
     fn open_falls(name: &str, json: &str) -> WorldState {
@@ -7508,6 +7604,41 @@ mod net_tests {
         s.message(conn, ToServer::Pose { at: bare, blob: vec![] });
         s.health_flush();
         assert!(received(&mut rx).contains(&ToClient::Health { hp: 8, max: 20 }), "a 10 m drop onto stone costs 6");
+    }
+
+    /// The actions a script's call hands the world after the judge, applied as `script_apply` applies
+    /// them (the trigger's id only names the block edits' author, so any id will do here).
+    fn apply_script(s: &mut WorldState, actions: &[vox_core::trigger::Action]) {
+        s.script_apply(EntityId(0), "health-test", 0, &vox_core::trigger::Authority::World, actions, &[]);
+    }
+
+    #[test]
+    fn health_a_script_hurts_and_heals_a_player() {
+        use vox_core::trigger::Action;
+        let mut s = open_damage("health-script");
+        let (conn, mut rx) = join(&mut s, AT);
+        let id = s.players[&conn].id;
+        received(&mut rx);
+        apply_script(&mut s, &[Action::Damage { player: id, half_hearts: 5 }]);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 15, max: 20 }), "a script's damage 5 leaves 15");
+        apply_script(&mut s, &[Action::Heal { player: id, half_hearts: 2 }]);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 17, max: 20 }), "a script's heal 2 gives 2 back");
+        // a player who has left since the judge is skipped, not an error
+        apply_script(&mut s, &[Action::Damage { player: id + 100, half_hearts: 5 }]);
+    }
+
+    #[test]
+    fn health_a_script_does_nothing_with_damage_off() {
+        use vox_core::trigger::Action;
+        let mut s = open_with_settings("health-script-off", r#"{"damage": false}"#);
+        let (conn, mut rx) = join(&mut s, AT);
+        let id = s.players[&conn].id;
+        received(&mut rx);
+        apply_script(&mut s, &[Action::Damage { player: id, half_hearts: 5 }, Action::Heal { player: id, half_hearts: 1 }]);
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a script sends no health in a world with damage off");
     }
 
     #[test]
@@ -12386,9 +12517,18 @@ impl WorldState {
                     }
                 }
                 Action::ObjectiveReset => self.reached = false,
-                // H11 applies these (`hurt` and `heal`, which do nothing with damage off); until then
-                // the judge admits them and nothing changes
-                Action::Damage { .. } | Action::Heal { .. } => {}
+                // `hurt` and `heal` do nothing in a world with damage off, or for a witness (health.md e).
+                // A player who left since the judge is skipped.
+                Action::Damage { player, half_hearts } => {
+                    if let Some(conn) = self.players.iter().find(|(_, q)| q.id == *player).map(|(c, _)| *c) {
+                        self.hurt(conn, *half_hearts);
+                    }
+                }
+                Action::Heal { player, half_hearts } => {
+                    if let Some(conn) = self.players.iter().find(|(_, q)| q.id == *player).map(|(c, _)| *c) {
+                        self.heal(conn, *half_hearts);
+                    }
+                }
             }
         }
     }

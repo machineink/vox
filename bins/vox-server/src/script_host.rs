@@ -19,6 +19,7 @@ use vox_core::trigger::{
     Action, Authority, Denied, MAX_FILL_CALL, MAX_FUNC, MAX_PER_CALL, MAX_STATE_KEYS,
     MAX_STATE_STR, check_params, check_state_json,
 };
+use vox_core::health::{SCRIPT_MAX, SCRIPT_MIN};
 use vox_core::world::Cell;
 
 use crate::scripting::{Deadline, Failure, Instance, Outcome, Points, Vm, freeze_deep};
@@ -431,12 +432,17 @@ fn room(call: &Call<'_>, what: &str) -> mlua::Result<()> {
     Ok(())
 }
 
-/// Buffers one action, after the caps for it: the room, and 4 notices, moves or doorways a call.
+/// Buffers one action, after the caps for it: the room, and 4 notices, moves, doorways, damages or
+/// heals a call (each kind its own 4, as the judge counts them).
 fn buffer(call: &Call<'_>, what: &str, a: Action) -> mlua::Result<()> {
     room(call, what)?;
     if matches!(
         a,
-        Action::Notice { .. } | Action::Move { .. } | Action::Through { .. }
+        Action::Notice { .. }
+            | Action::Move { .. }
+            | Action::Through { .. }
+            | Action::Damage { .. }
+            | Action::Heal { .. }
     ) {
         let same = std::mem::discriminant(&a);
         let held = call
@@ -554,6 +560,16 @@ fn radius_arg(v: &Value, what: &str) -> mlua::Result<f64> {
 /// An id: a whole number from 0 to 2^32 - 1.
 fn id_arg(v: &Value, what: &str) -> mlua::Result<u32> {
     u32::try_from(whole(v, what)?).map_err(|_| refused(what, "an id from 0 to 4294967295"))
+}
+
+/// Half-hearts for `vox.players.damage` and `heal`: a whole number from `SCRIPT_MIN` to `SCRIPT_MAX`
+/// (vox_core::health). The judge checks the same range; this refuses it before the call is buffered.
+fn half_hearts_arg(v: &Value, what: &str) -> mlua::Result<u8> {
+    let n = whole(v, what)?;
+    u8::try_from(n)
+        .ok()
+        .filter(|n| (SCRIPT_MIN..=SCRIPT_MAX).contains(n))
+        .ok_or_else(|| refused(what, &format!("expected {SCRIPT_MIN} to {SCRIPT_MAX} half-hearts")))
 }
 
 /// A channel: a whole number from 0 to 65535.
@@ -844,6 +860,20 @@ fn players_table<'s, 'e: 's>(
         buffer(call, what, Action::Through { player, portal })
     })?;
     t.raw_set("send_through", through)?;
+    let damage = scope.create_function(move |_: &Lua, (player, n): (Value, Value)| {
+        let what = "vox.players.damage";
+        let player = id_arg(&player, what)?;
+        let half_hearts = half_hearts_arg(&n, what)?;
+        buffer(call, what, Action::Damage { player, half_hearts })
+    })?;
+    t.raw_set("damage", damage)?;
+    let heal = scope.create_function(move |_: &Lua, (player, n): (Value, Value)| {
+        let what = "vox.players.heal";
+        let player = id_arg(&player, what)?;
+        let half_hearts = half_hearts_arg(&n, what)?;
+        buffer(call, what, Action::Heal { player, half_hearts })
+    })?;
+    t.raw_set("heal", heal)?;
     Ok(t)
 }
 
@@ -2163,6 +2193,8 @@ mod tests {
                 "vox.players.send_through(3, 'north')",
                 "vox.players.send_through",
             ),
+            ("vox.players.damage(3, 5)", "vox.players.damage"),
+            ("vox.players.heal(3, 5)", "vox.players.heal"),
         ] {
             // Four are a call's most; the fifth is refused as it is asked for.
             let inst = load(
@@ -2174,6 +2206,73 @@ mod tests {
                 msg.contains("4 of this action") && msg.contains(what),
                 "{what}: {msg}"
             );
+        }
+    }
+
+    #[test]
+    fn health_script_damage_and_heal_buffer_their_amounts() {
+        let vm = fake_vm();
+        let host = action_host();
+        let inst = load(
+            &vm,
+            "function f(ev, ctx)\n\
+             vox.players.damage(3, 5)\n\
+             vox.players.heal(3, 2.0)\n\
+             end",
+        );
+        let done = ok(&vm, &inst, &host, "f", "{}");
+        assert_eq!(
+            done.actions,
+            vec![
+                Action::Damage {
+                    player: 3,
+                    half_hearts: 5
+                },
+                Action::Heal {
+                    player: 3,
+                    half_hearts: 2
+                },
+            ]
+        );
+        // four of each kind in one call are both allowed: each kind has its own 4
+        let inst = load(
+            &vm,
+            "function f(ev, ctx) for i = 1, 4 do vox.players.damage(3, 1) vox.players.heal(3, 1) end end",
+        );
+        assert_eq!(ok(&vm, &inst, &host, "f", "{}").actions.len(), 8);
+        for (src, want) in [
+            ("vox.players.damage(3, 0)", "1 to 20"),
+            ("vox.players.heal(3, 21)", "1 to 20"),
+            ("vox.players.damage(3, 2.5)", "whole number"),
+            ("vox.players.heal(-1, 2)", "vox.players.heal"),
+        ] {
+            let inst = load(&vm, &format!("function f(ev, ctx) {src} end"));
+            let msg = fails(&vm, &inst, &host, "f", "{}");
+            assert!(msg.contains(want), "{src}: {msg}");
+        }
+    }
+
+    #[test]
+    fn health_script_pack_may_not_hurt_or_heal() {
+        let vm = fake_vm();
+        let host = action_host();
+        let auth = Authority::Pack {
+            pack: "pack-a".to_owned(),
+        };
+        let who = Who {
+            host: &host,
+            auth: &auth,
+            queued: Queued::default(),
+        };
+        for src in [
+            "function f(ev, ctx) vox.players.damage(3, 5) end",
+            "function f(ev, ctx) vox.players.heal(3, 5) end",
+        ] {
+            let inst = load(&vm, src);
+            let err = run_as(&vm, &inst, &who, "f", "{}", &event(Kind::Tick, 5), BUDGET)
+                .expect_err("a pack may not hurt or heal")
+                .to_string();
+            assert!(err.contains("not allowed"), "{err}");
         }
     }
 

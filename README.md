@@ -46,8 +46,8 @@ frames a second on a laptop's built-in graphics in the desktop game.
 
 Trees have solid trunks, and their crowns and ground cover slow you. A fire block lights the wood
 beside it, fire spreads through leaves and logs and burns trees down to charred trunks, and rain
-puts it out. Snow settles on the ground, the leaves and the roofs, and icicles hang under snowy
-roof edges.
+puts it out. Burnt plants grow back in time. Snow settles on the ground, the leaves and the roofs, and
+icicles hang under snowy roof edges.
 
 ![Home's generated land round the yard: meadow, oak and birch](docs/screenshots/home.png)
 

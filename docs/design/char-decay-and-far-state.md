@@ -692,6 +692,34 @@ Depends on: C9 and C10. Run by the lead or the owner on a machine with a GPU.
   ground snow shows on the far rings (the sky-exposed bit, `blocks.rs:1292-1298`, and the per-column
   weather field decide it), and where.
 - Acceptance: `tools/dev/check_links.sh` -> all links ok.
+- Result (checked on DISPLAY :0, AMD Radeon 890M, RADV; binaries from the current tree, cargo found them up to date):
+  - Took the `snow` scene's weather, seed and time, with the camera moved to `goto:-30:9:-8`, `look:-90:-20`
+    (the scene itself looks at a close patch, so it shows no far ground). Both were run through the
+    `SHOTS` override (`tools/dev/state_shots.sh` has no `snow_far` or `snow_full` scene; the override
+    replaces the list, one `name|seed|weather|prestep|after|commands` line per shot):
+    `SHOTS='snow_far|none|snow|1800|8|time:12;fly;goto:-30:9:-8;camera:first;look:-90:-20' VOX_FAR_VIEW_M=16 tools/dev/state_shots.sh ~/.cache/voxtmp/shots snow_far`
+    and the same with `snow_full|...` and no `VOX_FAR_VIEW_M` (the script sets that variable itself only for
+    `far_burnt`, so for `snow_far` it must come from the environment, as shown). `snow_far` ran with
+    `VOX_FAR_VIEW_M=16`, so the ground outside the 16 m full-detail sphere is drawn by the rings. `snow_full`
+    is the control: the same view with the desktop's 128 m radius, so the same ground is full detail. The
+    pictures went to `~/.cache/voxtmp/shots`, not `/tmp`. Both pictures show the same white snow on the ground
+    and on the tops of the blocks, the same tint; the sides of blocks stay dark.
+  - **Ground snow shows on the far rings.** The top faces of the ring cells go white like the near ones.
+    Where: on every ring top open to the sky (`block.wesl:396`, the blue sky bit from `blocks.rs:1297`), at
+    any distance, whenever the camera's column has snow cover.
+  - **The cover is one number for the whole view, not a per-column field, on the client.** The shader's
+    `snow` uniform is set from `w.air()` at the camera (`outdoors.rs:2099`; `WorldClient::air` at
+    `crates/vox-world/src/client/mod.rs:1560`; its `snow` field is `crates/vox-core/src/weather.rs:569`, the
+    column nearest the camera). The far rings use the same material (`blocks.world_solid`, `outdoors.rs:2101-2111`).
+    So a far top gets the camera's cover, not the cover of its own column. The server's per-column field
+    is not sent to the client, and far tiles carry no snow (section 4). This is the same for the near
+    chunks; it is not new.
+  - **Reach limit, from reading the code (not seen in a picture):** a ring's sky test sees only its own
+    chunk. `rings.rs:204-206` (the doc of `fill`): the grid holds the chunk's own drawn cells and a border that
+    is 0, and `far_rings.rs:181-190` (`grid_block`) reads 0 outside the grid. A top under a roof in the chunk above is therefore read as open to
+    the sky and goes white on the ring, where the near mesher (which reads neighbour chunks) would leave
+    it dark. No picture or test covers this case; a fix would need the chunk above's solids in the grid.
+  - Notes: the client's first "Can't reach the world" is its retry; it connects after that.
 
 ### C12. Docs and the release step
 

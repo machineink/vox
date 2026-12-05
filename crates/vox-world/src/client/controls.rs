@@ -12,6 +12,13 @@ const FULL_CUBE: &[Box16] = &[Box16::FULL];
 /// How a body falls in water: no faster than [`WATER_FALL`] (a sinking pace), so a fall from
 /// the sky into the sea ends in the sea, not on its floor at full speed.
 const WATER_FALL: f32 = 4.0;
+/// May the player fly? Not in a world with damage: the server cannot tell a flight from a fall, so
+/// a flier who lands would be hurt by the drop (health.md section c). Edit mode keeps its flight
+/// (a lead decision in health.md), so it is allowed whatever the damage.
+fn fly_allowed(damage: bool, edit: bool) -> bool {
+    edit || !damage
+}
+
 fn water_falling(f: Falling) -> Falling {
     Falling { terminal: f.terminal.min(WATER_FALL), ..f }
 }
@@ -366,6 +373,9 @@ pub fn controls(
             w.fly = true;
             w.vy = 0.0;
         }
+    } else if !fly_allowed(w.damage, edit) {
+        // the toggle does nothing here, and a flight begun before (in edit mode) is over
+        w.fly = false;
     } else if toggle_fly {
         w.fly = !w.fly;
         w.vy = 0.0;
@@ -810,6 +820,14 @@ impl BuildRepeat {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_flight_in_a_damage_world_except_in_edit_mode() {
+        assert!(super::fly_allowed(false, false), "a world without damage flies as before");
+        assert!(!super::fly_allowed(true, false), "a player does not fly where there is damage");
+        assert!(super::fly_allowed(true, true), "edit mode keeps its flight");
+        assert!(super::fly_allowed(false, true));
+    }
+
     #[test]
     fn water_holds_a_fall_to_a_sinking_pace() {
         let f = super::water_falling(Falling::default());
