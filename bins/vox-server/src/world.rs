@@ -1518,9 +1518,22 @@ impl WorldState {
     /// Queue a message for one player; a player who can't keep up with reliable messages
     /// is dropped. Returns false if they were.
     pub(super) fn send_to(tx: &mpsc::Sender<Message>, m: &ToClient) -> bool {
-        match tx.try_send(Message::Binary(wire::encode(m).into())) {
+        let bytes = wire::encode(m);
+        // postcard writes an enum's variant index as a varint, which is its first byte while
+        // ToClient has fewer than 128 variants, so the kind of a message can be read back from
+        // its encoding; an empty message has no kind (0)
+        let kind = bytes.first().copied().unwrap_or(0);
+        match tx.try_send(Message::Binary(bytes.into())) {
             Ok(()) => true,
-            Err(mpsc::error::TrySendError::Full(_)) => m.droppable(),
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                // a dropped Pose or Weather is made up by the next one; anything else is lost
+                // for good (and a caller that checks the result drops the player), so the log
+                // says why
+                if !m.droppable() {
+                    eprintln!("a client fell behind: its queue of {} is full; a message of kind {kind} was lost", tx.max_capacity());
+                }
+                m.droppable()
+            }
             Err(mpsc::error::TrySendError::Closed(_)) => false,
         }
     }
@@ -13705,5 +13718,21 @@ mod script_upload_tests {
         put(&mut s, 6, "local n = 0\n");
         let got = drain(&mut rx);
         assert!(got.iter().any(|m| matches!(m, ToClient::ScriptDone { id: 6, .. })), "{got:?}");
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+
+    #[test]
+    fn a_full_queue_drops_a_player_and_says_why() {
+        // a queue of one, already full: the next message finds no room
+        let (tx, _rx) = mpsc::channel::<Message>(1);
+        tx.try_send(Message::Binary(Vec::new().into())).unwrap();
+        // a message that can't be dropped cuts the player off
+        assert!(!WorldState::send_to(&tx, &ToClient::Bye { why: "full".into() }));
+        // a pose can be dropped: the player stays
+        assert!(WorldState::send_to(&tx, &ToClient::Pose { player: 1, blob: vec![0; 40] }));
     }
 }
