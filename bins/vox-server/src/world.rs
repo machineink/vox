@@ -5648,7 +5648,7 @@ impl WorldState {
                         // last floor, read from the server's blocks under the feet, never from the pose's own flags.
                         // Only a player with health keeps a fall (not a witness, not in a world with damage off). The
                         // moves check is not what this reads, so `--trust-moves` falls are counted too (section h).
-                        let fell_by = if p.health.is_some() { p.fall.step(at[1], ground_under(&self.world, &self.rules, at), self.cfg.block_size) } else { 0 };
+                        let fell_by = if p.health.is_some() { p.fall.step(at[1], ground_under(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at), self.cfg.block_size) } else { 0 };
                         // a witness's pose goes to the others as a player's does; they draw it as a ghost (witness.md section 4)
                         let m = ToClient::Pose { player: p.id, blob };
                         self.broadcast(&m, Some(conn));
@@ -7143,6 +7143,66 @@ mod net_tests {
         assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no damage, no health");
     }
 
+    /// The forest of the plant tests, under the falls' settings: grass at y 10 over x and z -20..20 (a
+    /// paint makes it forest; a plant's seed needs one), and a stone floor at (60, 10, 60) for bare ground to
+    /// compare with. Trusting the moves, so a test may pose anywhere.
+    fn forest_falls(name: &str) -> WorldState {
+        let mut s = open_falls(name, r#"{"damage": true, "biome": "forest"}"#);
+        let grass = block_id(&s, "grass");
+        let stone = block_id(&s, "stone");
+        for x in -20..20 {
+            for z in -20..20 {
+                s.world.set([x, 10, z], grass);
+            }
+        }
+        s.world.set([60, 10, 60], stone);
+        let seq = s.seq + 1;
+        let paint = Component::BiomePaint(vox_core::entity::BiomePaint { at: [-20, -20], size: [40, 40], biome: "forest".into() });
+        s.entities.put(seq, 0, "unit".into(), None, None, paint).expect("a biome paint");
+        s.seq = seq;
+        s.refresh_from_entities();
+        s
+    }
+
+    #[test]
+    fn health_a_grown_trunk_is_a_floor() {
+        let mut s = forest_falls("health-trunk");
+        // the highest trunk cell of the plants near the origin: the air above it is clear for the drop
+        let mut top_cell: Option<[i32; 3]> = None;
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                let skips = s.rules.root_skips();
+                let Some(p) = s.flora.at_cell([cx, cz], &s.world, &s.cfg.palette, &skips).cloned() else { continue };
+                let cells = vox_core::plants::cells(&p.placed, &vox_core::plants::grow(&p.placed));
+                for (c, part) in cells {
+                    if part == vox_core::plants::Part::Trunk && top_cell.is_none_or(|t| c[1] > t[1]) {
+                        top_cell = Some(c);
+                    }
+                }
+            }
+        }
+        let trunk = top_cell.expect("no trunk near the origin");
+        let top = [trunk[0] as f32 + 0.5, trunk[1] as f32 + 1.0, trunk[2] as f32 + 0.5];
+        let bare = [60.5, 11.0, 60.5];
+        let (conn, mut rx) = join(&mut s, bare);
+        received(&mut rx);
+        // a quarter block down onto the trunk's top costs nothing
+        s.message(conn, ToServer::Pose { at: [top[0], top[1] + 1.0, top[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: top, blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a step onto a trunk is no fall");
+        // a 10 m drop onto the trunk hurts as a drop onto stone does: the trunk is a floor (health.md section c)
+        s.message(conn, ToServer::Pose { at: [top[0], top[1] + 40.0, top[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: top, blob: vec![] });
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 14, max: 20 }), "a 10 m drop onto a trunk costs 6");
+        // the same drop onto bare stone costs the same
+        s.message(conn, ToServer::Pose { at: [60.5, 51.0, 60.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: bare, blob: vec![] });
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 8, max: 20 }), "a 10 m drop onto stone costs 6");
+    }
+
     #[test]
     fn respawn_too_soon_is_ignored() {
         let mut s = open_with_settings("respawn-soon", r#"{"limbo": true, "respawn": {"url": ":7784", "arrive": [1, 2, 3], "yaw": 90, "wait_s": 5, "auto_s": 60}}"#);
@@ -8499,9 +8559,10 @@ fn settings_of(ents: &Entities) -> serde_json::Value {
 
 /// What a player with feet at `at` (blocks) stands on, for the fall tracker (health.md section c). The cell
 /// under the feet is the one `health::floor_cell` names. A liquid there, or at the feet, is water. A block whose
-/// top is at or above the feet is a floor, its height from the rules (a slab's top is 8 sixteenths). Anything
-/// else is air. No bounds test: a cell outside every chunk reads as air (`World::get`), so nothing is held there.
-fn ground_under(world: &World, rules: &sim::Rules, at: [f32; 3]) -> vox_core::health::Ground {
+/// top is at or above the feet is a floor, its height from the rules (a slab's top is 8 sixteenths). A grown
+/// plant's trunk is a floor too (`trunk_under`). Anything else is air. No bounds test: a cell outside every chunk
+/// reads as air (`World::get`), so nothing is held there.
+fn ground_under(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, palette: &[String], at: [f32; 3]) -> vox_core::health::Ground {
     use vox_core::health::{Ground, Under};
     let under = [at[0].floor() as i32, vox_core::health::floor_cell(at[1]), at[2].floor() as i32];
     let feet = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
@@ -8510,8 +8571,26 @@ fn ground_under(world: &World, rules: &sim::Rules, at: [f32; 3]) -> vox_core::he
     }
     match rules.floor_top(world.get(under)) {
         Some(top16) if vox_core::health::supported(at[1], Under::Solid { top16 }) => Ground::Floor,
+        _ if trunk_under(world, rules, fl, palette, under, at[1]) => Ground::Floor,
         _ => Ground::Air,
     }
+}
+
+/// Is the cell under the feet the trunk of a grown plant (`plants::Part::Trunk`)? Plants are not blocks, so
+/// the block read in `ground_under` says air for them. Only a cell that a plant's box touches is looked at, and
+/// only then is that plant grown again (`plants::grow` and `plants::cells`, about 2,000 cells). A pose on bare
+/// air is the common case, so this costs nothing there. Nothing is cached: a plant follows its column's blocks.
+fn trunk_under(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, palette: &[String], under: vox_core::world::Cell, feet_y: f32) -> bool {
+    use vox_core::health::{Under, supported};
+    if !supported(feet_y, Under::Solid { top16: 16 }) {
+        return false;
+    }
+    let skips = rules.root_skips();
+    fl.plants_touching(under, world, palette, &skips).into_iter().any(|anchor| {
+        let Some(p) = fl.plant_at_anchor(anchor, world, palette, &skips) else { return false };
+        let cells = vox_core::plants::cells(&p.placed, &vox_core::plants::grow(&p.placed));
+        cells.get(&under) == Some(&vox_core::plants::Part::Trunk)
+    })
 }
 
 /// May players build here? Only a Settings `"build": false` says no (Limbo, a place to wait and
