@@ -327,6 +327,7 @@ export const FAR_KEYS = [
   "far_mb",
   "far_ambient",
   "tex",
+  "water",
 ];
 
 /** One profile, as profiles.json keeps it (bins/vox-launcher/src/profiles.rs). */
