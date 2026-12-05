@@ -16,7 +16,7 @@ use vox_core::{
     neighbour::GHOST_ID_BASE,
     planet::{Params, Planet},
     terrain::{Tile, tile_id},
-    wire::{self, PROTOCOL, ToClient, ToServer, View},
+    wire::{self, PROTOCOL, ToClient, ToServer, View, VoicePacket},
     world::ChunkKey,
 };
 use vox_server::{Config, Server};
@@ -312,6 +312,66 @@ async fn a_ghost_is_dropped_on_link_down_and_on_leaving_reach() {
         let msgs = gather(&mut bob, 1.2).await;
         assert!(msgs.iter().any(|m| matches!(m, ToClient::Left { player } if *player == second_local)), "{first:?} -> {second:?}: no Left within 1.2 s of the link going down: {msgs:?}");
         assert!(!linked_with(&p.b, &p.a_id), "{first:?} -> {second:?}: the link is still up");
+        p.shutdown().await;
+    }
+}
+
+/// A valid packet of speech on `channel`, numbered `seq`. The codes are silence: only its
+/// identity is checked.
+fn packet(channel: u8, seq: u32) -> VoicePacket {
+    VoicePacket { channel, seq, samples: wire::VOICE_SAMPLES, pred: 0, index: 0, data: vec![0; wire::VOICE_BYTES] }
+}
+
+/// The id the server gave a joining player, from its `Welcome`.
+fn you(msgs: &[ToClient]) -> u32 {
+    msgs.iter()
+        .find_map(|m| match m {
+            ToClient::Welcome { you, .. } => Some(*you),
+            _ => None,
+        })
+        .expect("no Welcome")
+}
+
+/// Whether `msgs` carries `want` from a ghost (a player id on the ghost range).
+fn heard_ghost(msgs: &[ToClient], want: &VoicePacket) -> bool {
+    msgs.iter().any(|m| matches!(m, ToClient::Voice { player, packet } if *player >= GHOST_ID_BASE && packet == want))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn voice_crosses_the_edge() {
+    for (first, second) in PAIRS {
+        let mut p = pair(first, second, |_| {}, |_| {}).await;
+        let (mut ann, ann_msgs) = join(&p.a_url, "Ann").await;
+        let ann_id = you(&ann_msgs);
+        let (mut dee, _) = join(&p.a_url, "Dee").await;
+        let (mut bob, _) = join(&p.b_url, "Bob").await;
+        let (mut cy, _) = join(&p.b_url, "Cy").await;
+        // Ann stands 20 blocks in from the shared edge, so Bob (40 blocks in on the other side) is 60
+        // blocks from her, inside the voice radius of 64; Cy (100 blocks in) is 120 away, outside it.
+        // Dee is 20 blocks from Ann on Ann's own side.
+        send(&mut bob, &ToServer::Pose { at: [-EDGE + 40.0, 0.0, 0.0], blob: vec![9] }).await;
+        send(&mut cy, &ToServer::Pose { at: [-EDGE + 100.0, 0.0, 0.0], blob: vec![9] }).await;
+        send(&mut dee, &ToServer::Pose { at: [EDGE - 40.0, 0.0, 0.0], blob: vec![9] }).await;
+        assert!(until(10, || linked_with(&p.a, &p.b_id) && linked_with(&p.b, &p.a_id)).await, "{first:?} -> {second:?}: the tiles never linked");
+        send(&mut ann, &ToServer::Pose { at: [EDGE - 20.0, 0.0, 0.0], blob: vec![1, 2, 3] }).await;
+        let msgs = until_msgs(&mut bob, shows_ghost).await;
+        assert!(first_ghost(&msgs).is_some(), "{first:?} -> {second:?}: Bob never saw Ann's ghost: {msgs:?}");
+
+        // a nearby packet: Bob hears it as from a ghost, Dee (on Ann's side) hears it as from Ann, Cy not at all
+        let near = packet(wire::VOICE_NEARBY, 1);
+        send(&mut ann, &ToServer::Voice(near.clone())).await;
+        let bob_msgs = until_msgs(&mut bob, |m| heard_ghost(m, &near)).await;
+        assert!(heard_ghost(&bob_msgs, &near), "{first:?} -> {second:?}: Bob did not hear Ann across the edge: {bob_msgs:?}");
+        let dee_msgs = gather(&mut dee, 0.5).await;
+        assert!(dee_msgs.iter().any(|m| matches!(m, ToClient::Voice { player, packet } if *player == ann_id && *packet == near)), "{first:?} -> {second:?}: Dee did not hear Ann");
+        let cy_msgs = gather(&mut cy, 1.0).await;
+        assert!(cy_msgs.iter().all(|m| !matches!(m, ToClient::Voice { .. })), "{first:?} -> {second:?}: Cy heard a packet from 120 blocks away: {cy_msgs:?}");
+
+        // a party packet: never exported, so Bob hears nothing from Ann (Ann is a guest with no party)
+        let party = packet(wire::VOICE_PARTY, 2);
+        send(&mut ann, &ToServer::Voice(party.clone())).await;
+        let bob_msgs = gather(&mut bob, 1.0).await;
+        assert!(!heard_ghost(&bob_msgs, &party) && bob_msgs.iter().all(|m| !matches!(m, ToClient::Voice { packet, .. } if *packet == party)), "{first:?} -> {second:?}: a party packet crossed the edge");
         p.shutdown().await;
     }
 }

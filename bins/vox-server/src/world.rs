@@ -1412,8 +1412,9 @@ impl WorldState {
                 Event::LinkUp { id } => self.link_up(id),
                 Event::Ghosts { from, ghosts } => self.ghosts_in(from, ghosts),
                 Event::LinkDown { id } => self.ghosts_link_down(id),
-                // voice and wants are read in `wants.rs` and `ghosts.rs` (later beads); until then they are dropped here
-                Event::LinkVoice { .. } | Event::Want { .. } => {}
+                Event::LinkVoice { from, voice } => self.ghost_voice_in(from, voice),
+                // wants are read in `wants.rs` (a later bead); until then they are dropped here
+                Event::Want { .. } => {}
                 Event::Shutdown => break,
             }
         }
@@ -5923,6 +5924,7 @@ impl WorldState {
                     return;
                 }
                 let Some(at) = p.at else { return };
+                let witness = p.witness;
                 let sender = VoiceWho { id: p.id, at, account: p.account };
                 let others: Vec<VoiceWho> = self
                     .players
@@ -5931,6 +5933,11 @@ impl WorldState {
                     .map(|(_, o)| VoiceWho { id: o.id, at: o.at.unwrap_or([f32::NAN; 3]), account: o.account })
                     .collect();
                 let audience: HashSet<u32> = voice_audience(&sender, &others, self.cfg.voice_radius, &self.party_of, packet.channel).into_iter().collect();
+                // a nearby packet also reaches the neighbours whose edge the speaker is near (E3); a party
+                // packet is this world's only, and a witness's is never heard across an edge
+                if !witness && packet.channel == wire::VOICE_NEARBY {
+                    self.export_voice(sender.id, at, &packet);
+                }
                 if audience.is_empty() {
                     return;
                 }
@@ -8361,10 +8368,10 @@ fn plot_portals_at(plots: &[PlotArea], c: &Component, ents: &entities::Entities)
 
 /// A joined player as voice routing sees them. `at` is NaN for someone who has not reported
 /// a position yet: they can still hear a party, but not what is nearby.
-struct VoiceWho {
-    id: u32,
-    at: [f32; 3],
-    account: Option<u64>,
+pub(super) struct VoiceWho {
+    pub(super) id: u32,
+    pub(super) at: [f32; 3],
+    pub(super) account: Option<u64>,
 }
 
 /// The chunk heights a world's bounds cover (lo inclusive, hi exclusive, in blocks).
@@ -9059,7 +9066,7 @@ fn finite(p: [f32; 3]) -> bool {
 /// `radius` blocks (3D, inclusive). Party: everyone whose account is in the sender's raid
 /// party, at any distance; a guest has no party, so a guest's party packet goes nowhere.
 /// The sender never hears their own packet, and an unknown channel reaches nobody.
-fn voice_audience(sender: &VoiceWho, others: &[VoiceWho], radius: f32, party_of: &HashMap<u64, u32>, channel: u8) -> Vec<u32> {
+pub(super) fn voice_audience(sender: &VoiceWho, others: &[VoiceWho], radius: f32, party_of: &HashMap<u64, u32>, channel: u8) -> Vec<u32> {
     match channel {
         wire::VOICE_NEARBY => {
             if !finite(sender.at) {

@@ -24,16 +24,16 @@ use std::{
 
 use vox_core::{
     Bounds,
-    neighbour::{GHOST_AVATAR, GHOST_ID_BASE, GHOST_ID_LAST, GHOST_POSE_BLOB, GhostPose, Ghosts, Intro, MAX_GHOST_GONE, MAX_GHOSTS, MAX_GHOSTS_MESSAGE, MAX_NAME},
+    neighbour::{GHOST_AVATAR, GHOST_ID_BASE, GHOST_ID_LAST, GHOST_POSE_BLOB, GhostPose, Ghosts, Intro, LinkVoice, MAX_GHOST_GONE, MAX_GHOSTS, MAX_GHOSTS_MESSAGE, MAX_NAME},
     terrain::{EDGES, TILE, Tile},
+    wire::{self, ToClient, VOICE_NEARBY, VoicePacket},
     world::{Bucket, CHUNK},
 };
 
 use axum::extract::ws::Message;
 use tokio::sync::mpsc;
-use vox_core::wire::ToClient;
 
-use crate::{MAX_VOICE_PER_SECOND, VOICE_BURST, WorldState};
+use crate::{MAX_VOICE_PER_SECOND, VOICE_BURST, WorldState, world::{VoiceWho, voice_audience}};
 
 /// A ghost is gone after this long with no pose. Its neighbour sends a pose each time the
 /// player moves, so a player who stays put is still heard from in time.
@@ -142,8 +142,7 @@ struct Ghost {
     avatar: Vec<u8>,
     /// when its last message came
     heard: Instant,
-    /// its voice, held to the same rate as a player's (E3 spends it)
-    #[allow(dead_code)]
+    /// its voice, held to the same rate as a player's
     voice: Bucket,
     /// the connections shown this ghost
     told: HashSet<u64>,
@@ -301,6 +300,13 @@ impl Book {
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn local_of(&self, from: &str, id: u32) -> Option<u32> {
         self.ghosts.get(&(from.to_string(), id)).map(|g| g.local)
+    }
+
+    /// Takes one of the voice tokens of neighbour `from`'s ghost `id` at `now` (seconds). Its local
+    /// id and offset when it had one; `None` when the ghost is not held or its rate is spent.
+    pub fn take_voice(&mut self, from: &str, id: u32, now: f64) -> Option<(u32, [i32; 3])> {
+        let g = self.ghosts.get_mut(&(from.to_string(), id))?;
+        g.voice.take(now).then_some((g.local, g.offset))
     }
 
     // the three below are used by the tests only: the world reaches a ghost by its local id and
@@ -512,6 +518,89 @@ impl WorldState {
                 if !self.links.put_ghosts(&id, g) {
                     self.exporter.forget_link(&id);
                 }
+            }
+        }
+    }
+}
+
+impl WorldState {
+    /// The voice export (E3): a nearby packet from a player is put on the voice lane of each linked
+    /// neighbour across an open edge that the speaker is within `voice_radius` of. The neighbour
+    /// then reaches only the players within that radius of the speaker's place in its own blocks, so
+    /// a speaker too far off is not sent at all and a listener too far off hears nothing. The caller
+    /// never passes a party packet or a witness. Nothing happens on a world that is not a planet tile.
+    pub(crate) fn export_voice(&mut self, speaker: u32, at: [f32; 3], packet: &VoicePacket) {
+        let Some(tile) = self.planet_tile() else { return };
+        let from = tile.at;
+        let bounds = self.cfg.bounds;
+        let radius = self.cfg.voice_radius;
+        // the edges the speaker is near: cheap, so most packets stop here without touching the links
+        let mut near: Vec<(&'static str, String)> = Vec::new();
+        for (edge, d) in EDGES {
+            let Some(n) = tile.next(d) else { continue };
+            // the shared edge's coordinate in our blocks, the same as `near_edge` reads it
+            let (axis, edge_at) = match d {
+                [1, 0] => (0, bounds.hi[0]),
+                [-1, 0] => (0, bounds.lo[0]),
+                [0, 1] => (2, bounds.hi[2]),
+                _ => (2, bounds.lo[2]),
+            };
+            if (at[axis] - edge_at as f32).abs() <= radius {
+                near.push((edge, n.id()));
+            }
+        }
+        if near.is_empty() {
+            return;
+        }
+        // only a linked neighbour gets voice: a lane for one that is down would fill, then flush old
+        // speech when its link came back, as `export_ghosts` does for poses
+        let linked: HashSet<String> = self.links.list().into_iter().filter(|n| n.linked).map(|n| n.world).collect();
+        for (edge, id) in near {
+            if linked.contains(&id) && self.edge_open(edge) {
+                // a lane that refuses takes nothing: voice is never kept
+                self.links.put_voice(&id, LinkVoice { from, id: speaker, at, packet: packet.clone() });
+            }
+        }
+    }
+}
+
+impl WorldState {
+    /// A neighbour's voice (E3): a nearby packet from one of its ghosts goes to the real players
+    /// within `voice_radius` of the ghost's place in this tile's blocks, as a player's packet does.
+    /// The sender must be the tile across one open edge, the speaker must be near that edge, and the
+    /// ghost's own rate must allow it; a packet failing any of these, or not valid, is dropped without
+    /// a word (voice is too frequent to log). Nothing happens on a world that is not a planet tile.
+    pub(crate) fn ghost_voice_in(&mut self, from: String, v: LinkVoice) {
+        let Some(tile) = self.planet_tile().cloned() else { return };
+        if v.packet.channel != VOICE_NEARBY || !v.packet.valid() || !v.at.iter().all(|x| x.is_finite()) {
+            return;
+        }
+        let bounds = self.cfg.bounds;
+        let Ok(d) = side_of(&from, v.from, &tile) else { return };
+        if !in_sender_bounds(v.at, bounds) || !in_reach(v.at, d, bounds) {
+            return;
+        }
+        // the ghost must be one this tile holds: its pose came from the same neighbour and was accepted
+        let now = self.started.elapsed().as_secs_f64();
+        let Some((local, offset)) = self.ghosts.take_voice(&from, v.id, now) else { return };
+        let here = [v.at[0] + offset[0] as f32, v.at[1] + offset[1] as f32, v.at[2] + offset[2] as f32];
+        // a ghost has no account, so it is never in a party: only the nearby audience applies
+        let sender = VoiceWho { id: local, at: here, account: None };
+        let others: Vec<VoiceWho> = self
+            .players
+            .values()
+            .filter(|o| !o.witness)
+            .map(|o| VoiceWho { id: o.id, at: o.at.unwrap_or([f32::NAN; 3]), account: o.account })
+            .collect();
+        let audience: HashSet<u32> = voice_audience(&sender, &others, self.cfg.voice_radius, &self.party_of, VOICE_NEARBY).into_iter().collect();
+        if audience.is_empty() {
+            return;
+        }
+        // encoded once; each recipient gets a cheap clone. A full queue drops it: speech is never worth waiting for
+        let frame = Message::Binary(wire::encode(&ToClient::Voice { player: local, packet: v.packet }).into());
+        for o in self.players.values() {
+            if !o.witness && audience.contains(&o.id) {
+                let _ = o.tx.try_send(frame.clone());
             }
         }
     }
