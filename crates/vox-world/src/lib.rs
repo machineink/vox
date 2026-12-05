@@ -66,6 +66,7 @@ pub mod ui_fonts;
 pub mod voice;
 pub mod wardrobe;
 pub mod wheel;
+pub mod wildlife;
 
 use bevy::{gltf::Gltf, prelude::*};
 
