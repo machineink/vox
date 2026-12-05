@@ -19,6 +19,7 @@
 //! change blocks inside one) and the portals they opened (kept as portal entities, which new
 //! arrivals get with the rest).
 
+mod agents;
 mod connection;
 pub mod doors;
 mod entities;
