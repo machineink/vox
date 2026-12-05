@@ -1179,7 +1179,21 @@ pub fn mesh_cells_with_tables(
     tables: &MeshTables,
     merge: bool,
 ) -> Meshes {
-    mesh_cells_roofs(cells, get, mood, tables, merge, true)
+    mesh_cells_roofs(cells, get, mood, |_| [0.0; 2], tables, merge, true)
+}
+
+/// [`mesh_cells_with_tables`] for a chunk whose water may run with a planet's river: `flow_hint`
+/// gives the flow at a block (its unit direction times the speed, `[0, 0]` for none), and where it
+/// is `[0, 0]` the flow comes from the water's own levels (docs/design/water.md section 8).
+pub fn mesh_cells_with_flow(
+    cells: impl IntoIterator<Item = (IVec3, u16)>,
+    get: impl Fn(IVec3) -> u16,
+    mood: impl Fn(IVec3) -> u8,
+    flow_hint: impl Fn(IVec3) -> [f32; 2],
+    tables: &MeshTables,
+    merge: bool,
+) -> Meshes {
+    mesh_cells_roofs(cells, get, mood, flow_hint, tables, merge, true)
 }
 
 /// [`mesh_cells_roofs`] from a palette and an atlas, building the tables (the reference test's
@@ -1196,7 +1210,7 @@ fn mesh_cells_with(
     merge: bool,
     roofs: bool,
 ) -> Meshes {
-    mesh_cells_roofs(cells, get, mood, &MeshTables::new(pal, rects, materials), merge, roofs)
+    mesh_cells_roofs(cells, get, mood, |_| [0.0; 2], &MeshTables::new(pal, rects, materials), merge, roofs)
 }
 
 /// [`mesh_cells_with_tables`], with `roofs` saying whether top faces get their sky-exposure bit.
@@ -1206,13 +1220,14 @@ fn mesh_cells_roofs(
     cells: impl IntoIterator<Item = (IVec3, u16)>,
     get: impl Fn(IVec3) -> u16,
     mood: impl Fn(IVec3) -> u8,
+    flow_hint: impl Fn(IVec3) -> [f32; 2],
     tables: &MeshTables,
     merge: bool,
     roofs: bool,
 ) -> Meshes {
     // the neighbour checks read one byte a block (`flags`); the tiles are read per drawn face
     let (flags, tiles, shapes) = (&tables.flags, &tables.tiles, &tables.shapes);
-    let (connects, nbs, levels) = (&tables.connects, &tables.nbs, &tables.levels);
+    let (connects, nbs, levels, flowing) = (&tables.connects, &tables.nbs, &tables.levels, &tables.flowing);
     let flag = |id: u16, bit: u8| flags.get(id as usize).is_some_and(|f| f & bit != 0);
     // see-through: glass and water
     let clear = |id: u16| flag(id, CLEAR);
@@ -1236,6 +1251,58 @@ fn mesh_cells_roofs(
     let sky = |p: IVec3| !(1..=24).any(|k| solid_at(p + IVec3::Y * k));
     let mut m = Meshes::default();
     let s = tables.size;
+    // a water cell's flow (section 8): a planet's river flow when it has one, else the way its
+    // levels fall. A source has none of the second: it runs only where a river takes it.
+    let flow_of = |p: IVec3, id: u16| -> [f32; 2] {
+        let hinted = flow_hint(p);
+        if hinted != [0.0; 2] || !flowing.get(id as usize).copied().unwrap_or(false) {
+            return hinted;
+        }
+        let lv = f32::from(levels.get(id as usize).copied().unwrap_or(0));
+        let (mut fx, mut fz) = (0.0f32, 0.0f32);
+        for d in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+            let nb = get(p + d);
+            // a wall (stone, glass) holds the water and pulls it nowhere; air pulls with this
+            // cell's whole level, and a water neighbour with the difference, so it runs downhill
+            let pull = if liquid(nb) {
+                lv - f32::from(levels.get(nb as usize).copied().unwrap_or(0))
+            } else if nb == 0 {
+                lv
+            } else {
+                continue;
+            };
+            fx += d.x as f32 * pull;
+            fz += d.z as f32 * pull;
+        }
+        let mag = fx.hypot(fz);
+        if mag == 0.0 {
+            return [0.0; 2];
+        }
+        let speed = (mag / FLOW_FULL).min(1.0);
+        [fx / mag * speed, fz / mag * speed]
+    };
+    // a water vertex's depth in metres (section 8): the water straight down from the corner's
+    // column, averaged over the four columns that meet at the corner. Each column is counted
+    // once, since four faces share it.
+    let depths: std::cell::RefCell<HashMap<IVec3, u32>> = Default::default();
+    let depth_at = |gx: i32, y: i32, gz: i32| -> f32 {
+        let mut sum = 0;
+        for x in [gx - 1, gx] {
+            for z in [gz - 1, gz] {
+                let c = IVec3::new(x, y, z);
+                let known = depths.borrow().get(&c).copied();
+                sum += match known {
+                    Some(n) => n,
+                    None => {
+                        let n = (0..MAX_DEPTH).take_while(|&k| liquid(get(c - IVec3::Y * k))).count() as u32;
+                        depths.borrow_mut().insert(c, n);
+                        n
+                    }
+                };
+            }
+        }
+        sum as f32 / 4.0 * s
+    };
     // faces waiting to be merged, by their face, slice and place across it
     let mut patches = Patches::default();
     for (p, id) in cells {
@@ -1251,6 +1318,9 @@ fn mesh_cells_roofs(
         let t = tiles[id as usize];
         let water = f & LIQUID != 0;
         let above_water = water && liquid(get(p + IVec3::Y));
+        // the flow is read only when a face of this cell is drawn: a cell inside a lake draws none,
+        // and the planet's lookup is not free (`flow_hint`)
+        let mut cell_flow: Option<[f32; 2]> = None;
         // a connecting block's shape is built from its four horizontal neighbours, read once here
         let shape = match connects.get(id as usize).copied().flatten() {
             Some(kind) => {
@@ -1369,7 +1439,26 @@ fn mesh_cells_roofs(
                 }
                 c
             });
+            let at = out.col.len();
             quad(out, corners, (dir, udir, vdir), r, Place::Blocks([1, 1]), ao, md);
+            if water {
+                // the water's colour (section 8): the depth in metres at each corner, the cell's flow,
+                // and the bits (1 open top, 2 side, 4 falling, 8 foot), the same on the whole face.
+                // A bottom face is neither a top nor a side, so it has no bits and no flow scroll.
+                let bits: u8 = match dir {
+                    IVec3::Y => {
+                        let foot = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z].into_iter().any(|d| liquid(get(p + d + IVec3::Y)));
+                        1 | if foot { 8 } else { 0 }
+                    }
+                    IVec3::NEG_Y => 0,
+                    _ => 2 | if get(n) == 0 && liquid(get(p + IVec3::Y)) { 4 } else { 0 },
+                };
+                let fl = *cell_flow.get_or_insert_with(|| flow_of(p, id));
+                for (k, c) in corners.iter().enumerate() {
+                    let cb = *c / s;
+                    out.col[at + k] = [depth_at(cb.x.round() as i32, p.y, cb.z.round() as i32), fl[0], fl[1], f32::from(bits)];
+                }
+            }
         }
     }
     // merge: the greedy way, row by row, each face as wide and then as tall as it can go. The
@@ -1523,6 +1612,13 @@ pub fn water_level(def: &BlockDef) -> u8 {
     if def.liquid { def.level.unwrap_or(8) } else { 0 }
 }
 
+/// How many blocks of water a water vertex's depth counts straight down: 16, so 4 m at most.
+const MAX_DEPTH: i32 = 16;
+
+/// A level difference (in eighths) at which a flowing cell runs at full speed. A starting point,
+/// tuned by eye (docs/design/water.md section 8).
+const FLOW_FULL: f32 = 16.0;
+
 /// The height of a water cell's surface, in blocks above its foot, at level `level`: `0.88 * n / 8`,
 /// so a source (level 8) dips 0.12 as lakes always have, and a one-eighth film is shallow.
 fn water_surface(level: u8) -> f32 {
@@ -1569,6 +1665,8 @@ pub struct MeshTables {
     nbs: Vec<Option<vox_core::shape::Neighbour>>,
     /// each id's water level ([`water_level`]): 0 for not water, 1 to 8 for water
     levels: Vec<u8>,
+    /// each id that flows (a liquid with a `level`); the source `water` does not
+    flowing: Vec<bool>,
 }
 
 impl MeshTables {
@@ -1577,7 +1675,8 @@ impl MeshTables {
         let connects = std::iter::once(None).chain((1..=pal.defs.len()).map(|id| pal.connect(id as u16))).collect();
         let nbs = std::iter::once(None).chain((1..=pal.defs.len()).map(|id| pal.neighbour(id as u16))).collect();
         let levels = std::iter::once(0).chain(pal.defs.iter().map(water_level)).collect();
-        MeshTables { size: pal.size, flags: flags(pal), tiles: tiles(pal, rects, materials), shapes, connects, nbs, levels }
+        let flowing = std::iter::once(false).chain(pal.defs.iter().map(|d| d.liquid && d.level.is_some())).collect();
+        MeshTables { size: pal.size, flags: flags(pal), tiles: tiles(pal, rects, materials), shapes, connects, nbs, levels, flowing }
     }
 }
 
@@ -2623,6 +2722,134 @@ mod tests {
     }
 
     #[test]
+    fn a_shore_is_shallow_and_a_corner_in_the_water_is_a_block_deep() {
+        let pal = palette();
+        let (_, mats, atlas) = test_tables();
+        let rects = atlas.rects;
+        let s = pal.size;
+        let (source, stone) = (pal.id("water").unwrap(), pal.id("stone").unwrap());
+        // a stone floor one block down; sources at x 0 to 2, dry air at x -1
+        let mut cells = HashMap::new();
+        for x in -2..=3 {
+            for z in -1..=1 {
+                cells.insert(IVec3::new(x, -1, z), stone);
+            }
+        }
+        for x in 0..=2 {
+            for z in -1..=1 {
+                cells.insert(IVec3::new(x, 0, z), source);
+            }
+        }
+        let m = mesh_level(&cells, &pal, &rects, &mats).water;
+        // the depth (colour x) of the open tops at a grid point (x, z), in metres
+        let depth_at = |x: f32, z: f32| -> Vec<f32> {
+            m.pos
+                .iter()
+                .zip(&m.nrm)
+                .zip(&m.col)
+                .filter(|((p, n), _)| n[1] == 1.0 && (p[0] - x * s).abs() < 1e-5 && (p[2] - z * s).abs() < 1e-5)
+                .map(|(_, c)| c[0])
+                .collect()
+        };
+        // at the shore's corner two of the four columns are dry: half a block of water under it
+        let shore = depth_at(0.0, 0.0);
+        assert!(!shore.is_empty());
+        assert!(shore.iter().all(|d| (d - 0.5 * s).abs() < 1e-5), "shore {shore:?}");
+        // a corner inside the water: four columns, each a block deep
+        let inside = depth_at(1.0, 1.0);
+        assert!(!inside.is_empty());
+        assert!(inside.iter().all(|d| (d - s).abs() < 1e-5), "inside {inside:?}");
+    }
+
+    #[test]
+    fn a_fall_marks_its_side_and_the_foot_it_lands_on() {
+        let pal = palette();
+        let (_, mats, atlas) = test_tables();
+        let rects = atlas.rects;
+        let s = pal.size;
+        let source = pal.id("water").unwrap();
+        // a fall: sources at (0, 0, 0) and (0, 1, 0), air beside them at x -1
+        let fall: HashMap<_, _> = [(IVec3::ZERO, source), (IVec3::Y, source)].into();
+        let m = mesh_level(&fall, &pal, &rects, &mats).water;
+        // the lower cell's west face has water above it: a falling face (2 + 4); the upper cell's
+        // has none (2)
+        let west: Vec<(f32, f32)> = m
+            .pos
+            .iter()
+            .zip(&m.nrm)
+            .zip(&m.col)
+            .filter(|((p, n), _)| **n == [-1.0, 0.0, 0.0] && p[0].abs() < 1e-5)
+            .map(|((p, _), c)| (p[1], c[3]))
+            .collect();
+        assert!(west.iter().any(|(y, _)| *y < 0.5 * s), "the lower face is drawn");
+        for (y, bits) in &west {
+            if *y < 0.5 * s {
+                assert_eq!(*bits, 6.0, "lower west face at {y}");
+            } else if *y > 1.2 * s {
+                assert_eq!(*bits, 2.0, "upper west face at {y}");
+            }
+        }
+        // a top with water beside it one block up: a source at (0, 0, 0) with water at (1, 0, 0) and
+        // (1, 1, 0) lands its foot on the top of (0, 0, 0) (1 + 8); the top of (1, 1, 0) has none (1)
+        let step: HashMap<_, _> = [(IVec3::ZERO, source), (IVec3::X, source), (IVec3::new(1, 1, 0), source)].into();
+        let m = mesh_level(&step, &pal, &rects, &mats).water;
+        let tops = |x: f32, z: f32| -> Vec<f32> {
+            m.pos
+                .iter()
+                .zip(&m.nrm)
+                .zip(&m.col)
+                .filter(|((p, n), _)| n[1] == 1.0 && (p[0] - x * s).abs() < 1e-5 && (p[2] - z * s).abs() < 1e-5)
+                .map(|(_, c)| c[3])
+                .collect()
+        };
+        let foot = tops(0.0, 0.0);
+        assert!(!foot.is_empty() && foot.iter().all(|b| *b == 9.0), "foot {foot:?}");
+        let landing = tops(2.0, 0.0);
+        assert!(!landing.is_empty() && landing.iter().all(|b| *b == 1.0), "top of the fall {landing:?}");
+    }
+
+    #[test]
+    fn flow_runs_downhill_and_a_lone_source_does_not_flow() {
+        let pal = palette();
+        let (_, mats, atlas) = test_tables();
+        let rects = atlas.rects;
+        let s = pal.size;
+        let (source, low, high) = (pal.id("water").unwrap(), pal.id("water_3").unwrap(), pal.id("water_8").unwrap());
+        // a level-3 cell with a flowing level-8 cell east of it: the surface falls to the west,
+        // at half speed (a difference of 8 eighths of the 16 that run at full speed)
+        let step: HashMap<_, _> = [(IVec3::ZERO, low), (IVec3::X, high)].into();
+        let m = mesh_level(&step, &pal, &rects, &mats).water;
+        let flow = |x: f32, z: f32| -> Vec<[f32; 2]> {
+            m.pos
+                .iter()
+                .zip(&m.nrm)
+                .zip(&m.col)
+                .filter(|((p, n), _)| n[1] == 1.0 && (p[0] - x * s).abs() < 1e-5 && (p[2] - z * s).abs() < 1e-5)
+                .map(|(_, c)| [c[1], c[2]])
+                .collect()
+        };
+        let f = flow(0.0, 0.0);
+        assert!(!f.is_empty() && f.iter().all(|v| (v[0] + 0.5).abs() < 1e-5 && v[1].abs() < 1e-5), "downhill {f:?}");
+        // a source has no level to fall from: a lone one, with air all round, is still
+        let lone: HashMap<_, _> = [(IVec3::ZERO, source)].into();
+        let m = mesh_level(&lone, &pal, &rects, &mats).water;
+        assert!(m.col.iter().all(|c| c[1] == 0.0 && c[2] == 0.0), "a source flows");
+    }
+
+    #[test]
+    fn a_river_takes_the_flow_it_is_given() {
+        let pal = palette();
+        let (_, mats, atlas) = test_tables();
+        let rects = atlas.rects;
+        let source = pal.id("water").unwrap();
+        let cells: HashMap<_, _> = [(IVec3::ZERO, source)].into();
+        let tables = MeshTables::new(&pal, &rects, &mats);
+        let get = |p: IVec3| cells.get(&p).copied().unwrap_or(0);
+        let m = mesh_cells_with_flow(cells.iter().map(|(p, b)| (*p, *b)), get, |_| 0, |_| [0.5, -0.5], &tables, false).water;
+        assert!(m.col.iter().all(|c| c[1] == 0.5 && c[2] == -0.5), "the planet's flow is kept");
+    }
+
+    #[test]
     fn a_slope_of_tops_is_a_ramp_and_shares_its_edge() {
         let pal = palette();
         let (_, mats, atlas) = test_tables();
@@ -3380,22 +3607,26 @@ mod mesh_equality_tests {
         m
     }
 
-    fn same_part(a: &MeshData, b: &MeshData, what: &str) {
+    fn same_part(a: &MeshData, b: &MeshData, what: &str, colour: bool) {
         assert_eq!(a.pos, b.pos, "{what}: pos");
         assert_eq!(a.idx, b.idx, "{what}: idx");
         assert_eq!(a.nrm, b.nrm, "{what}: nrm");
         assert_eq!(a.uv, b.uv, "{what}: uv");
         assert_eq!(a.tan, b.tan, "{what}: tan");
-        assert_eq!(a.col, b.col, "{what}: col");
+        // the water's colour is its depth, flow and bits (docs/design/water.md section 8); the
+        // reference mesher below still writes the old shade, so its own tests check that colour
+        if colour {
+            assert_eq!(a.col, b.col, "{what}: col");
+        }
         assert_eq!(a.local, b.local, "{what}: local");
         assert_eq!(a.slot, b.slot, "{what}: slot");
     }
 
-    fn same_meshes(a: &Meshes, b: &Meshes, merge: bool) {
-        same_part(&a.opaque, &b.opaque, &format!("opaque (merge {merge})"));
-        same_part(&a.glass, &b.glass, &format!("glass (merge {merge})"));
-        same_part(&a.water, &b.water, &format!("water (merge {merge})"));
-        same_part(&a.flame, &b.flame, &format!("flame (merge {merge})"));
+    fn same_meshes(a: &Meshes, b: &Meshes, merge: bool, water_colour: bool) {
+        same_part(&a.opaque, &b.opaque, &format!("opaque (merge {merge})"), true);
+        same_part(&a.glass, &b.glass, &format!("glass (merge {merge})"), true);
+        same_part(&a.water, &b.water, &format!("water (merge {merge})"), water_colour);
+        same_part(&a.flame, &b.flame, &format!("flame (merge {merge})"), true);
     }
 
     #[test]
@@ -3462,7 +3693,7 @@ mod mesh_equality_tests {
             let old = mesh_cells_reference(cells.clone(), at, &pal, &rects, &mats, merge);
             assert!(new.opaque.faces() > 1000 && new.glass.faces() > 0 && new.water.faces() > 0 && new.flame.faces() > 0);
             assert!(new.opaque.slot.contains(&0) && new.opaque.slot.contains(&1), "both slots are drawn");
-            same_meshes(&new, &old, merge);
+            same_meshes(&new, &old, merge, false);
         }
     }
 
@@ -3484,7 +3715,7 @@ mod mesh_equality_tests {
         for merge in [true, false] {
             let wrapper = mesh_cells(keys.clone(), get, mood, &pal, &rects, &mats, merge);
             let cached = mesh_cells_with_tables(keys.clone(), get, mood, &tables, merge);
-            same_meshes(&cached, &wrapper, merge);
+            same_meshes(&cached, &wrapper, merge, true);
         }
 
         // the sea is 34 M blocks, too many for a test: a region of it, every ninth chunk of that
@@ -3513,7 +3744,7 @@ mod mesh_equality_tests {
             for merge in [true, false] {
                 let wrapper = mesh_cells(cells.clone(), get, mood, &pal, &rects, &mats, merge);
                 let cached = mesh_cells_with_tables(cells.clone(), get, mood, &tables, merge);
-                same_meshes(&cached, &wrapper, merge);
+                same_meshes(&cached, &wrapper, merge, true);
                 if merge {
                     water += cached.water.faces();
                 }

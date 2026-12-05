@@ -641,6 +641,11 @@ pub fn receive(
                                 // blocks below this edit are in the chunks at its own y - 1 and y - 24
                                 w.dirty.insert(ChunkKey::of([c[0], c[1] - 1, c[2]]));
                                 w.dirty.insert(ChunkKey::of([c[0], c[1] - 24, c[2]]));
+                                // a water top's depth reads 16 blocks down, so the tops up to 16 blocks
+                                // above this edit are in the chunk at its own y + 16 (docs/design/water.md section 8).
+                                // A depth corner also reads the column beside it, so on a chunk's edge the
+                                // chunk beside that one at y + 16 is dirty too (`touched`)
+                                w.dirty.extend(ChunkKey::touched([c[0], c[1] + 16, c[2]]));
                                 fire_dirty.bump();
                                 if let Some(s) = steam.as_mut() {
                                     let (was, is) = (crate::fire_draw::name_of(local, before), crate::fire_draw::name_of(local, a.block));
