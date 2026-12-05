@@ -15,6 +15,18 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap};
 /// first, as [`crate::body::with_props`] does for a body, so a prop's cells count here.
 pub trait NavWorld {
     fn solid(&self, c: Cell) -> bool;
+
+    /// Is a body of `size` standable with its feet at `feet`? The search asks this for every cell
+    /// it looks at, so a world that caches the answers (the server's nav layers) overrides it; it
+    /// must give exactly what [`standable`] gives. The default works it out from [`solid`].
+    ///
+    /// [`solid`]: NavWorld::solid
+    fn standable(&self, size: Size, feet: Cell) -> bool
+    where
+        Self: Sized,
+    {
+        standable(self, size, feet)
+    }
 }
 
 /// A body's box in blocks: `half_width` either side of the feet in x and z, `height` up.
@@ -146,7 +158,7 @@ fn clear(w: &impl NavWorld, size: Size, col: Cell, y_lo: f32, y_hi: f32) -> bool
 /// standable cell.
 pub fn neighbours(w: &impl NavWorld, size: Size, moves: Moves, at: Cell, out: &mut Vec<(Cell, f32)>) {
     out.clear();
-    let open = |c: Option<Cell>| c.is_some_and(|c| standable(w, size, c));
+    let open = |c: Option<Cell>| c.is_some_and(|c| w.standable(size, c));
     let y = at[1] as f32;
     let lifted = |col: Cell| clear(w, size, col, y + moves.lift, y + moves.lift + size.height);
     for (dx, dz) in DIRS {
@@ -154,7 +166,7 @@ pub fn neighbours(w: &impl NavWorld, size: Size, moves: Moves, at: Cell, out: &m
         if diagonal && !(open(shift(at, [dx, 0, 0])) && open(shift(at, [0, 0, dz]))) {
             continue;
         }
-        let target = |dy: i32| shift(at, [dx, dy, dz]).filter(|&c| standable(w, size, c));
+        let target = |dy: i32| shift(at, [dx, dy, dz]).filter(|&c| w.standable(size, c));
         // a diagonal climb slides x then z at the lifted height, so the box also passes over
         // the two orthogonal columns; a straight one is covered by its two ends
         let beside = |d: [i32; 3]| shift(at, d).is_some_and(lifted);
@@ -281,7 +293,7 @@ pub fn find_path(
     to: Cell,
     s: Search,
 ) -> Option<PathResult> {
-    if !standable(w, size, from) {
+    if !w.standable(size, from) {
         return None;
     }
     if from == to {
@@ -824,6 +836,27 @@ mod tests {
 
     fn unit(_: Cell) -> Option<f32> {
         Some(1.0)
+    }
+
+    /// A world that answers standable itself, as a cache would: here only the row z = 0.
+    struct OneRow(Solid);
+
+    impl NavWorld for OneRow {
+        fn solid(&self, c: Cell) -> bool {
+            self.0.solid(c)
+        }
+        fn standable(&self, size: Size, feet: Cell) -> bool {
+            feet[2] == 0 && standable(&self.0, size, feet)
+        }
+    }
+
+    #[test]
+    fn the_search_asks_the_world_for_standable_cells() {
+        let w = OneRow(world(|s| fill(s, -10..=10, -1..=-1, -10..=10)));
+        let p = find_path(&w, Size::PLAYER, Moves::PLAYER, unit, [0, 0, 0], [5, 0, 3], search(1000)).unwrap();
+        assert!(p.partial, "z = 3 is not standable here");
+        assert!(p.cells.iter().all(|c| c[2] == 0), "{:?}", p.cells);
+        assert_eq!(p.cells.last(), Some(&[5, 0, 0]));
     }
 
     #[test]
