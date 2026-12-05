@@ -20,6 +20,9 @@
 //! block-catalogue.md §8), `--reactions off|on` and `--reaction-cap <1 to 65536>` (reactions, §9) are here too,
 //! so `vox-host` takes them for every world it runs.
 //! `--limbo <url>` (where a respawn or a fall out of the world goes, ADR 0008) is shared the same way.
+//!
+//! `--water off|on`, `--water-cap <1 to 16384>` and `--water-changes <64 to 8192>` (flowing water,
+//! docs/design/water.md, sections 4 and 6) are here too, so `vox-host` takes them for every world it runs.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -34,6 +37,12 @@ const CIRCUIT_CAP_MAX: usize = 16_384;
 
 /// Most awake cells one tick may examine (`--reaction-cap`); the range the flag accepts is 1 to this.
 const REACTION_CAP_MAX: usize = 65_536;
+
+/// Most cells one water pass may take (`--water-cap`), and the range of changes a tick may make
+/// (`--water-changes`), as docs/design/water.md, section 4 says.
+const WATER_CAP_MAX: usize = 16_384;
+const WATER_CHANGES_MIN: usize = 64;
+const WATER_CHANGES_MAX: usize = 8_192;
 
 /// Apply the shared flags in `args` to `cfg`. Call after `cfg.db` is set: the snapshots folder
 /// is named after it.
@@ -162,6 +171,25 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
         None | Some("on") => cfg.wet = true,
         Some("off") => cfg.wet = false,
         Some(other) => return Err(format!("--wet takes off or on, not {other}")),
+    }
+    match arg("--water").as_deref() {
+        None | Some("on") => cfg.water = true,
+        Some("off") => cfg.water = false,
+        Some(other) => return Err(format!("--water takes off or on, not {other}")),
+    }
+    if let Some(n) = arg("--water-cap") {
+        cfg.water_cap = n
+            .parse()
+            .ok()
+            .filter(|n| (1..=WATER_CAP_MAX).contains(n))
+            .ok_or_else(|| format!("--water-cap takes a number of cells from 1 to {WATER_CAP_MAX}, not {n}"))?;
+    }
+    if let Some(n) = arg("--water-changes") {
+        cfg.water_changes = n
+            .parse()
+            .ok()
+            .filter(|n| (WATER_CHANGES_MIN..=WATER_CHANGES_MAX).contains(n))
+            .ok_or_else(|| format!("--water-changes takes a number of changes from {WATER_CHANGES_MIN} to {WATER_CHANGES_MAX}, not {n}"))?;
     }
     match arg("--circuits").as_deref() {
         None | Some("on") => cfg.circuits = true,
@@ -342,6 +370,27 @@ mod tests {
         apply(&mut c, &args("x --wet on")).unwrap();
         assert!(c.wet);
         for bad in ["x --fire maybe", "x --fire-cap 0", "x --fire-cap 4097", "x --fire-cap many", "x --snow maybe", "x --wet maybe"] {
+            let mut c = Config::new("a.db", vec![]);
+            assert!(apply(&mut c, &args(bad)).is_err(), "{bad} was taken");
+        }
+    }
+
+    #[test]
+    fn water_flags() {
+        let mut c = Config::new("a.db", vec![]);
+        apply(&mut c, &args("x")).unwrap();
+        assert!(c.water);
+        assert_eq!(c.water_cap, 2048);
+        assert_eq!(c.water_changes, 1024);
+        apply(&mut c, &args("x --water off --water-cap 16384 --water-changes 64")).unwrap();
+        assert!(!c.water);
+        assert_eq!(c.water_cap, 16384);
+        assert_eq!(c.water_changes, 64);
+        apply(&mut c, &args("x --water on --water-cap 1 --water-changes 8192")).unwrap();
+        assert!(c.water);
+        assert_eq!(c.water_cap, 1);
+        assert_eq!(c.water_changes, 8192);
+        for bad in ["x --water maybe", "x --water-cap 0", "x --water-cap 16385", "x --water-cap many", "x --water-changes 63", "x --water-changes 8193", "x --water-changes few"] {
             let mut c = Config::new("a.db", vec![]);
             assert!(apply(&mut c, &args(bad)).is_err(), "{bad} was taken");
         }

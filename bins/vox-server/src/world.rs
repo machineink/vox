@@ -3000,8 +3000,10 @@ impl WorldState {
             let world = &self.world;
             let expose = std::cell::RefCell::new(&mut self.sim_expose);
             let exposed = |c: Cell| sim::exposed_in(world, c, &mut expose.borrow_mut());
-            // the plot wall (`enter`) comes with the hand-placing rules; until then no plot holds water back
-            let enter = |_: Cell, _: Cell| true;
+            // the plot wall (docs/design/water.md, section 4): water does not flow from outside a
+            // plot into it. A plot's own water, and water out of it, flow; this is not `may_burn`
+            let plots = &self.plots;
+            let enter = |from: Cell, to: Cell| !plots.iter().any(|pl| pl.holds(to) && !pl.holds(from));
             self.water.step(world, &self.rules, tick, self.sim_seed, env, &exposed, &enter, caps)
         };
         let mut applied = Vec::new();
@@ -5675,10 +5677,19 @@ impl WorldState {
                 let (tx, account, at) = (p.tx.clone(), p.account, p.at);
                 let by = Editor { name: p.name.clone(), account, player: p.id, request: id };
                 let checked = checked.and_then(|_| {
-                    // the world's own checks first (bounds, palette), then reach, then plots
+                    // the world's own checks first (bounds, palette), then hand placing, reach, plots
                     let claimed = self.plots.iter().any(|pl| pl.holds(cell) && !account.is_some_and(|a| pl.builders.contains(&a)));
+                    // flowing water and sources are for editors; a builder may place `water_8` only
+                    // (docs/design/water.md, section 6). A guest is an editor only on an editors-all world.
+                    let editor = match account {
+                        Some(a) => self.role_of(a) == Some(Role::Editor),
+                        None => self.cfg.editors_all,
+                    };
+                    let hand_ok = editor || self.rules.hand_water(block);
                     self.block_known(cell, block).and_then(|_| {
-                        if !within_reach(at, cell) {
+                        if !hand_ok {
+                            Err(Why::NoSuchBlock)
+                        } else if !within_reach(at, cell) {
                             Err(Why::TooFar)
                         } else if claimed {
                             Err(Why::Claimed)
@@ -9122,6 +9133,8 @@ mod fire_tests {
         let path = db("off");
         let mut s = open(&path);
         s.cfg.fire = false;
+        // water is a tick of its own now (bead 4): with it on, the tick runs with fire off
+        s.cfg.water = false;
         let (fire, log) = (id(&s, "fire"), id(&s, "log"));
         put(&mut s, [0, 10, 0], log);
         put(&mut s, [1, 10, 0], fire);
@@ -14013,5 +14026,64 @@ mod water_tests {
         // far under it (a chunk well under the whole would then go whole for no saving)
         assert!(whole <= (WATER_BULK_CHUNK + 1) * per_edit, "a whole chunk ({whole} bytes) is dearer than {WATER_BULK_CHUNK} + 1 edits");
         assert!(WATER_BULK_CHUNK * per_edit <= 2 * whole, "{WATER_BULK_CHUNK} edits are over twice the whole chunk ({whole} bytes)");
+    }
+
+    #[test]
+    fn a_plot_keeps_outside_water_out() {
+        let path = db("plot-wall");
+        let mut s = open(&path);
+        basin(&mut s);
+        // the basin's east half is a plot: the source's water reaches its west edge and stops there
+        s.plots = vec![Plot { x0: 4, z0: 0, x1: 8, z1: 8, builders: vec![9] }];
+        s.sim_run(40);
+        let f = flowing(&s);
+        assert!(f.iter().any(|(c, _)| c[0] == 3), "the water did not reach the plot's edge");
+        assert!(f.iter().all(|(c, _)| c[0] < 4), "water got into the plot from outside");
+    }
+
+    #[test]
+    fn water_inside_a_plot_flows_out() {
+        let path = db("plot-out");
+        let mut s = open(&path);
+        basin(&mut s);
+        // the basin's west half is the plot and the source is in it: its water flows out, east
+        s.plots = vec![Plot { x0: 0, z0: 0, x1: 4, z1: 8, builders: vec![9] }];
+        s.sim_run(40);
+        assert!(flowing(&s).iter().any(|(c, _)| c[0] >= 4), "water inside a plot did not flow out");
+    }
+
+    #[test]
+    fn hand_placing_takes_only_water_8_from_a_builder() {
+        let path = db("hand");
+        let mut s = open(&path);
+        s.cfg.edit_rate = 1_000_000.0;
+        // editors are asked the directory; the answers are kept here, so no question is asked
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let (tx1, mut ann) = mpsc::channel(16_384);
+        s.join(1, tx1, PROTOCOL, "Ann".into(), vec![], Some(7), Some([0.5, 3.0, 0.5]), None);
+        let (tx2, mut bob) = mpsc::channel(16_384);
+        s.join(2, tx2, PROTOCOL, "Bob".into(), vec![], Some(8), Some([0.5, 3.0, 0.5]), None);
+        while asks.try_recv().is_ok() {}
+        s.editor_answer(1, 7, Some(true));
+        s.editor_answer(2, 8, Some(false));
+        let (water, water3, water8) = (id(&s, "water"), id(&s, "water_3"), id(&s, "water_8"));
+        // a builder: a source and a level-3 cell are refused; one cell of water_8 is placed
+        s.message(2, ToServer::Edit { id: 1, cell: [1, 2, 1], block: water });
+        s.message(2, ToServer::Edit { id: 2, cell: [2, 2, 1], block: water3 });
+        s.message(2, ToServer::Edit { id: 3, cell: [3, 2, 1], block: water8 });
+        assert_eq!(s.world.get([1, 2, 1]), 0);
+        assert_eq!(s.world.get([2, 2, 1]), 0);
+        assert_eq!(s.world.get([3, 2, 1]), water8);
+        let got = drain(&mut bob);
+        assert!(got.iter().any(|m| matches!(m, ToClient::Refused { id: 1, why: Why::NoSuchBlock })));
+        assert!(got.iter().any(|m| matches!(m, ToClient::Refused { id: 2, why: Why::NoSuchBlock })));
+        assert!(!got.iter().any(|m| matches!(m, ToClient::Refused { id: 3, .. })));
+        // an editor places a source and a level-3 cell
+        s.message(1, ToServer::Edit { id: 4, cell: [1, 2, 2], block: water });
+        s.message(1, ToServer::Edit { id: 5, cell: [2, 2, 2], block: water3 });
+        assert_eq!(s.world.get([1, 2, 2]), water);
+        assert_eq!(s.world.get([2, 2, 2]), water3);
+        assert!(!drain(&mut ann).iter().any(|m| matches!(m, ToClient::Refused { .. })));
     }
 }
