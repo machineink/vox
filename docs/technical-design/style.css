@@ -1,0 +1,139 @@
+/* The technical design's print style: A4, serif text, sans headings, numbered parts. */
+
+@page {
+  size: A4;
+  margin: 20mm 18mm 20mm 20mm;
+  @bottom-center { content: counter(page); font: 8.5pt "Noto Sans", sans-serif; color: #6b7280; }
+  @top-right { content: "Vox: generation, rendering and portals"; font: 7.5pt "Noto Sans", sans-serif; color: #9ca3af; }
+}
+@page cover {
+  margin: 0;
+  @bottom-center { content: none; }
+  @top-right { content: none; }
+}
+
+:root {
+  --ink: #1f2937; --muted: #6b7280; --faint: #e5e7eb;
+  --gen: #0f766e; --gen-bg: #e6f4f1; --ren: #1d4ed8; --ren-bg: #e8effd;
+  --por: #7c3aed; --por-bg: #f1ebfd; --gold: #b45309; --gold-bg: #fdf6e3; --warn: #c2410c; --warn-bg: #fdf0e7;
+}
+
+html { font: 9.6pt/1.5 "Noto Serif", "DejaVu Serif", serif; color: var(--ink); }
+body { margin: 0; }
+p { margin: 0 0 0.62em; text-align: justify; hyphens: auto; orphans: 3; widows: 3; }
+a { color: var(--ren); text-decoration: none; }
+a.xref { white-space: nowrap; }
+code, .mono { font: 0.86em "Noto Sans Mono", "DejaVu Sans Mono", monospace; color: #374151; }
+code { background: #f5f5f4; padding: 0 0.18em; border-radius: 2px; }
+strong { font-weight: 700; }
+ul, ol { margin: 0 0 0.7em; padding-left: 1.4em; }
+li { margin: 0.12em 0; }
+sub, sup { line-height: 0; }
+
+/* -- marker spans for finding pages (first print only) --------------------------------------- */
+.mk { position: absolute; font-size: 3px; color: #fff; }
+
+/* -- cover ------------------------------------------------------------------------------------ */
+.cover { page: cover; height: 297mm; position: relative; overflow: hidden; break-after: page;
+  background: linear-gradient(160deg, #0f172a 0%, #1e293b 55%, #312e81 100%); color: #f8fafc; }
+.cover .art { position: absolute; left: 0; right: 0; top: 0; height: 150mm; background-size: cover;
+  background-position: center; opacity: 0.92; }
+.cover .art::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(180deg, rgba(15,23,42,0) 45%, rgba(15,23,42,1) 100%); }
+.cover .words { position: absolute; left: 22mm; right: 22mm; top: 140mm; font-family: "Noto Sans", sans-serif; }
+.cover .kicker { font-size: 10pt; letter-spacing: 0.25em; text-transform: uppercase; color: #a5b4fc; }
+.cover h1.title { font-size: 34pt; line-height: 1.1; margin: 4mm 0 5mm; color: #fff; border: 0; padding: 0;
+  break-before: auto; }
+.cover .subtitle { font-size: 13pt; line-height: 1.45; color: #cbd5e1; max-width: 150mm; }
+.cover .bands { display: flex; gap: 4mm; margin-top: 12mm; }
+.cover .band { flex: 1; border-top: 3px solid; padding-top: 2.5mm; font-size: 9pt; color: #e2e8f0; line-height: 1.4; }
+.cover .band b { display: block; font-size: 10.5pt; margin-bottom: 1mm; }
+.cover .band.g { border-color: #2dd4bf; } .cover .band.r { border-color: #60a5fa; } .cover .band.p { border-color: #a78bfa; }
+.cover .meta { position: absolute; left: 22mm; right: 22mm; bottom: 16mm; font: 8.5pt/1.5 "Noto Sans", sans-serif;
+  color: #94a3b8; }
+
+/* -- headings --------------------------------------------------------------------------------- */
+h1, h2, h3, h4 { font-family: "Noto Sans", "DejaVu Sans", sans-serif; break-after: avoid; line-height: 1.25; }
+h1 { break-before: page; font-size: 24pt; margin: 0 0 6mm; padding: 26mm 0 5mm; border-bottom: 3px solid var(--ink); }
+h1 .kicker { display: block; font-size: 10pt; letter-spacing: 0.22em; text-transform: uppercase; color: var(--muted);
+  margin-bottom: 2mm; font-weight: 600; }
+h1.gen { border-color: var(--gen); } h1.gen .kicker { color: var(--gen); }
+h1.ren { border-color: var(--ren); } h1.ren .kicker { color: var(--ren); }
+h1.por { border-color: var(--por); } h1.por .kicker { color: var(--por); }
+h2 { font-size: 15pt; margin: 9mm 0 3mm; padding-bottom: 1.5mm; border-bottom: 1px solid var(--faint); }
+h2.page { break-before: page; margin-top: 0; }
+h3 { font-size: 11.2pt; margin: 5.5mm 0 1.8mm; }
+h4 { font-size: 9.8pt; margin: 3.5mm 0 1mm; color: #374151; }
+h2 .num, h3 .num { color: var(--muted); font-weight: 600; margin-right: 0.55em; }
+.partintro { font-size: 10.6pt; line-height: 1.55; color: #374151; margin-bottom: 6mm; }
+
+/* -- contents --------------------------------------------------------------------------------- */
+.toc { font-family: "Noto Sans", sans-serif; font-size: 9.1pt; line-height: 1.38; }
+.toc a { display: flex; color: var(--ink); align-items: baseline; }
+.toc .toc1 { margin: 2.4mm 0 0.6mm; font-weight: 700; font-size: 9.8pt; break-after: avoid; }
+.toc .toc2 { margin: 0.2mm 0 0 0; }
+.toc .tn { width: 9mm; flex: none; color: var(--muted); }
+.toc .toc1 .tn { width: 0; }
+.toc .tt { flex: 1; overflow: hidden; white-space: nowrap; }
+.toc .tt::after { content: " . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . ."; color: #cbd5e1; }
+.toc .tp { flex: none; width: 10mm; text-align: right; color: var(--muted); }
+
+/* -- figures and tables ----------------------------------------------------------------------- */
+figure.fig { margin: 4mm 0 5mm; break-inside: avoid; text-align: center; }
+figure.fig svg { width: 100%; height: auto; display: block; margin: 0 auto; }
+figure.fig img { display: block; margin: 0 auto; border-radius: 2px; }
+figure.fig figcaption { font: 8.4pt/1.45 "Noto Sans", sans-serif; color: #4b5563; text-align: left;
+  margin: 2mm 2mm 0; }
+figure.fig figcaption b { color: var(--ink); }
+.pair { display: flex; gap: 3mm; break-inside: avoid; }
+.pair figure.fig { flex: 1; margin: 2mm 0 4mm; }
+.quad { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm 4mm; break-inside: avoid; }
+.quad figure.fig { margin: 1mm 0 2mm; }
+
+table { border-collapse: collapse; width: 100%; margin: 2.5mm 0 4.5mm; font: 8.2pt/1.4 "Noto Sans", sans-serif;
+  break-inside: auto; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
+th { text-align: left; background: #f3f4f6; border-bottom: 1.2px solid #9ca3af; padding: 1.4mm 1.8mm; font-weight: 700; }
+td { border-bottom: 0.6px solid var(--faint); padding: 1.1mm 1.8mm; vertical-align: top; }
+td.r, th.r { text-align: right; white-space: nowrap; }
+table.compact td, table.compact th { padding: 0.8mm 1.5mm; }
+caption { caption-side: top; text-align: left; font: 700 8.6pt "Noto Sans", sans-serif; padding-bottom: 1.2mm; }
+
+/* -- boxes ------------------------------------------------------------------------------------ */
+.plain { background: var(--gold-bg); border-left: 3px solid var(--gold); padding: 2.4mm 3.4mm 1mm; margin: 3mm 0 4mm;
+  break-inside: avoid; }
+.plain::before { content: "In plain words"; display: block; font: 700 7.8pt "Noto Sans", sans-serif; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--gold); margin-bottom: 1mm; }
+.why { background: #f8fafc; border-left: 3px solid #94a3b8; padding: 2.4mm 3.4mm 1mm; margin: 3mm 0 4mm; break-inside: avoid; }
+.why::before { content: "Why it is built this way"; display: block; font: 700 7.8pt "Noto Sans", sans-serif;
+  letter-spacing: 0.12em; text-transform: uppercase; color: #475569; margin-bottom: 1mm; }
+.gap { background: var(--warn-bg); border-left: 3px solid var(--warn); padding: 2.4mm 3.4mm 1mm; margin: 3mm 0 4mm;
+  break-inside: avoid; }
+.gap::before { content: "Not built yet / known gap"; display: block; font: 700 7.8pt "Noto Sans", sans-serif;
+  letter-spacing: 0.12em; text-transform: uppercase; color: var(--warn); margin-bottom: 1mm; }
+.src { font: 7.6pt/1.45 "Noto Sans Mono", monospace; color: var(--muted); margin: -1mm 0 3mm; }
+.src::before { content: "Code: "; font-family: "Noto Sans", sans-serif; font-weight: 700; }
+.steps { counter-reset: step; list-style: none; padding-left: 0; }
+.steps > li { counter-increment: step; position: relative; padding-left: 8mm; margin: 1.2mm 0; }
+.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0.1em; width: 5mm; height: 5mm;
+  border-radius: 50%; background: var(--ink); color: #fff; font: 700 7.5pt/5mm "Noto Sans", sans-serif; text-align: center; }
+.gen-c .steps > li::before { background: var(--gen); }
+.ren-c .steps > li::before { background: var(--ren); }
+.por-c .steps > li::before { background: var(--por); }
+
+dl.gloss { display: grid; grid-template-columns: 34mm 1fr; gap: 1.1mm 4mm; margin: 2mm 0 4mm; }
+dl.gloss dt { font: 700 8.8pt "Noto Sans", sans-serif; }
+dl.gloss dd { margin: 0; }
+
+.refs { font-size: 8.6pt; line-height: 1.45; }
+.refs li { margin: 1.3mm 0; break-inside: avoid; }
+.refs .url { font: 7.6pt "Noto Sans Mono", monospace; word-break: break-all; }
+.refs .where { color: var(--muted); font-size: 8pt; }
+.codemap td:first-child { font: 7.4pt "Noto Sans Mono", monospace; width: 48%; word-break: break-word; }
+.sw { display: inline-block; width: 2.4mm; height: 2.4mm; border-radius: 1px; vertical-align: -0.2mm; margin: 0 0.6mm 0 1.2mm; }
+.cols2 { columns: 2; column-gap: 7mm; }
+.cols2 > * { break-inside: avoid; }
+.small { font-size: 8.4pt; }
+.muted { color: var(--muted); }
+.center { text-align: center; }

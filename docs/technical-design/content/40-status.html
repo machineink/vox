@@ -1,0 +1,72 @@
+<h1 id="part-status"><span class="kicker">Part IV</span>Status and loose ends</h1>
+
+<h2 id="status-built">What is built and what is proposed</h2>
+<table class="compact">
+<thead><tr><th>Subsystem</th><th>Status</th><th>Where it is described</th></tr></thead>
+<tbody>
+<tr><td colspan="3"><b>Generation</b></td></tr>
+<tr><td>Planet map: continents, plates, erosion, rivers, climate</td><td>Built (<code>planet::VERSION</code> 2)</td><td>{{sec:gen-planet}}</td></tr>
+<tr><td>Per-column ground, biomes v2, places, chunk fill with fast path</td><td>Built</td><td>{{sec:gen-column}}</td></tr>
+<tr><td>Edits-only storage for planet tiles</td><td>Built</td><td>{{sec:gen-storage}}</td></tr>
+<tr><td>Borrowed chunks, 32 m edit margin, far tiles past the edge</td><td>Built</td><td>{{sec:gen-edges}}</td></tr>
+<tr><td>Planet weather formula, local forcing, catch-up, lightning</td><td>Built</td><td>{{sec:gen-weather}}</td></tr>
+<tr><td>Ground relief and puddles (shader)</td><td>Built (phases 1–4)</td><td>{{sec:gen-relief}}</td></tr>
+<tr><td>Geometric dips (relief in the mesh)</td><td>Proposed (phase 5)</td><td>docs/design/ground-relief.md</td></tr>
+<tr><td>Biomes as data, painting, plants placed and grown</td><td>Built</td><td>{{sec:gen-biomes}}</td></tr>
+<tr><td>Plant collision, ground cover, <code>data/plants.json</code></td><td>Not built</td><td>docs/design/biomes.md</td></tr>
+<tr><td>Recipes and <code>expand</code></td><td>Built</td><td>{{sec:gen-recipes}}</td></tr>
+<tr><td><code>vox-library</code>, <code>vox-forge</code>, graphs refined by a language model</td><td>Not built</td><td>docs/design/world-graph-and-art.md</td></tr>
+<tr><td>Players, voice, edits and air across tile edges</td><td>Proposed (for 0.5)</td><td>docs/design/planet-edges.md</td></tr>
+<tr><td colspan="3"><b>Rendering</b></td></tr>
+<tr><td>Paletted chunks, streaming by view</td><td>Built</td><td>{{sec:ren-chunks}}</td></tr>
+<tr><td>Greedy merge, corner AO, 20-byte vertex, nearest-first budgeted remesh</td><td>Built</td><td>{{sec:ren-meshing}}</td></tr>
+<tr><td>Packed or merged water faces</td><td>Proposed</td><td>render-followups-2026-11-29.md</td></tr>
+<tr><td>Binary greedy mesher</td><td>Measured, not adopted</td><td>{{sec:ren-greedy}}</td></tr>
+<tr><td>Off-thread meshing on desktop, cave culling, draw-call batching</td><td>Not built</td><td>docs/design/chunk-streaming.md</td></tr>
+<tr><td>Photo texture arrays: KTX2, BC / ASTC / raw, four sizes</td><td>Built (release 0.4.0)</td><td>{{sec:ren-textures}}</td></tr>
+<tr><td>ETC2 texture packs</td><td>Designed, not built</td><td>materials.rs</td></tr>
+<tr><td>Far octree, far tiles, mesh rings</td><td>Built, the default</td><td>{{sec:ren-rings}}</td></tr>
+<tr><td>64-tree and far-march pass</td><td>Built, off by default</td><td>{{sec:ren-tree64}}</td></tr>
+<tr><td>Volumetric fog (High quality)</td><td>Built</td><td>{{sec:ren-light}}</td></tr>
+<tr><td>Sky light and block light propagation</td><td>Not built</td><td>AGENTS.md known gaps</td></tr>
+<tr><td>Block state (char, snow) in far tiles</td><td>Deferred</td><td>release notes 0.2.0 and 0.4.0</td></tr>
+<tr><td colspan="3"><b>Portals and travel</b></td></tr>
+<tr><td>Doorways, frames, echoes, door states</td><td>Built</td><td>{{sec:por-echo}}</td></tr>
+<tr><td>Server-decided crossings with tickets</td><td>Built</td><td>{{sec:por-crossing}}</td></tr>
+<tr><td>Make before break (Prepare, watcher link, borrowed ground)</td><td>Built (ADR 0004)</td><td>{{sec:por-mbb}}</td></tr>
+<tr><td>Drawing prepared chunks in the scene before crossing</td><td>Not built</td><td>fall-playtest-2026-12-02.md</td></tr>
+<tr><td>Tile edges, wrap, the fall from orbit, Limbo, dungeon copies</td><td>Built</td><td>{{sec:por-edges}}</td></tr>
+<tr><td>Neighbour link: handshake, ping, border chunks</td><td>Built (ADR 0005 step 2, in part)</td><td>{{sec:por-neighbours}}</td></tr>
+<tr><td>Gateway holding one connection</td><td>Proposed (ADR 0005 step 3)</td><td>{{sec:por-gateway}}</td></tr>
+<tr><td>Boundaries that move with load</td><td>Deferred (ADR 0005 step 4)</td><td>docs/decisions/0005-traversing-servers.md</td></tr>
+</tbody></table>
+
+<h2 id="status-drift">Where the design notes and the code disagree</h2>
+<p>While this document was being written, the code and the design notes were read side by side. In each case below the code is taken as
+correct, and the document above follows it. These are worth fixing in the notes.</p>
+<table class="compact">
+<thead><tr><th style="width:36%">Note says</th><th style="width:40%">Code does</th><th>Where</th></tr></thead>
+<tbody>
+<tr><td>Ground "<code>column</code> clamps at 510 m"</td><td>Clamps at the highest mountain plus 64 blocks: 526 m above sea with the defaults</td><td>planet.md:132; planet/ground.rs:376</td></tr>
+<tr><td>"The planet doesn't read <code>planet.ron</code>"</td><td><code>Level::planet</code> reads it</td><td>planet.md:153; vox-format/src/level.rs:408-472</td></tr>
+<tr><td>Planet plan: local layer of 256/64/16 m octaves; 128 × 128 cells of 400 m</td><td>Regional 512 m and 128 m hills plus 16 m bumps; 200 × 200 cells of 256 m (the note's as-built section agrees with the code)</td><td>planet.md:76-79</td></tr>
+<tr><td>Relief swales on a 4-block lattice, largest dip 0.12 block, version 1</td><td><code>SWALE = 8</code> blocks (still 2 m), dip 0.24 block (still 6 cm), <code>VERSION = 2</code>; the note predates quarter-metre blocks</td><td>ground-relief.md:45, 66; relief.rs:21-29</td></tr>
+<tr><td>A zone is 256 m; an atlas tile is one region</td><td>A zone is 128 m and a region 4,096 m, so a tile is 2 × 2 zones and a region is 16 × 16 tiles</td><td>world-format.md:18, 117; zone.rs:1; region.rs:1</td></tr>
+<tr><td>Recipes' world scale is 0.5 m</td><td><code>Scale::World</code> is 0.25 m</td><td>world-graph-and-art.md:62; recipe/mod.rs:78; scale.rs:31</td></tr>
+<tr><td>"<code>terrain::VERSION</code> pins the code"</td><td>The constant is <code>planet::VERSION</code></td><td>ADR 0008:67; planet/mod.rs:47</td></tr>
+<tr><td>Biomes "about 150 to 800 m across"</td><td>Runs of tens to hundreds of metres (the note's as-built section)</td><td>biomes.md:82-84, 261-262</td></tr>
+<tr><td>Atlas tiles are 512 blocks</td><td><code>TILE</code> is 1,024 blocks (256 m)</td><td>world-network.md:243; terrain.rs:18</td></tr>
+<tr><td>Edges start connecting "from 64 m away"</td><td><code>Prepare</code> is by time: 3 s ahead</td><td>world-network.md:224; world.rs:162-164</td></tr>
+<tr><td><code>Prepare</code> carries a ticket</td><td>It carries none</td><td>ADR 0004 decision 1; world.rs:2111</td></tr>
+<tr><td>Door states checked every 30 s</td><td>Every 1 s (<code>DOOR_CHECK</code>)</td><td>ADR 0004 decision 12; world.rs:24</td></tr>
+<tr><td>ADR 0004 status "proposed"</td><td>Most of it is built (its own as-built notes say so)</td><td>docs/decisions/0004-seamless-transitions.md</td></tr>
+<tr><td>The neighbour link carries "nothing but a heartbeat"</td><td>It carries <code>Border</code> chunks (link protocol 2)</td><td>AGENTS.md; neighbour.rs:26</td></tr>
+<tr><td><code>vox-client</code> has "the portal sweep"</td><td>Removed on 2026-11-27 (commit 3cb4bba)</td><td>AGENTS.md; portals.rs:23-25</td></tr>
+<tr><td>Tile edges trigger "within a block"</td><td>Within 0.5 m (2 blocks)</td><td>AGENTS.md; client/mod.rs:1392-1395</td></tr>
+<tr><td>Parallax "up to 7% of a block deep, 12 steps" (comment)</td><td>Depth 0.09, 14 steps</td><td>blocks.rs:1747-1749</td></tr>
+<tr><td><code>--detail tex=&lt;px&gt;</code> sets texture size</td><td>The flag is <code>--far-tex &lt;px&gt;</code> (or <code>VOX_FAR_TEX</code>); <code>--detail</code> takes a profile name</td><td>releases/0.4.0.md; detail.rs:29; main.rs:126, 255-271</td></tr>
+<tr><td>Binary greedy: "chunks are 62³ plus a border"</td><td>That describes the cited library; Vox chunks are 32³</td><td>chunk-streaming.md:122-127; world.rs:8</td></tr>
+<tr><td>Glass and flame cast shadows</td><td>Flames do not (<code>FlameMaterial::enable_shadows</code> is false)</td><td>render-hot-path.md; blocks.rs:2001-2003</td></tr>
+<tr><td>Meshes use chunk-local positions ("to check")</td><td>Positions are world metres; the vertex shader drops whole metres for precision</td><td>block-catalogue.md §5; block_vertex.wesl:64-78</td></tr>
+<tr><td>Ticket motion lets the arriving world trust it</td><td>Signed, but the arriving world doesn't read it yet</td><td>auth.rs:90-93</td></tr>
+</tbody></table>
