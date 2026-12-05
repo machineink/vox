@@ -14,6 +14,7 @@ considered, and what follows. A later record that changes one says so at the top
 | [0006](0006-driver-simulated-vehicles.md) | Vehicles simulated by their driver with avian, owned and checked by the world (budget, sense checks, no building while seated); the Fastback as the owner's exception to hard constraint 1 | proposed |
 | [0007](0007-launcher-updates-and-links.md) | The desktop launcher trusts downloads by an Ed25519 release key signing its index (cosign kept for people), and owns the `vox://` scheme, taking sign-in links only with a state it issued | accepted |
 | [0008](0008-the-planet-and-limbo.md) | The yard becomes `home`, a generated planet of 256 m tiles wrapping east to west, seen across tile edges, with planet weather (seasons, storms) over local simulations; worlds as RON files with binary blocks; the Void renamed Limbo, the white place before (re)spawning; the fall from orbit lands on the planet (amends 0004) | accepted, built |
+| [0009](0009-agent-brains-as-data.md) | Agent brains (NPCs and automata) as JSON behaviour trees interpreted in `vox-core`, Luau only at the leaves, no Luau per path node; Luau allowed in signed packs as a `script` kind that a world runs only by a per-pack opt-in (amends signed-packs.md decision 2) | accepted, not built ([ai-navigation.md](../design/ai-navigation.md)) |
 
 Larger plans live in [../design/](../design/); decisions are also recorded in the project's
 knowledge base (`knowledge/decisions/`, through the `okf_*` tools).

@@ -10,7 +10,8 @@
   [health.md](health.md) (damage, proposed for 0.5),
   [bevy-ecosystem.md](bevy-ecosystem.md) ("Cameras, physics, large worlds, navigation": A\* on
   cells first, rerecast later; "Navigation" under the pack's contents).
-- **Beads:** none yet. The phases at the end are sized to become them.
+- **Decides:** [ADR 0009](../decisions/0009-agent-brains-as-data.md) (brains as data, Luau at the leaves, Luau in signed packs).
+- **Beads:** stress test `vox-11j`; no build beads yet. The phases at the end are sized to become them.
 
 ## What it is for
 

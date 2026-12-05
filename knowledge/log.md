@@ -1,3 +1,8 @@
+## 2026-12-05
+* **Relate** [2026-12-05T13:20:22Z]: Linked `decisions/agent-brains-as-data.md` to `decisions/content-packs.md` (Content packs keep carrying scripts; ADR 0009 lets signed packs carry them too, behind a per-pack opt-in.). — Link ADR 0009 to content packs.
+* **Relate** [2026-12-05T13:20:03Z]: Linked `decisions/agent-brains-as-data.md` to `decisions/lua-triggers.md` (Agent brains reuse the Luau runtime and budgets of ADR 0003 for script leaves.). — Link ADR 0009 to ADR 0003.
+* **Creation** [2026-12-05T13:18:57Z]: Documented concept `decisions/agent-brains-as-data.md` (Decision: Agent Brains as Data, Luau at the Leaves, Luau in Signed Packs (accepted, not built)). — ADR 0009 recorded after the ai-navigation.md stress test (bead vox-11j).
+
 ## 2026-12-04
 * **Update** [2026-12-04T23:33:28Z]: Updated concept `status/current-state.md`. — 0.4.3: the container stop no longer kills the servers mid-save
 * **Update** [2026-12-04T15:24:14Z]: Updated concept `status/current-state.md`. — 0.4.1: vox.fail outage fix (standard-1, hung-server replacement), console fixes, /dl live, repo moved to machineink/vox

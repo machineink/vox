@@ -46,7 +46,7 @@ These are fixed. Do not reopen them in a bead; ask the lead.
 2. Packs are **data only**: never shaders, WASM, scripts or anything executable. **Amended by
    the owner, 2026-12-05:** Luau scripts may ship as a new kind `script`, run only by world
    servers and only in worlds that opt in per pack; clients never fetch them. Not built yet; see
-   [ai-navigation.md](ai-navigation.md), section 7.
+   [ai-navigation.md](ai-navigation.md), section 7, and [ADR 0009](../decisions/0009-agent-brains-as-data.md).
 3. **Publishers:** only keys the directory approves. The official vox.fail publisher key is built
    into the client and the server. The directory publishes the approved keys and a revocation list.
    A key is replaced by a successor statement signed with the old key.
