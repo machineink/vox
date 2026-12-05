@@ -513,6 +513,11 @@ does" (signed-packs.md, section 6). That stays the default.
 
 ## 8. Budgets and caps (starting numbers; phase N0 replaces the search ones with measurements)
 
+The search rows below come from the N0 bench, [nav-bench-2026-12.md](nav-bench-2026-12.md).
+Uncached, one expansion costs about 40 µs, so the expansion budget assumes the nav layer cache.
+The cached cost is measured again once the cache is built (`vox-agt.13`), and these rows change
+with it.
+
 | Limit | Value | Over it |
 | --- | --- | --- |
 | Placed agents | 256 a world, 64 a zone | `EntityWhy::TooMany` |
@@ -520,7 +525,8 @@ does" (signed-packs.md, section 6). That stays the default.
 | Awake agents | 128 | the farthest from any player sleep first |
 | Brain nodes visited | 64 an agent a tick, 4,096 a world a tick | the agent's tick ends `running`; the rest wait |
 | `script` nodes and Luau brains | called at most every 5 ticks an agent; share the scripting tick's 2 ms and 32 calls | as triggers |
-| Path node expansions | 16,384 a world a tick; `max_nodes` per search, at most 32,768 | the search resumes next tick |
+| Path node expansions | 1,024 a world a tick, with the cache (was 16,384: about 650 ms uncached); `max_nodes` per search 2,048 by default (no reachable 16 m goal in the bench needed more than 1,577), at most 32,768 | the search resumes next tick |
+| Heuristic weight | 1.2 by default (5 to 30 times fewer expansions than 1.0 on open ground in the bench) | |
 | Searches pending | 4 an agent, 256 a world | oldest of the agent's dropped |
 | Layer rebuilds | 8 chunks a tick | stale layers kept until their turn |
 | Layer cache | 256 chunks per size class | least recently used dropped |
