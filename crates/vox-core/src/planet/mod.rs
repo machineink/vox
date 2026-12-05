@@ -29,6 +29,7 @@ use crate::terrain::{SEA, TILE, mix};
 
 mod chunk;
 mod climate;
+mod features;
 mod ground;
 mod map;
 mod sky;
@@ -42,6 +43,8 @@ const MAX_PLACES: usize = 64;
 const MAX_FOOTPRINT: i64 = 4096;
 /// Largest blend a place may ask for, in blocks.
 const MAX_BLEND: i32 = 1024;
+/// Most legacy tiles a planet may list (see [`Params::legacy`]).
+const MAX_LEGACY: usize = 256;
 
 /// Pins what a seed and parameters make (see the module doc). Raise it when the output changes.
 pub const VERSION: u32 = 2;
@@ -88,6 +91,22 @@ pub struct Params {
     pub system_days: u16,
     /// Share of the lows that are storms, in thousandths. Range 0..=1000.
     pub storm_permille: u16,
+    /// Strength of the new landforms (ridged crests, plateaus, valleys, arches), in thousandths.
+    /// 0 keeps version 2's ground. Range 0..=1000.
+    pub landform_permille: u16,
+    /// Density of the cave network, in thousandths. 0 has no caves. Range 0..=1000.
+    pub cave_permille: u16,
+    /// Share of the lakes kept, in thousandths. 0 turns every lake back into dry basin. Range
+    /// 0..=1000.
+    pub lake_permille: u16,
+    /// How many animals the ambient wildlife places, in thousandths. 0 has none. Range 0..=1000.
+    pub wildlife_permille: u16,
+    /// Tiles `[i, j]` made before the new ground, which keep version 2's shape (`features`).
+    /// At most 256 entries kept: [`Planet::new`] drops those off the map first, then cuts the
+    /// list to 256.
+    pub legacy: Vec<[i32; 2]>,
+    /// Blocks outside a legacy tile over which the new ground fades in. Range 0..=1024.
+    pub legacy_blend: i32,
 }
 
 impl Default for Params {
@@ -109,6 +128,12 @@ impl Default for Params {
             systems: 6,
             system_days: 3,
             storm_permille: 150,
+            landform_permille: 0,
+            cave_permille: 0,
+            lake_permille: 0,
+            wildlife_permille: 0,
+            legacy: Vec::new(),
+            legacy_blend: 512,
         }
     }
 }
@@ -133,6 +158,12 @@ impl Params {
             systems: self.systems.clamp(3, 256),
             system_days: self.system_days.clamp(1, 365),
             storm_permille: self.storm_permille.min(1000),
+            landform_permille: self.landform_permille.min(1000),
+            cave_permille: self.cave_permille.min(1000),
+            lake_permille: self.lake_permille.min(1000),
+            wildlife_permille: self.wildlife_permille.min(1000),
+            legacy: self.legacy.into_iter().take(MAX_LEGACY).collect(),
+            legacy_blend: self.legacy_blend.clamp(0, MAX_BLEND),
         }
     }
 }
@@ -274,10 +305,17 @@ impl Planet {
             (i64::from(size[0]) / k) as usize,
             (i64::from(size[1]) / k) as usize,
         ];
+        // a legacy tile off the map has no ground to keep. These go before `sane` cuts the list
+        // to 256, so the on-map entries are the ones that count against that limit.
+        let mut params = params;
+        params
+            .legacy
+            .retain(|t| (0..size[0]).contains(&t[0]) && (0..size[1]).contains(&t[1]));
+        let params = params.sane();
         let mut planet = Planet {
             seed,
             size,
-            params: params.sane(),
+            params,
             cell,
             grid,
             continent: Vec::new(),
@@ -472,7 +510,13 @@ impl Planet {
 /// `tools/dev/wasm_golden.sh` can compare native with WebAssembly. Panics if `size` is not a
 /// valid planet size (see [`Planet::new`]).
 pub fn golden(seed: u64, size: [i32; 2]) -> [u64; 5] {
-    let p = Planet::new(seed, size, Params::default()).expect("golden: a valid planet size");
+    golden_with(seed, size, &Params::default())
+}
+
+/// [`golden`] with the given numbers instead of the defaults, so a test can pin a planet with a
+/// feature switched on. Panics if `size` is not a valid planet size (see [`Planet::new`]).
+pub fn golden_with(seed: u64, size: [i32; 2], params: &Params) -> [u64; 5] {
+    let p = Planet::new(seed, size, params.clone()).expect("golden: a valid planet size");
     let continent = p
         .continent
         .iter()
@@ -625,6 +669,39 @@ mod tests {
     }
 
     #[test]
+    fn params_sane_clamps_the_new_fields() {
+        let huge = Params {
+            landform_permille: u16::MAX,
+            cave_permille: u16::MAX,
+            lake_permille: u16::MAX,
+            wildlife_permille: u16::MAX,
+            legacy: (0..257).map(|i| [i, 0]).collect(),
+            legacy_blend: i32::MAX,
+            ..Params::default()
+        }
+        .sane();
+        assert_eq!(huge.landform_permille, 1000);
+        assert_eq!(huge.cave_permille, 1000);
+        assert_eq!(huge.lake_permille, 1000);
+        assert_eq!(huge.wildlife_permille, 1000);
+        assert_eq!(huge.legacy.len(), 256);
+        assert_eq!(huge.legacy.last(), Some(&[255, 0]));
+        assert_eq!(huge.legacy_blend, 1024);
+        let negative = Params {
+            legacy_blend: -5,
+            ..Params::default()
+        }
+        .sane();
+        assert_eq!(negative.legacy_blend, 0);
+        // the defaults keep version 2's ground: every new switch off, no legacy list
+        let d = Params::default();
+        let switches = (d.landform_permille, d.cave_permille, d.lake_permille, d.wildlife_permille);
+        assert_eq!(switches, (0, 0, 0, 0));
+        assert!(d.legacy.is_empty());
+        assert_eq!(d.legacy_blend, 512);
+    }
+
+    #[test]
     fn sane_clamps_huge_numbers() {
         let huge = Params {
             land_permille: u16::MAX,
@@ -643,6 +720,12 @@ mod tests {
             systems: u16::MAX,
             system_days: u16::MAX,
             storm_permille: u16::MAX,
+            landform_permille: u16::MAX,
+            cave_permille: u16::MAX,
+            lake_permille: u16::MAX,
+            wildlife_permille: u16::MAX,
+            legacy: (0..257).map(|i| [i, 0]).collect(),
+            legacy_blend: i32::MAX,
         };
         let s = huge.sane();
         assert_eq!(s.land_permille, 1000);
