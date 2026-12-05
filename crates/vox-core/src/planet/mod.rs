@@ -191,6 +191,13 @@ pub struct Planet {
     pub(crate) down: Vec<u32>,
     /// How many cells drain through each cell, itself included.
     pub(crate) acc: Vec<u32>,
+    /// Each cell's routed height before the last fill, in blocks (`map`): the bed a lake is
+    /// measured from. Equal to `height` where no fill was added.
+    pub(crate) bed: Vec<i32>,
+    /// Each cell's lake, as an index into `lake_levels`, or `u32::MAX` for none (`map`).
+    pub(crate) lake_of: Vec<u32>,
+    /// Each lake's level in blocks: the lowest filled height among its cells (`map`).
+    pub(crate) lake_levels: Vec<i32>,
     /// How hard each cell's plate border converges, 0..=1024 (0 away from a ridge).
     pub(crate) ridge: Vec<u16>,
     /// Each cell's base temperature in tenths of a degree C (`climate`): latitude, then height.
@@ -324,6 +331,9 @@ impl Planet {
             height: Vec::new(),
             down: Vec::new(),
             acc: Vec::new(),
+            bed: Vec::new(),
+            lake_of: Vec::new(),
+            lake_levels: Vec::new(),
             ridge: Vec::new(),
             temp: Vec::new(),
             moist: Vec::new(),
