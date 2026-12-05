@@ -2946,6 +2946,10 @@ impl WorldState {
         self.state_dirty.insert(ChunkKey::of(c));
         // a key queued twice stays one key: the tick sends the value the state has then
         self.pending_states.insert((c, kind as u8));
+        // a char is drawn on far tiles as a mood layer (char-decay-and-far-state.md, decision 4)
+        if kind == Kind::Char {
+            self.far.note_mood(c);
+        }
         // a state change can start a reaction here or next to it (block-catalogue.md §9)
         self.reactions.wake(c);
         true
@@ -3911,6 +3915,9 @@ impl WorldState {
         }
         let tick = self.far.next_tick();
         let chunk_y = chunk_y(self.cfg.bounds);
+        // the mood layers of the tiles whose chars changed, before they are sent. `now` is the clock
+        // `edit` (`now_secs`) and `take_paced` use: `started.elapsed()` in `stream_step`.
+        self.far.flush_mood(&self.world, chunk_y.clone(), &self.cfg.far_classes, now);
         for f in self.players.values().filter_map(|p| p.far.as_ref()).chain(self.watcher_far.values()) {
             f.touch_held(&mut self.far, tick);
         }
@@ -3945,7 +3952,16 @@ impl WorldState {
                         self.start_far_build(key, mates, now);
                     } else {
                         let started = Instant::now();
-                        self.far.ensure(key, |k| self.world.chunk(k), chunk_y.clone(), &self.cfg.far_classes, tick);
+                        let built = self.far.ensure(
+                            key,
+                            |k| self.world.chunk(k),
+                            chunk_y.clone(),
+                            &self.cfg.far_classes,
+                            tick,
+                        );
+                        if built {
+                            self.far.build_mood(key, &self.world, chunk_y.clone(), &self.cfg.far_classes);
+                        }
                         self.far.note_build(started.elapsed());
                     }
                 }

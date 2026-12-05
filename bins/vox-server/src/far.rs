@@ -426,6 +426,9 @@ pub struct FarField {
     remote_bytes: usize,
     /// the largest remote tile's encodings, in bytes: the size a build is expected to take
     largest_remote: usize,
+    /// the tile and patch of each char change or block edit since the last [`FarField::flush_mood`].
+    /// Only held tree tiles are noted: a change elsewhere can not move their layer.
+    mood_dirty: HashSet<(TileKey, u16)>,
 }
 
 impl FarField {
@@ -503,6 +506,42 @@ impl FarField {
         }
         if let Some(h) = self.tiles.get_mut(&key) {
             *h.tile.mood_mut() = mood;
+        }
+    }
+
+    /// Notes that the char or the block at `cell` changed, so its patch's level may have changed. A tile
+    /// not held, or a remote one (its layer is fixed), is not noted.
+    pub fn note_mood(&mut self, cell: Cell) {
+        let key = tile_of(cell);
+        if self.tiles.get(&key).is_some_and(|h| !h.remote) {
+            let o = tile_origin(key);
+            self.mood_dirty.insert((key, MoodLayer::patch_of(cell[0] - o[0], cell[2] - o[2])));
+        }
+    }
+
+    /// Re-reads the level of each noted patch (see [`patch_level`]) and sets it in its tile's layer. A tile
+    /// whose layer changed gets a new version and is due to be sent, as an edit makes it (`changed_at`,
+    /// `wire`). Nothing noted changes nothing.
+    pub fn flush_mood(&mut self, world: &World, chunk_y: RangeInclusive<i32>, classes: &Classes, now_secs: f64) {
+        if self.mood_dirty.is_empty() {
+            return;
+        }
+        let mut changed = HashSet::new();
+        for (key, patch) in std::mem::take(&mut self.mood_dirty) {
+            let level = patch_level(world, key, patch, chunk_y.clone(), classes);
+            if let Some(h) = self.tiles.get_mut(&key).filter(|h| !h.remote)
+                && h.tile.mood_mut().set(patch, level)
+            {
+                changed.insert(key);
+            }
+        }
+        for key in changed {
+            let version = self.next_version();
+            if let Some(h) = self.tiles.get_mut(&key) {
+                h.version = version;
+                h.changed_at.get_or_insert(now_secs);
+                h.wire.clear();
+            }
         }
     }
 
@@ -724,6 +763,7 @@ impl FarField {
 
     /// Drops held tile `key`, and its encodings from the bytes held.
     fn drop_held(&mut self, key: &TileKey) {
+        self.mood_dirty.retain(|(k, _)| k != key);
         if let Some(h) = self.tiles.remove(key)
             && h.remote
         {
@@ -774,11 +814,14 @@ impl FarField {
             h.changed_at.get_or_insert(now_secs);
             h.wire.clear();
         }
+        // a block edit can clear a char, or cover or uncover a charred top (see `flush_mood`)
+        self.note_mood(cell);
     }
 
     /// Forget every tile (after a snapshot restore): they are rebuilt from the chunks when wanted.
     pub fn clear(&mut self) {
         self.tiles.clear();
+        self.mood_dirty.clear();
         self.remote_bytes = 0;
         // a build in flight was cloned from the chunks before the restore: its result is dropped
         self.stale.extend(self.pending.iter().copied());
@@ -1867,6 +1910,75 @@ mod tests {
             assert_eq!(field.bytes(key, d), Some(plain.encode(d)), "depth {d}");
         }
         assert_eq!(field.bytes(key, 9).unwrap()[0], 1);
+    }
+
+    #[test]
+    fn far_mood_a_char_set_in_a_held_tile_changes_its_version_and_bytes_and_clearing_restores_them() {
+        let mut w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        let mut field = FarField::default();
+        field.ensure(key, |k| w.chunk(k), ys(), &classes, 1);
+        field.build_mood(key, &w, ys(), &classes);
+        let before = field.bytes(key, 9).unwrap();
+        let v0 = field.version(key).unwrap();
+
+        w.set_state([1, 0, 1], Kind::Char, 200).unwrap();
+        field.note_mood([1, 0, 1]);
+        field.flush_mood(&w, ys(), &classes, 5.0);
+        assert_ne!(field.version(key), Some(v0), "a changed layer is a new version");
+        assert_eq!(field.changed_at(key), Some(5.0), "and is due to be sent");
+        let charred = field.bytes(key, 9).unwrap();
+        assert_ne!(charred, before);
+        assert_eq!(charred[0], 2);
+
+        w.set_state([1, 0, 1], Kind::Char, 0).unwrap();
+        field.note_mood([1, 0, 1]);
+        field.flush_mood(&w, ys(), &classes, 6.0);
+        assert_eq!(field.bytes(key, 9).unwrap(), before, "no layer again: the version 1 bytes of before");
+    }
+
+    #[test]
+    fn far_mood_a_block_edit_that_removes_the_charred_block_drops_the_level() {
+        let mut w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        w.set_state([1, 0, 1], Kind::Char, 200).unwrap();
+        let mut field = FarField::default();
+        field.ensure(key, |k| w.chunk(k), ys(), &classes, 1);
+        field.build_mood(key, &w, ys(), &classes);
+        assert_eq!(field.bytes(key, 9).unwrap()[0], 2);
+        let v0 = field.version(key).unwrap();
+
+        // the ground under the char goes: the edit notes the patch itself (no `note_mood` here)
+        w.set([1, 0, 1], 0);
+        field.edit([1, 0, 1], |c| w.get(c), &classes, 2.0);
+        field.flush_mood(&w, ys(), &classes, 2.0);
+        assert_ne!(field.version(key), Some(v0));
+        let tile = Tile::decode(key, &field.bytes(key, 9).unwrap(), 4).unwrap();
+        assert!(tile.mood().is_empty(), "no solid top under the char: the level is gone");
+    }
+
+    #[test]
+    fn far_mood_a_note_for_a_tile_not_held_is_ignored_and_no_note_changes_nothing() {
+        let mut w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        let mut field = FarField::default();
+
+        // a char in a tile that is not held: noting it keeps nothing
+        w.set_state([2048, 0, 0], Kind::Char, 200).unwrap();
+        field.note_mood([2048, 0, 0]);
+        assert!(field.mood_dirty.is_empty(), "a tile not held is not noted");
+
+        field.ensure(key, |k| w.chunk(k), ys(), &classes, 1);
+        field.build_mood(key, &w, ys(), &classes);
+        let v0 = field.version(key).unwrap();
+        // a char set without a note is not seen by the flush
+        w.set_state([1, 0, 1], Kind::Char, 200).unwrap();
+        field.flush_mood(&w, ys(), &classes, 1.0);
+        assert_eq!(field.version(key), Some(v0), "no note means no change");
+        assert_eq!(field.changed_at(key), None);
     }
 }
 
