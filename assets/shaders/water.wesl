@@ -178,52 +178,161 @@ fn slope(p: vec2<f32>, t: f32) -> vec2<f32> {
     return g * gusts;
 }
 
+// The wind's direction in world x and z (a unit vector; the default when none is set).
+fn wind_dir() -> vec2<f32> {
+    var wd = waves.zw;
+    if dot(wd, wd) < 1e-4 {
+        wd = vec2(0.8, 0.6);
+    }
+    return normalize(wd);
+}
+
+// A foam streak (0 to 1): a stripe of noise stretched along `along` (a unit vector in the plane of
+// `q`) and drifting along it at `speed` (m/s). Its features are long along the flow and thin across
+// it, so they read as streaks, not spots.
+fn streak(q: vec2<f32>, t: f32, along: vec2<f32>, speed: f32) -> f32 {
+    let s = dot(q, along) - t * speed;
+    let c = dot(q, vec2(-along.y, along.x));
+    return smoothstep(0.55, 0.8, vnoise(vec2(s * 0.9, c * 3.1)));
+}
+
+// Flowing water scrolls its pattern with the flow. A scroll that grows with time (flow * t) drifts
+// apart wherever the flow changes, because the wave phase then takes t times the flow's gradient, and
+// the normals turn to noise that worsens with uptime. So each copy of the pattern restarts every
+// FLOW_PERIOD seconds and two copies, half a period apart, are blended by a triangle weight (a flow
+// map). The offset stays under FLOW_PERIOD * speed metres whatever the uptime.
+const FLOW_PERIOD: f32 = 2.0;
+
+// The two scroll offsets (m) for a pattern moving at `speed` (m/s at unit flow): `a` for the copy
+// now, `b` for the copy half a period on, and `wb` the weight of `b` (`a` has 1 - wb).
+struct FlowScroll {
+    a: vec2<f32>,
+    b: vec2<f32>,
+    wb: f32,
+}
+
+fn flow_scroll(flow: vec2<f32>, t: f32, speed: f32) -> FlowScroll {
+    let xa = fract(t / FLOW_PERIOD);
+    let xb = fract(t / FLOW_PERIOD + 0.5);
+    // the copy is at its reset (weight 0) at xa = 0 and 1, and full at xa = 0.5
+    let wa = 1.0 - abs(2.0 * xa - 1.0);
+    return FlowScroll(flow * speed * FLOW_PERIOD * xa, flow * speed * FLOW_PERIOD * xb, 1.0 - wa);
+}
+
+// A second, shorter ripple octave for flowing water: two ripples (0.6 m and 0.27 m) that scroll with
+// the flow, faster than the big waves (`p` is already shifted by the scroll). Its strength grows with
+// the flow, so still water gets none.
+fn ripple(p: vec2<f32>, flow: vec2<f32>) -> vec2<f32> {
+    let strength = smoothstep(0.1, 0.8, length(flow));
+    if strength <= 0.0 {
+        return vec2(0.0);
+    }
+    // direction, wavelength (m), height (m)
+    let w = array<vec4<f32>, 2>(
+        vec4(0.94, 0.34, 0.6, 0.01),
+        vec4(0.45, -0.89, 0.27, 0.005),
+    );
+    var g = vec2(0.0);
+    for (var i = 0; i < 2; i++) {
+        let d = normalize(w[i].xy);
+        let k = 6.2831853 / w[i].z;
+        g += d * (w[i].w * k * cos(k * dot(d, p)));
+    }
+    return g * strength;
+}
+
 @fragment
 fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var in = vertex_output;
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let up = in.world_normal.y > 0.5;
+    // the mesher's depth, flow and bits (docs/design/water.md section 8); zeros with no colours.
+    // Bits: 1 open top, 2 side, 4 falling, 8 foot of a fall.
+    var d = 0.0;
+    var flow = vec2(0.0);
+    var bits = 0u;
+    // 1 where the mesher's colours are there; 0 leaves no shore foam on a mesh without them
+    var coloured = 0.0;
+    @if(VERTEX_COLORS)
+    coloured = 1.0;
+    @if(VERTEX_COLORS)
+    d = in.color.x;
+    @if(VERTEX_COLORS)
+    flow = in.color.yz;
+    @if(VERTEX_COLORS)
+    bits = u32(floor(in.color.w + 0.5));
+    let falling = (bits & 4u) != 0u;
+    let foot = (bits & 8u) != 0u;
+    let fast = length(flow);
+    let t = globals.time;
+    let p = in.world_position.xz;
+    let wd = wind_dir();
+    // the way the flow runs; the wind's way where there is none
+    let fdir = select(wd, flow / max(fast, 1e-4), fast > 1e-3);
     var crest = 0.0;
+    var foam = 0.0;
     // a gale (wave height over 2) roughens everything: no mirror, the lights smeared
     let gale = smoothstep(1.6, 2.5, waves.x);
     if up {
-        let sw = swell_at(in.world_position.xz, globals.time);
-        let g = slope(in.world_position.xz, globals.time) + sw.yz;
-        pbr_input.N = normalize(vec3(-g.x, 1.0, -g.y));
+        let sw = swell_at(p, t);
+        // flowing water: the big waves and the short ripple run with the flow (world space, so no seam
+        // inside a cell); the ripple joins in as the flow speeds up. Still water needs only one copy.
+        let scroll_big = flow_scroll(flow, t, 1.5);
+        let scroll_small = flow_scroll(flow, t, 2.4);
+        var g_big = slope(p - scroll_big.a, t);
+        var g_small = ripple(p - scroll_small.a, flow);
+        if fast > 1e-3 {
+            g_big = mix(g_big, slope(p - scroll_big.b, t), scroll_big.wb);
+            g_small = mix(g_small, ripple(p - scroll_small.b, flow), scroll_small.wb);
+        }
+        let g = g_big + g_small + sw.yz;
+        let n_up = normalize(vec3(-g.x, 1.0, -g.y));
+        // from below (a back face) the normal points down, so the window test is one dot product
+        pbr_input.N = select(n_up, -n_up, !is_front);
         // pale where the swell peaks and the water is steep: wind-torn crests
         if swell.x > 0.0 {
             let high = smoothstep(0.3, 0.85, sw.x / swell.x);
             let steep = smoothstep(0.06, 0.25, length(sw.yz));
             // foam is torn into streaks running with the wind: it varies across the wind fast
             // and along it slowly, and drifts downwind
-            var wd = waves.zw;
-            if dot(wd, wd) < 1e-4 {
-                wd = vec2(0.8, 0.6);
-            }
-            wd = normalize(wd);
-            let across = dot(in.world_position.xz, vec2(-wd.y, wd.x));
-            let along = dot(in.world_position.xz, wd) - globals.time * 1.5;
-            let streak = 0.5 + 0.5 * sin(across * 4.1 + 1.7 * sin(along * 0.35) + sin(across * 1.3));
+            let across = dot(p, vec2(-wd.y, wd.x));
+            let along = dot(p, wd) - t * 1.5;
+            let stripe = 0.5 + 0.5 * sin(across * 4.1 + 1.7 * sin(along * 0.35) + sin(across * 1.3));
             // whitecaps on the crests; in a gale (wave height over 2) thin streaks everywhere
-            let lanes = gale * 0.3 * smoothstep(0.75, 0.98, streak) * (0.5 + 0.5 * sin(along * 0.11 + across * 0.07));
-            crest = clamp(high * (0.5 + 0.5 * steep) * (0.55 + 0.45 * streak) + lanes, 0.0, 1.0) * swell.y;
+            let lanes = gale * 0.3 * smoothstep(0.75, 0.98, stripe) * (0.5 + 0.5 * sin(along * 0.11 + across * 0.07));
+            crest = clamp(high * (0.5 + 0.5 * steep) * (0.55 + 0.45 * stripe) + lanes, 0.0, 1.0) * swell.y;
         }
+        // shore foam: streaks drifting with the wind where the water is a film (its width is
+        // water_numbers.z); flow foam on fast water, and white on a foot (bit 8)
+        let shore = coloured * (1.0 - smoothstep(0.0, max(water_numbers.z, 0.01), d));
+        let fast_foam = select(smoothstep(0.4, 0.9, fast), 1.0, foot);
+        foam = max(shore * streak(p, t, wd, 0.8), fast_foam * streak(p, t, fdir, 1.5 * max(fast, 0.2)));
+    } else if falling {
+        // a fall's face (bit 4) gets white streaks that run down it: u across the face, v the height
+        let hn = in.world_normal.xz;
+        let across = vec2(-hn.y, hn.x) / max(length(hn), 1e-4);
+        foam = streak(vec2(dot(in.world_position.xz, across), in.world_position.y), t, vec2(0.0, -1.0), 2.0);
     }
     let ndv = max(dot(pbr_input.N, pbr_input.V), 0.0);
     // Schlick's Fresnel for water (reflectance 2% straight down, all of it at a graze)
     let fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-    // metres of water below this point (the mesher's depth, colour x; 0 with no colours)
-    var d = 0.0;
-    @if(VERTEX_COLORS)
-    d = in.color.x;
     // the deeper, the more it hides what is under it and the bluer it is (docs/design/water.md
     // section 8): opacity 0 at a shore, near 1 deep
     let hide = 1.0 - exp(-water_numbers.x * d);
     let tone = mix(shallow_tint.rgb, deep_tint.rgb, 1.0 - exp(-water_numbers.y * d));
     var colour = vec4(tone, clamp(mix(hide, 1.0, fresnel), 0.0, 1.0));
-    colour = mix(colour, vec4(0.86, 0.9, 0.92, 0.97), crest);
+    let white = max(crest, foam);
+    if !is_front && up {
+        // from below, inside Snell's window (about 48 degrees either side of straight up: ndv above
+        // 0.66) the water is nearly clear; outside it the surface is a mirror, and the fog (applied
+        // after the lighting) takes it. The shader has no fog colour: the deep tint stands in for it.
+        let inside = smoothstep(0.62, 0.70, ndv);
+        colour = vec4(mix(deep_tint.rgb, tone, inside), mix(1.0, 0.1, inside));
+    } else {
+        colour = mix(colour, vec4(0.86, 0.9, 0.92, 0.97), white);
+    }
     pbr_input.material.base_color = colour;
-    pbr_input.material.perceptual_roughness = mix(mix(0.035, 0.08, gale), 0.7, crest);
+    pbr_input.material.perceptual_roughness = mix(mix(0.035, 0.08, gale), 0.7, white);
     pbr_input.material.reflectance = vec3(0.5);
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(pbr_input);
