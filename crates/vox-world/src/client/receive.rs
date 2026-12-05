@@ -905,8 +905,15 @@ pub fn receive(
                     }
                     // the player's hearts (protocol 18): the client keeps them from H12 on
                     ToClient::Health { .. } => {}
-                    // a copy's answer (protocol 18, docs/design/copy-paste.md): the page hears it from P4c on
-                    ToClient::CopyDone { .. } => {}
+                    // a copy's answer (protocol 18, docs/design/copy-paste.md): the box is the editor's
+                    // clipboard, and the page hears its size under the copy's ref (edit mode only)
+                    ToClient::CopyDone { id, size, solid } => {
+                        if let (Some(out), Some(st)) = (editor.as_mut(), editing.as_mut())
+                            && let Some(ev) = st.copy_done(id, size, solid)
+                        {
+                            out.0.push(ev);
+                        }
+                    }
                 }
             }
         }

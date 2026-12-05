@@ -35,6 +35,7 @@ use bevy::prelude::*;
 use crate::client::HAND_REQUESTS;
 use vox_core::entity::{Component, EntityId, EntityWhy};
 use vox_core::wire::ToServer;
+use vox_core::world::Cell;
 
 use bridge::{Brush, Change, Command, Event, FillChoice, Tool, ViewChoice};
 use undo::{FillSpec, Next};
@@ -78,6 +79,14 @@ enum Slot {
     Full,
 }
 
+/// What the clipboard holds: the copied box's size and how many of its cells are not air. The
+/// cells stay on the server (docs/design/copy-paste.md, section 2); the page only shows these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClipInfo {
+    pub size: [u8; 3],
+    pub solid: u32,
+}
+
 /// What the editor holds: the tool, the block to paint with, the selection, a camera request
 /// for the next step to take, the number the next server message carries, what the page has
 /// been told of the entities, and the edits it is waiting on.
@@ -105,6 +114,18 @@ pub struct EditorState {
     /// the answers to `fills_out` since the Box tool last looked: the number, and true when the fill
     /// was finished (false when it was refused). Taken by the Box tool each frame.
     pub(crate) fill_answers: Vec<(u32, bool)>,
+    /// a `Copy` from the page, taken by the Box tool with the page's `ref` for it (as `fill_request`)
+    pub copy_request: Option<Option<u32>>,
+    /// a `Paste` from the page, taken by the paste tool with the page's `ref` for it
+    pub paste_request: Option<Option<u32>>,
+    /// the clipboard, as the world last said it (None: nothing copied in this connection)
+    pub clip: Option<ClipInfo>,
+    /// the options the next paste uses, as the page set them (`PasteMode`)
+    pub paste_turn: u8,
+    pub paste_mirror: bool,
+    pub paste_air: bool,
+    /// the copies sent and not yet answered, by the client's number
+    copies_out: BTreeSet<u32>,
     pub selected: Option<u32>,
     /// an entity the camera should fly to; taken by the edit camera
     pub fly_to: Option<u32>,
@@ -186,6 +207,14 @@ impl EditorState {
         self.fills_out.clear();
         self.scripts_out.clear();
         self.fill_answers.clear();
+        // a clipboard lives on one connection: the server forgets it on every Welcome, so does the client
+        self.clip = None;
+        self.paste_turn = 0;
+        self.paste_mirror = false;
+        self.paste_air = false;
+        self.copy_request = None;
+        self.paste_request = None;
+        self.copies_out.clear();
     }
 
     /// The world says it has sent everything it has: tell the page the whole list next.
@@ -250,6 +279,8 @@ impl EditorState {
         if self.fills_out.remove(&id) {
             self.fill_answers.push((id, false));
         }
+        // a refused copy is no clipboard; its page ref is kept apart, as a fill's is
+        self.copies_out.remove(&id);
         // a box fill is not tracked with the entity edits: its page ref is kept apart
         let mut page = self.fill_refs.remove(&id);
         if let Some(i) = self.tracked.iter().position(|t| t.id == id) {
@@ -296,6 +327,18 @@ impl EditorState {
         }
         let page = self.fill_refs.remove(&id);
         Some(Event::FillDone { r#ref: page, changed, left })
+    }
+
+    /// The world kept the box copied under `id` (`ToClient::CopyDone`): it is the clipboard now, and
+    /// the page hears its size and solid count under the copy's `ref`. None for a copy this client
+    /// did not send.
+    pub(crate) fn copy_done(&mut self, id: u32, size: [u8; 3], solid: u32) -> Option<Event> {
+        if !self.copies_out.remove(&id) {
+            return None;
+        }
+        self.clip = Some(ClipInfo { size, solid });
+        let page = self.fill_refs.remove(&id);
+        Some(Event::CopyDone { r#ref: page, size, solid })
     }
 }
 
@@ -508,8 +551,21 @@ fn apply_commands(
                 state.fill_request = Some(*r#ref);
                 continue;
             }
-            Command::Copy { .. } | Command::PasteMode { .. } | Command::Paste { .. } => {
-                // placeholder until the paste tool takes these (P4c): they do nothing yet
+            Command::PasteMode { turn, mirror, air } => {
+                // the outline follows these before any click, and the next paste uses them
+                state.paste_turn = *turn;
+                state.paste_mirror = *mirror;
+                state.paste_air = *air;
+                continue;
+            }
+            Command::Copy { r#ref } => {
+                // the Box tool copies its box with this ref (see `send_copy`)
+                state.copy_request = Some(*r#ref);
+                continue;
+            }
+            Command::Paste { r#ref } => {
+                // the paste tool pastes at the held spot with this ref (see `send_paste`)
+                state.paste_request = Some(*r#ref);
                 continue;
             }
             Command::Slice { top } => {
@@ -645,6 +701,66 @@ pub fn send_fill(w: &WorldClient, state: &mut EditorState, spec: FillSpec, page_
         }
     }
     w.send_entity(&fill_message(id, spec));
+    Ok(id)
+}
+
+/// Sends a copy of the box `min..=max` (corners in any order, inclusive) to the world, numbered like
+/// an edit. The world's answer is `CopyDone` (see `EditorState::copy_done`), or a refusal under
+/// `page_ref`. Returns the `Offline` refusal for the page when there is no link.
+pub fn send_copy(w: &WorldClient, state: &mut EditorState, min: Cell, max: Cell, page_ref: Option<u32>) -> Result<u32, Event> {
+    if !w.linked() {
+        return Err(Event::Refused {
+            id: 0,
+            r#ref: page_ref,
+            why: "Offline".into(),
+            text: "the world isn't connected right now".into(),
+        });
+    }
+    let id = state.fresh_id();
+    state.copies_out.insert(id);
+    while state.copies_out.len() > MAX_TRACKED {
+        state.copies_out.pop_first();
+    }
+    if let Some(page) = page_ref {
+        state.fill_refs.insert(id, page);
+        while state.fill_refs.len() > MAX_TRACKED {
+            state.fill_refs.pop_first();
+        }
+    }
+    w.send_entity(&ToServer::Copy { id, min, max });
+    Ok(id)
+}
+
+/// Sends a paste of the clipboard with its lowest corner at `at`, with the options the page set
+/// (`paste_turn`, `paste_mirror`, `paste_air`). It is answered with `FillDone` and is kept as the
+/// author's own step, so its `ref` is tracked as a fill's is. With no clipboard it is refused as
+/// `Nothing` and nothing is sent; with no link, as `Offline`.
+pub fn send_paste(w: &WorldClient, state: &mut EditorState, at: Cell, page_ref: Option<u32>) -> Result<u32, Event> {
+    if state.clip.is_none() {
+        return Err(Event::Refused { id: 0, r#ref: page_ref, why: "Nothing".into(), text: "copy a box first".into() });
+    }
+    if !w.linked() {
+        return Err(Event::Refused {
+            id: 0,
+            r#ref: page_ref,
+            why: "Offline".into(),
+            text: "the world isn't connected right now".into(),
+        });
+    }
+    let id = state.fresh_id();
+    state.history.sent_paste(id);
+    state.fills_out.insert(id);
+    while state.fills_out.len() > MAX_TRACKED {
+        state.fills_out.pop_first();
+    }
+    if let Some(page) = page_ref {
+        state.fill_refs.insert(id, page);
+        while state.fill_refs.len() > MAX_TRACKED {
+            state.fill_refs.pop_first();
+        }
+    }
+    let msg = ToServer::Paste { id, at, turn: state.paste_turn, mirror: state.paste_mirror, air: state.paste_air };
+    w.send_entity(&msg);
     Ok(id)
 }
 
@@ -1218,6 +1334,84 @@ mod tests {
         assert!(!undoable(&remove, &None));
         assert!(undoable(&create, &None));
         assert!(!undoable(&Command::Tool { tool: Tool::Select }, &None));
+    }
+
+    #[test]
+    fn editor_paste_copy_done_keeps_the_clip_and_answers_with_the_ref() {
+        let mut st = EditorState::default();
+        st.copies_out.insert(4);
+        st.fill_refs.insert(4, 9);
+        assert_eq!(
+            st.copy_done(4, [2, 3, 4], 17),
+            Some(Event::CopyDone { r#ref: Some(9), size: [2, 3, 4], solid: 17 }),
+        );
+        assert_eq!(st.clip, Some(ClipInfo { size: [2, 3, 4], solid: 17 }));
+        assert!(st.fill_refs.is_empty());
+        // an answer for a copy this client never sent leaves the clipboard as it was
+        assert_eq!(st.copy_done(4, [1, 1, 1], 0), None);
+        assert_eq!(st.clip, Some(ClipInfo { size: [2, 3, 4], solid: 17 }));
+    }
+
+    #[test]
+    fn editor_paste_refused_copy_gives_its_ref_and_no_clip() {
+        let mut st = EditorState::default();
+        st.copies_out.insert(6);
+        st.fill_refs.insert(6, 3);
+        assert_eq!(
+            st.refused(6, EntityWhy::NotYours),
+            Event::Refused { id: 6, r#ref: Some(3), why: "NotYours".into(), text: EntityWhy::NotYours.to_string() },
+        );
+        assert!(st.copies_out.is_empty() && st.fill_refs.is_empty());
+        assert_eq!(st.copy_done(6, [1, 1, 1], 1), None);
+        assert_eq!(st.clip, None);
+    }
+
+    #[test]
+    fn editor_paste_reset_forgets_the_clip_and_the_options() {
+        let mut st = EditorState {
+            clip: Some(ClipInfo { size: [1, 2, 3], solid: 5 }),
+            paste_turn: 2,
+            paste_mirror: true,
+            paste_air: true,
+            copy_request: Some(Some(1)),
+            paste_request: Some(None),
+            ..Default::default()
+        };
+        st.copies_out.insert(7);
+        st.reset("yard");
+        assert_eq!(st.clip, None);
+        assert_eq!((st.paste_turn, st.paste_mirror, st.paste_air), (0, false, false));
+        assert_eq!((st.copy_request, st.paste_request), (None, None));
+        assert!(st.copies_out.is_empty());
+    }
+
+    #[test]
+    fn editor_paste_with_no_clip_sends_nothing() {
+        let w = WorldClient::new(None, "me".into());
+        let mut st = EditorState::default();
+        assert_eq!(
+            send_paste(&w, &mut st, [0, 0, 0], Some(5)),
+            Err(Event::Refused { id: 0, r#ref: Some(5), why: "Nothing".into(), text: "copy a box first".into() }),
+        );
+        // no number was taken and nothing is waiting
+        assert_eq!(st.next_id, 0);
+        assert!(st.fills_out.is_empty() && st.fill_refs.is_empty());
+    }
+
+    #[test]
+    fn editor_paste_offline_is_refused_and_takes_no_number() {
+        let w = WorldClient::new(None, "me".into());
+        let mut st = EditorState { clip: Some(ClipInfo { size: [1, 1, 1], solid: 1 }), ..Default::default() };
+        assert_eq!(
+            send_paste(&w, &mut st, [0, 0, 0], None),
+            Err(Event::Refused { id: 0, r#ref: None, why: "Offline".into(), text: "the world isn't connected right now".into() }),
+        );
+        assert_eq!(
+            send_copy(&w, &mut st, [0, 0, 0], [1, 1, 1], Some(2)),
+            Err(Event::Refused { id: 0, r#ref: Some(2), why: "Offline".into(), text: "the world isn't connected right now".into() }),
+        );
+        assert_eq!(st.next_id, 0);
+        assert!(st.copies_out.is_empty() && st.fills_out.is_empty() && st.fill_refs.is_empty());
     }
 
     /// Runs `send_depths` once on `world` and takes what it pushed.
