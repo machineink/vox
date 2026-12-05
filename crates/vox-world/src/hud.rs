@@ -14,6 +14,7 @@ use vox_core::wire::VOICE_PARTY;
 use crate::{
     blocks::Blocks,
     client::{CamMode, WorldClient},
+    icons::Icon,
     materials::MaterialIndex,
     voice::plugin::{VoiceSettings, VoiceState},
     input::{
@@ -30,6 +31,9 @@ pub const SLOT: f32 = 52.0;
 pub const FRAME: Color = Color::srgba(0.05, 0.06, 0.09, 0.62);
 pub const PICKED: Color = Color::srgb(0.98, 0.98, 1.0);
 pub const EDGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.18);
+/// The hotbar's width: nine slots and eight gaps of 4 px (the bar's `column_gap`). The hearts'
+/// box is this wide, so the hearts start at the hotbar's left edge.
+const HOTBAR_WIDTH: f32 = SLOT * 9.0 + 4.0 * 8.0;
 
 /// Whether this screen is a handheld's: Steam sets `SteamDeck=1` on the Steam Deck, and a window
 /// of 1280x800 or less is treated the same, so the small screen gets the same HUD either way.
@@ -64,6 +68,18 @@ struct RespawnWait;
 struct RespawnReady;
 #[derive(Component)]
 struct RespawnAuto;
+/// The row of hearts above the hotbar; its `UiTransform` is the shake.
+#[derive(Component)]
+struct HeartsRow;
+/// One of the ten heart icons, by its index from the left.
+#[derive(Component)]
+struct HeartIcon(usize);
+/// The number beside the hearts ("14 / 20").
+#[derive(Component)]
+struct HeartsNumber;
+/// The low-health mark, shown while [`is_low`].
+#[derive(Component)]
+struct HeartsLow;
 
 /// How a hotbar slot is drawn: its fill, and the padding round its picture (the picked slot's
 /// picture is a little larger). Neither the bar nor its slots have a border: the picked slot is
@@ -158,6 +174,7 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>) {
     let font = |px: f32| TextFont { font: style.font.clone().into(), font_size: bevy::text::FontSize::Px(px), ..default() };
     let bold = |px: f32| TextFont { font: style.bold.clone().into(), font_size: bevy::text::FontSize::Px(px), ..default() };
     let title = |px: f32| TextFont { font: style.title.clone().into(), font_size: bevy::text::FontSize::Px(px), ..default() };
+    let icon = |px: f32| TextFont { font: style.icons.clone().into(), font_size: bevy::text::FontSize::Px(px), ..default() };
     // in Limbo, centred: when you may respawn, then the button to do it (`respawn_prompt` shows
     // it only there, while playing)
     commands
@@ -221,6 +238,21 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>) {
                 }
             });
             col.spawn((Text::new(""), title(32.0), TextColor(Color::srgb(0.98, 0.98, 1.0)), crate::input::hints::pixel_shadow(), HotbarName));
+            // the hearts, hidden until the world sends a health (`health_row`); they sit above the
+            // hotbar's left edge
+            col.spawn((
+                Node { width: Val::Px(HOTBAR_WIDTH), flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(2.0), ..default() },
+                UiTransform::default(),
+                Visibility::Hidden,
+                HeartsRow,
+            ))
+            .with_children(|row| {
+                for i in 0..10 {
+                    row.spawn((Text::new(Icon::HealthCross.glyph().to_string()), icon(28.0), TextColor(heart_color(Heart::Empty, false)), crate::input::hints::pixel_shadow(), HeartIcon(i)));
+                }
+                row.spawn((Text::new(""), font(18.0), TextColor(Color::srgb(0.98, 0.98, 1.0)), crate::input::hints::pixel_shadow(), HeartsNumber, Node { margin: UiRect::left(Val::Px(8.0)), ..default() }));
+                row.spawn((Text::new(Icon::CardioLoad.glyph().to_string()), icon(22.0), TextColor(LOW_MARK), crate::input::hints::pixel_shadow(), HeartsLow, Node { margin: UiRect::left(Val::Px(6.0)), ..default() }, Visibility::Hidden));
+            });
             col.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(4.0), ..default() }).with_children(|bar| {
                 for i in 0..9 {
                     bar.spawn((
@@ -440,6 +472,153 @@ pub fn pretty(name: &str) -> String {
     }
 }
 
+/// One heart icon: full, half (the same green at half strength) or empty.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heart {
+    Full,
+    Half,
+    Empty,
+}
+
+/// The ten hearts for `hp` of `max` half-hearts: each icon is two half-hearts. A `max` other than
+/// [`vox_core::health::MAX_HP`] is scaled to twenty, so the row always has ten icons; a `max` of 0
+/// is all empty.
+pub fn hearts(hp: u8, max: u8) -> [Heart; 10] {
+    let mut row = [Heart::Empty; 10];
+    if max == 0 {
+        return row;
+    }
+    let shown = u32::from(hp.min(max)) * 20 / u32::from(max);
+    for (i, heart) in row.iter_mut().enumerate() {
+        let i = i as u32;
+        *heart = if shown >= 2 * i + 2 {
+            Heart::Full
+        } else if shown == 2 * i + 1 {
+            Heart::Half
+        } else {
+            Heart::Empty
+        };
+    }
+    row
+}
+
+/// The number beside the hearts: "14 / 20".
+pub fn health_text(hp: u8, max: u8) -> String {
+    format!("{hp} / {max}")
+}
+
+/// Low health: the mark shows at this many half-hearts or fewer.
+pub fn is_low(hp: u8) -> bool {
+    hp <= vox_core::health::LOW_HP
+}
+
+/// The green of the hearts (the medic's cross is green; nothing here is red). A flash is a paler
+/// green. An empty heart is a dim fill: the icon font is the filled one, so there is no outline.
+const HEART_RGB: [f32; 3] = [0.36, 0.84, 0.46];
+const HEART_FLASH_RGB: [f32; 3] = [0.78, 1.0, 0.82];
+/// The low-health mark: amber, so it is not one of the hearts' greens.
+const LOW_MARK: Color = Color::srgb(1.0, 0.82, 0.35);
+
+/// The colour of one heart. `flash` is true while a hurt is still shown.
+pub fn heart_color(heart: Heart, flash: bool) -> Color {
+    let [r, g, b] = if flash { HEART_FLASH_RGB } else { HEART_RGB };
+    let a = match heart {
+        Heart::Full => 1.0,
+        Heart::Half => 0.5,
+        Heart::Empty => 0.22,
+    };
+    Color::srgba(r, g, b, a)
+}
+
+/// How long a hurt flashes and shakes, in seconds.
+const HURT_FOR: f64 = 0.4;
+
+/// The horizontal shake of the hearts, in pixels, with `secs_left` of the hurt still to run:
+/// a few pixels, fading to none as the hurt ends.
+pub fn shake_px(secs_left: f64) -> f32 {
+    let fade = (secs_left / HURT_FOR).clamp(0.0, 1.0) as f32;
+    (secs_left as f32 * 60.0).sin() * 3.0 * fade
+}
+
+/// What the hearts showed last frame: the hp, the world it was in, and until when a hurt is still
+/// flashing.
+#[derive(Default)]
+struct HeartsShown {
+    hp: Option<u8>,
+    world: String,
+    hurt_until: f64,
+}
+
+/// Whether `hp` after `prev` is a hurt: only a lower number from the server counts, and the first
+/// health seen in a world is not one.
+fn hurt_started(prev: Option<u8>, hp: u8) -> bool {
+    prev.is_some_and(|p| hp < p)
+}
+
+/// The hearts: shown only while the world has sent a health (`WorldClient::health`). A lower
+/// number than the last one seen flashes and shakes them; the client never decides it was hurt.
+#[allow(clippy::type_complexity)]
+fn health_row(
+    w: Res<WorldClient>,
+    mut shown: Local<HeartsShown>,
+    mut row: Query<(&mut Visibility, &mut UiTransform), With<HeartsRow>>,
+    mut icons: Query<(&HeartIcon, &mut TextColor)>,
+    mut number: Query<&mut Text, With<HeartsNumber>>,
+    mut low: Query<&mut Visibility, (With<HeartsLow>, Without<HeartsRow>)>,
+) {
+    let Some((hp, max)) = w.health else {
+        shown.hp = None;
+        for (mut v, _) in &mut row {
+            if *v != Visibility::Hidden {
+                *v = Visibility::Hidden;
+            }
+        }
+        return;
+    };
+    // a welcome clears the health, and the new world's first one may come the same frame: so a
+    // new world (by name) starts the hearts again, and the last world's hp is not compared
+    if shown.world != w.world {
+        shown.world.clone_from(&w.world);
+        shown.hp = None;
+        shown.hurt_until = 0.0;
+    }
+    let now = w.now();
+    if hurt_started(shown.hp, hp) {
+        shown.hurt_until = now + HURT_FOR;
+    }
+    shown.hp = Some(hp);
+    let left = (shown.hurt_until - now).max(0.0);
+    let shake = shake_px(left);
+    for (mut v, mut t) in &mut row {
+        if *v != Visibility::Inherited {
+            *v = Visibility::Inherited;
+        }
+        if t.translation.x != Val::Px(shake) {
+            t.translation.x = Val::Px(shake);
+        }
+    }
+    let flashing = left > 0.0;
+    let row_icons = hearts(hp, max);
+    for (icon, mut color) in &mut icons {
+        let want = heart_color(row_icons[icon.0], flashing);
+        if color.0 != want {
+            color.0 = want;
+        }
+    }
+    let text = health_text(hp, max);
+    for mut t in &mut number {
+        if t.0 != text {
+            t.0 = text.clone();
+        }
+    }
+    let want = if is_low(hp) { Visibility::Inherited } else { Visibility::Hidden };
+    for mut v in &mut low {
+        if *v != want {
+            *v = want;
+        }
+    }
+}
+
 #[derive(Component)]
 struct VoiceMark;
 
@@ -554,7 +733,7 @@ impl Plugin for HudPlugin {
             .init_resource::<BlockIcons>()
             .init_resource::<HintStyle>()
             .add_systems(Startup, (spawn, spawn_voice_mark))
-            .add_systems(Update, (update, voice_mark, respawn_prompt, respawn_press));
+            .add_systems(Update, (update, voice_mark, respawn_prompt, respawn_press, health_row));
     }
 }
 
@@ -669,6 +848,55 @@ mod tests {
         assert_eq!(respawn_wait_text(0.3), "Respawning possible in 1 s");
         assert_eq!(respawn_auto_text(59.5), "to respawn (automatic in 60 s)");
         assert_eq!(respawn_auto_text(-1.0), "to respawn (automatic in 0 s)");
+    }
+
+    #[test]
+    fn hearts_are_two_half_hearts_each() {
+        let fourteen = hearts(14, 20);
+        assert_eq!(fourteen.iter().filter(|h| **h == Heart::Full).count(), 7);
+        assert_eq!(fourteen.iter().filter(|h| **h == Heart::Empty).count(), 3);
+        assert_eq!(fourteen[6], Heart::Full);
+        assert_eq!(fourteen[7], Heart::Empty);
+        let fifteen = hearts(15, 20);
+        assert_eq!(fifteen[7], Heart::Half, "one half-heart is a half icon, the eighth");
+        assert!(fifteen[..7].iter().all(|h| *h == Heart::Full));
+        assert!(hearts(0, 20).iter().all(|h| *h == Heart::Empty));
+        assert!(hearts(20, 20).iter().all(|h| *h == Heart::Full));
+        assert_eq!(hearts(1, 20)[0], Heart::Half);
+        assert!(hearts(10, 10).iter().all(|h| *h == Heart::Full), "a lower maximum fills the row at full");
+        assert!(hearts(5, 0).iter().all(|h| *h == Heart::Empty), "a maximum of 0 is empty, not a panic");
+    }
+
+    #[test]
+    fn the_hearts_read_as_a_number_and_mark_low_health() {
+        assert_eq!(health_text(14, 20), "14 / 20");
+        assert!(is_low(6));
+        assert!(!is_low(7));
+    }
+
+    #[test]
+    fn only_a_lower_health_is_a_hurt() {
+        assert!(!hurt_started(None, 5), "the first health is not a hurt");
+        assert!(hurt_started(Some(20), 19));
+        assert!(!hurt_started(Some(19), 19));
+        assert!(!hurt_started(Some(19), 20));
+    }
+
+    #[test]
+    fn a_hurt_flashes_paler_and_not_red() {
+        assert_ne!(heart_color(Heart::Full, true), heart_color(Heart::Full, false));
+        assert_ne!(heart_color(Heart::Empty, true), heart_color(Heart::Empty, false));
+    }
+
+    #[test]
+    fn the_shake_is_small_and_fades_out() {
+        assert_eq!(shake_px(0.0), 0.0, "no hurt, no shake");
+        for step in 0..=40 {
+            let left = HURT_FOR * f64::from(step) / 40.0;
+            // the envelope: at most 3 px, and less as the hurt runs out
+            let envelope = 3.0 * (left / HURT_FOR) as f32;
+            assert!(shake_px(left).abs() <= envelope + 1e-4, "a few pixels at most, fading");
+        }
     }
 
     #[test]
