@@ -345,6 +345,31 @@ The measurement bead must include the tall-shaft scenario, not only a lamp in a 
 test suite must contain the arithmetic as an explicit test: N placements in a tick, the tick's
 light work still at most `LIGHT_CELLS_PER_TICK`.
 
+### Built and measured, 2026-12-05 (beads `vox-lo1.10`, `vox-lo1.11`)
+
+`LIGHT_CELLS_PER_TICK` is **4,096**, the same as `BUILD_PER_TICK`, so a tick spends about as much
+on light as a build already spends on blocks. The queue's length cap is **4,096** edits (48 KiB,
+about seven minutes of one player at the 10-edits-a-second limit); past it the oldest edit is
+dropped and its chunk, with the six round it, is queued for a whole relight.
+
+Measured by the tests, in budget cells:
+
+| case | cells | calls | most in one call |
+| --- | --- | --- | --- |
+| a 230-deep daylight shaft cut at the top | 193,077 | 48 | 4,096 |
+| 256 stones placed under open sky at once | 287,383 | 72 | 4,096 |
+| 4,146 edits in one chunk (the cap trips) | 139,919 | 35 | 4,096 |
+
+The tall shaft comes in near the design's estimate of 246,000 cells and settles in about 4.8 s at a
+100 ms tick, not the "may take a second" this section first guessed. That is the honest number: the
+light trails the edit by a few seconds in the worst case, and by nothing anyone will notice in the
+ordinary one.
+
+Two things the review caught and the code now does: the per-item work (sorting the chunk list,
+making the map entries) is **charged to the budget** rather than running free, so a flood of no-op
+edits cannot do unbounded map work in a tick; and a whole-chunk relight **reads the light of its
+listed neighbours** at the border, so a degraded edit does not leave a seam.
+
 ## 2.5 Existing worlds, and the zone format
 
 `FORMAT_VERSION` in `vox-format` is 2 today, with 1 still readable (`zone.rs:44-46`). Light makes
