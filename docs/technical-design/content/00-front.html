@@ -1,0 +1,83 @@
+<section class="cover">
+<div class="art"><img src="repo:docs/screenshots/orbit.png" alt="" style="width:100%;height:100%;object-fit:cover"></div>
+<div class="words">
+<div class="kicker">Vox · vox.fail · technical design</div>
+<h1 class="title nonum-cover">Generation, rendering and portals</h1>
+<div class="subtitle">How a shared voxel world is generated from a seed, drawn on a desktop or in a browser, and joined to other
+worlds through doorways, written for readers who are not graphics specialists.</div>
+<div class="bands">
+<div class="band g"><b>Part I · Generation</b>Noise, the planet's layers, erosion, rivers, climate, biomes, trees, weather, recipes</div>
+<div class="band r"><b>Part II · Rendering</b>Chunks, meshing, shaders, photo materials, the far field, sky and light, the browser</div>
+<div class="band p"><b>Part III · Portals</b>Doorways, echoes, door states, crossings, tickets, tile edges, the fall from orbit</div>
+</div>
+</div>
+<div class="meta">Written from the repository as of 4 December 2026 (branch <span class="mono">refactor/vox-avatar</span>, wire protocol 17, Bevy 0.20.1).
+Every number in this document was read from the code or the design notes, with the file named beside it.</div>
+</section>
+
+<h2 id="contents" class="nonum" style="margin-top:0">Contents</h2>
+<div class="toc"><!--toc--></div>
+
+<h2 id="about" class="nonum page">About this document</h2>
+<p>Vox is a shared voxel world: you sign in on a web page, make a character, and walk into worlds you can build in together. It runs as
+a desktop program and in the browser, and it is live at <a href="https://vox.fail">vox.fail</a>. This document explains three of its subsystems
+in depth: <strong>procedural generation</strong> (how the ground, plants and weather are made from a seed), <strong>rendering</strong> (how blocks become pixels)
+and <strong>portals</strong> (how a player moves between worlds run by different servers).</p>
+<p>It is written for engineers, designers and curious players who are comfortable with programming ideas but have not worked in computer
+graphics. Each chapter opens with a box headed <em>In plain words</em> that explains the idea without jargon. The detail follows, with the actual
+numbers, and a <em>Code</em> line names the files the facts were read from. Where something is designed but not built, a box headed <em>Not built
+yet</em> says so. Part IV collects what is built and what is proposed, and lists places where a design note and the code disagree; the code is taken as
+the truth.</p>
+<p><strong>Units.</strong> A block is 0.25 m. Code measures positions in blocks, so this document gives metres beside block counts: "40 blocks
+(10 m)". <strong>Status.</strong> Everything described is built unless marked otherwise. Measurements come mostly from one machine with an AMD Radeon 890M
+integrated GPU. Where the source warned that the machine was heavily loaded, only GPU timestamps and ratios are quoted.</p>
+
+<h3 id="glossary" class="nonum">A short glossary</h3>
+<dl class="gloss small">
+<dt>Block</dt><dd>The unit cube of the world, 0.25 m on a side. Each block has a type (grass, stone, water…) and may carry state such as snow or char.</dd>
+<dt>Chunk</dt><dd>A 32 × 32 × 32 cube of blocks (8 m). The unit in which the world is stored, sent over the network and turned into triangles.</dd>
+<dt>World, tile</dt><dd>A world is one place run by one server process. A planet is a grid of tile worlds, each 256 m across.</dd>
+<dt>Server, client, host</dt><dd>The server (<code>vox-server</code>) is the authority for one world. The client (<code>vox-client</code>) is the game you run.
+A host (<code>vox-host</code>) runs many worlds in one process on one port.</dd>
+<dt>Directory</dt><dd><code>vox-directory</code>: accounts, characters, sign-in tokens and travel tickets. It also serves the website.</dd>
+<dt>WebAssembly (wasm)</dt><dd>The format the browser runs. The same Rust client is compiled to wasm32 for the browser and natively for desktops.</dd>
+<dt>Seed, hash</dt><dd>A seed is the number a generator starts from. A hash scrambles numbers into unrelated-looking ones, the same way every time.</dd>
+<dt>Noise, octave</dt><dd>Noise is a smooth, random-looking function of position. An octave is one layer of noise; several are added for natural shapes.</dd>
+<dt>Mesh, vertex, triangle</dt><dd>A mesh is a list of triangles the graphics card draws. Each triangle corner is a vertex, which carries data such as its position.</dd>
+<dt>Shader</dt><dd>A small program running on the graphics card. A vertex shader places each vertex on screen; a fragment shader colours each pixel.</dd>
+<dt>Draw call</dt><dd>One "draw this mesh with this material" command. Each has a fixed cost, so fewer, larger meshes are cheaper.</dd>
+<dt>Texture, mipmap</dt><dd>An image a shader reads. Mipmaps are pre-shrunk copies (½, ¼ …) used for distant surfaces so they don't sparkle.</dd>
+<dt>Level of detail (LOD)</dt><dd>Drawing distant things with less detail, because they cover few pixels.</dd>
+<dt>Octree, 64-tree</dt><dd>A tree of boxes inside boxes: each node splits into 8 (or 64) children. Empty space has no children, so it costs nothing.</dd>
+<dt>Ray marching</dt><dd>Drawing by following a ray from the camera through each pixel until it hits something, instead of drawing triangles.</dd>
+<dt>Ambient occlusion</dt><dd>Darkening in creases and corners, where less light from the sky reaches.</dd>
+<dt>WebGPU, WGSL, WESL</dt><dd>WebGPU is the browser's modern graphics interface; WGSL is its shading language; WESL extends WGSL with imports.</dd>
+<dt>Portal, echo</dt><dd>A doorway to another place; the echo is the live picture of that place drawn on the doorway.</dd>
+<dt>Frame</dt><dd>The turn and offset that map positions on one side of a crossing to the other side.</dd>
+<dt>Token, ticket</dt><dd>Signed passes from the directory: a token says who you are (24 h); a ticket admits you to one world, once, within 60 s.</dd>
+</dl>
+
+<h2 id="overview" class="nonum">The system at a glance</h2>
+<p>Two products share the repository: the Vox Avatar desktop app (not covered here) and Vox, the shared world. Vox is a Cargo workspace of Rust
+crates and programs plus a few Bun web apps. {{fig:gen.system}} shows the pieces this document is about and how they talk.</p>
+<figure data-fig="gen.system">The parts of Vox and how they talk. Rules live in <code>vox-core</code>, shared by every program, so the server and every
+client generate and check things the same way. Drawing lives in <code>vox-world</code>.</figure>
+<ul>
+<li><strong><code>vox-core</code></strong> holds the engine-free rules everyone shares: blocks and chunks, the wire protocol, sign-in tokens and tickets, the
+planet generator, biomes, plants, weather, the far-field octree and the 64-tree, doorways and crossings. It has no graphics code, and it compiles to wasm.</li>
+<li><strong><code>vox-world</code></strong> is a world on screen, shared by the game client and the avatar app: meshing, materials, the sky, portals and the far field.
+It is built on the Bevy engine.</li>
+<li><strong><code>vox-client</code></strong> is the thin game program around <code>vox-world</code>, built natively and to wasm32.</li>
+<li><strong><code>vox-server</code></strong> runs one world. A single thread owns the blocks, players and edit order. It is reached over a WebSocket and stores
+edits in SQLite with snapshots beside it.</li>
+<li><strong><code>vox-host</code></strong> runs many worlds in one process, routed by path (<code>/w/&lt;id&gt;/ws</code>). It starts worlds on first visit and stops idle
+ones, and it makes planet tiles and dungeon copies on demand.</li>
+<li><strong><code>vox-directory</code></strong> handles accounts, characters, sign-in, tickets, raid parties and the website.</li>
+<li><strong>In production</strong>, vox.fail runs on Cloudflare: an edge Worker serves the site and passes <code>/api/</code>, <code>/auth/</code> and <code>/w/</code> to one container
+(the directory and <code>vox-host</code>) behind a Durable Object. The container sleeps when idle, and Litestream streams its SQLite databases to R2 storage.</li>
+</ul>
+<p>Three rules hold the design together, and they recur in every part. <strong>The server is the authority</strong>: the client predicts its own edits
+and moves, and the server confirms or refuses them using the same rules from <code>vox-core</code>. <strong>Everything from the network is untrusted</strong>:
+sizes are capped, arithmetic is checked, and non-finite numbers are refused. <strong>The same code runs everywhere</strong>: generation is bit-identical
+on the server, the desktop and the browser, so it does not need to be stored or sent.</p>
+<p class="src">AGENTS.md (layout, "How the pieces talk") · docs/design/cloudflare-hosting.md</p>

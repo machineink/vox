@@ -1,0 +1,180 @@
+<h1 id="part-appendix" class="appendix"><span class="kicker">Appendices</span>Code map and references</h1>
+
+<h2 id="app-codemap">Code map</h2>
+<p>Where to read the code behind each chapter. Paths are relative to the repository root; line numbers were correct on 4 December 2026.</p>
+<table class="compact codemap">
+<thead><tr><th>Path</th><th>What is there</th></tr></thead>
+<tbody>
+<tr><td colspan="2"><b>Generation</b></td></tr>
+<tr><td>crates/vox-core/src/terrain.rs</td><td>Hash (<code>mix</code>, <code>lattice</code>), integer value noise, the atlas generator, tiles and edges</td></tr>
+<tr><td>crates/vox-core/src/planet/mod.rs</td><td><code>Params</code>, <code>wnoise</code> (periodic noise), grid, continents, <code>golden</code>, <code>VERSION</code></td></tr>
+<tr><td>crates/vox-core/src/planet/map.rs</td><td>Plates and ridges, plateau, erosion (priority flood, D8, accumulation, cut), rivers</td></tr>
+<tr><td>crates/vox-core/src/planet/climate.rs</td><td>Temperature, wind bands, the moisture sweep, coast distance</td></tr>
+<tr><td>crates/vox-core/src/planet/ground.rs</td><td>One column: blend, hills, bumps, river channels, biome v2 rules, places</td></tr>
+<tr><td>crates/vox-core/src/planet/chunk.rs</td><td>Columns to blocks, the fast path, <code>Planet::fill</code> and <code>Planet::chunk</code></td></tr>
+<tr><td>crates/vox-core/src/planet/sky.rs</td><td>The planet weather formula (<code>PlanetWeather</code>)</td></tr>
+<tr><td>crates/vox-core/src/weather.rs</td><td>The local weather simulation, forcing and catch-up</td></tr>
+<tr><td>crates/vox-core/src/relief.rs</td><td>Ground relief (mirrored in <code>assets/shaders/block.wesl</code>)</td></tr>
+<tr><td>crates/vox-core/src/biome.rs, data/biomes.json</td><td>The biome table, atlas biome map, painting, plant placement</td></tr>
+<tr><td>crates/vox-core/src/plants.rs, bins/vox-server/src/flora.rs</td><td>Plant cells for the server</td></tr>
+<tr><td>crates/vox-art/src/grow.rs</td><td>Plant growth: space colonisation, the pipe model, conifers</td></tr>
+<tr><td>crates/vox-art/src/recipe/, crates/vox-graph/src/</td><td>Recipes, operations, the world graph and <code>expand</code></td></tr>
+<tr><td>bins/vox-server/src/world.rs, far.rs</td><td>Planet tiles on open, borrowed chunks, the edit margin, far tiles and <code>FarCache</code></td></tr>
+<tr><td>crates/vox-core/examples/planet_map.rs</td><td>Draws the planet maps (Part I's pictures)</td></tr>
+<tr><td colspan="2"><b>Rendering</b></td></tr>
+<tr><td>crates/vox-core/src/world.rs</td><td><code>Chunk</code> and its paletted <code>Store</code></td></tr>
+<tr><td>crates/vox-world/src/blocks.rs</td><td><code>mesh_cells</code>, greedy merge, the packed vertex, parts, block materials</td></tr>
+<tr><td>crates/vox-world/src/client/chunks.rs</td><td><code>RemeshQueue</code>, <code>remesh</code>, <code>spawn_chunk</code></td></tr>
+<tr><td>assets/shaders/block_vertex.wesl, block.wesl</td><td>The block vertex and fragment shaders</td></tr>
+<tr><td>crates/vox-world/src/materials.rs, data/materials.json</td><td>Texture arrays, formats and sizes, the material table, pack swapping</td></tr>
+<tr><td>crates/vox-core/src/octree.rs</td><td>The far-field octree: build, edit, encode and decode</td></tr>
+<tr><td>crates/vox-world/src/client/far.rs, rings.rs, far_rings.rs</td><td>The far-tile store and the mesh rings</td></tr>
+<tr><td>crates/vox-core/src/tree64.rs, crates/vox-world/src/far_tree.rs</td><td>The 64-tree and its CPU twin <code>cast_view</code></td></tr>
+<tr><td>crates/vox-world/src/far_march.rs, assets/shaders/far_march.wgsl</td><td>The far-march pass (off by default)</td></tr>
+<tr><td>crates/vox-world/src/outdoors.rs, assets/shaders/sky.wesl</td><td>Sky, sun, environment light, fog and volumetric fog</td></tr>
+<tr><td>crates/vox-world/src/detail.rs</td><td>Device profiles, overrides, auto quality</td></tr>
+<tr><td colspan="2"><b>Portals and travel</b></td></tr>
+<tr><td>crates/vox-core/src/portal.rs</td><td>Doorway geometry: <code>within</code>, <code>side_of</code>, <code>carry</code>, <code>frame</code></td></tr>
+<tr><td>crates/vox-core/src/travel.rs</td><td><code>Frame</code>, <code>Motion</code>, door states, the orbit descent curve</td></tr>
+<tr><td>crates/vox-core/src/auth.rs</td><td>Tokens and tickets</td></tr>
+<tr><td>crates/vox-core/src/wire.rs</td><td>The wire protocol (version 17)</td></tr>
+<tr><td>crates/vox-core/src/neighbour.rs, bins/vox-server/src/neighbours.rs</td><td>The neighbour link</td></tr>
+<tr><td>bins/vox-server/src/world.rs, doors.rs, connection.rs</td><td>Through, Prepare, door checks, edges, the fall; admitting tickets</td></tr>
+<tr><td>bins/vox-directory/src/game.rs</td><td><code>/api/world/travel</code>, dungeon copies</td></tr>
+<tr><td>crates/vox-world/src/portals.rs, assets/shaders/portal.wesl</td><td>Echo scenes, mirror cameras, the doorway's look</td></tr>
+<tr><td>crates/vox-world/src/client/mod.rs, receive.rs, link.rs</td><td>The client's crossing: prepare, travel, fallbacks, hello</td></tr>
+<tr><td colspan="2"><b>Design notes and decisions</b></td></tr>
+<tr><td>docs/design/planet.md, biomes.md, ground-relief.md</td><td>The planet, biomes and relief</td></tr>
+<tr><td>docs/design/chunk-streaming.md, render-hot-path.md, far-*.md, tree64.md</td><td>Streaming, meshing costs, the far field</td></tr>
+<tr><td>docs/design/block-catalogue.md</td><td>Materials, shapes and texture packs</td></tr>
+<tr><td>docs/design/world-network.md, gateway.md, planet-edges.md</td><td>Many worlds, the gateway, edges</td></tr>
+<tr><td>docs/decisions/0004, 0005, 0008</td><td>Seamless transitions, traversing servers, the planet and Limbo</td></tr>
+</tbody></table>
+
+<h2 id="app-refs">References and links</h2>
+<p>Sources are grouped by subject. <span class="muted">Where</span> notes say where the repository cites a source. Sources marked
+<b>background</b> are not cited in the repository; they are the standard references for a technique the code uses, added for readers who want to
+go deeper.</p>
+
+<h3 id="refs-gen" class="nonum">Procedural generation</h3>
+<ol class="refs">
+<li>R. Barnes, C. Lehman, D. Mulla. "Priority-Flood: An Optimal Depression-Filling and Watershed-Labeling Algorithm for Digital Elevation Models".
+<i>Computers &amp; Geosciences</i> 62, 2014. <span class="url"><a href="https://arxiv.org/abs/1511.04463">https://arxiv.org/abs/1511.04463</a></span>
+<span class="where">Cited in planet/map.rs:10, 96 (erosion).</span></li>
+<li>A. Runions, B. Lane, P. Prusinkiewicz. "Modeling Trees with a Space Colonization Algorithm". Eurographics Workshop on Natural Phenomena, 2007.
+<span class="url"><a href="http://algorithmicbotany.org/papers/colonization.egwnp2007.html">http://algorithmicbotany.org/papers/colonization.egwnp2007.html</a></span>
+<span class="where">Cited in vox-art/src/grow.rs:10-11 and biomes.md:140.</span></li>
+<li>K. Shinozaki, K. Yoda, K. Hozumi, T. Kira. "A quantitative analysis of plant form: the pipe model theory". <i>Japanese Journal of Ecology</i>, 1964.
+<span class="where">The pipe model is named in grow.rs:13, 590. Background.</span></li>
+<li>G. Steele, D. Lea, C. Flood. "Fast splittable pseudorandom number generators". OOPSLA 2014; reference code
+<span class="url"><a href="https://prng.di.unimi.it/splitmix64.c">https://prng.di.unimi.it/splitmix64.c</a></span>
+<span class="where">splitmix64 is named in rng.rs:1, terrain.rs:144, icicle.rs:13.</span></li>
+<li>C. Wellons. "Prospecting for Hash Functions" (lowbias32). <span class="url"><a href="https://nullprogram.com/blog/2018/07/31/">https://nullprogram.com/blog/2018/07/31/</a></span>
+<span class="where">lowbias32 is named in relief.rs:83.</span></li>
+<li>Fowler–Noll–Vo hash (FNV-1a). <span class="url"><a href="http://www.isthe.com/chongo/tech/comp/fnv/">http://www.isthe.com/chongo/tech/comp/fnv/</a></span>
+<span class="where">Named in relief.rs:77.</span></li>
+<li>Bhaskara I's sine approximation formula. <span class="url"><a href="https://en.wikipedia.org/wiki/Bhaskara_I%27s_sine_approximation_formula">https://en.wikipedia.org/wiki/Bhaskara_I%27s_sine_approximation_formula</a></span>
+<span class="where">Named in planet/sky.rs:68-69.</span></li>
+<li>J. Stam. "Stable Fluids". SIGGRAPH 1999 (semi-Lagrangian advection). E. Kessler, <i>On the Distribution and Continuity of Water Substance in
+Atmospheric Circulations</i>, 1969 (warm-rain scheme). O. Tetens, 1930 (saturation vapour pressure).
+<span class="where">The techniques are named in weather.rs:12-20. Background.</span></li>
+<li>K. Perlin. "An Image Synthesizer". SIGGRAPH 1985; "Improving Noise", SIGGRAPH 2002. <span class="where">Background: Vox uses value noise, the simpler
+cousin of Perlin's gradient noise.</span> Smoothstep: <span class="url"><a href="https://en.wikipedia.org/wiki/Smoothstep">https://en.wikipedia.org/wiki/Smoothstep</a></span></li>
+<li>D. Ebert, F. K. Musgrave, D. Peachey, K. Perlin, S. Worley. <i>Texturing and Modeling: A Procedural Approach</i> (fractal sums of octaves, fBm). Book.
+<span class="where">Background.</span></li>
+<li>I. Quilez. "Domain warping". <span class="url"><a href="https://iquilezles.org/articles/warp/">https://iquilezles.org/articles/warp/</a></span>
+<span class="where">Background (continents, atlas biomes).</span></li>
+<li>S. Worley. "A Cellular Texture Basis Function". SIGGRAPH 1996 (Voronoi / cellular noise). <span class="where">Background (plates).</span></li>
+<li>J. O'Callaghan, D. Mark. "The extraction of drainage networks from digital elevation data". <i>Computer Vision, Graphics and Image
+Processing</i>, 1984 (D8 flow). J. Braun, S. Willett. "A very efficient O(n), implicit and parallel method to solve the stream power equation",
+2013. F. K. Musgrave, C. Kolb, R. Mace. "The synthesis and rendering of eroded fractal terrains". SIGGRAPH 1989.
+<span class="where">Background (erosion).</span></li>
+<li>R. H. Whittaker. <i>Communities and Ecosystems</i>, 1975 (the temperature–precipitation biome diagram). <span class="where">Background (biome rules).</span></li>
+<li>A. Patel (Red Blob Games). "Making maps with noise functions" <span class="url"><a href="https://www.redblobgames.com/maps/terrain-from-noise/">https://www.redblobgames.com/maps/terrain-from-noise/</a></span>;
+"Polygonal Map Generation for Games" <span class="url"><a href="http://www-cs-students.stanford.edu/~amitp/game-programming/polygon-map-generation/">http://www-cs-students.stanford.edu/~amitp/game-programming/polygon-map-generation/</a></span>;
+mapgen4 <span class="url"><a href="https://www.redblobgames.com/maps/mapgen4/">https://www.redblobgames.com/maps/mapgen4/</a></span>
+<span class="where">Background (wind-swept moisture and rain shadows).</span></li>
+<li>K. J. Piczak. ESC-50 environmental sound dataset. <span class="url"><a href="https://github.com/karolpiczak/ESC-50">https://github.com/karolpiczak/ESC-50</a></span>
+<span class="where">Cited in biomes.md:302-303 (ambience).</span></li>
+<li>Oxen (versioned data store used for snapshots). <span class="url"><a href="https://github.com/Oxen-AI/Oxen">https://github.com/Oxen-AI/Oxen</a></span>
+<span class="where">Cited in world-format.md:245.</span></li>
+</ol>
+
+<h3 id="refs-ren" class="nonum">Rendering</h3>
+<ol class="refs">
+<li>M. Lysenko. "Meshing in a Minecraft Game", 0fps, 2012. <span class="url"><a href="https://0fps.net/2012/06/30/meshing-in-a-minecraft-game/">https://0fps.net/2012/06/30/meshing-in-a-minecraft-game/</a></span>
+<span class="where">Cited in chunk-streaming.md:119 (greedy meshing).</span></li>
+<li>M. Lysenko. "Ambient occlusion for Minecraft-like worlds", 0fps, 2013. <span class="url"><a href="https://0fps.net/2013/07/03/ambient-occlusion-for-minecraft-like-worlds/">https://0fps.net/2013/07/03/ambient-occlusion-for-minecraft-like-worlds/</a></span>
+<span class="where">Cited in chunk-streaming.md:120.</span></li>
+<li>Binary greedy meshing. <span class="url"><a href="https://github.com/cgerikj/binary-greedy-meshing">https://github.com/cgerikj/binary-greedy-meshing</a></span>
+<span class="where">Cited in chunk-streaming.md:125; measured in binary-greedy-mesher-2026-12.md.</span></li>
+<li>Chunk format (formerly on wiki.vg, which closed in 2024; its pages moved to minecraft.wiki). <span class="url"><a href="https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format">https://minecraft.wiki/w/Java_Edition_protocol/Chunk_format</a></span>
+<span class="where">Cited in chunk-streaming.md:88 as wiki.vg (paletted storage).</span></li>
+<li>Tommo. "Advanced Cave Culling Algorithm". <span class="url"><a href="https://tomcc.github.io/2014/08/31/visibility-1.html">https://tomcc.github.io/2014/08/31/visibility-1.html</a></span>
+<span class="where">Cited in chunk-streaming.md:100-101 (cave culling, not built).</span></li>
+<li>S. Laine, T. Karras. "Efficient Sparse Voxel Octrees". I3D 2010. <span class="url"><a href="https://research.nvidia.com/publication/efficient-sparse-voxel-octrees">https://research.nvidia.com/publication/efficient-sparse-voxel-octrees</a></span>
+<span class="where">Cited in chunk-streaming.md:148-149 and ADR 0001.</span></li>
+<li>Sparse 64-trees for voxel ray tracing. <span class="url"><a href="https://dubiousconst282.github.io/2024/10/03/voxel-ray-tracing">https://dubiousconst282.github.io/2024/10/03/voxel-ray-tracing</a></span>
+<span class="where">Cited in chunk-streaming.md:153 (the 64-tree).</span></li>
+<li>V. Kämpe et al. "High Resolution Sparse Voxel DAGs". <span class="url"><a href="https://www.cse.chalmers.se/~uffe/HighResolutionSparseVoxelDAGs.pdf">https://www.cse.chalmers.se/~uffe/HighResolutionSparseVoxelDAGs.pdf</a></span>
+<span class="where">Cited in chunk-streaming.md:159.</span></li>
+<li>Clipmap. <span class="url"><a href="https://en.wikipedia.org/wiki/Clipmap">https://en.wikipedia.org/wiki/Clipmap</a></span>; C. Tanner, C. Migdal, M. Jones. "The Clipmap: A Virtual Mipmap". SIGGRAPH 1998.
+<span class="where">Wikipedia cited in chunk-streaming.md:138; the paper is background (the ring idea).</span></li>
+<li>Distant Horizons FAQ <span class="url"><a href="https://blog.curseforge.com/distant-horizons-frequently-asked-questions/">https://blog.curseforge.com/distant-horizons-frequently-asked-questions/</a></span>;
+Voxy <span class="url"><a href="https://modrinth.com/mod/voxy">https://modrinth.com/mod/voxy</a></span>; S. Wittens, "Teardown Frame Teardown"
+<span class="url"><a href="https://acko.net/blog/teardown-frame-teardown/">https://acko.net/blog/teardown-frame-teardown/</a></span>
+<span class="where">Cited in chunk-streaming.md:110-145 (how other voxel engines draw far terrain).</span></li>
+<li>J. Amanatides, A. Woo. "A Fast Voxel Traversal Algorithm for Ray Tracing". Eurographics 1987. <span class="where">Background (the DDA in the far march).</span></li>
+<li>L. Williams. "Pyramidal Parametrics". SIGGRAPH 1983. <span class="where">Background (mipmapping).</span></li>
+<li>N. Tatarchuk. "Dynamic Parallax Occlusion Mapping with Approximate Soft Shadows". I3D 2006. <span class="where">Background (parallax in block.wesl).</span></li>
+<li>N. Reed. "Depth Precision Visualized". NVIDIA, 2015. <span class="url"><a href="https://developer.nvidia.com/content/depth-precision-visualized">https://developer.nvidia.com/content/depth-precision-visualized</a></span>
+<span class="where">Background (reverse-Z; the sky dome at infinity).</span></li>
+<li>M. Mikkelsen. MikkTSpace. <span class="url"><a href="http://www.mikktspace.com/">http://www.mikktspace.com/</a></span> <span class="where">Background (tangent space).</span></li>
+<li>Khronos. KTX 2.0 specification. <span class="url"><a href="https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html">https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html</a></span>;
+Microsoft. "Texture Block Compression in Direct3D 11" (BC formats) <span class="url"><a href="https://learn.microsoft.com/en-us/windows/win32/direct3d11/texture-block-compression-in-direct3d-11">https://learn.microsoft.com/en-us/windows/win32/direct3d11/texture-block-compression-in-direct3d-11</a></span>;
+Arm ASTC encoder <span class="url"><a href="https://github.com/ARM-software/astc-encoder">https://github.com/ARM-software/astc-encoder</a></span>; Zstandard
+<span class="url"><a href="https://facebook.github.io/zstd/">https://facebook.github.io/zstd/</a></span> <span class="where">Background (texture packs).</span></li>
+<li><code>ctt</code>, the compressed texture tool used to encode the packs. <span class="url"><a href="https://github.com/cwfitzgerald/ctt">https://github.com/cwfitzgerald/ctt</a></span>
+<span class="where">Cited in block-catalogue-spike-encoder.md.</span></li>
+<li>ambientCG <span class="url"><a href="https://ambientcg.com/">https://ambientcg.com/</a></span> and Poly Haven <span class="url"><a href="https://polyhaven.com/">https://polyhaven.com/</a></span>,
+CC0 material sources. <span class="where">Their APIs are cited in block-catalogue.md §2.</span></li>
+<li>MDN. GPUSupportedLimits. <span class="url"><a href="https://developer.mozilla.org/en-US/docs/Web/API/GPUSupportedLimits">https://developer.mozilla.org/en-US/docs/Web/API/GPUSupportedLimits</a></span>
+<span class="where">Cited in chunk-streaming.md:165.</span> Chrome, "What's new in WebGPU 131" (multi-draw indirect)
+<span class="url"><a href="https://developer.chrome.com/blog/new-in-webgpu-131">https://developer.chrome.com/blog/new-in-webgpu-131</a></span></li>
+<li>W3C. WebGPU <span class="url"><a href="https://www.w3.org/TR/webgpu/">https://www.w3.org/TR/webgpu/</a></span> and WGSL
+<span class="url"><a href="https://www.w3.org/TR/WGSL/">https://www.w3.org/TR/WGSL/</a></span>; WESL <span class="url"><a href="https://wesl-lang.dev/">https://wesl-lang.dev/</a></span>
+<span class="where">Background.</span></li>
+<li>Bevy engine <span class="url"><a href="https://bevyengine.org/">https://bevyengine.org/</a></span>, API docs for 0.20.1
+<span class="url"><a href="https://docs.rs/bevy/0.20.1/bevy/">https://docs.rs/bevy/0.20.1/bevy/</a></span>; wgpu <span class="url"><a href="https://wgpu.rs/">https://wgpu.rs/</a></span>
+<span class="where">Background.</span></li>
+</ol>
+
+<h3 id="refs-por" class="nonum">Portals, networking and security</h3>
+<ol class="refs">
+<li>E. Lengyel. "Oblique View Frustum Depth Projection and Clipping". <i>Journal of Game Development</i>, 2005.
+<span class="url"><a href="https://terathon.com/lengyel/Lengyel-Oblique.pdf">https://terathon.com/lengyel/Lengyel-Oblique.pdf</a></span>
+<span class="where">Background: the standard portal clipping technique that the echo's pushed-out near plane approximates.</span></li>
+<li>Bevy example: render to texture. <span class="url"><a href="https://bevy.org/examples/3d-rendering/render-to-texture/">https://bevy.org/examples/3d-rendering/render-to-texture/</a></span>
+<span class="where">Background (the echo's technique).</span></li>
+<li>S. Josefsson, I. Liusvaara. RFC 8032: Edwards-Curve Digital Signature Algorithm (Ed25519). <span class="url"><a href="https://www.rfc-editor.org/rfc/rfc8032">https://www.rfc-editor.org/rfc/rfc8032</a></span>;
+the <code>ed25519-dalek</code> crate <span class="url"><a href="https://docs.rs/ed25519-dalek">https://docs.rs/ed25519-dalek</a></span> <span class="where">Background (tokens and tickets).</span></li>
+<li>BLAKE3 (keyed hash and key derivation). <span class="url"><a href="https://github.com/BLAKE3-team/BLAKE3">https://github.com/BLAKE3-team/BLAKE3</a></span> <span class="where">Background (the neighbour link).</span></li>
+<li>RFC 6455: The WebSocket Protocol <span class="url"><a href="https://www.rfc-editor.org/rfc/rfc6455">https://www.rfc-editor.org/rfc/rfc6455</a></span>;
+RFC 4648 §5: base64url <span class="url"><a href="https://www.rfc-editor.org/rfc/rfc4648">https://www.rfc-editor.org/rfc/rfc4648</a></span>;
+RFC 8446: TLS 1.3 <span class="url"><a href="https://www.rfc-editor.org/rfc/rfc8446">https://www.rfc-editor.org/rfc/rfc8446</a></span>;
+RFC 5929: Channel Bindings for TLS <span class="url"><a href="https://www.rfc-editor.org/rfc/rfc5929">https://www.rfc-editor.org/rfc/rfc5929</a></span>
+<span class="where">Background.</span></li>
+<li>postcard, the wire format. <span class="url"><a href="https://postcard.jamesmunns.com/wire-format">https://postcard.jamesmunns.com/wire-format</a></span>
+<span class="where">Background.</span></li>
+<li>Cloudflare Durable Objects <span class="url"><a href="https://developers.cloudflare.com/durable-objects/">https://developers.cloudflare.com/durable-objects/</a></span>
+and Containers <span class="url"><a href="https://developers.cloudflare.com/containers/">https://developers.cloudflare.com/containers/</a></span>
+<span class="where">Background (production hosting; docs/design/cloudflare-hosting.md).</span></li>
+</ol>
+
+<h3 id="refs-repo" class="nonum">Documents in the repository</h3>
+<p class="small">ADRs: <code>docs/decisions/0004-seamless-transitions.md</code>, <code>0005-traversing-servers.md</code>, <code>0008-the-planet-and-limbo.md</code>. Design notes:
+<code>docs/design/planet.md</code>, <code>planet-edges.md</code>, <code>biomes.md</code>, <code>ground-relief.md</code>, <code>world-graph-and-art.md</code>, <code>chunk-streaming.md</code>,
+<code>render-hot-path.md</code>, <code>render-followups-2026-11-29.md</code>, <code>binary-greedy-mesher-2026-12.md</code>, <code>far-field-octree.md</code>, <code>tree64.md</code>,
+<code>far-march-pass.md</code>, <code>far-bench-2026-11-28.md</code>, <code>block-catalogue.md</code>, <code>block-catalogue-measurements.md</code>,
+<code>browser-measurements-2026-12-01.md</code>, <code>world-network.md</code>, <code>gateway.md</code>, <code>fall-playtest-2026-12-02.md</code>, <code>cloudflare-hosting.md</code>.
+Project orientation: <code>AGENTS.md</code>, <code>README.md</code>.</p>

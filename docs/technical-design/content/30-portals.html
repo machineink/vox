@@ -1,0 +1,296 @@
+<h1 id="part-por" class="por"><span class="kicker">Part III</span>Portals and travel between worlds</h1>
+<div class="por-c">
+<p class="partintro">Vox is many worlds, each run by its own server: Limbo, the planet's tiles, the islands, the sea, orbit,
+dungeon copies. Portals tie them together. This part covers how a doorway is described, how it shows the place it
+leads to, what happens on the wire when you walk through, how the system stops a cheating client choosing where it lands,
+and how the same mechanism carries you across a tile edge and down from orbit.</p>
+
+<h2 id="por-overview">The idea in one page</h2>
+<div class="plain"><p>A portal is a flat rectangle in a world, with a destination. Your client draws it as a window into the
+other place: a second camera films the far side, and the picture is pasted onto the doorway. When you walk through, your client
+doesn't decide where you go. It tells the server it is leaving: "I went through door X, from this side, moving like this". That
+server checks the claim against where it already knows you are, works out where you come out, and asks the directory for a
+signed, single-use <em>ticket</em>. Your client takes the ticket to the new world, which lets it in exactly once and places you where
+the ticket says, still moving at the same speed. A few seconds before you reach the doorway, your client has already started
+loading the other side, so nothing goes blank.</p></div>
+<p>The same machinery handles every crossing. A doorway is one form, but walking off the edge of a planet tile (<code>edge:east</code>),
+falling out of the bottom of orbit (<code>edge:down</code>), leaving Limbo and entering a raid dungeon (<code>dungeon:crypt</code>) are all
+crossings with a ticket, a <em>frame</em> that maps positions from one world to the other, and the same fallbacks.</p>
+
+<h2 id="por-data">How a doorway is described</h2>
+<p>A doorway is a flat opening: a sill point <code>at</code> (the middle of its bottom edge), the axis you walk along (<code>x</code> or
+<code>z</code>), a width and height, a destination, an arrival point on the other side and a facing (<code>yaw</code>). Older worlds list doorways in
+their JSON settings; newer ones hold them as <em>Portal entities</em> edited live in the world editor, and these replace the settings list
+once any is sent. A real example, from <code>crates/vox-world/src/portals.rs</code>:</p>
+<p class="mono small" style="margin-left:4mm">{"name": "yard", "at": [0, 0, -39.5], "axis": "z", "size": [8, 16], "level": "yard",
+"url": ":7781", "arrive": [0, 0, 11.5], "yaw": 0}</p>
+<p>Sizes are in blocks: this doorway is 2 m wide and 4 m tall. A side must be between 0.5 m and 32 m; the default is 2 × 3 m. An entry
+missing <code>at</code>, <code>level</code> or <code>arrive</code> is dropped, and non-finite numbers are rejected. Entity destinations come in five kinds:
+<code>Here</code> (elsewhere in this world), <code>World</code> (another world on this host, by id), <code>Pair</code> (the other half of a doorway
+pair), <code>Dungeon</code> and <code>Url</code> (another host).</p>
+<table class="compact">
+<caption>Destination address forms</caption>
+<thead><tr><th>Form</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>":7781"</code></td><td>Same host, port 7781; behind the production proxy the same world is <code>/w/7781/ws</code></td></tr>
+<tr><td><code>"/w/&lt;id&gt;/ws"</code></td><td>A path on the same host; <code>vox-host</code> routes it to world <code>&lt;id&gt;</code></td></tr>
+<tr><td><code>"wss://other.example/…"</code></td><td>A whole address on another host</td></tr>
+<tr><td><code>"dungeon:&lt;name&gt;"</code></td><td>The traveller's raid party's own copy of a dungeon ({{sec:por-dungeons}})</td></tr>
+<tr><td><code>"edge:east"</code> … <code>"edge:north"</code></td><td>Off an atlas or planet tile's edge (sent as the portal name)</td></tr>
+<tr><td><code>"edge:down"</code></td><td>Off the bottom of a world with <code>"down"</code> settings: the fall from orbit</td></tr>
+</tbody></table>
+
+<h3 id="por-geometry">Geometry: inside, which side, and where you come out</h3>
+<p>A doorway on axis <code>z</code> has a <em>normal</em> pointing along +z (the direction you walk) and an <em>across</em> axis along +x
+({{fig:por.doorway}}). Three small functions in <code>vox-core::portal</code> do all the geometry:</p>
+<ul>
+<li><code>within(p)</code>: is point <i>p</i> inside the opening? Its sideways distance must be at most half the width, and its height above
+the sill between −0.5 m and the height minus 0.5 m. The 0.5 m slack (<code>SILL_SLACK</code>) allows for feet a little below the sill.</li>
+<li><code>side_of(p)</code>: the signed distance from the doorway's plane along the normal, (<i>p</i> − at) · normal. Its sign tells which side
+you are on; crossing means it changed sign.</li>
+<li><code>carry(p, side)</code>: where point <i>p</i> comes out on the other side.</li>
+</ul>
+<figure data-fig="por.doorway">A doorway's geometry. Left: from above, with its normal and across axes and the two sides. Right: from the
+front, with the limits on where a body may stand.</figure>
+<p>The mapping from one side to the other is a <strong>frame</strong>: a turn about the vertical axis plus an offset ({{fig:por.frame_map}}).
+<code>carry(p, side) = arrive + R<sub>y</sub>(turn) · (p − at)</code>, where <code>turn = yaw − base − (π if coming from side −1)</code> and <code>base</code> is
+0 for axis z and π/2 for axis x. "A step to the left of the sill stays a step to the left." Your velocity and facing are turned by the
+same angle, so you leave at the same speed in the matching direction. Walking through backwards turns the world round 180°.</p>
+<figure data-fig="por.frame_map">A frame maps a point near doorway A to the matching point near doorway B: subtract A's sill, turn, add B's arrival point.</figure>
+<p><code>vox-core::travel::Frame { offset, turn }</code> is the same idea as a value that can be sent. <code>Frame::moved(offset)</code> is a frame with no
+turn, used for tile edges and stacked worlds. A frame is valid only if finite with an offset under 10<sup>9</sup> blocks. A velocity carried
+through a frame is cleaned by <code>Motion::sane</code>: sideways speed at most 11 m/s, rising at most 9 m/s, falling at most 70 m/s, non-finite
+numbers become standing still, and the facing is wrapped into 0 to 2π.</p>
+<p class="src">crates/vox-core/src/portal.rs:14-135 · crates/vox-core/src/travel.rs:18-103 · crates/vox-core/src/moves.rs:14-20 · crates/vox-core/src/entity.rs:74-85 · crates/vox-world/src/client/link.rs:7-30</p>
+
+<h2 id="por-echo">Seeing through a doorway: the echo</h2>
+<p>A doorway shows the place it leads to. Vox draws this with the classic <strong>render-to-texture</strong> portal technique
+({{fig:por.echo}}):</p>
+<ol class="steps">
+<li><strong>Build the far side, far away.</strong> The destination is meshed in the background and placed in an <em>echo scene</em> 6 km away from
+the main scene (6,000 m plus 3,000 m per echo slot), on its own render layer, with its own sky dome, sun, haze and fog. Only the region
+round the arrival point is meshed, within <code>echo_m</code> from the device profile (64 m desktop, 48 m browser, 24 m phone), because a whole
+level "can be tens of millions of blocks".</li>
+<li><strong>Mirror the camera.</strong> A second camera stands where your camera would be if it had walked through the doorway:
+<code>carry(camera, side)</code> for position and the frame's turn for rotation. Its near clip plane is pushed out to 0.97 of the distance to
+the doorway's nearest corner, so nothing between the camera and the doorway on the far side gets in the way. This is a cheap stand-in for
+Lengyel's oblique near-plane clipping.</li>
+<li><strong>Render to a texture.</strong> The mirror camera renders the echo scene in HDR (<code>Rgba16Float</code>) at half the window's size, at least 64
+pixels.</li>
+<li><strong>Sample by screen position.</strong> The doorway's quad, drawn in the main scene, reads the texture at its own pixel's screen position:
+pixel (x, y) of the doorway shows pixel (x, y) of the echo picture. Because the two cameras line up, the doorway looks like a hole into the
+other place.</li>
+</ol>
+<figure data-fig="por.echo">How a doorway shows the other world: the main camera, a mirror camera in an echo scene 6 km away, and a doorway
+quad that samples the mirror camera's picture at the same screen pixel.</figure>
+<p>The echo fades in from 34 m away and is solid by 10 m (eased at 5 per second). Its camera runs only when the doorway is near, its echo is ready and its
+corners are on screen. Just after you come through, when the camera is on the other side from the body, the echo is hidden. Echoes don't
+contain doorways, so an echo is never recursive. Once the client has started loading the destination (next chapter), the echo is rebuilt from
+the destination's live chunks at most once a second, so it shows what is really there, edits included.</p>
+<div class="pair">
+<figure data-img="docs/screenshots/gate.png">Through the orbit station's Planet Gate: the echo shows the yard on the planet below.</figure>
+<figure data-img="docs/screenshots/islands.png">A doorway among the floating islands, showing an echo of its destination.</figure>
+</div>
+<p>The doorway's shader (<code>assets/shaders/portal.wesl</code>) adds a ragged, breathing edge from value noise, heat-haze bands, a thin pulsing
+rim and a wobble that grows near the edge. It is pale and desaturated from afar and full colour up close.</p>
+<p class="src">crates/vox-world/src/portals.rs:27-63, 177-360, 449-814 · assets/shaders/portal.wesl</p>
+
+<h2 id="por-doorstates">Door states: what a doorway leads to right now</h2>
+<p>The world on the other side may be running, asleep, missing, or not open to you. The server tells your client which, before you get there,
+with <code>ToClient::DoorState { portal, state }</code>:</p>
+<ul>
+<li><strong>Open</strong>: the host reports the destination running.</li>
+<li><strong>Waking</strong>: it is starting. A stopped world is woken by the check itself.</li>
+<li><strong>Unlinked</strong>: nothing answers (absent, or a remote host not seen live within 90 s).</li>
+<li><strong>Restricted</strong>: not for you. The reason is the party (a dungeon is for a raid party), full, or sign-in (a guest at a signed-in world).</li>
+<li><strong>Unknown</strong>: not checked. Unknown still lets you through; only the server's answer to <code>Through</code> decides.</li>
+</ul>
+<figure data-fig="por.door_states">Door states and what moves a doorway between them.</figure>
+<p>The server checks doorways within 24 m of each player every second and sends a state only when it changes. The ADR says every 30 s; the
+code uses 1 s. A state describes only the doorway's own destination, so it can't be used to probe for other worlds. A player who walks into a
+Waking doorway is <em>held</em> at the sill for up to 90 s and sent on as soon as the host reports the world running, or released if they walk
+3 m away. Walking into an Unlinked or Restricted doorway bumps you back 0.5 m with a line of text such as "The way to {name} is closed" or
+"Sign in to go to {name}".</p>
+<figure data-fig="por.swatches">How each state looks. Every state differs in motion as well as colour, so the states can be told apart
+without relying on colour.</figure>
+<p class="src">crates/vox-core/src/travel.rs:108-151 · bins/vox-server/src/doors.rs:15-124 · bins/vox-server/src/world.rs:24-38, 1850-1959 · crates/vox-world/src/portals.rs:825-841</p>
+
+<h2 id="por-crossing" class="page">Crossing: the protocol end to end</h2>
+<p>{{fig:por.crossing}} shows a crossing between two servers with a directory, for a signed-in player. The numbered notes below follow it.</p>
+<figure data-fig="por.crossing">Walking through a doorway to another server. The dashed frame at the top happens about three seconds before the
+player reaches the doorway; the frame at the bottom is what happens when something fails.</figure>
+<ol class="steps">
+<li><strong>Prepare.</strong> About three seconds before you reach the doorway, World A sends <code>Prepare { url, frame, packs }</code>, and wakes World B if it
+sleeps on this host. Your client opens a read-only <em>watcher</em> link to World B and starts streaming the ground round where you will arrive
+({{sec:por-mbb}}).</li>
+<li><strong>Through.</strong> Your client notices that you were on one side of the doorway's plane last frame and on the other side now, inside the
+opening, at least 1 s after the last crossing. If the door state lets you through, it sends <code>ToServer::Through { portal, side, motion }</code>
+and waits up to 5 s for an answer.</li>
+<li><strong>Check.</strong> World A rate-limits the request and cleans the motion. It then checks the claim against <em>its own</em> last verified position for
+you, not the client's: inside the doorway and within 1.5 m of its plane (<code>THROUGH_SLACK</code>). Worlds started with <code>--trust-moves</code>, for
+tests and automation, skip this.</li>
+<li><strong>Compute.</strong> World A computes <code>arrive = door.carry(at, side)</code> and <code>frame = door.frame(side)</code>, and reads the door state. Waking
+holds you at the sill; a state that doesn't let you through sends a notice instead.</li>
+<li><strong>Ticket.</strong> World A posts <code>{ world, account, to, arrive, motion }</code> to the directory's <code>/api/world/travel</code> with the world secret.
+The directory checks that the caller is a known world, resolves <code>to</code> (a dungeon copy, an atlas tile, or a listed world), finds the destination's
+required packs, makes a random 8-byte nonce, and signs a ticket for that world, valid 60 s, carrying the arrival point and the cleaned motion.
+It answers <code>{ world, url, ticket, packs }</code>.</li>
+<li><strong>Travel.</strong> World A sends <code>Travel { url, ticket, arrive, motion, frame, packs }</code>. Your client rejects a non-finite arrival and ignores an
+invalid frame. It fetches any required packs first. It then carries what is on screen through the frame, drops link A and dials B.</li>
+<li><strong>Hello.</strong> Your client says <code>Hello { protocol, name, avatar, token }</code> to World B, where <code>token</code> is the ticket.</li>
+<li><strong>Admit.</strong> World B verifies the ticket offline: the signature with its domain prefix, the world id is its own, not expired, a lifetime of at
+most 60 s, not issued more than 300 s in the future, and a finite arrival. It then checks the nonce has never been used (it remembers up to
+100,000) and starts you at <code>arrive</code>. Welcome, chunks, entities and Ready follow.</li>
+</ol>
+<p><strong>Without a directory</strong> (local play) or for a guest, World A answers <code>Travel</code> at once with no ticket, and the destination takes your
+first position on trust. <strong>On arrival</strong> you face straight away from the doorway you stepped out of. There is no fade or transition effect:
+an earlier "screen-wide wash with racing streaks" was removed, and "the new world simply appears". A doorway with no <code>url</code> is not a trip
+at all: the client simply moves you, and the server ignores <code>Through</code> for it.</p>
+<figure data-fig="por.client_states">The client's side of a crossing, and its two ways back.</figure>
+<p><strong>Failure is safe.</strong> If <code>Through</code> gets no answer within 5 s, the client says "The way is closed" and you stay. If, after the hop, the link
+can't reach World B or there is no welcome within 20 s, the client goes back to the old world where you were. A crossing that kept ground
+loaded lets you walk on that <em>borrowed ground</em> for up to 6 s while the new world answers.</p>
+<p class="src">bins/vox-server/src/world.rs:161, 1693, 1719-1735, 1840-1876, 5193-5213 · bins/vox-server/src/connection.rs:42-78, 355-383 · bins/vox-directory/src/game.rs:1566-1617 · crates/vox-world/src/client/mod.rs:442, 1041-1100, 1204-1474 · receive.rs:485-493</p>
+
+<h2 id="por-security">Tokens and tickets: the security model</h2>
+<figure data-fig="por.token">The two signed passes. A token says who you are; a ticket says where you may arrive, once.</figure>
+<p>Signing in gives your client a <strong>token</strong> (<code>v1.&lt;claims&gt;.&lt;sig&gt;</code>): claims in postcard, base64url-encoded, signed by the
+directory with Ed25519, valid for 24 hours. It names you and your character but not a particular world (it has no <em>audience</em>). Any world
+that trusts the directory's public key would accept it, so sending it to a server on a stranger's host would let that host pretend to be you.
+The client therefore sends the token only to the host it signed in on (<code>token_host</code>).</p>
+<p>Crossing anywhere else uses a <strong>ticket</strong> (<code>t1.&lt;ticket&gt;.&lt;sig&gt;</code>). It is good for one named world, once (a random nonce), for 60 s, and it
+fixes the arrival point. Its signature covers <code>"vox ticket\0"</code> followed by the body, a <em>domain separator</em>, so a ticket's signature can never be
+passed off as a token's. "A ticket is safe to send to a world on another host: it's good nowhere else and not twice."</p>
+<div class="why"><p>The arrival point is in the ticket so that a hacked client cannot choose where it arrives. The origin server computes the
+arrival from its own trusted position, and the directory signs it. Worlds hold only the directory's public key and check everything offline,
+so a crossing needs no call from the destination to the directory. The <code>/api/world/*</code> and <code>/api/host/*</code> endpoints require the world
+secret and are refused (404) at the public edge, as is every <code>/link</code> path.</p></div>
+<p>Motion is cleaned at every step it passes through: by the origin server on <code>Through</code>, again before sending on, by the directory and by the
+client. Separately, every world checks moves against a distance budget and answers an impossible one with <code>ToClient::Correct</code>. Falling
+64 blocks below the floor sends you to Limbo.</p>
+<div class="gap"><p>The day-long token is still valid on any world. Guests get no tickets, so a guest's first position is still taken on trust.
+<code>Ticket.motion</code> is signed, but the arriving world does not read it yet.</p></div>
+<p class="src">crates/vox-core/src/auth.rs:3-134 · crates/vox-world/src/client/mod.rs:469-470, 807 · apps/edge/src/worker.ts:70-76, 643-644 · crates/vox-core/src/moves.rs</p>
+
+<h2 id="por-mbb">Make before break</h2>
+<div class="plain"><p>Mobile phone networks hand a call from one tower to the next by connecting to the new tower before letting go of the
+old one: "make before break". ADR 0004 applies the same idea to crossing between worlds. Your client connects to the destination as a spectator a few
+seconds early, so when you step through, the other side is already loaded and nothing goes blank.</p></div>
+<figure data-fig="por.mbb">Make before break on a timeline. Link B opens as a read-only watcher about three seconds before the crossing and
+becomes the player link when the ticket is admitted.</figure>
+<ol class="steps">
+<li><strong>Prepare early, by time.</strong> The server sends <code>Prepare</code> when you would reach a crossing within 3 s, enough for "a WebSocket's three round
+trips and a join, with margin". The estimated time of arrival is distance divided by closing speed. Closing speed is at least a walk (3.2 m/s)
+once you are moving, and zero below 0.5 m/s. Only players within 2 m to the side of the opening count. <code>Prepare</code> is not repeated within 15 s.
+Velocity is measured over at least 50 ms, and a jump faster than anything plausible counts as a teleport, not a speed. As built, <code>Prepare</code>
+carries no ticket (the ADR proposed one), and dungeons are never prepared because they need a ticket.</li>
+<li><strong>Connect and stream before crossing.</strong> The client opens a watcher link centred on where you will be in 3 s, keeps it at most 20 s, and holds
+at most 8,192 chunks from it. A destination that needs content packs is not watched; its packs are fetched instead.</li>
+<li><strong>Cross with state.</strong> Velocity and facing travel through <code>Through</code>, the ticket and <code>Travel</code>. If the frame is a whole-chunk shift with no
+turn (a tile edge), the old chunks and their meshes are re-keyed and moved in place instead of rebuilt. Otherwise the old meshes are dropped. The
+prepared world's chunks and far tiles are laid over.</li>
+<li><strong>Fail safe.</strong> Walk on borrowed ground up to 6 s, then wait. Failures return you to the old world.</li>
+</ol>
+<p>ADR 0004 compared five options: gaps with a loading screen, one 250 km world, three stacked worlds, a cutscene or fade, and two worlds with a
+compressed descent and seamless crossings. It chose the last.</p>
+<div class="gap"><p>Prepared chunks feed the echo and the crossing but are not drawn in the main scene before you cross. Keeping one socket across a
+crossing on the same host waits for the gateway ({{sec:por-gateway}}).</p></div>
+<p class="src">bins/vox-server/src/world.rs:162-219, 2034-2128 · crates/vox-world/src/client/mod.rs:193-263, 1258-1377 · docs/decisions/0004-seamless-transitions.md</p>
+
+<h2 id="por-edges">Tile edges and the planet's wrap</h2>
+<p>A planet or atlas is a grid of tiles, each an ordinary world 1,024 blocks (256 m) across. Walking off a tile's edge is a crossing like any
+doorway. The "doorway" is the whole edge line, and the frame is a pure shift by one tile ({{fig:por.edge}}).</p>
+<figure data-fig="por.edge">Crossing a tile edge. The frame shifts by a whole tile and never turns.</figure>
+<ul>
+<li>The client asks with <code>Through { portal: "edge:east" }</code> when within 0.5 m (2 blocks) of an open edge. The server accepts within 1.5 m, and only
+if the world's settings mark that edge open.</li>
+<li>The arrival is the same place on the map, clamped a metre inside the next tile. The height is the next tile's ground plus one block, and the
+frame is <code>Frame::moved([−1024, 0, 0])</code> for an east crossing: "moved, not turned". The destination is <code>/w/&lt;next id&gt;/ws</code>, and the directory
+accepts a tile by its name without it being listed.</li>
+<li>On the planet <code>home</code>, x wraps (<code>rem_euclid</code> by 200) and z does not, so walking east for long enough brings you back from the west, and the
+ice caps are the end of the map. A whole-chunk shift lets the client keep the meshes it has, moved rather than rebuilt.</li>
+</ul>
+<p>Seeing across the edge (borrowed chunks, the 32 m edit margin and far tiles) is covered in {{sec:gen-edges}}.</p>
+<p class="src">crates/vox-core/src/terrain.rs:18, 38, 64-78 · bins/vox-server/src/world.rs:395-400, 1964-2008, 2132-2138 · crates/vox-world/src/client/mod.rs:1386-1405</p>
+
+<h2 id="por-fall">The fall from orbit</h2>
+<p>The orbit station is its own world. Step off and you fall to the planet. A real fall from 250 km would take far too long, and one world 250 km
+tall would break floating-point precision, so the descent is compressed ({{fig:por.fall}}).</p>
+<figure data-fig="por.fall">The fall from orbit. The orbit world's 8 km column stands for 250 km to 2 km on a log scale; the crossing at its bottom lands you
+2 km above the landing tile at the same speed.</figure>
+<ul>
+<li>The orbit world's 32,000 blocks (8 km) of fall stand for altitudes from 250 km down to 2 km on a logarithmic curve:
+altitude = 250 × (2/250)<sup>t</sup> km, with t = −y / 32,000.</li>
+<li>You accelerate at 9.81 m/s² up to 120 m/s: about 73 s from the station to the bottom. The sky shows orbit above 100 km and Earth's sky below
+20 km, with a re-entry glow from 120 to 40 km peaking at 70.</li>
+<li><code>Prepare</code> arrives about 3 s (about 1,440 blocks) above the bottom. The crossing is <code>edge:down</code>, accepted within 40 m of the bottom because a
+faller's poses lag by about 50 blocks at that speed. While the client waits for the answer it holds the body a block above the bottom.</li>
+<li>You arrive straight below, 8,000 blocks (2 km) above the yard on the landing tile <code>atlas-home-39-154</code>. The frame is <code>Frame::moved([0, y − at.y, 0])</code>.
+<code>Motion::sane</code> caps the carried 120 m/s to 70 m/s, and it takes about 33 s more to reach the ground.</li>
+</ul>
+<p><strong>Limbo</strong>, the white place where you wait to spawn, uses the same path. Falling out of a world sends you there, and Limbo sends you on with a ticket after
+60 s (or after 5 s if you choose Respawn).</p>
+<div class="pair">
+<figure data-img="docs/screenshots/orbit.png">The planet <code>home</code> from just below the orbit station, 250 km up.</figure>
+<figure data-img="docs/screenshots/fall.png">Falling from the station, 2 km above <code>home</code>'s coast, drawn by the far field.</figure>
+</div>
+<p class="src">crates/vox-core/src/travel.rs:157-180 · bins/vox-server/src/world.rs:187-207, 1739-1771, 2013-2028 · data/levels/orbit.json · docs/design/fall-playtest-2026-12-02.md</p>
+
+<h2 id="por-dungeons">Dungeons for raid parties</h2>
+<p>A doorway to <code>dungeon:crypt</code> leads to your raid party's <em>own copy</em> of the Crypt ({{fig:por.dungeon}}). The directory requires a raid party
+(otherwise 403, "dungeons are for raid parties") and reuses the party's live copy if it has one. Otherwise it asks the host to make one, with
+the world secret, named <code>&lt;template&gt;-&lt;12 hex&gt;</code> from six random bytes. A party may start at most three copies an hour, counting fresh copies of a
+lost one (otherwise 429). A copy lasts an hour, lives in memory, and is thrown away when empty for a while or out of time. A stopped copy is gone, not
+asleep, and a 410 from the host means "make afresh". A dungeon may name an objective, a place to reach; reaching it ends the raid.</p>
+<figure data-fig="por.dungeon">Entering a dungeon as a raid party.</figure>
+<p class="src">bins/vox-directory/src/game.rs:61, 1572-1707 · bins/vox-host/src/lib.rs:17-21, 246, 642-643 · bins/vox-server/src/connection.rs:336-350</p>
+
+<h2 id="por-neighbours">The neighbour link between worlds</h2>
+<p>Two worlds that touch, such as neighbouring planet tiles, keep one WebSocket between them on <code>/w/&lt;id&gt;/link</code>. Each side proves it knows the
+shared world secret without ever sending it, using a challenge and response ({{fig:por.handshake}}).</p>
+<figure data-fig="por.handshake">The neighbour link's handshake. Each side proves knowledge of the secret over the other's random nonce.</figure>
+<p>The proof is a BLAKE3 keyed hash, under a key derived from the secret with the context string <code>"vox.fail neighbour link v1"</code>, over a side tag,
+the nonce and both world ids (length-prefixed). It is compared in constant time. The world with the lower id dials. Messages are capped (1 KiB for link
+messages, 64 chunks and 4 MiB for border messages), and an over-long message is refused by its tag byte before it is decoded. Once linked, the
+two ping every 5 s (silent for 15 s means down), and planet tiles send each other the edited chunks in a 4-chunk (32 m) strip along their shared edge,
+with an inbound budget of 16 MiB per 10 s. Without a link, a tile reads its neighbour's database read-only at most every 60 s.</p>
+<p>Only worlds on the same host are dialled, and the host accepts a link only for a world that is already running, so links never wake a chain of
+neighbours.</p>
+<div class="gap"><p>The link has no channel binding: a link that crossed a network would need TLS or a session key first. Players, voice, edits beyond
+the margin and air do not cross tile edges yet (proposed for 0.5: ghost players within 128 m, edits pulled by view, weather edge exchange, link
+protocol 3).</p></div>
+<p class="src">crates/vox-core/src/neighbour.rs:4-178 · bins/vox-server/src/neighbours.rs:11-437 · bins/vox-server/src/world.rs:254-257, 2142-2240 · bins/vox-host/src/lib.rs:651-660</p>
+
+<h2 id="por-gateway">What comes next: the gateway</h2>
+<p>ADR 0005 plans four steps for traversing servers: (1) make before break, built (ADR 0004); (2) neighbours share borders, partly built (the link and the
+edit margin); (3) a gateway that holds one connection, proposed; (4) boundaries that move with load, deferred until "a world needs more than one machine".
+The cost of each hop between servers is estimated at 1–5 ms within a region and 10–50 ms between regions.</p>
+<figure data-fig="por.gateway">Today each crossing opens a new WebSocket. The proposed gateway keeps one socket and swaps which world a slot points at.</figure>
+<p>The gateway (proposed in <code>docs/design/gateway.md</code>) would run inside <code>vox-host</code>, not in the Cloudflare Durable Object. Messages would be wrapped in
+<em>slots</em> (<code>ToClient::Slot { slot, frame, world }</code>, <code>In { slot, msg }</code>, <code>Close { slot }</code>, with slot 0 unwrapped). The old world would still decide
+a crossing, and the gateway would present the ticket to the new world and swap slots. Resume tokens, MACed with a key derived from the world secret,
+refreshed every 30 s and valid for 5 minutes, would let a dropped client reconnect without losing its place. Its prerequisites are that the arriving
+world reads <code>Ticket.motion</code> and evicts an older connection of the same account.</p>
+
+<h2 id="por-wire">The wire protocol, for reference</h2>
+<p>Every message is one binary WebSocket message encoded with postcard, a compact serde format. The protocol is version 17. Crossing-related history:
+version 6 added travel by server (<code>Through</code>, <code>Travel</code>); 11 added motion and frame on crossings, <code>Prepare</code> and <code>DoorState</code>; 12 added
+streaming by view and <code>FarTile</code>; 15 added the <code>packs</code> list on <code>Travel</code> and <code>Prepare</code>. Variant indices are pinned by a test, so reordering
+the enum cannot silently break old clients.</p>
+<table class="compact">
+<thead><tr><th>Message</th><th class="r">Index</th><th>Fields</th></tr></thead>
+<tbody>
+<tr><td><code>ToServer::Hello</code></td><td class="r">0</td><td>protocol, name, avatar, token (or ticket)</td></tr>
+<tr><td><code>ToServer::Watch</code></td><td class="r">4</td><td>protocol (a read-only watcher link)</td></tr>
+<tr><td><code>ToServer::Through</code></td><td class="r">5</td><td>portal, side (±1), motion</td></tr>
+<tr><td><code>ToClient::Correct</code></td><td class="r">10</td><td>at (an impossible move was refused)</td></tr>
+<tr><td><code>ToClient::Travel</code></td><td class="r">11</td><td>url, ticket, arrive, motion, frame, packs</td></tr>
+<tr><td><code>ToClient::Notice</code></td><td class="r">12</td><td>text</td></tr>
+<tr><td><code>ToClient::Prepare</code></td><td class="r">17</td><td>url, ticket (always none today), frame, packs</td></tr>
+<tr><td><code>ToClient::DoorState</code></td><td class="r">18</td><td>portal, state</td></tr>
+<tr><td><code>ToClient::FarTile</code></td><td class="r">19</td><td>key, depth, bytes (a 256 m octree tile)</td></tr>
+</tbody></table>
+<p>The neighbour link has its own small protocol, <code>LINK_PROTOCOL = 2</code> (version 2 added <code>Border</code>), with <code>Hail</code> and <code>Answer</code> messages. The
+directory's crossing endpoint is <code>POST /api/world/travel</code>.</p>
+<p class="src">crates/vox-core/src/wire.rs:1-694 · crates/vox-core/src/neighbour.rs:26-65 · bins/vox-directory/src/state.rs:329</p>
+</div>

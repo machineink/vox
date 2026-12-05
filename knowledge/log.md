@@ -2,6 +2,10 @@
 * **Relate** [2026-12-05T13:20:22Z]: Linked `decisions/agent-brains-as-data.md` to `decisions/content-packs.md` (Content packs keep carrying scripts; ADR 0009 lets signed packs carry them too, behind a per-pack opt-in.). — Link ADR 0009 to content packs.
 * **Relate** [2026-12-05T13:20:03Z]: Linked `decisions/agent-brains-as-data.md` to `decisions/lua-triggers.md` (Agent brains reuse the Luau runtime and budgets of ADR 0003 for script leaves.). — Link ADR 0009 to ADR 0003.
 * **Creation** [2026-12-05T13:18:57Z]: Documented concept `decisions/agent-brains-as-data.md` (Decision: Agent Brains as Data, Luau at the Leaves, Luau in Signed Packs (accepted, not built)). — ADR 0009 recorded after the ai-navigation.md stress test (bead vox-11j).
+* **Update** [2026-12-05T12:40:44Z]: Updated concept `decisions/planet-graph-and-vocabularies.md`. — Weather integrated into the planet-graph design (owner's request, 2026-12-05).
+* **Relate** [2026-12-05T12:33:29Z]: Linked `decisions/planet-graph-and-vocabularies.md` to `architecture/world-graph-and-art-design.md` (The world-graph design this extends to the planet.).
+* **Relate** [2026-12-05T12:33:19Z]: Linked `architecture/world-graph-and-art-design.md` to `decisions/planet-graph-and-vocabularies.md` (The planet graph: generated intent nodes from per-world vocabularies, refined by Claude (docs/design/planet-graph.md).). — Link the planet-graph decision from the world-graph design.
+* **Creation** [2026-12-05T12:33:03Z]: Documented concept `decisions/planet-graph-and-vocabularies.md` (Decision: a planet graph of generated sites, per-world vocabularies, refinement by Claude). — Owner's decisions of 2026-12-05 on generated markers (bead vox-d7v); design in docs/design/planet-graph.md.
 
 ## 2026-12-04
 * **Update** [2026-12-04T23:33:28Z]: Updated concept `status/current-state.md`. — 0.4.3: the container stop no longer kills the servers mid-save
