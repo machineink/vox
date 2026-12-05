@@ -27,6 +27,8 @@ use serde::{Deserialize, Serialize};
 use crate::biome;
 use crate::terrain::{SEA, TILE, mix};
 
+#[cfg_attr(not(test), allow(dead_code))] // used by the carving bead (pgn.11)
+mod arch;
 mod chunk;
 mod climate;
 mod features;
