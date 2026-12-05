@@ -812,11 +812,9 @@ struct Player {
     /// the half-hearts last sent to them: `health_flush` sends a message only when they change
     health_told: u8,
     /// the highest point since they last stood on something or were in water (a fall)
-    #[allow(dead_code)] // read by the fall rule (health.md H7)
     fall: vox_core::health::Fall,
     /// dead from damage and sent on once already: a second hit before they are back does not send
     /// them again (`world.rs` `hurt`)
-    #[allow(dead_code)] // read by the death rule (health.md H6)
     dead: bool,
 }
 

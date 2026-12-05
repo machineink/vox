@@ -1964,15 +1964,53 @@ impl WorldState {
 
     /// Takes `n` half-hearts from a player. Nothing when damage is off here or they have no health.
     /// Sends nothing: `health_flush` sends the change once a tick, so a burst of hits is one message.
-    #[allow(dead_code)] // the first callers come with the damage sources (health.md H6 to H9, H11)
+    /// At 0 they die, once (`health_died`).
+    #[allow(dead_code)] // the first callers come with the damage sources (health.md H7 to H9, H11)
     fn hurt(&mut self, conn: u64, n: u8) {
         if !self.damage_here() {
             return;
         }
         let now = self.started.elapsed().as_secs_f64();
-        if let Some(h) = self.players.get_mut(&conn).and_then(|p| p.health.as_mut()) {
-            h.hurt(n, now);
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        // a dead player takes no more hits until they are back (health.md d.1): a second hit in the
+        // same tick does not send them again
+        if p.dead {
+            return;
         }
+        let Some(h) = p.health.as_mut() else { return };
+        h.hurt(n, now);
+        if h.hp() > 0 {
+            return;
+        }
+        p.dead = true;
+        self.health_died(conn);
+    }
+
+    /// A player at 0 half-hearts goes the way a fall out of the world goes: to Limbo where this
+    /// world has one (health.md d.2), or back to the spawn where it has none, at full health (d.3).
+    fn health_died(&mut self, conn: u64) {
+        // the 0 goes out first, so the client shows it before the trip or the respawn (d.1)
+        self.health_flush();
+        if self.cfg.limbo.is_some() {
+            if let Some(p) = self.players.get(&conn) {
+                let (account, tx) = (p.account, p.tx.clone());
+                self.to_limbo(conn, account, &tx);
+            }
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f64();
+        let spawn = self.spawn;
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        p.moves.start(spawn, now);
+        p.at = Some(spawn);
+        let _ = Self::send_to(&p.tx, &ToClient::Correct { at: spawn });
+        p.fall.reset();
+        p.dead = false;
+        if let Some(h) = p.health.as_mut() {
+            h.heal(vox_core::health::MAX_HP);
+        }
+        // back at full health: sent now, not at the next tick
+        self.health_flush();
     }
 
     /// Gives `n` half-hearts back to a player, up to full. Nothing when damage is off here or they
@@ -5458,6 +5496,13 @@ impl WorldState {
                     p.moves.start(self.spawn, now);
                     p.at = Some(self.spawn);
                     let _ = Self::send_to(&tx, &ToClient::Correct { at: self.spawn });
+                    // a respawn is a fresh start: no fall in progress, not dead, and full health (health.md d.3);
+                    // the tick's `health_flush` sends the health
+                    p.fall.reset();
+                    p.dead = false;
+                    if let Some(h) = p.health.as_mut() {
+                        h.heal(vox_core::health::MAX_HP);
+                    }
                 }
             }
             // where they are and how far they see: what comes into view is queued, nearest first;
@@ -6937,6 +6982,55 @@ mod net_tests {
         s.health_step();
         s.health_flush();
         assert!(received(&mut rx).contains(&ToClient::Health { hp: 16, max: 20 }));
+    }
+
+    #[test]
+    fn health_death_with_limbo_sends_one_trip() {
+        let mut s = open_damage("health-death-limbo");
+        s.cfg.limbo = Some(":7780".into());
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 20);
+        let got = received(&mut rx);
+        let zero = got.iter().position(|m| *m == ToClient::Health { hp: 0, max: 20 }).expect("the 0 is sent");
+        let trip = got.iter().position(|m| matches!(m, ToClient::Travel { .. })).expect("a trip to Limbo");
+        assert!(zero < trip, "the 0 goes before the trip: {got:?}");
+        assert_eq!(trips_in(&got), vec![(":7780".to_string(), [0.0; 3])]);
+        // dead once: a second hit before they are gone sends no second trip
+        s.hurt(conn, 20);
+        assert!(trips_in(&received(&mut rx)).is_empty(), "dead once: no second trip");
+    }
+
+    #[test]
+    fn health_death_without_limbo_respawns_at_the_spawn() {
+        let mut s = open_damage("health-death-spawn");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 20);
+        let spawn = s.spawn;
+        let got = received(&mut rx);
+        assert!(got.contains(&ToClient::Health { hp: 0, max: 20 }), "the 0 is sent: {got:?}");
+        assert!(got.iter().any(|m| matches!(m, ToClient::Correct { at } if *at == spawn)), "back at the spawn");
+        assert!(got.contains(&ToClient::Health { hp: 20, max: 20 }), "back at full health");
+        assert!(trips_in(&got).is_empty(), "no Limbo, no trip");
+        // back up and not dead: a later death counts again
+        s.hurt(conn, 20);
+        let again = received(&mut rx);
+        assert!(again.iter().any(|m| matches!(m, ToClient::Correct { at } if *at == spawn)), "a second death is not ignored");
+    }
+
+    #[test]
+    fn health_respawn_without_limbo_heals() {
+        let mut s = open_damage("health-respawn-heal");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 5);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 15, max: 20 }));
+        s.message(conn, ToServer::Respawn);
+        s.health_flush();
+        let got = received(&mut rx);
+        assert!(got.contains(&ToClient::Health { hp: 20, max: 20 }), "healed by the respawn: {got:?}");
     }
 
     #[test]
@@ -11747,6 +11841,9 @@ impl WorldState {
         p.moves.start(at, now);
         p.at = Some(at);
         let _ = Self::send_to(&p.tx, &ToClient::Correct { at });
+        // a teleport is not a fall (health.md d)
+        p.fall.reset();
+        p.dead = false;
     }
 
     /// A script's trip (`vox.players.send_through`): the player goes through the named doorway from
