@@ -76,6 +76,10 @@ pub struct BlockDef {
     /// water: see-through, walked through, drawn with the moving water shader
     #[serde(default)]
     pub liquid: bool,
+    /// flowing water: how many eighths of a block it holds (1 to 8, `water_1` to `water_8`). None
+    /// for a source and for every other block (`vox_core::flow`, docs/design/water.md section 3)
+    #[serde(default)]
+    pub level: Option<u8>,
     /// fire: no block, just flames (drawn by the flame shader); walked through
     #[serde(default)]
     pub flame: bool,
@@ -2086,6 +2090,23 @@ mod tests {
         assert!(sodden.group.is_none() && sodden.tags.is_empty());
         let plain: BlockDef = serde_json::from_str(r#"{"name": "x", "top": "x"}"#).expect("parses");
         assert!(!plain.hidden);
+    }
+
+    /// The eight flowing levels resolve to ids of their own, each a hidden liquid of its level in
+    /// the palette the client loads; `water` stays the level-less source.
+    #[test]
+    fn water_blocks_resolve() {
+        let pal = palette();
+        for n in 1..=8u8 {
+            let name = format!("water_{n}");
+            let id = pal.id(&name).unwrap_or_else(|| panic!("{name} is in the palette"));
+            let def = pal.def(id).expect("a def for every id");
+            assert!(def.liquid && def.hidden, "{name} is a hidden liquid");
+            assert_eq!(def.level, Some(n), "{name} holds {n} eighths");
+            assert_eq!(def.top, "water", "{name} has the source's tile");
+        }
+        let source = pal.def(pal.id("water").expect("water")).expect("water def");
+        assert!(source.liquid && source.level.is_none(), "water is the source");
     }
 
     #[test]

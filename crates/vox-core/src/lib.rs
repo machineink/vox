@@ -141,4 +141,30 @@ mod tests {
             assert!(seen.insert(name.as_str()), "duplicate block name {name:?}");
         }
     }
+
+    /// The flowing water blocks are `water_1` to `water_8`: each is a hidden liquid with its level,
+    /// and every level from 1 to 8 is there once. `water` is the source and has no level.
+    #[test]
+    fn palette_has_eight_flowing_levels() {
+        let json: serde_json::Value = serde_json::from_str(include_str!("../../../data/blocks.json")).expect("blocks.json parses");
+        let blocks = json["blocks"].as_array().expect("a blocks array");
+        let mut levels = Vec::new();
+        for b in blocks {
+            let name = b["name"].as_str().expect("a name");
+            if !name.starts_with("water") {
+                continue;
+            }
+            if name == "water" {
+                assert!(b.get("level").is_none(), "the source has no level");
+                continue;
+            }
+            let level = b["level"].as_u64().unwrap_or_else(|| panic!("{name} has a level"));
+            assert_eq!(name, format!("water_{level}"), "a flowing block is named for its level");
+            assert!(b["liquid"] == true, "{name} is a liquid");
+            assert!(b["hidden"] == true, "{name} is hidden from the wheel");
+            levels.push(level);
+        }
+        levels.sort_unstable();
+        assert_eq!(levels, (1..=8).collect::<Vec<u64>>(), "one flowing block for each level 1 to 8");
+    }
 }
