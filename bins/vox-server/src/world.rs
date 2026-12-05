@@ -1965,7 +1965,6 @@ impl WorldState {
     /// Takes `n` half-hearts from a player. Nothing when damage is off here or they have no health.
     /// Sends nothing: `health_flush` sends the change once a tick, so a burst of hits is one message.
     /// At 0 they die, once (`health_died`).
-    #[allow(dead_code)] // the first callers come with the damage sources (health.md H7 to H9, H11)
     fn hurt(&mut self, conn: u64, n: u8) {
         if !self.damage_here() {
             return;
@@ -5645,11 +5644,20 @@ impl WorldState {
                         }
                         p.at = Some(at);
                         p.fell = false;
+                        // a fall onto a floor hurts (health.md section c): the drop from the highest point since the
+                        // last floor, read from the server's blocks under the feet, never from the pose's own flags.
+                        // Only a player with health keeps a fall (not a witness, not in a world with damage off). The
+                        // moves check is not what this reads, so `--trust-moves` falls are counted too (section h).
+                        let fell_by = if p.health.is_some() { p.fall.step(at[1], ground_under(&self.world, &self.rules, at), self.cfg.block_size) } else { 0 };
                         // a witness's pose goes to the others as a player's does; they draw it as a ghost (witness.md section 4)
                         let m = ToClient::Pose { player: p.id, blob };
                         self.broadcast(&m, Some(conn));
                         if !witness && !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
                             self.reach(None);
+                        }
+                        // after the pose is kept and shown: a fatal fall sends them to Limbo or the spawn (health.md d)
+                        if fell_by > 0 {
+                            self.hurt(conn, fell_by);
                         }
                     }
                     Err(back) => {
@@ -7033,6 +7041,108 @@ mod net_tests {
         assert!(got.contains(&ToClient::Health { hp: 20, max: 20 }), "healed by the respawn: {got:?}");
     }
 
+    /// The real palette (slabs and their shapes too, so `planks_slab_bottom` is a name) in a world with
+    /// the Settings `json`, trusting the moves so a test may pose anywhere. For the fall tests.
+    fn open_falls(name: &str, json: &str) -> WorldState {
+        const SHAPES: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/shapes.json"));
+        let dir = std::env::temp_dir().join(format!("vox-net-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        let mut c = Config::new(p.to_str().unwrap(), vox_core::palette_names_with(BLOCKS, SHAPES).unwrap());
+        c.name = "unit".into();
+        c.blocks_json = Some(BLOCKS.into());
+        c.edit_rate = 1_000_000.0;
+        c.trust_moves = true;
+        let mut s = WorldState::open(c).unwrap();
+        let seq = s.seq + 1;
+        s.entities.put(seq, 0, "unit".into(), None, None, Component::Settings(Settings { json: json.into() })).expect("a settings entity");
+        s.seq = seq;
+        s.refresh_from_entities();
+        s
+    }
+
+    /// A stone floor under `AT`: its top is at 3.0, where `AT`'s feet stand.
+    fn falls_floor(s: &mut WorldState) {
+        let stone = block_id(s, "stone");
+        s.world.set([0, 2, 0], stone);
+    }
+
+    #[test]
+    fn health_fall_onto_a_floor_hurts_by_the_table() {
+        let mut s = open_falls("health-fall", r#"{"damage": true}"#);
+        falls_floor(&mut s);
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        // 40 blocks (10 m) up in the air, then down onto the floor: 6 half-hearts past the first 4 m
+        s.message(conn, ToServer::Pose { at: [AT[0], 43.0, AT[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: AT, blob: vec![] });
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 14, max: 20 }), "a 10 m drop costs 6");
+    }
+
+    #[test]
+    fn health_fall_into_water_does_not_hurt() {
+        let mut s = open_falls("health-water", r#"{"damage": true}"#);
+        let water = block_id(&s, "water");
+        for y in 0..=2 {
+            s.world.set([0, y, 0], water);
+        }
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [AT[0], 43.0, AT[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: AT, blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a drop into water is no fall");
+    }
+
+    #[test]
+    fn health_teleport_is_not_a_fall() {
+        let mut s = open_falls("health-teleport", r#"{"damage": true}"#);
+        falls_floor(&mut s);
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [AT[0], 43.0, AT[2]], blob: vec![] });
+        let id = s.players.get(&conn).unwrap().id;
+        s.script_move(id, AT);
+        s.message(conn, ToServer::Pose { at: AT, blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a teleport is no fall");
+    }
+
+    #[test]
+    fn health_a_short_drop_and_a_slab_step_do_not_hurt() {
+        let mut s = open_falls("health-slab", r#"{"damage": true}"#);
+        let slab = block_id(&s, "planks_slab_bottom");
+        // the slab's top is 2.5: a 1 block step down onto it, and a drop of 3.1 m (12.5 blocks), cost nothing
+        s.world.set([0, 2, 0], slab);
+        let (conn, mut rx) = join(&mut s, [0.5, 2.5, 0.5]);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [0.5, 3.5, 0.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: [0.5, 2.5, 0.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: [0.5, 15.0, 0.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: [0.5, 2.5, 0.5], blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a step and a drop under 4 m are no fall");
+        // a fall from 10 m onto the same slab does hurt: the slab is a floor
+        s.message(conn, ToServer::Pose { at: [0.5, 43.0, 0.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: [0.5, 2.5, 0.5], blob: vec![] });
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 14, max: 20 }), "a 10 m drop onto a slab costs 6");
+    }
+
+    #[test]
+    fn health_fall_with_damage_off_is_no_fall() {
+        let mut s = open_falls("health-fall-off", r#"{}"#);
+        falls_floor(&mut s);
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [AT[0], 43.0, AT[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: AT, blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no damage, no health");
+    }
+
     #[test]
     fn respawn_too_soon_is_ignored() {
         let mut s = open_with_settings("respawn-soon", r#"{"limbo": true, "respawn": {"url": ":7784", "arrive": [1, 2, 3], "yaw": 90, "wait_s": 5, "auto_s": 60}}"#);
@@ -8385,6 +8495,23 @@ fn settings_of(ents: &Entities) -> serde_json::Value {
         })
         .unwrap_or("{}");
     serde_json::from_str(json).unwrap_or_else(|_| serde_json::json!({}))
+}
+
+/// What a player with feet at `at` (blocks) stands on, for the fall tracker (health.md section c). The cell
+/// under the feet is the one `health::floor_cell` names. A liquid there, or at the feet, is water. A block whose
+/// top is at or above the feet is a floor, its height from the rules (a slab's top is 8 sixteenths). Anything
+/// else is air. No bounds test: a cell outside every chunk reads as air (`World::get`), so nothing is held there.
+fn ground_under(world: &World, rules: &sim::Rules, at: [f32; 3]) -> vox_core::health::Ground {
+    use vox_core::health::{Ground, Under};
+    let under = [at[0].floor() as i32, vox_core::health::floor_cell(at[1]), at[2].floor() as i32];
+    let feet = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    if rules.is_water(world.get(under)) || rules.is_water(world.get(feet)) {
+        return Ground::Water;
+    }
+    match rules.floor_top(world.get(under)) {
+        Some(top16) if vox_core::health::supported(at[1], Under::Solid { top16 }) => Ground::Floor,
+        _ => Ground::Air,
+    }
 }
 
 /// May players build here? Only a Settings `"build": false` says no (Limbo, a place to wait and
