@@ -208,6 +208,12 @@ pub struct Config {
     pub witnesses: Vec<String>,
     /// `--no-witness`: this world refuses witness tokens and tickets. Worlds take witnesses by default.
     pub no_witness: bool,
+    /// how many witnesses may be in the world at once (`--max-witnesses`); they are not counted
+    /// in `max_players` (witness.md section 3)
+    pub max_witnesses: usize,
+    /// `--witness-triggers`: a witness's position raises box events (enter, leave) for the world's
+    /// scripts, as a player's does. Off: a witness sets off nothing (witness.md section 3).
+    pub witness_triggers: bool,
     /// what the host knows about its worlds, for what doorways show ([`doors`]); `vox-host` sets
     /// it. None (a plain `vox-server`): doorways to other worlds show their unchecked look.
     pub ways: Option<Arc<dyn doors::Ways>>,
@@ -305,6 +311,8 @@ impl Config {
             editors_all: false,
             witnesses: Vec::new(),
             no_witness: false,
+            max_witnesses: 4,
+            witness_triggers: false,
             props: PathBuf::from("data/props"),
             signed_packs: None,
             official_key: Some(vox_core::signed_pack::official_key()),
@@ -344,6 +352,9 @@ pub struct Status {
     pub seq: u64,
     /// how many are watching without playing
     pub watchers: usize,
+    /// how many witnesses are here (not named: docs/design/witness.md). They count as use, so a
+    /// host's idle stop does not close a world under a running witness script
+    pub witnesses: usize,
 }
 
 impl Status {

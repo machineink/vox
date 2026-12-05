@@ -1177,6 +1177,11 @@ impl WorldState {
     fn report_players(&mut self) -> Vec<serde_json::Value> {
         let mut seen: HashMap<u64, (Option<[f32; 3]>, bool)> = HashMap::new();
         for p in self.players.values_mut() {
+            // a witness is a test presence: nothing is paid for it and the directory never hears of it
+            // (witness.md section 3)
+            if p.witness {
+                continue;
+            }
             let Some(a) = p.account else { continue };
             // the first report after joining has nothing to compare with: not active yet
             let moved_now = match (p.at, p.reported_at) {
@@ -1218,11 +1223,7 @@ impl WorldState {
                             self.leave(c);
                         }
                     }
-                    self.join(conn, tx, protocol, name, avatar, account, arrive, view);
-                    // set after `join` (its arguments stay as they are): nothing in `join` reads it
-                    if let Some(p) = self.players.get_mut(&conn) {
-                        p.witness = witness;
-                    }
+                    self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
                 }
                 Event::Msg { conn, msg } => self.message(conn, msg),
                 Event::Watch { conn, tx, protocol, view } => self.watch(conn, tx, protocol, view),
@@ -1266,14 +1267,14 @@ impl WorldState {
                     }
                 }
                 Event::Status(reply) => {
-                    let mut players: Vec<_> = self.players.values().map(|p| p.name.clone()).collect();
-                    players.sort();
+                    let players = self.player_names();
                     let _ = reply.send(Status {
                         world: self.cfg.name.clone(),
                         players,
                         blocks: self.world.count(),
                         seq: self.seq,
                         watchers: self.watchers.len(),
+                        witnesses: self.players.len() - self.players_here(),
                     });
                 }
                 Event::Report(reply) => {
@@ -1665,6 +1666,10 @@ impl WorldState {
             ok &= Self::send_to(tx, &ToClient::Weather(Box::new(w.keyframe())));
         }
         for p in self.players.values() {
+            // no one learns of a witness (witness.md section 3; W3b shows it as a ghost)
+            if p.witness {
+                continue;
+            }
             let name = if names { p.name.clone() } else { String::new() };
             ok &= Self::send_to(tx, &ToClient::Joined { player: p.id, name, avatar: p.avatar.clone() });
         }
@@ -1704,15 +1709,29 @@ impl WorldState {
         }
     }
 
+    /// A player's join (the tests' form; the event loop calls `join_as` with the admitted witness flag).
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn join(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<View>) {
+        self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, false);
+    }
+
+    /// `join`, or a witness's join (`witness`, witness.md section 3). A witness is announced to no
+    /// one, asks the directory for no rights, and counts against `max_witnesses`, not `max_players`.
+    /// It is set before anything else reads the player, so no one sees it come in as a player.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn join_as(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<View>, witness: bool) {
         let bye = |why: &str| {
             let _ = tx.try_send(Message::Binary(wire::encode(&ToClient::Bye { why: why.into() }).into()));
         };
         if protocol != PROTOCOL {
             return bye(&format!("this world speaks version {PROTOCOL}; please update"));
         }
-        if self.players.len() >= self.cfg.max_players {
+        if witness {
+            if self.witnesses_here() >= self.cfg.max_witnesses {
+                return bye("too many witnesses here");
+            }
+        } else if self.players_here() >= self.cfg.max_players {
             return bye("the world is full");
         }
         let id = conn as u32;
@@ -1727,8 +1746,12 @@ impl WorldState {
         if !ok {
             return;
         }
-        self.broadcast(&ToClient::Joined { player: id, name: name.clone(), avatar: avatar.clone() }, None);
-        eprintln!("{name} joined ({} here)", self.players.len() + 1);
+        if witness {
+            eprintln!("{name} joined (witness, {} here)", self.players_here());
+        } else {
+            self.broadcast(&ToClient::Joined { player: id, name: name.clone(), avatar: avatar.clone() }, None);
+            eprintln!("{name} joined ({} here)", self.players_here() + 1);
+        }
         let bucket = Bucket::new(self.cfg.edit_rate, self.cfg.edit_rate);
         // Where they start, as far as move checks go: a ticket's arrival point, or for someone
         // signed in without one the spawn (a signed-in player coming through a portal brings a
@@ -1749,14 +1772,36 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness: false, witness_dropped: HashMap::new(), reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
-        let ask = account.filter(|&a| self.role_of(a).is_none());
-        if let (Some(a), Some(asks)) = (ask, &self.editors) {
-            let _ = asks.try_send(Asking { conn, account: a });
+        // a witness is no editor: no role is asked of the directory and no rights are sent
+        if !witness {
+            let ask = account.filter(|&a| self.role_of(a).is_none());
+            if let (Some(a), Some(asks)) = (ask, &self.editors) {
+                let _ = asks.try_send(Asking { conn, account: a });
+            }
+            self.send_rights(conn, false);
         }
-        self.send_rights(conn, false);
+    }
+
+    /// The players here, not counting witnesses (witness.md section 3): what `max_players` and the
+    /// logs count.
+    fn players_here(&self) -> usize {
+        self.players.values().filter(|p| !p.witness).count()
+    }
+
+    /// The names of the players here, sorted, for the status page. Witnesses are not named there
+    /// (witness.md section 3).
+    fn player_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.players.values().filter(|p| !p.witness).map(|p| p.name.clone()).collect();
+        names.sort();
+        names
+    }
+
+    /// The witnesses here, counted against `max_witnesses`.
+    fn witnesses_here(&self) -> usize {
+        self.players.values().filter(|p| p.witness).count()
     }
 
     /// Send `conn` on to `url`, arriving at `arrive` moving as `motion` (both in the arriving
@@ -2440,7 +2485,8 @@ impl WorldState {
         let name = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
         eprintln!("{name} reached");
         self.broadcast(&ToClient::Notice { text: format!("{name}: reached") }, None);
-        let here: Vec<u64> = self.players.values().filter_map(|p| p.account).collect();
+        // a witness's account is not one of the goals' (witness.md section 3)
+        let here: Vec<u64> = self.players.values().filter(|p| !p.witness).filter_map(|p| p.account).collect();
         if let Some(goals) = &self.goals
             && !here.is_empty()
         {
@@ -2475,7 +2521,12 @@ impl WorldState {
         self.watcher_interest.remove(&conn);
         self.watcher_far.remove(&conn);
         if let Some(mut p) = self.players.remove(&conn) {
-            eprintln!("{} left ({} here)", p.name, self.players.len());
+            // a witness leaves quietly: no one is told, and the count is of players (witness.md section 3)
+            if p.witness {
+                eprintln!("{} left (witness, {} here)", p.name, self.players_here());
+            } else {
+                eprintln!("{} left ({} here)", p.name, self.players_here());
+            }
             // a signed-in player's kept builds wait for their account: a reconnect can undo them
             if let Some(account) = p.account {
                 let mut list = self.take_away(account);
@@ -2484,7 +2535,9 @@ impl WorldState {
                 }
                 self.keep_away(account, list);
             }
-            self.broadcast(&ToClient::Left { player: p.id }, None);
+            if !p.witness {
+                self.broadcast(&ToClient::Left { player: p.id }, None);
+            }
         }
     }
 
@@ -2992,7 +3045,8 @@ impl WorldState {
                 released.insert(c);
             }
         }
-        let feet: Vec<[f32; 3]> = self.players.values().filter_map(|p| p.at).collect();
+        // a witness presses nothing: its feet are not on a plate (witness.md section 3)
+        let feet: Vec<[f32; 3]> = self.players.values().filter(|p| !p.witness).filter_map(|p| p.at).collect();
         for &(c, pressed, other) in &plates {
             let down = feet.iter().any(|f| works::stands_on(*f, c));
             if down == pressed {
@@ -3307,6 +3361,10 @@ impl WorldState {
     fn tell_struck(&mut self, cell: [i32; 3], tick: u64) {
         let c = cell.map(|v| v as f32 + 0.5);
         for p in self.players.values_mut() {
+            // a witness is not struck-warned: it is not in the world's game (witness.md section 3)
+            if p.witness {
+                continue;
+            }
             let Some(at) = p.at else { continue };
             let d2: f32 = (0..3).map(|i| (at[i] - c[i]).powi(2)).sum();
             if d2 > LIGHTNING_NEAR * LIGHTNING_NEAR || p.struck_told.is_some_and(|t| tick.saturating_sub(t) < LIGHTNING_TELL_TICKS) {
@@ -3889,7 +3947,8 @@ impl WorldState {
     /// only those whose rights changed.
     fn set_plots(&mut self, plots: Vec<Plot>) {
         self.plots = plots;
-        let conns: Vec<u64> = self.players.keys().copied().collect();
+        // a witness has no rights to send (witness.md section 3)
+        let conns: Vec<u64> = self.players.iter().filter(|(_, p)| !p.witness).map(|(c, _)| *c).collect();
         for conn in conns {
             self.send_rights(conn, true);
         }
@@ -5363,8 +5422,11 @@ impl WorldState {
                         }
                         p.at = Some(at);
                         p.fell = false;
-                        let m = ToClient::Pose { player: p.id, blob };
-                        self.broadcast(&m, Some(conn));
+                        // a witness's pose is seen by no one: it is not in the world to others (witness.md section 3)
+                        if !witness {
+                            let m = ToClient::Pose { player: p.id, blob };
+                            self.broadcast(&m, Some(conn));
+                        }
                         if !witness && !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
                             self.reach(None);
                         }
@@ -5390,7 +5452,7 @@ impl WorldState {
                 let others: Vec<VoiceWho> = self
                     .players
                     .iter()
-                    .filter(|(c, _)| **c != conn)
+                    .filter(|(c, o)| **c != conn && !o.witness)
                     .map(|(_, o)| VoiceWho { id: o.id, at: o.at.unwrap_or([f32::NAN; 3]), account: o.account })
                     .collect();
                 let audience: HashSet<u32> = voice_audience(&sender, &others, self.cfg.voice_radius, &self.party_of, packet.channel).into_iter().collect();
@@ -5402,7 +5464,7 @@ impl WorldState {
                 let frame = Message::Binary(wire::encode(&ToClient::Voice { player: sender.id, packet }).into());
                 for (c, o) in &self.players {
                     // a full queue drops the packet; speech is never worth waiting for
-                    if *c != conn && audience.contains(&o.id) {
+                    if *c != conn && !o.witness && audience.contains(&o.id) {
                         let _ = o.tx.try_send(frame.clone());
                     }
                 }
@@ -6771,6 +6833,112 @@ mod net_tests {
         assert_eq!(trips.len(), 1, "a witness far above the bottom is answered");
         assert_eq!(trips[0].0, ":7790");
         assert_eq!(trips[0].1[1], -100.0, "it arrives at the height the settings name");
+    }
+
+    /// A witness on `conn` of `account`, standing at `at`: `join_as` with `witness`, as admission does.
+    fn join_witness(s: &mut WorldState, conn: u64, account: u64, at: [f32; 3]) -> mpsc::Receiver<Message> {
+        let (tx, rx) = mpsc::channel(16_384);
+        s.join_as(conn, tx, PROTOCOL, format!("W{conn}"), vec![], Some(account), Some(at), None, true);
+        rx
+    }
+
+    /// A witness is not in the report to the directory, nor in the status page's names.
+    #[test]
+    fn witness_is_left_out_of_the_report_and_the_status_names() {
+        let mut s = open("witness-report");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        let accounts: Vec<u64> = s.report_players().iter().map(|v| v["account"].as_u64().unwrap()).collect();
+        assert_eq!(accounts, vec![7], "a witness is not reported");
+        assert_eq!(s.player_names(), vec!["P1".to_string()], "a witness is not named on the status page");
+    }
+
+    /// A script's player lists leave a witness out, with or without `witness_triggers`.
+    #[test]
+    fn witness_is_in_no_script_player_list() {
+        let mut s = open("witness-lists");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        let boxed = Some(([-5, -5, -5], [50, 50, 50]));
+        for flag in [false, true] {
+            s.cfg.witness_triggers = flag;
+            let players = s.script_players();
+            let auth = vox_core::trigger::Authority::World;
+            let view = s.script_view(&auth, &players, boxed);
+            let inside: Vec<u32> = crate::script_host::Host::players_inside(&view).iter().map(|p| p.id).collect();
+            assert_eq!(inside, vec![1], "a script lists the player and not the witness (witness_triggers {flag})");
+            let near: Vec<u32> = crate::script_host::Host::players_near(&view, AT.map(f64::from), 5.0).iter().map(|p| p.id).collect();
+            assert_eq!(near, vec![1], "players_near leaves the witness out (witness_triggers {flag})");
+        }
+    }
+
+    /// A witness is announced to no one, a player who joins later is not told of it, and its pose
+    /// and leaving reach no other player. Other players still see each other.
+    #[test]
+    fn witness_joins_poses_and_leaves_unseen_by_other_players() {
+        let mut s = open("witness-unseen");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Joined { .. })), "a witness is announced to no one");
+        let mut late = join_as(&mut s, 3, 9, AT);
+        let got = received(&mut late);
+        assert!(got.iter().any(|m| matches!(m, ToClient::Joined { player: 1, .. })), "a player sees the players here");
+        assert!(!got.iter().any(|m| matches!(m, ToClient::Joined { player: 2, .. })), "a player is not told of a witness");
+        s.message(2, ToServer::Pose { at: SILL, blob: vec![] });
+        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Pose { .. })), "a witness's pose reaches no one");
+        s.leave(2);
+        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Left { .. })), "a witness leaves quietly");
+        s.leave(3);
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Left { player: 3 })), "a player's leaving is still told");
+    }
+
+    /// Lightning near a witness tells the players near it, not the witness.
+    #[test]
+    fn witness_is_not_told_of_lightning() {
+        let mut s = open("witness-struck");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let mut witness = join_witness(&mut s, 2, 8, AT);
+        s.tell_struck([0, 3, 0], 100);
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Notice { .. })), "a player near the strike is told");
+        assert!(!received(&mut witness).iter().any(|m| matches!(m, ToClient::Notice { .. })), "a witness is not told");
+    }
+
+    /// A witness hears no nearby voice: a player's voice reaches the other player and not the witness.
+    #[test]
+    fn witness_hears_no_voice() {
+        let mut s = open("witness-voice");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let mut other = join_as(&mut s, 3, 9, AT);
+        let mut witness = join_witness(&mut s, 2, 8, AT);
+        let packet = vox_core::wire::VoicePacket {
+            channel: vox_core::wire::VOICE_NEARBY,
+            seq: 1,
+            samples: vox_core::wire::VOICE_SAMPLES,
+            pred: 0,
+            index: 0,
+            data: vec![0x5a; vox_core::wire::VOICE_BYTES],
+        };
+        s.message(1, ToServer::Voice(packet));
+        assert!(received(&mut other).iter().any(|m| matches!(m, ToClient::Voice { .. })), "a player hears the voice");
+        assert!(!received(&mut witness).iter().any(|m| matches!(m, ToClient::Voice { .. })), "a witness hears no voice");
+        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Voice { .. })), "a speaker hears no echo");
+    }
+
+    /// Witnesses do not count against `max_players`; `max_witnesses` caps them on their own.
+    #[test]
+    fn witnesses_do_not_count_against_max_players_and_are_capped_on_their_own() {
+        let mut s = open("witness-caps");
+        s.cfg.max_players = 1;
+        s.cfg.max_witnesses = 1;
+        let _w1 = join_witness(&mut s, 1, 8, AT);
+        let mut player = join_as(&mut s, 2, 7, AT);
+        assert!(s.players.contains_key(&2), "a player joins beside a witness");
+        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Bye { .. })));
+        let mut w2 = join_witness(&mut s, 3, 9, AT);
+        assert!(!s.players.contains_key(&3), "a second witness is over the cap");
+        assert!(received(&mut w2).iter().any(|m| matches!(m, ToClient::Bye { why } if why == "too many witnesses here")));
+        let _p3 = join_as(&mut s, 4, 10, AT);
+        assert!(!s.players.contains_key(&4), "the world is full of players");
     }
 
     /// A witness's edit is dropped: no block changes and nothing is sent back.
@@ -10294,9 +10462,12 @@ impl script_host::Host for ScriptView<'_> {
 
     fn players_inside(&self) -> Vec<script_host::PlayerInfo> {
         let Some((min, max)) = self.boxed else { return Vec::new() };
+        // a witness is never listed to a script (witness.md section 3); its box events may still
+        // fire under `witness_triggers`, which is why it can be in `players` at all
+        let witnesses = self.state.witnesses();
         self.players
             .iter()
-            .filter(|(_, at)| at.is_some_and(|at| cell_in_box(at, min, max)))
+            .filter(|(p, at)| !witnesses.contains(&p.id) && at.is_some_and(|at| cell_in_box(at, min, max)))
             .take(MAX_HOST_RESULTS)
             .map(|(p, _)| p.clone())
             .collect()
@@ -10304,9 +10475,10 @@ impl script_host::Host for ScriptView<'_> {
 
     fn players_near(&self, at: [f64; 3], radius: f64) -> Vec<script_host::PlayerInfo> {
         let r2 = radius * radius;
+        let witnesses = self.state.witnesses();
         self.players
             .iter()
-            .filter(|(_, p)| p.is_some_and(|p| dist2(p.map(f64::from), at) <= r2))
+            .filter(|(pi, p)| !witnesses.contains(&pi.id) && p.is_some_and(|p| dist2(p.map(f64::from), at) <= r2))
             .take(MAX_HOST_RESULTS)
             .map(|(p, _)| p.clone())
             .collect()
@@ -10520,7 +10692,13 @@ impl WorldState {
         self.travel_of(p).is_some_and(|(url, _)| url.is_some())
     }
 
+    /// The ids of the witnesses in this world (witness.md section 3).
+    fn witnesses(&self) -> HashSet<u32> {
+        self.players.values().filter(|p| p.witness).map(|p| p.id).collect()
+    }
+
     /// The view a call of a trigger owned by `auth` reads, with the players it is given.
+
     fn script_view<'a>(&'a self, auth: &'a vox_core::trigger::Authority, players: &'a [(script_host::PlayerInfo, Option<[f32; 3]>)], boxed: Option<([i32; 3], [i32; 3])>) -> ScriptView<'a> {
         ScriptView { world: &self.world, state: self, players, entities: &self.entities, auth, tick: self.script_tick, time: self.script_time(), boxed, anchor: None }
     }
@@ -10530,9 +10708,12 @@ impl WorldState {
     fn script_players(&self) -> Vec<(script_host::PlayerInfo, Option<[f32; 3]>)> {
         // a player with no known position yet is left out: a script would read it at the origin,
         // and the box scan counts it outside anyway
+        // a witness is in this list only under `witness_triggers`, so that its box events and the
+        // player they name can be found; the lists a script reads leave witnesses out (`players_inside`)
         let mut out: Vec<_> = self
             .players
             .values()
+            .filter(|p| self.cfg.witness_triggers || !p.witness)
             .filter_map(|p| {
                 let at = p.at?;
                 Some((script_host::PlayerInfo { id: p.id, name: p.name.clone(), at: at.map(f64::from) }, Some(at)))
@@ -11743,6 +11924,22 @@ mod script_index_tests {
         s.flush().unwrap();
         drop(s);
         assert_eq!(state_of(&open(&path), id), serde_json::json!({"last": "enter", "n": 1}), "the state did not survive a reopen");
+    }
+
+    /// A witness walking into a box sets off nothing, unless the world has `witness_triggers`.
+    #[test]
+    fn witness_sets_off_no_box_trigger_unless_witness_triggers() {
+        let path = db("witness-box");
+        let mut s = open(&path);
+        let hash = s.scripts.add_script(EVENTS_SRC.as_bytes()).unwrap();
+        let id = put(&mut s, trigger(hash, vec![On::Enter]));
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Witness".into(), vec![], None, Some([0.5, 3.0, 0.5]), None, true);
+        s.script_step();
+        assert_eq!(state_of(&s, id), serde_json::json!({}), "a witness sets off no box");
+        s.cfg.witness_triggers = true;
+        s.script_step();
+        assert_eq!(state_of(&s, id), serde_json::json!({"last": "enter", "n": 1}), "with witness_triggers a witness does");
     }
 
     /// Sets stone at (1, 1, 1), inside the trigger's box: the one edit the judge tests.

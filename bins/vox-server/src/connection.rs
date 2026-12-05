@@ -627,7 +627,11 @@ mod tests {
         let (tx2, _rx2) = mpsc::channel::<Message>(4096);
         server.tx.send(join(1, tx1, true)).await.unwrap();
         server.tx.send(join(2, tx2, true)).await.unwrap();
-        assert_eq!(server.status().await.unwrap().players, vec!["Sam".to_string()]);
+        // a witness is not named on the status page (witness.md section 3); one witness is here,
+        // the second connection having replaced the first
+        let st = server.status().await.unwrap();
+        assert_eq!(st.players, Vec::<String>::new());
+        assert_eq!(st.witnesses, 1, "the second connection replaced the first");
         let mut said = Vec::new();
         while let Ok(m) = rx1.try_recv() {
             if let Message::Binary(b) = m {
@@ -638,6 +642,8 @@ mod tests {
         // a player (not a witness) of the same account joins beside the witness: nobody is replaced
         let (tx3, _rx3) = mpsc::channel::<Message>(4096);
         server.tx.send(join(3, tx3, false)).await.unwrap();
-        assert_eq!(server.status().await.unwrap().players.len(), 2);
+        let st = server.status().await.unwrap();
+        assert_eq!(st.players, vec!["Sam".to_string()]);
+        assert_eq!(st.witnesses, 1, "the witness stays beside the player");
     }
 }

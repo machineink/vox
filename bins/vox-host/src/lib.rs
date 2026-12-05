@@ -333,7 +333,7 @@ impl World {
         let Some((server, used)) = slot.as_mut() else { return false };
         let over = self.ends.is_some_and(|e| Instant::now() >= e);
         if !over {
-            let busy = server.status().await.is_none_or(|s| !s.players.is_empty() || s.watchers > 0);
+            let busy = server.status().await.is_none_or(|s| !s.players.is_empty() || s.watchers > 0 || s.witnesses > 0);
             if busy {
                 *used = Instant::now();
                 return false;

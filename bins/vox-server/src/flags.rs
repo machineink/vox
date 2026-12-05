@@ -2,7 +2,7 @@
 //! (many worlds in one process), so the two can't drift apart.
 //!
 //! `--directory-url` (with `VOX_WORLD_SECRET`), `--max-players`, `--max-watchers`, `--witnesses <a,b>` (local play only, refused with a
-//! directory: guests of those names are witnesses) and `--no-witness` (refuse witness tokens and tickets),
+//! directory: guests of those names are witnesses) `--no-witness` (refuse witness tokens and tickets), `--max-witnesses <n>` and `--witness-triggers` (a witness's position sets off the world's box triggers),
 //! `--trust-moves`, `--voice-radius <blocks>`, `--directory-key <hex or file>` with `--guests`, `--no-snapshots`,
 //! `--oxen [<binary>]` (or `VOX_OXEN`), `--snapshot-every <seconds>`, `--props <folder>`, `--packs <folder>` (unpacked content packs, by BLAKE3), `--signed-packs <folder>` (the signed packs' folder, by default `<db>.signed-packs`), `--signed-packs-official-key <hex>` (the official signed packs' key), and `--editors-all` (local play and tests
 //! only, refused with a directory: every signed-in player may make advanced edits, with no question to the
@@ -51,6 +51,10 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
     if let Some(n) = arg("--max-watchers").and_then(|v| v.parse().ok()) {
         cfg.max_watchers = n;
     }
+    if let Some(n) = arg("--max-witnesses").and_then(|v| v.parse().ok()) {
+        cfg.max_witnesses = n;
+    }
+    cfg.witness_triggers = has("--witness-triggers");
     // how far speech carries, in blocks (a NaN or zero radius would hear nobody or everybody)
     if let Some(v) = arg("--voice-radius") {
         cfg.voice_radius = v
@@ -380,6 +384,14 @@ mod tests {
         // the refusal holds whichever order the flags come in
         let mut c = Config::new("a.db", vec![]);
         assert!(apply(&mut c, &args("x --directory-url http://127.0.0.1:7700 --editors-all")).is_err());
+    }
+
+    #[test]
+    fn witness_flags_are_read_with_their_defaults() {
+        let mut c = Config::new("a.db", vec![]);
+        assert_eq!((c.max_witnesses, c.witness_triggers), (4, false));
+        apply(&mut c, &args("x --max-witnesses 2 --witness-triggers")).unwrap();
+        assert_eq!((c.max_witnesses, c.witness_triggers), (2, true));
     }
 
     #[test]
