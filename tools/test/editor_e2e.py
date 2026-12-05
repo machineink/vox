@@ -22,9 +22,13 @@ mark a spot on the canvas and create a portal toward Limbo (or pair it with one 
 account's own portals when no world is allowed); see its row in the entity list. A second
 browser context signs up another account and sees that row on its own /edit?world=yard page.
 The first account then marks a box with the Box tool (a drag on the canvas), raises it twice with
-ArrowUp, and fills it: the Inspector's "Filled: N changed, M left" shows N > 0. Undo puts the
-blocks back. Last, the first account marks a spot outside the plot and the refusal's reason shows
-in the form.
+ArrowUp, and fills it: the Inspector's "Filled: N changed, M left" shows N > 0. A fill drops its box,
+so the box is marked again the same way and Copy takes it (the clipboard should then have solid
+cells: "Copied: ..., N solid" must show N > 0), and Undo puts the filled blocks back.
+The Paste tool then takes a spot (a click on a block), 90° turns the clipboard, and Paste now writes
+it: "Pasted: N changed" shows N > 0. Redo turns on after the box's undo and off once the paste
+lands (a paste is a new step, which clears the redo steps). Undo takes the paste back. Last, the
+first account marks a spot outside the plot and the refusal's reason shows in the form.
 
 Writes a screenshot of each step and console.log to OUT_DIR. Exits non-zero if a step fails.
 With no arguments it prints this usage and exits 0; playwright is imported only for a run.
@@ -167,6 +171,16 @@ async def drag_box(pg, dx: float = 40, dy: float = 40, steps: int = 8, up: float
     await pg.wait_for_timeout(HOLD_MS)
 
 
+async def wait_until(check, what: str, timeout_s: float = 60) -> None:
+    """Polls an async check until it holds. A software-rendered client answers slowly."""
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout_s
+    while not await check():
+        if loop.time() > end:
+            raise AssertionError(f"timed out waiting for {what}")
+        await asyncio.sleep(0.5)
+
+
 async def run(out: Path, base: str, own: str | None = None) -> None:
     from playwright.async_api import async_playwright
 
@@ -253,11 +267,64 @@ async def run(out: Path, base: str, own: str | None = None) -> None:
                 raise AssertionError(f"the fill changed no blocks: {text!r}")
             print("fill:", text)
             await shot(pg, out / "6_filled.png")
+            # a successful fill drops its box (the Box tool goes idle and the page has no box), and
+            # Copy needs a marked box: so the box is marked again from the same screen point, with the
+            # same two ArrowUp presses. Whether that box then covers the filled blocks depends on the
+            # view, so the solid count checked below is the test of it.
+            await drag_box(pg)
+            await slow_key(pg, "ArrowUp")
+            await pg.wait_for_timeout(300)
+            await slow_key(pg, "ArrowUp")
+            await pg.wait_for_timeout(500)
+            await pg.get_by_role("button", name="Copy", exact=True).click()
+            copied = pg.get_by_text(re.compile(r"Copied:")).first
+            await copied.wait_for(state="visible", timeout=60000)
+            text = (await copied.inner_text()).strip()
+            print("copy:", text)
+            m = re.search(r"Copied: .*?, (\d+) solid", text)
+            if not m or int(m.group(1)) <= 0:
+                raise AssertionError(f"the copy has no solid cells: {text!r}")
+            await shot(pg, out / "6_copied.png")
             await pg.get_by_role("button", name="Undo", exact=True).click()
             await pg.wait_for_timeout(3000)
             await shot(pg, out / "6_undone.png")
+            # the undo answers with a redo step, so Redo is on; the paste below must clear it
+            redo = pg.get_by_role("button", name="Redo", exact=True)
+            await wait_until(redo.is_enabled, "Redo to turn on after the undo")
 
-            # 7. a refusal: a portal outside the plot is refused, and the reason shows in the form
+            # 7. a turned paste: the Paste tool takes a spot with a click on a block, 90° turns the
+            #    clipboard, Paste now writes it (the form reports the cells changed), and Undo takes it back
+            await pg.bring_to_front()
+            await pg.get_by_role("button", name="Paste", exact=True).click()
+            await pg.locator("#editor-game").focus()
+            game = await pg.locator("#editor-game").bounding_box()
+            # a point on the ground beside the old box (drag_box's height above the canvas centre)
+            x = game["x"] + game["width"] / 2 - 120
+            y = game["y"] + game["height"] / 2 - 150
+            await pg.mouse.move(x, y)
+            await pg.wait_for_timeout(800)
+            await slow_click(pg, x, y)
+            await pg.get_by_text("90°", exact=True).click()
+            await pg.wait_for_timeout(500)
+            await pg.get_by_role("button", name="Paste now", exact=True).click()
+            # "Pasted:" shows the last fill's numbers until a paste lands (the box fill shares
+            # lastFill), and a paste may write as many cells as the fill did. So the text alone
+            # cannot tell them apart: wait for Redo to turn off first (a paste that changed blocks is
+            # a new step, and it clears the redo steps), then read the text.
+            await wait_until(redo.is_disabled, "Redo to turn off once the paste lands")
+            pasted = pg.get_by_text(re.compile(r"Pasted:")).first
+            await pasted.wait_for(state="visible", timeout=60000)
+            text = (await pasted.inner_text()).strip()
+            m = re.search(r"Pasted: (\d+) changed", text)
+            if not m or int(m.group(1)) <= 0:
+                raise AssertionError(f"the paste changed no blocks: {text!r}")
+            print("paste:", text)
+            await shot(pg, out / "7_pasted.png")
+            await pg.get_by_role("button", name="Undo", exact=True).click()
+            await pg.wait_for_timeout(3000)
+            await shot(pg, out / "7_undone.png")
+
+            # 8. a refusal: a portal outside the plot is refused, and the reason shows in the form
             dialog = await spot_dialog(pg, dx=60, dy=60)
             await dialog.get_by_label("Name", exact=True).fill(far)
             await dialog.get_by_label("Position x").fill("100000")
@@ -270,7 +337,7 @@ async def run(out: Path, base: str, own: str | None = None) -> None:
             if not text:
                 raise AssertionError("the refusal shows no reason")
             print("refusal:", text)
-            await shot(pg, out / "7_refused.png")
+            await shot(pg, out / "8_refused.png")
             print("ok")
         except Exception as e:  # noqa: BLE001 - every failure is a failed run
             await shot(pg, out / "failed.png")
