@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value as Json};
 
-use crate::trigger::{MAX_FUNC, MAX_STATE_KEYS, MAX_STATE_STR, MAX_TRIGGER_COORD};
+use crate::trigger::{MAX_FUNC, MAX_STATE, MAX_STATE_KEYS, MAX_STATE_STR, MAX_TRIGGER_COORD};
 use crate::world::Cell;
 
 /// Most bytes in a tree file's text. Refused before it is parsed.
@@ -871,19 +871,7 @@ impl Mind {
     /// ...]}`. A state's ticks are on the caller's clock (`tick`'s `now_tick`), so a caller that
     /// keeps a mind keeps that clock with it.
     pub fn to_json(&self) -> String {
-        let bb: Map<String, Json> = self
-            .blackboard
-            .iter()
-            .map(|(k, v)| {
-                let v = match v {
-                    Value::Bool(b) => Json::Bool(*b),
-                    // a number that is not finite never reaches the blackboard; null if one did
-                    Value::Num(x) => serde_json::Number::from_f64(*x).map_or(Json::Null, Json::Number),
-                    Value::Str(s) => Json::String(s.clone()),
-                };
-                (k.clone(), v)
-            })
-            .collect();
+        let bb = bb_json(&self.blackboard);
         let states: Vec<Json> = self
             .states
             .iter()
@@ -955,6 +943,24 @@ impl Mind {
     pub fn forget_running(&mut self) {
         self.states.clear();
     }
+}
+
+/// A blackboard as a JSON object, as a mind is saved and the trigger state rule reads it.
+fn bb_json(blackboard: &BTreeMap<String, Value>) -> Json {
+    Json::Object(
+        blackboard
+            .iter()
+            .map(|(k, v)| {
+                let v = match v {
+                    Value::Bool(b) => Json::Bool(*b),
+                    // a number that is not finite never reaches the blackboard; null if one did
+                    Value::Num(x) => serde_json::Number::from_f64(*x).map_or(Json::Null, Json::Number),
+                    Value::Str(s) => Json::String(s.clone()),
+                };
+                (k.clone(), v)
+            })
+            .collect(),
+    )
 }
 
 /// A saved path: at most [`MAX_PATH`] child indices, each below [`MAX_CHILDREN`].
@@ -1479,12 +1485,21 @@ impl<'a, S: Senses> Walker<'a, S> {
         }
     }
 
-    /// Writes the blackboard. A new key past the cap fails.
+    /// Writes the blackboard. A new key past the cap fails, and so does a write that would take
+    /// the blackboard past the trigger state rule's [`MAX_STATE`] bytes, so every blackboard a
+    /// brain makes can be saved and read back ([`Mind::from_json`]).
     fn write_key(&mut self, key: &str, value: &Value) -> Status {
         if !self.mind.blackboard.contains_key(key) && self.mind.blackboard.len() >= MAX_STATE_KEYS {
             return Status::Failure;
         }
-        self.mind.blackboard.insert(key.to_string(), value.clone());
+        let old = self.mind.blackboard.insert(key.to_string(), value.clone());
+        if bb_json(&self.mind.blackboard).to_string().len() > MAX_STATE {
+            match old {
+                Some(v) => self.mind.blackboard.insert(key.to_string(), v),
+                None => self.mind.blackboard.remove(key),
+            };
+            return Status::Failure;
+        }
         Status::Success
     }
 
@@ -2215,6 +2230,25 @@ mod tests {
         assert_eq!(run_tree(&brains, "t", &mut mind, &world, 0).0, Status::Failure);
         mind.blackboard.remove("k0");
         assert_eq!(run_tree(&brains, "t", &mut mind, &world, 1).0, Status::Success);
+    }
+
+    /// A write that would take the blackboard past the bytes a mind may be saved with fails and
+    /// changes nothing; one that keeps it within them goes in.
+    #[test]
+    fn set_refuses_a_blackboard_too_big_to_save() {
+        let long = "x".repeat(MAX_STATE_STR);
+        let brains = brains_of(&tree_text("t", &format!(r#"{{"set":["late","{long}"]}}"#)));
+        let world = Fake::default();
+        let mut mind = Mind::default();
+        for i in 0..15 {
+            mind.blackboard.insert(format!("k{i}"), Value::Str(long.clone()));
+        }
+        let before = mind.blackboard.clone();
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 0).0, Status::Failure);
+        assert_eq!(mind.blackboard, before);
+        mind.blackboard.remove("k0");
+        assert_eq!(run_tree(&brains, "t", &mut mind, &world, 1).0, Status::Success);
+        assert!(Mind::from_json(&mind.to_json(), 1).is_ok(), "what a brain writes reads back");
     }
 
     #[test]

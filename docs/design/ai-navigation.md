@@ -411,6 +411,8 @@ server**, in its own database:
 ## 6. On the wire (one protocol bump)
 
 Light's part 2 claims protocol 18 (light.md). Agents take whichever number is next when they land.
+Until then the server sends no `Component::Agent` in `ToClient::Entities` (`entities::batches`),
+since a protocol 17 client cannot decode the variant; the bump (`vox-agt.17`) lifts that.
 
 | Message | Contents | Rule |
 | --- | --- | --- |
@@ -542,19 +544,19 @@ with it.
 
 | Limit | Value | Over it |
 | --- | --- | --- |
-| Placed agents | 256 a world, 64 a zone | `EntityWhy::TooMany` |
+| Placed agents | 256 a world, 64 a zone (the agent being changed not counted) | `EntityWhy::TooMany`; a world whose files hold more brings the first 256 by id alive |
 | Spawned agents | 64 a world; 16 per script trigger or pack | `spawn` raises an error |
 | Awake agents | 128 | the farthest from any player sleep first |
 | Brain nodes visited | 64 an agent a tick, 4,096 a world a tick | the agent's tick ends `running`; the rest wait |
 | `script` nodes and Luau brains | called at most every 5 ticks an agent; share the scripting tick's 2 ms and 32 calls | as triggers |
-| Path node expansions | 1,024 a world a tick, with the cache (was 16,384: about 650 ms uncached); `max_nodes` per search 2,048 by default (no reachable 16 m goal in the bench needed more than 1,577), at most 32,768 | the search resumes next tick |
+| Path node expansions | 1,024 a world a tick on average, with the cache (was 16,384: about 650 ms uncached): a credit that grows by 1,024 a tick up to 1,024; a search starts while it is above 0 and is charged what it expanded, so over `n` ticks at most 1,024 `n` + 4,096. `max_nodes` per search 2,048 by default (no reachable 16 m goal in the bench needed more than 1,577); a profile may say up to 32,768, but the world thread cuts one search at 4,096 until N9 | the goal waits for a tick with credit |
 | Heuristic weight | 1.2 by default (5 to 30 times fewer expansions than 1.0 on open ground in the bench) | |
 | Searches pending | 4 an agent, 256 a world | oldest of the agent's dropped |
 | Layer rebuilds | 1 chunk a tick whenever one waits, more while the agents' time lasts, at most 8 (about 1 ms each) | stale layers kept until their turn |
 | Layer cache | 256 chunks per size class | least recently used dropped |
 | Leash | at most 64 m from home, inside the world | goal refused, `return_home` |
-| Agent speed | at most `moves::MAX_SPEED` | clamped at load |
-| Blackboard, `params` | 4 KiB each | refused / a failed action |
+| Agent speed | at most `moves::MAX_SPEED` | the def is refused |
+| Blackboard, `params` | 4 KiB each (the blackboard as saved: a `set` that would pass it fails) | refused / a failed action |
 | Memory | 32 flags, 4 KiB a row; 65,536 rows a world; 180 days unused | refused / oldest dropped |
 | Damage | 2.5 m with sight; 4 half-hearts/s an agent to a player, 8/s all agents to a player | refused |
 | Trees, profiles, dialogues | 64 each a pack; 256 nodes a tree or a graph; depth 16 | the pack is refused |

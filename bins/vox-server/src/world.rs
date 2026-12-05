@@ -4957,6 +4957,16 @@ impl WorldState {
                 if let Component::Trigger(t) = component {
                     self.check_trigger(*entity, old, component, t)?;
                 }
+                // the placed agents' caps (ai-navigation.md section 8); the agent itself, moved or
+                // changed, is not counted against them
+                if matches!(component, Component::Agent(_)) {
+                    let others = || self.entities.map.iter().filter(|(id, (_, c))| Some(**id) != *entity && matches!(c, Component::Agent(_)));
+                    if others().count() >= crate::agents::MAX_PLACED
+                        || others().filter(|(_, (_, c))| entities::zone_key(c) == zone).count() >= crate::agents::MAX_PLACED_ZONE
+                    {
+                        return Err(EntityWhy::TooMany);
+                    }
+                }
                 // a tile's Settings may close its edges (see over_edge), but may name only the
                 // ways this tile has; bad JSON is already refused by `validate` above
                 if let Component::Settings(s) = component
@@ -6006,6 +6016,52 @@ mod build_queue_tests {
         // a player who has sent no view keeps the 8 m reach: 20 m away is too far for them
         s.message(2, ToServer::Put { id: 73, entity: None, expect: None, component: goal_at(80.5) });
         assert!(drain(&mut rx_far).iter().any(|m| matches!(m, ToClient::EntityRefused { id: 73, why: EntityWhy::TooFar })));
+    }
+
+    /// Placed agents are capped at 64 a zone and 256 a world (the agent changed is not counted),
+    /// and until the protocol bump (vox-agt.17) no client is sent one.
+    #[test]
+    fn agents_are_capped_and_kept_off_the_wire() {
+        let mut s = open("entity-agents");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, 7);
+        let mut rx_other = join(&mut s, 2, 8);
+        s.message(1, ToServer::View(wire::View { centre: ChunkKey([0, 0, 0]), radius: 2, rings: 0, budget_kbps: 0 }));
+        let agent = |x: f32, z: f32| Component::Agent(vox_core::agent::Agent { def: "villager".into(), home: [x, 3.0, z], leash_m: 2.0, params: "{}".into() });
+        let done = |got: &[ToClient], id: u32| got.iter().find_map(|m| match m {
+            ToClient::EntityDone { id: i, entity, seq } if *i == id => Some((*entity, *seq)),
+            _ => None,
+        });
+        let sent_agent = |got: &[ToClient]| got.iter().any(|m| matches!(m, ToClient::Entities(b) if b.iter().any(|c| matches!(c.component, Some(Component::Agent(_))))));
+        s.message(1, ToServer::Put { id: 1, entity: None, expect: None, component: agent(4.5, 0.5) });
+        let got = drain(&mut rx);
+        let (first, seq) = done(&got, 1).expect("the first agent is placed");
+        assert!(!sent_agent(&got) && !sent_agent(&drain(&mut rx_other)), "an agent went out on the wire");
+        // a newcomer is not sent it either
+        let mut rx_new = join(&mut s, 3, 9);
+        assert!(!sent_agent(&drain(&mut rx_new)));
+        // 63 more in the same zone: the zone is full, but the first may still move within it
+        for i in 0..63 {
+            s.entities.put(1, 0, "p".into(), None, None, agent(8.5 + i as f32, 8.5)).unwrap();
+        }
+        s.message(1, ToServer::Put { id: 2, entity: None, expect: None, component: agent(5.5, 0.5) });
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::EntityRefused { id: 2, why: EntityWhy::TooMany })));
+        s.message(1, ToServer::Put { id: 3, entity: Some(first), expect: Some(seq), component: agent(6.5, 0.5) });
+        assert!(done(&drain(&mut rx), 3).is_some(), "the agent itself is not counted against the cap");
+        // the world: 256 in all, the rest in zones far off
+        for i in 0..(crate::agents::MAX_PLACED - crate::agents::MAX_PLACED_ZONE) {
+            s.entities.put(1, 0, "p".into(), None, None, agent(1000.5 + 600.0 * (i / 60) as f32, 1000.5 + i as f32)).unwrap();
+        }
+        // room in the player's zone (another zone would be past reach) but none in the world: one
+        // from the first zone goes and one far off comes, so only the world's cap refuses
+        let one = s.entities.map.iter().find(|(id, (_, c))| **id != first && matches!(c, Component::Agent(a) if a.home[2] == 8.5)).map(|(id, _)| *id).unwrap();
+        s.entities.remove(1, 0, "p".into(), None, one);
+        s.entities.put(1, 0, "p".into(), None, None, agent(5000.5, 5000.5)).unwrap();
+        s.message(1, ToServer::Put { id: 4, entity: None, expect: None, component: agent(5.5, 0.5) });
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::EntityRefused { id: 4, why: EntityWhy::TooMany })));
+        s.entities.remove(1, 0, "p".into(), None, first);
+        s.message(1, ToServer::Put { id: 5, entity: None, expect: None, component: agent(5.5, 0.5) });
+        assert!(done(&drain(&mut rx), 5).is_some(), "under both caps again");
     }
 
     #[test]

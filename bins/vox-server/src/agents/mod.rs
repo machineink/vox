@@ -38,14 +38,26 @@ pub(crate) const MAX_AWAKE: usize = 128;
 const BRAIN_NODES_AGENT: u32 = 64;
 /// Brain nodes all the agents of a world may visit on a tick.
 const BRAIN_NODES_WORLD: u32 = 4_096;
-/// Cells the path searches of a world may expand on a tick; a goal waits for the next tick when
-/// they are spent.
-const EXPANSIONS_WORLD: u32 = 1_024;
+/// Cells the path searches of a world may expand a tick, on average: the world's credit grows by
+/// this each tick, up to this. A search starts only while the credit is above 0 and is charged
+/// what it expanded, so one search may take the credit below 0 and the next ticks pay it back:
+/// over any `n` ticks at most `EXPANSIONS_WORLD * n + MAX_SEARCH` cells are expanded.
+const EXPANSIONS_WORLD: i64 = 1_024;
+/// The most cells one search may expand on the world thread, whatever its profile says (a
+/// profile may say up to `nav::MAX_SEARCH_NODES`; longer searches wait for phase N9, off the
+/// world thread). Twice the default `max_nodes`: no reachable 16 m goal in the bench needed more
+/// than 1,577.
+const MAX_SEARCH: u32 = 4_096;
+/// The most placed agents a world has; a world's editors are refused the next one, and a world
+/// whose files hold more brings the first this many (by id) alive.
+pub(crate) const MAX_PLACED: usize = 256;
+/// The most placed agents in one zone (128 m square); editors are refused the next one.
+pub(crate) const MAX_PLACED_ZONE: usize = 64;
 /// One tick in seconds.
 const DT: f32 = 0.1;
 /// A goal that is not standable snaps to the nearest standable cell this many cells away.
 const SNAP: i32 = 4;
-/// Nav layers rebuilt a tick; the world sets its own count in vox-agt.14.
+/// Nav layers `step` rebuilds itself; the world builds more within its time (`tick.rs`).
 const LAYER_BUILDS: u32 = 1;
 
 /// One live agent: its body, its brain's memory and its goal.
@@ -84,6 +96,11 @@ pub(crate) struct Agents {
     written: BTreeMap<EntityId, u64>,
     /// the hash of the brain files (`persist::brains_print`)
     brains: String,
+    /// the cells the searches may still expand, below 0 while an overrun is paid back
+    /// (`EXPANSIONS_WORLD`)
+    credit: i64,
+    /// cells the searches have expanded since the world opened
+    expanded: u64,
 }
 
 impl Agents {
@@ -97,6 +114,8 @@ impl Agents {
             parked: BTreeMap::new(),
             written: BTreeMap::new(),
             brains,
+            credit: EXPANSIONS_WORLD,
+            expanded: 0,
         }
     }
 
@@ -162,7 +181,17 @@ impl Agents {
         let mut seen = BTreeSet::new();
         for (id, pos, agent) in placed {
             seen.insert(id);
-            if self.live.contains_key(&id) {
+            if let Some(l) = self.live.get_mut(&id) {
+                if l.def == agent.def {
+                    // an editor moved its home or changed its leash: the next goal heeds them
+                    l.home = agent.home;
+                    l.leash = in_blocks(agent.leash_m);
+                    continue;
+                }
+                // another def is another agent: it starts afresh below
+                self.live.remove(&id);
+            }
+            if self.live.len() >= MAX_PLACED {
                 continue;
             }
             let Some(def) = self.files.defs.defs.get(&agent.def) else { continue };
@@ -211,7 +240,7 @@ impl Agents {
         world_seed: u64,
         hour: f64,
     ) {
-        let Agents { live, files, cache, .. } = self;
+        let Agents { live, files, cache, credit, expanded, .. } = self;
         let cache: &RefCell<NavCache> = cache;
 
         // wake: the agents nearest a player, up to MAX_AWAKE, ties by id
@@ -242,7 +271,8 @@ impl Agents {
         }
 
         let mut world_budget = BRAIN_NODES_WORLD;
-        let mut expansions = EXPANSIONS_WORLD;
+        // the credit a search may start from this tick (see EXPANSIONS_WORLD)
+        *credit = (*credit + EXPANSIONS_WORLD).min(EXPANSIONS_WORLD);
         for &id in &awake {
             let others: Vec<(u64, [f32; 3])> = awake
                 .iter()
@@ -355,17 +385,20 @@ impl Agents {
             if l.pending {
                 match l.goal {
                     None => l.pending = false,
-                    Some(_) if expansions == 0 => deferred = true,
+                    Some(_) if *credit <= 0 => deferred = true,
                     Some(goal) => {
                         l.pending = false;
                         let from = snap(cache, ground, size, cell_of(l.mover.at()));
                         let route = from.and_then(|f| {
                             let cached = Cached { world: ground, cache };
-                            nav::find_path(&cached, size, profile.moves(), |c| cost(profile, c), f, goal, profile.search())
+                            let mut search = profile.search();
+                            search.max_nodes = search.max_nodes.min(MAX_SEARCH);
+                            nav::find_path(&cached, size, profile.moves(), |c| cost(profile, c), f, goal, search)
                         });
                         match route {
                             Some(r) => {
-                                expansions = expansions.saturating_sub(r.expanded);
+                                *credit -= i64::from(r.expanded);
+                                *expanded += u64::from(r.expanded);
                                 l.partial = r.partial;
                                 l.mover.set_path(r.cells, tick);
                             }
@@ -373,7 +406,7 @@ impl Agents {
                                 // find_path answers None only when the start is not standable,
                                 // before expanding anything (an unreachable goal gives a partial
                                 // path and its real count); one unit keeps it from being free
-                                expansions = expansions.saturating_sub(1);
+                                *credit -= 1;
                                 // a goal with no route: the brain hears GaveUp, and the same goal
                                 // asked for again is planned again
                                 no_route = true;
@@ -705,12 +738,62 @@ pub(crate) mod tests {
         let guard = Agent { def: "guard".into(), home, leash_m: 16.0, params: "{}".into() };
         let mut a = agents_with(&[(1, home, guard.clone()), (2, [2.5, 1.0, 0.5], guard)]);
         a.step(&ground, &[(7u32, [4.5, 1.0, 0.5])], |_, _| Some(1.0), 0, 9, 12.0);
-        // the first floods the floor looking for a way in (more than the world's 1,024) and walks
-        // the partial path; the second waits its turn
+        // the first floods the floor looking for a way in (more than the world's 1,024 a tick,
+        // never more than one search's 4,096) and walks the partial path; the second waits its
+        // turn
         assert!(a.live[&EntityId(1)].partial, "no way in: a partial path");
         assert!(!a.live[&EntityId(1)].pending);
         assert!(a.live[&EntityId(2)].pending, "the second goal waits for the next tick");
         assert_eq!(a.live[&EntityId(2)].last, Some(StepResult::Moving));
+        assert!(a.expanded > 1_024 && a.expanded <= u64::from(MAX_SEARCH), "{} expanded", a.expanded);
+    }
+
+    /// However many goals fail, the searches expand at most 1,024 cells a tick on average, plus
+    /// one search's overrun: a profile's larger `max_nodes` is cut to `MAX_SEARCH`.
+    #[test]
+    fn the_searches_keep_to_the_worlds_expansions_over_many_ticks() {
+        let world = sealed_room();
+        let props = Occupancy::default();
+        let ground = Ground { world: &world, water: None, floor: None, props: &props };
+        let home = [0.5, 1.0, 0.5];
+        let guards: Vec<(u32, [f32; 3], Agent)> = (1..=20)
+            .map(|i| {
+                let at = [0.5 + (i % 5) as f32, 1.0, 0.5 + (i / 5) as f32];
+                (i, at, Agent { def: "guard".into(), home: at, leash_m: 16.0, params: "{}".into() })
+            })
+            .collect();
+        let mut a = agents_with(&guards);
+        for tick in 0..30u64 {
+            a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0);
+            let ticks = tick + 1;
+            assert!(a.expanded <= 1_024 * ticks + u64::from(MAX_SEARCH), "tick {tick}: {} expanded", a.expanded);
+        }
+        assert!(a.expanded > 1_024 * 10, "the guards searched: {}", a.expanded);
+    }
+
+    /// The first 256 placed agents (by id) come alive; an agent whose def changes starts afresh,
+    /// one whose home or leash changes keeps going with the new ones.
+    #[test]
+    fn sync_caps_the_live_agents_and_follows_their_edits() {
+        let home = [0.5, 1.0, 0.5];
+        let v = villager(home, 2.0);
+        let placed: Vec<(EntityId, [f32; 3], &Agent)> = (1..=300).map(|i| (EntityId(i), home, &v)).collect();
+        let mut a = Agents::new(files());
+        a.sync(placed.iter().copied(), &|_| false, 0);
+        assert_eq!(a.live.len(), MAX_PLACED);
+        assert_eq!(a.live.keys().next_back(), Some(&EntityId(MAX_PLACED as u32)));
+        let mut moved = villager([4.5, 1.0, 0.5], 3.0);
+        moved.home = [4.5, 1.0, 0.5];
+        a.live.get_mut(&EntityId(1)).unwrap().mind.blackboard.insert("k".into(), Value::Bool(true));
+        a.sync([(EntityId(1), home, &moved)].into_iter(), &|_| false, 0);
+        let l = &a.live[&EntityId(1)];
+        assert_eq!((l.home, l.leash), ([4.5, 1.0, 0.5], in_blocks(3.0)));
+        assert!(l.mind.blackboard.contains_key("k"), "the same def keeps its mind");
+        let mut guard = villager(home, 2.0);
+        guard.def = "guard".into();
+        a.sync([(EntityId(1), home, &guard)].into_iter(), &|_| false, 0);
+        assert_eq!(a.live[&EntityId(1)].def, "guard");
+        assert!(!a.live[&EntityId(1)].mind.blackboard.contains_key("k"), "another def starts afresh");
     }
 
     #[test]
