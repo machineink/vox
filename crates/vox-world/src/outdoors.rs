@@ -1239,11 +1239,12 @@ pub fn dome_mesh() -> Mesh {
 /// How a world's water looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaterLook {
-    /// multiplied with the water tile, each 0-1
+    /// the colour at no depth, sRGB, each 0-1; the shader uses it as it is, not multiplied with a
+    /// tile
     pub tint: [f32; 3],
     /// metres from the calm surface to a crest (0: none, at most 3)
     pub swell: f32,
-    /// how much it hides what's under it, looking straight down (0-1)
+    /// how much it hides what's under it at 1 m deep (0-1)
     pub opacity: f32,
 }
 
@@ -1922,7 +1923,8 @@ pub fn weather_look(
         let lift = out.water.swell * (0.67 + (speed / 12.0).min(1.0) * 0.33);
         let [r, g, b] = out.water.tint;
         let tint = Color::srgba(r, g, b, 1.0);
-        let opacity = out.water.opacity;
+        let (shallow, deep) = crate::blocks::water_colours(out.water.tint);
+        let numbers = crate::blocks::water_numbers(out.water.opacity);
         // the swell fades out where full-detail water ends: the reach of the view, in metres (a
         // metre's change is too small to see, so the material is not touched for less)
         let view = w.view_now();
@@ -1930,15 +1932,19 @@ pub fn weather_look(
         let changed = waters.get(&blocks.water).is_some_and(|m| {
             m.extension.waves != wp
                 || m.extension.swell.x != lift
-                || m.extension.swell.z != opacity
+                || m.extension.shallow != shallow
+                || m.extension.deep != deep
+                || m.extension.numbers != numbers
                 || m.base.base_color != tint
                 || (m.extension.swell_fade - fade).abs().max_element() > 1.0
         });
         if changed && let Some(mut m) = waters.get_mut(&blocks.water) {
             m.extension.waves = wp;
             m.extension.swell.x = lift;
-            m.extension.swell.z = opacity;
             m.extension.swell_fade = fade;
+            m.extension.shallow = shallow;
+            m.extension.deep = deep;
+            m.extension.numbers = numbers;
             m.base.base_color = tint;
         }
     }
@@ -2269,6 +2275,29 @@ mod tests {
         let night = sky_at(Style::Orbit, 0.0);
         assert!(night.night > 0.99 && night.lux < 1.0);
         assert!(sky_colour(&night, Vec3::NEG_Y).length() < down.length() * 0.2);
+    }
+
+    #[test]
+    fn water_numbers_follow_opacity() {
+        // o is the opacity at 1 m: 1 - exp(-k) = o, so the default 0.55 is 0.8 per metre
+        use crate::blocks::water_numbers;
+        let n = water_numbers(0.55);
+        assert!((n.x - 0.7985).abs() < 1e-3, "{n}");
+        assert_eq!((n.y, n.z, n.w), (0.35, 0.5, 1.0));
+        let hidden: f32 = 1.0 - (-n.x).exp();
+        assert!((hidden - 0.55).abs() < 1e-4);
+        // kept off 0 and 1
+        assert!((water_numbers(1.0).x - (-(0.02f32).ln())).abs() < 1e-4);
+        assert!((water_numbers(0.0).x - (-(0.98f32).ln())).abs() < 1e-4);
+    }
+
+    #[test]
+    fn water_deep_colour_is_the_tint_times_the_deep_tint() {
+        // the tint is sRGB: 0.5 and 0.25 are about 0.2140 and 0.0509 in linear light, and the
+        // deep colour multiplies the linear value (0.35, 0.6, 0.8)
+        let (shallow, deep) = crate::blocks::water_colours([0.5, 1.0, 0.25]);
+        assert!((shallow - Vec4::new(0.2140, 1.0, 0.0509, 1.0)).abs().max_element() < 1e-3, "{shallow}");
+        assert!((deep - Vec4::new(0.0749, 0.6, 0.0407, 1.0)).abs().max_element() < 1e-3, "{deep}");
     }
 
     #[test]

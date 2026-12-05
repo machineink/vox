@@ -1938,9 +1938,11 @@ fn draw_with(
             table: arrays.table.clone(),
         },
     });
+    let (shallow, deep) = water_colours(WATER_TINT);
     let water = water_mats.add(WaterMaterial {
         base: StandardMaterial {
-            base_color_texture: Some(colour.clone()),
+            // the water tile is not read: the shader's colours (`WaterExt`) replace it
+            base_color_texture: None,
             base_color: Color::srgba(WATER_TINT[0], WATER_TINT[1], WATER_TINT[2], 1.0),
             perceptual_roughness: 0.04,
             reflectance: 0.5,
@@ -1951,8 +1953,11 @@ fn draw_with(
         },
         extension: WaterExt {
             waves: Vec4::new(1.0, 1.0, 0.0, 0.0),
-            swell: Vec4::new(0.0, 1.0, WATER_OPACITY, pal.size),
+            swell: Vec4::new(0.0, 1.0, 0.0, pal.size),
             swell_fade: Vec2::ZERO,
+            shallow,
+            deep,
+            numbers: water_numbers(WATER_OPACITY),
         },
     });
     let glass = mats.add(StandardMaterial {
@@ -2185,20 +2190,57 @@ pub struct WaterExt {
     /// wave height, wave speed, the wind's direction (x, z)
     #[uniform(100)]
     pub waves: Vec4,
-    /// the swell's height in metres (0: none), how pale its crests go, how opaque the water is
-    /// looking straight down, the block size (m)
+    /// the swell's height in metres (0: none), how pale its crests go, unused (the opacity is in
+    /// `numbers`), the block size (m)
     #[uniform(101)]
     pub swell: Vec4,
     /// where the swell fades out, as metres from the camera: x starts, y is gone (`outdoors`,
     /// `swell_fade_for`); y <= x: no fade
     #[uniform(102)]
     pub swell_fade: Vec2,
+    /// the colour water is at no depth (the world's tint), and the colour it turns to deep down
+    /// (`water_colours`)
+    #[uniform(103)]
+    pub shallow: Vec4,
+    #[uniform(104)]
+    pub deep: Vec4,
+    /// x, y: how much water hides what's under it and how fast it turns deep, per metre of
+    /// depth; z: the width of shore foam (m); w: the detail level, 1 at full (`water_numbers`)
+    #[uniform(105)]
+    pub numbers: Vec4,
 }
 
-/// The tint water has unless a world says otherwise (multiplied with the water tile).
+/// The colour water has at no depth unless a world says otherwise (sRGB). The shader uses it as
+/// it is, not multiplied with a tile.
 pub const WATER_TINT: [f32; 3] = [0.75, 0.9, 1.0];
-/// How much water hides what's under it, looking straight down, unless a world says otherwise.
+/// How much water hides what's under it at 1 m deep, unless a world says otherwise (0-1).
 pub const WATER_OPACITY: f32 = 0.55;
+/// The deep colour is the tint times this: water goes blue-dark down (docs/design/water.md
+/// section 8).
+const WATER_DEEP_TINT: [f32; 3] = [0.35, 0.6, 0.8];
+/// How fast water takes on its deep colour, per metre (section 8).
+const WATER_DEEP_PER_M: f32 = 0.35;
+/// How wide shore foam is, in metres (section 8).
+const WATER_FOAM_M: f32 = 0.5;
+
+/// The colours water is at no depth and deep down, for a world's tint (`WATER_TINT` unless the
+/// world says otherwise). The tint is sRGB, as the world writes it; both colours come out linear,
+/// because the shader mixes them as Bevy's base colours are mixed (linear light). The deep
+/// multiplier is applied to the linear value.
+pub fn water_colours(tint: [f32; 3]) -> (Vec4, Vec4) {
+    let lin = Color::srgb(tint[0], tint[1], tint[2]).to_linear();
+    let deep = Vec4::new(lin.red * WATER_DEEP_TINT[0], lin.green * WATER_DEEP_TINT[1], lin.blue * WATER_DEEP_TINT[2], 1.0);
+    (Vec4::new(lin.red, lin.green, lin.blue, 1.0), deep)
+}
+
+/// The water shader's numbers for a world's opacity: `opacity` is how much water hides what's
+/// under it at 1 m (0-1), so the rate per metre is `-ln(1 - o)` (docs/design/water.md section 8).
+/// `o` is kept off 0 and 1, where the rate is 0 or infinite. The last number, the detail level,
+/// is 1: full.
+pub fn water_numbers(opacity: f32) -> Vec4 {
+    let o = opacity.clamp(0.02, 0.98);
+    Vec4::new(-(1.0 - o).ln(), WATER_DEEP_PER_M, WATER_FOAM_M, 1.0)
+}
 
 impl bevy::pbr::MaterialExtension for WaterExt {
     fn vertex_shader() -> bevy::shader::ShaderRef {

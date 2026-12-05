@@ -4,9 +4,14 @@
 // world's environment map.
 //
 // A world can also give its sea a swell (`"water": {"swell": metres}`): long waves that really
-// lift and drop the surface (the vertex shader moves the top of every pool), with pale crests
+// lift and drop the surface (the vertex shader lifts only the open top of a pool), with pale crests
 // where they peak. Heights are worked out from world x and z alone, so neighbouring blocks,
 // chunks and the fragment shader all agree.
+//
+// A side face is not lifted, so where a wall of water meets air its top edge stays at the calm
+// height while the open top rises and falls with the swell. The gap (in a crest) or sliver (in a
+// trough) can be as tall as the swell. This is a known limit, and it has not yet been checked on
+// screen.
 //
 // Noise keeps the sea from repeating: big waves come in sets that drift downwind (each wave's
 // height rises and falls over a few of its lengths, moving at half its speed, as wave groups
@@ -25,13 +30,18 @@ import bevy_pbr::render::{
 // x: wave height, y: wave speed, z, w: the wind's direction (the main waves run with it)
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> waves: vec4<f32>;
 // x: the swell's height (m, calm surface to the highest crest; 0: none), y: how pale the crests
-// go, z: how opaque the water is looking straight down (0-1), w: the block size (m), to find
-// the tops of pools
+// go, z: unused, w: the block size (m)
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> swell: vec4<f32>;
 // x, y: where the swell starts to fade and where it is gone, as horizontal distance (m) from the
 // camera. Flat ring water (the far field) starts where full-detail water ends, so the swell must
 // be gone there or the surface steps. y <= x: no fade.
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var<uniform> swell_fade: vec2<f32>;
+// The colour at no depth (the world's tint) and at depth (a deeper blue), as rgb.
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var<uniform> shallow_tint: vec4<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var<uniform> deep_tint: vec4<f32>;
+// x, y: how much water hides what is under it and how fast it turns deep, per metre of depth;
+// z: shore foam's width (m); w: the detail level, 1 at full
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> water_numbers: vec4<f32>;
 
 fn hash2(p: vec2<f32>) -> f32 {
     let q = fract(p * vec2(127.1, 311.7));
@@ -98,10 +108,19 @@ fn swell_at(p: vec2<f32>, t: f32) -> vec3<f32> {
     return out;
 }
 
-// The top of a pool: the mesher puts it 0.12 of a block below the block's top.
-fn at_surface(y: f32) -> bool {
-    let s = max(swell.w, 1e-3);
-    return abs(fract(y / s + 0.001) - 0.881) < 0.02;
+// How far the swell lifts a water vertex (m). The mesher sets bit 1 of the colour's w on an open
+// top, so a flowing cell at any level rises and falls with the swell, and a side does not. A film
+// hardly moves (its lift is scaled by smoothstep(0, 1, depth)), so the water does not break up at
+// a shore. Flat ring water beyond the swell's fade has no swell at all.
+fn swell_lift(c: vec4<f32>, p: vec2<f32>, t: f32) -> f32 {
+    if (u32(floor(c.w + 0.5)) & 1u) == 0u {
+        return 0.0;
+    }
+    var k = 1.0;
+    if swell_fade.y > swell_fade.x {
+        k = 1.0 - smoothstep(swell_fade.x, swell_fade.y, distance(p, view.world_position.xz));
+    }
+    return swell_at(p, t).x * k * smoothstep(0.0, 1.0, c.x);
 }
 
 @vertex
@@ -111,13 +130,10 @@ fn vertex(packed: Vertex) -> VertexOutput {
     var out: VertexOutput;
     let world_from_local = mesh_functions::get_world_from_local(v.instance_index);
     var wp = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
-    if swell.x > 0.0 && at_surface(wp.y) {
-        var k = 1.0;
-        if swell_fade.y > swell_fade.x {
-            k = 1.0 - smoothstep(swell_fade.x, swell_fade.y, distance(wp.xz, view.world_position.xz));
-        }
-        wp.y += swell_at(wp.xz, globals.time).x * k;
-    }
+    var lift = 0.0;
+    @if(VERTEX_COLORS)
+    lift = swell_lift(v.color, wp.xz, globals.time);
+    wp.y += lift;
     out.world_position = wp;
     out.position = position_world_to_clip(wp.xyz);
     @if(VERTEX_NORMALS)
@@ -196,8 +212,15 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
     let ndv = max(dot(pbr_input.N, pbr_input.V), 0.0);
     // Schlick's Fresnel for water (reflectance 2% straight down, all of it at a graze)
     let fresnel = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
-    var colour = pbr_input.material.base_color;
-    colour.a = clamp(mix(swell.z, 1.0, fresnel), 0.0, 1.0);
+    // metres of water below this point (the mesher's depth, colour x; 0 with no colours)
+    var d = 0.0;
+    @if(VERTEX_COLORS)
+    d = in.color.x;
+    // the deeper, the more it hides what is under it and the bluer it is (docs/design/water.md
+    // section 8): opacity 0 at a shore, near 1 deep
+    let hide = 1.0 - exp(-water_numbers.x * d);
+    let tone = mix(shallow_tint.rgb, deep_tint.rgb, 1.0 - exp(-water_numbers.y * d));
+    var colour = vec4(tone, clamp(mix(hide, 1.0, fresnel), 0.0, 1.0));
     colour = mix(colour, vec4(0.86, 0.9, 0.92, 0.97), crest);
     pbr_input.material.base_color = colour;
     pbr_input.material.perceptual_roughness = mix(mix(0.035, 0.08, gale), 0.7, crest);
