@@ -50,6 +50,9 @@ mod sim;
 // snow on the tops of blocks and plants (docs/design/block-state.md §2), read by the world's sim tick
 mod snow;
 mod wet;
+// water's sweep (docs/design/water.md, section 6): the awake set of flowing cells and the two passes
+// a tick runs over it, on the rule of `vox_core::flow`. Not yet called by the world's tick (bead 4).
+mod water;
 mod works;
 mod snapshot;
 mod world;
@@ -263,6 +266,13 @@ pub struct Config {
     pub reaction_cap: usize,
     /// the text of `data/reactions.json`; None reads as a table with no rows
     pub reactions_json: Option<String>,
+    /// water (docs/design/water.md): flowing water moves, one cell a pass, two passes a tick. Off: no
+    /// flowing water moves (sources stay put, as they do now).
+    pub water: bool,
+    /// most cells one pass takes (`--water-cap`); the rest wait for the next pass, in a rotating window
+    pub water_cap: usize,
+    /// most net block changes one tick makes (`--water-changes`); a pass stops taking cells past it
+    pub water_changes: usize,
     /// `data/blocks.json`'s text, for the burn rules (`sim::Rules`). None: the built-in defaults.
     pub blocks_json: Option<String>,
     /// the toggle pairs and free bases a `Use` acts on (`data/works.json`, see `works.rs`)
@@ -334,6 +344,9 @@ impl Config {
             reactions: true,
             reaction_cap: 4096,
             reactions_json: None,
+            water: true,
+            water_cap: 2048,
+            water_changes: 1024,
             blocks_json: None,
             works: works::Works::builtin(),
             limbo: None,
