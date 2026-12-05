@@ -41,8 +41,8 @@ pub use world_glue::*;
 use app::{applog, sim, startup};
 mod sound;
 use sound::{audio, netvoice, voicefx};
-// the voice analysis is its own crate (pure Rust, quick to test)
-use avatar_voice::{detect, lipsync, voice};
+// the voice analysis is in vox-voice (pure Rust, quick to test)
+use vox_voice::{detect, lipsync, voice};
 mod character;
 use character::{face, facecap, wardrobe, jiggle, puppet};
 mod scene;

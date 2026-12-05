@@ -8,6 +8,7 @@
 //! either form contains it.
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use vox_voice::pcm;
 
 /// The device's `description()` name, or `None` if the host cannot name it.
 fn description_name(d: &cpal::Device) -> Option<String> {
@@ -104,11 +105,6 @@ pub fn find_output(want: Option<&str>) -> Result<(cpal::Device, String), String>
         .ok_or_else(|| "no output device".to_string())
 }
 
-/// `v` as -1..1 from a signed 16-bit sample.
-fn i16_to_f32(v: i16) -> f32 {
-    v as f32 / 32768.0
-}
-
 /// `v` as -1..1 from a signed 32-bit sample (WASAPI and ASIO devices may give these).
 fn i32_to_f32(v: i32) -> f32 {
     v as f32 / 2147483648.0
@@ -167,7 +163,9 @@ pub fn open_input(
     };
     let stream = match config.sample_format() {
         cpal::SampleFormat::F32 => build_input::<f32>(dev, &cfg, on, on_err, |v| v, rate, ch),
-        cpal::SampleFormat::I16 => build_input::<i16>(dev, &cfg, on, on_err, i16_to_f32, rate, ch),
+        cpal::SampleFormat::I16 => {
+            build_input::<i16>(dev, &cfg, on, on_err, pcm::i16_to_f32, rate, ch)
+        }
         cpal::SampleFormat::I32 => build_input::<i32>(dev, &cfg, on, on_err, i32_to_f32, rate, ch),
         cpal::SampleFormat::U16 => build_input::<u16>(dev, &cfg, on, on_err, u16_to_f32, rate, ch),
         other => return Err(format!("unsupported microphone format {other:?}")),
@@ -223,13 +221,6 @@ mod tests {
         );
         // no device at all
         assert_eq!(choose::<String>(None, || None, |n| n.clone()), None);
-    }
-
-    #[test]
-    fn i16_maps_to_unit_range() {
-        assert_eq!(i16_to_f32(0), 0.0);
-        assert_eq!(i16_to_f32(-32768), -1.0);
-        assert_eq!(i16_to_f32(16384), 0.5);
     }
 
     #[test]

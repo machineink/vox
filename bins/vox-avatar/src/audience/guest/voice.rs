@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use super::*;
 
+use vox_voice::pcm;
 use vox_world::voice::cpal_io::find_output;
 
 // ------------------------------------------------------------------------------------------
@@ -144,7 +145,7 @@ pub(super) fn open_output(
             &cfg,
             move |d: &mut [i16], _: &_| {
                 for fr in d.chunks_mut(ch) {
-                    let v = (next() * 32767.0) as i16;
+                    let v = pcm::f32_to_i16(next());
                     fr.iter_mut().for_each(|x| *x = v);
                 }
             },

@@ -165,7 +165,7 @@ seeded RNG, so the same recipe, seed and variant give the same voxels on every m
 MagicaVoxel stays a first-class source: some objects are better drawn than described, and the
 existing 143 props already are. An import:
 
-1. **Reads** the file (a hardened reader, as `avatar-voice` has for WAV: sizes capped, indices
+1. **Reads** the file (a hardened reader, as `vox-voice`'s `wav` module has for WAV: sizes capped, indices
    checked).
 2. **Orients** (MagicaVoxel is z-up; the world is y-up) and **finds the scale** from the def
    (`fine` or `prop`), not from the file.
