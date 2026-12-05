@@ -1,12 +1,13 @@
 # Design: agents, brains and navigation (NPCs and automata)
 
-- **Status:** proposed, 2026-12-05. Nothing here is built. A first draft for the owner to push on;
-  the "Open questions for the owner" at the end are not settled.
+- **Status:** proposed, 2026-12-05; stress-tested the same day (results at the end). Nothing here
+  is built. The owner's decisions are in "Owner decisions"; three questions remain open.
 - **Builds on:** [scripting.md](scripting.md) and [ADR 0003](../decisions/0003-lua-triggers.md)
   (Luau on the world server, budgets, two-phase checked actions, authorities),
   [content-packs.md](content-packs.md) section l (scripts in packs),
-  [signed-packs.md](signed-packs.md) (data-only packs, versions, pins),
-  [props.md](props.md) (props, `use`), [health.md](health.md) (damage, proposed for 0.5),
+  [signed-packs.md](signed-packs.md) (signed packs, versions, pins; its owner decision 2 is
+  amended by this note, section 7), [props.md](props.md) (props, `use`),
+  [health.md](health.md) (damage, proposed for 0.5),
   [bevy-ecosystem.md](bevy-ecosystem.md) ("Cameras, physics, large worlds, navigation": A\* on
   cells first, rerecast later; "Navigation" under the pack's contents).
 - **Beads:** none yet. The phases at the end are sized to become them.
@@ -17,9 +18,9 @@ Worlds have no one in them but players. The owner wants **mobiles**: things that
 world on their own. Two kinds, one machine:
 
 - **NPCs**: characters with a model, a name, things to say and things to do with players (talk,
-  follow, guard, trade later, fight once health exists).
+  follow, guard, fight once health exists, trade later).
 - **Automata**: subsystems that move and act without a face: a mining drone, a cart on a route,
-  a patrol light, a lift, a crop picker. Often driven mostly by Luau.
+  a patrol light, a crop picker. Often driven mostly by Luau.
 
 The goal that shapes everything below: **a new decision tree, a tuned path cost or a new line of
 dialogue ships in a pack, with no recompile and no client release.** The Rust code is an
@@ -29,39 +30,53 @@ What exists already (checked in the tree, 2026-12-05):
 
 - **Walking physics without Bevy**: `vox_core::body::Body::travel` moves a box through blocks and
   props with step-up (`STEP_UP`, 0.525 m), and `body::push_apart` keeps two bodies apart without
-  either pinning the other (`crates/vox-core/src/body.rs:40-46`, `:393`). The server already uses
-  these rules for players; an agent can use the same ones.
+  either pinning the other (`crates/vox-core/src/body.rs:40-46`, `:393`). An agent can use the
+  same rules as players.
+- **Pushing is the client's**: each client pushes its own body off the remote players it sees
+  (`crates/vox-world/src/client/controls.rs:127`); the server never pushes a player.
 - **Move limits**: `vox_core::moves` (`MAX_SPEED` 11, `GRAVITY` 22, falls), checked for players.
 - **Luau on the world thread**, with points, a 2 ms CPU budget a tick, 32 calls a tick, memory
   limits per VM, buffered actions judged by `trigger::check_action` under an `Authority`, and the
   switch-off rules (`scripting.md`, "Budgets and caps", "Failure and switch-off").
 - **A 100 ms world tick** (`Event::Tick`, `bins/vox-server/src/lib.rs:634`); scripts run after
-  `sim_step` on it.
+  `sim_step` on it. A chunk is 32 blocks (8 m) a side (`vox_core::world::CHUNK`).
 - **Two kinds of pack.** Content packs (zips) may carry Luau scripts and `triggers.json`, run only
-  on the world server under a restricted Pack authority. Signed packs are **data only**: never a
-  script (signed-packs.md, owner decision 2), with a closed list of kinds that includes `data`
-  ("other JSON data") and `model`.
+  on the world server under a restricted Pack authority. Signed packs were **data only**
+  (signed-packs.md, owner decision 2, amended here), with a closed list of kinds that includes
+  `data` ("other JSON data") and `model`; a client fetches only the entries it uses.
 - **Characters and models**: `data/characters.json` and `assets/models/*.glb`; the client plays
   animation clips through one graph builder (`vox-world::clips`).
 - **`ToServer::Use { prop }`** (`crates/vox-core/src/wire.rs:317`), rate-limited, raising the
   trigger event `use`.
 - **No navigation, no agents, no server-made poses.** Player poses are blobs the server relays
-  (`ToClient::Pose`); the server has no rig and no Bevy.
+  (`ToClient::Pose`, stamped at 120 Hz, played 0.1 s late); the server has no rig and no Bevy.
 
-## Decisions at a glance (proposed)
+## Owner decisions (2026-12-05)
+
+1. **Luau may ship in signed packs.** It still runs only on world servers (section 7).
+2. **Per-player NPC memory lives with each world server**, in its own database (section 5).
+3. **Agents may hurt players** (section 7, "Damage").
+4. **Agents never cross portals.** Read with ADR 0008's tiles: an agent never leaves its world,
+   by a portal or a planet tile's edge.
+5. **A running world picks up a new pack version only when configured to** (section 7, "Live
+   reload").
+
+## Decisions at a glance
 
 | # | Decision | Why |
 | --- | --- | --- |
 | 1 | An **agent** is a body the world server owns and moves with the players' own rules (`Body::travel`). NPCs and automata are the same thing with different data. | One code path; an agent can never walk through a wall a player can't, however wrong its brain is. |
-| 2 | A **brain** is a **behaviour tree written as JSON**, interpreted by Rust in `vox-core`. The node kinds are a closed list. | Data ships in any pack, signed or content, and is checked before it runs. Rust does the hot loop; a tree is cheap to evaluate at 10 Hz for hundreds of agents. |
-| 3 | **Luau only at the leaves**: a `script` node calls one Luau function, under the scripting budgets. A brain may also be a single Luau function (`brain.script`) for automata that are mostly code. | The fast path stays in Rust; the flexible path reuses a sandbox that is built, reviewed and budgeted. |
-| 4 | **Pathfinding is Rust; its tuning is data.** A nav **profile** (size, step, drop, swim, costs per block flag and per block name, search caps, heuristic weight) is JSON. **No Luau callback per node.** | A search expands thousands of cells; one Luau call each would blow the 2 ms budget by itself. Every knob a designer turns is in the profile. |
-| 5 | The search runs on **standable cells** at block resolution (0.25 m), cached **per chunk** and dropped when the chunk's version changes. A\* within a radius first, hierarchical (chunk portals) later. | Exact with our collision (bevy-ecosystem.md's advice); chunks already carry versions. |
-| 6 | **Nav links** are an entity component a level or an editor places (jump, ladder, lift, door, portal), so a bad spot is fixed in data, not code. | The level designer's escape hatch. |
-| 7 | **Dialogue is data**: a graph of lines, choices, conditions and effects, run by the server, shown by the client as plain text. No synthetic voices. | Hard constraint (AGENTS.md: no synthetic voices); text from packs is untrusted and stays text. |
-| 8 | Agents reach clients as a **compact state** (position, yaw, model, animation state), not a pose blob; the client animates with its own clips. | The server has no rig; ten bytes a move instead of a skeleton. |
-| 9 | **Live reload of agent data** (brains, profiles, dialogue) between ticks when a pack's version changes, without a restart; ids and models still need a restart. | The goal: ship a tree change and see it in a running world. |
-| 10 | Every agent acts under an **authority**, exactly like a trigger: World, an editor account, or Pack (restricted further). | Same checks, same `check_action`, no second rule set. |
+| 2 | A **brain** is a **behaviour tree written as JSON**, interpreted by Rust in `vox-core`. The node kinds are a closed list, grown only on evidence. | Data ships in any pack and is checked before it runs. Rust does the hot loop: 128 awake agents at 10 Hz is 1,280 brain ticks a second, four times what the scripting runtime's 32 calls a tick allow. |
+| 3 | **Luau only at the leaves**: a `script` node calls one Luau function, at most every 5 ticks while it runs. A brain may also be a single Luau function for automata that are mostly code. | The fast path stays in Rust; the flexible path reuses a sandbox that is built, reviewed and budgeted. |
+| 4 | **Pathfinding is Rust; its tuning is data.** A nav **profile** (size, step, drop, swim, costs per block flag, tag and name, search caps, heuristic weight) is JSON. **No Luau callback per node.** | A search expands thousands of cells; one Luau call each would spend the 2 ms tick by itself. |
+| 5 | **Two-level search from the first long-range version**: chunk portals first, then block-level A\* in the corridor of chunks the coarse path chose. Block-only A\* within 16 m. | Block-level A\* floods: 8,192 nodes is a 22 m square, so one building in the way exhausts it. |
+| 6 | The nav cache holds **geometry only**, rebuilt lazily (at most 8 chunks a tick); costs that depend on block state are read live. | Fire, snow and fills change chunks constantly; a stale layer for a tick is safe because the body is exact. |
+| 7 | Agents are **soft**, like players: clients push their own bodies off agents, the server pushes agents off players. Nothing is solid, nothing is rideable in version 1. | No rubber-banding against 100 ms-old positions; no agent can wall off a doorway. |
+| 8 | **Nav links** are an entity component a level or an editor places (jump, ladder, door, lift), so a bad spot is fixed in data, not code. | The level designer's escape hatch. |
+| 9 | **Dialogue is data**: a graph of lines, choices, conditions and effects, run by the server, shown by the client as plain text. No synthetic voices. | Hard constraint (AGENTS.md); pack text is untrusted and stays text. |
+| 10 | Agents reach clients as a **compact state** (position, yaw, model, animation state) at 10 Hz near and 2 Hz far, played 0.2 s late; the client animates with its own clips. | The server has no rig; two updates of slack keep motion smooth through a late message. |
+| 11 | **Live reload is opt-in per pack** (`"live": true`), never with a pin, fetched by the checked path, and never swaps in a version that fails its checks. | Owner decision 5; the fast loop where an owner wants it, and no surprise anywhere else. |
+| 12 | Every agent acts under an **authority**, exactly like a trigger: World, an editor account, or Pack (restricted). Damage and signed-pack scripts each need a per-pack opt-in by the world. | Same checks, same `check_action`; a pack never gains a power the owner did not name. |
 
 ## 1. The agent
 
@@ -95,8 +110,12 @@ An agent in a world is one of two:
   entity, so the editor can show and move it. Its passing state (where it is, its blackboard, the
   node it is in) is a row in a new `agent_state` table, like `trigger_state`, so a guard is still
   on its route after a restart.
-- **Spawned**: made by a script (`vox.agents.spawn`) or a spawner node. Not saved; gone when the
-  world stops. Capped hard (below).
+- **Spawned**: made by a script (`vox.agents.spawn`). Not saved; gone when the world stops.
+  Capped hard (section 8).
+
+An agent never leaves its world (owner decision 4): no portal, no planet tile edge. Its goals are
+clamped to the world's own bounds, and a planet tile's borrowed chunks beyond them are never
+searched.
 
 ### How it moves
 
@@ -112,6 +131,13 @@ Each world tick (100 ms) an awake agent:
    `travel`, except a script's checked `move` (a teleport, like `vox.players.move`).
 4. If it made no progress for 2 s along a path it marks that edge costly for itself and asks
    again (stuck recovery), and after three tries it gives up the goal (the brain sees `failure`).
+
+**Soft bodies.** Agents are pushed, never solid. The server pushes agents off players (step 3);
+each client adds the agents it sees to the bodies its own player is pushed off
+(`controls.rs:127`), as it does for remote players. `push_apart` cannot pin a body, so no agent
+can trap a player or hold a doorway. Things a player stands on and rides (a cart, a lift as an
+agent) are the vehicle problem (ADR 0006) and out of version 1; a lift stays a prop with nav
+links.
 
 **Asleep.** An agent with no player within 64 m (the browser's draw distance) sleeps: no brain,
 no moves. It wakes when one comes near. A world with no players runs no agents at all. This is
@@ -130,8 +156,8 @@ in version 1; a new kind needs code, a new tree does not.
 | --- | --- |
 | Composites | `sequence`, `selector`, `parallel` (at most 4 children, succeeds on N), `random` (weighted), `utility` (scores each child by curves over blackboard values and senses; picks the best, with hysteresis) |
 | Decorators | `invert`, `succeed`, `repeat` (n, or until failure), `cooldown` (seconds), `timeout` (seconds), `guard` (a condition checked every tick; aborts the child when it turns false) |
-| Senses (conditions) | `player_near` (r), `player_in_sight` (r, a `vox_core::ray` cast), `at` (cell, r), `time_of_day` (from, to), `blackboard` (key, op, value), `chance` (p), `prop_state` (prop, state), `health_below` (once health exists), `stuck` |
-| Actions | `move_to` (cell, a blackboard key, or a named place), `wander` (r, around home), `patrol` (a list of cells or a named route), `follow` (target, distance), `flee` (from, distance), `return_home`, `face` (target), `wait` (seconds), `animate` (a state name), `emote`, `say` (a line id; a bubble over the head to players within 16 m), `talk` (open dialogue with the player who used it), `set` (blackboard key, value), `use_prop` (a door or a switch, under the agent's authority), `subtree` (another tree's id) |
+| Senses (conditions) | `player_near` (r), `player_in_sight` (r, a `vox_core::ray` cast), `at` (cell, r), `time_of_day` (from, to), `blackboard` (key, op, value), `memory` (a per-player flag of the player in focus), `chance` (p), `prop_state` (prop, state), `health_below` (once health exists), `stuck` |
+| Actions | `move_to` (cell, a blackboard key, or a named place), `wander` (r, around home), `patrol` (a list of cells or a named route), `follow` (target, distance), `flee` (from, distance), `return_home`, `face` (target), `wait` (seconds), `animate` (a state name), `emote`, `say` (a line id; a bubble over the head to players within 16 m), `talk` (open dialogue with the player who used it), `set` (blackboard key, value), `remember` (a per-player flag), `use_prop` (a door or a switch, under the agent's authority), `attack` (section 7, "Damage"), `emit` (a signal to the world's triggers), `subtree` (another tree's id) |
 | Escape hatch | `script` (a Luau function: section 4) |
 
 A tree, for a market guard:
@@ -148,8 +174,8 @@ A tree, for a market guard:
 - **Blackboard**: a flat table per agent of booleans, numbers and short strings (the same rule as
   a trigger's `state`, `trigger::check_state_json`), at most 4 KiB. `@post` reads a key.
 - **Determinism**: `chance`, `random` and `wander` draw from a generator seeded by the world, the
-  agent and the tick, as scripts' `vox.random` is. A replay of the same inputs makes the same
-  choices; ties in `utility` break by child order.
+  agent and the tick, as scripts' `vox.random` is. The same inputs make the same choices; ties in
+  `utility` break by child order.
 - **Checked at load**: depth at most 16, at most 256 nodes a tree, 64 trees a pack; every
   `subtree` and line id resolves; `subtree` cycles are refused; every number is finite and in
   range. One pure function in `vox-core`, `brain::validate`, used by the server, by `vox-pack`
@@ -157,8 +183,10 @@ A tree, for a market guard:
 - **Cost**: a tree tick is a walk from the root to the running leaf, a few dozen node visits. It
   is charged in **nodes visited** (deterministic), like scripting's points; 64 nodes a tick an
   agent, 4,096 a world.
+- **Growing the list**: a node kind is added when two packs are found faking it with `script`
+  nodes, not on speculation. That keeps the tree format from becoming a second language.
 
-### Why a behaviour tree, and not a decision tree or a state machine
+### Why a behaviour tree, and not a decision tree, a state machine or Luau alone
 
 A decision tree (the owner's word) is a behaviour tree with only `selector`, conditions and
 actions, so authors can write that subset and nothing is lost. A state machine is what the
@@ -166,7 +194,9 @@ client's animation already is, and it grows edges as the square of its states. A
 `running` and `guard` give "keep doing this until that changes" without writing the edges, and a
 `utility` node gives the scored choice the ecosystem note's "creature defs ... score curves"
 asked for, without a planner. GOAP and HTN planners are rejected for version 1: their search is
-harder to budget and to explain in an editor.
+harder to budget and to explain in an editor. **Luau alone** was rejected on numbers: 128 awake
+agents at 10 Hz need 1,280 calls a second, and the scripting runtime allows 32 a tick (320 a
+second) for a reason.
 
 ## 3. Navigation
 
@@ -217,61 +247,73 @@ then a nav link covers the place.
 
 ### The cache
 
-Working out standable cells is the expensive part, and blocks change rarely. Each chunk keeps a
-**nav layer** per profile size class (not per profile: costs are applied during the search):
-the standable cells and their heights, packed as bits. It is built the first time a search
-touches the chunk, dropped when the chunk's version changes (an edit, a fill, a fire), and capped
-(256 chunks a world, least recently used). Size classes, not profiles, so ten profiles of the
-player's size share one layer.
+Working out standable cells is the expensive part. Each chunk keeps a **nav layer** per profile
+size class (not per profile: costs are applied during the search): the standable cells and their
+heights, packed as bits (a 32-block chunk is 4 KiB a size class), and its **portals** (below).
+
+- **Geometry only.** The layer says where a body fits, nothing else. Costs that depend on block
+  state (`burning`, `wet`, `snow`) and on block names are read live while the search runs, so a
+  fire spreading or snow settling never invalidates a layer.
+- **Stale, then rebuilt lazily.** A chunk whose blocks change (an edit, a fill, a block burning
+  away) or whose prop occupancy changes (a prop placed, removed or moved) marks its layer
+  **stale**. A stale layer is still used. Stale layers are rebuilt in order of demand, **at most
+  8 a tick**. A path a tick or two out of date is safe: the body underneath is exact, and stuck
+  recovery handles the rest. Doors opening and closing do not mark anything: doors are nav links.
+- **Capped**: 256 chunks a size class, least recently used dropped. Size classes, not profiles,
+  so ten profiles of the player's size share one layer.
 
 ### The search
 
-- **A\*** from the agent's cell to the goal, within `search.radius_m` of the agent, at most
-  `search.max_nodes` expanded. If it runs out it returns the path to the expanded cell nearest the
-  goal (a **partial path**), and the agent walks that and asks again; that is how a goal beyond
-  the radius is reached.
+- **Short trips** (goal within 16 m): A\* over standable cells, at most `search.max_nodes`
+  expanded.
+- **Long trips**: two levels. Each chunk's layer records its **portals**: the stretches of its
+  edges a body of the size class can cross, and which of them connect inside the chunk. A\* runs
+  first over portals (a small graph, a few nodes a chunk), then at block level only inside the
+  **corridor** of chunks the coarse path chose, with the node cap applied there. Block-only A\*
+  is not enough at range: behind a wall it floods, and 8,192 nodes is a 22 m square, so one
+  building in the way would exhaust it.
+- **Partial paths**: a search that runs out returns the path to the expanded cell nearest the
+  goal, and the agent walks that and asks again.
 - **Sliced**: a search may stop and resume on the next tick. The world has a **budget of node
-  expansions a tick** (16,384 to start) shared by all agents' searches, first come, first served,
-  so a hundred agents asking at once spread over a few ticks instead of stalling one.
-- **Off the world thread later**: the search reads a snapshot of nav layers, so it can move to a
-  task pool, as far tiles did, when one thread is not enough. Not in version 1.
-- **Hierarchical later** (phase N4): chunks as clusters, their shared edges as portals, A\* over
-  portals first and cells only near the ends (HPA\*). Needed for routes over a kilometre; not
-  for a village or a dungeon.
-- **Dynamic obstacles** (players, other agents, a cart) are not in the grid. Steering
-  (`push_apart`) and stuck recovery deal with them. Two agents in a corridor can still meet head
-  on; a `yield` rule (the lower id waits a second) settles it, deterministically.
+  expansions a tick** (16,384 to start, to be set from measurement, phase N0) shared by all
+  agents' searches, first come, first served.
+- **Off the world thread later**: the search reads layers only, so it can move to a task pool, as
+  far tiles did, when one thread is not enough (phase N9).
+- **Dynamic obstacles** (players, other agents) are not in the grid. Steering (`push_apart`) and
+  stuck recovery deal with them. Two agents in a corridor can still meet head on; a `yield` rule
+  (the lower id waits a second) settles it, deterministically.
 - **Navmeshes** (rerecast) stay "Watch" as bevy-ecosystem.md says: worth it for big open
-  ground, and a nav layer per chunk can become a navmesh tile per zone without the brains
-  noticing, since they ask for a path, not a grid.
+  ground, and a layer per chunk can become a navmesh tile per zone without the brains noticing,
+  since they ask for a path, not a grid.
 
 ### Nav links
 
 `Component::NavLink`, appended after `Agent`: a `from` cell, a `to` cell, a kind (`jump`,
-`ladder`, `door`, `lift`, `portal`), a cost, and for a door or lift the prop it waits on (open, or
-at this floor). Placed by a level or by an editor in Advanced mode. A link is the fix for a spot
-the move set can't cross, for a door the agent must open (with `opens_doors` and an authority that
-may set that prop's state), and for a lift scripted in Luau. At most 256 a world.
-
-Agents do not cross portals to other worlds or planet tile edges in version 1. A `portal` link
-stays inside a world. Crossing is ADR 0004 and 0005 territory and an owner question.
+`ladder`, `door`, `lift`), a cost, and for a door or lift the prop it waits on (open, or at this
+floor). Placed by a level or by an editor in Advanced mode. A link is the fix for a spot the move
+set can't cross, for a door the agent must open (with `opens_doors` and an authority that may
+set that prop's state), and for a lift scripted in Luau. At most 256 a world. There is no
+`portal` kind: agents never leave their world.
 
 ## 4. Luau: automata and leaves
 
 Luau reaches agents two ways, both inside the scripting runtime as built (its VMs, its points,
-its 2 ms tick budget, its switch-off rules):
+its 2 ms tick budget, its 32 calls a tick, its switch-off rules):
 
 1. **A `script` node** in a tree: `{ "script": "drone", "fn": "pick_vein" }` calls
    `pick_vein(agent, ctx)`; it returns `"success"`, `"failure"` or `"running"` (anything else is
-   a failure). `agent` is a read-only view (id, def, position, goal, blackboard); `ctx` carries
-   `params` and `state` as a trigger's does.
-2. **A Luau brain**: `"brain": { "script": "drone", "fn": "think" }` calls `think` at most twice a
-   second, and it sets goals and intents through the host API. For automata that are mostly code:
+   a failure). It is called when the node starts, then **at most every 5 ticks** while it stays
+   `running`, so one agent parked in a script node cannot use up the tick's calls. `agent` is a
+   read-only view (id, def, position, goal, blackboard); `ctx` carries `params` and `state` as a
+   trigger's does.
+2. **A Luau brain**: `"brain": { "script": "drone", "fn": "think" }` calls `think` at most every
+   5 ticks, and it sets goals and intents through the host API. For automata that are mostly code:
    a miner that reads blocks and picks the next vein, a cart that keeps a timetable.
 
-Either way the call's actions are **buffered and judged** by `check_action` under the agent's
-authority, all or none, as a trigger's are. New host calls (they join `data/scripting/vox.d.luau`
-and its test, `script_host_definition_file_matches`):
+Scripts come from a level's `<stem>.scripts/` folder, a content pack's `scripts/`, or a signed
+pack's `script` entries (section 7). Either way the call's actions are **buffered and judged** by
+`check_action` under the agent's authority, all or none, as a trigger's are. New host calls (they
+join `data/scripting/vox.d.luau` and its test, `script_host_definition_file_matches`):
 
 | Call | Does | Charge |
 | --- | --- | --- |
@@ -279,13 +321,15 @@ and its test, `script_host_definition_file_matches`):
 | `vox.agents.goal(id, cell)` / `follow(id, player)` / `stop(id)` | set a goal; the path is searched by Rust later | 1 action |
 | `vox.agents.say(id, line_or_text)` | a bubble to players within 16 m | as a notice |
 | `vox.agents.set(id, key, value)` | a blackboard write | 1 action |
-| `vox.agents.spawn(def, cell)` / `despawn(id)` | a transient agent | 1 action; caps below |
+| `vox.agents.memory(id, player)` / `remember(id, player, key, value)` | per-player flags (section 5) | 1 action a write |
+| `vox.agents.attack(id, player, half_hearts)` | damage, under section 7's rules | 1 action |
+| `vox.agents.spawn(def, cell)` / `despawn(id)` | a transient agent | 1 action; caps in section 8 |
 | `vox.nav.path(from, to, profile)` | a path now, at most 1,024 nodes, charged one point per 16 nodes expanded | points |
 | `vox.nav.reachable(from, to, profile)` | the same search, a boolean | points |
 
 Events: a trigger may watch an agent (`Watch::Agent { agent }`, appended last) for `use`,
-`arrive`, `stuck` and a new `signal` from the brain (`emit` node), so a world's own scripts react
-to its agents without being their brains.
+`arrive`, `stuck` and the brain's `emit` signals, so a world's own scripts react to its agents
+without being their brains.
 
 **Why not a Luau path-cost callback.** The obvious "change pathfinding without a recompile" is a
 `cost(cell)` function in Luau. A search of 8,192 nodes would call it 8,192 times, about 8,192
@@ -305,17 +349,11 @@ Luau function under the agent's authority, end). The same closed-kinds rule and 
 
 The flow on the wire:
 
-1. A player uses the agent (`ToServer::Use` widened to take an agent, or a new `Talk { agent }`),
-   rate-limited like `Use`.
+1. A player uses the agent (`ToServer::Talk { agent }`), rate-limited like `Use`.
 2. The server runs the graph from its start for that player and sends `Dialogue { agent, line,
    choices }` **to that player only**. The NPC's brain sees `talking` and its `talk` node stays
    `running` (it faces the player and stops walking).
 3. The player answers `Choose { agent, choice }`, or walks away (more than 6 m) and it ends.
-
-Per-player flags ("has met the smith") need somewhere to live. Proposed: a `agent_memory` table
-in the world's database keyed by (agent def, account), at most 32 flags each, nothing for guests.
-That is an owner question, since it is the first per-player saved state in a world (health.md
-deliberately saves none).
 
 **Text is untrusted.** Lines come from packs; the client draws them as plain text in the HUD's
 font, no markup, control characters stripped on load. A world's language is the pack's; no
@@ -326,8 +364,26 @@ translation in version 1.
 synthesised, by the server or by the client.
 
 **No language model.** Lines are authored. A model writing lines as players talk is a server
-network call per line, a moderation problem and a cost, and it is out of this design (an owner
-question below, not a plan).
+network call per line, a moderation problem and a cost; it is out of this design.
+
+### Memory (owner decision 2)
+
+What an NPC remembers about a player ("has met the smith", a quest step) is kept by the **world
+server**, in its own database:
+
+- A table `agent_memory`, keyed by (agent def id, account id). At most 32 flags and 4 KiB a row.
+  **Guests** get nothing saved: their flags live in memory for the visit only.
+- **Growth**: a row unused for 180 days is deleted; at most 65,536 rows a world, the oldest
+  dropped first.
+- **Not in snapshots.** `--restore-at` takes the blocks back, not what NPCs remember: an owner
+  undoing a grief should not undo players' quests.
+- **Dungeon instances keep none**: they are thrown away, so their NPCs forget with them. A
+  dungeon that needs lasting memory keeps it in the world its door is in.
+- **Rights**: brains read and write it through `memory` and `remember`; scripts through
+  `vox.agents.memory` and `remember`, checked by authority. A pack's scripts reach only rows of
+  that pack's own agent defs.
+- **Privacy**: rows hold account ids, never names, and are deleted when the directory says an
+  account is gone.
 
 ## 6. On the wire (one protocol bump)
 
@@ -335,21 +391,27 @@ Light's part 2 claims protocol 18 (light.md). Agents take whichever number is ne
 
 | Message | Contents | Rule |
 | --- | --- | --- |
-| `ToClient::Agents(Vec<AgentChange>)` | `Appear { id, look, name, at, yaw }`, `Move { id, at, yaw, anim, tick }`, `Gone { id }` | only agents within the player's view (the same rule as streaming by view, not every pose to everyone); a `Move` at most every 100 ms and only when something changed; `at` quantised to 1/16 block |
+| `ToClient::Agents(Vec<AgentChange>)` | `Appear { id, look, name, at, yaw }`, `Move { id, at, yaw, anim, tick }`, `Gone { id }` | only agents within the player's view; a `Move` only when something changed, at most 10 a second for agents within 16 m of that player and 2 a second beyond; at most 64 changes a player a tick, the rest next tick in rotation; `at` quantised to 1/16 block |
 | `ToClient::Say { agent, text }` | a bubble | players within 16 m |
 | `ToClient::Dialogue { agent, line, choices }` / `DialogueEnd { agent }` | the panel | one player |
 | `ToServer::Talk { agent }` / `Choose { agent, choice }` | | rate-limited; checked on the server: in range, the agent has dialogue, the choice exists |
 | `ToClient::AgentDebug { id, path, node }` | the path and the running node | editors only, when they turn the overlay on |
 
-`anim` is a small enum (`idle`, `walk`, `run`, `talk`, `emote(n)`, `use`, `fall`) that the
-client maps to clips of the model's rig (`vox-world::clips`), so the server never builds a pose.
-Every `sane_*` helper caps the counts and lengths, as the other variants have.
+`anim` is a small enum (`idle`, `walk`, `run`, `talk`, `attack`, `emote(n)`, `use`, `fall`) that
+the client maps to clips of the model's rig (`vox-world::clips`), so the server never builds a
+pose. Every `sane_*` helper caps the counts and lengths, as the other variants have.
+
+**Bandwidth.** A `Move` is about 20 bytes. The worst case, 128 awake agents all within 16 m of
+one player, is about 25 KB/s to that player; with the rate by distance and agents spread over a
+village, expect a few KB/s. The player capacity estimate (okf `status/player-capacity-estimate`)
+needs this line added when agents land.
 
 The client side is a new `vox-world::agents`: it spawns the character or prop, interpolates
-`Move`s with the same delay players have (`pose::DELAY`, 0.1 s), draws name tags and bubbles, and
+`Move`s **0.2 s late** (two updates of slack, not players' 0.1 s, so one late message never
+stalls the motion), draws name tags and bubbles, adds agents to its own push (section 1), and
 opens the dialogue panel in the menu system with controller navigation.
 
-## 7. Packs, and shipping without a recompile
+## 7. Packs, rights and shipping without a recompile
 
 ### What goes where
 
@@ -359,45 +421,81 @@ opens the dialogue panel in the menu system with controller navigation.
 | `agents/brains/*.json` | yes | yes (kind `data`) | yes |
 | `agents/profiles/*.json` | yes | yes (kind `data`) | yes |
 | `agents/dialogue/*.json` | yes | yes (kind `data`) | yes |
-| `scripts/*.luau` used by `script` nodes and Luau brains | yes | **no**: data only | yes (`<stem>.scripts/`) |
+| `scripts/*.luau` | yes | yes (new kind `script`, below) | yes (`<stem>.scripts/`) |
 | models, sounds | as today | `model`, `sound` | no |
 
-So a pure-data brain (trees, profiles, dialogue) ships in either pack. A brain with Luau leaves
-ships in a content pack, or splits: the data in a signed pack and the scripts in a content pack
-the same world requires. A tree whose `script` node names a script the world does not have is
-refused at load with a clear log line, and that agent runs a fallback (`idle`).
+Brains, profiles and dialogue are server-only files; clients never fetch them (a client fetches
+only the entries it uses). A tree whose `script` node names a script the world does not have, or
+may not run, is refused at load with a clear log line, and that agent runs a fallback (`idle`).
 
-Whether a signed pack's `data` kind is enough, or agents get a kind of their own appended to the
-closed list (as `circuits` was), is a small call for the lead: a kind of its own lets an older
-build refuse the manifest cleanly instead of loading a pack whose agents it cannot run.
+### Luau in signed packs (owner decision 1)
+
+This amends signed-packs.md's owner decision 2 to "data only, except Luau scripts run only by
+world servers".
+
+- A new kind, **`script`**, is appended last to the closed list, as `circuits` was. An older
+  build refuses a manifest that carries it; agents need a protocol bump anyway, so that costs
+  nothing more. Clients never fetch a `script` entry.
+- **The world opts in per pack.** A world runs a signed pack's scripts only when its
+  `signed_packs` entry says `"scripts": true` (default false). Without it the pack's script
+  entries are ignored with one log line and the rest of the pack loads. **Why:** a world that
+  names a texture pack by `min_version` takes newer versions at its next start; a publisher must
+  not be able to start running code there by adding a script to version 5.
+- Signed-pack scripts run exactly as content-pack scripts do: the Pack authority, a VM of their
+  own (4 MiB), and the same `MAX_SCRIPT_PACKS` (4 a world, content and signed together).
+- Trust is the publisher's key, not a moderator's reading, which is the difference from content
+  packs. The per-pack opt-in is what stands in for review.
 
 ### Authority
 
 | Source | Authority | May |
 | --- | --- | --- |
-| A level's own agents | World | everything a World trigger may, within the leash |
-| An editor's placed agent | that editor's account | what the editor may (plots, edit rate) |
-| A pack's agents | **Pack**, extended | walk, talk, say, set its own blackboard, set the state of its own pack's props within 16 m; open doors only through nav links the world placed. No block edits, no player moves, no objectives, no damage |
+| A level's own agents | World | everything a World trigger may, within the leash; damage (below) |
+| An editor's placed agent | that editor's account | what the editor may (plots, edit rate); damage (below) |
+| A pack's agents | **Pack**, extended | walk within the leash, talk, say, set its own blackboard and memory rows, set the state of its own pack's props within 16 m; open doors only through nav links the world placed; damage only with `"may_damage"` (below). No block edits, no player moves, no objectives |
 
 The Pack authority today forbids moving players and setting blocks (content-packs.md, l). An agent
-that walks is not a player move, so the extension is only "move my own agents within their
-leash", reviewed with the pack like its scripts. A miner that breaks blocks is therefore a
-**world's** agent, not a pack's, unless the owner decides otherwise.
+walking is not a player move, so the extension is "move my own agents within their leash". A
+miner that breaks blocks is a **world's** agent, not a pack's, unless the owner decides otherwise
+(open question 2).
 
-### Live reload
+### Damage (owner decision 3)
+
+- **The world first.** No agent hurts anyone unless the world has `"damage": true`
+  (health.md, b; off by default). Limbo never takes damage.
+- **World and editor agents** may deal damage when it is on. **Pack agents** only when the
+  world's entry for that pack also says `"may_damage": true` (default false): an owner who
+  required a pack for its shopkeeper never finds it hostile after an update.
+- **Checked on the server** as `Action::Damage` (health.md, e) through `check_action`: the agent
+  within **2.5 m** of the player with a clear `vox_core::ray` between them (melee). Ranged attacks
+  wait for a design of their own.
+- **Rates**: at most 4 half-hearts a second from one agent to one player, 8 a second from all
+  agents to one player.
+- Agents have no health yet; players hurting agents is later.
+
+### Live reload (owner decision 5)
 
 Today a world resolves its packs at start and "does not re-resolve while running; a restart
-does" (signed-packs.md, section 6). For agent data that is too slow for the goal.
+does" (signed-packs.md, section 6). That stays the default.
 
-- When the world sees a newer allowed version of a pack (proposed: it asks once a minute, like the
-  owner recheck, and on an editor's request), it fetches and checks it as at start.
-- If only `agents/**` files and scripts changed, it swaps them **between ticks**: each agent of
-  that pack keeps its position and blackboard and restarts its tree at the root; open dialogues
-  end; cached paths are kept (profiles that changed drop theirs). Scripts recompile in a fresh VM,
-  as a switched-off trigger's re-enable does.
-- If blocks, props, models or ids changed, nothing is swapped: it waits for a restart, as now.
-- Clients are told the new pack list (`ToClient::Packs`) only if a file they fetch changed;
-  brains and profiles are server-only, so most reloads need nothing from clients at all.
+- **Opt-in per pack**: a world's `signed_packs` entry may say `"live": true` (default false). A
+  pinned pack cannot be live (a pin means exactly that manifest). An owner can let a script pack
+  follow its publisher and keep its texture packs still.
+- A live pack is checked once a minute and when an editor asks. It is fetched and verified by
+  **the same path as at start**: https only, the address and redirect rules, the publisher list
+  and revocations. There is no looser path for reloads.
+- **Never swap in a broken version.** If the new version fails a check, a tree does not
+  validate, a script does not compile, or it changes blocks, props, models or ids, the world keeps
+  running the old one, logs one line and tells its editors. Ids and models wait for a restart.
+- If only `agents/**` files and scripts changed, they are swapped **between ticks**: each agent
+  of that pack keeps its position, blackboard and memory and restarts its tree at the root; open
+  dialogues end; layers are kept (they hold geometry only). Scripts compile in a fresh VM, as a
+  re-enabled trigger's do.
+- **No automatic rollback.** A version that passed its checks and then misbehaves is switched
+  off agent by agent and trigger by trigger by the runtime, as today; an editor goes back by
+  pinning the old version, at the next start.
+- Clients are told the new pack list (`ToClient::Packs`) only if a file they fetch changed; most
+  reloads change only server-side files and need nothing from clients.
 
 ### The authoring loop
 
@@ -411,7 +509,7 @@ does" (signed-packs.md, section 6). For agent data that is too slow for the goal
 - **In the world**: editors see the debug overlay (path, running node, blackboard) through
   `AgentDebug`.
 
-## 8. Budgets and caps (proposed starting numbers)
+## 8. Budgets and caps (starting numbers; phase N0 replaces the search ones with measurements)
 
 | Limit | Value | Over it |
 | --- | --- | --- |
@@ -419,82 +517,139 @@ does" (signed-packs.md, section 6). For agent data that is too slow for the goal
 | Spawned agents | 64 a world; 16 per script trigger or pack | `spawn` raises an error |
 | Awake agents | 128 | the farthest from any player sleep first |
 | Brain nodes visited | 64 an agent a tick, 4,096 a world a tick | the agent's tick ends `running`; the rest wait |
+| `script` nodes and Luau brains | called at most every 5 ticks an agent; share the scripting tick's 2 ms and 32 calls | as triggers |
 | Path node expansions | 16,384 a world a tick; `max_nodes` per search, at most 32,768 | the search resumes next tick |
 | Searches pending | 4 an agent, 256 a world | oldest of the agent's dropped |
-| Nav layer cache | 256 chunks per size class | least recently used dropped |
-| Luau brains | called at most every 5 ticks; shares the scripting tick's 2 ms and 32 calls | as triggers |
-| Leash | at most 64 m from home | goal refused, `return_home` |
+| Layer rebuilds | 8 chunks a tick | stale layers kept until their turn |
+| Layer cache | 256 chunks per size class | least recently used dropped |
+| Leash | at most 64 m from home, inside the world | goal refused, `return_home` |
 | Agent speed | at most `moves::MAX_SPEED` | clamped at load |
 | Blackboard, `params` | 4 KiB each | refused / a failed action |
+| Memory | 32 flags, 4 KiB a row; 65,536 rows a world; 180 days unused | refused / oldest dropped |
+| Damage | 2.5 m with sight; 4 half-hearts/s an agent to a player, 8/s all agents to a player | refused |
 | Trees, profiles, dialogues | 64 each a pack; 256 nodes a tree or a graph; depth 16 | the pack is refused |
 | Lines, names | 280 and 32 characters | refused at load |
 | `Talk` / `Choose` | 4 a second a player | dropped |
+| Agent changes on the wire | 64 a player a tick; 10/s within 16 m, 2/s beyond | sent next tick in rotation |
 
-The world thread's time for agents (brains and searches, Luau excluded) gets a budget of its own,
-1 ms a tick to start, timed with the same thread CPU clock scripts use (`scripting::cpu_now`); an
-agent that keeps the world over it is switched off as "too slow", with the same strikes and hog
-rules triggers have. Node counts decide *what* happens; the clock only decides *when*.
+The world thread's time for agents (brains, searches and layer builds, Luau excluded) gets a
+budget of its own, 1 ms a tick to start, timed with the same thread CPU clock scripts use
+(`scripting::cpu_now`); an agent that keeps the world over it is switched off as "too slow", with
+the same strikes and hog rules triggers have. Node counts decide *what* happens; the clock only
+decides *when*.
 
 ## 9. Security and the hard constraints
 
 - **Everything in a pack is untrusted**: every JSON file goes through `validate` with checked
   arithmetic and finite numbers before it is used, on the server, in `vox-pack` and in the
   directory's checks. Nothing an agent does skips `check_action`.
+- **Code runs only where it ran before**: Luau from any source runs only on world servers, in the
+  scripting sandbox; a client never fetches or runs a `script` entry.
+- **No power without the owner naming it**: a signed pack's scripts need `"scripts": true`, a
+  pack's agents' damage needs `"may_damage": true`, a live update needs `"live": true`; all three
+  default off, each per pack.
 - **No denial of service by design**: every loop is bounded by a cap above, every search by
-  nodes, every tick by a clock.
-- **Griefing**: an agent pushes players only through `push_apart`, which cannot pin a body
-  (`body.rs:387-392`); it cannot trap a player in a corridor. Agents never block a portal's
-  doorway cells (refused as a goal).
+  nodes, every tick by a clock; layer rebuilds by a count a tick.
+- **Griefing**: agents are soft; `push_apart` cannot pin a body (`body.rs:387-392`), so no agent
+  traps a player or blocks a doorway, and an agent's goal is never a portal's doorway cells.
 - **Hard constraints** (AGENTS.md): NPC models follow the same rules as characters: no real-person
   likenesses (Pub excepted), no trademarked characters; no synthetic voices; no poses of
-  assaulting police, which holds for agent animations and for any `emote` a pack adds; a medic
-  NPC's cross is green.
+  assaulting police, which holds for agent animations, `attack` and any `emote` a pack adds; a
+  medic NPC's cross is green.
 
 ## 10. Where the code goes
 
 | Crate | New | Holds |
 | --- | --- | --- |
-| `vox-core` | `agent`, `brain`, `nav`, `dialogue` | defs, the tree types, `validate`, the interpreter over a `Senses` trait (pure, deterministic, tested with a fake world); the grid, the move set, profiles, A\* and partial paths over a `NavWorld` trait; dialogue types and checks. No Bevy, wasm-safe (the editor may preview a path in the browser) |
-| `vox-server` | `agents.rs`, `nav_cache.rs` | spawning, waking, the tick, steering, persistence (`agent_state`, `agent_memory`), the search budget, live reload, the host calls in `script_host.rs` |
-| `vox-world` | `agents.rs` | drawing agents, interpolation, name tags, bubbles, the dialogue panel, the debug overlay |
-| `vox-pack`, `vox-format` | | the new paths in packs and their checks |
+| `vox-core` | `agent`, `brain`, `nav`, `dialogue` | defs, the tree types, `validate`, the interpreter over a `Senses` trait (pure, deterministic, tested with a fake world); the grid, portals, the move set, profiles, the two-level A\* and partial paths over a `NavWorld` trait; dialogue types and checks; `signed_pack`'s `script` kind. No Bevy, wasm-safe (the editor may preview a path in the browser) |
+| `vox-server` | `agents.rs`, `nav_cache.rs` | spawning, waking, the tick, steering, persistence (`agent_state`, `agent_memory`), the search budget, layer staleness, live reload, the host calls in `script_host.rs` |
+| `vox-world` | `agents.rs` | drawing agents, interpolation, the push in `client/controls.rs`, name tags, bubbles, the dialogue panel, the debug overlay |
+| `vox-pack`, `vox-format` | | the new paths and kinds in packs and their checks |
 
 Rules in `vox-core`, rendering in `vox-world`, as AGENTS.md asks.
 
 ## 11. Phases
 
-Each is a group of beads for `vox-writer`, with its acceptance command.
+Each is a group of beads for `vox-writer`, with its acceptance command. Measure first; then a thin
+slice end to end; then the hard parts.
 
 | Phase | What | Acceptance |
 | --- | --- | --- |
-| **N0** Grid and A\* | `vox_core::nav`: standable cells, the move set, profiles (parse, caps), A\* with partial paths and a node budget, smoothing | `cargo test -p vox-core nav` (paths in fixed rooms; caps; same answer twice) |
+| **N0** Measure | `vox_core::nav` standable cells and block-level A\* only, and a timing harness over real world folders: a generated tile of `data/worlds/home`, the Crypt (`data/worlds/dungeons/crypt`), the yard. Section 8's search numbers are replaced by what it finds | `cargo test -p vox-core nav` (paths in fixed rooms; same answer twice); the harness's table committed under `docs/design/` |
 | **N1** Brains | `vox_core::brain`: the node kinds, `validate`, the interpreter over `Senses`, the seeded RNG | `cargo test -p vox-core brain` |
-| **N2** Agents on the server | `Component::Agent`, `agent_state`, the tick, steering with `Body::travel`, sleep, the nav cache, the budgets | `cargo test -p vox-server agents` (a guard walks its patrol in a test world; a wall is never crossed) |
-| **N3** Agents on clients | the wire variants and `sane_*`, `vox-world::agents` | `cargo test -p vox-core wire`; a screenshot of an NPC walking in the yard (`tools/dev/screenshots.sh`) |
-| **N4** Luau | `script` nodes, Luau brains, the host calls, `Watch::Agent` | `cargo test -p vox-server script_host` and the definition file test |
-| **N5** Dialogue | `vox_core::dialogue`, `Talk`/`Choose`, the panel | `cargo test -p vox-core dialogue`; a test world NPC answering |
-| **N6** Packs and reload | the files in both pack kinds, `vox-pack check`, live reload, `--agents-dev`, `--agent-sim` | `cargo test -p vox-server pack_agents` (a version bump swaps a tree without a restart) |
-| **N7** Nav links and the editor | `Component::NavLink`, placing agents and links in Advanced mode, the overlay | `tools/test/editor_e2e.py` with a placed agent |
-| **N8** Long routes | HPA\* over chunk portals; searches off the world thread | `tools/dev/far_bench.sh`-style timing of 100 agents across a 1 km tile |
+| **N2** Agents on the server | `Component::Agent`, `agent_state`, the tick, steering with `Body::travel`, sleep, the layer cache with staleness, budgets; A\* within 16 m only | `cargo test -p vox-server agents` (a villager wanders the yard in a test world; a wall is never crossed) |
+| **N3** Agents on clients | the wire variants and `sane_*`, `vox-world::agents`, the client push | `cargo test -p vox-core wire`; a screenshot of a villager in the yard (`tools/dev/screenshots.sh`) |
+| **N4** Long routes | portals in the layer, the two-level search, corridors, partial paths | `cargo test -p vox-core nav` (a route round a building found within the node cap) |
+| **N5** Luau | `script` nodes and their throttle, Luau brains, the host calls, `Watch::Agent` | `cargo test -p vox-server script_host` and the definition file test |
+| **N6** Dialogue and memory | `vox_core::dialogue`, `Talk`/`Choose`, the panel, `agent_memory` with its expiry and cap | `cargo test -p vox-core dialogue`; `cargo test -p vox-server agent_memory` |
+| **N7** Packs and reload | the files in both pack kinds, the signed `script` kind and `"scripts"`, `"live"` and the reload rules, `vox-pack check`, `--agents-dev`, `--agent-sim`; signed-packs.md and content-packs.md amended | `cargo test -p vox-server pack_agents` (a live version swaps a tree without a restart; a failing one is not swapped; scripts without `"scripts": true` do not run) |
+| **N8** Nav links and the editor | `Component::NavLink`, placing agents and links in Advanced mode, the overlay | `tools/test/editor_e2e.py` with a placed agent |
+| **N9** Searches off the world thread | layers shared read-only with a task pool | timing of 100 agents across a 1 km tile, before and after |
+| **N10** Damage | `attack`, `Action::Damage` from agents, `"may_damage"`, reach and rates. **After health (health.md) is built** | `cargo test -p vox-server agent_damage` (out of reach refused; a pack without `"may_damage"` refused; a no-damage world ignores it) |
 
-A first playable slice is N0 to N3 with one hand-written tree: a villager wandering the yard.
+The first playable slice is N0 to N3: one villager wandering the yard on a hand-written tree.
 
 ## Open questions for the owner
 
-1. **Luau in signed packs.** Signed packs are data only by your decision. This design keeps that:
-   Luau leaves ship in content packs. Is that the line you want, or should signed packs gain a
-   reviewed script kind?
-2. **Per-player NPC memory.** Save "has met", quest flags and the like per account in the world
-   (the first per-player saved state), in the directory, or not at all?
-3. **Language models for conversation.** Out of this design. Do you want it considered at all,
-   later?
-4. **Agents and damage.** Once health (0.5) exists, may agents hurt players, and under which
-   authorities? (health.md leaves the same question open for scripts.)
-5. **Crossing worlds.** Do agents ever follow a player through a portal or across a planet tile
-   edge, or are they always of one world?
-6. **Pack agents' rights.** Is "walk within a leash, talk, set own props' state" the right Pack
-   authority, and may a pack agent ever edit blocks?
-7. **Plot builders.** May a plot builder place agents in a plot (with tighter caps), or are they
-   for owners and editors only, as triggers are?
-8. **Live reload in production.** Is a running world picking up a newer pack version (within
-   its `min_version` or pin rules) acceptable, or should reload be an editor's button only?
+1. **Plot builders.** May a plot builder place agents in a plot (with tighter caps), or are they
+   for owners and editors only, as triggers are? (Proposed: owners and editors only.)
+2. **Pack agents and blocks.** May a pack's agent ever edit blocks (a pack's miner), and with
+   what opt-in? (Proposed: no, in version 1.)
+3. **Players hurting agents.** Agents have no health in this design. When should they?
+
+## Stress Test Results: agents, brains and navigation
+
+Run 2026-12-05 with the owner (bead `vox-11j`); ten branches, all agreed. The owner's five
+decisions above came in during it.
+
+### Resolved Decisions
+
+- **Brains as data, Luau at the leaves**: kept. Luau alone fails on the existing call cap (1,280
+  calls a second needed, 320 allowed). Added: the `script` node throttle (every 5 ticks while
+  running) and the evidence rule for new node kinds.
+- **Search resolution**: block-level A\* floods at about 22 m behind a wall, so the two-level
+  search (chunk portals, then a block corridor) moves from the last phase to N4; block A\* only
+  within 16 m.
+- **Bumping into agents**: agents are soft. Clients push their own body off agents (pushing is
+  client-side today, `controls.rs:127`); the server pushes agents off players. Nothing rideable.
+- **Smoothness and bandwidth**: a 0.2 s playout delay for agents (two updates of slack), 10 Hz
+  within 16 m and 2 Hz beyond, at most 64 changes a player a tick; worst case about 25 KB/s.
+- **Live reload**: per-pack `"live": true`, default off, never with a pin, by the same checked
+  fetch path; a version that fails any check is never swapped in; no automatic rollback.
+- **Damage**: the world's `"damage"` first; pack agents also need `"may_damage": true`; melee
+  reach 2.5 m with sight; 4 and 8 half-hearts a second.
+- **Memory**: `agent_memory` per world, (def, account), 32 flags and 4 KiB, nothing saved for
+  guests, 180-day expiry and 65,536 rows, out of snapshots, none in dungeon instances.
+- **Luau in signed packs**: a `script` kind clients never fetch; a world runs it only with
+  `"scripts": true`; Pack authority and the shared 4-script-pack cap.
+- **Phasing**: measure on real worlds first (N0), a thin villager slice (N0 to N3), then long
+  routes, Luau, dialogue, packs, the editor, the thread, and damage after health.
+- **Cache churn** (added by the self-review): layers hold geometry only and state costs are read
+  live; stale layers are kept and rebuilt at most 8 a tick; props mark their chunks stale; goals
+  stay inside the world's bounds.
+
+### Changes Made
+
+- Decisions table rewritten (12 rows); owner decisions recorded; open questions cut to three.
+- Sections 1 (soft bodies, never leaving the world), 2 (`memory`, `remember`, `attack`, `emit`,
+  the evidence rule), 3 (cache and two-level search rewritten), 4 (throttle, new host calls),
+  5 (memory), 6 (rates, delay, bandwidth), 7 (signed `script` kind, damage, live reload),
+  8 (caps), 9 (opt-ins) and 11 (phases N0 to N10) changed to match.
+
+### Deferred / Parking Lot
+
+- Rideable agents (carts, lifts): the vehicle design, ADR 0006.
+- Ranged attacks; players hurting agents (no agent health).
+- Searches off the world thread (N9) and navmeshes (rerecast) until measurement says so.
+- Translation of dialogue; language-model dialogue (out of this design).
+- signed-packs.md's decision 2 carries a pointer to the amendment now; the full rewrite of its
+  kinds, content-packs.md and the player capacity estimate are done with N7 and N3.
+
+### Confidence Assessment
+
+- Overall: **Medium**. The shape is sound and reuses built, reviewed parts (body, scripting,
+  packs), but every search budget is a guess until N0 measures it.
+- Areas of concern: the world thread's total (scripts 2 ms + agents 1 ms + fire, snow and
+  reactions) on a busy planet tile; portal extraction in caves and overhangs (several standable
+  heights per chunk edge); trusting a signed publisher's scripts without a moderator's reading,
+  with only the per-pack opt-in in its place.

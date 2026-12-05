@@ -352,10 +352,11 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   opinion, from an art director: the dark worlds are filled brighter than a sunny afternoon, and
   that one number is first).
 - [vehicles.md](docs/design/vehicles.md) (proposed, ADR 0006): vehicles simulated by their driver.
-- [ai-navigation.md](docs/design/ai-navigation.md) (proposed, nothing built): agents (NPCs and
-  automata) moved by the server with the players' body rules; brains as JSON behaviour trees
-  interpreted in `vox-core`, Luau only at the leaves; A\* on standable cells tuned by data
-  profiles (no Luau per node); nav links; dialogue as data; shipped in packs and reloaded live.
+- [ai-navigation.md](docs/design/ai-navigation.md) (proposed and stress-tested, nothing built):
+  agents (NPCs and automata) moved by the server with the players' body rules; brains as JSON
+  behaviour trees interpreted in `vox-core`, Luau only at the leaves; a two-level A\* tuned by data
+  profiles (no Luau per node); nav links; dialogue and per-world memory as data; Luau allowed in
+  signed packs (owner, 2026-12-05) with per-pack opt-ins for scripts, damage and live reload.
 - [planet.md](docs/design/planet.md) (built, ADR 0008): the yard becomes `home`, a generated
   planet of tiles wrapping east to west (generator layers, places, edits-only storage), the view
   across tile edges, planet weather with seasons and storms over local simulations, worlds as
