@@ -1,10 +1,13 @@
 //! The grid agents search: the standable cells (a body's box fits with its feet on something
-//! solid) and the moves between them. This is the geometry half of `docs/design/ai-navigation.md`
-//! section 3; costs per block state, layers and the search come later. Engine-free and wasm-safe.
+//! solid), the moves between them, and a block-level A* over them with a node cap and partial
+//! paths (`docs/design/ai-navigation.md` section 3). Profiles, costs per block state and the
+//! two-level search come later. Engine-free and wasm-safe.
 
 use crate::body::{PLAYER_HALF, PLAYER_HEIGHT, STEP_UP};
 use crate::in_blocks;
 use crate::world::Cell;
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, HashMap};
 
 /// What the grid asks about the blocks: is this cell solid? The caller combines blocks and props
 /// first, as [`crate::body::with_props`] does for a body, so a prop's cells count here.
@@ -164,6 +167,174 @@ pub fn neighbours(w: &impl NavWorld, size: Size, moves: Moves, at: Cell, out: &m
         let cost = if dy > 0 { base + dy as f32 * STEP_COST } else { base + (-dy) as f32 * DROP_COST };
         out.push((cell, cost));
     }
+}
+
+/// The most cells one search may expand, whatever a caller asks: a search is bounded work.
+pub const MAX_SEARCH_NODES: u32 = 32_768;
+
+/// How a search runs: its node cap and how hard it leans on the heuristic.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Search {
+    /// the most cells the search may expand (capped at [`MAX_SEARCH_NODES`])
+    pub max_nodes: u32,
+    /// the heuristic's weight: 1 is plain A*, more is faster and less optimal; clamped to 1 to 4,
+    /// and a value that is not finite counts as 1
+    pub heuristic_weight: f32,
+}
+
+impl Search {
+    fn weight(self) -> f32 {
+        if self.heuristic_weight.is_finite() { self.heuristic_weight.clamp(1.0, 4.0) } else { 1.0 }
+    }
+
+    fn limit(self) -> u32 {
+        self.max_nodes.min(MAX_SEARCH_NODES)
+    }
+}
+
+/// A search's answer: the cells from `from` to the end, both included.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathResult {
+    pub cells: Vec<Cell>,
+    /// the search ran out before reaching the goal, so `cells` ends at the expanded cell nearest it
+    pub partial: bool,
+    /// the cells the search expanded
+    pub expanded: u32,
+}
+
+/// A cell waiting in the search's heap. The heap pops its greatest entry, so `Ord` is reversed:
+/// the smallest f comes first, then the smallest g, then the smallest coordinates.
+#[derive(PartialEq, Eq)]
+struct Open {
+    f: u32,
+    g: u32,
+    cell: Cell,
+}
+
+impl Open {
+    /// The costs are finite and not negative, so their bit patterns order like their values.
+    fn new(f: f32, g: f32, cell: Cell) -> Open {
+        Open { f: f.to_bits(), g: g.to_bits(), cell }
+    }
+}
+
+impl Ord for Open {
+    fn cmp(&self, other: &Self) -> Ordering {
+        (other.f, other.g, other.cell).cmp(&(self.f, self.g, self.cell))
+    }
+}
+
+impl PartialOrd for Open {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// The octile distance from `a` to `b` in x and z (STRAIGHT for the longer axis' excess, DIAGONAL
+/// for the shorter), plus the height change (STEP_COST a cell up, DROP_COST a cell down). Differences
+/// go through i64 and `unsigned_abs`, so no step overflows.
+fn heuristic(a: Cell, b: Cell) -> f32 {
+    let dx = (i64::from(b[0]) - i64::from(a[0])).unsigned_abs() as f32;
+    let dz = (i64::from(b[2]) - i64::from(a[2])).unsigned_abs() as f32;
+    let dy = i64::from(b[1]) - i64::from(a[1]);
+    let (short, long) = if dx < dz { (dx, dz) } else { (dz, dx) };
+    let planar = (long - short) * STRAIGHT + short * DIAGONAL;
+    let height = if dy > 0 { dy as f32 * STEP_COST } else { dy.unsigned_abs() as f32 * DROP_COST };
+    planar + height
+}
+
+/// The cells from `from` to `end` along the parents map, in order.
+fn trace(parent: &HashMap<Cell, Cell>, from: Cell, end: Cell) -> Vec<Cell> {
+    let mut cells = vec![end];
+    let mut at = end;
+    // a parent chain can only reach `from`; the bound only stops a broken map from looping
+    while at != from && cells.len() <= parent.len() {
+        let Some(&p) = parent.get(&at) else { break };
+        cells.push(p);
+        at = p;
+    }
+    cells.reverse();
+    cells
+}
+
+/// A* over standable cells from `from` towards `to`. Each move costs what [`neighbours`] gives,
+/// times `cost` of the cell it enters; `None`, or a value that is not finite or not above zero,
+/// makes that cell impassable. `None` if `from` is not standable. `cost(from)` is never asked:
+/// an agent already standing somewhere may always leave. A goal that is impassable or not
+/// standable is never reached, so the search ends with a partial path.
+///
+/// With cost multipliers below 1, or a weight above 1, the heuristic can overestimate, and the
+/// answer is a good path rather than the shortest; that trade is the weight's purpose.
+///
+/// If the goal is not reached within `s.max_nodes` expansions, or the open cells run out, the
+/// answer is the path to the expanded cell nearest the goal (by the plain heuristic, then the
+/// cheaper g, then the coordinates) with `partial` set. The search is deterministic: the open cells
+/// are a heap with a total order, and the partial choice reads the expanded list, never a map.
+pub fn find_path(
+    w: &impl NavWorld,
+    size: Size,
+    moves: Moves,
+    cost: impl Fn(Cell) -> Option<f32>,
+    from: Cell,
+    to: Cell,
+    s: Search,
+) -> Option<PathResult> {
+    if !standable(w, size, from) {
+        return None;
+    }
+    if from == to {
+        return Some(PathResult { cells: vec![from], partial: false, expanded: 0 });
+    }
+    let weight = s.weight();
+    let limit = s.limit();
+    let mut best_g: HashMap<Cell, f32> = HashMap::new();
+    let mut parent: HashMap<Cell, Cell> = HashMap::new();
+    let mut open = BinaryHeap::new();
+    // the cells expanded, in order, with their g
+    let mut done: Vec<(Cell, f32)> = Vec::new();
+    let mut expanded = 0u32;
+    let mut out = Vec::new();
+    best_g.insert(from, 0.0);
+    open.push(Open::new(weight * heuristic(from, to), 0.0, from));
+    let mut reached = false;
+    while let Some(e) = open.pop() {
+        let g = f32::from_bits(e.g);
+        // a stale entry: this cell was reached again more cheaply after it was pushed
+        if best_g.get(&e.cell).is_some_and(|&b| g > b) {
+            continue;
+        }
+        if e.cell == to {
+            reached = true;
+            break;
+        }
+        if expanded >= limit {
+            break;
+        }
+        expanded += 1;
+        done.push((e.cell, g));
+        neighbours(w, size, moves, e.cell, &mut out);
+        for &(next, base) in &out {
+            let Some(k) = cost(next) else { continue };
+            if !(k.is_finite() && k > 0.0) {
+                continue;
+            }
+            let ng = g + base * k;
+            if !ng.is_finite() || best_g.get(&next).is_some_and(|&b| ng >= b) {
+                continue;
+            }
+            best_g.insert(next, ng);
+            parent.insert(next, e.cell);
+            open.push(Open::new(ng + weight * heuristic(next, to), ng, next));
+        }
+    }
+    if reached {
+        return Some(PathResult { cells: trace(&parent, from, to), partial: false, expanded });
+    }
+    let nearest = done.iter().min_by(|a, b| {
+        heuristic(a.0, to).total_cmp(&heuristic(b.0, to)).then(a.1.total_cmp(&b.1)).then(a.0.cmp(&b.0))
+    });
+    let end = nearest.map_or(from, |&(c, _)| c);
+    Some(PathResult { cells: trace(&parent, from, end), partial: true, expanded })
 }
 
 #[cfg(test)]
@@ -341,5 +512,128 @@ mod tests {
         assert!(!standable(&w, Size { half_width: 9.0, height: 7.2 }, [0, 0, 0]));
         assert!(!standable(&w, Size { half_width: 1.2, height: f32::INFINITY }, [0, 0, 0]));
         assert!(!standable(&w, Size { half_width: f32::NAN, height: 7.2 }, [0, 0, 0]));
+    }
+
+    fn search(max_nodes: u32) -> Search {
+        Search { max_nodes, heuristic_weight: 1.0 }
+    }
+
+    fn route(w: &Solid, cost: impl Fn(Cell) -> Option<f32>, from: Cell, to: Cell, s: Search) -> Option<PathResult> {
+        find_path(w, Size::PLAYER, Moves::PLAYER, cost, from, to, s)
+    }
+
+    fn unit(_: Cell) -> Option<f32> {
+        Some(1.0)
+    }
+
+    #[test]
+    fn edge_cases_of_the_search() {
+        let w = world(|s| fill(s, -10..=10, -1..=-1, -10..=10));
+        let same = route(&w, unit, [0, 0, 0], [0, 0, 0], search(0)).unwrap();
+        assert_eq!((same.cells, same.partial), (vec![[0, 0, 0]], false));
+        let none = route(&w, unit, [0, 0, 0], [5, 0, 0], search(0)).unwrap();
+        assert_eq!((none.cells, none.partial, none.expanded), (vec![[0, 0, 0]], true, 0));
+        let huge = Search { max_nodes: u32::MAX, heuristic_weight: f32::NAN };
+        assert_eq!((huge.limit(), huge.weight()), (MAX_SEARCH_NODES, 1.0));
+        assert_eq!(Search { max_nodes: 1, heuristic_weight: 9.0 }.weight(), 4.0);
+        // zero, negative and NaN costs are walls, like None
+        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+            let p = route(&w, |c| if c[0] == 3 { Some(bad) } else { Some(1.0) }, [0, 0, 0], [5, 0, 0], search(5000)).unwrap();
+            assert!(p.partial, "{bad}");
+        }
+        // a goal in the air is never reached
+        assert!(route(&w, unit, [0, 0, 0], [5, 4, 0], search(5000)).unwrap().partial);
+    }
+
+    #[test]
+    fn straight_line_on_a_flat_floor() {
+        let w = world(|s| fill(s, -10..=10, -1..=-1, -10..=10));
+        let p = route(&w, unit, [0, 0, 0], [5, 0, 0], search(1000)).expect("a path");
+        assert!(!p.partial);
+        assert_eq!(p.cells.first(), Some(&[0, 0, 0]));
+        assert_eq!(p.cells.last(), Some(&[5, 0, 0]));
+        assert_eq!(p.cells.len(), 6, "{:?}", p.cells);
+        assert!(
+            p.cells.windows(2).all(|pair| {
+                let (a, b) = (pair[0], pair[1]);
+                a[1] == b[1] && (a[0] - b[0]).abs() <= 1 && (a[2] - b[2]).abs() <= 1 && a != b
+            }),
+            "{:?}",
+            p.cells
+        );
+    }
+
+    #[test]
+    fn detour_round_a_wall() {
+        let w = world(|s| {
+            fill(s, -10..=10, -1..=-1, -10..=10);
+            fill(s, 2..=2, 0..=2, -3..=3);
+        });
+        let p = route(&w, unit, [0, 0, 0], [4, 0, 0], search(1000)).expect("a path");
+        assert!(!p.partial);
+        assert_eq!(p.cells.last(), Some(&[4, 0, 0]));
+        assert!(!p.cells.iter().any(|c| c[0] == 2 && (-3..=3).contains(&c[2])), "{:?}", p.cells);
+        assert!(p.cells.len() > 5, "{:?}", p.cells);
+    }
+
+    #[test]
+    fn walled_off_goal_gives_a_partial_path_to_the_nearest_cell() {
+        // the player's box is about 2.4 blocks wide, so a wall at x = 2 would also stop x = 1;
+        // at x = 3 the last standable cells on this side are x = 1
+        let w = world(|s| {
+            fill(s, -10..=10, -1..=-1, -10..=10);
+            fill(s, 3..=3, 0..=2, -10..=10);
+        });
+        let p = route(&w, unit, [0, 0, 0], [5, 0, 0], search(MAX_SEARCH_NODES)).expect("a path");
+        assert!(p.partial);
+        assert_eq!(p.cells.first(), Some(&[0, 0, 0]));
+        assert_eq!(p.cells.last(), Some(&[1, 0, 0]), "{:?}", p.cells);
+    }
+
+    #[test]
+    fn node_cap_gives_a_partial_path_within_the_cap() {
+        // the floor runs well past the goal, so a row of straight moves is what the search expands
+        let w = world(|s| fill(s, -40..=40, -1..=-1, -40..=40));
+        let p = route(&w, unit, [0, 0, 0], [30, 0, 0], search(10)).expect("a path");
+        assert!(p.partial);
+        assert_eq!(p.expanded, 10);
+        assert_eq!(p.cells.first(), Some(&[0, 0, 0]));
+        assert_eq!(p.cells.last(), Some(&[9, 0, 0]), "{:?}", p.cells);
+    }
+
+    #[test]
+    fn same_search_gives_the_same_answer() {
+        let w = world(|s| {
+            fill(s, -10..=10, -1..=-1, -10..=10);
+            fill(s, 2..=2, 0..=2, -3..=3);
+        });
+        let a = route(&w, unit, [0, 0, 0], [4, 0, 0], search(1000));
+        assert_eq!(a, route(&w, unit, [0, 0, 0], [4, 0, 0], search(1000)));
+        let b = route(&w, unit, [0, 0, 0], [5, 0, 0], search(20));
+        assert_eq!(b, route(&w, unit, [0, 0, 0], [5, 0, 0], search(20)));
+    }
+
+    #[test]
+    fn a_cost_of_none_forces_the_long_way_round() {
+        // a wall at x = 2 with two gaps: z -1..=1 (the short way) and z 7..=9. The short gap's
+        // cells cost None, so the path must take the long one.
+        let w = world(|s| {
+            fill(s, -10..=10, -1..=-1, -10..=10);
+            fill(s, 2..=2, 0..=2, -10..=-2);
+            fill(s, 2..=2, 0..=2, 2..=6);
+            fill(s, 2..=2, 0..=2, 10..=10);
+        });
+        let blocked = |c: Cell| if c[0] == 2 && (-1..=1).contains(&c[2]) { None } else { Some(1.0) };
+        let p = route(&w, blocked, [0, 0, 0], [4, 0, 0], search(MAX_SEARCH_NODES)).expect("a path");
+        assert!(!p.partial);
+        assert_eq!(p.cells.last(), Some(&[4, 0, 0]));
+        assert!(!p.cells.iter().any(|c| c[0] == 2 && (-1..=1).contains(&c[2])), "{:?}", p.cells);
+        assert!(p.cells.iter().any(|c| c[0] == 2 && (7..=9).contains(&c[2])), "{:?}", p.cells);
+    }
+
+    #[test]
+    fn a_start_that_is_not_standable_gives_none() {
+        let w = world(|s| fill(s, -10..=10, -1..=-1, -10..=10));
+        assert!(route(&w, unit, [0, 5, 0], [4, 0, 0], search(100)).is_none());
     }
 }
