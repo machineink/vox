@@ -11,17 +11,24 @@
 //! The probes and the reach are measured from the column itself, in map coordinates, not from the
 //! chunk. So a column's ceiling depends only on where it is, and the chunks either side of a face
 //! agree. Integers only.
+//!
+//! Mouths (`mouth` below, section 2's "Mouths") are the only caves that reach the surface. A mouth
+//! is a walk from a cave node up to the ground: its body runs under the roof like any cave, and its
+//! tail (the last 36 blocks) may take the rock over the roof, up to the surface, but not past the
+//! water rule of [`tail_roofs`].
 
 use super::Planet;
-use super::caves::{Segment, segments_near};
-use crate::terrain::{TILE, mix};
+use super::caves::{Segment, node, segments_near};
+use super::features::FULL;
+use crate::terrain::{SEA, TILE, mix};
 use crate::world::{CHUNK, ChunkKey};
 
 /// Columns in a chunk's footprint. Index `cz * CHUNK + cx`, `z` major, as the chunk's columns are.
 const FOOT: usize = (CHUNK * CHUNK) as usize;
 
-/// The rock kept under dry ground, in blocks. `chunk.rs` reads it to find the cave band.
-pub(super) const ROOF: i64 = 12;
+/// The rock kept under dry ground, in blocks: a cave's roof sits this far under the surface (see
+/// [`ceilings`]). A mouth's tail does not keep it (see [`tail_roofs`]).
+const ROOF: i64 = 12;
 
 /// How far under the lowest column a cave may start, in blocks: the band's floor.
 pub(super) const CAVE_DEPTH: i64 = 200;
@@ -78,11 +85,12 @@ fn wet_probes(planet: &Planet, lo: [i64; 2], hi: [i64; 2]) -> Vec<Wet> {
     out
 }
 
-/// The ceiling of map column `(x, z)`: its height minus 12, lowered to `bed - 8` by the lowest
+/// The roof of map column `(x, z)`: its height minus `lift`, lowered to `bed - 8` by the lowest
 /// probe within 24 blocks that holds water. `wet` must hold every probe within reach of the column.
-fn ceiling_at(planet: &Planet, x: i64, z: i64, wet: &[Wet]) -> i64 {
+/// A cave's ceiling lifts by [`ROOF`]; a mouth's tail lifts by nothing (see [`tail_roofs`]).
+fn ceiling_at(planet: &Planet, x: i64, z: i64, wet: &[Wet], lift: i64) -> i64 {
     let c = planet.column(to_i32(x), to_i32(z));
-    let mut roof = i64::from(c.height) - ROOF;
+    let mut roof = i64::from(c.height) - lift;
     let bed = wet
         .iter()
         .filter(|w| (w.x - x).abs() <= REACH && (w.z - z).abs() <= REACH)
@@ -98,6 +106,18 @@ fn ceiling_at(planet: &Planet, x: i64, z: i64, wet: &[Wet]) -> i64 {
 /// height of the chunk's column in blocks, the cave's highest reach there (see the module doc).
 /// The y of `key` is not used: the ceiling is a column's, whatever the height of the chunk.
 pub(super) fn ceilings(planet: &Planet, tile: [i32; 2], key: ChunkKey) -> [i64; FOOT] {
+    roofs(planet, tile, key, ROOF)
+}
+
+/// The roofs of a mouth's tail in chunk `key`, laid out as [`ceilings`]. A tail may take the rock
+/// over the cave roof, up to the surface, but the water rule still holds: a column near water keeps
+/// the same `bed - 8` as a cave there, so the tail never opens into a river, lake or the sea.
+pub(super) fn tail_roofs(planet: &Planet, tile: [i32; 2], key: ChunkKey) -> [i64; FOOT] {
+    roofs(planet, tile, key, 0)
+}
+
+/// The roofs of chunk `key`: each column's height less `lift`, under the water rule (`ceiling_at`).
+fn roofs(planet: &Planet, tile: [i32; 2], key: ChunkKey, lift: i64) -> [i64; FOOT] {
     let [kx, _, kz] = key.0;
     let ox = at(tile[0], i64::from(kx) * i64::from(CHUNK));
     let oz = at(tile[1], i64::from(kz) * i64::from(CHUNK));
@@ -112,7 +132,7 @@ pub(super) fn ceilings(planet: &Planet, tile: [i32; 2], key: ChunkKey) -> [i64; 
     for cz in 0..CHUNK {
         for cx in 0..CHUNK {
             let i = (cz * CHUNK + cx) as usize;
-            out[i] = ceiling_at(planet, ox + i64::from(cx), oz + i64::from(cz), &wet);
+            out[i] = ceiling_at(planet, ox + i64::from(cx), oz + i64::from(cz), &wet, lift);
         }
     }
     out
@@ -179,12 +199,491 @@ pub(super) fn stamp(segments: &[Segment], ceilings: &[i64; FOOT], origin: [i64; 
     mask
 }
 
-/// The cave segments that can reach chunk `origin`'s box (its low corner, in map blocks): what
-/// `chunk.rs` stamps into the chunk. pgn.16 adds the mouths here, so `chunk.rs` keeps its one call.
-pub(super) fn chunk_segments(planet: &Planet, origin: [i64; 3]) -> Vec<Segment> {
-    let lo = origin.map(to_i32);
-    let hi = origin.map(|v| to_i32(v + i64::from(CHUNK) - 1));
-    segments_near(planet, lo, hi)
+/// The cuts that can reach chunk `origin`'s box (its low corner, in map blocks), found once: the
+/// cave segments with the mouth bodies (what `chunk.rs` stamps against [`ceilings`]), and the
+/// mouth tails (what it stamps against [`tail_roofs`]).
+pub(super) fn chunk_cuts(planet: &Planet, origin: [i64; 3]) -> (Vec<Segment>, Vec<Segment>) {
+    let (lo, hi) = chunk_box(origin);
+    let mouths = mouths_near(planet, lo, hi);
+    let mut segments = segments_near(planet, lo, hi);
+    segments.extend(mouths.iter().map(|m| m.body));
+    let tails = mouths.iter().map(|m| m.tail).collect();
+    (segments, tails)
+}
+
+/// Chunk `origin`'s box in map blocks, `lo..=hi`.
+fn chunk_box(origin: [i64; 3]) -> ([i32; 3], [i32; 3]) {
+    (
+        origin.map(to_i32),
+        origin.map(|v| to_i32(v + i64::from(CHUNK) - 1)),
+    )
+}
+
+/// Salt for the mouth hashes, so they differ from the cave hashes of `caves.rs`.
+const MOUTH_SALT: u64 = 0x2d8a_41f0_96c3_e75b;
+/// One node in this many may have a mouth.
+const MOUTH_ODDS: u64 = 6;
+/// A mouth's walk takes steps of this many blocks along one axis.
+const STEP: i64 = 8;
+/// Most steps a mouth's walk takes: 96 blocks.
+const MOUTH_STEPS: i64 = 12;
+/// The height a walk of `MOUTH_STEPS` rises: one block per 3 blocks along it.
+const RISE: i64 = STEP * MOUTH_STEPS / 3;
+/// The first step the search looks at. On level ground no earlier step reaches the ground: a node
+/// is at least 8 blocks under it, and steps 1 and 2 rise only 2 and 5 blocks. On a downhill walk
+/// an earlier step may already stand above the ground; the search does not look at it, so such
+/// a walk exits at a later step or not at all.
+const FIRST_EXIT: i64 = 3;
+/// The radius of a mouth at its exit, in blocks: small, so the water rule near the exit is easy
+/// to hold.
+const MOUTH_RADIUS: i64 = 3;
+/// The last blocks of a mouth along its walk: its tail, which may reach the surface. 36, not 20:
+/// the body's roof sits 12 blocks under the ground, and a shorter tail's foot stays above it, so
+/// the walk is shut (`a_mouth_walk_is_open_air`).
+const TAIL: i64 = 36;
+/// The four horizontal directions a walk can take.
+const DIRS: [[i64; 2]; 4] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+/// The cave lattice's cell in blocks, as `caves.rs` has it (`CELL`). Nodes are found in these
+/// cells.
+const CELL: [i64; 3] = [128, 64, 128];
+/// How far a segment reaches past its ends, as `caves.rs` has it (`REACH`).
+const SEGMENT_REACH: i64 = 20;
+
+/// A mouth: a tunnel from a cave node up to the ground (`docs/design/procgen.md`, section 2,
+/// "Mouths"). Its walk is one straight line from `node` to `exit`, cut `TAIL` blocks short of the
+/// exit: `body` runs from the node to the cut, `tail` from the cut to the exit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Mouth {
+    /// The node it starts from, global blocks.
+    pub node: [i32; 3],
+    /// Where it leaves the ground, global blocks.
+    pub exit: [i32; 3],
+    pub body: Segment,
+    pub tail: Segment,
+}
+
+/// A hash of cell `c` for one field of a mouth. As `caves.rs`, the x is wrapped by the map's width,
+/// so a cell one width away gives the same answer.
+fn cell_hash(planet: &Planet, c: [i64; 3], field: u64) -> u64 {
+    let w = [c[0].rem_euclid(planet.width() / CELL[0]), c[1], c[2]];
+    mix(planet.seed
+        ^ MOUTH_SALT
+        ^ mix((w[0] as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            ^ (w[1] as u64).wrapping_mul(0x8cb9_2ba7_2f3d_8dd7)
+            ^ (w[2] as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f)
+            ^ (field << 48)))
+}
+
+/// `x` moved by whole maps of `width` to the copy nearest `near_to` (`ground.rs`'s `nearest`).
+fn wrap_near(x: i64, near_to: i64, width: i64) -> i64 {
+    let d = (x - near_to).rem_euclid(width);
+    near_to + if d > width / 2 { d - width } else { d }
+}
+
+/// Whether map column `(x, z)` is reached by a place: inside its footprint or less than its blend
+/// away. This repeats `ground.rs`'s `nearest_place` test, which is private to that module.
+fn placed(planet: &Planet, x: i32, z: i32) -> bool {
+    let (x, z, w) = (i64::from(x), i64::from(z), planet.width());
+    let tile = i64::from(TILE);
+    planet.places.iter().any(|place| {
+        let ox = i64::from(place.tile[0]) * tile + i64::from(place.at[0]);
+        let oz = i64::from(place.tile[1]) * tile + i64::from(place.at[2]);
+        let (x0, x1) = (ox + i64::from(place.lo[0]), ox + i64::from(place.hi[0]) - 1);
+        let (z0, z1) = (oz + i64::from(place.lo[1]), oz + i64::from(place.hi[1]) - 1);
+        let xn = wrap_near(x, (x0 + x1) / 2, w);
+        let d = (x0 - xn).max(xn - x1).max(z0 - z).max(z - z1).max(0);
+        d == 0 || d < i64::from(place.blend)
+    })
+}
+
+/// Whether the segment from `a` to `b`, grown by [`SEGMENT_REACH`], meets the box `lo..=hi`: the
+/// test `caves.rs` makes for its own segments.
+fn meets(a: [i32; 3], b: [i32; 3], lo: [i32; 3], hi: [i32; 3]) -> bool {
+    (0..3).all(|i| {
+        let s = i64::from(a[i].min(b[i])) - SEGMENT_REACH;
+        let e = i64::from(a[i].max(b[i])) + SEGMENT_REACH;
+        s <= i64::from(hi[i]) && e >= i64::from(lo[i])
+    })
+}
+
+/// Whether node `at` has a link: a segment that starts or ends at it. A mouth needs one, so it
+/// joins a network and not a lone cell.
+fn linked(planet: &Planet, at: [i32; 3]) -> bool {
+    segments_near(planet, at, at)
+        .iter()
+        .any(|s| s.a == at || s.b == at)
+}
+
+/// The mouth of cell `c`, if its node has one. The node is at full strength, linked, and 8 to 32
+/// blocks under the ground. The walk goes one of four directions, rising 1 block per 3, until a
+/// point stands at or above the ground (within 2 blocks). That exit must be dry, above the sea by
+/// more than 4 blocks, clear of water probes within 24 blocks, and outside every place's reach.
+fn mouth_of(planet: &Planet, c: [i64; 3]) -> Option<Mouth> {
+    if !cell_hash(planet, c, 40).is_multiple_of(MOUTH_ODDS) {
+        return None;
+    }
+    let n = node(planet, c);
+    if planet.strength(n.at[0], n.at[2]) != FULL || !linked(planet, n.at) {
+        return None;
+    }
+    let at = n.at.map(i64::from);
+    let ground = i64::from(planet.column(n.at[0], n.at[2]).height);
+    if !(8..=32).contains(&(ground - at[1])) {
+        return None;
+    }
+    let [dx, dz] = DIRS[(cell_hash(planet, c, 41) % 4) as usize];
+    // step `k` is `STEP * k` blocks along the direction and `STEP * k / 3` blocks up
+    let step = |k: i64| {
+        [
+            at[0] + dx * STEP * k,
+            at[1] + STEP * k / 3,
+            at[2] + dz * STEP * k,
+        ]
+    };
+    let (k, exit, h) = (FIRST_EXIT..=MOUTH_STEPS).find_map(|k| {
+        let p = step(k);
+        let h = i64::from(planet.column(to_i32(p[0]), to_i32(p[2])).height);
+        (p[1] >= h).then_some((k, p, h))
+    })?;
+    if exit[1] - h > 2 || h <= i64::from(SEA) + 4 {
+        return None;
+    }
+    let (x, z) = (exit[0], exit[2]);
+    // the water rule (`ceiling_at`) must not lower the exit's roof: no probe within its reach
+    if !wet_probes(planet, [x - REACH, z - REACH], [x + REACH, z + REACH]).is_empty() {
+        return None;
+    }
+    // the exit column and its eight neighbours at 24 blocks: dry and not in a place
+    for sz in [-1, 0, 1] {
+        for sx in [-1, 0, 1] {
+            let (qx, qz) = (to_i32(x + sx * REACH), to_i32(z + sz * REACH));
+            if planet.water_at(qx, qz).is_some() || placed(planet, qx, qz) {
+                return None;
+            }
+        }
+    }
+    if planet.strength(to_i32(x), to_i32(z)) != FULL {
+        return None;
+    }
+    // the cut `TAIL` blocks short of the exit; the radius eases from the node's to the mouth's
+    let len = STEP * k;
+    // a walk no longer than the tail has no body to join, so it is dropped
+    if len <= TAIL {
+        return None;
+    }
+    let split = len - TAIL;
+    let q = [at[0] + dx * split, at[1] + split / 3, at[2] + dz * split];
+    // near water the body and the tail share a roof at the bed's `bed - 8`, under the cut's foot,
+    // so the walk shuts (`a_mouth_walk_is_open_air`): such a mouth is not kept
+    let lo = [at[0].min(q[0]) - REACH, at[2].min(q[2]) - REACH];
+    let hi = [at[0].max(q[0]) + REACH, at[2].max(q[2]) + REACH];
+    if !wet_probes(planet, lo, hi).is_empty() {
+        return None;
+    }
+    let rq = i64::from(n.radius) + (MOUTH_RADIUS - i64::from(n.radius)) * split / len;
+    // the body's roof is the ground at the cut less 12, and the tail's foot is `rq` under the cut:
+    // they meet only if the ground stands at least 11 - rq over the cut. On a slope that rises
+    // toward the exit the ground at the cut is lower, and the walk shuts (`a_mouth_walk_is_open_air`).
+    let h_cut = i64::from(planet.column(to_i32(q[0]), to_i32(q[2])).height);
+    if h_cut - q[1] < 11 - rq {
+        return None;
+    }
+    let seg = |a: [i64; 3], b: [i64; 3], ra: i64, rb: i64| Segment {
+        a: a.map(to_i32),
+        b: b.map(to_i32),
+        ra: ra as i32,
+        rb: rb as i32,
+    };
+    Some(Mouth {
+        node: n.at,
+        exit: exit.map(to_i32),
+        body: seg(at, q, i64::from(n.radius), rq),
+        tail: seg(q, exit, rq, MOUTH_RADIUS),
+    })
+}
+
+/// The mouths whose walk can reach the box `lo..=hi`. Empty with the cave switch at 0.
+fn mouths_near(planet: &Planet, lo: [i32; 3], hi: [i32; 3]) -> Vec<Mouth> {
+    let mut out = Vec::new();
+    if planet.params.cave_permille == 0 {
+        return out;
+    }
+    // A walk is at most 96 blocks long in x and z and rises at most 32 in y, so its node lies
+    // within 96 + 20 of the box in x and z, and between 52 blocks below and 20 above it in y.
+    let range = |axis: usize, back: i64, fwd: i64| {
+        let s = CELL[axis];
+        (i64::from(lo[axis]) - back).div_euclid(s)..=(i64::from(hi[axis]) + fwd).div_euclid(s)
+    };
+    let reach = STEP * MOUTH_STEPS + SEGMENT_REACH;
+    let xs = range(0, reach, reach);
+    let ys = range(1, RISE + SEGMENT_REACH, SEGMENT_REACH);
+    let zs = range(2, reach, reach);
+    for z in zs {
+        for y in ys.clone() {
+            for x in xs.clone() {
+                if let Some(m) = mouth_of(planet, [x, y, z])
+                    && meets(m.node, m.exit, lo, hi)
+                {
+                    out.push(m);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The mouth tests (`cargo test carve::mouth`).
+#[cfg(test)]
+mod mouth {
+    use super::*;
+    use crate::planet::Params;
+
+    /// The test planet: hills and lakes on, and caves at 300 per mille.
+    fn planet() -> Planet {
+        Planet::new(
+            7,
+            [200, 200],
+            Params {
+                landform_permille: 1000,
+                lake_permille: 1000,
+                cave_permille: 300,
+                ..Params::default()
+            },
+        )
+        .unwrap()
+    }
+
+    /// The mouths of an 8192-block square around the map's middle (on tile [0, 0]), from block
+    /// height -64 to 512.
+    fn found(p: &Planet) -> Vec<Mouth> {
+        let (cx, cz) = ((p.width() / 2 - 512) as i32, (p.height() / 2 - 512) as i32);
+        mouths_near(p, [cx - 4096, -64, cz - 4096], [cx + 4096, 512, cz + 4096])
+    }
+
+    /// The chunk key that holds block `(x, y, z)` on tile `[0, 0]`.
+    fn key_of(x: i32, y: i32, z: i32) -> ChunkKey {
+        ChunkKey([
+            x.div_euclid(CHUNK),
+            y.div_euclid(CHUNK),
+            z.div_euclid(CHUNK),
+        ])
+    }
+
+    /// The low corner of chunk `key` on tile `[0, 0]`, in map blocks.
+    fn low(key: ChunkKey) -> [i64; 3] {
+        key.0.map(|k| i64::from(k) * i64::from(CHUNK))
+    }
+
+    /// Index of local block `(lx, ly, lz)` in a chunk's mask.
+    fn cell(lx: i64, ly: i64, lz: i64) -> usize {
+        ((ly * i64::from(CHUNK) + lz) * i64::from(CHUNK) + lx) as usize
+    }
+
+    /// Chunk `key`'s mask as `chunk.rs` cuts it: the caves and mouth bodies under the roofs, and
+    /// the mouth tails under theirs.
+    fn full_mask(p: &Planet, key: ChunkKey) -> Vec<bool> {
+        let o = low(key);
+        let (segments, tails) = chunk_cuts(p, o);
+        let mut mask = stamp(&segments, &ceilings(p, [0, 0], key), o);
+        let open = stamp(&tails, &tail_roofs(p, [0, 0], key), o);
+        for (m, v) in mask.iter_mut().zip(open) {
+            *m |= v;
+        }
+        mask
+    }
+
+    #[test]
+    fn a_mouth_opens_to_the_air() {
+        let p = planet();
+        let mouths = found(&p);
+        assert!(
+            mouths.len() >= 50,
+            "{} mouths found, want at least 50",
+            mouths.len()
+        );
+        for m in &mouths {
+            let [x, _, z] = m.exit;
+            let h = p.column(x, z).height;
+            let key = key_of(x, h, z);
+            let o = low(key);
+            // the tail takes the exit column's surface block, so the mouth reaches the air
+            let (_, tails) = chunk_cuts(&p, o);
+            let mask = stamp(&tails, &tail_roofs(&p, [0, 0], key), o);
+            let (lx, ly, lz) = (
+                i64::from(x) - o[0],
+                i64::from(h) - o[1],
+                i64::from(z) - o[2],
+            );
+            assert!(mask[cell(lx, ly, lz)], "{m:?} does not open to the air");
+        }
+    }
+
+    #[test]
+    fn no_mouth_near_water() {
+        let p = planet();
+        let r = REACH as i32;
+        for m in found(&p) {
+            let [x, _, z] = m.exit;
+            for dz in (-r..=r).step_by(2) {
+                for dx in (-r..=r).step_by(2) {
+                    assert!(
+                        p.water_at(x + dx, z + dz).is_none(),
+                        "water within 24 blocks of the exit of {m:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_mouth_joins_the_network() {
+        let p = planet();
+        for m in found(&p) {
+            // one walk: node to the cut, the cut to the exit
+            assert_eq!(m.body.a, m.node);
+            assert_eq!(m.body.b, m.tail.a);
+            assert_eq!(m.tail.b, m.exit);
+            // and its node has a link (a segment that starts or ends there)
+            assert!(linked(&p, m.node), "{m:?} starts at a node with no link");
+        }
+    }
+
+    #[test]
+    fn a_mouth_is_whole_in_every_chunk_it_crosses() {
+        let p = planet();
+        // a mouth whose tail reaches into a second chunk
+        let m = found(&p)
+            .into_iter()
+            .find(|m| {
+                key_of(m.tail.a[0], m.tail.a[1], m.tail.a[2])
+                    != key_of(m.exit[0], m.exit[1], m.exit[2])
+            })
+            .expect("no mouth whose tail crosses a chunk");
+        let (a, b) = (m.tail.a, m.tail.b);
+        let grow = SEGMENT_REACH as i32;
+        let lo = [0, 1, 2].map(|i| a[i].min(b[i]) - grow);
+        let hi = [0, 1, 2].map(|i| a[i].max(b[i]) + grow);
+        let (k0, k1) = (key_of(lo[0], lo[1], lo[2]), key_of(hi[0], hi[1], hi[2]));
+        let mut keys = Vec::new();
+        for kz in k0.0[2]..=k1.0[2] {
+            for ky in k0.0[1]..=k1.0[1] {
+                for kx in k0.0[0]..=k1.0[0] {
+                    keys.push(ChunkKey([kx, ky, kz]));
+                }
+            }
+        }
+        // The reference: every chunk's segments together, cut by each chunk's own roofs. A chunk
+        // whose own list missed a sphere that reaches it would differ from this.
+        let mut all: Vec<Segment> = Vec::new();
+        let mut tails: Vec<Segment> = Vec::new();
+        for &k in &keys {
+            let (segments, cut_tails) = chunk_cuts(&p, low(k));
+            all.extend(segments);
+            tails.extend(cut_tails);
+        }
+        let mut carved = 0;
+        for &key in &keys {
+            let o = low(key);
+            let mut want = stamp(&all, &ceilings(&p, [0, 0], key), o);
+            let open = stamp(&tails, &tail_roofs(&p, [0, 0], key), o);
+            for (w, v) in want.iter_mut().zip(open) {
+                *w |= v;
+            }
+            carved += want.iter().filter(|&&v| v).count();
+            assert!(want == full_mask(&p, key), "chunk {:?} differs", key.0);
+        }
+        assert!(carved > 0, "the mouth carved nothing");
+    }
+
+    /// Whether mouth `m`'s own walk is open from its body to its tail: a 6-neighbour path through
+    /// the cells its body and tail carve, under the roofs `chunk.rs` uses, joins the two. Only this
+    /// mouth's segments count, so a gap at the cut is not filled by a cave nearby.
+    fn walk_is_open(p: &Planet, m: &Mouth) -> bool {
+        let lo = [0, 1, 2].map(|i| m.node[i].min(m.exit[i]) - 8);
+        let hi = [0, 1, 2].map(|i| m.node[i].max(m.exit[i]) + 8);
+        let size = [0, 1, 2].map(|i| (hi[i] - lo[i] + 1) as usize);
+        let n = size[0] * size[1] * size[2];
+        let (mut body, mut tail) = (vec![false; n], vec![false; n]);
+        let (k0, k1) = (key_of(lo[0], lo[1], lo[2]), key_of(hi[0], hi[1], hi[2]));
+        let c = CHUNK as usize;
+        for kz in k0.0[2]..=k1.0[2] {
+            for ky in k0.0[1]..=k1.0[1] {
+                for kx in k0.0[0]..=k1.0[0] {
+                    let key = ChunkKey([kx, ky, kz]);
+                    let o = low(key);
+                    let b = stamp(std::slice::from_ref(&m.body), &ceilings(p, [0, 0], key), o);
+                    let t = stamp(
+                        std::slice::from_ref(&m.tail),
+                        &tail_roofs(p, [0, 0], key),
+                        o,
+                    );
+                    for (i, (&bv, &tv)) in b.iter().zip(&t).enumerate() {
+                        if !bv && !tv {
+                            continue;
+                        }
+                        // the mask's index is (ly * CHUNK + lz) * CHUNK + lx
+                        let l = [i % c, i / (c * c), (i / c) % c];
+                        let g = [0, 1, 2].map(|a| o[a] + l[a] as i64);
+                        if (0..3).any(|a| g[a] < i64::from(lo[a]) || g[a] > i64::from(hi[a])) {
+                            continue;
+                        }
+                        let j = [0, 1, 2].map(|a| (g[a] - i64::from(lo[a])) as usize);
+                        let j = (j[1] * size[2] + j[2]) * size[0] + j[0];
+                        body[j] |= bv;
+                        tail[j] |= tv;
+                    }
+                }
+            }
+        }
+        let mut seen = body.clone();
+        let mut stack: Vec<usize> = (0..n).filter(|&j| body[j]).collect();
+        if stack.is_empty() {
+            return false;
+        }
+        let dims = size.map(|v| v as isize);
+        while let Some(j) = stack.pop() {
+            if tail[j] {
+                return true;
+            }
+            let x = j % size[0];
+            let z = (j / size[0]) % size[2];
+            let y = j / (size[0] * size[2]);
+            let at = [x as isize, y as isize, z as isize];
+            for a in 0..3 {
+                for s in [-1isize, 1] {
+                    let mut q = at;
+                    q[a] += s;
+                    if q[a] < 0 || q[a] >= dims[a] {
+                        continue;
+                    }
+                    let k = ((q[1] * dims[2] + q[2]) * dims[0] + q[0]) as usize;
+                    if (body[k] || tail[k]) && !seen[k] {
+                        seen[k] = true;
+                        stack.push(k);
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn a_mouth_walk_is_open_air() {
+        let p = planet();
+        let mouths = found(&p);
+        let shut: Vec<Mouth> = mouths
+            .iter()
+            .filter(|m| !walk_is_open(&p, m))
+            .copied()
+            .collect();
+        assert!(
+            shut.is_empty(),
+            "{} of {} mouths are shut between body and tail, first {:?}",
+            shut.len(),
+            mouths.len(),
+            shut.first()
+        );
+    }
 }
 
 /// The ceiling tests (`cargo test carve::ceiling`).
@@ -348,7 +847,7 @@ mod ceiling {
         let reference = |cx: i64, cz: i64| {
             let (qx, qz) = (cx, cz);
             let wet = wet_probes(&p, [qx - REACH, qz - REACH], [qx + REACH, qz + REACH]);
-            ceiling_at(&p, qx, qz, &wet)
+            ceiling_at(&p, qx, qz, &wet, ROOF)
         };
         for key in [a, b] {
             let roof = ceilings(&p, [0, 0], key);

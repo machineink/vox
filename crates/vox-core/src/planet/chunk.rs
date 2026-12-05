@@ -210,7 +210,8 @@ fn carve_arches(tile: [i32; 2], key: ChunkKey, arches: &[Arch], chunk: &mut Chun
 }
 
 /// Whether chunk `key` may hold cave: its y range meets the band from the lowest column's
-/// `height - CAVE_DEPTH` up to the highest column's ceiling `height - ROOF` (procgen.md section 2).
+/// `height - CAVE_DEPTH` up to the highest column's surface (a mouth's tail reaches it; procgen.md
+/// section 2).
 /// A chunk outside the band, such as the deep stone, skips the cave work and keeps the fast path.
 /// This is only a quick skip: `carve_caves` applies each column's own floor, so a cell's answer
 /// does not depend on which chunk holds it.
@@ -223,13 +224,14 @@ fn cave_candidate(key: ChunkKey, cols: &[Layers]) -> bool {
     };
     let y0 = i64::from(key.0[1]) * i64::from(CHUNK);
     let y1 = y0 + i64::from(CHUNK) - 1;
-    y0 <= high - carve::ROOF && y1 >= low - carve::CAVE_DEPTH
+    y0 <= high && y1 >= low - carve::CAVE_DEPTH
 }
 
 /// Cuts the caves that meet chunk `key` of `tile` out of `chunk`: the rock inside each stamped
-/// sphere, under its column's ceiling and over its column's floor (`height - CAVE_DEPTH`). The
-/// graph and the ceilings are read in map coordinates, so the chunks either side of a face cut the
-/// same cells. Off with the cave switch at 0, and skipped for a chunk outside the cave band.
+/// sphere, under its column's ceiling and over its column's floor (`height - CAVE_DEPTH`), and
+/// the mouth tails under their surface roofs (`carve::tail_roofs`). The graph and the ceilings are
+/// read in map coordinates, so the chunks either side of a face cut the same cells. Off with the
+/// cave switch at 0, and skipped for a chunk outside the cave band.
 fn carve_caves(planet: &Planet, tile: [i32; 2], key: ChunkKey, cols: &[Layers], chunk: &mut Chunk) {
     if planet.params.cave_permille == 0 || !cave_candidate(key, cols) {
         return;
@@ -242,12 +244,18 @@ fn carve_caves(planet: &Planet, tile: [i32; 2], key: ChunkKey, cols: &[Layers], 
         i64::from(ky) * i64::from(CHUNK),
         i64::from(tile[1]) * i64::from(TILE) + i64::from(kz) * i64::from(CHUNK),
     ];
-    let segments = carve::chunk_segments(planet, origin);
-    if segments.is_empty() {
+    let (segments, tails) = carve::chunk_cuts(planet, origin);
+    if segments.is_empty() && tails.is_empty() {
         return;
     }
     let roof = carve::ceilings(planet, tile, key);
-    let mask = carve::stamp(&segments, &roof, origin);
+    let mut mask = carve::stamp(&segments, &roof, origin);
+    if !tails.is_empty() {
+        let open = carve::stamp(&tails, &carve::tail_roofs(planet, tile, key), origin);
+        for (m, o) in mask.iter_mut().zip(open) {
+            *m |= o;
+        }
+    }
     for ly in 0..CHUNK {
         // this row's y in the world; the floor is the cell's own column's, so the same cell is
         // kept or carved whichever chunk holds it
@@ -987,7 +995,7 @@ mod tests {
 mod carve_chunks {
     use super::*;
     use crate::planet::Params;
-    use crate::planet::caves::{Segment, segments_near};
+    use crate::planet::caves::Segment;
     use crate::planet::ground::WaterKind;
     use crate::world::Bounds;
     use std::collections::HashMap;
@@ -1154,39 +1162,53 @@ mod carve_chunks {
     }
 
     /// The 64 × 32 × 32 box from `[ax, ay, az]` checked block by block against the rule: a block
-    /// is cut when a sphere of the segments that reach the box holds it, under its column's ceiling
-    /// and over its column's floor.
+    /// is cut when a sphere of the cuts that reach the box holds it, under its column's ceiling (a
+    /// mouth's tail under its tail roof) and over its column's floor.
     fn check_face(caves_p: &Planet, ground: &World, caves: &World, [ax, ay, az]: [i32; 3]) {
-        // The reference: every block of the two chunks against every sphere of the segments that
-        // reach them, under the ceiling of its column (each chunk's ceilings, read once).
-        let spheres: Vec<([i64; 3], i64)> =
-            segments_near(caves_p, [ax, ay, az], [ax + 63, ay + 31, az + 31])
-                .iter()
-                .flat_map(sphere_steps)
-                .collect();
-        // per chunk column: the ceilings and the floors (`z` major, as the chunk's columns are)
-        let mut roofs: HashMap<(i32, i32), ([i64; 1024], [i64; 1024])> = HashMap::new();
+        // The reference: every block of the two chunks against every sphere of the cuts that
+        // reach them, under the roof of its column (each chunk's roofs, read once). The cuts come
+        // from `chunk_cuts`, so the mouths are in the reference too. The window is whole chunks.
+        let mut bodies: Vec<([i64; 3], i64)> = Vec::new();
+        let mut tails: Vec<([i64; 3], i64)> = Vec::new();
+        for kz in az.div_euclid(CHUNK)..=(az + 31).div_euclid(CHUNK) {
+            for ky in ay.div_euclid(CHUNK)..=(ay + 31).div_euclid(CHUNK) {
+                for kx in ax.div_euclid(CHUNK)..=(ax + 63).div_euclid(CHUNK) {
+                    let origin = [kx, ky, kz].map(|k| i64::from(k) * i64::from(CHUNK));
+                    let (segments, cut_tails) = carve::chunk_cuts(caves_p, origin);
+                    bodies.extend(segments.iter().flat_map(sphere_steps));
+                    tails.extend(cut_tails.iter().flat_map(sphere_steps));
+                }
+            }
+        }
+        // per chunk column: the roofs, the tail roofs and the floors (`z` major, as the chunk's
+        // columns are)
+        type Columns = ([i64; 1024], [i64; 1024], [i64; 1024]);
+        let mut roofs: HashMap<(i32, i32), Columns> = HashMap::new();
         for x in ax..ax + 64 {
             for y in ay..ay + 32 {
                 for z in az..az + 32 {
                     let g = [x, y, z];
                     let key = (x.div_euclid(CHUNK), z.div_euclid(CHUNK));
-                    let (roof, floor) = roofs.entry(key).or_insert_with(|| {
+                    let (roof, tail_roof, floor) = roofs.entry(key).or_insert_with(|| {
                         let floor: [i64; 1024] = std::array::from_fn(|i| {
                             let fx = key.0 * CHUNK + (i as i32) % CHUNK;
                             let fz = key.1 * CHUNK + (i as i32) / CHUNK;
                             i64::from(caves_p.column(fx, fz).height) - carve::CAVE_DEPTH
                         });
+                        let chunk = ChunkKey([key.0, 0, key.1]);
                         (
-                            carve::ceilings(caves_p, [0, 0], ChunkKey([key.0, 0, key.1])),
+                            carve::ceilings(caves_p, [0, 0], chunk),
+                            carve::tail_roofs(caves_p, [0, 0], chunk),
                             floor,
                         )
                     });
                     let col = ((z - key.1 * CHUNK) * CHUNK + (x - key.0 * CHUNK)) as usize;
                     let gi = g.map(i64::from);
-                    let cut = gi[1] <= roof[col]
-                        && gi[1] >= floor[col]
-                        && spheres.iter().any(|&(q, r)| carve::inside(q, r, gi));
+                    let cut = gi[1] >= floor[col]
+                        && ((gi[1] <= roof[col]
+                            && bodies.iter().any(|&(q, r)| carve::inside(q, r, gi)))
+                            || (gi[1] <= tail_roof[col]
+                                && tails.iter().any(|&(q, r)| carve::inside(q, r, gi))));
                     let want = if cut { 0 } else { ground.get(g) };
                     assert_eq!(caves.get(g), want, "block {g:?}");
                 }
@@ -1350,7 +1372,8 @@ mod carve_chunks {
                 let cols = caves_p.chunk_column(tile, kx, kz, &blocks);
                 let top = cols.iter().map(|l| l.height).max().unwrap_or(0);
                 let lo = (top - carve::CAVE_DEPTH).div_euclid(i64::from(CHUNK));
-                let hi = (top - carve::ROOF).div_euclid(i64::from(CHUNK));
+                // the band runs to the highest surface: a mouth's tail reaches it
+                let hi = top.div_euclid(i64::from(CHUNK));
                 for ky in lo..=hi {
                     keys.push(ChunkKey([kx, ky as i32, kz]));
                 }
