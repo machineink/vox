@@ -905,6 +905,8 @@ pub fn receive(
                     }
                     // the player's hearts (protocol 18): the client keeps them from H12 on
                     ToClient::Health { .. } => {}
+                    // a copy's answer (protocol 18, docs/design/copy-paste.md): the page hears it from P4c on
+                    ToClient::CopyDone { .. } => {}
                 }
             }
         }

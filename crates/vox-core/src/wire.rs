@@ -52,7 +52,8 @@ use serde::{Deserialize, Serialize};
 /// the editor's script upload (`ToServer::PutScript`, `ToClient::ScriptDone`; docs/design/scripting.md);
 /// 18: `ToClient::Ghost`, a player who is a witness, drawn as a faint hollow ghost
 /// (docs/design/witness.md), and `ToClient::Health`, a player's hearts in a world with damage on
-/// (docs/design/health.md). The 0.5 designs (health, char decay, copy-paste, planet edges) append
+/// (docs/design/health.md); and `ToServer::Copy` and `ToServer::Paste`, a box read into the sender's
+/// clipboard and written back from it, with `ToClient::CopyDone` (docs/design/copy-paste.md). The 0.5 designs (health, char decay, copy-paste, planet edges) append
 /// to 18 rather than bumping again (docs/design/witness.md section 7).
 pub const PROTOCOL: u32 = 18;
 
@@ -330,6 +331,17 @@ pub enum ToServer {
     /// an editor may send it, and it takes the sender's edit rate. Added last, so older messages
     /// keep their numbers.
     PutScript { id: u32, source: String },
+    /// Copy the box from `min` to `max` (protocol 18, docs/design/copy-paste.md): the corners are
+    /// inclusive and in any order, as a [`ToServer::Fill`]'s are. The world reads its blocks into the
+    /// sender's clipboard (replacing any it had) and answers [`ToClient::CopyDone`] under `id`, or
+    /// refuses with [`ToClient::EntityRefused`]. Added last, so older messages keep their numbers.
+    Copy { id: u32, min: Cell, max: Cell },
+    /// Paste the sender's clipboard with its lowest corner at `at` (protocol 18, copy-paste.md): `turn`
+    /// is quarter turns clockwise seen from above (0 to 3), `mirror` flips it along x before the turn,
+    /// and `air` says whether clipboard air clears the cells it covers (false leaves them alone). Done
+    /// as one fill job, answered with [`ToClient::FillDone`] under `id`, or refused with
+    /// [`ToClient::EntityRefused`]. Added last, so older messages keep their numbers.
+    Paste { id: u32, at: Cell, turn: u8, mirror: bool, air: bool },
 }
 
 /// A player's view: see [`ToServer::View`].
@@ -474,6 +486,10 @@ pub enum ToClient {
     /// Sent to that player only, after the welcome in a world with damage on, and each time `hp`
     /// changes; never sent when damage is off. Added last, so older messages keep their numbers.
     Health { hp: u8, max: u8 },
+    /// The answer to a [`ToServer::Copy`] (protocol 18, docs/design/copy-paste.md): the clipboard's
+    /// `size` and how many of its `solid` cells are not air. Sent to the sender only; the cells never
+    /// return. Added last, so older messages keep their numbers.
+    CopyDone { id: u32, size: [u8; 3], solid: u32 },
 }
 
 /// Whether a far tile from the network is one to read: not too deep, and no bigger than a frame.
@@ -568,6 +584,7 @@ mod tests {
             ToClient::ScriptDone { id: 9, hash: [7; 16] },
             ToClient::Ghost { player: 4 },
             ToClient::Health { hp: 7, max: 20 },
+            ToClient::CopyDone { id: 14, size: [2, 3, 4], solid: 17 },
             ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::moved([0.0, -8000.0, 0.0]), packs: vec![] },
             ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::SAME, packs: vec![source("lunar-dust")] },
             ToClient::DoorState { portal: "Down Gate".into(), state: DoorState::Restricted(crate::travel::Restriction::Party) },
@@ -614,6 +631,8 @@ mod tests {
             ToServer::UseBlock { id: 65535, cell: [-3, 0, 12] },
             ToServer::UseBlock { id: 1, cell: [0, 0, 0] },
             ToServer::PutScript { id: 13, source: "print('hi')\n".into() },
+            ToServer::Copy { id: 14, min: [-3, 0, 12], max: [4, 9, 40] },
+            ToServer::Paste { id: 15, at: [-3, 0, 12], turn: 3, mirror: true, air: false },
         ];
         for m in msgs {
             assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
@@ -719,6 +738,21 @@ mod tests {
         assert_eq!(encode(&ToClient::ScriptDone { id: 0, hash: [0; 16] })[0], 25);
         assert_eq!(encode(&ToClient::Ghost { player: 0 })[0], 26);
         assert_eq!(encode(&ToClient::Health { hp: 0, max: 0 })[0], 27);
+        assert_eq!(encode(&ToServer::Copy { id: 0, min: [0; 3], max: [0; 3] })[0], 17);
+        assert_eq!(encode(&ToServer::Paste { id: 0, at: [0; 3], turn: 0, mirror: false, air: false })[0], 18);
+        assert_eq!(encode(&ToClient::CopyDone { id: 0, size: [0; 3], solid: 0 })[0], 28);
+    }
+
+    #[test]
+    fn copy_and_paste_are_small() {
+        // a copy or a paste is a few dozen bytes at most, and the answer under 20: no message
+        // comes near `MAX_MESSAGE` (docs/design/copy-paste.md section 2)
+        let paste = ToServer::Paste { id: u32::MAX, at: [i32::MIN, i32::MIN, i32::MIN], turn: 3, mirror: true, air: true };
+        let copy = ToServer::Copy { id: u32::MAX, min: [i32::MIN; 3], max: [i32::MAX; 3] };
+        let done = ToClient::CopyDone { id: u32::MAX, size: [64, 64, 64], solid: u32::MAX };
+        assert!(encode(&paste).len() < 64, "a Paste is {} bytes", encode(&paste).len());
+        assert!(encode(&copy).len() < 64, "a Copy is {} bytes", encode(&copy).len());
+        assert!(encode(&done).len() < 20, "a CopyDone is {} bytes", encode(&done).len());
     }
 
     #[test]

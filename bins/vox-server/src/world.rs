@@ -230,6 +230,8 @@ fn to_server_kind(msg: &ToServer) -> &'static str {
         ToServer::Use { .. } => "Use",
         ToServer::UseBlock { .. } => "UseBlock",
         ToServer::PutScript { .. } => "PutScript",
+        ToServer::Copy { .. } => "Copy",
+        ToServer::Paste { .. } => "Paste",
     }
 }
 
@@ -5484,6 +5486,8 @@ impl WorldState {
             ToServer::Build { id, node } => self.entity_edit(conn, id, Edit::Build { node }),
             // an editor's script (protocol 17): rate limited and judged as an edit, then kept by `store_script`
             ToServer::PutScript { id, source } => self.entity_edit(conn, id, Edit::Script { source }),
+            // a copy and a paste (protocol 18, docs/design/copy-paste.md): not served yet; P3a and P3b do
+            ToServer::Copy { .. } | ToServer::Paste { .. } => {}
             ToServer::Unbuild { id, build } => self.start_unbuild(conn, id, build),
             // a box fill (protocol 14): judged and queued by `start_fill`
             ToServer::Fill { id, min, max, block, mode } => self.start_fill(conn, id, min, max, block, mode),
