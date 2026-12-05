@@ -35,6 +35,7 @@ pub mod circuit;
 pub mod edit;
 pub mod entitle;
 pub mod entity;
+pub mod health;
 pub mod icicle;
 pub mod level;
 pub mod moves;
