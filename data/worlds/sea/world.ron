@@ -167,6 +167,7 @@
     ],
     settings: {
         "biome": "sea",
+        "damage": true,
         "hotbar": [
             "basalt",
             "obsidian",
