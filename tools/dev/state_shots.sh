@@ -29,7 +29,13 @@
 #
 # Scenes: burning (Burning 3000 ticks on 40 leaves at the crown's top, nearest the trunk: each
 # burning cell's flame stands on the air above it, 1.45 blocks tall, see fire_draw.rs),
-# burnt (Char 200 on a 5 by 5 patch of grass at x 6 to 10, z -5 to -1), snowy_leaves (Snow 10,
+# burnt (Char 200 on a 5 by 5 patch of grass at x 6 to 10, z -5 to -1), scorched (the same patch
+# laid as dirt with Char 255, the grass round it still green: the scorched patch the greening
+# works from, shot from the burnt camera), far_burnt (the scorched patch seen from about 11 m off,
+# from over the grass at x -34, z 4, looking at -81:-10. The client's full-detail radius is set to
+# 16 m by VOX_FAR_VIEW_M (the least it allows, detail.rs), so the patch's chunks lie outside full
+# detail and the far rings draw it. At the desktop's 128 m default the yard's grass cannot hold a
+# camera far enough off), snowy_leaves (Snow 10,
 # the leaves' snow hold, on the crown's top leaves), snow (weather snow written into the level,
 # 1800 s of weather run before the world is drawn, no states), icicles (the snow weather, and a
 # one-block planks shelf at y 9, x 34 to 37, z -19 to -16 added to this scene's copy of the level
@@ -75,6 +81,8 @@ level="data/levels/yard.json"
 shots=(
   "burning|burning|off|120|3|time:12;fly;goto:14:20:-10;camera:first;look:-41:-23"
   "burnt|burnt|off|120|3|time:12;goto:8:0:-9;camera:first;look:180:-50"
+  "scorched|scorched|off|120|3|time:12;goto:8:0:-9;camera:first;look:180:-50"
+  "far_burnt|scorched|off|120|3|time:12;goto:-34:0:4;camera:first;look:-81:-10"
   "snowy_leaves|snowy|off|120|3|time:12;fly;goto:14:20:-10;camera:first;look:-41:-23"
   "snow|none|snow|1800|8|time:12;fly;goto:-10:9:-8;camera:first;look:-6:-8"
   "icicles|none|snow|1800|8|time:12;fly;goto:33:0:-12;camera:first;look:-24.5:19"
@@ -216,6 +224,13 @@ elif scene == "burnt":
             c = (x, -1, z)
             if cells.get(c) == "grass" and (x, 0, z) not in cells:
                 put(c, CHAR, 200, ["grass"])
+elif scene == "scorched":
+    # the burnt scene's patch laid as dirt by level_copy, at Char 255 on the dirt's top, under air
+    for x in range(6, 11):
+        for z in range(-5, 0):
+            c = (x, -1, z)
+            if cells.get(c) == "dirt" and (x, 0, z) not in cells:
+                put(c, CHAR, 255, ["dirt"])
 elif scene == "snowy":
     # snow on the crown's top leaves: a leaf with air above, up to the leaves' snow hold (10)
     holds = {b["name"]: b["snow_hold"] for b in json.load(open("data/blocks.json"))["blocks"] if "snow_hold" in b}
@@ -259,6 +274,10 @@ src, dst, weather, scene = sys.argv[1:5]
 d = json.load(open(src))
 if weather != "off":
     d["world"]["weather"] = weather
+if scene in ("scorched", "far_burnt"):
+    # the burnt patch (x 6 to 10, z -5 to -1) laid as dirt over the grass's top (y -1), so the grass
+    # round it is what the greening spreads from; far_burnt uses the scorched seed (see the scenes)
+    d.setdefault("blocks", []).extend([x, -1, z, "dirt"] for x in range(6, 11) for z in range(-5, 0))
 if scene == "icicles":
     # a one-block shelf to hang icicles from (see the scenes above)
     d["boxes"].append({"block": "planks", "from": [34, 9, -19], "to": [37, 9, -16]})
@@ -331,7 +350,10 @@ run_scene() {
   server=$!
   sleep 2
   echo "shot $name (seed $seed, weather $weather, prestep ${prestep}s, ${after}s)"
-  if ! VOX_SCREENSHOT="$out/state_$name.png" VOX_SCREENSHOT_AFTER="$after" VOX_SCREENSHOT_DO="$cmds" \
+  # far_burnt: the full-detail radius must be 16 m, so the patch's chunks are outside it and drawn by the rings
+  local view_env=()
+  if [[ "$name" == far_burnt ]]; then view_env=(VOX_FAR_VIEW_M=16); fi
+  if ! env "${view_env[@]}" VOX_SCREENSHOT="$out/state_$name.png" VOX_SCREENSHOT_AFTER="$after" VOX_SCREENSHOT_DO="$cmds" \
     VOX_SCREENSHOT_CLEAN=1 VOX_SCREENSHOT_SIZE=960x540 \
     timeout 900 ./target/release/vox-client --world "ws://127.0.0.1:$port/ws" --name Visitor >"$scratch/$name.client.log" 2>&1; then
     echo "  the client failed; its last lines:" >&2
