@@ -86,6 +86,14 @@ you may build on, and the fire spreads through the wood, faster in warm, dry, wi
 Leaves burn away. Logs and planks char and stay where they are, and a whole tree burns down to
 a charred trunk. Rain puts a fire out where the rain can reach it.
 
+Burnt plants grow back in time. Fire that burns a plant on grass also scorches the grass to dirt, and the
+grass greens again from its edge in, so the plant returns with it. On grass in a meadow or savanna the burnt
+plant disappears with its ground and returns with the grass. On grass in a forest, swamp or jungle its
+charred stub stays until then. A plant on sand or bare dirt, or one that rain put out, is not scorched: its
+stub fades by itself over about an hour (about 34 minutes after rain). A world that is asleep does not count
+that time. Logs and planks that burn keep their char: a burnt house stays charred until someone clears it.
+In a plot that someone has claimed, the grass is not scorched, but a plant there is still charred.
+
 Fire does not spread into a plot that the person who lit it may not build on. Claim a plot to
 keep your builds safe; a build outside a plot can burn.
 
