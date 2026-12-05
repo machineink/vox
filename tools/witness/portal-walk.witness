@@ -1,0 +1,23 @@
+# The portal loop, as a player meets it: walk into orbit's "islands" doorway (x 23, facing east),
+# keep walking, and stay on the islands. The islands' way back to orbit is at (-27, 0, 0), the very
+# place orbit's doorway puts you (data/worlds/orbit/world.ron, data/worlds/islands/world.ron).
+until ready 30
+expect not travelling
+goto 19 0 0
+# east: forward is (-sin yaw, 0, -cos yaw)
+look -90 0
+# a doorway opens as you come near ("The way to ... is opening"): wait for it
+wait 6
+shot at-the-door
+walk forward 1
+until not travelling 60
+until ready 60
+expect status In
+expect world islands
+shot walked-in
+walk forward 3
+wait 2
+expect not travelling
+expect world islands
+expect status In
+shot walked-on
