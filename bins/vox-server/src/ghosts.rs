@@ -12,14 +12,10 @@
 //! the whole message. A ghost goes when its neighbour says it has gone, when the link drops, when
 //! its account joins this tile for real, or after two seconds of silence.
 //!
-//! The two halves are pure: neither opens a socket or touches `WorldState`. The one part that reads
-//! the world is the export hook (`impl WorldState`, E2d): it gives the [`Exporter`] its
-//! [`Candidate`]s from the players and queues what it builds on the links. Turning the [`Change`]s
-//! into messages is E2e.
-
-// the export (E2d) is called from `Event::Tick`; the book's side is called from the world only in
-// later beads (E2e), so until then only the tests call its items and they read as unused
-#![allow(dead_code)]
+//! The two halves are pure: neither opens a socket or touches `WorldState`. The world's part is in
+//! `impl WorldState` at the end of this file: the export hook (E2d) gives the [`Exporter`] its
+//! [`Candidate`]s and queues what it builds on the links; the import (E2e) turns the book's
+//! [`Change`]s into the messages the players and watchers near a ghost are sent.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -33,6 +29,10 @@ use vox_core::{
     world::{Bucket, CHUNK},
 };
 
+use axum::extract::ws::Message;
+use tokio::sync::mpsc;
+use vox_core::wire::ToClient;
+
 use crate::{MAX_VOICE_PER_SECOND, VOICE_BURST, WorldState};
 
 /// A ghost is gone after this long with no pose. Its neighbour sends a pose each time the
@@ -41,6 +41,11 @@ const SILENT: Duration = Duration::from_secs(2);
 /// How far from the shared edge a ghost may be, in blocks: 128 m (the same reach a player's
 /// export uses), plus one chunk of slack.
 const REACH: f32 = vox_core::in_blocks(128.0);
+/// A player the neighbour was sent this long ago is sent its intro again with its next pose. Half of
+/// [`SILENT`]: the neighbour drops a ghost after `SILENT` with no pose, and this sender cannot see
+/// that, so it sends the intro early. An early intro costs one `Left` and one `Joined`; a late one
+/// leaves the player invisible across the edge.
+const STALE: Duration = Duration::from_secs(1);
 
 /// The offset from `me`'s frame to the sender's, in blocks: `(sender - me) × TILE` on x and z,
 /// with the x part taken to the nearest copy across a planet that wraps east to west (as
@@ -135,15 +140,15 @@ struct Ghost {
     account: Option<u64>,
     name: String,
     avatar: Vec<u8>,
-    /// where it is, in this tile's blocks
-    at: [f32; 3],
-    blob: Vec<u8>,
     /// when its last message came
     heard: Instant,
     /// its voice, held to the same rate as a player's (E3 spends it)
+    #[allow(dead_code)]
     voice: Bucket,
     /// the connections shown this ghost
     told: HashSet<u64>,
+    /// the offset from the sender's blocks to ours, sent with `Elsewhere` when a player is shown it
+    offset: [i32; 3],
 }
 
 /// The ghosts this tile holds, by neighbour and the neighbour's own id for them.
@@ -153,11 +158,14 @@ pub struct Book {
     used: HashSet<u32>,
     /// where the next search for a free local id starts
     next: u32,
+    /// the neighbours whose refused message was logged since their link last dropped: a stranger
+    /// that keeps sending bad messages is logged once, not each time
+    refused: HashSet<String>,
 }
 
 impl Default for Book {
     fn default() -> Self {
-        Book { ghosts: HashMap::new(), used: HashSet::new(), next: GHOST_ID_BASE }
+        Book { ghosts: HashMap::new(), used: HashSet::new(), next: GHOST_ID_BASE, refused: HashSet::new() }
     }
 }
 
@@ -234,19 +242,16 @@ impl Book {
                     account: p.account,
                     name: i.name.clone(),
                     avatar: i.avatar.clone(),
-                    at: here,
-                    blob: p.blob.clone(),
                     heard: now,
                     voice: Bucket::new(MAX_VOICE_PER_SECOND, VOICE_BURST),
                     told: HashSet::new(),
+                    offset: off,
                 };
                 self.ghosts.insert((from.to_string(), p.id), ghost);
                 out.push(Change::Appeared { ghost: local, name: i.name.clone(), avatar: i.avatar.clone(), offset: off });
             }
             // a pose for a ghost this tile does not hold, with no intro, has nothing to name it by
             if let Some(gh) = self.ghosts.get_mut(&(from.to_string(), p.id)) {
-                gh.at = here;
-                gh.blob = p.blob.clone();
                 gh.heard = now;
                 out.push(Change::Moved { ghost: gh.local, at: here, blob: p.blob.clone() });
             }
@@ -268,6 +273,7 @@ impl Book {
 
     /// Removes every ghost from neighbour `from`: its link dropped.
     pub fn drop_link(&mut self, from: &str) -> Vec<Change> {
+        self.refused.remove(from);
         let mut keys: Vec<(String, u32)> = self.ghosts.keys().filter(|(f, _)| f.as_str() == from).cloned().collect();
         keys.sort();
         keys.iter().filter_map(|(f, id)| self.remove(f, *id)).collect()
@@ -280,21 +286,29 @@ impl Book {
         keys.iter().filter_map(|(f, id)| self.remove(f, *id)).collect()
     }
 
+    /// True the first time a refused message from `from` is seen since its link last dropped; the
+    /// world logs a refusal only then.
+    pub fn first_refusal(&mut self, from: &str) -> bool {
+        self.refused.insert(from.to_string())
+    }
+
+    /// The ghost with local id `local`, if this tile holds it.
+    fn by_local_mut(&mut self, local: u32) -> Option<&mut Ghost> {
+        self.ghosts.values_mut().find(|g| g.local == local)
+    }
+
     /// The local id of neighbour `from`'s ghost `id`, if this tile holds it.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn local_of(&self, from: &str, id: u32) -> Option<u32> {
         self.ghosts.get(&(from.to_string(), id)).map(|g| g.local)
     }
 
+    // the three below are used by the tests only: the world reaches a ghost by its local id and
+    // edits its `told` set directly (`show_ghost`)
     /// Marks connection `conn` as shown ghost `id` of `from`. True when it was not shown it before.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn tell(&mut self, from: &str, id: u32, conn: u64) -> bool {
         self.ghosts.get_mut(&(from.to_string(), id)).is_some_and(|g| g.told.insert(conn))
-    }
-
-    /// Forgets that `conn` was shown ghost `id` of `from` (it left that player's reach).
-    pub fn untell(&mut self, from: &str, id: u32, conn: u64) {
-        if let Some(g) = self.ghosts.get_mut(&(from.to_string(), id)) {
-            g.told.remove(&conn);
-        }
     }
 
     /// Forgets connection `conn` on every ghost: it left this tile.
@@ -332,6 +346,7 @@ impl Book {
 /// A player near the edge, as the world gives it to the export.
 pub struct Candidate<'a> {
     /// the player's connection number. `build` does not send it: a ghost is known by `id`.
+    #[allow(dead_code)]
     pub conn: u64,
     /// its id on the wire: the connection number, below `GHOST_ID_BASE`
     pub id: u32,
@@ -350,12 +365,13 @@ pub struct Candidate<'a> {
     pub pose_n: u64,
 }
 
-/// What each neighbour has been sent: for each player it holds, the pose count it holds it at.
+/// What each neighbour has been sent: for each player it holds, the pose count it holds it at and
+/// when that was sent.
 /// Only what was sent is kept, so a neighbour holds at most [`MAX_GHOSTS`] players, as its check
 /// on a message wants.
 #[derive(Default)]
 pub struct Exporter {
-    sent: HashMap<String, HashMap<u32, u64>>,
+    sent: HashMap<String, HashMap<u32, (u64, Instant)>>,
 }
 
 impl Exporter {
@@ -364,13 +380,21 @@ impl Exporter {
     /// not hold yet (with an intro) or whose pose changed; and the players it holds that are no
     /// longer near, as `gone`. The caller never passes a witness. `None` when there is nothing to
     /// say.
-    pub fn build<'a>(
+    pub fn build<'a>(&mut self, to: &str, from: [i32; 2], d: [i32; 2], bounds: Bounds, players: impl Iterator<Item = Candidate<'a>>) -> Option<Ghosts> {
+        self.build_at(to, from, d, bounds, players, Instant::now())
+    }
+
+    /// [`Exporter::build`] at `now`, so a test can run the clock. A player sent more than [`STALE`]
+    /// before is sent its intro again with its next pose: the neighbour may have dropped it on its
+    /// own silence check while this side saw nothing change.
+    pub fn build_at<'a>(
         &mut self,
         to: &str,
         from: [i32; 2],
         d: [i32; 2],
         bounds: Bounds,
         players: impl Iterator<Item = Candidate<'a>>,
+        now: Instant,
     ) -> Option<Ghosts> {
         // by id, so the cut to MAX_GHOSTS is the same every time
         let near: BTreeMap<u32, Candidate<'a>> = players
@@ -398,10 +422,12 @@ impl Exporter {
                 continue;
             }
             let intro = match sent.get(id) {
-                Some(n) if *n == c.pose_n => continue,
-                Some(_) => None,
-                None => {
-                    if sent.len() >= MAX_GHOSTS {
+                Some((n, _)) if *n == c.pose_n => continue,
+                // held, and sent within STALE: a pose only
+                Some((_, when)) if now.saturating_duration_since(*when) < STALE => None,
+                // new, or silent for STALE: its intro again
+                known => {
+                    if known.is_none() && sent.len() >= MAX_GHOSTS {
                         continue;
                     }
                     // the receiver refuses control characters in a name, and an avatar over its
@@ -417,7 +443,7 @@ impl Exporter {
                 break;
             }
             bytes += size;
-            sent.insert(*id, c.pose_n);
+            sent.insert(*id, (c.pose_n, now));
             out.push(GhostPose { id: *id, account: c.account, at: c.at, blob: c.blob.to_vec(), intro });
         }
         if out.is_empty() && gone.is_empty() {
@@ -487,6 +513,131 @@ impl WorldState {
                     self.exporter.forget_link(&id);
                 }
             }
+        }
+    }
+}
+
+impl WorldState {
+    /// A neighbour's ghosts (E2e): the book checks them and applies them, and each change goes to
+    /// the players and watchers near the ghost. A refused message changes nothing; its reason is
+    /// logged once per neighbour. Nothing happens on a world that is not a planet tile.
+    pub(crate) fn ghosts_in(&mut self, from: String, g: Ghosts) {
+        let Some(tile) = self.planet_tile().cloned() else { return };
+        let bounds = self.cfg.bounds;
+        match self.ghosts.apply(&from, &g, &tile, bounds, Instant::now()) {
+            Ok(changes) => {
+                for c in changes {
+                    match c {
+                        // a new ghost's pose comes right after it in the same message, and that pose
+                        // is what shows it, so there is nothing to send for the intro alone
+                        Change::Appeared { .. } => {}
+                        Change::Moved { ghost, at, blob } => self.show_ghost(ghost, at, &blob),
+                        Change::Gone { ghost, told } => self.hide_ghost(ghost, &told),
+                    }
+                }
+            }
+            Err(why) => {
+                if self.ghosts.first_refusal(&from) {
+                    eprintln!("{}: ghosts from {from} refused: {why}", self.cfg.name);
+                }
+            }
+        }
+    }
+
+    /// The ghosts that have been silent for [`SILENT`] at `now` are gone (on each tick).
+    pub(crate) fn ghosts_expire(&mut self, now: Instant) {
+        for c in self.ghosts.expire(now) {
+            if let Change::Gone { ghost, told } = c {
+                self.hide_ghost(ghost, &told);
+            }
+        }
+    }
+
+    /// A neighbour's link dropped: its ghosts go.
+    pub(crate) fn ghosts_link_down(&mut self, from: String) {
+        for c in self.ghosts.drop_link(&from) {
+            if let Change::Gone { ghost, told } = c {
+                self.hide_ghost(ghost, &told);
+            }
+        }
+    }
+
+    /// `account` joined this tile for real: its ghosts here, from any neighbour, go, so one account
+    /// is never shown twice when it crosses.
+    pub(crate) fn ghosts_account_joined(&mut self, account: u64) {
+        for c in self.ghosts.drop_account(account) {
+            if let Change::Gone { ghost, told } = c {
+                self.hide_ghost(ghost, &told);
+            }
+        }
+    }
+
+    /// Shows ghost `local` at `at` (in this tile's blocks) with its pose `blob`, to the connections
+    /// near it. One that was not shown it gets `Joined` (its name and avatar; a watcher gets no
+    /// name, as `broadcast` does for watchers), then `Elsewhere` with the offset, then the pose. One
+    /// that was shown it and is no longer near gets `Left`, and is forgotten.
+    fn show_ghost(&mut self, local: u32, at: [f32; 3], blob: &[u8]) {
+        let near = self.ghost_audience(at);
+        let Some(gh) = self.ghosts.by_local_mut(local) else { return };
+        let fresh: Vec<u64> = near.iter().copied().filter(|c| !gh.told.contains(c)).collect();
+        let mut left: Vec<u64> = gh.told.iter().copied().filter(|c| !near.contains(c)).collect();
+        left.sort_unstable();
+        for c in &fresh {
+            gh.told.insert(*c);
+        }
+        for c in &left {
+            gh.told.remove(c);
+        }
+        let (name, avatar, offset) = (gh.name.clone(), gh.avatar.clone(), gh.offset);
+        for conn in fresh {
+            let shown = if self.players.contains_key(&conn) { name.clone() } else { String::new() };
+            self.send_conn(conn, &ToClient::Joined { player: local, name: shown, avatar: avatar.clone() });
+            self.send_conn(conn, &ToClient::Elsewhere { player: local, offset });
+        }
+        for conn in left {
+            self.send_conn(conn, &ToClient::Left { player: local });
+        }
+        let pose = ToClient::Pose { player: local, blob: blob.to_vec() };
+        for conn in near {
+            self.send_conn(conn, &pose);
+        }
+    }
+
+    /// Ghost `local` is gone: `Left` to each connection that was shown it.
+    fn hide_ghost(&mut self, local: u32, told: &[u64]) {
+        for conn in told {
+            self.send_conn(*conn, &ToClient::Left { player: local });
+        }
+    }
+
+    /// The connections that see a ghost at `at`: the real players (not witnesses) within [`REACH`]
+    /// of it on x and z, and every watcher. In ascending order, so the sends are the same each time.
+    fn ghost_audience(&self, at: [f32; 3]) -> Vec<u64> {
+        let reach2 = REACH * REACH;
+        let mut out: Vec<u64> = self
+            .players
+            .iter()
+            .filter(|(_, p)| !p.witness)
+            .filter(|(_, p)| {
+                p.at.is_some_and(|q| {
+                    let (dx, dz) = (q[0] - at[0], q[2] - at[2]);
+                    dx * dx + dz * dz <= reach2
+                })
+            })
+            .map(|(conn, _)| *conn)
+            .collect();
+        out.extend(self.watchers.keys().copied());
+        out.sort_unstable();
+        out
+    }
+
+    /// Sends `m` to connection `conn`, a player or a watcher. One whose queue has closed or is too
+    /// far behind is left, as `broadcast` does.
+    fn send_conn(&mut self, conn: u64, m: &ToClient) {
+        let tx: Option<mpsc::Sender<Message>> = self.players.get(&conn).map(|p| p.tx.clone()).or_else(|| self.watchers.get(&conn).cloned());
+        let Some(tx) = tx else { return };
+        if !Self::send_to(&tx, m) {
+            self.leave(conn);
         }
     }
 }
@@ -779,6 +930,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_player_silent_for_a_second_comes_back_with_its_intro() {
+        const SAM: &[u8] = &[4];
+        const POSE: &[u8] = &[1, 2, 3];
+        let b = Bounds::default();
+        let d = [1, 0];
+        let (me, to) = ([1, 1], id_of([2, 1]));
+        let cand = |pose_n: u64| Candidate { conn: 1, id: 1, account: None, name: "Sam", avatar: SAM, at: [500.0, 0.0, 0.0], blob: POSE, pose_n };
+        let intro = |g: Option<Ghosts>| g.map(|g| g.players[0].intro.is_some());
+        let t0 = Instant::now();
+        let mut ex = Exporter::default();
+        assert_eq!(intro(ex.build_at(&to, me, d, b, vec![cand(1)].into_iter(), t0)), Some(true));
+        // a new pose 0.5 s on: a pose only; the same pose again: nothing
+        assert_eq!(intro(ex.build_at(&to, me, d, b, vec![cand(2)].into_iter(), t0 + Duration::from_millis(500))), Some(false));
+        assert!(ex.build_at(&to, me, d, b, vec![cand(2)].into_iter(), t0 + Duration::from_millis(900)).is_none());
+        // silent for 3 s, then a pose changes: the intro again
+        assert_eq!(intro(ex.build_at(&to, me, d, b, vec![cand(3)].into_iter(), t0 + Duration::from_secs(3))), Some(true));
+    }
+
     /// A world of tile [1, 1] of a 4 × 3 planet, as `world.rs`'s `tile_world` (private there). Its
     /// east neighbour is tile [2, 1].
     fn export_world() -> WorldState {
@@ -861,5 +1031,180 @@ mod tests {
         let p = s.players.get(&1).unwrap();
         assert_eq!(p.at, Some(moved));
         assert_eq!((p.pose_n, p.blob.is_empty()), (0, true));
+    }
+
+    /// The ghost messages a connection was sent, in order: those about a ghost id, from the top of
+    /// the range (anything else, such as a real player's join, is not one of them).
+    fn ghost_msgs(rx: &mut mpsc::Receiver<Message>) -> Vec<ToClient> {
+        let mut out = Vec::new();
+        while let Ok(m) = rx.try_recv() {
+            if let Message::Binary(b) = m {
+                let m: ToClient = vox_core::wire::decode(&b).unwrap();
+                let about_ghost = match &m {
+                    ToClient::Joined { player, .. } | ToClient::Left { player } | ToClient::Pose { player, .. } | ToClient::Elsewhere { player, .. } => {
+                        *player >= GHOST_ID_BASE
+                    }
+                    _ => false,
+                };
+                if about_ghost {
+                    out.push(m);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_pose_in_reach_is_shown_as_a_player_across_the_edge() {
+        use tokio::sync::mpsc;
+        let mut s = export_world();
+        let b = s.cfg.bounds;
+        let view = || View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        let east = tile_id("earth", [2, 1]);
+        // a player 20 blocks inside our east edge, and a watcher
+        let (tx, mut near) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Me".into(), vec![], None, Some([b.hi[0] as f32 - 20.0, 64.0, 0.0]), Some(view()), false);
+        let (wtx, mut watch) = mpsc::channel(16_384);
+        s.watch(9, wtx, PROTOCOL, Some(view()));
+        while near.try_recv().is_ok() {}
+        while watch.try_recv().is_ok() {}
+        // Sam stands 12 blocks inside the east tile's west edge: 524 blocks in our frame, 12 past
+        // our east edge and 32 from the player, so in reach
+        s.ghosts_in(east.clone(), msg([2, 1], vec![named(1, Some(7), [-500.0, 64.0, 0.0])]));
+        let local = s.ghosts.local_of(&east, 1).expect("the ghost is held");
+        assert!(local >= GHOST_ID_BASE);
+        assert_eq!(
+            ghost_msgs(&mut near),
+            vec![
+                ToClient::Joined { player: local, name: "Sam".into(), avatar: vec![4] },
+                ToClient::Elsewhere { player: local, offset: [1024, 0, 0] },
+                ToClient::Pose { player: local, blob: vec![1, 2, 3] },
+            ]
+        );
+        // a watcher gets the same, with no name
+        assert_eq!(
+            ghost_msgs(&mut watch),
+            vec![
+                ToClient::Joined { player: local, name: String::new(), avatar: vec![4] },
+                ToClient::Elsewhere { player: local, offset: [1024, 0, 0] },
+                ToClient::Pose { player: local, blob: vec![1, 2, 3] },
+            ]
+        );
+        // at the east tile's west edge, 1024 blocks in ours: 532 from the player, past REACH (512
+        // blocks, 128 m), so the player is told it is gone and the watcher only gets the pose
+        s.ghosts_in(east.clone(), msg([2, 1], vec![pose(1, Some(7), [0.0, 64.0, 0.0])]));
+        assert_eq!(ghost_msgs(&mut near), vec![ToClient::Left { player: local }]);
+        assert_eq!(ghost_msgs(&mut watch), vec![ToClient::Pose { player: local, blob: vec![1, 2, 3] }]);
+        // back in reach: shown again, with the name it had
+        s.ghosts_in(east.clone(), msg([2, 1], vec![pose(1, Some(7), [-500.0, 64.0, 0.0])]));
+        assert_eq!(
+            ghost_msgs(&mut near),
+            vec![
+                ToClient::Joined { player: local, name: "Sam".into(), avatar: vec![4] },
+                ToClient::Elsewhere { player: local, offset: [1024, 0, 0] },
+                ToClient::Pose { player: local, blob: vec![1, 2, 3] },
+            ]
+        );
+        // a watcher who leaves is forgotten: it is not sent the next pose
+        while watch.try_recv().is_ok() {}
+        s.leave(9);
+        while near.try_recv().is_ok() {}
+        s.ghosts_in(east.clone(), msg([2, 1], vec![pose(1, Some(7), [-480.0, 64.0, 0.0])]));
+        assert!(ghost_msgs(&mut watch).is_empty());
+        assert_eq!(ghost_msgs(&mut near), vec![ToClient::Pose { player: local, blob: vec![1, 2, 3] }]);
+    }
+
+    #[test]
+    fn a_ghost_that_expired_comes_back_with_its_intro() {
+        use tokio::sync::mpsc;
+        const SAM: &[u8] = &[4];
+        const POSE: &[u8] = &[1, 2, 3];
+        let mut s = export_world();
+        let b = s.cfg.bounds;
+        let view = || View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        let east = tile_id("earth", [2, 1]);
+        let me = tile_id("earth", [1, 1]);
+        let (tx, mut near) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Me".into(), vec![], None, Some([b.hi[0] as f32 - 20.0, 64.0, 0.0]), Some(view()), false);
+        while near.try_recv().is_ok() {}
+        // the sender's side (tile [2, 1]): Sam stands 12 blocks inside its west edge, facing us
+        let sam = |pose_n: u64| Candidate { conn: 5, id: 1, account: None, name: "Sam", avatar: SAM, at: [-500.0, 64.0, 0.0], blob: POSE, pose_n };
+        let mut ex = Exporter::default();
+        let t0 = Instant::now();
+        let first = ex.build_at(&me, [2, 1], [-1, 0], b, vec![sam(1)].into_iter(), t0).unwrap();
+        s.ghosts_in(east.clone(), first);
+        let local = s.ghosts.local_of(&east, 1).expect("the ghost is held");
+        assert_eq!(ghost_msgs(&mut near).len(), 3);
+        // Sam goes quiet for 3 s: the ghost expires here, and the player shown it is told
+        s.ghosts_expire(t0 + Duration::from_secs(3));
+        assert_eq!(ghost_msgs(&mut near), vec![ToClient::Left { player: local }]);
+        assert_eq!(s.ghosts.local_of(&east, 1), None);
+        // its next pose carries the intro, so it is shown again, not dropped as a bare pose
+        let back = ex.build_at(&me, [2, 1], [-1, 0], b, vec![sam(2)].into_iter(), t0 + Duration::from_secs(3)).unwrap();
+        assert!(back.players[0].intro.is_some());
+        s.ghosts_in(east.clone(), back);
+        let again = s.ghosts.local_of(&east, 1).expect("the ghost is back");
+        assert_eq!(
+            ghost_msgs(&mut near),
+            vec![
+                ToClient::Joined { player: again, name: "Sam".into(), avatar: vec![4] },
+                ToClient::Elsewhere { player: again, offset: [1024, 0, 0] },
+                ToClient::Pose { player: again, blob: vec![1, 2, 3] },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_real_join_drops_the_ghost_of_its_account() {
+        use tokio::sync::mpsc;
+        let mut s = export_world();
+        let b = s.cfg.bounds;
+        let view = || View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        let east = tile_id("earth", [2, 1]);
+        let (tx, mut near) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Me".into(), vec![], None, Some([b.hi[0] as f32 - 20.0, 64.0, 0.0]), Some(view()), false);
+        s.ghosts_in(east.clone(), msg([2, 1], vec![named(1, Some(7), [-500.0, 64.0, 0.0])]));
+        let local = s.ghosts.local_of(&east, 1).expect("the ghost is held");
+        while near.try_recv().is_ok() {}
+        // account 7 joins this tile for real: its ghost goes, and the player who was shown it is told
+        let (tx2, _rx2) = mpsc::channel(16_384);
+        s.join_as(2, tx2, PROTOCOL, "Sam".into(), vec![], Some(7), None, Some(view()), false);
+        assert_eq!(s.ghosts.local_of(&east, 1), None);
+        assert_eq!(ghost_msgs(&mut near), vec![ToClient::Left { player: local }]);
+    }
+
+    #[test]
+    fn a_ghost_is_not_a_player_and_a_link_down_takes_it() {
+        use tokio::sync::mpsc;
+        let mut s = export_world();
+        let b = s.cfg.bounds;
+        let view = || View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        let east = tile_id("earth", [2, 1]);
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Me".into(), vec![], None, Some([b.hi[0] as f32 - 20.0, 64.0, 0.0]), Some(view()), false);
+        s.ghosts_in(east.clone(), msg([2, 1], vec![named(1, None, [-500.0, 64.0, 0.0])]));
+        assert!(s.ghosts.local_of(&east, 1).is_some());
+        // a ghost is in the book only: not in the players, so not counted or named anywhere
+        assert_eq!(s.players.len(), 1);
+        assert!(s.players.keys().all(|c| *c < u64::from(GHOST_ID_BASE)));
+        // what `status` and the limit count: the real players only
+        assert_eq!((s.players_here(), s.player_names()), (1, vec!["Me".to_string()]));
+        // the link drops: the ghost goes
+        s.ghosts_link_down(east.clone());
+        assert_eq!(s.ghosts.local_of(&east, 1), None);
+        assert_eq!(s.players.len(), 1);
+    }
+
+    #[test]
+    fn a_join_in_the_ghost_range_is_refused() {
+        use tokio::sync::mpsc;
+        let mut s = export_world();
+        let (tx, mut rx) = mpsc::channel(16_384);
+        s.join_as(u64::from(GHOST_ID_BASE), tx, PROTOCOL, "Me".into(), vec![], None, None, None, false);
+        assert!(s.players.is_empty());
+        match rx.try_recv() {
+            Ok(Message::Binary(b)) => assert!(matches!(vox_core::wire::decode::<ToClient>(&b), Ok(ToClient::Bye { .. }))),
+            other => panic!("expected a Bye, got {other:?}"),
+        }
     }
 }

@@ -1310,6 +1310,7 @@ impl WorldState {
                 Event::Tick => {
                     self.send_border_edits();
                     self.export_ghosts();
+                    self.ghosts_expire(Instant::now());
                     let behind = self.weather_at.elapsed().as_secs_f32();
                     if behind >= WEATHER_STEP {
                         if let Some(w) = &mut self.weather {
@@ -1409,9 +1410,10 @@ impl WorldState {
                 }
                 Event::Border { from, border } => self.border_in(from, border),
                 Event::LinkUp { id } => self.link_up(id),
-                // the world reads ghosts, voice and wants in `ghosts.rs` and `wants.rs` (later beads);
-                // until then they are dropped here, and a link going down needs nothing yet
-                Event::Ghosts { .. } | Event::LinkVoice { .. } | Event::Want { .. } | Event::LinkDown { .. } => {}
+                Event::Ghosts { from, ghosts } => self.ghosts_in(from, ghosts),
+                Event::LinkDown { id } => self.ghosts_link_down(id),
+                // voice and wants are read in `wants.rs` and `ghosts.rs` (later beads); until then they are dropped here
+                Event::LinkVoice { .. } | Event::Want { .. } => {}
                 Event::Shutdown => break,
             }
         }
@@ -1828,6 +1830,11 @@ impl WorldState {
             return bye("the world is full");
         }
         let id = conn as u32;
+        // the ids from GHOST_ID_BASE up are this world's ghosts' (ghosts.rs), so a connection that high
+        // is refused rather than sharing an id with one
+        if id >= vox_core::neighbour::GHOST_ID_BASE {
+            return bye("this world is full");
+        }
         let name = if name.is_empty() { format!("player {id}") } else { name };
         // the view is centred on where they really start (a fresh client guesses before it knows
         // the spawn), so what joining sends is what is round them
@@ -1877,6 +1884,11 @@ impl WorldState {
             None => VecDeque::new(),
         };
         self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false, blob: Vec::new(), pose_n: 0 });
+        // a signed-in account that joins here for real is no ghost here any more (ghosts.rs): a crossing
+        // does not show the same account twice
+        if let Some(a) = account {
+            self.ghosts_account_joined(a);
+        }
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
         // a witness is no editor: no role is asked of the directory and no rights are sent
@@ -1891,13 +1903,13 @@ impl WorldState {
 
     /// The players here, not counting witnesses (witness.md section 3): what `max_players` and the
     /// logs count.
-    fn players_here(&self) -> usize {
+    pub(super) fn players_here(&self) -> usize {
         self.players.values().filter(|p| !p.witness).count()
     }
 
     /// The names of the players here, sorted, for the status page. Witnesses are not named there
     /// (witness.md section 3).
-    fn player_names(&self) -> Vec<String> {
+    pub(super) fn player_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.players.values().filter(|p| !p.witness).map(|p| p.name.clone()).collect();
         names.sort();
         names
@@ -2745,6 +2757,8 @@ impl WorldState {
         self.watchers.remove(&conn);
         self.watcher_interest.remove(&conn);
         self.watcher_far.remove(&conn);
+        // a connection shown a ghost is no longer shown it once it has left (ghosts.rs)
+        self.ghosts.leave(conn);
         if let Some(mut p) = self.players.remove(&conn) {
             // a witness's leaving is written to its own audit log; the count is of players (witness.md section 3)
             if p.witness {
