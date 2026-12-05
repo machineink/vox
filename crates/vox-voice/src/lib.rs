@@ -21,6 +21,8 @@ pub mod lipsync;
 pub mod packet;
 pub mod pcm;
 pub mod resample;
+#[doc(hidden)]
+pub mod synth;
 pub mod uplink;
 pub mod voice;
 pub mod wav;

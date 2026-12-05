@@ -547,6 +547,7 @@ pub use crate::wav::{decode_wav_mono, parse_wav, read_wav};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::synth::Xorshift32;
     const FS: u32 = 48000;
     fn tone(freq: f32, amp: f32, secs: f32) -> Vec<f32> {
         (0..(secs * FS as f32) as usize)
@@ -554,14 +555,9 @@ mod tests {
             .collect()
     }
     fn noise(amp: f32, secs: f32) -> Vec<f32> {
-        let mut s = 22222u32;
+        let mut g = Xorshift32::new(22222);
         (0..(secs * FS as f32) as usize)
-            .map(|_| {
-                s ^= s << 13;
-                s ^= s >> 17;
-                s ^= s << 5;
-                amp * ((s as f32 / u32::MAX as f32) * 2.0 - 1.0)
-            })
+            .map(|_| amp * (g.unit() * 2.0 - 1.0))
             .collect()
     }
     fn run(sig: &[f32], mode: LipMode) -> Vec<Mouth> {

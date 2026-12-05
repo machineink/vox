@@ -49,17 +49,7 @@ impl Uplink {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A voice-ish mix at `rate` Hz, as the microphone would deliver it.
-    fn tone(n: usize, rate: f32) -> Vec<f32> {
-        (0..n)
-            .map(|i| {
-                let t = i as f32 / rate;
-                0.4 * (t * 220.0 * std::f32::consts::TAU).sin() * (t * 3.0).sin().abs()
-                    + 0.15 * (t * 1100.0 * std::f32::consts::TAU).sin()
-            })
-            .collect()
-    }
+    use crate::synth::voice_tone;
 
     fn same(a: &[Packet], b: &[Packet]) {
         assert_eq!(a.len(), b.len());
@@ -74,7 +64,7 @@ mod tests {
 
     #[test]
     fn a_48k_tone_gives_the_packets_of_resampling_and_packetizing_by_hand() {
-        let x = tone(48_000, 48_000.0);
+        let x = voice_tone(48_000, 48_000.0);
 
         let mut up = Uplink::new();
         let mut pk = Packetizer::new();
@@ -94,7 +84,7 @@ mod tests {
 
     #[test]
     fn chunked_pushes_give_the_same_packets_as_one_push() {
-        let x = tone(48_000, 48_000.0);
+        let x = voice_tone(48_000, 48_000.0);
 
         let mut up = Uplink::new();
         let mut pk = Packetizer::new();
@@ -116,12 +106,12 @@ mod tests {
         let mut up = Uplink::new();
         let mut pk = Packetizer::new();
         let mut out = Vec::new();
-        up.push(&tone(4_800, 48_000.0), 48_000, &mut pk, &mut out);
+        up.push(&voice_tone(4_800, 48_000.0), 48_000, &mut pk, &mut out);
         assert_eq!(up.rs.as_ref().map(|(r, _)| *r), Some(48_000));
 
         // at 16 kHz, the wire rate, the resampler passes every sample through, so 6400 samples
         // make exactly 20 packets; a resampler still at 48 kHz would make far fewer.
-        let y = tone(6_400, 16_000.0);
+        let y = voice_tone(6_400, 16_000.0);
         let mut pk2 = Packetizer::new();
         let mut out2 = Vec::new();
         up.push(&y, 16_000, &mut pk2, &mut out2);

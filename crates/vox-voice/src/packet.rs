@@ -163,6 +163,7 @@ impl Packetizer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::synth::Xorshift32;
 
     fn tone(n: usize, amp: f32) -> Vec<f32> {
         (0..n)
@@ -198,14 +199,11 @@ mod tests {
     /// A quiet room through an offset mic: hiss just over the fixed threshold, on -0.26 of DC.
     /// A deterministic noise (xorshift), so the test does not depend on luck.
     fn offset_hiss(n: usize, seed: u32) -> Vec<f32> {
-        let mut s = seed.max(1);
+        let mut g = Xorshift32::new(seed);
         (0..n)
             .map(|_| {
-                s ^= s << 13;
-                s ^= s >> 17;
-                s ^= s << 5;
                 // uniform in -0.0085..0.0085: RMS about 0.0049, over QUIET
-                -0.26 + (s as f32 / u32::MAX as f32 - 0.5) * 0.017
+                -0.26 + (g.unit() - 0.5) * 0.017
             })
             .collect()
     }
