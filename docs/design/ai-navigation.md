@@ -11,7 +11,7 @@
   [bevy-ecosystem.md](bevy-ecosystem.md) ("Cameras, physics, large worlds, navigation": A\* on
   cells first, rerecast later; "Navigation" under the pack's contents).
 - **Decides:** [ADR 0009](../decisions/0009-agent-brains-as-data.md) (brains as data, Luau at the leaves, Luau in signed packs).
-- **Beads:** stress test `vox-11j`; no build beads yet. The phases at the end are sized to become them.
+- **Beads:** stress test `vox-11j`; epic `vox-agt` holds phases N0 to N3 (`vox-agt.1` to `.22`: writer beads, a review after each phase, and two lead beads: setting the budgets from N0's measurement, and the villager in a world). Later phases get beads when N3 closes.
 
 ## What it is for
 
