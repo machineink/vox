@@ -88,6 +88,10 @@ pub struct Biome {
     pub plants: Vec<(String, f32)>,
     /// small plants and how many per m²
     pub cover: Vec<(String, f32)>,
+    /// animals (`wildlife`, by species name) and how many a 64 m cell has at full
+    /// `wildlife_permille`; none when the key is absent
+    #[serde(default)]
+    pub fauna: Vec<(String, f32)>,
     /// walking speed on its natural ground (its `ground.top` blocks), as a factor
     pub speed: f32,
     /// gravity anywhere in it, as a factor (space is light)
@@ -699,6 +703,23 @@ mod tests {
             let r = rules(b, Some(&t.get(b).ground.top[0]));
             assert!((0.2..=1.0).contains(&r.speed) && (0.1..=1.0).contains(&r.gravity));
         }
+    }
+
+    #[test]
+    fn a_biome_without_fauna_loads() {
+        // the key is optional: a biome written before it existed has no animals
+        let old = r#"{"version": 1, "biomes": [{
+            "id": "old", "name": "Old",
+            "ground": {"top": ["grass"], "under": "dirt", "under_m": 1.5, "deep": "stone"},
+            "shape": {"scale": 1.0, "base_m": 0.0, "dunes_m": 0.0, "flatten": 0.0},
+            "climate": {"temperature": 0.0, "humidity": 0.0},
+            "look": {"fog": [1.0, 1.0, 1.0], "sky": [1.0, 1.0, 1.0], "light": 1.0, "haze": 1.0},
+            "plants": [], "cover": [], "speed": 1.0, "sound": null, "gravity": 1.0}]}"#;
+        let t: Table = serde_json::from_str(old).unwrap();
+        assert!(t.biomes[0].fauna.is_empty());
+        // the shipped table: none in space, and some biomes have animals
+        assert!(table().get(table().id("space").unwrap()).fauna.is_empty());
+        assert!(table().biomes.iter().any(|b| !b.fauna.is_empty()));
     }
 
     #[test]

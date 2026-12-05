@@ -14,6 +14,7 @@
 //! - [`planet`]: the planet's map (tiles wrapping east to west, ice caps at the poles) from a seed, the same on every machine.
 //! - [`noise`]: seeded value noise (the weather's wind, the fog's billows), the same on every machine.
 //! - [`relief`]: the shallow dips in natural ground, from a seed, the same on every machine.
+//! - [`wildlife`]: the ambient animals on a planet, where they are at a time and how they wander (client-drawn, not stored).
 //! - [`portal`]: doorways to other places: where they are and where going through takes you.
 //! - [`tree64`]: the far field's 4 × 4 × 4 tree for the GPU, built from the octree near the camera.
 //! - [`entity`]: the things placed in a world beside its blocks (doorways, spawns, settings).
@@ -59,6 +60,7 @@ pub mod travel;
 pub mod tree64;
 pub mod trigger;
 pub mod weather;
+pub mod wildlife;
 pub mod wire;
 pub mod world;
 
