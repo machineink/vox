@@ -903,6 +903,8 @@ pub fn receive(
                             break;
                         }
                     }
+                    // the player's hearts (protocol 18): the client keeps them from H12 on
+                    ToClient::Health { .. } => {}
                 }
             }
         }

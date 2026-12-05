@@ -51,7 +51,8 @@ use serde::{Deserialize, Serialize};
 /// the reserved players [`CIRCUIT_PLAYER`], [`REACTION_PLAYER`] and [`SCRIPT_PLAYER`], and `state::Kind::Charged`;
 /// the editor's script upload (`ToServer::PutScript`, `ToClient::ScriptDone`; docs/design/scripting.md);
 /// 18: `ToClient::Ghost`, a player who is a witness, drawn as a faint hollow ghost
-/// (docs/design/witness.md). The 0.5 designs (health, char decay, copy-paste, planet edges) append
+/// (docs/design/witness.md), and `ToClient::Health`, a player's hearts in a world with damage on
+/// (docs/design/health.md). The 0.5 designs (health, char decay, copy-paste, planet edges) append
 /// to 18 rather than bumping again (docs/design/witness.md section 7).
 pub const PROTOCOL: u32 = 18;
 
@@ -469,6 +470,10 @@ pub enum ToClient {
     /// `player` is a witness (protocol 18, docs/design/witness.md): drawn as a faint hollow ghost,
     /// not a body. Added last, so older messages keep their numbers.
     Ghost { player: u32 },
+    /// The player's hearts (protocol 18, docs/design/health.md section g): `hp` of `max` half-hearts.
+    /// Sent to that player only, after the welcome in a world with damage on, and each time `hp`
+    /// changes; never sent when damage is off. Added last, so older messages keep their numbers.
+    Health { hp: u8, max: u8 },
 }
 
 /// Whether a far tile from the network is one to read: not too deep, and no bigger than a frame.
@@ -562,6 +567,7 @@ mod tests {
             ToClient::EntityDone { id: 6, entity: EntityId(3), seq: (1 << 40) | 2 },
             ToClient::ScriptDone { id: 9, hash: [7; 16] },
             ToClient::Ghost { player: 4 },
+            ToClient::Health { hp: 7, max: 20 },
             ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::moved([0.0, -8000.0, 0.0]), packs: vec![] },
             ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::SAME, packs: vec![source("lunar-dust")] },
             ToClient::DoorState { portal: "Down Gate".into(), state: DoorState::Restricted(crate::travel::Restriction::Party) },
@@ -712,6 +718,7 @@ mod tests {
         assert_eq!(encode(&ToServer::PutScript { id: 0, source: String::new() })[0], 16);
         assert_eq!(encode(&ToClient::ScriptDone { id: 0, hash: [0; 16] })[0], 25);
         assert_eq!(encode(&ToClient::Ghost { player: 0 })[0], 26);
+        assert_eq!(encode(&ToClient::Health { hp: 0, max: 0 })[0], 27);
     }
 
     #[test]
@@ -977,6 +984,8 @@ mod tests {
         assert!(!ToClient::ChunkState { key: ChunkKey([0; 3]), data: vec![1] }.droppable());
         // a dropped Ghost would draw a witness as a body for the whole session
         assert!(!ToClient::Ghost { player: 1 }.droppable());
+        // nothing re-sends a health that did not change, so a dropped one would leave the hearts wrong
+        assert!(!ToClient::Health { hp: 0, max: 20 }.droppable());
     }
 
     #[test]
