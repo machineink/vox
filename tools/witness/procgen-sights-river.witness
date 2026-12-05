@@ -1,0 +1,16 @@
+# The river by the sea in planet tile atlas-home-55-105 (docs/design/procgen.md, pgn.27): a river column
+# at tile-local x 38 z -512 (ground y 4, water to y 10), within 128 blocks of the sea. Run it by day:
+#   VOX_TIME=12 tools/dev/witness.sh --start atlas-home-55-105 tools/witness/procgen-sights-river.witness <out-dir>
+# Yaw 0 faces -z (north). The river is on the tile's north edge, so the stand is 16 blocks in.
+until ready 90
+expect not travelling
+expect status In
+wait 3
+
+until ready 30
+expect not travelling
+land 38 40 -496
+wait 5
+look 0 -8
+wait 1
+shot river-sea
