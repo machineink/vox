@@ -134,7 +134,7 @@ mod tests {
     fn adpcm_keeps_the_voice() {
         let x: Vec<i16> = tone(16_000, 16_000.0)
             .iter()
-            .map(|v| (v * 32767.0) as i16)
+            .map(|v| crate::pcm::f32_to_i16(*v))
             .collect();
         let mut enc = Adpcm::default();
         let mut out = vec![];

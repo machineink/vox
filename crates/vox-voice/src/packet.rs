@@ -13,7 +13,7 @@
 //! [`Packet::decode`] checks every size and state value a packet claims before it decodes it.
 
 use crate::adpcm::Adpcm;
-use crate::{PACKET, RATE};
+use crate::{PACKET, RATE, pcm};
 
 /// Quieter than this (RMS of a packet) counts as silence.
 const QUIET: f32 = 0.004;
@@ -59,7 +59,7 @@ impl Packet {
             index: i32::from(self.index),
         };
         let pcm = dec.decode(&self.data, PACKET);
-        Some(pcm.iter().map(|&s| f32::from(s) / 32768.0).collect())
+        Some(pcm.iter().map(|&s| pcm::i16_to_f32(s)).collect())
     }
 }
 
@@ -127,7 +127,7 @@ impl Packetizer {
         while self.pending.len() >= PACKET {
             let chunk: Vec<f32> = self.pending.drain(..PACKET).collect();
             self.seq = self.seq.wrapping_add(1);
-            let rms = (chunk.iter().map(|v| v * v).sum::<f32>() / PACKET as f32).sqrt();
+            let rms = pcm::rms(&chunk);
             self.quiet_for = if rms >= QUIET.max(self.floor * OVER_FLOOR) {
                 0
             } else {
@@ -144,7 +144,7 @@ impl Packetizer {
             }
             let pcm: Vec<i16> = chunk
                 .iter()
-                .map(|v| (v.clamp(-1.0, 1.0) * 32767.0) as i16)
+                .map(|&v| pcm::f32_to_i16(v))
                 .collect();
             // each packet carries the coder state it starts from, so it decodes on its own
             let start = self.coder;
