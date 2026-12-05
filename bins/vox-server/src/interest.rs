@@ -221,6 +221,19 @@ impl Interest {
         self.view.radius
     }
 
+    /// The square of chunks this view reaches (`centre ± radius` on x and z) cut to `region`, an
+    /// inclusive x and z range of chunks (`[[x_lo, x_hi], [z_lo, z_hi]]`). `None` when none of it
+    /// lies in `region`. Worked out in closed form, not by walking the view's chunks, so a
+    /// neighbour's tile costs the same however wide the view is (planet-edges E4a).
+    #[allow(dead_code)] // the receiver's Want (E4c) calls this; until then only the tests do
+    pub fn reach_in(&self, region: [[i32; 2]; 2]) -> Option<[[i32; 2]; 2]> {
+        let c = self.view.centre.0;
+        let r = i32::from(self.view.radius);
+        let x = [c[0].saturating_sub(r).max(region[0][0]), c[0].saturating_add(r).min(region[0][1])];
+        let z = [c[2].saturating_sub(r).max(region[1][0]), c[2].saturating_add(r).min(region[1][1])];
+        (x[0] <= x[1] && z[0] <= z[1]).then_some([x, z])
+    }
+
     /// Of `applied`, the edits player `me` is sent: those in chunks they see, and always their own
     /// (their client waits for each to confirm it). Only the first kind marks a chunk as held: an
     /// edit into a chunk with no blocks yet is how it arrives, but their own edit into a chunk
@@ -336,6 +349,26 @@ mod tests {
         assert!(i.wanted_outside(bounds()).is_empty(), "nothing is past a wide world");
         let inside = Interest::new(view([0, 0, 0], 4), LIMITS, tile);
         assert!(inside.wanted_outside(tile).is_empty());
+    }
+
+    #[test]
+    fn outside_box_is_the_views_square_cut_to_a_region() {
+        // the east neighbour's tile, as seen from tile 0 (chunks -16..16 across)
+        let east = [[16, 47], [-16, 15]];
+        // a view at tile 0's east edge: its square is x 11..=19, z -4..=4, cut to x 16..=19
+        let edge = Interest::new(view([15, 0, 0], 4), LIMITS, bounds());
+        assert_eq!(edge.reach_in(east), Some([[16, 19], [-4, 4]]));
+        // near a corner the cut is a corner of the square
+        let corner = Interest::new(view([15, 0, 15], 4), LIMITS, bounds());
+        assert_eq!(corner.reach_in(east), Some([[16, 19], [11, 15]]));
+        // a wide view is cut to the neighbour's tile, not to its own square
+        let wide = Interest::new(view([15, 0, 0], 16), LIMITS, bounds());
+        assert_eq!(wide.reach_in(east), Some([[16, 31], [-16, 15]]));
+        // a view wholly on tile 0 reaches nothing east of it, nor the tile west of it
+        let inside = Interest::new(view([0, 0, 0], 4), LIMITS, bounds());
+        assert_eq!(inside.reach_in(east), None);
+        let west = [[-48, -17], [-16, 15]];
+        assert_eq!(edge.reach_in(west), None);
     }
 
     #[test]

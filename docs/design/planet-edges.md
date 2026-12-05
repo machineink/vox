@@ -1,6 +1,6 @@
 # Design: players, edits and weather across a planet tile's edge
 
-- **Status:** approved, building (0.4.3)
+- **Status:** built (0.4.3)
 - **Bead:** vox-5b3.12
 - **Finishes:** the part of [ADR 0005](../decisions/0005-traversing-servers.md) step 2 that the
   planet's first release left out (`vox-7jh.2`): poses, voice and weather across the edge, and edits
@@ -448,6 +448,85 @@ tiles and real clients: `tile_at`, `join_east`, `until_msgs`, from line 298).
 
 Run: `cargo test -p vox-core`, `cargo test -p vox-server` (the bead's own acceptance line, `vox-7jh.2`: a player sees and
 hears a player across the line; an edit there reaches both sides), `cargo test -p vox-host` and `cargo test -p vox-world`.
+
+## Measured
+
+The numbers from the E0 commands, as printed on the tree at commit `2dfbcaa2` (one run each; the hop and the memory
+figures are rough, and the memory figure is one process holding four tiles). A built pose, not a captured one.
+
+| What | Value | Command |
+| --- | --- | --- |
+| Voice packet in `ToClient::Voice` (320 samples, 160 data bytes) | 170 B | `cargo test -p vox-server measure_edge -- --ignored --nocapture` |
+| Planet ground chunk (`Chunk::encode`) | 811 B | same |
+| Planet ground chunk with 10 blocks set | 841 B | same |
+| Busy chunk (every 7th block set) | 18,726 B | same |
+| Hop between two linked tiles, min / median / max (20 borders, 1 ms steps) | 44.930 / 49.017 / 56.350 ms | same |
+| Idle planet tile memory | 61.4 MiB per tile (RSS 10,484 KiB before, 262,008 KiB after four) | same |
+| Pose blob (the 22-node pose of `messages_round_trip_and_stay_small`) | 231 B | `cargo test -p vox-world measure_edge -- --ignored --nocapture` |
+| Pose blob with the `Placed` header (12 B `at`, 4 B `yaw`) | 247 B | same |
+| Sky seam, worst difference at `x` and `x + 1`: temperature | 0.109111786 | `cargo test -p vox-core sky_is_continuous -- --nocapture` |
+| Sky seam: wind speed | 0.18303537 | same |
+| Sky seam: humidity | 0.05523449 | same |
+| Sky seam: pressure | 0.13916016 | same |
+| Sky seam: cloud | 0.08592796 | same |
+| Sky seam: rain | 0.9527844 | same |
+
+What the numbers change:
+
+- `GHOST_POSE_BLOB` stays at 1 KiB. The pose blob is 231 B (247 B with the header), under 512 B.
+- `LOSSY_IN_BYTES` is **128 MiB** (134,217,728 B) per `BORDER_WINDOW` (10 s), not 8 MiB. One neighbour's worst case per window is
+  64 ghosts × 1,024 B × 10 a second × 10 s = 6,553,600 B, plus 10 speakers × 170 B × 50 a second × 10 s = 850,000 B: 7,403,600 B.
+  Ten times that is 74,036,000 B (70.6 MiB), rounded up to a power of two. The proposed 8 MiB is only about 1.1 times the worst case.
+  The ghost term uses the 1 KiB cap; at the measured 247 B it would be 1,580,800 B.
+- `MAX_GHOSTS_MESSAGE` (72 KiB) stays. 64 ghosts × (1 KiB + about 32 B) is 67,584 B.
+- `MAX_LINK_VOICE_MESSAGE` (1 KiB) stays. A voice packet is 170 B.
+- The idle tile's memory is 61.4 MiB, under 100 MiB, so nothing changes for it. The decisions stand (no waking, four links).
+- The rate tables agree with the measurements: 170 B × 50 a second is 8.5 KB a second per speaker (the table says 8 KB).
+
+## As built
+
+The beads E0 to E6 are built as this note says, with the differences below. Each test named in
+the *Tests* table exists (the `measure_edge` ones are `measure_edge_*`).
+
+- **Wire.** `ToClient::Elsewhere { player, offset }` is the last variant of `ToClient`, after
+  `CopyDone`, not after `Ghost`. Its number is 29 (`crates/vox-core/src/wire.rs`, a pinned test).
+  `PROTOCOL` stays 18. `LINK_PROTOCOL` is 3 (`crates/vox-core/src/neighbour.rs:29`).
+- **Link caps.** As the note says: `Ghosts` 72 KiB, `Voice` 1 KiB, `Want` 1 KiB, `Air` 16 KiB, a
+  pose blob 1 KiB (`GHOST_POSE_BLOB`), an avatar 1 KiB (`GHOST_AVATAR`), 64 ghosts. Not in the note:
+  a `Ghosts` message holds at most 256 gone ids (`MAX_GHOST_GONE`).
+- **Intro again after 1 s.** A player's intro goes again with its next pose once 1 s has passed
+  since anything was last sent for that player (`STALE`, `bins/vox-server/src/ghosts.rs`). The note
+  sends it on first sight, on a link coming up, and when poses resume after a ghost has gone (2 s of
+  silence). A ghost that keeps moving is not sent a repeat intro; the sender does not repeat it while
+  the ghost is still shown.
+- **Budgets.** Ghosts, voice, wants and air have their own budget per neighbour (`lossy`,
+  `bins/vox-server/src/neighbours.rs`: 128 MiB in a 10 s window). Borders keep their own budget
+  (16 MiB in the same 10 s window). A neighbour past its lossy budget is dropped from these messages
+  only; the link stays up.
+- **Lanes.** Per neighbour, one slot each for the latest `Ghosts`, `Want` and `Air`, and up to 100
+  voice packets (`VOICE_LANE_MOST`, two seconds of one speaker, the oldest dropped). The lanes go
+  before the borders, and at most 4 borders go a step (`BORDERS_PER_STEP`).
+- **Export.** Runs on every world tick (`bins/vox-server/src/world.rs`, the `Tick` handler), not on
+  each link step.
+- **Client.** The offset is kept in metres on the other player (`Other.offset`,
+  `crates/vox-world/src/client/mod.rs`) and added in `take_pose` (`client/receive.rs`). The voice
+  positions come from the same stored places, so voice follows the offset too.
+- **Wants.** Sent at most once a second (`WANT_EVERY`). A rectangle is rounded out to 8 chunks
+  (`wants::ROUND`), cut to the neighbour's tile, and at most 32 chunks a side (`MAX_WANT_SPAN`).
+- **Air.** The edge column goes every 2 s (`AIR_EVERY`, `bins/vox-server/src/air.rs`). A strip with
+  a value that is not finite, or with another grid's size or cell, is refused when it arrives
+  (`Weather::set_inflow`). Its age is checked when the weather uses it: after 10 s of weather time
+  (`INFLOW_FRESH`) the formula's air is used again. The note said the strip is refused on age; the
+  result is the same.
+- **A stopped neighbour.** `read_offline` takes the rectangle (E4e). Its read-only connection waits
+  up to 2 s on a busy database (`busy_timeout`, `bins/vox-server/src/world.rs`), so a write in
+  progress does not fail the read. It runs at most once a minute (`OFFLINE_EVERY`).
+- **Shutdown.** `Server::shutdown` stops the world's links, so a stopped world keeps none up
+  (`bins/vox-server/src/lib.rs`; test `a_stopped_world_keeps_no_links` in `tests/edge.rs`).
+- **Sky.** The host makes one sky for each planet atlas and gives it to each tile (E6,
+  `Config::sky`).
+- **Still as the note says.** An edit past the line is refused (`Why::Outside`). Far tiles do not
+  show a neighbour's edits. There is no global weather simulation.
 
 ## Beads
 

@@ -19,6 +19,7 @@
 //! change blocks inside one) and the portals they opened (kept as portal entities, which new
 //! arrivals get with the rest).
 
+mod air;
 mod connection;
 pub mod doors;
 mod entities;
@@ -27,6 +28,9 @@ pub mod flags;
 // which blocks it fills. Only fire reads them (sim.rs and the world's fire steps)
 mod flora;
 mod far;
+// the ghosts a neighbouring planet tile sends (docs/design/planet-edges.md, E2b): the book, its
+// checks and its change list; the world reads them from E2d
+mod ghosts;
 mod interest;
 mod neighbours;
 // content packs: a world's required packs from --packs (docs/design/content-packs.md)
@@ -59,6 +63,9 @@ mod water;
 mod works;
 mod snapshot;
 mod world;
+// the rectangles of chunks a planet tile asks its neighbour for (planet-edges.md, E4b): pure maths,
+// used by the receiver's Want (E4c) and the sender's answer (E4d)
+mod wants;
 #[allow(unused_imports)]
 pub use connection::*;
 #[allow(unused_imports)]
@@ -294,6 +301,10 @@ pub struct Config {
     /// `--packs`: a folder of unpacked content packs, each in a folder named by the BLAKE3 of its
     /// `pack.json` (see packs.rs). None: a world that requires packs does not start.
     pub packs: Option<PathBuf>,
+    /// a planet's sky (`vox_core::planet::PlanetWeather`), read for the air a planet's tile is forced
+    /// by. `vox-host` makes one for each planet atlas and sets it in the atlas's base config, so every
+    /// tile of the planet reads the same sky. None: each tile makes its own from its planet (`world`).
+    pub sky: Option<std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
 }
 
 impl Config {
@@ -360,6 +371,7 @@ impl Config {
             limbo: None,
             places: Vec::new(),
             packs: None,
+            sky: None,
         }
     }
 }
@@ -415,6 +427,22 @@ enum Event {
     Border { from: String, border: vox_core::neighbour::Border },
     /// a neighbour's link came up (neighbours.rs)
     LinkUp { id: String },
+    /// a neighbour's link went down, if it was up (neighbours.rs)
+    // the four below are read by the world in later beads (`ghosts.rs`, `wants.rs`); until then the
+    // world drops them, so their fields are never read
+    #[allow(dead_code)]
+    LinkDown { id: String },
+    /// ghosts a neighbour sent over its link (neighbours.rs; the world reads them in `ghosts.rs`)
+    #[allow(dead_code)]
+    Ghosts { from: String, ghosts: vox_core::neighbour::Ghosts },
+    /// a voice packet a neighbour relayed from a player near the edge (neighbours.rs)
+    #[allow(dead_code)]
+    LinkVoice { from: String, voice: vox_core::neighbour::LinkVoice },
+    /// a neighbour's want for chunks (neighbours.rs; the world reads it in `wants.rs`)
+    #[allow(dead_code)]
+    Want { from: String, want: vox_core::neighbour::Want },
+    /// a neighbour's air at the shared edge (neighbours.rs; the world reads it in `air.rs`, E5c)
+    Air { from: String, air: vox_core::neighbour::AirMsg },
     Shutdown,
 }
 
@@ -630,6 +658,8 @@ pub struct Server {
     next_conn: Arc<AtomicU64>,
     /// the neighbours and which are linked
     links: Arc<neighbours::Links>,
+    /// the task that keeps the links (`neighbours::keep_links`), if this world links; `shutdown` waits for it
+    keeper: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
 }
 
 impl Server {
@@ -710,9 +740,7 @@ impl Server {
         if let Some(link) = link {
             tokio::spawn(directory_link(tx.clone(), link, rules_now.clone(), door_urls.clone()));
         }
-        if let Some(plan) = plan {
-            tokio::spawn(neighbours::keep_links(links.clone(), plan, tx.clone()));
-        }
+        let keeper = plan.map(|plan| tokio::spawn(neighbours::keep_links(links.clone(), plan, tx.clone())));
         if let Some((url, secret, world)) = office {
             tokio::spawn(objective_reached(goal_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(editor_office(tx.clone(), ask_rx, url.clone(), secret.clone(), world.clone()));
@@ -720,7 +748,7 @@ impl Server {
             tokio::spawn(connection::owner_office(tx.clone(), owner_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(ticket_office(tx.clone(), trip_rx, url, secret, world));
         }
-        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links })
+        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links, keeper: Arc::new(Mutex::new(keeper)) })
     }
 
     pub fn router(&self) -> Router {
@@ -772,18 +800,33 @@ impl Server {
         self.links.send_border(to, border)
     }
 
+    /// Queue ghosts for neighbour `to`, sent over its link ahead of the borders. False when `to` is
+    /// not a neighbour now, or the message would be refused. For tests and the host; the world
+    /// queues its own in a later step.
+    pub fn send_ghosts(&self, to: &str, g: vox_core::neighbour::Ghosts) -> bool {
+        self.links.put_ghosts(to, g)
+    }
+
     pub async fn status(&self) -> Option<Status> {
         let (tx, rx) = oneshot::channel();
         self.tx.send(Event::Status(tx)).await.ok()?;
         rx.await.ok()
     }
 
-    /// Save everything and stop. Players are disconnected.
+    /// Save everything and stop. Players are disconnected. Its links go down and stay down: no
+    /// neighbour's link comes up again while this world winds down (`Links::stop`), and the task
+    /// that dials them has ended when this returns.
     pub async fn shutdown(&self) {
+        self.links.stop();
         let _ = self.tx.send(Event::Shutdown).await;
         let thread = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(t) = thread {
             let _ = tokio::task::spawn_blocking(move || t.join()).await;
+        }
+        // the link task ends once the world's thread has (its channel closes); a stuck one is not waited for
+        let keeper = self.keeper.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(k) = keeper {
+            let _ = tokio::time::timeout(Duration::from_secs(5), k).await;
         }
     }
 }
@@ -868,6 +911,11 @@ struct Player {
     dead: bool,
     /// breath under water (health.md section c, "Drowning"); stepped once a second by `health_step`
     breath: vox_core::health::Breath,
+    /// the pose blob they last sent, kept on a planet tile for the neighbours' ghosts (`ghosts.rs`);
+    /// empty elsewhere
+    blob: Vec<u8>,
+    /// counts their accepted poses: a neighbour is sent a new pose when this moved (`ghosts.rs`)
+    pose_n: u64,
 }
 
 /// A player held at a waking doorway's sill until the world it leads to is up (ADR 0004
@@ -908,12 +956,30 @@ struct WorldState {
     watcher_interest: HashMap<u64, interest::Interest>,
     /// the neighbours and their links, shared with the link task (`Server::start` sets it)
     links: Arc<neighbours::Links>,
+    /// the ghosts the neighbouring tiles send, as this tile shows them (`ghosts.rs`). Never in
+    /// `players`; the world reads them from E2e on
+    #[allow(dead_code)]
+    ghosts: ghosts::Book,
+    /// what each linked neighbour has been sent of this tile's players (`ghosts.rs`, `export_ghosts`)
+    exporter: ghosts::Exporter,
     /// a planet tile's neighbours' edited chunks past this tile's edge, in this tile's keys: kept
     /// (not saved), and made into the ground there before the generated one (`borrowed_chunk`)
     neighbour_chunks: HashMap<ChunkKey, Chunk>,
     /// this tile's chunks edited since the last tick that lie in a margin: sent to the neighbours they
     /// face (`send_border_edits`)
     border_dirty: HashSet<ChunkKey>,
+    /// the rectangle of chunks last asked of each linked neighbour, in map chunk coordinates
+    /// (`want_step`, `wants.rs`). Kept while the link is down, so an offline read takes it (E4e);
+    /// `link_up` clears it, so the next step asks again
+    asked: HashMap<String, [[i32; 2]; 2]>,
+    /// when the wants were last worked out (`want_step`: once a second)
+    asked_at: Instant,
+    /// the rectangle each linked neighbour asked this tile for, in this tile's own keys: the edits in
+    /// it go to that neighbour as they change (`want_in`, `send_borders`)
+    want_from: HashMap<String, [[i32; 2]; 2]>,
+    /// the air across the planet's edges (air.rs, E5c): when it was last sent, and the neighbours
+    /// whose refused air is already logged
+    air: air::Air,
     /// when the neighbours' databases were last read for their margins (no link up), and which
     /// neighbours' trouble with that was logged (once each)
     offline_at: Option<Instant>,

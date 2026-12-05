@@ -30,6 +30,8 @@ devices on the same screen, and set the input and output volumes.
   world's server can set its own distance, and your game uses the same one. Your voice is loudest close by, fades as they move away, and sits
   left or right of you by where they stand. On the party channel, members of your raid party
   hear you at any distance.
+  On a planet, the nearby channel also reaches across the edge of a tile: you hear a player on the
+  next tile when they are within the nearby distance of that edge and of you (16 m by default).
 - Guests have no raid party, so they can use the nearby channel only.
 
 ## Hearing others

@@ -577,6 +577,49 @@ mod tests {
         assert!(blizzards > 0, "no blizzard in a year");
     }
 
+    /// Across a tile edge the sky is one field: the two columns either side of an edge differ by
+    /// no more than a small step of weather. Seeds 7, 11 and 23 on a 4 × 3 planet, four edges
+    /// (the wrap included), 64 rows and 64 moments spread over a year. The edge is between map
+    /// columns `edge - 1` and `edge` (`u_of` puts a tile's first column at `x = 512 + 1024 i`).
+    /// Each bound is twice the worst step seen on the first run, rounded up (see the `measure_edge`
+    /// lines); a seam that jumps fails here.
+    #[test]
+    fn sky_is_continuous_across_a_tile_edge() {
+        const NAMES: [&str; 6] = ["temperature", "wind_speed", "humidity", "pressure", "cloud", "rain"];
+        // first run: temperature 0.109, wind_speed 0.183, humidity 0.0552, pressure 0.139,
+        // cloud 0.0859, rain 0.953 (twice each, rounded up to two figures)
+        const BOUND: [f32; 6] = [0.22, 0.37, 0.12, 0.28, 0.18, 2.0];
+        let fields = |s: &Sky| {
+            [s.climate.temperature, s.climate.wind_speed, s.climate.humidity, s.climate.pressure, s.cloud, s.rain]
+        };
+        let mut worst = [0.0f32; 6];
+        for seed in [7u64, 11, 23] {
+            let planet = Arc::new(Planet::new(seed, [4, 3], Params::default()).unwrap());
+            let year = f64::from(planet.params.year_days) * f64::from(planet.params.day_s);
+            let f = Formula { planet: planet.clone() };
+            let span = planet.height();
+            for i in 0..4i32 {
+                let edge = 512 + 1024 * i;
+                for k in 0..64i64 {
+                    let z = (-512 + k * span / 64) as i32;
+                    for m in 0..64 {
+                        let t = year * (f64::from(m) + 0.5) / 64.0;
+                        let (a, b) = (fields(&f.sky(edge - 1, z, t)), fields(&f.sky(edge, z, t)));
+                        for n in 0..6 {
+                            let d = (a[n] - b[n]).abs();
+                            assert!(d.is_finite(), "seed {seed} edge {edge} z {z} t {t}: {} is not finite", NAMES[n]);
+                            worst[n] = worst[n].max(d);
+                        }
+                    }
+                }
+            }
+        }
+        for n in 0..6 {
+            println!("measure_edge: sky seam {} = {}", NAMES[n], worst[n]);
+            assert!(worst[n] < BOUND[n], "{}: a step of {} across an edge", NAMES[n], worst[n]);
+        }
+    }
+
     #[test]
     fn sky_is_pinned() {
         let planet = Planet::new(7, [64, 32], Params::default()).unwrap();

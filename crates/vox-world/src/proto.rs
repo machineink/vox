@@ -348,4 +348,37 @@ mod tests {
         let (_, hc) = node_order(vec!["Head".into(), "Arm".into()]);
         assert_ne!(ha, hc);
     }
+
+    /// Measures the pose blob that a neighbour's ghost carries (bead E0b). The pose is the one
+    /// `messages_round_trip_and_stay_small` builds, not a captured one, so a real avatar may be
+    /// larger. `Placed` adds 12 bytes of `at` and 4 of `yaw` in front of the pose.
+    #[test]
+    #[ignore]
+    fn measure_edge_pose_blob() {
+        let nodes: Vec<Node> = (0..15)
+            .map(|i| Node {
+                i,
+                rot: Some(pack_rot(Quat::from_rotation_z(i as f32 * 0.1))),
+                pos: None,
+                scale: None,
+            })
+            .chain((15..22).map(|i| Node {
+                i,
+                rot: None,
+                pos: None,
+                scale: Some([0, 0, 0]),
+            }))
+            .collect();
+        let pose = Pose {
+            tick: 123_456,
+            who: HOST,
+            root: pack(&Transform::from_xyz(0.0, 0.1, 0.0)),
+            camera: Some(pack(&Transform::from_xyz(0.0, 1.4, 3.2))),
+            face: 0b1010_0110,
+            nodes,
+        };
+        let blob = postcard::to_stdvec(&pose).expect("a pose encodes").len();
+        println!("measure_edge: pose blob = {} B", blob);
+        println!("measure_edge: pose blob with Placed header = {} B", blob + 16);
+    }
 }

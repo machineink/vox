@@ -53,10 +53,12 @@ use serde::{Deserialize, Serialize};
 /// 18: `ToClient::Ghost`, a player who is a witness, drawn as a faint hollow ghost
 /// (docs/design/witness.md), and `ToClient::Health`, a player's hearts in a world with damage on
 /// (docs/design/health.md); `ToServer::Copy` and `ToServer::Paste`, a box read into the sender's
-/// clipboard and written back from it, with `ToClient::CopyDone` (docs/design/copy-paste.md); the
-/// palette gains the flowing water names `water_1` to `water_8` at its end (docs/design/water.md),
-/// and the edits the water makes go out under [`WATER_PLAYER`]. The 0.5 designs (health, char
-/// decay, copy-paste, planet edges) append to 18 rather than bumping again (docs/design/witness.md section 7).
+/// clipboard and written back from it, with `ToClient::CopyDone` (docs/design/copy-paste.md);
+/// `ToClient::Elsewhere`, a player on the tile across an edge, placed by an offset
+/// (docs/design/planet-edges.md); the palette gains the flowing water names `water_1` to
+/// `water_8` at its end (docs/design/water.md), and the edits the water makes go out under
+/// [`WATER_PLAYER`]. The 0.5 designs (health, char decay, copy-paste, planet edges) append to 18
+/// rather than bumping again (docs/design/witness.md section 7).
 pub const PROTOCOL: u32 = 18;
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
@@ -496,6 +498,11 @@ pub enum ToClient {
     /// `size` and how many of its `solid` cells are not air. Sent to the sender only; the cells never
     /// return. Added last, so older messages keep their numbers.
     CopyDone { id: u32, size: [u8; 3], solid: u32 },
+    /// `player` stands on the planet tile across an edge (protocol 18, docs/design/planet-edges.md).
+    /// Their pose blob is in that tile's frame: their poses are placed at `at + offset`, where
+    /// `offset` is in blocks. Never dropped: a missed offset would draw the player in the wrong
+    /// place. Added last, so older messages keep their numbers.
+    Elsewhere { player: u32, offset: [i32; 3] },
 }
 
 /// Whether a far tile from the network is one to read: not too deep, and no bigger than a frame.
@@ -591,6 +598,7 @@ mod tests {
             ToClient::Ghost { player: 4 },
             ToClient::Health { hp: 7, max: 20 },
             ToClient::CopyDone { id: 14, size: [2, 3, 4], solid: 17 },
+            ToClient::Elsewhere { player: 4, offset: [-1024, 0, 2048] },
             ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::moved([0.0, -8000.0, 0.0]), packs: vec![] },
             ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::SAME, packs: vec![source("lunar-dust")] },
             ToClient::DoorState { portal: "Down Gate".into(), state: DoorState::Restricted(crate::travel::Restriction::Party) },
@@ -747,6 +755,7 @@ mod tests {
         assert_eq!(encode(&ToServer::Copy { id: 0, min: [0; 3], max: [0; 3] })[0], 17);
         assert_eq!(encode(&ToServer::Paste { id: 0, at: [0; 3], turn: 0, mirror: false, air: false })[0], 18);
         assert_eq!(encode(&ToClient::CopyDone { id: 0, size: [0; 3], solid: 0 })[0], 28);
+        assert_eq!(encode(&ToClient::Elsewhere { player: 0, offset: [0; 3] })[0], 29);
     }
 
     #[test]
@@ -1027,6 +1036,8 @@ mod tests {
         assert!(!ToClient::Ghost { player: 1 }.droppable());
         // nothing re-sends a health that did not change, so a dropped one would leave the hearts wrong
         assert!(!ToClient::Health { hp: 0, max: 20 }.droppable());
+        // a dropped Elsewhere would draw a player across the edge in the wrong place
+        assert!(!ToClient::Elsewhere { player: 1, offset: [0; 3] }.droppable());
     }
 
     #[test]

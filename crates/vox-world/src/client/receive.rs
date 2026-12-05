@@ -20,6 +20,21 @@ impl WorldClient {
             self.health = Some((hp.min(max), max));
         }
     }
+
+    /// A player's pose (`ToClient::Pose`), stored with the player's offset to this tile added
+    /// (`Elsewhere`), so a player across the edge is placed where they stand on the planet.
+    fn take_pose(&mut self, player: u32, p: Placed, now: f64) {
+        if let Some(o) = self.others.get_mut(&player) {
+            let tick = p.pose.tick;
+            let at = Vec3::from(p.at) + o.offset;
+            o.stream.push(p.pose, now);
+            let i = o.places.partition_point(|q| q.0 < tick);
+            o.places.insert(i, (tick, at, p.yaw));
+            while o.places.len() > 120 {
+                o.places.pop_front();
+            }
+        }
+    }
 }
 
 impl WorldClient {
@@ -111,6 +126,7 @@ impl WorldClient {
         self.deferred.clear();
         self.ready = false;
         self.link = None;
+        self.greeted = false;
         if self.travel.is_none() {
             self.travel = self.back.take();
         }
@@ -474,12 +490,17 @@ pub fn receive(
                     if !w.crossing_scene() {
                         w.far.clear();
                     }
-                    if let Some(v) = w.stream() {
-                        w.send(&ToServer::View(v));
+                    // the one View that goes out ahead of Hello: raw, as `send` holds everything but
+                    // Hello back until it is greeted (the server takes one View before its Hello)
+                    if let Some(v) = w.stream()
+                        && let Some(l) = &w.link
+                    {
+                        l.send(wire::encode(&ToServer::View(v)));
                     }
                 }
                 if s == "Connected" && w.watch {
                     w.send(&ToServer::Watch { protocol: PROTOCOL });
+                    w.greeted = true;
                 } else if s == "Connected" {
                     // say hello with what you look like
                     let hello = proto::Hello {
@@ -499,9 +520,15 @@ pub fn receive(
                         None => None,
                     };
                     w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
-                } else if !w.crossing_scene() {
+                    w.greeted = true;
+                } else {
+                    // the link is not up for us (connecting, dropped, reconnecting): nothing but
+                    // Hello goes out on it until it says Connected again
+                    w.greeted = false;
                     // (a crossing walks on while its link connects: `travel_check` ends that)
-                    w.ready = false;
+                    if !w.crossing_scene() {
+                        w.ready = false;
+                    }
                 }
                 w.status = s;
             }
@@ -702,16 +729,11 @@ pub fn receive(
                         if !p.at.iter().all(|v| v.is_finite()) || !p.yaw.is_finite() {
                             continue;
                         }
-                        if let Some(o) = w.others.get_mut(&player) {
-                            let tick = p.pose.tick;
-                            o.stream.push(p.pose, now);
-                            let i = o.places.partition_point(|q| q.0 < tick);
-                            o.places.insert(i, (tick, Vec3::from(p.at), p.yaw));
-                            while o.places.len() > 120 {
-                                o.places.pop_front();
-                            }
-                        }
+                        w.take_pose(player, p, now);
                     }
+                    // protocol 18 (docs/design/planet-edges.md): a player on the tile across an edge; their
+                    // poses are placed at this offset from now on
+                    ToClient::Elsewhere { player, offset } => w.elsewhere(player, offset),
                     ToClient::Weather(k) => match Weather::from_keyframe(&k) {
                         Ok(mut wx) => {
                             // a planet's tile steps with the planet's forcing, as the server does. The
@@ -935,6 +957,7 @@ pub fn receive(
     // (Not while watching: a watcher may send nothing after its Watch.)
     if w.ready
         && !w.watch
+        && w.greeted
         && w.link.is_some()
         && let Some(v) = w.stream()
     {
@@ -1219,6 +1242,40 @@ mod pack_tests {
         assert_eq!(r.w.url.as_deref(), Some("ws://a.test/w/1/ws"));
     }
 
+    /// A held crossing keeps `ready` while the new link connects: until its Hello is sent, only Hello
+    /// and Watch may go out on it (the server answers anything else with a Bye). The Poses and Views
+    /// the frame's systems queue would otherwise go out first.
+    #[test]
+    fn nothing_but_hello_goes_out_on_a_new_link_until_it_is_greeted() {
+        use vox_core::wire::ToServer;
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/w/1/ws".into()), "me".into());
+        w.ready = true;
+        let pose = ToServer::Pose { at: [0.0; 3], blob: Vec::new() };
+        let view = ToServer::View(vox_core::wire::View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
+        let hello = ToServer::Hello { protocol: vox_core::wire::PROTOCOL, name: "me".into(), avatar: Vec::new(), token: None };
+        assert!(!w.greeted && !w.may_send(&pose) && !w.may_send(&view) && !w.may_send(&ToServer::Respawn));
+        assert!(w.may_send(&hello) && w.may_send(&ToServer::Watch { protocol: vox_core::wire::PROTOCOL }));
+        w.greeted = true;
+        assert!(w.may_send(&pose) && w.may_send(&view));
+        // a new link (a connect, or a trip through a portal) starts not greeted again
+        w.connect();
+        assert!(!w.greeted && !w.may_send(&pose));
+        w.greeted = true;
+        w.travel("ws://b.test/w/2/ws", Arrival { pos: [0.0; 3], yaw: 0.0, cam_yaw: 0.0, zoom: 1.0, move_yaw: None, vy: 0.0 });
+        assert!(!w.greeted && !w.may_send(&pose), "a trip through a portal waits for the new world's hello");
+    }
+
+    #[test]
+    fn only_hello_and_watch_are_allowed_before_hello() {
+        use vox_core::wire::ToServer;
+        let view = ToServer::View(vox_core::wire::View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
+        assert!(super::super::allowed_before_hello(&ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None }));
+        assert!(super::super::allowed_before_hello(&ToServer::Watch { protocol: 1 }));
+        // a Pose, and the second View the server would answer with a Bye, are held back
+        assert!(!super::super::allowed_before_hello(&ToServer::Pose { at: [0.0; 3], blob: Vec::new() }));
+        assert!(!super::super::allowed_before_hello(&view));
+    }
+
     fn base_palette() -> crate::blocks::Palette {
         crate::blocks::Palette::load(&crate::files::base().join("data/blocks.json")).expect("data/blocks.json")
     }
@@ -1426,5 +1483,27 @@ mod ghost_tests {
         assert!(!w.others[&3].ghost);
         assert_eq!(w.left(3), Some(entity(1)));
         assert_eq!(w.notice.as_ref().map(|n| n.0.as_str()), Some("Sam left"));
+    }
+}
+
+/// A player across the edge (`ToClient::Elsewhere`): their poses are placed at their offset.
+#[cfg(test)]
+mod elsewhere_tests {
+    use super::super::{Placed, WorldClient};
+    use crate::proto::{Packed, Pose, Rot};
+    use bevy::prelude::Vec3;
+
+    #[test]
+    fn a_pose_with_an_elsewhere_offset_is_placed_at_at_plus_offset() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.add_other_for_test(7, "Ann");
+        // 1024 blocks west is 256 m at a quarter of a metre a block
+        w.elsewhere(7, [-1024, 0, 0]);
+        let root = Packed { rot: Rot(0, [0; 3]), pos: [0; 3], scale: [0; 3] };
+        let pose = Pose { tick: 5, who: 1, root, camera: None, face: 0, nodes: vec![] };
+        w.take_pose(7, Placed { at: [300.0, 1.0, 2.0], yaw: 0.5, pose }, 1.0);
+        let (tick, at, _) = w.others[&7].places.back().copied().unwrap();
+        assert_eq!(tick, 5);
+        assert!(at.distance(Vec3::new(300.0 - 256.0, 1.0, 2.0)) < 1e-3, "{at:?}");
     }
 }

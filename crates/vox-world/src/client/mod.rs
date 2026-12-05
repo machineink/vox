@@ -189,6 +189,13 @@ fn open_link(url: String) -> Link {
     }
 }
 
+/// What may go out on a new link before its Hello. The server takes a Hello (or a Watch) first and
+/// answers anything else with "say hello first" and a Bye. The one View a client sends on
+/// connecting goes out raw, ahead of the Hello (`receive`).
+fn allowed_before_hello(m: &ToServer) -> bool {
+    matches!(m, ToServer::Hello { .. } | ToServer::Watch { .. })
+}
+
 /// How far ahead (seconds) of a crossing the prepared view looks: where you will be by then.
 const PREPARE_LEAD: f32 = 3.0;
 /// A prepared world is dropped this many seconds after its Prepare if no crossing came.
@@ -343,6 +350,9 @@ struct Other {
     /// a witness (`ToClient::Ghost`): drawn as a ghost, announced by no notice, left out of the
     /// control page's list and of `others_at`, so it never pushes anyone (witness.md section 4)
     ghost: bool,
+    /// where this player's tile is from this one, in metres (`ToClient::Elsewhere`; zero on
+    /// this tile): added to each pose's position (planet-edges.md)
+    offset: Vec3,
 }
 
 /// The notice for a player who has joined. A witness's is taken back when its `Ghost` comes.
@@ -492,6 +502,10 @@ pub struct WorldClient {
     /// (set in `apply_settings`); the server's move check reads the same settings
     pub falling: Falling,
     pub ready: bool,
+    /// the new link's Hello (or Watch) is sent: until then only [`allowed_before_hello`] goes out
+    /// on it. A held crossing keeps `ready` while the link connects, so this is what holds back
+    /// the frame's Poses and Views.
+    greeted: bool,
     dirty: HashSet<ChunkKey>,
     /// the load of packs in progress, if any
     pack_job: Option<PackJob>,
@@ -722,6 +736,7 @@ impl Default for WorldClient {
             missing: 1,
             block_size: vox_core::BLOCK_M,
             ready: false,
+            greeted: false,
             dirty: HashSet::new(),
             pack_job: None,
             pack_active: None,
@@ -877,9 +892,18 @@ impl WorldClient {
     }
 
     fn send(&self, m: &ToServer) {
+        if !self.may_send(m) {
+            return;
+        }
         if let Some(l) = &self.link {
             l.send(wire::encode(m));
         }
+    }
+
+    /// Whether `m` may go out on the link now: anything once it is greeted, else only what
+    /// [`allowed_before_hello`] lets through.
+    fn may_send(&self, m: &ToServer) -> bool {
+        self.greeted || allowed_before_hello(m)
     }
 
     /// Sends one packet of your voice to the world (the caller checks [`Self::voice_ready`]).
@@ -1118,6 +1142,7 @@ impl WorldClient {
         self.back = None;
         self.pack_reset();
         self.link = None;
+        self.greeted = false;
         self.status.clear();
         // nothing goes out until the new world has said hello (a pose first would be refused); a
         // crossing that holds ground keeps you moving while the link connects
@@ -1512,6 +1537,7 @@ impl WorldClient {
         self.url = Some(back);
         self.pack_reset();
         self.link = None;
+        self.greeted = false;
         self.status.clear();
         self.ready = false;
         self.arrival = Some(a);
@@ -1760,7 +1786,7 @@ impl WorldClient {
     /// A test's other player, by number and name (no entity, no poses).
     #[cfg(test)]
     pub(crate) fn add_other_for_test(&mut self, player: u32, name: &str) {
-        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false });
+        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
     }
 
     /// A test's world with the expanded base blocks and pack `cave-stone`'s two (`rock` and `vein`,
@@ -1790,7 +1816,7 @@ impl WorldClient {
     /// any) for the caller to despawn.
     pub(crate) fn joined(&mut self, player: u32, name: String, entity: Entity) -> Option<Entity> {
         self.notice(here_text(&name));
-        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false });
+        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
         old.and_then(|o| o.entity)
     }
 
@@ -1816,6 +1842,20 @@ impl WorldClient {
             self.notice = None;
         }
         entity
+    }
+
+    /// `ToClient::Elsewhere`: the player stands on the tile across an edge, `offset` blocks from
+    /// this tile (protocol 18, docs/design/planet-edges.md). Their poses are placed at that offset
+    /// from now on. It is kept in metres, as the poses are. An unknown player changes nothing.
+    pub(crate) fn elsewhere(&mut self, player: u32, offset: [i32; 3]) {
+        let size = if self.block_size > 0.0 { self.block_size } else { vox_core::BLOCK_M };
+        let m = Vec3::new(offset[0] as f32, offset[1] as f32, offset[2] as f32) * size;
+        if !m.is_finite() {
+            return;
+        }
+        if let Some(o) = self.others.get_mut(&player) {
+            o.offset = m;
+        }
     }
 
     fn mark(&mut self, c: [i32; 3]) {
@@ -1885,6 +1925,7 @@ impl WorldClient {
     fn connect(&mut self) {
         let Some(url) = self.url.clone() else { return };
         self.link = Some(open_link(url));
+        self.greeted = false;
         self.status = "Connecting".into();
     }
 
@@ -2290,7 +2331,7 @@ mod tests {
         // one block away from the listener: poses are in metres, so scale the listener's place
         let m = vox_core::BLOCK_M;
         places.push_back((1, Vec3::new(101.0 * m, 0.0, 100.0 * m), 0.0));
-        w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places, ghost: false });
+        w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places, ghost: false, offset: Vec3::ZERO });
         assert_eq!(w.place_of(7), Some([101.0, 0.0, 100.0]));
         assert_eq!(w.place_of(8), None);
         let (at, yaw) = w.listener();
