@@ -404,6 +404,12 @@ impl Shape {
     pub fn wire_dot() -> Shape {
         Shape::new(vec![Box16::new([7, 0, 7], [9, 1, 9])])
     }
+
+    /// How high this block's floor is, in sixteenths: the top of its highest box. A stair counts as
+    /// its full height, which is the forgiving answer (health.md, section c). 0 for no boxes.
+    pub fn top16(&self) -> u8 {
+        self.boxes.iter().map(|b| b.max()[1]).max().unwrap_or(0)
+    }
 }
 
 /// The sides that one of the boxes' union covers entirely: every unit cell in the layer next
@@ -696,6 +702,14 @@ pub fn shape_of_variant(family: &str, key: &str) -> Option<Shape> {
         ("logic", [f]) => facing_of(f).map(|_| Shape::full()),
         _ => None,
     }
+}
+
+/// The shape of a variant name, read the way [`base_of_any`] reads it: any family this build knows on
+/// any base in `base_names`. The server reads palette names only, so it has no [`Families`] at hand.
+/// `None` for a base block's own name, and for a name that is not a variant.
+pub fn shape_of_name(name: &str, base_names: &[String]) -> Option<Shape> {
+    let v = variant_in(name, base_names, |_, _| true)?;
+    shape_of_variant(v.family, &v.key)
 }
 
 /// The variant key a placement picks for `family` (block-catalogue.md, section 7): the same
@@ -1537,6 +1551,52 @@ mod tests {
         assert_eq!(p.covered(), Side::NegY.bit());
         let names = expand(&bases(), &families_of(SHAPES).unwrap());
         assert!(names.contains(&"dirt_path".to_string()));
+    }
+
+    #[test]
+    fn shape_top16_slab_bottom_is_8() {
+        assert_eq!(Shape::slab(false).top16(), 8);
+    }
+
+    #[test]
+    fn shape_top16_slab_top_is_16() {
+        assert_eq!(Shape::slab(true).top16(), 16);
+    }
+
+    #[test]
+    fn shape_top16_full_is_16() {
+        assert_eq!(Shape::full().top16(), 16);
+    }
+
+    #[test]
+    fn shape_top16_carpet_is_under_8() {
+        assert!(Shape::carpet().top16() < 8);
+    }
+
+    #[test]
+    fn shape_top16_stair_counts_its_full_height() {
+        assert_eq!(Shape::stairs(Facing::North, false).top16(), 16);
+    }
+
+    #[test]
+    fn shape_top16_no_boxes_is_0() {
+        assert_eq!(Shape::new(Vec::new()).top16(), 0);
+    }
+
+    #[test]
+    fn shape_top16_of_name_reads_a_variant_of_a_base() {
+        let bases = vec!["planks".to_string()];
+        assert_eq!(shape_of_name("planks_slab_bottom", &bases), Some(Shape::slab(false)));
+        assert_eq!(shape_of_name("planks_slab_top", &bases), Some(Shape::slab(true)));
+        assert_eq!(shape_of_name("planks_stairs_n_bottom", &bases), Some(Shape::stairs(Facing::North, false)));
+    }
+
+    #[test]
+    fn shape_top16_of_name_gives_none_for_a_base_or_an_unknown_name() {
+        let bases = vec!["planks".to_string()];
+        assert_eq!(shape_of_name("planks", &bases), None);
+        assert_eq!(shape_of_name("planks_slab_middle", &bases), None);
+        assert_eq!(shape_of_name("stone_slab_bottom", &bases), None, "stone is not in the bases");
     }
 
     #[test]
