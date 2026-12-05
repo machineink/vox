@@ -19,6 +19,7 @@
 //! change blocks inside one) and the portals they opened (kept as portal entities, which new
 //! arrivals get with the rest).
 
+mod air;
 mod connection;
 pub mod doors;
 mod entities;
@@ -415,7 +416,6 @@ enum Event {
     #[allow(dead_code)]
     Want { from: String, want: vox_core::neighbour::Want },
     /// a neighbour's air at the shared edge (neighbours.rs; the world reads it in `air.rs`, E5c)
-    #[allow(dead_code)]
     Air { from: String, air: vox_core::neighbour::AirMsg },
     Shutdown,
 }
@@ -949,6 +949,9 @@ struct WorldState {
     /// the rectangle each linked neighbour asked this tile for, in this tile's own keys: the edits in
     /// it go to that neighbour as they change (`want_in`, `send_borders`)
     want_from: HashMap<String, [[i32; 2]; 2]>,
+    /// the air across the planet's edges (air.rs, E5c): when it was last sent, and the neighbours
+    /// whose refused air is already logged
+    air: air::Air,
     /// when the neighbours' databases were last read for their margins (no link up), and which
     /// neighbours' trouble with that was logged (once each)
     offline_at: Option<Instant>,

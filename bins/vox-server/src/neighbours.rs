@@ -459,8 +459,6 @@ impl Links {
     /// Queue the air for `to`; the latest one replaces the one waiting (the air is sent every few
     /// seconds, and an old strip is worth less than the next). False when `to` is not a neighbour,
     /// or the message would be refused.
-    // nothing queues air until the world exports its edge (E5c); until then only the tests call this
-    #[allow(dead_code)]
     pub fn put_air(&self, to: &str, a: AirMsg) -> bool {
         if !self.is_neighbour(to) || !would_pass(&Answer::Air(a.clone())) {
             return false;
@@ -471,7 +469,7 @@ impl Links {
     }
 
     /// The air waiting for `to`, if any; it is taken.
-    fn take_air(&self, to: &str) -> Option<AirMsg> {
+    pub(crate) fn take_air(&self, to: &str) -> Option<AirMsg> {
         let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
         lanes.get_mut(to)?.air.take()
     }

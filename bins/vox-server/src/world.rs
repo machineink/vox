@@ -1149,6 +1149,7 @@ impl WorldState {
             asked: HashMap::new(),
             asked_at: Instant::now(),
             want_from: HashMap::new(),
+            air: crate::air::Air::default(),
             // a placeholder: `Server::start` puts in the one it shares with the link task
             links: Arc::new(neighbours::Links::new(String::new(), None)),
             ghosts: ghosts::Book::default(),
@@ -1346,6 +1347,7 @@ impl WorldState {
                 Event::Leave { conn } => self.leave(conn),
                 Event::Tick => {
                     self.send_border_edits();
+                    self.export_air();
                     self.export_ghosts();
                     self.ghosts_expire(Instant::now());
                     let behind = self.weather_at.elapsed().as_secs_f32();
@@ -1455,8 +1457,7 @@ impl WorldState {
                 }
                 Event::LinkVoice { from, voice } => self.ghost_voice_in(from, voice),
                 Event::Want { from, want } => self.want_in(from, want),
-                // the air is read in `air.rs` (E5c); until then a neighbour's air is dropped
-                Event::Air { .. } => {}
+                Event::Air { from, air } => self.air_in(from, air),
                 Event::Shutdown => break,
             }
         }
