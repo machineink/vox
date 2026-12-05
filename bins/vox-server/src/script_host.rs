@@ -417,6 +417,8 @@ fn describe(a: &Action) -> &'static str {
         Action::Through { .. } => "vox.players.send_through",
         Action::ObjectiveComplete { .. } => "vox.objective.complete",
         Action::ObjectiveReset => "vox.objective.reset",
+        Action::Damage { .. } => "vox.players.damage",
+        Action::Heal { .. } => "vox.players.heal",
     }
 }
 

@@ -12182,6 +12182,9 @@ impl WorldState {
                     }
                 }
                 Action::ObjectiveReset => self.reached = false,
+                // H11 applies these (`hurt` and `heal`, which do nothing with damage off); until then
+                // the judge admits them and nothing changes
+                Action::Damage { .. } | Action::Heal { .. } => {}
             }
         }
     }
