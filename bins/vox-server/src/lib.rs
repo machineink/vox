@@ -481,8 +481,12 @@ pub(crate) const KEPT_ACCOUNTS: usize = 1024;
 /// without it, `KEPT_ACCOUNTS` builds of `KEPT_BUILDS` blocks of 32,768 would be gigabytes.
 pub(crate) const KEPT_CELLS_AWAY: usize = 1 << 21;
 
-/// A box fill held while the directory answers on rights: request number, corners, block, mode.
-pub(crate) type HeldFill = (u32, [i32; 3], [i32; 3], u16, vox_core::edit::FillMode);
+/// A box edit held while the directory answers on rights, with what it needs to be judged again
+/// (`editor_answer` calls the matching `start_*`). Copy and paste add their variants beside `Fill`.
+pub(crate) enum HeldFill {
+    /// request number, corners, block, mode
+    Fill(u32, [i32; 3], [i32; 3], u16, vox_core::edit::FillMode),
+}
 
 /// An edit held while the directory answers, with the request id to refuse it under, and the
 /// role it is judged as. A held edit for advanced rights (`editor_answer`) has no role yet: the

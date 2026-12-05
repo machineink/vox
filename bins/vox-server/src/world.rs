@@ -4226,7 +4226,8 @@ impl WorldState {
         // the answer may change their rights, whether or not an edit waits on it
         self.send_rights(conn, false);
         // a fill held for this answer is judged now (with the answer kept), or refused without one
-        if let Some((id, min, max, block, mode)) = self.players.get_mut(&conn).and_then(|p| p.pending_fill.take()) {
+        if let Some(held) = self.players.get_mut(&conn).and_then(|p| p.pending_fill.take()) {
+            let HeldFill::Fill(id, min, max, block, mode) = held;
             if editor.is_some() {
                 self.start_fill(conn, id, min, max, block, mode);
             } else if let Some(tx) = self.players.get(&conn).map(|p| p.tx.clone()) {
@@ -4887,7 +4888,7 @@ impl WorldState {
     fn start_fill(&mut self, conn: u64, id: u32, min: [i32; 3], max: [i32; 3], block: u16, mode: edit::FillMode) {
         let now = self.started.elapsed().as_secs_f64();
         let Some(p) = self.players.get(&conn) else { return };
-        let (player, name, account, tx, at) = (p.id, p.name.clone(), p.account, p.tx.clone(), p.at);
+        let (player, name, account, tx) = (p.id, p.name.clone(), p.account, p.tx.clone());
         // a world that refuses building says so before anyone is asked for rights (see `building_allowed`)
         if !building_allowed(&self.applied) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
@@ -4900,33 +4901,9 @@ impl WorldState {
         if named.iter().any(|b| !self.block_defined(*b)) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Invalid);
         }
-        // who is judged, and as what: a guest is an editor only on a local `--editors-all` world
-        // (judged as its local account, see `guest_account`); a signed-in account whose rights are
-        // not known (the kept answer lasts EDITOR_CACHE) is asked of the directory, and the fill is
-        // held until it answers, as an entity edit is (one held fill at a time)
-        let (role, judged) = match account {
-            None if self.cfg.editors_all => (Role::Editor, Some(guest_account(conn))),
-            None => return self.refuse_entity(conn, &tx, id, EntityWhy::NotYours),
-            Some(a) => match self.role_of(a) {
-                Some(role) => (role, Some(a)),
-                None => {
-                    // one held fill at a time, checked before asking, so a flood of fills cannot become a
-                    // flood of directory calls
-                    let free = self.players.get(&conn).is_some_and(|p| p.pending_fill.is_none());
-                    if !free {
-                        return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
-                    }
-                    let asked = self.editors.as_ref().is_some_and(|asks| asks.try_send(Asking { conn, account: a }).is_ok());
-                    if !asked {
-                        return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
-                    }
-                    if let Some(p) = self.players.get_mut(&conn) {
-                        p.pending_fill = Some((id, min, max, block, mode));
-                    }
-                    return;
-                }
-            },
-        };
+        // who is judged, and as what; a held fill waits for the directory (see `rights_or_hold`)
+        let held = HeldFill::Fill(id, min, max, block, mode);
+        let Some((role, judged)) = self.rights_or_hold(conn, id, held) else { return };
         let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
         // ids run to the highest reserved one; holes and removed packs' ids were refused above
         let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
@@ -4935,26 +4912,7 @@ impl WorldState {
             Ok(ok) => ok,
             Err(why) => return self.refuse_entity(conn, &tx, id, why),
         };
-        // in view: a chunk of the box that the player's interest holds. A box of at most 64 cells
-        // a side covers at most 3 chunks an axis, so every chunk it covers is checked (27 at most). With no
-        // view, the box's nearest cell must be in reach, as an edit's is
-        let (lo, hi) = (ChunkKey::of(min).0, ChunkKey::of(max).0);
-        let mut probes = Vec::new();
-        for x in lo[0]..=hi[0] {
-            for y in lo[1]..=hi[1] {
-                for z in lo[2]..=hi[2] {
-                    probes.push(ChunkKey([x, y, z]));
-                }
-            }
-        }
-        let seen = match self.players.get(&conn).map(|p| p.interest.as_ref()) {
-            Some(Some(i)) => probes.iter().any(|k| i.in_view(*k)),
-            _ => {
-                let nearest = at.map(|a| [0, 1, 2].map(|i| (a[i].floor() as i32).clamp(min[i], max[i])));
-                nearest.is_some_and(|c| within_reach(at, c))
-            }
-        };
-        if !seen {
+        if !self.box_in_view(conn, min, max) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::TooFar);
         }
         // one job at a time, as `start_unbuild` allows: checked before the rate, so a refusal here
@@ -4998,6 +4956,67 @@ impl WorldState {
             self.build_step();
         } else {
             self.builds.push_back(job);
+        }
+    }
+
+    /// Who a box edit is judged as, or whether it is held. `Some((role, judged))` when the rights are
+    /// known now: a guest is an editor only on a local `--editors-all` world (judged as its local
+    /// account, see `guest_account`). A signed-in account whose rights are not known (the kept answer
+    /// lasts EDITOR_CACHE) is asked of the directory, and `held` waits for the answer, which
+    /// `editor_answer` judges. One held edit at a time, checked before asking, so a flood of edits
+    /// cannot become a flood of directory calls. `None` when the edit was refused or is held; the
+    /// refusal is already sent to its sender.
+    fn rights_or_hold(&mut self, conn: u64, id: u32, held: HeldFill) -> Option<(Role, Option<u64>)> {
+        let p = self.players.get(&conn)?;
+        let (account, tx) = (p.account, p.tx.clone());
+        let a = match account {
+            None if self.cfg.editors_all => return Some((Role::Editor, Some(guest_account(conn)))),
+            None => {
+                self.refuse_entity(conn, &tx, id, EntityWhy::NotYours);
+                return None;
+            }
+            Some(a) => a,
+        };
+        if let Some(role) = self.role_of(a) {
+            return Some((role, Some(a)));
+        }
+        let free = self.players.get(&conn).is_some_and(|p| p.pending_fill.is_none());
+        if !free {
+            self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+            return None;
+        }
+        let asked = self.editors.as_ref().is_some_and(|asks| asks.try_send(Asking { conn, account: a }).is_ok());
+        if !asked {
+            self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+            return None;
+        }
+        if let Some(p) = self.players.get_mut(&conn) {
+            p.pending_fill = Some(held);
+        }
+        None
+    }
+
+    /// Whether a box is in view of a player: a chunk of the box that their interest holds. A box of
+    /// at most 64 cells a side covers at most 3 chunks an axis, so every chunk it covers is checked
+    /// (27 at most). With no view, the box's nearest cell must be in reach, as an edit's is.
+    fn box_in_view(&self, conn: u64, min: [i32; 3], max: [i32; 3]) -> bool {
+        let Some(p) = self.players.get(&conn) else { return false };
+        let at = p.at;
+        let (lo, hi) = (ChunkKey::of(min).0, ChunkKey::of(max).0);
+        let mut probes = Vec::new();
+        for x in lo[0]..=hi[0] {
+            for y in lo[1]..=hi[1] {
+                for z in lo[2]..=hi[2] {
+                    probes.push(ChunkKey([x, y, z]));
+                }
+            }
+        }
+        match p.interest.as_ref() {
+            Some(i) => probes.iter().any(|k| i.in_view(*k)),
+            None => {
+                let nearest = at.map(|a| [0, 1, 2].map(|i| (a[i].floor() as i32).clamp(min[i], max[i])));
+                nearest.is_some_and(|c| within_reach(at, c))
+            }
         }
     }
 
