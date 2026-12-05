@@ -24,10 +24,10 @@ describe("editor samples", () => {
   test("the samples cover every command and event type", () => {
     const types = (xs: unknown[]) => new Set(xs.map((x) => (x as { type: string }).type));
     expect([...types(samples.commands)].sort()).toEqual(
-      ["block", "brush", "build", "create", "fill", "fill_mode", "fly_to", "play", "prop", "put_script", "redo", "remove", "select", "set", "slice", "tool", "undo", "view"],
+      ["block", "brush", "build", "copy", "create", "fill", "fill_mode", "fly_to", "paste", "paste_mode", "play", "prop", "put_script", "redo", "remove", "select", "set", "slice", "tool", "undo", "view"],
     );
     expect([...types(samples.events)].sort()).toEqual(
-      ["box", "done", "entities", "fill_done", "here", "history", "link", "no_box", "node_preview", "picked", "play", "prop_spot", "ready", "refused", "rights", "script_done", "script_refused", "selected", "slice", "spot", "view"],
+      ["box", "copy_done", "done", "entities", "fill_done", "here", "history", "link", "no_box", "node_preview", "picked", "play", "prop_spot", "ready", "refused", "rights", "script_done", "script_refused", "selected", "slice", "spot", "view"],
     );
   });
 
@@ -84,6 +84,32 @@ describe("command guards", () => {
     expect(isCommand(spawn)).toBe(false);
   });
 
+  test("a copy and a paste take an optional ref; the paste tool is a tool", () => {
+    expect(isCommand({ type: "copy" })).toBe(true);
+    expect(isCommand({ type: "copy", ref: null })).toBe(true);
+    expect(isCommand({ type: "copy", ref: 7 })).toBe(true);
+    expect(isCommand({ type: "copy", ref: -1 })).toBe(false);
+    expect(isCommand({ type: "copy", extra: 1 })).toBe(false);
+    expect(isCommand({ type: "paste", ref: 8 })).toBe(true);
+    expect(isCommand({ type: "paste" })).toBe(true);
+    expect(isCommand({ type: "paste", ref: 8, extra: 1 })).toBe(false);
+    expect(isCommand({ type: "tool", tool: "paste" })).toBe(true);
+  });
+
+  test("a paste mode takes a turn of 0 to 3 and two flags; anything else is refused", () => {
+    const mode = { type: "paste_mode", turn: 1, mirror: true, air: false };
+    expect(isCommand(mode)).toBe(true);
+    expect(isCommand({ ...mode, turn: 0 })).toBe(true);
+    expect(isCommand({ ...mode, turn: 3 })).toBe(true);
+    expect(isCommand({ ...mode, turn: 4 })).toBe(false);
+    expect(isCommand({ ...mode, turn: 1.5 })).toBe(false);
+    expect(isCommand({ ...mode, turn: -1 })).toBe(false);
+    expect(isCommand({ ...mode, turn: "1" })).toBe(false);
+    expect(isCommand({ ...mode, air: 0 })).toBe(false);
+    expect(isCommand({ ...mode, extra: 1 })).toBe(false);
+    expect(isCommand({ type: "paste_mode", turn: 1, mirror: true })).toBe(false);
+  });
+
   test("a prop command carries exactly 32 hex characters", () => {
     const hash = "0102030405060708090a0b0c0d0e0f10";
     expect(isCommand({ type: "prop", prop: hash })).toBe(true);
@@ -125,6 +151,18 @@ describe("event guards", () => {
     expect(isEvent({ type: "selected", entity: 3, extra: 1 })).toBe(true);
     expect(readEvent({ type: "selected", entity: 3, extra: 1 })).toEqual({ type: "selected", entity: 3 });
     expect(isEvent({ type: "ready", world: "void", palette: [], extra: 1 })).toBe(true);
+  });
+
+  test("a copy's answer is its ref, its size and its solid count", () => {
+    const done = { type: "copy_done", ref: 7, size: [2, 3, 4], solid: 17 };
+    expect(readEvent(done)).toEqual({ type: "copy_done", ref: 7, size: [2, 3, 4], solid: 17 });
+    expect(readEvent({ ...done, ref: null })).toEqual({ type: "copy_done", ref: null, size: [2, 3, 4], solid: 17 });
+    expect(readEvent({ ...done, size: [2, 3] })).toBeNull();
+    expect(readEvent({ ...done, size: [2, 3, 256] })).toBeNull();
+    expect(readEvent({ ...done, size: [2, 3, -1] })).toBeNull();
+    expect(readEvent({ ...done, solid: -1 })).toBeNull();
+    expect(readEvent({ type: "copy_done", ref: 7, size: [2, 3, 4] })).toBeNull();
+    expect(isEvent({ ...done, extra: 1 })).toBe(true);
   });
 
   test("a spot is a doorway's place, axis and size; a bad axis or size is refused", () => {

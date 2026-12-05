@@ -23,7 +23,7 @@
 import { editorCommand } from "./wasm";
 
 export type Vec3 = [number, number, number];
-export type Tool = "select" | "blocks" | "portal" | "prop" | "node" | "box";
+export type Tool = "select" | "blocks" | "portal" | "prop" | "node" | "box" | "paste";
 /** How a box fill writes its cells; `clear` is a solid fill of air (`FillChoice`). */
 export type FillChoice = "solid" | "hollow" | "walls" | "replace" | "clear";
 /** The Blocks tool's brush: one block, or a cube one, two or four metres on a side (`Brush`). */
@@ -336,6 +336,9 @@ export type Command =
   | { type: "view"; mode: ViewChoice }
   | { type: "play"; on: boolean }
   | { type: "fill"; ref?: number | null }
+  | { type: "copy"; ref?: number | null }
+  | { type: "paste_mode"; turn: number; mirror: boolean; air: boolean }
+  | { type: "paste"; ref?: number | null }
   | { type: "put_script"; source: string };
 
 /** One entity's change: its new component, or null when it was removed. */
@@ -369,6 +372,8 @@ export type Event =
   | { type: "node_preview"; node: number; blocks: number | null; too_big: boolean }
   /** a box fill ended: the page's ref for it (null for an undo or redo), cells written and cells left */
   | { type: "fill_done"; ref: number | null; changed: number; left: number }
+  /** a copy ended: the page's ref for it (null when it sent none), the clipboard's size in blocks, and how many of its cells are not air */
+  | { type: "copy_done"; ref: number | null; size: [number, number, number]; solid: number }
   /** the Box tool's box: its corners, its cell count, and the reason the rules refuse it (null: they allow it) */
   | { type: "box"; min: [number, number, number]; max: [number, number, number]; cells: number; why: string | null; reason?: string | null }
   /** the layer slice is at this top layer, or off (null) */
@@ -444,9 +449,13 @@ const isPropText = (v: unknown): v is string =>
   typeof v === "string" && [...v].length <= 140 && !/\p{Cc}/u.test(v);
 /** A command's optional `ref`: absent, null or a u32. */
 const isRef = (v: unknown): boolean => v === undefined || v === null || isU32(v);
-const isTool = (v: unknown): v is Tool => ["select", "blocks", "portal", "prop", "node", "box"].includes(v as string);
+const isTool = (v: unknown): v is Tool => ["select", "blocks", "portal", "prop", "node", "box", "paste"].includes(v as string);
 const isFillChoice = (v: unknown): v is FillChoice => ["solid", "hollow", "walls", "replace", "clear"].includes(v as string);
 const isBrush = (v: unknown): v is Brush => ["block", "m1", "m2", "m4"].includes(v as string);
+/** A paste's quarter turns about the vertical axis: 0 to 3 (`PasteMode`'s turn is a u8 the bridge checks). */
+const isTurn = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 3;
+/** A clipboard's size on the bridge: three u8 block counts. */
+const isCopySize = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every(isU8);
 const isViewChoice = (v: unknown): v is ViewChoice => v === "orbit" || v === "plan";
 const isAxis = (v: unknown): v is Axis => v === "X" || v === "Z";
 
@@ -739,6 +748,17 @@ export function isCommand(v: unknown): v is Command {
       return exact(v, ["type", "on"]) && typeof v.on === "boolean";
     case "fill":
       return exactOr(v, ["type"], ["ref"]) && isRef(v.ref);
+    case "copy":
+      return exactOr(v, ["type"], ["ref"]) && isRef(v.ref);
+    case "paste_mode":
+      return (
+        exact(v, ["type", "turn", "mirror", "air"]) &&
+        isTurn(v.turn) &&
+        typeof v.mirror === "boolean" &&
+        typeof v.air === "boolean"
+      );
+    case "paste":
+      return exactOr(v, ["type"], ["ref"]) && isRef(v.ref);
     case "put_script":
       return (
         exact(v, ["type", "source"]) &&
@@ -809,6 +829,10 @@ export function readEvent(v: unknown): Event | null {
     case "fill_done":
       return has(v, ["ref", "changed", "left"]) && isOpt(v.ref, isU32) && isU32(v.changed) && isU32(v.left)
         ? { type: "fill_done", ref: v.ref, changed: v.changed, left: v.left }
+        : null;
+    case "copy_done":
+      return has(v, ["ref", "size", "solid"]) && isOpt(v.ref, isU32) && isCopySize(v.size) && isU32(v.solid)
+        ? { type: "copy_done", ref: v.ref, size: v.size, solid: v.solid }
         : null;
     case "box":
       return has(v, ["min", "max", "cells", "why", "reason"]) &&
