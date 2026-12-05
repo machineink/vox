@@ -253,10 +253,12 @@ def main():
             "sky": "orbit",
             "time": 10.0,
             # the planet below is home (the seed, size and version of data/worlds/home; its numbers are
-            # the generator's defaults), and the station hangs over the yard's tile: the sky draws
-            # that planet's own map and clouds, and the sky changes with the true altitude. Not
+            # the generator's defaults and its legacy list, the tiles made before version 3, as
+            # data/worlds/home/planet.ron has them), and the station hangs over the yard's tile: the sky
+            # draws that planet's own map and clouds, and the sky changes with the true altitude. Not
             # rescaled: these are tiles, not blocks. A vox-format test keeps them equal to home's.
-            "planet_below": {"seed": 7, "size": [200, 200], "version": 2, "over": [39, 154]},
+            "planet_below": {"seed": 7, "size": [200, 200], "version": 3, "over": [39, 154],
+                             "params": {"legacy": [[39, 154]]}},
             # falling 8 km from the station: gravity, and the fastest a player falls (m/s, not scaled)
             "falling": {"gravity": 9.81, "terminal": 120},
             # the bottom of the descent (8000 blocks is 2 km at a quarter metre): arrive 2 km up on

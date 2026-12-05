@@ -278,6 +278,10 @@ pub fn app(start: Start, assets: String) -> App {
         MaterialPlugin::<portals::PortalMaterial>::default(),
     ))
     .add_plugins((vox_world::far_march::FarMarchPlugin, FrameTimeDiagnosticsPlugin::default(), vox_world::input::InputPlugin, vox_world::voice::plugin::VoicePlugin, vox_world::hud::HudPlugin, vox_world::wheel::WheelPlugin, vox_world::menu::MenuPlugin, vox_world::props::PropPlugin, vox_world::fluid::FluidPlugin, vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::works_sound::WorksSoundPlugin))
+    // ground cover from the biome table (docs/design/procgen.md, pgn.19); its own call, the tuple above is at its limit
+    .add_plugins(vox_world::cover::CoverPlugin)
+    // wildlife drawn on a planet (docs/design/procgen.md, pgn.22); its own call, as the cover's is
+    .add_plugins(vox_world::wildlife::WildlifePlugin)
     // witnesses drawn as a faint hollow ghost (docs/design/witness.md)
     .add_plugins(vox_world::ghost::GhostPlugin)
     .insert_resource(ClearColor(Color::srgb(0.93, 0.94, 0.96)))

@@ -11,6 +11,7 @@
 //! - [`client`]: the link to a world server, chunks and their meshes, walking and building,
 //!   the camera (Diablo-style or behind the shoulder, and fixed shots), other players, the
 //!   weather between keyframes, the HUD.
+//! - [`cover`]: ground cover round you (grass tufts, flowers, ferns), drawn, not blocks.
 //! - [`outdoors`]: the sky, the sun or moons, haze, fog, rain, the endless floor.
 //! - [`plants`]: trees and plants the biomes grow round you, at a quarter of a block.
 //! - [`portals`]: doorways that show an echo of another place and lead there.
@@ -36,6 +37,7 @@ pub mod biomes;
 pub mod blocks;
 pub mod client;
 pub mod clips;
+pub mod cover;
 pub mod detail;
 pub mod editor;
 pub mod emote;
@@ -64,6 +66,7 @@ pub mod ui_fonts;
 pub mod voice;
 pub mod wardrobe;
 pub mod wheel;
+pub mod wildlife;
 
 use bevy::{gltf::Gltf, prelude::*};
 

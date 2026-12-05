@@ -175,7 +175,7 @@ steps (96 blocks), until the ground column is passed. A mouth that has not left 
 is at most 96 plus the largest radius (20), under one 128-block cell, so the one-cell node scan above finds every mouth
 that meets a chunk. The mouth is kept only where the exit column and its neighbours at 24 blocks are dry, above sea level
 plus 4 blocks, outside every place's reach, and strength at the exit is 1024. A mouth segment ignores the ceiling in its
-last 20 blocks only. Mouths prefer hillsides because the slope makes the segment meet the ground sooner; flat land seldom
+last 36 blocks only. The tail is 36, not 20: with 20, the body's roof (12 blocks under the ground) and the tail's foot left a gap, and 112 of 185 test walks were shut. A mouth is also dropped when a water probe lies within 24 blocks of its body or cut, or when the ground over the cut is less than 11 minus the tail's radius (a slope that rises toward the exit). The test planet (seed 7, the 8192-block square) keeps 165 mouths, and none is shut (`a_mouth_walk_is_open_air`). Mouths prefer hillsides because the slope makes the segment meet the ground sooner; flat land seldom
 has one. Because a mouth is part of the graph, it joins the network by the node it starts from. A mouth needs the ground (dry exit, sea level, places), so `carve.rs` makes mouths from a `&Planet`; the pure graph in `caves.rs` has no ground inputs.
 
 **Not built:** cave light (there is no sky or block light), cave plants, collapse.

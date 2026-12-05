@@ -629,7 +629,15 @@ mod tests {
 
     #[test]
     fn no_lakes_with_the_switch_at_0() {
-        let p = Planet::new(7, [200, 200], Params::default()).unwrap();
+        let p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                lake_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
         assert!(p.lake_levels.is_empty());
         assert!(p.lake_of.iter().all(|&id| id == NONE));
     }
@@ -637,8 +645,18 @@ mod tests {
     #[test]
     fn rivers_still_run_to_the_sea() {
         // the lakes change no height, downstream or flow: only the lake arrays differ
-        let dry = Planet::new(7, [200, 200], Params::default()).unwrap();
+        let dry = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                lake_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
         let wet = Planet::new(7, [200, 200], with_lakes()).unwrap();
+        assert!(dry.lake_levels.is_empty());
+        assert!(!wet.lake_levels.is_empty());
         assert_eq!(wet.height, dry.height);
         assert_eq!(wet.down, dry.down);
         assert_eq!(wet.acc, dry.acc);

@@ -424,7 +424,7 @@ pub(super) fn golden_hash(planet: Planet) -> u64 {
 /// weather means changing this with it (and raising [`super::VERSION`] if the planet's own
 /// output moves).
 #[cfg(test)]
-pub(super) const GOLDEN: u64 = 0x4a35_dcc9_f354_632e;
+pub(super) const GOLDEN: u64 = 0x551c_d314_eef6_dcd8;
 
 #[cfg(test)]
 mod tests {

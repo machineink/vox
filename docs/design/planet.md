@@ -8,7 +8,8 @@ Related: [world-network.md](world-network.md) (the atlas), [world-scaling.md](wo
 (generated terrain, stored edits, weather in two layers), [world-format.md](world-format.md)
 (levels as files), [biomes.md](biomes.md), [far-field-octree.md](far-field-octree.md),
 [ADR 0004](../decisions/0004-seamless-transitions.md) (the fall), [ADR 0005](../decisions/0005-traversing-servers.md)
-(the border margin).
+(the border margin), [procgen.md](procgen.md) (landforms, caves, rivers, lakes, plants and wildlife on
+this generator).
 
 ## Summary
 
@@ -451,3 +452,5 @@ steps, acceptance command) when it starts. The fall's beads stay in `vox-81l`.
 - The planet's full size, and storage cost of many tile databases in R2.
 - Respawn points (beds, beacons) and health.
 - The global weather simulation's grid and owner.
+- Procedural generation's starting numbers (cave density, arch frequency, mountain cap, `LAKE_DEPTH`)
+  are tuned from the witness pictures; see [procgen.md](procgen.md).

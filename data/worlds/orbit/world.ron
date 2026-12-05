@@ -203,12 +203,20 @@
                 39,
                 154,
             ],
+            "params": {
+                "legacy": [
+                    [
+                        39,
+                        154,
+                    ],
+                ],
+            },
             "seed": 7,
             "size": [
                 200,
                 200,
             ],
-            "version": 2,
+            "version": 3,
         },
         "sky": "orbit",
         "time": 10.0,

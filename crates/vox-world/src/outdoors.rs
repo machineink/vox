@@ -2526,7 +2526,7 @@ mod tests {
     fn a_tile_hangs_over_itself() {
         use serde_json::json;
         let below = vox_core::biome::planet_below(&json!({
-            "planet_below": {"seed": 7, "size": [200, 200], "version": 2, "over": [39, 154]}
+            "planet_below": {"seed": 7, "size": [200, 200], "version": 3, "over": [39, 154]}
         }))
         .unwrap();
         let src = Source::Planet { planet: below.planet.clone(), origin: [39 * TILE, 154 * TILE], sky: below.sky.clone() };
@@ -2540,7 +2540,7 @@ mod tests {
     fn the_planet_below_is_homes_own_map() {
         use serde_json::json;
         let below = vox_core::biome::planet_below(&json!({
-            "planet_below": {"seed": 7, "size": [200, 200], "version": 2, "over": [39, 154]}
+            "planet_below": {"seed": 7, "size": [200, 200], "version": 3, "over": [39, 154]}
         }))
         .unwrap();
         assert_eq!(below.over, [39 * TILE, 154 * TILE]);
@@ -2603,7 +2603,7 @@ mod tests {
         assert!(j.abs_diff(expect) <= 1, "{j} vs {expect}");
         // the station's row agrees with the planet's own rows for the yard's tile
         let below = vox_core::biome::planet_below(&serde_json::json!({
-            "planet_below": {"seed": 7, "size": [200, 200], "version": 2, "over": [39, 154]}
+            "planet_below": {"seed": 7, "size": [200, 200], "version": 3, "over": [39, 154]}
         }))
         .unwrap();
         let z = below.over[1];

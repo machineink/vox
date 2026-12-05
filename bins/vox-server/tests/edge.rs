@@ -283,7 +283,9 @@ async fn a_far_tile_past_the_edge_is_the_planets_ground() {
         hi: [hi[0], hi[1].min(bounds.hi[1]), hi[2].min(south)],
     };
     let mut w = World::new(scratch, palette().len() as u16);
-    planet.fill(&mut w, [1, 1], &palette());
+    // the server's far tiles skip the deep caves (`Detail::Far`, `build_far_column`), so the ground
+    // to compare with is the same detail; the caves are on by default now (pgn.24)
+    planet.fill_with(&mut w, [1, 1], &palette(), vox_core::planet::Detail::Far);
     let chunk_y = bounds.lo[1].div_euclid(CHUNK)..=(bounds.hi[1] - 1).div_euclid(CHUNK);
     let tile = vox_core::octree::Tile::build(key, |k| w.chunk(k), chunk_y, &vox_core::octree::Classes::all_solid());
     let want = tile.encode(depth);

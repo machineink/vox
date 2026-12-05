@@ -1024,9 +1024,10 @@ mod tests {
         assert_eq!(home.file.name, "Home");
         assert_eq!(
             home.file.generator,
-            Some(Generator::Planet { seed: 7, size: [200, 200], version: 2 })
+            Some(Generator::Planet { seed: 7, size: [200, 200], version: 3 })
         );
-        assert_eq!(home.params, Some(Params::default()));
+        // the landing tile was made before version 3, so it is the whole legacy list (see planet.ron)
+        assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], ..Params::default() }));
         assert_eq!(home.file.palette, palette());
         assert!(home.zones.is_empty(), "the planet makes the ground; home has no blocks of its own");
         // the yard, then the Crypt's gate; both name their height, so doorways elsewhere can name
@@ -1091,10 +1092,11 @@ mod tests {
         assert_eq!(below["size"], serde_json::json!(size));
         assert_eq!(below["version"], version);
         assert_eq!(below["over"], serde_json::json!(yard.tile));
-        // orbit gives no numbers of its own, so the client uses the generator's defaults: home's
-        // planet.ron must be those
-        assert_eq!(home.params, Some(Params::default()));
-        assert!(below.get("params").is_none());
+        // orbit gives its numbers as home's (the generator's defaults and the legacy list), so the
+        // client's planet is home's planet over the legacy tiles too
+        assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], ..Params::default() }));
+        let below_params: Params = serde_json::from_value(below["params"].clone()).unwrap();
+        assert_eq!(Some(below_params), home.params);
     }
 
     /// Reads a copy of `home`'s `world.ron` in a folder of its own, with `from` replaced by `to`.

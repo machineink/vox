@@ -170,7 +170,7 @@
     generator: Some(Planet(
         seed: 7,
         size: (200, 200),
-        version: 2,
+        version: 3,
     )),
     places: [
         (
