@@ -2024,8 +2024,9 @@ impl WorldState {
         }
     }
 
-    /// Regenerates each player with health, once a second (`Health::regen`: after a quiet time,
-    /// then one half-heart a few seconds). Looked at once a second, as `limbo_step` is.
+    /// Once a second: the heat hurts each player standing in it (`in_heat`, health.md section c), then
+    /// each player regenerates (`Health::regen`: after a quiet time, then one half-heart a few seconds).
+    /// Looked at once a second, as `limbo_step` is.
     fn health_step(&mut self) {
         if self.health_at.elapsed().as_secs_f32() < 1.0 {
             return;
@@ -2035,6 +2036,18 @@ impl WorldState {
             return;
         }
         let now = self.started.elapsed().as_secs_f64();
+        // who is in heat is worked out first: a hurt can send someone to Limbo (`health_died`), which
+        // changes `players`
+        let mut hot = Vec::new();
+        for (conn, p) in self.players.iter() {
+            let Some(at) = p.at else { continue };
+            if p.health.is_some() && in_heat(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at) {
+                hot.push(*conn);
+            }
+        }
+        for conn in hot {
+            self.hurt(conn, vox_core::health::HEAT_PER_SECOND);
+        }
         for p in self.players.values_mut() {
             if let Some(h) = p.health.as_mut() {
                 h.regen(now);
@@ -7143,6 +7156,96 @@ mod net_tests {
         assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no damage, no health");
     }
 
+    /// A player's heat clock backed a second, then one `health_step` and its flush: one second in heat.
+    fn heat_second(s: &mut WorldState) {
+        s.health_at = Instant::now().checked_sub(Duration::from_secs(2)).expect("a clock that far back");
+        s.health_step();
+        s.health_flush();
+    }
+
+    #[test]
+    fn health_magma_hurts_each_second_and_leaving_it_stops() {
+        let mut s = open_falls("health-magma", r#"{"damage": true}"#);
+        let magma = block_id(&s, "magma");
+        // AT's feet stand on the magma cell at (0, 2, 0)
+        s.world.set([0, 2, 0], magma);
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }), "standing on magma costs a half-heart");
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 18, max: 20 }), "the next second costs another");
+        move_to(&mut s, conn, [5.5, 3.0, 5.5]);
+        heat_second(&mut s);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "off the magma is no heat");
+    }
+
+    #[test]
+    fn health_a_burning_block_beside_the_feet_hurts() {
+        let mut s = open_falls("health-burn-beside", r#"{"damage": true}"#);
+        let stone = block_id(&s, "stone");
+        // the block east of the feet's cell, at feet height
+        s.world.set([1, 3, 0], stone);
+        s.world.set_state([1, 3, 0], Kind::Burning, 500).unwrap();
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }), "a burning block beside the feet hurts");
+    }
+
+    #[test]
+    fn health_fire_under_water_does_not_hurt() {
+        let mut s = open_falls("health-burn-water", r#"{"damage": true}"#);
+        let stone = block_id(&s, "stone");
+        let water = block_id(&s, "water");
+        s.world.set([1, 3, 0], stone);
+        s.world.set_state([1, 3, 0], Kind::Burning, 500).unwrap();
+        // the feet and the head are in water: the fire beside them is out
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 4, 0], water);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "water puts the fire out");
+    }
+
+    #[test]
+    fn health_heat_with_damage_off_hurts_nobody() {
+        let mut s = open_falls("health-heat-off", r#"{}"#);
+        let magma = block_id(&s, "magma");
+        s.world.set([0, 2, 0], magma);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no damage, no heat");
+    }
+
+    #[test]
+    fn health_a_burning_plants_flame_hurts() {
+        let mut s = forest_falls("health-plant-flame");
+        // the anchor (the ground under the root) of a plant near the origin
+        let mut anchor = None;
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                let skips = s.rules.root_skips();
+                if let Some(a) = s.flora.at_cell([cx, cz], &s.world, &s.cfg.palette, &skips).map(|p| p.anchor) {
+                    anchor = anchor.or(Some(a));
+                }
+            }
+        }
+        let a = anchor.expect("no plant near the origin");
+        // the feet half a block into the root's cell: the body covers the flame above the anchor, and
+        // stands on nothing burning
+        let at = [a[0] as f32 + 0.5, a[1] as f32 + 1.5, a[2] as f32 + 0.5];
+        let (_conn, mut rx) = join(&mut s, at);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "an unlit plant does not hurt");
+        s.world.set_state(a, Kind::Burning, 500).unwrap();
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }), "the flame above a burning anchor hurts");
+    }
+
     /// The forest of the plant tests, under the falls' settings: grass at y 10 over x and z -20..20 (a
     /// paint makes it forest; a plant's seed needs one), and a stone floor at (60, 10, 60) for bare ground to
     /// compare with. Trusting the moves, so a test may pose anywhere.
@@ -8591,6 +8694,51 @@ fn trunk_under(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, palette
         let cells = vox_core::plants::cells(&p.placed, &vox_core::plants::grow(&p.placed));
         cells.get(&under) == Some(&vox_core::plants::Part::Trunk)
     })
+}
+
+/// Is a player with feet at `at` (blocks) in heat (health.md section c, "Fire and heat")? Water at the feet or
+/// the head puts the fire out, so that is never heat. Otherwise it is heat when the feet, the head or the cell
+/// under the feet is a `heat` block (magma, a hearth), the cell under the feet burns, a burning block is beside
+/// the feet or the head, or a burning plant's flame (the cell above its anchor, its root) is in the body box.
+/// Plants are looked up only for the body's own cells, so this costs nothing where no plant grows near.
+fn in_heat(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, palette: &[String], at: [f32; 3]) -> bool {
+    use vox_core::body::{PLAYER_HALF, PLAYER_HEIGHT};
+    use vox_core::world::Cell;
+    let [x, y, z] = at;
+    let feet: Cell = [x.floor() as i32, y.floor() as i32, z.floor() as i32];
+    let head: Cell = [feet[0], (y + PLAYER_HEIGHT).floor() as i32, feet[2]];
+    let under: Cell = [feet[0], vox_core::health::floor_cell(y), feet[2]];
+    if rules.is_water(world.get(feet)) || rules.is_water(world.get(head)) {
+        return false;
+    }
+    let tagged_heat = |c: Cell| rules.tags(world.get(c)).iter().any(|t| t == "heat");
+    let burning = |c: Cell| world.state(c, Kind::Burning) != 0;
+    if tagged_heat(feet) || tagged_heat(head) || tagged_heat(under) || burning(under) {
+        return true;
+    }
+    let beside = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    if [feet, head].iter().any(|c| beside.iter().any(|d| burning([c[0] + d[0], c[1], c[2] + d[1]]))) {
+        return true;
+    }
+    // a burning plant: its anchor is the ground block under the root, and the flame is the root's cell, so the
+    // body box reaches a flame when it covers the cell above a burning anchor. The anchors are looked up for
+    // each cell of the body box (a plant's root can be up to a block from the feet).
+    let body = [[x - PLAYER_HALF, y, z - PLAYER_HALF], [x + PLAYER_HALF, y + PLAYER_HEIGHT, z + PLAYER_HALF]];
+    let in_body = |c: Cell| (0..3).all(|i| body[0][i] < c[i] as f32 + 1.0 && body[1][i] > c[i] as f32);
+    let skips = rules.root_skips();
+    let lo = [(x - PLAYER_HALF).floor() as i32, feet[1], (z - PLAYER_HALF).floor() as i32];
+    let hi = [(x + PLAYER_HALF).floor() as i32, head[1], (z + PLAYER_HALF).floor() as i32];
+    let mut anchors: Vec<Cell> = Vec::new();
+    for bx in lo[0]..=hi[0] {
+        for by in lo[1]..=hi[1] {
+            for bz in lo[2]..=hi[2] {
+                anchors.extend(fl.plants_touching([bx, by, bz], world, palette, &skips));
+            }
+        }
+    }
+    anchors.sort();
+    anchors.dedup();
+    anchors.into_iter().any(|a| burning(a) && in_body([a[0], a[1] + 1, a[2]]))
 }
 
 /// May players build here? Only a Settings `"build": false` says no (Limbo, a place to wait and
