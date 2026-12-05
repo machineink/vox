@@ -1,14 +1,5 @@
-//! avatar-voice: what Vox Avatar hears in a voice, with no engine in it.
+//! avatar-voice: a temporary re-export of the analysis modules, which now live in `vox-voice`.
 //!
-//! - [`lipsync`]: the microphone's analysis frames and the lip-sync styles (mouth shapes).
-//! - [`voice`]: pitch (for body language) and the first two formants (for vowels).
-//! - [`detect`]: laughing and singing, from the same frames.
-//! - [`wav`]: reading and writing WAV files, hardened against bad input.
+//! Callers move to `vox_voice` and this crate is removed (docs/design/voice-crate.md).
 
-pub mod detect;
-pub mod lipsync;
-pub mod voice;
-pub mod wav;
-
-#[cfg(test)]
-mod tests_real;
+pub use vox_voice::{detect, lipsync, voice, wav};
