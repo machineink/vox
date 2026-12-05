@@ -526,8 +526,9 @@ fn read_margin(path: &std::path::Path, at: [i32; 2], is_x: bool, lo: i32, hi: i3
     }
     let e = |e: rusqlite::Error| e.to_string();
     let db = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(e)?;
-    // the world thread reads this: a busy writer means try again next minute, never a stall
-    db.busy_timeout(std::time::Duration::ZERO).map_err(e)?;
+    // a writer in its commit holds the file for a moment; wait that out rather than fail the read
+    // ("database is locked"). Two seconds at most, once a minute per neighbour, on the world thread
+    db.busy_timeout(std::time::Duration::from_secs(2)).map_err(e)?;
     // the two statements differ only in the column, which is a constant here, never input
     let sql = if is_x {
         "SELECT x, y, z, version, data FROM chunks WHERE x BETWEEN ?1 AND ?2"
@@ -1454,6 +1455,8 @@ impl WorldState {
                 }
                 Event::LinkVoice { from, voice } => self.ghost_voice_in(from, voice),
                 Event::Want { from, want } => self.want_in(from, want),
+                // the air is read in `air.rs` (E5c); until then a neighbour's air is dropped
+                Event::Air { .. } => {}
                 Event::Shutdown => break,
             }
         }

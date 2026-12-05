@@ -414,6 +414,9 @@ enum Event {
     /// a neighbour's want for chunks (neighbours.rs; the world reads it in `wants.rs`)
     #[allow(dead_code)]
     Want { from: String, want: vox_core::neighbour::Want },
+    /// a neighbour's air at the shared edge (neighbours.rs; the world reads it in `air.rs`, E5c)
+    #[allow(dead_code)]
+    Air { from: String, air: vox_core::neighbour::AirMsg },
     Shutdown,
 }
 

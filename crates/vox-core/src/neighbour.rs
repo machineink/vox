@@ -22,6 +22,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::weather::{STRIP_FIELDS, Strip};
+
 /// The link protocol's version; a hello with another is refused. 2 adds [`Border`]; 3 adds
 /// [`Ghosts`], [`LinkVoice`] and [`Want`].
 pub const LINK_PROTOCOL: u32 = 3;
@@ -44,6 +46,9 @@ pub const MAX_GHOSTS_MESSAGE: usize = 72 << 10;
 pub const MAX_LINK_VOICE_MESSAGE: usize = 1024;
 /// The largest [`Want`] message taken.
 pub const MAX_WANT_MESSAGE: usize = 1024;
+/// The largest [`AirMsg`] taken. An edge strip of the default weather grid (32 columns, 10 levels,
+/// seven fields of `f32`, `weather.rs`) is about 9 KB; a bigger grid is refused by the sender.
+pub const MAX_AIR_MESSAGE: usize = 16 << 10;
 /// The most ghosts one [`Ghosts`] message shows.
 pub const MAX_GHOSTS: usize = 64;
 /// The most ghost ids one [`Ghosts`] message says have gone.
@@ -79,6 +84,8 @@ pub enum Hail {
     Voice(LinkVoice),
     /// the chunks the sender wants to be sent (once linked)
     Want(Want),
+    /// the air at the shared edge, as the sender's edge column (once linked)
+    Air(AirMsg),
 }
 
 /// What the listening world answers.
@@ -100,6 +107,8 @@ pub enum Answer {
     Voice(LinkVoice),
     /// the chunks the sender wants (once linked)
     Want(Want),
+    /// the air at the shared edge (once linked)
+    Air(AirMsg),
 }
 
 /// Edited chunks near a shared edge, from one tile to its neighbour. Keys are in map chunk
@@ -170,6 +179,15 @@ pub struct Want {
     pub rect: Option<[[i32; 2]; 2]>,
 }
 
+/// The air along a shared edge: the sender's edge column (`Weather::edge_strip`), sent every few
+/// seconds so the receiver's air there follows its neighbour's (`Weather::set_inflow`). `from` is
+/// the sender's tile, as in [`Border`].
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct AirMsg {
+    pub from: [i32; 2],
+    pub strip: Strip,
+}
+
 /// Which end a proof is made by: the two ends' proofs differ even over the same nonce, so one
 /// can't be sent back as the other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,17 +255,20 @@ const HAIL_BORDER_TAG: u8 = 3;
 const HAIL_GHOSTS_TAG: u8 = 4;
 const HAIL_VOICE_TAG: u8 = 5;
 const HAIL_WANT_TAG: u8 = 6;
+const HAIL_AIR_TAG: u8 = 7;
 const ANSWER_BORDER_TAG: u8 = 4;
 const ANSWER_GHOSTS_TAG: u8 = 5;
 const ANSWER_VOICE_TAG: u8 = 6;
 const ANSWER_WANT_TAG: u8 = 7;
-/// The tags of [`Border`], [`Ghosts`], [`LinkVoice`] and [`Want`] in each enum, in that order.
-const HAIL_TAGS: [u8; 4] = [HAIL_BORDER_TAG, HAIL_GHOSTS_TAG, HAIL_VOICE_TAG, HAIL_WANT_TAG];
-const ANSWER_TAGS: [u8; 4] = [ANSWER_BORDER_TAG, ANSWER_GHOSTS_TAG, ANSWER_VOICE_TAG, ANSWER_WANT_TAG];
+const ANSWER_AIR_TAG: u8 = 8;
+/// The tags of [`Border`], [`Ghosts`], [`LinkVoice`], [`Want`] and [`AirMsg`] in each enum, in that
+/// order.
+const HAIL_TAGS: [u8; 5] = [HAIL_BORDER_TAG, HAIL_GHOSTS_TAG, HAIL_VOICE_TAG, HAIL_WANT_TAG, HAIL_AIR_TAG];
+const ANSWER_TAGS: [u8; 5] = [ANSWER_BORDER_TAG, ANSWER_GHOSTS_TAG, ANSWER_VOICE_TAG, ANSWER_WANT_TAG, ANSWER_AIR_TAG];
 
 /// The size cap of a message from its tag (`tags`: the enum's, see [`HAIL_TAGS`]). Any other tag
 /// is a small message.
-fn cap_of(tag: u8, tags: &[u8; 4]) -> usize {
+fn cap_of(tag: u8, tags: &[u8; 5]) -> usize {
     if tag == tags[0] {
         MAX_BORDER_MESSAGE
     } else if tag == tags[1] {
@@ -256,6 +277,8 @@ fn cap_of(tag: u8, tags: &[u8; 4]) -> usize {
         MAX_LINK_VOICE_MESSAGE
     } else if tag == tags[3] {
         MAX_WANT_MESSAGE
+    } else if tag == tags[4] {
+        MAX_AIR_MESSAGE
     } else {
         MAX_LINK_MESSAGE
     }
@@ -302,6 +325,23 @@ fn check_voice(v: &LinkVoice) -> Result<(), String> {
     Ok(())
 }
 
+/// An air message's untrusted parts: a strip that is not empty, whose field count is the one its
+/// size says (checked, so a large `n` and `ny` cannot overflow on a 32-bit wasm build), and whose
+/// values are finite. The receiver's grid still checks the size against its own and clamps the
+/// values (`Weather::set_inflow`).
+fn check_air(a: &AirMsg) -> Result<(), String> {
+    let s: &Strip = &a.strip;
+    let (n, ny) = (usize::from(s.n), usize::from(s.ny));
+    let want = STRIP_FIELDS.checked_mul(n).and_then(|m| m.checked_mul(ny));
+    if n == 0 || ny == 0 || want != Some(s.fields.len()) {
+        return Err("an air strip has the wrong size".into());
+    }
+    if !s.cell.iter().all(|c| c.is_finite()) || !s.fields.iter().all(|v| v.is_finite()) {
+        return Err("an air strip is not finite".into());
+    }
+    Ok(())
+}
+
 /// A want's rectangle: each axis has at least one chunk (`lo <= hi`) and at most
 /// [`MAX_WANT_SPAN`].
 fn check_want(w: &Want) -> Result<(), String> {
@@ -342,6 +382,7 @@ pub fn decode_hail(b: &[u8]) -> Result<Hail, String> {
         Hail::Ghosts(g) => check_ghosts(g)?,
         Hail::Voice(v) => check_voice(v)?,
         Hail::Want(w) => check_want(w)?,
+        Hail::Air(a) => check_air(a)?,
         _ => {}
     }
     Ok(h)
@@ -379,6 +420,10 @@ pub fn decode_answer(b: &[u8]) -> Result<Answer, String> {
             check_want(&w)?;
             Ok(Answer::Want(w))
         }
+        Answer::Air(a) => {
+            check_air(&a)?;
+            Ok(Answer::Air(a))
+        }
         a => Ok(a),
     }
 }
@@ -398,6 +443,8 @@ mod tests {
     fn new_tags_are_the_variants() {
         let g = Ghosts { from: [0, 0], players: vec![], gone: vec![] };
         let w = Want { from: [0, 0], rect: None };
+        assert_eq!(encode(&Hail::Air(sample_air()))[0], HAIL_AIR_TAG);
+        assert_eq!(encode(&Answer::Air(sample_air()))[0], ANSWER_AIR_TAG);
         assert_eq!(encode(&Hail::Ghosts(g.clone()))[0], HAIL_GHOSTS_TAG);
         assert_eq!(encode(&Hail::Voice(sample_voice()))[0], HAIL_VOICE_TAG);
         assert_eq!(encode(&Hail::Want(w.clone()))[0], HAIL_WANT_TAG);
@@ -429,13 +476,18 @@ mod tests {
         Want { from: [-1, 0], rect }
     }
 
+    /// An edge strip of 4 columns and 2 levels: 7 fields of 8 values each.
+    fn sample_air() -> AirMsg {
+        AirMsg { from: [-1, 0], strip: Strip { n: 4, ny: 2, cell: [8.0, 5.0, 8.0], fields: (0..56).map(|i| i as f32).collect() } }
+    }
+
     #[test]
     fn link_messages_roundtrip_and_caps() {
-        let hails = [Hail::Ghosts(sample_ghosts()), Hail::Voice(sample_voice()), Hail::Want(sample_want(Some([[0, 0], [31, 31]]))), Hail::Want(sample_want(None))];
+        let hails = [Hail::Ghosts(sample_ghosts()), Hail::Voice(sample_voice()), Hail::Want(sample_want(Some([[0, 0], [31, 31]]))), Hail::Want(sample_want(None)), Hail::Air(sample_air())];
         for h in hails {
             assert_eq!(decode_hail(&encode(&h)).unwrap(), h);
         }
-        let answers = [Answer::Ghosts(sample_ghosts()), Answer::Voice(sample_voice()), Answer::Want(sample_want(Some([[-32, 0], [-1, 31]]))), Answer::Want(sample_want(None))];
+        let answers = [Answer::Ghosts(sample_ghosts()), Answer::Voice(sample_voice()), Answer::Want(sample_want(Some([[-32, 0], [-1, 31]]))), Answer::Want(sample_want(None)), Answer::Air(sample_air())];
         for a in answers {
             assert_eq!(decode_answer(&encode(&a)).unwrap(), a);
         }
@@ -456,11 +508,38 @@ mod tests {
 
         // a tag no variant has is an error, whatever the body
         let mut odd = encode(&Hail::Want(sample_want(None)));
-        odd[0] = 7;
+        odd[0] = 8;
         assert!(decode_hail(&odd).is_err());
         let mut odd = encode(&Answer::Want(sample_want(None)));
-        odd[0] = 8;
+        odd[0] = 9;
         assert!(decode_answer(&odd).is_err());
+
+        // an air message over its cap, by its tag, is refused before it is decoded
+        let mut air = encode(&Hail::Air(sample_air()));
+        air.resize(MAX_AIR_MESSAGE + 1, 0);
+        assert!(decode_hail(&air).is_err());
+        let mut air = encode(&Answer::Air(sample_air()));
+        air.resize(MAX_AIR_MESSAGE + 1, 0);
+        assert!(decode_answer(&air).is_err());
+
+        // a strip whose field count is not n * ny * 7, or that has a NaN or an infinity
+        let mut a = sample_air();
+        a.strip.fields.pop();
+        assert!(decode_hail(&encode(&Hail::Air(a.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Air(a))).is_err());
+        let mut a = sample_air();
+        a.strip.n = 0;
+        a.strip.fields.clear();
+        assert!(decode_hail(&encode(&Hail::Air(a.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Air(a))).is_err());
+        let mut a = sample_air();
+        a.strip.fields[3] = f32::NAN;
+        assert!(decode_hail(&encode(&Hail::Air(a.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Air(a))).is_err());
+        let mut a = sample_air();
+        a.strip.cell[0] = f32::INFINITY;
+        assert!(decode_hail(&encode(&Hail::Air(a.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Air(a))).is_err());
 
         // a garbled body (one byte short) is an error
         let full = encode(&Hail::Ghosts(sample_ghosts()));

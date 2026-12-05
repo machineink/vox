@@ -28,7 +28,7 @@ use std::{
 use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, watch};
-use vox_core::neighbour::{self, Answer, Border, BorderChunk, Ghosts, Hail, LINK_PROTOCOL, LinkVoice, Side, Want};
+use vox_core::neighbour::{self, AirMsg, Answer, Border, BorderChunk, Ghosts, Hail, LINK_PROTOCOL, LinkVoice, Side, Want};
 
 /// How often the dialler pings, and how long without hearing from the far end counts as down.
 const PING_EVERY: Duration = Duration::from_secs(5);
@@ -66,7 +66,7 @@ const BORDERS_PER_STEP: usize = 4;
 /// The most voice packets queued for one neighbour. A speaker sends one every 20 ms, so this is two
 /// seconds of one speaker; past it the oldest go.
 const VOICE_LANE_MOST: usize = 100;
-/// The most ghost, voice and want bytes one neighbour may send this world in one [`BORDER_WINDOW`].
+/// The most ghost, voice, want and air bytes one neighbour may send this world in one [`BORDER_WINDOW`].
 /// Set from the measurements (design `planet-edges.md`, *Measured*: ten times one neighbour's worst
 /// case per window). Past it these messages are dropped; the link stays up.
 const LOSSY_IN_BYTES: usize = 128 << 20;
@@ -139,8 +139,8 @@ struct Queue {
 }
 
 /// What one neighbour's lanes hold. They go out ahead of the borders (see [`Links::drain`]): the
-/// ghosts are one message, merged as newer ones come in; the voice packets are a ring; the want is
-/// the latest one.
+/// ghosts are one message, merged as newer ones come in; the voice packets are a ring; the want and
+/// the air are the latest one.
 #[derive(Default)]
 struct Lanes {
     ghosts: Option<Ghosts>,
@@ -148,6 +148,7 @@ struct Lanes {
     /// when the voice lane last logged a drop (one line a window)
     voice_dropped: Option<Instant>,
     want: Option<Want>,
+    air: Option<AirMsg>,
 }
 
 /// One message a link sends, as [`Links::drain`] hands them out. A dialler sends it as a [`Hail`],
@@ -157,6 +158,7 @@ enum Out {
     Ghosts(Ghosts),
     Voice(LinkVoice),
     Want(Want),
+    Air(AirMsg),
 }
 
 impl Out {
@@ -166,6 +168,7 @@ impl Out {
             Out::Ghosts(g) => Hail::Ghosts(g),
             Out::Voice(v) => Hail::Voice(v),
             Out::Want(w) => Hail::Want(w),
+            Out::Air(a) => Hail::Air(a),
         }
     }
 
@@ -175,6 +178,7 @@ impl Out {
             Out::Ghosts(g) => Answer::Ghosts(g),
             Out::Voice(v) => Answer::Voice(v),
             Out::Want(w) => Answer::Want(w),
+            Out::Air(a) => Answer::Air(a),
         }
     }
 }
@@ -286,7 +290,7 @@ pub struct Neighbour {
     pub linked: bool,
     /// borders received from it over its link since this world started
     pub borders_in: u64,
-    /// ghosts, voice packets and wants received from it and let through (see [`LOSSY_IN_BYTES`])
+    /// ghosts, voice packets, wants and air received from it and let through (see [`LOSSY_IN_BYTES`])
     pub lossy_in: u64,
 }
 
@@ -311,7 +315,7 @@ pub(crate) struct Links {
     outbox: Mutex<HashMap<String, Queue>>,
     /// the borders each neighbour has sent in the current window (see [`admit`])
     budgets: Mutex<HashMap<String, Budget>>,
-    /// the ghosts, voice and wants each neighbour has sent in the current window (see [`LOSSY_IN_BYTES`])
+    /// the ghosts, voice, wants and air each neighbour has sent in the current window (see [`LOSSY_IN_BYTES`])
     lossy: Mutex<HashMap<String, Budget>>,
     /// the lanes each neighbour is owed (see [`Lanes`])
     lanes: Mutex<HashMap<String, Lanes>>,
@@ -452,14 +456,35 @@ impl Links {
         lanes.get_mut(to)?.want.take()
     }
 
-    /// What goes out to `to` now: the ghosts, the voice packets and the want first (a pose must not
-    /// wait behind a border), then at most [`BORDERS_PER_STEP`] borders. Both loops of a link send
-    /// this, so the order is in one place.
+    /// Queue the air for `to`; the latest one replaces the one waiting (the air is sent every few
+    /// seconds, and an old strip is worth less than the next). False when `to` is not a neighbour,
+    /// or the message would be refused.
+    // nothing queues air until the world exports its edge (E5c); until then only the tests call this
+    #[allow(dead_code)]
+    pub fn put_air(&self, to: &str, a: AirMsg) -> bool {
+        if !self.is_neighbour(to) || !would_pass(&Answer::Air(a.clone())) {
+            return false;
+        }
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        lanes.entry(to.to_string()).or_default().air = Some(a);
+        true
+    }
+
+    /// The air waiting for `to`, if any; it is taken.
+    fn take_air(&self, to: &str) -> Option<AirMsg> {
+        let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+        lanes.get_mut(to)?.air.take()
+    }
+
+    /// What goes out to `to` now: the ghosts, the voice packets, the want and the air first (a pose
+    /// must not wait behind a border), then at most [`BORDERS_PER_STEP`] borders. Both loops of a link
+    /// send this, so the order is in one place.
     fn drain(&self, to: &str) -> Vec<Out> {
         let mut out = Vec::new();
         out.extend(self.take_ghosts(to).map(Out::Ghosts));
         out.extend(self.take_voice(to).into_iter().map(Out::Voice));
         out.extend(self.take_want(to).map(Out::Want));
+        out.extend(self.take_air(to).map(Out::Air));
         for _ in 0..BORDERS_PER_STEP {
             match self.next_border(to) {
                 Some(b) => out.push(Out::Border(b)),
@@ -469,7 +494,7 @@ impl Links {
         out
     }
 
-    /// Counts a ghost, voice or want message of `bytes` from `from` against its lossy budget. False
+    /// Counts a ghost, voice, want or air message of `bytes` from `from` against its lossy budget. False
     /// past it: the message is dropped, the link is not.
     fn admit_lossy(&self, from: &str, bytes: usize) -> bool {
         let mut budgets = self.lossy.lock().unwrap_or_else(|e| e.into_inner());
@@ -477,14 +502,14 @@ impl Links {
             Ok(()) => true,
             Err(first) => {
                 if first {
-                    eprintln!("{}: {from} sent more than {} MiB of ghosts, voice and wants in {}s; the rest are dropped until the window passes", self.world, LOSSY_IN_BYTES >> 20, BORDER_WINDOW.as_secs());
+                    eprintln!("{}: {from} sent more than {} MiB of ghosts, voice, wants and air in {}s; the rest are dropped until the window passes", self.world, LOSSY_IN_BYTES >> 20, BORDER_WINDOW.as_secs());
                 }
                 false
             }
         }
     }
 
-    /// A ghost, voice or want came in from `from` over its link and passed its budget.
+    /// A ghost, voice, want or air came in from `from` over its link and passed its budget.
     fn heard_lossy(&self, from: &str) {
         let mut t = self.table.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(e) = t.get_mut(from) {
@@ -762,6 +787,13 @@ pub(crate) async fn listen(links: Arc<Links>, world: mpsc::Sender<crate::Event>,
                         tell(&me, &world, crate::Event::Want { from: from.clone(), want });
                     }
                 }
+                Ok(Hail::Air(air)) => {
+                    heard = Instant::now();
+                    if links.admit_lossy(&from, b.len()) {
+                        links.heard_lossy(&from);
+                        tell(&me, &world, crate::Event::Air { from: from.clone(), air });
+                    }
+                }
                 // nothing else is spoken once linked
                 _ => break,
             },
@@ -877,6 +909,12 @@ impl Dialler {
                             if links.admit_lossy(id, b.len()) {
                                 links.heard_lossy(id);
                                 tell(me, world, crate::Event::Want { from: id.to_string(), want });
+                            }
+                        }
+                        (Answer::Air(air), Phase::Linked(_)) => {
+                            if links.admit_lossy(id, b.len()) {
+                                links.heard_lossy(id);
+                                tell(me, world, crate::Event::Air { from: id.to_string(), air });
                             }
                         }
                         (Answer::Bye { why }, _) => return Some(why),
@@ -1120,6 +1158,32 @@ mod tests {
         assert!(l.put_want(to, Want { from: [0, 1], rect: Some([[2, 2], [3, 3]]) }));
         assert_eq!(l.take_want(to).unwrap().rect, Some([[2, 2], [3, 3]]));
         assert!(l.take_want(to).is_none());
+    }
+
+    #[test]
+    fn air_is_latest_wins_and_goes_before_borders() {
+        let to = "atlas-earth-0-0";
+        let l = Links::new("atlas-earth-1-0".into(), Some("s".into()));
+        l.set([to.to_string()].into_iter());
+        let air = |x: f32| AirMsg { from: [0, 1], strip: vox_core::weather::Strip { n: 1, ny: 1, cell: [8.0, 5.0, 8.0], fields: vec![x; 7] } };
+        assert!(!l.put_air("yard", air(1.0)), "not a neighbour");
+        assert!(l.put_air(to, air(1.0)));
+        assert!(l.put_air(to, air(2.0)), "the newer strip replaces the waiting one");
+        assert_eq!(l.take_air(to).unwrap().strip.fields[0], 2.0);
+        assert!(l.take_air(to).is_none(), "taken once");
+        // the air leaves ahead of the borders, after the lanes before it
+        assert!(l.send_border(to, border_of(100)));
+        assert!(l.put_air(to, air(3.0)));
+        let out = l.drain(to);
+        assert!(matches!(out.first(), Some(Out::Air(_))), "the air lane goes before the borders");
+        assert!(matches!(out.get(1), Some(Out::Border(_))));
+        // a link change drops the waiting air with the other lanes
+        assert!(l.put_air(to, air(4.0)));
+        let n = l.up(to).unwrap();
+        assert!(l.take_air(to).is_none(), "cleared at link-up");
+        assert!(l.put_air(to, air(5.0)));
+        assert!(l.down(to, n));
+        assert!(l.take_air(to).is_none(), "and at link-down");
     }
 
     #[test]
