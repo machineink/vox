@@ -95,6 +95,27 @@ hang under the edge of a snowy roof.
 
 In rain, ground the sky can see gets wet and dries again in dry air, and wet ground resists fire.
 
+## Health
+
+The Dark Sea has health. The other worlds do not: nothing hurts you there, and no hearts show.
+
+You have ten hearts, in half-heart steps. They are green. These take them away:
+
+- Fire and magma. Standing in fire or magma, or next to a burning block, costs a half-heart each
+  second. Water puts a fire out, so a burning cell under water does not hurt.
+- Falls. A fall of up to 4 m does no harm. Past 4 m, each whole metre costs a half-heart. A fall
+  of 24 m kills you at full health. Landing in water costs nothing.
+- Scripts. A script in the world can hurt you by up to 20 half-hearts at a time.
+- Drowning. Under water you have 15 seconds of breath. When it runs out, you lose a half-heart
+  each second. Coming up refills your breath in 2 seconds.
+
+You heal slowly. After 10 seconds without damage, you gain a half-heart every 4 seconds.
+
+At zero hearts you go to Limbo. You wait there, then you come back at full health. Going through
+a doorway also gives you full health. There is no other penalty.
+
+You cannot fly in a world with health. Nobody hurts anyone else.
+
 ## Plots, authority and raids
 
 Authority is the currency every world shares. You start with 25, and you earn more by moving

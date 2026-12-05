@@ -41,6 +41,11 @@ roots that the one who lit it may build on, faster in warm, dry, windy weather. 
 where the rain can reach. Fire does not spread into a plot that the one who lit it may not build
 on. Claim a plot to protect a build (see [Building](building.md)); a build outside a plot can burn.
 
+## Why can't I fly here?
+
+Flight is off in a world with health, such as the Dark Sea. The server cannot tell a flight from a
+fall, so a landing from the air would hurt you. See [Health](worlds.md#health).
+
 ## Why can't I walk through a tree?
 
 Trunks are solid. The crown above them is not: you can walk under it, but it slows you to under
