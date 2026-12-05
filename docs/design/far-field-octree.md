@@ -108,6 +108,30 @@ previous level's masks, checked) would push the total past `MAX_TILE_NODES`; run
 mid-level; any bytes left after the last level. All sizes use checked arithmetic.
 A decoded tile's `depth_limit()` is the depth written; edits are for built tiles only.
 
+## Mood layer (version 2)
+
+A tile with char on its blocks also carries a sparse list of patch levels beside the tree
+(char-decay-and-far-state.md, decision 4). The tree is unchanged, so a tile with no char is written
+exactly as above, with version 1.
+
+A **patch** is an 8 x 8 block column of the tile: 128 x 128 patches, index `z / 8 * 128 + x / 8` for
+an offset `(x, z)` inside the tile (`MoodLayer::patch_of`). A tile whose tree is not empty and whose layer
+is not empty is written as version 2: the version 1 bytes with the first byte `2`, then, after the last
+level:
+
+```
+varint  count                  patches listed, 1 to 16384
+count x ( varint step, u8 level )
+```
+
+The first `step` is the patch index; each later one is the gap to the patch before, minus one, so the
+index rises and repeats nothing. `level` is 1 to 3: thirds of the `Char` state's value (0 for none, 1 to 85
+is 1, 86 to 170 is 2, above is 3; `MoodLayer::level_of_char`, the same thirds the mesher reads).
+
+**Decode** accepts versions 1 and 2. A version 2 tile is refused when it has no nodes, when its count is 0
+or past 16384, when an index runs past 16383, when a level is 0 or above 3, and when any byte follows the
+last entry. The count is checked before anything is allocated. Version 1 still refuses trailing bytes.
+
 ## Server: keeping and sending far tiles (`bins/vox-server/src/far.rs`)
 
 Protocol 12 already has `ToServer::View { centre, radius, rings, budget_kbps }` and
