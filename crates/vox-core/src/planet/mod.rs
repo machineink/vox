@@ -34,6 +34,8 @@ mod ground;
 mod landform;
 mod map;
 mod noise3;
+#[cfg_attr(not(test), allow(dead_code))] // used by the river bead (pgn.8)
+mod river;
 mod sky;
 
 pub use ground::Column;
