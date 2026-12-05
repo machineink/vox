@@ -508,6 +508,10 @@ fn apply_commands(
                 state.fill_request = Some(*r#ref);
                 continue;
             }
+            Command::Copy { .. } | Command::PasteMode { .. } | Command::Paste { .. } => {
+                // placeholder until the paste tool takes these (P4c): they do nothing yet
+                continue;
+            }
             Command::Slice { top } => {
                 // the page hears the slice from `report_slice`, whichever way it changed
                 if let Some(s) = editor_slice.as_deref_mut() {

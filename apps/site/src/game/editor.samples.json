@@ -293,6 +293,32 @@
     {
       "source": "vox.log('hi')\n",
       "type": "put_script"
+    },
+    {
+      "tool": "paste",
+      "type": "tool"
+    },
+    {
+      "ref": 7,
+      "type": "copy"
+    },
+    {
+      "ref": null,
+      "type": "copy"
+    },
+    {
+      "air": false,
+      "mirror": true,
+      "turn": 1,
+      "type": "paste_mode"
+    },
+    {
+      "ref": 8,
+      "type": "paste"
+    },
+    {
+      "ref": null,
+      "type": "paste"
     }
   ],
   "events": [
@@ -529,6 +555,26 @@
       "reason": "TooBig",
       "type": "box",
       "why": "that's too big"
+    },
+    {
+      "ref": 7,
+      "size": [
+        2,
+        3,
+        4
+      ],
+      "solid": 17,
+      "type": "copy_done"
+    },
+    {
+      "ref": null,
+      "size": [
+        1,
+        1,
+        1
+      ],
+      "solid": 0,
+      "type": "copy_done"
     },
     {
       "type": "no_box"
