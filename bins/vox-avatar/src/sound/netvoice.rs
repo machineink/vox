@@ -164,23 +164,13 @@ impl Sender {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vox_voice::{PACKET, adpcm::Adpcm};
-
-    fn tone(n: usize, rate: f32) -> Vec<f32> {
-        (0..n)
-            .map(|i| {
-                let t = i as f32 / rate;
-                // a voice-ish mix: 220 Hz and 1.1 kHz, rising and falling
-                0.4 * (t * 220.0 * std::f32::consts::TAU).sin() * (t * 3.0).sin().abs()
-                    + 0.15 * (t * 1100.0 * std::f32::consts::TAU).sin()
-            })
-            .collect()
-    }
+    use vox_voice::synth::voice_tone;
+    use vox_voice::{PACKET, adpcm::Adpcm, pcm};
 
     #[test]
     fn voice_messages_are_droppable_and_small() {
         let mut enc = Adpcm::default();
-        let pcm: Vec<i16> = tone(PACKET, 16_000.0).iter().map(|v| (v * 32767.0) as i16).collect();
+        let pcm: Vec<i16> = voice_tone(PACKET, 16_000.0).iter().map(|v| pcm::f32_to_i16(*v)).collect();
         let msg = Msg::Voice(proto::Voice {
             who: proto::GUEST,
             seq: 7,
@@ -201,7 +191,7 @@ mod tests {
         let mut p = Packetizer::new();
         p.set_ptt(Some(true));
         let mut packets = vec![];
-        p.push(&tone(PACKET * 2, 16_000.0), &mut packets);
+        p.push(&voice_tone(PACKET * 2, 16_000.0), &mut packets);
         assert_eq!(packets.len(), 2);
         for pk in packets {
             let bytes = proto::encode(&Msg::Voice(to_wire(proto::GUEST, pk.clone())));

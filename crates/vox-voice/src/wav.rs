@@ -4,6 +4,8 @@
 use std::path::Path;
 
 use crate::pcm;
+use crate::resample::Resampler;
+use crate::RATE;
 
 /// A decoded WAV: sample rate, channels, and the samples interleaved as -1.0..1.0.
 pub struct Wav {
@@ -66,6 +68,15 @@ pub fn decode_wav_mono(b: &[u8]) -> Result<(u32, Vec<f32>), String> {
     let mut mono = Vec::new();
     pcm::downmix(&w.samples, w.channels, &mut mono);
     Ok((w.rate, mono))
+}
+
+/// A recording as the chat codec takes it: mono at [`RATE`]. The mixdown is [`decode_wav_mono`]'s;
+/// the rate change is one [`Resampler`] run over the whole recording.
+pub fn decode_wav_wire(b: &[u8]) -> Result<Vec<f32>, String> {
+    let (rate, mono) = decode_wav_mono(b)?;
+    let mut out = Vec::new();
+    Resampler::new(rate, RATE).push(&mono, &mut out);
+    Ok(out)
 }
 
 /// An uploaded recording: 16-bit PCM, mono, 8 to 48 kHz, and nothing else.
@@ -133,6 +144,29 @@ mod tests {
         assert_eq!(rate, 16000);
         assert_eq!(mono.len(), 1);
         assert!(mono[0].abs() < 1e-6);
+    }
+
+    #[test]
+    fn decode_wav_wire_is_decode_wav_mono_resampled_to_the_wire_rate() {
+        // Mono at 32 kHz: the wire version is the mono samples, run through one resampler.
+        let vals: Vec<f32> = (0..200).map(|i| ((i * 37 % 100) as f32 / 50.0) - 1.0).collect();
+        let b = wav16_bytes(32_000, &vals);
+        let (rate, mono) = decode_wav_mono(&b).unwrap();
+        let mut want = Vec::new();
+        Resampler::new(rate, RATE).push(&mono, &mut want);
+        assert_eq!(decode_wav_wire(&b).unwrap(), want);
+        assert!(want.len() > 90 && want.len() < 110, "{} samples at 16 kHz", want.len());
+
+        // Stereo with equal channels and a partial last frame: the mixdown drops the leftover
+        // sample, and the result is the same as the mono file's.
+        let mut stereo = Vec::new();
+        for v in &vals {
+            stereo.extend_from_slice(&[*v, *v]);
+        }
+        stereo.push(0.9);
+        let mut b2 = wav16_bytes(32_000, &stereo);
+        b2[22] = 2;
+        assert_eq!(decode_wav_wire(&b2).unwrap(), want);
     }
 
     #[test]

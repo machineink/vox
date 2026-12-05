@@ -201,17 +201,13 @@ pub fn local_face(
 mod tests {
     use super::*;
     use vox_voice::pcm;
-    use vox_voice::wav::decode_wav_mono;
-    use vox_voice::resample::Resampler;
+    use vox_voice::wav::decode_wav_wire;
 
     /// A real recording from testdata/real, at [`RATE`] mono, as 20 ms packets' worth of samples.
     fn real_speech(file: &str) -> Vec<f32> {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/real/");
         let bytes = std::fs::read(format!("{path}{file}")).unwrap();
-        let (rate, mono) = decode_wav_mono(&bytes).unwrap();
-        let mut out = vec![];
-        Resampler::new(rate, RATE).push(&mono, &mut out);
-        out
+        decode_wav_wire(&bytes).unwrap()
     }
 
     #[test]
