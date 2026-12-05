@@ -935,6 +935,9 @@ struct WorldState {
     asked: HashMap<String, [[i32; 2]; 2]>,
     /// when the wants were last worked out (`want_step`: once a second)
     asked_at: Instant,
+    /// the rectangle each linked neighbour asked this tile for, in this tile's own keys: the edits in
+    /// it go to that neighbour as they change (`want_in`, `send_borders`)
+    want_from: HashMap<String, [[i32; 2]; 2]>,
     /// when the neighbours' databases were last read for their margins (no link up), and which
     /// neighbours' trouble with that was logged (once each)
     offline_at: Option<Instant>,

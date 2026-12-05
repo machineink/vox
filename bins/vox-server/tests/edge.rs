@@ -382,16 +382,20 @@ async fn an_edit_in_the_margin_reaches_the_neighbours_ground() {
     }
     assert!(linked_with(&a, &b_id) && linked_with(&b, &a_id), "the two tiles never linked");
     let planks = id("planks");
-    let mut ws_a = join_east(&a_url).await;
+    // [1, 1] stays at its spawn view until (b) is checked: a view that reaches chunk -10 asks for it
+    // (planet-edges E4d), and then the edit is sent
+    let spawn = View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+    let (mut ws_a, _) = join(&a_url, spawn).await;
     let (mut ws_b, _) = join(&b_url, View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 }).await;
     send(&mut ws_b, &ToServer::Pose { at: [-300.5, 41.0, 0.5], blob: vec![] }).await;
-    // (b) an edit 300 blocks in (chunk -10): outside the margin, so it is not sent to [1, 1]
+    // (b) an edit 300 blocks in (chunk -10): outside the margin, and nothing asks for it, so it is not sent to [1, 1]
     send(&mut ws_b, &ToServer::Edit { id: 2, cell: [-300, 40, 0], block: planks }).await;
     let own = until_msgs(&mut ws_b, |m| edited(m, [-300, 40, 0])).await;
     assert!(edited(&own, [-300, 40, 0]), "the edit at -300 was not applied");
     let quiet = gather(&mut ws_a, 2.0).await;
     assert!(!holds(&quiet, ChunkKey([22, 1, 0]), planks), "an edit outside the margin was sent");
     assert_eq!(borders_from(&a, &b_id), 0, "a border came for an edit outside the margin");
+    send(&mut ws_a, &ToServer::View(east_view())).await;
     // (a) an edit 500 blocks in (chunk -16, in the margin): [1, 1] gets it as its chunk 16
     send(&mut ws_b, &ToServer::Pose { at: [-500.5, 41.0, 0.5], blob: vec![] }).await;
     send(&mut ws_b, &ToServer::Edit { id: 3, cell: [-500, 40, 0], block: planks }).await;

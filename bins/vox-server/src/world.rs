@@ -475,6 +475,11 @@ fn in_margin(d: [i32; 2], p: [i64; 2]) -> bool {
     (i64::from(lo)..=i64::from(hi)).contains(&v)
 }
 
+/// Whether chunk `k` lies in a rectangle a neighbour asked for (`wants::holds` on its x and z).
+fn in_want(rect: [[i32; 2]; 2], k: ChunkKey) -> bool {
+    wants::holds(rect, [k.0[0], k.0[2]])
+}
+
 /// Whether the point `p` (x and z, in a tile's own keys) lies in `rect` (`[[x_lo, x_hi], [z_lo, z_hi]]`,
 /// both ends inclusive). Not `wants::holds`: `border_in` works in keys that may sit a planet's width
 /// off the tile (`wrap`), which an `i32` key cannot carry.
@@ -1125,6 +1130,7 @@ impl WorldState {
             border_dirty: HashSet::new(),
             asked: HashMap::new(),
             asked_at: Instant::now(),
+            want_from: HashMap::new(),
             // a placeholder: `Server::start` puts in the one it shares with the link task
             links: Arc::new(neighbours::Links::new(String::new(), None)),
             ghosts: ghosts::Book::default(),
@@ -1424,10 +1430,13 @@ impl WorldState {
                 Event::Border { from, border } => self.border_in(from, border),
                 Event::LinkUp { id } => self.link_up(id),
                 Event::Ghosts { from, ghosts } => self.ghosts_in(from, ghosts),
-                Event::LinkDown { id } => self.ghosts_link_down(id),
+                Event::LinkDown { id } => {
+                    // a neighbour that went away asks for nothing (`want_in`)
+                    self.want_from.remove(&id);
+                    self.ghosts_link_down(id)
+                }
                 Event::LinkVoice { from, voice } => self.ghost_voice_in(from, voice),
-                // wants are read in `wants.rs` (a later bead); until then they are dropped here
-                Event::Want { .. } => {}
+                Event::Want { from, want } => self.want_in(from, want),
                 Event::Shutdown => break,
             }
         }
@@ -2480,10 +2489,11 @@ impl WorldState {
     }
 
     /// Marks chunk `k` changed by an edit: saved at the next flush, and when it lies in a planet tile's
-    /// margin, sent to the neighbours it faces at the next tick (`send_border_edits`).
+    /// margin, or in a rectangle a neighbour asked for (`want_in`), sent to the neighbours at the next
+    /// tick (`send_border_edits`).
     pub(super) fn mark_dirty(&mut self, k: ChunkKey) {
         self.dirty.insert(k);
-        if self.planet_tile().is_some() && !margin_dirs(k).is_empty() {
+        if self.planet_tile().is_some() && (!margin_dirs(k).is_empty() || self.want_from.values().any(|r| in_want(*r, k))) {
             self.border_dirty.insert(k);
         }
     }
@@ -2503,15 +2513,19 @@ impl WorldState {
     }
 
     /// Queues the margin chunks `keys` to the neighbours they face, as borders (a corner chunk faces
-    /// two). `only` names one neighbour (a link that just came up); None sends to every neighbour.
-    /// Queued with the links, so the order is kept and a neighbour not linked yet gets them later.
+    /// two), and each chunk to the neighbours whose asked rectangle holds it (`want_in`). `only` names
+    /// one neighbour (a link that just came up); None sends to every neighbour. Queued with the links,
+    /// so the order is kept and a neighbour not linked yet gets them later.
     fn send_borders(&self, keys: impl IntoIterator<Item = ChunkKey>, only: Option<&str>) {
         let Some(tile) = self.planet_tile() else { return };
         let mut to: HashMap<String, Vec<vox_core::neighbour::BorderChunk>> = HashMap::new();
         for k in keys {
-            for d in margin_dirs(k) {
-                let Some(n) = tile.next(d) else { continue };
-                let id = n.id();
+            // a neighbour both ways is sent the chunk once
+            let mut ids: Vec<String> = margin_dirs(k).into_iter().filter_map(|d| tile.next(d)).map(|n| n.id()).collect();
+            ids.extend(self.want_from.iter().filter(|(_, r)| in_want(**r, k)).map(|(id, _)| id.clone()));
+            ids.sort();
+            ids.dedup();
+            for id in ids {
                 if only.is_some_and(|o| o != id) {
                     continue;
                 }
@@ -2533,6 +2547,55 @@ impl WorldState {
         }
         let keys: Vec<ChunkKey> = self.border_dirty.drain().collect();
         self.send_borders(keys, None);
+    }
+
+    /// The keys of the saved chunks in `rect` (this tile's own keys, both ends inclusive): what a
+    /// neighbour that asks for `rect` is sent (`want_in`). Parameterised, as `margin_rows`.
+    fn rect_rows(&self, rect: [[i32; 2]; 2]) -> Result<Vec<ChunkKey>, String> {
+        let e = |e: rusqlite::Error| e.to_string();
+        let mut q = self
+            .db
+            .prepare("SELECT x, y, z FROM chunks WHERE x BETWEEN ?1 AND ?2 AND z BETWEEN ?3 AND ?4")
+            .map_err(e)?;
+        let rows = q
+            .query_map(params![rect[0][0], rect[0][1], rect[1][0], rect[1][1]], |r| Ok(ChunkKey([r.get(0)?, r.get(1)?, r.get(2)?])))
+            .map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
+    /// A `Want` a linked neighbour sent (neighbours.rs): the rectangle of this tile's chunks it asks
+    /// for, and so the edits in it are sent to it as they are made (planet-edges E4d). A `Want` with no
+    /// rectangle clears the last one. The sender must be the tile across one of this tile's edges, as
+    /// the link names it, and `wants::sane` checks the rectangle; a refused `Want` is logged and changes
+    /// nothing. A new rectangle sends the edits in it that are already made, saved or not yet saved.
+    pub(super) fn want_in(&mut self, from: String, want: vox_core::neighbour::Want) {
+        let Some(tile) = self.planet_tile().cloned() else {
+            return eprintln!("{}: a want from {from} dropped: this world is not a planet's tile", self.cfg.name);
+        };
+        let named = vox_core::terrain::EDGES.iter().any(|(_, d)| tile.next(*d).is_some_and(|n| n.id() == from && n.at == want.from));
+        if !named {
+            return eprintln!("{}: a want from {from} dropped: it is not a neighbour's tile", self.cfg.name);
+        }
+        if want.rect.is_none() {
+            self.want_from.remove(&from);
+            return;
+        }
+        let Some(rect) = wants::sane(&want, want.from, &tile) else {
+            return eprintln!("{}: a want from {from} dropped: its rectangle is not one this tile can send", self.cfg.name);
+        };
+        if self.want_from.get(&from) == Some(&rect) {
+            return;
+        }
+        self.want_from.insert(from.clone(), rect);
+        let mut keys: HashSet<ChunkKey> = match self.rect_rows(rect) {
+            Ok(rows) => rows.into_iter().collect(),
+            Err(err) => {
+                eprintln!("{}: couldn't read the chunks {from} asked for: {err}", self.cfg.name);
+                HashSet::new()
+            }
+        };
+        keys.extend(self.dirty.iter().copied().filter(|k| in_want(rect, *k)));
+        self.send_borders(keys, Some(&from));
     }
 
     /// The keys of the saved chunks in a planet tile's margins (the `chunks` table's rows there).
@@ -5750,7 +5813,7 @@ impl WorldState {
         // `mark_dirty`, inlined: a method would borrow all of self while the player is held
         let k = ChunkKey::of(cell);
         self.dirty.insert(k);
-        if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) && !margin_dirs(k).is_empty() {
+        if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) && (!margin_dirs(k).is_empty() || self.want_from.values().any(|r| in_want(*r, k))) {
             self.border_dirty.insert(k);
         }
         let now_secs = self.started.elapsed().as_secs_f64();
