@@ -177,7 +177,7 @@ If a port is taken by a leftover server, `pkill vox-server`.
 | `crates/vox-world` | A world on screen (Bevy): drawing blocks near and far (photo materials), sky, doorways, signed packs, the link to the server, input, the on-screen display, menus, voice, the editor's in-world side |
 | `crates/vox-format` | How a world is saved: compressed pieces named by their contents, grouped into areas; snapshots kept a week, in a folder or in Oxen |
 | `crates/vox-art`, `crates/vox-graph` | Building things from recipes with no game engine: props, plants and structures; a world laid out as a graph of parts that expand into blocks |
-| `crates/vox-voice`, `crates/avatar-voice` | Voice chat's sound coding and packets; Vox Avatar's voice analysis (lip sync, laughter, singing) |
+| `crates/vox-voice` | Voice chat's sound coding and packets; Vox Avatar's voice analysis (lip sync, laughter, singing) |
 | `crates/vox-link` | A connection between servers that reconnects by itself |
 | `bins/vox-client` | The game, on the desktop and (as WebAssembly) in the browser |
 | `bins/vox-server` | One world's server |

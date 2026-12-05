@@ -1,9 +1,14 @@
 # Design: one voice crate
 
-Status: **approved, building (0.4.3)** · owner's request: "roll avatar-voice into vox-voice and
+Status: **built (0.4.3)** · owner's request: "roll avatar-voice into vox-voice and
 integrate/reuse/abstract where possible". Each bead below is sized for `vox-writer` (see
 [AGENTS.md](../../AGENTS.md), "Models and subagents"). Related: [the code Vox Avatar and the game
 share](avatar-and-game-shared-code.md) (rows 13, 14 and 16 are the voice parts).
+
+As built: `avatar-voice` is gone and `vox-voice` has its eleven modules. Kept on purpose: the
+`lipsync` re-export of the WAV functions (reason under "Migration"); the WAV writer's rounding
+(`pcm::f32_to_i16_round`), the packetizer's and lip sync's own envelopes, the 64-bit xorshift in
+`adpcm.rs`, and the question upload's block level (reasons under "Looked at and left alone").
 
 ## What is there now
 

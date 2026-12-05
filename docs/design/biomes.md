@@ -303,7 +303,7 @@ tundra, frogs in the swamp, a fire's crackle in the ash wastes, waves at the bea
 silence in space. They are real CC0 recordings from ESC-50, made into seamless loops and
 levelled (credits in `assets/sounds/README.md`). The nine samples that blend the look weigh
 the sounds, and each loop fades towards its weight; under water everything but the waves is
-muffled. They're WAV, read by `avatar_voice::wav` into an asset Bevy's audio plays (it decodes
+muffled. They're WAV, read by `vox_voice::wav` into an asset Bevy's audio plays (it decodes
 only Ogg as built), on the desktop and in the browser.
 
 **Painted biomes** (phase 3): a painted biome is an entity, `entity::BiomePaint`: a rectangle
