@@ -511,6 +511,9 @@ const TOP_KEYS: [&str; 13] = [
     "smooth",
 ];
 const SEARCH_KEYS: [&str; 3] = ["radius_m", "max_nodes", "heuristic_weight"];
+/// A profile's heuristic weight when it names none: on open ground 1.2 expands 5 to 30 times
+/// fewer cells than 1.0 (docs/design/nav-bench-2026-12.md).
+pub const DEFAULT_HEURISTIC_WEIGHT: f32 = 1.2;
 
 /// One rule's cost: a multiplier on entering a cell, or never (a wall for this profile).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -597,7 +600,7 @@ impl Profile {
             heuristic_weight: if search.contains_key("heuristic_weight") {
                 num(search, "heuristic_weight", 1.0, 4.0)?
             } else {
-                1.0
+                DEFAULT_HEURISTIC_WEIGHT
             },
             smooth: flag(top, "smooth")?,
         })
@@ -1244,7 +1247,7 @@ mod tests {
         .expect("optional keys may be left out");
         assert!(!p.swims && !p.opens_doors && !p.smooth);
         assert!(p.flags.is_empty() && p.tags.is_empty() && p.blocks.is_empty());
-        assert_eq!(p.heuristic_weight, 1.0);
+        assert_eq!(p.heuristic_weight, DEFAULT_HEURISTIC_WEIGHT);
     }
 
     #[test]
