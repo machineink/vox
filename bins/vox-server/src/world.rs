@@ -7,10 +7,11 @@ use crate::entities::{self, Entities};
 use crate::flora;
 use crate::ghosts;
 use crate::neighbours;
-use crate::reactions;
 use crate::props;
+use crate::reactions;
 use crate::sim;
 use crate::snow;
+use crate::wants;
 use crate::wet;
 use crate::works;
 use vox_core::edit::{self, Ctx, EYES, PlotArea, REACH, Role};
@@ -352,6 +353,9 @@ const BORROWED_PER_TICK: Duration = Duration::from_millis(4);
 /// How often a neighbouring tile with no link up has its database read for its margin's edits
 /// (`read_offline`): at most this often, so a tile left stopped is read now and then, not per tick.
 const OFFLINE_EVERY: Duration = Duration::from_secs(60);
+/// How often a planet tile works out the chunks it asks each linked neighbour for (`want_step`). A
+/// view that walks across an edge sends a new rectangle at most this often.
+const WANT_EVERY: Duration = Duration::from_secs(1);
 /// Most neighbours' edited chunks kept past a planet tile's edge (`neighbour_chunks`). The margins
 /// hold few; this stops a neighbour sending more keys than there are in the margins.
 const NEIGHBOUR_CHUNKS_MOST: usize = 8192;
@@ -469,6 +473,13 @@ fn in_margin(d: [i32; 2], p: [i64; 2]) -> bool {
     let (is_x, lo, hi) = margin_span(d);
     let v = if is_x { p[0] } else { p[1] };
     (i64::from(lo)..=i64::from(hi)).contains(&v)
+}
+
+/// Whether the point `p` (x and z, in a tile's own keys) lies in `rect` (`[[x_lo, x_hi], [z_lo, z_hi]]`,
+/// both ends inclusive). Not `wants::holds`: `border_in` works in keys that may sit a planet's width
+/// off the tile (`wrap`), which an `i32` key cannot carry.
+fn in_rect(rect: [[i32; 2]; 2], p: [i64; 2]) -> bool {
+    (0..2).all(|ax| (i64::from(rect[ax][0])..=i64::from(rect[ax][1])).contains(&p[ax]))
 }
 
 /// The directions whose margins chunk `k` lies in (a corner chunk lies in two; none for a chunk
@@ -1112,6 +1123,8 @@ impl WorldState {
             borrowed: HashMap::new(),
             neighbour_chunks: HashMap::new(),
             border_dirty: HashSet::new(),
+            asked: HashMap::new(),
+            asked_at: Instant::now(),
             // a placeholder: `Server::start` puts in the one it shares with the link task
             links: Arc::new(neighbours::Links::new(String::new(), None)),
             ghosts: ghosts::Book::default(),
@@ -2539,6 +2552,16 @@ impl WorldState {
         eprintln!("{}: link up with {id}", self.cfg.name);
         // a new link starts from nothing: the neighbour holds none of this tile's players yet (ghosts.rs)
         self.exporter.forget_link(&id);
+        // nothing is asked of it until `want_step` asks again on its next step. The edits kept from
+        // the old rectangle go now: with nothing asked, `want_step` would not forget them.
+        self.asked.remove(&id);
+        let dirs: Vec<[i32; 2]> = match self.planet_tile() {
+            Some(t) => vox_core::terrain::EDGES.iter().map(|&(_, d)| d).filter(|&d| t.next(d).is_some_and(|n| n.id() == id)).collect(),
+            None => Vec::new(),
+        };
+        for d in dirs {
+            self.forget_unasked(d, None);
+        }
         if self.planet_tile().is_none() {
             return;
         }
@@ -2554,7 +2577,8 @@ impl WorldState {
     /// database (`read_offline`). Its chunks become this tile's ground past the shared edge (the
     /// `borrowed` chunks, over the generated ground) once they pass: the sender is the tile across an
     /// open edge, the chunk lies in its margin facing this tile, and it lands just outside this tile's
-    /// own bounds (within 4 chunks). Anything else is dropped with a log, never a panic.
+    /// own bounds (within 4 chunks), or it lies in the rectangle this tile asked the sender for
+    /// (`want_step`). Anything else is dropped with a log, never a panic.
     pub(super) fn border_in(&mut self, from: String, border: vox_core::neighbour::Border) {
         let Some(tile) = self.planet_tile().cloned() else {
             return eprintln!("{}: a border from {from} dropped: this world is not a planet's tile", self.cfg.name);
@@ -2576,6 +2600,9 @@ impl WorldState {
         let (mut dropped, mut over_cap) = (0usize, 0usize);
         // the chunk rows this tile has: nothing above or below them can ever be wanted
         let rows = chunk_y(self.cfg.bounds);
+        // what this tile asked the sender for, in the sender's own keys (`wants::from_map` undoes the
+        // map keys' wrap); None when it asked for nothing
+        let asked = self.asked.get(&from).map(|r| wants::from_map(*r, border.from, tile.planet.as_ref().map(|p| p.size[0])));
         for bc in border.chunks {
             if !rows.contains(&bc.key[1]) {
                 dropped += 1;
@@ -2585,6 +2612,8 @@ impl WorldState {
             // on from it, turned round
             let (sx, sz) = (wrap(i64::from(bc.key[0]) - sx0, span), i64::from(bc.key[2]) - sz0);
             let facing = sides.iter().any(|d| in_margin([-d[0], -d[1]], [sx, sz]));
+            // a chunk the receiver asked for (`want_step`) is the rectangle's to say, not the margin's
+            let asked_here = asked.is_some_and(|r| in_rect(r, [sx, sz]));
             // the chunk in this tile's keys, nearest copy across the wrap, just outside its bounds
             let (kx, kz) = (wrap(i64::from(bc.key[0]) - ox, span), i64::from(bc.key[2]) - oz);
             let near = |v: i64| (-20..=19).contains(&v);
@@ -2593,7 +2622,13 @@ impl WorldState {
             // speak for the diagonal tile's ground)
             let own = |v: i64| (-16..=15).contains(&v);
             let along = sides.iter().all(|d| if d[0] != 0 { own(sz) } else { own(sx) });
-            if !facing || !along || !near(kx) || !near(kz) || !(outside(kx) || outside(kz)) {
+            let fits = if asked_here {
+                // the rectangle is the near part, and both axes stay on the sender's own tile
+                own(sx) && own(sz)
+            } else {
+                facing && along && near(kx) && near(kz) && (outside(kx) || outside(kz))
+            };
+            if !fits {
                 dropped += 1;
                 continue;
             }
@@ -2628,7 +2663,7 @@ impl WorldState {
             changed.push(key);
         }
         if dropped > 0 {
-            eprintln!("{}: {dropped} chunk(s) from {from} were not in its margin or this tile's edge, and were dropped", self.cfg.name);
+            eprintln!("{}: {dropped} chunk(s) from {from} were not in the margin facing this tile or in the rectangle it asked for, and were dropped", self.cfg.name);
         }
         if over_cap > 0 {
             eprintln!("{}: {over_cap} chunk(s) from {from} dropped: {NEIGHBOUR_CHUNKS_MOST} neighbours' chunks are kept at most", self.cfg.name);
@@ -2637,6 +2672,94 @@ impl WorldState {
         for k in changed {
             for i in self.players.values_mut().filter_map(|p| p.interest.as_mut()).chain(self.watcher_interest.values_mut()) {
                 i.resend(k);
+            }
+        }
+    }
+
+    /// Asks each linked neighbour for the chunks past its edge that this tile's views reach
+    /// (planet-edges E4c). At most once a second: the union of the views' squares in the neighbour's
+    /// region, rounded out and clamped to it (`wants.rs`), sent as a `Want` in map keys when it
+    /// differs from what was last asked. A changed rectangle forgets what it no longer holds
+    /// (`forget_unasked`). A neighbour whose link is down is not asked; its `asked` entry stays, for
+    /// the offline read (E4e).
+    pub(super) fn want_step(&mut self) {
+        let Some(tile) = self.planet_tile().cloned() else { return };
+        if self.asked_at.elapsed() < WANT_EVERY {
+            return;
+        }
+        self.asked_at = Instant::now();
+        let linked: HashSet<String> = self.links.list().into_iter().filter(|n| n.linked).map(|n| n.world).collect();
+        // a planet two tiles wide has the same neighbour on both sides: it is asked once, for the side
+        // listed first (two-wide planets are not handled beyond this)
+        let mut asked_ids: HashSet<String> = HashSet::new();
+        for (_, d) in vox_core::terrain::EDGES {
+            let Some(n) = tile.next(d) else { continue };
+            let id = n.id();
+            if !linked.contains(&id) || !asked_ids.insert(id.clone()) {
+                continue;
+            }
+            let region = wants::region_of(d);
+            let own = self
+                .players
+                .values()
+                .filter_map(|p| p.interest.as_ref())
+                .chain(self.watcher_interest.values())
+                .filter_map(|i| i.reach_in(region))
+                .reduce(wants::union)
+                .map(|r| wants::round_out(r, wants::ROUND))
+                .and_then(|r| wants::clamp(r, region));
+            let asked = own.map(|r| wants::to_map(r, tile.at));
+            if asked == self.asked.get(&id).copied() {
+                continue;
+            }
+            // the wire's corners: `[lo, hi]`, each `[x, z]`
+            let rect = asked.map(|r| [[r[0][0], r[1][0]], [r[0][1], r[1][1]]]);
+            // false: not a neighbour now, or refused; the same rectangle is asked again next step
+            if !self.links.put_want(&id, vox_core::neighbour::Want { from: tile.at, rect }) {
+                continue;
+            }
+            match asked {
+                Some(r) => self.asked.insert(id, r),
+                None => self.asked.remove(&id),
+            };
+            self.forget_unasked(d, asked);
+        }
+    }
+
+    /// Forgets the edited chunks past this tile's edge toward neighbour `d` that the rectangle `asked`
+    /// (map keys; None: nothing) no longer holds, and that are not in that neighbour's margin (which
+    /// it always sends). They go from `neighbour_chunks`, `borrowed` and the encodings, and a view
+    /// that holds one is sent it again, so the ground there is made as this tile makes it. Only the
+    /// neighbour's own edits are looked at: the generated ground does not depend on what is asked.
+    fn forget_unasked(&mut self, d: [i32; 2], asked: Option<[[i32; 2]; 2]>) {
+        let Some(tile) = self.planet_tile() else { return };
+        let region = wants::region_of(d);
+        let own = asked.map(|r| wants::from_map(r, tile.at, tile.planet.as_ref().map(|p| p.size[0])));
+        // a tile's width in chunks, to take a key from this tile's keys to the neighbour's
+        let per = i64::from(vox_core::terrain::TILE / vox_core::world::CHUNK);
+        let gone: Vec<ChunkKey> = self
+            .neighbour_chunks
+            .keys()
+            .copied()
+            .filter(|k| {
+                let key = [k.0[0], k.0[2]];
+                let sender = [i64::from(k.0[0]) - i64::from(d[0]) * per, i64::from(k.0[2]) - i64::from(d[1]) * per];
+                wants::holds(region, key) && !own.is_some_and(|r| wants::holds(r, key)) && !in_margin([-d[0], -d[1]], sender)
+            })
+            .collect();
+        for k in &gone {
+            self.neighbour_chunks.remove(k);
+            self.borrowed.remove(k);
+            self.encoded.borrow_mut().remove(k);
+        }
+        if gone.is_empty() {
+            return;
+        }
+        for i in self.players.values_mut().filter_map(|p| p.interest.as_mut()).chain(self.watcher_interest.values_mut()) {
+            for k in &gone {
+                if i.holds(*k) {
+                    i.resend(*k);
+                }
             }
         }
     }
@@ -3843,6 +3966,7 @@ impl WorldState {
         let dt = self.streamed_at.elapsed().as_secs_f64();
         self.streamed_at = Instant::now();
         let now = self.started.elapsed().as_secs_f64();
+        self.want_step();
         self.stream_borrowed();
         let waiting = self.players.values().any(|p| p.interest.as_ref().is_some_and(|i| i.has_pending()))
             || self.watcher_interest.values().any(|i| i.has_pending());
@@ -7003,6 +7127,63 @@ mod border_tests {
         s.border_in("atlas-earth-0-1".into(), border([0, 1], vec![stone_at([-16, 0, 32])]));
         assert_eq!(s.neighbour_chunks.len(), NEIGHBOUR_CHUNKS_MOST, "a chunk went past the cap");
         assert!(!s.borrowed.contains_key(&ChunkKey([16, 0, 0])));
+    }
+
+    #[test]
+    fn want_checks() {
+        let mut s = tile_world();
+        // [0, 1] (east of us, across the wrap, its origin at map z 32) is asked for its own keys
+        // x -16..=-6 and z -16..=25, which are map x -16..=-6 and z 16..=57. The z end runs past
+        // its tile's own keys (-16..=15), and the sender must not take that part
+        s.asked.insert("atlas-earth-0-1".into(), [[-16, -6], [16, 57]]);
+        let chunks = vec![
+            stone_at([-10, 0, 28]), // in the rectangle: kept, at our key 22
+            stone_at([-14, 0, 28]), // in its west margin: kept, at our key 18
+            stone_at([-5, 0, 28]),  // in neither: dropped
+            stone_at([-10, 0, 52]), // in the rectangle, past its tile on z: dropped
+        ];
+        s.border_in("atlas-earth-0-1".into(), border([0, 1], chunks));
+        let mut kept: Vec<[i32; 3]> = s.neighbour_chunks.keys().map(|k| k.0).collect();
+        kept.sort_unstable();
+        assert_eq!(kept, vec![[18, 0, -4], [22, 0, -4]]);
+        assert!(matches!(s.borrowed.get(&ChunkKey([22, 0, -4])), Some(Some(_))), "the kept chunk is not made ground");
+
+        // nothing is asked of it any more (no view): the edits past the margin are forgotten, the margin stays
+        s.links = Arc::new(neighbours::Links::new(s.cfg.name.clone(), Some("s".into())));
+        s.links.set_for_test(["atlas-earth-0-1".to_string()].into_iter());
+        assert!(s.links.up_for_test("atlas-earth-0-1").is_some(), "the neighbour's link is up");
+        s.asked_at = Instant::now() - Duration::from_secs(2);
+        s.want_step();
+        assert!(!s.asked.contains_key("atlas-earth-0-1"), "the cleared rectangle is still held");
+        let kept: Vec<[i32; 3]> = s.neighbour_chunks.keys().map(|k| k.0).collect();
+        assert_eq!(kept, vec![[18, 0, -4]]);
+        assert!(!s.borrowed.contains_key(&ChunkKey([22, 0, -4])), "a forgotten chunk is still made");
+    }
+
+    #[test]
+    fn want_step_asks_what_a_view_reaches_and_link_up_forgets_it() {
+        let mut s = tile_world();
+        s.links = Arc::new(neighbours::Links::new(s.cfg.name.clone(), Some("s".into())));
+        s.links.set_for_test(["atlas-earth-0-1".to_string()].into_iter());
+        assert!(s.links.up_for_test("atlas-earth-0-1").is_some(), "the neighbour's link is up");
+        // a view at the east edge of [3, 1] reaches the neighbour's chunks at this tile's keys x 16..=19,
+        // z -4..=4; rounded out to 8 (x 16..=23, z -8..=7) and moved to map keys (this tile's origin is 96, 32)
+        let view = View { centre: ChunkKey([15, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        s.watcher_interest.insert(1, Interest::new(view, s.limits(), s.cfg.bounds));
+        s.asked_at = Instant::now() - Duration::from_secs(2);
+        s.want_step();
+        assert_eq!(s.asked.get("atlas-earth-0-1"), Some(&[[112, 119], [24, 39]]), "the rectangle asked of [0, 1]");
+        // a chunk in that rectangle (map -10, 28: this tile's key 22, -4) is kept
+        s.border_in("atlas-earth-0-1".into(), border([0, 1], vec![stone_at([-10, 0, 28])]));
+        assert!(s.neighbour_chunks.contains_key(&ChunkKey([22, 0, -4])), "a chunk in the asked rectangle is not kept");
+        // a link up again: nothing is asked until the next step, and the edits from the old rectangle go
+        s.link_up("atlas-earth-0-1".into());
+        assert!(!s.asked.contains_key("atlas-earth-0-1"), "the rectangle is still held after link up");
+        assert!(!s.neighbour_chunks.contains_key(&ChunkKey([22, 0, -4])), "an edit from the old rectangle is kept after link up");
+        // the next step asks for it again
+        s.asked_at = Instant::now() - Duration::from_secs(2);
+        s.want_step();
+        assert_eq!(s.asked.get("atlas-earth-0-1"), Some(&[[112, 119], [24, 39]]), "the rectangle is not asked again");
     }
 
     #[test]

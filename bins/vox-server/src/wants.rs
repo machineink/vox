@@ -14,7 +14,7 @@
 //! Map keys are not wrapped: a tile's origin is `at × 32`. Only x wraps, across a planet's
 //! east-west seam, and [`from_map`] wraps it the way `world::wrap` does.
 
-// E4c and E4d call these; until then only the tests do
+// `world.rs` (E4c) calls the rest; `sane` is E4d's and until then only the tests call it
 #![allow(dead_code)]
 
 use vox_core::{neighbour::MAX_WANT_SPAN, terrain::{EDGES, Tile}};

@@ -929,6 +929,12 @@ struct WorldState {
     /// this tile's chunks edited since the last tick that lie in a margin: sent to the neighbours they
     /// face (`send_border_edits`)
     border_dirty: HashSet<ChunkKey>,
+    /// the rectangle of chunks last asked of each linked neighbour, in map chunk coordinates
+    /// (`want_step`, `wants.rs`). Kept while the link is down, so an offline read takes it (E4e);
+    /// `link_up` clears it, so the next step asks again
+    asked: HashMap<String, [[i32; 2]; 2]>,
+    /// when the wants were last worked out (`want_step`: once a second)
+    asked_at: Instant,
     /// when the neighbours' databases were last read for their margins (no link up), and which
     /// neighbours' trouble with that was logged (once each)
     offline_at: Option<Instant>,
