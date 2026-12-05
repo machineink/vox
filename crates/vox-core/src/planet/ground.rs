@@ -49,7 +49,7 @@ fn lerp(a: i64, b: i64, w: i64) -> i64 {
 }
 
 /// Smoothstep: `t` in 0..1024 to 0..1024, flat at both ends.
-fn ease(t: i64) -> i64 {
+pub(super) fn ease(t: i64) -> i64 {
     t * t * (3 * 1024 - 2 * t) / (1024 * 1024)
 }
 
@@ -113,7 +113,7 @@ impl Planet {
 
     /// `value` at `(u, v)`, blended from the four cell centres around it. `value` reads one cell
     /// by its index (`cy * grid[0] + cx`). Columns wrap east to west; rows clamp at the ends.
-    fn blend(&self, value: impl Fn(usize) -> i64, u: i64, v: i64) -> i64 {
+    pub(super) fn blend(&self, value: impl Fn(usize) -> i64, u: i64, v: i64) -> i64 {
         let c = i64::from(self.cell);
         let (gx, gy) = (self.grid[0] as i64, self.grid[1] as i64);
         // measured from the first cell centre: the cell `(x0, y0)` and the place inside it
@@ -295,6 +295,9 @@ impl Planet {
         }
         // Local bumps, a few blocks, everywhere.
         hills += (wnoise(seed, 42, u, v, 64, w) - 32768) * 3 / 32768;
+        // Landforms: ridged crests and valleys (`landform.rs`). Zero at or under the sea, and with
+        // the switch at 0 or inside a legacy tile.
+        hills += self.landform(x, z, u, v, map, ridge);
 
         // Channels. The cell this column is in and its eight neighbours; each river cell gives
         // a line from its centre to its downstream cell's centre. The line whose nearest point is

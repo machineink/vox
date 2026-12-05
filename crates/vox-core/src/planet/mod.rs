@@ -31,6 +31,7 @@ mod chunk;
 mod climate;
 mod features;
 mod ground;
+mod landform;
 mod map;
 mod noise3;
 mod sky;
