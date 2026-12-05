@@ -5,6 +5,7 @@
 use super::*;
 use crate::entities::{self, Entities};
 use crate::flora;
+use crate::ghosts;
 use crate::neighbours;
 use crate::reactions;
 use crate::props;
@@ -1113,6 +1114,8 @@ impl WorldState {
             border_dirty: HashSet::new(),
             // a placeholder: `Server::start` puts in the one it shares with the link task
             links: Arc::new(neighbours::Links::new(String::new(), None)),
+            ghosts: ghosts::Book::default(),
+            exporter: ghosts::Exporter::default(),
             offline_at: None,
             offline_logged: HashSet::new(),
             encoded: std::cell::RefCell::new(HashMap::new()),
@@ -1306,6 +1309,7 @@ impl WorldState {
                 Event::Leave { conn } => self.leave(conn),
                 Event::Tick => {
                     self.send_border_edits();
+                    self.export_ghosts();
                     let behind = self.weather_at.elapsed().as_secs_f32();
                     if behind >= WEATHER_STEP {
                         if let Some(w) = &mut self.weather {
@@ -1872,7 +1876,7 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false, blob: Vec::new(), pose_n: 0 });
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
         // a witness is no editor: no role is asked of the directory and no rights are sent
@@ -2441,7 +2445,7 @@ impl WorldState {
 
     /// Is this tile's `edge` open? An edge the Settings entity no longer lists is closed; a world
     /// whose settings say nothing about edges stays open, as every world was before this rule.
-    fn edge_open(&self, edge: &str) -> bool {
+    pub(super) fn edge_open(&self, edge: &str) -> bool {
         let closed = serde_json::from_str::<serde_json::Value>(&self.settings_now())
             .ok()
             .and_then(|s| s["atlas"]["edges"].as_array().map(|e| !e.iter().any(|x| x.as_str() == Some(edge))))
@@ -2459,7 +2463,7 @@ impl WorldState {
     }
 
     /// This world's tile, when it is a planet's: only then are its margins and borders in use.
-    fn planet_tile(&self) -> Option<&vox_core::terrain::Tile> {
+    pub(super) fn planet_tile(&self) -> Option<&vox_core::terrain::Tile> {
         self.cfg.tile.as_ref().filter(|t| t.planet.is_some())
     }
 
@@ -2520,6 +2524,8 @@ impl WorldState {
     /// edited chunks in the margin facing it go to it: the saved ones and any not saved yet.
     pub(super) fn link_up(&mut self, id: String) {
         eprintln!("{}: link up with {id}", self.cfg.name);
+        // a new link starts from nothing: the neighbour holds none of this tile's players yet (ghosts.rs)
+        self.exporter.forget_link(&id);
         if self.planet_tile().is_none() {
             return;
         }
@@ -5864,6 +5870,12 @@ impl WorldState {
                         }
                         p.at = Some(at);
                         p.fell = false;
+                        // a planet tile keeps the pose for its neighbours' ghosts (ghosts.rs, export_ghosts): a copy,
+                        // since the blob moves into the broadcast below, and a count that says it changed
+                        if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) {
+                            p.blob = blob.clone();
+                            p.pose_n += 1;
+                        }
                         // a fall onto a floor hurts (health.md section c): the drop from the highest point since the
                         // last floor, read from the server's blocks under the feet, never from the pose's own flags.
                         // Only a player with health keeps a fall (not a witness, not in a world with damage off). The

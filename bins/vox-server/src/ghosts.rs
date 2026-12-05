@@ -1,5 +1,5 @@
 //! The ghosts between neighbouring planet tiles (docs/design/planet-edges.md, *Players across the
-//! edge*; beads E2b and E2c). Two halves:
+//! edge*; beads E2b to E2d). Two halves:
 //!
 //! - [`Book`] is the receiving side: the ghosts a neighbour sends us, as this tile shows them.
 //! - [`Exporter`] is the sending side: the players near the edge a neighbour shares with us, and
@@ -12,11 +12,13 @@
 //! the whole message. A ghost goes when its neighbour says it has gone, when the link drops, when
 //! its account joins this tile for real, or after two seconds of silence.
 //!
-//! Pure: neither half opens a socket or touches `WorldState`. The world turns the [`Change`]s into
-//! messages, and gives the [`Exporter`] its [`Candidate`]s.
+//! The two halves are pure: neither opens a socket or touches `WorldState`. The one part that reads
+//! the world is the export hook (`impl WorldState`, E2d): it gives the [`Exporter`] its
+//! [`Candidate`]s from the players and queues what it builds on the links. Turning the [`Change`]s
+//! into messages is E2e.
 
-// the world calls these from `ghosts.rs`'s users in later beads (E2c to E2e); until then only the
-// tests do, so the module's items read as unused
+// the export (E2d) is called from `Event::Tick`; the book's side is called from the world only in
+// later beads (E2e), so until then only the tests call its items and they read as unused
 #![allow(dead_code)]
 
 use std::{
@@ -31,7 +33,7 @@ use vox_core::{
     world::{Bucket, CHUNK},
 };
 
-use crate::{MAX_VOICE_PER_SECOND, VOICE_BURST};
+use crate::{MAX_VOICE_PER_SECOND, VOICE_BURST, WorldState};
 
 /// A ghost is gone after this long with no pose. Its neighbour sends a pose each time the
 /// player moves, so a player who stays put is still heard from in time.
@@ -450,14 +452,56 @@ fn near_edge(at: [f32; 3], d: [i32; 2], b: Bounds) -> bool {
     (0.0..=REACH).contains(&dist)
 }
 
+impl WorldState {
+    /// The export (E2d): on each tick, every linked neighbour across an open edge of this planet tile
+    /// is sent the players within reach of that edge, and the ones it holds that have left reach.
+    /// Witnesses are never sent: a witness is a test presence, and its pose goes only to players of
+    /// this tile. Nothing happens on a world that is not a planet tile, or for a neighbour not linked.
+    pub(crate) fn export_ghosts(&mut self) {
+        let Some(tile) = self.planet_tile() else { return };
+        let from = tile.at;
+        let bounds = self.cfg.bounds;
+        // the linked neighbours first: most ticks have none, and then no edge is looked at
+        let linked: HashSet<String> = self.links.list().into_iter().filter(|n| n.linked).map(|n| n.world).collect();
+        if linked.is_empty() {
+            return;
+        }
+        // the neighbours across an open edge that are linked now, with the direction to each
+        let mut to: Vec<(String, [i32; 2])> = Vec::new();
+        for (edge, d) in EDGES {
+            let Some(n) = tile.next(d) else { continue };
+            let id = n.id();
+            if linked.contains(&id) && self.edge_open(edge) {
+                to.push((id, d));
+            }
+        }
+        for (id, d) in to {
+            let players = self.players.iter().filter(|(_, p)| !p.witness).filter_map(|(conn, p)| {
+                let at = p.at?;
+                Some(Candidate { conn: *conn, id: p.id, account: p.account, name: &p.name, avatar: &p.avatar, at, blob: &p.blob, pose_n: p.pose_n })
+            });
+            if let Some(g) = self.exporter.build(&id, from, d, bounds, players) {
+                // false when the neighbour has just gone, or the message would be refused: then it did not
+                // get what `build` recorded as sent, so every player is new to it again, with its intro
+                if !self.links.put_ghosts(&id, g) {
+                    self.exporter.forget_link(&id);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::Arc;
+    use crate::{Config, neighbours::Links};
     use vox_core::{
         neighbour::{Hail, encode},
         planet::{Params, Planet},
         terrain::tile_id,
+        wire::{PROTOCOL, ToServer, View},
+        ChunkKey,
     };
 
     fn planet(wide: i32) -> Arc<Planet> {
@@ -733,5 +777,89 @@ mod tests {
             }
             assert!(ex.sent[&to].len() <= MAX_GHOSTS);
         }
+    }
+
+    /// A world of tile [1, 1] of a 4 × 3 planet, as `world.rs`'s `tile_world` (private there). Its
+    /// east neighbour is tile [2, 1].
+    fn export_world() -> WorldState {
+        const BLOCKS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/blocks.json"));
+        let planet = Arc::new(Planet::new(7, [4, 3], Params::default()).unwrap());
+        let tile = Tile::of_planet(&tile_id("earth", [1, 1]), "earth", planet).unwrap();
+        let mut c = Config::new(":memory:", vox_core::palette_names(BLOCKS).unwrap());
+        c.name = tile.id();
+        c.tile = Some(tile);
+        c.view_radius_m = 32.0;
+        c.snow = false;
+        c.wet = false;
+        c.fire = false;
+        WorldState::open(c).unwrap()
+    }
+
+    #[test]
+    fn export_sends_a_near_player_to_a_linked_neighbour_only() {
+        use tokio::sync::mpsc;
+        let mut s = export_world();
+        // a view, as a client that streams sends: a join without one is sent every chunk of the planet
+        let view = || View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        let east = tile_id("earth", [2, 1]);
+        // a real link to the east tile, as the link task would leave it
+        s.links = Arc::new(Links::new(s.cfg.name.clone(), Some("s".into())));
+        s.links.set_for_test([east.clone()].into_iter());
+        let link = s.links.up_for_test(&east).expect("the east tile is a neighbour");
+        let b = s.cfg.bounds;
+        // a player 20 blocks inside the east edge, signed in; its pose is kept as a planet tile keeps it
+        let (tx, _near) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Sam".into(), vec![9, 9], Some(7), Some([b.hi[0] as f32 - 20.0, 64.0, 0.0]), Some(view()), false);
+        // the poses come as a player sends them, so the server's own hook keeps them on a planet tile
+        let at = s.players.get(&1).unwrap().at.unwrap();
+        s.message(1, ToServer::Pose { at, blob: vec![1, 2, 3] });
+        assert_eq!(s.players.get(&1).map(|p| (p.pose_n, p.blob.clone())), Some((1, vec![1, 2, 3])));
+        s.message(1, ToServer::Pose { at, blob: vec![4, 5] });
+        assert_eq!(s.players.get(&1).map(|p| (p.pose_n, p.blob.clone())), Some((2, vec![4, 5])));
+        // a second player far west, out of reach of the east edge
+        let (tx, _far) = mpsc::channel(16_384);
+        s.join_as(2, tx, PROTOCOL, "Far".into(), vec![], None, Some([b.lo[0] as f32 + 20.0, 64.0, 0.0]), Some(view()), false);
+        s.export_ghosts();
+        let g = s.links.take_ghosts_for_test(&east).expect("the near player is sent east");
+        assert_eq!(g.from, [1, 1]);
+        assert_eq!(g.players.len(), 1, "only the near player: {g:?}");
+        let p = &g.players[0];
+        assert_eq!(p.id, 1);
+        assert_eq!(p.account, Some(7));
+        assert_eq!(p.blob, vec![4, 5]);
+        assert_eq!(p.intro.as_ref().map(|i| i.name.as_str()), Some("Sam"));
+        // once a witness, the player is never sent: the neighbour it was sent to before is told it is gone
+        s.players.get_mut(&1).unwrap().witness = true;
+        s.export_ghosts();
+        let g = s.links.take_ghosts_for_test(&east).expect("the player sent before is told it is gone");
+        assert!(g.players.is_empty(), "a witness is not a ghost: {g:?}");
+        assert_eq!(g.gone, vec![1]);
+        // a neighbour that is not linked is sent nothing
+        s.players.get_mut(&1).unwrap().witness = false;
+        assert!(s.links.down_for_test(&east, link));
+        s.export_ghosts();
+        assert!(s.links.take_ghosts_for_test(&east).is_none(), "an unlinked neighbour is sent nothing");
+    }
+
+    #[test]
+    fn a_pose_is_kept_only_on_a_planet_tile() {
+        use tokio::sync::mpsc;
+        const BLOCKS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/blocks.json"));
+        // a world that is not a planet tile: the same pose is not kept. The moves check is off, as
+        // it is for test worlds, so the pose is accepted and the test is about the hook alone.
+        let mut c = Config::new(":memory:", vox_core::palette_names(BLOCKS).unwrap());
+        c.trust_moves = true;
+        let mut s = WorldState::open(c).unwrap();
+        let b = s.cfg.bounds;
+        let view = View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Sam".into(), vec![], None, Some([b.hi[0] as f32 - 20.0, 64.0, 0.0]), Some(view), false);
+        let at = s.players.get(&1).unwrap().at.unwrap();
+        // moved a little, so the pose is taken: its `at` shows it was accepted
+        let moved = [at[0] - 0.5, at[1], at[2]];
+        s.message(1, ToServer::Pose { at: moved, blob: vec![1, 2, 3] });
+        let p = s.players.get(&1).unwrap();
+        assert_eq!(p.at, Some(moved));
+        assert_eq!((p.pose_n, p.blob.is_empty()), (0, true));
     }
 }

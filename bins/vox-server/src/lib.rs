@@ -869,6 +869,11 @@ struct Player {
     /// dead from damage and sent on once already: a second hit before they are back does not send
     /// them again (`world.rs` `hurt`)
     dead: bool,
+    /// the pose blob they last sent, kept on a planet tile for the neighbours' ghosts (`ghosts.rs`);
+    /// empty elsewhere
+    blob: Vec<u8>,
+    /// counts their accepted poses: a neighbour is sent a new pose when this moved (`ghosts.rs`)
+    pose_n: u64,
 }
 
 /// A player held at a waking doorway's sill until the world it leads to is up (ADR 0004
@@ -909,6 +914,12 @@ struct WorldState {
     watcher_interest: HashMap<u64, interest::Interest>,
     /// the neighbours and their links, shared with the link task (`Server::start` sets it)
     links: Arc<neighbours::Links>,
+    /// the ghosts the neighbouring tiles send, as this tile shows them (`ghosts.rs`). Never in
+    /// `players`; the world reads them from E2e on
+    #[allow(dead_code)]
+    ghosts: ghosts::Book,
+    /// what each linked neighbour has been sent of this tile's players (`ghosts.rs`, `export_ghosts`)
+    exporter: ghosts::Exporter,
     /// a planet tile's neighbours' edited chunks past this tile's edge, in this tile's keys: kept
     /// (not saved), and made into the ground there before the generated one (`borrowed_chunk`)
     neighbour_chunks: HashMap<ChunkKey, Chunk>,

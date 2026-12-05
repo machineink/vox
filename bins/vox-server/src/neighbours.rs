@@ -981,6 +981,26 @@ pub(crate) async fn keep_links(links: Arc<Links>, plan: watch::Receiver<Vec<Targ
     }
 }
 
+// the tests in `ghosts.rs` drive a real `Links` through these four; production keeps them private
+#[cfg(test)]
+impl Links {
+    pub(crate) fn take_ghosts_for_test(&self, to: &str) -> Option<Ghosts> {
+        self.take_ghosts(to)
+    }
+
+    pub(crate) fn set_for_test(&self, ids: impl Iterator<Item = String>) {
+        self.set(ids);
+    }
+
+    pub(crate) fn up_for_test(&self, id: &str) -> Option<u64> {
+        self.up(id)
+    }
+
+    pub(crate) fn down_for_test(&self, id: &str, n: u64) -> bool {
+        self.down(id, n)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
