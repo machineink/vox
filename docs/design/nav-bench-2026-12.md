@@ -95,6 +95,29 @@ None of them hit the cap.
    needed for anything longer than 16 m on broken ground: 32 m on the islands reaches a p95 of
    4,670.
 
+## Layer builds
+
+The nav layer cache (`vox-agt.13`) builds a chunk's layer with `nav::standable_box`: one read of
+the blocks round the chunk (a 34 x 40 x 34 box for a player), then a summed-volume table, so each
+of the chunk's 32,768 cells is answered in constant time, exactly as `standable` answers it.
+`cargo run --release -p vox-core --example nav_bench -- --layers` times it on up to 64 chunks of
+each world that have a standable cell, reading the blocks a row at a time
+(`NavWorld::solid_run`, a chunk looked up once a row). The machine was busy (load average about
+30), so two runs differ:
+
+| world | chunks | standable cells a chunk | time µs p50 (run 1, run 2) | p95 (run 1, run 2) |
+|---|---|---|---|---|
+| yard | 8 | 822 | 2952, 954 | 3073, 1080 |
+| islands | 64 | 178 | 1240, 1499 | 1494, 2915 |
+| crypt | 4 | 682 | 949, 1353 | 1076, 1376 |
+| home planet, landing tile | 64 | 1024 | 1037, 789 | 1421, 1120 |
+
+A layer takes about 1 ms, about half of it reading the blocks (some 10 ns a cell through
+`Chunk::get`) and half the table. Built cell by cell with `standable` over `World::solid`, the
+same layer took 52 ms; over a copy of the blocks, 8 ms. Layers are kept (256 a size) and rebuilt
+only when a block in reach changes, so a world rebuilds one a tick when any waits and more only
+while the agents' time lasts.
+
 The section 8 numbers these lead to are in [ai-navigation.md](ai-navigation.md#8-budgets-and-caps-starting-numbers-phase-n0-replaces-the-search-ones-with-measurements).
-Rerun this bench once the cache lands (`vox-agt.13`) and replace the per-expansion cost with the
-cached figure.
+The searches are rerun with the cache once agents run in the world tick (`vox-agt.14`), and the
+per-expansion cost above is replaced with the cached figure.

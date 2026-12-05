@@ -27,6 +27,16 @@ pub trait NavWorld {
     {
         standable(self, size, feet)
     }
+
+    /// Whether each of `n` cells along x from `start` is solid, pushed onto `out` in order: how
+    /// [`standable_box`] reads the blocks round a nav layer. A world that can read a run faster
+    /// than cell by cell (a chunk at a time) overrides it; it must agree with [`solid`]. The
+    /// caller keeps `start[0] + n - 1` within `i32`.
+    ///
+    /// [`solid`]: NavWorld::solid
+    fn solid_run(&self, start: Cell, n: u32, out: &mut Vec<bool>) {
+        out.extend((0..n).map(|i| self.solid([start[0].wrapping_add(i as i32), start[1], start[2]])));
+    }
 }
 
 /// A body's box in blocks: `half_width` either side of the feet in x and z, `height` up.
@@ -48,7 +58,9 @@ impl Size {
     /// A player's box: the same size as [`crate::body::Body`] uses for a player.
     pub const PLAYER: Size = Size { half_width: PLAYER_HALF, height: PLAYER_HEIGHT };
 
-    fn sane(self) -> bool {
+    /// Is the size one the grid tests at all? A size that is not (too big, zero, not finite) is
+    /// never standable anywhere.
+    pub fn sane(self) -> bool {
         self.half_width > 0.0 && self.half_width <= MAX_HALF_WIDTH && self.height > 0.0 && self.height <= MAX_HEIGHT
     }
 }
@@ -144,6 +156,127 @@ fn clear(w: &impl NavWorld, size: Size, col: Cell, y_lo: f32, y_hi: f32) -> bool
         }
     }
     true
+}
+
+/// The most cells a side of [`standable_box`]'s box may have.
+pub const MAX_BOX_SIDE: i32 = 64;
+/// The most blocks [`standable_box`] reads. A sane size and a full box reach at most 82 x 98 x 82
+/// blocks; the cap guards against a reach that `f32` rounding far out might widen.
+const MAX_BOX_READS: i64 = 1 << 20;
+
+/// The cells along one axis that a body's box from `lo` to `hi` (in blocks) overlaps, by
+/// [`overlaps`]' rule, as the first and last: `clear` and `standable` read these. The cells kept
+/// are contiguous (a cell's `f32` coordinate does not decrease as the cell grows), so two ends say
+/// them all. `None` when there are none.
+fn axis_span(lo: f32, hi: f32) -> Option<(i32, i32)> {
+    let mut kept = (lo.floor() as i32..=hi.floor() as i32).filter(|&c| lo < c as f32 + 1.0 && hi >= c as f32);
+    let first = kept.next()?;
+    Some((first, kept.next_back().unwrap_or(first)))
+}
+
+/// [`standable`] for every cell of the box `lo .. lo + n` (each side 1 to [`MAX_BOX_SIDE`]), read
+/// from one copy of the blocks round it: what a nav layer is built from. Index `(y * n[2] + z) *
+/// n[0] + x`, relative to `lo`. Each answer is exactly `standable`'s: the box over the feet is free
+/// and some cell of the footprint one below them is solid, and the cells each test reads along an
+/// axis depend only on the feet's coordinate on that axis ([`axis_span`]), so a summed-volume
+/// table answers both tests in constant time. `None` for a size that is never standable, a side
+/// out of range, a box leaving `i32`, or a reach over [`MAX_BOX_READS`] blocks: ask `standable`.
+pub fn standable_box(w: &impl NavWorld, size: Size, lo: Cell, n: [i32; 3]) -> Option<Vec<bool>> {
+    if !size.sane() || n.iter().any(|v| !(1..=MAX_BOX_SIDE).contains(v)) {
+        return None;
+    }
+    shift(lo, n.map(|v| v - 1))?;
+    let foot = |c: i32| {
+        let mid = c as f32 + 0.5;
+        axis_span(mid - size.half_width, mid + size.half_width)
+    };
+    let xs: Vec<_> = (0..n[0]).map(|i| foot(lo[0] + i)).collect();
+    let zs: Vec<_> = (0..n[2]).map(|i| foot(lo[2] + i)).collect();
+    let ys: Vec<_> = (0..n[1])
+        .map(|i| {
+            let y = (lo[1] + i) as f32;
+            axis_span(y, y + size.height)
+        })
+        .collect();
+
+    // the blocks every test reads: the spans, and the row under each row of feet (far out in y
+    // a feet row's own span can be empty, f32 rounding away the `+ 1.0`, while `standable` still
+    // reads the row under it)
+    let ends = |spans: &[Option<(i32, i32)>], extra: &[i32]| {
+        let all = spans.iter().flatten().flat_map(|&(a, b)| [a, b]).chain(extra.iter().copied());
+        Some((all.clone().min()?, all.max()?))
+    };
+    let unders: Vec<i32> = (0..n[1]).filter_map(|iy| (lo[1] + iy).checked_sub(1)).collect();
+    let gx = ends(&xs, &[]);
+    let gz = ends(&zs, &[]);
+    let gy = ends(&ys, &unders);
+    let (Some(gx), Some(gy), Some(gz)) = (gx, gy, gz) else {
+        // no footprint cells at all: nothing is ever under the feet
+        return Some(vec![false; (n[0] * n[1] * n[2]) as usize]);
+    };
+    let d = [gx, gy, gz].map(|(a, b)| i64::from(b) - i64::from(a) + 1);
+    if d[0] * d[1] * d[2] > MAX_BOX_READS {
+        return None;
+    }
+    let (dx, dy, dz) = (d[0] as usize, d[1] as usize, d[2] as usize);
+
+    // sums[(y * (dz + 1) + z) * (dx + 1) + x]: the solid cells below y, z and x in the grid.
+    // Wrapping is exact: every true sum is under 2^32.
+    let at = |y: usize, z: usize, x: usize| (y * (dz + 1) + z) * (dx + 1) + x;
+    let mut sums = vec![0u32; (dx + 1) * (dy + 1) * (dz + 1)];
+    let mut row = Vec::with_capacity(dx);
+    for y in 0..dy {
+        for z in 0..dz {
+            row.clear();
+            w.solid_run([gx.0, gy.0 + y as i32, gz.0 + z as i32], dx as u32, &mut row);
+            debug_assert_eq!(row.len(), dx, "solid_run gives one answer a cell");
+            for x in 0..dx {
+                let v = u32::from(row.get(x).copied().unwrap_or(false));
+                let s = v
+                    .wrapping_add(sums[at(y, z + 1, x + 1)])
+                    .wrapping_add(sums[at(y + 1, z, x + 1)])
+                    .wrapping_add(sums[at(y + 1, z + 1, x)])
+                    .wrapping_sub(sums[at(y, z, x + 1)])
+                    .wrapping_sub(sums[at(y, z + 1, x)])
+                    .wrapping_sub(sums[at(y + 1, z, x)])
+                    .wrapping_add(sums[at(y, z, x)]);
+                sums[at(y + 1, z + 1, x + 1)] = s;
+            }
+        }
+    }
+    // the solid cells in the inclusive world ranges (grid-relative after the shift)
+    let count = |x: (i32, i32), y: (i32, i32), z: (i32, i32)| {
+        let r = |v: i32, g: i32| (v - g) as usize;
+        let (x0, x1) = (r(x.0, gx.0), r(x.1, gx.0) + 1);
+        let (y0, y1) = (r(y.0, gy.0), r(y.1, gy.0) + 1);
+        let (z0, z1) = (r(z.0, gz.0), r(z.1, gz.0) + 1);
+        sums[at(y1, z1, x1)]
+            .wrapping_sub(sums[at(y0, z1, x1)])
+            .wrapping_sub(sums[at(y1, z0, x1)])
+            .wrapping_sub(sums[at(y1, z1, x0)])
+            .wrapping_add(sums[at(y0, z0, x1)])
+            .wrapping_add(sums[at(y0, z1, x0)])
+            .wrapping_add(sums[at(y1, z0, x0)])
+            .wrapping_sub(sums[at(y0, z0, x0)])
+    };
+
+    let mut out = Vec::with_capacity((n[0] * n[1] * n[2]) as usize);
+    for (iy, ys) in ys.iter().enumerate() {
+        let below = lo[1].checked_add(iy as i32).and_then(|y| y.checked_sub(1));
+        for zs in &zs {
+            for xs in &xs {
+                let standing = match (below, *xs, *zs) {
+                    (Some(b), Some(xs), Some(zs)) => {
+                        let clear = ys.is_none_or(|ys| count(xs, ys, zs) == 0);
+                        clear && count(xs, (b, b), zs) > 0
+                    }
+                    _ => false,
+                };
+                out.push(standing);
+            }
+        }
+    }
+    Some(out)
 }
 
 /// The standable cells one move from `at`, with their costs, into `out` (cleared first). For each
@@ -654,6 +787,95 @@ mod tests {
     use serde_json::json;
     use std::collections::HashSet;
     use std::ops::RangeInclusive;
+
+    /// Solid by a hash of the cell, about one cell in `1/odds`, defined everywhere (so far out too).
+    struct Hashed(u64, u64);
+
+    impl NavWorld for Hashed {
+        fn solid(&self, c: Cell) -> bool {
+            let mut h = self.0 ^ (c[0] as u32 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            h = (h ^ (c[1] as u32 as u64)).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+            h = (h ^ (c[2] as u32 as u64)).wrapping_mul(0x1656_67B1_9E37_79F9);
+            (h ^ (h >> 29)).is_multiple_of(self.1)
+        }
+    }
+
+    fn box_agrees(w: &impl NavWorld, size: Size, lo: Cell, n: [i32; 3]) -> usize {
+        let got = standable_box(w, size, lo, n).expect("a box");
+        let mut standing = 0;
+        for y in 0..n[1] {
+            for z in 0..n[2] {
+                for x in 0..n[0] {
+                    let c = [lo[0] + x, lo[1] + y, lo[2] + z];
+                    let want = standable(w, size, c);
+                    assert_eq!(got[((y * n[2] + z) * n[0] + x) as usize], want, "{size:?} at {c:?}");
+                    standing += usize::from(want);
+                }
+            }
+        }
+        standing
+    }
+
+    #[test]
+    fn a_box_agrees_with_standable_for_many_sizes_and_places() {
+        let sizes = [
+            Size::PLAYER,
+            Size { half_width: 0.3, height: 1.5 },
+            Size { half_width: 0.5, height: 1.0 },
+            Size { half_width: 2.0, height: 4.0 },
+            Size { half_width: 2.5, height: 9.0 },
+            Size { half_width: MAX_HALF_WIDTH, height: MAX_HEIGHT },
+        ];
+        // near the origin, below it, and far out where f32 coordinates round
+        let places = [[0, 0, 0], [-40, -33, -7], [1 << 20, 5, -(1 << 20)], [(1 << 24) - 9, -(1 << 24), 1 << 24]];
+        let mut standing = 0;
+        for (i, size) in sizes.into_iter().enumerate() {
+            for (j, lo) in places.into_iter().enumerate() {
+                let w = Hashed(i as u64 * 31 + j as u64, 4);
+                standing += box_agrees(&w, size, lo, [24, 20, 16]);
+            }
+        }
+        assert!(standing > 100, "the hashed worlds should have places to stand ({standing})");
+    }
+
+    #[test]
+    fn a_box_agrees_on_floors_and_ledges() {
+        let mut s = HashSet::new();
+        fill(&mut s, -20..=40, 0..=0, -20..=40);
+        fill(&mut s, 5..=9, 1..=2, 0..=12);
+        fill(&mut s, 14..=14, 1..=12, -3..=30);
+        fill(&mut s, -6..=2, 9..=9, -6..=2);
+        let w = Solid(s);
+        let standing = box_agrees(&w, Size::PLAYER, [-8, -2, -8], [32, 24, 32]);
+        assert!(standing > 300, "{standing}");
+    }
+
+    #[test]
+    fn a_box_refuses_what_it_cannot_answer() {
+        let w = Hashed(1, 3);
+        assert!(standable_box(&w, Size { half_width: 0.0, height: 2.0 }, [0; 3], [4; 3]).is_none());
+        assert!(standable_box(&w, Size::PLAYER, [0; 3], [0, 4, 4]).is_none());
+        assert!(standable_box(&w, Size::PLAYER, [0; 3], [MAX_BOX_SIDE + 1, 4, 4]).is_none());
+        assert!(standable_box(&w, Size::PLAYER, [i32::MAX - 2, 0, 0], [4, 4, 4]).is_none());
+        // the lowest row has no cell below it: never standable, as standable says
+        let low = standable_box(&w, Size::PLAYER, [0, i32::MIN, 0], [4, 1, 4]).expect("a box");
+        assert!(low.iter().all(|s| !s));
+        // far out in y a feet row's span is empty while the row under it is still read
+        box_agrees(&w, Size::PLAYER, [0, 1 << 30, 0], [1, 4, 1]);
+        box_agrees(&w, Size::PLAYER, [-3, (1 << 30) - 2, 5], [8, 8, 8]);
+        // the lowest rows: no cell under the first, the rest stand on solid ground at i32::MIN
+        struct Bottom;
+        impl NavWorld for Bottom {
+            fn solid(&self, c: Cell) -> bool {
+                c[1] == i32::MIN
+            }
+        }
+        box_agrees(&Bottom, Size::PLAYER, [0, i32::MIN, 0], [4, 4, 4]);
+        // far out, where f32 coordinates round by 128 blocks, the box still agrees
+        let big = Size { half_width: MAX_HALF_WIDTH, height: MAX_HEIGHT };
+        box_agrees(&w, big, [(1 << 30) + 56, 0, (1 << 30) - 4], [16, 8, 16]);
+        box_agrees(&w, Size::PLAYER, [i32::MAX - 64, 0, i32::MAX - 40], [32, 8, 16]);
+    }
 
     struct Solid(HashSet<Cell>);
 

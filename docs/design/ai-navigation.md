@@ -258,11 +258,17 @@ heights, packed as bits (a 32-block chunk is 4 KiB a size class), and its **port
   fire spreading or snow settling never invalidates a layer.
 - **Stale, then rebuilt lazily.** A chunk whose blocks change (an edit, a fill, a block burning
   away) or whose prop occupancy changes (a prop placed, removed or moved) marks its layer
-  **stale**. A stale layer is still used. Stale layers are rebuilt in order of demand, **at most
-  8 a tick**. A path a tick or two out of date is safe: the body underneath is exact, and stuck
+  **stale**. A stale layer is still used. Stale layers are rebuilt in order of demand (the world's
+  tick decides how many, `vox-agt.14`): one a tick whenever any is waiting, then more while the agents' time lasts, **at most 8 a tick**. A layer
+  takes about 1 ms to build (one read of the blocks round the chunk and a summed-volume table,
+  `nav::standable_box`; [nav-bench-2026-12.md](nav-bench-2026-12.md#layer-builds)). Until a
+  chunk's layer is built, a search asks `nav::standable` cell by cell there, at the uncached
+  cost. A path a tick or two out of date is safe: the body underneath is exact, and stuck
   recovery handles the rest. Doors opening and closing do not mark anything: doors are nav links.
 - **Capped**: 256 chunks a size class, least recently used dropped. Size classes, not profiles,
-  so ten profiles of the player's size share one layer.
+  so ten profiles of the player's size share one layer. A size class is one exact size (the
+  same `half_width` and `height`), so a layer always gives exactly what `nav::standable` gives
+  for it.
 
 ### The search
 
@@ -515,7 +521,8 @@ does" (signed-packs.md, section 6). That stays the default.
 
 The search rows below come from the N0 bench, [nav-bench-2026-12.md](nav-bench-2026-12.md).
 Uncached, one expansion costs about 40 µs, so the expansion budget assumes the nav layer cache.
-The cached cost is measured again once the cache is built (`vox-agt.13`), and these rows change
+A layer takes about 1 ms to build (measured with the cache, `vox-agt.13`). The cached cost of an
+expansion is measured once agents run in the world tick (`vox-agt.14`), and these rows change
 with it.
 
 | Limit | Value | Over it |
@@ -528,7 +535,7 @@ with it.
 | Path node expansions | 1,024 a world a tick, with the cache (was 16,384: about 650 ms uncached); `max_nodes` per search 2,048 by default (no reachable 16 m goal in the bench needed more than 1,577), at most 32,768 | the search resumes next tick |
 | Heuristic weight | 1.2 by default (5 to 30 times fewer expansions than 1.0 on open ground in the bench) | |
 | Searches pending | 4 an agent, 256 a world | oldest of the agent's dropped |
-| Layer rebuilds | 8 chunks a tick | stale layers kept until their turn |
+| Layer rebuilds | 1 chunk a tick whenever one waits, more while the agents' time lasts, at most 8 (about 1 ms each) | stale layers kept until their turn |
 | Layer cache | 256 chunks per size class | least recently used dropped |
 | Leash | at most 64 m from home, inside the world | goal refused, `return_home` |
 | Agent speed | at most `moves::MAX_SPEED` | clamped at load |

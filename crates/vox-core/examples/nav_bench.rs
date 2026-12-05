@@ -18,14 +18,18 @@
 //! hit the node cap (an unreachable goal, such as another island) are counted apart, as they all
 //! cost the cap. The cost of every cell is 1, and the agent is a player (`Size::PLAYER`,
 //! `Moves::PLAYER`).
+//!
+//! With `--layers` it times only the nav layer builds instead: `nav::standable_box` over up to 64
+//! chunks of each world that have standable cells, for a player, reading the blocks a row at a
+//! time (`NavWorld::solid_run`, a chunk at a time), as the server's cache builds a layer.
 
 use std::f32::consts::TAU;
 use std::time::Instant;
 
 use vox_art::Rng;
-use vox_core::nav::{MAX_SEARCH_NODES, Moves, NavWorld, Search, Size, find_path, standable};
+use vox_core::nav::{MAX_SEARCH_NODES, Moves, NavWorld, Search, Size, find_path, standable, standable_box};
 use vox_core::planet::{Params, Planet};
-use vox_core::{Bounds, CHUNK, Cell, World, in_blocks, level, palette_names};
+use vox_core::{Bounds, CHUNK, Cell, ChunkKey, World, in_blocks, level, palette_names};
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data");
 const LEVELS: [(&str, &str); 3] = [
@@ -52,6 +56,51 @@ impl NavWorld for Solid<'_> {
     fn solid(&self, c: Cell) -> bool {
         self.0.solid(c)
     }
+
+    /// A chunk looked up once for each stretch of the run inside it.
+    fn solid_run(&self, start: Cell, n: u32, out: &mut Vec<bool>) {
+        let end = i64::from(start[0]) + i64::from(n);
+        let mut x = i64::from(start[0]);
+        while x < end {
+            let at = [x as i32, start[1], start[2]];
+            let k = ChunkKey::of(at);
+            let stop = (i64::from(k.origin()[0]) + i64::from(CHUNK)).min(end);
+            match self.0.chunk(k) {
+                Some(ch) => out.extend((x..stop).map(|x| ch.get([x as i32, start[1], start[2]]) != 0)),
+                None => out.extend((x..stop).map(|_| false)),
+            }
+            x = stop;
+        }
+    }
+}
+
+/// Times `standable_box` over up to 64 of the world's chunks that hold a standable cell for a
+/// player, and prints one row.
+fn layers(name: &str, world: &World) {
+    let w = Solid(world);
+    let mut micros = Vec::new();
+    let mut standing = 0usize;
+    for k in world.keys() {
+        if micros.len() >= 64 {
+            break;
+        }
+        let t0 = Instant::now();
+        let Some(cells) = standable_box(&w, Size::PLAYER, k.origin(), [CHUNK; 3]) else { continue };
+        let us = t0.elapsed().as_secs_f64() * 1e6;
+        let n = cells.iter().filter(|s| **s).count();
+        if n > 0 {
+            standing += n;
+            micros.push(us);
+        }
+    }
+    let runs = micros.len();
+    println!(
+        "| {name} | {runs} | {} | {} | {} | {} |",
+        standing.checked_div(runs).unwrap_or(0),
+        pct(&mut micros, 0.5),
+        pct(&mut micros, 0.95),
+        pct(&mut micros, 1.0)
+    );
 }
 
 /// The searches run for one distance and one weight.
@@ -271,9 +320,16 @@ fn cpu_model() -> String {
 fn main() {
     let blocks = std::fs::read_to_string(format!("{DIR}/blocks.json")).expect("data/blocks.json");
     let names = palette_names(&blocks).expect("the palette");
+    let only_layers = std::env::args().any(|a| a == "--layers");
+    if only_layers {
+        println!("\n### Layer builds (player size)\n");
+        println!("| world | chunks | standable cells a chunk | time us p50 | p95 | max |");
+        println!("|---|---|---|---|---|---|");
+    }
 
     for (name, file) in LEVELS {
         match load_level(file, &names) {
+            Ok((world, _)) if only_layers => layers(name, &world),
             Ok((world, bounds)) => {
                 let ext = extent(&world, bounds);
                 run(name, &world, ext);
@@ -287,7 +343,11 @@ fn main() {
             let bounds = Bounds { lo: [256, -128, 256], hi: [768, 256, 768] };
             let mut world = World::new(bounds, names.len() as u16);
             planet.fill(&mut world, LANDING_TILE, &names);
-            run("home planet, landing tile", &world, bounds);
+            if only_layers {
+                layers("home planet, landing tile", &world);
+            } else {
+                run("home planet, landing tile", &world, bounds);
+            }
         }
         Err(e) => println!("skipped home planet: {e}"),
     }

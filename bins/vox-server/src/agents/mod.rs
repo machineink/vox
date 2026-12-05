@@ -4,3 +4,6 @@
 // not called by the world until vox-agt.14; the tests use it
 #[allow(dead_code)]
 pub(crate) mod steer;
+// not called by the world until vox-agt.14; the tests use it
+#[allow(dead_code)]
+pub(crate) mod cache;
