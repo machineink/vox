@@ -35,6 +35,12 @@
 //! of a token, through the directory (`--directory`, default `https://vox.fail`). It needs the
 //! `steam` feature (`steam.rs`); without it the start says so and goes on as a guest.
 //!
+//! `--witness` starts witness mode (docs/design/witness.md): the sign-in token is a witness token,
+//! from `VOX_WITNESS_TOKEN`, or from the directory with `--witness-login <name>` and the password in
+//! `VOX_WITNESS_PASSWORD` (never on the command line). Nothing from it is saved, and a witness start
+//! that cannot sign in exits with code 2. Without `--directory` and without a token it joins as a
+//! guest named by `--name`, as local play does.
+//!
 //! Without a token on the command line, the client uses a `vox://login/<code>` link if one is
 //! given (the site's "Open in the desktop app" button), else the code saved by an earlier start
 //! (`launch.rs`). A code given by `--token` or `VOX_TOKEN` is saved for the next start; a link's
@@ -53,6 +59,9 @@ mod applog;
 mod launch;
 #[cfg(not(target_arch = "wasm32"))]
 mod steam;
+// witness mode's sign-in (`--witness`, docs/design/witness.md section 2)
+#[cfg(not(target_arch = "wasm32"))]
+mod witness_login;
 
 use std::path::PathBuf;
 
@@ -106,16 +115,15 @@ fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     vox_world::files::set_overlays(load_packs(&pack_args(&args), &root));
     #[cfg(not(target_arch = "wasm32"))]
-    let token = {
-        let nosave = launch::nosave(std::env::var("VOX_TOKEN_NOSAVE").ok().as_deref());
-        launch_token(&args, arg("--token"), std::env::var("VOX_TOKEN").ok(), nosave, &arg("--directory").unwrap_or_else(|| DEFAULT_DIRECTORY.into()))
-    };
+    let (token, name) = native_identity(&args, &arg);
     #[cfg(target_arch = "wasm32")]
     let token = arg("--token").or_else(|| std::env::var("VOX_TOKEN").ok()).filter(|t| !t.trim().is_empty());
+    #[cfg(target_arch = "wasm32")]
+    let name = arg("--name").unwrap_or_default();
     let start = vox_client::Start {
         url: vox_world::client::ws_url(&arg("--world").unwrap_or_else(|| DEFAULT_WORLD.into())),
         token,
-        name: arg("--name").unwrap_or_default(),
+        name,
         model: arg("--model").unwrap_or_default(),
         wear: arg("--wear").map(|w| w.split(',').map(String::from).collect()).unwrap_or_default(),
         canvas: None,
@@ -250,6 +258,40 @@ fn launch_token(args: &[String], flag: Option<String>, env: Option<String>, nosa
         return Some(h.code);
     }
     steam::sign_in_if_asked(args, directory).or_else(|| launch::load_saved(&dir, now))
+}
+
+/// The sign-in token and the player's name for this start, on the desktop. Without `--witness` they
+/// are the player's own (`launch_token`, and `--name`). With `--witness` the token is the witness
+/// token (`witness_login`): never a saved or handed player's code, and the name the directory gives
+/// (`--name` when the token came from `VOX_WITNESS_TOKEN`). A witness start that cannot sign in
+/// stops with exit code 2; nothing about it is saved.
+#[cfg(not(target_arch = "wasm32"))]
+fn native_identity(args: &[String], arg: &dyn Fn(&str) -> Option<String>) -> (Option<String>, String) {
+    let name = arg("--name").unwrap_or_default();
+    let directory = arg("--directory").unwrap_or_else(|| DEFAULT_DIRECTORY.into());
+    if !args.iter().any(|a| a == "--witness") {
+        if arg("--witness-login").is_some() {
+            eprintln!("--witness-login needs --witness");
+            std::process::exit(2);
+        }
+        let nosave = launch::nosave(std::env::var("VOX_TOKEN_NOSAVE").ok().as_deref());
+        let token = launch_token(args, arg("--token"), std::env::var("VOX_TOKEN").ok(), nosave, &directory);
+        return (token, name);
+    }
+    let env_token = std::env::var("VOX_WITNESS_TOKEN").ok();
+    let env_password = std::env::var("VOX_WITNESS_PASSWORD").ok();
+    match witness_login::start(env_token.as_deref(), arg("--witness-login").as_deref(), env_password.as_deref(), arg("--directory").is_some(), &directory) {
+        Ok(Some((token, witness_name))) => (Some(token), witness_name.unwrap_or(name)),
+        Ok(None) => {
+            // a guest is not a witness unless the world lists the name (witness.md section 5); say so
+            eprintln!("--witness: no --directory and no VOX_WITNESS_TOKEN, so joining as a guest named by --name");
+            (None, name)
+        }
+        Err(why) => {
+            eprintln!("--witness: {why}");
+            std::process::exit(2);
+        }
+    }
 }
 
 /// The far-field overrides as `key=value` pairs: `--far-<key>` on the command line, else the
