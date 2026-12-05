@@ -2,7 +2,9 @@
 //! (sky in the high nibble, block in the low one). Light is a pure function of the blocks, so it
 //! is not kept with them: this is the store, its run-length form for the wire and the disk, and
 //! the checks a decode makes before it builds anything, and the sky and block passes that light a
-//! set of chunks from the blocks. The design is docs/design/light.md, sections 2.1 to 2.3 and 2.6.
+//! set of chunks from the blocks, and the edit that relights them after one block changes. The
+//! design is docs/design/light.md, sections 2.1 to 2.4 and 2.6; the queue that spends the edits'
+//! light a tick at a time is `LightQueue` (section 2.4).
 
 use crate::world::{Bounds, CHUNK, Cell, Chunk, ChunkKey, World, index, read_varint, varint};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -523,6 +525,772 @@ pub fn block_pass(
         }
     }
     relit
+}
+
+/// What one call of [`edit`] may spend, and the fill it has not finished. A call spends one cell of
+/// `left` for each cell it works on. When `left` runs out it returns, and the fill's frontier (the
+/// cells taken down, the spread's queue and the step it is in) stays here, so the next call with
+/// more cells picks it up at the same point. The steps do not depend on the allowance, so any number
+/// of calls gives the same light and the same [`Relit`] as one call with the total.
+#[derive(Debug, Default)]
+pub struct Budget {
+    left: usize,
+    fill: Option<Fill>,
+}
+
+impl Budget {
+    /// A budget for one call that may spend `cells` cells.
+    pub fn new(cells: usize) -> Budget {
+        Budget { left: cells, fill: None }
+    }
+    /// Gives the next call `cells` cells. An unfinished fill is kept.
+    pub fn refill(&mut self, cells: usize) {
+        self.left = cells;
+    }
+    /// True while a fill has not finished. Until it does the light is partly un-lit, so the caller
+    /// must not edit another cell.
+    pub fn is_pending(&self) -> bool {
+        self.fill.is_some()
+    }
+    /// The cells the next call may still spend.
+    pub fn left(&self) -> usize {
+        self.left
+    }
+}
+
+/// Relights the light after the block at `at` has changed, in place in `out`. The world already
+/// holds the new block; `solid` and `emit` are the closures the passes take.
+///
+/// Light that rises (a block removed, a lamp placed) is seeded at `at` and spread out from it, as the
+/// passes spread. Light that falls (a block placed in the open, a lamp broken) is taken down first:
+/// the cells whose light could have come through `at` are un-lit, walking out from `at`, and the lit
+/// cells beside them then feed a spread that lights them again from the sources still there. The sky
+/// has one special case: a shaft of open sky under `at` loses its light all the way down to the
+/// first block, and each cell's halo goes with it, so the walk goes down the column whatever the
+/// chunks list (its blocks are read from the world, as the sky pass reads them).
+///
+/// Only the cells of `chunks` are written, as in the passes, and a cell outside the bounds or the
+/// listed chunks changes nothing. The caller lists every chunk whose light may move, and passes the
+/// same list on every call of one fill.
+///
+/// The fill is bounded by `budget`. When its cells run out the call returns with the light it has
+/// written, and the rest waits in `budget` (see [`Budget`]). The returned [`Relit`] is the whole fill
+/// so far, so the last call's is the edit's whole. A chunk whose light fell and came back in the
+/// same fill is still listed, as any chunk a cell of which moved is.
+///
+/// A fill that is pending must finish before another cell is edited: a call for a different `at`
+/// panics, because the light is only consistent again once the fill has finished.
+pub fn edit(
+    world: &World,
+    solid: &dyn Fn(u16) -> bool,
+    emit: &dyn Fn(u16) -> u8,
+    at: Cell,
+    chunks: &[ChunkKey],
+    out: &mut LightMap,
+    budget: &mut Budget,
+) -> Relit {
+    let mut keys = chunks.to_vec();
+    keys.sort();
+    keys.dedup();
+    edit_sorted(world, solid, emit, at, &keys, out, budget)
+}
+
+/// [`edit`] for a list that is already sorted and without repeats. The queue sorts its list once a
+/// tick and calls this, so an item does not copy or sort the chunk list again.
+fn edit_sorted(
+    world: &World,
+    solid: &dyn Fn(u16) -> bool,
+    emit: &dyn Fn(u16) -> u8,
+    at: Cell,
+    keys: &[ChunkKey],
+    out: &mut LightMap,
+    budget: &mut Budget,
+) -> Relit {
+    let mut fill = match budget.fill.take() {
+        Some(f) => {
+            assert!(f.at == at && f.keys == keys, "a pending light fill must finish before another edit starts");
+            f
+        }
+        None => {
+            if !writable(world, keys, at) {
+                return Relit::default();
+            }
+            Fill::new(at)
+        }
+    };
+    // a pending fill holds the list it began with. A new fill works on the caller's list and keeps a
+    // copy only if it has to wait.
+    let held = std::mem::take(&mut fill.keys);
+    let list: &[ChunkKey] = if held.is_empty() { keys } else { &held };
+    let mut left = budget.left;
+    let done = fill.run(list, world, solid, emit, out, &mut left);
+    budget.left = left;
+    if done {
+        for k in fill.relit.iter() {
+            if let Some(l) = out.get_mut(k) {
+                l.settle();
+            }
+        }
+        return fill.relit;
+    }
+    fill.keys = if held.is_empty() { keys.to_vec() } else { held };
+    let relit = fill.relit.clone();
+    budget.fill = Some(fill);
+    relit
+}
+
+/// The steps of a fill, run once per channel: the sky first, then the block light. The two channels
+/// read the same blocks and write different nibbles, so their order does not change the result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    /// the listed chunks get their light entries, one cell each, so a fill that lists many chunks pays
+    /// for them; the channels' steps come after it
+    Keys,
+    /// the start of a channel: the cell's old level is read and cleared (no budget)
+    Start,
+    /// sky only: the cells under the cell, down to the first block, that were open to the sky,
+    /// each taken down
+    Down,
+    /// the un-light walk: each cell taken down takes down its neighbours that were lit less
+    Unlight,
+    /// sky only: whether the column above the cell is open to the sky
+    Above,
+    /// the cell's own level, from its emitter, from the open sky, or from its lit neighbours (no budget)
+    AtSeed,
+    /// each cell taken down gets its own source back, and the lit cells beside it join the spread
+    Seed,
+    /// sky only: the cells under the cell relit, when the cell is open to the sky
+    Walk,
+    /// the spread: a breadth-first walk from the queue, as the passes spread
+    Spread,
+    /// every channel is done
+    Done,
+}
+
+/// A fill in progress: everything a resumed call needs to go on from where the last one stopped.
+#[derive(Debug)]
+struct Fill {
+    at: Cell,
+    /// the list the fill began with, sorted and without repeats. It is kept only while the fill is
+    /// pending: a fill that finishes in one call works on the caller's list and copies nothing
+    keys: Vec<ChunkKey>,
+    /// how many listed chunks have their entries made (see [`Step::Keys`])
+    made: usize,
+    relit: Relit,
+    ch: Channel,
+    step: Step,
+    /// the cells taken down, with their levels before, in the order they were taken down
+    unlit: Vec<(Cell, u8)>,
+    /// how far the un-light walk has got through `unlit`
+    cursor: usize,
+    /// how far seeding has got through `unlit`
+    seeded: usize,
+    queue: VecDeque<Cell>,
+    /// the height the column steps are at (a block's y, as the walk goes up or down)
+    y: i64,
+    /// sky: no block sits above `at` in the bounds
+    open: bool,
+}
+
+/// Whether a cell is one this fill may write: in the bounds and in a listed chunk.
+fn writable(world: &World, keys: &[ChunkKey], c: Cell) -> bool {
+    world.bounds.contains(c) && keys.binary_search(&ChunkKey::of(c)).is_ok()
+}
+
+/// The level a cell gets from its own block: an emitter's strength, clamped as the block pass clamps
+/// it. Air never emits. The sky's own seed depends on the column, so the caller works it out.
+fn emitted(world: &World, emit: &dyn Fn(u16) -> u8, c: Cell) -> u8 {
+    let id = world.get(c);
+    if id == 0 { 0 } else { emit(id).min(15) }
+}
+
+impl Fill {
+    fn new(at: Cell) -> Fill {
+        Fill {
+            at,
+            keys: Vec::new(),
+            made: 0,
+            relit: Relit::default(),
+            ch: Channel::Sky,
+            step: Step::Keys,
+            unlit: Vec::new(),
+            cursor: 0,
+            seeded: 0,
+            queue: VecDeque::new(),
+            y: 0,
+            open: true,
+        }
+    }
+
+    /// Works through the steps until they are done (true) or `left` runs out (false). Each cell
+    /// worked on costs one from `left`, and the check is made before each one, so the frontier is
+    /// always at a cell boundary.
+    fn run(&mut self, keys: &[ChunkKey], world: &World, solid: &dyn Fn(u16) -> bool, emit: &dyn Fn(u16) -> u8, out: &mut LightMap, left: &mut usize) -> bool {
+        let b = world.bounds;
+        let at = self.at;
+        let blocks = |c: Cell| {
+            let id = world.get(c);
+            id != 0 && solid(id)
+        };
+        let can = |c: Cell| writable(world, keys, c);
+        // as the passes: air never blocks, and only a listed cell that does not block takes light
+        let open_to = |c: Cell| can(c) && !blocks(c);
+        loop {
+            let ch = self.ch;
+            match self.step {
+                Step::Done => return true,
+                Step::Keys => {
+                    while self.made < keys.len() {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        out.entry(keys[self.made]);
+                        self.made += 1;
+                    }
+                    self.step = Step::Start;
+                }
+                Step::Start => {
+                    let old = level_of(out, at, ch);
+                    self.unlit.clear();
+                    self.cursor = 0;
+                    self.seeded = 0;
+                    self.queue.clear();
+                    self.open = true;
+                    if old > 0 {
+                        set_level(out, &mut self.relit, at, ch, 0);
+                        self.unlit.push((at, old));
+                    }
+                    self.y = at[1] as i64 - 1;
+                    // a cell at 15 is open to the sky, and so is the column under it
+                    self.step = if ch == Channel::Sky && old == 15 { Step::Down } else { Step::Unlight };
+                }
+                Step::Down => {
+                    while self.y >= b.lo[1] as i64 {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        let c = [at[0], self.y as i32, at[2]];
+                        if blocks(c) {
+                            break;
+                        }
+                        if can(c) {
+                            let s = level_of(out, c, ch);
+                            if s > 0 {
+                                set_level(out, &mut self.relit, c, ch, 0);
+                                self.unlit.push((c, s));
+                            }
+                        }
+                        self.y -= 1;
+                    }
+                    self.step = Step::Unlight;
+                }
+                Step::Unlight => {
+                    while self.cursor < self.unlit.len() {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        let (c, old) = self.unlit[self.cursor];
+                        self.cursor += 1;
+                        for d in STEPS {
+                            let Some(n) = neighbour(c, d) else { continue };
+                            if !can(n) {
+                                continue;
+                            }
+                            // lit less than the cell taken down: it was lit through it, so it goes
+                            // too. A cell lit as much or more has another source and stays.
+                            let s = level_of(out, n, ch);
+                            if s != 0 && s < old {
+                                set_level(out, &mut self.relit, n, ch, 0);
+                                self.unlit.push((n, s));
+                            }
+                        }
+                    }
+                    self.y = at[1] as i64 + 1;
+                    self.step = if ch == Channel::Sky { Step::Above } else { Step::AtSeed };
+                }
+                Step::Above => {
+                    while self.y < b.hi[1] as i64 {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        if blocks([at[0], self.y as i32, at[2]]) {
+                            self.open = false;
+                            break;
+                        }
+                        self.y += 1;
+                    }
+                    self.y = at[1] as i64 - 1;
+                    self.step = Step::AtSeed;
+                }
+                Step::AtSeed => {
+                    let v0 = match ch {
+                        Channel::Sky => {
+                            if self.open && !blocks(at) {
+                                15
+                            } else {
+                                0
+                            }
+                        }
+                        Channel::Block => emitted(world, emit, at),
+                    };
+                    // a cell that takes light may take it from a lit neighbour; the spread then
+                    // carries on from here. Cells taken down are zero for now, and the spread
+                    // reaches them from the cells beside them.
+                    let mut pull = 0;
+                    if open_to(at) {
+                        for d in STEPS {
+                            if let Some(n) = neighbour(at, d).filter(|&n| can(n)) {
+                                pull = pull.max(level_of(out, n, ch).saturating_sub(1));
+                            }
+                        }
+                    }
+                    let v = v0.max(pull);
+                    if v > 0 {
+                        set_level(out, &mut self.relit, at, ch, v);
+                        self.queue.push_back(at);
+                    }
+                    self.step = Step::Seed;
+                }
+                Step::Seed => {
+                    while self.seeded < self.unlit.len() {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        let (c, old) = self.unlit[self.seeded];
+                        self.seeded += 1;
+                        if c != at {
+                            // the cells under `at` in its column are the walk's: whether they see
+                            // the sky depends on `at`, which the walk checks
+                            let under = ch == Channel::Sky && c[0] == at[0] && c[2] == at[2] && c[1] < at[1];
+                            if !under {
+                                // a sky cell that was at 15 is open to the sky, and `at` does not
+                                // change that for the cells off its column
+                                let v = match ch {
+                                    Channel::Sky => {
+                                        if old == 15 {
+                                            15
+                                        } else {
+                                            0
+                                        }
+                                    }
+                                    Channel::Block => emitted(world, emit, c),
+                                };
+                                if v > 0 && can(c) {
+                                    set_level(out, &mut self.relit, c, ch, v);
+                                    self.queue.push_back(c);
+                                }
+                            }
+                        }
+                        // the lit cells beside a cell taken down are the boundary the spread
+                        // lights the cell again from
+                        for d in STEPS {
+                            if let Some(n) = neighbour(c, d).filter(|&n| can(n) && level_of(out, n, ch) >= 2) {
+                                self.queue.push_back(n);
+                            }
+                        }
+                    }
+                    self.y = at[1] as i64 - 1;
+                    self.step = if ch == Channel::Sky && self.open && !blocks(at) { Step::Walk } else { Step::Spread };
+                }
+                Step::Walk => {
+                    while self.y >= b.lo[1] as i64 {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        let c = [at[0], self.y as i32, at[2]];
+                        if blocks(c) {
+                            break;
+                        }
+                        if can(c) && level_of(out, c, ch) < 15 {
+                            set_level(out, &mut self.relit, c, ch, 15);
+                            self.queue.push_back(c);
+                        }
+                        self.y -= 1;
+                    }
+                    self.step = Step::Spread;
+                }
+                Step::Spread => {
+                    while !self.queue.is_empty() {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        let Some(c) = self.queue.pop_front() else { break };
+                        let s = level_of(out, c, ch);
+                        if s <= 1 {
+                            continue;
+                        }
+                        for d in STEPS {
+                            let Some(n) = neighbour(c, d) else { continue };
+                            if open_to(n) && level_of(out, n, ch) < s - 1 {
+                                set_level(out, &mut self.relit, n, ch, s - 1);
+                                self.queue.push_back(n);
+                            }
+                        }
+                    }
+                    if ch == Channel::Sky {
+                        self.ch = Channel::Block;
+                        self.step = Step::Start;
+                    } else {
+                        self.step = Step::Done;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Most cells the light work may spend in one tick, across every queued edit and chunk relight
+/// (see [`LightQueue::step`]). It is the number `BUILD_PER_TICK` uses (4,096 blocks): a tick spends
+/// on light about what a build already spends on blocks. A cell is one visit: a block read, a light write, or a
+/// chunk's light entry made for a fill's list (one per listed chunk). This counts work, not time, and
+/// every target spends the same.
+pub const LIGHT_CELLS_PER_TICK: usize = 4_096;
+
+/// Most edits the queue holds before the oldest is dropped for a whole-chunk relight (see
+/// [`LightQueue::push_edit`]). An edit is 12 bytes, so the cap is 48 KiB. A player's edits come at
+/// most 10 a second (design 2.4), so this is about seven minutes of one player's edits at that rate
+/// before anything is dropped.
+pub const LIGHT_QUEUE_MOST: usize = 4_096;
+
+/// The light work not yet done: edits, whole-chunk relights and the one item in progress.
+///
+/// [`LightQueue::step`] spends at most [`LIGHT_CELLS_PER_TICK`] cells a call. Nothing waits on the
+/// light: an edit's block is already in the world and is confirmed at once, and the light follows
+/// over the next ticks (design 2.4). A fill that does not finish in a call keeps its frontier in the
+/// [`Budget`] and resumes in the next call, so the work is spread over as many calls as it needs.
+///
+/// Order: the whole-chunk relights first, then the edits oldest first. A whole relight reads the
+/// world as it is when it runs, so it covers every queued edit in its chunk; those edits then run on
+/// top of it. Nothing is dropped but two things: an edit past the cap (its chunk and the six round it
+/// are relit whole instead), and a whole relight of a chunk that is not in `chunks`, which is not
+/// loaded and so has nothing to relight here. The queue does not keep that request, so whatever loads
+/// a chunk must light it.
+#[derive(Debug, Default)]
+pub struct LightQueue {
+    /// edits waiting, oldest first; at most [`LIGHT_QUEUE_MOST`]
+    edits: VecDeque<Cell>,
+    /// chunks waiting for a whole relight; a set, so a chunk waits once however often it is asked
+    /// for, and the list is bounded by the chunks in the world
+    whole: BTreeSet<ChunkKey>,
+    /// the item in progress, kept out of the two lists so that dropping the oldest edit never
+    /// touches a fill that is pending
+    current: Option<Current>,
+    budget: Budget,
+}
+
+/// The item the queue is working on.
+#[derive(Debug)]
+enum Current {
+    Edit(Cell),
+    Chunk(ChunkRelight),
+}
+
+impl LightQueue {
+    /// True when no work waits and none is half done. A queue that is empty costs nothing to step.
+    pub fn is_empty(&self) -> bool {
+        self.current.is_none() && self.edits.is_empty() && self.whole.is_empty()
+    }
+
+    /// Queues the relight of an edited cell (the world already holds the new block).
+    ///
+    /// Past [`LIGHT_QUEUE_MOST`] the oldest edit is dropped and its chunk is queued for a whole
+    /// relight instead, so a flood of edits costs chunks, not memory. The chunk's six neighbours are
+    /// queued too: light that crossed the seam from the dropped edit's chunk has to be relit on the
+    /// far side, and a whole relight only reads the light beside it (see [`ChunkRelight`]). A
+    /// neighbour that is not loaded is dropped at step time.
+    pub fn push_edit(&mut self, cell: Cell) {
+        while self.edits.len() >= LIGHT_QUEUE_MOST {
+            let Some(old) = self.edits.pop_front() else { break };
+            let k = ChunkKey::of(old);
+            self.whole.insert(k);
+            for d in STEPS {
+                self.whole.insert(ChunkKey(std::array::from_fn(|i| k.0[i].saturating_add(d[i]))));
+            }
+        }
+        self.edits.push_back(cell);
+    }
+
+    /// Queues a whole relight of one chunk (a fill or a build calls this once per chunk it touched).
+    pub fn push_chunk(&mut self, key: ChunkKey) {
+        self.whole.insert(key);
+    }
+
+    /// Works on the queue for one tick: spends at most [`LIGHT_CELLS_PER_TICK`] cells and returns the
+    /// chunks whose light moved in this call.
+    ///
+    /// `chunks` is the set of loaded chunks light may be written in, as for [`edit`]. A chunk that is
+    /// not in it is skipped. An edit that is pending keeps the list it began with, so a chunk that
+    /// loads or unloads between calls cannot break the fill (`edit` checks that the list is the same).
+    ///
+    /// A call that leaves work behind has spent its whole allowance. A fill still pending reports the
+    /// chunks it has changed so far, so a chunk may appear in more than one call's result. Each call
+    /// sorts `chunks` once and copies a pending fill's list: that is once a tick, not once an item.
+    pub fn step(
+        &mut self,
+        world: &World,
+        solid: &dyn Fn(u16) -> bool,
+        emit: &dyn Fn(u16) -> u8,
+        chunks: &[ChunkKey],
+        out: &mut LightMap,
+    ) -> Relit {
+        let mut relit = Relit::default();
+        if self.is_empty() {
+            return relit;
+        }
+        let mut listed = chunks.to_vec();
+        listed.sort();
+        listed.dedup();
+        // the list a pending fill began with (read before the refill; a pending fill is always the
+        // item in progress, so this is the list `edit` expects)
+        let began = self.budget.fill.as_ref().map(|f| f.keys.clone());
+        self.budget.refill(LIGHT_CELLS_PER_TICK);
+        loop {
+            if self.current.is_none() {
+                if self.budget.left == 0 {
+                    break;
+                }
+                let next = match self.whole.pop_first() {
+                    Some(k) => {
+                        // a chunk that is not loaded has nothing to relight
+                        if listed.binary_search(&k).is_err() {
+                            continue;
+                        }
+                        Current::Chunk(ChunkRelight::new(k, world.bounds))
+                    }
+                    None => match self.edits.pop_front() {
+                        Some(at) => Current::Edit(at),
+                        None => break,
+                    },
+                };
+                // an item costs at least one cell, so a long run of cheap items still ends
+                self.budget.left -= 1;
+                self.current = Some(next);
+            }
+            let finished = match &mut self.current {
+                Some(Current::Edit(at)) => {
+                    let keys: &[ChunkKey] = match &began {
+                        Some(keys) if self.budget.is_pending() => keys.as_slice(),
+                        _ => listed.as_slice(),
+                    };
+                    let r = edit_sorted(world, solid, emit, *at, keys, out, &mut self.budget);
+                    relit.changed.extend(r.changed);
+                    !self.budget.is_pending()
+                }
+                Some(Current::Chunk(cr)) => {
+                    let env = Around { world, solid, emit, listed: &listed };
+                    cr.run(env, out, &mut self.budget.left, &mut relit)
+                }
+                None => break,
+            };
+            if !finished {
+                break;
+            }
+            self.current = None;
+        }
+        relit
+    }
+}
+
+/// The order a whole relight goes through the sky and then the block light, one chunk alone. Each
+/// stage is the matching part of [`sky_pass`] or [`block_pass`], cell by cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ChunkStep {
+    /// sky: each column of the chunk, scanned down the whole world (as `sky_pass` does)
+    Columns,
+    /// block: each cell takes its emitter's strength
+    Emit,
+    /// the cells that can light a darker neighbour in the chunk are queued
+    Seed,
+    /// the spread, as `spread` does it, inside the chunk
+    Spread,
+    Done,
+}
+
+/// One chunk's light, relit in budgeted pieces: the sky pass and then the block pass, over that chunk
+/// alone. The chunk is written only where it is. Its border cells take light from the listed neighbours
+/// as it stands (the seed stage), so those neighbours must be right already. Light that the chunk's old
+/// light gave a neighbour is not taken back; that is why a degraded edit queues the six chunks round it.
+/// The cursors keep the place between calls, and each cell visited costs one from the budget.
+#[derive(Debug)]
+struct ChunkRelight {
+    key: ChunkKey,
+    ch: Channel,
+    stage: ChunkStep,
+    /// the cursor: a column in the sky's first stage, a cell in the others
+    at: usize,
+    /// sky columns: the height the scan is at, and whether it is still open to the sky
+    y: i64,
+    open: bool,
+    queue: VecDeque<Cell>,
+}
+
+/// What a whole relight reads, borrowed for one call: the world, the two closures the passes take, and
+/// the chunks light may be written in (the seam reads only those).
+#[derive(Clone, Copy)]
+struct Around<'a> {
+    world: &'a World,
+    solid: &'a dyn Fn(u16) -> bool,
+    emit: &'a dyn Fn(u16) -> u8,
+    listed: &'a [ChunkKey],
+}
+
+impl ChunkRelight {
+    fn new(key: ChunkKey, b: Bounds) -> ChunkRelight {
+        ChunkRelight {
+            key,
+            ch: Channel::Sky,
+            stage: ChunkStep::Columns,
+            at: 0,
+            y: b.hi[1] as i64 - 1,
+            open: true,
+            queue: VecDeque::new(),
+        }
+    }
+
+    /// Works until the chunk is relit (true) or `left` runs out (false). `relit` gets the chunk when
+    /// a cell in it moved.
+    fn run(&mut self, env: Around, out: &mut LightMap, left: &mut usize, relit: &mut Relit) -> bool {
+        let Around { world, solid, emit, listed } = env;
+        let b = world.bounds;
+        let k = self.key;
+        let xs = axis_span(k.0[0], b.lo[0], b.hi[0]);
+        let ys = axis_span(k.0[1], b.lo[1], b.hi[1]);
+        let zs = axis_span(k.0[2], b.lo[2], b.hi[2]);
+        let len = |r: &Range<i32>| (r.end - r.start).max(0) as usize;
+        let (nx, ny, nz) = (len(&xs), len(&ys), len(&zs));
+        let n = nx * ny * nz;
+        let blocks = |id: u16| id != 0 && solid(id);
+        // the i-th cell, in the order `cells_in` gives them; only called for i < n, so nx and ny > 0
+        let cell = |i: usize| {
+            [xs.start + (i % nx) as i32, ys.start + ((i / nx) % ny) as i32, zs.start + (i / (nx * ny)) as i32]
+        };
+        // as the passes: only a cell of this chunk that does not block takes light
+        let open_to = |c: Cell| b.contains(c) && ChunkKey::of(c) == k && !blocks(world.get(c));
+        out.entry(k);
+        loop {
+            match self.stage {
+                ChunkStep::Columns => {
+                    while self.at < nx * nz {
+                        let x = xs.start + (self.at % nx) as i32;
+                        let z = zs.start + (self.at / nx) as i32;
+                        while self.y >= b.lo[1] as i64 {
+                            if *left == 0 {
+                                return false;
+                            }
+                            *left -= 1;
+                            let y = self.y as i32;
+                            self.y -= 1;
+                            let blocking = blocks(world.get([x, y, z]));
+                            if ys.contains(&y) {
+                                let sky = if self.open && !blocking { 15 } else { 0 };
+                                set_level(out, relit, [x, y, z], Channel::Sky, sky);
+                            }
+                            self.open &= !blocking;
+                        }
+                        self.at += 1;
+                        self.y = b.hi[1] as i64 - 1;
+                        self.open = true;
+                    }
+                    self.at = 0;
+                    self.stage = ChunkStep::Seed;
+                }
+                ChunkStep::Emit => {
+                    while self.at < n {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        let c = cell(self.at);
+                        self.at += 1;
+                        let id = world.get(c);
+                        let strength = if id == 0 { 0 } else { emit(id).min(15) };
+                        set_level(out, relit, c, Channel::Block, strength);
+                    }
+                    self.at = 0;
+                    self.stage = ChunkStep::Seed;
+                }
+                ChunkStep::Seed => {
+                    while self.at < n {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        let c = cell(self.at);
+                        self.at += 1;
+                        // light that comes in from a listed chunk beside this one. The chunk is relit alone,
+                        // so its border cells take it from the neighbour as it stands (a cave mouth, a lamp
+                        // over the seam). The neighbour is read here, never written.
+                        if open_to(c) {
+                            let brightest = STEPS
+                                .iter()
+                                .filter_map(|&d| neighbour(c, d))
+                                .filter(|&nb| {
+                                    b.contains(nb)
+                                        && ChunkKey::of(nb) != k
+                                        && listed.binary_search(&ChunkKey::of(nb)).is_ok()
+                                })
+                                .map(|nb| level_of(out, nb, self.ch))
+                                .max()
+                                .unwrap_or(0);
+                            let from = brightest.saturating_sub(1);
+                            if from > level_of(out, c, self.ch) {
+                                set_level(out, relit, c, self.ch, from);
+                            }
+                        }
+                        let s = level_of(out, c, self.ch);
+                        if s >= 2
+                            && STEPS.iter().any(|&d| {
+                                neighbour(c, d).is_some_and(|nb| open_to(nb) && level_of(out, nb, self.ch) < s - 1)
+                            })
+                        {
+                            self.queue.push_back(c);
+                        }
+                    }
+                    self.at = 0;
+                    self.stage = ChunkStep::Spread;
+                }
+                ChunkStep::Spread => {
+                    while let Some(c) = self.queue.front().copied() {
+                        if *left == 0 {
+                            return false;
+                        }
+                        *left -= 1;
+                        self.queue.pop_front();
+                        let s = level_of(out, c, self.ch);
+                        if s <= 1 {
+                            continue;
+                        }
+                        for d in STEPS {
+                            let Some(nb) = neighbour(c, d) else { continue };
+                            if open_to(nb) && level_of(out, nb, self.ch) < s - 1 {
+                                set_level(out, relit, nb, self.ch, s - 1);
+                                self.queue.push_back(nb);
+                            }
+                        }
+                    }
+                    if self.ch == Channel::Sky {
+                        self.ch = Channel::Block;
+                        self.stage = ChunkStep::Emit;
+                    } else {
+                        self.stage = ChunkStep::Done;
+                    }
+                }
+                ChunkStep::Done => {
+                    if let Some(l) = out.get_mut(k) {
+                        l.settle();
+                    }
+                    return true;
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1057,5 +1825,562 @@ mod block_tests {
         let relit = block_pass(&w, &emit, &stone, &all_keys(), &mut out);
         assert!(relit.is_empty());
         assert!(out.get(ChunkKey([0, 0, 0])).expect("listed").is_uniform());
+    }
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+
+    const STONE: u16 = 1;
+    /// a lamp that lets light through
+    const LAMP: u16 = 2;
+    /// a lamp that blocks light: solid, and it emits 12
+    const SOLID_LAMP: u16 = 3;
+    /// a block that lets light through and emits nothing
+    const GLASS: u16 = 4;
+    /// the height of the roof in the shaft worlds
+    const ROOF_Y: i32 = 40;
+
+    fn solid(id: u16) -> bool {
+        id == STONE || id == SOLID_LAMP
+    }
+
+    fn emit(id: u16) -> u8 {
+        match id {
+            LAMP => 15,
+            SOLID_LAMP => 12,
+            _ => 0,
+        }
+    }
+
+    /// 64 x 64 x 64 blocks: eight chunks.
+    const SMALL: Bounds = Bounds { lo: [0; 3], hi: [64; 3] };
+
+    /// Every chunk of a world whose bounds start at 0 and are whole chunks.
+    fn chunks(b: Bounds) -> Vec<ChunkKey> {
+        let mut v = Vec::new();
+        for x in 0..b.hi[0] / CHUNK {
+            for y in 0..b.hi[1] / CHUNK {
+                for z in 0..b.hi[2] / CHUNK {
+                    v.push(ChunkKey([x, y, z]));
+                }
+            }
+        }
+        v
+    }
+
+    /// The light a full pass gives: the sky, then the block light.
+    fn full(w: &World, keys: &[ChunkKey]) -> LightMap {
+        let mut out = LightMap::default();
+        sky_pass(w, &solid, keys, &mut out);
+        block_pass(w, &emit, &solid, keys, &mut out);
+        out
+    }
+
+    /// Runs one edit to its end, `cells` cells a call. Returns the relit set and the call count.
+    fn edit_all(w: &World, at: Cell, keys: &[ChunkKey], out: &mut LightMap, cells: usize) -> (Relit, usize) {
+        let mut budget = Budget::new(cells);
+        let mut relit = edit(w, &solid, &emit, at, keys, out, &mut budget);
+        let mut calls = 1;
+        while budget.is_pending() {
+            // a call that leaves work behind has spent its whole allowance
+            assert_eq!(budget.left(), 0, "a pending call spends its allowance");
+            budget.refill(cells);
+            relit = edit(w, &solid, &emit, at, keys, out, &mut budget);
+            calls += 1;
+            assert!(calls < 10_000_000, "a fill that never finishes");
+        }
+        (relit, calls)
+    }
+
+    fn same(out: &LightMap, want: &LightMap, keys: &[ChunkKey]) {
+        for &k in keys {
+            assert_eq!(out.get(k), want.get(k), "chunk {k:?}");
+        }
+    }
+
+    fn sky(out: &LightMap, c: Cell) -> u8 {
+        out.get(ChunkKey::of(c)).expect("a listed chunk").get(index(c) as u16).0
+    }
+
+    fn block(out: &LightMap, c: Cell) -> u8 {
+        out.get(ChunkKey::of(c)).expect("a listed chunk").get(index(c) as u16).1
+    }
+
+    /// A roof of stone at y `ROOF_Y` over the whole floor, with one hole at (50, ROOF_Y, 50). Air
+    /// under the hole is open to the sky; air under the roof is not. `capped` closes the hole.
+    fn shaft_world(capped: bool) -> World {
+        let mut w = World::new(SMALL, 4);
+        for x in 0..64 {
+            for z in 0..64 {
+                if (x, z) != (50, 50) {
+                    w.set([x, ROOF_Y, z], STONE);
+                }
+            }
+        }
+        if capped {
+            w.set([50, ROOF_Y, 50], STONE);
+        }
+        w
+    }
+
+    #[test]
+    fn a_cap_on_a_shaft_darkens_the_shaft_and_its_halo() {
+        let keys = chunks(SMALL);
+        let mut w = shaft_world(false);
+        let mut out = full(&w, &keys);
+        assert_eq!(sky(&out, [50, 20, 50]), 15, "the shaft before the cap");
+        assert_eq!(sky(&out, [40, 20, 50]), 5, "the halo before the cap");
+
+        w.set([50, ROOF_Y, 50], STONE);
+        edit_all(&w, [50, ROOF_Y, 50], &keys, &mut out, usize::MAX);
+        for y in 0..ROOF_Y {
+            assert_eq!(sky(&out, [50, y, 50]), 0, "the shaft under the cap, y {y}");
+        }
+        assert_eq!(sky(&out, [40, 20, 50]), 0, "the halo goes dark with the shaft");
+        assert_eq!(sky(&out, [49, 39, 50]), 0);
+        // the sky above the roof is untouched
+        assert_eq!(sky(&out, [50, ROOF_Y + 1, 50]), 15);
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn removing_the_cap_brings_back_exactly_a_full_pass() {
+        let keys = chunks(SMALL);
+        let mut w = shaft_world(true);
+        let mut out = full(&w, &keys);
+        assert_eq!(sky(&out, [50, 20, 50]), 0);
+
+        w.set([50, ROOF_Y, 50], 0);
+        edit_all(&w, [50, ROOF_Y, 50], &keys, &mut out, usize::MAX);
+        same(&out, &full(&w, &keys), &keys);
+        assert_eq!(sky(&out, [50, 20, 50]), 15);
+        assert_eq!(sky(&out, [40, 20, 50]), 5);
+    }
+
+    #[test]
+    fn a_cap_on_a_tall_shaft_takes_the_whole_column_down() {
+        // 128 blocks of air under a roof at y 100: the worst case of the sky walk, in miniature
+        let b = Bounds { lo: [0; 3], hi: [32, 128, 32] };
+        let keys = chunks(b);
+        let mut w = World::new(b, 4);
+        for x in 0..32 {
+            for z in 0..32 {
+                if (x, z) != (16, 16) {
+                    w.set([x, 100, z], STONE);
+                }
+            }
+        }
+        let mut out = full(&w, &keys);
+        assert_eq!(sky(&out, [16, 0, 16]), 15);
+
+        w.set([16, 100, 16], STONE);
+        let mut budget = Budget::new(usize::MAX);
+        edit(&w, &solid, &emit, [16, 100, 16], &keys, &mut out, &mut budget);
+        assert!(!budget.is_pending());
+        assert!(usize::MAX - budget.left() >= 100, "the walk went down the column");
+        for y in 0..100 {
+            assert_eq!(sky(&out, [16, y, 16]), 0, "y {y}");
+        }
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn a_fill_that_runs_out_of_budget_gives_the_same_light_and_relit_as_one_call() {
+        let keys = chunks(SMALL);
+        let mut w = shaft_world(false);
+        let start = full(&w, &keys);
+        w.set([50, ROOF_Y, 50], STONE);
+
+        let mut one = start.clone();
+        let (relit_one, calls_one) = edit_all(&w, [50, ROOF_Y, 50], &keys, &mut one, usize::MAX);
+        assert_eq!(calls_one, 1);
+
+        let mut many = start.clone();
+        let (relit_many, calls_many) = edit_all(&w, [50, ROOF_Y, 50], &keys, &mut many, 8);
+        assert!(calls_many > 10, "eight cells a call takes many calls, got {calls_many}");
+        assert_eq!(relit_many, relit_one);
+        same(&many, &one, &keys);
+        same(&many, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn a_lamp_placed_and_broken_matches_a_block_pass() {
+        let keys = chunks(SMALL);
+        let mut w = World::new(SMALL, 4);
+        let mut out = full(&w, &keys);
+        let lamp = [10, 10, 10];
+
+        w.set(lamp, LAMP);
+        edit_all(&w, lamp, &keys, &mut out, usize::MAX);
+        same(&out, &full(&w, &keys), &keys);
+        assert_eq!(block(&out, lamp), 15);
+        assert_eq!(block(&out, [11, 10, 10]), 14);
+        // fourteen steps away is the last lit cell, as in the block pass
+        assert_eq!(block(&out, [10, 24, 10]), 1);
+        assert_eq!(block(&out, [10, 25, 10]), 0);
+
+        w.set(lamp, 0);
+        edit_all(&w, lamp, &keys, &mut out, usize::MAX);
+        same(&out, &full(&w, &keys), &keys);
+        assert_eq!(block(&out, [11, 10, 10]), 0);
+    }
+
+    #[test]
+    fn breaking_one_of_two_lamps_keeps_the_light_of_the_other() {
+        let keys = chunks(SMALL);
+        let mut w = World::new(SMALL, 4);
+        let (a, b) = ([10, 10, 10], [14, 10, 10]);
+        w.set(a, LAMP);
+        w.set(b, LAMP);
+        let mut out = full(&w, &keys);
+
+        w.set(a, 0);
+        edit_all(&w, a, &keys, &mut out, usize::MAX);
+        same(&out, &full(&w, &keys), &keys);
+        assert_eq!(block(&out, b), 15, "the other lamp still shines");
+        assert_eq!(block(&out, [12, 10, 10]), 13);
+    }
+
+    #[test]
+    fn a_lamp_placed_and_broken_in_a_shaft_by_a_resumed_fill_matches_a_full_pass() {
+        let keys = chunks(SMALL);
+        let mut w = shaft_world(false);
+        let lamp = [45, 30, 50];
+        let mut out = full(&w, &keys);
+        w.set(lamp, SOLID_LAMP);
+        edit_all(&w, lamp, &keys, &mut out, 8);
+        same(&out, &full(&w, &keys), &keys);
+        w.set(lamp, 0);
+        edit_all(&w, lamp, &keys, &mut out, 8);
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn a_pending_fill_refuses_another_cell() {
+        let keys = chunks(SMALL);
+        let mut w = World::new(SMALL, 4);
+        w.set([10, 10, 10], LAMP);
+        let mut out = full(&World::new(SMALL, 4), &keys);
+        let mut budget = Budget::new(0);
+        edit(&w, &solid, &emit, [10, 10, 10], &keys, &mut out, &mut budget);
+        assert!(budget.is_pending());
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            edit(&w, &solid, &emit, [11, 10, 10], &keys, &mut out, &mut budget);
+        }));
+        assert!(refused.is_err(), "a second cell must not start while one is pending");
+    }
+
+    #[test]
+    fn a_cell_outside_the_listed_chunks_changes_nothing() {
+        let keys = vec![ChunkKey([0, 0, 0])];
+        let mut w = World::new(SMALL, 4);
+        w.set([40, 10, 10], STONE);
+        let mut out = full(&World::new(SMALL, 4), &keys);
+        let before = out.clone();
+        let mut budget = Budget::new(usize::MAX);
+        let relit = edit(&w, &solid, &emit, [40, 10, 10], &keys, &mut out, &mut budget);
+        assert!(relit.is_empty());
+        assert!(!budget.is_pending());
+        same(&out, &before, &keys);
+    }
+
+    #[test]
+    fn random_edits_match_a_full_pass() {
+        let b = Bounds { lo: [0; 3], hi: [64, 32, 64] };
+        let keys = chunks(b);
+        let mut w = World::new(b, 4);
+        // a roof with a hole in one cell in five, so there are caves and shafts
+        for x in 0..64 {
+            for z in 0..64 {
+                if (x * 7 + z * 3) % 5 != 0 {
+                    w.set([x, 20, z], STONE);
+                }
+            }
+        }
+        let mut out = full(&w, &keys);
+        let mut seed: u64 = 0x5eed;
+        let mut next = move |n: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let ids = [0, STONE, LAMP, SOLID_LAMP, GLASS];
+        let mut edits = 0;
+        for step in 0..120 {
+            let c = [next(64) as i32, next(32) as i32, next(64) as i32];
+            let id = ids[next(ids.len() as u64) as usize];
+            if w.get(c) == id {
+                continue;
+            }
+            w.set(c, id);
+            edits += 1;
+            // half the edits run in one call, half a few cells at a time
+            let cells = if step % 2 == 0 { usize::MAX } else { 8 };
+            edit_all(&w, c, &keys, &mut out, cells);
+            same(&out, &full(&w, &keys), &keys);
+        }
+        assert!(edits > 60);
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+
+    const STONE: u16 = 1;
+    const LAMP: u16 = 2;
+
+    fn solid(id: u16) -> bool {
+        id == STONE
+    }
+
+    fn emit(id: u16) -> u8 {
+        if id == LAMP { 15 } else { 0 }
+    }
+
+    /// Every chunk of a world whose bounds start at 0 and are whole chunks.
+    fn chunks(b: Bounds) -> Vec<ChunkKey> {
+        let mut v = Vec::new();
+        for x in 0..b.hi[0] / CHUNK {
+            for y in 0..b.hi[1] / CHUNK {
+                for z in 0..b.hi[2] / CHUNK {
+                    v.push(ChunkKey([x, y, z]));
+                }
+            }
+        }
+        v
+    }
+
+    /// The light a full pass gives: the sky, then the block light.
+    fn full(w: &World, keys: &[ChunkKey]) -> LightMap {
+        let mut out = LightMap::default();
+        sky_pass(w, &solid, keys, &mut out);
+        block_pass(w, &emit, &solid, keys, &mut out);
+        out
+    }
+
+    fn same(out: &LightMap, want: &LightMap, keys: &[ChunkKey]) {
+        for &k in keys {
+            assert_eq!(out.get(k), want.get(k), "chunk {k:?}");
+        }
+    }
+
+    fn sky(out: &LightMap, c: Cell) -> u8 {
+        out.get(ChunkKey::of(c)).expect("a listed chunk").get(index(c) as u16).0
+    }
+
+    /// A world of stone floor at y 0 over the whole footprint of `b`.
+    fn floor_world(b: Bounds) -> World {
+        let mut w = World::new(b, 4);
+        for x in b.lo[0]..b.hi[0] {
+            for z in b.lo[2]..b.hi[2] {
+                w.set([x, 0, z], STONE);
+            }
+        }
+        w
+    }
+
+    /// Steps the queue until it is empty, and returns the cells each call spent.
+    fn drain(q: &mut LightQueue, w: &World, keys: &[ChunkKey], out: &mut LightMap) -> Vec<usize> {
+        let mut spent = Vec::new();
+        while !q.is_empty() {
+            q.step(w, &solid, &emit, keys, out);
+            spent.push(LIGHT_CELLS_PER_TICK - q.budget.left());
+            assert!(spent.len() < 1_000_000, "a queue that never empties");
+        }
+        spent
+    }
+
+    #[test]
+    fn an_empty_queue_costs_nothing() {
+        let b = Bounds { lo: [0; 3], hi: [64; 3] };
+        let keys = chunks(b);
+        let w = floor_world(b);
+        let mut out = LightMap::default();
+        let mut q = LightQueue::default();
+        let relit = q.step(&w, &solid, &emit, &keys, &mut out);
+        assert!(relit.is_empty());
+        assert!(out.is_empty(), "no chunk is touched");
+        assert_eq!(q.budget.left(), 0, "no allowance is handed out");
+        assert!(q.is_empty());
+    }
+
+    #[test]
+    fn a_few_placements_finish_inside_one_tick() {
+        let b = Bounds { lo: [0; 3], hi: [64; 3] };
+        let keys = chunks(b);
+        let mut w = floor_world(b);
+        let mut out = full(&w, &keys);
+        let mut q = LightQueue::default();
+        for c in [[10, 40, 10], [50, 40, 50]] {
+            w.set(c, STONE);
+            q.push_edit(c);
+        }
+        q.step(&w, &solid, &emit, &keys, &mut out);
+        assert!(q.is_empty(), "two placements are a small job");
+        assert!(LIGHT_CELLS_PER_TICK - q.budget.left() < LIGHT_CELLS_PER_TICK);
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn placements_pushed_in_one_go_spend_at_most_the_cap() {
+        let b = Bounds { lo: [0; 3], hi: [64; 3] };
+        let keys = chunks(b);
+        let mut w = floor_world(b);
+        let mut out = full(&w, &keys);
+        let mut q = LightQueue::default();
+        // 256 stones under open sky: each cuts the light down to the floor under it
+        for x in 0..64 {
+            for z in 0..4 {
+                let c = [x, 40, z];
+                w.set(c, STONE);
+                q.push_edit(c);
+            }
+        }
+        q.step(&w, &solid, &emit, &keys, &mut out);
+        assert_eq!(q.budget.left(), 0, "a queue this long uses the whole allowance");
+        assert!(!q.is_empty(), "and leaves the rest for later ticks");
+        let spent = drain(&mut q, &w, &keys, &mut out);
+        assert!(spent.iter().all(|&s| s <= LIGHT_CELLS_PER_TICK), "{spent:?}");
+        assert!(spent.len() > 1);
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    /// A roof of stone at y 230 over a 64 x 64 footprint, with one hole at (32, 230, 32): a daylight
+    /// shaft 230 blocks deep, to the floor.
+    fn shaft_world() -> (World, Bounds) {
+        let b = Bounds { lo: [0; 3], hi: [64, 256, 64] };
+        let mut w = floor_world(b);
+        for x in 0..64 {
+            for z in 0..64 {
+                if (x, z) != (32, 32) {
+                    w.set([x, 230, z], STONE);
+                }
+            }
+        }
+        (w, b)
+    }
+
+    #[test]
+    fn a_tall_shaft_converges_over_several_ticks_to_a_full_pass() {
+        let (mut w, b) = shaft_world();
+        let keys = chunks(b);
+        let mut out = full(&w, &keys);
+        assert_eq!(sky(&out, [32, 100, 32]), 15, "the shaft before the cut");
+        let mut q = LightQueue::default();
+        // the block at the top of the shaft: the sky walk goes all the way down
+        w.set([32, 230, 32], STONE);
+        q.push_edit([32, 230, 32]);
+        let spent = drain(&mut q, &w, &keys, &mut out);
+        assert!(spent.len() > 1, "it takes several ticks, got {}", spent.len());
+        assert!(spent.iter().all(|&s| s <= LIGHT_CELLS_PER_TICK), "{spent:?}");
+        assert_eq!(sky(&out, [32, 100, 32]), 0, "the shaft under the cut is dark");
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn a_pending_edit_keeps_the_chunks_it_began_with() {
+        let (mut w, b) = shaft_world();
+        let keys = chunks(b);
+        let mut out = full(&w, &keys);
+        let mut q = LightQueue::default();
+        w.set([32, 230, 32], STONE);
+        q.push_edit([32, 230, 32]);
+        q.step(&w, &solid, &emit, &keys, &mut out);
+        assert!(q.budget.is_pending(), "the fill is still going after one tick");
+        // a chunk leaves the list while the fill is pending: it must finish with the list it began with
+        drain(&mut q, &w, &keys[..10], &mut out);
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn past_the_cap_an_edit_is_dropped_for_a_whole_relight_of_its_chunk() {
+        // one chunk, so the whole relight of it is the whole world
+        let b = Bounds { lo: [0; 3], hi: [CHUNK; 3] };
+        let keys = chunks(b);
+        let mut w = floor_world(b);
+        let mut out = full(&w, &keys);
+        let mut q = LightQueue::default();
+        let n = LIGHT_QUEUE_MOST + 50;
+        for i in 0..n {
+            // distinct cells, inside the chunk, above the floor
+            let c = [(i % 32) as i32, 1 + ((i / 32) % 30) as i32, (i / 960) as i32];
+            w.set(c, STONE);
+            q.push_edit(c);
+            assert!(q.edits.len() <= LIGHT_QUEUE_MOST, "the queue grew past its cap");
+        }
+        assert_eq!(q.edits.len(), LIGHT_QUEUE_MOST);
+        assert!(q.whole.contains(&ChunkKey([0, 0, 0])), "the dropped edits' chunk is relit whole");
+        let spent = drain(&mut q, &w, &keys, &mut out);
+        assert!(spent.iter().all(|&s| s <= LIGHT_CELLS_PER_TICK));
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn a_long_chunk_list_is_paid_for_one_chunk_at_a_time() {
+        let b = Bounds { lo: [0; 3], hi: [64; 3] };
+        let orig = chunks(b);
+        let mut keys = orig.clone();
+        // ten thousand more listed chunks, far off the world: each is an entry a fill has to make
+        keys.extend((0..10_000).map(|i| ChunkKey([1_000 + i, 0, 0])));
+        let w = floor_world(b);
+        let mut out = full(&w, &orig);
+        let before = out.len();
+        let mut q = LightQueue::default();
+        // edits to a stone cell that changes nothing: each one's work is the list
+        for _ in 0..100 {
+            q.push_edit([10, 0, 10]);
+        }
+        q.step(&w, &solid, &emit, &keys, &mut out);
+        // the entries made are the work this call did, counted in the map and not in the budget
+        let made = out.len() - before;
+        assert!(made <= LIGHT_CELLS_PER_TICK, "one call made {made} chunk entries");
+        assert!(q.edits.len() >= 99, "the first edit alone does not finish in one call");
+        drain(&mut q, &w, &keys, &mut out);
+        same(&out, &full(&w, &orig), &orig);
+    }
+
+    #[test]
+    fn a_whole_relight_reads_the_light_beside_it_across_a_seam() {
+        // two chunks side by side in x. A roof over the first lets the second one's sky, and a lamp in
+        // the first, cross the seam, so the first chunk's border cells must take it from the second
+        let b = Bounds { lo: [0; 3], hi: [2 * CHUNK, CHUNK, CHUNK] };
+        let keys = chunks(b);
+        let mut w = floor_world(b);
+        for x in 0..CHUNK {
+            for z in 0..CHUNK {
+                w.set([x, 20, z], STONE);
+            }
+        }
+        w.set([CHUNK + 5, 10, 5], LAMP);
+        let want = full(&w, &keys);
+        let first = ChunkKey([0, 0, 0]);
+        let mut out = full(&w, &keys);
+        // the first chunk's light is lost, and a whole relight of it brings it back
+        out.insert(first, ChunkLight::uniform(0, 0));
+        assert_ne!(out.get(first), want.get(first), "the wiped chunk differs before the relight");
+        let mut q = LightQueue::default();
+        q.push_chunk(first);
+        drain(&mut q, &w, &keys, &mut out);
+        same(&out, &want, &keys);
+    }
+
+    #[test]
+    fn a_whole_chunk_relight_matches_the_passes_on_one_chunk() {
+        let b = Bounds { lo: [0; 3], hi: [CHUNK; 3] };
+        let keys = chunks(b);
+        let mut w = floor_world(b);
+        for x in 0..CHUNK {
+            w.set([x, 12, 16], STONE);
+        }
+        for i in 0..40 {
+            w.set([i % 32, 2 + (i * 7) % 28, (i * 5) % 32], if i % 3 == 0 { LAMP } else { STONE });
+        }
+        let mut out = LightMap::default();
+        let mut q = LightQueue::default();
+        q.push_chunk(ChunkKey([0, 0, 0]));
+        drain(&mut q, &w, &keys, &mut out);
+        same(&out, &full(&w, &keys), &keys);
     }
 }
