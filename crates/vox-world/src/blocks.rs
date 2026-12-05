@@ -1228,6 +1228,7 @@ fn mesh_cells_roofs(
     // the neighbour checks read one byte a block (`flags`); the tiles are read per drawn face
     let (flags, tiles, shapes) = (&tables.flags, &tables.tiles, &tables.shapes);
     let (connects, nbs, levels, flowing) = (&tables.connects, &tables.nbs, &tables.levels, &tables.flowing);
+    let water_scan = tables.water_scan;
     let flag = |id: u16, bit: u8| flags.get(id as usize).is_some_and(|f| f & bit != 0);
     // see-through: glass and water
     let clear = |id: u16| flag(id, CLEAR);
@@ -1254,6 +1255,10 @@ fn mesh_cells_roofs(
     // a water cell's flow (section 8): a planet's river flow when it has one, else the way its
     // levels fall. A source has none of the second: it runs only where a river takes it.
     let flow_of = |p: IVec3, id: u16| -> [f32; 2] {
+        // a ring's water has no flow: its cells are scaled, and there is nothing to scan
+        if !water_scan {
+            return [0.0; 2];
+        }
         let hinted = flow_hint(p);
         if hinted != [0.0; 2] || !flowing.get(id as usize).copied().unwrap_or(false) {
             return hinted;
@@ -1445,18 +1450,20 @@ fn mesh_cells_roofs(
                 // the water's colour (section 8): the depth in metres at each corner, the cell's flow,
                 // and the bits (1 open top, 2 side, 4 falling, 8 foot), the same on the whole face.
                 // A bottom face is neither a top nor a side, so it has no bits and no flow scroll.
+                // (a ring's water has no foot and no fall: those need the neighbours it does not scan)
                 let bits: u8 = match dir {
                     IVec3::Y => {
-                        let foot = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z].into_iter().any(|d| liquid(get(p + d + IVec3::Y)));
+                        let foot = water_scan && [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z].into_iter().any(|d| liquid(get(p + d + IVec3::Y)));
                         1 | if foot { 8 } else { 0 }
                     }
                     IVec3::NEG_Y => 0,
-                    _ => 2 | if get(n) == 0 && liquid(get(p + IVec3::Y)) { 4 } else { 0 },
+                    _ => 2 | if water_scan && get(n) == 0 && liquid(get(p + IVec3::Y)) { 4 } else { 0 },
                 };
                 let fl = *cell_flow.get_or_insert_with(|| flow_of(p, id));
                 for (k, c) in corners.iter().enumerate() {
                     let cb = *c / s;
-                    out.col[at + k] = [depth_at(cb.x.round() as i32, p.y, cb.z.round() as i32), fl[0], fl[1], f32::from(bits)];
+                    let depth = if water_scan { depth_at(cb.x.round() as i32, p.y, cb.z.round() as i32) } else { RING_DEPTH };
+                    out.col[at + k] = [depth, fl[0], fl[1], f32::from(bits)];
                 }
             }
         }
@@ -1615,6 +1622,10 @@ pub fn water_level(def: &BlockDef) -> u8 {
 /// How many blocks of water a water vertex's depth counts straight down: 16, so 4 m at most.
 const MAX_DEPTH: i32 = 16;
 
+/// The depth a ring's water vertex carries (docs/design/water.md section 8): the deepest a scan
+/// counts, 4 m. A ring has no neighbours to scan, so its water is flat and deep.
+pub(crate) const RING_DEPTH: f32 = MAX_DEPTH as f32 * vox_core::BLOCK_M;
+
 /// A level difference (in eighths) at which a flowing cell runs at full speed. A starting point,
 /// tuned by eye (docs/design/water.md section 8).
 const FLOW_FULL: f32 = 16.0;
@@ -1667,6 +1678,9 @@ pub struct MeshTables {
     levels: Vec<u8>,
     /// each id that flows (a liquid with a `level`); the source `water` does not
     flowing: Vec<bool>,
+    /// whether a water cell reads its neighbours for its depth, flow and foot bit (section 8).
+    /// False for ring meshes: they have no neighbours to scan, and their cells are scaled.
+    water_scan: bool,
 }
 
 impl MeshTables {
@@ -1676,7 +1690,13 @@ impl MeshTables {
         let nbs = std::iter::once(None).chain((1..=pal.defs.len()).map(|id| pal.neighbour(id as u16))).collect();
         let levels = std::iter::once(0).chain(pal.defs.iter().map(water_level)).collect();
         let flowing = std::iter::once(false).chain(pal.defs.iter().map(|d| d.liquid && d.level.is_some())).collect();
-        MeshTables { size: pal.size, flags: flags(pal), tiles: tiles(pal, rects, materials), shapes, connects, nbs, levels, flowing }
+        MeshTables { size: pal.size, flags: flags(pal), tiles: tiles(pal, rects, materials), shapes, connects, nbs, levels, flowing, water_scan: true }
+    }
+
+    /// The tables for a far ring's palette (see [`MeshTables::water_scan`]): the same as
+    /// [`MeshTables::new`], with its water flat and deep ([`RING_DEPTH`], no flow, no foot).
+    pub fn for_rings(pal: &Palette, rects: &HashMap<String, [f32; 4]>, materials: &MaterialIndex) -> MeshTables {
+        MeshTables { water_scan: false, ..MeshTables::new(pal, rects, materials) }
     }
 }
 
