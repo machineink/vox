@@ -361,6 +361,10 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   planet of tiles wrapping east to west (generator layers, places, edits-only storage), the view
   across tile edges, planet weather with seasons and storms over local simulations, worlds as
   RON files, the Void renamed Limbo (the white place before you spawn), the fall landing on it.
+- [animals.md](docs/design/animals.md) (proposed): the first agents are animals: the reference
+  block game's 21 land and amphibious animals by function, under our own looks (fliers and
+  swimmers later); a four-legged rig, ambient brains, biome spawning, items and the inventory,
+  interactions (breed, tame, lead, shear, milk, eggs) and riding; predators chase without damage.
 - [name-change.md](docs/design/name-change.md) (built): changing your name, with names held.
 - [scripting.md](docs/design/scripting.md) (built, ADR 0003): server-only Luau triggers: the
   `Trigger` component and script blobs, the VM and its budgets, the host API, pack scripts, and
