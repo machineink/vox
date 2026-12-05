@@ -1707,15 +1707,14 @@ pub fn update(
     if let Some(a) = agl_m {
         vis = height_visibility(vis, a);
     }
-    // under water: a short blue-green haze, lit from above, instead of the sky's
-    let eye = (cam_t.translation / w.block_size()).floor();
-    let under = {
-        let b = w.view.get([eye.x as i32, eye.y as i32, eye.z as i32]);
-        b != 0 && w.is_liquid(b) && w.block_name(b) == "water"
-    };
-    let h = if under {
-        vis = vis.min(22.0);
-        Vec3::new(0.035, 0.16, 0.19) * (1.0 - 0.7 * look.night)
+    // under water: the world's deep colour, thinning with the depth below the surface, and the
+    // view shorter the deeper the eye is (docs/design/water.md section 8). The visibility only
+    // ever lowers the fog's reach, so the detail's and the weather's caps still apply.
+    let h = if let Some(m) = w.depth_below_surface(cam_t.translation / w.block_size()) {
+        vis = vis.min((22.0 - 1.75 * m).max(8.0));
+        let deep = crate::blocks::water_colours(out.water.tint).1;
+        let k_c = crate::blocks::water_numbers(out.water.opacity, 0).y;
+        Vec3::new(deep.x, deep.y, deep.z) * (-k_c * m).exp() * (1.0 - 0.7 * look.night)
     } else {
         h
     };

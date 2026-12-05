@@ -156,11 +156,7 @@ pub fn update(
         Vec::new()
     };
     // under water: only the sea's own sound comes through clearly
-    let under = cams.single().ok().is_some_and(|t| {
-        let e = (t.translation / w.block_size()).floor();
-        let b = w.view.get([e.x as i32, e.y as i32, e.z as i32]);
-        b != 0 && w.is_liquid(b) && w.block_name(b) == "water"
-    });
+    let under = cams.single().ok().is_some_and(|t| w.depth_below_surface(t.translation / w.block_size()).is_some());
     if under {
         for (n, v) in &mut target {
             if n != "waves" {

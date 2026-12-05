@@ -1670,6 +1670,28 @@ impl WorldClient {
         self.water_level.get(block as usize).copied().unwrap_or(0)
     }
 
+    /// How far `eye` (in blocks) is below the surface of the water it is in, in metres; None when
+    /// it is not under water (docs/design/water.md sections 7 and 8). The surface of a cell is
+    /// `0.88 * level / 8` of a block above its foot, as the mesher draws it, or a full block when
+    /// water stands above the cell. Only the cell the eye is in counts: a surface above the eye
+    /// is air to it.
+    pub fn depth_below_surface(&self, eye: Vec3) -> Option<f32> {
+        let c = eye.floor();
+        let at = [c.x as i32, c.y as i32, c.z as i32];
+        let level = self.water_level(self.view.get(at));
+        if level == 0 {
+            return None;
+        }
+        // the same formula as `blocks::water_surface`, which is private to the mesher
+        let top = if self.water_level(self.view.get([at[0], at[1] + 1, at[2]])) > 0 {
+            1.0
+        } else {
+            0.88 * f32::from(level) / 8.0
+        };
+        let below = c.y + top - eye.y;
+        (below > 0.0).then_some(below * vox_core::BLOCK_M)
+    }
+
     /// The blocks in the hotbar, by slot.
     pub fn hotbar(&self) -> &[u16] {
         &self.hotbar
@@ -2314,6 +2336,25 @@ mod tests {
         assert!(facing(0.0, -0.5).y < 0.0);
         // a quarter turn left
         assert!((facing(std::f32::consts::FRAC_PI_2, 0.0) - Vec3::NEG_X).length() < 1e-6);
+    }
+
+    #[test]
+    fn under_water_by_level_and_depth() {
+        let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
+        // id 2 is a level-3 cell; id 3 a source
+        w.water_level = vec![0, 0, 3, 8];
+        w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
+        w.view.confirmed.set([0, 0, 0], 2);
+        // its surface is 0.88 * 3 / 8 = 0.33 of a block up
+        let below = w.depth_below_surface(Vec3::new(0.5, 0.2, 0.5)).expect("under the surface");
+        assert!((below - 0.13 * vox_core::BLOCK_M).abs() < 1e-5, "{below}");
+        assert_eq!(w.depth_below_surface(Vec3::new(0.5, 0.5, 0.5)), None, "above a level-3 surface");
+        assert_eq!(w.depth_below_surface(Vec3::new(0.5, 1.5, 0.5)), None, "in the air above");
+        assert_eq!(w.depth_below_surface(Vec3::new(0.5, -0.5, 0.5)), None, "in the cell below");
+        // water above the cell makes it full: its surface is the block's top
+        w.view.confirmed.set([0, 1, 0], 3);
+        let full = w.depth_below_surface(Vec3::new(0.5, 0.9, 0.5)).expect("under a full cell");
+        assert!((full - 0.1 * vox_core::BLOCK_M).abs() < 1e-5, "{full}");
     }
 
     #[test]
