@@ -368,4 +368,46 @@ mod tests {
             "the sweep changed a cell with no state"
         );
     }
+
+    const REACTIONS: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../data/reactions.json"
+    ));
+
+    /// The world at a fresh database, opened as the server opens one: the real palette, and the
+    /// reaction rows. `decay` is the `--decay` flag.
+    fn open_world(name: &str, decay: bool) -> crate::WorldState {
+        let dir = std::env::temp_dir().join(format!("vox-decay-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        let mut c = crate::Config::new(p.to_str().unwrap().to_string(), palette());
+        c.name = "unit".into();
+        c.blocks_json = Some(BLOCKS.into());
+        c.reactions_json = Some(REACTIONS.into());
+        c.decay = decay;
+        crate::WorldState::open(c).unwrap()
+    }
+
+    #[test]
+    fn decay_a_burnt_plant_grows_back_in_the_world_tick() {
+        let anchor: Cell = [4, 10, 4];
+        let mut s = open_world("grow", true);
+        s.world.set(anchor, id("stone"));
+        s.world.set_state(anchor, Kind::PlantChar, 32).unwrap();
+        // two passes take 32 to 0 (about 39 passes are due in 20,000 ticks)
+        s.sim_run(20_000);
+        assert_eq!(s.world.state(anchor, Kind::PlantChar), 0);
+        assert!(s.world.states(ChunkKey::of(anchor)).is_none());
+    }
+
+    #[test]
+    fn decay_off_keeps_a_burnt_plant_charred() {
+        let anchor: Cell = [4, 10, 4];
+        let mut s = open_world("off", false);
+        s.world.set(anchor, id("stone"));
+        s.world.set_state(anchor, Kind::PlantChar, 32).unwrap();
+        s.sim_run(20_000);
+        assert_eq!(s.world.state(anchor, Kind::PlantChar), 32);
+    }
 }

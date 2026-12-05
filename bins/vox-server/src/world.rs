@@ -3,6 +3,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::decay;
 use crate::entities::{self, Entities};
 use crate::flora;
 use crate::neighbours;
@@ -1182,6 +1183,7 @@ impl WorldState {
             wet: wet::WetSweep::new(),
             wet_logged_at: 0,
             wet_refused: 0,
+            decay: decay::DecaySweep::new(),
             circuit_rules,
             circuit_scan,
             reaction_table,
@@ -2952,14 +2954,16 @@ impl WorldState {
     /// The fire's tick, run by the world thread on every `Tick` before the states go out. Each
     /// `sim::TICK_MS` of wall clock is one sim tick, at most four in a row, so a stall catches up
     /// over a few ticks rather than in one burst. Fire runs only while something burns, and snow
-    /// (`snow_one`) runs on every tick of a world with weather. With both off nothing runs.
+    /// (`snow_one`) runs on every tick of a world with weather. Char decay (`decay_one`) runs on
+    /// every tick, with or without weather, as a burnt plant grows back with no weather at all.
+    /// With all of them off nothing runs.
     ///
     /// Determinism: the rules are integers over the tick, the cell and the seed. The weather is
     /// floats, sampled once per chunk per tick and quantised by `Env::from_air`, so the guarantee
     /// is that the rules give the same changes for the same Env sequence (`sim::tests`), and two
     /// servers agree while they see the same weather.
     pub(super) fn sim_step(&mut self) {
-        if !self.cfg.fire && !self.cfg.snow && !self.cfg.wet && !self.cfg.circuits && !self.cfg.reactions {
+        if !self.cfg.fire && !self.cfg.snow && !self.cfg.wet && !self.cfg.decay && !self.cfg.circuits && !self.cfg.reactions {
             return;
         }
         let tick = Duration::from_millis(sim::TICK_MS);
@@ -2990,6 +2994,9 @@ impl WorldState {
             }
             if self.cfg.wet {
                 self.wet_one(tick);
+            }
+            if self.cfg.decay {
+                self.decay_one(tick);
             }
             if self.cfg.circuits {
                 self.circuit_one(tick);
@@ -3243,6 +3250,18 @@ impl WorldState {
         if refused > 0 && tick.saturating_sub(self.wet_logged_at) >= 120 {
             self.wet_logged_at = tick;
             eprintln!("{}: wet: {refused} change(s) refused at tick {tick} (a full chunk)", self.cfg.name);
+        }
+    }
+
+    /// The char decay's tick (docs/design/char-decay-and-far-state.md, C1 to C2): the sweep reads
+    /// the chunks as the snow and wet sweeps do and returns the new `PlantChar` value of each burnt
+    /// plant that changed. A value of 0 removes the state. Unlike snow and wetness this runs
+    /// without weather, as a burnt plant grows back in a world with none.
+    fn decay_one(&mut self, tick: u64) {
+        for (cell, value) in self.decay.step(&self.world, tick, self.sim_seed) {
+            // a full chunk refuses its value: the cell keeps what it had, and the passes this read
+            // counted are not kept (a refused value is not retried before the chunk's next read)
+            self.set_cell_state(cell, Kind::PlantChar, value);
         }
     }
 
