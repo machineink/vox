@@ -351,6 +351,12 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   [natural-light-art-direction.md](docs/design/natural-light-art-direction.md) (the second
   opinion, from an art director: the dark worlds are filled brighter than a sunny afternoon, and
   that one number is first).
+- [planet-graph.md](docs/design/planet-graph.md) (proposed, nothing built): the planet generator
+  places sites (groups and members with roles, as world-graph `intent` nodes) from a per-world
+  vocabulary, draws each role's stock recipe at once, and Claude refines them ahead of players into
+  checked, reviewed recipes stored once per planet; the generator stays generic, the words are data.
+  Weather: the local simulation runs only on tiles with players (Live / Coarse / Stopped), each tile
+  under a regime the vocabulary picks for its area; sites read the formula's climate.
 - [vehicles.md](docs/design/vehicles.md) (proposed, ADR 0006): vehicles simulated by their driver.
 - [planet.md](docs/design/planet.md) (built, ADR 0008): the yard becomes `home`, a generated
   planet of tiles wrapping east to west (generator layers, places, edits-only storage), the view

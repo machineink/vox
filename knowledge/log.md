@@ -1,3 +1,9 @@
+## 2026-12-05
+* **Update** [2026-12-05T12:40:44Z]: Updated concept `decisions/planet-graph-and-vocabularies.md`. — Weather integrated into the planet-graph design (owner's request, 2026-12-05).
+* **Relate** [2026-12-05T12:33:29Z]: Linked `decisions/planet-graph-and-vocabularies.md` to `architecture/world-graph-and-art-design.md` (The world-graph design this extends to the planet.).
+* **Relate** [2026-12-05T12:33:19Z]: Linked `architecture/world-graph-and-art-design.md` to `decisions/planet-graph-and-vocabularies.md` (The planet graph: generated intent nodes from per-world vocabularies, refined by Claude (docs/design/planet-graph.md).). — Link the planet-graph decision from the world-graph design.
+* **Creation** [2026-12-05T12:33:03Z]: Documented concept `decisions/planet-graph-and-vocabularies.md` (Decision: a planet graph of generated sites, per-world vocabularies, refinement by Claude). — Owner's decisions of 2026-12-05 on generated markers (bead vox-d7v); design in docs/design/planet-graph.md.
+
 ## 2026-12-04
 * **Update** [2026-12-04T23:33:28Z]: Updated concept `status/current-state.md`. — 0.4.3: the container stop no longer kills the servers mid-save
 * **Update** [2026-12-04T15:24:14Z]: Updated concept `status/current-state.md`. — 0.4.1: vox.fail outage fix (standard-1, hung-server replacement), console fixes, /dl live, repo moved to machineink/vox
