@@ -58,7 +58,7 @@ const MAX_BLEND: i32 = 1024;
 const MAX_LEGACY: usize = 256;
 
 /// Pins what a seed and parameters make (see the module doc). Raise it when the output changes.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The planet's numbers, from `planet.ron` later on. Every field is a whole number;
 /// [`Params::sane`] clamps each one to the range given here, so a file can't ask for anything
@@ -646,7 +646,7 @@ mod tests {
         assert_eq!(planet, again);
         let got = fold(&planet.continent);
         println!("golden continent hash (seed 7, 64x32 tiles): {got:#x}");
-        // Pins today's output (VERSION 2). Changing the generator means raising VERSION and
+        // Pins today's output (VERSION 3). Changing the generator means raising VERSION and
         // this value together.
         const GOLDEN: u64 = 0x4f58_7a5b_2e2c_3d47;
         assert_eq!(got, GOLDEN);
