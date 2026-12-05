@@ -32,6 +32,7 @@ mod climate;
 mod features;
 mod ground;
 mod map;
+mod noise3;
 mod sky;
 
 pub use ground::Column;
