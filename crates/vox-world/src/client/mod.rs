@@ -522,6 +522,9 @@ pub struct WorldClient {
     fire_id: u16,
     /// by server id: water, fire and the like, which you walk through
     liquid: Vec<bool>,
+    /// by server id: a water block's level, 1 to 8 (8 for the source `water`), 0 for not water
+    /// (docs/design/water.md section 7); the mesher and the underwater tests read it
+    water_level: Vec<u8>,
     /// the world's settings (its sky, its time), until the sky takes them
     settings: Option<serde_json::Value>,
     /// the settings as last applied (Welcome, or a live change), through `settings_key`: a
@@ -733,6 +736,7 @@ impl Default for WorldClient {
             settings_seen: None,
             limbo: None,
             liquid: Vec::new(),
+            water_level: Vec::new(),
             sky_cmds: Vec::new(),
             hours: 0.0,
             weather: None,
@@ -1660,6 +1664,12 @@ impl WorldClient {
         self.liquid.get(block as usize).copied().unwrap_or(false)
     }
 
+    /// A block's water level (docs/design/water.md section 3): 1 to 8 for flowing water, 8 for
+    /// the source, 0 for anything that is not water.
+    pub fn water_level(&self, block: u16) -> u8 {
+        self.water_level.get(block as usize).copied().unwrap_or(0)
+    }
+
     /// The blocks in the hotbar, by slot.
     pub fn hotbar(&self) -> &[u16] {
         &self.hotbar
@@ -1697,6 +1707,7 @@ impl WorldClient {
         self.view.confirmed.kinds = u16::try_from(names.len()).unwrap_or(u16::MAX);
         self.remap = remap_of(&names, local);
         self.liquid = liquid_of(&names, local);
+        self.water_level = water_level_of(&names, local);
         self.missing = local.missing().unwrap_or(1);
         self.names = names;
     }
@@ -1886,6 +1897,7 @@ impl WorldClient {
         self.lamp_id = self.block_id("lamp").unwrap_or(0);
         self.fire_id = self.block_id("fire").unwrap_or(0);
         self.liquid = liquid_of(&self.names, local);
+        self.water_level = water_level_of(&self.names, local);
     }
 
     /// Whether a crossing is carrying the scene (set by `travelled`, until the new world's Welcome
@@ -2028,6 +2040,14 @@ fn liquid_of(names: &[String], local: &crate::blocks::Palette) -> Vec<bool> {
     let index = local.index();
     std::iter::once(false)
         .chain(names.iter().map(|n| index.get(n.as_str()).and_then(|i| local.def(*i)).is_some_and(|d| d.liquid || d.flame)))
+        .collect()
+}
+
+/// Each server id's water level, by id (index 0 is air); see [`WorldClient::water_level`].
+fn water_level_of(names: &[String], local: &crate::blocks::Palette) -> Vec<u8> {
+    let index = local.index();
+    std::iter::once(0)
+        .chain(names.iter().map(|n| index.get(n.as_str()).and_then(|i| local.def(*i)).map_or(0, crate::blocks::water_level)))
         .collect()
 }
 
