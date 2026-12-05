@@ -51,7 +51,7 @@ mod sim;
 mod snow;
 mod wet;
 // water's sweep (docs/design/water.md, section 6): the awake set of flowing cells and the two passes
-// a tick runs over it, on the rule of `vox_core::flow`. Not yet called by the world's tick (bead 4).
+// a tick runs over it, on the rule of `vox_core::flow`. The world's tick calls it (`water_one`).
 mod water;
 mod works;
 mod snapshot;
@@ -1092,6 +1092,12 @@ struct WorldState {
     /// pressed buttons waiting to be released: cell -> the sim tick they go up. In memory only: a
     /// reopened world releases them (block-catalogue.md §8, "Persistence")
     button_timers: std::collections::BTreeMap<[i32; 3], u64>,
+    /// the awake flowing cells and the chunks waiting for a rescan (`water.rs`, docs/design/water.md);
+    /// in memory only, rebuilt on open and after a restore (`rebuild_reactions`)
+    water: water::Water,
+    /// the tick the rain's rescan of the flowing chunks was last made, while it rains (`water_one`);
+    /// None when it does not rain
+    water_rain_from: Option<u64>,
 }
 
 /// A place in a world to reach: a dungeon's objective.

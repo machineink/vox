@@ -51,8 +51,9 @@ use serde::{Deserialize, Serialize};
 /// the reserved players [`CIRCUIT_PLAYER`], [`REACTION_PLAYER`] and [`SCRIPT_PLAYER`], and `state::Kind::Charged`;
 /// the editor's script upload (`ToServer::PutScript`, `ToClient::ScriptDone`; docs/design/scripting.md);
 /// 18: `ToClient::Ghost`, a player who is a witness, drawn as a faint hollow ghost
-/// (docs/design/witness.md). The 0.5 designs (health, char decay, copy-paste, planet edges) append
-/// to 18 rather than bumping again (docs/design/witness.md section 7).
+/// (docs/design/witness.md); the palette gains the flowing water names `water_1` to `water_8` at its
+/// end (docs/design/water.md), and the edits the water makes go out under [`WATER_PLAYER`]. The 0.5
+/// designs (health, char decay, copy-paste, planet edges) append to 18 rather than bumping again (docs/design/witness.md section 7).
 pub const PROTOCOL: u32 = 18;
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
@@ -69,6 +70,10 @@ pub const REACTION_PLAYER: u32 = u32::MAX - 3;
 /// The player number of the edits a script makes (docs/design/scripting.md). Logged under the
 /// script's name. Like [`FIRE_PLAYER`], no real player has it.
 pub const SCRIPT_PLAYER: u32 = u32::MAX - 4;
+/// The player number of the edits the water makes (a flowing cell moves or fills, docs/design/water.md
+/// section 6). Not logged: water is kept in the chunks, not the `edits` table. Like [`FIRE_PLAYER`],
+/// no real player has it.
+pub const WATER_PLAYER: u32 = u32::MAX - 5;
 /// Most [`StateChange`]s in one [`ToClient::State`]. The receivers' cap: a longer one is refused
 /// whole. (At most 13 bytes an entry, so this stays under [`MAX_MESSAGE`].)
 pub const MAX_STATE_CHANGES: usize = 4096;
@@ -827,7 +832,8 @@ mod tests {
         assert_eq!(CIRCUIT_PLAYER, u32::MAX - 2);
         assert_eq!(REACTION_PLAYER, u32::MAX - 3);
         assert_eq!(SCRIPT_PLAYER, u32::MAX - 4);
-        let reserved = [FIRE_PLAYER, CIRCUIT_PLAYER, REACTION_PLAYER, SCRIPT_PLAYER];
+        assert_eq!(WATER_PLAYER, u32::MAX - 5);
+        let reserved = [FIRE_PLAYER, CIRCUIT_PLAYER, REACTION_PLAYER, SCRIPT_PLAYER, WATER_PLAYER];
         for (i, a) in reserved.iter().enumerate() {
             assert_ne!(*a, u32::MAX, "u32::MAX is the watchers' number");
             for b in &reserved[i + 1..] {
