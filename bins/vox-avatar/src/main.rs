@@ -366,7 +366,7 @@ fn main() {
         )
         .add_plugins(sim::SimPlugin)
         .add_plugins(vox_world::fluid::FluidPlugin)
-        .add_plugins((vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin))
+        .add_plugins((vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::ghost::GhostPlugin))
         .add_plugins((
             MaterialPlugin::<blocks::BlockMaterial>::default(),
             MaterialPlugin::<blocks::WaterMaterial>::default(),

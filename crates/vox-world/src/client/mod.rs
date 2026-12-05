@@ -340,6 +340,14 @@ struct Other {
     stream: Stream,
     /// (tick, position, facing) from each pose
     places: VecDeque<(u64, Vec3, f32)>,
+    /// a witness (`ToClient::Ghost`): drawn as a ghost, announced by no notice, left out of the
+    /// control page's list and of `others_at`, so it never pushes anyone (witness.md section 4)
+    ghost: bool,
+}
+
+/// The notice for a player who has joined. A witness's is taken back when its `Ghost` comes.
+fn here_text(name: &str) -> String {
+    format!("{name} is here")
 }
 
 /// How the camera follows you.
@@ -1596,7 +1604,7 @@ impl WorldClient {
     /// the emote wheel's targets.
     pub fn others_at(&self) -> Vec<(u32, Vec3)> {
         let size = if self.block_size > 0.0 { self.block_size } else { vox_core::BLOCK_M };
-        self.others.iter().filter_map(|(id, o)| o.places.back().map(|(_, at, _)| (*id, *at / size))).collect()
+        self.others.iter().filter(|(_, o)| !o.ghost).filter_map(|(id, o)| o.places.back().map(|(_, at, _)| (*id, *at / size))).collect()
     }
 
     /// A stick's direction (x right, y up the screen) on the ground, as walking reads it: up
@@ -1668,9 +1676,10 @@ impl WorldClient {
     }
 
     /// Everyone else in the world as (their number, their name), by name: for the voice HUD
-    /// (who is speaking) and the menu's per-player mute.
+    /// (who is speaking) and the menu's per-player mute. A witness (a ghost) is not listed: it is
+    /// not a player here (witness.md section 4).
     pub fn others_named(&self) -> Vec<(u32, String)> {
-        let mut v: Vec<(u32, String)> = self.others.iter().map(|(id, o)| (*id, o.name.clone())).collect();
+        let mut v: Vec<(u32, String)> = self.others.iter().filter(|(_, o)| !o.ghost).map(|(id, o)| (*id, o.name.clone())).collect();
         v.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
         v
     }
@@ -1678,7 +1687,7 @@ impl WorldClient {
     /// A test's other player, by number and name (no entity, no poses).
     #[cfg(test)]
     pub(crate) fn add_other_for_test(&mut self, player: u32, name: &str) {
-        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new() });
+        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false });
     }
 
     /// A test's world with the expanded base blocks and pack `cave-stone`'s two (`rock` and `vein`,
@@ -1699,9 +1708,41 @@ impl WorldClient {
     }
 
     pub fn players(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.others.values().map(|o| o.name.clone()).collect();
+        let mut v: Vec<String> = self.others.values().filter(|o| !o.ghost).map(|o| o.name.clone()).collect();
         v.sort();
         v
+    }
+
+    /// `ToClient::Joined`: a player is here. Says so, and returns the entity they replaced (if
+    /// any) for the caller to despawn.
+    pub(crate) fn joined(&mut self, player: u32, name: String, entity: Entity) -> Option<Entity> {
+        self.notice(here_text(&name));
+        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false });
+        old.and_then(|o| o.entity)
+    }
+
+    /// `ToClient::Left`: a player is gone. Returns their entity to despawn. A witness leaves
+    /// without a word: nobody was told it came.
+    pub(crate) fn left(&mut self, player: u32) -> Option<Entity> {
+        let o = self.others.remove(&player)?;
+        if !o.ghost {
+            self.notice(format!("{} left", o.name));
+        }
+        o.entity
+    }
+
+    /// `ToClient::Ghost`: the player is a witness. Its "is here" notice goes, if it is still the one
+    /// showing (a `Ghost` in the same batch as its `Joined` comes straight after it). Returns the
+    /// entity to mark with `GhostLook`.
+    pub(crate) fn ghost(&mut self, player: u32) -> Option<Entity> {
+        let o = self.others.get_mut(&player)?;
+        o.ghost = true;
+        let here = here_text(&o.name);
+        let entity = o.entity;
+        if self.notice.as_ref().is_some_and(|(s, _)| *s == here) {
+            self.notice = None;
+        }
+        entity
     }
 
     fn mark(&mut self, c: [i32; 3]) {
@@ -2080,7 +2121,7 @@ mod tests {
         // one block away from the listener: poses are in metres, so scale the listener's place
         let m = vox_core::BLOCK_M;
         places.push_back((1, Vec3::new(101.0 * m, 0.0, 100.0 * m), 0.0));
-        w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places });
+        w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places, ghost: false });
         assert_eq!(w.place_of(7), Some([101.0, 0.0, 100.0]));
         assert_eq!(w.place_of(8), None);
         let (at, yaw) = w.listener();
