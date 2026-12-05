@@ -1957,7 +1957,8 @@ fn draw_with(
             swell_fade: Vec2::ZERO,
             shallow,
             deep,
-            numbers: water_numbers(WATER_OPACITY),
+            // `outdoors::update` sets the app's own level each frame; this is the default's
+            numbers: water_numbers(WATER_OPACITY, crate::detail::Detail::default().water),
         },
     });
     let glass = mats.add(StandardMaterial {
@@ -2205,7 +2206,8 @@ pub struct WaterExt {
     #[uniform(104)]
     pub deep: Vec4,
     /// x, y: how much water hides what's under it and how fast it turns deep, per metre of
-    /// depth; z: the width of shore foam (m); w: the detail level, 1 at full (`water_numbers`)
+    /// depth; z: the width of shore foam (m); w: the water level, 2 full, 1 lite, 0 flat
+    /// (`water_numbers`)
     #[uniform(105)]
     pub numbers: Vec4,
 }
@@ -2235,11 +2237,11 @@ pub fn water_colours(tint: [f32; 3]) -> (Vec4, Vec4) {
 
 /// The water shader's numbers for a world's opacity: `opacity` is how much water hides what's
 /// under it at 1 m (0-1), so the rate per metre is `-ln(1 - o)` (docs/design/water.md section 8).
-/// `o` is kept off 0 and 1, where the rate is 0 or infinite. The last number, the detail level,
-/// is 1: full.
-pub fn water_numbers(opacity: f32) -> Vec4 {
+/// `o` is kept off 0 and 1, where the rate is 0 or infinite. The last number is the water level
+/// (`Detail::water`: 2 full, 1 lite, 0 flat), which the shader reads as its table's row.
+pub fn water_numbers(opacity: f32, level: u8) -> Vec4 {
     let o = opacity.clamp(0.02, 0.98);
-    Vec4::new(-(1.0 - o).ln(), WATER_DEEP_PER_M, WATER_FOAM_M, 1.0)
+    Vec4::new(-(1.0 - o).ln(), WATER_DEEP_PER_M, WATER_FOAM_M, f32::from(level.min(crate::detail::WATER_MAX)))
 }
 
 impl bevy::pbr::MaterialExtension for WaterExt {

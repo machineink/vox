@@ -40,8 +40,28 @@ import bevy_pbr::render::{
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var<uniform> shallow_tint: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var<uniform> deep_tint: vec4<f32>;
 // x, y: how much water hides what is under it and how fast it turns deep, per metre of depth;
-// z: shore foam's width (m); w: the detail level, 1 at full
+// z: shore foam's width (m); w: the water level (2 full, 1 lite, 0 flat; Detail::water)
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> water_numbers: vec4<f32>;
+
+// The detail table (docs/design/water.md section 9): each feature below is on from its row up.
+const LEVEL_LITE: u32 = 1u;
+const LEVEL_FULL: u32 = 2u;
+
+// The level from binding 105, rounded so a float written by the host reads back exact.
+fn detail_level() -> u32 {
+    return u32(floor(water_numbers.w + 0.5));
+}
+
+// How many of the five waves the fragment shader sums: 5 full, 3 lite, 2 flat.
+fn wave_count() -> i32 {
+    if detail_level() >= LEVEL_FULL {
+        return 5;
+    }
+    if detail_level() >= LEVEL_LITE {
+        return 3;
+    }
+    return 2;
+}
 
 fn hash2(p: vec2<f32>) -> f32 {
     let q = fract(p * vec2(127.1, 311.7));
@@ -113,7 +133,8 @@ fn swell_at(p: vec2<f32>, t: f32) -> vec3<f32> {
 // hardly moves (its lift is scaled by smoothstep(0, 1, depth)), so the water does not break up at
 // a shore. Flat ring water beyond the swell's fade has no swell at all.
 fn swell_lift(c: vec4<f32>, p: vec2<f32>, t: f32) -> f32 {
-    if (u32(floor(c.w + 0.5)) & 1u) == 0u {
+    // a phone's flat row has no swell in the vertex shader (section 9)
+    if detail_level() < LEVEL_LITE || (u32(floor(c.w + 0.5)) & 1u) == 0u {
         return 0.0;
     }
     var k = 1.0;
@@ -167,8 +188,13 @@ fn slope(p: vec2<f32>, t: f32) -> vec2<f32> {
     // turn the whole set so the first (longest) waves run with the wind
     let rot = wind_turn();
     // patches of rougher and calmer water (gusts on the surface), drifting downwind
-    let gusts = 0.45 + 1.1 * vnoise((p - rot * vec2(0.8, 0.6) * t * 1.2) / 14.0);
-    for (var i = 0; i < 5; i++) {
+    // the gusts are the full row's; the other rows keep the mean (1)
+    var gusts = 1.0;
+    if detail_level() >= LEVEL_FULL {
+        gusts = 0.45 + 1.1 * vnoise((p - rot * vec2(0.8, 0.6) * t * 1.2) / 14.0);
+    }
+    let n = wave_count();
+    for (var i = 0; i < n; i++) {
         let d = normalize(rot * w[i].xy);
         let k = 6.2831853 / w[i].z;
         let c = sqrt(9.8 / k) * waves.y;
@@ -277,13 +303,22 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
         let sw = swell_at(p, t);
         // flowing water: the big waves and the short ripple run with the flow (world space, so no seam
         // inside a cell); the ripple joins in as the flow speeds up. Still water needs only one copy.
-        let scroll_big = flow_scroll(flow, t, 1.5);
-        let scroll_small = flow_scroll(flow, t, 2.4);
+        // the scroll is the lite and full rows'; the second ripple is the full row's only
+        let level = detail_level();
+        let moving = fast > 1e-3 && level >= LEVEL_LITE;
+        let scroll_flow = select(vec2(0.0), flow, level >= LEVEL_LITE);
+        let scroll_big = flow_scroll(scroll_flow, t, 1.5);
+        let scroll_small = flow_scroll(scroll_flow, t, 2.4);
         var g_big = slope(p - scroll_big.a, t);
-        var g_small = ripple(p - scroll_small.a, flow);
-        if fast > 1e-3 {
+        var g_small = vec2(0.0);
+        if level >= LEVEL_FULL {
+            g_small = ripple(p - scroll_small.a, flow);
+        }
+        if moving {
             g_big = mix(g_big, slope(p - scroll_big.b, t), scroll_big.wb);
-            g_small = mix(g_small, ripple(p - scroll_small.b, flow), scroll_small.wb);
+            if level >= LEVEL_FULL {
+                g_small = mix(g_small, ripple(p - scroll_small.b, flow), scroll_small.wb);
+            }
         }
         let g = g_big + g_small + sw.yz;
         let n_up = normalize(vec3(-g.x, 1.0, -g.y));
@@ -297,17 +332,20 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
             // and along it slowly, and drifts downwind
             let across = dot(p, vec2(-wd.y, wd.x));
             let along = dot(p, wd) - t * 1.5;
-            let stripe = 0.5 + 0.5 * sin(across * 4.1 + 1.7 * sin(along * 0.35) + sin(across * 1.3));
+            // the streaks are the full row's; the others keep plain whitecaps
+            let streaks = detail_level() >= LEVEL_FULL;
+            let stripe = select(1.0, 0.5 + 0.5 * sin(across * 4.1 + 1.7 * sin(along * 0.35) + sin(across * 1.3)), streaks);
             // whitecaps on the crests; in a gale (wave height over 2) thin streaks everywhere
-            let lanes = gale * 0.3 * smoothstep(0.75, 0.98, stripe) * (0.5 + 0.5 * sin(along * 0.11 + across * 0.07));
+            let lanes = select(0.0, gale * 0.3 * smoothstep(0.75, 0.98, stripe) * (0.5 + 0.5 * sin(along * 0.11 + across * 0.07)), streaks);
             crest = clamp(high * (0.5 + 0.5 * steep) * (0.55 + 0.45 * stripe) + lanes, 0.0, 1.0) * swell.y;
         }
         // shore foam: streaks drifting with the wind where the water is a film (its width is
         // water_numbers.z); flow foam on fast water, and white on a foot (bit 8)
         let shore = coloured * (1.0 - smoothstep(0.0, max(water_numbers.z, 0.01), d));
-        let fast_foam = select(smoothstep(0.4, 0.9, fast), 1.0, foot);
+        // flow foam is the lite and full rows'; a phone's flat row has shore foam only
+        let fast_foam = select(smoothstep(0.4, 0.9, fast), 1.0, foot) * f32(detail_level() >= LEVEL_LITE);
         foam = max(shore * streak(p, t, wd, 0.8), fast_foam * streak(p, t, fdir, 1.5 * max(fast, 0.2)));
-    } else if falling {
+    } else if falling && detail_level() >= LEVEL_LITE {
         // a fall's face (bit 4) gets white streaks that run down it: u across the face, v the height
         let hn = in.world_normal.xz;
         let across = vec2(-hn.y, hn.x) / max(length(hn), 1e-4);
@@ -326,7 +364,8 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
         // from below, inside Snell's window (about 48 degrees either side of straight up: ndv above
         // 0.66) the water is nearly clear; outside it the surface is a mirror, and the fog (applied
         // after the lighting) takes it. The shader has no fog colour: the deep tint stands in for it.
-        let inside = smoothstep(0.62, 0.70, ndv);
+        // the flat row has no window: the deep tint stands in for the haze (section 9)
+        let inside = smoothstep(0.62, 0.70, ndv) * f32(detail_level() >= LEVEL_LITE);
         colour = vec4(mix(deep_tint.rgb, tone, inside), mix(1.0, 0.1, inside));
     } else {
         colour = mix(colour, vec4(0.86, 0.9, 0.92, 0.97), white);

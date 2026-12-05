@@ -36,7 +36,7 @@ pub const VOICE_FILE: &str = "voice.json";
 /// The detail profile names `--detail` takes (`vox_world::detail::Profile::parse`).
 pub const DETAILS: [&str; 3] = ["desktop", "browser", "mobile"];
 /// The keys `--far-<key>` takes (`vox_world::detail::OVERRIDE_KEYS`).
-pub const FAR_KEYS: [&str; 12] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex"];
+pub const FAR_KEYS: [&str; 13] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex", "water"];
 /// The longest a far value may be, in characters.
 const FAR_VALUE_MAX: usize = 16;
 

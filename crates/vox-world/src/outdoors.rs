@@ -1817,6 +1817,7 @@ pub fn weather_look(
     mut waters: ResMut<Assets<crate::blocks::WaterMaterial>>,
     mut floors: ResMut<Assets<FloorMaterial>>,
     mut rains: ResMut<Assets<RainMaterial>>,
+    detail: Option<Res<Detail>>,
     cams: Query<(Entity, &Transform), (With<crate::WorldCamera>, Without<EndlessFloor>, Without<RainRig>, Without<FogBox>)>,
     keys: Query<(Entity, Has<KeyLight>), With<DirectionalLight>>,
     mut placed: Query<(&mut Transform, Has<EndlessFloor>, Has<RainRig>), Without<crate::WorldCamera>>,
@@ -1924,7 +1925,8 @@ pub fn weather_look(
         let [r, g, b] = out.water.tint;
         let tint = Color::srgba(r, g, b, 1.0);
         let (shallow, deep) = crate::blocks::water_colours(out.water.tint);
-        let numbers = crate::blocks::water_numbers(out.water.opacity);
+        // the app's own level (`Detail::water`); no Detail means the desktop's, as `Detail::of` says
+        let numbers = crate::blocks::water_numbers(out.water.opacity, Detail::of(detail.as_deref()).water);
         // the swell fades out where full-detail water ends: the reach of the view, in metres (a
         // metre's change is too small to see, so the material is not touched for less)
         let view = w.view_now();
@@ -2281,14 +2283,18 @@ mod tests {
     fn water_numbers_follow_opacity() {
         // o is the opacity at 1 m: 1 - exp(-k) = o, so the default 0.55 is 0.8 per metre
         use crate::blocks::water_numbers;
-        let n = water_numbers(0.55);
+        let n = water_numbers(0.55, 2);
         assert!((n.x - 0.7985).abs() < 1e-3, "{n}");
-        assert_eq!((n.y, n.z, n.w), (0.35, 0.5, 1.0));
+        assert_eq!((n.y, n.z, n.w), (0.35, 0.5, 2.0));
+        // the level is the shader's table row: a phone's 0, a browser's 1, and nothing above 2
+        assert_eq!(water_numbers(0.55, 0).w, 0.0);
+        assert_eq!(water_numbers(0.55, 1).w, 1.0);
+        assert_eq!(water_numbers(0.55, 9).w, 2.0);
         let hidden: f32 = 1.0 - (-n.x).exp();
         assert!((hidden - 0.55).abs() < 1e-4);
         // kept off 0 and 1
-        assert!((water_numbers(1.0).x - (-(0.02f32).ln())).abs() < 1e-4);
-        assert!((water_numbers(0.0).x - (-(0.98f32).ln())).abs() < 1e-4);
+        assert!((water_numbers(1.0, 2).x - (-(0.02f32).ln())).abs() < 1e-4);
+        assert!((water_numbers(0.0, 2).x - (-(0.98f32).ln())).abs() < 1e-4);
     }
 
     #[test]
