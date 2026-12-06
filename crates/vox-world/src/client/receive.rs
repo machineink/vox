@@ -949,6 +949,9 @@ pub fn receive(
                             out.0.push(ev);
                         }
                     }
+                    // protocol 18: the client takes light in bead vox-lo1.19; until then these are
+                    // ignored. Remove this arm when that bead lands (the match must stay exhaustive).
+                    ToClient::ChunkLight { .. } | ToClient::Light(_) => {}
                 }
             }
         }
