@@ -622,6 +622,28 @@ either way.
   `max(sky * daylight, block)`, where `daylight` comes from the current `SkyLook`, so sky light
   fades at dusk and a lamp does not. Sky light carries the sky's colour, block light the emitter's.
 
+### What running it taught, 2026-12-06
+
+Every bead of part 2 passed its review and the whole workspace was green while the feature did
+nothing. Three things stood between that and light on screen, none of which a unit test was going
+to find:
+
+1. **A face must take the light of the air in front of it**, not of its own cell. Light stops *at* a
+   blocking cell, so a wall's own cell is always dark: lit from itself, every wall in a lamplit room
+   draws black. The mesher reads `mood(n)` for the neighbour `n` the face looks into.
+2. **A block's `glow` is not a light level.** `glow` in `data/blocks.json` says how brightly a
+   block's own face burns — the brightest is fire at 8 — and taking it raw gave a lamp a six-block
+   reach. It is scaled by `LIGHT_PER_GLOW` (15/8) so the brightest block fills the nibble: fire 15,
+   magma 13, lamp 11, torch 9, lantern 8, crystal 7, lumen 4, generator 2.
+3. **Light must follow a column that lands late.** It is sent beside a chunk, so a player already
+   holding the chunk when its column is lit never saw it. `broadcast_light` sends the light alone.
+
+Measured by `tools/test/light_test.py` (a sealed room with a lamp in its ceiling, drawn by the real
+client against a real server): mean brightness **10.2 before, 39.7 after**. The same test's sealed
+room with no lamp stays at 26.2 and its roof at noon stays at 180.1, so nothing else moved. Across
+the eight worlds of `tools/dev/screenshots.sh` the means change by at most 1.2 — an outdoor scene
+under open sky is sky 15 and looks as it did, which is the point.
+
 ## 2.8 Face merging, and the first bead
 
 Faces merge today when their material row, shading and mood all agree
