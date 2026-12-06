@@ -180,6 +180,8 @@ pub fn decode_array(bytes: &[u8], supported: CompressedImageFormats, srgb: bool)
     let sampler = ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
+        // 8x anisotropic: ground at grazing angles (the legacy atlas already had 8x); needs linear filters
+        anisotropy_clamp: 8,
         ..ImageSamplerDescriptor::linear()
     };
     let mut image = Image::from_buffer(
@@ -970,6 +972,8 @@ fn array_image(data: Vec<u8>, format: TextureFormat, layers: u32) -> Image {
     img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
+        // 8x anisotropic: ground at grazing angles (the legacy atlas already had 8x); needs linear filters
+        anisotropy_clamp: 8,
         ..ImageSamplerDescriptor::linear()
     });
     img.texture_view_descriptor = Some(TextureViewDescriptor {

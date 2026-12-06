@@ -1404,7 +1404,7 @@ type StudioLights<'w, 's> =
 
 /// The cameras whose exposure and grade follow the sky: a named query, so [`update`] stays inside
 /// Bevy's limit of sixteen system parameters and clippy's complex-type lint. The grade is optional
-/// because the browser and mobile levels carry none (`bins/vox-client/src/lib.rs`).
+/// because the Low level carries none (`bins/vox-client/src/lib.rs`).
 type GradedCameras<'w, 's> =
     Query<'w, 's, (&'static mut bevy::camera::Exposure, Option<&'static mut bevy::render::view::ColorGrading>), (With<SkyGrade>, With<crate::WorldCamera>)>;
 
