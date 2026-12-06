@@ -662,6 +662,21 @@ run-to-run spread on a planet tile is wider than the roughly 80-95 MB the lit se
 cost, so the measurement cannot resolve it. What it does rule out is a repeat of the whole-world
 pass's 5.7 GB.
 
+### Snapshot and cold start (bead `vox-lo1.27`)
+
+On the shipped Limbo seed (`data/worlds/limbo`), light build against main:
+
+| | main | with light |
+| --- | --- | --- |
+| cold start to serving | 0.85 s | **0.81 s** |
+| RSS after 15 s | 17 MB | 18 MB |
+| save and stop | 0.02 s | 0.01 s |
+| database | 77,824 B | 81,920 B |
+
+No cost worth the name. **This is the shipped seed, not vox.fail's grown Limbo**, which the agent has
+no copy of: the bead asked for "real Limbo data" and this is the nearest honest substitute. The one
+real difference is the database, 4 KB larger, which is zone format 3 carrying light.
+
 ## 2.8 Face merging, and the first bead
 
 Faces merge today when their material row, shading and mood all agree
