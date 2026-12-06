@@ -7138,6 +7138,7 @@ dependencies = [
  "url",
  "vox-core",
  "vox-format",
+ "vox-oauth",
  "vox-support",
  "zip",
 ]
@@ -7205,6 +7206,16 @@ name = "vox-link"
 version = "0.5.1"
 dependencies = [
  "tungstenite 0.27.0",
+]
+
+[[package]]
+name = "vox-oauth"
+version = "0.5.1"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

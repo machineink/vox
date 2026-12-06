@@ -1,0 +1,11 @@
+[package]
+name = "vox-oauth"
+version.workspace = true
+edition.workspace = true
+description = "Checks vox.directory's OAuth 2.1 access tokens (RFC 9068 JWTs, EdDSA) against its JWKS, for the APIs they are for. No engine, no I/O, no clock; builds for WebAssembly."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+base64 = "0.22"
+ed25519-dalek = "2"
