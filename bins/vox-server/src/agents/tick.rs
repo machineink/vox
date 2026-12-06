@@ -286,7 +286,9 @@ impl WorldState {
     /// a `Gone` when a told agent is no longer live or no longer in view. At most
     /// [`MAX_CHANGES_TICK`] changes go to a player a tick (see `choose`), in one
     /// `ToClient::Agents` that is sent only when it has changes. What a player was told is kept in
-    /// `AgentWorld::told` and changes only when the message is queued. Watchers are not sent any.
+    /// `AgentWorld::told` (only for players who were told something) and changes only when the
+    /// message is queued. A player whose queue cannot take it is dropped, as `broadcast` drops one:
+    /// an `Appear` or `Gone` lost would leave their view wrong for good. Watchers are not sent any.
     pub(crate) fn agent_send(&mut self) {
         let WorldState { agents: aw, players, .. } = self;
         let AgentWorld { agents, told, tick, .. } = aw;
@@ -294,6 +296,8 @@ impl WorldState {
         if agents.len() == 0 && told.is_empty() {
             return;
         }
+        let nothing = BTreeMap::new();
+        let mut gone = Vec::new();
         // the live agents with a finite position, by agent id
         let mut live: BTreeMap<u32, (AgentView<'_>, [i32; 3])> = BTreeMap::new();
         for v in agents.views() {
@@ -301,8 +305,8 @@ impl WorldState {
                 live.insert(v.id.0, (v, q));
             }
         }
-        for p in players.values() {
-            let mine = told.entry(p.id).or_default();
+        for (conn, p) in players.iter() {
+            let mine = told.get(&p.id).unwrap_or(&nothing);
             let me = p.at;
             let mut owed = Vec::new();
             // the agents this player was told of: a change to send, or gone
@@ -339,10 +343,12 @@ impl WorldState {
             }
             let msgs: Vec<AgentChange> = chosen.iter().map(|o| o.msg.clone()).collect();
             // the record moves on only once the message is queued; a player who cannot take it is
-            // dropped by the connection's own path, and is told again then
+            // dropped below (and told every agent afresh if they come back)
             if !Self::send_to(&p.tx, &ToClient::Agents(msgs)) {
+                gone.push(*conn);
                 continue;
             }
+            let mine = told.entry(p.id).or_default();
             for o in chosen {
                 match o.next {
                     Some(t) => {
@@ -353,6 +359,12 @@ impl WorldState {
                     }
                 }
             }
+            if mine.is_empty() {
+                told.remove(&p.id);
+            }
+        }
+        for conn in gone {
+            self.leave(conn);
         }
     }
 }

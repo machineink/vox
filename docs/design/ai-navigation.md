@@ -408,11 +408,14 @@ server**, in its own database:
 - **Privacy**: rows hold account ids, never names, and are deleted when the directory says an
   account is gone.
 
-## 6. On the wire (one protocol bump)
+## 6. On the wire (protocol 18, no bump of its own)
 
-Light's part 2 claims protocol 18 (light.md). Agents take whichever number is next when they land.
-Until then the server sends no `Component::Agent` in `ToClient::Entities` (`entities::batches`),
-since a protocol 17 client cannot decode the variant; the bump (`vox-agt.17`) lifts that.
+Release 0.5.0 is held for agents (owner, 2026-12-05), so `ToClient::Agents` and
+`Component::Agent` in `ToClient::Entities` join protocol 18 with the other 0.5 additions, as they
+do, with no bump of their own (`vox-agt.17`). Light's part 2, which light.md drew up for 18, takes
+a later number. A client draws each agent 0.2 s behind its newest sample, stretched to the gap
+between its last two samples (up to 0.6 s), so an agent beyond 16 m, whose moves come twice a
+second, glides rather than stopping between them (`vox-world::agents`).
 
 | Message | Contents | Rule |
 | --- | --- | --- |

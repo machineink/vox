@@ -30,6 +30,13 @@ use crate::client::WorldClient;
 const DELAY: f64 = 0.2;
 /// Most samples kept per agent.
 const MAX_SAMPLES: usize = 16;
+/// The longest an agent is drawn behind: the server sends a far agent's moves every half second
+/// (every fifth tick beyond 16 m), so the delay stretches to the gap between its last two samples,
+/// up to this, and a far agent glides instead of walking and stopping in turn.
+const MAX_DELAY: f64 = 0.6;
+/// Most agents held at once. A world sends at most 256 (`MAX_PLACED` on the server); a server that
+/// sends more gets no more entities or model loads out of this client.
+const MAX_VIEWS: usize = 1024;
 /// The blend between standing and walking, as the client's own character's.
 const BLEND: Duration = Duration::from_millis(180);
 
@@ -108,9 +115,10 @@ pub fn push_id(agent: u32) -> u32 {
 }
 
 /// The model file for a character id, or `None` when the id is not a safe name: 1 to 64 bytes of
-/// `a-z`, `0-9` and `_`. Anything else (a path, a capital, an empty name) takes the fallback.
+/// `a-z`, `0-9`, `_` and `-` (the bytes an agent def's ids may use, `vox_core::agent`). Anything
+/// else (a path, a dot, a capital, an empty name) takes the fallback.
 pub fn model_path(id: &str) -> Option<String> {
-    let ok = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    let ok = !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
     ok.then(|| format!("models/{id}.glb"))
 }
 
@@ -164,6 +172,8 @@ pub fn apply(views: &mut AgentViews, changes: Vec<AgentChange>, now: f64, block_
             AgentChange::Appear { id, look, name, at, yaw } => {
                 if let Some(old) = views.views.remove(&id) {
                     commands.entity(old.entity).try_despawn();
+                } else if views.views.len() >= MAX_VIEWS {
+                    continue;
                 }
                 let entity = commands.spawn((Transform::default(), Visibility::default(), Name::new(format!("agent {name}")))).id();
                 let model = match &look {
@@ -180,6 +190,7 @@ pub fn apply(views: &mut AgentViews, changes: Vec<AgentChange>, now: f64, block_
                     }
                 };
                 let mut samples = VecDeque::with_capacity(MAX_SAMPLES);
+                // an Appear carries no animation: it stands until its first Move, the next tick if it walks
                 samples.push_back(Sample { t: now, at: world_at(at, block_size), yaw: yaw_rad(yaw), anim: Anim::Idle });
                 views.views.insert(id, AgentView { entity, look, model, newest_tick: None, samples, drawn: None });
             }
@@ -208,9 +219,10 @@ pub fn place(w: Res<WorldClient>, mut views: ResMut<AgentViews>, mut tf: Query<&
     if !w.ready {
         return;
     }
-    let play = w.now() - DELAY;
+    let now = w.now();
     for v in views.views.values_mut() {
         let samples = v.samples.make_contiguous();
+        let play = now - delay(samples);
         let Some((at, yaw, anim)) = sample_at(samples, play) else { continue };
         if let Ok(mut t) = tf.get_mut(v.entity) {
             t.translation = at;
@@ -226,6 +238,16 @@ pub fn place(w: Res<WorldClient>, mut views: ResMut<AgentViews>, mut tf: Query<&
             v.samples.pop_front();
         }
     }
+}
+
+/// How far behind an agent is drawn: [`DELAY`], or the gap between its last two samples when that
+/// is longer (a far agent's moves come every half second), at most [`MAX_DELAY`].
+fn delay(samples: &[Sample]) -> f64 {
+    let gap = match samples {
+        [.., a, b] => b.t - a.t,
+        _ => 0.0,
+    };
+    if gap.is_finite() { gap.clamp(DELAY, MAX_DELAY) } else { DELAY }
 }
 
 /// Whether an animation is drawn with the walk clip (a run is a walk until there is a run clip).
@@ -320,6 +342,17 @@ mod tests {
     }
 
     #[test]
+    fn the_delay_stretches_to_the_gap_between_samples() {
+        let near = [s(0.0, [0.0; 3], 0.0, Anim::Walk), s(0.1, [1.0, 0.0, 0.0], 0.0, Anim::Walk)];
+        assert_eq!(delay(&near), DELAY);
+        let far = [s(0.0, [0.0; 3], 0.0, Anim::Walk), s(0.5, [1.0, 0.0, 0.0], 0.0, Anim::Walk)];
+        assert_eq!(delay(&far), 0.5);
+        let stale = [s(0.0, [0.0; 3], 0.0, Anim::Idle), s(9.0, [1.0, 0.0, 0.0], 0.0, Anim::Walk)];
+        assert_eq!(delay(&stale), MAX_DELAY);
+        assert_eq!(delay(&near[..1]), DELAY);
+    }
+
+    #[test]
     fn between_two_samples_is_the_midpoint() {
         let v = [s(1.0, [0.0, 0.0, 0.0], 0.0, Anim::Walk), s(2.0, [2.0, 0.0, 4.0], 0.5, Anim::Idle)];
         let (at, yaw, anim) = sample_at(&v, 1.5).expect("two samples");
@@ -375,5 +408,7 @@ mod tests {
         assert_eq!(model_path(&"a".repeat(65)), None);
         assert_eq!(model_path(&"a".repeat(64)).as_deref(), Some(format!("models/{}.glb", "a".repeat(64)).as_str()));
         assert_eq!(model_path("agent_buzz").as_deref(), Some("models/agent_buzz.glb"));
+        assert_eq!(model_path("pack-villager").as_deref(), Some("models/pack-villager.glb"));
+        assert_eq!(model_path("a.b"), None);
     }
 }
