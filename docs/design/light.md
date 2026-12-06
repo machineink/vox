@@ -580,7 +580,7 @@ addition was, so older messages keep their postcard discriminants:
 
 ```rust
 ChunkLight { key: ChunkKey, data: Vec<u8> },   // beside ToClient::Chunk, except when uniform-open
-Light(Vec<LightChange>),                        // after a fill settles; LightChange { cell, sky, block }
+Light(Vec<LightChange>),                        // in the protocol, not sent by the server: see below
 ```
 
 With them, in the shape `state.rs:158-181` already sets:
@@ -594,6 +594,28 @@ With them, in the shape `state.rs:158-181` already sets:
   the last run. A bad blob is an error, not a panic, and refuses the chunk, not the connection.
 - A `LightChange`'s cell must be inside the chunk and its values below 16; anything else is
   dropped with a note, as a bad state change is.
+
+**A settled fill sends whole chunks, not cell batches (decided 2026-12-06, bead `vox-lo1.18`).**
+The first plan was for `Light(Vec<LightChange>)` after every fill. Two things settled against it
+when the bead was written:
+
+- **`vox_core::light` does not report cells.** A fill's `Relit` names the chunks it moved;
+  `set_level` drops the cell. Sending cell changes would need the server to keep a second copy of
+  every held chunk's light to diff against — the memory shape that killed the whole-world pass.
+- **The arithmetic does not favour it.** A chunk's light blob measures 1,354 to 2,580 bytes (2.8);
+  a `LightChange` is at most 11 bytes on the wire. A chunk is therefore worth roughly 120 to 230
+  changed cells, and a lamp in a room moves far more than that. Batches cost *more* for every fill
+  that matters, and less only for the smallest.
+
+So a settled fill sends each moved chunk's light once, to the players holding it, at most
+`LIGHT_SENDS_PER_TICK` (16) chunks a tick. The pacing is not optional: a fill can move hundreds of
+chunks, each send encodes 32k cells and then the message again per holder, and doing all of that on
+the tick a fill settles is exactly the unbounded world-thread work of the two outages. Stale light
+draws fine (2.4), so a chunk that goes out a tick late costs nothing.
+
+`ToClient::Light`, `LightChange`, `MAX_LIGHT_CHANGES` and `sane_light_changes` stay in the protocol
+and the client still applies them: they are built and tested, and single-cell changes may yet want
+them. Nothing on the wire was removed.
 
 **Which chunks send nothing, corrected 2026-12-06 (bead `vox-lo1.17`).** The first draft said a
 chunk is sent "only when its light is not uniform-dark". That is the wrong way round, as the writer
