@@ -1,3 +1,6 @@
+## 2026-12-05
+* **Creation** [2026-12-05T23:11:38Z]: Documented concept `decisions/release-0-4-3-features.md` (Decision (built): the 0.4.3 features and how they were decided).
+
 ## 2026-12-04
 * **Update** [2026-12-04T15:24:14Z]: Updated concept `status/current-state.md`. — 0.4.1: vox.fail outage fix (standard-1, hung-server replacement), console fixes, /dl live, repo moved to machineink/vox
 * **Update** [2026-12-04T08:44:16Z]: Updated concept `status/current-state.md`. — 0.4.1 folded into 0.4.0: support bundles, far cache, editor scripts; ops done
