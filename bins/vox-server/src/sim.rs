@@ -144,12 +144,25 @@ pub struct Burn {
 pub struct Rules {
     /// index = block id (0 is air, always `None`)
     burn: Vec<Option<Burn>>,
-    /// index = block id
-    water: Vec<bool>,
+    /// index = block id: a liquid's eighths (1 to 8, a source 8) and whether it is a source; None
+    /// for every other block (`water_level`, `water_source`)
+    liquid: Vec<Option<(u8, bool)>>,
+    /// index = level: the id of `water_<level>`, 0 when the palette has none (`block_for_level`)
+    // read by the water sweep (docs/design/water.md bead 3); tests read it before that
+    #[cfg_attr(not(test), allow(dead_code))]
+    flowing: [u16; 9],
     /// index = block id: liquid or flame (see `root_skips`)
     skip_root: Vec<bool>,
+    /// index = block id: the top of the block in sixteenths, 0 for none (liquid, flame, air);
+    /// read by `floor_top`. A shape gives its own top; a block with no shape is a full block.
+    #[allow(dead_code)] // read by the falls (H7); until then only the tests read it
+    floor: Vec<u8>,
     /// the hearth: its id, 0 when the palette has none. It never burns or spreads.
     pub fire_block: u16,
+    /// grass and dirt: their ids, 0 when the palette has none. A plant that burns out on grass
+    /// scorches it to dirt (see [`Fire::step`]).
+    pub grass_block: u16,
+    pub dirt_block: u16,
     /// index = block id: how much snow the block's top holds, in 1/16 of a block (0: none)
     snow: Vec<u8>,
     /// index = block id: how wet the block's top gets, in 1/16 of a block (`soak` times 16; 0: none)
@@ -190,9 +203,13 @@ impl Rules {
             }
         }
         let mut burn = vec![None; palette.len() + 1];
-        let mut water = vec![false; palette.len() + 1];
+        let mut liquid: Vec<Option<(u8, bool)>> = vec![None; palette.len() + 1];
+        let mut flowing = [0u16; 9];
         let mut skip_root = vec![false; palette.len() + 1];
+        let mut floor = vec![0u8; palette.len() + 1];
         let mut fire_block = 0;
+        let mut grass_block = 0;
+        let mut dirt_block = 0;
         let mut snow = vec![0u8; palette.len() + 1];
         let mut soak = vec![0u8; palette.len() + 1];
         let mut tags: Vec<Vec<String>> = vec![Vec::new(); palette.len() + 1];
@@ -213,14 +230,33 @@ impl Rules {
                 Some(b) => parse_burn(b),
                 None => default_burn(base),
             };
-            water[id] = match entry {
-                Some(e) => e.get("liquid").and_then(|l| l.as_bool()).unwrap_or(false),
-                None => base == "water",
+            // a liquid with a `level` is flowing water of that many eighths; a liquid with none is a
+            // source (docs/design/water.md, section 3)
+            let level = entry.and_then(|e| e.get("level")).and_then(|l| l.as_u64()).and_then(|l| u8::try_from(l).ok()).filter(|l| (1..=8).contains(l));
+            liquid[id] = match entry {
+                Some(e) if e.get("liquid").and_then(|l| l.as_bool()).unwrap_or(false) => Some(match level {
+                    Some(n) => (n, false),
+                    None => (8, true),
+                }),
+                Some(_) => None,
+                None => (base == "water").then_some((8, true)),
             };
+            if let Some((n, false)) = liquid[id] {
+                // the first block of a level wins: the base's, as the palette lists it first
+                if flowing[usize::from(n)] == 0 {
+                    flowing[usize::from(n)] = id as u16;
+                }
+            }
             // flame is read as the clients read it (`flame` in blocks.json), so the server and the
             // clients place the same plants
             let flame = entry.and_then(|e| e.get("flame")).and_then(|f| f.as_bool()).unwrap_or(false);
-            skip_root[id] = water[id] || flame;
+            skip_root[id] = liquid[id].is_some() || flame;
+            // a liquid or a flame is no floor: a player falls through it (health.md, section c)
+            floor[id] = if skip_root[id] {
+                0
+            } else {
+                vox_core::shape::shape_of_name(name, &bases).map_or(16, |s| s.top16())
+            };
             snow[id] = entry.and_then(|e| e.get("snow_hold")).and_then(parse_snow_hold).unwrap_or(0);
             soak[id] = entry.and_then(|e| e.get("soak")).and_then(parse_soak).unwrap_or(0);
             // the tags the file gives; `burnable` is implied by a burn (the file lists it too, but a
@@ -238,8 +274,14 @@ impl Rules {
                 fire_block = id as u16;
                 burn[id] = None;
             }
+            if name == "grass" {
+                grass_block = id as u16;
+            }
+            if name == "dirt" {
+                dirt_block = id as u16;
+            }
         }
-        Rules { burn, water, skip_root, fire_block, snow, soak, tags, wet_no_catch: WET_NO_CATCH, wet_out: WET_OUT }
+        Rules { burn, liquid, flowing, skip_root, floor, fire_block, grass_block, dirt_block, snow, soak, tags, wet_no_catch: WET_NO_CATCH, wet_out: WET_OUT }
     }
 
     /// Fire's `Wet` at which a cell cannot catch fire (`WET_NO_CATCH` unless the table says otherwise).
@@ -269,9 +311,46 @@ impl Rules {
         self.burn.get(usize::from(block)).copied().flatten()
     }
 
-    /// Is `block` water? Water next to a block stops fire from reaching it.
+    /// Is `block` water? Water next to a block stops fire from reaching it. Flowing water counts too.
     pub fn is_water(&self, block: u16) -> bool {
-        self.water.get(usize::from(block)).copied().unwrap_or(false)
+        self.liquid(block).is_some()
+    }
+
+    /// The eighths `block` holds: 1 to 8 for flowing water, 8 for a source. None when it is not a liquid.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn water_level(&self, block: u16) -> Option<u8> {
+        self.liquid(block).map(|(n, _)| n)
+    }
+
+    /// Is `block` a source (a liquid with no level, `water`)? A source never changes and feeds its neighbours.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn water_source(&self, block: u16) -> bool {
+        self.liquid(block).is_some_and(|(_, source)| source)
+    }
+
+    /// The flowing block that holds `level` eighths (`water_1` to `water_8`). None when the palette has
+    /// no such block, or the level is outside 1 to 8.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn block_for_level(&self, level: u8) -> Option<u16> {
+        match self.flowing.get(usize::from(level)) {
+            Some(&id) if id != 0 => Some(id),
+            _ => None,
+        }
+    }
+
+    /// May a player place `block` by hand? Anything that is not a liquid, and `water_8`: one cell of
+    /// finite water. A source and the lower levels are for editors (docs/design/water.md, section 6).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn hand_water(&self, block: u16) -> bool {
+        match self.liquid(block) {
+            None => true,
+            Some(_) => self.block_for_level(8) == Some(block),
+        }
+    }
+
+    /// A block's liquid entry: its level and whether it is a source. None for a block that is not one.
+    fn liquid(&self, block: u16) -> Option<(u8, bool)> {
+        self.liquid.get(usize::from(block)).copied().flatten()
     }
 
     /// How much snow block `block` holds on its top, in 1/16 of a block (0 for none: air, and
@@ -293,6 +372,17 @@ impl Rules {
         match self.tags.get(usize::from(block)) {
             Some(t) => t.as_slice(),
             None => &[],
+        }
+    }
+
+    /// How high block `block`'s floor is, in sixteenths of a block: the top of its shape (a full
+    /// block is 16, a slab bottom 8). `None` for air, a liquid, a flame and an unknown id, which a
+    /// player does not stand on (health.md, section c).
+    #[allow(dead_code)] // the falls (H7) call this; until then only the tests do
+    pub fn floor_top(&self, block: u16) -> Option<u8> {
+        match self.floor.get(usize::from(block)).copied() {
+            Some(0) | None => None,
+            Some(top) => Some(top),
         }
     }
 
@@ -356,7 +446,7 @@ pub enum Change {
     /// remove the `Burning` state only
     Clear { cell: Cell },
     /// the char at a grown plant's anchor (the ground block under its root): 255 when it burns out,
-    /// 128 when rain puts it out
+    /// 128 when rain puts it out. A scorched anchor (grass turned to dirt) gets 255 too.
     PlantChar { cell: Cell, value: u8 },
 }
 
@@ -517,7 +607,8 @@ impl Fire {
     /// `plants_near(cell)` gives the plants with a block cell within one of `cell` (with their
     /// burn; `None` for one that does not burn). `plant_cells(anchor)` gives a burning plant's burn
     /// and its block cells in cell order, or `None` when there is no such plant now. A plant ends as
-    /// `PlantChar` 255 on its anchor, and rain puts it out as 128.
+    /// `PlantChar` 255 on its anchor, and rain puts it out as 128. A plant that burns out on grass
+    /// that may burn turns the grass to dirt, charred, as well (see [`scorches`]).
     ///
     /// `env` gives the weather of a chunk (asked once per chunk per call). `exposed` says whether
     /// rain can reach a cell (see [`exposed_in`]); it is asked only when it rains, and only for the
@@ -600,6 +691,12 @@ impl Fire {
             }
             ended_plants.push(anchor);
             out.push(Change::Clear { cell: anchor });
+            // the block change comes before the states: a block change clears the cell's states
+            let account = self.plants.get(&anchor).copied().flatten();
+            if scorches(world, rules, may_burn, anchor, account) {
+                out.push(Change::Block { cell: anchor, block: rules.dirt_block });
+                out.push(Change::Char { cell: anchor, value: 255 });
+            }
             out.push(Change::PlantChar { cell: anchor, value: 255 });
         }
 
@@ -799,6 +896,12 @@ struct Dice<'a> {
     may_burn: &'a dyn Fn(Cell, Option<u64>) -> bool,
 }
 
+/// Does a plant that burns out on `anchor` scorch its ground? Only grass that the plot rule lets
+/// burn does: a claimed plot keeps its grass, as its plants and blocks are kept.
+fn scorches(world: &World, rules: &Rules, may_burn: &dyn Fn(Cell, Option<u64>) -> bool, anchor: Cell, account: Option<u64>) -> bool {
+    rules.grass_block != 0 && rules.dirt_block != 0 && world.get(anchor) == rules.grass_block && may_burn(anchor, account)
+}
+
 /// The fires one tick starts, by cell: the igniter's account and the stored end value. Blocks and
 /// plants are kept apart: they are different maps in [`Fire`].
 #[derive(Default)]
@@ -896,6 +999,19 @@ mod tests {
     }
 
     const SHAPES: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/shapes.json"));
+
+    #[test]
+    fn health_floor_is_a_full_block_or_a_shapes_top() {
+        let names = vox_core::palette_names_with(BLOCKS, SHAPES).unwrap();
+        let at = |n: &str| (names.iter().position(|x| x == n).unwrap() + 1) as u16;
+        let r = Rules::from_palette(&names, Some(BLOCKS));
+        assert_eq!(r.floor_top(at("stone")), Some(16));
+        assert_eq!(r.floor_top(at("planks_slab_bottom")), Some(8));
+        assert_eq!(r.floor_top(at("water")), None, "a liquid is no floor");
+        assert_eq!(r.floor_top(at("fire")), None, "a flame is no floor");
+        assert_eq!(r.floor_top(0), None, "air is no floor");
+        assert_eq!(r.floor_top(60_000), None, "an unknown id is no floor");
+    }
 
     #[test]
     fn a_planks_stair_burns_as_planks_does() {
@@ -1910,6 +2026,134 @@ mod tests {
             assert!(!changes.iter().any(|c| matches!(c, Change::Burning { cell, .. } if *cell == anchor)), "tick {tick}: lit");
         }
         assert_eq!(world.state(anchor, Kind::PlantChar), 255);
+    }
+
+    /// A plant of oaks lit on `anchor`, which holds `block`, run until it burns out (or 200 ticks).
+    /// Returns the world and whether it burnt out; `may` is the plot check for the whole run.
+    fn burn_out_on(block: &str, may: &dyn Fn(Cell, Option<u64>) -> bool) -> (World, bool, Vec<Change>) {
+        let rules = rules();
+        let mut world = new_world();
+        let anchor = [2, 9, 0];
+        world.set(anchor, id(block));
+        let fake = Fake { plants: vec![(anchor, Some(oak()), column_above(anchor, 3))] };
+        let mut fire = Fire::new();
+        let lit = fire.ignite_plant(anchor, None, &world, &rules, oak(), 0, SEED).unwrap();
+        apply(&mut world, &[lit]);
+        let mut all = Vec::new();
+        for tick in 1..=200 {
+            let changes = tick_plants(&mut world, &mut fire, &rules, tick, Env::dry(), &|_: Cell| true, may, &fake);
+            let out = changes.contains(&Change::PlantChar { cell: anchor, value: 255 });
+            all.extend(changes);
+            if out {
+                return (world, true, all);
+            }
+        }
+        (world, false, all)
+    }
+
+    #[test]
+    fn scorch_a_plant_on_grass_that_burns_out_leaves_scorched_dirt() {
+        let rules = rules();
+        assert_eq!(rules.grass_block, id("grass"));
+        assert_eq!(rules.dirt_block, id("dirt"));
+        let anchor = [2, 9, 0];
+        let (world, out, changes) = burn_out_on("grass", &allow);
+        assert!(out, "not burnt out in 200 ticks");
+        assert_eq!(world.get(anchor), id("dirt"));
+        assert_eq!(world.state(anchor, Kind::Char), 255);
+        assert_eq!(world.state(anchor, Kind::PlantChar), 255);
+        assert_eq!(world.state(anchor, Kind::Burning), 0);
+        assert!(changes.contains(&Change::Block { cell: anchor, block: id("dirt") }), "{changes:?}");
+    }
+
+    #[test]
+    fn scorch_rain_puts_out_a_plant_on_grass_and_keeps_the_grass() {
+        let rules = rules();
+        let rain = Env { rain_tenths: 50, ..Env::dry() };
+        let anchor = [2, 9, 0];
+        let mut world = new_world();
+        world.set(anchor, id("grass"));
+        let fake = Fake { plants: vec![(anchor, Some(oak()), column_above(anchor, 3))] };
+        let mut fire = Fire::new();
+        let lit = fire.ignite_plant(anchor, None, &world, &rules, oak(), 0, SEED).unwrap();
+        apply(&mut world, &[lit]);
+        let mut out = false;
+        for tick in 1..=60 {
+            let changes = tick_plants(&mut world, &mut fire, &rules, tick, rain, &|_: Cell| true, &allow, &fake);
+            if changes.contains(&Change::PlantChar { cell: anchor, value: 128 }) {
+                out = true;
+                break;
+            }
+        }
+        assert!(out, "rain did not put the plant out");
+        assert_eq!(world.state(anchor, Kind::PlantChar), 128);
+        assert_eq!(world.get(anchor), id("grass"));
+        assert_eq!(world.state(anchor, Kind::Char), 0);
+    }
+
+    #[test]
+    fn scorch_a_plot_keeps_its_grass_and_the_plant_still_goes_out() {
+        // the plot holds the anchor: the plant is lit (by `allow`, before the plot), then burns out
+        let rules = rules();
+        let anchor = [2, 9, 0];
+        let mut world = new_world();
+        world.set(anchor, id("grass"));
+        let fake = Fake { plants: vec![(anchor, Some(oak()), column_above(anchor, 3))] };
+        let mut fire = Fire::new();
+        let lit = fire.ignite_plant(anchor, None, &world, &rules, oak(), 0, SEED).unwrap();
+        apply(&mut world, &[lit]);
+        let keep_out = |c: Cell, _: Option<u64>| c != anchor;
+        let mut out = false;
+        for tick in 1..=200 {
+            let changes = tick_plants(&mut world, &mut fire, &rules, tick, Env::dry(), &|_: Cell| true, &keep_out, &fake);
+            if changes.contains(&Change::PlantChar { cell: anchor, value: 255 }) {
+                out = true;
+                break;
+            }
+        }
+        assert!(out, "not burnt out in 200 ticks");
+        assert_eq!(world.get(anchor), id("grass"));
+        assert_eq!(world.state(anchor, Kind::Char), 0);
+        assert_eq!(world.state(anchor, Kind::PlantChar), 255);
+    }
+
+    #[test]
+    fn scorch_a_plant_on_sand_or_stone_is_not_scorched() {
+        let anchor = [2, 9, 0];
+        for block in ["sand", "stone"] {
+            let (world, out, changes) = burn_out_on(block, &allow);
+            assert!(out, "{block}: not burnt out in 200 ticks");
+            assert_eq!(world.get(anchor), id(block), "{block} changed");
+            assert_eq!(world.state(anchor, Kind::Char), 0, "{block} charred");
+            assert!(!changes.iter().any(|c| matches!(c, Change::Block { .. })), "{block}: {changes:?}");
+        }
+    }
+
+    #[test]
+    fn rules_water_levels() {
+        let rules = rules();
+        let flowing = |n: u8| rules.block_for_level(n).expect("a flowing block for each level");
+        for n in 1..=8u8 {
+            assert_eq!(flowing(n), id(&format!("water_{n}")), "level {n} is water_{n}");
+            assert_eq!(rules.water_level(flowing(n)), Some(n));
+            assert!(rules.is_water(flowing(n)) && !rules.water_source(flowing(n)));
+        }
+        assert_eq!(rules.block_for_level(0), None, "no level 0");
+        assert_eq!(rules.block_for_level(9), None, "no level 9");
+        // the source holds a full cell and is not a flowing block
+        assert_eq!(rules.water_level(id("water")), Some(8));
+        assert!(rules.water_source(id("water")) && rules.is_water(id("water")));
+        assert_eq!(rules.water_level(id("stone")), None);
+        assert_eq!(rules.water_level(0), None);
+        assert!(!rules.is_water(id("stone")));
+        // players place water_8 by hand, and nothing else that is liquid; anything solid is free
+        assert!(rules.hand_water(id("stone")) && rules.hand_water(0) && rules.hand_water(id("fire")));
+        assert!(rules.hand_water(flowing(8)));
+        assert!(!rules.hand_water(id("water")) && !rules.hand_water(flowing(3)) && !rules.hand_water(flowing(1)));
+        // a palette without the flowing names has no flowing block, and its source is still a source
+        let bare = Rules::from_palette(&["stone".to_string(), "water".to_string()], Some(BLOCKS));
+        assert_eq!(bare.block_for_level(3), None);
+        assert!(bare.water_source(2) && !bare.hand_water(2) && bare.hand_water(1));
     }
 
     #[test]

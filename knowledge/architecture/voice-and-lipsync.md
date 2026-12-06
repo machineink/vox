@@ -5,7 +5,7 @@ description: "How the microphone signal becomes mouth shapes, vowels, pitch-base
 tags: [architecture, audio, dsp, lipsync, voice]
 generated: { by: agent/cli, at: "2026-11-26T23:26:41Z" }
 status: stable
-code_refs: [crates/avatar-voice/src/lipsync.rs, crates/avatar-voice/src/voice.rs, crates/avatar-voice/src/detect.rs, bins/vox-avatar/src/sound/audio.rs, crates/avatar-voice/src/tests_real.rs]
+code_refs: [crates/vox-voice/src/lipsync.rs, crates/vox-voice/src/voice.rs, crates/vox-voice/src/detect.rs, bins/vox-avatar/src/sound/audio.rs, crates/vox-voice/src/tests_real.rs]
 ---
 
 # Voice Analysis and Lip Sync
@@ -48,4 +48,4 @@ Mouth lags the mic by about 50 ms at 60 fps (mic buffer plus one frame); the con
 - [Audio and Speech Technology](../technologies/audio-and-speech.md): audio libraries and Whisper
 
 
-Since world voice chat, `vox-world` also uses `avatar-voice` lip sync to animate the mouths of remote players from the voice they send and of your own avatar from your mic (`crates/vox-world/src/voice/lipsync.rs`). See `decisions/world-voice-chat`.
+Since world voice chat, `vox-world` also uses `vox-voice` lip sync (the analysis moved there from `avatar-voice` in 0.5.0) to animate the mouths of remote players from the voice they send and of your own avatar from your mic (`crates/vox-world/src/voice/lipsync.rs`). See `decisions/world-voice-chat`.

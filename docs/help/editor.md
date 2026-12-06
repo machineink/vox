@@ -44,6 +44,7 @@ Basic lets you change your own plot. A plot is a square of 64 × 64 blocks you h
 - **Blocks** shows the block palette. Choose a block, then build with it. Its brush size is
   above the palette (see Brushes below).
 - **Box** fills a box of blocks in one go (see Building with boxes below).
+- **Paste** writes a box you have copied. It appears once you have copied one (see Copying and pasting below).
 - **Portal** marks a spot in your plot; a form opens there. A portal is 8 to 16 blocks wide and
   12 to 32 blocks tall (2 to 4 m wide, 3 to 8 m tall). A plot holds two of your portals at most, and each portal costs 30
   Authority.
@@ -81,6 +82,49 @@ builders can fill inside their own plots. The world's owner and its editors can 
 an editor's fill skips other people's plots. The inspector says how many cells changed and how many
 were left alone.
 
+## Copying and pasting
+
+Copy a box, then paste it somewhere else in the world. The blocks are copied on the server, so
+they never come to your computer.
+
+1. Mark a box with the Box tool. Click **Copy** in the inspector, or press **Ctrl+C** (**Cmd+C** on
+   a Mac). The inspector says `Copied: X × Y × Z, N solid`, where N counts the blocks that are not
+   air. The box stays marked.
+2. Pick the **Paste** tool, or press **Ctrl+V**. Click a block's face with the left mouse button. The
+   copied box's outline appears in front of that face: green where the paste is allowed, red where
+   it is refused.
+3. In the inspector, choose a turn (0°, 90°, 180° or 270°), and switch on **Mirror** or **Paste
+   air** if you want them. **R** turns the paste a quarter and **M** mirrors it, while the Paste
+   tool is held.
+4. Press **Enter**, or **Paste now**. The inspector says `Pasted: N changed, M left`. **Esc** drops
+   the spot.
+
+The keys do nothing while you type in a text field, with Alt held, or with a dialog open. A held
+key acts once. Ctrl+Shift+C and Ctrl+Shift+V are left to the browser.
+
+- **Turns** are about the vertical axis only. There is no flip or tilt.
+- **Turned blocks**: blocks that face, such as stairs, doors, trapdoors, gates, torches, levers,
+  buttons and relays, turn with the paste, so a stair still climbs the right way. A block with no turned form in the world keeps
+  its own form.
+- **Paste air** is off by default. Then the copied box's air leaves the blocks there alone. On, it
+  clears them, so you can paste a hollow room over rock.
+- Only blocks are copied. Props, portals and other things in the box stay where they are, and a
+  pasted block starts with no state, as a block you place does.
+
+Who may copy and paste:
+
+- An editor of the world may copy and paste anywhere. A paste skips blocks in other people's plots;
+  the inspector counts them as left.
+- A plot builder may copy open ground and their own plots, but not another builder's plot. A
+  builder may paste only into their own plots, so a paste that reaches open ground is refused.
+- Guests cannot copy or paste.
+
+A copy or paste follows the fill's limits: the box must be in your view, it counts against the same
+rate of blocks as a fill, and it is refused while one of your builds is still running.
+
+Your clipboard belongs to your connection. It is lost when you leave the world, when you reconnect,
+and when you go through a portal. A new copy replaces it.
+
 ## Brushes
 
 With the Blocks tool, the brush size sets how big one click is: **1 block**, **1 m**, **2 m** or
@@ -104,8 +148,9 @@ Undo takes back your last change, and redo puts it back. The editor keeps the la
 Undo only ever takes back your own changes. If someone else has changed the same thing since,
 the undo is refused and nothing is overwritten.
 
-A box fill or a brush click is one step too. Undo puts back only the blocks that still hold what the
-fill put there. A block someone has changed since stays as it is. Redo sends the same box again.
+A box fill, a paste or a brush click is one step too. Undo puts back only the blocks that still
+hold what the fill or paste put there. A block someone has changed since stays as it is. Redo sends
+the same box again after a fill. A paste cannot be redone, because your clipboard may have changed.
 
 A paid portal costs 30 Authority. Taking one back with Undo refunds its Authority only if you
 placed it within the last minute; after that, it is gone with no refund. Putting a paid portal

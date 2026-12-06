@@ -30,6 +30,11 @@ use vox_world::wardrobe::{DEFAULT_FIT, Fit, Slot, hat_top, load_bare, load_fits,
 #[cfg(not(target_arch = "wasm32"))]
 pub mod intro;
 
+/// The witness script (docs/design/witness.md section 5): its parser (text to steps, no engine) and
+/// the runner that takes the steps through the game (`witness_app`).
+#[cfg(not(target_arch = "wasm32"))]
+pub mod witness;
+
 /// Resource packs for Bevy's asset server: a file a pack replaces (`vox_world::files::overlay_path`)
 /// is read from the pack, anything else from the assets folder as usual.
 #[cfg(not(target_arch = "wasm32"))]
@@ -274,6 +279,12 @@ pub fn app(start: Start, assets: String) -> App {
         MaterialPlugin::<portals::PortalMaterial>::default(),
     ))
     .add_plugins((vox_world::far_march::FarMarchPlugin, FrameTimeDiagnosticsPlugin::default(), vox_world::input::InputPlugin, vox_world::voice::plugin::VoicePlugin, vox_world::hud::HudPlugin, vox_world::wheel::WheelPlugin, vox_world::menu::MenuPlugin, vox_world::props::PropPlugin, vox_world::fluid::FluidPlugin, vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::works_sound::WorksSoundPlugin))
+    // ground cover from the biome table (docs/design/procgen.md, pgn.19); its own call, the tuple above is at its limit
+    .add_plugins(vox_world::cover::CoverPlugin)
+    // wildlife drawn on a planet (docs/design/procgen.md, pgn.22); its own call, as the cover's is
+    .add_plugins(vox_world::wildlife::WildlifePlugin)
+    // witnesses drawn as a faint hollow ghost (docs/design/witness.md)
+    .add_plugins(vox_world::ghost::GhostPlugin)
     .insert_resource(ClearColor(Color::srgb(0.93, 0.94, 0.96)))
     .insert_resource(steam_env)
     .insert_resource({
@@ -358,6 +369,16 @@ pub fn app(start: Start, assets: String) -> App {
             .add_systems(Last, measure::record);
     }
     app
+}
+
+/// Adds a witness run to an app from `app()`: the runner's script steps go through the game, one per
+/// frame, and its log and pictures go to the runner's folder (docs/design/witness.md section 5). The
+/// returned `Outcome` is read by `main` after the app has ended: the exit code is the run's verdict.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn witness_app(app: &mut App, runner: witness::Runner) -> witness::Outcome {
+    let outcome = runner.outcome();
+    app.insert_resource(runner).add_systems(Update, witness::run.after(world::receive).before(world::controls));
+    outcome
 }
 
 /// For checking the screen without looking: `VOX_SCREENSHOT=shot.png` saves a picture of the
@@ -829,7 +850,7 @@ fn queue_admits(count: usize, bytes: usize, size: usize) -> bool {
 /// hex digits). The test `the_official_pack_is_the_committed_signed_file` checks it against that file,
 /// so a new signed file (signed-packs.md, R6.2) changes this with it.
 #[cfg(any(target_arch = "wasm32", test))]
-const OFFICIAL_VOX_PACK: &str = "dc43a0ab03742c8b122f0ac672dc08db8139f3dc485225f28402fe5ffb8fe378";
+const OFFICIAL_VOX_PACK: &str = "2f6b5161d43bb2ed3383a4b1ba4eaef59377b6bd1e31d869d30346d02c7f800e";
 
 /// The entry of the manifest `m` for `path`, if the pack holds that file. Its hash names where the
 /// file is fetched from. The pack's paths drop `assets/` (tools/assets/pack_official.sh), so

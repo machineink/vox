@@ -962,4 +962,116 @@ mod tests {
             }
         }
     }
+
+    /// Dirt as fire leaves it under a plant that burned on grass: `Char` 255 and `PlantChar` 255.
+    fn scorch(s: &mut WorldState, cell: Cell) {
+        place(s, cell, "dirt");
+        s.set_cell_state(cell, Kind::Char, 255);
+        s.set_cell_state(cell, Kind::PlantChar, 255);
+    }
+
+    #[test]
+    fn reactions_scorched_dirt_beside_grass_greens_and_loses_its_states() {
+        let mut s = open("green_one");
+        let cell = [4, 10, 4];
+        place(&mut s, [5, 10, 4], "grass");
+        scorch(&mut s, cell);
+        s.sim_run(4000);
+        assert_eq!(s.world.get(cell), id(&s, "grass"), "scorched dirt beside grass did not green");
+        assert_eq!(s.world.state(cell, Kind::Char), 0, "the green kept Char");
+        assert_eq!(s.world.state(cell, Kind::PlantChar), 0, "the green kept PlantChar");
+    }
+
+    #[test]
+    fn reactions_scorched_dirt_with_no_grass_beside_stays() {
+        let mut s = open("green_none");
+        let cell = [4, 10, 4];
+        scorch(&mut s, cell);
+        s.sim_run(4000);
+        assert_eq!(s.world.get(cell), id(&s, "dirt"), "scorched dirt with no grass beside it turned");
+        assert_eq!(s.world.state(cell, Kind::Char), 255);
+    }
+
+    #[test]
+    fn reactions_clean_dirt_beside_grass_does_not_green() {
+        let mut s = open("green_clean");
+        let cell = [4, 10, 4];
+        place(&mut s, [5, 10, 4], "grass");
+        place(&mut s, cell, "dirt");
+        s.sim_run(4000);
+        assert_eq!(s.world.get(cell), id(&s, "dirt"), "dirt with no Char turned to grass");
+    }
+
+    #[test]
+    fn reactions_scorched_row_greens_from_the_grass_end_in() {
+        // grass at x 3; scorched dirt at x 4, 5, 6. Each cell only sees grass once the one before it is
+        // green, so the first ticks they read as grass must not go back toward the far end.
+        let mut s = open("green_row");
+        place(&mut s, [3, 10, 4], "grass");
+        for x in 4..=6 {
+            scorch(&mut s, [x, 10, 4]);
+        }
+        let mut first: [Option<u32>; 3] = [None; 3];
+        for tick in 1..=12_000u32 {
+            s.sim_run(1);
+            for (i, x) in (4..=6).enumerate() {
+                if first[i].is_none() && s.world.get([x, 10, 4]) == id(&s, "grass") {
+                    first[i] = Some(tick);
+                }
+            }
+            if first.iter().all(Option::is_some) {
+                break;
+            }
+        }
+        let [a, b, c] = first.map(|t| t.unwrap_or_else(|| panic!("a scorched cell did not green in 12,000 ticks: {first:?}")));
+        assert!(a <= b && b <= c, "the row did not green from the edge in: x4 {a}, x5 {b}, x6 {c}");
+    }
+
+    #[test]
+    fn reactions_saturated_scorched_dirt_does_not_turn_to_mud() {
+        // no grass beside it, so only the mud row could change it; under rain it is saturated
+        let mut s = open("scorch_wet");
+        let cell = [4, 10, 4];
+        scorch(&mut s, cell);
+        wet(&mut s, cell, 10);
+        s.sim_env_override = Some(rain());
+        s.sim_run(400);
+        assert_eq!(s.world.get(cell), id(&s, "dirt"), "saturated scorched dirt turned to mud");
+        assert_eq!(s.world.state(cell, Kind::Char), 255, "the cell lost its Char");
+    }
+
+    #[test]
+    fn reactions_scorched_dirt_in_a_claimed_plot_keeps_its_ground() {
+        let mut s = open("green_plot");
+        s.plots = vec![Plot { x0: 0, z0: 0, x1: 10, z1: 10, builders: vec![7] }];
+        let cell = [4, 10, 4];
+        place(&mut s, [5, 10, 4], "grass");
+        scorch(&mut s, cell);
+        s.sim_run(4000);
+        assert_eq!(s.world.get(cell), id(&s, "dirt"), "a reaction greened scorched dirt in a claimed plot");
+    }
+
+    #[test]
+    fn reactions_600_ticks_same_seed_give_the_same_scorched_patch() {
+        let layout = |s: &mut WorldState| {
+            place(s, [0, 10, 0], "grass");
+            for x in 1..=8 {
+                scorch(s, [x, 10, 0]);
+            }
+        };
+        let mut a = open("green_det_a");
+        let mut b = open("green_det_b");
+        layout(&mut a);
+        layout(&mut b);
+        a.sim_run(600);
+        b.sim_run(600);
+        assert!((1..=8).any(|x| a.world.get([x, 10, 0]) == id(&a, "grass")), "no scorched dirt greened in 600 ticks");
+        for x in 0..=8 {
+            let cell = [x, 10, 0];
+            assert_eq!(a.world.get(cell), b.world.get(cell), "cell {cell:?} differs");
+            for k in [Kind::Char, Kind::PlantChar] {
+                assert_eq!(a.world.state(cell, k), b.world.state(cell, k), "{k:?} at {cell:?} differs");
+            }
+        }
+    }
 }

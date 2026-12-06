@@ -164,13 +164,21 @@
         "gate_or",
         "gate_xor",
         "sensor",
+        "water_1",
+        "water_2",
+        "water_3",
+        "water_4",
+        "water_5",
+        "water_6",
+        "water_7",
+        "water_8",
     ],
     settings: {},
     entities: [],
     generator: Some(Planet(
         seed: 7,
         size: (200, 200),
-        version: 2,
+        version: 3,
     )),
     places: [
         (

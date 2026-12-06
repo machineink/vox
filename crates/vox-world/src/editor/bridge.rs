@@ -30,13 +30,14 @@ pub enum Tool {
     Prop,
     Node,
     Box,
+    Paste,
 }
 
 impl Tool {
     /// Whether a click with this tool is the tool's own: it picks or places something, so the
     /// click neither breaks a block nor walks the player to the point under the pointer.
     pub fn consumes_click(self) -> bool {
-        matches!(self, Tool::Select | Tool::Portal | Tool::Prop | Tool::Box)
+        matches!(self, Tool::Select | Tool::Portal | Tool::Prop | Tool::Box | Tool::Paste)
     }
 }
 
@@ -134,6 +135,19 @@ pub enum Command {
         #[serde(rename = "ref", default)]
         r#ref: Option<u32>,
     },
+    /// copy the Box tool's box to the clipboard; `ref` is the page's number for it, echoed on `CopyDone`
+    Copy {
+        #[serde(rename = "ref", default)]
+        r#ref: Option<u32>,
+    },
+    /// the options the next paste uses, and its outline follows: quarter turns clockwise (0 to 3),
+    /// a mirror along x, and whether clipboard air clears the cells it lands on
+    PasteMode { turn: u8, mirror: bool, air: bool },
+    /// paste the clipboard at the held spot; `ref` is the page's number for it, as `Fill`'s is
+    Paste {
+        #[serde(rename = "ref", default)]
+        r#ref: Option<u32>,
+    },
     /// upload a script the editor wrote: the world checks it, compiles it and keeps it (an editor's
     /// own code, scripting.md, How a script gets there). The page hears `ScriptDone` with its name,
     /// or `ScriptRefused`; the world's first error line comes as a notice.
@@ -207,6 +221,14 @@ pub enum Event {
         changed: u32,
         left: u32,
     },
+    /// a copy ended: the page's `ref` for it (none when the page did not number it), the clipboard's
+    /// size, and how many of its cells are not air
+    CopyDone {
+        #[serde(rename = "ref")]
+        r#ref: Option<u32>,
+        size: [u8; 3],
+        solid: u32,
+    },
     /// the Box tool's box: its corners (min at most max), its cell count, and why the rules
     /// refuse it: `why` is the sentence the page shows, `reason` the name (as `Refused`'s `why`);
     /// both null when they allow it
@@ -251,6 +273,9 @@ pub fn parse_command(text: &str) -> Result<Command, String> {
     }
     let command: Command = serde_json::from_str(text).map_err(|e| e.to_string())?;
     match &command {
+        Command::PasteMode { turn, .. } if *turn > 3 => {
+            return Err(format!("a paste turns 0 to 3 quarter turns, not {turn}"));
+        }
         Command::Create { component, .. } | Command::Set { component, .. } => {
             component.validate().map_err(|why| why.to_string())?;
         }
@@ -377,6 +402,12 @@ mod tests {
             Command::Fill { r#ref: None },
             Command::Create { component: sample_trigger(), r#ref: Some(6) },
             Command::PutScript { source: "vox.log('hi')\n".into() },
+            Command::Tool { tool: Tool::Paste },
+            Command::Copy { r#ref: Some(7) },
+            Command::Copy { r#ref: None },
+            Command::PasteMode { turn: 1, mirror: true, air: false },
+            Command::Paste { r#ref: Some(8) },
+            Command::Paste { r#ref: None },
         ]
     }
 
@@ -414,6 +445,8 @@ mod tests {
                 why: Some(EntityWhy::TooBig.to_string()),
                 reason: Some("TooBig".into()),
             },
+            Event::CopyDone { r#ref: Some(7), size: [2, 3, 4], solid: 17 },
+            Event::CopyDone { r#ref: None, size: [1, 1, 1], solid: 0 },
             Event::NoBox {},
             Event::Slice { top: Some(4) },
             Event::Slice { top: None },
@@ -519,6 +552,21 @@ mod tests {
     fn unknown_types_are_refused() {
         assert!(parse_command(r#"{"type":"explode"}"#).is_err());
         assert!(parse_command(r#"{"type":"tool","tool":"hammer"}"#).is_err());
+    }
+
+    #[test]
+    fn bridge_paste_turn_is_refused_over_three() {
+        let over = r#"{"type":"paste_mode","turn":4,"mirror":false,"air":false}"#;
+        assert!(parse_command(over).unwrap_err().contains("quarter turns"));
+        let most = r#"{"type":"paste_mode","turn":3,"mirror":true,"air":true}"#;
+        assert_eq!(parse_command(most), Ok(Command::PasteMode { turn: 3, mirror: true, air: true }));
+        assert!(parse_command(r#"{"type":"paste_mode","turn":256,"mirror":false,"air":false}"#).is_err());
+    }
+
+    #[test]
+    fn bridge_paste_tool_takes_the_click() {
+        assert_eq!(parse_command(r#"{"type":"tool","tool":"paste"}"#), Ok(Command::Tool { tool: Tool::Paste }));
+        assert!(Tool::Paste.consumes_click());
     }
 
     #[test]

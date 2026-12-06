@@ -333,7 +333,11 @@ pub fn view_input(
     let m = actions.movement;
     view.pan_ground(m.y, m.x, dt);
     view.lift(f32::from(actions.pressed(A::Jump)) - f32::from(actions.pressed(A::Down)), dt);
-    if keys.just_pressed(KeyCode::KeyV) {
+    // a bare V only: Ctrl+V picks the Paste tool on the page, and must not also switch the view
+    let chord = [KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight]
+        .into_iter()
+        .any(|k| keys.pressed(k));
+    if keys.just_pressed(KeyCode::KeyV) && !chord {
         view.toggle_mode();
     }
     if keys.just_pressed(KeyCode::Home) {

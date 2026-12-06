@@ -115,26 +115,16 @@ impl Adpcm {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::synth::voice_tone;
 
     /// Samples per packet: 20 ms at 16 kHz (the same as the network packets).
     const PACKET: usize = 320;
 
-    fn tone(n: usize, rate: f32) -> Vec<f32> {
-        (0..n)
-            .map(|i| {
-                let t = i as f32 / rate;
-                // a voice-ish mix: 220 Hz and 1.1 kHz, rising and falling
-                0.4 * (t * 220.0 * std::f32::consts::TAU).sin() * (t * 3.0).sin().abs()
-                    + 0.15 * (t * 1100.0 * std::f32::consts::TAU).sin()
-            })
-            .collect()
-    }
-
     #[test]
     fn adpcm_keeps_the_voice() {
-        let x: Vec<i16> = tone(16_000, 16_000.0)
+        let x: Vec<i16> = voice_tone(16_000, 16_000.0)
             .iter()
-            .map(|v| (v * 32767.0) as i16)
+            .map(|v| crate::pcm::f32_to_i16(*v))
             .collect();
         let mut enc = Adpcm::default();
         let mut out = vec![];

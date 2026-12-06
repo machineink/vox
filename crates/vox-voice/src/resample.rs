@@ -70,21 +70,11 @@ impl Resampler {
 mod tests {
     use super::*;
     use crate::RATE;
-
-    fn tone(n: usize, rate: f32) -> Vec<f32> {
-        (0..n)
-            .map(|i| {
-                let t = i as f32 / rate;
-                // a voice-ish mix: 220 Hz and 1.1 kHz, rising and falling
-                0.4 * (t * 220.0 * std::f32::consts::TAU).sin() * (t * 3.0).sin().abs()
-                    + 0.15 * (t * 1100.0 * std::f32::consts::TAU).sin()
-            })
-            .collect()
-    }
+    use crate::synth::voice_tone;
 
     #[test]
     fn resampling_keeps_length_and_pitch() {
-        let x = tone(48_000, 48_000.0);
+        let x = voice_tone(48_000, 48_000.0);
         let mut r = Resampler::new(48_000, RATE);
         let mut out = vec![];
         for c in x.chunks(441) {
@@ -92,7 +82,7 @@ mod tests {
         }
         assert!((out.len() as i32 - 16_000).abs() <= 2, "{}", out.len());
         // compare with the tone made at 16 kHz directly
-        let want = tone(16_000, 16_000.0);
+        let want = voice_tone(16_000, 16_000.0);
         let err: f32 = out
             .iter()
             .zip(&want)
@@ -104,7 +94,7 @@ mod tests {
 
     #[test]
     fn chunking_does_not_change_the_output() {
-        let x = tone(9_600, 48_000.0);
+        let x = voice_tone(9_600, 48_000.0);
         let mut whole = vec![];
         Resampler::new(48_000, RATE).push(&x, &mut whole);
         let mut split = vec![];

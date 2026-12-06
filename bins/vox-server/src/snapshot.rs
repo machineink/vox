@@ -123,7 +123,7 @@ impl WorldState {
     /// The chunks a planet's tile keeps: the rows of its `chunks` table (the edited chunks, as the
     /// last flush left them) and the chunks changed since. Its generated ground is not among them.
     /// Call it before the world is replaced: it reads the world's chunks.
-    fn edited_chunks(&self) -> Result<Vec<ChunkKey>, String> {
+    pub(super) fn edited_chunks(&self) -> Result<Vec<ChunkKey>, String> {
         let mut keys: HashSet<ChunkKey> = self.dirty.iter().copied().collect();
         let mut q = self.db.prepare("SELECT x, y, z FROM chunks").map_err(|e| e.to_string())?;
         let rows = q.query_map([], |r| Ok(ChunkKey([r.get(0)?, r.get(1)?, r.get(2)?]))).map_err(|e| e.to_string())?;
@@ -350,7 +350,7 @@ impl WorldState {
             self.scripts.replace_scripts(&scripts)?;
         }
         // the awake set is rebuilt from the restored blocks (no states survive a restore)
-        self.rebuild_reactions();
+        self.rebuild_reactions()?;
         self.clear_state_table = true;
         self.flush()?;
         self.snapshot()?;

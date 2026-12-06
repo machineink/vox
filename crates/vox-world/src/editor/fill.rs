@@ -13,14 +13,14 @@
 //! server makes the real call, and reach is not judged here: a fill is not held to the 8 m reach.
 
 use bevy::prelude::*;
-use vox_core::edit::{FillCheck, FillMode, MAX_FILL_SIDE, check_fill, fill_box, fill_count};
+use vox_core::edit::{FillCheck, FillMode, MAX_FILL_SIDE, check_copy, check_fill, fill_box, fill_count};
 use vox_core::entity::EntityWhy;
 use vox_core::world::Cell;
 
 use super::bridge::{Brush, Event, FillChoice, Tool};
 use super::undo::FillSpec;
 use super::view::EditorView;
-use super::{EditorOutbox, EditorState, block_named, send_fill};
+use super::{EditorOutbox, EditorState, block_named, send_copy, send_fill};
 use crate::client::WorldClient;
 use crate::input::{Action, Actions, UiMode};
 
@@ -146,6 +146,12 @@ pub fn preview(spec: &FillSpec, judge: &FillCheck) -> (u32, Option<EntityWhy>) {
 /// [`preview`] for the world as the client has it: the player's rights as judged, the world's
 /// bounds and palette.
 pub fn judged(w: &WorldClient, spec: &FillSpec) -> (u32, Option<EntityWhy>) {
+    with_check(w, |check| preview(spec, check))
+}
+
+/// Runs `f` with the check the client makes of a fill, a copy or a paste: the player's rights as
+/// judged, the world's bounds and palette. The plot list lives for the call.
+pub(super) fn with_check<T>(w: &WorldClient, f: impl FnOnce(&FillCheck) -> T) -> T {
     let (role, account, plots) = w.judge_as();
     let check = FillCheck {
         role,
@@ -154,7 +160,7 @@ pub fn judged(w: &WorldClient, spec: &FillSpec) -> (u32, Option<EntityWhy>) {
         plots: &plots,
         palette_len: usize::from(w.block_span()),
     };
-    preview(spec, &check)
+    f(&check)
 }
 
 /// The Box tool's state: nothing held, a drag from its first corner, or a box that waits for
@@ -180,7 +186,7 @@ pub struct BoxTool {
 }
 
 /// A refusal for the page, under the `ref` of the request it answers (None for Enter).
-fn refused(page: Option<u32>, why: impl Into<String>, text: impl Into<String>) -> Event {
+pub(super) fn refused(page: Option<u32>, why: impl Into<String>, text: impl Into<String>) -> Event {
     Event::Refused {
         id: 0,
         r#ref: page,
@@ -273,6 +279,16 @@ fn send_box(
     send_fill(w, state, spec, page)
 }
 
+/// Copies the box `min..=max` to the clipboard, as the Box tool's Copy asks. The rules judge it
+/// first (`check_copy`), so a builder's copy of a foreign plot is refused here as the server would
+/// refuse it. The box stays marked either way.
+fn copy_box(w: &WorldClient, state: &mut EditorState, min: Cell, max: Cell, page: Option<u32>) -> Result<u32, Event> {
+    if let Err(why) = with_check(w, |check| check_copy(check, min, max)) {
+        return Err(refused(page, format!("{why:?}"), why.to_string()));
+    }
+    send_copy(w, state, min, max, page)
+}
+
 /// The box is gone: nothing is held, and the page hears `NoBox` if it had been told of the box.
 fn drop_box(tool: &mut BoxTool, outbox: &mut EditorOutbox) {
     tool.state = BoxState::Idle;
@@ -282,7 +298,7 @@ fn drop_box(tool: &mut BoxTool, outbox: &mut EditorOutbox) {
 }
 
 /// Draws the box as an outline: green where the rules allow it, red where they refuse it.
-fn draw_box(draw: &mut Gizmos, min: Cell, max: Cell, allowed: bool, size: f32) {
+pub(super) fn draw_box(draw: &mut Gizmos, min: Cell, max: Cell, allowed: bool, size: f32) {
     let centre: [f32; 3] = std::array::from_fn(|i| (min[i] as f32 + max[i] as f32 + 1.0) * 0.5);
     let extent: [f32; 3] =
         std::array::from_fn(|i| (i64::from(max[i]) - i64::from(min[i]) + 1) as f32);
@@ -317,6 +333,7 @@ pub fn box_tool(
     // a Fill from the page is taken whatever the tool: with no box held it is refused
     let answers = std::mem::take(&mut state.fill_answers);
     let request = state.fill_request.take();
+    let copy = state.copy_request.take();
     let active = state.tool == Some(Tool::Box)
         && view.as_ref().is_some_and(|v| v.active)
         && w.active()
@@ -326,7 +343,7 @@ pub fn box_tool(
         // the box goes with the tool, the view or the menu; nothing is sent (a fill already sent
         // is still answered, and its answer is then nothing here)
         drop_box(&mut tool, &mut outbox);
-        if let Some(page) = request {
+        for page in [request, copy].into_iter().flatten() {
             outbox
                 .0
                 .push(refused(page, "Nothing", "the Box tool isn't held"));
@@ -433,6 +450,21 @@ pub fn box_tool(
                 ));
             }
             _ => {}
+        }
+    }
+    // a Copy takes the box as it is and leaves it marked; the clipboard comes back as `CopyDone`
+    if let Some(page) = copy {
+        let sent = match tool.state {
+            BoxState::Sized { min, max } => copy_box(&w, &mut state, min, max, page),
+            BoxState::Sent { .. } => Err(refused(page, "Busy", "that box is already on its way")),
+            _ => Err(refused(
+                page,
+                "Nothing",
+                "no box to copy: drag one with the Box tool first",
+            )),
+        };
+        if let Err(event) = sent {
+            outbox.0.push(event);
         }
     }
 }

@@ -1,0 +1,61 @@
+# The procgen witness: the sights in the planet's landing tile, atlas-home-39-154 (docs/design/procgen.md,
+# pgn.28). Run it with tools/dev/witness.sh tools/witness/procgen.witness <out-dir>.
+# The sights come from `cargo run --release -p vox-core --example procgen_find -- --seed 7` (pgn.27).
+# Coordinates are tile-local blocks: the tile's centre is 0 0 and the tile runs from -512 to 512.
+# The y of each stand is the sight's ground y plus 4 (1 m), so the body falls onto it.
+# The finder does not lay the world folder's places over this tile, so a sight near a place may differ from
+# what the server serves: the lead checks each shot against its picture.
+# A stand within 2 blocks of the tile's edge would ask a crossing (client/mod.rs:1417-1434), so each
+# stand is at least 8 blocks in.
+#
+# Start in Orbit and go through `home` to the landing tile, as smoke.witness does.
+until ready 60
+expect not travelling
+expect status In
+goto 0 0 -27
+wait 1
+through home
+wait 1
+until not travelling 60
+until ready 60
+expect not travelling
+expect status In
+wait 5
+
+# The highest column of the landing tile: ground y 38 at -512 464 (9.50 m), on the tile's west edge.
+# Stand 12 blocks in, facing west (yaw 90) at the peak. The tile's highest column is only 9.50 m; the
+# tallest sight in the 21 by 21 tiles round it is 123 m at tile 29,144 (not in this tile).
+until ready 30
+expect not travelling
+goto -500 42 464
+look 90 0
+wait 3
+shot mountain
+
+# A forest cell: ground y 18 at -441 -512 (4.50 m), on the tile's north edge. Stand 12 blocks in
+# (z -500), facing north (yaw 0) at the trees.
+until ready 30
+expect not travelling
+goto -441 22 -500
+look 0 -10
+wait 3
+shot plants
+
+# A meadow cell with a deer whose home is at -372 -327 (ground y 20). Deer keep 10 m (40 blocks) away:
+# stand 47 blocks south of it, facing north (yaw 0).
+until ready 30
+expect not travelling
+goto -372 24 -280
+look 0 -4
+wait 3
+shot animal
+
+# Left out: these sights are not in the landing tile, so a witness cannot go to them (witness.md:514-519).
+# To look at one, the operator lists its tile with `vox-directory --witness-tile <id>` and the script
+# gets a goto for it.
+#   cave mouth: tile atlas-home-37-155, tile-local x 418 z 187, ground y 51 (12.75 m). Reproduce with
+#     cargo run --release -p vox-core --example procgen_find -- --seed 7 --tile 37,155
+#   (the 21 by 21 search below prints a different cave first, in tile 31,144).
+#   arch, river by the sea and lake: none in the 21 by 21 tiles (29..49, 144..164) that procgen_find
+#   searched for seed 7. Reproduce with
+#     cargo run --release -p vox-core --example procgen_find -- --seed 7 $(for i in $(seq 29 49); do for j in $(seq 144 164); do printf -- '--tile %d,%d ' $i $j; done; done)

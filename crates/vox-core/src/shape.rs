@@ -404,6 +404,34 @@ impl Shape {
     pub fn wire_dot() -> Shape {
         Shape::new(vec![Box16::new([7, 0, 7], [9, 1, 9])])
     }
+
+    /// How high this block's floor is, in sixteenths: the top of its highest box. A stair counts as
+    /// its full height, which is the forgiving answer (health.md, section c). 0 for no boxes.
+    pub fn top16(&self) -> u8 {
+        self.boxes.iter().map(|b| b.max()[1]).max().unwrap_or(0)
+    }
+
+    /// This shape turned about the vertical axis: mirrored along x first (when `mirror`), then
+    /// `turns` quarter turns clockwise from above, the same map as a cell's (copy-paste.md, section 4).
+    /// Each box keeps its place in the block, so a turned shape is exact in sixteenths.
+    pub fn turned(&self, turns: u8, mirror: bool) -> Shape {
+        let boxes = self
+            .boxes
+            .iter()
+            .map(|b| {
+                let (mut min, mut max) = (b.min(), b.max());
+                if mirror {
+                    (min[0], max[0]) = (UNITS - max[0], UNITS - min[0]);
+                }
+                for _ in 0..turns % 4 {
+                    // one turn: x becomes (16 - zmax, 16 - zmin) and z becomes (xmin, xmax)
+                    (min[0], max[0], min[2], max[2]) = (UNITS - max[2], UNITS - min[2], min[0], max[0]);
+                }
+                Box16::new(min, max)
+            })
+            .collect();
+        Shape::new(boxes)
+    }
 }
 
 /// The sides that one of the boxes' union covers entirely: every unit cell in the layer next
@@ -665,6 +693,12 @@ pub fn base_of_any<'a>(name: &str, base_names: &'a [String]) -> Option<&'a str> 
     variant_in(name, base_names, |_, _| true).map(|v| v.base)
 }
 
+/// The base and family of a variant name, when the families file is not at hand: the same reading
+/// as [`base_of_any`], with the family and key too. `None` for a base block's own name.
+pub fn variant_of_any<'a>(name: &str, base_names: &'a [String]) -> Option<Variant<'a>> {
+    variant_in(name, base_names, |_, _| true)
+}
+
 /// The shape of a variant, from its family and key (as [`variant_of`] reads them), built from the
 /// built-in shapes. `None` for a family or a key this build does not know. The palette gives such
 /// a variant no shape.
@@ -696,6 +730,14 @@ pub fn shape_of_variant(family: &str, key: &str) -> Option<Shape> {
         ("logic", [f]) => facing_of(f).map(|_| Shape::full()),
         _ => None,
     }
+}
+
+/// The shape of a variant name, read the way [`base_of_any`] reads it: any family this build knows on
+/// any base in `base_names`. The server reads palette names only, so it has no [`Families`] at hand.
+/// `None` for a base block's own name, and for a name that is not a variant.
+pub fn shape_of_name(name: &str, base_names: &[String]) -> Option<Shape> {
+    let v = variant_in(name, base_names, |_, _| true)?;
+    shape_of_variant(v.family, &v.key)
 }
 
 /// The variant key a placement picks for `family` (block-catalogue.md, section 7): the same
@@ -747,6 +789,67 @@ pub fn choose_variant(family: &str, facing: Facing, hit: [f32; 3], side: Option<
         "logic" => facing_key(opposite(facing)).to_string(),
         _ => return None,
     })
+}
+
+/// The families whose key starts with a horizontal facing letter (the facing the piece faces).
+const FACING_FIRST: [&str; 6] = ["stairs", "gate", "door", "trapdoor", "relay", "logic"];
+/// The families whose key starts with the side the piece is on (`u`, `d`, `n`, `e`, `s`, `w`).
+const SIDE_FIRST: [&str; 3] = ["lever", "button", "torch"];
+
+/// A key letter after a mirror along x (`e` and `w` swap) and `turns` quarter turns clockwise (`n`,
+/// `e`, `s`, `w` take the next one). `u`, `d` and any other text stay as they are.
+fn turn_letter(letter: &str, turns: u8, mirror: bool) -> String {
+    let Some(i) = FACINGS.iter().position(|f| *f == letter) else {
+        return letter.to_string();
+    };
+    // n, e, s, w are 0 to 3, and a mirror along x maps i to 4 - i (mod 4): e (1) to w (3), n and s stay
+    let i = if mirror { (4 - i) % 4 } else { i };
+    FACINGS[(i + usize::from(turns)) % 4].to_string()
+}
+
+/// Do two shapes have the same boxes? The order of the boxes is not part of the shape, so both
+/// lists are sorted first.
+fn same_boxes(a: &Shape, b: &Shape) -> bool {
+    let sorted = |s: &Shape| {
+        let mut v: Vec<([u8; 3], [u8; 3])> = s.boxes().iter().map(|bx| (bx.min(), bx.max())).collect();
+        v.sort();
+        v
+    };
+    sorted(a) == sorted(b)
+}
+
+/// The key of a variant turned `turns` quarter turns clockwise about the vertical axis, mirrored
+/// along x first when `mirror` (`turns` counts mod 4). The letter rule comes first: a facing family
+/// (stairs, gate, door, trapdoor, relay, logic) turns its first part, a side family (lever, button,
+/// torch) turns its first part too, and other families have no letter and keep their key. The
+/// answer's shape must then equal the source's [`Shape::turned`] shape. The one exception is a
+/// door's hinge, which is not a letter: when the letter answer's shape differs, the door's other
+/// hinge with the same facing and state is the answer. `None` for an unknown family or key, and for
+/// a turned shape no key of the family has (an open gate's fixed low hinge, a floor lever's lean);
+/// the caller then keeps the original id (copy-paste.md, section 4).
+pub fn turn_variant(family: &str, key: &str, turns: u8, mirror: bool) -> Option<String> {
+    let keys = variant_keys(family)?;
+    if !keys.iter().any(|k| k == key) {
+        return None;
+    }
+    let lettered = FACING_FIRST.contains(&family) || SIDE_FIRST.contains(&family);
+    let mut parts: Vec<String> = key.split('_').map(str::to_string).collect();
+    if lettered {
+        parts[0] = turn_letter(&parts[0], turns, mirror);
+    }
+    let answer = parts.join("_");
+    let want = shape_of_variant(family, key)?.turned(turns, mirror);
+    if shape_of_variant(family, &answer).is_some_and(|s| same_boxes(&s, &want)) {
+        return Some(answer);
+    }
+    if family != "door" {
+        return None;
+    }
+    // a door's hinge is its last part: keep the facing and the open or shut state, try the other hinge
+    let head = answer.rsplit_once('_').map_or("", |(h, _)| h);
+    keys.into_iter()
+        .filter(|k| k.rsplit_once('_').is_some_and(|(h, _)| h == head))
+        .find(|k| shape_of_variant(family, k).is_some_and(|s| same_boxes(&s, &want)))
 }
 
 /// A facing's letter, as [`FACINGS`] spells it.
@@ -1540,6 +1643,52 @@ mod tests {
     }
 
     #[test]
+    fn shape_top16_slab_bottom_is_8() {
+        assert_eq!(Shape::slab(false).top16(), 8);
+    }
+
+    #[test]
+    fn shape_top16_slab_top_is_16() {
+        assert_eq!(Shape::slab(true).top16(), 16);
+    }
+
+    #[test]
+    fn shape_top16_full_is_16() {
+        assert_eq!(Shape::full().top16(), 16);
+    }
+
+    #[test]
+    fn shape_top16_carpet_is_under_8() {
+        assert!(Shape::carpet().top16() < 8);
+    }
+
+    #[test]
+    fn shape_top16_stair_counts_its_full_height() {
+        assert_eq!(Shape::stairs(Facing::North, false).top16(), 16);
+    }
+
+    #[test]
+    fn shape_top16_no_boxes_is_0() {
+        assert_eq!(Shape::new(Vec::new()).top16(), 0);
+    }
+
+    #[test]
+    fn shape_top16_of_name_reads_a_variant_of_a_base() {
+        let bases = vec!["planks".to_string()];
+        assert_eq!(shape_of_name("planks_slab_bottom", &bases), Some(Shape::slab(false)));
+        assert_eq!(shape_of_name("planks_slab_top", &bases), Some(Shape::slab(true)));
+        assert_eq!(shape_of_name("planks_stairs_n_bottom", &bases), Some(Shape::stairs(Facing::North, false)));
+    }
+
+    #[test]
+    fn shape_top16_of_name_gives_none_for_a_base_or_an_unknown_name() {
+        let bases = vec!["planks".to_string()];
+        assert_eq!(shape_of_name("planks", &bases), None);
+        assert_eq!(shape_of_name("planks_slab_middle", &bases), None);
+        assert_eq!(shape_of_name("stone_slab_bottom", &bases), None, "stone is not in the bases");
+    }
+
+    #[test]
     fn shape_of_variant_refuses_a_key_it_does_not_know() {
         assert_eq!(shape_of_variant("stairs", "x_bottom"), None);
         assert_eq!(shape_of_variant("slab", "n_top"), None);
@@ -1884,5 +2033,169 @@ mod connect_tests {
         assert!(north.boxes().contains(&Box16::new([7, 0, 0], [9, 1, 7])), "a full cube to the north is joined");
         let pane = Some(Neighbour::Block(Connect::Pane));
         assert_eq!(connect(Connect::Wire, [None, pane, None, None]).boxes(), Shape::wire_dot().boxes());
+    }
+
+    /// Every variant of every family this build knows: its family, its key and its shape.
+    fn every_variant() -> Vec<(&'static str, String, Shape)> {
+        let mut out = Vec::new();
+        for family in FAMILY_NAMES {
+            for key in variant_keys(family).unwrap_or_default() {
+                let shape = shape_of_variant(family, &key).expect("every key has a shape");
+                out.push((family, key, shape));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn shape_turned_one_turn_moves_a_north_stair_to_the_east() {
+        assert!(same_boxes(&Shape::stairs(Facing::North, false).turned(1, false), &Shape::stairs(Facing::East, false)));
+        assert!(same_boxes(&Shape::stairs(Facing::North, true).turned(1, false), &Shape::stairs(Facing::East, true)));
+    }
+
+    #[test]
+    fn shape_turned_a_mirrored_east_stair_faces_west() {
+        assert!(same_boxes(&Shape::stairs(Facing::East, false).turned(0, true), &Shape::stairs(Facing::West, false)));
+    }
+
+    #[test]
+    fn shape_turned_four_turns_and_two_mirrors_are_the_identity() {
+        for (family, key, shape) in every_variant() {
+            assert!(same_boxes(&shape.turned(4, false), &shape), "{family} {key}: four turns");
+            assert!(same_boxes(&shape.turned(0, true).turned(0, true), &shape), "{family} {key}: two mirrors");
+            for t in 0..4 {
+                let back = shape.turned(t, false).turned((4 - t) % 4, false);
+                assert!(same_boxes(&back, &shape), "{family} {key}: {t} turns then back");
+            }
+        }
+    }
+
+    #[test]
+    fn shape_turned_keeps_the_heights() {
+        // a turn is about the vertical axis, so each box keeps its y range and its order
+        for (family, key, shape) in every_variant() {
+            for t in 0..4 {
+                for mirror in [false, true] {
+                    let turned = shape.turned(t, mirror);
+                    assert_eq!(turned.boxes().len(), shape.boxes().len(), "{family} {key}");
+                    for (a, b) in turned.boxes().iter().zip(shape.boxes()) {
+                        assert_eq!((a.min()[1], a.max()[1]), (b.min()[1], b.max()[1]), "{family} {key}: y stays");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shape_turn_variant_answers_for_every_key() {
+        for family in FAMILY_NAMES {
+            for key in variant_keys(family).unwrap_or_default() {
+                let src = shape_of_variant(family, &key).expect("every key has a shape");
+                for turns in 0..4u8 {
+                    for mirror in [false, true] {
+                        let want = src.turned(turns, mirror);
+                        match turn_variant(family, &key, turns, mirror) {
+                            Some(got) => {
+                                let got_shape = shape_of_variant(family, &got).expect("the answer is a variant");
+                                assert!(same_boxes(&got_shape, &want), "{family} {key} turns {turns} mirror {mirror} gave {got}");
+                            }
+                            // no key that keeps the rest of this key (its state) has the turned shape: an open
+                            // gate's hinge is fixed, and a floor lever's lean is its state
+                            None => {
+                                let rest = |k: &str| k.split_once('_').map_or(String::new(), |(_, r)| r.to_string());
+                                assert!(
+                                    !variant_keys(family).unwrap_or_default().iter().any(|k| rest(k) == rest(&key) && shape_of_variant(family, k).is_some_and(|s| same_boxes(&s, &want))),
+                                    "{family} {key} turns {turns} mirror {mirror}: no answer, but a key with its state has that shape"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shape_turn_variant_four_turns_and_two_mirrors_give_the_key_back() {
+        for family in FAMILY_NAMES {
+            for key in variant_keys(family).unwrap_or_default() {
+                let mut k = Some(key.clone());
+                for _ in 0..4 {
+                    k = k.and_then(|x| turn_variant(family, &x, 1, false));
+                }
+                // a chain that stops at a turn no key has (see the answers test) is not checked here
+                if let Some(back) = k {
+                    assert_eq!(back, key, "{family}: four turns");
+                }
+                let mut k = Some(key.clone());
+                for _ in 0..2 {
+                    k = k.and_then(|x| turn_variant(family, &x, 0, true));
+                }
+                if let Some(back) = k {
+                    assert_eq!(back, key, "{family}: two mirrors");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn shape_turn_variant_gate_open_has_a_fixed_low_hinge() {
+        // an open gate swings about the low end of its axis (`Shape::gate`), so a north gate open at
+        // its west end has no key once mirrored to its east end, and the caller keeps the original id
+        assert_eq!(turn_variant("gate", "n_open", 1, false).as_deref(), Some("e_open"));
+        assert_eq!(turn_variant("gate", "n_open", 0, true), None);
+        assert_eq!(turn_variant("gate", "n_open", 2, false), None);
+        // shut gates have no hinge and turn fully
+        assert_eq!(turn_variant("gate", "n_shut", 2, false).as_deref(), Some("s_shut"));
+    }
+
+    #[test]
+    fn shape_turn_variant_floor_lever_keeps_its_state() {
+        // an on lever leans along x, so a mirror gives the shape of the off lever; the state must not
+        // flip, so the answer is no key at all (the caller keeps the original id)
+        assert_eq!(turn_variant("lever", "u_on", 0, true), None);
+        assert_eq!(turn_variant("lever", "u_on", 1, false), None);
+        // a wall lever leans along y, which a turn keeps
+        assert_eq!(turn_variant("lever", "n_on", 1, false).as_deref(), Some("e_on"));
+    }
+
+    #[test]
+    fn shape_turn_variant_stairs_face_the_way_they_turn() {
+        assert_eq!(turn_variant("stairs", "n_bottom", 1, false).as_deref(), Some("e_bottom"));
+        assert_eq!(turn_variant("stairs", "e_top", 0, true).as_deref(), Some("w_top"));
+        // mirror first, then the turn: east mirrors to west, which one turn makes north
+        assert_eq!(turn_variant("stairs", "e_top", 1, true).as_deref(), Some("n_top"));
+    }
+
+    #[test]
+    fn shape_turn_variant_door_keeps_its_hinge_side() {
+        // a north door hung on its low (west) end turns to face east, still on the low end
+        assert_eq!(turn_variant("door", "n_open_low", 1, false).as_deref(), Some("e_open_low"));
+        // mirrored along x, the low end becomes the high end
+        assert_eq!(turn_variant("door", "n_open_low", 0, true).as_deref(), Some("n_open_high"));
+        // a shut door's hinge is not seen in its shape, so the letter rule alone decides
+        assert_eq!(turn_variant("door", "n_shut_high", 1, false).as_deref(), Some("e_shut_high"));
+    }
+
+    #[test]
+    fn shape_turn_variant_plate_keeps_its_key() {
+        // pressed and released plates are drawn alike, so the key has no letter and stays
+        assert_eq!(shape_of_variant("plate", "pressed"), shape_of_variant("plate", "released"));
+        assert_eq!(turn_variant("plate", "pressed", 1, true).as_deref(), Some("pressed"));
+    }
+
+    #[test]
+    fn shape_turn_variant_unknown_family_or_key_is_none() {
+        assert_eq!(turn_variant("nope", "", 0, false), None);
+        assert_eq!(turn_variant("stairs", "x_bottom", 0, false), None);
+        assert_eq!(turn_variant("stairs", "n", 0, false), None);
+    }
+
+    #[test]
+    fn shape_turn_variant_of_any_splits_the_name() {
+        let names = vec!["planks".to_string()];
+        let v = variant_of_any("planks_stairs_n_bottom", &names).expect("a variant");
+        assert_eq!((v.base, v.family, v.key.as_str()), ("planks", "stairs", "n_bottom"));
+        assert!(variant_of_any("planks", &names).is_none(), "a base block is not a variant");
     }
 }

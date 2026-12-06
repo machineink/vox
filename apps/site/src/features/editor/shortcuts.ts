@@ -2,10 +2,13 @@
 // nothing. The page's window listener (EditorPage) reads the event into a `ShortcutEvent` and acts
 // on the answer. Kept free of the DOM so it can be tested under `bun test`.
 //
+// The keys: Ctrl or Cmd with z, y, c and v (undo, redo, copy, paste); Delete, Backspace and Escape;
+// and a plain R and M, which turn and mirror the Paste tool.
+//
 // A key is left alone (null) while the user types in a field, with Alt held, or while a dialog
 // is open: the dialog's own keys (Escape to close, Enter to confirm) must not also act on the page.
 
-export type Shortcut = "undo" | "redo" | "remove" | "deselect";
+export type Shortcut = "undo" | "redo" | "remove" | "deselect" | "copy" | "paste" | "turn" | "mirror";
 
 /** the parts of an event's target that matter here (a text field or editable text is "typing") */
 export interface ShortcutTarget {
@@ -21,7 +24,8 @@ export interface ShortcutEvent {
   metaKey: boolean;
   shiftKey: boolean;
   altKey: boolean;
-  /** the key is auto-repeating from being held down; undo, redo and remove ignore it */
+  /** the key is auto-repeating from being held down; every key but Escape ignores it (undo, redo,
+   *  remove, copy, paste, turn and mirror) */
   repeat: boolean;
   /** the element the key was pressed on; null when there is none */
   target: ShortcutTarget | null;
@@ -64,7 +68,8 @@ function typing(target: ShortcutTarget | null): boolean {
 }
 
 /** The shortcut for a key press, or null when the key does nothing here. Ctrl and Cmd (Meta) both
- *  count as the command key. Delete, Backspace and Escape take no modifiers. */
+ *  count as the command key. Delete, Backspace, Escape, R and M take no modifiers (Ctrl+R and
+ *  Ctrl+M are left to the browser). */
 export function shortcutFor(e: ShortcutEvent): Shortcut | null {
   if (e.altKey || e.modalOpen || typing(e.target)) return null;
   const s = keyFor(e);
@@ -80,10 +85,16 @@ function keyFor(e: ShortcutEvent): Shortcut | null {
   if (command) {
     if (key === "z") return e.shiftKey ? "redo" : "undo";
     if (key === "y" && !e.shiftKey) return "redo";
+    // Shift leaves Ctrl+Shift+C (inspect) and Ctrl+Shift+V (paste as plain text) to the browser
+    if (key === "c" && !e.shiftKey) return "copy";
+    if (key === "v" && !e.shiftKey) return "paste";
     return null;
   }
   if (e.shiftKey) return null;
   if (e.key === "Delete" || e.key === "Backspace") return "remove";
   if (e.key === "Escape") return "deselect";
+  // R and M turn and mirror the Paste tool; the page acts on them only while that tool is held
+  if (key === "r") return "turn";
+  if (key === "m") return "mirror";
   return null;
 }

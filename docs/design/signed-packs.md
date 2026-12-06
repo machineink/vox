@@ -2,7 +2,7 @@
 
 Status: **built** · 2026-12-01, built on the branch released as 0.4.0 · `vox_core::signed_pack`, the
 `vox-pack` tool, packs in the world server and the client (protocol 17), the signed official packs
-(`data/packs/vox.signed` version 4 and `data/packs/vox-textures.signed` version 2), the edge's `/packs/<hash>`
+(`data/packs/vox.signed` version 5 and `data/packs/vox-textures.signed` version 2), the edge's `/packs/<hash>`
 and the Steam depots are in. The browser's block tiles and materials (PNGs) are in the official pack,
 fetched by hash; the page's copy stays as the fallback. A pack may carry `circuits.json` and `reactions.json` for its own blocks (below). What is left out: uploading a signed pack to R2 is
 the owner's step (`deploy/README.md`, "Signed packs"); one texture index per world (section 12). The

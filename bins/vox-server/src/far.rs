@@ -13,8 +13,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use vox_core::octree::{Classes, MAX_DEPTH, Tile, TILE_BLOCKS, TileKey, tile_of, tile_origin};
-use vox_core::world::{Bounds, CHUNK, Cell, Chunk, ChunkKey};
+use vox_core::octree::{
+    Classes, MAX_DEPTH, MoodLayer, PATCH_BLOCKS, PATCHES_PER_SIDE, TILE_BLOCKS, Tile, TileKey, tile_of, tile_origin,
+};
+use vox_core::state::Kind;
+use vox_core::world::{Bounds, CHUNK, Cell, Chunk, ChunkKey, World};
 use vox_core::wire::{MAX_MESSAGE, View};
 
 use crate::interest::{DEFAULT_KBPS, Limits, MOST_KBPS};
@@ -423,6 +426,9 @@ pub struct FarField {
     remote_bytes: usize,
     /// the largest remote tile's encodings, in bytes: the size a build is expected to take
     largest_remote: usize,
+    /// the tile and patch of each char change or block edit since the last [`FarField::flush_mood`].
+    /// Only held tree tiles are noted: a change elsewhere can not move their layer.
+    mood_dirty: HashSet<(TileKey, u16)>,
 }
 
 impl FarField {
@@ -465,7 +471,8 @@ impl FarField {
     /// Hold tile `key`, building it from the world's chunks (`chunk`, with heights in `chunk_y`)
     /// if it is not held. Each call marks it as used at `now_tick`. When the field is full, the
     /// tile used longest ago is dropped, unless it was used in `now_tick` or the one before: then
-    /// the field grows instead (the cap is soft, see [`MAX_HELD_TILES`]).
+    /// the field grows instead (the cap is soft, see [`MAX_HELD_TILES`]). Returns true when it built
+    /// the tile, false when it was held.
     pub fn ensure<'a>(
         &mut self,
         key: TileKey,
@@ -473,15 +480,69 @@ impl FarField {
         chunk_y: RangeInclusive<i32>,
         classes: &Classes,
         now_tick: u64,
-    ) {
+    ) -> bool {
         if let Some(h) = self.tiles.get_mut(&key) {
             h.last_used = now_tick;
-            return;
+            return false;
         }
         self.make_room(now_tick);
         self.builds += 1;
         let tile = Tile::build(key, chunk, chunk_y, classes);
         self.insert(key, tile, now_tick);
+        true
+    }
+
+    /// Sets the mood layer of held tree tile `key` from the char in its chunks: each patch with char
+    /// gets its [`patch_level`]. It does not bump the version, so it is for a tile nobody has been sent
+    /// yet (right after `ensure` builds it). A remote or absent tile is left as it is.
+    pub fn build_mood(&mut self, key: TileKey, world: &World, chunk_y: RangeInclusive<i32>, classes: &Classes) {
+        let Some(h) = self.tiles.get(&key) else { return };
+        if h.remote {
+            return;
+        }
+        let mut mood = MoodLayer::default();
+        for patch in char_patches(world, key, &chunk_y) {
+            mood.set(patch, patch_level(world, key, patch, chunk_y.clone(), classes));
+        }
+        if let Some(h) = self.tiles.get_mut(&key) {
+            *h.tile.mood_mut() = mood;
+        }
+    }
+
+    /// Notes that the char or the block at `cell` changed, so its patch's level may have changed. A tile
+    /// not held, or a remote one (its layer is fixed), is not noted.
+    pub fn note_mood(&mut self, cell: Cell) {
+        let key = tile_of(cell);
+        if self.tiles.get(&key).is_some_and(|h| !h.remote) {
+            let o = tile_origin(key);
+            self.mood_dirty.insert((key, MoodLayer::patch_of(cell[0] - o[0], cell[2] - o[2])));
+        }
+    }
+
+    /// Re-reads the level of each noted patch (see [`patch_level`]) and sets it in its tile's layer. A tile
+    /// whose layer changed gets a new version and is due to be sent, as an edit makes it (`changed_at`,
+    /// `wire`). Nothing noted changes nothing.
+    pub fn flush_mood(&mut self, world: &World, chunk_y: RangeInclusive<i32>, classes: &Classes, now_secs: f64) {
+        if self.mood_dirty.is_empty() {
+            return;
+        }
+        let mut changed = HashSet::new();
+        for (key, patch) in std::mem::take(&mut self.mood_dirty) {
+            let level = patch_level(world, key, patch, chunk_y.clone(), classes);
+            if let Some(h) = self.tiles.get_mut(&key).filter(|h| !h.remote)
+                && h.tile.mood_mut().set(patch, level)
+            {
+                changed.insert(key);
+            }
+        }
+        for key in changed {
+            let version = self.next_version();
+            if let Some(h) = self.tiles.get_mut(&key) {
+                h.version = version;
+                h.changed_at.get_or_insert(now_secs);
+                h.wire.clear();
+            }
+        }
     }
 
     /// When the field is full, drops the tile used longest ago (see [`FarField::ensure`]).
@@ -702,6 +763,7 @@ impl FarField {
 
     /// Drops held tile `key`, and its encodings from the bytes held.
     fn drop_held(&mut self, key: &TileKey) {
+        self.mood_dirty.retain(|(k, _)| k != key);
         if let Some(h) = self.tiles.remove(key)
             && h.remote
         {
@@ -752,11 +814,14 @@ impl FarField {
             h.changed_at.get_or_insert(now_secs);
             h.wire.clear();
         }
+        // a block edit can clear a char, or cover or uncover a charred top (see `flush_mood`)
+        self.note_mood(cell);
     }
 
     /// Forget every tile (after a snapshot restore): they are rebuilt from the chunks when wanted.
     pub fn clear(&mut self) {
         self.tiles.clear();
+        self.mood_dirty.clear();
         self.remote_bytes = 0;
         // a build in flight was cloned from the chunks before the restore: its result is dropped
         self.stale.extend(self.pending.iter().copied());
@@ -1062,6 +1127,87 @@ pub fn wanted_dists(interests: &[&FarInterest]) -> HashMap<TileKey, i64> {
         out.entry(w.key).and_modify(|d| *d = (*d).min(w.dist)).or_insert(w.dist);
     }
     out
+}
+
+/// Whether chunk `c` lies in tile `key`, with its height in `chunk_y`.
+fn chunk_in_tile(key: TileKey, c: ChunkKey, chunk_y: &RangeInclusive<i32>) -> bool {
+    tile_of(c.origin()) == key && chunk_y.contains(&c.0[1])
+}
+
+/// The patches of tile `key` that have a `Char` state in the tile's chunks (in `chunk_y`), sorted and
+/// each once.
+fn char_patches(world: &World, key: TileKey, chunk_y: &RangeInclusive<i32>) -> Vec<u16> {
+    let o = tile_origin(key);
+    let mut patches: Vec<u16> = Vec::new();
+    for c in world.state_chunks() {
+        if !chunk_in_tile(key, c, chunk_y) {
+            continue;
+        }
+        for cell in crate::snow::states_at(world, c, Kind::Char) {
+            patches.push(MoodLayer::patch_of(cell[0] - o[0], cell[2] - o[2]));
+        }
+    }
+    patches.sort_unstable();
+    patches.dedup();
+    patches
+}
+
+/// The char level of patch `patch` of tile `key` (`MoodLayer`, decision 4): 0 unless some block column
+/// of the patch has a `Char` state in the tile's chunks. Then each column's highest solid block counts,
+/// and the level is the largest of the columns' char levels. A charred wall under a roof does not count:
+/// only the block a player would see from above.
+pub fn patch_level(world: &World, key: TileKey, patch: u16, chunk_y: RangeInclusive<i32>, classes: &Classes) -> u8 {
+    let o = tile_origin(key);
+    let px = (i32::from(patch) % PATCHES_PER_SIDE) * PATCH_BLOCKS;
+    let pz = (i32::from(patch) / PATCHES_PER_SIDE) * PATCH_BLOCKS;
+    let (x0, z0) = (o[0] + px, o[2] + pz);
+    // a patch lies in one chunk column, so only the chunks above its corner can hold its char
+    let column = |c: &Cell| (x0..x0 + PATCH_BLOCKS).contains(&c[0]) && (z0..z0 + PATCH_BLOCKS).contains(&c[2]);
+    let column_chunks = || {
+        let cx = x0.div_euclid(CHUNK);
+        let cz = z0.div_euclid(CHUNK);
+        chunk_y.clone().map(move |cy| ChunkKey([cx, cy, cz]))
+    };
+    let charred = column_chunks()
+        .filter(|k| chunk_in_tile(key, *k, &chunk_y))
+        .any(|k| crate::snow::states_at(world, k, Kind::Char).iter().any(&column));
+    if !charred {
+        return 0;
+    }
+    // the scan covers the chunk heights asked for, inside the tile
+    let lo = (*chunk_y.start()).max(o[1].div_euclid(CHUNK));
+    let hi = (*chunk_y.end()).min(o[1].div_euclid(CHUNK) + TILE_BLOCKS / CHUNK - 1);
+    if lo > hi {
+        return 0;
+    }
+    let (ylo, yhi) = (lo * CHUNK, (hi + 1) * CHUNK - 1);
+    let mut level = 0;
+    for x in x0..x0 + PATCH_BLOCKS {
+        for z in z0..z0 + PATCH_BLOCKS {
+            if let Some(top) = highest_solid(world, x, z, ylo, yhi, classes) {
+                level = level.max(MoodLayer::level_of_char(world.state(top, Kind::Char)));
+            }
+        }
+    }
+    level
+}
+
+/// The highest solid block of column `x`, `z` between heights `ylo` and `yhi`, if there is one.
+/// A chunk that is absent or empty is skipped whole, as `sim::top_solid` does.
+fn highest_solid(world: &World, x: i32, z: i32, ylo: i32, yhi: i32, classes: &Classes) -> Option<Cell> {
+    let mut y = yhi;
+    while y >= ylo {
+        if world.chunk(ChunkKey::of([x, y, z])).is_none_or(|c| c.is_empty()) {
+            // down to the top of the chunk below
+            y = y.div_euclid(CHUNK) * CHUNK - 1;
+            continue;
+        }
+        if classes.is_solid(world.get([x, y, z])) {
+            return Some([x, y, z]);
+        }
+        y -= 1;
+    }
+    None
 }
 
 /// The deepest depth at or below `depth` whose bytes fit one frame, with those bytes. None when
@@ -1701,6 +1847,139 @@ mod tests {
         assert_eq!(tile_of_cube(pane, None).lookup([115, 10, 115]), glass, "a pane cube is glass in the far field");
         assert_eq!(tile_of_cube(pane, None).encode(9), tile_of_cube(glass, None).encode(9));
     }
+
+    #[test]
+    fn far_mood_a_charred_top_block_is_sent_as_version_2_at_level_3() {
+        let mut w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        w.set_state([1, 0, 1], Kind::Char, 200).unwrap();
+        let mut field = FarField::default();
+        assert!(field.ensure(key, |k| w.chunk(k), ys(), &classes, 1), "built, not held");
+        field.build_mood(key, &w, ys(), &classes);
+        let bytes = field.bytes(key, 9).unwrap();
+        assert_eq!(bytes[0], 2);
+        let tile = Tile::decode(key, &bytes, 4).unwrap();
+        assert_eq!(tile.mood().len(), 1);
+        assert_eq!(tile.mood().get(0), 3, "char 200 is level 3");
+    }
+
+    #[test]
+    fn far_mood_a_block_built_over_the_char_leaves_the_layer_empty() {
+        let mut w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        w.set_state([1, 0, 1], Kind::Char, 200).unwrap();
+        w.set([1, 1, 1], 1);
+        let mut field = FarField::default();
+        field.ensure(key, |k| w.chunk(k), ys(), &classes, 1);
+        field.build_mood(key, &w, ys(), &classes);
+        let bytes = field.bytes(key, 9).unwrap();
+        assert_eq!(bytes[0], 1, "no layer: version 1");
+        assert_eq!(bytes, Tile::build(key, |k| w.chunk(k), ys(), &classes).encode(9));
+    }
+
+    #[test]
+    fn far_mood_two_charred_columns_of_one_patch_give_the_largest_level() {
+        let mut w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        w.set_state([1, 0, 1], Kind::Char, 50).unwrap();
+        w.set_state([2, 0, 2], Kind::Char, 100).unwrap();
+        // a third patch, one patch east, with char 255
+        w.set_state([9, 0, 1], Kind::Char, 255).unwrap();
+        let mut field = FarField::default();
+        field.ensure(key, |k| w.chunk(k), ys(), &classes, 1);
+        field.build_mood(key, &w, ys(), &classes);
+        let tile = Tile::decode(key, &field.bytes(key, 9).unwrap(), 4).unwrap();
+        assert_eq!(tile.mood().get(0), 2, "the largest of 50 (level 1) and 100 (level 2)");
+        assert_eq!(tile.mood().get(1), 3);
+        assert_eq!(tile.mood().len(), 2);
+    }
+
+    #[test]
+    fn far_mood_a_tile_with_no_char_gives_the_bytes_it_gave_before() {
+        let w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        let mut field = FarField::default();
+        field.ensure(key, |k| w.chunk(k), ys(), &classes, 1);
+        field.build_mood(key, &w, ys(), &classes);
+        let plain = Tile::build(key, |k| w.chunk(k), ys(), &classes);
+        for d in 1..=MAX_DEPTH {
+            assert_eq!(field.bytes(key, d), Some(plain.encode(d)), "depth {d}");
+        }
+        assert_eq!(field.bytes(key, 9).unwrap()[0], 1);
+    }
+
+    #[test]
+    fn far_mood_a_char_set_in_a_held_tile_changes_its_version_and_bytes_and_clearing_restores_them() {
+        let mut w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        let mut field = FarField::default();
+        field.ensure(key, |k| w.chunk(k), ys(), &classes, 1);
+        field.build_mood(key, &w, ys(), &classes);
+        let before = field.bytes(key, 9).unwrap();
+        let v0 = field.version(key).unwrap();
+
+        w.set_state([1, 0, 1], Kind::Char, 200).unwrap();
+        field.note_mood([1, 0, 1]);
+        field.flush_mood(&w, ys(), &classes, 5.0);
+        assert_ne!(field.version(key), Some(v0), "a changed layer is a new version");
+        assert_eq!(field.changed_at(key), Some(5.0), "and is due to be sent");
+        let charred = field.bytes(key, 9).unwrap();
+        assert_ne!(charred, before);
+        assert_eq!(charred[0], 2);
+
+        w.set_state([1, 0, 1], Kind::Char, 0).unwrap();
+        field.note_mood([1, 0, 1]);
+        field.flush_mood(&w, ys(), &classes, 6.0);
+        assert_eq!(field.bytes(key, 9).unwrap(), before, "no layer again: the version 1 bytes of before");
+    }
+
+    #[test]
+    fn far_mood_a_block_edit_that_removes_the_charred_block_drops_the_level() {
+        let mut w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        w.set_state([1, 0, 1], Kind::Char, 200).unwrap();
+        let mut field = FarField::default();
+        field.ensure(key, |k| w.chunk(k), ys(), &classes, 1);
+        field.build_mood(key, &w, ys(), &classes);
+        assert_eq!(field.bytes(key, 9).unwrap()[0], 2);
+        let v0 = field.version(key).unwrap();
+
+        // the ground under the char goes: the edit notes the patch itself (no `note_mood` here)
+        w.set([1, 0, 1], 0);
+        field.edit([1, 0, 1], |c| w.get(c), &classes, 2.0);
+        field.flush_mood(&w, ys(), &classes, 2.0);
+        assert_ne!(field.version(key), Some(v0));
+        let tile = Tile::decode(key, &field.bytes(key, 9).unwrap(), 4).unwrap();
+        assert!(tile.mood().is_empty(), "no solid top under the char: the level is gone");
+    }
+
+    #[test]
+    fn far_mood_a_note_for_a_tile_not_held_is_ignored_and_no_note_changes_nothing() {
+        let mut w = flat_world();
+        let classes = Classes::all_solid();
+        let key = [0, 0, 0];
+        let mut field = FarField::default();
+
+        // a char in a tile that is not held: noting it keeps nothing
+        w.set_state([2048, 0, 0], Kind::Char, 200).unwrap();
+        field.note_mood([2048, 0, 0]);
+        assert!(field.mood_dirty.is_empty(), "a tile not held is not noted");
+
+        field.ensure(key, |k| w.chunk(k), ys(), &classes, 1);
+        field.build_mood(key, &w, ys(), &classes);
+        let v0 = field.version(key).unwrap();
+        // a char set without a note is not seen by the flush
+        w.set_state([1, 0, 1], Kind::Char, 200).unwrap();
+        field.flush_mood(&w, ys(), &classes, 1.0);
+        assert_eq!(field.version(key), Some(v0), "no note means no change");
+        assert_eq!(field.changed_at(key), None);
+    }
 }
 
 /// The host's far-tile cache: a tile made once is served to the worlds that share it, an edit under
@@ -1862,5 +2141,21 @@ mod cache_tests {
         assert_ne!(base, identity(&planet, bounds, &[(shape, level)], &names, &solid), "a place laid over the ground");
         assert_ne!(base, identity(&planet, bounds, &[], &["stone".to_string()], &solid), "another palette");
         assert_ne!(base, identity(&planet, bounds, &[], &names, &Classes::new(vec![true])), "other classes");
+    }
+
+    #[test]
+    fn the_identity_changes_with_the_landform_switch_and_the_legacy_tiles() {
+        use vox_core::planet::{Params, Planet};
+        let names: Vec<String> = vec!["stone".into(), "dirt".into()];
+        let solid = Classes::all_solid();
+        let bounds = Bounds { lo: [-(1 << 20), -1024, -(1 << 20)], hi: [1 << 20, 3072, 1 << 20] };
+        let make = |params: Params| Planet::new(7, SIZE, params).unwrap();
+        // the landform switch is on by default (pgn.24), so the base is the switch off
+        let flat = Params { landform_permille: 0, ..Params::default() };
+        let base = identity(&make(flat), bounds, &[], &names, &solid);
+        assert_ne!(base, identity(&make(Params::default()), bounds, &[], &names, &solid), "the landform switch: other ground");
+        // against the same switches, so only the legacy list differs
+        let legacy = Params { legacy: vec![[0, 0]], ..Params::default() };
+        assert_ne!(identity(&make(Params::default()), bounds, &[], &names, &solid), identity(&make(legacy), bounds, &[], &names, &solid), "a legacy tile: other ground");
     }
 }

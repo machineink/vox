@@ -3,15 +3,20 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::decay;
 use crate::entities::{self, Entities};
 use crate::flora;
+use crate::ghosts;
 use crate::neighbours;
-use crate::reactions;
 use crate::props;
+use crate::reactions;
 use crate::sim;
 use crate::snow;
+use crate::wants;
 use crate::wet;
+use crate::water;
 use crate::works;
+use vox_core::world::Cell;
 use vox_core::edit::{self, Ctx, EYES, PlotArea, REACH, Role};
 use vox_core::entity::{Axis, Component, Dest, EntityWhy, Portal, Prop, Settings, Spawn, prop_cell};
 use vox_core::portal::Door;
@@ -36,6 +41,9 @@ const DOOR_URL_MAX: usize = 512;
 const HOLD_MOST: Duration = Duration::from_secs(90);
 /// Farther than this (blocks) from the sill, a held player has walked away: 3 m.
 const HOLD_NEAR: f32 = vox_core::in_blocks(3.0);
+/// Farther than this (blocks) across an edge from where a held player stood at it, they have walked off:
+/// 6 m. Generous on purpose: a step back from the edge is still waiting, and a walk along it is no walk-off.
+const EDGE_HOLD_NEAR: f32 = vox_core::in_blocks(6.0);
 use vox_core::wire::{EntityChange, View};
 use crate::interest::{self, Interest};
 use crate::far::{self, FarInterest};
@@ -156,6 +164,9 @@ impl OwnerChecks {
     }
 }
 
+/// The name a witness is announced under. Others never learn its real name (witness.md section 4):
+/// it is drawn as a ghost, and the real name stays in the log.
+const WITNESS_NAME: &str = "witness";
 /// How far from a doorway's plane (blocks) a player may be and still go through it: their last
 /// checked pose can be a step or two behind the client's.
 const THROUGH_SLACK: f32 = vox_core::in_blocks(1.5);
@@ -206,6 +217,121 @@ fn down_way(y: f32, at: [f32; 3]) -> ([f32; 3], Frame) {
     (arrive, Frame::moved([0.0, y - at[1], 0.0]))
 }
 
+/// The name of the world at `url` when it is on this host (`:7781`, `/w/<name>/ws`): only those can
+/// be asked about or woken from here. None for an address on another host.
+fn local_name(url: &str) -> Option<String> {
+    if !(url.starts_with(':') || url.starts_with('/')) {
+        return None;
+    }
+    doors::name_of(url)
+}
+
+/// The name a crossing is shown by in a notice: a doorway's own name, or a plain phrase for an edge
+/// or the way down, whose names are sides and keys (`edge:east`), which no player should read.
+fn shown_name(door: &str) -> &str {
+    match door {
+        "edge:down" => "the world below",
+        d if d.starts_with("edge:") => "the next tile",
+        _ => door,
+    }
+}
+
+/// The name of a message's kind, as `ToServer` names it, for the log of dropped witness messages.
+/// Matched in full, so a new variant does not compile until it is named here.
+fn to_server_kind(msg: &ToServer) -> &'static str {
+    match msg {
+        ToServer::Hello { .. } => "Hello",
+        ToServer::Edit { .. } => "Edit",
+        ToServer::Pose { .. } => "Pose",
+        ToServer::Climate(_) => "Climate",
+        ToServer::Watch { .. } => "Watch",
+        ToServer::Through { .. } => "Through",
+        ToServer::Voice(_) => "Voice",
+        ToServer::Put { .. } => "Put",
+        ToServer::Remove { .. } => "Remove",
+        ToServer::Build { .. } => "Build",
+        ToServer::Unbuild { .. } => "Unbuild",
+        ToServer::View(_) => "View",
+        ToServer::Fill { .. } => "Fill",
+        ToServer::Respawn => "Respawn",
+        ToServer::Use { .. } => "Use",
+        ToServer::UseBlock { .. } => "UseBlock",
+        ToServer::PutScript { .. } => "PutScript",
+        ToServer::Copy { .. } => "Copy",
+        ToServer::Paste { .. } => "Paste",
+    }
+}
+
+/// One line of the audit log (witness.md section 6): `witness <name> (account <n|guest>): <what>`.
+/// It goes to stderr beside the join and leave lines; under test it is also kept for the tests.
+fn audit(name: &str, account: Option<u64>, what: &str) {
+    let who = account.map_or_else(|| "guest".to_string(), |a| a.to_string());
+    let line = format!("witness {name} (account {who}): {what}");
+    eprintln!("{line}");
+    keep_audit(line);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The audit lines written on this thread (each test runs on its own), taken by `audit_lines`.
+    static AUDIT: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Keeps an audit line for the tests; nothing is kept outside them.
+#[cfg(test)]
+fn keep_audit(line: String) {
+    AUDIT.with(|a| a.borrow_mut().push(line));
+}
+
+#[cfg(not(test))]
+fn keep_audit(_line: String) {}
+
+/// The audit lines written on this thread since the last call, emptied.
+#[cfg(test)]
+fn audit_lines() -> Vec<String> {
+    AUDIT.with(|a| std::mem::take(&mut *a.borrow_mut()))
+}
+
+/// A place in blocks, as the audit lines write it.
+fn at_text(at: [f32; 3]) -> String {
+    format!("[{:.2}, {:.2}, {:.2}] blocks", at[0], at[1], at[2])
+}
+
+/// Text from the wire as an audit line takes it: control characters are stripped (a newline would
+/// start a forged line), and it stops at 64 characters with `...` so one line stays one line.
+fn audit_text(s: &str) -> String {
+    const CAP: usize = 64;
+    let clean: Vec<char> = s.chars().filter(|c| !c.is_control()).collect();
+    let mut out: String = clean.iter().take(CAP).collect();
+    if clean.len() > CAP {
+        out.push_str("...");
+    }
+    out
+}
+
+/// Writes the count of paced lines held back, if there are any, and clears it. Called before the
+/// next paced line and before a witness's leave line, so a count is never lost.
+fn audit_flush(p: &mut Player) {
+    let (last, more) = p.audit.unwrap_or((f64::NEG_INFINITY, 0));
+    if more > 0 {
+        audit(&p.name, p.account, &format!("({more} more)"));
+        p.audit = Some((last, 0));
+    }
+}
+
+/// A witness's teleport or crossing line, at most one a second (witness.md section 6): a line that
+/// comes within a second of the last one is counted, and the count is written before the next line.
+fn audit_paced(p: &mut Player, now: f64, what: &str) {
+    let (last, more) = p.audit.unwrap_or((f64::NEG_INFINITY, 0));
+    if now - last < 1.0 {
+        p.audit = Some((last, more + 1));
+        return;
+    }
+    audit_flush(p);
+    audit(&p.name, p.account, what);
+    p.audit = Some((now, 0));
+}
+
 /// Seconds until something `dist` blocks away is reached, closing on it at `closing` blocks a
 /// second; None while not closing on it at all.
 fn seconds_to(dist: f32, closing: f32) -> Option<f32> {
@@ -239,6 +365,11 @@ const STATE_PER_TICK: usize = 2048;
 /// Most `Applied` entries in one `Edits` message from fire. A tick's fire edits in chunks that are
 /// not sent whole go out in several messages, in order.
 const FIRE_EDITS_PER_MESSAGE: usize = 2048;
+/// A chunk that one water tick changes by more than this many blocks is sent whole, as fire's
+/// `BULK_CHUNK` is (docs/design/water.md, section 6). Set from a measured lake slab (the test
+/// `a_flooded_chunk_is_measured`): its whole chunk message is 784 bytes and an edit 16 bytes at far
+/// coordinates, so 49 edits would cost as much as the whole; 48 is the most that stays under it.
+const WATER_BULK_CHUNK: usize = 48;
 /// Most sim ticks one `sim_step` runs: a stall catches up over this many, and the rest is not owed.
 const SIM_CATCH_UP: u32 = 4;
 /// Most of a planet tile's borrowed chunks (the ground past its bounds, `WorldState::borrowed`)
@@ -252,6 +383,9 @@ const BORROWED_PER_TICK: Duration = Duration::from_millis(4);
 /// How often a neighbouring tile with no link up has its database read for its margin's edits
 /// (`read_offline`): at most this often, so a tile left stopped is read now and then, not per tick.
 const OFFLINE_EVERY: Duration = Duration::from_secs(60);
+/// How often a planet tile works out the chunks it asks each linked neighbour for (`want_step`). A
+/// view that walks across an edge sends a new rectangle at most this often.
+const WANT_EVERY: Duration = Duration::from_secs(1);
 /// Most neighbours' edited chunks kept past a planet tile's edge (`neighbour_chunks`). The margins
 /// hold few; this stops a neighbour sending more keys than there are in the margins.
 const NEIGHBOUR_CHUNKS_MOST: usize = 8192;
@@ -371,6 +505,18 @@ fn in_margin(d: [i32; 2], p: [i64; 2]) -> bool {
     (i64::from(lo)..=i64::from(hi)).contains(&v)
 }
 
+/// Whether chunk `k` lies in a rectangle a neighbour asked for (`wants::holds` on its x and z).
+fn in_want(rect: [[i32; 2]; 2], k: ChunkKey) -> bool {
+    wants::holds(rect, [k.0[0], k.0[2]])
+}
+
+/// Whether the point `p` (x and z, in a tile's own keys) lies in `rect` (`[[x_lo, x_hi], [z_lo, z_hi]]`,
+/// both ends inclusive). Not `wants::holds`: `border_in` works in keys that may sit a planet's width
+/// off the tile (`wrap`), which an `i32` key cannot carry.
+fn in_rect(rect: [[i32; 2]; 2], p: [i64; 2]) -> bool {
+    (0..2).all(|ax| (i64::from(rect[ax][0])..=i64::from(rect[ax][1])).contains(&p[ax]))
+}
+
 /// The directions whose margins chunk `k` lies in (a corner chunk lies in two; none for a chunk
 /// inside the tile).
 fn margin_dirs(k: ChunkKey) -> Vec<[i32; 2]> {
@@ -400,24 +546,42 @@ fn wrap(v: i64, span: i64) -> i64 {
 }
 
 /// The chunks in `lo..=hi` on x (or z) of a neighbour's database, read-only, as border chunks in
-/// map keys (its origin `at`). None when there is no file (a tile never made, or on another host).
-fn read_margin(path: &std::path::Path, at: [i32; 2], is_x: bool, lo: i32, hi: i32) -> Result<Option<Vec<vox_core::neighbour::BorderChunk>>, String> {
+/// map keys (its origin `at`), and then the chunks in `rect` (the neighbour's own keys, both ends
+/// inclusive: what this tile asked it for, `want_step`), read the same way as `want_in` reads them.
+/// A chunk in both is sent twice, and `border_in` takes it once. None when there is no file (a tile
+/// never made, or on another host).
+fn read_margin(path: &std::path::Path, at: [i32; 2], is_x: bool, lo: i32, hi: i32, rect: Option<[[i32; 2]; 2]>) -> Result<Option<Vec<vox_core::neighbour::BorderChunk>>, String> {
     if !path.is_file() {
         return Ok(None);
     }
     let e = |e: rusqlite::Error| e.to_string();
     let db = rusqlite::Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(e)?;
-    // the world thread reads this: a busy writer means try again next minute, never a stall
-    db.busy_timeout(std::time::Duration::ZERO).map_err(e)?;
+    // a writer in its commit holds the file for a moment; wait that out rather than fail the read
+    // ("database is locked"). Two seconds at most, once a minute per neighbour, on the world thread
+    db.busy_timeout(std::time::Duration::from_secs(2)).map_err(e)?;
     // the two statements differ only in the column, which is a constant here, never input
     let sql = if is_x {
         "SELECT x, y, z, version, data FROM chunks WHERE x BETWEEN ?1 AND ?2"
     } else {
         "SELECT x, y, z, version, data FROM chunks WHERE z BETWEEN ?1 AND ?2"
     };
+    let mut out = border_rows(&db, at, sql, params![lo, hi])?;
+    // the rectangle is what this tile itself asked for (`asked`, from its own views), so the read is
+    // bounded by that, not by anything the neighbour sends; `border_in` applies the caps after it
+    if let Some(r) = rect {
+        let sql = "SELECT x, y, z, version, data FROM chunks WHERE x BETWEEN ?1 AND ?2 AND z BETWEEN ?3 AND ?4";
+        out.extend(border_rows(&db, at, sql, params![r[0][0], r[0][1], r[1][0], r[1][1]])?);
+    }
+    Ok(Some(out))
+}
+
+/// The rows of `sql` (`x, y, z, version, data` of the `chunks` table) as border chunks in map keys
+/// (`at` is the tile's origin). The statement is a constant; its parameters are `p`.
+fn border_rows(db: &rusqlite::Connection, at: [i32; 2], sql: &str, p: impl rusqlite::Params) -> Result<Vec<vox_core::neighbour::BorderChunk>, String> {
+    let e = |e: rusqlite::Error| e.to_string();
     let mut q = db.prepare(sql).map_err(e)?;
     let rows = q
-        .query_map(params![lo, hi], |r| Ok((r.get::<_, i32>(0)?, r.get::<_, i32>(1)?, r.get::<_, i32>(2)?, r.get::<_, u32>(3)?, r.get::<_, Vec<u8>>(4)?)))
+        .query_map(p, |r| Ok((r.get::<_, i32>(0)?, r.get::<_, i32>(1)?, r.get::<_, i32>(2)?, r.get::<_, u32>(3)?, r.get::<_, Vec<u8>>(4)?)))
         .map_err(e)?;
     let mut out = Vec::new();
     for row in rows {
@@ -425,7 +589,7 @@ fn read_margin(path: &std::path::Path, at: [i32; 2], is_x: bool, lo: i32, hi: i3
         let key = map_key(at, ChunkKey([x, y, z]));
         out.push(vox_core::neighbour::BorderChunk { key, version, data });
     }
-    Ok(Some(out))
+    Ok(out)
 }
 
 /// Chunk `key` of a planet's tile, past the tile's own bounds: the ground the neighbouring tile makes
@@ -589,7 +753,8 @@ fn build_far_column(job: FarJob, mut done: impl FnMut(TileKey, far::Encodings)) 
         return;
     }
     let mut scratch = World::new(job.scratch, job.palette.len() as u16);
-    job.planet.fill(&mut scratch, job.at, &job.palette);
+    // far tiles skip the deep caves (`Detail::Far`): no far tile shows them
+    job.planet.fill_with(&mut scratch, job.at, &job.palette, vox_core::planet::Detail::Far);
     // a far tile's box is 1024 blocks in the tile's own frame, which the planet's tiles (1024 wide,
     // 512 blocks off, see `borrowed_chunk`) reach at offsets kx and kx + 1, and likewise in z
     let [w, h] = job.planet.size;
@@ -912,7 +1077,7 @@ impl WorldState {
             Some(c) if !fresh => c.sane(),
             _ => Climate::from_settings(set.get("weather"), ground),
         };
-        let mut weather = weather_from(climate, &set, name_seed(&cfg.name), cfg.tile.as_ref());
+        let mut weather = weather_from(climate, &set, name_seed(&cfg.name), cfg.tile.as_ref(), cfg.sky.as_ref());
         catch_up_planet(&mut weather, cfg.tile.as_ref(), meta("saved_at").and_then(|s| s.parse::<u64>().ok()), now);
         // a Build names blocks of the world's palette; only defined blocks go in (no placeholder
         // reaches vox-art), and only blocks a Build can lay: the base blocks and the signed packs'
@@ -1019,8 +1184,14 @@ impl WorldState {
             borrowed: HashMap::new(),
             neighbour_chunks: HashMap::new(),
             border_dirty: HashSet::new(),
+            asked: HashMap::new(),
+            asked_at: Instant::now(),
+            want_from: HashMap::new(),
+            air: crate::air::Air::default(),
             // a placeholder: `Server::start` puts in the one it shares with the link task
             links: Arc::new(neighbours::Links::new(String::new(), None)),
+            ghosts: ghosts::Book::default(),
+            exporter: ghosts::Exporter::default(),
             offline_at: None,
             offline_logged: HashSet::new(),
             encoded: std::cell::RefCell::new(HashMap::new()),
@@ -1060,6 +1231,7 @@ impl WorldState {
             held: Vec::new(),
             doors_at: Instant::now(),
             limbo_at: Instant::now(),
+            health_at: Instant::now(),
             refunds_due: Vec::new(),
             last_keyed_commit: None,
             rules_now: None,
@@ -1091,6 +1263,9 @@ impl WorldState {
             wet: wet::WetSweep::new(),
             wet_logged_at: 0,
             wet_refused: 0,
+            decay: decay::DecaySweep::new(),
+            water: water::Water::default(),
+            water_rain_from: None,
             circuit_rules,
             circuit_scan,
             reaction_table,
@@ -1148,7 +1323,7 @@ impl WorldState {
             s.snap_prev = latest;
             s.snaps = Some(snaps);
         }
-        s.rebuild_reactions();
+        s.rebuild_reactions()?;
         Ok(s)
     }
 
@@ -1160,6 +1335,11 @@ impl WorldState {
     fn report_players(&mut self) -> Vec<serde_json::Value> {
         let mut seen: HashMap<u64, (Option<[f32; 3]>, bool)> = HashMap::new();
         for p in self.players.values_mut() {
+            // a witness is a test presence: nothing is paid for it and the directory never hears of it
+            // (witness.md section 3)
+            if p.witness {
+                continue;
+            }
             let Some(a) = p.account else { continue };
             // the first report after joining has nothing to compare with: not active yet
             let moved_now = match (p.at, p.reported_at) {
@@ -1184,12 +1364,33 @@ impl WorldState {
     pub(super) fn run(mut self, mut rx: mpsc::Receiver<Event>) {
         while let Some(ev) = rx.blocking_recv() {
             match ev {
-                Event::Join { conn, tx, protocol, name, avatar, account, arrive, view } => self.join(conn, tx, protocol, name, avatar, account, arrive, view),
+                Event::Join { conn, tx, protocol, name, avatar, account, arrive, view, witness } => {
+                    // a witness holds one place: a new connection of its account (a guest, of its name)
+                    // replaces the live one, which is told why and dropped; it is never refused
+                    if witness && protocol == PROTOCOL {
+                        let old: Vec<u64> = self
+                            .players
+                            .iter()
+                            .filter(|(_, p)| p.witness && p.account == account && (account.is_some() || p.name == name))
+                            .map(|(c, _)| *c)
+                            .collect();
+                        for c in old {
+                            if let Some(p) = self.players.get(&c) {
+                                let _ = p.tx.try_send(Message::Binary(wire::encode(&ToClient::Bye { why: "you joined again from another place".into() }).into()));
+                            }
+                            self.leave(c);
+                        }
+                    }
+                    self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
+                }
                 Event::Msg { conn, msg } => self.message(conn, msg),
                 Event::Watch { conn, tx, protocol, view } => self.watch(conn, tx, protocol, view),
                 Event::Leave { conn } => self.leave(conn),
                 Event::Tick => {
                     self.send_border_edits();
+                    self.export_air();
+                    self.export_ghosts();
+                    self.ghosts_expire(Instant::now());
                     let behind = self.weather_at.elapsed().as_secs_f32();
                     if behind >= WEATHER_STEP {
                         if let Some(w) = &mut self.weather {
@@ -1211,6 +1412,8 @@ impl WorldState {
                     self.broadcast_states();
                     self.stream_step();
                     self.limbo_step();
+                    self.health_step();
+                    self.health_flush();
                     if self.doors_at.elapsed() >= DOOR_CHECK {
                         self.doors_at = Instant::now();
                         self.check_doors();
@@ -1228,14 +1431,14 @@ impl WorldState {
                     }
                 }
                 Event::Status(reply) => {
-                    let mut players: Vec<_> = self.players.values().map(|p| p.name.clone()).collect();
-                    players.sort();
+                    let players = self.player_names();
                     let _ = reply.send(Status {
                         world: self.cfg.name.clone(),
                         players,
                         blocks: self.world.count(),
                         seq: self.seq,
                         watchers: self.watchers.len(),
+                        witnesses: self.players.len() - self.players_here(),
                     });
                 }
                 Event::Report(reply) => {
@@ -1288,6 +1491,15 @@ impl WorldState {
                 }
                 Event::Border { from, border } => self.border_in(from, border),
                 Event::LinkUp { id } => self.link_up(id),
+                Event::Ghosts { from, ghosts } => self.ghosts_in(from, ghosts),
+                Event::LinkDown { id } => {
+                    // a neighbour that went away asks for nothing (`want_in`)
+                    self.want_from.remove(&id);
+                    self.ghosts_link_down(id)
+                }
+                Event::LinkVoice { from, voice } => self.ghost_voice_in(from, voice),
+                Event::Want { from, want } => self.want_in(from, want),
+                Event::Air { from, air } => self.air_in(from, air),
                 Event::Shutdown => break,
             }
         }
@@ -1408,9 +1620,22 @@ impl WorldState {
     /// Queue a message for one player; a player who can't keep up with reliable messages
     /// is dropped. Returns false if they were.
     pub(super) fn send_to(tx: &mpsc::Sender<Message>, m: &ToClient) -> bool {
-        match tx.try_send(Message::Binary(wire::encode(m).into())) {
+        let bytes = wire::encode(m);
+        // postcard writes an enum's variant index as a varint, which is its first byte while
+        // ToClient has fewer than 128 variants, so the kind of a message can be read back from
+        // its encoding; an empty message has no kind (0)
+        let kind = bytes.first().copied().unwrap_or(0);
+        match tx.try_send(Message::Binary(bytes.into())) {
             Ok(()) => true,
-            Err(mpsc::error::TrySendError::Full(_)) => m.droppable(),
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                // a dropped Pose or Weather is made up by the next one; anything else is lost
+                // for good (and a caller that checks the result drops the player), so the log
+                // says why
+                if !m.droppable() {
+                    eprintln!("a client fell behind: its queue of {} is full; a message of kind {kind} was lost", tx.max_capacity());
+                }
+                m.droppable()
+            }
             Err(mpsc::error::TrySendError::Closed(_)) => false,
         }
     }
@@ -1524,7 +1749,7 @@ impl WorldState {
         let ground = ground_of(&set, self.cfg.block_size);
         if weather_changed {
             let climate = Climate::from_settings(set.get("weather"), ground);
-            self.weather = weather_from(climate, &set, name_seed(&self.cfg.name), self.cfg.tile.as_ref());
+            self.weather = weather_from(climate, &set, name_seed(&self.cfg.name), self.cfg.tile.as_ref(), self.cfg.sky.as_ref());
         } else if floor_changed && let Some(w) = &mut self.weather {
             w.climate.ground = ground;
         }
@@ -1629,8 +1854,19 @@ impl WorldState {
             ok &= Self::send_to(tx, &ToClient::Weather(Box::new(w.keyframe())));
         }
         for p in self.players.values() {
-            let name = if names { p.name.clone() } else { String::new() };
+            // a witness comes as `WITNESS_NAME` and a ghost, as it is announced to the others (witness.md
+            // section 4); watchers get no names at all, as before
+            let name = if !names {
+                String::new()
+            } else if p.witness {
+                WITNESS_NAME.to_string()
+            } else {
+                p.name.clone()
+            };
             ok &= Self::send_to(tx, &ToClient::Joined { player: p.id, name, avatar: p.avatar.clone() });
+            if p.witness {
+                ok &= Self::send_to(tx, &ToClient::Ghost { player: p.id });
+            }
         }
         ok
     }
@@ -1668,21 +1904,41 @@ impl WorldState {
         }
     }
 
+    /// A player's join (the tests' form; the event loop calls `join_as` with the admitted witness flag).
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn join(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<View>) {
+        self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, false);
+    }
+
+    /// `join`, or a witness's join (`witness`, witness.md section 3). A witness is announced to the
+    /// others as `WITNESS_NAME` and a ghost (section 4), asks the directory for no rights, and counts
+    /// against `max_witnesses`, not `max_players`.
+    /// It is set before anything else reads the player, so no one sees it come in as a player.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn join_as(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<View>, witness: bool) {
         let bye = |why: &str| {
             let _ = tx.try_send(Message::Binary(wire::encode(&ToClient::Bye { why: why.into() }).into()));
         };
         if protocol != PROTOCOL {
             return bye(&format!("this world speaks version {PROTOCOL}; please update"));
         }
-        if self.players.len() >= self.cfg.max_players {
+        if witness {
+            if self.witnesses_here() >= self.cfg.max_witnesses {
+                return bye("too many witnesses here");
+            }
+        } else if self.players_here() >= self.cfg.max_players {
             return bye("the world is full");
         }
         let id = conn as u32;
         // a world with no sign-in takes the name as it comes (`connection::admit`), so it is made
         // fit to show here: blank, all spaces or all control characters all become `player <id>`
         let name = crate::connection::clean(&name, 24);
+        // the ids from GHOST_ID_BASE up are this world's ghosts' (ghosts.rs), so a connection that high
+        // is refused rather than sharing an id with one
+        if id >= vox_core::neighbour::GHOST_ID_BASE {
+            return bye("this world is full");
+        }
         let name = if name.is_empty() { format!("player {id}") } else { name };
         // the view is centred on where they really start (a fresh client guesses before it knows
         // the spawn), so what joining sends is what is round them
@@ -1694,8 +1950,23 @@ impl WorldState {
         if !ok {
             return;
         }
-        self.broadcast(&ToClient::Joined { player: id, name: name.clone(), avatar: avatar.clone() }, None);
-        eprintln!("{name} joined ({} here)", self.players.len() + 1);
+        // a player in a damage world starts at full health, and is told before anyone hears of them
+        // (health.md section g); a witness takes no damage (health.md, decisions for 0.5.0)
+        let health = (!witness && self.damage_here()).then(|| vox_core::health::Health::full(self.started.elapsed().as_secs_f64()));
+        if let Some(h) = health {
+            let _ = Self::send_to(&tx, &ToClient::Health { hp: h.hp(), max: vox_core::health::MAX_HP });
+        }
+        let health_told = health.map_or(0, |h| h.hp());
+        if witness {
+            // the others learn of it under `WITNESS_NAME`, never its real name, and draw it as a ghost
+            // (witness.md section 4); the real name goes to the log only
+            self.broadcast(&ToClient::Joined { player: id, name: WITNESS_NAME.to_string(), avatar: avatar.clone() }, None);
+            self.broadcast(&ToClient::Ghost { player: id }, None);
+            audit(&name, account, &format!("joined at {}", at_text(from)));
+        } else {
+            self.broadcast(&ToClient::Joined { player: id, name: name.clone(), avatar: avatar.clone() }, None);
+            eprintln!("{name} joined ({} here)", self.players_here() + 1);
+        }
         let bucket = Bucket::new(self.cfg.edit_rate, self.cfg.edit_rate);
         // Where they start, as far as move checks go: a ticket's arrival point, or for someone
         // signed in without one the spawn (a signed-in player coming through a portal brings a
@@ -1716,14 +1987,48 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new() });
+        // a Limbo's way on is woken as a player arrives, so its respawn (`limbo_step`, `Respawn`) finds
+        // the world up rather than stopped: those trips are sent at once, with no hold
+        if is_limbo(&self.applied)
+            && let Some(url) = respawn_of(&self.applied).url
+        {
+            self.wake_on_host(&url);
+        }
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false, breath: vox_core::health::Breath::full(), blob: Vec::new(), pose_n: 0 });
+        // a signed-in account that joins here for real is no ghost here any more (ghosts.rs): a crossing
+        // does not show the same account twice
+        if let Some(a) = account {
+            self.ghosts_account_joined(a);
+        }
         // their rights, after the world (so after `Welcome`). A signed-in account whose role is not
         // known is asked of the directory now, so the answer (`editor_answer`) comes soon.
-        let ask = account.filter(|&a| self.role_of(a).is_none());
-        if let (Some(a), Some(asks)) = (ask, &self.editors) {
-            let _ = asks.try_send(Asking { conn, account: a });
+        // a witness is no editor: no role is asked of the directory and no rights are sent
+        if !witness {
+            let ask = account.filter(|&a| self.role_of(a).is_none());
+            if let (Some(a), Some(asks)) = (ask, &self.editors) {
+                let _ = asks.try_send(Asking { conn, account: a });
+            }
+            self.send_rights(conn, false);
         }
-        self.send_rights(conn, false);
+    }
+
+    /// The players here, not counting witnesses (witness.md section 3): what `max_players` and the
+    /// logs count.
+    pub(super) fn players_here(&self) -> usize {
+        self.players.values().filter(|p| !p.witness).count()
+    }
+
+    /// The names of the players here, sorted, for the status page. Witnesses are not named there
+    /// (witness.md section 3).
+    pub(super) fn player_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.players.values().filter(|p| !p.witness).map(|p| p.name.clone()).collect();
+        names.sort();
+        names
+    }
+
+    /// The witnesses here, counted against `max_witnesses`.
+    fn witnesses_here(&self) -> usize {
+        self.players.values().filter(|p| p.witness).count()
     }
 
     /// Send `conn` on to `url`, arriving at `arrive` moving as `motion` (both in the arriving
@@ -1783,6 +2088,143 @@ impl WorldState {
         }
     }
 
+    /// Whether damage is on here: the world's `"damage": true`, and not a Limbo (a Limbo never
+    /// hurts, whatever its settings say, health.md section b).
+    fn damage_here(&self) -> bool {
+        vox_core::health::damage_on(&self.applied) && !is_limbo(&self.applied)
+    }
+
+    /// Takes `n` half-hearts from a player. Nothing when damage is off here or they have no health.
+    /// Sends nothing: `health_flush` sends the change once a tick, so a burst of hits is one message.
+    /// At 0 they die, once (`health_died`).
+    fn hurt(&mut self, conn: u64, n: u8) {
+        if !self.damage_here() {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f64();
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        // a dead player takes no more hits until they are back (health.md d.1): a second hit in the
+        // same tick does not send them again
+        if p.dead {
+            return;
+        }
+        let Some(h) = p.health.as_mut() else { return };
+        h.hurt(n, now);
+        if h.hp() > 0 {
+            return;
+        }
+        p.dead = true;
+        self.health_died(conn);
+    }
+
+    /// A player at 0 half-hearts goes the way a fall out of the world goes: to Limbo where this
+    /// world has one (health.md d.2), or back to the spawn where it has none, at full health (d.3).
+    fn health_died(&mut self, conn: u64) {
+        // the 0 goes out first, so the client shows it before the trip or the respawn (d.1)
+        self.health_flush();
+        if self.cfg.limbo.is_some() {
+            if let Some(p) = self.players.get(&conn) {
+                let (account, tx) = (p.account, p.tx.clone());
+                self.to_limbo(conn, account, &tx);
+            }
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f64();
+        let spawn = self.spawn;
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        p.moves.start(spawn, now);
+        p.at = Some(spawn);
+        let _ = Self::send_to(&p.tx, &ToClient::Correct { at: spawn });
+        p.fall.reset();
+        p.dead = false;
+        p.breath = vox_core::health::Breath::full();
+        if let Some(h) = p.health.as_mut() {
+            h.heal(vox_core::health::MAX_HP);
+        }
+        // back at full health: sent now, not at the next tick
+        self.health_flush();
+    }
+
+    /// Gives `n` half-hearts back to a player, up to full. Nothing when damage is off here or they
+    /// have no health. Sends nothing (see `hurt`).
+    fn heal(&mut self, conn: u64, n: u8) {
+        if !self.damage_here() {
+            return;
+        }
+        if let Some(h) = self.players.get_mut(&conn).and_then(|p| p.health.as_mut()) {
+            h.heal(n);
+        }
+    }
+
+    /// Once a second: the heat hurts each player standing in it (`in_heat`, health.md section c), then
+    /// the breath of each player with their head under water runs down (`Breath::step`), and each
+    /// player regenerates (`Health::regen`: after a quiet time, then one half-heart a few seconds).
+    /// Looked at once a second, as `limbo_step` is; each step counts as one second.
+    fn health_step(&mut self) {
+        if self.health_at.elapsed().as_secs_f32() < 1.0 {
+            return;
+        }
+        self.health_at = Instant::now();
+        if !self.damage_here() {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f64();
+        // who is in heat is worked out first: a hurt can send someone to Limbo (`health_died`), which
+        // changes `players`
+        let mut hot = Vec::new();
+        for (conn, p) in self.players.iter() {
+            let Some(at) = p.at else { continue };
+            if p.health.is_some() && in_heat(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at) {
+                hot.push(*conn);
+            }
+        }
+        for conn in hot {
+            self.hurt(conn, vox_core::health::HEAT_PER_SECOND);
+        }
+        // the head cell is 0.9 of a player's height above the feet (health.md section c). A player
+        // out of breath loses the same half-heart a second as one in heat.
+        let mut drowning = Vec::new();
+        for (conn, p) in self.players.iter_mut() {
+            let Some(at) = p.at else { continue };
+            if p.health.is_none() {
+                continue;
+            }
+            let head = [at[0].floor() as i32, (at[1] + vox_core::body::PLAYER_HEIGHT * 0.9).floor() as i32, at[2].floor() as i32];
+            let wet = self.rules.is_water(self.world.get(head));
+            if p.breath.step(wet, 1.0) {
+                drowning.push(*conn);
+            }
+        }
+        for conn in drowning {
+            self.hurt(conn, vox_core::health::HEAT_PER_SECOND);
+        }
+        for p in self.players.values_mut() {
+            if let Some(h) = p.health.as_mut() {
+                h.regen(now);
+            }
+        }
+    }
+
+    /// Sends each player whose half-hearts changed since they were last told one `Health` message
+    /// (health.md section g). Called every tick, so a player is sent at most one a tick.
+    fn health_flush(&mut self) {
+        let mut gone = Vec::new();
+        for (conn, p) in self.players.iter_mut() {
+            let Some(h) = p.health else { continue };
+            let hp = h.hp();
+            if hp == p.health_told {
+                continue;
+            }
+            p.health_told = hp;
+            if !Self::send_to(&p.tx, &ToClient::Health { hp, max: vox_core::health::MAX_HP }) {
+                gone.push(*conn);
+            }
+        }
+        for conn in gone {
+            self.leave(conn);
+        }
+    }
+
     /// The address a doorway leads to, as the level or the directory gives it. `Err` is where it
     /// leads when that isn't an address (here, a dungeon, a route the directory hasn't given or
     /// gave as nowhere).
@@ -1805,15 +2247,19 @@ impl WorldState {
     /// host (`":7781"`, `"/w/<id>/ws"`) is asked of the host; one on another host is what the
     /// directory said of it (unknown until it has said).
     fn door_dest(&self, p: &Portal) -> doors::Dest {
-        let url = match self.door_target(p) {
-            Ok(url) => url,
-            Err(dest) => return dest,
-        };
+        match self.door_target(p) {
+            Ok(url) => self.url_dest(&url),
+            Err(dest) => dest,
+        }
+    }
+
+    /// Where an address leads, as `door_dest` says (the edges' and the way down's are asked this way too).
+    fn url_dest(&self, url: &str) -> doors::Dest {
         if url.starts_with(':') || url.starts_with('/') {
-            return doors::name_of(&url).map_or(doors::Dest::Unrouted, doors::Dest::World);
+            return doors::name_of(url).map_or(doors::Dest::Unrouted, doors::Dest::World);
         }
         let fresh = self.remote.as_ref().filter(|(at, _)| at.elapsed() < REMOTE_STALE);
-        match fresh.and_then(|(_, ways)| ways.get(&url)) {
+        match fresh.and_then(|(_, ways)| ways.get(url)) {
             Some(r) => doors::Dest::Remote(*r),
             None => doors::Dest::Unrouted,
         }
@@ -1897,6 +2343,7 @@ impl WorldState {
     /// 12). Run every [`DOOR_CHECK`].
     fn check_doors(&mut self) {
         self.share_door_urls();
+        self.check_edge_doors();
         let near: Vec<(String, [f32; 3], doors::Dest)> = self
             .entities
             .map
@@ -1937,15 +2384,79 @@ impl WorldState {
         }
     }
 
-    /// A held player's wait is over without a way: told so.
+    /// A held player's wait is over without a way: told so (the crossing's name as `shown_name` gives it).
     fn give_up(&mut self, h: &Held, tx: &mpsc::Sender<Message>) {
-        let text = DoorState::Unlinked.line(&h.door).unwrap_or_default();
+        let text = DoorState::Unlinked.line(shown_name(&h.door)).unwrap_or_default();
         let _ = Self::send_to(tx, &ToClient::Notice { text });
         self.tell_door(h.conn, &h.door, DoorState::Unlinked);
     }
 
-    /// Players held at a waking doorway: sent on once the world there is up, or told the way
-    /// closed if it went away or took too long.
+    /// Whether a held player has walked off their crossing (`send_held`). A doorway's reach is from its
+    /// sill in any direction. The way down's is up and down only: the client holds the height while it
+    /// waits, so a sideways drift is no walk-off. An edge's is across it, from where they stood: a walk
+    /// along the edge is no walk-off. It is measured from the sill, not the edge's line, because a witness
+    /// is not checked for its position and may cross from well off the line. No position is walked off.
+    fn walked_off(&self, h: &Held, at: Option<[f32; 3]>) -> bool {
+        let Some(at) = at else { return true };
+        if h.door == "edge:down" {
+            return (at[1] - h.sill[1]).abs() > h.reach;
+        }
+        if let Some(edge) = h.door.strip_prefix("edge:") {
+            let axis = if matches!(edge, "east" | "west") { 0 } else { 2 };
+            return (at[axis] - h.sill[axis]).abs() > h.reach;
+        }
+        (0..3).map(|i| (at[i] - h.sill[i]).powi(2)).sum::<f32>() > h.reach * h.reach
+    }
+
+    /// Where the crossing `key` (`edge:<side>` or `edge:down`) leads, as far as this world knows. None
+    /// for no such crossing, or one this world has closed.
+    fn edge_dest(&self, key: &str) -> Option<doors::Dest> {
+        if key == "edge:down" {
+            let settings = serde_json::from_str::<serde_json::Value>(&self.settings_now()).unwrap_or_default();
+            let (url, _) = down_of(&settings)?;
+            return Some(self.url_dest(&url));
+        }
+        let edge = key.strip_prefix("edge:")?;
+        let (_, d) = vox_core::terrain::EDGES.iter().find(|(n, _)| *n == edge)?;
+        let next = self.cfg.tile.as_ref()?.next(*d)?;
+        if !self.edge_open(edge) {
+            return None;
+        }
+        Some(self.url_dest(&format!("/w/{}/ws", next.id())))
+    }
+
+    /// Tells a player again what a crossing shows once the world there is up. A crossing (an edge or
+    /// the way down) is not a doorway in the entities, so `check_doors` never looks at it: after a walk
+    /// off, its `Unlinked` would stay, and the client would read the next try as closed. Only an
+    /// `Unlinked` is refreshed, and only to a state that lets through (open, or unknown with no host).
+    fn check_edge_doors(&mut self) {
+        let ways = self.cfg.ways.clone();
+        let sign_in = self.cfg.directory.is_some();
+        let mut tell: Vec<(u64, String, DoorState)> = Vec::new();
+        for (conn, p) in self.players.iter() {
+            let who = self.who(p.account);
+            for (key, state) in p.doors.iter() {
+                if *state != DoorState::Unlinked || !key.starts_with("edge:") {
+                    continue;
+                }
+                let Some(dest) = self.edge_dest(key) else { continue };
+                let now = doors::state(&dest, who, sign_in, ways.as_deref());
+                if now.lets_through() {
+                    tell.push((*conn, key.clone(), now));
+                }
+            }
+        }
+        for (conn, key, state) in tell {
+            self.tell_door(conn, &key, state);
+        }
+    }
+
+    /// Players held at a waking doorway (or an edge, or the way down): sent on once the world there
+    /// is up, or told the way closed if it went away or took too long. A way that is up sends them
+    /// on at once, even if they have walked off in the meantime: that is a world that came up on
+    /// this tick, and the trip was asked for. Otherwise a player who walked off is no longer waiting,
+    /// and is told so (the state the client needs to stop waiting is `Unlinked`, which it reads as
+    /// no longer waiting; a doorway shows its true state again at the next check if still near).
     fn send_held(&mut self) {
         if self.held.is_empty() {
             return;
@@ -1953,21 +2464,63 @@ impl WorldState {
         let ways = self.cfg.ways.clone();
         for h in std::mem::take(&mut self.held) {
             let Some(p) = self.players.get(&h.conn) else { continue };
-            // walked away from the doorway: no longer waiting
-            let away = p.at.is_none_or(|at| (0..3).map(|i| (at[i] - h.sill[i]).powi(2)).sum::<f32>() > h.reach * h.reach);
-            if away {
+            let (at, account, tx) = (p.at, p.account, p.tx.clone());
+            let way = ways.as_deref().map_or(doors::Way::Running, |w| w.way(&h.name));
+            if way == doors::Way::Running {
+                self.send_on(h.conn, account, &tx, h.url, h.arrive, h.motion, h.frame);
                 continue;
             }
-            let (account, tx) = (p.account, p.tx.clone());
-            let way = ways.as_deref().map_or(doors::Way::Running, |w| w.way(&h.name));
+            if self.walked_off(&h, at) {
+                self.tell_door(h.conn, &h.door, DoorState::Unlinked);
+                continue;
+            }
             match way {
-                doors::Way::Running => self.send_on(h.conn, account, &tx, h.url, h.arrive, h.motion, h.frame),
                 // gone, or too long: the way is closed (told as the doorway's state too, which
                 // ends the client's wait)
                 doors::Way::Absent => self.give_up(&h, &tx),
                 _ if h.since.elapsed() >= HOLD_MOST => self.give_up(&h, &tx),
+                // stopped: its start failed, or nothing has woken it since. Woken again (the host lets a
+                // wake through only now and then, so asking each second costs next to nothing)
+                doors::Way::Stopped => {
+                    if let Some(w) = ways.as_deref() {
+                        w.wake(&h.name);
+                    }
+                    self.held.push(h);
+                }
                 _ => self.held.push(h),
             }
+        }
+    }
+
+    /// Sends `conn` on by a way that is not a doorway (`portal` is `edge:<side>` or `edge:down`) to
+    /// `url`, as `go_through` does for a doorway: a world that is up takes them at once; a stopped
+    /// one is woken, and a starting one (or one just woken) holds them at `sill` (`Held`, `reach`
+    /// blocks) until it is up, told as the doorway's state `Waking` so the client waits. A world
+    /// that is absent here, or an address on another host, is sent on as it always was.
+    fn cross(&mut self, conn: u64, portal: &str, (sill, reach): ([f32; 3], f32), (url, arrive, motion, frame): (String, [f32; 3], Motion, Frame)) {
+        let Some(p) = self.players.get(&conn) else { return };
+        let (account, tx) = (p.account, p.tx.clone());
+        let name = local_name(&url);
+        let ways = self.cfg.ways.clone();
+        let way = match (name.as_deref(), ways.as_deref()) {
+            (Some(name), Some(ways)) => match ways.way(name) {
+                doors::Way::Stopped => {
+                    ways.wake(name);
+                    doors::Way::Starting
+                }
+                way => way,
+            },
+            _ => doors::Way::Running,
+        };
+        match name {
+            Some(name) if way == doors::Way::Starting => {
+                let text = DoorState::Waking.line(shown_name(portal)).unwrap_or_default();
+                let _ = Self::send_to(&tx, &ToClient::Notice { text });
+                self.tell_door(conn, portal, DoorState::Waking);
+                self.held.retain(|h| h.conn != conn);
+                self.held.push(Held { conn, name, door: portal.to_string(), sill, reach, url, arrive, motion, frame, since: Instant::now() });
+            }
+            _ => self.send_on(conn, account, &tx, url, arrive, motion, frame),
         }
     }
 
@@ -1978,6 +2531,7 @@ impl WorldState {
         let Some((_, d)) = vox_core::terrain::EDGES.iter().find(|(n, _)| *n == edge) else { return };
         let Some(p) = self.players.get(&conn) else { return };
         let Some(at) = p.at else { return };
+        let witness = p.witness;
         let b = self.cfg.bounds;
         let (lo, hi) = ([b.lo[0] as f32, b.lo[2] as f32], [b.hi[0] as f32, b.hi[2] as f32]);
         let near = match d {
@@ -1986,12 +2540,13 @@ impl WorldState {
             [0, 1] => at[2] >= hi[1] - THROUGH_SLACK,
             _ => at[2] <= lo[1] + THROUGH_SLACK,
         };
-        if !self.cfg.trust_moves && !near {
+        if !self.cfg.trust_moves && !witness && !near {
             return;
         }
         let Some((url, arrive, frame)) = self.edge_way(edge, at) else { return };
-        let (account, tx) = (p.account, p.tx.clone());
-        self.send_on(conn, account, &tx, url, arrive, motion, frame);
+        // an edge is a whole side: a held player is held until they step EDGE_HOLD_NEAR across it from
+        // where they stood (the client does not pin them there, as it does at the bottom)
+        self.cross(conn, &format!("edge:{edge}"), (at, EDGE_HOLD_NEAR), (url, arrive, motion, frame));
     }
 
     /// The crossing off this tile's `edge` from `at`: the next tile's address, the arrival point on it
@@ -2028,16 +2583,20 @@ impl WorldState {
         let Some((url, y)) = down_of(&settings) else { return };
         let Some(p) = self.players.get(&conn) else { return };
         let Some(at) = p.at else { return };
+        let witness = p.witness;
         if !at.iter().all(|v| v.is_finite()) {
             return;
         }
         let near = at[1] <= self.cfg.bounds.lo[1] as f32 + DOWN_SLACK.max(THROUGH_SLACK);
-        if !self.cfg.trust_moves && !near {
+        if !self.cfg.trust_moves && !witness && !near {
             return;
         }
         let (arrive, frame) = down_way(y, at);
-        let (account, tx) = (p.account, p.tx.clone());
-        self.send_on(conn, account, &tx, url, arrive, motion.through(&frame), frame);
+        // a falling player is held at the bottom, a block above it (`hold_for_answer` in the client),
+        // so the hold's reach must cover the whole drop from the sill to there, and a walk-off from it;
+        // a hold dropped mid-fall would send the crossing nowhere
+        let reach = (at[1] - self.cfg.bounds.lo[1] as f32).max(0.0) + HOLD_NEAR;
+        self.cross(conn, "edge:down", (at, reach), (url, arrive, motion.through(&frame), frame));
     }
 
     /// Tells each player who is about to reach a crossing to prepare it (ADR 0004 decision 1): a
@@ -2131,10 +2690,7 @@ impl WorldState {
     /// with no host to ask.
     fn wake_on_host(&self, url: &str) {
         let Some(ways) = self.cfg.ways.as_deref() else { return };
-        if !(url.starts_with(':') || url.starts_with('/')) {
-            return;
-        }
-        let Some(name) = doors::name_of(url) else { return };
+        let Some(name) = local_name(url) else { return };
         if ways.way(&name) == doors::Way::Stopped {
             ways.wake(&name);
         }
@@ -2142,7 +2698,7 @@ impl WorldState {
 
     /// Is this tile's `edge` open? An edge the Settings entity no longer lists is closed; a world
     /// whose settings say nothing about edges stays open, as every world was before this rule.
-    fn edge_open(&self, edge: &str) -> bool {
+    pub(super) fn edge_open(&self, edge: &str) -> bool {
         let closed = serde_json::from_str::<serde_json::Value>(&self.settings_now())
             .ok()
             .and_then(|s| s["atlas"]["edges"].as_array().map(|e| !e.iter().any(|x| x.as_str() == Some(edge))))
@@ -2151,16 +2707,17 @@ impl WorldState {
     }
 
     /// Marks chunk `k` changed by an edit: saved at the next flush, and when it lies in a planet tile's
-    /// margin, sent to the neighbours it faces at the next tick (`send_border_edits`).
+    /// margin, or in a rectangle a neighbour asked for (`want_in`), sent to the neighbours at the next
+    /// tick (`send_border_edits`).
     pub(super) fn mark_dirty(&mut self, k: ChunkKey) {
         self.dirty.insert(k);
-        if self.planet_tile().is_some() && !margin_dirs(k).is_empty() {
+        if self.planet_tile().is_some() && (!margin_dirs(k).is_empty() || self.want_from.values().any(|r| in_want(*r, k))) {
             self.border_dirty.insert(k);
         }
     }
 
     /// This world's tile, when it is a planet's: only then are its margins and borders in use.
-    fn planet_tile(&self) -> Option<&vox_core::terrain::Tile> {
+    pub(super) fn planet_tile(&self) -> Option<&vox_core::terrain::Tile> {
         self.cfg.tile.as_ref().filter(|t| t.planet.is_some())
     }
 
@@ -2174,15 +2731,19 @@ impl WorldState {
     }
 
     /// Queues the margin chunks `keys` to the neighbours they face, as borders (a corner chunk faces
-    /// two). `only` names one neighbour (a link that just came up); None sends to every neighbour.
-    /// Queued with the links, so the order is kept and a neighbour not linked yet gets them later.
+    /// two), and each chunk to the neighbours whose asked rectangle holds it (`want_in`). `only` names
+    /// one neighbour (a link that just came up); None sends to every neighbour. Queued with the links,
+    /// so the order is kept and a neighbour not linked yet gets them later.
     fn send_borders(&self, keys: impl IntoIterator<Item = ChunkKey>, only: Option<&str>) {
         let Some(tile) = self.planet_tile() else { return };
         let mut to: HashMap<String, Vec<vox_core::neighbour::BorderChunk>> = HashMap::new();
         for k in keys {
-            for d in margin_dirs(k) {
-                let Some(n) = tile.next(d) else { continue };
-                let id = n.id();
+            // a neighbour both ways is sent the chunk once
+            let mut ids: Vec<String> = margin_dirs(k).into_iter().filter_map(|d| tile.next(d)).map(|n| n.id()).collect();
+            ids.extend(self.want_from.iter().filter(|(_, r)| in_want(**r, k)).map(|(id, _)| id.clone()));
+            ids.sort();
+            ids.dedup();
+            for id in ids {
                 if only.is_some_and(|o| o != id) {
                     continue;
                 }
@@ -2206,6 +2767,55 @@ impl WorldState {
         self.send_borders(keys, None);
     }
 
+    /// The keys of the saved chunks in `rect` (this tile's own keys, both ends inclusive): what a
+    /// neighbour that asks for `rect` is sent (`want_in`). Parameterised, as `margin_rows`.
+    fn rect_rows(&self, rect: [[i32; 2]; 2]) -> Result<Vec<ChunkKey>, String> {
+        let e = |e: rusqlite::Error| e.to_string();
+        let mut q = self
+            .db
+            .prepare("SELECT x, y, z FROM chunks WHERE x BETWEEN ?1 AND ?2 AND z BETWEEN ?3 AND ?4")
+            .map_err(e)?;
+        let rows = q
+            .query_map(params![rect[0][0], rect[0][1], rect[1][0], rect[1][1]], |r| Ok(ChunkKey([r.get(0)?, r.get(1)?, r.get(2)?])))
+            .map_err(e)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(e)
+    }
+
+    /// A `Want` a linked neighbour sent (neighbours.rs): the rectangle of this tile's chunks it asks
+    /// for, and so the edits in it are sent to it as they are made (planet-edges E4d). A `Want` with no
+    /// rectangle clears the last one. The sender must be the tile across one of this tile's edges, as
+    /// the link names it, and `wants::sane` checks the rectangle; a refused `Want` is logged and changes
+    /// nothing. A new rectangle sends the edits in it that are already made, saved or not yet saved.
+    pub(super) fn want_in(&mut self, from: String, want: vox_core::neighbour::Want) {
+        let Some(tile) = self.planet_tile().cloned() else {
+            return eprintln!("{}: a want from {from} dropped: this world is not a planet's tile", self.cfg.name);
+        };
+        let named = vox_core::terrain::EDGES.iter().any(|(_, d)| tile.next(*d).is_some_and(|n| n.id() == from && n.at == want.from));
+        if !named {
+            return eprintln!("{}: a want from {from} dropped: it is not a neighbour's tile", self.cfg.name);
+        }
+        if want.rect.is_none() {
+            self.want_from.remove(&from);
+            return;
+        }
+        let Some(rect) = wants::sane(&want, want.from, &tile) else {
+            return eprintln!("{}: a want from {from} dropped: its rectangle is not one this tile can send", self.cfg.name);
+        };
+        if self.want_from.get(&from) == Some(&rect) {
+            return;
+        }
+        self.want_from.insert(from.clone(), rect);
+        let mut keys: HashSet<ChunkKey> = match self.rect_rows(rect) {
+            Ok(rows) => rows.into_iter().collect(),
+            Err(err) => {
+                eprintln!("{}: couldn't read the chunks {from} asked for: {err}", self.cfg.name);
+                HashSet::new()
+            }
+        };
+        keys.extend(self.dirty.iter().copied().filter(|k| in_want(rect, *k)));
+        self.send_borders(keys, Some(&from));
+    }
+
     /// The keys of the saved chunks in a planet tile's margins (the `chunks` table's rows there).
     fn margin_rows(&self) -> Result<Vec<ChunkKey>, String> {
         let e = |e: rusqlite::Error| e.to_string();
@@ -2221,6 +2831,18 @@ impl WorldState {
     /// edited chunks in the margin facing it go to it: the saved ones and any not saved yet.
     pub(super) fn link_up(&mut self, id: String) {
         eprintln!("{}: link up with {id}", self.cfg.name);
+        // a new link starts from nothing: the neighbour holds none of this tile's players yet (ghosts.rs)
+        self.exporter.forget_link(&id);
+        // nothing is asked of it until `want_step` asks again on its next step. The edits kept from
+        // the old rectangle go now: with nothing asked, `want_step` would not forget them.
+        self.asked.remove(&id);
+        let dirs: Vec<[i32; 2]> = match self.planet_tile() {
+            Some(t) => vox_core::terrain::EDGES.iter().map(|&(_, d)| d).filter(|&d| t.next(d).is_some_and(|n| n.id() == id)).collect(),
+            None => Vec::new(),
+        };
+        for d in dirs {
+            self.forget_unasked(d, None);
+        }
         if self.planet_tile().is_none() {
             return;
         }
@@ -2236,7 +2858,8 @@ impl WorldState {
     /// database (`read_offline`). Its chunks become this tile's ground past the shared edge (the
     /// `borrowed` chunks, over the generated ground) once they pass: the sender is the tile across an
     /// open edge, the chunk lies in its margin facing this tile, and it lands just outside this tile's
-    /// own bounds (within 4 chunks). Anything else is dropped with a log, never a panic.
+    /// own bounds (within 4 chunks), or it lies in the rectangle this tile asked the sender for
+    /// (`want_step`). Anything else is dropped with a log, never a panic.
     pub(super) fn border_in(&mut self, from: String, border: vox_core::neighbour::Border) {
         let Some(tile) = self.planet_tile().cloned() else {
             return eprintln!("{}: a border from {from} dropped: this world is not a planet's tile", self.cfg.name);
@@ -2258,6 +2881,9 @@ impl WorldState {
         let (mut dropped, mut over_cap) = (0usize, 0usize);
         // the chunk rows this tile has: nothing above or below them can ever be wanted
         let rows = chunk_y(self.cfg.bounds);
+        // what this tile asked the sender for, in the sender's own keys (`wants::from_map` undoes the
+        // map keys' wrap); None when it asked for nothing
+        let asked = self.asked.get(&from).map(|r| wants::from_map(*r, border.from, tile.planet.as_ref().map(|p| p.size[0])));
         for bc in border.chunks {
             if !rows.contains(&bc.key[1]) {
                 dropped += 1;
@@ -2267,6 +2893,8 @@ impl WorldState {
             // on from it, turned round
             let (sx, sz) = (wrap(i64::from(bc.key[0]) - sx0, span), i64::from(bc.key[2]) - sz0);
             let facing = sides.iter().any(|d| in_margin([-d[0], -d[1]], [sx, sz]));
+            // a chunk the receiver asked for (`want_step`) is the rectangle's to say, not the margin's
+            let asked_here = asked.is_some_and(|r| in_rect(r, [sx, sz]));
             // the chunk in this tile's keys, nearest copy across the wrap, just outside its bounds
             let (kx, kz) = (wrap(i64::from(bc.key[0]) - ox, span), i64::from(bc.key[2]) - oz);
             let near = |v: i64| (-20..=19).contains(&v);
@@ -2275,7 +2903,13 @@ impl WorldState {
             // speak for the diagonal tile's ground)
             let own = |v: i64| (-16..=15).contains(&v);
             let along = sides.iter().all(|d| if d[0] != 0 { own(sz) } else { own(sx) });
-            if !facing || !along || !near(kx) || !near(kz) || !(outside(kx) || outside(kz)) {
+            let fits = if asked_here {
+                // the rectangle is the near part, and both axes stay on the sender's own tile
+                own(sx) && own(sz)
+            } else {
+                facing && along && near(kx) && near(kz) && (outside(kx) || outside(kz))
+            };
+            if !fits {
                 dropped += 1;
                 continue;
             }
@@ -2310,7 +2944,7 @@ impl WorldState {
             changed.push(key);
         }
         if dropped > 0 {
-            eprintln!("{}: {dropped} chunk(s) from {from} were not in its margin or this tile's edge, and were dropped", self.cfg.name);
+            eprintln!("{}: {dropped} chunk(s) from {from} were not in the margin facing this tile or in the rectangle it asked for, and were dropped", self.cfg.name);
         }
         if over_cap > 0 {
             eprintln!("{}: {over_cap} chunk(s) from {from} dropped: {NEIGHBOUR_CHUNKS_MOST} neighbours' chunks are kept at most", self.cfg.name);
@@ -2319,6 +2953,94 @@ impl WorldState {
         for k in changed {
             for i in self.players.values_mut().filter_map(|p| p.interest.as_mut()).chain(self.watcher_interest.values_mut()) {
                 i.resend(k);
+            }
+        }
+    }
+
+    /// Asks each linked neighbour for the chunks past its edge that this tile's views reach
+    /// (planet-edges E4c). At most once a second: the union of the views' squares in the neighbour's
+    /// region, rounded out and clamped to it (`wants.rs`), sent as a `Want` in map keys when it
+    /// differs from what was last asked. A changed rectangle forgets what it no longer holds
+    /// (`forget_unasked`). A neighbour whose link is down is not asked; its `asked` entry stays, for
+    /// the offline read (E4e).
+    pub(super) fn want_step(&mut self) {
+        let Some(tile) = self.planet_tile().cloned() else { return };
+        if self.asked_at.elapsed() < WANT_EVERY {
+            return;
+        }
+        self.asked_at = Instant::now();
+        let linked: HashSet<String> = self.links.list().into_iter().filter(|n| n.linked).map(|n| n.world).collect();
+        // a planet two tiles wide has the same neighbour on both sides: it is asked once, for the side
+        // listed first (two-wide planets are not handled beyond this)
+        let mut asked_ids: HashSet<String> = HashSet::new();
+        for (_, d) in vox_core::terrain::EDGES {
+            let Some(n) = tile.next(d) else { continue };
+            let id = n.id();
+            if !linked.contains(&id) || !asked_ids.insert(id.clone()) {
+                continue;
+            }
+            let region = wants::region_of(d);
+            let own = self
+                .players
+                .values()
+                .filter_map(|p| p.interest.as_ref())
+                .chain(self.watcher_interest.values())
+                .filter_map(|i| i.reach_in(region))
+                .reduce(wants::union)
+                .map(|r| wants::round_out(r, wants::ROUND))
+                .and_then(|r| wants::clamp(r, region));
+            let asked = own.map(|r| wants::to_map(r, tile.at));
+            if asked == self.asked.get(&id).copied() {
+                continue;
+            }
+            // the wire's corners: `[lo, hi]`, each `[x, z]`
+            let rect = asked.map(|r| [[r[0][0], r[1][0]], [r[0][1], r[1][1]]]);
+            // false: not a neighbour now, or refused; the same rectangle is asked again next step
+            if !self.links.put_want(&id, vox_core::neighbour::Want { from: tile.at, rect }) {
+                continue;
+            }
+            match asked {
+                Some(r) => self.asked.insert(id, r),
+                None => self.asked.remove(&id),
+            };
+            self.forget_unasked(d, asked);
+        }
+    }
+
+    /// Forgets the edited chunks past this tile's edge toward neighbour `d` that the rectangle `asked`
+    /// (map keys; None: nothing) no longer holds, and that are not in that neighbour's margin (which
+    /// it always sends). They go from `neighbour_chunks`, `borrowed` and the encodings, and a view
+    /// that holds one is sent it again, so the ground there is made as this tile makes it. Only the
+    /// neighbour's own edits are looked at: the generated ground does not depend on what is asked.
+    fn forget_unasked(&mut self, d: [i32; 2], asked: Option<[[i32; 2]; 2]>) {
+        let Some(tile) = self.planet_tile() else { return };
+        let region = wants::region_of(d);
+        let own = asked.map(|r| wants::from_map(r, tile.at, tile.planet.as_ref().map(|p| p.size[0])));
+        // a tile's width in chunks, to take a key from this tile's keys to the neighbour's
+        let per = i64::from(vox_core::terrain::TILE / vox_core::world::CHUNK);
+        let gone: Vec<ChunkKey> = self
+            .neighbour_chunks
+            .keys()
+            .copied()
+            .filter(|k| {
+                let key = [k.0[0], k.0[2]];
+                let sender = [i64::from(k.0[0]) - i64::from(d[0]) * per, i64::from(k.0[2]) - i64::from(d[1]) * per];
+                wants::holds(region, key) && !own.is_some_and(|r| wants::holds(r, key)) && !in_margin([-d[0], -d[1]], sender)
+            })
+            .collect();
+        for k in &gone {
+            self.neighbour_chunks.remove(k);
+            self.borrowed.remove(k);
+            self.encoded.borrow_mut().remove(k);
+        }
+        if gone.is_empty() {
+            return;
+        }
+        for i in self.players.values_mut().filter_map(|p| p.interest.as_mut()).chain(self.watcher_interest.values_mut()) {
+            for k in &gone {
+                if i.holds(*k) {
+                    i.resend(*k);
+                }
             }
         }
     }
@@ -2341,10 +3063,12 @@ impl WorldState {
             if linked.contains(&id) {
                 continue;
             }
-            // the neighbour's margin facing us lies on the far side from `d`
+            // the neighbour's margin facing us lies on the far side from `d`; what this tile asked it
+            // for (`asked`, kept while the link is down) is read too, in its own keys
             let (is_x, lo, hi) = margin_span([-d[0], -d[1]]);
             let path = dir.join(format!("{}-{}.db", n.at[0], n.at[1]));
-            match read_margin(&path, n.at, is_x, lo, hi) {
+            let rect = self.asked.get(&id).map(|r| wants::from_map(*r, n.at, tile.planet.as_ref().map(|p| p.size[0])));
+            match read_margin(&path, n.at, is_x, lo, hi, rect) {
                 Ok(Some(chunks)) => self.border_in(id, vox_core::neighbour::Border { from: n.at, chunks }),
                 Ok(None) => {
                     if self.offline_logged.insert(id.clone()) {
@@ -2405,7 +3129,8 @@ impl WorldState {
         let name = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
         eprintln!("{name} reached");
         self.broadcast(&ToClient::Notice { text: format!("{name}: reached") }, None);
-        let here: Vec<u64> = self.players.values().filter_map(|p| p.account).collect();
+        // a witness's account is not one of the goals' (witness.md section 3)
+        let here: Vec<u64> = self.players.values().filter(|p| !p.witness).filter_map(|p| p.account).collect();
         if let Some(goals) = &self.goals
             && !here.is_empty()
         {
@@ -2439,8 +3164,16 @@ impl WorldState {
         self.watchers.remove(&conn);
         self.watcher_interest.remove(&conn);
         self.watcher_far.remove(&conn);
+        // a connection shown a ghost is no longer shown it once it has left (ghosts.rs)
+        self.ghosts.leave(conn);
         if let Some(mut p) = self.players.remove(&conn) {
-            eprintln!("{} left ({} here)", p.name, self.players.len());
+            // a witness's leaving is written to its own audit log; the count is of players (witness.md section 3)
+            if p.witness {
+                audit_flush(&mut p);
+                audit(&p.name, p.account, "left");
+            } else {
+                eprintln!("{} left ({} here)", p.name, self.players_here());
+            }
             // a signed-in player's kept builds wait for their account: a reconnect can undo them
             if let Some(account) = p.account {
                 let mut list = self.take_away(account);
@@ -2449,6 +3182,7 @@ impl WorldState {
                 }
                 self.keep_away(account, list);
             }
+            // a witness's leaving is told to the others as a player's is: they drop its ghost (section 4)
             self.broadcast(&ToClient::Left { player: p.id }, None);
         }
     }
@@ -2565,6 +3299,7 @@ impl WorldState {
             self.seq += 1;
             self.log.push((self.seq, now_unix(), "circuit".into(), None, c, old, block));
             self.reactions.wake(c);
+            self.water_wake(c);
             self.dirty.insert(ChunkKey::of(c));
             let now_secs = self.started.elapsed().as_secs_f64();
             self.far.edit(c, |k| self.world.get(k), &self.cfg.far_classes, now_secs);
@@ -2624,6 +3359,10 @@ impl WorldState {
         self.state_dirty.insert(ChunkKey::of(c));
         // a key queued twice stays one key: the tick sends the value the state has then
         self.pending_states.insert((c, kind as u8));
+        // a char is drawn on far tiles as a mood layer (char-decay-and-far-state.md, decision 4)
+        if kind == Kind::Char {
+            self.far.note_mood(c);
+        }
         // a state change can start a reaction here or next to it (block-catalogue.md §9)
         self.reactions.wake(c);
         true
@@ -2632,14 +3371,17 @@ impl WorldState {
     /// The fire's tick, run by the world thread on every `Tick` before the states go out. Each
     /// `sim::TICK_MS` of wall clock is one sim tick, at most four in a row, so a stall catches up
     /// over a few ticks rather than in one burst. Fire runs only while something burns, and snow
-    /// (`snow_one`) runs on every tick of a world with weather. With both off nothing runs.
+    /// (`snow_one`) and water (`water_one`) run on every tick they are on: each reads the weather.
+    /// Char decay (`decay_one`) runs on every tick, with or without weather, as a burnt plant grows
+    /// back with no weather at all.
+    /// With all of them off nothing runs.
     ///
     /// Determinism: the rules are integers over the tick, the cell and the seed. The weather is
     /// floats, sampled once per chunk per tick and quantised by `Env::from_air`, so the guarantee
     /// is that the rules give the same changes for the same Env sequence (`sim::tests`), and two
     /// servers agree while they see the same weather.
     pub(super) fn sim_step(&mut self) {
-        if !self.cfg.fire && !self.cfg.snow && !self.cfg.wet && !self.cfg.circuits && !self.cfg.reactions {
+        if !self.cfg.fire && !self.cfg.snow && !self.cfg.wet && !self.cfg.decay && !self.cfg.circuits && !self.cfg.reactions && !self.cfg.water {
             return;
         }
         let tick = Duration::from_millis(sim::TICK_MS);
@@ -2671,6 +3413,12 @@ impl WorldState {
             if self.cfg.wet {
                 self.wet_one(tick);
             }
+            if self.cfg.decay {
+                self.decay_one(tick);
+            }
+            if self.cfg.water {
+                self.water_one(tick);
+            }
             if self.cfg.circuits {
                 self.circuit_one(tick);
             }
@@ -2681,16 +3429,27 @@ impl WorldState {
         }
     }
 
-    /// The awake set from the world as it is now, for a world that has just been opened or restored:
+    /// The awake sets from the world as it is now, for a world that has just been opened or restored:
     /// neither keeps one, so the reactions waiting on their rolls would otherwise stop (see
-    /// `Reactions::rebuild`). With reactions off nothing runs, so the set stays empty.
-    pub(super) fn rebuild_reactions(&mut self) {
+    /// `Reactions::rebuild`), and the flowing water would stand still (`water::Water::rebuild`; open
+    /// and a restore both come through here). With reactions off nothing runs, so the set stays empty.
+    /// A planet's tile reads water only in its edited chunks (`edited_chunks`): its generated sea is
+    /// inert until an edit wakes it (water.md section 5), and reading all of it took minutes.
+    pub(super) fn rebuild_reactions(&mut self) -> Result<(), String> {
+        self.water = water::Water::default();
+        self.water_rain_from = None;
+        if self.cfg.water {
+            let planet = self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some());
+            let edited: Option<HashSet<ChunkKey>> = if planet { Some(self.edited_chunks()?.into_iter().collect()) } else { None };
+            self.water.rebuild(&self.world, &self.rules, &|k| edited.as_ref().is_none_or(|e| e.contains(&k)));
+        }
         if !self.cfg.reactions {
             self.reactions = reactions::Reactions::default();
-            return;
+            return Ok(());
         }
         let view = reactions::View { world: &self.world, palette: &self.cfg.palette, rules: &self.rules, table: &self.reaction_table };
         self.reactions.rebuild(&view);
+        Ok(())
     }
 
     /// The reactions' tick (docs/design/block-catalogue.md §9), after the circuits. `Reactions::step`
@@ -2736,6 +3495,7 @@ impl WorldState {
                     self.far.edit(cell, |c| self.world.get(c), &self.cfg.far_classes, now_secs);
                     self.snap_changed.insert(vox_format::zone_of(key));
                     self.reactions.wake(cell);
+                    self.water_wake(cell);
                     *per_chunk.entry(key).or_default() += 1;
                     // a block that became air may have been holding a prop up, as a burnt one may
                     if block == 0 && old != 0 {
@@ -2766,6 +3526,78 @@ impl WorldState {
         }
         if !burnt.is_empty() {
             self.drop_unsupported("reaction", None, burnt);
+        }
+    }
+
+    /// A block changed at `c` (a player's, a script's, a reaction's, fire's or a circuit's edit): the
+    /// water wakes the cell and its six faces (`water::Water::wake`). With `--water off` nothing is kept.
+    fn water_wake(&mut self, c: Cell) {
+        if self.cfg.water {
+            self.water.wake(c);
+        }
+    }
+
+    /// The water's tick (docs/design/water.md, sections 4 to 6): two passes of the flow over the awake
+    /// cells (`water::Water::step`), applied as edits under `WATER_PLAYER`. Not logged to the `edits`
+    /// table: the chunks are the saved state. The weather is read once a tick at the world's centre,
+    /// as one `Env` a tick, even when no water is awake: rain must be seen to start. Rain rescans the
+    /// chunks holding flowing water when it starts, and every 120 ticks while it lasts, so settled
+    /// pools take it (section 6).
+    fn water_one(&mut self, tick: u64) {
+        let env = {
+            let b = self.world.bounds;
+            let centre = [0, 1, 2].map(|i| b.lo[i].saturating_add(b.hi[i]) / 2);
+            env_at(self.weather.as_ref(), self.sim_env_override, ChunkKey::of(centre), self.cfg.block_size)
+        };
+        let raining = env.rain_tenths > 0 && !env.snowing;
+        if !raining {
+            self.water_rain_from = None;
+        } else if self.water_rain_from.is_none_or(|t| tick.saturating_sub(t) >= 120) {
+            self.water.queue_flowing(&self.world, &self.rules);
+            self.water_rain_from = Some(tick);
+        }
+        self.water.rescan(&self.world, &self.rules);
+        if self.water.is_empty() {
+            return;
+        }
+        self.sim_expose.clear();
+        let caps = water::Caps { cells: self.cfg.water_cap, changes: self.cfg.water_changes };
+        let changes = {
+            let world = &self.world;
+            let expose = std::cell::RefCell::new(&mut self.sim_expose);
+            let exposed = |c: Cell| sim::exposed_in(world, c, &mut expose.borrow_mut());
+            // the plot wall (docs/design/water.md, section 4): water does not flow from outside a
+            // plot into it. A plot's own water, and water out of it, flow; this is not `may_burn`
+            let plots = &self.plots;
+            let enter = |from: Cell, to: Cell| !plots.iter().any(|pl| pl.holds(to) && !pl.holds(from));
+            self.water.step(world, &self.rules, tick, self.sim_seed, env, &exposed, &enter, caps)
+        };
+        let mut applied = Vec::new();
+        // block changes per chunk: a chunk changed by more than WATER_BULK_CHUNK goes out whole, below
+        let mut per_chunk: HashMap<ChunkKey, usize> = HashMap::new();
+        for (cell, block) in changes {
+            let key = ChunkKey::of(cell);
+            let Ok(_) = self.world.edit(cell, block) else { continue };
+            self.flora.invalidate_column(cell[0], cell[2]);
+            self.seq += 1;
+            // as fire's changes: a changed cell may start a reaction beside it
+            self.reactions.wake(cell);
+            self.mark_dirty(key);
+            let now_secs = self.started.elapsed().as_secs_f64();
+            self.far.edit(cell, |c| self.world.get(c), &self.cfg.far_classes, now_secs);
+            self.snap_changed.insert(vox_format::zone_of(key));
+            *per_chunk.entry(key).or_default() += 1;
+            applied.push(Applied { seq: self.seq, player: wire::WATER_PLAYER, id: 0, cell, block });
+        }
+        let bulk: HashSet<ChunkKey> = per_chunk.iter().filter(|(_, n)| **n > WATER_BULK_CHUNK).map(|(k, _)| *k).collect();
+        let applied: Vec<Applied> = applied.into_iter().filter(|a| !bulk.contains(&ChunkKey::of(a.cell))).collect();
+        for part in applied.chunks(FIRE_EDITS_PER_MESSAGE) {
+            self.broadcast_edits(part.to_vec());
+        }
+        let mut whole: Vec<ChunkKey> = bulk.into_iter().collect();
+        whole.sort();
+        for key in whole {
+            self.broadcast_chunk(key);
         }
     }
 
@@ -2858,6 +3690,7 @@ impl WorldState {
                     self.seq += 1;
                     self.log.push((self.seq, now_unix(), "fire".into(), None, cell, old, block));
                     self.reactions.wake(cell);
+                    self.water_wake(cell);
                     self.mark_dirty(key);
                     let now_secs = self.started.elapsed().as_secs_f64();
                     self.far.edit(cell, |c| self.world.get(c), &self.cfg.far_classes, now_secs);
@@ -2926,6 +3759,18 @@ impl WorldState {
         }
     }
 
+    /// The char decay's tick (docs/design/char-decay-and-far-state.md, C1 to C2): the sweep reads
+    /// the chunks as the snow and wet sweeps do and returns the new `PlantChar` value of each burnt
+    /// plant that changed. A value of 0 removes the state. Unlike snow and wetness this runs
+    /// without weather, as a burnt plant grows back in a world with none.
+    fn decay_one(&mut self, tick: u64) {
+        for (cell, value) in self.decay.step(&self.world, tick, self.sim_seed) {
+            // a full chunk refuses its value: the cell keeps what it had, and the passes this read
+            // counted are not kept (a refused value is not retried before the chunk's next read)
+            self.set_cell_state(cell, Kind::PlantChar, value);
+        }
+    }
+
     /// The circuit's tick (docs/design/block-catalogue.md §8), after wetness. The solver reads the
     /// blocks, their wetness and their charge as they are now, and its changes are applied as
     /// `Charged` states. A sink that is a door panel opens while its grid holds charge and shuts
@@ -2957,7 +3802,8 @@ impl WorldState {
                 released.insert(c);
             }
         }
-        let feet: Vec<[f32; 3]> = self.players.values().filter_map(|p| p.at).collect();
+        // a witness presses nothing: its feet are not on a plate (witness.md section 3)
+        let feet: Vec<[f32; 3]> = self.players.values().filter(|p| !p.witness).filter_map(|p| p.at).collect();
         for &(c, pressed, other) in &plates {
             let down = feet.iter().any(|f| works::stands_on(*f, c));
             if down == pressed {
@@ -3049,6 +3895,7 @@ impl WorldState {
         self.seq += 1;
         self.log.push((self.seq, now_unix(), "circuit".into(), None, c, old, block));
         self.reactions.wake(c);
+        self.water_wake(c);
         self.dirty.insert(ChunkKey::of(c));
         let now_secs = self.started.elapsed().as_secs_f64();
         self.far.edit(c, |k| self.world.get(k), &self.cfg.far_classes, now_secs);
@@ -3272,6 +4119,10 @@ impl WorldState {
     fn tell_struck(&mut self, cell: [i32; 3], tick: u64) {
         let c = cell.map(|v| v as f32 + 0.5);
         for p in self.players.values_mut() {
+            // a witness is not struck-warned: it is not in the world's game (witness.md section 3)
+            if p.witness {
+                continue;
+            }
             let Some(at) = p.at else { continue };
             let d2: f32 = (0..3).map(|i| (at[i] - c[i]).powi(2)).sum();
             if d2 > LIGHTNING_NEAR * LIGHTNING_NEAR || p.struck_told.is_some_and(|t| tick.saturating_sub(t) < LIGHTNING_TELL_TICKS) {
@@ -3510,6 +4361,7 @@ impl WorldState {
         let dt = self.streamed_at.elapsed().as_secs_f64();
         self.streamed_at = Instant::now();
         let now = self.started.elapsed().as_secs_f64();
+        self.want_step();
         self.stream_borrowed();
         let waiting = self.players.values().any(|p| p.interest.as_ref().is_some_and(|i| i.has_pending()))
             || self.watcher_interest.values().any(|i| i.has_pending());
@@ -3567,6 +4419,9 @@ impl WorldState {
         }
         let tick = self.far.next_tick();
         let chunk_y = chunk_y(self.cfg.bounds);
+        // the mood layers of the tiles whose chars changed, before they are sent. `now` is the clock
+        // `edit` (`now_secs`) and `take_paced` use: `started.elapsed()` in `stream_step`.
+        self.far.flush_mood(&self.world, chunk_y.clone(), &self.cfg.far_classes, now);
         for f in self.players.values().filter_map(|p| p.far.as_ref()).chain(self.watcher_far.values()) {
             f.touch_held(&mut self.far, tick);
         }
@@ -3601,7 +4456,16 @@ impl WorldState {
                         self.start_far_build(key, mates, now);
                     } else {
                         let started = Instant::now();
-                        self.far.ensure(key, |k| self.world.chunk(k), chunk_y.clone(), &self.cfg.far_classes, tick);
+                        let built = self.far.ensure(
+                            key,
+                            |k| self.world.chunk(k),
+                            chunk_y.clone(),
+                            &self.cfg.far_classes,
+                            tick,
+                        );
+                        if built {
+                            self.far.build_mood(key, &self.world, chunk_y.clone(), &self.cfg.far_classes);
+                        }
                         self.far.note_build(started.elapsed());
                     }
                 }
@@ -3854,7 +4718,8 @@ impl WorldState {
     /// only those whose rights changed.
     fn set_plots(&mut self, plots: Vec<Plot>) {
         self.plots = plots;
-        let conns: Vec<u64> = self.players.keys().copied().collect();
+        // a witness has no rights to send (witness.md section 3)
+        let conns: Vec<u64> = self.players.iter().filter(|(_, p)| !p.witness).map(|(c, _)| *c).collect();
         for conn in conns {
             self.send_rights(conn, true);
         }
@@ -3915,12 +4780,16 @@ impl WorldState {
         }
         // the answer may change their rights, whether or not an edit waits on it
         self.send_rights(conn, false);
-        // a fill held for this answer is judged now (with the answer kept), or refused without one
-        if let Some((id, min, max, block, mode)) = self.players.get_mut(&conn).and_then(|p| p.pending_fill.take()) {
+        // a fill or copy held for this answer is judged now (with the answer kept), or refused without one
+        if let Some(held) = self.players.get_mut(&conn).and_then(|p| p.pending_fill.take()) {
             if editor.is_some() {
-                self.start_fill(conn, id, min, max, block, mode);
+                match held {
+                    HeldFill::Fill(id, min, max, block, mode) => self.start_fill(conn, id, min, max, block, mode),
+                    HeldFill::Copy { id, min, max } => self.start_copy(conn, id, min, max),
+                    HeldFill::Paste { id, at, turn, mirror, air, clip } => self.start_paste(conn, id, at, turn, mirror, air, Some(clip)),
+                }
             } else if let Some(tx) = self.players.get(&conn).map(|p| p.tx.clone()) {
-                self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+                self.refuse_entity(conn, &tx, held.id(), EntityWhy::Unavailable);
             }
         }
         let Some(p) = self.players.get_mut(&conn) else { return };
@@ -4577,7 +5446,7 @@ impl WorldState {
     fn start_fill(&mut self, conn: u64, id: u32, min: [i32; 3], max: [i32; 3], block: u16, mode: edit::FillMode) {
         let now = self.started.elapsed().as_secs_f64();
         let Some(p) = self.players.get(&conn) else { return };
-        let (player, name, account, tx, at) = (p.id, p.name.clone(), p.account, p.tx.clone(), p.at);
+        let (player, name, account, tx) = (p.id, p.name.clone(), p.account, p.tx.clone());
         // a world that refuses building says so before anyone is asked for rights (see `building_allowed`)
         if !building_allowed(&self.applied) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
@@ -4590,33 +5459,9 @@ impl WorldState {
         if named.iter().any(|b| !self.block_defined(*b)) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Invalid);
         }
-        // who is judged, and as what: a guest is an editor only on a local `--editors-all` world
-        // (judged as its local account, see `guest_account`); a signed-in account whose rights are
-        // not known (the kept answer lasts EDITOR_CACHE) is asked of the directory, and the fill is
-        // held until it answers, as an entity edit is (one held fill at a time)
-        let (role, judged) = match account {
-            None if self.cfg.editors_all => (Role::Editor, Some(guest_account(conn))),
-            None => return self.refuse_entity(conn, &tx, id, EntityWhy::NotYours),
-            Some(a) => match self.role_of(a) {
-                Some(role) => (role, Some(a)),
-                None => {
-                    // one held fill at a time, checked before asking, so a flood of fills cannot become a
-                    // flood of directory calls
-                    let free = self.players.get(&conn).is_some_and(|p| p.pending_fill.is_none());
-                    if !free {
-                        return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
-                    }
-                    let asked = self.editors.as_ref().is_some_and(|asks| asks.try_send(Asking { conn, account: a }).is_ok());
-                    if !asked {
-                        return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
-                    }
-                    if let Some(p) = self.players.get_mut(&conn) {
-                        p.pending_fill = Some((id, min, max, block, mode));
-                    }
-                    return;
-                }
-            },
-        };
+        // who is judged, and as what; a held fill waits for the directory (see `rights_or_hold`)
+        let held = HeldFill::Fill(id, min, max, block, mode);
+        let Some((role, judged)) = self.rights_or_hold(conn, id, held) else { return };
         let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
         // ids run to the highest reserved one; holes and removed packs' ids were refused above
         let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
@@ -4625,26 +5470,7 @@ impl WorldState {
             Ok(ok) => ok,
             Err(why) => return self.refuse_entity(conn, &tx, id, why),
         };
-        // in view: a chunk of the box that the player's interest holds. A box of at most 64 cells
-        // a side covers at most 3 chunks an axis, so every chunk it covers is checked (27 at most). With no
-        // view, the box's nearest cell must be in reach, as an edit's is
-        let (lo, hi) = (ChunkKey::of(min).0, ChunkKey::of(max).0);
-        let mut probes = Vec::new();
-        for x in lo[0]..=hi[0] {
-            for y in lo[1]..=hi[1] {
-                for z in lo[2]..=hi[2] {
-                    probes.push(ChunkKey([x, y, z]));
-                }
-            }
-        }
-        let seen = match self.players.get(&conn).map(|p| p.interest.as_ref()) {
-            Some(Some(i)) => probes.iter().any(|k| i.in_view(*k)),
-            _ => {
-                let nearest = at.map(|a| [0, 1, 2].map(|i| (a[i].floor() as i32).clamp(min[i], max[i])));
-                nearest.is_some_and(|c| within_reach(at, c))
-            }
-        };
-        if !seen {
+        if !self.box_in_view(conn, min, max) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::TooFar);
         }
         // one job at a time, as `start_unbuild` allows: checked before the rate, so a refusal here
@@ -4688,6 +5514,243 @@ impl WorldState {
             self.build_step();
         } else {
             self.builds.push_back(job);
+        }
+    }
+
+    /// A copy (`ToServer::Copy`, protocol 18, docs/design/copy-paste.md, section 3): the box's blocks are
+    /// read on the world thread into the sender's clipboard, which replaces the old one, and the sender
+    /// is answered with `CopyDone`. Judged by `vox_core::edit::check_copy`. It writes nothing, so it
+    /// needs no building right; it is paid for from the fill bucket as a fill is, so repeated full-box
+    /// copies cannot starve the tick. It starts no job, but it waits while the account's job runs. A
+    /// refusal goes to its sender alone.
+    fn start_copy(&mut self, conn: u64, id: u32, a: [i32; 3], b: [i32; 3]) {
+        let now = self.started.elapsed().as_secs_f64();
+        let Some(p) = self.players.get(&conn) else { return };
+        let (account, tx) = (p.account, p.tx.clone());
+        // who is judged, and as what; a held copy waits for the directory (see `rights_or_hold`)
+        let Some((role, judged)) = self.rights_or_hold(conn, id, HeldFill::Copy { id, min: a, max: b }) else { return };
+        let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
+        let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
+        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len };
+        let (min, max, volume) = match edit::check_copy(&check, a, b) {
+            Ok(ok) => ok,
+            Err(why) => return self.refuse_entity(conn, &tx, id, why),
+        };
+        if !self.box_in_view(conn, min, max) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::TooFar);
+        }
+        // one job at a time per account, as `start_fill` allows
+        if self.builds.iter().any(|j| j.conn == conn || (account.is_some() && j.account == account)) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+        }
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        if !p.edits.take(now) || !p.fill_cells.take_n(now, volume as f32) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::TooFast);
+        }
+        // a side is 1 to 64 (`fill_box`), so it fits a u8. The cells are read in `clip_index` order:
+        // x outer, then z, then y, as the loops below walk them.
+        let size: [u8; 3] = std::array::from_fn(|i| (i64::from(max[i]) - i64::from(min[i]) + 1) as u8);
+        let mut cells: Vec<u16> = Vec::with_capacity(volume as usize);
+        let mut solid = 0u32;
+        for x in min[0]..=max[0] {
+            for z in min[2]..=max[2] {
+                for y in min[1]..=max[1] {
+                    debug_assert_eq!(
+                        edit::clip_index(size, [(x - min[0]) as u8, (y - min[1]) as u8, (z - min[2]) as u8]),
+                        cells.len()
+                    );
+                    let block = self.world.get([x, y, z]);
+                    solid += u32::from(block != 0);
+                    cells.push(block);
+                }
+            }
+        }
+        if let Some(p) = self.players.get_mut(&conn) {
+            p.clipboard = Some(Clipboard { size, cells });
+        }
+        if !Self::send_to(&tx, &ToClient::CopyDone { id, size, solid }) {
+            self.leave(conn);
+        }
+    }
+
+    /// A paste (`ToServer::Paste`, protocol 18, docs/design/copy-paste.md, sections 3 to 5): the clipboard
+    /// is written at `at`, turned and mirrored, as one job, and answered with `FillDone` as a fill is. `clip`
+    /// is the clipboard a held paste carried (`HeldFill::Paste`); None reads the sender's own now. Judged by
+    /// `check_paste` and `rights_or_hold`, as a fill is; paid from the fill bucket, the solid cells when
+    /// `air` is false (clipboard air writes nothing) and the whole box when it is true.
+    #[allow(clippy::too_many_arguments)]
+    fn start_paste(&mut self, conn: u64, id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Option<Clipboard>) {
+        let now = self.started.elapsed().as_secs_f64();
+        let Some(p) = self.players.get(&conn) else { return };
+        let (player, name, account, tx) = (p.id, p.name.clone(), p.account, p.tx.clone());
+        // a world that refuses building says so before anyone is asked for rights (see `building_allowed`)
+        if !building_allowed(&self.applied) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+        }
+        let Some(clip) = clip.or_else(|| p.clipboard.clone()) else {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Changed);
+        };
+        // who is judged, and as what; a held paste waits for the directory (see `rights_or_hold`)
+        let held = HeldFill::Paste { id, at, turn, mirror, air, clip: clip.clone() };
+        let Some((role, judged)) = self.rights_or_hold(conn, id, held) else { return };
+        // a pack may have changed since the copy: every block the clipboard holds must still be defined
+        let ids: BTreeSet<u16> = clip.cells.iter().copied().collect();
+        if ids.iter().any(|b| !self.block_defined(*b)) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Invalid);
+        }
+        let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
+        let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
+        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len };
+        let (min, max, count) = match edit::check_paste(&check, at, clip.size, turn) {
+            Ok(ok) => ok,
+            Err(why) => return self.refuse_entity(conn, &tx, id, why),
+        };
+        if !self.box_in_view(conn, min, max) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::TooFar);
+        }
+        // one job at a time per account, as `start_fill` allows
+        if self.builds.iter().any(|j| j.conn == conn || (account.is_some() && j.account == account)) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+        }
+        let solid = clip.cells.iter().filter(|&&b| b != 0).count();
+        let cost = if air { count as usize } else { solid };
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        if !p.edits.take(now) || !p.fill_cells.take_n(now, cost as f32) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::TooFast);
+        }
+        let (table, unturned) = self.turned_ids(&ids, turn, mirror);
+        if unturned > 0 {
+            eprintln!("{}: a paste by {name} kept the id of {unturned} block(s) it could not turn", self.cfg.name);
+        }
+        // cells are walked in `clip_index` order (x, then z, then y), so each is read at its own index.
+        // A cell in a plot the judged account does not build in is left out and counted, as `start_fill` does.
+        let size = clip.size;
+        let mut blocks: VecDeque<([i32; 3], u16)> = VecDeque::with_capacity(clip.cells.len());
+        let mut left = 0u32;
+        for x in 0..size[0] {
+            for z in 0..size[2] {
+                for y in 0..size[1] {
+                    let local = [x, y, z];
+                    let block = clip.cells[edit::clip_index(size, local)];
+                    if block == 0 && !air {
+                        continue;
+                    }
+                    let [dx, dy, dz] = edit::turn_cell(size, local, turn, mirror);
+                    let cell = [at[0] + i32::from(dx), at[1] + i32::from(dy), at[2] + i32::from(dz)];
+                    if self.plots.iter().any(|pl| pl.holds(cell) && !judged.is_some_and(|a| pl.builders.contains(&a))) {
+                        left += 1;
+                        continue;
+                    }
+                    blocks.push_back((cell, table.get(&block).copied().unwrap_or(block)));
+                }
+            }
+        }
+        if blocks.is_empty() {
+            if !Self::send_to(&tx, &ToClient::FillDone { id, seq: self.seq, changed: 0, left }) {
+                self.leave(conn);
+            }
+            return;
+        }
+        let small = blocks.len() <= FILL_AT_ONCE;
+        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left };
+        if small {
+            self.builds.push_front(job);
+            self.build_step();
+        } else {
+            self.builds.push_back(job);
+        }
+    }
+
+    /// The id each block of a paste takes when it is turned and mirrored (docs/design/copy-paste.md,
+    /// section 4): its variant's key turned by `turn_variant`, named again and looked up in this world's
+    /// palette. A block that is not a variant keeps its id without a count. A variant whose turned form
+    /// has no id here (a pack's names, or a turn the family has no key for) keeps its id and is counted,
+    /// so the server's log says how many did not turn. The names are the merged palette's when packs are
+    /// on, as `new` picks them, so the lookup agrees with `block_of`.
+    fn turned_ids(&self, ids: &BTreeSet<u16>, turn: u8, mirror: bool) -> (HashMap<u16, u16>, u32) {
+        let mut table: HashMap<u16, u16> = ids.iter().map(|&b| (b, b)).collect();
+        // nothing turns with no turn and no mirror, so nothing is looked up
+        if turn.is_multiple_of(4) && !mirror {
+            return (table, 0);
+        }
+        let names: &[String] = self.packs.as_ref().map_or(&self.cfg.palette, |p| &p.merged.names);
+        let mut unturned = 0u32;
+        for &id in ids {
+            // id 0 is air and has no name; an id past the names is not a block of this world
+            let Some(name) = usize::from(id).checked_sub(1).and_then(|i| names.get(i)) else { continue };
+            let Some(v) = vox_core::shape::variant_of_any(name, names) else { continue };
+            let Some(key) = vox_core::shape::turn_variant(v.family, &v.key, turn, mirror) else {
+                unturned += 1;
+                continue;
+            };
+            match self.block_of(&vox_core::shape::variant_name(v.base, v.family, &key)) {
+                Some(to) => {
+                    table.insert(id, to);
+                }
+                None => unturned += 1,
+            }
+        }
+        (table, unturned)
+    }
+
+    /// Who a box edit is judged as, or whether it is held. `Some((role, judged))` when the rights are
+    /// known now: a guest is an editor only on a local `--editors-all` world (judged as its local
+    /// account, see `guest_account`). A signed-in account whose rights are not known (the kept answer
+    /// lasts EDITOR_CACHE) is asked of the directory, and `held` waits for the answer, which
+    /// `editor_answer` judges. One held edit at a time, checked before asking, so a flood of edits
+    /// cannot become a flood of directory calls. `None` when the edit was refused or is held; the
+    /// refusal is already sent to its sender.
+    fn rights_or_hold(&mut self, conn: u64, id: u32, held: HeldFill) -> Option<(Role, Option<u64>)> {
+        let p = self.players.get(&conn)?;
+        let (account, tx) = (p.account, p.tx.clone());
+        let a = match account {
+            None if self.cfg.editors_all => return Some((Role::Editor, Some(guest_account(conn)))),
+            None => {
+                self.refuse_entity(conn, &tx, id, EntityWhy::NotYours);
+                return None;
+            }
+            Some(a) => a,
+        };
+        if let Some(role) = self.role_of(a) {
+            return Some((role, Some(a)));
+        }
+        let free = self.players.get(&conn).is_some_and(|p| p.pending_fill.is_none());
+        if !free {
+            self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+            return None;
+        }
+        let asked = self.editors.as_ref().is_some_and(|asks| asks.try_send(Asking { conn, account: a }).is_ok());
+        if !asked {
+            self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
+            return None;
+        }
+        if let Some(p) = self.players.get_mut(&conn) {
+            p.pending_fill = Some(held);
+        }
+        None
+    }
+
+    /// Whether a box is in view of a player: a chunk of the box that their interest holds. A box of
+    /// at most 64 cells a side covers at most 3 chunks an axis, so every chunk it covers is checked
+    /// (27 at most). With no view, the box's nearest cell must be in reach, as an edit's is.
+    fn box_in_view(&self, conn: u64, min: [i32; 3], max: [i32; 3]) -> bool {
+        let Some(p) = self.players.get(&conn) else { return false };
+        let at = p.at;
+        let (lo, hi) = (ChunkKey::of(min).0, ChunkKey::of(max).0);
+        let mut probes = Vec::new();
+        for x in lo[0]..=hi[0] {
+            for y in lo[1]..=hi[1] {
+                for z in lo[2]..=hi[2] {
+                    probes.push(ChunkKey([x, y, z]));
+                }
+            }
+        }
+        match p.interest.as_ref() {
+            Some(i) => probes.iter().any(|k| i.in_view(*k)),
+            None => {
+                let nearest = at.map(|a| [0, 1, 2].map(|i| (a[i].floor() as i32).clamp(min[i], max[i])));
+                nearest.is_some_and(|c| within_reach(at, c))
+            }
         }
     }
 
@@ -4816,6 +5879,7 @@ impl WorldState {
             self.seq += 1;
             self.log.push((self.seq, now_unix(), job.name.clone(), job.account, cell, old, block));
             self.reactions.wake(cell);
+            self.water_wake(cell);
             let key = ChunkKey::of(cell);
             self.mark_dirty(key);
             let now_secs = self.started.elapsed().as_secs_f64();
@@ -5101,10 +6165,11 @@ impl WorldState {
         self.log.push((self.seq, now_unix(), by.name.clone(), by.account, cell, old, block));
         // the cell and its neighbours may react now (a player's or a script's edit alike)
         self.reactions.wake(cell);
+        self.water_wake(cell);
         // `mark_dirty`, inlined: a method would borrow all of self while the player is held
         let k = ChunkKey::of(cell);
         self.dirty.insert(k);
-        if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) && !margin_dirs(k).is_empty() {
+        if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) && (!margin_dirs(k).is_empty() || self.want_from.values().any(|r| in_want(*r, k))) {
             self.border_dirty.insert(k);
         }
         let now_secs = self.started.elapsed().as_secs_f64();
@@ -5119,6 +6184,17 @@ impl WorldState {
     pub(super) fn message(&mut self, conn: u64, msg: ToServer) {
         let now = self.started.elapsed().as_secs_f64();
         let Some(p) = self.players.get_mut(&conn) else { return };
+        // a witness is a test presence (witness.md section 3): an allow-list, so a message kind not
+        // named here is dropped; each kind is counted, and logged on its first drop
+        if p.witness && !matches!(msg, ToServer::Pose { .. } | ToServer::Through { .. } | ToServer::View(_) | ToServer::Respawn) {
+            let kind = to_server_kind(&msg);
+            let n = p.witness_dropped.entry(kind).or_insert(0);
+            *n += 1;
+            if *n == 1 {
+                audit(&p.name, p.account, &format!("{kind} dropped"));
+            }
+            return;
+        }
         // a block that held something and was changed: who changed it, and where (props that
         // stood on it are dealt with once the player is no longer borrowed)
         let mut broke: Option<(String, Option<u64>, [i32; 3])> = None;
@@ -5175,6 +6251,10 @@ impl WorldState {
             ToServer::Build { id, node } => self.entity_edit(conn, id, Edit::Build { node }),
             // an editor's script (protocol 17): rate limited and judged as an edit, then kept by `store_script`
             ToServer::PutScript { id, source } => self.entity_edit(conn, id, Edit::Script { source }),
+            // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`
+            ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
+            // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
+            ToServer::Paste { id, at, turn, mirror, air } => self.start_paste(conn, id, at, turn, mirror, air, None),
             ToServer::Unbuild { id, build } => self.start_unbuild(conn, id, build),
             // a box fill (protocol 14): judged and queued by `start_fill`
             ToServer::Fill { id, min, max, block, mode } => self.start_fill(conn, id, min, max, block, mode),
@@ -5199,6 +6279,14 @@ impl WorldState {
                     p.moves.start(self.spawn, now);
                     p.at = Some(self.spawn);
                     let _ = Self::send_to(&tx, &ToClient::Correct { at: self.spawn });
+                    // a respawn is a fresh start: no fall in progress, not dead, and full health (health.md d.3);
+                    // the tick's `health_flush` sends the health
+                    p.fall.reset();
+                    p.dead = false;
+                    p.breath = vox_core::health::Breath::full();
+                    if let Some(h) = p.health.as_mut() {
+                        h.heal(vox_core::health::MAX_HP);
+                    }
                 }
             }
             // where they are and how far they see: what comes into view is queued, nearest first;
@@ -5227,6 +6315,12 @@ impl WorldState {
                 }
             }
             ToServer::Through { portal, side, motion } => {
+                // a witness's crossing, and where it stood, at most one line a second (witness.md section 6);
+                // logged before the rate check, so a crossing the bucket refuses is in the log too
+                if p.witness {
+                    let at = p.at.map_or_else(|| "no place yet".to_string(), at_text);
+                    audit_paced(p, now, &format!("through {} from {at}", audit_text(&portal)));
+                }
                 if !p.bucket.take(now) {
                     return;
                 }
@@ -5239,13 +6333,14 @@ impl WorldState {
                     return self.over_edge(conn, edge, motion);
                 }
                 let at = p.at;
+                let witness = p.witness;
                 // a doorway within this world (no url) is not a trip; a world or pair doorway is
                 // resolved by the directory, and `trip_door` finds only those that lead somewhere
                 let Some((door, at)) = self.trip_door(&portal).zip(at) else { return };
                 // they must be in the doorway (or as good as: a pose or two behind), unless this
                 // world takes positions on trust
                 let side = if side < 0 { -1.0 } else { 1.0 };
-                if !self.cfg.trust_moves && !(door.within(at) && door.side_of(at).abs() <= THROUGH_SLACK) {
+                if !self.cfg.trust_moves && !witness && !(door.within(at) && door.side_of(at).abs() <= THROUGH_SLACK) {
                     return;
                 }
                 self.go_through(conn, &door, at, side, motion);
@@ -5270,6 +6365,9 @@ impl WorldState {
             }
             ToServer::Pose { at, blob } => {
                 let b = self.cfg.bounds;
+                // a witness goes anywhere (witness.md section 3): its moves are not checked, and it
+                // reaches no objective; the bounds and the fall to Limbo are the same for it
+                let witness = p.witness;
                 // a fall 64 blocks under the floor goes to Limbo, once per fall, where this world has
                 // one (a Limbo itself has no fall to take). Once they are back in bounds the next
                 // fall counts again; until then the pose is corrected as any out-of-bounds one is.
@@ -5293,7 +6391,7 @@ impl WorldState {
                     && (at[1] as i32) < b.hi[1] + 128;
                 let checked = if !inside {
                     Err(p.moves.last().unwrap_or(self.spawn))
-                } else if self.cfg.trust_moves {
+                } else if self.cfg.trust_moves || witness {
                     Ok(())
                 } else {
                     // the world's falling, from the settings it runs on (the same numbers the client's
@@ -5308,6 +6406,14 @@ impl WorldState {
                         // speed over PREPARE_SECS is a teleport (a correction, a doorway), not a velocity: the
                         // baseline moves to it and the velocity is zero.
                         let fastest = vox_core::in_blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(FOOT_SPEED);
+                        // a witness's teleport (witness.md section 6): a pose farther than a player could go over
+                        // PREPARE_SECS from where it stood. Its moves are not checked, so this is only logged.
+                        if let (true, Some(from)) = (witness, p.at) {
+                            let jump = (0..3).map(|i| (at[i] - from[i]).powi(2)).sum::<f32>().sqrt();
+                            if jump > fastest * PREPARE_SECS {
+                                audit_paced(p, now, &format!("teleport from {} to {}", at_text(from), at_text(at)));
+                            }
+                        }
                         match p.last_pose {
                             Some((_, t)) if now - t < VELOCITY_MIN_DT => {}
                             Some((from, t)) => {
@@ -5323,10 +6429,26 @@ impl WorldState {
                         }
                         p.at = Some(at);
                         p.fell = false;
+                        // a planet tile keeps the pose for its neighbours' ghosts (ghosts.rs, export_ghosts): a copy,
+                        // since the blob moves into the broadcast below, and a count that says it changed
+                        if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) {
+                            p.blob = blob.clone();
+                            p.pose_n += 1;
+                        }
+                        // a fall onto a floor hurts (health.md section c): the drop from the highest point since the
+                        // last floor, read from the server's blocks under the feet, never from the pose's own flags.
+                        // Only a player with health keeps a fall (not a witness, not in a world with damage off). The
+                        // moves check is not what this reads, so `--trust-moves` falls are counted too (section h).
+                        let fell_by = if p.health.is_some() { p.fall.step(at[1], ground_under(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at), self.cfg.block_size) } else { 0 };
+                        // a witness's pose goes to the others as a player's does; they draw it as a ghost (witness.md section 4)
                         let m = ToClient::Pose { player: p.id, blob };
                         self.broadcast(&m, Some(conn));
-                        if !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
+                        if !witness && !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
                             self.reach(None);
+                        }
+                        // after the pose is kept and shown: a fatal fall sends them to Limbo or the spawn (health.md d)
+                        if fell_by > 0 {
+                            self.hurt(conn, fell_by);
                         }
                     }
                     Err(back) => {
@@ -5346,14 +6468,20 @@ impl WorldState {
                     return;
                 }
                 let Some(at) = p.at else { return };
+                let witness = p.witness;
                 let sender = VoiceWho { id: p.id, at, account: p.account };
                 let others: Vec<VoiceWho> = self
                     .players
                     .iter()
-                    .filter(|(c, _)| **c != conn)
+                    .filter(|(c, o)| **c != conn && !o.witness)
                     .map(|(_, o)| VoiceWho { id: o.id, at: o.at.unwrap_or([f32::NAN; 3]), account: o.account })
                     .collect();
                 let audience: HashSet<u32> = voice_audience(&sender, &others, self.cfg.voice_radius, &self.party_of, packet.channel).into_iter().collect();
+                // a nearby packet also reaches the neighbours whose edge the speaker is near (E3); a party
+                // packet is this world's only, and a witness's is never heard across an edge
+                if !witness && packet.channel == wire::VOICE_NEARBY {
+                    self.export_voice(sender.id, at, &packet);
+                }
                 if audience.is_empty() {
                     return;
                 }
@@ -5362,7 +6490,7 @@ impl WorldState {
                 let frame = Message::Binary(wire::encode(&ToClient::Voice { player: sender.id, packet }).into());
                 for (c, o) in &self.players {
                     // a full queue drops the packet; speech is never worth waiting for
-                    if *c != conn && audience.contains(&o.id) {
+                    if *c != conn && !o.witness && audience.contains(&o.id) {
                         let _ = o.tx.try_send(frame.clone());
                     }
                 }
@@ -5381,10 +6509,19 @@ impl WorldState {
                 let (tx, account, at) = (p.tx.clone(), p.account, p.at);
                 let by = Editor { name: p.name.clone(), account, player: p.id, request: id };
                 let checked = checked.and_then(|_| {
-                    // the world's own checks first (bounds, palette), then reach, then plots
+                    // the world's own checks first (bounds, palette), then hand placing, reach, plots
                     let claimed = self.plots.iter().any(|pl| pl.holds(cell) && !account.is_some_and(|a| pl.builders.contains(&a)));
+                    // flowing water and sources are for editors; a builder may place `water_8` only
+                    // (docs/design/water.md, section 6). A guest is an editor only on an editors-all world.
+                    let editor = match account {
+                        Some(a) => self.role_of(a) == Some(Role::Editor),
+                        None => self.cfg.editors_all,
+                    };
+                    let hand_ok = editor || self.rules.hand_water(block);
                     self.block_known(cell, block).and_then(|_| {
-                        if !within_reach(at, cell) {
+                        if !hand_ok {
+                            Err(Why::NoSuchBlock)
+                        } else if !within_reach(at, cell) {
                             Err(Why::TooFar)
                         } else if claimed {
                             Err(Why::Claimed)
@@ -6468,6 +7605,63 @@ mod border_tests {
     }
 
     #[test]
+    fn want_checks() {
+        let mut s = tile_world();
+        // [0, 1] (east of us, across the wrap, its origin at map z 32) is asked for its own keys
+        // x -16..=-6 and z -16..=25, which are map x -16..=-6 and z 16..=57. The z end runs past
+        // its tile's own keys (-16..=15), and the sender must not take that part
+        s.asked.insert("atlas-earth-0-1".into(), [[-16, -6], [16, 57]]);
+        let chunks = vec![
+            stone_at([-10, 0, 28]), // in the rectangle: kept, at our key 22
+            stone_at([-14, 0, 28]), // in its west margin: kept, at our key 18
+            stone_at([-5, 0, 28]),  // in neither: dropped
+            stone_at([-10, 0, 52]), // in the rectangle, past its tile on z: dropped
+        ];
+        s.border_in("atlas-earth-0-1".into(), border([0, 1], chunks));
+        let mut kept: Vec<[i32; 3]> = s.neighbour_chunks.keys().map(|k| k.0).collect();
+        kept.sort_unstable();
+        assert_eq!(kept, vec![[18, 0, -4], [22, 0, -4]]);
+        assert!(matches!(s.borrowed.get(&ChunkKey([22, 0, -4])), Some(Some(_))), "the kept chunk is not made ground");
+
+        // nothing is asked of it any more (no view): the edits past the margin are forgotten, the margin stays
+        s.links = Arc::new(neighbours::Links::new(s.cfg.name.clone(), Some("s".into())));
+        s.links.set_for_test(["atlas-earth-0-1".to_string()].into_iter());
+        assert!(s.links.up_for_test("atlas-earth-0-1").is_some(), "the neighbour's link is up");
+        s.asked_at = Instant::now() - Duration::from_secs(2);
+        s.want_step();
+        assert!(!s.asked.contains_key("atlas-earth-0-1"), "the cleared rectangle is still held");
+        let kept: Vec<[i32; 3]> = s.neighbour_chunks.keys().map(|k| k.0).collect();
+        assert_eq!(kept, vec![[18, 0, -4]]);
+        assert!(!s.borrowed.contains_key(&ChunkKey([22, 0, -4])), "a forgotten chunk is still made");
+    }
+
+    #[test]
+    fn want_step_asks_what_a_view_reaches_and_link_up_forgets_it() {
+        let mut s = tile_world();
+        s.links = Arc::new(neighbours::Links::new(s.cfg.name.clone(), Some("s".into())));
+        s.links.set_for_test(["atlas-earth-0-1".to_string()].into_iter());
+        assert!(s.links.up_for_test("atlas-earth-0-1").is_some(), "the neighbour's link is up");
+        // a view at the east edge of [3, 1] reaches the neighbour's chunks at this tile's keys x 16..=19,
+        // z -4..=4; rounded out to 8 (x 16..=23, z -8..=7) and moved to map keys (this tile's origin is 96, 32)
+        let view = View { centre: ChunkKey([15, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        s.watcher_interest.insert(1, Interest::new(view, s.limits(), s.cfg.bounds));
+        s.asked_at = Instant::now() - Duration::from_secs(2);
+        s.want_step();
+        assert_eq!(s.asked.get("atlas-earth-0-1"), Some(&[[112, 119], [24, 39]]), "the rectangle asked of [0, 1]");
+        // a chunk in that rectangle (map -10, 28: this tile's key 22, -4) is kept
+        s.border_in("atlas-earth-0-1".into(), border([0, 1], vec![stone_at([-10, 0, 28])]));
+        assert!(s.neighbour_chunks.contains_key(&ChunkKey([22, 0, -4])), "a chunk in the asked rectangle is not kept");
+        // a link up again: nothing is asked until the next step, and the edits from the old rectangle go
+        s.link_up("atlas-earth-0-1".into());
+        assert!(!s.asked.contains_key("atlas-earth-0-1"), "the rectangle is still held after link up");
+        assert!(!s.neighbour_chunks.contains_key(&ChunkKey([22, 0, -4])), "an edit from the old rectangle is kept after link up");
+        // the next step asks for it again
+        s.asked_at = Instant::now() - Duration::from_secs(2);
+        s.want_step();
+        assert_eq!(s.asked.get("atlas-earth-0-1"), Some(&[[112, 119], [24, 39]]), "the rectangle is not asked again");
+    }
+
+    #[test]
     fn margins_are_four_chunks_at_each_edge() {
         assert_eq!(margin_span([1, 0]), (true, 12, 15));
         assert_eq!(margin_span([-1, 0]), (true, -16, -13));
@@ -6625,6 +7819,466 @@ mod net_tests {
             .collect()
     }
 
+    /// A world with damage on (`"damage": true`), for the health tests.
+    fn open_damage(name: &str) -> WorldState {
+        open_with_settings(name, r#"{"damage": true}"#)
+    }
+
+    #[test]
+    fn health_joiner_is_sent_full_health_after_the_welcome() {
+        let mut s = open_damage("health-join");
+        let (_conn, mut rx) = join(&mut s, AT);
+        let got = received(&mut rx);
+        let welcome = got.iter().position(|m| matches!(m, ToClient::Welcome { .. })).expect("a welcome");
+        let health = got.iter().position(|m| *m == ToClient::Health { hp: 20, max: 20 }).expect("full health");
+        assert!(health > welcome, "health comes after the welcome: {got:?}");
+    }
+
+    #[test]
+    fn health_is_not_sent_without_damage() {
+        for json in [r#"{}"#, r#"{"damage": false}"#, r#"{"damage": "true"}"#, r#"{"limbo": true, "damage": true}"#] {
+            let mut s = open_with_settings("health-off", json);
+            let (_conn, mut rx) = join(&mut s, AT);
+            assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no health in {json}");
+        }
+    }
+
+    #[test]
+    fn health_witness_is_sent_none() {
+        let mut s = open_damage("health-witness");
+        let (tx, mut rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Wit".into(), vec![], Some(7), Some(AT), None, true);
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a witness has no health");
+    }
+
+    #[test]
+    fn health_hurts_send_one_message_a_tick() {
+        let mut s = open_damage("health-hurt");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 5);
+        s.hurt(conn, 3);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "nothing is sent before the flush");
+        s.health_flush();
+        assert_eq!(received(&mut rx).iter().filter(|m| **m == ToClient::Health { hp: 12, max: 20 }).count(), 1, "two hits, one message");
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no change, no message");
+    }
+
+    #[test]
+    fn health_heal_is_capped_at_full() {
+        let mut s = open_damage("health-heal");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 4);
+        s.heal(conn, 9);
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "healed back to full: no change to send");
+        s.hurt(conn, 1);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }));
+    }
+
+    #[test]
+    fn health_regenerates_after_a_quiet_time() {
+        let mut s = open_damage("health-regen");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 5);
+        s.health_flush();
+        received(&mut rx);
+        // a hit a moment ago: nothing comes back yet
+        s.health_at = Instant::now().checked_sub(Duration::from_secs(2)).expect("a clock that far back");
+        s.health_step();
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "too soon after a hit");
+        // the quiet time has passed: one half-heart back
+        s.started = Instant::now().checked_sub(Duration::from_secs(100)).expect("a clock that far back");
+        s.health_at = Instant::now().checked_sub(Duration::from_secs(2)).expect("a clock that far back");
+        s.health_step();
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 16, max: 20 }));
+    }
+
+    #[test]
+    fn health_death_with_limbo_sends_one_trip() {
+        let mut s = open_damage("health-death-limbo");
+        s.cfg.limbo = Some(":7780".into());
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 20);
+        let got = received(&mut rx);
+        let zero = got.iter().position(|m| *m == ToClient::Health { hp: 0, max: 20 }).expect("the 0 is sent");
+        let trip = got.iter().position(|m| matches!(m, ToClient::Travel { .. })).expect("a trip to Limbo");
+        assert!(zero < trip, "the 0 goes before the trip: {got:?}");
+        assert_eq!(trips_in(&got), vec![(":7780".to_string(), [0.0; 3])]);
+        // dead once: a second hit before they are gone sends no second trip
+        s.hurt(conn, 20);
+        assert!(trips_in(&received(&mut rx)).is_empty(), "dead once: no second trip");
+    }
+
+    #[test]
+    fn health_death_without_limbo_respawns_at_the_spawn() {
+        let mut s = open_damage("health-death-spawn");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 20);
+        let spawn = s.spawn;
+        let got = received(&mut rx);
+        assert!(got.contains(&ToClient::Health { hp: 0, max: 20 }), "the 0 is sent: {got:?}");
+        assert!(got.iter().any(|m| matches!(m, ToClient::Correct { at } if *at == spawn)), "back at the spawn");
+        assert!(got.contains(&ToClient::Health { hp: 20, max: 20 }), "back at full health");
+        assert!(trips_in(&got).is_empty(), "no Limbo, no trip");
+        // back up and not dead: a later death counts again
+        s.hurt(conn, 20);
+        let again = received(&mut rx);
+        assert!(again.iter().any(|m| matches!(m, ToClient::Correct { at } if *at == spawn)), "a second death is not ignored");
+    }
+
+    #[test]
+    fn health_respawn_without_limbo_heals() {
+        let mut s = open_damage("health-respawn-heal");
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.hurt(conn, 5);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 15, max: 20 }));
+        s.message(conn, ToServer::Respawn);
+        s.health_flush();
+        let got = received(&mut rx);
+        assert!(got.contains(&ToClient::Health { hp: 20, max: 20 }), "healed by the respawn: {got:?}");
+    }
+
+    #[test]
+    fn health_drowning_hurts_once_the_breath_is_gone() {
+        let mut s = open_falls("health-drown", r#"{"damage": true}"#);
+        let water = block_id(&s, "water");
+        // the feet and the head (0.9 of the height above the feet: cell 9, the height is in blocks) are in water
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 9, 0], water);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        for _ in 0..15 {
+            heat_second(&mut s);
+        }
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "15 s of breath: no hurt");
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }), "out of breath costs a half-heart");
+    }
+
+    #[test]
+    fn health_a_dip_under_water_does_not_drown() {
+        let mut s = open_falls("health-dip", r#"{"damage": true}"#);
+        let water = block_id(&s, "water");
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 9, 0], water);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        for _ in 0..10 {
+            heat_second(&mut s);
+        }
+        // up for two seconds, then under again for ten: the breath is full each time
+        s.world.set([0, 3, 0], 0);
+        s.world.set([0, 9, 0], 0);
+        for _ in 0..2 {
+            heat_second(&mut s);
+        }
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 9, 0], water);
+        for _ in 0..10 {
+            heat_second(&mut s);
+        }
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a short dip is no hurt");
+    }
+
+    /// The real palette (slabs and their shapes too, so `planks_slab_bottom` is a name) in a world with
+    /// the Settings `json`, trusting the moves so a test may pose anywhere. For the fall tests.
+    fn open_falls(name: &str, json: &str) -> WorldState {
+        const SHAPES: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/shapes.json"));
+        let dir = std::env::temp_dir().join(format!("vox-net-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        let mut c = Config::new(p.to_str().unwrap(), vox_core::palette_names_with(BLOCKS, SHAPES).unwrap());
+        c.name = "unit".into();
+        c.blocks_json = Some(BLOCKS.into());
+        c.edit_rate = 1_000_000.0;
+        c.trust_moves = true;
+        let mut s = WorldState::open(c).unwrap();
+        let seq = s.seq + 1;
+        s.entities.put(seq, 0, "unit".into(), None, None, Component::Settings(Settings { json: json.into() })).expect("a settings entity");
+        s.seq = seq;
+        s.refresh_from_entities();
+        s
+    }
+
+    /// A stone floor under `AT`: its top is at 3.0, where `AT`'s feet stand.
+    fn falls_floor(s: &mut WorldState) {
+        let stone = block_id(s, "stone");
+        s.world.set([0, 2, 0], stone);
+    }
+
+    #[test]
+    fn health_fall_onto_a_floor_hurts_by_the_table() {
+        let mut s = open_falls("health-fall", r#"{"damage": true}"#);
+        falls_floor(&mut s);
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        // 40 blocks (10 m) up in the air, then down onto the floor: 6 half-hearts past the first 4 m
+        s.message(conn, ToServer::Pose { at: [AT[0], 43.0, AT[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: AT, blob: vec![] });
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 14, max: 20 }), "a 10 m drop costs 6");
+    }
+
+    #[test]
+    fn health_fall_into_water_does_not_hurt() {
+        let mut s = open_falls("health-water", r#"{"damage": true}"#);
+        let water = block_id(&s, "water");
+        for y in 0..=2 {
+            s.world.set([0, y, 0], water);
+        }
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [AT[0], 43.0, AT[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: AT, blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a drop into water is no fall");
+    }
+
+    #[test]
+    fn health_teleport_is_not_a_fall() {
+        let mut s = open_falls("health-teleport", r#"{"damage": true}"#);
+        falls_floor(&mut s);
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [AT[0], 43.0, AT[2]], blob: vec![] });
+        let id = s.players.get(&conn).unwrap().id;
+        s.script_move(id, AT);
+        s.message(conn, ToServer::Pose { at: AT, blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a teleport is no fall");
+    }
+
+    #[test]
+    fn health_a_short_drop_and_a_slab_step_do_not_hurt() {
+        let mut s = open_falls("health-slab", r#"{"damage": true}"#);
+        let slab = block_id(&s, "planks_slab_bottom");
+        // the slab's top is 2.5: a 1 block step down onto it, and a drop of 3.1 m (12.5 blocks), cost nothing
+        s.world.set([0, 2, 0], slab);
+        let (conn, mut rx) = join(&mut s, [0.5, 2.5, 0.5]);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [0.5, 3.5, 0.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: [0.5, 2.5, 0.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: [0.5, 15.0, 0.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: [0.5, 2.5, 0.5], blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a step and a drop under 4 m are no fall");
+        // a fall from 10 m onto the same slab does hurt: the slab is a floor
+        s.message(conn, ToServer::Pose { at: [0.5, 43.0, 0.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: [0.5, 2.5, 0.5], blob: vec![] });
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 14, max: 20 }), "a 10 m drop onto a slab costs 6");
+    }
+
+    #[test]
+    fn health_fall_with_damage_off_is_no_fall() {
+        let mut s = open_falls("health-fall-off", r#"{}"#);
+        falls_floor(&mut s);
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [AT[0], 43.0, AT[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: AT, blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no damage, no health");
+    }
+
+    /// A player's heat clock backed a second, then one `health_step` and its flush: one second in heat.
+    fn heat_second(s: &mut WorldState) {
+        s.health_at = Instant::now().checked_sub(Duration::from_secs(2)).expect("a clock that far back");
+        s.health_step();
+        s.health_flush();
+    }
+
+    #[test]
+    fn health_magma_hurts_each_second_and_leaving_it_stops() {
+        let mut s = open_falls("health-magma", r#"{"damage": true}"#);
+        let magma = block_id(&s, "magma");
+        // AT's feet stand on the magma cell at (0, 2, 0)
+        s.world.set([0, 2, 0], magma);
+        let (conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }), "standing on magma costs a half-heart");
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 18, max: 20 }), "the next second costs another");
+        move_to(&mut s, conn, [5.5, 3.0, 5.5]);
+        heat_second(&mut s);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "off the magma is no heat");
+    }
+
+    #[test]
+    fn health_a_burning_block_beside_the_feet_hurts() {
+        let mut s = open_falls("health-burn-beside", r#"{"damage": true}"#);
+        let stone = block_id(&s, "stone");
+        // the block east of the feet's cell, at feet height
+        s.world.set([1, 3, 0], stone);
+        s.world.set_state([1, 3, 0], Kind::Burning, 500).unwrap();
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }), "a burning block beside the feet hurts");
+    }
+
+    #[test]
+    fn health_fire_under_water_does_not_hurt() {
+        let mut s = open_falls("health-burn-water", r#"{"damage": true}"#);
+        let stone = block_id(&s, "stone");
+        let water = block_id(&s, "water");
+        s.world.set([1, 3, 0], stone);
+        s.world.set_state([1, 3, 0], Kind::Burning, 500).unwrap();
+        // the feet and the head are in water: the fire beside them is out
+        s.world.set([0, 3, 0], water);
+        s.world.set([0, 4, 0], water);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "water puts the fire out");
+    }
+
+    #[test]
+    fn health_heat_with_damage_off_hurts_nobody() {
+        let mut s = open_falls("health-heat-off", r#"{}"#);
+        let magma = block_id(&s, "magma");
+        s.world.set([0, 2, 0], magma);
+        let (_conn, mut rx) = join(&mut s, AT);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "no damage, no heat");
+    }
+
+    #[test]
+    fn health_a_burning_plants_flame_hurts() {
+        let mut s = forest_falls("health-plant-flame");
+        // the anchor (the ground under the root) of a plant near the origin
+        let mut anchor = None;
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                let skips = s.rules.root_skips();
+                if let Some(a) = s.flora.at_cell([cx, cz], &s.world, &s.cfg.palette, &skips).map(|p| p.anchor) {
+                    anchor = anchor.or(Some(a));
+                }
+            }
+        }
+        let a = anchor.expect("no plant near the origin");
+        // the feet half a block into the root's cell: the body covers the flame above the anchor, and
+        // stands on nothing burning
+        let at = [a[0] as f32 + 0.5, a[1] as f32 + 1.5, a[2] as f32 + 0.5];
+        let (_conn, mut rx) = join(&mut s, at);
+        received(&mut rx);
+        heat_second(&mut s);
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "an unlit plant does not hurt");
+        s.world.set_state(a, Kind::Burning, 500).unwrap();
+        heat_second(&mut s);
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 19, max: 20 }), "the flame above a burning anchor hurts");
+    }
+
+    /// The forest of the plant tests, under the falls' settings: grass at y 10 over x and z -20..20 (a
+    /// paint makes it forest; a plant's seed needs one), and a stone floor at (60, 10, 60) for bare ground to
+    /// compare with. Trusting the moves, so a test may pose anywhere.
+    fn forest_falls(name: &str) -> WorldState {
+        let mut s = open_falls(name, r#"{"damage": true, "biome": "forest"}"#);
+        let grass = block_id(&s, "grass");
+        let stone = block_id(&s, "stone");
+        for x in -20..20 {
+            for z in -20..20 {
+                s.world.set([x, 10, z], grass);
+            }
+        }
+        s.world.set([60, 10, 60], stone);
+        let seq = s.seq + 1;
+        let paint = Component::BiomePaint(vox_core::entity::BiomePaint { at: [-20, -20], size: [40, 40], biome: "forest".into() });
+        s.entities.put(seq, 0, "unit".into(), None, None, paint).expect("a biome paint");
+        s.seq = seq;
+        s.refresh_from_entities();
+        s
+    }
+
+    #[test]
+    fn health_a_grown_trunk_is_a_floor() {
+        let mut s = forest_falls("health-trunk");
+        // the highest trunk cell of the plants near the origin: the air above it is clear for the drop
+        let mut top_cell: Option<[i32; 3]> = None;
+        for cx in -1..=1 {
+            for cz in -1..=1 {
+                let skips = s.rules.root_skips();
+                let Some(p) = s.flora.at_cell([cx, cz], &s.world, &s.cfg.palette, &skips).cloned() else { continue };
+                let cells = vox_core::plants::cells(&p.placed, &vox_core::plants::grow(&p.placed));
+                for (c, part) in cells {
+                    if part == vox_core::plants::Part::Trunk && top_cell.is_none_or(|t| c[1] > t[1]) {
+                        top_cell = Some(c);
+                    }
+                }
+            }
+        }
+        let trunk = top_cell.expect("no trunk near the origin");
+        let top = [trunk[0] as f32 + 0.5, trunk[1] as f32 + 1.0, trunk[2] as f32 + 0.5];
+        let bare = [60.5, 11.0, 60.5];
+        let (conn, mut rx) = join(&mut s, bare);
+        received(&mut rx);
+        // a quarter block down onto the trunk's top costs nothing
+        s.message(conn, ToServer::Pose { at: [top[0], top[1] + 1.0, top[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: top, blob: vec![] });
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a step onto a trunk is no fall");
+        // a 10 m drop onto the trunk hurts as a drop onto stone does: the trunk is a floor (health.md section c)
+        s.message(conn, ToServer::Pose { at: [top[0], top[1] + 40.0, top[2]], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: top, blob: vec![] });
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 14, max: 20 }), "a 10 m drop onto a trunk costs 6");
+        // the same drop onto bare stone costs the same
+        s.message(conn, ToServer::Pose { at: [60.5, 51.0, 60.5], blob: vec![] });
+        s.message(conn, ToServer::Pose { at: bare, blob: vec![] });
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 8, max: 20 }), "a 10 m drop onto stone costs 6");
+    }
+
+    /// The actions a script's call hands the world after the judge, applied as `script_apply` applies
+    /// them (the trigger's id only names the block edits' author, so any id will do here).
+    fn apply_script(s: &mut WorldState, actions: &[vox_core::trigger::Action]) {
+        s.script_apply(EntityId(0), "health-test", 0, &vox_core::trigger::Authority::World, actions, &[]);
+    }
+
+    #[test]
+    fn health_a_script_hurts_and_heals_a_player() {
+        use vox_core::trigger::Action;
+        let mut s = open_damage("health-script");
+        let (conn, mut rx) = join(&mut s, AT);
+        let id = s.players[&conn].id;
+        received(&mut rx);
+        apply_script(&mut s, &[Action::Damage { player: id, half_hearts: 5 }]);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 15, max: 20 }), "a script's damage 5 leaves 15");
+        apply_script(&mut s, &[Action::Heal { player: id, half_hearts: 2 }]);
+        s.health_flush();
+        assert!(received(&mut rx).contains(&ToClient::Health { hp: 17, max: 20 }), "a script's heal 2 gives 2 back");
+        // a player who has left since the judge is skipped, not an error
+        apply_script(&mut s, &[Action::Damage { player: id + 100, half_hearts: 5 }]);
+    }
+
+    #[test]
+    fn health_a_script_does_nothing_with_damage_off() {
+        use vox_core::trigger::Action;
+        let mut s = open_with_settings("health-script-off", r#"{"damage": false}"#);
+        let (conn, mut rx) = join(&mut s, AT);
+        let id = s.players[&conn].id;
+        received(&mut rx);
+        apply_script(&mut s, &[Action::Damage { player: id, half_hearts: 5 }, Action::Heal { player: id, half_hearts: 1 }]);
+        s.health_flush();
+        assert!(!received(&mut rx).iter().any(|m| matches!(m, ToClient::Health { .. })), "a script sends no health in a world with damage off");
+    }
+
     #[test]
     fn respawn_too_soon_is_ignored() {
         let mut s = open_with_settings("respawn-soon", r#"{"limbo": true, "respawn": {"url": ":7784", "arrive": [1, 2, 3], "yaw": 90, "wait_s": 5, "auto_s": 60}}"#);
@@ -6691,6 +8345,604 @@ mod net_tests {
         // still below: the same fall is not sent on again
         s.message(conn, ToServer::Pose { at: [AT[0], below - 1.0, AT[2]], blob: vec![] });
         assert!(trips_in(&received(&mut rx)).is_empty(), "once per fall");
+    }
+
+    /// A second signed-in player, on `conn` of `account`, standing at `at`.
+    fn join_as(s: &mut WorldState, conn: u64, account: u64, at: [f32; 3]) -> mpsc::Receiver<Message> {
+        let (tx, rx) = mpsc::channel(16_384);
+        s.join(conn, tx, PROTOCOL, format!("P{conn}"), vec![], Some(account), Some(at), None);
+        rx
+    }
+
+    /// Makes the player on `conn` a witness, as admission does (`Event::Join` with `witness`).
+    fn make_witness(s: &mut WorldState, conn: u64) {
+        s.players.get_mut(&conn).unwrap().witness = true;
+    }
+
+    /// A doorway named "gate" in the z plane at `at` (feet, blocks), leading to `url`.
+    fn gate(s: &mut WorldState, at: [f32; 3], url: &str, arrive: [f32; 3]) {
+        let p = Portal { name: "gate".into(), at, axis: Axis::Z, size: [8.0, 16.0], yaw: 0.0, level: "gate".into(), to: Dest::Url { url: url.into(), arrive }, key: None };
+        let seq = s.seq + 1;
+        s.entities.put(seq, 0, "unit".into(), None, None, Component::Portal(p)).expect("a doorway");
+        s.seq = seq;
+        s.refresh_from_entities();
+    }
+
+    /// The gate's sill (feet, blocks): a player standing on it is in the doorway.
+    const SILL: [f32; 3] = [0.5, 3.0, 1.5];
+    /// Far from the gate and the bottom: a player here is not at the doorway.
+    const FAR_OFF: [f32; 3] = [0.5, 3.0, 300.5];
+
+    /// A witness's far pose is taken as it is, and a player's is corrected (witness.md section 3).
+    #[test]
+    fn witness_far_pose_is_accepted_and_a_players_is_corrected() {
+        let far = [400.5, AT[1], 400.5];
+        let mut s = open("witness-pose");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_as(&mut s, 2, 8, AT);
+        make_witness(&mut s, 2);
+        received(&mut player);
+        s.message(1, ToServer::Pose { at: far, blob: vec![] });
+        s.message(2, ToServer::Pose { at: far, blob: vec![] });
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Correct { .. })), "a player's far pose is corrected");
+        assert_eq!(s.players[&1].at, Some(AT), "a player stays where the world last checked it");
+        assert_eq!(s.players[&2].at, Some(far), "a witness's far pose is taken as it is");
+    }
+
+    /// Through a doorway from its sill, a witness travels as a player does, and to the same place;
+    /// a player far off is refused, and a witness far off goes through from where its pose puts it.
+    #[test]
+    fn witness_through_from_the_sill_travels_and_a_player_far_off_does_not() {
+        let mut s = open("witness-through");
+        gate(&mut s, SILL, ":7781", [9.0, 3.0, 9.0]);
+        let mut player = join_as(&mut s, 1, 7, SILL);
+        let mut witness = join_as(&mut s, 2, 8, SILL);
+        make_witness(&mut s, 2);
+        s.message(1, ToServer::Pose { at: SILL, blob: vec![] });
+        s.message(2, ToServer::Pose { at: SILL, blob: vec![] });
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        s.message(2, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        let (player_trip, witness_trip) = (trips_in(&received(&mut player)), trips_in(&received(&mut witness)));
+        assert_eq!(player_trip.len(), 1, "a player at the sill travels");
+        assert_eq!(witness_trip, player_trip, "a witness at the sill arrives where a player does");
+
+        move_to(&mut s, 1, FAR_OFF);
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        assert!(trips_in(&received(&mut player)).is_empty(), "a player far off is refused");
+        s.message(2, ToServer::Pose { at: FAR_OFF, blob: vec![] });
+        s.message(2, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(trips_in(&received(&mut witness)).len(), 1, "a witness far off goes through");
+    }
+
+    /// Off the bottom, a witness far above the floor is answered and a player there is not.
+    #[test]
+    fn witness_down_from_far_above_the_bottom_travels_and_a_player_does_not() {
+        let mut s = open_with_settings("witness-down", r#"{"down": {"url": ":7790", "y": -100.0}}"#);
+        // the bottom is at -64 blocks; a player goes down only within DOWN_SLACK (40 m) of it
+        let high = [AT[0], 150.0, AT[2]];
+        let mut player = join_as(&mut s, 1, 7, high);
+        let mut witness = join_as(&mut s, 2, 8, AT);
+        make_witness(&mut s, 2);
+        s.message(2, ToServer::Pose { at: high, blob: vec![] });
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        s.message(2, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        assert!(trips_in(&received(&mut player)).is_empty(), "a player far above the bottom is refused");
+        let trips = trips_in(&received(&mut witness));
+        assert_eq!(trips.len(), 1, "a witness far above the bottom is answered");
+        assert_eq!(trips[0].0, ":7790");
+        assert_eq!(trips[0].1[1], -100.0, "it arrives at the height the settings name");
+    }
+
+    /// The worlds on this host as a test has them (`doors::tests::FakeHost`), installed as the world's
+    /// `ways`: with none, a doorway to a world is unknown and sends on.
+    fn host_with(s: &mut WorldState, worlds: &[(&str, doors::Way)]) -> Arc<doors::tests::FakeHost> {
+        let host = Arc::new(doors::tests::FakeHost::default());
+        host.worlds.lock().unwrap_or_else(|e| e.into_inner()).extend(worlds.iter().map(|(n, w)| (n.to_string(), *w)));
+        s.cfg.ways = Some(host.clone());
+        host
+    }
+
+    fn set_way(host: &doors::tests::FakeHost, name: &str, way: doors::Way) {
+        host.worlds.lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_string(), way);
+    }
+
+    /// A player at a waking doorway's sill is held, not sent on: told it is opening, and sent on once
+    /// the world there is running (`send_held`, the server's once-a-second check).
+    #[test]
+    fn held_at_a_waking_doorway_is_sent_on_once_the_world_is_up() {
+        let mut s = open("held-waking");
+        let host = host_with(&mut s, &[("7782", doors::Way::Starting)]);
+        gate(&mut s, SILL, ":7782", [9.0, 3.0, 9.0]);
+        let mut player = join_as(&mut s, 1, 7, SILL);
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        let got = received(&mut player);
+        assert!(trips_in(&got).is_empty(), "no trip to a world that is not up");
+        assert!(got.iter().any(|m| matches!(m, ToClient::Notice { .. })), "the player is told the way is opening");
+        assert_eq!(s.held.len(), 1, "the player is held at the sill");
+        set_way(&host, "7782", doors::Way::Running);
+        s.send_held();
+        assert_eq!(trips_in(&received(&mut player)).len(), 1, "sent on once the world is up");
+        assert!(s.held.is_empty());
+    }
+
+    /// Walking off a waking doorway's sill drops the hold: no trip even once the world is up, and the
+    /// player is told the doorway's state so the client stops waiting.
+    #[test]
+    fn held_walked_away_from_is_dropped_and_the_client_told() {
+        let mut s = open("held-away");
+        let host = host_with(&mut s, &[("7782", doors::Way::Starting)]);
+        gate(&mut s, SILL, ":7782", [9.0, 3.0, 9.0]);
+        let mut player = join_as(&mut s, 1, 7, SILL);
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut player);
+        // 40 blocks along from the sill: past any doorway's reach
+        move_to(&mut s, 1, [SILL[0], SILL[1], SILL[2] + 40.0]);
+        s.send_held();
+        assert!(s.held.is_empty(), "the hold is gone");
+        let got = received(&mut player);
+        assert!(got.iter().any(|m| matches!(m, ToClient::DoorState { portal, .. } if portal == "gate")), "the player is told the doorway's state");
+        set_way(&host, "7782", doors::Way::Running);
+        s.send_held();
+        assert!(trips_in(&received(&mut player)).is_empty(), "walked away: no trip");
+    }
+
+    /// The way down to a starting world holds a falling player at the bottom (a block above it, as the
+    /// client holds them) and sends them on once it is running; held at the bottom is not walking off.
+    #[test]
+    fn held_way_down_waits_for_a_starting_world_then_sends_on() {
+        let mut s = open_with_settings("held-down", r#"{"down": {"url": ":7782", "y": -100.0}}"#);
+        let host = host_with(&mut s, &[("7782", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, AT);
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        assert!(trips_in(&received(&mut player)).is_empty(), "no trip to a world that is not up");
+        assert_eq!(s.held.len(), 1, "the player is held");
+        let bottom = s.cfg.bounds.lo[1] as f32 + 1.0;
+        move_to(&mut s, 1, [AT[0], bottom, AT[2]]);
+        s.send_held();
+        assert_eq!(s.held.len(), 1, "held at the bottom, the hold stays");
+        set_way(&host, "7782", doors::Way::Running);
+        s.send_held();
+        let trips = trips_in(&received(&mut player));
+        assert_eq!(trips.len(), 1, "sent on once the world is up");
+        assert_eq!(trips[0].0, ":7782");
+        assert_eq!(trips[0].1[1], -100.0, "it arrives at the height the settings name");
+    }
+
+    /// A world on the atlas tile `atlas-x-0-0` (of two by one tiles, so its east edge is `atlas-x-1-0`):
+    /// 16 by 8 by 16 blocks, its east edge at x 16.
+    fn open_tile(name: &str) -> WorldState {
+        let dir = std::env::temp_dir().join(format!("vox-net-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into(), "stone".into()]);
+        c.name = "unit".into();
+        c.edit_rate = 1_000_000.0;
+        c.bounds = vox_core::Bounds { lo: [0, 0, 0], hi: [16, 8, 16] };
+        c.tile = vox_core::terrain::Tile::from_id("atlas-x-0-0", "x", 1, [2, 1]);
+        WorldState::open(c).unwrap()
+    }
+
+    /// A player standing at the east edge of `open_tile`, held there by `Through` on `edge:east`.
+    const EAST_EDGE: [f32; 3] = [15.0, 3.0, 8.0];
+
+    /// At an edge with the next tile still starting, the player is held (told it is opening), and sent
+    /// on to that tile once it is up.
+    #[test]
+    fn held_at_an_edge_waits_for_the_next_tile_then_goes_on() {
+        let mut s = open_tile("held-edge");
+        let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, EAST_EDGE);
+        s.message(1, ToServer::Through { portal: "edge:east".into(), side: 1, motion: Motion::still(0.0) });
+        let got = received(&mut player);
+        assert!(trips_in(&got).is_empty(), "no trip to a tile that is not up");
+        assert!(got.iter().any(|m| matches!(m, ToClient::Notice { text } if text.contains("next tile"))), "the player is told the next tile is opening");
+        assert_eq!(s.held.len(), 1, "the player is held at the edge");
+        set_way(&host, "atlas-x-1-0", doors::Way::Running);
+        s.send_held();
+        let trips = trips_in(&received(&mut player));
+        assert_eq!(trips.len(), 1, "sent on once the next tile is up");
+        assert_eq!(trips[0].0, "/w/atlas-x-1-0/ws", "to the next tile, by its address");
+    }
+
+    /// Walking along an edge is no walk-off, and a walk away from it drops the hold, told as the edge's
+    /// state (`edge:east`), which the world then refreshes once the next tile is up.
+    #[test]
+    fn held_at_an_edge_walked_along_is_held_and_walked_off_is_dropped_then_refreshed() {
+        let mut s = open_tile("held-edge-walk");
+        let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, EAST_EDGE);
+        s.message(1, ToServer::Through { portal: "edge:east".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut player);
+        move_to(&mut s, 1, [15.0, 3.0, 2.0]);
+        s.send_held();
+        assert_eq!(s.held.len(), 1, "along the edge is still held");
+        move_to(&mut s, 1, [47.0, 3.0, 8.0]);
+        s.send_held();
+        assert!(s.held.is_empty(), "walked well away from the edge: the hold is gone");
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Unlinked)), "told the edge is no longer waited for");
+        set_way(&host, "atlas-x-1-0", doors::Way::Running);
+        s.check_doors();
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Open)), "once the next tile is up, the edge shows open again");
+    }
+
+    /// Given up while held (the next tile has gone), the player is told it is closed, by the next tile's
+    /// plain name rather than a side.
+    #[test]
+    fn held_at_an_edge_given_up_names_the_next_tile() {
+        let mut s = open_tile("held-edge-gone");
+        let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, EAST_EDGE);
+        s.message(1, ToServer::Through { portal: "edge:east".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut player);
+        set_way(&host, "atlas-x-1-0", doors::Way::Absent);
+        s.send_held();
+        assert!(s.held.is_empty(), "the hold is over");
+        let got = received(&mut player);
+        assert!(got.iter().any(|m| matches!(m, ToClient::Notice { text } if text == "The way to the next tile is closed")), "told the way is closed");
+        assert!(got.iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Unlinked)), "and its state");
+    }
+
+    /// A witness crosses from wherever it stands (it is not checked for its position, witness.md), so a
+    /// far-off sill is held while the next tile starts, not dropped as walked off.
+    #[test]
+    fn held_witness_at_an_edge_from_far_off_is_held_while_the_next_tile_starts() {
+        let mut s = open_tile("held-edge-witness");
+        let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Starting)]);
+        let mut witness = join_as(&mut s, 1, 7, AT);
+        make_witness(&mut s, 1);
+        s.message(1, ToServer::Through { portal: "edge:east".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut witness);
+        assert_eq!(s.held.len(), 1, "held where the witness stands, far from the edge");
+        s.send_held();
+        assert_eq!(s.held.len(), 1, "still held while the next tile starts");
+        set_way(&host, "atlas-x-1-0", doors::Way::Running);
+        s.send_held();
+        assert_eq!(trips_in(&received(&mut witness)).len(), 1, "sent on once the next tile is up");
+    }
+
+    /// The way down holds a falling player through a sideways drift (the height is what the client pins).
+    #[test]
+    fn held_way_down_drifting_sideways_is_still_held() {
+        let mut s = open_with_settings("held-down-drift", r#"{"down": {"url": ":7782", "y": -100.0}}"#);
+        let _host = host_with(&mut s, &[("7782", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, AT);
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut player);
+        move_to(&mut s, 1, [AT[0] + 100.0, AT[1], AT[2] - 100.0]);
+        s.send_held();
+        assert_eq!(s.held.len(), 1, "a long sideways drift at the same height is still held");
+    }
+
+    /// A held way that goes Stopped (its start failed, or nothing woke it) is woken again while the
+    /// player waits, and the player stays held. One hold per player: a second ask replaces the first.
+    #[test]
+    fn held_stopped_way_is_woken_again_and_one_hold_per_player() {
+        let mut s = open_with_settings("held-stopped", r#"{"down": {"url": ":7782", "y": -100.0}}"#);
+        let host = host_with(&mut s, &[("7782", doors::Way::Stopped)]);
+        let mut player = join_as(&mut s, 1, 7, AT);
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(host.woken.lock().unwrap_or_else(|e| e.into_inner()).as_slice(), ["7782".to_string()], "woken when asked");
+        assert_eq!(s.held.len(), 1, "held while it starts");
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(s.held.len(), 1, "a second ask does not add a second hold");
+        received(&mut player);
+        set_way(&host, "7782", doors::Way::Stopped);
+        s.send_held();
+        assert_eq!(host.woken.lock().unwrap_or_else(|e| e.into_inner()).len(), 2, "a stopped way is woken again while the player waits");
+        assert_eq!(s.held.len(), 1, "still held");
+    }
+
+    /// A Limbo wakes its respawn's world as a player joins, so the trip there finds it up.
+    #[test]
+    fn limbo_join_wakes_the_yard_it_will_send_on_to() {
+        let mut s = open_with_settings("limbo-wake", r#"{"limbo": true, "respawn": {"url": ":7784", "arrive": [1, 2, 3], "yaw": 90, "wait_s": 5, "auto_s": 60}}"#);
+        let host = host_with(&mut s, &[("7784", doors::Way::Stopped)]);
+        let _player = join_as(&mut s, 1, 7, AT);
+        assert_eq!(host.woken.lock().unwrap_or_else(|e| e.into_inner()).as_slice(), ["7784".to_string()], "the respawn's world is woken on the join");
+    }
+
+    /// A witness on `conn` of `account`, standing at `at`: `join_as` with `witness`, as admission does.
+    fn join_witness(s: &mut WorldState, conn: u64, account: u64, at: [f32; 3]) -> mpsc::Receiver<Message> {
+        let (tx, rx) = mpsc::channel(16_384);
+        s.join_as(conn, tx, PROTOCOL, format!("W{conn}"), vec![], Some(account), Some(at), None, true);
+        rx
+    }
+
+    /// A witness is not in the report to the directory, nor in the status page's names.
+    #[test]
+    fn witness_is_left_out_of_the_report_and_the_status_names() {
+        let mut s = open("witness-report");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        let accounts: Vec<u64> = s.report_players().iter().map(|v| v["account"].as_u64().unwrap()).collect();
+        assert_eq!(accounts, vec![7], "a witness is not reported");
+        assert_eq!(s.player_names(), vec!["P1".to_string()], "a witness is not named on the status page");
+    }
+
+    /// Under `witness_triggers` a script can see a witness's box events, but it is named `witness`,
+    /// never by its real name.
+    #[test]
+    fn a_script_names_a_witness_witness() {
+        let mut s = open("witness-script-name");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        s.cfg.witness_triggers = true;
+        let names: Vec<(u32, String)> = s.script_players().into_iter().map(|(p, _)| (p.id, p.name)).collect();
+        assert_eq!(names, vec![(1, "P1".to_string()), (2, "witness".to_string())], "a script names a witness witness");
+    }
+
+    /// A script's player lists leave a witness out, with or without `witness_triggers`.
+    #[test]
+    fn witness_is_in_no_script_player_list() {
+        let mut s = open("witness-lists");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        let boxed = Some(([-5, -5, -5], [50, 50, 50]));
+        for flag in [false, true] {
+            s.cfg.witness_triggers = flag;
+            let players = s.script_players();
+            let auth = vox_core::trigger::Authority::World;
+            let view = s.script_view(&auth, &players, boxed);
+            let inside: Vec<u32> = crate::script_host::Host::players_inside(&view).iter().map(|p| p.id).collect();
+            assert_eq!(inside, vec![1], "a script lists the player and not the witness (witness_triggers {flag})");
+            let near: Vec<u32> = crate::script_host::Host::players_near(&view, AT.map(f64::from), 5.0).iter().map(|p| p.id).collect();
+            assert_eq!(near, vec![1], "players_near leaves the witness out (witness_triggers {flag})");
+        }
+    }
+
+    /// The names carried by the `Joined` messages in `got`.
+    fn joined_names(got: &[ToClient]) -> Vec<(u32, String)> {
+        got.iter()
+            .filter_map(|m| match m {
+                ToClient::Joined { player, name, .. } => Some((*player, name.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A player present when a witness joins is told of it as `witness` and a ghost, in that order.
+    #[test]
+    fn ghost_a_player_present_sees_a_joining_witness_as_a_ghost() {
+        let mut s = open("ghost-present");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        let got = received(&mut player);
+        let joined = got.iter().position(|m| matches!(m, ToClient::Joined { player: 2, .. })).expect("a joined message for the witness");
+        assert_eq!(joined_names(&got).iter().find(|(p, _)| *p == 2).map(|(_, n)| n.as_str()), Some("witness"), "the witness is named witness");
+        assert!(matches!(got.get(joined + 1), Some(ToClient::Ghost { player: 2 })), "Ghost follows the witness's Joined at once");
+        assert!(!joined_names(&got).iter().any(|(_, n)| n == "W2"), "the witness's real name is in no Joined");
+    }
+
+    /// A player joining later is told of each witness present: `witness` and a ghost.
+    #[test]
+    fn ghost_a_player_joining_later_is_told_of_the_witness() {
+        let mut s = open("ghost-late");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        let mut late = join_as(&mut s, 3, 9, AT);
+        let got = received(&mut late);
+        assert!(joined_names(&got).contains(&(2, "witness".to_string())), "a later player is told of the witness as witness");
+        let joined = got.iter().position(|m| matches!(m, ToClient::Joined { player: 2, .. })).expect("a joined message for the witness");
+        assert!(matches!(got.get(joined + 1), Some(ToClient::Ghost { player: 2 })), "a later player's Ghost follows the witness's Joined at once");
+        assert!(!joined_names(&got).iter().any(|(_, n)| n == "W2"), "the witness's real name is in no Joined");
+    }
+
+    /// A watcher, present before or joining after a witness, is told of it as a ghost, with no real name.
+    #[test]
+    fn ghost_a_watcher_is_told_of_the_witness() {
+        let mut s = open("ghost-watch");
+        let (tx, mut before) = mpsc::channel(16_384);
+        s.watch(9, tx, PROTOCOL, None);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        let got = received(&mut before);
+        let joined = got.iter().position(|m| matches!(m, ToClient::Joined { player: 2, .. })).expect("a joined message for the witness");
+        assert!(matches!(got.get(joined + 1), Some(ToClient::Ghost { player: 2 })), "a watcher's Ghost follows the witness's Joined at once");
+        let (tx, mut after) = mpsc::channel(16_384);
+        s.watch(10, tx, PROTOCOL, None);
+        let got = received(&mut after);
+        let joined = got.iter().position(|m| matches!(m, ToClient::Joined { player: 2, .. })).expect("a joined message for the witness");
+        assert!(matches!(got.get(joined + 1), Some(ToClient::Ghost { player: 2 })), "a watcher joining later is told of the witness, its Ghost right after");
+        assert!(!joined_names(&got).iter().any(|(_, n)| n == "W2"), "a watcher never learns the witness's real name");
+    }
+
+    /// A witness's poses reach the other players, and its leaving is told to them.
+    #[test]
+    fn ghost_its_poses_and_leaving_reach_other_players() {
+        let mut s = open("ghost-pose");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        received(&mut player);
+        s.message(2, ToServer::Pose { at: SILL, blob: vec![] });
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Pose { player: 2, .. })), "a witness's pose reaches a player");
+        s.leave(2);
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Left { player: 2 })), "a witness's leaving is told to a player");
+    }
+
+    /// The status page's names still leave a witness out, though it is shown as a ghost.
+    #[test]
+    fn ghost_status_names_still_leave_the_witness_out() {
+        let mut s = open("ghost-status");
+        let _player = join_as(&mut s, 1, 7, AT);
+        let _witness = join_witness(&mut s, 2, 8, AT);
+        assert_eq!(s.player_names(), vec!["P1".to_string()], "the status page does not name a witness");
+    }
+
+    /// Lightning near a witness tells the players near it, not the witness.
+    #[test]
+    fn witness_is_not_told_of_lightning() {
+        let mut s = open("witness-struck");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let mut witness = join_witness(&mut s, 2, 8, AT);
+        s.tell_struck([0, 3, 0], 100);
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Notice { .. })), "a player near the strike is told");
+        assert!(!received(&mut witness).iter().any(|m| matches!(m, ToClient::Notice { .. })), "a witness is not told");
+    }
+
+    /// A witness hears no nearby voice: a player's voice reaches the other player and not the witness.
+    #[test]
+    fn witness_hears_no_voice() {
+        let mut s = open("witness-voice");
+        let mut player = join_as(&mut s, 1, 7, AT);
+        let mut other = join_as(&mut s, 3, 9, AT);
+        let mut witness = join_witness(&mut s, 2, 8, AT);
+        let packet = vox_core::wire::VoicePacket {
+            channel: vox_core::wire::VOICE_NEARBY,
+            seq: 1,
+            samples: vox_core::wire::VOICE_SAMPLES,
+            pred: 0,
+            index: 0,
+            data: vec![0x5a; vox_core::wire::VOICE_BYTES],
+        };
+        s.message(1, ToServer::Voice(packet));
+        assert!(received(&mut other).iter().any(|m| matches!(m, ToClient::Voice { .. })), "a player hears the voice");
+        assert!(!received(&mut witness).iter().any(|m| matches!(m, ToClient::Voice { .. })), "a witness hears no voice");
+        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Voice { .. })), "a speaker hears no echo");
+    }
+
+    /// Witnesses do not count against `max_players`; `max_witnesses` caps them on their own.
+    #[test]
+    fn witnesses_do_not_count_against_max_players_and_are_capped_on_their_own() {
+        let mut s = open("witness-caps");
+        s.cfg.max_players = 1;
+        s.cfg.max_witnesses = 1;
+        let _w1 = join_witness(&mut s, 1, 8, AT);
+        let mut player = join_as(&mut s, 2, 7, AT);
+        assert!(s.players.contains_key(&2), "a player joins beside a witness");
+        assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::Bye { .. })));
+        let mut w2 = join_witness(&mut s, 3, 9, AT);
+        assert!(!s.players.contains_key(&3), "a second witness is over the cap");
+        assert!(received(&mut w2).iter().any(|m| matches!(m, ToClient::Bye { why } if why == "too many witnesses here")));
+        let _p3 = join_as(&mut s, 4, 10, AT);
+        assert!(!s.players.contains_key(&4), "the world is full of players");
+    }
+
+    /// A witness's edit is dropped: no block changes and nothing is sent back.
+    #[test]
+    fn witness_edit_changes_nothing() {
+        let mut s = open("witness-edit");
+        let (conn, mut rx) = join(&mut s, AT);
+        make_witness(&mut s, conn);
+        received(&mut rx);
+        edit(&mut s, conn, [1, 0, 1], 1);
+        edit(&mut s, conn, [1, 0, 2], 1);
+        assert_eq!(s.world.get([1, 0, 1]), 0, "the block stays");
+        assert_eq!(s.world.get([1, 0, 2]), 0, "no block changes");
+        assert_eq!(s.players[&conn].witness_dropped.get("Edit"), Some(&2), "each dropped edit is counted");
+        assert!(received(&mut rx).is_empty(), "nothing is sent back");
+    }
+
+    /// A witness's join and leave are each written once, with its name and account (witness.md section 6).
+    #[test]
+    fn witness_join_and_leave_are_audited() {
+        let mut s = open("witness-audit-join");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(AT), None, true);
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): joined at {}", at_text(AT))], "a join is written once");
+        s.leave(1);
+        assert_eq!(audit_lines(), vec!["witness Ada (account 8): left".to_string()], "a leave is written once");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(2, tx, PROTOCOL, "Bo".into(), vec![], None, Some(AT), None, true);
+        assert_eq!(audit_lines(), vec![format!("witness Bo (account guest): joined at {}", at_text(AT))], "a guest is named as one");
+    }
+
+    /// A witness's crossing is written once, with the doorway and where it stood (witness.md section 6).
+    #[test]
+    fn witness_through_is_audited_with_where_it_stood() {
+        let mut s = open("witness-audit-through");
+        gate(&mut s, SILL, ":7781", [9.0, 3.0, 9.0]);
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(SILL), None, true);
+        audit_lines();
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): through gate from {}", at_text(SILL))], "a crossing is written once");
+    }
+
+    /// A portal name from the wire cannot start a line of its own, and is capped (witness.md section 6).
+    #[test]
+    fn witness_portal_text_is_cleaned_and_capped() {
+        assert_eq!(audit_text("gate\nwitness Mal (account 1): left"), "gatewitness Mal (account 1): left", "a newline is stripped");
+        let long = "x".repeat(100);
+        assert_eq!(audit_text(&long), format!("{}...", "x".repeat(64)), "a long name stops at 64");
+        let mut s = open("witness-audit-newline");
+        gate(&mut s, SILL, ":7781", [9.0, 3.0, 9.0]);
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(SILL), None, true);
+        audit_lines();
+        s.message(1, ToServer::Through { portal: "gate\nwitness Mal (account 1): left".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): through gatewitness Mal (account 1): left from {}", at_text(SILL))], "the newline is gone and the line is one line");
+    }
+
+    /// A crossing the bucket refuses is still written, so the log has every crossing a witness tried.
+    #[test]
+    fn witness_refused_through_is_audited() {
+        let mut s = open("witness-audit-refused");
+        gate(&mut s, SILL, ":7781", [9.0, 3.0, 9.0]);
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(SILL), None, true);
+        s.players.get_mut(&1).unwrap().bucket = vox_core::world::Bucket::new(0.0, 0.0);
+        audit_lines();
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): through gate from {}", at_text(SILL))], "a refused crossing is written");
+    }
+
+    /// A held count is written before the witness's leave line, not lost (witness.md section 6).
+    #[test]
+    fn witness_held_count_is_written_before_it_leaves() {
+        let start = [-400.5, AT[1], -400.5];
+        let far = [400.5, AT[1], 400.5];
+        let mut s = open("witness-audit-leave");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(start), None, true);
+        audit_lines();
+        s.message(1, ToServer::Pose { at: far, blob: vec![] });
+        s.message(1, ToServer::Pose { at: start, blob: vec![] });
+        s.leave(1);
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): teleport from {} to {}", at_text(start), at_text(far)), "witness Ada (account 8): (1 more)".to_string(), "witness Ada (account 8): left".to_string()], "the count comes before the leave");
+    }
+
+    /// A witness's jump is written once; a second jump within a second is counted, and the count is
+    /// written before the next line (witness.md section 6).
+    #[test]
+    fn witness_jumps_are_audited_one_a_second() {
+        // across the bounds' middle: 1131 blocks, past the fastest fall over PREPARE_SECS (840 blocks)
+        let start = [-400.5, AT[1], -400.5];
+        let far = [400.5, AT[1], 400.5];
+        let mut s = open("witness-audit-jump");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(start), None, true);
+        audit_lines();
+        s.message(1, ToServer::Pose { at: far, blob: vec![] });
+        s.message(1, ToServer::Pose { at: start, blob: vec![] });
+        assert_eq!(audit_lines(), vec![format!("witness Ada (account 8): teleport from {} to {}", at_text(start), at_text(far))], "the second jump is held back");
+        let later = s.started.elapsed().as_secs_f64() + 2.0;
+        audit_paced(s.players.get_mut(&1).unwrap(), later, "through gate from nowhere");
+        assert_eq!(audit_lines(), vec!["witness Ada (account 8): (1 more)".to_string(), "witness Ada (account 8): through gate from nowhere".to_string()], "the count comes first, on the next line");
+    }
+
+    /// A kind a witness may not send is written once per connection (witness.md section 6).
+    #[test]
+    fn witness_dropped_kinds_are_audited_once() {
+        let mut s = open("witness-audit-drop");
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Ada".into(), vec![], Some(8), Some(AT), None, true);
+        audit_lines();
+        edit(&mut s, 1, [1, 0, 1], 1);
+        edit(&mut s, 1, [1, 0, 2], 1);
+        assert_eq!(audit_lines(), vec!["witness Ada (account 8): Edit dropped".to_string()], "the first drop of a kind is written, the next is counted");
+    }
+
+    /// A witness's pose onto an objective is taken, but reaches nothing.
+    #[test]
+    fn witness_pose_onto_an_objective_does_not_reach_it() {
+        let mut s = open("witness-objective");
+        s.objective = Some(Objective { name: "altar".into(), at: [40.0, 3.0, 40.0], radius: 5.0 });
+        let (conn, mut rx) = join(&mut s, AT);
+        make_witness(&mut s, conn);
+        received(&mut rx);
+        s.message(conn, ToServer::Pose { at: [40.0, 3.0, 40.0], blob: vec![] });
+        assert_eq!(s.players[&conn].at, Some([40.0, 3.0, 40.0]), "the pose is taken");
+        assert!(!s.reached, "a witness does not reach an objective");
     }
 
     #[test]
@@ -7148,10 +9400,10 @@ fn plot_portals_at(plots: &[PlotArea], c: &Component, ents: &entities::Entities)
 
 /// A joined player as voice routing sees them. `at` is NaN for someone who has not reported
 /// a position yet: they can still hear a party, but not what is nearby.
-struct VoiceWho {
-    id: u32,
-    at: [f32; 3],
-    account: Option<u64>,
+pub(super) struct VoiceWho {
+    pub(super) id: u32,
+    pub(super) at: [f32; 3],
+    pub(super) account: Option<u64>,
 }
 
 /// The chunk heights a world's bounds cover (lo inclusive, hi exclusive, in blocks).
@@ -7328,13 +9580,20 @@ fn sun_for(set: &serde_json::Value) -> f32 {
 /// anyone arrives. The settling is `VOX_WEATHER_PRESTEP` seconds (default 120, at most 3600): a
 /// test knob, so a shot can start with the weather already in its state (`tools/dev/state_shots.sh`).
 /// A planet's tile takes the planet's air over its grid (`planet_forcing`); other worlds keep one climate.
-fn weather_from(climate: Climate, set: &serde_json::Value, seed: u32, tile: Option<&vox_core::terrain::Tile>) -> Option<Weather> {
+/// `sky` is the config's shared sky, if the host set one (see `planet_sky`).
+fn weather_from(
+    climate: Climate,
+    set: &serde_json::Value,
+    seed: u32,
+    tile: Option<&vox_core::terrain::Tile>,
+    sky: Option<&std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
+) -> Option<Weather> {
     let airless = set.get("weather").and_then(|v| v.as_str()) == Some("none");
     (!airless).then(|| {
         let mut weather = Weather::new(climate, seed);
         weather.sun = sun_for(set);
         // before the first step: the targets are set and the air starts at them, as a new weather does
-        if let Some(forcing) = tile.and_then(|t| planet_forcing(t, weather.origin)) {
+        if let Some(forcing) = tile.and_then(|t| planet_forcing(t, weather.origin, sky)) {
             weather.set_forcing(Some(forcing));
         }
         // one step: Weather::step cuts it into pieces of 2 s itself (exact in time, unlike
@@ -7353,12 +9612,16 @@ fn weather_from(climate: Climate, set: &serde_json::Value, seed: u32, tile: Opti
 /// A planet tile's forcing for its weather (`vox_core::weather::Forcing`): the planet's sky over the
 /// grid, whose corner is the tile's origin plus the grid's origin (`origin`, in metres; a block is
 /// `BLOCK_M`), and the planet's time now. None for a world that is not a planet's tile.
-fn planet_forcing(tile: &vox_core::terrain::Tile, origin: [f32; 2]) -> Option<vox_core::weather::Forcing> {
+fn planet_forcing(
+    tile: &vox_core::terrain::Tile,
+    origin: [f32; 2],
+    sky: Option<&std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
+) -> Option<vox_core::weather::Forcing> {
     let planet = tile.planet.as_ref()?;
     let unix_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
     let grid = |m: f32| (m / vox_core::BLOCK_M).round() as i32;
     Some(vox_core::weather::Forcing {
-        sky: planet_sky(planet),
+        sky: planet_sky(planet, sky),
         // saturating, as `terrain.rs` does: the tile's index comes from its world id, and the sum must not wrap
         corner: [
             tile.at[0].saturating_mul(vox_core::terrain::TILE).saturating_add(grid(origin[0])),
@@ -7379,9 +9642,16 @@ fn catch_up_planet(weather: &mut Option<Weather>, tile: Option<&vox_core::terrai
     w.catch_up(at(saved), at(now));
 }
 
-/// The planet's sky over a tile: the planet's own (`Formula`). A test puts its own sky in place
+/// The planet's sky over a tile: the host's shared sky when the config has one (so a planet's tiles
+/// hold one `Arc`), else the planet's own (`Formula`). A test puts its own sky in place
 /// (`TEST_SKY`), read on the test's thread only.
-fn planet_sky(planet: &std::sync::Arc<vox_core::planet::Planet>) -> std::sync::Arc<dyn vox_core::planet::PlanetWeather> {
+fn planet_sky(
+    planet: &std::sync::Arc<vox_core::planet::Planet>,
+    sky: Option<&std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
+) -> std::sync::Arc<dyn vox_core::planet::PlanetWeather> {
+    if let Some(sky) = sky {
+        return sky.clone();
+    }
     #[cfg(test)]
     {
         if let Some(sky) = TEST_SKY.with(|s| s.borrow().clone()) {
@@ -7439,11 +9709,11 @@ mod planet_weather_tests {
         let planet = Arc::new(Planet::new(7, [4, 3], Params::default()).unwrap());
         let tile = Tile::of_planet(&tile_id("earth", [2, 1]), "earth", planet).unwrap();
         let settings = serde_json::json!({});
-        let w = weather_from(Climate::default(), &settings, 7, Some(&tile)).unwrap();
+        let w = weather_from(Climate::default(), &settings, 7, Some(&tile), None).unwrap();
         let f = w.forcing.as_ref().expect("a planet's tile has forcing");
         // the grid's corner is the tile's origin less the grid's half-width (512 blocks)
         assert_eq!(f.corner, [2 * TILE - 512, TILE - 512]);
-        let plain = weather_from(Climate::default(), &settings, 7, None).unwrap();
+        let plain = weather_from(Climate::default(), &settings, 7, None, None).unwrap();
         assert!(plain.forcing.is_none());
     }
 }
@@ -7680,6 +9950,87 @@ fn settings_of(ents: &Entities) -> serde_json::Value {
     serde_json::from_str(json).unwrap_or_else(|_| serde_json::json!({}))
 }
 
+/// What a player with feet at `at` (blocks) stands on, for the fall tracker (health.md section c). The cell
+/// under the feet is the one `health::floor_cell` names. A liquid there, or at the feet, is water. A block whose
+/// top is at or above the feet is a floor, its height from the rules (a slab's top is 8 sixteenths). A grown
+/// plant's trunk is a floor too (`trunk_under`). Anything else is air. No bounds test: a cell outside every chunk
+/// reads as air (`World::get`), so nothing is held there.
+fn ground_under(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, palette: &[String], at: [f32; 3]) -> vox_core::health::Ground {
+    use vox_core::health::{Ground, Under};
+    let under = [at[0].floor() as i32, vox_core::health::floor_cell(at[1]), at[2].floor() as i32];
+    let feet = [at[0].floor() as i32, at[1].floor() as i32, at[2].floor() as i32];
+    if rules.is_water(world.get(under)) || rules.is_water(world.get(feet)) {
+        return Ground::Water;
+    }
+    match rules.floor_top(world.get(under)) {
+        Some(top16) if vox_core::health::supported(at[1], Under::Solid { top16 }) => Ground::Floor,
+        _ if trunk_under(world, rules, fl, palette, under, at[1]) => Ground::Floor,
+        _ => Ground::Air,
+    }
+}
+
+/// Is the cell under the feet the trunk of a grown plant (`plants::Part::Trunk`)? Plants are not blocks, so
+/// the block read in `ground_under` says air for them. Only a cell that a plant's box touches is looked at, and
+/// only then is that plant grown again (`plants::grow` and `plants::cells`, about 2,000 cells). A pose on bare
+/// air is the common case, so this costs nothing there. Nothing is cached: a plant follows its column's blocks.
+fn trunk_under(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, palette: &[String], under: vox_core::world::Cell, feet_y: f32) -> bool {
+    use vox_core::health::{Under, supported};
+    if !supported(feet_y, Under::Solid { top16: 16 }) {
+        return false;
+    }
+    let skips = rules.root_skips();
+    fl.plants_touching(under, world, palette, &skips).into_iter().any(|anchor| {
+        let Some(p) = fl.plant_at_anchor(anchor, world, palette, &skips) else { return false };
+        let cells = vox_core::plants::cells(&p.placed, &vox_core::plants::grow(&p.placed));
+        cells.get(&under) == Some(&vox_core::plants::Part::Trunk)
+    })
+}
+
+/// Is a player with feet at `at` (blocks) in heat (health.md section c, "Fire and heat")? Water at the feet or
+/// the head puts the fire out, so that is never heat. Otherwise it is heat when the feet, the head or the cell
+/// under the feet is a `heat` block (magma, a hearth), the cell under the feet burns, a burning block is beside
+/// the feet or the head, or a burning plant's flame (the cell above its anchor, its root) is in the body box.
+/// Plants are looked up only for the body's own cells, so this costs nothing where no plant grows near.
+fn in_heat(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, palette: &[String], at: [f32; 3]) -> bool {
+    use vox_core::body::{PLAYER_HALF, PLAYER_HEIGHT};
+    use vox_core::world::Cell;
+    let [x, y, z] = at;
+    let feet: Cell = [x.floor() as i32, y.floor() as i32, z.floor() as i32];
+    let head: Cell = [feet[0], (y + PLAYER_HEIGHT).floor() as i32, feet[2]];
+    let under: Cell = [feet[0], vox_core::health::floor_cell(y), feet[2]];
+    if rules.is_water(world.get(feet)) || rules.is_water(world.get(head)) {
+        return false;
+    }
+    let tagged_heat = |c: Cell| rules.tags(world.get(c)).iter().any(|t| t == "heat");
+    let burning = |c: Cell| world.state(c, Kind::Burning) != 0;
+    if tagged_heat(feet) || tagged_heat(head) || tagged_heat(under) || burning(under) {
+        return true;
+    }
+    let beside = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    if [feet, head].iter().any(|c| beside.iter().any(|d| burning([c[0] + d[0], c[1], c[2] + d[1]]))) {
+        return true;
+    }
+    // a burning plant: its anchor is the ground block under the root, and the flame is the root's cell, so the
+    // body box reaches a flame when it covers the cell above a burning anchor. The anchors are looked up for
+    // each cell of the body box (a plant's root can be up to a block from the feet).
+    let body = [[x - PLAYER_HALF, y, z - PLAYER_HALF], [x + PLAYER_HALF, y + PLAYER_HEIGHT, z + PLAYER_HALF]];
+    let in_body = |c: Cell| (0..3).all(|i| body[0][i] < c[i] as f32 + 1.0 && body[1][i] > c[i] as f32);
+    let skips = rules.root_skips();
+    let lo = [(x - PLAYER_HALF).floor() as i32, feet[1], (z - PLAYER_HALF).floor() as i32];
+    let hi = [(x + PLAYER_HALF).floor() as i32, head[1], (z + PLAYER_HALF).floor() as i32];
+    let mut anchors: Vec<Cell> = Vec::new();
+    for bx in lo[0]..=hi[0] {
+        for by in lo[1]..=hi[1] {
+            for bz in lo[2]..=hi[2] {
+                anchors.extend(fl.plants_touching([bx, by, bz], world, palette, &skips));
+            }
+        }
+    }
+    anchors.sort();
+    anchors.dedup();
+    anchors.into_iter().any(|a| burning(a) && in_body([a[0], a[1] + 1, a[2]]))
+}
+
 /// May players build here? Only a Settings `"build": false` says no (Limbo, a place to wait and
 /// not to build, ADR 0008 decision 13). Any other value, or none, leaves building on.
 fn building_allowed(applied: &serde_json::Value) -> bool {
@@ -7765,7 +10116,7 @@ fn finite(p: [f32; 3]) -> bool {
 /// `radius` blocks (3D, inclusive). Party: everyone whose account is in the sender's raid
 /// party, at any distance; a guest has no party, so a guest's party packet goes nowhere.
 /// The sender never hears their own packet, and an unknown channel reaches nobody.
-fn voice_audience(sender: &VoiceWho, others: &[VoiceWho], radius: f32, party_of: &HashMap<u64, u32>, channel: u8) -> Vec<u32> {
+pub(super) fn voice_audience(sender: &VoiceWho, others: &[VoiceWho], radius: f32, party_of: &HashMap<u64, u32>, channel: u8) -> Vec<u32> {
     match channel {
         wire::VOICE_NEARBY => {
             if !finite(sender.at) {
@@ -8575,6 +10926,8 @@ mod fire_tests {
         let path = db("off");
         let mut s = open(&path);
         s.cfg.fire = false;
+        // water is a tick of its own now (bead 4): with it on, the tick runs with fire off
+        s.cfg.water = false;
         let (fire, log) = (id(&s, "fire"), id(&s, "log"));
         put(&mut s, [0, 10, 0], log);
         put(&mut s, [1, 10, 0], fire);
@@ -10276,9 +12629,12 @@ impl script_host::Host for ScriptView<'_> {
 
     fn players_inside(&self) -> Vec<script_host::PlayerInfo> {
         let Some((min, max)) = self.boxed else { return Vec::new() };
+        // a witness is never listed to a script (witness.md section 3); its box events may still
+        // fire under `witness_triggers`, which is why it can be in `players` at all
+        let witnesses = self.state.witnesses();
         self.players
             .iter()
-            .filter(|(_, at)| at.is_some_and(|at| cell_in_box(at, min, max)))
+            .filter(|(p, at)| !witnesses.contains(&p.id) && at.is_some_and(|at| cell_in_box(at, min, max)))
             .take(MAX_HOST_RESULTS)
             .map(|(p, _)| p.clone())
             .collect()
@@ -10286,9 +12642,10 @@ impl script_host::Host for ScriptView<'_> {
 
     fn players_near(&self, at: [f64; 3], radius: f64) -> Vec<script_host::PlayerInfo> {
         let r2 = radius * radius;
+        let witnesses = self.state.witnesses();
         self.players
             .iter()
-            .filter(|(_, p)| p.is_some_and(|p| dist2(p.map(f64::from), at) <= r2))
+            .filter(|(pi, p)| !witnesses.contains(&pi.id) && p.is_some_and(|p| dist2(p.map(f64::from), at) <= r2))
             .take(MAX_HOST_RESULTS)
             .map(|(p, _)| p.clone())
             .collect()
@@ -10502,6 +12859,11 @@ impl WorldState {
         self.travel_of(p).is_some_and(|(url, _)| url.is_some())
     }
 
+    /// The ids of the witnesses in this world (witness.md section 3).
+    fn witnesses(&self) -> HashSet<u32> {
+        self.players.values().filter(|p| p.witness).map(|p| p.id).collect()
+    }
+
     /// The view a call of a trigger owned by `auth` reads, with the players it is given.
     fn script_view<'a>(&'a self, auth: &'a vox_core::trigger::Authority, players: &'a [(script_host::PlayerInfo, Option<[f32; 3]>)], boxed: Option<([i32; 3], [i32; 3])>) -> ScriptView<'a> {
         ScriptView { world: &self.world, state: self, players, entities: &self.entities, auth, tick: self.script_tick, time: self.script_time(), boxed, anchor: None }
@@ -10512,12 +12874,18 @@ impl WorldState {
     fn script_players(&self) -> Vec<(script_host::PlayerInfo, Option<[f32; 3]>)> {
         // a player with no known position yet is left out: a script would read it at the origin,
         // and the box scan counts it outside anyway
+        // a witness is in this list only under `witness_triggers`, so that its box events and the
+        // player they name can be found; the lists a script reads leave witnesses out (`players_inside`)
         let mut out: Vec<_> = self
             .players
             .values()
+            .filter(|p| self.cfg.witness_triggers || !p.witness)
             .filter_map(|p| {
                 let at = p.at?;
-                Some((script_host::PlayerInfo { id: p.id, name: p.name.clone(), at: at.map(f64::from) }, Some(at)))
+                // a witness is named `witness` to scripts too: under `witness_triggers` a script
+                // can read its box events, but never the real name (witness.md section 4)
+                let name = if p.witness { WITNESS_NAME.to_string() } else { p.name.clone() };
+                Some((script_host::PlayerInfo { id: p.id, name, at: at.map(f64::from) }, Some(at)))
             })
             .collect();
         out.sort_by_key(|(p, _)| p.id);
@@ -11105,6 +13473,18 @@ impl WorldState {
                     }
                 }
                 Action::ObjectiveReset => self.reached = false,
+                // `hurt` and `heal` do nothing in a world with damage off, or for a witness (health.md e).
+                // A player who left since the judge is skipped.
+                Action::Damage { player, half_hearts } => {
+                    if let Some(conn) = self.players.iter().find(|(_, q)| q.id == *player).map(|(c, _)| *c) {
+                        self.hurt(conn, *half_hearts);
+                    }
+                }
+                Action::Heal { player, half_hearts } => {
+                    if let Some(conn) = self.players.iter().find(|(_, q)| q.id == *player).map(|(c, _)| *c) {
+                        self.heal(conn, *half_hearts);
+                    }
+                }
             }
         }
     }
@@ -11118,6 +13498,9 @@ impl WorldState {
         p.moves.start(at, now);
         p.at = Some(at);
         let _ = Self::send_to(&p.tx, &ToClient::Correct { at });
+        // a teleport is not a fall (health.md d)
+        p.fall.reset();
+        p.dead = false;
     }
 
     /// A script's trip (`vox.players.send_through`): the player goes through the named doorway from
@@ -11725,6 +14108,22 @@ mod script_index_tests {
         s.flush().unwrap();
         drop(s);
         assert_eq!(state_of(&open(&path), id), serde_json::json!({"last": "enter", "n": 1}), "the state did not survive a reopen");
+    }
+
+    /// A witness walking into a box sets off nothing, unless the world has `witness_triggers`.
+    #[test]
+    fn witness_sets_off_no_box_trigger_unless_witness_triggers() {
+        let path = db("witness-box");
+        let mut s = open(&path);
+        let hash = s.scripts.add_script(EVENTS_SRC.as_bytes()).unwrap();
+        let id = put(&mut s, trigger(hash, vec![On::Enter]));
+        let (tx, _rx) = mpsc::channel(16_384);
+        s.join_as(1, tx, PROTOCOL, "Witness".into(), vec![], None, Some([0.5, 3.0, 0.5]), None, true);
+        s.script_step();
+        assert_eq!(state_of(&s, id), serde_json::json!({}), "a witness sets off no box");
+        s.cfg.witness_triggers = true;
+        s.script_step();
+        assert_eq!(state_of(&s, id), serde_json::json!({"last": "enter", "n": 1}), "with witness_triggers a witness does");
     }
 
     /// Sets stone at (1, 1, 1), inside the trigger's box: the one edit the judge tests.
@@ -13240,5 +15639,810 @@ mod script_upload_tests {
         put(&mut s, 6, "local n = 0\n");
         let got = drain(&mut rx);
         assert!(got.iter().any(|m| matches!(m, ToClient::ScriptDone { id: 6, .. })), "{got:?}");
+    }
+}
+
+#[cfg(test)]
+mod copy_paste_tests {
+    //! Copy (`ToServer::Copy`, docs/design/copy-paste.md, section 3): what is read into the clipboard,
+    //! who may copy, the limits, and that a clipboard belongs to its connection and is gone when it
+    //! leaves. No socket: messages go to `WorldState::message` and the answers are read from the
+    //! player's channel.
+
+    use super::*;
+
+    fn open(name: &str) -> WorldState {
+        open_with(name, &["grass", "stone"])
+    }
+
+    /// A world of its own with `palette` (block ids are the names' places, from 1).
+    fn open_with(name: &str, palette: &[&str]) -> WorldState {
+        let dir = std::env::temp_dir().join(format!("vox-copy-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        let mut c = Config::new(p.to_str().unwrap(), palette.iter().map(|n| n.to_string()).collect());
+        c.name = "unit".into();
+        WorldState::open(c).unwrap()
+    }
+
+    /// Joins `conn` standing at `at`: signed in as `account`, or a guest when None. The receiver must
+    /// live as long as the test: a player whose channel is closed is removed.
+    fn join(s: &mut WorldState, conn: u64, account: Option<u64>, at: [f32; 3]) -> mpsc::Receiver<Message> {
+        let (tx, rx) = mpsc::channel(16_384);
+        s.join(conn, tx, PROTOCOL, format!("P{conn}"), vec![], account, Some(at), None);
+        rx
+    }
+
+    /// Everything waiting in a player's channel, decoded.
+    fn drain(rx: &mut mpsc::Receiver<Message>) -> Vec<ToClient> {
+        let mut out = Vec::new();
+        while let Ok(m) = rx.try_recv() {
+            if let Message::Binary(b) = m {
+                out.push(wire::decode(&b).unwrap());
+            }
+        }
+        out
+    }
+
+    fn copy(s: &mut WorldState, conn: u64, id: u32, a: [i32; 3], b: [i32; 3]) {
+        s.message(conn, ToServer::Copy { id, min: a, max: b });
+    }
+
+    /// Sets every cell of the box from `min` to `max` to `block`, as the world's own edit (no job, no rights).
+    fn lay(s: &mut WorldState, min: [i32; 3], max: [i32; 3], block: u16) {
+        for x in min[0]..=max[0] {
+            for y in min[1]..=max[1] {
+                for z in min[2]..=max[2] {
+                    s.world.edit([x, y, z], block).unwrap();
+                }
+            }
+        }
+    }
+
+    /// The copy refused under `id`, with `why`, is among what `rx` holds.
+    fn refused(got: &[ToClient], id: u32, why: EntityWhy) -> bool {
+        got.iter().any(|m| matches!(m, ToClient::EntityRefused { id: i, why: w } if *i == id && *w == why))
+    }
+
+    #[test]
+    fn a_copy_answers_with_its_size_and_solid_count_and_fills_the_clipboard() {
+        let mut s = open("answer");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        s.world.edit([1, 2, 2], 0).unwrap();
+        // corners in any order: the box is the same
+        copy(&mut s, 1, 5, [1, 2, 2], [0, 1, 0]);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [2, 2, 3], solid: 11 })), "{got:?}");
+        let clip = s.players[&1].clipboard.as_ref().expect("a clipboard");
+        assert_eq!(clip.size, [2, 2, 3]);
+        assert_eq!(clip.cells.len(), 12);
+        // the cell at the far corner is the one left as air, at its place in clip_index order (11)
+        assert_eq!(clip.cells[11], 0);
+        assert_eq!(clip.cells.iter().filter(|&&b| b == 1).count(), 11);
+    }
+
+    #[test]
+    fn a_second_copy_replaces_the_clipboard() {
+        let mut s = open("replace");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 5, [0, 1, 0], [1, 2, 2]);
+        copy(&mut s, 1, 6, [0, 1, 0], [0, 1, 0]);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::CopyDone { id: 6, size: [1, 1, 1], solid: 1 })), "{got:?}");
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([1, 1, 1]));
+    }
+
+    #[test]
+    fn an_editor_copies_a_foreign_plot_and_anywhere() {
+        let mut s = open("editor-copy");
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        while asks.try_recv().is_ok() {}
+        s.editor_answer(1, 7, Some(true));
+        s.set_plots(vec![Plot { x0: 0, z0: 0, x1: 4, z1: 4, builders: vec![9] }]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 5, [0, 1, 0], [1, 2, 2]);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, .. })));
+    }
+
+    #[test]
+    fn a_builder_copies_open_ground_and_their_own_plot_but_not_a_foreign_one() {
+        let mut s = open("builder-copy");
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.set_plots(vec![Plot { x0: 0, z0: 0, x1: 4, z1: 4, builders: vec![9] }, Plot { x0: 10, z0: 0, x1: 14, z1: 4, builders: vec![7] }]);
+        // open ground: x -3 and -2 are in no plot
+        lay(&mut s, [-3, 1, 0], [-2, 2, 2], 1);
+        copy(&mut s, 1, 5, [-3, 1, 0], [-2, 2, 2]);
+        // the foreign plot, x 0 and 1: refused, and the clipboard stays as it was
+        copy(&mut s, 1, 6, [0, 1, 0], [1, 2, 2]);
+        // the builder's own plot, x 10 and 11
+        lay(&mut s, [10, 1, 0], [11, 2, 2], 1);
+        copy(&mut s, 1, 7, [10, 1, 0], [11, 2, 2]);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [2, 2, 3], solid: 12 })), "{got:?}");
+        assert!(refused(&got, 6, EntityWhy::NotYours), "{got:?}");
+        assert!(got.iter().any(|m| matches!(m, ToClient::CopyDone { id: 7, size: [2, 2, 3], solid: 12 })), "{got:?}");
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([2, 2, 3]));
+    }
+
+    #[test]
+    fn a_guest_may_not_copy() {
+        let mut s = open("guest-copy");
+        let mut rx = join(&mut s, 1, None, [0.5, 3.0, 0.5]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 5, [0, 1, 0], [1, 2, 2]);
+        assert!(refused(&drain(&mut rx), 5, EntityWhy::NotYours));
+        assert!(s.players[&1].clipboard.is_none());
+    }
+
+    #[test]
+    fn a_side_of_65_is_too_big() {
+        let mut s = open("too-big");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy(&mut s, 1, 5, [0, 0, 0], [64, 0, 0]);
+        assert!(refused(&drain(&mut rx), 5, EntityWhy::TooBig));
+        assert!(s.players[&1].clipboard.is_none());
+    }
+
+    #[test]
+    fn a_copy_over_the_cell_bucket_is_too_fast() {
+        let mut s = open("bucket");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [32.5, 3.0, 32.5]);
+        copy(&mut s, 1, 5, [0, 0, 0], [63, 63, 63]);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [64, 64, 64], solid: 0 })));
+        // the burst is spent: a second full box in the same instant is over the rate
+        copy(&mut s, 1, 6, [0, 0, 0], [63, 63, 63]);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::TooFast));
+    }
+
+    #[test]
+    fn a_copy_while_the_accounts_job_runs_is_unavailable() {
+        let mut s = open("job");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        // a big fill is queued (more than one batch), so its job runs over the next ticks
+        s.message(1, ToServer::Fill { id: 40, min: [0, 1, 0], max: [63, 63, 63], block: 1, mode: edit::FillMode::Solid });
+        assert!(!s.builds.is_empty(), "the fill is queued");
+        copy(&mut s, 1, 41, [0, 1, 0], [1, 2, 2]);
+        assert!(refused(&drain(&mut rx), 41, EntityWhy::Unavailable));
+    }
+
+    #[test]
+    fn a_held_copy_is_judged_when_the_directory_answers() {
+        let mut s = open("held");
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        while asks.try_recv().is_ok() {}
+        // the kept answer has run out: the copy is held while the directory is asked again
+        s.editor_cache.clear();
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 60, [0, 1, 0], [1, 2, 2]);
+        assert!(asks.try_recv().is_ok(), "the directory is asked");
+        let held = drain(&mut rx);
+        assert!(!held.iter().any(|m| matches!(m, ToClient::CopyDone { .. } | ToClient::EntityRefused { .. })), "{held:?}");
+        assert!(s.players[&1].clipboard.is_none());
+        // a builder (not an editor) is judged when the answer comes: open ground is theirs to copy
+        s.editor_answer(1, 7, Some(false));
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 60, size: [2, 2, 3], solid: 12 })));
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([2, 2, 3]));
+    }
+
+    #[test]
+    fn a_held_copy_the_directory_does_not_answer_is_refused() {
+        let mut s = open("held-none");
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        while asks.try_recv().is_ok() {}
+        s.editor_cache.clear();
+        copy(&mut s, 1, 61, [0, 1, 0], [1, 2, 2]);
+        s.editor_answer(1, 7, None);
+        assert!(refused(&drain(&mut rx), 61, EntityWhy::Unavailable));
+        assert!(s.players[&1].clipboard.is_none());
+    }
+
+    #[test]
+    fn the_clipboard_is_gone_when_the_connection_leaves() {
+        let mut s = open("leave");
+        s.cfg.editors_all = true;
+        let _rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        lay(&mut s, [0, 1, 0], [1, 2, 2], 1);
+        copy(&mut s, 1, 5, [0, 1, 0], [1, 2, 2]);
+        assert!(s.players[&1].clipboard.is_some());
+        s.leave(1);
+        assert!(!s.players.contains_key(&1));
+        let _rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        assert!(s.players[&1].clipboard.is_none());
+    }
+
+    #[test]
+    fn a_full_box_copy_is_timed() {
+        // no time bound: a slow machine must not fail it. The time is printed for the design note.
+        let mut s = open("timed");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [32.5, 3.0, 32.5]);
+        lay(&mut s, [0, 0, 0], [63, 31, 63], 2);
+        let started = Instant::now();
+        copy(&mut s, 1, 5, [0, 0, 0], [63, 63, 63]);
+        let took = started.elapsed();
+        eprintln!("copy-paste: a 64 x 64 x 64 copy took {took:?} (sim tick {} ms)", sim::TICK_MS);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [64, 64, 64], solid: 131_072 })));
+    }
+
+    /// Runs the queued builds to the end (a fill or paste bigger than one batch is queued).
+    fn finish(s: &mut WorldState) {
+        for _ in 0..10_000 {
+            if s.builds.is_empty() {
+                return;
+            }
+            s.build_step();
+        }
+        panic!("the queue did not empty");
+    }
+
+    fn paste(s: &mut WorldState, conn: u64, id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool) {
+        s.message(conn, ToServer::Paste { id, at, turn, mirror, air });
+    }
+
+    /// Lays the 2 x 2 x 3 box from (0, 1, 0) with one air cell at (1, 2, 2), and copies it as `conn`.
+    fn copy_small_box(s: &mut WorldState, conn: u64, id: u32) {
+        lay(s, [0, 1, 0], [1, 2, 2], 1);
+        s.world.edit([1, 2, 2], 0).unwrap();
+        copy(s, conn, id, [0, 1, 0], [1, 2, 2]);
+    }
+
+    #[test]
+    fn paste_applies_a_copy_and_answers_fill_done_with_the_count() {
+        let mut s = open("paste-apply");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        // the target box is at z 3 to 5, beside the source: one turn 0 paste, air left out
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 11, left: 0, .. })), "{got:?}");
+        assert_eq!(s.world.get([0, 1, 3]), 1);
+        assert_eq!(s.world.get([1, 2, 5]), 0, "the clipboard's air cell is left alone");
+        assert_eq!(s.world.get([1, 1, 5]), 1);
+    }
+
+    #[test]
+    fn paste_turned_a_quarter_moves_the_cells_as_the_cell_map_says() {
+        let mut s = open("paste-turn");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        // a quarter turn: the 2 x 3 box becomes 3 x 2, and (x, z) -> (sz - 1 - z, x), so the source's
+        // (0, 1, 2) lands at (0, 1, 0) of the turned box
+        paste(&mut s, 1, 6, [0, 1, 3], 1, false, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 11, .. })));
+        assert_eq!(s.world.get([0, 1, 3]), 1);
+        assert_eq!(s.world.get([2, 1, 4]), 1);
+    }
+
+    #[test]
+    fn paste_with_no_clipboard_is_changed() {
+        let mut s = open("paste-none");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::Changed));
+    }
+
+    #[test]
+    fn paste_with_a_turn_over_three_is_invalid() {
+        let mut s = open("paste-turn4");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [0, 1, 3], 4, false, false);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::Invalid));
+        assert_eq!(s.world.get([0, 1, 3]), 0, "a refused paste writes nothing");
+    }
+
+    #[test]
+    fn paste_keeps_target_cells_under_clipboard_air_unless_air_is_on() {
+        let mut s = open("paste-air");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        // the target's (1, 2, 5) is stone, under the clipboard's air at (1, 2, 2)
+        lay(&mut s, [1, 2, 5], [1, 2, 5], 2);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, .. })));
+        assert_eq!(s.world.get([1, 2, 5]), 2, "air: false leaves it");
+        paste(&mut s, 1, 7, [0, 1, 3], 0, false, true);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 7, .. })));
+        assert_eq!(s.world.get([1, 2, 5]), 0, "air: true clears it");
+    }
+
+    #[test]
+    fn a_builder_may_not_paste_on_open_ground() {
+        let mut s = open("paste-open");
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.set_plots(vec![Plot { x0: 2, z0: 0, x1: 6, z1: 4, builders: vec![7] }]);
+        // the source is open ground (x -3 and -2 are in no plot)
+        lay(&mut s, [-3, 1, 0], [-2, 2, 2], 1);
+        copy(&mut s, 1, 5, [-3, 1, 0], [-2, 2, 2]);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [-3, 1, 3], 0, false, false);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::NotYours));
+        assert_eq!(s.world.get([-3, 1, 3]), 0);
+    }
+
+    #[test]
+    fn a_builder_pastes_inside_their_own_plot() {
+        let mut s = open("paste-plot");
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.set_plots(vec![Plot { x0: 2, z0: 0, x1: 6, z1: 4, builders: vec![7] }]);
+        // the source is inside the builder's plot (x 2 and 3), and so is the target (x 4 and 5)
+        lay(&mut s, [2, 1, 0], [3, 2, 2], 1);
+        copy(&mut s, 1, 5, [2, 1, 0], [3, 2, 2]);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [4, 1, 0], 0, false, false);
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 12, left: 0, .. })), "{got:?}");
+        assert_eq!(s.world.get([5, 2, 2]), 1);
+    }
+
+    /// Stairs: ids 3 to 6 are the north, east, south and west stairs (bottom half).
+    const STAIRS: [&str; 6] = ["stone", "planks", "planks_stairs_n_bottom", "planks_stairs_e_bottom", "planks_stairs_s_bottom", "planks_stairs_w_bottom"];
+
+    #[test]
+    fn paste_turns_and_mirrors_a_stair_as_the_cell_map_says() {
+        let mut s = open_with("paste-stair", &STAIRS);
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.world.edit([0, 1, 0], 3).unwrap();
+        copy(&mut s, 1, 5, [0, 1, 0], [0, 1, 0]);
+        drain(&mut rx);
+        // a north stair turned once is the east one
+        paste(&mut s, 1, 6, [4, 1, 0], 1, false, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 1, left: 0, .. })));
+        assert_eq!(s.world.get([4, 1, 0]), 4);
+        // an east stair mirrored is the west one
+        s.world.edit([0, 1, 0], 4).unwrap();
+        copy(&mut s, 1, 7, [0, 1, 0], [0, 1, 0]);
+        paste(&mut s, 1, 8, [8, 1, 0], 0, true, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 8, changed: 1, left: 0, .. })));
+        assert_eq!(s.world.get([8, 1, 0]), 6);
+    }
+
+    #[test]
+    fn paste_turn_without_the_turned_twin_keeps_the_id_and_goes_ahead() {
+        // the palette has the north stair and its base, but not the east stair the turn asks for, so
+        // the stair is a variant that cannot turn: it keeps id 3 and is counted as unturned
+        let mut s = open_with("paste-stair-missing", &["stone", "planks", "planks_stairs_n_bottom"]);
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        s.world.edit([0, 1, 0], 3).unwrap();
+        copy(&mut s, 1, 5, [0, 1, 0], [0, 1, 0]);
+        drain(&mut rx);
+        let (_, unturned) = s.turned_ids(&BTreeSet::from([3u16]), 1, false);
+        assert_eq!(unturned, 1, "the north stair's east twin is not in this palette");
+        paste(&mut s, 1, 6, [4, 1, 0], 1, false, false);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 1, left: 0, .. })));
+        assert_eq!(s.world.get([4, 1, 0]), 3);
+    }
+
+    #[test]
+    fn paste_an_editor_skips_a_foreign_plot_and_counts_it_as_left() {
+        let mut s = open("paste-foreign");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        // builder 9's plot holds x 0 to 3 and z 0 to 3: the paste's z 3 row lands in it
+        s.set_plots(vec![Plot { x0: 0, z0: 0, x1: 4, z1: 4, builders: vec![9] }]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        // the 4 solid cells at z 3 are left; the other 7 solid cells are written
+        let got = drain(&mut rx);
+        assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 7, left: 4, .. })), "{got:?}");
+        assert_eq!(s.world.get([0, 1, 3]), 0, "a foreign plot's cell is not written");
+        assert_eq!(s.world.get([0, 1, 4]), 1);
+    }
+
+    #[test]
+    fn paste_undo_puts_back_only_the_cells_still_as_pasted() {
+        let mut s = open("paste-undo");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        finish(&mut s);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 11, .. })));
+        // someone changes one pasted cell since: the undo leaves it
+        s.world.edit([0, 1, 3], 2).unwrap();
+        s.message(1, ToServer::Unbuild { id: 70, build: 6 });
+        finish(&mut s);
+        assert_eq!(s.world.get([0, 1, 3]), 2, "left as it was");
+        assert_eq!(s.world.get([1, 1, 5]), 0, "put back to air");
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 70, changed: 10, left: 1, .. })));
+    }
+
+    #[test]
+    fn paste_over_the_cell_bucket_is_too_fast() {
+        let mut s = open("paste-bucket");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [32.5, 3.0, 32.5]);
+        // a full-size copy takes the whole burst; a paste with air writes the whole box, so it is over
+        copy(&mut s, 1, 5, [0, 0, 0], [63, 63, 63]);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::CopyDone { id: 5, size: [64, 64, 64], .. })));
+        paste(&mut s, 1, 6, [0, 0, 0], 0, false, true);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::TooFast));
+    }
+
+    #[test]
+    fn a_copy_that_would_overdraw_the_cell_bucket_after_a_paste_is_too_fast() {
+        let mut s = open("paste-overdraw");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [32.5, 3.0, 32.5]);
+        // a half-size air copy and an air paste of it spend 131,072 cells of the burst
+        copy(&mut s, 1, 5, [0, 0, 0], [63, 31, 63]);
+        drain(&mut rx);
+        paste(&mut s, 1, 6, [0, 0, 0], 0, false, true);
+        finish(&mut s);
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 0, .. })));
+        // a full box needs the other half and more: over the rate, though the bucket was full
+        copy(&mut s, 1, 7, [0, 0, 0], [63, 63, 63]);
+        assert!(refused(&drain(&mut rx), 7, EntityWhy::TooFast));
+    }
+
+    /// A world where account 7's rights are asked of a directory channel. The small box is copied as
+    /// `5` (the answer is kept), then the kept answer is cleared and a paste `6` is held at (0, 1, 3).
+    fn held_paste(name: &str) -> (WorldState, mpsc::Receiver<Message>) {
+        let mut s = open(name);
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        while asks.try_recv().is_ok() {}
+        s.editor_answer(1, 7, Some(true));
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        s.editor_cache.clear();
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        assert!(asks.try_recv().is_ok(), "the directory is asked");
+        assert!(!drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { .. } | ToClient::EntityRefused { .. })));
+        (s, rx)
+    }
+
+    #[test]
+    fn a_held_paste_is_judged_when_the_directory_answers() {
+        let (mut s, mut rx) = held_paste("paste-held");
+        // one held edit at a time: a copy sent meanwhile is refused, so the clipboard cannot change
+        // while the paste waits. Clipboard B is then put on the connection directly, so the answer
+        // shows the paste wrote clipboard A (held) and not the live one (B).
+        copy(&mut s, 1, 7, [5, 1, 0], [5, 1, 0]);
+        assert!(refused(&drain(&mut rx), 7, EntityWhy::Unavailable));
+        s.players.get_mut(&1).unwrap().clipboard = Some(Clipboard { size: [1, 1, 1], cells: vec![1] });
+        s.editor_answer(1, 7, Some(true));
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::FillDone { id: 6, changed: 11, left: 0, .. })));
+        assert_eq!(s.world.get([0, 1, 3]), 1);
+        assert_eq!(s.world.get([0, 1, 5]), 1, "clipboard A's far cell is written");
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([1, 1, 1]));
+    }
+
+    #[test]
+    fn a_held_paste_the_directory_does_not_answer_is_refused_and_keeps_the_clipboard() {
+        let (mut s, mut rx) = held_paste("paste-held-none");
+        s.editor_answer(1, 7, None);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::Unavailable));
+        assert_eq!(s.world.get([0, 1, 3]), 0, "a refused paste writes nothing");
+        assert_eq!(s.players[&1].clipboard.as_ref().map(|c| c.size), Some([2, 2, 3]));
+    }
+
+    #[test]
+    fn paste_after_the_connection_left_and_joined_again_is_changed() {
+        let mut s = open("paste-leave");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        copy_small_box(&mut s, 1, 5);
+        drain(&mut rx);
+        s.leave(1);
+        let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+        paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
+        assert!(refused(&drain(&mut rx), 6, EntityWhy::Changed));
+    }
+}
+
+#[cfg(test)]
+mod water_tests {
+    //! Water's hook in the world (docs/design/water.md, sections 6 and 10): a basin floods and its
+    //! flow goes out as edits under `WATER_PLAYER`, not to the `edits` table; a reopened world settles
+    //! as it would have; an edit that opens a dam wakes the water; a flooded chunk is measured against
+    //! `WATER_BULK_CHUNK`.
+
+    use super::*;
+    use vox_core::wire::WATER_PLAYER;
+
+    const BLOCKS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/blocks.json"));
+
+    fn db(name: &str) -> String {
+        let dir = std::env::temp_dir().join(format!("vox-water-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        p.to_str().unwrap().to_string()
+    }
+
+    /// A world with the real palette, in dry air (no rain), fire off.
+    fn open(db: &str) -> WorldState {
+        let palette = vox_core::palette_names(BLOCKS).unwrap();
+        let mut c = Config::new(db, palette);
+        c.name = "unit".into();
+        c.blocks_json = Some(BLOCKS.into());
+        c.fire = false;
+        let mut s = WorldState::open(c).unwrap();
+        s.sim_env_override = Some(sim::Env::dry());
+        s
+    }
+
+    fn id(s: &WorldState, name: &str) -> u16 {
+        (s.cfg.palette.iter().position(|n| n == name).unwrap() + 1) as u16
+    }
+
+    /// A block put as a build would put it: the chunk is dirty, so a flush saves it.
+    fn put(s: &mut WorldState, c: Cell, block: u16) {
+        s.world.set(c, block);
+        s.mark_dirty(ChunkKey::of(c));
+    }
+
+    /// A stone floor under a basin of stone walls, four high, with one source of water in it. The
+    /// basin is x and z in 0 to 7; the source sits at (1, 1, 1).
+    fn basin(s: &mut WorldState) {
+        let stone = id(s, "stone");
+        for x in -1..=8 {
+            for z in -1..=8 {
+                put(s, [x, 0, z], stone);
+            }
+        }
+        for y in 1..=4 {
+            for i in -1..=8 {
+                put(s, [i, y, -1], stone);
+                put(s, [i, y, 8], stone);
+                put(s, [-1, y, i], stone);
+                put(s, [8, y, i], stone);
+            }
+        }
+        let source = [1, 1, 1];
+        put(s, source, id(s, "water"));
+        s.water.wake(source);
+    }
+
+    /// Every cell of the basin that holds flowing water (not the source), with its block.
+    fn flowing(s: &WorldState) -> Vec<(Cell, u16)> {
+        let mut out = Vec::new();
+        for x in 0..8 {
+            for y in 1..=4 {
+                for z in 0..8 {
+                    let c = [x, y, z];
+                    let b = s.world.get(c);
+                    if s.rules.water_level(b).is_some() && !s.rules.water_source(b) {
+                        out.push((c, b));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    fn drain(rx: &mut mpsc::Receiver<Message>) -> Vec<ToClient> {
+        let mut out = Vec::new();
+        while let Ok(m) = rx.try_recv() {
+            if let Message::Binary(b) = m {
+                out.push(wire::decode(&b).unwrap());
+            }
+        }
+        out
+    }
+
+    fn edits_rows(s: &mut WorldState) -> i64 {
+        s.flush().unwrap();
+        s.db.query_row("SELECT COUNT(*) FROM edits", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_basin_floods_and_its_flow_goes_out_as_water_player_edits() {
+        let path = db("basin");
+        let mut s = open(&path);
+        basin(&mut s);
+        let (tx, mut rx) = mpsc::channel(4096);
+        s.join(1, tx, PROTOCOL, "Ann".into(), vec![], None, None, None);
+        drain(&mut rx);
+        let log_before = s.log.len();
+        let seq_before = s.seq;
+
+        s.sim_run(40);
+
+        assert!(!flowing(&s).is_empty(), "the source did not spread");
+        assert!(s.rules.water_level(s.world.get([2, 1, 1])).is_some(), "no water two cells from the source");
+        assert_eq!(s.world.get([1, 1, 1]), id(&s, "water"), "a source gave its water away");
+        assert!(s.seq > seq_before, "the flow made no changes");
+        assert_eq!(s.log.len(), log_before, "the flow was logged as edits");
+        assert_eq!(edits_rows(&mut s), 0, "the flow wrote rows to the edits table");
+        let mut flow_edits = 0;
+        for m in drain(&mut rx) {
+            if let ToClient::Edits(v) = m {
+                for a in v {
+                    assert_eq!(a.player, WATER_PLAYER, "a flow edit went out under another player");
+                    assert!((0..8).contains(&a.cell[0]) && (0..8).contains(&a.cell[2]), "{:?}", a.cell);
+                    flow_edits += 1;
+                }
+            }
+        }
+        assert!(flow_edits > 0, "no flow edit reached the player");
+    }
+
+    #[test]
+    fn a_reopened_flood_goes_on_as_it_would_have() {
+        // one world run straight on, one closed and reopened after the flood has begun
+        let (a, b) = (db("straight"), db("reopened"));
+        let mut s = open(&a);
+        basin(&mut s);
+        s.sim_run(10);
+        s.flush().unwrap();
+        s.sim_run(40);
+        let straight = flowing(&s);
+
+        let mut t = open(&b);
+        basin(&mut t);
+        t.sim_run(10);
+        t.flush().unwrap();
+        drop(t);
+        let mut t = open(&b);
+        t.sim_run(40);
+        assert_eq!(flowing(&t), straight, "a reopened flood settled differently");
+    }
+
+    #[test]
+    fn an_edit_that_opens_a_dam_lets_the_water_through() {
+        let path = db("dam");
+        let mut s = open(&path);
+        basin(&mut s);
+        // a dam of stone across the basin at x = 4, from the floor up to y = 4
+        let stone = id(&s, "stone");
+        for z in 0..8 {
+            for y in 1..=4 {
+                put(&mut s, [4, y, z], stone);
+            }
+        }
+        s.water.wake([4, 1, 1]);
+        s.sim_run(40);
+        assert!(flowing(&s).iter().all(|(c, _)| c[0] < 4), "water got past the dam");
+
+        // a player's edit, as `ToServer::Edit` makes it: the block, then the water woken
+        let editor = Editor { name: "Ann".into(), account: None, player: 1, request: 0 };
+        assert!(s.apply_block_edit([4, 1, 1], 0, editor).is_ok());
+        s.sim_run(40);
+        assert!(flowing(&s).iter().any(|(c, _)| c[0] >= 4), "an opened dam did not wake the water");
+    }
+
+    #[test]
+    fn a_flooded_chunk_is_measured() {
+        let path = db("measure");
+        let mut s = open(&path);
+        // a lake slab in one chunk: a stone floor ten blocks deep, flowing water up to y = 15, and a
+        // surface that slopes from level 8 at x = 0 to level 1 at x = 31. Runs of one block (the
+        // worst case for the encoding) are not what a flood makes, so this is the measured case.
+        let stone = id(&s, "stone");
+        let levels: Vec<u16> = (1..=8).map(|n| s.rules.block_for_level(n).unwrap()).collect();
+        let n = vox_core::world::CHUNK;
+        for x in 0..n {
+            for y in 0..n {
+                for z in 0..n {
+                    let b = match y {
+                        0..10 => stone,
+                        10..16 => levels[7],
+                        16 => levels[(7 - x / 4) as usize],
+                        _ => 0,
+                    };
+                    if b != 0 {
+                        s.world.set([x, y, z], b);
+                    }
+                }
+            }
+        }
+        let key = ChunkKey::of([0, 0, 0]);
+        let whole = wire::encode(&s.chunk_message(key).unwrap()).len();
+        // one `Applied` as it goes out, at far coordinates (about 100 000 blocks: three bytes a
+        // cell coordinate), its size the message's growth from an empty `Edits`
+        let one = |seq| Applied { seq, player: WATER_PLAYER, id: 0, cell: [100_000, 9, -100_000], block: levels[0] };
+        let empty = wire::encode(&ToClient::Edits(Vec::new())).len();
+        let per_edit = wire::encode(&ToClient::Edits(vec![one(s.seq)])).len() - empty;
+        eprintln!("a lake slab's whole chunk message: {whole} bytes; an edit: {per_edit} bytes; the bulk threshold is {WATER_BULK_CHUNK}");
+        // a chunk over the threshold goes whole, so its edits cost more than the whole message:
+        // (threshold + 1) edits must not be cheaper than the whole, and the threshold must not be
+        // far under it (a chunk well under the whole would then go whole for no saving)
+        assert!(whole <= (WATER_BULK_CHUNK + 1) * per_edit, "a whole chunk ({whole} bytes) is dearer than {WATER_BULK_CHUNK} + 1 edits");
+        assert!(WATER_BULK_CHUNK * per_edit <= 2 * whole, "{WATER_BULK_CHUNK} edits are over twice the whole chunk ({whole} bytes)");
+    }
+
+    #[test]
+    fn a_plot_keeps_outside_water_out() {
+        let path = db("plot-wall");
+        let mut s = open(&path);
+        basin(&mut s);
+        // the basin's east half is a plot: the source's water reaches its west edge and stops there
+        s.plots = vec![Plot { x0: 4, z0: 0, x1: 8, z1: 8, builders: vec![9] }];
+        s.sim_run(40);
+        let f = flowing(&s);
+        assert!(f.iter().any(|(c, _)| c[0] == 3), "the water did not reach the plot's edge");
+        assert!(f.iter().all(|(c, _)| c[0] < 4), "water got into the plot from outside");
+    }
+
+    #[test]
+    fn water_inside_a_plot_flows_out() {
+        let path = db("plot-out");
+        let mut s = open(&path);
+        basin(&mut s);
+        // the basin's west half is the plot and the source is in it: its water flows out, east
+        s.plots = vec![Plot { x0: 0, z0: 0, x1: 4, z1: 8, builders: vec![9] }];
+        s.sim_run(40);
+        assert!(flowing(&s).iter().any(|(c, _)| c[0] >= 4), "water inside a plot did not flow out");
+    }
+
+    #[test]
+    fn hand_placing_takes_only_water_8_from_a_builder() {
+        let path = db("hand");
+        let mut s = open(&path);
+        s.cfg.edit_rate = 1_000_000.0;
+        // editors are asked the directory; the answers are kept here, so no question is asked
+        let (asks_tx, mut asks) = mpsc::channel(16);
+        s.editors = Some(asks_tx);
+        let (tx1, mut ann) = mpsc::channel(16_384);
+        s.join(1, tx1, PROTOCOL, "Ann".into(), vec![], Some(7), Some([0.5, 3.0, 0.5]), None);
+        let (tx2, mut bob) = mpsc::channel(16_384);
+        s.join(2, tx2, PROTOCOL, "Bob".into(), vec![], Some(8), Some([0.5, 3.0, 0.5]), None);
+        while asks.try_recv().is_ok() {}
+        s.editor_answer(1, 7, Some(true));
+        s.editor_answer(2, 8, Some(false));
+        let (water, water3, water8) = (id(&s, "water"), id(&s, "water_3"), id(&s, "water_8"));
+        // a builder: a source and a level-3 cell are refused; one cell of water_8 is placed
+        s.message(2, ToServer::Edit { id: 1, cell: [1, 2, 1], block: water });
+        s.message(2, ToServer::Edit { id: 2, cell: [2, 2, 1], block: water3 });
+        s.message(2, ToServer::Edit { id: 3, cell: [3, 2, 1], block: water8 });
+        assert_eq!(s.world.get([1, 2, 1]), 0);
+        assert_eq!(s.world.get([2, 2, 1]), 0);
+        assert_eq!(s.world.get([3, 2, 1]), water8);
+        let got = drain(&mut bob);
+        assert!(got.iter().any(|m| matches!(m, ToClient::Refused { id: 1, why: Why::NoSuchBlock })));
+        assert!(got.iter().any(|m| matches!(m, ToClient::Refused { id: 2, why: Why::NoSuchBlock })));
+        assert!(!got.iter().any(|m| matches!(m, ToClient::Refused { id: 3, .. })));
+        // an editor places a source and a level-3 cell
+        s.message(1, ToServer::Edit { id: 4, cell: [1, 2, 2], block: water });
+        s.message(1, ToServer::Edit { id: 5, cell: [2, 2, 2], block: water3 });
+        assert_eq!(s.world.get([1, 2, 2]), water);
+        assert_eq!(s.world.get([2, 2, 2]), water3);
+        assert!(!drain(&mut ann).iter().any(|m| matches!(m, ToClient::Refused { .. })));
+    }
+}
+
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+
+    #[test]
+    fn a_full_queue_drops_a_player_and_says_why() {
+        // a queue of one, already full: the next message finds no room
+        let (tx, _rx) = mpsc::channel::<Message>(1);
+        tx.try_send(Message::Binary(Vec::new().into())).unwrap();
+        // a message that can't be dropped cuts the player off
+        assert!(!WorldState::send_to(&tx, &ToClient::Bye { why: "full".into() }));
+        // a pose can be dropped: the player stays
+        assert!(WorldState::send_to(&tx, &ToClient::Pose { player: 1, blob: vec![0; 40] }));
     }
 }

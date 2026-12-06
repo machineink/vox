@@ -1,0 +1,47 @@
+# The procgen sights in planet tile atlas-home-5-35 (docs/design/procgen.md, pgn.27 and pgn.28): the
+# highest peak, an arch and a cave mouth. Run it by day:
+#   VOX_TIME=12 tools/dev/witness.sh --start atlas-home-5-35 tools/witness/procgen-sights.witness <out-dir>
+# The client starts in that tile (made on its first visit), so the script does not go through `home`.
+# Coordinates are tile-local blocks: the tile's centre is 0 0 and the tile runs from -512 to 512.
+# Yaw: 0 faces -z (north), 90 faces -x (west), 180 faces +z (south), -90 faces +x (east).
+# Pitch: negative looks down, positive up.
+# `land` teleports, waits for the chunks under the stand to stream in, then sets the body down on them:
+# a body sent before they arrive falls through. Stands come from the ground heights (Planet::column) and
+# the voxels round each sight, not from the finder's sight alone. A ground top face is the column height + 1.
+until ready 90
+expect not travelling
+expect status In
+wait 3
+
+# The peak: summit top face 1481 at x 496 z 372. Stand 170 blocks west of it on a plateau with top face
+# 1407, clear of the ground in between by 20 degrees. Yaw -87 faces the summit; pitch 23 is its elevation.
+until ready 30
+expect not travelling
+land 326 1409 381
+wait 8
+look -87 23
+wait 1
+shot peak
+
+# The arch: a 6-block tunnel along z through a rock fin at x 78, its floor top face 1224 and its crown
+# near 1240. Stand 20 blocks north of its north mouth (z -36), on the floor of the dip at top face 1220,
+# facing south through it.
+until ready 30
+expect not travelling
+land 78 1222 -56
+wait 8
+look 180 0
+wait 1
+shot arch
+
+# The cave mouth: floor at top face 1051 at x 297 z -477, opening north onto a plain at top face 1010.
+# From the plain 25 blocks out the view is only the hill's face, so the stand is inside the mouth: 5 blocks
+# in (z -472), on its floor, looking north out through the opening at the daylight. Yaw -25 turns 25 degrees
+# east of north (-90 faces east); pitch 8 looks a little up.
+until ready 30
+expect not travelling
+land 297 1052 -472
+wait 8
+look -25 8
+wait 1
+shot cave-mouth

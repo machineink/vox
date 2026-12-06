@@ -12,6 +12,16 @@ const FULL_CUBE: &[Box16] = &[Box16::FULL];
 /// How a body falls in water: no faster than [`WATER_FALL`] (a sinking pace), so a fall from
 /// the sky into the sea ends in the sea, not on its floor at full speed.
 const WATER_FALL: f32 = 4.0;
+/// May the player fly? Not in a world with damage: the server cannot tell a flight from a fall, so
+/// a flier who lands would be hurt by the drop (health.md section c). Edit mode keeps its flight
+/// (a lead decision in health.md), so it is allowed whatever the damage.
+fn fly_allowed(damage: bool, edit: bool) -> bool {
+    edit || !damage
+}
+
+/// The lowest water level (of 8) that holds a fall to the sinking pace. A film of one to three
+/// eighths lets you drop through it as before (docs/design/water.md section 7).
+const SINK_LEVEL: u8 = 4;
 fn water_falling(f: Falling) -> Falling {
     Falling { terminal: f.terminal.min(WATER_FALL), ..f }
 }
@@ -366,6 +376,9 @@ pub fn controls(
             w.fly = true;
             w.vy = 0.0;
         }
+    } else if !fly_allowed(w.damage, edit) {
+        // the toggle does nothing here, and a flight begun before (in edit mode) is over
+        w.fly = false;
     } else if toggle_fly {
         w.fly = !w.fly;
         w.vy = 0.0;
@@ -481,9 +494,11 @@ pub fn controls(
         let others: Vec<(u32, [f32; 3])> = w.others_at().into_iter().map(|(id, p)| (id, p.to_array())).collect();
         push_from_others(w.body.pos, w.you.unwrap_or(u32::MAX), &others)
     };
-    // water slows a fall (ADR 0004 decision 9): in a liquid the fall is held to a sinking pace
+    // water slows a fall (ADR 0004 decision 9): in water of level 4 or more the fall is held to a
+    // sinking pace
     let feet = w.body.pos.map(|v| v.floor() as i32);
-    let in_water = w.is_liquid(w.view.get([feet[0], feet[1] + 1, feet[2]])) || w.is_liquid(w.view.get(feet));
+    let sinks = |c: [i32; 3]| w.water_level(w.view.get(c)) >= SINK_LEVEL;
+    let in_water = sinks([feet[0], feet[1] + 1, feet[2]]) || sinks(feet);
     let falling = if in_water { water_falling(w.falling) } else { w.falling };
     for _ in 0..steps {
         let mut vel = dir * speed * slow + Vec3::new(push[0], 0.0, push[1]);
@@ -810,6 +825,14 @@ impl BuildRepeat {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn no_flight_in_a_damage_world_except_in_edit_mode() {
+        assert!(super::fly_allowed(false, false), "a world without damage flies as before");
+        assert!(!super::fly_allowed(true, false), "a player does not fly where there is damage");
+        assert!(super::fly_allowed(true, true), "edit mode keeps its flight");
+        assert!(super::fly_allowed(false, true));
+    }
+
     #[test]
     fn water_holds_a_fall_to_a_sinking_pace() {
         let f = super::water_falling(Falling::default());

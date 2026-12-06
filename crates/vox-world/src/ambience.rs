@@ -8,7 +8,7 @@
 //! ([`crate::biomes`]) weigh the sounds, so walking out of a forest the birds fade as the wind
 //! comes up. Under water everything but the waves is muffled to a murmur.
 //!
-//! The loops are WAV, read by the project's one hardened WAV reader (`avatar_voice::wav`) into
+//! The loops are WAV, read by the project's one hardened WAV reader (`vox_voice::wav`) into
 //! an asset that plays forever through Bevy's audio (which, as built here, decodes only Ogg),
 //! on the desktop and in the browser alike. With no sound device the game goes on silently.
 
@@ -91,7 +91,7 @@ impl AssetLoader for LoopLoader {
     async fn load(&self, reader: &mut dyn Reader, _: &(), _: &mut LoadContext<'_>) -> Result<Loop, std::io::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        let (rate, samples) = avatar_voice::wav::decode_wav_mono(&bytes).map_err(std::io::Error::other)?;
+        let (rate, samples) = vox_voice::wav::decode_wav_mono(&bytes).map_err(std::io::Error::other)?;
         // a background loop: no more than a minute of it is kept
         let keep = samples.len().min(rate as usize * 60);
         Ok(Loop { rate, samples: samples[..keep].into() })
@@ -156,11 +156,7 @@ pub fn update(
         Vec::new()
     };
     // under water: only the sea's own sound comes through clearly
-    let under = cams.single().ok().is_some_and(|t| {
-        let e = (t.translation / w.block_size()).floor();
-        let b = w.view.get([e.x as i32, e.y as i32, e.z as i32]);
-        b != 0 && w.is_liquid(b) && w.block_name(b) == "water"
-    });
+    let under = cams.single().ok().is_some_and(|t| w.depth_below_surface(t.translation / w.block_size()).is_some());
     if under {
         for (n, v) in &mut target {
             if n != "waves" {
@@ -215,7 +211,7 @@ mod tests {
         for b in &biome::table().biomes {
             if let Some(s) = &b.sound {
                 let bytes = std::fs::read(dir.join(format!("{s}.wav"))).unwrap_or_else(|e| panic!("{}: {s}.wav: {e}", b.id));
-                let (rate, samples) = avatar_voice::wav::decode_wav_mono(&bytes).unwrap();
+                let (rate, samples) = vox_voice::wav::decode_wav_mono(&bytes).unwrap();
                 assert!(rate >= 8000 && samples.len() > rate as usize, "{s}: a second or more");
             }
         }

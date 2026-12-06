@@ -14,9 +14,11 @@
 //! - [`planet`]: the planet's map (tiles wrapping east to west, ice caps at the poles) from a seed, the same on every machine.
 //! - [`noise`]: seeded value noise (the weather's wind, the fog's billows), the same on every machine.
 //! - [`relief`]: the shallow dips in natural ground, from a seed, the same on every machine.
+//! - [`wildlife`]: the ambient animals on a planet, where they are at a time and how they wander (client-drawn, not stored).
 //! - [`portal`]: doorways to other places: where they are and where going through takes you.
 //! - [`tree64`]: the far field's 4 × 4 × 4 tree for the GPU, built from the octree near the camera.
 //! - [`entity`]: the things placed in a world beside its blocks (doorways, spawns, settings).
+//! - [`flow`]: water's flow rules: one pass of volume moves over the awake cells, as integers.
 //! - [`trigger`]: script triggers, the entities that say when a script runs (what it watches, what it is given).
 //! - [`rescale`]: converting a world saved at half-metre blocks to quarter-metre ones.
 //! - [`pack`]: content packs: the blocks a world's required packs add, their names and ids.
@@ -37,6 +39,8 @@ pub mod circuit;
 pub mod edit;
 pub mod entitle;
 pub mod entity;
+pub mod flow;
+pub mod health;
 pub mod icicle;
 pub mod level;
 pub mod moves;
@@ -62,6 +66,7 @@ pub mod travel;
 pub mod tree64;
 pub mod trigger;
 pub mod weather;
+pub mod wildlife;
 pub mod wire;
 pub mod world;
 
@@ -141,5 +146,31 @@ mod tests {
         for name in &names {
             assert!(seen.insert(name.as_str()), "duplicate block name {name:?}");
         }
+    }
+
+    /// The flowing water blocks are `water_1` to `water_8`: each is a hidden liquid with its level,
+    /// and every level from 1 to 8 is there once. `water` is the source and has no level.
+    #[test]
+    fn palette_has_eight_flowing_levels() {
+        let json: serde_json::Value = serde_json::from_str(include_str!("../../../data/blocks.json")).expect("blocks.json parses");
+        let blocks = json["blocks"].as_array().expect("a blocks array");
+        let mut levels = Vec::new();
+        for b in blocks {
+            let name = b["name"].as_str().expect("a name");
+            if !name.starts_with("water") {
+                continue;
+            }
+            if name == "water" {
+                assert!(b.get("level").is_none(), "the source has no level");
+                continue;
+            }
+            let level = b["level"].as_u64().unwrap_or_else(|| panic!("{name} has a level"));
+            assert_eq!(name, format!("water_{level}"), "a flowing block is named for its level");
+            assert!(b["liquid"] == true, "{name} is a liquid");
+            assert!(b["hidden"] == true, "{name} is hidden from the wheel");
+            levels.push(level);
+        }
+        levels.sort_unstable();
+        assert_eq!(levels, (1..=8).collect::<Vec<u64>>(), "one flowing block for each level 1 to 8");
     }
 }

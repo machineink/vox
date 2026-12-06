@@ -35,6 +35,5 @@ libc = "0.2"
 # the pack script test builds source/packs/crate-counter's prop (pack_script.rs)
 vox-props = { path = "../vox-props" }
 # the end-to-end voice test plays a real recording through the server
-avatar-voice.workspace = true
 vox-voice.workspace = true
 tokio-tungstenite.workspace = true

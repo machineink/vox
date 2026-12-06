@@ -280,6 +280,11 @@ pub enum Action {
     ObjectiveComplete { name: Option<String> },
     /// `vox.objective.reset`
     ObjectiveReset,
+    /// `vox.players.damage`: hurts a player by `half_hearts`, [`crate::health::SCRIPT_MIN`] to
+    /// [`crate::health::SCRIPT_MAX`]
+    Damage { player: u32, half_hearts: u8 },
+    /// `vox.players.heal`: gives a player back `half_hearts`, judged as `Damage`
+    Heal { player: u32, half_hearts: u8 },
 }
 
 /// A prop as the judge sees it: where it stands, and whether its hash is defined by the Pack
@@ -347,6 +352,8 @@ pub enum Denied {
     TooFar,
     /// no standing room at the point
     Blocked,
+    /// a damage or heal amount outside [`crate::health::SCRIPT_MIN`] to [`crate::health::SCRIPT_MAX`]
+    Amount,
     /// no portal of that name, or one that leads nowhere
     NoPortal,
     /// notice text empty or past [`crate::entity::MAX_PROP_TEXT`] characters
@@ -358,7 +365,7 @@ pub enum Denied {
     /// the rate limit (notices, block cells) has no room now
     Rate,
     /// more than one call may hold: a fill past [`MAX_FILL_CALL`] cells, or more than
-    /// [`MAX_PER_CALL`] notices, moves or throughs in one call
+    /// [`MAX_PER_CALL`] notices, moves, throughs, damages or heals of one kind in one call
     TooBig,
 }
 
@@ -375,6 +382,7 @@ impl std::fmt::Display for Denied {
             Denied::BadState => "state out of range",
             Denied::TooFar => "too far",
             Denied::Blocked => "no room to stand",
+            Denied::Amount => "amount out of range",
             Denied::NoPortal => "no such portal",
             Denied::Text => "bad text length",
             Denied::NoPlayer => "no such player",
@@ -524,6 +532,18 @@ pub fn check_action(auth: &Authority, a: &Action, w: &ActionCtx) -> Result<(), D
             }
             Ok(())
         }
+        Action::Damage { player, half_hearts } | Action::Heal { player, half_hearts } => {
+            if pack {
+                return Err(Denied::NotAllowed);
+            }
+            if (w.player)(*player).is_none() {
+                return Err(Denied::NoPlayer);
+            }
+            if !(crate::health::SCRIPT_MIN..=crate::health::SCRIPT_MAX).contains(half_hearts) {
+                return Err(Denied::Amount);
+            }
+            Ok(())
+        }
     }
 }
 
@@ -534,7 +554,9 @@ pub fn check_action(auth: &Authority, a: &Action, w: &ActionCtx) -> Result<(), D
 pub fn check_batch(auth: &Authority, actions: &[Action], w: &ActionCtx) -> Result<(), (usize, Denied)> {
     // the block changes the earlier actions would make; later actions see them as applied
     let mut pending: HashMap<Cell, String> = HashMap::new();
+    // each kind has its own count: four damages and four heals in one call are both allowed
     let (mut notices, mut moves, mut throughs) = (0usize, 0usize, 0usize);
+    let (mut damages, mut heals) = (0usize, 0usize);
     for (i, a) in actions.iter().enumerate() {
         {
             let block_at = |c: Cell| pending.get(&c).cloned().unwrap_or_else(|| (w.block_at)(c));
@@ -546,6 +568,8 @@ pub fn check_batch(auth: &Authority, actions: &[Action], w: &ActionCtx) -> Resul
             Action::Notice { .. } => Some(&mut notices),
             Action::Move { .. } => Some(&mut moves),
             Action::Through { .. } => Some(&mut throughs),
+            Action::Damage { .. } => Some(&mut damages),
+            Action::Heal { .. } => Some(&mut heals),
             _ => None,
         };
         if let Some(n) = per_call {
@@ -1214,7 +1238,7 @@ mod tests {
         let reasons = [
             Denied::NotAllowed, Denied::Outside, Denied::NotFinite, Denied::Undefined, Denied::NotYours,
             Denied::NoProp, Denied::BadState, Denied::TooFar, Denied::Blocked, Denied::NoPortal,
-            Denied::Text, Denied::NoPlayer, Denied::Name, Denied::Rate, Denied::TooBig,
+            Denied::Text, Denied::NoPlayer, Denied::Name, Denied::Rate, Denied::TooBig, Denied::Amount,
         ];
         for r in reasons {
             assert!(!r.to_string().is_empty());
@@ -1312,6 +1336,8 @@ mod tests {
             (Action::Through { player: 1, portal: "door".into() }, [Ok(()), Ok(()), Ok(()), Err(Denied::NotAllowed)]),
             (Action::ObjectiveComplete { name: None }, [Ok(()), Ok(()), Ok(()), Err(Denied::NotAllowed)]),
             (Action::ObjectiveReset, [Ok(()), Ok(()), Ok(()), Err(Denied::NotAllowed)]),
+            (Action::Damage { player: 1, half_hearts: 5 }, [Ok(()), Ok(()), Ok(()), Err(Denied::NotAllowed)]),
+            (Action::Heal { player: 1, half_hearts: 5 }, [Ok(()), Ok(()), Ok(()), Err(Denied::NotAllowed)]),
         ];
         for (a, expect) in &rows {
             for (auth, want) in auths.iter().zip(expect) {
@@ -1319,6 +1345,24 @@ mod tests {
                 assert_eq!(&got, want, "{a:?} under {auth:?}");
             }
         }
+    }
+
+    #[test]
+    fn trigger_check_action_damage_and_heal_amounts_and_players() {
+        let w = Authority::World;
+        let hurt = |player: u32, n: u8| Action::Damage { player, half_hearts: n };
+        let heal = |player: u32, n: u8| Action::Heal { player, half_hearts: n };
+        // 1 to 20 half-hearts, to a player in the world
+        assert_eq!(check(&w, &hurt(1, 1)), Ok(()));
+        assert_eq!(check(&w, &hurt(1, 20)), Ok(()));
+        assert_eq!(check(&w, &hurt(1, 0)), Err(Denied::Amount));
+        assert_eq!(check(&w, &hurt(1, 21)), Err(Denied::Amount));
+        assert_eq!(check(&w, &hurt(9, 5)), Err(Denied::NoPlayer));
+        assert_eq!(check(&w, &heal(1, 1)), Ok(()));
+        assert_eq!(check(&w, &heal(1, 20)), Ok(()));
+        assert_eq!(check(&w, &heal(1, 0)), Err(Denied::Amount));
+        assert_eq!(check(&w, &heal(1, 21)), Err(Denied::Amount));
+        assert_eq!(check(&w, &heal(9, 5)), Err(Denied::NoPlayer));
     }
 
     #[test]
@@ -1441,6 +1485,8 @@ mod tests {
         assert_eq!(check_in(&pack, &Action::Through { player: 1, portal: "door".into() }, anchor, true, true), Err(Denied::NotAllowed));
         assert_eq!(check_in(&pack, &Action::ChannelSend { channel: 1, state: 0 }, anchor, true, true), Err(Denied::NotAllowed));
         assert_eq!(check_in(&pack, &Action::ObjectiveReset, anchor, true, true), Err(Denied::NotAllowed));
+        assert_eq!(check_in(&pack, &Action::Damage { player: 1, half_hearts: 5 }, anchor, true, true), Err(Denied::NotAllowed));
+        assert_eq!(check_in(&pack, &Action::Heal { player: 1, half_hearts: 5 }, anchor, true, true), Err(Denied::NotAllowed));
         // 16 m is 64 blocks from the bound prop: 63 blocks is in reach, 65 is not
         assert_eq!(crate::in_blocks(16.0), 64.0);
         assert_eq!(check_in(&pack, &state_of(2, 1), Some([65.0, 1.0, 2.0]), false, true), Ok(()));
@@ -1498,6 +1544,15 @@ mod tests {
         assert_eq!(batch(&Authority::World, &moves), Err((MAX_PER_CALL, Denied::TooBig)));
         let throughs: Vec<Action> = (0..=MAX_PER_CALL).map(|_| Action::Through { player: 1, portal: "door".into() }).collect();
         assert_eq!(batch(&Authority::World, &throughs), Err((MAX_PER_CALL, Denied::TooBig)));
+        // damages and heals each have their own count of four: 4 + 4 passes, a fifth damage does not
+        let hurts: Vec<Action> = (0..MAX_PER_CALL).map(|_| Action::Damage { player: 1, half_hearts: 5 }).collect();
+        assert_eq!(batch(&Authority::World, &hurts), Ok(()));
+        let mut five_hurts = hurts.clone();
+        five_hurts.push(Action::Damage { player: 1, half_hearts: 5 });
+        assert_eq!(batch(&Authority::World, &five_hurts), Err((MAX_PER_CALL, Denied::TooBig)));
+        let mut four_and_four = hurts.clone();
+        four_and_four.extend((0..MAX_PER_CALL).map(|_| Action::Heal { player: 1, half_hearts: 5 }));
+        assert_eq!(batch(&Authority::World, &four_and_four), Ok(()));
     }
 
     const HASH: &str = "241fdaa00ada20a4caa7f179bcd42612";

@@ -1,0 +1,32 @@
+# The Sea's water: through orbit's "sea" doorway, look along the swell at the wreck's shallows, then
+# look up from under the water. Start in orbit (tools/dev/witness.sh, port 7784).
+# Orbit's "sea" portal is at (-23, 0, 0) (data/worlds/orbit/world.ron); the Sea arrives you at
+# (17, 0, 0) (the same file, the portal's `arrive`).
+until ready 30
+expect not travelling
+expect status In
+goto -23 0 0
+wait 1
+through sea
+# The Sea is stopped when it is not in use (witness.sh's --idle-stop), so the ask waits for it to
+# start. `travelling` stays false while the ask is open (client/mod.rs `ask_open`): wait for the
+# world to change, as orbit-fall.witness does, not for `not travelling`.
+wait 1
+until world sea 120
+until ready 90
+expect not travelling
+expect status In
+# Yaw 270 faces +x, east (client/camera.rs `facing`: x = -sin(yaw)). The wreck is east of the Landing.
+look 270 -10
+wait 1
+shot water-sea-east
+# The Landing is solid rock at x 0, z 0 (data/levels/sea.json), so go to open water 50 blocks west,
+# where the seabed is at y -23. The eyes are 1.6 m (6.4 blocks) above the feet (body::EYES): feet at
+# -19.4 put the eyes at -13, 4 blocks under the water box's top (y -9). The body then sinks to the
+# floor (y -22 in the run), so the eyes end about 7 blocks under it.
+goto -50 -19.4 0
+# Positive pitch looks up; the client clamps it to 1.3 rad (about 74 degrees), so this is the highest.
+look 0 74
+wait 2
+expect status In
+shot water-sea-under

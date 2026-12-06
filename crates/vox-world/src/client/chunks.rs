@@ -277,6 +277,36 @@ pub fn state_marks(old: u16, new: u16, kind: vox_core::state::Kind) -> bool {
     }
 }
 
+/// The speed of a planet river's flow, in the mesher's units (1 is full speed). A starting point,
+/// tuned by eye in the witness beads (docs/design/water.md section 5).
+const RIVER_SPEED: f32 = 0.5;
+
+/// Each block's flow from a planet's river: `Planet::water_at`'s `flow` as a unit direction times
+/// [`RIVER_SPEED`], or `[0, 0]` where the column has none. It is read once per 4 by 4 columns and
+/// kept for the chunk, so a chunk asks the planet 16 times, not 256 (docs/design/water.md section 8).
+fn river_flow(planet: Option<(&vox_core::planet::Planet, [i32; 2])>) -> impl Fn(IVec3) -> [f32; 2] + '_ {
+    let cache = std::cell::RefCell::new(std::collections::HashMap::<(i32, i32), [f32; 2]>::new());
+    move |p: IVec3| {
+        let Some((planet, origin)) = planet else { return [0.0; 2] };
+        let cell = (p.x.div_euclid(4), p.z.div_euclid(4));
+        let known = cache.borrow().get(&cell).copied();
+        if let Some(f) = known {
+            return f;
+        }
+        let at = planet.water_at(origin[0].saturating_add(cell.0.saturating_mul(4)), origin[1].saturating_add(cell.1.saturating_mul(4)));
+        let f = match at {
+            Some(col) if col.flow != [0, 0] => {
+                let (x, z) = (f32::from(col.flow[0]), f32::from(col.flow[1]));
+                let m = x.hypot(z);
+                [x / m * RIVER_SPEED, z / m * RIVER_SPEED]
+            }
+            _ => [0.0; 2],
+        };
+        cache.borrow_mut().insert(cell, f);
+        f
+    }
+}
+
 pub(super) fn spawn_chunk(
     w: &WorldClient,
     k: ChunkKey,
@@ -349,7 +379,13 @@ pub(super) fn spawn_chunk(
         last_mood.set((p, m));
         m
     };
-    let crate::blocks::Meshes { opaque, glass, water, flame } = crate::blocks::mesh_cells_with_tables(cells, get, mood, tables, true);
+    // a planet's river flow comes from the planet and the tile's origin in its blocks
+    let planet = match w.biomes.source.as_ref() {
+        Some(vox_core::biome::Source::Planet { planet, origin, .. }) => Some((planet.as_ref(), *origin)),
+        _ => None,
+    };
+    let flow_hint = river_flow(planet);
+    let crate::blocks::Meshes { opaque, glass, water, flame } = crate::blocks::mesh_cells_with_flow(cells, get, mood, &flow_hint, tables, true);
     let e = commands
         .spawn((
             ChunkMesh,
@@ -433,5 +469,70 @@ mod mood_tests {
             "and the face carries it"
         );
         assert_eq!(state_mood(200, 5, 6, 0), char_mood(200) | 0b1000 | (wet_level(6) << 4), "the other states are as before");
+    }
+}
+
+#[cfg(test)]
+mod river_tests {
+    use super::*;
+    use vox_core::planet::{Params, Planet};
+
+    /// The flow of a column's `water_at` `flow` (or `[0, 0]` for a column with no water), as the
+    /// mesher should draw it: its unit direction times the speed. A lake, the sea and dry land
+    /// have none.
+    fn expected(flow: [i8; 2]) -> [f32; 2] {
+        if flow == [0, 0] {
+            return [0.0; 2];
+        }
+        let (x, z) = (f32::from(flow[0]), f32::from(flow[1]));
+        let m = x.hypot(z);
+        [x / m * RIVER_SPEED, z / m * RIVER_SPEED]
+    }
+
+    /// `Planet::water_at`'s flow at `(x, z)`, `[0, 0]` where the column is dry.
+    fn flow_at(planet: &Planet, x: i32, z: i32) -> [i8; 2] {
+        planet.water_at(x, z).map_or([0, 0], |c| c.flow)
+    }
+
+    #[test]
+    fn a_river_block_takes_the_flow_at_its_four_by_four_corner() {
+        // a 200 by 200 tile planet with no bends has rivers (the ground's own test uses it too);
+        // the samples are cell centres, as there. A smaller planet has none.
+        let planet = Planet::new(7, [200, 200], Params { landform_permille: 0, ..Params::default() }).unwrap();
+        let c = i64::from(planet.cell);
+        let centre = |cx: usize, cy: usize| ((cx as i64 * c + c / 2 - 512) as i32, (cy as i64 * c + c / 2 - 512) as i32);
+        // the first river corner (stopping early), and the first dry one
+        let mut river = None;
+        let mut dry = None;
+        'scan: for cy in 0..planet.grid[1] {
+            for cx in 0..planet.grid[0] {
+                let (x, z) = centre(cx, cy);
+                match planet.water_at(x, z) {
+                    Some(w) if w.flow != [0, 0] && river.is_none() => river = Some((x, z)),
+                    None if dry.is_none() => dry = Some((x, z)),
+                    _ => {}
+                }
+                if river.is_some() && dry.is_some() {
+                    break 'scan;
+                }
+            }
+        }
+        let (rx, rz) = river.expect("the planet has a river");
+        // the tile's origin is the river's corner, so the chunk's block (0, 0) is that corner
+        let flow = river_flow(Some((&planet, [rx, rz])));
+        let want = expected(flow_at(&planet, rx, rz));
+        assert_ne!(want, [0.0; 2]);
+        // every block in the 4 by 4 cell shares the corner's flow, and the cell's neighbours
+        // on each side are sampled at their own corners, the div_euclid for a negative block too
+        for p in [IVec3::new(0, 0, 0), IVec3::new(3, 5, 3), IVec3::new(2, -7, 1)] {
+            assert_eq!(flow(p), want, "block {p}");
+        }
+        for (p, at) in [(IVec3::new(4, 0, 0), (rx + 4, rz)), (IVec3::new(-1, 0, 0), (rx - 4, rz))] {
+            assert_eq!(flow(p), expected(flow_at(&planet, at.0, at.1)), "block {p}");
+        }
+        // a dry corner, and no planet at all, give no flow
+        let (dx, dz) = dry.expect("the planet has dry land");
+        assert_eq!(river_flow(Some((&planet, [dx, dz])))(IVec3::ZERO), [0.0; 2]);
+        assert_eq!(river_flow(None)(IVec3::ZERO), [0.0; 2]);
     }
 }

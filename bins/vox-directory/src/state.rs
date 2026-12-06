@@ -91,6 +91,7 @@ impl Directory {
              CREATE INDEX IF NOT EXISTS packs_id ON packs (id, version);
              CREATE TABLE IF NOT EXISTS pack_blobs (blake3 TEXT PRIMARY KEY, zip BLOB NOT NULL);
              CREATE TABLE IF NOT EXISTS pack_moderators (account INTEGER PRIMARY KEY);
+             CREATE TABLE IF NOT EXISTS witnesses (account INTEGER PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS world_packs (
                  world TEXT NOT NULL, blake3 TEXT NOT NULL, PRIMARY KEY (world, blake3));
              CREATE TABLE IF NOT EXISTS friends (
@@ -182,6 +183,7 @@ impl Directory {
                 reports: cfg.reports.filter(|r| !r.token.trim().is_empty()),
                 publishers: std::sync::OnceLock::new(),
                 release: cfg.release,
+                witness_tiles: Mutex::new(Vec::new()),
                 packs_dir: std::sync::OnceLock::new(),
                 packs_busy: tokio::sync::Mutex::new(()),
                 sent: Mutex::new(reports::Limiter::default()),
@@ -278,6 +280,7 @@ impl Directory {
             .route("/api/catalogue", get(catalogue))
             .route("/api/character", put(set_character))
             .route("/api/token", post(token))
+            .route("/api/witness/token", post(witness::witness_token))
             .route("/api/launcher/code", post(launcher::issue_code))
             .route("/api/launcher/session", post(launcher::exchange))
             .route("/api/launcher/token", post(launcher::credential_token))

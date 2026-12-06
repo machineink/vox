@@ -1,5 +1,5 @@
 //! Mouths from voice: each speaker's decoded voice goes through the same analysis and mouth
-//! picker that Vox Avatar uses ([`avatar_voice::lipsync`]), and the mouth it picks is shown
+//! picker that Vox Avatar uses ([`vox_voice::lipsync`]), and the mouth it picks is shown
 //! as one of the character's face parts (the same names Vox Avatar uses, see
 //! [`crate::pose::FACE_PARTS`]).
 //!
@@ -10,14 +10,12 @@
 
 use std::collections::HashMap;
 
-use avatar_voice::lipsync::{Analyzer, LipMode, LipSync, Mouth, PickerSettings};
+use vox_voice::RATE;
+use vox_voice::lipsync::{Analyzer, LipMode, LipSync, Mouth, PickerSettings};
 use bevy::prelude::*;
 
 use crate::pose::{FACE_PARTS, Rig};
 
-/// The analyzer runs at the codec's rate (`vox_voice::RATE`); kept as a plain number so this
-/// module has no codec dependency.
-pub const RATE: u32 = 16_000;
 /// Seconds of silence (no packets) before a mouth closes.
 pub const HOLD_S: f64 = 0.3;
 /// Most remote speakers with a driver at once. A new speaker past this replaces the one heard
@@ -68,7 +66,7 @@ impl MouthDriver {
         }
     }
 
-    /// Feed mono samples at [`RATE`]. Each 10 ms window updates the mouth.
+    /// Feed mono samples at [`vox_voice::RATE`]. Each 10 ms window updates the mouth.
     pub fn feed(&mut self, samples: &[f32]) {
         let MouthDriver { analyzer, lip, mouth } = self;
         analyzer.process(samples, 1, |f| *mouth = lip.update(f, FRAME_S));
@@ -202,17 +200,14 @@ pub fn local_face(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use avatar_voice::lipsync::decode_wav_mono;
-    use vox_voice::resample::Resampler;
+    use vox_voice::pcm;
+    use vox_voice::wav::decode_wav_wire;
 
     /// A real recording from testdata/real, at [`RATE`] mono, as 20 ms packets' worth of samples.
     fn real_speech(file: &str) -> Vec<f32> {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/real/");
         let bytes = std::fs::read(format!("{path}{file}")).unwrap();
-        let (rate, mono) = decode_wav_mono(&bytes).unwrap();
-        let mut out = vec![];
-        Resampler::new(rate, RATE).push(&mono, &mut out);
-        out
+        decode_wav_wire(&bytes).unwrap()
     }
 
     #[test]
@@ -237,8 +232,7 @@ mod tests {
         for chunk in speech.chunks(320) {
             d.feed(chunk);
             // count only chunks with real sound in them (not the recording's quiet ends)
-            let rms = (chunk.iter().map(|s| s * s).sum::<f32>() / chunk.len() as f32).sqrt();
-            if rms > 0.02 {
+            if pcm::rms(chunk) > 0.02 {
                 loud += 1;
                 if d.mouth() != Mouth::Rest {
                     open += 1;

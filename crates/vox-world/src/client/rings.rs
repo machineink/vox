@@ -195,6 +195,10 @@ pub fn plan(
 pub struct RingGrid {
     pub cells: Vec<u16>,
     pub drawn: u32,
+    /// The char level (0 to 3) of each ring-cell column of the chunk, index `z * 32 + x` (the column's
+    /// place in the chunk, not in the padded grid). Empty when no mood layer entry touches the chunk,
+    /// so most chunks carry none. See [`mood_columns`].
+    pub mood: Vec<u8>,
 }
 
 /// The chunk's cells at `key`'s level, from the far tiles held, as the server's block ids. A
@@ -211,7 +215,7 @@ pub fn fill(
     max_far_depth: u8,
     store: &FarStore,
 ) -> RingGrid {
-    let mut grid = RingGrid { cells: vec![0; GRID_SIDE * GRID_SIDE * GRID_SIDE], drawn: 0 };
+    let mut grid = RingGrid { cells: vec![0; GRID_SIDE * GRID_SIDE * GRID_SIDE], drawn: 0, mood: Vec::new() };
     let level = key.level;
     if level == 0 || level > rings.min(MAX_LEVEL) {
         return grid;
@@ -254,7 +258,48 @@ pub fn fill(
         });
         false
     });
+    grid.mood = mood_columns(key, store);
     grid
+}
+
+/// The char level of each ring-cell column of `key`'s chunk, from the mood layers of the far tiles
+/// held (see [`RingGrid::mood`]). The work is the layers' entries, not the chunk's cells: each patch
+/// (8 × 8 blocks) that overlaps the chunk raises the columns of the ring cells it covers to its level.
+/// A ring cell is `2^level` blocks a side, so a level-1 patch covers 4 × 4 columns and a level-8 patch
+/// is a corner of one column. Empty when no entry touches the chunk.
+fn mood_columns(key: RingKey, store: &FarStore) -> Vec<u8> {
+    let o = key.origin64();
+    let s = i64::from(RingKey::span(key.level));
+    let c = 1i64 << key.level;
+    let side = i64::from(octree::PATCH_BLOCKS);
+    let per_side = i64::from(octree::PATCHES_PER_SIDE);
+    let mut out: Vec<u8> = Vec::new();
+    any_tile(o, s, |k| {
+        let Some(tile) = store.get(k) else { return false };
+        let t0 = octree::tile_origin(k).map(i64::from);
+        for (patch, level) in tile.mood().iter() {
+            let p = i64::from(patch);
+            let px = t0[0] + (p % per_side) * side;
+            let pz = t0[2] + (p / per_side) * side;
+            // the part of the patch inside the chunk's box, in x and z (the layer has no y)
+            let (x0, x1) = (px.max(o[0]), (px + side).min(o[0] + s));
+            let (z0, z1) = (pz.max(o[2]), (pz + side).min(o[2] + s));
+            if x0 >= x1 || z0 >= z1 {
+                continue;
+            }
+            if out.is_empty() {
+                out = vec![0; (SIDE * SIDE) as usize];
+            }
+            for cz in (z0 - o[2]) / c..=(z1 - 1 - o[2]) / c {
+                for cx in (x0 - o[0]) / c..=(x1 - 1 - o[0]) / c {
+                    let i = (cz * i64::from(SIDE) + cx) as usize;
+                    out[i] = out[i].max(level);
+                }
+            }
+        }
+        false
+    });
+    out
 }
 
 /// The ring chunks among `keys` that overlap a changed tile, in `keys`' order.
@@ -756,5 +801,60 @@ mod tests {
         assert!(touches_boundary(key, [0, 0, 0], [0, 0, 0], 2, 2));
         // from far away the chunk is far from every edge; the new camera brings it onto one
         assert!(touches_boundary(key, [5000, 0, 0], [0, 0, 0], 2, 2));
+    }
+
+    /// A stone floor 128 blocks square and 16 deep in tile 0, its patch at blocks (40, 40) (patch
+    /// 645) at char level `level`, as a far tile in a store.
+    fn charred_floor(level: u8) -> FarStore {
+        let mut w = World::new(Bounds { lo: [-2048, -64, -2048], hi: [2048, 192, 2048] }, KINDS);
+        for x in 0..128 {
+            for z in 0..128 {
+                for y in 0..16 {
+                    w.set([x, y, z], STONE);
+                }
+            }
+        }
+        let mut tile = Tile::build([0, 0, 0], |k| w.chunk(k), 0..=0, &Classes::all_solid());
+        assert!(tile.mood_mut().set(645, level), "patch 645 is blocks (40, 40)");
+        let mut store = FarStore::default();
+        store.ingest([0, 0, 0], 9, &tile.encode(9), KINDS, BIG).unwrap();
+        store
+    }
+
+    #[test]
+    fn far_mood_fills_the_columns_of_a_charred_patch_at_level_one() {
+        for level in 1..=3u8 {
+            let store = charred_floor(level);
+            // level 1: the chunk [0, 64)³, and the patch (blocks 40..48) is ring columns 20..24 of it
+            let g = fill(RingKey::of_cell(1, [0, 0, 0]), [16, 16, 16], [0, 0, 0], 1, 2, 9, &store);
+            assert_eq!(g.mood.len(), 32 * 32, "a chunk the layer touches has a column table");
+            for z in 0..32 {
+                for x in 0..32 {
+                    let want = if (20..24).contains(&x) && (20..24).contains(&z) { level } else { 0 };
+                    assert_eq!(g.mood[z * 32 + x], want, "column {x},{z} at level 1, patch level {level}");
+                }
+            }
+            // a chunk the layer does not touch has no table at all
+            let far = fill(RingKey::of_cell(1, [128, 0, 0]), [16, 16, 16], [0, 0, 0], 1, 2, 9, &store);
+            assert!(far.mood.is_empty(), "no layer entry touches [128, 192)");
+        }
+    }
+
+    #[test]
+    fn far_mood_fills_the_columns_of_a_charred_patch_at_level_three() {
+        for level in 1..=3u8 {
+            let store = charred_floor(level);
+            // level 3: a ring cell is 8 blocks, so the patch is the one column (5, 5) of the chunk
+            // [0, 256)³. The camera is 160 blocks off in -x, so the cells at x 40 are about 205 blocks
+            // away: level 3's band is [128, 256).
+            let g = fill(RingKey::of_cell(3, [0, 0, 0]), [-160, 16, 16], [-5, 0, 0], 1, 3, 9, &store);
+            assert!(g.drawn > 0, "the floor is drawn at level 3");
+            for z in 0..32 {
+                for x in 0..32 {
+                    let want = if x == 5 && z == 5 { level } else { 0 };
+                    assert_eq!(g.mood[z * 32 + x], want, "column {x},{z} at level 3, patch level {level}");
+                }
+            }
+        }
     }
 }

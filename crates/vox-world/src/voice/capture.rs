@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use vox_voice::uplink::{Uplink, downmix};
+use vox_voice::{Uplink, downmix};
 use vox_voice::{Packet, Packetizer};
 
 use super::cpal_io::{self, device_name, find_input, open_input};

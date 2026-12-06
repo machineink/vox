@@ -31,3 +31,7 @@ home=200x200
 http://127.0.0.1:7790
 --packs-dir
 /var/lib/vox/packs
+# the test character (docs/design/witness.md): its account signs in for 15-minute witness tokens;
+# the password is the operator's, never in the repository
+--witness
+witness-runner

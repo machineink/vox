@@ -12,6 +12,29 @@ impl WorldClient {
     pub(crate) fn linked(&self) -> bool {
         self.ready && self.link.is_some()
     }
+
+    /// The server's hearts (`ToClient::Health`): kept as `health`, with hp capped at max. A max of
+    /// 0 or over [`vox_core::health::MAX_HP`] is network input we do not trust, so it is dropped.
+    pub(crate) fn health_said(&mut self, hp: u8, max: u8) {
+        if (1..=vox_core::health::MAX_HP).contains(&max) {
+            self.health = Some((hp.min(max), max));
+        }
+    }
+
+    /// A player's pose (`ToClient::Pose`), stored with the player's offset to this tile added
+    /// (`Elsewhere`), so a player across the edge is placed where they stand on the planet.
+    fn take_pose(&mut self, player: u32, p: Placed, now: f64) {
+        if let Some(o) = self.others.get_mut(&player) {
+            let tick = p.pose.tick;
+            let at = Vec3::from(p.at) + o.offset;
+            o.stream.push(p.pose, now);
+            let i = o.places.partition_point(|q| q.0 < tick);
+            o.places.insert(i, (tick, at, p.yaw));
+            while o.places.len() > 120 {
+                o.places.pop_front();
+            }
+        }
+    }
 }
 
 impl WorldClient {
@@ -103,6 +126,7 @@ impl WorldClient {
         self.deferred.clear();
         self.ready = false;
         self.link = None;
+        self.greeted = false;
         if self.travel.is_none() {
             self.travel = self.back.take();
         }
@@ -466,12 +490,17 @@ pub fn receive(
                     if !w.crossing_scene() {
                         w.far.clear();
                     }
-                    if let Some(v) = w.stream() {
-                        w.send(&ToServer::View(v));
+                    // the one View that goes out ahead of Hello: raw, as `send` holds everything but
+                    // Hello back until it is greeted (the server takes one View before its Hello)
+                    if let Some(v) = w.stream()
+                        && let Some(l) = &w.link
+                    {
+                        l.send(wire::encode(&ToServer::View(v)));
                     }
                 }
                 if s == "Connected" && w.watch {
                     w.send(&ToServer::Watch { protocol: PROTOCOL });
+                    w.greeted = true;
                 } else if s == "Connected" {
                     // say hello with what you look like
                     let hello = proto::Hello {
@@ -491,9 +520,15 @@ pub fn receive(
                         None => None,
                     };
                     w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
-                } else if !w.crossing_scene() {
+                    w.greeted = true;
+                } else {
+                    // the link is not up for us (connecting, dropped, reconnecting): nothing but
+                    // Hello goes out on it until it says Connected again
+                    w.greeted = false;
                     // (a crossing walks on while its link connects: `travel_check` ends that)
-                    w.ready = false;
+                    if !w.crossing_scene() {
+                        w.ready = false;
+                    }
                 }
                 w.status = s;
             }
@@ -583,6 +618,11 @@ pub fn receive(
                         }
                         w.portals_gen = w.portals_gen.wrapping_add(1);
                         w.back = w.travel.take();
+                        // a join or rejoin has no arrival of its own: an old one's step must not run here
+                        // (arrive() sets it again when there is one)
+                        if crossing != Some(true) {
+                            w.arrived_at = None;
+                        }
                         if let Some(a) = w.arrival.take()
                             && crossing != Some(true)
                         {
@@ -636,6 +676,11 @@ pub fn receive(
                                 // blocks below this edit are in the chunks at its own y - 1 and y - 24
                                 w.dirty.insert(ChunkKey::of([c[0], c[1] - 1, c[2]]));
                                 w.dirty.insert(ChunkKey::of([c[0], c[1] - 24, c[2]]));
+                                // a water top's depth reads 16 blocks down, so the tops up to 16 blocks
+                                // above this edit are in the chunk at its own y + 16 (docs/design/water.md section 8).
+                                // A depth corner also reads the column beside it, so on a chunk's edge the
+                                // chunk beside that one at y + 16 is dirty too (`touched`)
+                                w.dirty.extend(ChunkKey::touched([c[0], c[1] + 16, c[2]]));
                                 fire_dirty.bump();
                                 if let Some(s) = steam.as_mut() {
                                     let (was, is) = (crate::fire_draw::name_of(local, before), crate::fire_draw::name_of(local, a.block));
@@ -670,21 +715,13 @@ pub fn receive(
                                 Name::new(format!("player {name}")),
                             ))
                             .id();
-                        w.notice(format!("{name} is here"));
-                        let old = w.others.insert(
-                            player,
-                            Other { name, entity: Some(e), stream: Stream::default(), places: VecDeque::new() },
-                        );
-                        if let Some(e) = old.and_then(|o| o.entity) {
-                            commands.entity(e).try_despawn();
+                        if let Some(old) = w.joined(player, name, e) {
+                            commands.entity(old).try_despawn();
                         }
                     }
                     ToClient::Left { player } => {
-                        if let Some(o) = w.others.remove(&player) {
-                            if let Some(e) = o.entity {
-                                commands.entity(e).try_despawn();
-                            }
-                            w.notice(format!("{} left", o.name));
+                        if let Some(e) = w.left(player) {
+                            commands.entity(e).try_despawn();
                         }
                     }
                     ToClient::Pose { player, blob } => {
@@ -692,16 +729,11 @@ pub fn receive(
                         if !p.at.iter().all(|v| v.is_finite()) || !p.yaw.is_finite() {
                             continue;
                         }
-                        if let Some(o) = w.others.get_mut(&player) {
-                            let tick = p.pose.tick;
-                            o.stream.push(p.pose, now);
-                            let i = o.places.partition_point(|q| q.0 < tick);
-                            o.places.insert(i, (tick, Vec3::from(p.at), p.yaw));
-                            while o.places.len() > 120 {
-                                o.places.pop_front();
-                            }
-                        }
+                        w.take_pose(player, p, now);
                     }
+                    // protocol 18 (docs/design/planet-edges.md): a player on the tile across an edge; their
+                    // poses are placed at this offset from now on
+                    ToClient::Elsewhere { player, offset } => w.elsewhere(player, offset),
                     ToClient::Weather(k) => match Weather::from_keyframe(&k) {
                         Ok(mut wx) => {
                             // a planet's tile steps with the planet's forcing, as the server does. The
@@ -876,6 +908,12 @@ pub fn receive(
                             out.0.push(ev);
                         }
                     }
+                    // protocol 18: a witness is drawn as a ghost (ghost.rs); its notices are taken back (`ghost`)
+                    ToClient::Ghost { player } => {
+                        if let Some(e) = w.ghost(player) {
+                            commands.entity(e).try_insert(crate::ghost::GhostLook);
+                        }
+                    }
                     // the player's rights (protocol 14): a list over the cap or with an inverted plot is
                     // refused whole. Otherwise the editor's previews judge with it from now on, and the
                     // page hears the answer (edit mode only): whether they may edit any box, and how many
@@ -900,6 +938,17 @@ pub fn receive(
                             break;
                         }
                     }
+                    // the player's hearts (protocol 18): the HUD shows them (H13)
+                    ToClient::Health { hp, max } => w.health_said(hp, max),
+                    // a copy's answer (protocol 18, docs/design/copy-paste.md): the box is the editor's
+                    // clipboard, and the page hears its size under the copy's ref (edit mode only)
+                    ToClient::CopyDone { id, size, solid } => {
+                        if let (Some(out), Some(st)) = (editor.as_mut(), editing.as_mut())
+                            && let Some(ev) = st.copy_done(id, size, solid)
+                        {
+                            out.0.push(ev);
+                        }
+                    }
                 }
             }
         }
@@ -908,6 +957,7 @@ pub fn receive(
     // (Not while watching: a watcher may send nothing after its Watch.)
     if w.ready
         && !w.watch
+        && w.greeted
         && w.link.is_some()
         && let Some(v) = w.stream()
     {
@@ -1192,6 +1242,40 @@ mod pack_tests {
         assert_eq!(r.w.url.as_deref(), Some("ws://a.test/w/1/ws"));
     }
 
+    /// A held crossing keeps `ready` while the new link connects: until its Hello is sent, only Hello
+    /// and Watch may go out on it (the server answers anything else with a Bye). The Poses and Views
+    /// the frame's systems queue would otherwise go out first.
+    #[test]
+    fn nothing_but_hello_goes_out_on_a_new_link_until_it_is_greeted() {
+        use vox_core::wire::ToServer;
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/w/1/ws".into()), "me".into());
+        w.ready = true;
+        let pose = ToServer::Pose { at: [0.0; 3], blob: Vec::new() };
+        let view = ToServer::View(vox_core::wire::View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
+        let hello = ToServer::Hello { protocol: vox_core::wire::PROTOCOL, name: "me".into(), avatar: Vec::new(), token: None };
+        assert!(!w.greeted && !w.may_send(&pose) && !w.may_send(&view) && !w.may_send(&ToServer::Respawn));
+        assert!(w.may_send(&hello) && w.may_send(&ToServer::Watch { protocol: vox_core::wire::PROTOCOL }));
+        w.greeted = true;
+        assert!(w.may_send(&pose) && w.may_send(&view));
+        // a new link (a connect, or a trip through a portal) starts not greeted again
+        w.connect();
+        assert!(!w.greeted && !w.may_send(&pose));
+        w.greeted = true;
+        w.travel("ws://b.test/w/2/ws", Arrival { pos: [0.0; 3], yaw: 0.0, cam_yaw: 0.0, zoom: 1.0, move_yaw: None, vy: 0.0 });
+        assert!(!w.greeted && !w.may_send(&pose), "a trip through a portal waits for the new world's hello");
+    }
+
+    #[test]
+    fn only_hello_and_watch_are_allowed_before_hello() {
+        use vox_core::wire::ToServer;
+        let view = ToServer::View(vox_core::wire::View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
+        assert!(super::super::allowed_before_hello(&ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None }));
+        assert!(super::super::allowed_before_hello(&ToServer::Watch { protocol: 1 }));
+        // a Pose, and the second View the server would answer with a Bye, are held back
+        assert!(!super::super::allowed_before_hello(&ToServer::Pose { at: [0.0; 3], blob: Vec::new() }));
+        assert!(!super::super::allowed_before_hello(&view));
+    }
+
     fn base_palette() -> crate::blocks::Palette {
         crate::blocks::Palette::load(&crate::files::base().join("data/blocks.json")).expect("data/blocks.json")
     }
@@ -1269,5 +1353,157 @@ mod pack_tests {
         r.run();
         assert!(r.w.status.contains("not the ones this world was built with"), "{}", r.w.status);
         let _ = std::fs::remove_dir_all(&r.store.0);
+    }
+}
+
+/// The hearts (`ToClient::Health`): what the arm leaves in `health`, and what a welcome clears.
+#[cfg(test)]
+mod health_tests {
+    use super::super::WorldClient;
+
+    #[test]
+    fn a_health_message_sets_the_hearts() {
+        let mut w = WorldClient::new(None, "me".into());
+        assert_eq!(w.health, None);
+        w.health_said(14, 20);
+        assert_eq!(w.health, Some((14, 20)));
+        w.health_said(0, 20);
+        assert_eq!(w.health, Some((0, 20)), "zero is a dead player, not no word");
+    }
+
+    #[test]
+    fn a_hp_over_its_max_is_capped_to_it() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.health_said(25, 20);
+        assert_eq!(w.health, Some((20, 20)));
+    }
+
+    #[test]
+    fn a_bad_max_is_ignored() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.health_said(7, 20);
+        w.health_said(3, 0);
+        assert_eq!(w.health, Some((7, 20)), "a max of 0 keeps the last hearts");
+        w.health_said(3, 21);
+        assert_eq!(w.health, Some((7, 20)), "a max over MAX_HP keeps the last hearts");
+        w.health_said(3, 255);
+        assert_eq!(w.health, Some((7, 20)));
+    }
+}
+
+/// A witness (`ToClient::Ghost`): the state the three arms leave behind, as the client keeps it.
+#[cfg(test)]
+mod ghost_tests {
+    use super::super::WorldClient;
+    use bevy::prelude::Entity;
+    use std::collections::VecDeque;
+
+    fn entity(n: u32) -> Entity {
+        Entity::from_raw_u32(n).unwrap()
+    }
+
+    #[test]
+    fn ghost_marks_the_other_and_returns_its_entity() {
+        let mut w = WorldClient::new(None, "me".into());
+        assert_eq!(w.joined(7, "witness".into(), entity(3)), None);
+        assert_eq!(w.ghost(7), Some(entity(3)), "the entity to mark with GhostLook");
+        assert!(w.others[&7].ghost);
+        assert_eq!(w.ghost(8), None, "a Ghost for nobody here marks nothing");
+    }
+
+    #[test]
+    fn ghost_is_not_in_the_players_list() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.joined(3, "Sam".into(), entity(1));
+        w.joined(7, "witness".into(), entity(2));
+        assert_eq!(w.players(), vec!["Sam".to_string(), "witness".to_string()]);
+        w.ghost(7);
+        assert_eq!(w.players(), vec!["Sam".to_string()]);
+    }
+
+    #[test]
+    fn ghost_is_not_in_the_named_list() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.joined(3, "Sam".into(), entity(1));
+        w.joined(7, "witness".into(), entity(2));
+        assert_eq!(w.others_named().len(), 2, "both are named before the mark");
+        w.ghost(7);
+        assert_eq!(w.others_named(), vec![(3, "Sam".to_string())], "the witness is not in the voice roster or the mute list");
+    }
+
+    #[test]
+    fn ghost_is_not_in_others_at_so_it_never_pushes() {
+        let mut w = WorldClient::new(None, "me".into());
+        let pose = |at: f32| VecDeque::from([(1u64, bevy::prelude::Vec3::new(at, 0.0, 0.0), 0.0)]);
+        w.joined(3, "Sam".into(), entity(1));
+        w.joined(7, "witness".into(), entity(2));
+        w.others.get_mut(&3).unwrap().places = pose(1.0);
+        w.others.get_mut(&7).unwrap().places = pose(2.0);
+        assert_eq!(w.others_at().len(), 2);
+        w.ghost(7);
+        let at = w.others_at();
+        assert_eq!(at.len(), 1, "{at:?}");
+        assert_eq!(at[0].0, 3);
+    }
+
+    #[test]
+    fn ghost_leaving_makes_no_notice() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.joined(7, "witness".into(), entity(2));
+        w.ghost(7);
+        w.notice = None;
+        assert_eq!(w.left(7), Some(entity(2)), "the entity to despawn");
+        assert!(w.notice.is_none(), "no 'left' notice for a witness");
+        assert!(!w.others.contains_key(&7));
+    }
+
+    #[test]
+    fn ghost_joined_then_ghost_in_one_batch_gives_no_is_here_notice() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.joined(7, "witness".into(), entity(2));
+        assert_eq!(w.notice.as_ref().map(|n| n.0.as_str()), Some("witness is here"));
+        w.ghost(7);
+        assert!(w.notice.is_none(), "the 'is here' notice is taken back");
+    }
+
+    #[test]
+    fn ghost_a_newer_notice_is_not_taken_back() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.joined(7, "witness".into(), entity(2));
+        w.notice("The way is closed");
+        w.ghost(7);
+        assert_eq!(w.notice.as_ref().map(|n| n.0.as_str()), Some("The way is closed"));
+    }
+
+    #[test]
+    fn ghost_a_normal_player_is_unaffected() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.joined(3, "Sam".into(), entity(1));
+        assert_eq!(w.notice.as_ref().map(|n| n.0.as_str()), Some("Sam is here"));
+        assert!(!w.others[&3].ghost);
+        assert_eq!(w.left(3), Some(entity(1)));
+        assert_eq!(w.notice.as_ref().map(|n| n.0.as_str()), Some("Sam left"));
+    }
+}
+
+/// A player across the edge (`ToClient::Elsewhere`): their poses are placed at their offset.
+#[cfg(test)]
+mod elsewhere_tests {
+    use super::super::{Placed, WorldClient};
+    use crate::proto::{Packed, Pose, Rot};
+    use bevy::prelude::Vec3;
+
+    #[test]
+    fn a_pose_with_an_elsewhere_offset_is_placed_at_at_plus_offset() {
+        let mut w = WorldClient::new(None, "me".into());
+        w.add_other_for_test(7, "Ann");
+        // 1024 blocks west is 256 m at a quarter of a metre a block
+        w.elsewhere(7, [-1024, 0, 0]);
+        let root = Packed { rot: Rot(0, [0; 3]), pos: [0; 3], scale: [0; 3] };
+        let pose = Pose { tick: 5, who: 1, root, camera: None, face: 0, nodes: vec![] };
+        w.take_pose(7, Placed { at: [300.0, 1.0, 2.0], yaw: 0.5, pose }, 1.0);
+        let (tick, at, _) = w.others[&7].places.back().copied().unwrap();
+        assert_eq!(tick, 5);
+        assert!(at.distance(Vec3::new(300.0 - 256.0, 1.0, 2.0)) < 1e-3, "{at:?}");
     }
 }

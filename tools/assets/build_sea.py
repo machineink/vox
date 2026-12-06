@@ -220,6 +220,8 @@ def main():
                  "Lighthouse; stacks of basalt standing out of the sea, an arch, and a wreck in the shallows "
                  "to the east. Made by tools/assets/build_sea.py.",
         "world": {
+            # the try-out world for health (docs/design/health.md): players take damage here
+            "damage": True,
             "biome": "sea",
             "sky": "sea",
             "time": 0.0,
@@ -235,7 +237,7 @@ def main():
                 {"name": "orbit", "at": [8.5, 2 - DROP, 0], "axis": "x", "size": [8, 14], "level": "orbit",
                  "url": ":7784", "arrive": [-11.5, 0, 0], "yaw": 90},
             ],
-            "hotbar": ["basalt", "obsidian", "planks", "log", "stone", "glass", "lamp", "fire", "water"],
+            "hotbar": ["basalt", "obsidian", "planks", "log", "stone", "glass", "lamp", "fire", "water_8"],
         },
         "boxes": boxes,
         "blocks": cells,

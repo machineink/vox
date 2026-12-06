@@ -69,11 +69,20 @@ pub fn place_cell(src: &biome::Lookup, seed: u64, cell: [i32; 2], root: &impl Fn
     let (mx, mz) = (bx.checked_add(c / 2)?, bz.checked_add(c / 2)?);
     let mid_h = src.height(mx, mz).unwrap_or(terrain::SEA + 40);
     let cell_biome = if generated { src.at(mx, mz, mid_h) } else { src.painted(mx, mz) }?;
-    let rooted = biome::plant(seed, cell_biome, cx, cz)?;
+    // the most a bank adds: if even that roots nothing, skip the column and water work below
+    biome::plant_boosted(seed, cell_biome, cx, cz, biome::BANK_BOOST)?;
+    if steep(src, mx, mz, mid_h) {
+        return None;
+    }
+    let rooted = biome::plant_boosted(seed, cell_biome, cx, cz, biome::bank_boost(src, mx, mz))?;
     let sp = species(&rooted.species)?;
     let (x, z) = (bx.checked_add(rooted.at[0])?, bz.checked_add(rooted.at[1])?);
     // a planet's place is floored by hand (a yard): its biome's trees don't grow in it
     if src.source.as_ref().is_some_and(|s| s.in_place(x, z)) {
+        return None;
+    }
+    // none in the water: the bank test looks at the middle column only, so the root is checked too
+    if biome::in_fresh_water(src, x, z) {
         return None;
     }
     // the column's height only matters to a generated map (`Source::at` ignores it otherwise)
@@ -91,6 +100,19 @@ pub fn place_cell(src: &biome::Lookup, seed: u64, cell: [i32; 2], root: &impl Fn
         return None;
     }
     Some(Placed { cell, species: sp, root: [x, y, z], variant: rooted.seed % VARIANTS, turn: ((rooted.seed >> 20) % 4) as u8 })
+}
+
+/// A height step a plant's ground may have, blocks: a cell whose middle column and one 4 blocks
+/// away (north, south, east or west) differ by more than this grows nothing, so trees stay off
+/// cliffs.
+const SLOPE_BLOCKS: i32 = 6;
+
+/// Whether the ground around column `(mx, mz)` is too steep for a plant (see [`SLOPE_BLOCKS`]).
+/// The heights are the lookup's, not the loaded blocks', so the server and the client agree.
+fn steep(src: &biome::Lookup, mx: i32, mz: i32, mid_h: i32) -> bool {
+    [(4, 0), (-4, 0), (0, 4), (0, -4)]
+        .into_iter()
+        .any(|(dx, dz)| src.height(mx.saturating_add(dx), mz.saturating_add(dz)).is_some_and(|h| (h - mid_h).abs() > SLOPE_BLOCKS))
 }
 
 /// The root a plant gets in column `(x, z)` of `biome`: the block above the top solid, non-liquid
@@ -597,5 +619,75 @@ mod tests {
         for s in 0..400 {
             assert_eq!(place_cell(&src, s, [cx, cz], &flat), None, "seed {s}");
         }
+    }
+
+    /// Seed 7's planet with mesas (`landform_permille` 1000): its ground has cliffs, which the
+    /// generated map (`map_lookup`) does not, since its heights are smooth.
+    fn cliff_lookup() -> biome::Lookup {
+        use crate::planet::{Formula, Params, Planet, PlanetWeather};
+        let planet = std::sync::Arc::new(Planet::new(7, [200, 200], Params { landform_permille: 1000, ..Params::default() }).unwrap());
+        let sky: std::sync::Arc<dyn PlanetWeather> = std::sync::Arc::new(Formula { planet: planet.clone() });
+        biome::Lookup { source: Some(biome::Source::Planet { planet, origin: [0, 0], sky }), paint: Vec::new() }
+    }
+
+    /// The middle column of cell `(cx, cz)` and its height, the way `place_cell` takes them.
+    fn middle(src: &biome::Lookup, cx: i32, cz: i32) -> (i32, i32, i32) {
+        let (mx, mz) = (cx * biome::CELL + biome::CELL / 2, cz * biome::CELL + biome::CELL / 2);
+        (mx, mz, src.height(mx, mz).unwrap())
+    }
+
+    /// Cells across the whole planet (it is 200 tiles of 64 cells, a cell 16 blocks), every 64th
+    /// cell each way: about 40,000 cells. The tests check that some of them are steep.
+    fn planet_cells() -> impl Iterator<Item = [i32; 2]> {
+        (0..12_800).step_by(64).flat_map(|cz| (0..12_800).step_by(64).map(move |cx| [cx, cz]))
+    }
+
+    #[test]
+    fn no_tree_on_a_cliff() {
+        let src = cliff_lookup();
+        let (mut cliffs, mut trees_on_flat) = (0, 0);
+        for [cx, cz] in planet_cells() {
+            let (mx, mz, mid) = middle(&src, cx, cz);
+            let candidate = biome::plant(7, src.at(mx, mz, mid).unwrap(), cx, cz).is_some();
+            let placed = place_cell(&src, 7, [cx, cz], &flat).is_some();
+            if steep(&src, mx, mz, mid) {
+                cliffs += usize::from(candidate);
+                assert!(!placed, "a tree on the cliff cell {cx},{cz}");
+            } else {
+                trees_on_flat += usize::from(placed);
+            }
+        }
+        assert!(cliffs > 0, "no cliff cell roots a tree on this planet, so the rule is untested");
+        assert!(trees_on_flat > 0, "no tree on flat ground either");
+    }
+
+    #[test]
+    fn slope_rule_agrees_across_root_closures() {
+        // two closures that disagree about the ground's height: the slope is read from the lookup,
+        // so the verdict on steep cells is the same, and on land the same trees grow
+        let src = cliff_lookup();
+        let level = |_: i32, _: i32, _: biome::BiomeId| Some(100);
+        let uneven = |x: i32, z: i32, _: biome::BiomeId| Some(40 + (x ^ z).rem_euclid(50));
+        let (mut agreed, mut cliffs) = (0, 0);
+        for [cx, cz] in planet_cells() {
+            let (mx, mz, mid) = middle(&src, cx, cz);
+            let a = place_cell(&src, 7, [cx, cz], &level).is_some();
+            let b = place_cell(&src, 7, [cx, cz], &uneven).is_some();
+            if steep(&src, mx, mz, mid) {
+                cliffs += 1;
+                assert!(!a && !b, "a tree on the cliff cell {cx},{cz}");
+                continue;
+            }
+            // a sea plant's depth depends on the ground the closure gives, so only land is compared
+            let sea = biome::plant(7, src.at(mx, mz, mid).unwrap(), cx, cz)
+                .and_then(|r| species(&r.species))
+                .is_some_and(|s| matches!(s, Species::Kelp | Species::Coral | Species::Seagrass));
+            if !sea {
+                assert_eq!(a, b, "the closures disagree on cell {cx},{cz}");
+                agreed += usize::from(a);
+            }
+        }
+        assert!(cliffs > 0, "no cliff cell on this planet");
+        assert!(agreed > 0, "no land tree on this planet");
     }
 }

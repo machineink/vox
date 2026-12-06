@@ -672,6 +672,98 @@ pub fn fill_count(min: Cell, max: Cell, mode: FillMode) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
 
+/// The size of a box turned `turn` quarter turns about the vertical axis: x and z swap on an odd
+/// turn, y stays.
+pub fn turn_size(size: [u8; 3], turn: u8) -> [u8; 3] {
+    if turn % 2 == 1 { [size[2], size[1], size[0]] } else { size }
+}
+
+/// Where a cell of a clipboard of `size` lands: mirrored along x when `mirror`, then turned
+/// `turn` quarter turns clockwise seen from above (north is -z, east +x). The mirror comes first,
+/// so a mirror and a turn do not commute. `cell` must lie inside `size`.
+/// docs/design/copy-paste.md, section 4.
+pub fn turn_cell(size: [u8; 3], cell: [u8; 3], turn: u8, mirror: bool) -> [u8; 3] {
+    let [mut x, y, mut z] = cell;
+    let mut width = size[0];
+    let mut depth = size[2];
+    if mirror {
+        x = width - 1 - x;
+    }
+    for _ in 0..turn % 4 {
+        // north (z = 0) becomes east (x = the new width - 1)
+        (x, z) = (depth - 1 - z, x);
+        (width, depth) = (depth, width);
+    }
+    [x, y, z]
+}
+
+/// Where a cell of a clipboard of `size` sits in the clipboard's cell list: x outer, then z, then
+/// y innermost, the order [`fill_cells`] walks. `cell` must lie inside `size`.
+pub fn clip_index(size: [u8; 3], cell: [u8; 3]) -> usize {
+    (usize::from(cell[0]) * usize::from(size[2]) + usize::from(cell[2])) * usize::from(size[1])
+        + usize::from(cell[1])
+}
+
+/// Checks a copy of the box between two inclusive corners and returns its ordered corners and
+/// its cell count. Rules in order: the size (`TooBig`), the world's bounds (`Outside`), then
+/// rights (`NotYours`). An editor may copy anywhere. A builder may copy open ground and the plots
+/// they build in, but not a column in someone else's plot: blocks are public, but a plot's
+/// builders may not want it duplicated (docs/design/copy-paste.md, section 3).
+pub fn check_copy(c: &FillCheck, a: Cell, b: Cell) -> Result<(Cell, Cell, u32), EntityWhy> {
+    let (min, max) = fill_box(a, b).ok_or(EntityWhy::TooBig)?;
+    if !c.bounds.contains(min) || !c.bounds.contains(max) {
+        return Err(EntityWhy::Outside);
+    }
+    let account = c.account.ok_or(EntityWhy::NotYours)?;
+    if c.role == Role::Builder {
+        for x in min[0]..=max[0] {
+            for z in min[2]..=max[2] {
+                let column = [x, min[1], z];
+                if plot_index(c.plots, column).is_some() && !in_own_plot(c.plots, account, column) {
+                    return Err(EntityWhy::NotYours);
+                }
+            }
+        }
+    }
+    Ok((min, max, fill_count(min, max, FillMode::Solid)))
+}
+
+/// Checks a paste of a clipboard of `size`, turned `turn` quarter turns, with its lowest corner
+/// at `at`. Returns the box's ordered corners and its cell count. Rules in order: a side of 0 or
+/// over [`MAX_FILL_SIDE`] (`TooBig`), a turn over 3 (`Invalid`), the world's bounds (`Outside`),
+/// then rights (`NotYours`): a builder needs every column of the box in a plot they build in, so
+/// open ground is refused. The server checks the clipboard's ids and counts the cost.
+pub fn check_paste(c: &FillCheck, at: Cell, size: [u8; 3], turn: u8) -> Result<(Cell, Cell, u32), EntityWhy> {
+    if size.iter().any(|&s| s == 0 || i32::from(s) > MAX_FILL_SIDE) {
+        return Err(EntityWhy::TooBig);
+    }
+    if turn > 3 {
+        return Err(EntityWhy::Invalid);
+    }
+    let turned = turn_size(size, turn);
+    // the far corner is worked out in i64, so one past i32::MAX is Outside rather than a wrap
+    let far: [i64; 3] = std::array::from_fn(|i| i64::from(at[i]) + i64::from(turned[i]) - 1);
+    if far.iter().any(|&f| i32::try_from(f).is_err()) {
+        return Err(EntityWhy::Outside);
+    }
+    let max = far.map(|f| f as i32);
+    let min = at;
+    if !c.bounds.contains(min) || !c.bounds.contains(max) {
+        return Err(EntityWhy::Outside);
+    }
+    let account = c.account.ok_or(EntityWhy::NotYours)?;
+    if c.role == Role::Builder {
+        for x in min[0]..=max[0] {
+            for z in min[2]..=max[2] {
+                if !in_own_plot(c.plots, account, [x, min[1], z]) {
+                    return Err(EntityWhy::NotYours);
+                }
+            }
+        }
+    }
+    Ok((min, max, fill_count(min, max, FillMode::Solid)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1832,5 +1924,219 @@ mod tests {
         assert_eq!(check_put(&c, Some(&old), &old), Ok(()));
         // dropping the owner in a Put that changes nothing else is refused
         assert_eq!(check_put(&c, Some(&old), &Component::Trigger(trig(None, true))), Err(EntityWhy::NotYours));
+    }
+
+    /// The mirror of a cell along x, for a box of `size`: the reference the mirror-first rule is
+    /// tested against.
+    fn flip_x(size: [u8; 3], cell: [u8; 3]) -> [u8; 3] {
+        [size[0] - 1 - cell[0], cell[1], cell[2]]
+    }
+
+    /// Every cell of a box of `size`, in clipboard order.
+    fn cells_of(size: [u8; 3]) -> Vec<[u8; 3]> {
+        let mut out = Vec::new();
+        for x in 0..size[0] {
+            for z in 0..size[2] {
+                for y in 0..size[1] {
+                    out.push([x, y, z]);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn copy_editor_may_copy_anywhere() {
+        let plots: [PlotArea; 0] = [];
+        let c = fill_ctx(Role::Editor, Some(1), &plots);
+        let far = check_copy(&c, [-500, -60, -500], [-437, -60, -437]);
+        assert_eq!(far, Ok(([-500, -60, -500], [-437, -60, -437], 64 * 64)));
+        // a box over someone else's plot too
+        let plots = [plot(&[7])];
+        let c = fill_ctx(Role::Editor, Some(1), &plots);
+        assert_eq!(check_copy(&c, [0, 0, 0], [1, 0, 1]).map(|r| r.2), Ok(4));
+    }
+
+    #[test]
+    fn copy_guest_is_not_yours() {
+        let plots = [plot(&[])];
+        let guest = fill_ctx(Role::Editor, None, &plots);
+        assert_eq!(check_copy(&guest, [20, 0, 20], [21, 0, 21]), Err(EntityWhy::NotYours));
+        let guest = fill_ctx(Role::Builder, None, &plots);
+        assert_eq!(check_copy(&guest, [0, 0, 0], [1, 0, 1]), Err(EntityWhy::NotYours));
+    }
+
+    #[test]
+    fn copy_builder_reads_open_ground_and_own_plot() {
+        let plots = [plot(&[7])];
+        let c = fill_ctx(Role::Builder, Some(7), &plots);
+        assert_eq!(check_copy(&c, [0, 0, 0], [1, 0, 1]).map(|r| r.2), Ok(4), "own plot");
+        assert_eq!(check_copy(&c, [20, 0, 20], [21, 0, 21]).map(|r| r.2), Ok(4), "open ground");
+        // columns 8 and 9 are in the plot, 10 and 11 are open ground
+        assert_eq!(check_copy(&c, [8, 0, 0], [11, 0, 1]).map(|r| r.2), Ok(8), "own plot and open ground");
+    }
+
+    #[test]
+    fn copy_builder_over_a_foreign_plot_is_not_yours() {
+        let plots = [plot(&[8])];
+        let c = fill_ctx(Role::Builder, Some(7), &plots);
+        assert_eq!(check_copy(&c, [0, 0, 0], [1, 0, 1]), Err(EntityWhy::NotYours));
+        // half in the foreign plot, half on open ground: still refused
+        assert_eq!(check_copy(&c, [9, 0, 0], [10, 0, 0]), Err(EntityWhy::NotYours));
+    }
+
+    #[test]
+    fn copy_side_of_65_is_too_big() {
+        let plots: [PlotArea; 0] = [];
+        let c = fill_ctx(Role::Editor, Some(1), &plots);
+        assert_eq!(check_copy(&c, [0, 0, 0], [64, 0, 0]), Err(EntityWhy::TooBig));
+        assert_eq!(check_copy(&c, [i32::MIN; 3], [i32::MAX; 3]), Err(EntityWhy::TooBig));
+    }
+
+    #[test]
+    fn copy_outside_the_world_is_refused_before_rights() {
+        let plots: [PlotArea; 0] = [];
+        let c = fill_ctx(Role::Editor, Some(1), &plots);
+        assert_eq!(check_copy(&c, [511, 0, 0], [512, 0, 0]), Err(EntityWhy::Outside));
+        assert_eq!(check_copy(&c, [i32::MAX, 0, 0], [i32::MAX, 0, 0]), Err(EntityWhy::Outside));
+        let guest = fill_ctx(Role::Editor, None, &plots);
+        assert_eq!(check_copy(&guest, [511, 0, 0], [512, 0, 0]), Err(EntityWhy::Outside));
+    }
+
+    #[test]
+    fn paste_editor_may_paste_anywhere() {
+        let plots: [PlotArea; 0] = [];
+        let c = fill_ctx(Role::Editor, Some(1), &plots);
+        assert_eq!(
+            check_paste(&c, [-500, -60, -500], [64, 64, 64], 0),
+            Ok(([-500, -60, -500], [-437, 3, -437], 64 * 64 * 64)),
+        );
+    }
+
+    #[test]
+    fn paste_turned_size_decides_the_box() {
+        let plots: [PlotArea; 0] = [];
+        let c = fill_ctx(Role::Editor, Some(1), &plots);
+        // 20 long along x, turned, runs along z
+        assert_eq!(check_paste(&c, [500, 0, 0], [20, 1, 1], 1), Ok(([500, 0, 0], [500, 0, 19], 20)));
+        // the same box unturned runs past the world's edge at 511
+        assert_eq!(check_paste(&c, [500, 0, 0], [20, 1, 1], 0), Err(EntityWhy::Outside));
+        assert_eq!(check_paste(&c, [0, 0, 500], [1, 1, 20], 0), Err(EntityWhy::Outside));
+    }
+
+    #[test]
+    fn paste_builder_over_own_plots_only() {
+        let plots = [plot(&[7])];
+        let c = fill_ctx(Role::Builder, Some(7), &plots);
+        assert_eq!(check_paste(&c, [0, 0, 0], [2, 1, 2], 0).map(|r| r.2), Ok(4), "own plot");
+        assert_eq!(check_paste(&c, [0, 0, 0], [2, 1, 2], 1).map(|r| r.2), Ok(4), "own plot, turned");
+        // open ground is refused for a paste (copy would allow it)
+        assert_eq!(check_paste(&c, [20, 0, 20], [2, 1, 2], 0), Err(EntityWhy::NotYours));
+        // the plot is 0..10 on x and z: the box's last column is out
+        assert_eq!(check_paste(&c, [9, 0, 9], [2, 1, 2], 0), Err(EntityWhy::NotYours));
+        // someone else's plot
+        let other = [plot(&[8])];
+        let c = fill_ctx(Role::Builder, Some(7), &other);
+        assert_eq!(check_paste(&c, [0, 0, 0], [2, 1, 2], 0), Err(EntityWhy::NotYours));
+    }
+
+    #[test]
+    fn paste_guest_is_not_yours() {
+        let plots = [plot(&[7])];
+        let guest = fill_ctx(Role::Editor, None, &plots);
+        assert_eq!(check_paste(&guest, [0, 0, 0], [1, 1, 1], 0), Err(EntityWhy::NotYours));
+    }
+
+    #[test]
+    fn paste_bad_size_and_turn_are_refused() {
+        let plots: [PlotArea; 0] = [];
+        let c = fill_ctx(Role::Editor, Some(1), &plots);
+        assert_eq!(check_paste(&c, [0, 0, 0], [65, 1, 1], 0), Err(EntityWhy::TooBig));
+        assert_eq!(check_paste(&c, [0, 0, 0], [1, 0, 1], 0), Err(EntityWhy::TooBig), "a side of 0");
+        assert_eq!(check_paste(&c, [0, 0, 0], [1, 1, 1], 4), Err(EntityWhy::Invalid));
+        // size is checked before the turn, the turn before the world
+        assert_eq!(check_paste(&c, [i32::MAX, 0, 0], [65, 1, 1], 4), Err(EntityWhy::TooBig));
+    }
+
+    #[test]
+    fn paste_extreme_coordinates_do_not_overflow() {
+        let plots: [PlotArea; 0] = [];
+        let c = fill_ctx(Role::Editor, Some(1), &plots);
+        assert_eq!(check_paste(&c, [i32::MAX, 0, 0], [2, 1, 1], 0), Err(EntityWhy::Outside));
+        assert_eq!(check_paste(&c, [i32::MAX - 1, 0, 0], [1, 1, 1], 0), Err(EntityWhy::Outside));
+        assert_eq!(check_paste(&c, [i32::MIN, 0, 0], [1, 1, 1], 0), Err(EntityWhy::Outside));
+        assert_eq!(check_paste(&c, [i32::MIN; 3], [64, 64, 64], 3), Err(EntityWhy::Outside));
+    }
+
+    #[test]
+    fn paste_turn_cell_maps_each_turn_and_mirror_to_its_own_box() {
+        let size = [2u8, 3, 4];
+        for turn in 0..4u8 {
+            for mirror in [false, true] {
+                let turned = turn_size(size, turn);
+                let mut got: Vec<[u8; 3]> = cells_of(size).into_iter().map(|c| turn_cell(size, c, turn, mirror)).collect();
+                // every cell lands in the turned box, and no two land on the same cell
+                assert!(got.iter().all(|c| (0..3).all(|i| c[i] < turned[i])), "turn {turn} mirror {mirror}");
+                got.sort_unstable();
+                got.dedup();
+                assert_eq!(got.len(), 24, "turn {turn} mirror {mirror}");
+            }
+        }
+    }
+
+    #[test]
+    fn paste_turn_cell_known_cells() {
+        let size = [2u8, 3, 4];
+        // north (z = 0) becomes east (x = the new width - 1)
+        assert_eq!(turn_cell(size, [0, 0, 0], 1, false), [3, 0, 0]);
+        assert_eq!(turn_cell(size, [1, 0, 0], 1, false), [3, 0, 1]);
+        assert_eq!(turn_cell(size, [0, 2, 3], 1, false), [0, 2, 0]);
+        assert_eq!(turn_cell(size, [0, 0, 0], 2, false), [1, 0, 3]);
+        assert_eq!(turn_cell(size, [0, 0, 0], 3, false), [0, 0, 1]);
+        // a mirror is along x, first
+        assert_eq!(turn_cell(size, [0, 0, 0], 0, true), [1, 0, 0]);
+        assert_eq!(turn_cell(size, [0, 1, 2], 0, true), [1, 1, 2]);
+    }
+
+    #[test]
+    fn paste_four_turns_and_two_mirrors_are_the_identity() {
+        let size = [2u8, 3, 4];
+        for c in cells_of(size) {
+            let (mut cell, mut s) = (c, size);
+            for _ in 0..4 {
+                cell = turn_cell(s, cell, 1, false);
+                s = turn_size(s, 1);
+            }
+            assert_eq!(cell, c);
+            assert_eq!(turn_cell(size, turn_cell(size, c, 0, true), 0, true), c);
+            assert_eq!(turn_cell(size, c, 4, false), c);
+        }
+    }
+
+    #[test]
+    fn paste_mirror_is_applied_before_the_turn() {
+        let size = [2u8, 3, 4];
+        for c in cells_of(size) {
+            for t in 0..4u8 {
+                // the other order: turn by the opposite amount, then mirror in the turned box
+                let other = flip_x(turn_size(size, t), turn_cell(size, c, (4 - t) % 4, false));
+                assert_eq!(turn_cell(size, c, t, true), other, "cell {c:?} turn {t}");
+            }
+        }
+    }
+
+    #[test]
+    fn paste_clip_index_follows_fill_cells_order() {
+        let size = [2u8, 3, 4];
+        let (min, max) = ([0, 0, 0], [1, 2, 3]);
+        let mut seen = 0usize;
+        for (i, (cell, _)) in fill_cells(min, max, FillMode::Solid).enumerate() {
+            assert_eq!(clip_index(size, cell.map(|v| v as u8)), i);
+            seen += 1;
+        }
+        assert_eq!(seen, 24);
+        let mut all: Vec<usize> = cells_of(size).into_iter().map(|c| clip_index(size, c)).collect();
+        all.sort_unstable();
+        assert_eq!(all, (0..24).collect::<Vec<usize>>());
     }
 }

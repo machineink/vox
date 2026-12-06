@@ -1247,11 +1247,12 @@ pub fn dome_mesh() -> Mesh {
 /// How a world's water looks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WaterLook {
-    /// multiplied with the water tile, each 0-1
+    /// the colour at no depth, sRGB, each 0-1; the shader uses it as it is, not multiplied with a
+    /// tile
     pub tint: [f32; 3],
     /// metres from the calm surface to a crest (0: none, at most 3)
     pub swell: f32,
-    /// how much it hides what's under it, looking straight down (0-1)
+    /// how much it hides what's under it at 1 m deep (0-1)
     pub opacity: f32,
 }
 
@@ -1808,15 +1809,14 @@ pub fn update(
     if let Some(a) = agl_m {
         vis = height_visibility(vis, a);
     }
-    // under water: a short blue-green haze, lit from above, instead of the sky's
-    let eye = (cam_t.translation / w.block_size()).floor();
-    let under = {
-        let b = w.view.get([eye.x as i32, eye.y as i32, eye.z as i32]);
-        b != 0 && w.is_liquid(b) && w.block_name(b) == "water"
-    };
-    let h = if under {
-        vis = vis.min(22.0);
-        Vec3::new(0.035, 0.16, 0.19) * (1.0 - 0.7 * look.night)
+    // under water: the world's deep colour, thinning with the depth below the surface, and the
+    // view shorter the deeper the eye is (docs/design/water.md section 8). The visibility only
+    // ever lowers the fog's reach, so the detail's and the weather's caps still apply.
+    let h = if let Some(m) = w.depth_below_surface(cam_t.translation / w.block_size()) {
+        vis = vis.min((22.0 - 1.75 * m).max(8.0));
+        let deep = crate::blocks::water_colours(out.water.tint).1;
+        let k_c = crate::blocks::water_numbers(out.water.opacity, 0).y;
+        Vec3::new(deep.x, deep.y, deep.z) * (-k_c * m).exp() * (1.0 - 0.7 * look.night)
     } else {
         h
     };
@@ -1918,6 +1918,7 @@ pub fn weather_look(
     mut waters: ResMut<Assets<crate::blocks::WaterMaterial>>,
     mut floors: ResMut<Assets<FloorMaterial>>,
     mut rains: ResMut<Assets<RainMaterial>>,
+    detail: Option<Res<Detail>>,
     cams: Query<(Entity, &Transform), (With<crate::WorldCamera>, Without<EndlessFloor>, Without<RainRig>, Without<FogBox>)>,
     keys: Query<(Entity, Has<KeyLight>), With<DirectionalLight>>,
     mut placed: Query<(&mut Transform, Has<EndlessFloor>, Has<RainRig>), Without<crate::WorldCamera>>,
@@ -2024,7 +2025,9 @@ pub fn weather_look(
         let lift = out.water.swell * (0.67 + (speed / 12.0).min(1.0) * 0.33);
         let [r, g, b] = out.water.tint;
         let tint = Color::srgba(r, g, b, 1.0);
-        let opacity = out.water.opacity;
+        let (shallow, deep) = crate::blocks::water_colours(out.water.tint);
+        // the app's own level (`Detail::water`); no Detail means the desktop's, as `Detail::of` says
+        let numbers = crate::blocks::water_numbers(out.water.opacity, Detail::of(detail.as_deref()).water);
         // the swell fades out where full-detail water ends: the reach of the view, in metres (a
         // metre's change is too small to see, so the material is not touched for less)
         let view = w.view_now();
@@ -2032,15 +2035,19 @@ pub fn weather_look(
         let changed = waters.get(&blocks.water).is_some_and(|m| {
             m.extension.waves != wp
                 || m.extension.swell.x != lift
-                || m.extension.swell.z != opacity
+                || m.extension.shallow != shallow
+                || m.extension.deep != deep
+                || m.extension.numbers != numbers
                 || m.base.base_color != tint
                 || (m.extension.swell_fade - fade).abs().max_element() > 1.0
         });
         if changed && let Some(mut m) = waters.get_mut(&blocks.water) {
             m.extension.waves = wp;
             m.extension.swell.x = lift;
-            m.extension.swell.z = opacity;
             m.extension.swell_fade = fade;
+            m.extension.shallow = shallow;
+            m.extension.deep = deep;
+            m.extension.numbers = numbers;
             m.base.base_color = tint;
         }
     }
@@ -2446,6 +2453,33 @@ mod tests {
     }
 
     #[test]
+    fn water_numbers_follow_opacity() {
+        // o is the opacity at 1 m: 1 - exp(-k) = o, so the default 0.55 is 0.8 per metre
+        use crate::blocks::water_numbers;
+        let n = water_numbers(0.55, 2);
+        assert!((n.x - 0.7985).abs() < 1e-3, "{n}");
+        assert_eq!((n.y, n.z, n.w), (0.35, 0.5, 2.0));
+        // the level is the shader's table row: a phone's 0, a browser's 1, and nothing above 2
+        assert_eq!(water_numbers(0.55, 0).w, 0.0);
+        assert_eq!(water_numbers(0.55, 1).w, 1.0);
+        assert_eq!(water_numbers(0.55, 9).w, 2.0);
+        let hidden: f32 = 1.0 - (-n.x).exp();
+        assert!((hidden - 0.55).abs() < 1e-4);
+        // kept off 0 and 1
+        assert!((water_numbers(1.0, 2).x - (-(0.02f32).ln())).abs() < 1e-4);
+        assert!((water_numbers(0.0, 2).x - (-(0.98f32).ln())).abs() < 1e-4);
+    }
+
+    #[test]
+    fn water_deep_colour_is_the_tint_times_the_deep_tint() {
+        // the tint is sRGB: 0.5 and 0.25 are about 0.2140 and 0.0509 in linear light, and the
+        // deep colour multiplies the linear value (0.35, 0.6, 0.8)
+        let (shallow, deep) = crate::blocks::water_colours([0.5, 1.0, 0.25]);
+        assert!((shallow - Vec4::new(0.2140, 1.0, 0.0509, 1.0)).abs().max_element() < 1e-3, "{shallow}");
+        assert!((deep - Vec4::new(0.0749, 0.6, 0.0407, 1.0)).abs().max_element() < 1e-3, "{deep}");
+    }
+
+    #[test]
     fn a_worlds_water() {
         use serde_json::json;
         assert_eq!(water_look(None), WaterLook::default());
@@ -2666,7 +2700,7 @@ mod tests {
     fn a_tile_hangs_over_itself() {
         use serde_json::json;
         let below = vox_core::biome::planet_below(&json!({
-            "planet_below": {"seed": 7, "size": [200, 200], "version": 2, "over": [39, 154]}
+            "planet_below": {"seed": 7, "size": [200, 200], "version": 3, "over": [39, 154]}
         }))
         .unwrap();
         let src = Source::Planet { planet: below.planet.clone(), origin: [39 * TILE, 154 * TILE], sky: below.sky.clone() };
@@ -2680,7 +2714,7 @@ mod tests {
     fn the_planet_below_is_homes_own_map() {
         use serde_json::json;
         let below = vox_core::biome::planet_below(&json!({
-            "planet_below": {"seed": 7, "size": [200, 200], "version": 2, "over": [39, 154]}
+            "planet_below": {"seed": 7, "size": [200, 200], "version": 3, "over": [39, 154]}
         }))
         .unwrap();
         assert_eq!(below.over, [39 * TILE, 154 * TILE]);
@@ -2743,7 +2777,7 @@ mod tests {
         assert!(j.abs_diff(expect) <= 1, "{j} vs {expect}");
         // the station's row agrees with the planet's own rows for the yard's tile
         let below = vox_core::biome::planet_below(&serde_json::json!({
-            "planet_below": {"seed": 7, "size": [200, 200], "version": 2, "over": [39, 154]}
+            "planet_below": {"seed": 7, "size": [200, 200], "version": 3, "over": [39, 154]}
         }))
         .unwrap();
         let z = below.over[1];

@@ -73,6 +73,7 @@ mod rescale;
 pub mod reports;
 mod support;
 mod structures;
+mod witness;
 pub mod social;
 pub mod tickets;
 pub use social::{Discord, Sites, Social, name_from};
@@ -231,6 +232,8 @@ struct Inner {
     publishers: std::sync::OnceLock<Vec<u8>>,
     /// the release tag this deployment runs, shown by `GET /api/version`
     release: Option<String>,
+    /// the tiles the operators let witnesses into (`--witness-tile`), set at start (`witness.rs`)
+    witness_tiles: Mutex<Vec<String>>,
     /// where content packs are kept (`set_packs_dir`); unset: the pack routes answer 503
     packs_dir: std::sync::OnceLock<PathBuf>,
     /// held while a pack is unpacked, since `unpack` wants its folder to itself

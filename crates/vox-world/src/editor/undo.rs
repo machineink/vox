@@ -14,6 +14,10 @@
 //! A box fill is a step of the same kind (`Step::fill`): it is undone by `Unbuild` as a build is,
 //! and its `FillDone` for that undo moves it to the redo stack, where redo sends the same box again
 //! under a new number. A fill's undo and redo are answered with `FillDone`, not `EntityDone`.
+//!
+//! A paste is a build-like step too (`build` set, `fill` not): the server keeps what it wrote and
+//! answers the paste with `FillDone`, and its undo (`Unbuild`) is answered with `FillDone` as well.
+//! It is not redoable, since the clipboard may have changed, so its undo drops it.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -82,6 +86,8 @@ enum Sent {
     Build { node: EntityId },
     /// a box fill: it becomes a fill step when the server finishes it (`FillDone`)
     Fill { spec: FillSpec },
+    /// a paste: it becomes a build-like step when the server finishes it (`FillDone`)
+    Paste,
     /// an undo or redo, with the step it took: back on its stack if the refusal may pass later
     /// (see [`may_pass_later`])
     Taken { step: Step, undo: bool },
@@ -303,18 +309,26 @@ impl History {
         self.track(id, Sent::Fill { spec });
     }
 
-    /// The server finished the box fill `id`, or the undo or redo of one (`FillDone`). A new fill
-    /// becomes the newest undo step and clears redo, as an own change does. The answer to an
-    /// undo moves the step to redo; the answer to a redo makes it the newest undo step again, under
-    /// the new number. A new fill that wrote no cell (`changed` is 0) is no step: nothing to undo,
-    /// and redo is left as it was. False when `id` is not a fill this history tracks.
+    /// Notes a paste sent as `id`. When the server finishes it ([`History::fill_done`]) it becomes
+    /// a build-like step, undone by `Unbuild` with the number `id`; when it is refused it is nothing.
+    pub fn sent_paste(&mut self, id: u32) {
+        self.track(id, Sent::Paste);
+    }
+
+    /// The server finished the box fill or paste `id`, or the undo or redo of one (`FillDone`). A
+    /// new fill becomes the newest undo step and clears redo, as an own change does; a new paste
+    /// does too, as a build step. The answer to an undo moves a fill step to redo; the answer to a
+    /// redo makes it the newest undo step again, under the new number. The answer to the undo of a
+    /// paste drops it (no redo). A new fill or paste that wrote no cell (`changed` is 0) is no
+    /// step: nothing to undo, and redo is left as it was. False when `id` is not a fill or paste
+    /// this history tracks.
     pub fn fill_done(&mut self, id: u32, changed: u32) -> bool {
-        let is_fill = match self.sent.get(&id) {
-            Some(Sent::Fill { .. }) => true,
-            Some(Sent::Taken { step, .. }) => step.fill.is_some(),
+        let known = match self.sent.get(&id) {
+            Some(Sent::Fill { .. } | Sent::Paste) => true,
+            Some(Sent::Taken { step, .. }) => step.fill.is_some() || step.build.is_some(),
             _ => false,
         };
-        if !is_fill {
+        if !known {
             return false;
         }
         match self.sent.remove(&id) {
@@ -331,6 +345,24 @@ impl History {
                     build: Some(id),
                     fill: Some(spec),
                 });
+            }
+            Some(Sent::Paste) => {
+                if changed == 0 {
+                    return true;
+                }
+                self.redo.clear();
+                self.push_undo(Step {
+                    entity: EntityId(0),
+                    before: None,
+                    after: None,
+                    seq: 0,
+                    build: Some(id),
+                    fill: None,
+                });
+            }
+            Some(Sent::Taken { step, .. }) if step.build.is_some() && step.fill.is_none() => {
+                // the undo of a paste is answered as a fill's, and a paste has no redo: the step is gone
+                self.flight = None;
             }
             Some(Sent::Taken { step, undo: true }) => {
                 // the fill is undone: it can be redone, as the same box
@@ -456,8 +488,8 @@ impl History {
                     self.push_undo(Step { entity, seq, ..step });
                 }
             }
-            // a fill's answer comes as `FillDone` (see `fill_done`), never as an entity's
-            Some(Sent::Fill { .. }) | None => {}
+            // a fill's or a paste's answer comes as `FillDone` (see `fill_done`), never as an entity's
+            Some(Sent::Fill { .. }) | Some(Sent::Paste) | None => {}
         }
     }
 
@@ -1137,6 +1169,87 @@ mod tests {
         // answered, but it wrote no cell: the undo on top is still the entity change
         assert!(h.fill_done(2, 0));
         assert_eq!(h.take_next(3, true), Some(Next::Command(set(4, at(1.0), 5))));
+    }
+
+    #[test]
+    fn editor_undo_paste_finished_is_undone_by_unbuild_and_not_redoable() {
+        let mut h = History::default();
+        h.sent_paste(2);
+        assert!(h.fill_done(2, 3));
+        assert_eq!(h.depths().undo, 1);
+        assert_eq!(h.take_next(3, true), Some(Next::Unbuild(2)));
+        assert!(h.in_flight());
+        // the Unbuild is answered as a fill's undo: the paste is dropped, not moved to redo
+        assert!(h.fill_done(3, 3));
+        assert!(!h.in_flight());
+        assert_eq!(h.depths().undo, 0);
+        assert_eq!(h.depths().redo, 0);
+        assert!(h.take_next(4, false).is_none());
+        assert!(h.take_next(5, true).is_none());
+    }
+
+    #[test]
+    fn editor_undo_paste_undo_answered_as_entity_change_also_drops_it() {
+        let mut h = History::default();
+        h.sent_paste(2);
+        h.fill_done(2, 3);
+        assert_eq!(h.take_next(3, true), Some(Next::Unbuild(2)));
+        h.done(3, EntityId(0), 90);
+        assert!(!h.in_flight());
+        assert_eq!(h.depths().undo, 0);
+        assert_eq!(h.depths().redo, 0);
+    }
+
+    #[test]
+    fn editor_undo_paste_that_changed_nothing_is_no_step() {
+        let mut h = History::default();
+        h.sent_own(1, Some(at(1.0)), Some(at(2.0)));
+        h.done(1, EntityId(4), 5);
+        h.sent_paste(2);
+        assert!(h.fill_done(2, 0));
+        assert_eq!(h.depths().undo, 1);
+        assert_eq!(h.take_next(3, true), Some(Next::Command(set(4, at(1.0), 5))));
+    }
+
+    #[test]
+    fn editor_undo_paste_refused_leaves_no_step() {
+        let mut h = History::default();
+        h.sent_paste(2);
+        assert_eq!(h.refused(2, EntityWhy::NotYours), Refusal::NoStep);
+        assert!(!h.fill_done(2, 1));
+        assert!(h.take_next(3, true).is_none());
+        assert_eq!((h.depths().undo, h.depths().redo), (0, 0));
+    }
+
+    #[test]
+    fn editor_undo_paste_refused_undo_is_dropped_or_kept_as_for_a_build() {
+        let mut h = History::default();
+        h.sent_paste(2);
+        h.fill_done(2, 3);
+        assert_eq!(h.take_next(3, true), Some(Next::Unbuild(2)));
+        assert_eq!(h.refused(3, EntityWhy::Changed), Refusal::Dropped { undo: true });
+        assert_eq!((h.depths().undo, h.depths().redo), (0, 0));
+
+        h.sent_paste(5);
+        h.fill_done(5, 3);
+        assert_eq!(h.take_next(6, true), Some(Next::Unbuild(5)));
+        assert_eq!(h.refused(6, EntityWhy::Unavailable), Refusal::Kept);
+        assert_eq!(h.take_next(7, true), Some(Next::Unbuild(5)));
+    }
+
+    #[test]
+    fn editor_undo_paste_new_paste_clears_redo() {
+        let mut h = History::default();
+        h.sent_fill(2, box_spec(4));
+        h.fill_done(2, 1);
+        assert_eq!(h.take_next(3, true), Some(Next::Unbuild(2)));
+        assert!(h.fill_done(3, 1));
+        assert_eq!(h.depths().redo, 1);
+        h.sent_paste(4);
+        assert!(h.fill_done(4, 2));
+        assert_eq!(h.depths().redo, 0);
+        assert!(h.take_next(5, false).is_none());
+        assert_eq!(h.take_next(6, true), Some(Next::Unbuild(4)));
     }
 
     #[test]

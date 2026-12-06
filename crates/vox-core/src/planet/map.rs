@@ -37,6 +37,14 @@ const MAX_CUT: i64 = 24;
 /// Salt for the routing jitter, so it doesn't follow the plates' or the continents' hash.
 const ROUTE_SALT: u64 = 0x5eed;
 
+/// Salt for the lake keep hash (`lake_permille`), so it doesn't follow the other hashes.
+const LAKE_SALT: u64 = 0x1a4e_0000_0000_0003;
+
+/// How far a cell's filled height must sit above its routed height, in blocks, for it to be a lake
+/// cell. The flood also raises a flat cell by one block per step from its outlet, so a shallower
+/// fill is flat ground, not a basin.
+const LAKE_DEPTH: i32 = 4;
+
 /// Integer square root: the largest `x` with `x * x <= n` (0 for `n <= 0`).
 fn isqrt(n: i64) -> i64 {
     if n <= 0 {
@@ -148,6 +156,56 @@ fn route(grid: [usize; 2], height: &[i32], filled: &mut [i32], down: &mut [u32],
     }
 }
 
+/// Finds the lakes. A lake cell is a land cell the flood filled by at least `LAKE_DEPTH`
+/// (`filled - bed`); lake cells that touch (8 neighbours, wrapping east to west) form one lake. A
+/// lake's level is the lowest filled height among its cells, its pour point. A lake whose hash
+/// (of its lowest cell index) is not kept by `keep_permille` is dropped, so its cells stay dry.
+/// Returns each cell's lake (`NONE` for none) and each lake's level.
+fn find_lakes(
+    grid: [usize; 2],
+    seed: u64,
+    keep_permille: u16,
+    bed: &[i32],
+    filled: &[i32],
+) -> (Vec<u32>, Vec<i32>) {
+    let n = grid[0] * grid[1];
+    let is_lake = |c: usize| bed[c] > SEA && filled[c] - bed[c] >= LAKE_DEPTH;
+    let mut lake_of = vec![NONE; n];
+    let mut levels = Vec::new();
+    let mut seen = vec![false; n];
+    let mut stack = Vec::new();
+    // cells in index order, so the lakes come out in the same order every build
+    for start in 0..n {
+        if seen[start] || !is_lake(start) {
+            continue;
+        }
+        seen[start] = true;
+        stack.push(start);
+        let mut cells = Vec::new();
+        while let Some(c) = stack.pop() {
+            cells.push(c);
+            for_neighbours(grid, c, |nb| {
+                if !seen[nb] && is_lake(nb) {
+                    seen[nb] = true;
+                    stack.push(nb);
+                }
+            });
+        }
+        // `cells` is in visit order; the minimum over it does not depend on that order
+        let level = cells.iter().map(|&c| filled[c]).min().unwrap_or(0);
+        let key = cells.iter().copied().min().unwrap_or(0) as u64;
+        if mix(seed ^ LAKE_SALT ^ key) % 1000 >= u64::from(keep_permille) {
+            continue;
+        }
+        let id = levels.len() as u32;
+        levels.push(level);
+        for c in cells {
+            lake_of[c] = id;
+        }
+    }
+    (lake_of, levels)
+}
+
 impl Planet {
     /// Builds the plates and ridges, then the erosion and the rivers, from the continents. Called
     /// once by [`Planet::new`].
@@ -209,17 +267,18 @@ impl Planet {
         }
 
         // the last route, on the eroded heights; its filled surface is at least the eroded
-        // heights everywhere, so it is the height to store
-        route(
-            grid,
-            &routing_heights(&height, &jitter),
-            &mut filled,
-            &mut down,
-            &mut acc,
-        );
+        // heights everywhere, so it is the height to store. Its input is the bed: the routed
+        // height before the fill, which lakes compare the filled height with.
+        let bed = routing_heights(&height, &jitter);
+        route(grid, &bed, &mut filled, &mut down, &mut acc);
+        let (lake_of, lake_levels) =
+            find_lakes(grid, self.seed, self.params.lake_permille, &bed, &filled);
         self.height = filled;
         self.down = down;
         self.acc = acc;
+        self.bed = bed;
+        self.lake_of = lake_of;
+        self.lake_levels = lake_levels;
     }
 
     /// The centre of cell `c` in map blocks `(u, v)`, as `Planet::column` measures them.
@@ -349,6 +408,17 @@ impl Planet {
             return 0;
         }
         self.acc[cy * self.grid[0] + cx]
+    }
+
+    /// The level of the lake covering cell `(cx, cy)`: the lowest filled height among its lake
+    /// cells, its pour point. `None` for land that is in no lake, for sea, and outside the grid.
+    /// Lakes exist only where `lake_permille` keeps them.
+    pub fn lake_level(&self, cx: usize, cy: usize) -> Option<i32> {
+        if cx >= self.grid[0] || cy >= self.grid[1] {
+            return None;
+        }
+        let id = self.lake_of[cy * self.grid[0] + cx];
+        (id != NONE).then(|| self.lake_levels[id as usize])
     }
 
     /// Whether `(cx, cy)` is a river: land that carries at least `river_cells` cells of flow.
@@ -490,5 +560,141 @@ mod tests {
         let a = Planet::new(7, [64, 32], Params::default()).unwrap();
         let b = Planet::new(7, [64, 32], Params::default()).unwrap();
         assert_eq!(a, b);
+    }
+
+    /// The default parameters with every lake kept.
+    fn with_lakes() -> Params {
+        Params {
+            lake_permille: 1000,
+            ..Params::default()
+        }
+    }
+
+    #[test]
+    fn lakes_are_basins_with_one_level() {
+        let p = Planet::new(7, [200, 200], with_lakes()).unwrap();
+        let [gx, gy] = p.grid;
+        let mut lakes: Vec<Vec<usize>> = vec![Vec::new(); p.lake_levels.len()];
+        for c in 0..gx * gy {
+            let (cx, cy) = (c % gx, c / gx);
+            let Some(level) = p.lake_level(cx, cy) else {
+                continue;
+            };
+            let id = p.lake_of[c] as usize;
+            lakes[id].push(c);
+            // a lake cell is land, filled by the flood, and its water is at or above its ground
+            assert!(p.bed[c] > SEA && p.height[c] - p.bed[c] >= LAKE_DEPTH);
+            assert!(
+                p.height[c] >= level,
+                "cell {c} filled under its lake's level"
+            );
+            // touching lake cells are one lake, so they share its level
+            for_neighbours([gx, gy], c, |nb| {
+                if p.lake_of[nb] != NONE {
+                    assert_eq!(p.lake_of[nb], p.lake_of[c], "touching lake cells split");
+                }
+            });
+        }
+        assert!(!lakes.is_empty(), "no lakes");
+        for (id, cells) in lakes.iter().enumerate() {
+            // the level is the lowest filled cell's, and that cell's ground lies under it
+            let lowest = cells.iter().map(|&c| p.height[c]).min().unwrap();
+            assert_eq!(p.lake_levels[id], lowest, "lake {id} level");
+            let floor = cells.iter().find(|&&c| p.height[c] == lowest).unwrap();
+            assert!(
+                p.bed[*floor] < lowest,
+                "lake {id} floor is not under its level"
+            );
+        }
+    }
+
+    #[test]
+    fn home_has_a_lake_and_few_lake_cells() {
+        // home is seed 7 on 200 x 200 tiles with the default parameters (`data/worlds/home`)
+        let p = Planet::new(7, [200, 200], with_lakes()).unwrap();
+        let land = p.bed.iter().filter(|&&b| b > SEA).count();
+        let lake_cells = p.lake_of.iter().filter(|&&id| id != NONE).count();
+        println!(
+            "home lakes: {} lakes, {lake_cells} lake cells of {land} land cells ({}.{} %)",
+            p.lake_levels.len(),
+            lake_cells * 100 / land,
+            lake_cells * 1000 / land % 10,
+        );
+        assert!(!p.lake_levels.is_empty(), "home has no lake");
+        assert!(
+            lake_cells * 20 < land,
+            "{lake_cells} lake cells of {land} land cells"
+        );
+    }
+
+    #[test]
+    fn no_lakes_with_the_switch_at_0() {
+        let p = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                lake_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        assert!(p.lake_levels.is_empty());
+        assert!(p.lake_of.iter().all(|&id| id == NONE));
+    }
+
+    #[test]
+    fn rivers_still_run_to_the_sea() {
+        // the lakes change no height, downstream or flow: only the lake arrays differ
+        let dry = Planet::new(
+            7,
+            [200, 200],
+            Params {
+                lake_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let wet = Planet::new(7, [200, 200], with_lakes()).unwrap();
+        assert!(dry.lake_levels.is_empty());
+        assert!(!wet.lake_levels.is_empty());
+        assert_eq!(wet.height, dry.height);
+        assert_eq!(wet.down, dry.down);
+        assert_eq!(wet.acc, dry.acc);
+        let [gx, gy] = wet.grid;
+        for cy in 0..gy {
+            for cx in 0..gx {
+                if !wet.is_river(cx, cy) {
+                    continue;
+                }
+                match wet.downstream(cx, cy) {
+                    Some((nx, ny)) => assert!(
+                        wet.is_river(nx, ny)
+                            || wet.height_at_cell(nx, ny) <= SEA
+                            || wet.lake_level(nx, ny).is_some(),
+                        "river ({cx},{cy}) runs into ({nx},{ny}), neither a river, a lake nor the sea"
+                    ),
+                    None => assert!(cy == 0 || cy + 1 == gy, "river ({cx},{cy}) ends inland"),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn map_build_stays_deterministic() {
+        let a = Planet::new(7, [200, 200], with_lakes()).unwrap();
+        let b = Planet::new(7, [200, 200], with_lakes()).unwrap();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    #[ignore = "timing: cargo test --release -p vox-core map_build_time -- --ignored --nocapture"]
+    fn map_build_time() {
+        let started = std::time::Instant::now();
+        let p = Planet::new(7, [200, 200], with_lakes()).unwrap();
+        println!(
+            "Planet::new(7, [200, 200]) with lakes took {:?}",
+            started.elapsed()
+        );
+        assert!(!p.lake_levels.is_empty());
     }
 }

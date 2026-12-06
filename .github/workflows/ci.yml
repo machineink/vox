@@ -49,10 +49,6 @@ jobs:
         with:
           # Only main writes the cache, so a pull request cannot evict main's entries.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Force a rebuild of avatar-voice
-        # Its tests run on the real recordings in testdata/real; rebuild it so they run against
-        # this checkout, not a cached build.
-        run: touch crates/avatar-voice/src/lib.rs
       - name: Test the workspace
         run: cargo test --workspace --locked
       - name: Check the workspace

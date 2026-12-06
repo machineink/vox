@@ -55,7 +55,8 @@ pub fn local_mouth(
 
 /// Send your pose 30 times a second: where you stand, which way you face, and the body.
 pub fn send_pose(mut w: ResMut<WorldClient>, tf: Query<&Transform>) {
-    if !w.ready || w.link.is_none() || w.watch {
+    // (not before the link's Hello: the world refuses anything first, see `allowed_before_hello`)
+    if !w.ready || !w.greeted || w.link.is_none() || w.watch {
         return;
     }
     let now = w.now();
@@ -100,13 +101,13 @@ pub fn apply_others(
         while o.places.len() > 2 && o.places[1].0 < a.tick {
             o.places.pop_front();
         }
-        if let Ok(r) = remotes.get(e) {
-            if let (Some(inner), Some(rig)) = (r.inner, &r.rig) {
-                net::put(rig, inner, &a, &b, s, &mut tf);
-                // the mouth from their voice goes on after the pose's own face mask
-                let mouth = mouths.as_ref().map_or(avatar_voice::lipsync::Mouth::Rest, |m| m.shown_remote(*id, now));
-                crate::voice::lipsync::set_face(rig, mouth, &mut tf);
-            }
+        if let Ok(r) = remotes.get(e)
+            && let (Some(inner), Some(rig)) = (r.inner, &r.rig)
+        {
+            net::put(rig, inner, &a, &b, s, &mut tf);
+            // the mouth from their voice goes on after the pose's own face mask
+            let mouth = mouths.as_ref().map_or(vox_voice::lipsync::Mouth::Rest, |m| m.shown_remote(*id, now));
+            crate::voice::lipsync::set_face(rig, mouth, &mut tf);
         }
     }
 }

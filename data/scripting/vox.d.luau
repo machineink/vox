@@ -68,6 +68,10 @@ declare vox: {
         move: (player: number, x: number, y: number, z: number) -> (),
         -- Sends a player through the named portal, as walking into it does.
         send_through: (player: number, portal: string) -> (),
+        -- Hurts a player by n half-hearts, 1 to 20. Does nothing in a world with damage off.
+        damage: (player: number, n: number) -> (),
+        -- Heals a player by n half-hearts, 1 to 20, up to full. Does nothing in a world with damage off.
+        heal: (player: number, n: number) -> (),
     },
     props: {
         -- The prop with this id, or nil.

@@ -8,7 +8,6 @@ description = "Vox Avatar: a mic-driven block-style avatar for streaming (OBS)"
 bevy.workspace = true
 vox-core.workspace = true
 vox-world.workspace = true
-avatar-voice.workspace = true
 vox-voice.workspace = true
 vox-link.workspace = true
 vox-art = { path = "../../crates/vox-art" }
