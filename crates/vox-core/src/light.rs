@@ -469,10 +469,25 @@ fn spread(world: &World, blocks: &dyn Fn(u16) -> bool, keys: &[ChunkKey], out: &
     let listed = |k: ChunkKey| keys.binary_search(&k).is_ok();
     let open_to = |c: Cell| b.contains(c) && listed(ChunkKey::of(c)) && !blocks(world.get(c));
     let mut queue: VecDeque<Cell> = VecDeque::new();
+    // The seeding walks chunk by chunk and holds the chunk's light and blocks across its cells. A
+    // neighbour in the same chunk, which is most of them, is read from those, not looked up in the
+    // maps; only a neighbour across a chunk face asks `out` and `world`, as `level_of` and `open_to`
+    // do. The same cells are queued in the same order, so the result is unchanged.
     for &k in keys {
+        let held = out.get(k);
+        let held_blocks = world.chunk(k);
+        let level_here = |c: Cell| held.map_or(0, |l| ch.read(l.get(index(c) as u16)));
+        let open_here = |c: Cell| b.contains(c) && !blocks(held_blocks.map_or(0, |hc| hc.get(c)));
         for c in cells_in(k, b) {
-            let s = level_of(out, c, ch);
-            if s >= 2 && STEPS.iter().any(|&d| neighbour(c, d).is_some_and(|n| open_to(n) && level_of(out, n, ch) < s - 1)) {
+            let s = level_here(c);
+            let darker = |n: Cell| {
+                if ChunkKey::of(n) == k {
+                    open_here(n) && level_here(n) < s - 1
+                } else {
+                    open_to(n) && level_of(out, n, ch) < s - 1
+                }
+            };
+            if s >= 2 && STEPS.iter().any(|&d| neighbour(c, d).is_some_and(&darker)) {
                 queue.push_back(c);
             }
         }
@@ -2359,6 +2374,78 @@ mod column_tests {
         light(&w, (0, 0), &[(1, 0)], &mut out);
         assert_eq!(block(&out, in_one), from_two, "column 1 kept the light from column 2");
     }
+
+    fn sky_at(out: &LightMap, c: Cell) -> u8 {
+        out.get(ChunkKey::of(c)).map_or(0, |l| l.get(index(c) as u16).0)
+    }
+
+    /// A digest of a whole result: every chunk's encoded light, then the chunks that changed, in
+    /// order. FNV-1a, so a pinned value does not depend on the standard library's hasher.
+    fn digest(out: &LightMap, relit: &Relit) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut eat = |bytes: &[u8]| {
+            for &b in bytes {
+                h = (h ^ b as u64).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        };
+        for (k, l) in out.iter() {
+            for v in k.0 {
+                eat(&v.to_le_bytes());
+            }
+            eat(&l.encode());
+        }
+        for k in relit.iter() {
+            for v in k.0 {
+                eat(&v.to_le_bytes());
+            }
+        }
+        h
+    }
+
+    /// The sky and block passes over three by two by two chunks: a roof with a hole that straddles
+    /// both the x and the z border of the chunks, a wall under the roof, and three lamps, one on an
+    /// x border, one above the roof beside the hole, one on a corner of four chunks. The passes
+    /// list `keys`.
+    fn scene(keys: &[ChunkKey]) -> (LightMap, Relit) {
+        let b = Bounds { lo: [0, 0, 0], hi: [3 * CHUNK, 2 * CHUNK, 2 * CHUNK] };
+        let mut w = World::new(b, 4);
+        for x in 0..3 * CHUNK {
+            for z in 0..2 * CHUNK {
+                if !((30..=33).contains(&x) && (30..=33).contains(&z)) {
+                    w.set([x, 40, z], STONE);
+                }
+            }
+        }
+        for y in 0..20 {
+            w.set([32, y, 10], STONE);
+        }
+        w.set([31, 10, 40], LAMP);
+        w.set([33, 50, 31], LAMP);
+        w.set([64, 2, 32], LAMP);
+        let mut out = LightMap::default();
+        let mut relit = sky_pass(&w, &solid, keys, &mut out);
+        relit.changed.extend(block_pass(&w, &emit, &solid, keys, &mut out).changed);
+        (out, relit)
+    }
+
+    /// The full result of the passes is the one the per-cell seeding gave before `vox-lo1.31`: the
+    /// digests were taken from the code before that change, over every chunk and over a listed set
+    /// that leaves some chunks out. The readable cells are the same scene's light by hand: the hole
+    /// is open to the sky, and the lamp's light falls a step a block across the x border.
+    #[test]
+    fn the_full_result_over_several_chunks_is_unchanged() {
+        let all: Vec<ChunkKey> = (0..3).flat_map(|x| (0..2).flat_map(move |y| (0..2).map(move |z| ChunkKey([x, y, z])))).collect();
+        let (out, relit) = scene(&all);
+        assert_eq!(sky_at(&out, [31, 20, 31]), 15, "sky comes down the hole");
+        assert_eq!(sky_at(&out, [29, 20, 31]), 14, "and falls a block beside it");
+        assert_eq!(block(&out, [31, 10, 40]), 15, "the lamp");
+        assert_eq!(block(&out, [32, 10, 40]), 14, "the lamp's light across the x border");
+        assert_eq!(digest(&out, &relit), 11014282812730293931, "the full result");
+
+        let part: Vec<ChunkKey> = all.iter().copied().filter(|k| k.0[0] < 2).collect();
+        let (out, relit) = scene(&part);
+        assert_eq!(digest(&out, &relit), 3855129061275331304, "the result over the listed chunks only");
+    }
 }
 
 #[cfg(test)]
@@ -2713,16 +2800,7 @@ mod column_cost {
     #[test]
     #[ignore]
     fn one_planet_column() {
-        // a planet tile's bounds, with ground round y = 0
-        let b = Bounds { lo: [-512, -512, -512], hi: [512, 8192, 512] };
-        let mut w = World::new(b, 8);
-        for x in 0..CHUNK {
-            for z in 0..CHUNK {
-                for y in -40..((x * 7 + z * 3) % 9) {
-                    w.set([x, y, z], STONE);
-                }
-            }
-        }
+        let w = planet_tile();
         let keys: Vec<ChunkKey> = (-2..1).map(|ky| ChunkKey([0, ky, 0])).collect();
         let t = std::time::Instant::now();
         let mut o1 = LightMap::default();
@@ -2737,5 +2815,38 @@ mod column_cost {
         let one = t.elapsed();
         println!("one column of a planet tile: {one:?}");
         println!("1,089 columns (a 128 m view): {:?}", one * 1089);
+    }
+
+    /// A planet tile's bounds, with ground round y = 0.
+    fn planet_tile() -> World {
+        let b = Bounds { lo: [-512, -512, -512], hi: [512, 8192, 512] };
+        let mut w = World::new(b, 8);
+        for x in 0..CHUNK {
+            for z in 0..CHUNK {
+                for y in -40..((x * 7 + z * 3) % 9) {
+                    w.set([x, y, z], STONE);
+                }
+            }
+        }
+        w
+    }
+
+    /// One column, lit five times over, so the number is not one cold run. Prints each run and the
+    /// fastest, which is the figure to compare between builds (the seeding loop is what `vox-lo1.31`
+    /// changed). `cargo test --release -p vox-core column_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn one_planet_column_best_of_five() {
+        let w = planet_tile();
+        let mut best = std::time::Duration::MAX;
+        for run in 1..=5 {
+            let t = std::time::Instant::now();
+            let mut out = LightMap::default();
+            light_column(&w, &solid, &emit, (0, 0), &|_| false, &mut out);
+            let one = t.elapsed();
+            println!("  run {run}: {one:?}");
+            best = best.min(one);
+        }
+        println!("one column of a planet tile, best of 5: {best:?}");
     }
 }
