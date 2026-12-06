@@ -347,6 +347,10 @@ fn on_foot(closing: f32) -> f32 {
 
 /// How often a world starts a build (`ToServer::Build`): one per this long.
 const BUILD_EVERY: Duration = Duration::from_secs(10);
+/// The most chunks a streaming client is sent on joining, before `Ready`; the rest of its view
+/// follows paced. Each chunk is up to three messages (the chunk, its light, its states), so this
+/// leaves the connection's queue (`QUEUE`, 2,048) room for the welcome, the entities and the rest.
+const JOIN_CHUNKS: usize = 400;
 /// Blocks a build applies each tick (ticks come every 100 ms), so other players' edits
 /// interleave with a big build.
 const BUILD_PER_TICK: usize = 4_096;
@@ -2053,10 +2057,13 @@ impl WorldState {
                 ok &= Self::send_to(tx, &ToClient::Packs { required });
             }
         }
+        // a client that streams gets the nearest chunks now and the rest paced (`stream_chunks`): a
+        // whole view (a planet tile at 16 chunks is about 9,000 chunks, each with its light) would not
+        // fit the connection's queue, and a client on a slow link was dropped as fallen behind
         let keys = match interest {
             Some(i) => {
                 i.queue(self.world.chunk_keys());
-                i.take_all()
+                i.take_first(JOIN_CHUNKS)
             }
             None => self.world.keys(),
         };
@@ -17278,6 +17285,37 @@ mod light_tests {
             assert_eq!(lights.contains(k), !open, "chunk {k:?}: light sent iff it is not open");
         }
         assert!(lights.iter().all(|k| chunks.contains(k)), "light without blocks: {lights:?}");
+    }
+
+    /// A join sends at most `JOIN_CHUNKS` chunks before `Ready`, nearest first, and leaves the rest
+    /// of the view queued for the paced stream: a whole planet-tile view at once (about 9,000 chunks
+    /// and their light) overflowed the connection's queue and the player was dropped (vox.fail, 0.5.1).
+    #[test]
+    fn a_join_sends_the_nearest_chunks_first_and_streams_the_rest() {
+        let (mut s, _rx) = open("join-burst");
+        let wide = Bounds { lo: [-320, -32, -320], hi: [320, 64, 320] };
+        s.world.bounds = wide;
+        // one block in every chunk of 20 x 3 x 20: 1,200 chunks, more than a join sends
+        for cx in -10..10 {
+            for cy in -1..2 {
+                for cz in -10..10 {
+                    s.world.set([cx * 32 + 1, cy * 32 + 1, cz * 32 + 1], 1);
+                }
+            }
+        }
+        let mut joiner = view([0, 0, 0], 16, wide);
+        let got = joined_with(&mut s, &mut joiner);
+        let ready = got.iter().position(|m| matches!(m, ToClient::Ready)).expect("Ready was sent");
+        let before: Vec<ChunkKey> = got[..ready].iter().filter_map(|m| if let ToClient::Chunk { key, .. } = m { Some(*key) } else { None }).collect();
+        assert_eq!(before.len(), JOIN_CHUNKS, "a join sends JOIN_CHUNKS chunks before Ready");
+        assert!(!got[ready..].iter().any(|m| matches!(m, ToClient::Chunk { .. })), "no chunk after Ready in the join");
+        // nearest first: none of the chunks sent is farther than any held back
+        let d = |k: &ChunkKey| (k.0[0] as i64).pow(2) + (k.0[1] as i64).pow(2) + (k.0[2] as i64).pow(2);
+        let far_sent = before.iter().map(d).max().unwrap();
+        let rest = joiner.take_paced(1e9, |_| 1);
+        assert!(!rest.is_empty(), "the rest of the view is still queued for the stream");
+        assert!(rest.iter().all(|k| d(k) >= far_sent), "a nearer chunk was held back");
+        assert!(rest.iter().all(|k| !before.contains(k)), "no chunk is sent twice");
     }
 
     /// What a player is sent when it joins with `i` as its view, decoded (`send_world`).

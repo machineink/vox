@@ -5247,7 +5247,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vox-art"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "blake3",
  "png",
@@ -5257,7 +5257,7 @@ dependencies = [
 
 [[package]]
 name = "vox-core"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -5270,7 +5270,7 @@ dependencies = [
 
 [[package]]
 name = "vox-dist"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "blake3",
  "ed25519-dalek",
@@ -5281,7 +5281,7 @@ dependencies = [
 
 [[package]]
 name = "vox-format"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "blake3",
  "flate2",
@@ -5325,7 +5325,7 @@ dependencies = [
 
 [[package]]
 name = "vox-settings"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -5334,7 +5334,7 @@ dependencies = [
 
 [[package]]
 name = "vox-support"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "flate2",
  "libc",
