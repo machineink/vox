@@ -360,7 +360,7 @@ pub(super) fn spawn_chunk(
     // mesh_cells asks for each face of a cell in turn, so the last cell's answer is kept (two
     // state lookups a call otherwise)
     let last_mood = std::cell::Cell::new((IVec3::splat(i32::MIN), 0u8));
-    let mood = |p: IVec3| {
+    let mood_bits = |p: IVec3| {
         if !has_states {
             return 0;
         }
@@ -379,6 +379,11 @@ pub(super) fn spawn_chunk(
         last_mood.set((p, m));
         m
     };
+    // the chunk's light, one byte a cell (sky high nibble, block low): zero until the client keeps
+    // a chunk's light (bead vox-lo1.19), which replaces this one expression with `WorldClient::light_of`
+    let light_at = |_p: IVec3| 0u8;
+    // the mesher's mood is the low byte and the light the high byte (`blocks::mesh_cells`)
+    let mood = |p: IVec3| u16::from(mood_bits(p)) | u16::from(light_at(p)) << 8;
     // a planet's river flow comes from the planet and the tile's origin in its blocks
     let planet = match w.biomes.source.as_ref() {
         Some(vox_core::biome::Source::Planet { planet, origin, .. }) => Some((planet.as_ref(), *origin)),
