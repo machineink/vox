@@ -396,7 +396,7 @@ version test is updated. Two new `ToClient` variants, **added last** in the enum
 addition was, so older messages keep their postcard discriminants:
 
 ```rust
-ChunkLight { key: ChunkKey, data: Vec<u8> },   // beside ToClient::Chunk, only when not uniform-dark
+ChunkLight { key: ChunkKey, data: Vec<u8> },   // beside ToClient::Chunk, except when uniform-open
 Light(Vec<LightChange>),                        // after a fill settles; LightChange { cell, sky, block }
 ```
 
@@ -411,6 +411,14 @@ With them, in the shape `state.rs:158-181` already sets:
   the last run. A bad blob is an error, not a panic, and refuses the chunk, not the connection.
 - A `LightChange`'s cell must be inside the chunk and its values below 16; anything else is
   dropped with a note, as a bad state change is.
+
+**Which chunks send nothing, corrected 2026-12-06 (bead `vox-lo1.17`).** The first draft said a
+chunk is sent "only when its light is not uniform-dark". That is the wrong way round, as the writer
+of that bead worked out: the client's default for a chunk it has no light for is **open**
+(sky 15, block 0), chosen in §2.5 so an unlit old world is a little too bright and settles. So the
+server skips a chunk whose light is uniform **open** — the default already says it — and **sends**
+uniform dark, because sealed rock must not draw as open sky. A uniform chunk is a byte on the wire
+either way.
 
 **Portal echoes.** `ToClient::Prepare` pre-fetches the next world's chunks for the doorway's echo;
 `ChunkLight` rides with those chunks, or the echo is lit differently from the world behind it.
