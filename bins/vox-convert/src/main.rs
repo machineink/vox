@@ -14,7 +14,9 @@
 //! rest. Paths default to the repository's `data/`. A level's block names are looked up in
 //! `data/blocks.json`, and the folder keeps that list, so its ids match the JSON's. A level's
 //! scripts are in `<stem>.scripts/` beside its JSON (`dungeons/crypt.scripts/` for
-//! `dungeons/crypt.json`); a trigger's `script` names one file in it.
+//! `dungeons/crypt.json`); a trigger's `script` names one file in it. A level's agent files are
+//! in `<stem>.agents/` beside its JSON (`defs.json`, `brains/`, `profiles/`); a placed agent's
+//! `def` must be one of its defs.
 
 use std::{
     fs,
@@ -196,7 +198,8 @@ fn convert(json: &Path, out: &Path, palette: &[String]) -> Result<Summary, Strin
     let fail = |what: &str, e: &dyn std::fmt::Display| format!("{}: {what}: {e}", json.display());
     let text = fs::read_to_string(json).map_err(|e| fail("read", &e))?;
     let scripts = scripts_dir(json)?;
-    let level = Level::from_json_in(&text, palette, &scripts).map_err(|e| fail("convert", &e))?;
+    let agents = agents_dir(json)?;
+    let level = Level::from_json_with_agents(&text, palette, &scripts, &agents).map_err(|e| fail("convert", &e))?;
     level.write_dir(out).map_err(|e| fail("write", &e))?;
     let back = Level::read_dir(out).map_err(|e| fail("read back", &e))?;
     if canonical(&back) != canonical(&level) {
@@ -214,14 +217,25 @@ fn convert(json: &Path, out: &Path, palette: &[String]) -> Result<Summary, Strin
 }
 
 /// The folder of a level's scripts: `<stem>.scripts/` beside `<stem>.json`. It need not exist
-/// when the level has no triggers. A stem that isn't UTF-8 is refused rather than turned into a
-/// different folder's name.
+/// when the level has no triggers.
 fn scripts_dir(json: &Path) -> Result<PathBuf, String> {
+    folder_beside(json, "scripts")
+}
+
+/// The folder of a level's agent files: `<stem>.agents/` beside `<stem>.json`, holding
+/// `defs.json`, `brains/` and `profiles/`. It need not exist when the level places no agents.
+fn agents_dir(json: &Path) -> Result<PathBuf, String> {
+    folder_beside(json, "agents")
+}
+
+/// `<stem>.<kind>/` beside `json`. A stem that isn't UTF-8 is refused rather than turned into a
+/// different folder's name.
+fn folder_beside(json: &Path, kind: &str) -> Result<PathBuf, String> {
     let stem = json
         .file_stem()
         .and_then(|s| s.to_str())
         .ok_or_else(|| format!("{}: the file name isn't UTF-8", json.display()))?;
-    Ok(json.with_file_name(format!("{stem}.scripts")))
+    Ok(json.with_file_name(format!("{stem}.{kind}")))
 }
 
 /// The level with each zone's chunks in key order. `Level::from_json` and `read_dir` both keep
@@ -313,8 +327,10 @@ mod tests {
         for json in found {
             let rel = json.strip_prefix(&levels).unwrap().with_extension("");
             let text = std::fs::read_to_string(&json).unwrap();
-            // a level's triggers need their scripts, read from the folder `convert` uses
-            let fresh = Level::from_json_in(&text, &palette, &scripts_dir(&json).unwrap()).unwrap();
+            // a level's triggers need their scripts, and its placed agents their files, read from
+            // the folders `convert` uses
+            let fresh = Level::from_json_with_agents(&text, &palette, &scripts_dir(&json).unwrap(), &agents_dir(&json).unwrap())
+                .unwrap();
             let committed = Level::read_dir(&root.join("data/worlds").join(&rel))
                 .unwrap_or_else(|e| panic!("data/worlds/{}: {e} (run vox-convert --all)", rel.display()));
             assert!(canonical(&fresh) == canonical(&committed), "data/worlds/{} is stale: run cargo run -p vox-convert -- --all", rel.display());
@@ -371,6 +387,105 @@ mod tests {
         let back = Level::read_dir(&out).unwrap();
         assert_eq!(back.scripts.get(&hash).map(String::as_str), Some(src));
         assert!(out.join("scripts").join(format!("{}.luau", hash.hex())).is_file());
+    }
+
+    /// A guard's def, brain and profile, as vox-format's tests have them: the smallest set that
+    /// places an agent.
+    const AGENT_DEFS: &str = r#"{ "version": 1, "agents": [
+        { "id": "guard", "name": "Guard", "look": { "character": "guard" },
+          "profile": "walker", "brain": "guard", "speed": 2.0 } ] }"#;
+    const GUARD_FILE: &str = r#"{ "brain": "guard", "version": 1,
+      "root": { "selector": [
+        { "guard": { "player_near": 6, "blackboard": ["hostile", "==", true] },
+          "do": { "sequence": [ { "say": "halt" }, { "follow": "nearest_player", "distance": 2 } ] } },
+        { "sequence": [ { "time_of_day": [20, 6] }, { "move_to": "@post" }, { "wait": 30 } ] },
+        { "patrol": "market_round" } ] } }"#;
+    const WALKER_FILE: &str = r#"{ "profile": "walker", "version": 1,
+      "half_width_m": 0.3, "height_m": 1.8, "step_m": 0.525, "drop_m": 3.0,
+      "swims": false, "opens_doors": true,
+      "flags": { "flame": "never", "liquid": "never", "burning": "never", "slow": 2.0 },
+      "tags": { "burnable": 1.2 },
+      "blocks": { "cobblestone": 0.6, "mud": 4.0, "acme-castle:carpet": 0.8 },
+      "search": { "radius_m": 64, "max_nodes": 8192, "heuristic_weight": 1.2 },
+      "smooth": true }"#;
+
+    /// A level `Guards` that places one agent of `def`, beside `guards.agents/` holding the guard's
+    /// three files. Returns the level's JSON path.
+    fn guard_level(levels: &Path, def: &str) -> PathBuf {
+        let agents = levels.join("guards.agents");
+        fs::create_dir_all(agents.join("brains")).unwrap();
+        fs::create_dir_all(agents.join("profiles")).unwrap();
+        fs::write(agents.join("defs.json"), AGENT_DEFS).unwrap();
+        fs::write(agents.join("brains").join("guard.json"), GUARD_FILE).unwrap();
+        fs::write(agents.join("profiles").join("walker.json"), WALKER_FILE).unwrap();
+        let json = levels.join("guards.json");
+        fs::write(
+            &json,
+            format!(r#"{{"name": "Guards", "world": {{"agents": [{{"def": "{def}", "at": [0, 1, 0], "leash_m": 8}}]}}, "boxes": []}}"#),
+        )
+        .unwrap();
+        json
+    }
+
+    /// A level that places an agent converts with its agent files, and the folder reads back with
+    /// the agent entity and the files.
+    #[test]
+    fn a_level_places_an_agent_from_its_agent_files() {
+        let root = repo_root();
+        let palette = palette(&root.join("data/blocks.json")).unwrap();
+        let temp = TempDir(std::env::temp_dir().join(format!("vox-convert-{}-agents", std::process::id())));
+        let _ = fs::remove_dir_all(&temp.0);
+        let levels = temp.0.join("levels");
+        fs::create_dir_all(&levels).unwrap();
+        let json = guard_level(&levels, "guard");
+
+        let out = temp.0.join("out");
+        let s = convert(&json, &out, &palette).unwrap();
+        assert_eq!(s.name, "Guards");
+        assert!(out.join("agents").join("brains").join("guard.json").is_file());
+        assert!(out.join("agents").join("profiles").join("walker.json").is_file());
+
+        let back = Level::read_dir(&out).unwrap();
+        assert!(back.agents.defs.defs.contains_key("guard"));
+        assert!(back.agents.brains.get("guard").is_some());
+        assert!(back.agents.profiles.contains_key("walker"));
+        let placed: Vec<_> = back
+            .file
+            .entities
+            .iter()
+            .filter_map(|c| match c {
+                vox_core::entity::Component::Agent(a) => Some(a),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(placed.len(), 1);
+        assert_eq!((placed[0].def.as_str(), placed[0].leash_m, placed[0].params.as_str()), ("guard", 8.0, "{}"));
+    }
+
+    /// A placed def the files lack is refused and named; a stray file in the agents folder is
+    /// refused and named; a level that places agents with no folder is refused.
+    #[test]
+    fn an_agent_the_files_do_not_hold_is_refused() {
+        let root = repo_root();
+        let palette = palette(&root.join("data/blocks.json")).unwrap();
+        let temp = TempDir(std::env::temp_dir().join(format!("vox-convert-{}-agent-refusals", std::process::id())));
+        let _ = fs::remove_dir_all(&temp.0);
+        let levels = temp.0.join("levels");
+        fs::create_dir_all(&levels).unwrap();
+
+        let ghost = guard_level(&levels, "ghost");
+        let err = convert(&ghost, &temp.0.join("ghost-out"), &palette).unwrap_err();
+        assert!(err.contains("ghost"), "{err}");
+
+        let stray = guard_level(&levels, "guard");
+        fs::write(levels.join("guards.agents").join("notes.txt"), "x").unwrap();
+        let err = convert(&stray, &temp.0.join("stray-out"), &palette).unwrap_err();
+        assert!(err.contains("notes.txt"), "{err}");
+
+        let none = guard_level(&levels, "guard");
+        fs::remove_dir_all(levels.join("guards.agents")).unwrap();
+        let err = convert(&none, &temp.0.join("none-out"), &palette).unwrap_err();
+        assert!(err.contains("agents folder"), "{err}");
     }
 
     #[test]

@@ -51,7 +51,8 @@ pub fn settings(text: &str) -> String {
 
 /// A level's entities: its doorways (`world.portals`), its objective (`world.objective`), its
 /// painted biomes (`world.painted_biomes`: `{"at": [x, z], "size": [x, z], "biome": "forest"}`,
-/// in 4 m cells, oldest first), and the rest of its `world` object as settings. There is no spawn: the server works one out
+/// in 4 m cells, oldest first), its placed agents (`world.agents`: `{"def", "at", "leash_m",
+/// "params"?}`, each checked by index), and the rest of its `world` object as settings. There is no spawn: the server works one out
 /// from the ground. Each component is tidied and then checked, so an error names the one that
 /// failed. A level with triggers (`world.triggers`) needs its scripts: use [`entities_with`].
 pub fn entities(text: &str) -> Result<Vec<Component>, String> {
@@ -150,11 +151,35 @@ pub fn entities_with(text: &str, resolve: &dyn Fn(&str) -> Result<[u8; 16], Stri
             out.push(Component::Trigger(t));
         }
     }
+    // placed agents come after the triggers, so the components before them keep their order
+    if let Some(list) = world.and_then(|w| w.get("agents")) {
+        let list = list.as_array().ok_or("world.agents is a list")?;
+        for (i, a) in list.iter().enumerate() {
+            let at_err = |why: String| format!("world.agents[{i}]: {why}");
+            let obj = a.as_object().ok_or_else(|| at_err("an agent is an object".into()))?;
+            if let Some(k) = obj.keys().find(|k| !matches!(k.as_str(), "def" | "at" | "leash_m" | "params")) {
+                return Err(at_err(format!("unknown key \"{k}\"")));
+            }
+            let def = obj.get("def").and_then(|d| d.as_str()).ok_or_else(|| at_err("it needs a def".into()))?;
+            let home = vec3(a, "at").ok_or_else(|| at_err("it needs a position, at".into()))?;
+            let leash_m = obj.get("leash_m").and_then(|l| l.as_f64()).ok_or_else(|| at_err("it needs a leash_m".into()))?;
+            let params = match obj.get("params") {
+                None => "{}".to_string(),
+                Some(p @ Value::Object(_)) => p.to_string(),
+                Some(_) => return Err(at_err("params is an object".into())),
+            };
+            let mut agent = crate::agent::Agent { def: def.to_string(), home, leash_m: leash_m as f32, params };
+            agent.tidy();
+            agent.validate().map_err(|why| at_err(why.to_string()))?;
+            out.push(Component::Agent(agent));
+        }
+    }
     let mut json = world.and_then(|w| w.as_object()).cloned().unwrap_or_default();
     json.remove("portals");
     json.remove("objective");
     json.remove("painted_biomes");
     json.remove("triggers");
+    json.remove("agents");
     out.push(Component::Settings(Settings { json: serde_json::to_string(&json).map_err(|e| e.to_string())? }));
     for c in &mut out {
         c.tidy();
@@ -722,5 +747,30 @@ mod tests {
         let never = |_: &str| -> Result<[u8; 16], String> { panic!("no script is asked for") };
         assert_eq!(entities_with(text, &never).unwrap(), entities(text).unwrap());
         assert_eq!(entities(text).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn placed_agents_come_after_the_triggers_and_are_checked_by_index() {
+        let text = r#"{ "world": { "agents": [
+            {"def": "guard", "at": [1, 0, -2.5], "leash_m": 8},
+            {"def": "guard", "at": [0, 0, 0], "leash_m": 4, "params": {"post": "gate"}} ] } }"#;
+        let agents: Vec<_> = entities(text).unwrap().into_iter().filter_map(|c| match c {
+            Component::Agent(a) => Some(a),
+            _ => None,
+        }).collect();
+        assert_eq!(agents.len(), 2);
+        assert_eq!(agents[0].params, "{}");
+        assert_eq!(agents[1].params, r#"{"post":"gate"}"#);
+
+        // a leash of 0 is out of range: the error names the entry's index
+        let bad = r#"{ "world": { "agents": [
+            {"def": "guard", "at": [0, 0, 0], "leash_m": 8},
+            {"def": "guard", "at": [0, 0, 0], "leash_m": 0}] } }"#;
+        let err = entities(bad).unwrap_err();
+        assert!(err.starts_with("world.agents[1]:"), "{err}");
+
+        // an unknown key is refused too
+        let extra = r#"{ "world": { "agents": [{"def": "guard", "at": [0, 0, 0], "leash_m": 8, "speed": 3}] } }"#;
+        assert!(entities(extra).unwrap_err().contains("unknown key \"speed\""));
     }
 }
