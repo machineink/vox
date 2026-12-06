@@ -1187,6 +1187,7 @@ impl WorldState {
             light_versions: HashMap::new(),
             light_cols: light::Columns::default(),
             relights: light::Relights::default(),
+            light_sends: std::collections::VecDeque::new(),
             neighbour_chunks: HashMap::new(),
             border_dirty: HashSet::new(),
             asked: HashMap::new(),
@@ -1417,6 +1418,8 @@ impl WorldState {
                     self.owner_step(Instant::now());
                     // the light follows the tick's edits: one drain, after all of them (light.md 2.4)
                     self.light_drain();
+                    self.light_send_step();
+                    self.light_send_step();
                     self.broadcast_states();
                     self.stream_step();
                     self.limbo_step();
@@ -4512,9 +4515,20 @@ impl WorldState {
             &mut self.light,
             &mut self.light_versions,
         );
-        if !moved.is_empty() {
-            self.broadcast_light(&moved);
+        self.light_sends.extend(moved);
+    }
+
+    /// The chunks waiting to have their light sent, at most `LIGHT_SENDS_PER_TICK` a tick. A settled
+    /// fill can move hundreds of chunks and each send encodes 32k cells once and the message again
+    /// per holder, so sending them all at once would be unbounded work on the world thread — the
+    /// shape of the two outages of 2026-12-04. Stale light draws fine, so the queue is simply paced.
+    pub(super) fn light_send_step(&mut self) {
+        if self.light_sends.is_empty() {
+            return;
         }
+        let n = self.light_sends.len().min(light::LIGHT_SENDS_PER_TICK);
+        let batch: Vec<ChunkKey> = self.light_sends.drain(..n).collect();
+        self.broadcast_light(&batch);
     }
 
     /// The light for chunk `k` if it is the version the pass lit it at, else None: an edit since then
@@ -17112,9 +17126,11 @@ mod light_queue_tests {
         let mut b = Vec::new();
         for _ in 0..100 {
             s.light_drain();
+            // the sends are paced (`LIGHT_SENDS_PER_TICK`), so a tick's step may not send them all
+            s.light_send_step();
             a.extend(drain(&mut rx_a));
             b.extend(drain(&mut rx_b));
-            if s.relights.is_empty() {
+            if s.relights.is_empty() && s.light_sends.is_empty() {
                 break;
             }
         }
@@ -17123,6 +17139,44 @@ mod light_queue_tests {
         assert!(light_keys(&b).is_empty(), "a player who does not hold the room is sent no light");
         let sent = a.iter().find_map(|m| if let ToClient::ChunkLight { key, data } = m { (*key == room).then(|| vox_core::light::ChunkLight::decode(data).unwrap()) } else { None });
         same_as_server(&s, room, &sent.expect("the room's light was sent"));
+    }
+
+    /// The bound the reviewer of bead `vox-lo1.18` asked for: a settled fill can move hundreds of
+    /// chunks, and each send encodes about 32k cells once and the message again per holder. Sending
+    /// them all on the tick they settle is unbounded work on the world thread, which is exactly what
+    /// the two outages of 2026-12-04 were. At most `LIGHT_SENDS_PER_TICK` go out a tick.
+    #[test]
+    fn a_settled_fill_sends_at_most_its_tick_of_chunks() {
+        let mut s = open("send-bound");
+        let mut rx = join(&mut s, 1);
+        sky_light_all(&mut s);
+        drain(&mut rx);
+        s.message(1, ToServer::Fill { id: 73, min: [0, 1, 0], max: [63, 1, 63], block: 1, mode: edit::FillMode::Solid });
+        finish(&mut s);
+        while !s.relights.is_empty() {
+            s.light_drain();
+        }
+        assert!(!s.light_sends.is_empty(), "a real fill queues its chunks rather than sending them at once");
+        // this little world's fill moves only a few chunks; the bound is what matters, so the queue
+        // is filled to well past a tick's worth with the chunks the world holds
+        let owed = light::LIGHT_SENDS_PER_TICK * 3 + 1;
+        let held: Vec<ChunkKey> = s.world.chunk_keys().collect();
+        s.light_sends.clear();
+        // the keys repeat where the world is small: what is bounded is the sends a tick, not the
+        // chunks a world has
+        s.light_sends.extend((0..owed).map(|i| held[i % held.len()]));
+        let mut ticks = 0;
+        while !s.light_sends.is_empty() {
+            let before = s.light_sends.len();
+            s.light_send_step();
+            let sent = before - s.light_sends.len();
+            assert!(sent <= light::LIGHT_SENDS_PER_TICK, "a tick sent {sent} chunks");
+            ticks += 1;
+            assert!(ticks < 10_000, "the queue drains");
+        }
+        assert!(ticks >= owed.div_ceil(light::LIGHT_SENDS_PER_TICK), "{owed} chunks took {ticks} ticks");
+        let light = drain(&mut rx).into_iter().filter(|m| matches!(m, ToClient::ChunkLight { .. })).count();
+        assert!(light > 0 && light <= owed, "the owed chunks went out over those ticks: {light} of {owed}");
     }
 
     #[test]
@@ -17148,9 +17202,10 @@ mod light_queue_tests {
         let mut b = Vec::new();
         for _ in 0..100_000 {
             s.light_drain();
+            s.light_send_step();
             a.extend(drain(&mut rx_a));
             b.extend(drain(&mut rx_b));
-            if s.relights.is_empty() {
+            if s.relights.is_empty() && s.light_sends.is_empty() {
                 break;
             }
         }

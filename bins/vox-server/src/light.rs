@@ -30,6 +30,15 @@ pub(crate) const LIGHT_FEED_PER_TICK: usize = 32;
 /// come nearer.
 pub(crate) const LIGHT_COLUMNS_MOST: usize = 2048;
 
+/// Chunks whose light goes out in one tick when a fill settles. A fill's chunks are sent whole
+/// (`WorldState::light_drain`), and one send encodes about 32k cells and then encodes the message
+/// again for each holder. A settled fill can move hundreds of chunks — the design's own cases are a
+/// 230-deep daylight shaft and a 64^3 box fill — so sending them all in the tick they settle is
+/// unbounded work on the world thread, which is what the two outages of 2026-12-04 were. The rest
+/// wait their turn; light is never on the path of an edit (light.md 2.4), so a chunk that goes out
+/// a tick or two late costs nothing but a moment of stale light.
+pub(crate) const LIGHT_SENDS_PER_TICK: usize = 16;
+
 /// Chunk keys the world looks up each tick while it copies a column's chunks (`Columns::feed`). A
 /// lookup is a fraction of a copy, so this is more than `LIGHT_FEED_PER_TICK`: a planet column is 9 x
 /// 272 keys to look at, most of them absent, and one copy a tick would take minutes to walk it.
