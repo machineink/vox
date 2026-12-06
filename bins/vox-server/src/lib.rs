@@ -426,6 +426,9 @@ enum Event {
     /// a far tile built off the world thread (`world.rs`, `start_far_build`); None if the build
     /// panicked
     FarBuilt { key: vox_core::octree::TileKey, made: Option<far::Encodings> },
+    /// a world's light pass, lit off the world thread (`light.rs`, `light_step`); None if it panicked.
+    /// `pass` is the pass's number (`LightJob::pass`)
+    LightBuilt { pass: u64, map: Option<vox_core::light::LightMap> },
     /// a border a linked neighbour sent over its link (neighbours.rs)
     Border { from: String, border: vox_core::neighbour::Border },
     /// a neighbour's link came up (neighbours.rs)
@@ -1003,6 +1006,19 @@ struct WorldState {
     /// `stream_borrowed`): None where the ground is empty. Never saved, and never edited (edits
     /// beyond the bounds are refused), so a chunk here is what the neighbouring tile makes.
     borrowed: HashMap<ChunkKey, Option<Chunk>>,
+    /// each chunk's light from the background pass (`light.rs`), which reads open until the pass lights it
+    light: vox_core::light::LightMap,
+    /// the version each chunk in `light` was lit at: its light is good only while the chunk is still that
+    /// version (`WorldState::light_of`). A zone written with light takes only the light that is good.
+    light_versions: HashMap<ChunkKey, u32>,
+    /// the pass in progress, if any: the copy of the world it is lighting, sent a few chunks a tick
+    light_job: Option<light::LightJob>,
+    /// the number of the last pass started (`LightJob::pass`)
+    light_gen: u64,
+    /// a pass is owed: at open, and again after a pass that an edit made stale
+    light_pending: bool,
+    /// a pass could not start or panicked; the world serves open light from then on
+    light_failed: bool,
     /// chunks' encoded bytes with the version they were encoded at, so many players joining
     /// costs copies, not encoding (a chunk that changed is encoded again)
     encoded: std::cell::RefCell<HashMap<ChunkKey, (u32, Vec<u8>)>>,
