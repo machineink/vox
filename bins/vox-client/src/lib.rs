@@ -15,7 +15,8 @@ use bevy::{
     gltf::Gltf,
     post_process::bloom::Bloom,
     prelude::*,
-    camera::Hdr,
+    camera::{Exposure, Hdr},
+    render::view::ColorGrading,
     world_serialization::{WorldAssetRoot, WorldInstanceReady},
 };
 use serde::Deserialize;
@@ -521,7 +522,7 @@ fn auto_quality(
         vox_world::note!("[quality] stepped down to {} ({rate:.0} fps)", next.name());
         if next == Level::Low {
             for cam in &cams {
-                commands.entity(cam).remove::<(Bloom, Hdr)>();
+                commands.entity(cam).remove::<(Bloom, Hdr, ColorGrading, bevy::post_process::dof::DepthOfField)>();
             }
         }
     }
@@ -537,6 +538,55 @@ fn update_fps(diagnostics: Res<DiagnosticsStore>, mut q: Query<&mut Text, With<F
     }
 }
 
+/// Bloom that only emissive surfaces and the sun reach.
+///
+/// `Bloom::NATURAL` has a threshold of 0, so every bright pixel blooms and a white wall in
+/// sunlight glows like a lamp. A lit surface lands near 1 after the exposure
+/// (`outdoors::exposure_ev100`), and the emissive materials are authored well above it: the
+/// dimmest, `lumen_plaster`, is 2.2, and `lamp_brass` is 6, `magma_lava` 7 and `fire_hearth` 8
+/// (`data/materials.json`). A threshold of 1.6 therefore sits above anything the sun lights and
+/// below the dimmest thing that glows, with a soft edge so a surface that crosses it does not
+/// pop (docs/design/light.md 1.2). A sunlit white top face lands somewhere near 2 (the sun's 6,500
+/// lux through the exposure, plus the ambient), so snow and the palette's off-white anchor do bloom
+/// a little; that is the price of `lumen_plaster` at 2.2 glowing at all, and it is the compromise
+/// this threshold makes.
+///
+/// The composite mode becomes `Additive`. `Bloom::NATURAL` conserves energy, which multiplies the
+/// picture by `1 - intensity` and gives the light back from the bloom image; with a threshold,
+/// almost nothing reaches that image, so the whole frame would be about 15 per cent darker
+/// (bevy_post_process's own documentation calls the composite mode a must-change once the
+/// prefilter is not the default).
+fn emissive_bloom() -> Bloom {
+    Bloom {
+        prefilter: bevy::post_process::bloom::BloomPrefilter { threshold: 1.6, threshold_softness: 0.4 },
+        composite_mode: bevy::post_process::bloom::BloomCompositeMode::Additive,
+        intensity: 0.2,
+        ..Bloom::NATURAL
+    }
+}
+
+/// A weak near-plane defocus: it should read as a camera being present, not as a blur.
+///
+/// The focus sits at 12 m and `max_depth` is the focus too, so everything beyond it counts as in
+/// focus and the far field is never touched: this is a near-plane defocus, not a tilt-shift.
+/// f/2 with the circle of confusion capped at 3 pixels gives, at 1080p, about 2.5 px of blur at
+/// 4 m and the cap from about 3 m in. The camera sits 3.4 m behind the head
+/// (`client::CAM_DIST`), so your own character softens by about 3 px as well, and so do the blocks
+/// within reach; that is the effect, not a mistake, and the 3-pixel cap is what keeps it from
+/// reading as a blur. (`aperture_f_stops` is the f-number, so a small
+/// value is a *wide* aperture; 1.0 / 8.0 would be f/0.125 and would blur everything near.) The
+/// gaussian mode costs less than bokeh and is what a weak defocus wants (docs/design/light.md 1.3).
+fn near_focus() -> bevy::post_process::dof::DepthOfField {
+    bevy::post_process::dof::DepthOfField {
+        mode: bevy::post_process::dof::DepthOfFieldMode::Gaussian,
+        focal_distance: 12.0,
+        aperture_f_stops: 2.0,
+        max_circle_of_confusion_diameter: 3.0,
+        max_depth: 12.0,
+        ..default()
+    }
+}
+
 fn setup(mut commands: Commands, render: Res<WorldRender>) {
     // The far-march pass samples the depth the meshes wrote (`far_march.rs`), so the depth texture
     // needs TEXTURE_BINDING as well as the render attachment.
@@ -549,10 +599,16 @@ fn setup(mut commands: Commands, render: Res<WorldRender>) {
         // intro's, which draws over the world while the game starts)
         bevy::ui::IsDefaultUiCamera,
         Tonemapping::TonyMcMapface,
+        // the exposure and the grade follow the sky (`outdoors::update`); the exposure is a number
+        // on the camera, so every level has it
+        Exposure::default(),
+        vox_world::outdoors::SkyGrade,
         Transform::from_xyz(0.0, 6.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    // the grade is part of the tonemapping pass, but it is still one more thing to run; the browser
+    // and mobile levels leave it off, and so do the two passes below
     if render.level >= Level::Medium {
-        cam.insert((Hdr, Bloom::NATURAL));
+        cam.insert((Hdr, emissive_bloom(), ColorGrading::default(), near_focus()));
     }
     commands.spawn((
         DirectionalLight { illuminance: 8000.0, shadow_maps_enabled: render.shadows, ..default() },

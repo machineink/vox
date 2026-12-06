@@ -3,7 +3,7 @@ type: Design
 title: "Design (proposed): World Graph and Generated Art"
 description: "A plan where a language model edits a graph of nodes and typed recipes that a Rust interpreter turns into voxels in the project's style."
 tags: [design, proposed, generative, art, branch]
-generated: { by: agent/mcp, at: "2026-11-27T02:46:21Z" }
+generated: { by: agent/mcp, at: "2026-12-05T12:33:16Z" }
 status: draft
 stale_after: 2027-01-25
 ---
@@ -31,3 +31,4 @@ Constraint: all generated art must follow `convention/hard-constraints`.
 
 # Related Concepts
 - [Design (proposed): Props and the Prop Pipeline](prop-pipeline-design.md): The prop scale made concrete: what a prop is, its pipeline and a first catalogue.
+- [Decision: a planet graph of generated sites, per-world vocabularies, refinement by Claude](../decisions/planet-graph-and-vocabularies.md): The planet graph: generated intent nodes from per-world vocabularies, refined by Claude (docs/design/planet-graph.md).

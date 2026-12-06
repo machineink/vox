@@ -1,0 +1,590 @@
+<h1 id="part-gen" class="gen"><span class="kicker">Part I</span>Procedural generation</h1>
+<div class="gen-c">
+<p class="partintro">Almost nothing in a Vox planet is stored. The ground, the rivers, the biomes, the trees and the
+weather are worked out from a seed number whenever someone needs them. This part explains how that
+works, from the hash function at the bottom to the planet map, ground, plants, weather and
+building recipes on top.</p>
+
+<h2 id="gen-principles">Principles that run through every generator</h2>
+
+<div class="plain"><p>A generator here is a recipe that always gives the same answer for the same question.
+Ask "how high is the ground at map column (x, z) on the planet with seed 7?" on any machine (the server,
+a desktop client or a browser) and you get exactly the same number, to the last bit. That is why the
+world can be generated on demand instead of saved: everyone who asks agrees.</p></div>
+
+<h3 id="gen-pure">Pure functions of (seed, map position)</h3>
+<p>ADR 0008 states the rule directly: generation is "a stack of pure functions of (seed, map x, z)" in
+<code>vox-core</code>. They use integers and exactly rounded arithmetic only, "so the server, the native
+and wasm clients and the shaders agree bit for bit". A <em>pure function</em> reads only its inputs and changes
+nothing else, so the same inputs always give the same output. There is no hidden state, no clock and no
+random generator seeded from the time.</p>
+<p>Three consequences follow, and the rest of this part depends on them:</p>
+<ul>
+<li><strong>No storage for unedited ground.</strong> A planet tile's database holds only the chunks a player has
+changed ({{sec:gen-storage}}). Everything else is made again whenever the tile opens.</li>
+<li><strong>Tiles agree at their edges without talking.</strong> The ground at a column depends only on the seed and the
+column's place on the <em>whole map</em>, "never on which tile is asking, so two tiles agree exactly along
+their shared edge". A river crossing a tile edge lines up on both sides because both tiles read the same
+map.</li>
+<li><strong>Clients can generate too.</strong> The client grows the same plants, draws the same centimetre-scale
+dips in the ground and reads the same biome as the server, without any of it being sent.</li>
+</ul>
+
+<h3 id="gen-integers">Integers only, or floating point used carefully</h3>
+<p>The planet generator uses integers only. The sky formula and the plant grower do use floating point,
+but only operations whose results are exactly rounded by the IEEE-754 standard: <code>+ - * /</code>,
+<code>sqrt</code>, <code>floor</code>, <code>abs</code>, <code>min</code> and <code>max</code>. The sky module's header says
+"No <code>sin</code>, <code>cos</code>, <code>exp</code>, <code>powf</code> or <code>ln</code>". Transcendental functions such as sine are
+not required to round identically on every platform, so a browser (wasm32) and a desktop could disagree in
+the last bit. Over many steps that small difference grows into a different tree or a different
+storm. Where the sky needs a sine it uses Bhaskara's rational approximation (a ratio of polynomials, error
+under 0.002), and where it needs an angle it uses a polynomial <code>atan2</code> (error under 0.1°).</p>
+
+<h3 id="gen-versions">Versions and golden tests pin the output</h3>
+<p>Because players build on generated ground, changing what a seed produces would move hills under
+people's houses. Each generator therefore has a version number: <code>planet::VERSION = 2</code>,
+<code>biome::VERSION = 1</code> and <code>relief::VERSION = 2</code>. "Changing what a seed makes means raising it." A
+tile records the version it was made with. Its edits are kept and "its unbuilt ground follows the version
+it records". <em>Golden tests</em> pin hashes of the output: <code>planet::golden</code> returns five hashes (continents,
+map, climate, 256 × 256 sampled columns, and the sky). The script <code>tools/dev/wasm_golden.sh</code> checks that
+native and wasm32 builds produce the same five.</p>
+
+<h3 id="gen-untrusted">Settings from the network are clamped</h3>
+<p>The planet's parameters reach clients over the network, so they are treated as untrusted.
+<code>Params::sane</code> clamps every number, and a client refuses planets over 1,024 tiles a side or with more
+than 50 erosion passes. Without those limits a hostile server could make a client freeze while it builds an
+enormous map.</p>
+<p class="src">crates/vox-core/src/planet/mod.rs:21-23, 47, 116-137, 468-517 · planet/sky.rs:11-15 · biome.rs:29, 369-379 · relief.rs:21 · docs/decisions/0008-the-planet-and-limbo.md:54-56</p>
+
+<h2 id="gen-scale">The scale ladder</h2>
+<p>Every size in Vox is a multiple of the block, which is a quarter of a metre (<code>vox_core::BLOCK_M = 0.25</code>).
+Code measures positions in blocks, so "four blocks to a metre" appears everywhere as <code>* 4</code> or <code>/ 4</code>.
+When this document says "40 blocks" it adds "(10 m)" to help. {{fig:gen.scale}} shows the units from the
+smallest to the largest.</p>
+<figure data-fig="gen.scale">The units of space, from a plant's voxel (6.25 cm) to the planet (51.2 km). Chunks
+are the unit of meshing and network streaming, zones and regions the unit of storage and snapshots, and a tile
+is one world, run by one server.</figure>
+<table class="compact">
+<thead><tr><th>Unit</th><th class="r">Blocks</th><th class="r">Metres</th><th>What it is for</th></tr></thead>
+<tbody>
+<tr><td>Plant voxel</td><td class="r">¼</td><td class="r">0.0625</td><td>The fine voxels that trees and flowers are grown in (<code>grow::VOXEL_M</code>)</td></tr>
+<tr><td>Relief step</td><td class="r">1/16</td><td class="r">0.0156</td><td>Positions in the ground-relief noise (<code>relief::SUB = 16</code>)</td></tr>
+<tr><td>Block</td><td class="r">1</td><td class="r">0.25</td><td>The unit of building and of physics</td></tr>
+<tr><td>Chunk</td><td class="r">32³</td><td class="r">8</td><td>Meshing, streaming and storage of blocks (<code>world::CHUNK = 32</code>)</td></tr>
+<tr><td>Biome / plant cell</td><td class="r">16</td><td class="r">4</td><td>One biome sample and at most one plant root</td></tr>
+<tr><td>Biome blend cell</td><td class="r">64</td><td class="r">16</td><td>Heights blend between biomes on this grid</td></tr>
+<tr><td>Zone</td><td class="r">512</td><td class="r">128</td><td>16 × 16 chunk columns, stored as one compressed blob</td></tr>
+<tr><td>Tile</td><td class="r">1,024</td><td class="r">256</td><td>One world, run by one server; also a far-field octree tile</td></tr>
+<tr><td>Region</td><td class="r">16,384</td><td class="r">4,096</td><td>32 × 32 zones, the unit of snapshots</td></tr>
+<tr><td>Planet <code>home</code></td><td class="r">204,800</td><td class="r">51,200</td><td>200 × 200 tiles, wrapping east to west</td></tr>
+</tbody></table>
+<p>Sea level is 8 blocks (2 m). Hand-built worlds have default bounds of ±512 blocks across and −64 to 192
+high.</p>
+<p class="src">crates/vox-core/src/lib.rs:69 · world.rs:8 · terrain.rs:17-20 · biome.rs:35, 531 · vox-format/src/zone.rs:1,47 · region.rs:1,33 · vox-art/src/grow.rs:27 · data/worlds/home/world.ron</p>
+
+<h2 id="gen-noise">Hashes and noise: making randomness repeatable</h2>
+
+<div class="plain"><p>Natural shapes look random but are not chaos: hills are wider than pebbles, and a hill's
+neighbouring points have similar heights. <em>Noise</em> is the standard tool for this. It gives a smooth,
+random-looking number at every point, and the same number every time you ask. Adding noise at several
+sizes (big gentle swells plus smaller bumps) gives shapes that look natural.</p></div>
+
+<h3 id="gen-hash">The hash at the bottom</h3>
+<p>Everything starts from a <em>hash</em>, a function that scrambles a number into an unrelated-looking one. Vox uses the
+finaliser of <strong>splitmix64</strong> (Steele, Lea and Flood, 2014): XOR-shift by 30, multiply by
+<code>0xbf58476d1ce4e5b9</code>, XOR-shift by 27, multiply by <code>0x94d049bb133111eb</code>, XOR-shift by 31. To get the
+random value of a lattice point, <code>terrain::lattice(seed, octave, x, z)</code> multiplies x and z by two large odd
+constants, XORs them with the seed and the octave number, mixes, and keeps the top 16 bits: a number from 0
+to 65,535. Other places use their own small hashes for the same job: the ground relief uses the 32-bit
+"lowbias32" finaliser and FNV-1a so that the WGSL shader can mirror it exactly, and the art crate's
+random generator <code>vox_art::Rng</code> is splitmix64 with its state held in a <code>u64</code>, "never <code>usize</code>".
+That matters because <code>usize</code> is 32 bits on wasm32 and 64 bits natively.</p>
+
+<h3 id="gen-value-noise">Value noise</h3>
+<p><code>terrain::noise(seed, octave, x, z, step)</code> is <em>value noise</em>. Lay a square grid (a <em>lattice</em>) over the map with
+points every <code>step</code> blocks, and give each lattice point a random value from the hash. For a column between
+four lattice points, blend the four corner values. The blend weight is not linear. It is passed through
+<em>smoothstep</em>, <code>t² (3 − 2t)</code>, which starts and ends flat, so the slope is continuous where one cell meets the next and
+no creases show. Everything is integer arithmetic: weights run from 0 to 1,024, and the result runs from 0 to
+65,536.</p>
+<figure data-fig="gen.value_noise">Value noise in one dimension (left) and one cell in two (right). Random values sit at
+lattice points every <code>step</code> blocks. Between them, smoothstep weights blend the neighbours. A straight
+(linear) blend would leave a visible kink at every lattice point.</figure>
+<p>Value noise differs from Ken Perlin's better-known <em>gradient</em> noise, which stores a random slope rather
+than a random height at each lattice point. Value noise is simpler and blockier. At the scales used here,
+with several octaves added together, the difference does not show.</p>
+
+<h3 id="gen-octaves">Octaves: adding sizes together</h3>
+<p>One layer of noise gives hills of one size. Adding layers ("octaves") with smaller steps and smaller weights adds
+detail on top of the big shapes. Graphics people call this <em>fractal Brownian motion</em> (fBm). The planet's continents
+use four octaves with weights 8, 4, 2 and 1. The older atlas generator uses three, with lattice steps of 1,024,
+256 and 64 blocks weighted 6, 3 and 1 ("broad land and sea (256 m), then hills (64 m), then roughness
+(16 m)").</p>
+<figure data-fig="gen.octaves">Octaves. Each row is one noise layer, with a step a quarter the size of the row above and a
+smaller weight. Their sum (bottom) has the broad shape of the first and the detail of the last.</figure>
+
+<h3 id="gen-periodic">Periodic noise: making the planet wrap</h3>
+<p>The planet wraps east to west: walk far enough east and you come back from the west. For the ground not to
+show a seam where the map's edges meet, every noise layer must <em>repeat</em> exactly once round the planet.
+<code>planet::wnoise</code> makes that happen by taking the lattice x index modulo <code>period / step</code>. The last lattice
+column then shares its random values with the first, as in {{fig:gen.periodic}}. If the step does not divide the
+period evenly, the nearest step that does is used instead (<code>divisor_near</code>), "so the period always
+closes". A test, <code>wnoise_repeats_every_period</code>, checks it.</p>
+<figure data-fig="gen.periodic">Periodic noise. Lattice column <i>n</i> is column 0 again, so the curve leaving the east edge
+arrives smoothly at the west edge. The north–south direction does not wrap; it is clamped at the poles.</figure>
+<p>The fog's billows and the weather's wind use a separate floating-point version, <code>noise::value_noise_periodic</code>,
+periodic in x and z.</p>
+<p class="src">crates/vox-core/src/terrain.rs:144-184 · planet/mod.rs:209-250, 530-551 · noise.rs:1-30 · relief.rs:77-90 · vox-art/src/rng.rs:1-44</p>
+
+<h2 id="gen-atlas">The atlas generator (before the planet)</h2>
+<p>Before the planet there was the <strong>atlas</strong>: a big, flat map of 256 m tiles, each an ordinary world, with
+ground generated on a tile's first visit. It is still available (<code>vox-host --atlas
+&lt;name&gt;=&lt;w&gt;x&lt;h&gt;[@seed]</code>). It allows "up to 100,000 tiles a side", but it does not wrap, "its largest
+landform is 256 m, its climate fields 1 km".</p>
+<ol class="steps">
+<li><strong>Base height.</strong> <code>noise(1024)·6 + noise(256)·3 + noise(64)</code> gives 0 to 655,360, mapped linearly to about
+−28 to 124 blocks (−7 m to 31 m).</li>
+<li><strong>Biome shaping.</strong> Below sea level the base height stands. Above it, the four surrounding biome corners each
+reshape the height (scale it, raise it, add dunes, flatten a swamp), blended bilinearly. "A biome may lift land but never
+sinks it under the sea."</li>
+<li><strong>Fill.</strong> Each column gets the biome's top block, an <code>under</code> layer some metres thick, then a <code>deep</code>
+block, and water up to sea level.</li>
+</ol>
+<p>A tile's world id is <code>atlas-&lt;name&gt;-&lt;i&gt;-&lt;j&gt;</code>. When a player walks off the east edge, <code>Tile::next</code> finds the
+neighbour; on a plain atlas the map simply stops at its border.</p>
+<p class="src">crates/vox-core/src/terrain.rs:1-142, 177-315 · bins/vox-host/src/main.rs:24-28</p>
+
+<h2 id="gen-planet" class="page">The planet generator</h2>
+<div class="plain"><p>The planet is built like a layer cake. First, once, a coarse map of the whole planet is made:
+200 × 200 cells, one per tile. It holds continents, mountain ranges, eroded valleys, rivers and climate.
+That takes about 40 ms. Then, whenever a server or client needs the ground at one spot, it adds the fine
+detail on top: hills, bumps, river channels and the biome. That costs about 70 nanoseconds per column. Last,
+it turns columns into blocks, one chunk at a time.</p></div>
+<p>The hand-built yard became <code>home</code>, "a planet made of generated 256 m tiles that wraps east to west", with
+ice caps at the north and south ends. It is a flat map that wraps, not a sphere. ADR 0008 considered "a true
+sphere (cube-sphere coordinates)" and rejected it: "a wrapped map with polar caps reads as a planet at walking
+scale". It also rejected one huge 60 km world in favour of tiles, because tiles "keep positions small". The
+first release is 200 × 200 tiles, 51.2 km a side, with "about 500 m of relief".</p>
+<figure data-fig="gen.planet_pipeline">The planet generator's layers. The top row is built once per planet and cached (about
+40 ms natively for 200 × 200 cells). The middle row runs per column, on demand (about 70 ns). The bottom row
+turns columns into a chunk's blocks (about 0.28 ms per chunk, release build).</figure>
+
+<h3 id="gen-coords">Coordinates, wrapping and seeds</h3>
+<p>Tile (i, j)'s block (lx, lz), with lx and lz from −512 to 511, is map block (i·1,024 + lx, j·1,024 + lz). The map is
+<code>W = 200 × 1,024 = 204,800</code> blocks wide. East–west positions wrap (<code>u = (x + 512) mod W</code>) and north–south
+positions are clamped to the map. Latitude runs linearly from +70° at the north edge to −70° at the south
+(<code>lat_span_deg = 140</code>). The coarse grid's cell is <i>k</i> tiles, with <i>k</i> = ⌈longest side / 2,048⌉: for 200 × 200,
+<i>k</i> = 1, so the map is 200 × 200 cells of 256 m.</p>
+<figure data-fig="gen.wrap">The planet's topology. East and west edges are joined, so the map is really a cylinder. The
+top and bottom three tile rows are ice cap. The landing tile, where new players arrive, is (39, 154).</figure>
+<p><code>home</code> is <code>Planet(seed: 7, size: (200, 200), version: 2)</code> in <code>data/worlds/home/world.ron</code>. Each
+layer mixes its own <em>salt</em> into the seed so the layers are independent: octaves 0–3 for continents, 10 and 11
+for the warp, 12 for border wiggle, 13 for peaks, 14 for plateau, 40–42 for hills, 50–51 for biome climate,
+plus <code>PLATE_SALT</code> and <code>ROUTE_SALT</code> constants.</p>
+
+<h3 id="gen-params">Parameters</h3>
+<p>The planet's shape is set by a short list of numbers, written out in <code>data/worlds/home/planet.ron</code> and
+read by <code>Level::planet</code>. Every one is clamped by <code>Params::sane</code>.</p>
+<table class="compact">
+<thead><tr><th>Field</th><th class="r">Default</th><th class="r">Range</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>land_permille</code></td><td class="r">350</td><td class="r">0–1,000</td><td>Share of the map that is land (35%)</td></tr>
+<tr><td><code>plates</code></td><td class="r">10</td><td class="r">1–200</td><td>Number of tectonic plates</td></tr>
+<tr><td><code>mountain_m</code></td><td class="r">450</td><td class="r">0–9,000</td><td>Highest mountains above sea (m)</td></tr>
+<tr><td><code>continent_m</code></td><td class="r">60</td><td class="r">1–2,000</td><td>Highest continent cell above sea (m)</td></tr>
+<tr><td><code>ocean_m</code></td><td class="r">100</td><td class="r">1–11,000</td><td>Deepest ocean (m)</td></tr>
+<tr><td><code>erosion_passes</code></td><td class="r">12</td><td class="r">0–200</td><td>Hydraulic erosion passes</td></tr>
+<tr><td><code>river_cells</code></td><td class="r">60</td><td class="r">1–1,000,000</td><td>Upstream cells needed to make a river</td></tr>
+<tr><td><code>tilt_deg</code></td><td class="r">23</td><td class="r">0–90</td><td>Axial tilt (seasons)</td></tr>
+<tr><td><code>lat_span_deg</code></td><td class="r">140</td><td class="r">1–180</td><td>Latitudes the map spans</td></tr>
+<tr><td><code>ice_rows</code></td><td class="r">3</td><td class="r">0–1,000</td><td>Tile rows of ice cap at each end</td></tr>
+<tr><td><code>day_s</code></td><td class="r">1,440</td><td class="r">10–86,400</td><td>A planet day in seconds (24 minutes)</td></tr>
+<tr><td><code>year_days</code></td><td class="r">30</td><td class="r">1–3,650</td><td>Days in a planet year</td></tr>
+<tr><td><code>epoch</code></td><td class="r">1,798,761,600</td><td class="r">—</td><td>Unix time of planet t = 0 (2027-01-01)</td></tr>
+<tr><td><code>systems</code></td><td class="r">6</td><td class="r">3–256</td><td>Weather systems across the map's width</td></tr>
+<tr><td><code>system_days</code></td><td class="r">3</td><td class="r">1–365</td><td>Lifetime of one weather system (days)</td></tr>
+<tr><td><code>storm_permille</code></td><td class="r">150</td><td class="r">0–1,000</td><td>Share of lows that are storms (15%)</td></tr>
+</tbody></table>
+<p class="src">crates/vox-core/src/planet/mod.rs:13-19, 49-137, 252-276, 359-404 · planet/map.rs:31-38 · vox-format/src/level.rs:71, 408-472</p>
+
+<h3 id="gen-continents">Layer 1a: continents</h3>
+<ol class="steps">
+<li><strong>Domain warp.</strong> Before sampling noise at a cell, the sample point itself is pushed sideways by another
+noise field, by up to W/16 (for <code>home</code>, ±12,800 blocks, or ±3.2 km). Warping the coordinates rather than the
+heights bends coastlines, "so the continents get bays and necks, not round blobs". Inigo Quilez's
+article on domain warping describes the technique.</li>
+<li><strong>Four octaves</strong> at lattice steps W/4, W/8, W/16 and W/32 (12.8, 6.4, 3.2 and 1.6 km), weighted 8, 4, 2, 1.</li>
+<li><strong>Sea line by rank.</strong> Instead of choosing a fixed threshold ("land is anything above 0.5"), all cell
+values are sorted. The value at rank <code>n − land_cells</code> becomes the sea line, where <code>land_cells =
+round(n × 350 / 1000)</code>. So exactly 35% of cells are land, whatever the seed. A test checks it is within 3%.</li>
+<li><strong>Heights.</strong> Land maps linearly from 4 blocks above sea to <code>continent_m</code> (60 m) above. Sea maps from 2 blocks
+below sea level down to <code>ocean_m</code> (100 m).</li>
+</ol>
+
+<h3 id="gen-plates">Layer 1b: plates and mountain ranges</h3>
+<p>Real mountain ranges form where tectonic plates push into each other. Vox imitates that cheaply. It scatters
+10 plate centres over the map, each with a random motion (x and y each from −16 to 16). Every cell belongs to its
+nearest centre, which splits the map into regions called a <em>Voronoi partition</em> ({{fig:gen.plates}}). Distances
+in x are measured across the wrap, so plates continue round the planet.</p>
+<figure data-fig="gen.plates">Plates. Each cell belongs to the nearest plate centre. Where two plates move towards each
+other, a ridge rises along their border (thick). Where they part or slide past (thin), nothing rises. Noise bends
+the border and varies the height along it, giving peaks and passes.</figure>
+<p>For each cell, <code>ridges()</code> finds the nearest and second-nearest plate centres and measures how far the cell is
+from their border (<code>border = √d₂ − √d₁ + wiggle</code>). Only cells within <code>reach = max(width/30, 3)</code> cells of a
+border are lifted (6 cells, 1.5 km, for <code>home</code>). The wiggle is noise of up to ±reach/2 cells, "so a range bends
+and its foot wanders". The <em>closing speed</em> is the plates' relative motion projected onto the line between their
+centres, clamped to 0 to 24. The ridge strength is <code>closing × 1,024 × (reach − border) / (24 × reach)</code>: highest on
+the border and fading to nothing at <code>reach</code>. A last noise factor of 0.5 to 1.0 varies the height along the ridge,
+giving "peaks and passes".</p>
+<p><code>build_map</code> then lifts each cell by <code>mountain_m × 4 × ridge / 1024</code> (up to 1,800 blocks, 450 m) wherever the
+continent is above 40 blocks below sea level ("shallow seas too: island arcs rise out of them"). It adds a
+<em>plateau</em> of up to half the continent height from a broad noise field, and clamps. On seeds 7 and 11 the highest map
+cell measured 236 to 381 m.</p>
+<p class="src">crates/vox-core/src/planet/mod.rs:406-465 · planet/map.rs:154-177, 232-322</p>
+
+<h3 id="gen-erosion">Layer 1c: erosion</h3>
+<div class="plain"><p>Rain falls everywhere, runs downhill, and joins other water into streams. Where a lot of water
+flows, it cuts the ground down. Repeat that a dozen times and the sharp, noisy terrain gets valleys that
+branch like real ones. Vox does this on the coarse 200 × 200 map only, so it is fast.</p></div>
+<p>Each of the 12 passes ({{fig:gen.erosion}}) does five things:</p>
+<ol class="steps">
+<li><strong>Jitter.</strong> Add 0 to 2 blocks of hashed jitter to each land cell's routing height, so flats "don't drain in
+straight parallel lines".</li>
+<li><strong>Fill the pits (priority flood).</strong> Water that runs into a hollow with no way out (a <em>pit</em>) would stop there. The
+<em>priority-flood</em> algorithm of Barnes, Lehman and Mulla (2014) fills every pit to its spill point. Put every drain
+(sea cells and the first and last rows) in a min-heap. Repeatedly pop the lowest cell and raise each unvisited
+neighbour to at least one block above it. Afterwards every land cell has a strictly lower neighbour, so "rivers
+never end in a pit".</li>
+<li><strong>Flow direction.</strong> Each land cell drains to its lowest of eight neighbours (the classic <em>D8</em> rule). Ties go to the
+lower index, so the result never depends on iteration order. Neighbours wrap east–west.</li>
+<li><strong>Accumulate.</strong> Visit cells from highest to lowest, adding each cell's water count to its downstream cell. A
+cell's count is the number of cells that drain through it.</li>
+<li><strong>Cut.</strong> Lower each cell by <code>min(2√flow, 24)</code> blocks (at most 6 m per pass). Never cut below one block above sea, or
+below the downstream cell's height plus one.</li>
+</ol>
+<figure data-fig="gen.erosion">One erosion pass. Pit filling guarantees every cell drains. Flow is then counted
+downhill, and cells with more flow are cut deeper. Twelve passes carve branching valleys into the coarse map.</figure>
+<p>After the last pass, one more routing is run and the <em>filled</em> surface becomes the stored height. Heaps and sorts
+key on (height, index) and no hash-map iteration order is used, so the result is deterministic. A
+2,048-cell-wide planet would take "about 10–20 s … (estimated, not measured)".</p>
+
+<h3 id="gen-rivers">Layer 1d: rivers</h3>
+<p>A map cell is a river cell if it is land and at least 60 cells drain through it (<code>river_cells</code>). At block scale,
+each river cell near a column gives a straight segment from its centre to its downstream cell's centre. The
+nearest segment decides the channel ({{fig:gen.river}}):</p>
+<ul>
+<li>width = clamp(8 + 2√flow, 8, 64) blocks (2 to 16 m);</li>
+<li>water surface = the map's smooth height at that point minus 2 blocks, never below sea level;</li>
+<li>inside the channel the bed is <code>4 + width/8</code> blocks below the surface;</li>
+<li>out to four widths the ground eases to the bank level with smoothstep, and hills fade back in over three widths.</li>
+</ul>
+<figure data-fig="gen.river">A river channel in cross-section at block scale: the water surface, the bed, and the banks easing back to
+the surrounding ground. The channel's path follows straight segments between river cells' centres on the map.</figure>
+<p>Because every tile reads the same map, "a river lines up across a tile edge without the tiles talking to each
+other". A test (<code>river_banks_sit_in_the_ground</code>) measured a largest step between neighbouring columns of
+8 blocks (the limit is 12).</p>
+<p class="src">crates/vox-core/src/planet/map.rs:10-35, 56-223, 354-361 · planet/ground.rs:12-15, 299-370</p>
+
+<h3 id="gen-climate">Layer 1e: climate</h3>
+<p><strong>Temperature</strong> falls from 28 °C at the equator to −28 °C at a pole (<code>280 − 560·lat²/90²</code> tenths of a degree). Land
+loses 6.5 °C per kilometre of height, the standard atmosphere's lapse rate. <strong>Prevailing wind</strong> follows Earth's bands:
+easterly below 30° latitude, westerly from 30° to 60°, polar easterly above.</p>
+<p><strong>Moisture</strong> comes from a sweep along each row of the map, in the wind's direction ({{fig:gen.rain_shadow}}). Air crossing
+sea picks up moisture (150 a cell, capped at 1,000). Air crossing land drops some as rain, more where the land rises into
+the wind: <code>m × (15 + 2·min(rise, 400)) / 1000</code>. A third of that rain evaporates back into the air. The sweep goes twice
+round the wrapped row so the starting column doesn't matter. The result is the <em>rain shadow</em>: land behind a mountain range
+is dry because the air dropped its water on the way up. A test, <code>rain_shadow_dries_the_land_behind_a_mountain</code>, checks
+it. Finally a breadth-first search from every sea cell gives each cell its distance from the coast.</p>
+<figure data-fig="gen.rain_shadow">The moisture sweep along one row. Air gains moisture over the sea, loses it as rain where
+the ground rises into the wind, and arrives dry on the lee side: a rain shadow.</figure>
+<p class="src">crates/vox-core/src/planet/climate.rs:5-132, 186-197</p>
+
+<h3 id="gen-column">Layers 2–4: the ground at one column</h3>
+<p>With the map cached, <code>Planet::natural_column(x, z)</code> works out one column:</p>
+<ol class="steps">
+<li><strong>Smooth map height.</strong> Blend the four surrounding cell centres with smoothstep weights, so "the cells' edges never
+show".</li>
+<li><strong>Regional hills</strong> on land: a 512 m swell of ±10 m plus a 128 m layer of ±3 m. Both are doubled on mountain ranges and faded
+in over the first 32 blocks above sea so shorelines don't move.</li>
+<li><strong>Local bumps</strong> everywhere: a 16 m lattice of ±3 blocks (±0.75 m).</li>
+<li><strong>River channel</strong>, if a river is near ({{sec:gen-rivers}}).</li>
+<li><strong>Clamp</strong> to between the deepest ocean minus 16 blocks and the highest mountain plus 64 blocks.</li>
+<li><strong>Water</strong> up to sea level, or the river's surface in a channel. <strong>Ice</strong> in the end rows.</li>
+<li><strong>Biome</strong> (next section).</li>
+</ol>
+
+<h3 id="gen-biomes-planet">Choosing the biome</h3>
+<p>The biome comes from temperature and moisture, like Whittaker's classic biome diagram, plus height. Temperature is the
+climate formula plus ±4 °C of regional noise (1 km lattice), and moisture is the blended map moisture ±200 (512 m lattice).
+"Without it a biome is a stripe of latitude." The rules are checked in order and the first match wins
+({{fig:gen.biome_chart}}):</p>
+<ol class="small">
+<li>ice row → <b>ice cap</b>;</li>
+<li>under the sea: deeper than 10 m → <b>deep ocean</b>, else <b>sea</b>;</li>
+<li>not a river, at most 0.5 m above sea, within a cell of the coast → <b>beach</b>;</li>
+<li>below 0 °C → <b>tundra</b> under 150 m, else <b>ice cap</b>;</li>
+<li>above 200 m → <b>alpine</b> if below 15 °C, else <b>mountain</b>; above 175 m → <b>mountain</b>;</li>
+<li>above 22 °C and moisture over 650 → <b>jungle</b>;</li>
+<li>not a river, above 20 °C, moisture under 300 → <b>desert</b>;</li>
+<li>above 18 °C, moisture under 550 → <b>savanna</b>;</li>
+<li>moisture over 700 and ground under 6 m above sea → <b>swamp</b>;</li>
+<li>moisture over 520 → <b>forest</b>; otherwise <b>meadow</b>.</li>
+</ol>
+<figure data-fig="gen.biome_chart">The land rules as a chart of temperature against moisture, at low altitude. Height
+rules (beach, mountain, alpine, ice cap) and water (sea, deep ocean) are checked first and sit outside the chart.</figure>
+<p class="src">crates/vox-core/src/planet/ground.rs:114-195, 276-401</p>
+
+<h3 id="gen-maps">The planet, drawn</h3>
+<p>The repository includes a tool that draws the planet map: <code>cargo run --release -p vox-core --example planet_map -- --seed 7
+--out &lt;dir&gt;</code>. {{fig:img/height.png}} through {{fig:img/moisture.png}} are its output for <code>home</code> (seed 7, 200 × 200 tiles),
+800 pixels across, so each pixel is 64 m. The map took 66 ms to build on the machine used for this document.</p>
+<div class="quad">
+<figure data-img="img/height.png">Height. Sea is pale to deep blue by depth. Land runs green, then brown, then white on the
+peaks. The mountain ranges follow plate borders, and the valleys are cut by erosion.</figure>
+<figure data-img="img/biomes.png">Biomes, in the map tool's own colours (not the in-game look):
+<span class=sw style="background:#e1cd78"></span>meadow <span class=sw style="background:#3c8c3c"></span>forest
+<span class=sw style="background:#1e6428"></span>desert <span class=sw style="background:#6eaa50"></span>tundra
+<span class=sw style="background:#aabe5a"></span>swamp <span class=sw style="background:#c8783c"></span>ash wastes
+<span class=sw style="background:#965032"></span>beach <span class=sw style="background:#786e64"></span>sea
+<span class=sw style="background:#3c3cc8"></span>mountain <span class=sw style="background:#c83c3c"></span>alpine
+<span class=sw style="background:#a03ca0"></span>ice cap <span class=sw style="background:#3cb4b4"></span>jungle
+<span class=sw style="background:#fa78b4"></span>savanna <span class=sw style="background:#5a4628"></span>deep ocean.</figure>
+<figure data-img="img/climate.png">Temperature, blue (cold) to red (warm), on this map from about −6 °C to 28 °C. The poles are
+cold, the equator warm, and high ground is cooler.</figure>
+<figure data-img="img/moisture.png">Moisture, tan (dry) to blue (wet). Coasts facing the wind are wet. Land behind ranges is
+dry.</figure>
+</div>
+
+<figure data-img="docs/screenshots/home.png" data-w="82%">Generated land round the yard on <code>home</code>: meadow, with oak and birch
+placed and grown by the rules in {{sec:gen-plants}}.</figure>
+<h3 id="gen-places">Places: hand-made pieces set into generated ground</h3>
+<p>A planet can still hold hand-built places such as the yard where players arrive. A <code>PlaceShape</code> names a tile, a
+position, a footprint and a <code>blend</code> distance. Inside the footprint the ground is flattened to the place's floor; within
+<code>blend</code> blocks it eases back to natural ground with smoothstep. At most 64 places, each at most 4,096 blocks a side.
+<code>home</code> has two: <code>yard</code> on tile (39, 154) with a 64-block blend and meadow biome, and <code>crypt-gate</code> with a 32-block
+blend. The tile holding a place lays its blocks over the generated ground every time it opens. "A place's air is not
+carved", and plants never grow inside a place.</p>
+
+<h3 id="gen-chunks">From columns to blocks</h3>
+<p>For each of a chunk's 32 × 32 columns, <code>planet/chunk.rs</code> writes the biome's top block at the ground height, its
+<code>under</code> block for some metres, then <code>deep</code> below, water above the ground up to the water level, and air above. On an
+ice cap the top water block becomes snow ("an ice sheet"). The top block is picked by a hash of the <em>wrapped</em> column, so the
+same ground looks the same seen from any tile or any lap round the planet.</p>
+<p>The <strong>fast path</strong> matters for speed. A chunk that lies wholly below every column's under-layer, with the same deep block
+everywhere, becomes <code>Chunk::filled(deep)</code> without visiting a single cell. "Most of a tile is like this." Chunks above
+the highest block are skipped. A single column costs about 70 ns and a chunk about 0.28 ms.</p>
+<p class="src">crates/vox-core/src/planet/mod.rs:39-44, 176-198, 300-352 · planet/ground.rs:197-246 · planet/chunk.rs:1-209 · bins/vox-server/src/world.rs:282-292</p>
+
+<h2 id="gen-storage">Storing only what players change</h2>
+<p>"A planet tile's database stores the blocks that differ from generation (chunk by chunk: a chunk is stored only once
+edited; on load, stored chunks replace generated ones)." When a planet tile opens, the server generates its ground and
+lays its places, then loads the stored chunks over them. Generated chunks are not marked dirty, so they are never
+written. A plain atlas tile, by contrast, is filled once on its first open and every chunk is stored. Restoring a
+snapshot re-makes the ground and places, then lays the snapshot's chunks.</p>
+<figure data-fig="gen.storage">Edits only. The generated layer is recomputed on every open and never saved. Edited chunks are
+saved (SQLite, with snapshots beside it) and replace their generated counterparts on load.</figure>
+<p>Snow and wetness on chunks nobody has edited come from the weather catching up when the tile wakes ({{sec:gen-weather}}).</p>
+<p class="src">bins/vox-server/src/world.rs:282-284, 770-779 · docs/design/planet.md:158-166</p>
+
+<h2 id="gen-edges">Seeing and building past a tile's edge</h2>
+<p>A tile is 256 m across but a desktop player can see much farther, so the server sends ground from beyond its own
+bounds. Three mechanisms cover three distances ({{fig:gen.edge_view}}).</p>
+<ul>
+<li><strong>Borrowed chunks</strong> (near). The server generates chunks past its bounds with <code>Planet::chunk</code>, the same call that
+generates its own (wrap included), and sends them as ordinary chunk messages. "No protocol change." It spends at most
+4 ms of each 100 ms tick on them and keeps at most 8,192 that are no longer wanted. Edits past the bounds are refused.</li>
+<li><strong>The edit margin</strong> (borders). Neighbouring tiles exchange <em>edited</em> chunks within a 4-chunk (32 m) margin of their shared
+edge over the neighbour link ({{sec:por-neighbours}}): at most 64 chunks and under 4 MiB per message,
+with the receiver keeping at most 8,192. Players near an edge therefore see their neighbours' houses, not just generated ground.</li>
+<li><strong>Far tiles</strong> (distant). Beyond the chunks, the far field (Part II) is drawn from octree tiles of whole 256 m tiles. The server
+builds these off its main thread, at most two at once in the whole process, from one <code>Planet::fill</code> per column. A column's
+first tile took about 3.5 s and the next 0.3 s, with 1 to 2.4 MB encodings for a busy tile. One host-wide cache,
+<code>far::FarCache</code> of 256 MB, is shared by all the planet's tiles and keyed by seed, version, size and tile; only tiles with no
+edits under them are cached.</li>
+</ul>
+<figure data-fig="gen.edge_view">What a player near a tile edge sees: the tile's own chunks, borrowed (generated) chunks out to
+the view distance, edited chunks from the neighbour within the 32 m margin, and far tiles beyond.</figure>
+<table class="compact">
+<caption>Budgets for the planet (targets from the design, with one measurement)</caption>
+<thead><tr><th>Work</th><th>Target</th></tr></thead>
+<tbody>
+<tr><td>Build the planet map</td><td>under 1 s (measured about 40 ms for 200 × 200)</td></tr>
+<tr><td>Generate one chunk</td><td>under 0.2 ms (measured about 0.28 ms, release)</td></tr>
+<tr><td>Build one far tile to depth 9</td><td>under 20 ms</td></tr>
+<tr><td>Planet weather for 32 × 32 columns</td><td>under 0.5 ms a step</td></tr>
+<tr><td>Wake a tile (weather catch-up)</td><td>under 50 ms (measured 27 ms for a week)</td></tr>
+</tbody></table>
+<div class="gap"><p>Players, voice and edits beyond the 32 m margin do not cross tile edges yet, and air does not flow between
+neighbouring tiles' weather (all proposed in <code>docs/design/planet-edges.md</code> for 0.5). There is no global weather simulation;
+the planet layer is a formula (next chapter).</p></div>
+<p class="src">bins/vox-server/src/world.rs:244-251, 567-600 · bins/vox-server/src/far.rs:26-55 · docs/design/planet.md:184-231, 419-427</p>
+
+<h2 id="gen-weather">Weather: a formula for the planet, a simulation for the tile</h2>
+<div class="plain"><p>Simulating the weather of a whole 51 km planet all the time would be expensive, and most of it would be
+wasted on places nobody is standing. Instead the planet's weather is a <em>formula</em>. Give it a place and a time and it tells you the
+temperature, cloud, rain, wind and whether there's a storm, without stepping anything forward. Each tile that is awake runs a
+small, detailed simulation of its own air, and nudges it towards what the formula says.</p></div>
+<figure data-fig="gen.weather">Two layers of weather. Highs and lows drift along their latitude band's prevailing wind. Each
+awake tile's local simulation is pulled towards the planet formula every 10 seconds of weather time.</figure>
+
+<h3 id="gen-sky">The planet formula</h3>
+<p><code>PlanetWeather::sky(x, z, t)</code> returns temperature, cloud, rain, snow, storm, blizzard, lightning and the sun's height. Nothing is
+stepped or stored, "so the server, the client and the orbit view agree, and a tile that wakes can ask about any moment it missed".</p>
+<ul>
+<li><strong>Clock.</strong> Planet time is Unix time minus <code>epoch</code>. Local hour adds the column's longitude, so a day passes round the map.
+Year phase 0 is the northern spring equinox.</li>
+<li><strong>Sun.</strong> Declination is <code>tilt × sine(year phase)</code>. Sun height is <code>sin(lat)·sin(dec) + cos(lat)·cos(dec)·cos(hour angle)</code>, with
+Bhaskara's approximation for the sines.</li>
+<li><strong>Temperature.</strong> The base cell temperature, plus a season of up to ±12 °C scaled by latitude, plus up to 4 °C of
+daytime warming, minus an extra lapse for height above the blended cell.</li>
+<li><strong>Wind.</strong> Prevailing winds of −8, +12 and −6 m/s for the tropical, middle and polar bands (eased over 4° at the band
+edges), plus a wind derived from pressure.</li>
+<li><strong>Highs and lows.</strong> A lattice of <code>systems</code> (6) cells across the map's width holds one system per cell per time slot: 60% lows, 40%
+highs, strength 0.4 to 1, a peak of ±25 hPa, reaching 0.8 of a cell. Each is carried along its row by that row's wind and lives two
+slots (a slot is half of a 3-day life) with a smooth rise and fall. 15% of lows are storms.</li>
+<li><strong>Wind from pressure.</strong> Pressure differences give a <em>geostrophic</em> wind of 0.4 m/s per hPa per cell (capped at 25 m/s), turned by a
+Coriolis factor <code>clamp(lat/15, −1, 1)</code>. The total wind is capped at 30 m/s.</li>
+<li><strong>Cloud, rain, snow, lightning.</strong> Cloud rises with moisture and with ground rising upwind, and falls with high pressure. Rain is
+<code>(8 + 17·storm) × wet × moist</code> mm/h. Rain becomes snow below 0.5 °C. Storms only form above 12 °C. A blizzard is below 0 °C with wind over
+10 m/s. Lightning is <code>storm² × 2</code> strikes per km² per minute ("a 256 m tile … about every 8 minutes").</li>
+</ul>
+
+<h3 id="gen-local-weather">The tile's own weather</h3>
+<p>Each tile runs a small grid of air: cells 8 m across and 5 m tall, 32 × 10 × 32 by default. Every step it applies forcing,
+<em>semi-Lagrangian advection</em> (moving quantities along the wind by looking back along it, the stable method from Stam's "Stable
+Fluids"), buoyancy, a projection that removes divergence, moisture using Tetens' formula and Kessler's warm-rain scheme, and
+ground water. On a planet tile each column is pulled towards the formula at its centre, re-evaluated every 10 s of weather time, and
+open edges take the planet's air. Grids over 64 a side are not forced.</p>
+<p><strong>Catching up.</strong> A tile that wakes after a week asleep walks from its saved time to now, at most a week, in 600 s steps,
+sampling the formula on a 4 × 4 grid. That took 27 ms for a week on a 32 × 32 grid. Snow cover and puddles on a sleeping tile are
+therefore right when somebody returns. <strong>Lightning</strong> in game is the formula's rate times the tile's area, at most two strikes a
+second. It lights burnable blocks through the fire rules, but never in a plot.</p>
+<p class="src">crates/vox-core/src/planet/sky.rs:1-420 · crates/vox-core/src/weather.rs:1-29, 197-201, 263 · docs/design/planet.md:269-337</p>
+
+<h2 id="gen-relief">Ground relief and puddles</h2>
+<p>Real ground is not flat to the centimetre, and rain collects in its hollows. Vox gives natural ground dips of a few
+centimetres. They are drawn by the shader, not built from blocks, and come from the world's seed and position only: "every
+machine sees the same dips without storing or sending anything".</p>
+<ul>
+<li>Positions are in sixteenths of a block. Two octaves of 32-bit value noise: <em>swales</em> on an 8-block (2 m) lattice and
+<em>roughness</em> on a 2-block (0.5 m) lattice, combined as <code>(3·swale + rough)/4</code>.</li>
+<li>Values below 0.45 are flat. The rest are rescaled and <em>squared</em> ("rounded bowls"). The deepest dip is 6 cm, scaled by the
+block's <code>relief</code>: grass and dirt 1.0, stone 0.7, gravel and sand 0.6, snow and ash 0.8, built blocks 0.</li>
+<li>The world origin is rounded to whole swales, so the shader moves its lattice by whole steps and tiles join without a
+seam. The block shader's <code>relief_depth</code> mirrors the Rust code with the same hashes.</li>
+<li><strong>Puddles</strong> fill the dips from the weather's ground water, as a fill level from 0 to 1. Rain of 2 mm/h fills them in about
+4 minutes, and they dry in about 15.</li>
+</ul>
+<figure data-fig="gen.relief">Ground relief on a 32-block (8 m) strip. The dip depth (top) is the squared part of two noise
+octaves above the 0.45 threshold. As ground water rises, puddles grow outward from the deepest hollows (bottom).</figure>
+<p class="src">crates/vox-core/src/relief.rs:10-127 · assets/shaders/block.wesl (relief_depth) · docs/design/ground-relief.md</p>
+
+<h2 id="gen-biomes">Biomes as data</h2>
+<p>A biome is a row in <code>data/biomes.json</code>, not code. Each row sets the ground blocks, how the biome reshapes height,
+climate offsets, the look of the air (fog, sky, light, haze), which plants grow and how densely, ambient sound, walking speed and
+gravity. The table is compiled into the binary, so the server and every client read the same table. There are 15 biomes. The first
+nine are meadow, forest, desert, tundra, swamp, ash wastes, beach, sea and space. Six were added for the planet: mountain, alpine,
+ice cap, jungle, savanna and deep ocean.</p>
+<table class="compact">
+<thead><tr><th>Biome</th><th>Ground (top / under / deep)</th><th>Plants (per 100 m²)</th><th>Other</th></tr></thead>
+<tbody>
+<tr><td>meadow</td><td>grass / dirt 1.5 m / stone</td><td>oak 0.25, birch 0.15, shrub 0.6</td><td>speed 1.0</td></tr>
+<tr><td>forest</td><td>grass, grass, dirt / dirt 1.5 m</td><td>oak 2.2, birch 1.5, maple 0.5, pine 0.8, shrub 1.2</td><td>height ×1.15, +0.5 m; −1.5 °C</td></tr>
+<tr><td>desert</td><td>sand / sand 3 m</td><td>cactus 0.5, shrub 0.25, acacia 0.05</td><td>dunes 2.5 m; +12 °C; speed 0.9</td></tr>
+<tr><td>tundra</td><td>snow / gravel 1 m</td><td>snow pine 1.0</td><td>−16 °C; speed 0.8</td></tr>
+<tr><td>swamp</td><td>grass, dirt, dirt / dirt 2 m</td><td>swamp tree 1.6, shrub 0.8</td><td>flatten 0.85; speed 0.75</td></tr>
+<tr><td>ash wastes</td><td>ash, ash, basalt / basalt 2 m</td><td>snag 0.6</td><td>height ×1.2, +1 m</td></tr>
+<tr><td>sea</td><td>sand, sand, gravel / sand 1 m</td><td>kelp 4.0, coral 2.0</td><td></td></tr>
+<tr><td>space</td><td>gravel / basalt</td><td>crystal spire 0.4</td><td>gravity 0.35</td></tr>
+<tr><td>mountain</td><td>stone, stone, gravel / gravel 1 m</td><td>pine 0.3, shrub 0.3</td><td>−6 °C</td></tr>
+<tr><td>alpine</td><td>snow / stone 0.5 m</td><td>snow pine 0.2</td><td>−14 °C</td></tr>
+<tr><td>ice cap</td><td>snow / snow 3 m</td><td>none</td><td>−25 °C</td></tr>
+<tr><td>jungle</td><td></td><td>palm 1.5, swamp tree 1.2, shrub 2.0</td><td></td></tr>
+<tr><td>savanna</td><td></td><td>acacia 0.4, shrub 0.3</td><td></td></tr>
+<tr><td>deep ocean</td><td></td><td>kelp 0.5</td><td></td></tr>
+</tbody></table>
+<p><strong>On an atlas</strong> (not the planet) the biome map is built the same way in miniature. Each column is looked up at a point
+warped by up to ±48 m. Two climate fields (temperature and moisture, from 1 km and 256 m noise) and a third "fire" field
+choose among ash wastes, tundra, desert, swamp, forest and meadow. A ragged edge (±4 m by hash) keeps borders from looking ruled.
+Heights blend bilinearly between the four corners of each 16 m cell, "so a dune field runs down into a meadow instead of stepping".
+Over 40,000 columns of seed 7 this gave about 38% forest, 34% meadow, 11% tundra, 8% desert and small shares of the rest.</p>
+<p><strong>Painting.</strong> A world's owner can paint biome areas in the editor (<code>BiomePaint</code> rectangles of 4 m cells, up to 64 cells a side,
+newest wins). Painting changes the look, plants and rules but never rewrites blocks; an explicit "Regrow ground" rewrites at most
+16 × 16 cells. On the client, nine samples 16 m apart round the camera set the air's look, eased at 1.2 per second.</p>
+<p class="src">data/biomes.json · crates/vox-core/src/biome.rs:37-156, 191-367, 479-519 · docs/design/biomes.md</p>
+
+<h2 id="gen-plants">Plants: placed by hash, grown by algorithm</h2>
+
+<h3 id="gen-placement">Where plants grow</h3>
+<p>Each 4 m cell gets at most one plant. A hash of the seed and the cell gives a number <i>u</i> from 0 to 1. The biome's species densities
+are per 100 m² and a cell is 16 m², so each density is multiplied by 0.16, and the total is capped at 0.9 ("a density of 2 roots a tree in about
+a third of the cells"). <i>u</i> picks the species, or nothing. The root sits 2 to 13 blocks into the cell each way, chosen by hash. The plant
+must root on the biome's natural top block, never inside a place, and sea plants need water deep enough (kelp 5 m, coral and seagrass
+1 m). Each species has 4 variants, and each plant is turned by 0 to 3 quarter turns. Client and server run the same placement, so
+nothing about plants is sent or stored.</p>
+<p>The server needs plants as blocks too, for fire and snow. A 0.25 m cell holding 4 × 4 × 4 plant voxels is <em>trunk</em> if at least 16 are
+wood, <em>crown</em> if wood and leaves reach 8, and <em>cover</em> if any part reaches 4. Trunk above 2.2 m counts as crown. The server's
+<code>flora</code> module grows plants on first ask and caches them (at most 4,096 plants and 4 million cells). "Every cell of a plant lies within
+31 blocks of its root." The client draws plants at their full 6.25 cm detail within 18 m, and at block size out to 64 m (40 m in the browser),
+building two meshes a frame.</p>
+
+<h3 id="gen-colonise">Growing a broadleaf tree: space colonisation</h3>
+<div class="plain"><p>Instead of drawing a tree, the grower lets one compete for space. Scatter points where the leaves
+should be. Every point pulls on the nearest twig within reach, and each pulled twig grows a little towards the points pulling it.
+When a twig reaches a point, the point is used up. Branches end up spread through the crown, the way real trees fill the
+light.</p></div>
+<p>The broadleaf species (oak, birch, maple, acacia, swamp tree, shrub and others) use the <em>space colonisation</em> algorithm of
+Runions, Lane and Prusinkiewicz (2007). Each run uses a random generator seeded per plant (<code>Rng::new(seed ^ 0x005EED0F7EE5)</code>):</p>
+<ol class="steps">
+<li>Scatter attraction points in an ellipsoid crown. Points low in the crown are thinned (rejected 60% of the time below −0.3).</li>
+<li>Grow a trunk up to the crown's base in steps, with a slight lean.</li>
+<li>Repeat up to 140 times: each live point pulls its nearest node within <code>reach</code>. Points within <code>kill</code> of any node die. Each pulled node
+adds a child one step along the average direction of its pulls, plus an upward bias and a little randomness. Stop when no point is
+in reach.</li>
+<li>Thicken branches by the <em>pipe model</em> (Shinozaki et al., 1964): a tip carries <code>tip²</code> of area, and each parent carries the sum of its
+children's areas, so a trunk is as thick as all its branches together.</li>
+<li>Put clumps of leaves (flattish two-tone pads) at the thin twigs.</li>
+</ol>
+<figure data-fig="gen.colonise">Space colonisation in four frames. Attraction points in the crown envelope (1), a trunk (2), branches
+growing towards points and consuming them (3), leaf pads at the twigs, with branch thickness from the pipe model, where a parent's cross-section equals the sum of its children's (4).</figure>
+<p>An oak is 7 to 11 m tall, with its crown from 0.3 of its height, 700 points, a step of 0.25 m, reach 2.2 m, kill 0.55 m, upward bias 0.15
+and leaf fill 420‰. Birch is 8 to 12 m with 450 points. Acacia is 6 to 8.5 m with a flat crown. The swamp tree droops (upward bias −0.25)
+and has flared roots. Shrubs are 0.9 to 1.6 m with many stems. <strong>Conifers</strong> use a separate, simpler grower: a trunk of radius
+<code>0.018·h + 0.08</code>, a bare bottom of 18 to 26%, and whorls every 0.38 to 0.55 m of 5 to 7 drooping branches that shorten towards the
+top. A snow pine puts snow on 80% of its upward-facing needles. A grown tree is 3 to 13 m tall and 20,000 to 70,000 voxels. There are 20
+species. They are built into the code for now and are not yet read from a <code>data/plants.json</code>.</p>
+
+<figure data-img="docs/design/biomes/forest-above.jpg" data-w="70%">A forest seen from above (from the biome design notes): every tree
+is placed by hash and grown by the rules above.</figure>
+<h3 id="gen-snow">Snow and icicles</h3>
+<p>Snow is block state on top of blocks, in sixteenths of a block up to what the block can hold. Each tick the server rolls seeded dice:
+gain with chance 90/256 when cold, melt 120/256 above 0.5 °C, and gusts of 6 m/s or more clear exposed tops 40/256 of the time. It sweeps 4 chunks a
+tick. <strong>Icicles</strong> are pure and drawn by clients only: under an exposed snowy top (snow cover at least 25%) with an open side, in air from
+−6 °C to 2 °C. Their length (up to 2 m) comes from a hash, about one edge in three is left bare, and they shorten as the air warms past −2 °C.</p>
+<p class="src">crates/vox-core/src/plants.rs · biome.rs:530-552 · bins/vox-server/src/flora.rs:1-29 · crates/vox-art/src/grow.rs · crates/vox-core/src/icicle.rs · bins/vox-server/src/snow.rs</p>
+
+<h2 id="gen-recipes">Recipes and the world graph</h2>
+<p>Buildings are generated too, from <strong>recipes</strong>: short JSON lists of high-level operations (box, roof, cut, openings, trim)
+that a Rust interpreter turns into voxels. A person or a language model writes the recipe, and "it never places blocks or voxels
+itself". The design document gives the reasons for data rather than code: "no code execution, validated by type, deterministic, runs
+everywhere". And: "The interpreter is the style." The look of Vox buildings lives in the interpreter, so every recipe comes out in that
+style.</p>
+<ul>
+<li><strong>Limits.</strong> At most 200 operations, 16 KiB of JSON, 16 named parts and 1,048,576 voxel writes ("about a megavoxel"). Every grid is at
+most 64 a side.</li>
+<li><strong>A closed list of operations.</strong> <code>Lathe</code>, <code>Legs</code> and <code>Part</code> at prop scale; <code>Box</code>, <code>Roof</code>, <code>Cut</code>, <code>Openings</code> and <code>Trim</code> at
+world scale. An unknown operation is a parse error. Each operation checks itself against the grid and palette, and counts its writes before
+building.</li>
+<li><strong>Randomness only from the seeded generator</strong>, so the same recipe and seed always build the same thing.</li>
+<li><strong>Scales:</strong> characters 0.05 m voxels, props 0.10 m, world 0.25 m (one block).</li>
+</ul>
+<p>A <strong>world graph</strong> arranges buildings: nodes (House, Tower, Wall, Road, Bridge, Well, Tree, Garden, Plaza, Village, Island) joined by
+links, refined through five detail levels: intent, layout, massing, structure, dressing. <code>expand(node, palette)</code> turns a node's recipe into
+blocks. The node's footprint must match the recipe's size, "the node's seed wins", and the result is refused if it exceeds 32,768 cells.
+The editor's Build and the server's Build both use it. A 10 × 12 × 8 house recipe expands to 482 voxels.</p>
+<figure data-fig="gen.recipe">From a recipe to blocks. Every stage is a check that can refuse. The interpreter, not the author, decides
+what a wall or a roof looks like.</figure>
+<div class="gap"><p>Not built: <code>vox-library</code> (a searchable library of accepted builds), <code>vox-forge</code> (an authoring tool), graphs refined by a
+language model, and the operations <code>extrude</code>, <code>stairs</code>, <code>scatter</code>, <code>mirror</code>, <code>repeat</code> and <code>grow</code>.</p></div>
+<p class="src">crates/vox-art/src/recipe/mod.rs:22-55 · recipe/ops/mod.rs:24-81 · scale.rs:1-36 · crates/vox-graph/src/expand.rs:20-117 · node.rs:12-53 · graph.rs:12-19</p>
+</div>

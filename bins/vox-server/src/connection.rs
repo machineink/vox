@@ -56,6 +56,20 @@ pub(super) struct Admitted {
     pub witness: bool,
 }
 
+/// What someone is called when their name is nothing to show: a blank token name, or one made
+/// only of spaces or control characters. The world's own fallback (`player <id>`) needs the
+/// connection number, which is not known here.
+const NAMELESS: &str = "someone";
+
+/// A name fit to show: trimmed, without control characters, capped, and never empty. Every way in
+/// goes through this, tokens and tickets included: their names come from the directory, but a
+/// name is shown to other players, written to the log and sent in `Joined`, so none of them may
+/// be blank or carry control characters.
+fn shown(name: &str) -> String {
+    let n = clean(name, 24);
+    if n.is_empty() { NAMELESS.into() } else { n }
+}
+
 /// May this player in, and under what name? With a directory key, a good token gives their
 /// name and account, and a ticket also where they arrive (once: a ticket used before is
 /// refused); without either they're a guest (if guests are let in). Without a key, any name
@@ -80,12 +94,12 @@ pub(super) fn admit(gate: &Gate, name: String, token: Option<&str>, now: u64) ->
         Some(t) if vox_core::auth::is_ticket(t) => {
             let t = vox_core::auth::verify_ticket(t, key, &gate.world, now)?;
             take_nonce(gate, &t, now)?;
-            Ok(Admitted { name: t.claims.name, account: Some(t.claims.account), arrive: Some(t.arrive), witness: false })
+            Ok(Admitted { name: shown(&t.claims.name), account: Some(t.claims.account), arrive: Some(t.arrive), witness: false })
         }
         Some(t) if t.trim().starts_with("w1.") => {
-            vox_core::auth::verify_witness(t, key, now).map(|c| Admitted { name: c.name, account: Some(c.account), arrive: None, witness: true })
+            vox_core::auth::verify_witness(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, witness: true })
         }
-        Some(t) => vox_core::auth::verify(t, key, now).map(|c| Admitted { name: c.name, account: Some(c.account), arrive: None, witness: false }),
+        Some(t) => vox_core::auth::verify(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, witness: false }),
         None if gate.guests => {
             let n = clean(&name, 24);
             Ok(Admitted { name: if n.is_empty() { "guest".into() } else { format!("{n} (guest)") }, account: None, arrive: None, witness: false })
@@ -675,5 +689,68 @@ mod tests {
         let st = server.status().await.unwrap();
         assert_eq!(st.players, vec!["Sam".to_string()]);
         assert_eq!(st.witnesses, 1, "the witness stays beside the player");
+    }
+}
+
+#[cfg(test)]
+mod admit_tests {
+    use super::*;
+    use vox_core::auth::{Claims, Ticket, key_from_seed, sign, sign_ticket};
+
+    fn gate() -> (Gate, vox_core::auth::SigningKey) {
+        let key = key_from_seed([7; 32]);
+        let gate = Gate {
+            key: Some(key.verifying_key()),
+            guests: true,
+            world: "yard".into(),
+            used: Mutex::new(HashMap::new()),
+            witnesses: Vec::new(),
+            no_witness: false,
+        };
+        (gate, key)
+    }
+
+    fn claims(name: &str, now: u64) -> Claims {
+        Claims { account: 9, name: name.into(), character: vox_core::auth::Character::default(), issued: now, expires: now + 600 }
+    }
+
+    /// A name is shown to other players, written to the log and sent in `Joined`, so no way in may
+    /// leave it blank or carry control characters: a token or ticket that holds one of those
+    /// (the log had bare "joined (1 here)" lines) gives a name to show instead.
+    #[test]
+    fn a_blank_name_in_a_token_becomes_one_to_show() {
+        let (g, key) = gate();
+        let now = 1_000;
+        for name in ["", "   ", "\t\n", "\u{7}"] {
+            let token = sign(&claims(name, now), &key);
+            assert_eq!(admit(&g, String::new(), Some(&token), now).unwrap().name, NAMELESS, "token name {name:?}");
+        }
+        let token = sign(&claims("  Ada\u{7}  ", now), &key);
+        assert_eq!(admit(&g, String::new(), Some(&token), now).unwrap().name, "Ada");
+    }
+
+    #[test]
+    fn a_blank_name_in_a_ticket_becomes_one_to_show() {
+        let (g, key) = gate();
+        let now = 1_000;
+        let mut t = Ticket {
+            claims: Claims { expires: now + vox_core::auth::TICKET_LIFETIME, ..claims("", now) },
+            world: "yard".into(),
+            arrive: [1.0, 2.0, 3.0],
+            nonce: 1,
+            motion: vox_core::travel::Motion::default(),
+        };
+        assert_eq!(admit(&g, String::new(), Some(&sign_ticket(&t, &key)), now).unwrap().name, NAMELESS);
+        t.claims.name = " Ada ".into();
+        t.nonce = 2;
+        assert_eq!(admit(&g, String::new(), Some(&sign_ticket(&t, &key)), now).unwrap().name, "Ada");
+    }
+
+    /// A guest keeps the name they ask for, as before.
+    #[test]
+    fn a_guest_without_a_name_is_a_guest() {
+        let (g, _) = gate();
+        assert_eq!(admit(&g, "  ".into(), None, 1_000).unwrap().name, "guest");
+        assert_eq!(admit(&g, " Sam ".into(), None, 1_000).unwrap().name, "Sam (guest)");
     }
 }

@@ -590,12 +590,13 @@ fn day_sun(hours: f32) -> Vec3 {
 /// so dawn and dusk come where the sun really is (a planet's, from its latitude and season).
 fn earth_with_sun(sun: Vec3) -> SkyLook {
     let alt = sun.y;
-    let day = smooth(-0.08, 0.22, alt);
     let low = 1.0 - smooth(0.0, 0.32, alt);
     let dusk = low * smooth(-0.22, 0.02, alt);
     let night = 1.0 - smooth(-0.24, -0.02, alt);
-    let day_zen = Vec3::new(0.16, 0.36, 0.88);
-    let day_hor = Vec3::new(0.6, 0.76, 0.95);
+    // a warmer horizon and a less saturated zenith than the engine's stock sky, so the air reads
+    // as air and the sky stops competing with cloth and emissives (docs/design/light.md 0.3)
+    let day_zen = Vec3::new(0.30, 0.46, 0.78);
+    let day_hor = Vec3::new(0.72, 0.78, 0.86);
     let dusk_zen = Vec3::new(0.18, 0.22, 0.5);
     let dusk_hor = Vec3::new(1.1, 0.48, 0.22);
     let night_zen = Vec3::new(0.005, 0.009, 0.028);
@@ -623,7 +624,10 @@ fn earth_with_sun(sun: Vec3) -> SkyLook {
         lux,
         key,
         night,
-        ambient: 450.0 + 350.0 * day,
+        // the fill follows the sun's height, not the clock: 800 at noon, about 294 with the sun 5
+        // degrees up, and 250 at night. The floor is 250, not 450, so a night is darker than a sunny
+        // afternoon; the first draft's 450 floor could not reach dusk (docs/design/light.md 0.1).
+        ambient: 250.0 + 550.0 * smooth(0.0, 0.5, alt),
         visibility: 520.0 - 260.0 * night,
         moons: [moon, None, None],
         altitude_km: 0.0,
@@ -928,7 +932,9 @@ fn sea_at(hours: f32) -> SkyLook {
         lux: 520.0,
         key: dir,
         night: 1.0,
-        ambient: 900.0,
+        // 220, not 900: the dark sea was filled about twice as brightly as a sunny afternoon, so its
+        // moon could not key the water (docs/design/light.md 0.1)
+        ambient: 220.0,
         visibility: 120.0,
         moons: [Some(moon), None, None],
         altitude_km: 0.0,
@@ -959,7 +965,9 @@ fn islands_at(hours: f32) -> SkyLook {
         lux: 420.0,
         key: pale.dir,
         night: 1.0,
-        ambient: 1600.0,
+        // 350, not 1600: the islands were filled about twice as brightly as a sunny afternoon, so
+        // their pale moon (the key light) could not key anything (docs/design/light.md 0.1)
+        ambient: 350.0,
         visibility: 95.0,
         moons: [Some(pale), Some(red), Some(cold)],
         altitude_km: 0.0,
@@ -1354,6 +1362,84 @@ pub struct FrameExtras<'w> {
     detail: Option<Res<'w, Detail>>,
 }
 
+/// How far a biome's air tint is pushed from white. It was 1.0 (the tint as `data/biomes.json`
+/// gives it, applied once); it is 1.25, so walking from meadow into forest turns the air green and
+/// into ash wastes bronze (docs/design/light.md 0.4).
+const BIOME_FOG_STRENGTH: f32 = 1.25;
+
+/// A biome's air tint with its distance from white multiplied by [`BIOME_FOG_STRENGTH`]. Clamped
+/// at zero, so a tint in the data cannot make the air negative.
+fn biome_fog_tint(tint: Vec3) -> Vec3 {
+    (Vec3::ONE + (tint - Vec3::ONE) * BIOME_FOG_STRENGTH).max(Vec3::ZERO)
+}
+
+/// The camera's exposure in EV100 at noon: Bevy's own default, so a noon sky looks as it always did.
+const EXPOSURE_NOON_EV100: f32 = bevy::camera::Exposure::EV100_BLENDER;
+/// The sky's ambient light at noon (`earth_with_sun`: 250 + 550 when the sun is high).
+const AMBIENT_NOON: f32 = 800.0;
+/// Stops of exposure per stop of ambient light. Ambient, not the key light, drives it: the key is
+/// the sun until it sets and then the moon (`earth_with_sun` takes the larger), so the key's lux jumps
+/// from 5 to 150 within the hour after sunset, while ambient falls smoothly. Half a stop per stop
+/// keeps dusk and night darker than noon after the tonemapper, which lifts dim values.
+const EXPOSURE_SLOPE: f32 = 0.5;
+
+/// The camera's exposure (EV100) for a sky. Less ambient light, a higher EV100, so a darker image:
+/// the reverse of a camera stopping down for bright light, on purpose (see [`EXPOSURE_SLOPE`]). Noon's
+/// value is Bevy's default. The result is held within two stops of noon's: a guard for an ambient of
+/// 0 or a huge one, which no sky makes (the bound is reached at a sixteenth of noon's ambient).
+/// Limbo keeps noon's value: its one white is authored as it is, with no sun to follow.
+pub fn exposure_ev100(look: &SkyLook) -> f32 {
+    if look.style == Style::Limbo {
+        return EXPOSURE_NOON_EV100;
+    }
+    let ambient = look.ambient.max(1.0);
+    (EXPOSURE_NOON_EV100 + EXPOSURE_SLOPE * (AMBIENT_NOON / ambient).log2())
+        .clamp(EXPOSURE_NOON_EV100 - 2.0, EXPOSURE_NOON_EV100 + 2.0)
+}
+
+/// The world's three directional lights, by their marks. A named query for the same reason as
+/// [`GradedCameras`]: [`update`] is at Bevy's limit of sixteen parameters, and the inline form
+/// trips clippy's complex-type lint (which it did before this alias, on the line below).
+type StudioLights<'w, 's> =
+    Query<'w, 's, (Entity, &'static mut DirectionalLight, &'static mut Transform, Has<KeyLight>, Has<FillLight>, Has<RimLight>)>;
+
+/// The cameras whose exposure and grade follow the sky: a named query, so [`update`] stays inside
+/// Bevy's limit of sixteen system parameters and clippy's complex-type lint. The grade is optional
+/// because the browser and mobile levels carry none (`bins/vox-client/src/lib.rs`).
+type GradedCameras<'w, 's> =
+    Query<'w, 's, (&'static mut bevy::camera::Exposure, Option<&'static mut bevy::render::view::ColorGrading>), (With<SkyGrade>, With<crate::WorldCamera>)>;
+
+/// Marks a camera whose exposure and colour grade follow the sky ([`exposure_ev100`], [`grade_for`]).
+/// The avatar app's camera does not carry it, so its look does not change.
+#[derive(Component, Debug, Default)]
+pub struct SkyGrade;
+
+/// A colour grade for a sky style: lift, gamma and gain on the shadows, midtones and highlights, and
+/// saturation after the tonemapper. Bevy applies these in the tonemapping pass it already runs, so
+/// the grade costs no extra pass or texture (a 3D LUT would need one of each). Kept close to neutral:
+/// the values are a few hundredths, which is a grade, not a filter.
+pub fn grade_for(style: Style) -> bevy::render::view::ColorGrading {
+    use bevy::render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection};
+    // (shadow lift, midtone gamma, highlight gain, saturation after tonemapping)
+    let (lift, gamma, gain, saturation) = match style {
+        Style::Earth => (0.0, 1.0, 1.0, 1.04),
+        // the one white: left as it is
+        Style::Limbo => (0.0, 1.0, 1.0, 1.0),
+        // the dark fog lifts its blacks a little, so the islands do not sink into black
+        Style::Islands => (0.02, 1.0, 0.98, 0.95),
+        // a storm: the midtones a little darker (gamma below 1 darkens them), and grey
+        Style::Sea => (0.0, 0.95, 0.97, 0.9),
+        Style::Orbit => (0.0, 1.0, 1.0, 1.05),
+    };
+    let section = |lift: f32, gamma: f32, gain: f32| ColorGradingSection { lift, gamma, gain, ..default() };
+    ColorGrading {
+        global: ColorGradingGlobal { post_saturation: saturation, ..default() },
+        shadows: section(lift, 1.0, 1.0),
+        midtones: section(0.0, gamma, 1.0),
+        highlights: section(0.0, 1.0, gain),
+    }
+}
+
 /// Every frame in a world: the clock, the key light, the sky dome, the environment map, the
 /// haze, and the lamps and fires.
 #[allow(clippy::too_many_arguments)]
@@ -1366,12 +1452,13 @@ pub fn update(
     mut images: ResMut<Assets<Image>>,
     mut sky_mats: ResMut<Assets<SkyMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut lights: Query<(Entity, &mut DirectionalLight, &mut Transform, Has<KeyLight>, Has<FillLight>, Has<RimLight>)>,
+    mut lights: StudioLights,
     cams: Query<(Entity, &Transform), (With<crate::WorldCamera>, Without<DirectionalLight>, Without<SkyDome>, Without<PoolLight>)>,
     mut domes: Query<&mut Transform, (With<SkyDome>, Without<DirectionalLight>, Without<PoolLight>)>,
     mut pool: Query<(&mut PointLight, &mut Transform, &mut Visibility), (With<PoolLight>, Without<DirectionalLight>, Without<SkyDome>)>,
     extras: FrameExtras,
     biome: Option<Res<crate::biomes::BiomeHere>>,
+    mut graded: GradedCameras,
     mut commands: Commands,
 ) {
     if !w.active() {
@@ -1495,11 +1582,26 @@ pub fn update(
     let mut look = out.sky();
     // the biome you're in tints the sky and the haze, and changes the light and how far you see
     if let Some(b) = biome.as_deref() {
+        let fog = biome_fog_tint(b.fog);
         look.zenith *= b.sky;
-        look.horizon *= b.sky * b.fog;
-        look.ground *= b.fog;
+        look.horizon *= b.sky * fog;
+        look.ground *= fog;
         look.lux *= b.light;
         look.visibility *= b.haze;
+    }
+    // the exposure and the grade follow the sky as it is now (biome included). A camera without the
+    // grade (the browser and mobile levels) keeps none, so it pays nothing new for it.
+    let ev100 = exposure_ev100(&look);
+    let grade = grade_for(look.style);
+    for (mut exposure, colour) in &mut graded {
+        if exposure.ev100 != ev100 {
+            exposure.ev100 = ev100;
+        }
+        if let Some(mut c) = colour
+            && *c != grade
+        {
+            *c = grade.clone();
+        }
     }
     w.hours = out.hours;
     let Ok((cam, cam_t)) = cams.single() else { return };
@@ -2188,6 +2290,34 @@ mod tests {
     }
 
     #[test]
+    fn exposure_follows_the_light_but_not_all_of_it() {
+        let ev = |h: f32| exposure_ev100(&sky_at(Style::Earth, h));
+        // 17.7, not 18.2: by 18.2 the sun is below the horizon and the fill is already at its
+        // night floor, so dusk and night would be the same input
+        let (noon, dusk, night) = (ev(12.0), ev(17.7), ev(0.0));
+        // what the exposure itself does to the picture: `Exposure::exposure` is exp2(-ev100)/1.2,
+        // so a higher ev100 is a darker frame. Dusk and night must be stopped down against noon,
+        // and this says so whatever the fill does (a test on the fill's own fall would pass even
+        // with the sign reversed).
+        let stop = |h: f32| 2f32.powf(-exposure_ev100(&sky_at(Style::Earth, h)));
+        assert!(stop(17.7) < stop(12.0) && stop(0.0) < stop(12.0), "noon {} dusk {} night {}", stop(12.0), stop(17.7), stop(0.0));
+        // noon keeps the default; dusk and night are stopped down, not compensated back to noon's grey
+        assert!((noon - EXPOSURE_NOON_EV100).abs() < 1e-4, "noon keeps the default: {noon}");
+        assert!(dusk > noon && night > noon, "ev100 noon {noon} dusk {dusk} night {night}");
+        // the clamp: no ambient at all, and far more than any sky makes, stay within two stops
+        let mut dark = sky_at(Style::Earth, 12.0);
+        dark.ambient = 0.0;
+        let mut bright_sky = sky_at(Style::Earth, 12.0);
+        bright_sky.ambient = 1e9;
+        for look in [dark, bright_sky] {
+            let e = exposure_ev100(&look);
+            assert!(e.is_finite() && (e - EXPOSURE_NOON_EV100).abs() <= 2.0, "clamped: {e}");
+        }
+        // Limbo keeps noon's value whatever its light
+        assert_eq!(exposure_ev100(&sky_at(Style::Limbo, 12.0)), EXPOSURE_NOON_EV100);
+    }
+
+    #[test]
     fn the_day() {
         let noon = sky_at(Style::Earth, 12.0);
         assert!(noon.sun.y > 0.8 && noon.night < 0.01 && noon.lux > 6000.0);
@@ -2198,6 +2328,30 @@ mod tests {
         // the sun rises in the east
         assert!(sky_at(Style::Earth, 7.0).sun.x > 0.5 && sky_at(Style::Earth, 17.0).sun.x < -0.5);
         assert!(noon.zenith.z > noon.zenith.x);
+    }
+
+    #[test]
+    fn the_yard_hour_and_clouds_match_in_both_files() {
+        // data/levels/yard.json and data/worlds/yard/world.ron carry the same settings (the
+        // one-time conversion compares them); at 17.6 the sun is about 4.9 degrees up, low enough for
+        // a warm light and long shadows (docs/design/light.md 0.2)
+        let base = crate::files::base();
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(base.join("data/levels/yard.json")).unwrap()).unwrap();
+        assert_eq!(json["world"]["time"].as_f64(), Some(17.6));
+        assert_eq!(json["world"]["clouds"].as_f64(), Some(0.25));
+        let ron = std::fs::read_to_string(base.join("data/worlds/yard/world.ron")).unwrap();
+        assert!(ron.contains("\"time\": 17.6,") && ron.contains("\"clouds\": 0.25,"), "world.ron must match yard.json");
+        let alt = sky_at(Style::Earth, 17.6).sun.y.asin().to_degrees();
+        assert!((alt - 4.9).abs() < 0.3, "sun {alt} degrees up");
+    }
+
+    #[test]
+    fn the_biome_air_tint_is_pushed_further() {
+        // forest's air is [0.86, 0.95, 0.86] in data/biomes.json: 1 + (t - 1) * 1.25 is [0.825, 0.9375, 0.825]
+        let f = biome_fog_tint(Vec3::new(0.86, 0.95, 0.86));
+        assert!((f - Vec3::new(0.825, 0.9375, 0.825)).abs().max_element() < 1e-5, "{f:?}");
+        assert_eq!(biome_fog_tint(Vec3::ONE), Vec3::ONE);
+        assert_eq!(biome_fog_tint(Vec3::new(-2.0, 0.5, 0.5)).x, 0.0);
     }
 
     #[test]
@@ -2254,6 +2408,26 @@ mod tests {
         assert!(m.dir.y > 0.05 && m.dir.y < 0.3, "{}", m.dir);
         assert_eq!(v.key, m.dir);
         assert!(sky_colour(&v, m.dir).length() > sky_colour(&v, Vec3::X).length() * 2.0);
+    }
+
+    #[test]
+    fn the_ambient_fill_is_pinned() {
+        // docs/design/light.md 0.1: the dark worlds' fill is half what it was, so their moons key
+        // something; a change to these numbers has to be made on purpose
+        assert_eq!(sky_at(Style::Islands, 16.5).ambient, 350.0);
+        assert_eq!(sky_at(Style::Sea, 0.0).ambient, 220.0);
+        // earth: 250 + 550 * smooth(0, 0.5, sin(elevation)) (docs/design/light.md 0.1). Pinned by the
+        // sun's elevation, not the clock: noon (72 degrees, sin 0.951) is 800; 5 degrees up (sin
+        // 0.0872, smooth 0.0806) is 294.3; below the horizon is 250.
+        let fill = |deg: f32| {
+            let e = deg.to_radians();
+            earth_with_sun(Vec3::new(e.cos(), e.sin(), 0.0)).ambient
+        };
+        assert!((fill(72.0) - 800.0).abs() < 1e-3, "noon {}", fill(72.0));
+        assert!((fill(5.0) - 294.3).abs() < 0.5, "5 degrees up {}", fill(5.0));
+        assert!((fill(-10.0) - 250.0).abs() < 1e-3, "night {}", fill(-10.0));
+        assert!((sky_at(Style::Earth, 12.0).ambient - 800.0).abs() < 1e-3);
+        assert!((sky_at(Style::Earth, 0.0).ambient - 250.0).abs() < 1e-3);
     }
 
     #[test]

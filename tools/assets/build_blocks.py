@@ -558,23 +558,6 @@ def lumen(seed=281):
     return rgb, norm(swirl) * 0.2 + 0.7, None, glow
 
 
-# The 16 colour sets of tinted glass (block-catalogue 3.6 and 3.7), sRGB.
-GLASS_COLOURS = {
-    "white": (240, 240, 240), "light_grey": (170, 170, 170), "grey": (100, 100, 100),
-    "black": (35, 35, 38), "brown": (120, 80, 50), "red": (170, 45, 40), "orange": (225, 120, 40),
-    "yellow": (230, 200, 60), "lime": (130, 190, 50), "green": (70, 110, 40), "cyan": (40, 140, 150),
-    "light_blue": (100, 160, 220), "blue": (50, 70, 170), "purple": (120, 55, 160),
-    "magenta": (180, 70, 170), "pink": (225, 140, 170),
-}
-# The glass that the tints are made from: the same seed as the own glass material (build_materials
-# --kind glass --seed 141), so a tinted tile and its variant agree.
-GLASS_SEED = 141
-# How much more opaque a dark tinted glass is (its alpha gains this times how dark the colour is).
-GLASS_DARK_ALPHA = 0.25
-# Ice's pale blue-white, sRGB. A choice made by eye, not taken from any source.
-ICE_SRGB = (206, 232, 250)
-
-
 def srgb_to_linear(c):
     c = np.asarray(c, dtype=float)
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
@@ -583,6 +566,45 @@ def srgb_to_linear(c):
 def linear_to_srgb(lin):
     lin = np.clip(lin, 0, 1)
     return np.where(lin <= 0.0031308, lin * 12.92, 1.055 * lin ** (1 / 2.4) - 0.055)
+
+
+# How far a colour is pulled toward its own luminance, in linear light. The colour sets' materials
+# were pulled this far in light part 1 (tools/assets/desaturate_colours.py, docs/design/light.md
+# 1.4): with no bounced light a fully saturated surface reads as a sticker. Glass and ice draw
+# their faces from these tiles rather than from a material, so the same pull is applied here
+# (bead vox-lo1.23). The greys have no saturation to lose and are left alone.
+COLOUR_PULL = 0.15
+GREYS = ("white", "light_grey", "grey", "black")
+
+
+def pulled(srgb_target):
+    """`srgb_target` with its saturation pulled [`COLOUR_PULL`] toward its own luminance, keeping
+    the luminance. The pull is in linear light, as the materials' was."""
+    lin = srgb_to_linear(np.array(srgb_target, dtype=float) / 255)
+    y = float(lin @ np.array([0.2126, 0.7152, 0.0722]))
+    lin = lin + (y - lin) * COLOUR_PULL
+    return tuple(float(np.round(c * 255)) for c in linear_to_srgb(lin))
+
+
+# The 16 colour sets of tinted glass (block-catalogue 3.6 and 3.7), sRGB. The colours as authored;
+# `pulled` takes the saturation off the ones that have any (below).
+AUTHORED_GLASS_COLOURS = {
+    "white": (240, 240, 240), "light_grey": (170, 170, 170), "grey": (100, 100, 100),
+    "black": (35, 35, 38), "brown": (120, 80, 50), "red": (170, 45, 40), "orange": (225, 120, 40),
+    "yellow": (230, 200, 60), "lime": (130, 190, 50), "green": (70, 110, 40), "cyan": (40, 140, 150),
+    "light_blue": (100, 160, 220), "blue": (50, 70, 170), "purple": (120, 55, 160),
+    "magenta": (180, 70, 170), "pink": (225, 140, 170),
+}
+GLASS_COLOURS = {n: (c if n in GREYS else pulled(c)) for n, c in AUTHORED_GLASS_COLOURS.items()}
+# The glass that the tints are made from: the same seed as the own glass material (build_materials
+# --kind glass --seed 141), so a tinted tile and its variant agree.
+GLASS_SEED = 141
+# How much more opaque a dark tinted glass is (its alpha gains this times how dark the colour is).
+GLASS_DARK_ALPHA = 0.25
+# Ice's pale blue-white, sRGB. A choice made by eye, not taken from any source, and pulled toward
+# its luminance with the rest (it is barely saturated, so the pull barely moves it).
+AUTHORED_ICE_SRGB = (206, 232, 250)
+ICE_SRGB = pulled(AUTHORED_ICE_SRGB)
 
 
 def glass_tint(target):

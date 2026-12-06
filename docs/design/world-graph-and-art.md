@@ -5,7 +5,9 @@ render) and `crates/vox-graph` (nodes and `expand`, used by the editor's Build).
 `vox-library`, `vox-forge`, and graphs refined by a language model.
 
 Related: [world-scaling.md](world-scaling.md) (zones, generated terrain, streaming),
-[repo-structure.md](repo-structure.md) (the `crates/`, `bins/` and `apps/` layout this uses).
+[repo-structure.md](repo-structure.md) (the `crates/`, `bins/` and `apps/` layout this uses),
+[planet-graph.md](planet-graph.md) (proposed: the planet generator placing intent nodes from a
+world's vocabulary, refined by Claude ahead of players).
 
 ## Summary
 

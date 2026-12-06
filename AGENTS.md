@@ -341,6 +341,23 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   [far-march-pass.md](docs/design/far-march-pass.md) (the ray-march pass),
   [far-bench-2026-11-28.md](docs/design/far-bench-2026-11-28.md) (why the march is off),
   [render-hot-path.md](docs/design/render-hot-path.md) (measured meshing costs).
+- Light (designed, reviewed, nothing built): [light.md](docs/design/light.md) — part 0 the
+  authored values (the dark worlds are filled brighter than a sunny afternoon), part 1 grading,
+  part 2 a per-cell sky and block light field at protocol 18, with the bound that keeps it off the
+  world thread; the oracle's review is
+  [light-oracle-review-2026-12-04.md](docs/design/light-oracle-review-2026-12-04.md).
+- The look (proposed, nothing built): [teardown-look-and-light.md](docs/design/teardown-look-and-light.md)
+  (how close to Teardown we could get, in four tiers, with measured frame costs: the renderer is
+  CPU-bound, so grading and light are cheap and finer voxels are not), and
+  [natural-light-art-direction.md](docs/design/natural-light-art-direction.md) (the second
+  opinion, from an art director: the dark worlds are filled brighter than a sunny afternoon, and
+  that one number is first).
+- [planet-graph.md](docs/design/planet-graph.md) (proposed, nothing built): the planet generator
+  places sites (groups and members with roles, as world-graph `intent` nodes) from a per-world
+  vocabulary, draws each role's stock recipe at once, and Claude refines them ahead of players into
+  checked, reviewed recipes stored once per planet; the generator stays generic, the words are data.
+  Weather: the local simulation runs only on tiles with players (Live / Coarse / Stopped), each tile
+  under a regime the vocabulary picks for its area; sites read the formula's climate.
 - [vehicles.md](docs/design/vehicles.md) (proposed, ADR 0006): vehicles simulated by their driver.
 - [voice-crate.md](docs/design/voice-crate.md) (built): one voice crate: `avatar-voice` rolled into `vox-voice`
   (its analysis modules, the shared `pcm` and `synth` helpers), the duplicates removed, and what was left alone.

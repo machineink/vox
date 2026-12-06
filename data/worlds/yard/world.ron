@@ -175,12 +175,12 @@
     ],
     settings: {
         "biome": "meadow",
-        "clouds": 0.45,
+        "clouds": 0.25,
         "relief": {
             "amount": 1.0,
         },
         "sky": "earth",
-        "time": 16.5,
+        "time": 17.6,
     },
     entities: [
         Portal((

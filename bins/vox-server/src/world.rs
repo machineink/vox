@@ -1921,6 +1921,9 @@ impl WorldState {
             return bye("the world is full");
         }
         let id = conn as u32;
+        // a world with no sign-in takes the name as it comes (`connection::admit`), so it is made
+        // fit to show here: blank, all spaces or all control characters all become `player <id>`
+        let name = crate::connection::clean(&name, 24);
         // the ids from GHOST_ID_BASE up are this world's ghosts' (ghosts.rs), so a connection that high
         // is refused rather than sharing an id with one
         if id >= vox_core::neighbour::GHOST_ID_BASE {

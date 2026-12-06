@@ -33,7 +33,12 @@ if [ -f "$LOGS/supervise.log" ] && [ "$(wc -c < "$LOGS/supervise.log")" -gt "$LO
 fi
 # touch and chmod first: a file made by an earlier start may have a looser mode
 touch "$LOGS/supervise.log" && chmod 600 "$LOGS/supervise.log"
-exec 2> >(tee -a "$LOGS/supervise.log" >&2)
+# The reader ignores TERM and INT: a container runtime signals every process it holds at once, so a
+# plain `tee` would die first and leave the servers writing to a broken pipe. A server's `eprintln!`
+# panics then, in the middle of saving its worlds (measured 2026-12-04: a world stopped this way
+# wrote nothing). Ignored signals survive `exec`, so this `tee` stops only when the pipe closes,
+# which is after the last writer has gone.
+exec 2> >(trap '' TERM INT; exec tee -a "$LOGS/supervise.log" >&2)
 
 read_args() { # file -> the array named by $2, skipping blank lines and # comments
   local -n out="$2"

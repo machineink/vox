@@ -38,6 +38,10 @@ const HANDSHAKE_WITHIN: Duration = Duration::from_secs(10);
 /// After a refusal (a goodbye, a wrong proof, a silent link), how long before dialling again:
 /// `vox-link` only backs off when it can't connect, and a refused hail connects every time.
 const AFTER_REFUSAL: Duration = Duration::from_secs(5);
+/// A world refused again and again is not going to take us soon (a neighbour only one side knows
+/// about, say: on vox.fail, Limbo refused the islands every five seconds all day). Each refusal in
+/// a row waits twice as long as the one before, up to this; linking again starts over.
+const REFUSAL_WAIT_MOST: Duration = Duration::from_secs(300);
 /// How often worlds known only by a url are looked up (their status page names them), and how
 /// long a name found is trusted before it is looked up again.
 const LOOKUP_EVERY: Duration = Duration::from_secs(5);
@@ -950,6 +954,20 @@ impl Dialler {
     }
 }
 
+/// How long to wait before dialling a world that has refused us `times` in a row, and whether the
+/// refusal is worth a log line. The first wait is [`AFTER_REFUSAL`] and each one after it doubles,
+/// up to [`REFUSAL_WAIT_MOST`]. Only the refusals that change the wait are logged, so a neighbour
+/// that never takes us writes a handful of lines rather than one every five seconds.
+fn refusal_wait(times: u32) -> (Duration, bool) {
+    let step = times.saturating_sub(1).min(16);
+    let wait = AFTER_REFUSAL.saturating_mul(1u32 << step);
+    if wait < REFUSAL_WAIT_MOST {
+        return (wait, true);
+    }
+    // at the cap: said only the first time, when the try before it was still below
+    (REFUSAL_WAIT_MOST, wait / 2 < REFUSAL_WAIT_MOST)
+}
+
 /// What a status page said a world is called: its id (None: no answer, or not a world id), and
 /// when it was asked.
 struct Lookup {
@@ -969,6 +987,8 @@ pub(crate) async fn keep_links(links: Arc<Links>, plan: watch::Receiver<Vec<Targ
     let lookups: Arc<Mutex<HashMap<String, Lookup>>> = Arc::default();
     let mut dialling: HashMap<String, Dialler> = HashMap::new();
     let mut wait_until: HashMap<String, Instant> = HashMap::new();
+    // refusals in a row, by world, for the wait between tries (see `refusal_wait`)
+    let mut refusals: HashMap<String, u32> = HashMap::new();
     let mut looked = None::<Instant>;
     let clock = Instant::now();
     let mut every = tokio::time::interval(STEP);
@@ -1019,6 +1039,13 @@ pub(crate) async fn keep_links(links: Arc<Links>, plan: watch::Receiver<Vec<Targ
         // links to worlds no longer neighbours (or now somewhere else) are dropped
         dialling.retain(|id, d| want.get(id) == Some(&d.url));
         wait_until.retain(|id, _| want.contains_key(id));
+        refusals.retain(|id, _| want.contains_key(id));
+        // a link that came up is a fresh start: the next refusal waits from the beginning again
+        for (id, d) in &dialling {
+            if matches!(d.phase, Phase::Linked(_)) {
+                refusals.remove(id);
+            }
+        }
         for (id, url) in want.iter().filter(|(id, _)| links.world < **id) {
             if !dialling.contains_key(id) && wait_until.get(id).is_none_or(|t| Instant::now() >= *t) {
                 dialling.insert(id.clone(), Dialler::start(&links.world, id, url));
@@ -1028,13 +1055,17 @@ pub(crate) async fn keep_links(links: Arc<Links>, plan: watch::Receiver<Vec<Targ
         for (id, d) in dialling.iter_mut() {
             if let Some(why) = d.step(&links, &world, id, &secret, clock) {
                 d.lost(&links, &world, id);
-                eprintln!("{}: link to {id} refused: {why}", links.world);
-                dropped.push(id.clone());
+                let times = refusals.entry(id.clone()).and_modify(|n| *n = n.saturating_add(1)).or_insert(1);
+                let (wait, say) = refusal_wait(*times);
+                if say {
+                    eprintln!("{}: link to {id} refused: {why} (trying again in {} s)", links.world, wait.as_secs());
+                }
+                dropped.push((id.clone(), wait));
             }
         }
-        for id in dropped {
+        for (id, wait) in dropped {
             dialling.remove(&id);
-            wait_until.insert(id, Instant::now() + AFTER_REFUSAL);
+            wait_until.insert(id, Instant::now() + wait);
         }
     }
     // dropping the diallers stops their threads
@@ -1066,6 +1097,22 @@ impl Links {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_world_that_keeps_refusing_is_dialled_less_and_less() {
+        // the first few tries are quick, and each is said once
+        assert_eq!(refusal_wait(1), (Duration::from_secs(5), true));
+        assert_eq!(refusal_wait(2), (Duration::from_secs(10), true));
+        assert_eq!(refusal_wait(3), (Duration::from_secs(20), true));
+        // then the wait reaches its cap and stays there; only the one that reaches it is said, so
+        // a neighbour that never takes us writes a handful of lines, not one every five seconds
+        assert_eq!(refusal_wait(6), (Duration::from_secs(160), true));
+        assert_eq!(refusal_wait(7), (REFUSAL_WAIT_MOST, true));
+        assert_eq!(refusal_wait(8), (REFUSAL_WAIT_MOST, false));
+        assert_eq!(refusal_wait(100), (REFUSAL_WAIT_MOST, false));
+        // and nothing overflows, however long it goes on
+        assert_eq!(refusal_wait(u32::MAX), (REFUSAL_WAIT_MOST, false));
+    }
 
     #[test]
     fn neighbours_are_only_on_this_host() {

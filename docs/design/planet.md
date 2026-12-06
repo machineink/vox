@@ -9,7 +9,7 @@ Related: [world-network.md](world-network.md) (the atlas), [world-scaling.md](wo
 (levels as files), [biomes.md](biomes.md), [far-field-octree.md](far-field-octree.md),
 [ADR 0004](../decisions/0004-seamless-transitions.md) (the fall), [ADR 0005](../decisions/0005-traversing-servers.md)
 (the border margin), [procgen.md](procgen.md) (landforms, caves, rivers, lakes, plants and wildlife on
-this generator).
+this generator), [planet-graph.md](planet-graph.md) (proposed: sites and roles on the planet).
 
 ## Summary
 
@@ -338,6 +338,10 @@ the grid's size), and each column takes the reading of its block. A world saved 
 was kept catches up nothing. Measured once, in release: a week's catch-up on a 32 × 32 grid under
 the planet's `Formula` (200 × 200 planet) takes about 27 ms (`week_catch_up_timing`, ignored by
 default).
+
+Proposed next ([planet-graph.md](planet-graph.md#weather)): step the local simulation only while
+players are in the tile (a coarse catch-up once a minute otherwise), and let a world's vocabulary
+choose a weather regime per area.
 
 ### Later: the global simulation
 

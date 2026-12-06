@@ -206,7 +206,9 @@ has run for `launcher-v0.1.0`, which is published.
   with an R2 token in `LITESTREAM_ACCESS_KEY_ID` and `LITESTREAM_SECRET_ACCESS_KEY`. Copy the
   result into a fresh replica only with care: the next start restores the latest copy from R2.
 - **Trying it locally:** `tools/dev/litestream_probe.sh` and `tools/dev/container_probe.sh` run
-  the container's start against a test bucket.
+  the container's start against a test bucket. `tools/dev/stop_probe.sh` needs neither: it stops the
+  servers the way a runtime does (one signal to every process at once) and checks the world was
+  saved.
 - **Rolling back past the world editor:** world snapshots from that release on are zone format 2,
   which holds each zone's entities (portals, props, nodes, settings) as well as its blocks, and
   older binaries can't read them. Before going back to an older image, restore each world with the

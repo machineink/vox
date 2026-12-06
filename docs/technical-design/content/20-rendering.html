@@ -1,0 +1,292 @@
+<h1 id="part-ren" class="ren"><span class="kicker">Part II</span>Rendering</h1>
+<div class="ren-c">
+<p class="partintro">Rendering turns blocks into pictures, sixty times a second, on anything from a desktop graphics card to a
+phone browser. Vox draws the world near you in full detail as meshes built from chunks. Out to about a kilometre it
+draws coarser copies of the world, read from an octree. A real photograph covers every block face, with weather on
+top. This part follows a block from the server to a pixel, then looks at the far field, the sky and the browser's
+limits.</p>
+
+<h2 id="ren-frame">One frame, start to finish</h2>
+<div class="plain"><p>A graphics card draws <em>triangles</em>. A world of blocks has to be turned into triangles first (that is
+<em>meshing</em>). The card then runs two small programs (<em>shaders</em>): one places each triangle's corners on the screen, the other
+colours each pixel the triangle covers. Everything in this part is about doing those steps cheaply enough to finish a frame in
+16.7 ms (60 frames a second).</p></div>
+<figure data-fig="ren.frame">One frame on the client. The CPU side spends a fixed budget per frame turning dirty chunks into meshes,
+nearest first. The GPU side draws the opaque world (near chunks and far rings), then see-through parts (water, glass, flame), then
+post-processing. The far march, when switched on, runs between the opaque and transparent passes.</figure>
+<p>Vox's client is built on the Bevy game engine (version 0.20.1) and its renderer, which runs on wgpu. wgpu speaks to Vulkan,
+Metal or DirectX on the desktop and to WebGPU in the browser. The same Rust code is compiled to a native program and to
+WebAssembly. Shaders are written in WESL, a superset of WebGPU's shading language WGSL that adds <code>import</code> and conditional
+compilation (<code>@if</code>). Bevy 0.20 requires it for material shaders.</p>
+
+<h2 id="ren-chunks">Chunks: storing and streaming blocks</h2>
+<h3 id="ren-palette">Paletted storage</h3>
+<p>A chunk is 32 × 32 × 32 = 32,768 blocks. Storing a 2-byte block id for each costs 64 KB per chunk, but most chunks hold only a few
+kinds of block. Vox therefore stores a <strong>palette</strong> (the list of distinct ids in this chunk) plus, for each cell, a short index into
+that palette ({{fig:ren.palette}}). The index width depends on the palette size: 1 bit for at most 2 kinds, 2 bits for 4, 4 for 16, 8 for 256,
+otherwise 16. Indices are packed into 64-bit words and never straddle a word. A chunk of one kind (all air, or all stone) is
+<code>Store::Uniform</code> with no array at all.</p>
+<figure data-fig="ren.palette">Paletted chunk storage. A chunk with three kinds of block needs a 2-bit index per cell, packed 32 to a
+64-bit word: 8 KB instead of 64 KB.</figure>
+<p>The saving is large. The sea world went from 136 MB of chunk memory to 14.5 MB, and the islands from 45 MB to 5.4 MB. Most sea chunks
+hold 2 to 4 kinds (757 with 2, 1,001 with 3, 370 with 4, 51 with 5 or more). Loading levels straight into chunks also cut the sea's peak
+memory while seeding from 1,687 MB to 142 MB.</p>
+<h3 id="ren-streaming">Streaming by view</h3>
+<p>The client tells the server what it wants with <code>ToServer::View { centre, radius, rings, budget_kbps }</code>, sent on joining and each
+time it crosses a chunk border. The server keeps an <em>interest set</em> per player and a reverse index from chunk to players, so an edit
+goes only to the players who can see that chunk. Chunks are queued nearest first and paced to the byte budget, and their encoded
+bytes are cached until they change. The client loads chunks inside the radius and drops them past the radius plus two chunks (16 m),
+a gap that stops chunks flickering in and out at the boundary. Joining a world in Chrome sent 0.5 to 1.2 MB and was ready in 1.3 to 1.7 s.</p>
+<p class="src">crates/vox-core/src/world.rs:52-82 · docs/design/chunk-streaming.md · docs/design/browser-measurements-2026-12-01.md</p>
+
+<h2 id="ren-meshing">Meshing: from blocks to triangles</h2>
+<h3 id="ren-chunk-life">The life of a chunk</h3>
+<figure data-fig="ren.chunk_life">The life of a chunk on the client, from arrival to draw calls.</figure>
+<ol class="steps">
+<li><strong>Mark dirty.</strong> When a chunk arrives or an edit lands, it and its edge neighbours go into a <em>dirty</em> set. The neighbours are
+included because a face on the border may have become visible or hidden.</li>
+<li><strong>Queue, nearest first.</strong> Each frame <code>remesh</code> syncs a min-heap keyed by squared distance from the camera and meshes chunks until
+the frame's meshing budget is spent: 8 ms on desktop, 5 ms in the browser, 3 ms on a phone. It always meshes at least one. The heap
+replaced a full sort every frame.</li>
+<li><strong>Copy with a border.</strong> The chunk plus a one-block border from its neighbours is copied into a 34³ grid (39,304 cells), remapping
+server ids to local ones and checking emptiness in the same pass. The border lets the mesher see across chunk edges without looking
+anything up.</li>
+<li><strong>Mesh</strong> with <code>mesh_cells</code> (below).</li>
+<li><strong>Four parts.</strong> The output is up to four meshes: opaque, glass, water and flame. Each becomes a child entity of the chunk, and each
+gets one draw call, plus shadow passes for those that cast shadows.</li>
+</ol>
+
+<h3 id="ren-culling">Hiding faces nobody can see, and shading corners</h3>
+<p>For every non-air cell the mesher considers its six faces in a fixed order (+X, −X, +Z, −Z, +Y, −Y). A face is skipped if the
+neighbour on that side is opaque and its shape covers that side, or if the neighbour is the same see-through block (glass next to
+the same glass shows no wall between them). In a solid hillside almost every face is hidden, so only the surface becomes triangles.</p>
+<p>Each kept face gets <strong>corner shading</strong>, a cheap form of <em>ambient occlusion</em> (AO): the darkening in creases where less light reaches.
+For each of a face's four corners the mesher looks at the two side neighbours and the diagonal neighbour in front of the face. The
+count of solid ones (3 if both sides are solid) picks a brightness: 1.0, 0.82, 0.68 or 0.55. This technique was popularised by
+Mikola Lysenko's 0fps articles. {{fig:ren.culling}} shows both steps.</p>
+<figure data-fig="ren.culling">Left: faces between two solid blocks are never drawn. Right: a corner's brightness comes from its three
+neighbours in front of the face.</figure>
+<p>Faces also carry a <em>mood</em> from the block's state: char (soot), snow, wetness and "charged" (lit by a circuit). They also record whether the top
+is open to the sky, meaning no solid block in the 24 blocks (6 m) above. Wetness levels are kept only on tops so that side faces still
+merge. <strong>Shaped blocks</strong> (slabs, stairs, fences, panes, doors and 13 other families, 136 shapes in all in <code>data/shapes.json</code>) are lists of
+boxes measured in sixteenths of a block. Each box emits its own faces, and they never merge. Fences, walls, panes, wires and stair corners
+connect to their four neighbours. Flames are two crossed quads 1.45 blocks tall.</p>
+
+<h3 id="ren-greedy">Greedy merging</h3>
+<p>A flat field of grass would be thousands of identical small squares. <strong>Greedy merging</strong> joins neighbouring faces that look identical
+into one larger rectangle ({{fig:ren.greedy}}). Plain faces whose four AO corners agree are collected per (face direction, slice). They
+are sorted for a deterministic order, then each one is widened along <i>u</i> while the next face has the same tile, shade and mood (up to 32),
+then grown along <i>v</i> while the whole row matches (up to 32). Each final rectangle is split into two triangles along its brighter
+diagonal, "so the shading doesn't zigzag".</p>
+<figure data-fig="ren.greedy">Greedy merging. Faces with the same texture, corner shading and mood join into one rectangle; any difference
+starts a new one.</figure>
+<p>Measured on the sea world (2,179 non-empty chunks, 34 million blocks): 0.80 ms per chunk on average, 1.3 ms at the 95th percentile,
+1.75 s for the whole level on one thread. That later improved by 10%. At 8 ms a frame the sea fills in at about ten chunks a frame, under
+4 s at 60 fps. A faster <em>binary greedy</em> mesher (one 64-bit mask per row of cells, open faces found with bit shifts) was prototyped. It was
+6.7 to 20 times faster on chunks of plain cubes but only 1.5 times faster on the whole sea level, below the 3× bar the team had set, so it was
+not adopted.</p>
+<p class="src">crates/vox-world/src/blocks.rs:792-1462 · client/chunks.rs:14-379 · docs/design/render-hot-path.md · binary-greedy-mesher-2026-12.md</p>
+
+<h3 id="ren-vertex">The packed 20-byte vertex</h3>
+<p>Every corner of a triangle (a <em>vertex</em>) carries data to the GPU. Bevy's standard vertex is 64 bytes: position, normal, texture
+coordinates and tangent. Vox's opaque world faces use 20: the position (three 32-bit floats, 12 bytes), a material slot (4 bytes) and one
+32-bit <strong>face word</strong> (4 bytes) that packs everything else. The vertex shader rebuilds the normal and tangent from the face's 3-bit
+direction.</p>
+<figure data-fig="ren.face_word">The face word's 32 bits: face direction, wetness, shape flag, charged, corner shade, the vertex's place across
+the face, char, sky-open and snow.</figure>
+<p>Because the mesh exists only on the GPU (no CPU copy, which saves memory), Bevy cannot compute its bounding box for <em>frustum culling</em>
+(skipping meshes outside the camera's view). <code>MeshData::bounds()</code> computes the box from the data before upload, and the box is attached
+with the mesh. Glass and flame use the standard 64-byte vertex and water a 48-byte one (no tangent), all GPU-only. Water faces are not
+merged; the sea has 1.1 million of them.</p>
+
+<h2 id="ren-shaders">Shading a block face</h2>
+<h3 id="ren-uv">Texture coordinates that stay precise</h3>
+<p>Every block face shows a real photograph of a material, and one photograph covers one metre of world: 4 × 4 blocks. Merged faces show
+one continuous texture, as if the material were wallpapered over the world. The obvious way is to use world position as the texture
+coordinate. But a 32-bit float far from the origin has few bits left after the point. At 25 km a texel at 512 px is smaller than the
+float can resolve, and textures would visibly "swim".</p>
+<p>The vertex shader avoids this ({{fig:ren.uv}}). It takes the vertex position, subtracts the vertex's small place across the face (from the
+face word) to get the face's origin, projects that onto the face's (u, v) axes, and drops the whole metres (<code>origin − floor(origin)</code>). It
+then adds the small place back. The numbers the GPU interpolates stay small, and the texture still lines up across faces because whole
+metres don't change where a 1 m texture repeats.</p>
+<figure data-fig="ren.uv">Only the fractional metre of the face origin is kept, so texture coordinates stay small anywhere in a 51 km world.</figure>
+<h3 id="ren-fragment">The fragment shader</h3>
+<p>The fragment shader, <code>assets/shaders/block.wesl</code>, runs for each pixel a face covers ({{fig:ren.fragment}}):</p>
+<ol class="steps">
+<li><strong>Derivatives first.</strong> It measures how fast the texture coordinate changes between neighbouring pixels (<code>dpdx</code>, <code>dpdy</code>). This
+tells the GPU which mipmap (pre-shrunk copy) to read. It is done first, "while every pixel of the quad is still in step: WebGPU insists",
+and on the unwrapped coordinate, so there is no seam where the texture repeats.</li>
+<li><strong>Material table.</strong> Read the material's row from a small table texture: tint and bump, relief, soak, metallic, glow, and which layer of
+the texture arrays to use.</li>
+<li><strong>Parallax occlusion mapping.</strong> Shift the texture coordinate along the view direction according to a height map, in up to 14 steps
+(fewer looking straight on), so cracks between stones look deep. Depth 0.09, shallow angles capped.</li>
+<li><strong>Sample</strong> the colour, data and normal arrays with explicit derivatives. Base colour = corner shade × photo colour × tint.</li>
+<li><strong>Normal map.</strong> Tilt the surface normal by the photo's normal map, at half strength (full strength "made grass and gravel
+sparkle").</li>
+<li><strong>Weather.</strong> Wet tops darken and get smoother. Ground relief and puddles ({{sec:gen-relief}}) dip the surface by up
+to 6 cm and fill with water. Char, snow on sky-open tops, and charged glow are applied.</li>
+<li><strong>Light.</strong> Hand the surface to Bevy's physically based lighting, then fog and tonemapping.</li>
+</ol>
+<figure data-fig="ren.fragment">What the block fragment shader does for every pixel of a block face.</figure>
+<div class="why"><p>WebGPU's limits shaped the shader. A stage may use at most 12 uniform buffers, and the block material uses all of them, so the
+editor's layer slice rides inside a spare component of the relief parameters, and per-material numbers live in a table texture, not a
+uniform. A stage may bind 16 textures; the block pass uses about 15. One sampler serves all three texture arrays.</p></div>
+<p class="src">assets/shaders/block_vertex.wesl:20-89 · assets/shaders/block.wesl:1-430 · crates/vox-world/src/blocks.rs:1747-1749, 1897-1981</p>
+
+<h2 id="ren-textures">Materials and textures</h2>
+<p>There are 148 materials in <code>data/materials.json</code>, all public-domain (CC0) photographs from sources such as ambientCG and Poly Haven.
+Variants share their base's images, giving 79 layers. The images are stacked into three <strong>texture arrays</strong>, each a stack of same-size
+images that the shader indexes by layer number: <em>colour</em> (sRGB, alpha for glass), <em>normal</em> (two channels) and <em>data</em> (height,
+roughness, glow mask). A fourth, small <em>table</em> texture holds three texels per material row.</p>
+<figure data-fig="ren.textures">Texture arrays and the material table. A block's material slot picks a table row, and the row names an array
+layer and the material's tint and properties.</figure>
+<p>GPUs can read <em>compressed</em> textures directly, at about a quarter of the memory, but which formats a GPU supports varies. Vox ships three:
+<strong>BC</strong> (BC7 for colour and data, BC5 for normals; desktop GPUs and Chrome on the desktop), <strong>ASTC</strong> 4 × 4 (phones; Chrome on Android,
+Safari) and <strong>raw</strong> RGBA8 (everything else, Firefox included). The client picks BC, else ASTC, else raw. Each comes in four sizes, 128,
+256, 512 and 1,024 px, as KTX2 files with all mipmaps and Zstandard compression, published as a signed pack served from <code>/packs/&lt;hash&gt;</code>.
+Basis Universal, which transcodes one file to any format, was rejected because it does not compile for wasm32. Until the pack arrives,
+128 px PNGs kept in git are built into arrays on the CPU.</p>
+<table class="compact">
+<caption>Texture memory for all 79 layers × 3 arrays × all mips (measured)</caption>
+<thead><tr><th>Size</th><th class="r">GPU, compressed</th><th class="r">GPU, raw</th><th class="r">Download BC</th><th class="r">Download ASTC</th><th class="r">Download raw</th></tr></thead>
+<tbody>
+<tr><td>128 px</td><td class="r">4.9 MiB</td><td class="r">16.5 MiB</td><td class="r">4.0 MiB</td><td class="r">4.1 MiB</td><td class="r">8.0 MiB</td></tr>
+<tr><td>256 px</td><td class="r">19.8 MiB</td><td class="r">65.8 MiB</td><td class="r">15.4 MiB</td><td class="r">16.1 MiB</td><td class="r">31.2 MiB</td></tr>
+<tr><td>512 px</td><td class="r">79.0 MiB</td><td class="r">—</td><td class="r">60.7 MiB</td><td class="r">63.5 MiB</td><td class="r">—</td></tr>
+<tr><td>1,024 px</td><td class="r">316.0 MiB</td><td class="r">—</td><td class="r">246.0 MiB</td><td class="r">257.8 MiB</td><td class="r">—</td></tr>
+</tbody></table>
+<p>Raw textures are built only at 128 and 256 px, and the browser draws raw at 128. Texture size turned out not to set the frame time: on the test
+GPU the opaque pass took about 0.7 to 1.1 ms at every size.</p>
+<h3 id="ren-special">Water, glass, flame and other parts</h3>
+<ul>
+<li><strong>Water</strong> is alpha-blended (opacity 0.55, slightly blue tint) with its own shader: per-pixel world-space waves, Fresnel reflection, and an
+optional swell that moves vertices, which fades out towards the edge of full detail because far rings' water is flat. It casts no shadow.</li>
+<li><strong>Glass</strong> is a standard blended material with reflectance 0.6.</li>
+<li><strong>Flame</strong> is additive (it adds light, so bloom makes it glow), with noise rising through a flame-shaped mask. Flames cast no shadow. Fire on
+burning blocks has its own mesh per chunk, rebuilt separately (4 a frame), so fire never forces the blocks to remesh.</li>
+<li><strong>Icicles</strong> are derived by each client from the shared icicle rule and the air at the camera (2 builds a frame). <strong>Plants</strong> are
+grown at 6.25 cm within 18 m and at block size beyond, out to 64 m (40 m in the browser). <strong>Rain and snow</strong> are three see-through
+cylinders at different distances round the camera.</li>
+</ul>
+<p class="src">crates/vox-world/src/materials.rs:31-760, 905-993 · data/materials.json · docs/design/block-catalogue.md · block-catalogue-measurements.md · blocks.rs:1761-2024 · fire_draw.rs · icicles.rs · plants.rs</p>
+
+<h2 id="ren-far">The far field</h2>
+<div class="plain"><p>Beyond full detail (128 m on desktop, 64 m in a browser, 32 m on a phone) the world is drawn from a simplified copy.
+The server keeps an <em>octree</em> of each 256 m tile, a tree of boxes inside boxes where each level is a coarser version of the world. The client
+draws concentric <em>rings</em>, each twice as far away and twice as coarse as the one inside it. A distant hill is only a few pixels on screen, so
+2 m cubes are enough there, and you cannot tell the difference.</p></div>
+<p>The pixel argument is concrete. At a 45° vertical field of view on a 1080-pixel-tall screen, a 0.25 m block 128 m away is about 2.7 pixels
+across, and 1.4 pixels at 256 m. Drawing every block at that distance would cost far more than it shows.</p>
+
+<h3 id="ren-octree">The far-field octree</h3>
+<p>An <em>octree</em> splits a cube into 8 half-size cubes, each of those into 8 more, and so on ({{fig:ren.octree}}, drawn in 2D as a quadtree, where
+each square splits into 4). A far tile is a 256 m cube. Depth 0 is the whole tile, depth 5 is a chunk (8 m) and depth 9 is a 0.5 m cell of
+2 × 2 × 2 blocks. Each node stores a representative block and an 8-bit mask of which children exist. A missing child is air, so empty sky
+costs nothing.</p>
+<figure data-fig="ren.octree">An octree, drawn in 2D. Each level halves the cell size. Empty regions have no children, and uniform regions (all
+stone) are pruned to one node.</figure>
+<p>The parent's block comes from <code>combine</code>: if at least 4 of the 8 children are solid, the commonest solid block wins (ties to the lowest id).
+If all 8 are the same see-through block (glass, water, flame), that block wins. Otherwise the parent is air. Eight identical full children are
+pruned into one node, which prunes solid ground as well as air. An edit updates one node per level up to the root (nine). Tiles travel in a
+canonical breadth-first form of about 2 bytes per node, decoded with checked arithmetic and capped at 2<sup>20</sup> nodes. A flat 256 m tile at
+0.5 m is about 350,000 nodes, or 700 KB, and each level up is a quarter of that. The server holds at most 256 tiles, rebuilds an edited tile at most
+every 3 s, and sends far tiles with a quarter of the view's byte budget. The client keeps decoded tiles up to <code>far_mb</code> and evicts the farthest
+first.</p>
+
+<h3 id="ren-rings">Mesh rings: the default far renderer</h3>
+<p>A ring of level <i>L</i> has cells 2<sup>L</sup> blocks across, read from octree depth 10 − <i>L</i>. Level 1 covers distances from <i>R</i> to 2<i>R</i> with
+0.5 m cells, level 2 from 2<i>R</i> to 4<i>R</i> with 1 m cells, level 3 from 4<i>R</i> to 8<i>R</i> with 2 m cells ({{fig:ren.rings}}). With three rings from
+<i>R</i> = 128 m the far field reaches 1,024 m on the desktop. From 64 m it reaches 512 m in the browser.</p>
+<figure data-fig="ren.rings">Level-of-detail rings around the camera, desktop profile. Each ring is twice as far and twice as coarse as the one
+inside it.</figure>
+<p>Ring chunks are meshed by the <em>same</em> mesher as near chunks. The grid of cells is filled from the far tiles and the palette is scaled by
+2<sup>L</sup>, so one cell becomes a 2<sup>L</sup>-block cube. They share the same per-frame budget. Two tricks hide the joins between rings. Cells
+outside a ring chunk count as air, so its outer faces act as <em>skirts</em> that cover gaps. Each coarser level is drawn 0.1 m lower than the one
+inside it, so overlapping rings do not flicker against each other (<em>z-fighting</em>). Glass and flame appear only in level 1, but water is kept at
+every level, because "a sea needs a surface to the horizon". The distance fog is set to end where the last ring ends.</p>
+<p class="src">crates/vox-core/src/octree.rs:19-601 · bins/vox-server/src/far.rs · crates/vox-world/src/client/far.rs · client/rings.rs · client/far_rings.rs · outdoors.rs:1338-1345</p>
+
+<h3 id="ren-tree64">The 64-tree and the far march (built, switched off)</h3>
+<p>A second way to draw the far field skips triangles altogether. It is <em>ray marching</em>: for every pixel, follow a ray from the camera through
+a tree of voxels until it hits something. Its cost depends on the number of pixels, not the amount of world, which is attractive for very
+long view distances.</p>
+<p>The tree is a <strong>64-tree</strong>: each node splits into 4 × 4 × 4 = 64 children rather than 8. That is two octree levels in one, so the tree is
+half as deep. The children present are listed in a 64-bit mask, and a child's position in the array is found by counting the set bits before
+it (<em>popcount</em>). The root is 512 m (2 × 2 × 2 far tiles); levels go 512, 128, 32, 8 and 2 m, and the leaves are 0.5 m cells. A node is 16 bytes,
+with the 64-bit mask split into two 32-bit halves because WGSL has no 64-bit integers. The client rebuilds the tree at most once a second or when the
+camera moves more than 128 m, on a task natively and on the frame in wasm, and keeps it under 64 MB to stay inside WebGPU's default 128 MiB
+storage binding.</p>
+<figure data-fig="ren.tree64">The 64-tree. Each node has 64 children and a 64-bit mask of which exist.</figure>
+<p>The march (<code>far_march.wgsl</code>) runs as a full-screen pass after the opaque meshes. For each pixel it rebuilds the view ray, reads the
+mesh depth, and steps through the tree with a DDA: the Amanatides–Woo grid traversal, which jumps straight from one cell boundary to the
+next. It skips children whose bit is clear, descends into children that exist, and stops descending when a node is smaller than the pixel's
+footprint ({{fig:ren.raymarch}}). On a hit it shades with the block's average colour, simple key, fill and rim lights, and the same fog as the
+meshes. It writes only to the multisample samples where the hit is nearer than the mesh. A CPU twin, <code>cast_view</code>, mirrors the
+shader in Rust for testing.</p>
+<figure data-fig="ren.raymarch">Ray marching through the 64-tree. Empty children are skipped in one step, and descent stops when a node is about a
+pixel wide.</figure>
+
+<h3 id="ren-bench">Why the rings won</h3>
+<p>On the test machine (a Radeon 890M integrated GPU, desktop profile, HDR and 4× MSAA), GPU timestamps over 500 frames showed the march costing
+far more than the rings ({{fig:ren.bench}}). The rings add no measurable pass time of their own, because their triangles are drawn in the same
+opaque pass as the near chunks. Lowering the march's step count or raising its pixel footprint did not help: the cost is pixels times
+empty-space skipping. A later depth early-out cut the sea view from 5.8 to 4.9 ms, "still off by default (5 ms of GPU is still more than the
+rings cost)". The march stays in the code behind <code>--far-march 1</code> and may be worth revisiting for 2 to 4 km views on discrete GPUs.</p>
+<figure data-fig="ren.bench">GPU time per frame (median of 500), Radeon 890M. Rings: the whole opaque pass, near chunks included. March: the
+extra full-screen pass alone.</figure>
+<p class="src">crates/vox-core/src/tree64.rs · crates/vox-world/src/far_tree.rs · far_march.rs · assets/shaders/far_march.wgsl · docs/design/far-bench-2026-11-28.md · render-followups-2026-11-29.md</p>
+
+<h2 id="ren-light">Sky, light and fog</h2>
+<figure data-fig="ren.lighting">Where light comes from: a sun or moon with shadows, a sky cube map for ambient light, up to 12 point lights, the
+mesher's corner shading, and fog.</figure>
+<ul>
+<li><strong>Sky.</strong> Five styles (earth, limbo, islands, sea, orbit) drawn on a dome 450 m in radius. The vertex shader puts the dome "at infinity"
+(depth 0 in Bevy's reverse-Z depth), so it never hides terrain beyond 450 m.</li>
+<li><strong>Ambient light.</strong> The same sky, without small detail, is baked into a 64-pixel cube map and used as environment lighting. This needs compute
+shaders, "which some browsers' WebGPU lacks", so it is off in the browser.</li>
+<li><strong>Sun and moon.</strong> One directional light with three shadow cascades (the first ending at 7 m, the last at 70 m), at Medium quality and above.</li>
+<li><strong>Point lights.</strong> The nearest 12 lamps, fires and prop lights.</li>
+<li><strong>Fog.</strong> Bevy's distance fog, evaluated inside each material shader, set per frame from the weather, with a directional "sun haze". Under water
+the haze closes to 22 m.</li>
+<li><strong>Volumetric fog</strong> (High quality only). A 64 × 16 × 64 texture covering 64 × 24 × 64 m round the camera, filled from the weather's cloud water.
+Baking a whole texture took about 9 ms, so it is baked 4 rows a frame, about 0.6 ms, finishing every 16 frames.</li>
+</ul>
+<p>The <strong>bevel pass</strong> rounds the edges of voxel models (characters), not world blocks, with a hand-made normal-map atlas. It is opt-in in the game
+(<code>--bevel on</code>).</p>
+<div class="gap"><p>There is no sky light or block light: light does not spread through the voxel world, so a cave is lit like the open air apart from
+corner shading and nearby lamps. The far march has no shadows or corner shading. Char and snow are not drawn in far tiles. Mipmaps built on the
+CPU average colour in sRGB, so coarse mips come out slightly dark. Whether shimmer in motion needs temporal anti-aliasing has not been judged.</p></div>
+<p class="src">crates/vox-world/src/outdoors.rs:73-100, 980-1101, 1171-1238, 1537-1731, 1946-1948 · assets/shaders/sky.wesl:399-409 · crates/vox-world/src/bevel/</p>
+
+<h2 id="ren-devices">Devices, quality and the browser</h2>
+<p>One code base serves a desktop, a browser and a phone by choosing a <strong>device profile</strong>. Any field can be overridden with
+<code>--far-&lt;key&gt; &lt;value&gt;</code> or <code>VOX_FAR_&lt;KEY&gt;</code>, and the site picks the mobile profile on touch screens.</p>
+<table class="compact">
+<caption>Device profiles (<code>crates/vox-world/src/detail.rs:48-106</code>)</caption>
+<thead><tr><th>Field</th><th class="r">Desktop</th><th class="r">Browser</th><th class="r">Mobile</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>view_m</code></td><td class="r">128</td><td class="r">64</td><td class="r">32</td><td>Full-detail radius (m)</td></tr>
+<tr><td><code>lod_rings</code></td><td class="r">3</td><td class="r">3</td><td class="r">2</td><td>Far rings beyond it</td></tr>
+<tr><td><code>echo_m</code></td><td class="r">64</td><td class="r">48</td><td class="r">24</td><td>Radius of a portal's echo scene (m)</td></tr>
+<tr><td><code>mesh_budget_ms</code></td><td class="r">8</td><td class="r">5</td><td class="r">3</td><td>Meshing time per frame</td></tr>
+<tr><td><code>far_depth</code></td><td class="r">9</td><td class="r">8</td><td class="r">6</td><td>Finest octree depth requested (0.5 m / 1 m / 4 m)</td></tr>
+<tr><td><code>far_kbps</code></td><td class="r">2,000</td><td class="r">768</td><td class="r">384</td><td>Far-tile bandwidth</td></tr>
+<tr><td><code>far_mb</code></td><td class="r">64</td><td class="r">16</td><td class="r">8</td><td>Far-tile memory</td></tr>
+<tr><td><code>march</code> / <code>march_m</code></td><td class="r">off / 1,024</td><td class="r">off / 512</td><td class="r">off / 0</td><td>Far march and its reach</td></tr>
+<tr><td><code>tree_mb</code></td><td class="r">64</td><td class="r">16</td><td class="r">0</td><td>64-tree budget</td></tr>
+<tr><td><code>texture_px</code></td><td class="r">512</td><td class="r">256</td><td class="r">128</td><td>Texture size</td></tr>
+</tbody></table>
+<p><strong>Quality levels</strong> (<code>--quality low|medium|high|auto</code>) switch effects on top: Medium adds HDR, bloom and shadows; High adds the
+volumetric fog; Low turns bevels off. Native clients default to High, the browser to Medium. <code>auto</code> waits 12 s, then steps down one level whenever
+a 5 s window averages under 45 fps. It never steps back up.</p>
+<p><strong>In the browser</strong>, measured in Chrome 158 with real WebGPU on the Radeon 890M (60 Hz display): the sea, yard and islands held 59.6 to 60 fps
+and were ready in 1.3 to 1.5 s. The 25 km Void (now Limbo) managed 51.5 fps with the browser profile. The wasm download is 55.6 MB uncompressed.
+Weak GPUs, Firefox, Safari and real networks have not been measured. The browser's main constraints:</p>
+<ul>
+<li><strong>No threads.</strong> Meshing stays on the main thread inside its budget. Workers would need wasm threads and cross-origin isolation.</li>
+<li><strong>32-bit <code>usize</code>.</strong> Shared code avoids threads, blocking I/O, <code>std::time</code> clocks and unchecked arithmetic on sizes from the network.</li>
+<li><strong>WebGPU limits.</strong> 128 MiB storage bindings, 256 MiB buffers, 12 uniform buffers, 16 textures and 16 samplers per stage, 256 array layers.</li>
+<li><strong>No multi-draw indirect</strong> (experimental in Chrome, cannot be relied on), no environment maps, and compressed-texture support varies.</li>
+</ul>
+<p class="src">crates/vox-world/src/detail.rs · crates/vox-world/src/lib.rs:93-127 · bins/vox-client/src/lib.rs:207-533 · docs/design/browser-measurements-2026-12-01.md</p>
+</div>
