@@ -19,6 +19,7 @@
 //! change blocks inside one) and the portals they opened (kept as portal entities, which new
 //! arrivals get with the rest).
 
+mod agents;
 mod air;
 mod connection;
 pub mod doors;
@@ -948,6 +949,8 @@ struct WorldState {
     cfg: Config,
     db: Connection,
     world: World,
+    /// the agents (NPCs and automata): ticked after the scripts (`agents::tick`)
+    agents: agents::tick::AgentWorld,
     seq: u64,
     players: HashMap<u64, Player>,
     /// connections watching without playing: they get what everyone sees, names left out

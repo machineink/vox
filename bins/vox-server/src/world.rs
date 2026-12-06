@@ -832,6 +832,7 @@ impl WorldState {
         // a log from before accounts were recorded gets the column (the table is kept as it is)
         crate::entities::ensure_account_column(&db, "edits")?;
         crate::entities::create_tables(&db)?;
+        crate::agents::persist::create_table(&db)?;
         // a world saved at half-metre blocks is converted once, before anything reads it
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let converted = crate::rescale::migrate(&db, now)?;
@@ -1108,6 +1109,11 @@ impl WorldState {
         rules.take_wet_thresholds(&reaction_table);
         let mut reactions = reactions::Reactions::default();
         let presses = works::Presses::from_palette(&cfg.palette);
+        // the agents' cost tables read the same names and rules the sim does
+        let agent_files = cfg.seed_world.as_ref().map(|l| l.agents.clone()).unwrap_or_default();
+        let mut agents = crate::agents::tick::AgentWorld::new(agent_files, names, rules_json, &cfg.palette, &cfg.name);
+        // the agents' clock and rows, kept by the last flush; rows no agent uses go at the next one
+        agents.load_saved(&db)?;
         let sim_seed = name_seed(&cfg.name);
         // a fire that was burning when the world closed goes on: its states are woken here (the
         // end ticks are compared with the saved sim tick, so they still read right). A woken fire
@@ -1163,6 +1169,7 @@ impl WorldState {
             .and_then(|t| t.planet.as_deref())
             .map_or(0, |p| far::identity(p, cfg.bounds, &cfg.places, &cfg.palette, &cfg.far_classes));
         let mut s = WorldState {
+            agents,
             cfg,
             db,
             world,
@@ -1400,6 +1407,7 @@ impl WorldState {
                     self.build_step();
                     self.sim_step();
                     self.script_step();
+                    self.agent_step();
                     self.owner_step(Instant::now());
                     self.broadcast_states();
                     self.stream_step();
@@ -1524,7 +1532,7 @@ impl WorldState {
         let required = self.packs.as_ref().map_or_else(Vec::new, |a| a.required_ids());
         self.scripts.prune(&self.entities, &required);
         // a burning fire keeps the sim tick moving, so it is written too (the tick is in the meta rows)
-        if self.dirty.is_empty() && self.state_dirty.is_empty() && self.log.is_empty() && !self.entities.changed() && !self.scripts.changed() && !self.settings_unsaved && !self.clear_state_table && self.fire.is_empty() && self.script_tick == self.script_tick_saved && self.seq > 0 {
+        if self.dirty.is_empty() && self.state_dirty.is_empty() && self.log.is_empty() && !self.entities.changed() && !self.scripts.changed() && !self.settings_unsaved && !self.clear_state_table && self.fire.is_empty() && self.script_tick == self.script_tick_saved && !self.agents.unsaved() && self.seq > 0 {
             return Ok(());
         }
         let e = |e: rusqlite::Error| e.to_string();
@@ -1594,6 +1602,7 @@ impl WorldState {
         t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('settings', ?1)", [self.settings.clone()]).map_err(e)?;
         self.entities.write(&t)?;
         self.scripts.write(&t)?;
+        let agents_written = self.agents.write(&t)?;
         t.commit().map_err(e)?;
         // forget what was written only now: a failed write keeps it for the next flush
         self.dirty.clear();
@@ -1602,6 +1611,7 @@ impl WorldState {
         self.log.clear();
         self.entities.written();
         self.scripts.written();
+        self.agents.written(agents_written);
         self.script_tick_saved = self.script_tick;
         self.settings_unsaved = false;
         Ok(())
@@ -5178,7 +5188,7 @@ impl WorldState {
 
     /// The height below which the world is solid with no blocks (the Void's endless floor): the
     /// live Settings' `floor`, read as the client reads it, so both agree on what is ground.
-    fn endless_floor(&self) -> Option<i32> {
+    pub(crate) fn endless_floor(&self) -> Option<i32> {
         self.applied.get("floor").and_then(|v| v.as_i64()).map(|f| f as i32)
     }
 
@@ -6010,6 +6020,16 @@ impl WorldState {
                 // the script and the caps come after the place and the rights, so a refusal names the first thing wrong
                 if let Component::Trigger(t) = component {
                     self.check_trigger(*entity, old, component, t)?;
+                }
+                // the placed agents' caps (ai-navigation.md section 8); the agent itself, moved or
+                // changed, is not counted against them
+                if matches!(component, Component::Agent(_)) {
+                    let others = || self.entities.map.iter().filter(|(id, (_, c))| Some(**id) != *entity && matches!(c, Component::Agent(_)));
+                    if others().count() >= crate::agents::MAX_PLACED
+                        || others().filter(|(_, (_, c))| entities::zone_key(c) == zone).count() >= crate::agents::MAX_PLACED_ZONE
+                    {
+                        return Err(EntityWhy::TooMany);
+                    }
                 }
                 // a tile's Settings may close its edges (see over_edge), but may name only the
                 // ways this tile has; bad JSON is already refused by `validate` above
@@ -7133,6 +7153,52 @@ mod build_queue_tests {
         // a player who has sent no view keeps the 8 m reach: 20 m away is too far for them
         s.message(2, ToServer::Put { id: 73, entity: None, expect: None, component: goal_at(80.5) });
         assert!(drain(&mut rx_far).iter().any(|m| matches!(m, ToClient::EntityRefused { id: 73, why: EntityWhy::TooFar })));
+    }
+
+    /// Placed agents are capped at 64 a zone and 256 a world (the agent changed is not counted),
+    /// and until the protocol bump (vox-agt.17) no client is sent one.
+    #[test]
+    fn agents_are_capped_and_kept_off_the_wire() {
+        let mut s = open("entity-agents");
+        s.cfg.editors_all = true;
+        let mut rx = join(&mut s, 1, 7);
+        let mut rx_other = join(&mut s, 2, 8);
+        s.message(1, ToServer::View(wire::View { centre: ChunkKey([0, 0, 0]), radius: 2, rings: 0, budget_kbps: 0 }));
+        let agent = |x: f32, z: f32| Component::Agent(vox_core::agent::Agent { def: "villager".into(), home: [x, 3.0, z], leash_m: 2.0, params: "{}".into() });
+        let done = |got: &[ToClient], id: u32| got.iter().find_map(|m| match m {
+            ToClient::EntityDone { id: i, entity, seq } if *i == id => Some((*entity, *seq)),
+            _ => None,
+        });
+        let sent_agent = |got: &[ToClient]| got.iter().any(|m| matches!(m, ToClient::Entities(b) if b.iter().any(|c| matches!(c.component, Some(Component::Agent(_))))));
+        s.message(1, ToServer::Put { id: 1, entity: None, expect: None, component: agent(4.5, 0.5) });
+        let got = drain(&mut rx);
+        let (first, seq) = done(&got, 1).expect("the first agent is placed");
+        assert!(!sent_agent(&got) && !sent_agent(&drain(&mut rx_other)), "an agent went out on the wire");
+        // a newcomer is not sent it either
+        let mut rx_new = join(&mut s, 3, 9);
+        assert!(!sent_agent(&drain(&mut rx_new)));
+        // 63 more in the same zone: the zone is full, but the first may still move within it
+        for i in 0..63 {
+            s.entities.put(1, 0, "p".into(), None, None, agent(8.5 + i as f32, 8.5)).unwrap();
+        }
+        s.message(1, ToServer::Put { id: 2, entity: None, expect: None, component: agent(5.5, 0.5) });
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::EntityRefused { id: 2, why: EntityWhy::TooMany })));
+        s.message(1, ToServer::Put { id: 3, entity: Some(first), expect: Some(seq), component: agent(6.5, 0.5) });
+        assert!(done(&drain(&mut rx), 3).is_some(), "the agent itself is not counted against the cap");
+        // the world: 256 in all, the rest in zones far off
+        for i in 0..(crate::agents::MAX_PLACED - crate::agents::MAX_PLACED_ZONE) {
+            s.entities.put(1, 0, "p".into(), None, None, agent(1000.5 + 600.0 * (i / 60) as f32, 1000.5 + i as f32)).unwrap();
+        }
+        // room in the player's zone (another zone would be past reach) but none in the world: one
+        // from the first zone goes and one far off comes, so only the world's cap refuses
+        let one = s.entities.map.iter().find(|(id, (_, c))| **id != first && matches!(c, Component::Agent(a) if a.home[2] == 8.5)).map(|(id, _)| *id).unwrap();
+        s.entities.remove(1, 0, "p".into(), None, one);
+        s.entities.put(1, 0, "p".into(), None, None, agent(5000.5, 5000.5)).unwrap();
+        s.message(1, ToServer::Put { id: 4, entity: None, expect: None, component: agent(5.5, 0.5) });
+        assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::EntityRefused { id: 4, why: EntityWhy::TooMany })));
+        s.entities.remove(1, 0, "p".into(), None, first);
+        s.message(1, ToServer::Put { id: 5, entity: None, expect: None, component: agent(5.5, 0.5) });
+        assert!(done(&drain(&mut rx), 5).is_some(), "under both caps again");
     }
 
     #[test]
@@ -9125,6 +9191,96 @@ mod net_tests {
     #[test]
     fn fire_lit_by_nobody_charges_nobody() {
         assert_eq!(burn_out_placed_leaves("nobody", None), 200, "the burnt leaves are not charged to anyone");
+    }
+
+    /// A placed agent comes alive in a running world: it walks while a player is near (the tick
+    /// calls `agent_step` after the scripts), and stands still once the player is gone.
+    #[test]
+    fn a_placed_agent_walks_while_a_player_is_near() {
+        let mut s = open("agent-walks");
+        let agents = crate::agents::tick::AgentWorld::new(crate::agents::tests::files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
+        s.agents = agents;
+        let stone = block_id(&s, "stone");
+        for x in -20..20 {
+            for z in -20..20 {
+                s.world.set([x, 0, z], stone);
+            }
+        }
+        let home = [0.5, 1.0, 0.5];
+        let agent = Component::Agent(vox_core::agent::Agent { def: "villager".into(), home, leash_m: 2.0, params: "{}".into() });
+        let id = s.entities.put(1, 0, "p".into(), None, None, agent).unwrap();
+        let (conn, _rx) = join(&mut s, [3.5, 1.0, 0.5]);
+        let mut moved = false;
+        for _ in 0..50 {
+            s.agent_step();
+            let p = s.agents.agents.position(id).expect("the agent is live");
+            moved |= (p[0] - home[0]).abs() + (p[2] - home[2]).abs() > 0.05;
+        }
+        assert!(moved, "the agent never moved");
+        // the player leaves: the agent sleeps where it stands
+        s.leave(conn);
+        s.agent_step();
+        let still = s.agents.agents.position(id).unwrap();
+        for _ in 0..20 {
+            s.agent_step();
+        }
+        assert_eq!(s.agents.agents.position(id), Some(still));
+    }
+
+    /// Agents are kept across a restart (vox-agt.15): an agent starts where it was, with its
+    /// blackboard and the agents' clock; the row of an agent whose entity went while the world
+    /// was closed is not used, and the next flush deletes it.
+    #[test]
+    fn persist_agents_across_a_restart() {
+        use crate::agents::tick::AgentWorld;
+        use vox_core::brain::Value;
+        let files = crate::agents::tests::files;
+        let mut s = open("agent-persist");
+        let path = s.cfg.db.clone();
+        s.agents = AgentWorld::new(files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
+        let stone = block_id(&s, "stone");
+        for x in -20..20 {
+            for z in -20..20 {
+                s.world.set([x, 0, z], stone);
+            }
+        }
+        let agent = |home: [f32; 3]| Component::Agent(vox_core::agent::Agent { def: "villager".into(), home, leash_m: 2.0, params: "{}".into() });
+        let home = [0.5, 1.0, 0.5];
+        let id = s.entities.put(1, 0, "p".into(), None, None, agent(home)).unwrap();
+        let gone = s.entities.put(2, 0, "p".into(), None, None, agent([8.5, 1.0, 8.5])).unwrap();
+        let (_conn, _rx) = join(&mut s, [3.5, 1.0, 0.5]);
+        for _ in 0..30 {
+            s.agent_step();
+        }
+        let at = s.agents.agents.position(id).unwrap();
+        assert!((at[0] - home[0]).abs() + (at[2] - home[2]).abs() > 0.05, "the agent never moved");
+        s.agents.agents.mind_mut(id).unwrap().blackboard.insert("met".into(), Value::Str("Ann".into()));
+        let clock = s.agents.clock();
+        s.flush().unwrap();
+        let rows = |s: &WorldState| -> i64 { s.db.query_row("SELECT COUNT(*) FROM agent_state", [], |r| r.get(0)).unwrap() };
+        assert_eq!(rows(&s), 2);
+        drop(s);
+
+        // the second agent's entity goes while the world is closed
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute("DELETE FROM entities WHERE id = ?1", [gone.0]).unwrap();
+        }
+        let mut c = Config::new(path.to_str().unwrap(), vec!["grass".into(), "stone".into()]);
+        c.name = "unit".into();
+        let mut s = WorldState::open(c).unwrap();
+        s.agents = AgentWorld::new(files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
+        s.agents.load_saved(&s.db).unwrap();
+        assert_eq!(s.agents.clock(), clock, "the agents' clock was not kept");
+        // no player: the agent is asleep, so it stands where it was kept
+        s.agent_step();
+        assert_eq!(s.agents.agents.position(id), Some(at), "the agent did not start where it was");
+        assert_eq!(s.agents.agents.mind_mut(id).unwrap().blackboard.get("met"), Some(&Value::Str("Ann".into())));
+        assert_eq!(s.agents.agents.position(gone), None);
+        s.flush().unwrap();
+        assert_eq!(rows(&s), 1, "the gone agent's row was not deleted");
+        let kept: i64 = s.db.query_row("SELECT entity FROM agent_state", [], |r| r.get(0)).unwrap();
+        assert_eq!(kept, i64::from(id.0));
     }
 }
 
@@ -12737,7 +12893,7 @@ impl WorldState {
     }
 
     /// The time of day the world's `time` setting gives (15 when it has none), as the sun reads it.
-    fn script_time(&self) -> f64 {
+    pub(crate) fn script_time(&self) -> f64 {
         settings_of(&self.entities).get("time").and_then(|v| v.as_f64()).unwrap_or(15.0)
     }
 
@@ -14222,6 +14378,25 @@ mod script_index_tests {
         assert_eq!(state_of(&s, id)["later"], "hi", "the call did not run when due");
         assert_eq!(state_of(&s, id)["kind"], "after");
         assert!(s.script_after.is_empty(), "a called request is taken off the queue");
+    }
+
+    /// Props placed while a world has no agents are still there for the agents placed later: the
+    /// world opens with a colliding prop, ticks with no agents, then an agent is placed.
+    #[test]
+    fn agents_placed_later_see_the_props_already_there() {
+        let mut s = open(&db("agent-props"));
+        let (folder, _) = put_prop(&mut s, "agent-props");
+        s.props.index_all(s.entities.map.iter().map(|(id, (_, c))| (*id, c)));
+        let under = cell_under_prop(&s).expect("the prop covers a cell");
+        for _ in 0..3 {
+            s.agent_step();
+        }
+        s.agents = crate::agents::tick::AgentWorld::new(crate::agents::tests::files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
+        let agent = Component::Agent(vox_core::agent::Agent { def: "villager".into(), home: [8.5, 1.0, 8.5], leash_m: 2.0, params: "{}".into() });
+        s.entities.put(1, 0, "p".into(), None, None, agent).unwrap();
+        s.agent_step();
+        assert!(s.agents.prop_at(under), "the agents do not see the prop at {under:?}");
+        let _ = std::fs::remove_dir_all(folder);
     }
 
     /// The first cell near the origin that a solid block may take as far as the world is concerned,

@@ -23,6 +23,7 @@ considered, and what follows. A later record that changes one says so at the top
 | [0015](0015-oauth-authorization-server.md) | An OAuth 2.1 authorization server in vox-directory for apps, MCP clients and MCP Apps | proposed |
 | [0016](0016-portable-hosting-and-postgres.md) | Cloudflare first with a thin Worker, portable to Kubernetes; Postgres later, prepared for now | proposed |
 | [0017](0017-creating-with-your-own-ai.md) | Creating content with your own AI: creation tools in the vox MCP server first, linked AI providers later; AI-made content labelled and reviewed like any other | proposed |
+| [0018](0018-agent-brains-as-data.md) | Agent brains (NPCs and automata) as JSON behaviour trees interpreted in `vox-core`, Luau only at the leaves, no Luau per path node; Luau allowed in signed packs as a `script` kind that a world runs only by a per-pack opt-in (amends signed-packs.md decision 2) | accepted, not built ([ai-navigation.md](../design/ai-navigation.md)) |
 
 Larger plans live in [../design/](../design/); decisions are also recorded in the project's
 knowledge base (`knowledge/decisions/`, through the `okf_*` tools).

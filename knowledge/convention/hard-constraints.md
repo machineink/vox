@@ -3,7 +3,7 @@ type: Requirement
 title: Hard Constraints Set by the Owner
 description: "Non-negotiable content, platform and licensing rules; breaking any one of them is a defect."
 tags: [constraints, content, legal, governance]
-generated: { by: agent/cli, at: "2026-11-28T15:11:31Z" }
+generated: { by: agent/mcp, at: "2026-12-05T22:56:37Z" }
 status: stable
 governance: constraint
 code_refs: [Cargo.toml, assets/, source/vox/, testdata/, demo/, data/characters.json, tools/]
@@ -35,3 +35,4 @@ Edits to characters, props, sounds, test audio or dependencies must follow these
 - [Decision: Pub Is a Real Person, by Consent (Owner's Exception)](../decisions/pub-likeness-exception.md): an owner's exception to constraint 1
 - [Decision: Upgrade to Bevy 0.20.1, and Stay There](../decisions/bevy-0-20-upgrade.md): constraint 5 in detail
 - [Characters, Props, Sets and Content Licences](../project/characters-and-content.md): content the rules apply to
+- [Decision: The First Agent Release Is Animals](../decisions/animals-first-agent-release.md): The animal roster leaves out the reference game's invented creatures and uses only real CC0 animal recordings.

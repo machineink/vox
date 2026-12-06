@@ -112,6 +112,8 @@ pub fn component(c: &Component, k: i32) -> Component {
             b.at = b.at.map(|v| v.saturating_mul(k));
             b.size = b.size.map(|v| (i64::from(v) * i64::from(k)).clamp(1, i64::from(MAX_PAINT_SIDE)) as u16);
         }
+        // a home is a place in blocks, like Node.at; the leash stays in metres
+        Component::Agent(a) => a.home = a.home.map(|v| (v * f).clamp(-MAX_TRIGGER_COORD as f32, MAX_TRIGGER_COORD as f32)),
         // corners grow like Node.at; a scaled side can pass 64 cells and a corner the cap, so
         // both are clamped (the order keeps min <= max and every side within 1 to 64)
         Component::Trigger(t) => {

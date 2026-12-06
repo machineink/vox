@@ -30,9 +30,11 @@
 //! metres (a quarter metre); sizes that are really metres (a body, a reach, a plot) are written
 //! in metres and turned into blocks with [`in_blocks`], so the block size lives in one place.
 
+pub mod agent;
 pub mod auth;
 pub mod biome;
 pub mod body;
+pub mod brain;
 pub mod circuit;
 pub mod edit;
 pub mod entitle;
@@ -42,6 +44,7 @@ pub mod health;
 pub mod icicle;
 pub mod level;
 pub mod moves;
+pub mod nav;
 pub mod neighbour;
 pub mod noise;
 pub mod octree;

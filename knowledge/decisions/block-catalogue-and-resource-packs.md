@@ -3,7 +3,7 @@ type: Decision
 title: "Decision: Photo-Textured Block Catalogue and Signed Resource Packs"
 description: "Blocks matching the reference block game by function under our own names, CC0 photo textures (1 m over 4x4 blocks) pre-compressed per GPU format and size, shapes, working blocks, circuits, a Charged state and reaction table (protocol 17); every asset set is a signed, data-only pack hostable anywhere."
 tags: [decision, blocks, textures, resource-packs, signing, ed25519, blake3, circuits, protocol]
-generated: { by: agent/mcp, at: "2026-12-03T13:42:42Z" }
+generated: { by: agent/mcp, at: "2026-12-05T22:56:37Z" }
 status: stable
 ---
 
@@ -33,3 +33,4 @@ Designs: `docs/design/block-catalogue.md` and `docs/design/signed-packs.md` (bot
 - [Decision: Block State, Plant Collision, Fire, Snow and Icicles](block-state-fire-snow-collision.md): the state kinds and sim tick this extends
 - [Decision: Signed Tokens Instead of Server Call-backs](ed25519-signed-launch-tokens.md): the same Ed25519 keys, a different signature domain
 - [Decision: The Hotbar Returns; Controls Follow the Reference Game](hotbar-returns-reference-controls.md): the HUD changes made on the same branch
+- [Decision: The First Agent Release Is Animals](animals-first-agent-release.md): Animals follow the same rule as the blocks: match the reference block game by function, under our own names and looks.

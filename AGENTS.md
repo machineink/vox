@@ -65,7 +65,7 @@ Two products share one Cargo workspace:
 | `data/` | | Game data: `blocks.json` (160 base blocks, plus hidden ones: sodden dirt and the eight water levels `water_1` to `water_8`), `materials.json` and `materials/sources.json` (148 CC0 materials), `shapes.json`, `works.json`, `circuits.json`, `reactions.json`, `packs/*.signed` (the official signed packs' manifests), `characters.json`, `wardrobe.json`, `levels/*.json` (limbo, yard, islands, sea, orbit; void, the old first world, kept for benchmarks) and `levels/dungeons/` (the Crypt), `worlds/` (the same levels as world folders, made by `vox-convert`; servers seed from these), `biomes.json`, `surfaces.json`, `props/` (the built props), `bare_heads.json`, `head_fit.json`, clip manifests, `scripting/vox.d.luau` (the host API's type definitions). |
 | `assets/` | | Models, props, sets, sounds, fonts, shaders, block materials (`blocks/materials`, with `CREDITS.md`). |
 | `deploy/` | | vox.fail on Cloudflare: `cloudflare-setup.sh` (zone, DNS, R2, secrets), and the container's start (`docker/start.sh`, `vox-supervise`, `litestream.yml`, the args files). Self-hosting: systemd units, a Cloudflare Tunnel config, the container image (`docker/Dockerfile`) and a Helm chart (`helm/vox`). The desktop client on Steam: `steam/upload.sh` and `steam/README.md`. See `deploy/README.md`. |
-| `tools/assets/` | | Python asset builders (models, sets, wardrobe, block tiles, block materials (`build_materials.py`), icons, levels). |
+| `tools/assets/` | | Python asset builders (models, sets, wardrobe, block tiles, block materials (`build_materials.py`), icons, levels), and the animal rigs (`build_fauna.py` with the `fauna/` package: the four-legged, two-legged and winged rigs, `test_fauna.py`). |
 | `tools/dev/` | | `play-local.sh` (run everything locally), `build_web.sh` (the wasm client), `oxen_probe.sh` (the snapshot store against Oxen), `check_links.sh` (markdown links), `witness.sh` (runs a witness script from `tools/witness/` against local worlds, with `--directory` for the ticket path; docs/design/witness.md), `far_bench.sh` (far-field frame times), `litestream_probe.sh` and `container_probe.sh` (the container's start against a test bucket), `state_shots.sh` (the block-state scenes: burning leaves, char, snow, icicles, drawn by the real client into `/tmp/shots/`), `screenshots.sh` (the README's pictures, drawn by the real client into `docs/screenshots/`; run by hand when the look changes), `support_e2e.sh` (a crash, the Send a report screen, a bundle and its upload and moderator read, on one machine; needs a display), `support_fetch.sh` (reads a support bundle from the private bucket by its id) and `symbolicate.sh` (names a bundle's frames from the symbol store). |
 | `tools/ci/` | | `clippy_new.sh <base-ref>`: clippy on the lines a branch adds, read from cargo's JSON (the pull request gate's `rust` job); `--self-test` checks its parsers on canned text, no cargo. |
 | `tools/test/` | | `visual_test.py`, `web_e2e.py`, `editor_e2e.py`, `eval_voice.py`. |
@@ -361,10 +361,19 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [vehicles.md](docs/design/vehicles.md) (proposed, ADR 0006): vehicles simulated by their driver.
 - [voice-crate.md](docs/design/voice-crate.md) (built): one voice crate: `avatar-voice` rolled into `vox-voice`
   (its analysis modules, the shared `pcm` and `synth` helpers), the duplicates removed, and what was left alone.
+- [ai-navigation.md](docs/design/ai-navigation.md) (proposed and stress-tested, nothing built):
+  agents (NPCs and automata) moved by the server with the players' body rules; brains as JSON
+  behaviour trees interpreted in `vox-core`, Luau only at the leaves; a two-level A\* tuned by data
+  profiles (no Luau per node); nav links; dialogue and per-world memory as data; Luau allowed in
+  signed packs (owner, 2026-12-05) with per-pack opt-ins for scripts, damage and live reload.
 - [planet.md](docs/design/planet.md) (built, ADR 0008): the yard becomes `home`, a generated
   planet of tiles wrapping east to west (generator layers, places, edits-only storage), the view
   across tile edges, planet weather with seasons and storms over local simulations, worlds as
   RON files, the Void renamed Limbo (the white place before you spawn), the fall landing on it.
+- [animals.md](docs/design/animals.md) (proposed): the first agents are animals: the reference
+  block game's 21 land and amphibious animals by function, under our own looks (fliers and
+  swimmers later); a four-legged rig, ambient brains, biome spawning, items and the inventory,
+  interactions (breed, tame, lead, shear, milk, eggs) and riding; predators chase without damage.
 - [name-change.md](docs/design/name-change.md) (built): changing your name, with names held.
 - [scripting.md](docs/design/scripting.md) (built, ADR 0003): server-only Luau triggers: the
   `Trigger` component and script blobs, the VM and its budgets, the host API, pack scripts, and
@@ -398,9 +407,9 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [procgen.md](docs/design/procgen.md) (built, 0.5.0): landforms, caves, meandering rivers and lakes, ground cover and
   wildlife on the planet (version 3; tiles made before keep their ground).
 
-Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0008; 0003 is accepted and built, 0004 and 0008 built:
+Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0018; 0003 is accepted and built, 0004 and 0008 built:
 simulation in the octree, BSN scenes, Lua triggers, seamless transitions, traversing servers,
-vehicles, the launcher's release key and `vox://`, the planet and Limbo). 0004 and 0005 step 2 are partly in code (`vox-core::travel`, `vox-server/src/doors.rs`,
+vehicles, the launcher's release key and `vox://`, the planet and Limbo; 0009-0017 vox.directory (proposed); 0018 agent brains as data, accepted, not built). 0004 and 0005 step 2 are partly in code (`vox-core::travel`, `vox-server/src/doors.rs`,
 `neighbours.rs`).
 
 ## Known gaps (not yet done)
