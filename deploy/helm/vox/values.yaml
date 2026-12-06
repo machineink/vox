@@ -44,6 +44,9 @@ secrets:
   # spaces; empty: no app can sign in
   oauthClients: ""
   oauthResources: ""
+  # the access tokens' signing keys, only while rotating one (deploy/README.md): `seed` or 64 hex
+  # digits each, separated by spaces, the first signing; empty: the key derived from the directory's
+  oauthKeys: ""
 
 podSecurityContext:
   runAsNonRoot: true

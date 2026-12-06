@@ -65,6 +65,28 @@ browser ──► Worker vox-edge (vox.fail/*, apps/edge)
      of this repository. Without them no app can sign in. Check after the next deploy:
      `curl https://vox.fail/.well-known/oauth-authorization-server` names the issuer
      `https://vox.fail`.
+
+### Rotating the OAuth signing key
+
+Access tokens are signed with a key derived from the directory's own (`seed`) unless
+`VOX_OAUTH_KEYS` names others. The first key listed signs; every key listed is published at
+`/api/oauth/jwks`, so a token stays good until its key leaves the list. APIs checking tokens
+(`crates/vox-oauth`) should cache the JWKS for at most an hour and fetch it again, once, when a
+token names a `kid` they don't have. Rotate in three deploys (`cloudflare-setup.sh` with the new
+value, then a release, or a container restart where the secret is all that changed):
+
+1. **Publish the new key.** `openssl rand -hex 32` into a private file, then
+   `VOX_OAUTH_KEYS="seed $(cat new.key)"` (the old key still signs). Wait an hour, so every
+   API's cached JWKS has the new key.
+2. **Sign with it.** `VOX_OAUTH_KEYS="$(cat new.key) seed"`. Access tokens live 10 minutes:
+   wait at least 11 (the checkers allow a minute of clock leeway).
+3. **Retire the old one.** `VOX_OAUTH_KEYS="$(cat new.key)"`. Tokens it signed are now refused.
+
+The next rotation starts from that list (`"<current> <next>"`), never more than 4 keys at once.
+Refresh tokens are not signed, so a rotation signs nobody out. Never reuse a retired key. For a
+leaked key, skip the waits: go straight to step 3 with a fresh key, and every app signs in again
+with its refresh token. The check: `keys_rotate_and_old_tokens_pass_until_their_key_leaves`
+in `bins/vox-directory/tests/oauth.rs`.
 4. **GitHub:** the `production` environment holds `CLOUDFLARE_API_TOKEN` and
    `CLOUDFLARE_ACCOUNT_ID`, and only `main` and `v*` tags may use it. The token, "vox-edge CI",
    has Workers Scripts, Workers Containers and Cloudchamber Write on the account, and Workers

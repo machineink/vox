@@ -10,7 +10,7 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use vox_core::auth;
-use vox_directory::{Config, Directory, OAuthClient, WorldInfo};
+use vox_directory::{Config, Directory, OAuthClient, OAuthKey, WorldInfo};
 
 const ISSUER: &str = "https://vox.directory";
 const RESOURCE: &str = "https://api.example.test";
@@ -52,19 +52,26 @@ async fn listen(d: &Directory) -> String {
     format!("http://{addr}")
 }
 
+fn test_app() -> OAuthClient {
+    OAuthClient {
+        client_id: CLIENT.into(),
+        name: "Test app".into(),
+        redirect_uris: vec![REDIRECT.into(), NATIVE_REDIRECT.into()],
+        scopes: vec!["vox:profile".into(), "vox:play".into()],
+    }
+}
+
 async fn serve() -> (Directory, String) {
     let d = Directory::open(config()).unwrap();
-    d.set_oauth(
-        ISSUER,
-        vec![OAuthClient {
-            client_id: CLIENT.into(),
-            name: "Test app".into(),
-            redirect_uris: vec![REDIRECT.into(), NATIVE_REDIRECT.into()],
-            scopes: vec!["vox:profile".into(), "vox:play".into()],
-        }],
-        vec![RESOURCE.into()],
-    )
-    .unwrap();
+    d.set_oauth(ISSUER, vec![test_app()], vec![RESOURCE.into()]).unwrap();
+    let base = listen(&d).await;
+    (d, base)
+}
+
+/// A directory signing with `keys` (the same directory seed as the others).
+async fn serve_keys(keys: &[OAuthKey]) -> (Directory, String) {
+    let d = Directory::open(config()).unwrap();
+    d.set_oauth_keys(ISSUER, vec![test_app()], vec![RESOURCE.into()], keys).unwrap();
     let base = listen(&d).await;
     (d, base)
 }
@@ -516,4 +523,84 @@ async fn browser_apps_may_read_the_answers() {
         assert!(r.headers().get("access-control-allow-origin").is_none());
         assert!(r.headers().get("access-control-allow-methods").is_none());
     }
+}
+
+/// Signs in, authorizes and trades the code: the access token.
+async fn an_access_token(base: &str, name: &str) -> String {
+    let c = signed_in(base, name).await;
+    let (_, _, back) = authorize(&c, base, &query(&[])).await;
+    let (st, v) = token(base, &[
+        ("grant_type", "authorization_code"),
+        ("code", &back["code"]),
+        ("redirect_uri", REDIRECT),
+        ("client_id", CLIENT),
+        ("code_verifier", VERIFIER),
+    ])
+    .await;
+    assert_eq!(st, 200, "{v}");
+    v["access_token"].as_str().unwrap().to_string()
+}
+
+async fn jwks_of(base: &str) -> vox_oauth::Jwks {
+    vox_oauth::Jwks::parse(&reqwest::get(format!("{base}/api/oauth/jwks")).await.unwrap().text().await.unwrap()).unwrap()
+}
+
+fn kid_of(jwt: &str) -> String {
+    let header: Value = serde_json::from_slice(&B64.decode(jwt.split('.').next().unwrap()).unwrap()).unwrap();
+    header["kid"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn keys_rotate_and_old_tokens_pass_until_their_key_leaves() {
+    let new = OAuthKey::Given([42; 32]);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let api = vox_oauth::Checker::new(ISSUER, RESOURCE);
+
+    // before: the derived key alone (what set_oauth uses)
+    let (_a, before) = serve().await;
+    let old_token = an_access_token(&before, "Old Key").await;
+    assert_eq!(jwks_of(&before).await.len(), 1);
+
+    // step 1: the new key published, the old one still signing
+    let (_b, step1) = serve_keys(&[OAuthKey::Seed, new]).await;
+    let jwks1 = jwks_of(&step1).await;
+    assert_eq!(jwks1.len(), 2);
+    let t1 = an_access_token(&step1, "Step One").await;
+    assert_eq!(kid_of(&t1), kid_of(&old_token), "the first key listed signs");
+    assert!(api.check(&jwks1, &old_token, now, None).is_ok());
+
+    // step 2: the new key signs, the old one still published
+    let (_c, step2) = serve_keys(&[new, OAuthKey::Seed]).await;
+    let jwks2 = jwks_of(&step2).await;
+    let t2 = an_access_token(&step2, "Step Two").await;
+    assert_ne!(kid_of(&t2), kid_of(&old_token));
+    assert!(api.check(&jwks2, &old_token, now, None).is_ok(), "old tokens pass while their key is listed");
+    assert!(api.check(&jwks2, &t2, now, None).is_ok());
+
+    // step 3: the old key gone
+    let (_d, step3) = serve_keys(&[new]).await;
+    let jwks3 = jwks_of(&step3).await;
+    assert_eq!(jwks3.len(), 1);
+    assert_eq!(api.check(&jwks3, &old_token, now, None), Err(vox_oauth::Refused::UnknownKey));
+    assert!(api.check(&jwks3, &t2, now, None).is_ok());
+}
+
+#[test]
+fn signing_key_lists() {
+    let hex = "2a".repeat(32);
+    assert_eq!(OAuthKey::parse_list(&format!("seed\n{hex}")).unwrap(), vec![OAuthKey::Seed, OAuthKey::Given([42; 32])]);
+    assert_eq!(OAuthKey::parse_list(&format!("  {hex}  seed ")).unwrap(), vec![OAuthKey::Given([42; 32]), OAuthKey::Seed]);
+    // a bad key is named by place, and its text is never in the error
+    let bad = format!("{hex} {}zz", "ab".repeat(31));
+    let e = OAuthKey::parse_list(&bad).unwrap_err();
+    assert!(e.contains("key 2") && !e.contains("abab"), "{e}");
+    assert!(OAuthKey::parse_list(&"2a".repeat(31)).is_err());
+    assert!(OAuthKey::parse_list(&format!("{hex}00")).is_err());
+    assert!(OAuthKey::parse_list(&"é".repeat(32)).is_err());
+
+    let d = Directory::open(config()).unwrap();
+    let set = |keys: &[OAuthKey]| d.set_oauth_keys(ISSUER, vec![test_app()], vec![RESOURCE.into()], keys);
+    assert!(set(&[]).is_err(), "no key");
+    assert!(set(&[OAuthKey::Seed, OAuthKey::Seed]).is_err(), "one key twice");
+    assert!(set(&[OAuthKey::Given([1; 32]), OAuthKey::Given([2; 32]), OAuthKey::Given([3; 32]), OAuthKey::Given([4; 32]), OAuthKey::Seed]).is_err(), "too many");
 }

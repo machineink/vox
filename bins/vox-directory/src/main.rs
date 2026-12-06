@@ -47,7 +47,10 @@
 //! `--oauth-resource <url>` (repeat it) names an API its tokens may be for. The issuer is
 //! `--oauth-issuer`, else `--public-url`. Without the flags, the same come from the environment:
 //! `VOX_OAUTH_CLIENTS` (the file's JSON text) and `VOX_OAUTH_RESOURCES` (URLs separated by
-//! spaces), so a host can keep the apps it serves out of its args files.
+//! spaces), so a host can keep the apps it serves out of its args files. Access tokens are signed
+//! with a key derived from the directory's own; `--oauth-keys <file>` or `VOX_OAUTH_KEYS` lists
+//! others (`seed` for that derived one, or 64 hex digits each): the first signs, all are
+//! published, which is how the key is rotated (deploy/README.md).
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -233,8 +236,17 @@ async fn main() {
         if resources.is_empty() {
             resources = env("VOX_OAUTH_RESOURCES").map(|v| v.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
         }
+        // the signing keys (rotation: deploy/README.md); the error names a key by place, never its text
+        let keys = match arg("--oauth-keys") {
+            Some(path) => Some(std::fs::read_to_string(&path).unwrap_or_else(|e| refuse(&format!("--oauth-keys {path}: {e}")))),
+            None => env("VOX_OAUTH_KEYS"),
+        };
+        let keys = match keys {
+            Some(text) => vox_directory::OAuthKey::parse_list(&text).unwrap_or_else(|e| refuse(&format!("OAuth signing keys: {e}"))),
+            None => vec![vox_directory::OAuthKey::Seed],
+        };
         let count = clients.len();
-        dir.set_oauth(&issuer, clients, resources).unwrap_or_else(|e| refuse(&format!("{from}: {e}")));
+        dir.set_oauth_keys(&issuer, clients, resources, &keys).unwrap_or_else(|e| refuse(&format!("{from}: {e}")));
         eprintln!("OAuth: tokens issued as {issuer}, for {count} app(s)");
     }
     // expired launcher codes and long-idle launcher devices are pruned on a timer, not per request

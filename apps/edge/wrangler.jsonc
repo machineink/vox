@@ -10,7 +10,8 @@
 // Secrets (deploy/cloudflare-setup.sh sets them): VOX_WORLD_SECRET, VOX_DISCORD_CLIENT_ID,
 // VOX_DISCORD_CLIENT_SECRET, VOX_STEAM_KEY, VOX_GITHUB_TOKEN, VOX_DIRECTORY_KEY, LITESTREAM_ACCESS_KEY_ID,
 // LITESTREAM_SECRET_ACCESS_KEY, and the apps signing in with vox.directory: VOX_OAUTH_CLIENTS and
-// VOX_OAUTH_RESOURCES (ADR 0015; secrets so that the apps registered stay out of the repository).
+// VOX_OAUTH_RESOURCES (ADR 0015; secrets so that the apps registered stay out of the repository),
+// and VOX_OAUTH_KEYS, the access tokens' signing keys while one is rotated (deploy/README.md).
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "vox-edge",

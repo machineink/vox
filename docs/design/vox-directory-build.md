@@ -33,9 +33,11 @@ Tick a task in the pull request that finishes it.
   directory's tests and tampered copies. Built: `vox_oauth::{Jwks, Checker, bearer}`, no I/O
   and no clock (the caller fetches the JWKS and passes the time), so it also builds for wasm32;
   `cargo test -p vox-oauth`, and `code_for_tokens` in the directory's OAuth tests.
-- [ ] **A6. Signing key rotation.** Keys from the platform's secret store with a `kid` each, the
+- [x] **A6. Signing key rotation.** Keys from the platform's secret store with a `kid` each, the
   JWKS listing the current and the next, and a rotation runbook. Check: a test that tokens from
-  the old key pass until it leaves the JWKS.
+  the old key pass until it leaves the JWKS. Built: `VOX_OAUTH_KEYS` / `--oauth-keys` (`seed` or
+  64 hex digits each, the first signs, at most 4), the runbook in `deploy/README.md`, and
+  `keys_rotate_and_old_tokens_pass_until_their_key_leaves`.
 - [ ] **A7. Introspection (RFC 7662)** for resource servers that can't check JWTs. Check: an
   integration test.
 - [ ] **A8. Conformance.** Run the OpenID Foundation's OAuth 2 conformance tests that apply, and
