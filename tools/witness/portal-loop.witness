@@ -1,4 +1,4 @@
-# The portal loop: go through orbit's "home" doorway, walk straight on, and stay in the yard.
+# The portal loop: go through orbit's "home" doorway, walk straight on, and stay on Home (the yard is on Home's landing tile, world atlas-home).
 # Orbit's "home" portal is at (0, 0, -27) and leads to the yard (data/worlds/orbit/world.ron).
 until ready 30
 expect not travelling
@@ -9,9 +9,11 @@ wait 1
 through home
 # let the trip start before waiting for it to end
 wait 1
+until world atlas-home 90
 until not travelling 60
 until ready 60
 expect status In
+expect world atlas-home
 shot just-arrived
 # Walk on, away from where you came in. The bug takes you back to orbit.
 walk forward 4
@@ -21,4 +23,5 @@ expect status In
 walk forward 4
 expect not travelling
 expect status In
+expect world atlas-home
 shot after-second-walk
