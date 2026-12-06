@@ -217,16 +217,17 @@ async fn main() {
     // the OAuth authorization server, when apps are registered (ADR 0015)
     // (the flags win over the environment; a value that doesn't parse stops the start, as a wrong
     // registration must not leave apps signing people in against the wrong rules)
+    // The registrations are private (a secret in production), so a parse error names only where
+    // it is, never the text around it.
+    let from = if arg("--oauth-clients").is_some() { "--oauth-clients" } else { "VOX_OAUTH_CLIENTS" };
     let oauth_clients = match arg("--oauth-clients") {
-        Some(path) => {
-            let text = std::fs::read_to_string(&path).unwrap_or_else(|e| refuse(&format!("--oauth-clients {path}: {e}")));
-            Some((format!("--oauth-clients {path}"), text))
-        }
-        None => env("VOX_OAUTH_CLIENTS").map(|text| ("VOX_OAUTH_CLIENTS".to_string(), text)),
+        Some(path) => Some(std::fs::read_to_string(&path).unwrap_or_else(|e| refuse(&format!("--oauth-clients {path}: {e}")))),
+        None => env("VOX_OAUTH_CLIENTS"),
     };
-    if let Some((from, text)) = oauth_clients {
-        let clients: Vec<vox_directory::OAuthClient> =
-            serde_json::from_str(&text).unwrap_or_else(|e| refuse(&format!("{from}: {e}")));
+    if let Some(text) = oauth_clients {
+        let clients: Vec<vox_directory::OAuthClient> = serde_json::from_str(&text).unwrap_or_else(|e| {
+            refuse(&format!("{from}: not a list of apps ({:?} error at line {}, column {})", e.classify(), e.line(), e.column()))
+        });
         let issuer = arg("--oauth-issuer").or_else(|| arg("--public-url")).unwrap_or_else(|| refuse(&format!("{from} needs --oauth-issuer or --public-url")));
         let mut resources = all("--oauth-resource");
         if resources.is_empty() {
