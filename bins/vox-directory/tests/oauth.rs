@@ -78,9 +78,18 @@ fn challenge(verifier: &str) -> String {
     B64.encode(Sha256::digest(verifier.as_bytes()))
 }
 
+fn local_base(base: &str) -> url::Url {
+    let url = url::Url::parse(base).unwrap();
+    assert!(matches!(url.scheme(), "http" | "https"));
+    let host = url.host_str().unwrap_or_default();
+    assert!(matches!(host, "localhost" | "127.0.0.1" | "::1"));
+    url
+}
+
 async fn signed_in(base: &str, name: &str) -> reqwest::Client {
     let c = browser();
-    let r = c.post(format!("{base}/api/signup")).json(&json!({"name": name, "password": "correct horse"})).send().await.unwrap();
+    let endpoint = local_base(base).join("/api/signup").unwrap();
+    let r = c.post(endpoint).json(&json!({"name": name, "password": "correct horse"})).send().await.unwrap();
     assert_eq!(r.status().as_u16(), 200);
     c
 }
@@ -110,7 +119,8 @@ fn query(changes: &[(&str, &str)]) -> String {
 
 /// Where an authorize request sends the browser, and that address's query.
 async fn authorize(c: &reqwest::Client, base: &str, q: &str) -> (u16, String, HashMap<String, String>) {
-    let r = c.get(format!("{base}/auth/oauth/authorize?{q}")).send().await.unwrap();
+    let endpoint = local_base(base).join("/auth/oauth/authorize").unwrap();
+    let r = c.get(endpoint).query(&[("q", q)]).send().await.unwrap();
     let status = r.status().as_u16();
     let location = r.headers().get("location").map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
     let params = url::Url::parse(&location)
@@ -120,7 +130,8 @@ async fn authorize(c: &reqwest::Client, base: &str, q: &str) -> (u16, String, Ha
 }
 
 async fn token(base: &str, form: &[(&str, &str)]) -> (u16, Value) {
-    let r = reqwest::Client::new().post(format!("{base}/api/oauth/token")).form(form).send().await.unwrap();
+    let endpoint = local_base(base).join("/api/oauth/token").unwrap();
+    let r = reqwest::Client::new().post(endpoint).form(form).send().await.unwrap();
     (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
 }
 
