@@ -58,6 +58,13 @@ browser ──► Worker vox-edge (vox.fail/*, apps/edge)
      Reports are limited to 3 an hour (10 a day) per guest address; signed in, 5 an hour (20 a
      day) per account and 10 an hour (30 a day) per address; and 60 an hour (200 a day) in all
      (`bins/vox-directory/src/reports.rs`).
+   - **Apps signing in with vox.directory** (OAuth 2.1, ADR 0015): pass the registered apps as
+     `VOX_OAUTH_CLIENTS="$(cat clients.json)"` (a JSON list of `client_id`, `name`,
+     `redirect_uris` and `scopes`) and the APIs their tokens may be for as
+     `VOX_OAUTH_RESOURCES="https://… https://…"`. They are secrets so the list of apps stays out
+     of this repository. Without them no app can sign in. Check after the next deploy:
+     `curl https://vox.fail/.well-known/oauth-authorization-server` names the issuer
+     `https://vox.fail`.
 4. **GitHub:** the `production` environment holds `CLOUDFLARE_API_TOKEN` and
    `CLOUDFLARE_ACCOUNT_ID`, and only `main` and `v*` tags may use it. The token, "vox-edge CI",
    has Workers Scripts, Workers Containers and Cloudchamber Write on the account, and Workers
