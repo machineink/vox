@@ -524,10 +524,12 @@ impl Worker {
         Worker { mirror: World::new(bounds, kinds), out: LightMap::default(), lit: HashSet::new(), solid, emit, absent: HashSet::new() }
     }
 
-    /// Applies one feed. For a `Column`, returns the column with its chunks (the ones the world must
-    /// check and keep): the column's own, and the lit neighbours' chunks this lighting changed. A panic
-    /// in the passes is caught and returned as no chunks, so the world is not left waiting.
-    fn handle(&mut self, f: Feed) -> Option<((i32, i32), ColumnChunks)> {
+    /// Applies one feed. For a `Column`, returns the column, its chunks (the ones the world must
+    /// check and keep: the column's own, and the lit neighbours' chunks this lighting changed) and
+    /// whether the lighting ran. A panic in the passes is caught and comes back as `false` with no
+    /// chunks, so the world is not left waiting and does not mistake a panic for a column of air,
+    /// which also has no chunks and is perfectly well lit.
+    fn handle(&mut self, f: Feed) -> Option<((i32, i32), ColumnChunks, bool)> {
         match f {
             Feed::Chunk(k, c) => {
                 if c.version == ABSENT {
@@ -558,12 +560,14 @@ impl Worker {
             }
             Feed::Column(col) => {
                 match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.light(col))) {
-                    Ok(chunks) => Some((col, chunks)),
+                    // no chunks is not a failure: a column of air has nothing to light, and air is
+                    // served open. Only a panic is a failure, and it says so.
+                    Ok(chunks) => Some((col, chunks, true)),
                     Err(_) => {
                         // the light the thread holds may be half written: start it again from nothing
                         self.out = LightMap::default();
                         self.lit.clear();
-                        Some((col, Vec::new()))
+                        Some((col, Vec::new(), false))
                     }
                 }
             }
@@ -609,8 +613,8 @@ pub(crate) fn start(
 fn run(rx: mpsc::Receiver<Feed>, bounds: Bounds, kinds: u16, inputs: RulesIn, pass: u64, events: tokio::sync::mpsc::Sender<Event>) {
     let mut w = Worker::from_inputs(bounds, kinds, inputs);
     while let Ok(f) = rx.recv() {
-        if let Some((col, chunks)) = w.handle(f)
-            && events.blocking_send(Event::ColumnLit { pass, col, chunks }).is_err()
+        if let Some((col, chunks, ok)) = w.handle(f)
+            && events.blocking_send(Event::ColumnLit { pass, col, chunks, ok }).is_err()
         {
             // the world has stopped: nothing is left to take the light
             return;
@@ -736,7 +740,7 @@ mod tests {
         // the neighbour is lit first, as the world asks for columns nearest first; the lamp's column then
         // lists it and raises its light
         assert!(w.handle(Feed::Column((1, 0))).is_some());
-        let (col, chunks) = w.handle(Feed::Column((0, 0))).expect("a column is answered");
+        let (col, chunks, _) = w.handle(Feed::Column((0, 0))).expect("a column is answered");
         assert_eq!(col, (0, 0));
         let own = chunks.iter().find(|(k, _, _)| *k == ChunkKey([0, 0, 0])).expect("the own chunk is sent");
         assert_eq!(own.2.get(local([31, 5, 16])).1, 9, "the lamp's cell");
@@ -746,11 +750,22 @@ mod tests {
         assert_eq!(beside.2.get(local([32, 5, 16])).1, 8, "one step from the lamp, across the border");
     }
 
+    /// A panic on the worker comes back as a failure, not as a column of air: both answer with no
+    /// chunks, and the world must tell them apart (it serves open light either way, but a panicking
+    /// column must not be marked lit and left alone).
+    #[test]
+    fn a_column_of_air_is_a_success_and_only_a_panic_is_a_failure() {
+        let bounds = Bounds { lo: [0, 0, 0], hi: [32, 32, 32] };
+        let mut w = lamp_worker(bounds);
+        let (_, chunks, ok) = w.handle(Feed::Column((0, 0))).expect("a column is answered");
+        assert!(chunks.is_empty() && ok, "a column of air: no chunks, and no failure");
+    }
+
     #[test]
     fn a_column_is_answered_once_and_a_failed_column_is_marked_not_lit() {
         let bounds = Bounds { lo: [0, 0, 0], hi: [32, 32, 32] };
         let mut w = lamp_worker(bounds);
-        let (col, chunks) = w.handle(Feed::Column((0, 0))).expect("a column is answered");
+        let (col, chunks, _) = w.handle(Feed::Column((0, 0))).expect("a column is answered");
         assert_eq!(col, (0, 0));
         // nothing was fed to the worker, so the column holds no chunks and there is nothing to
         // light: air is served open (light.md 2.5). An empty answer is not a failure.
