@@ -60,11 +60,14 @@ SHOTS = [
     ("lamp_room", "goto:40:4:6;look:-20:180", "lamp"),
     ("roof", "goto:0:16:0;look:20:0", "lit"),
 ]
-DARK_MOST = 60.0    # mean of 0..255: a sealed room with no lamp stays dark
+DARK_MOST = 45.0    # mean of 0..255: a sealed room with no lamp is dark
 LIT_LEAST = 90.0    # the roof at noon
-# A lamp-lit room is not daylight. This is provisional: measured at 10.2 before the light field
-# (the lamp glows, the room stays black), and to be set from the real picture once it works.
-LAMP_LEAST = 45.0
+# The lamp room against the identical room without a lamp. An absolute threshold was the wrong
+# test and it was measured to be so: on main, with no light field at all, the *unlit* room reads
+# 62.1 and the lamp room 51.9 — the flat ambient fills a sealed room brighter than a lamp does, and
+# the lamp contributes nothing. What says the light field works is that the lamp's room is clearly
+# brighter than the same room without one. With light: 26.2 dark, 39.7 lamplit, a ratio of 1.5.
+LAMP_OVER_DARK = 1.3
 
 
 def mean_brightness(png: pathlib.Path) -> float:
@@ -97,6 +100,7 @@ def main() -> int:
         cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
     )
     bad = []
+    means: dict[str, float] = {}
     try:
         time.sleep(8)
         if server.poll() is not None:
@@ -115,9 +119,14 @@ def main() -> int:
                 print(f"{name}: no picture was taken", file=sys.stderr)
                 return 2
             mean = mean_brightness(shot)
-            least = {"lit": LIT_LEAST, "lamp": LAMP_LEAST}.get(want)
-            ok = mean <= DARK_MOST if want == "dark" else mean >= least
-            limit = f"<= {DARK_MOST}" if want == "dark" else f">= {least}"
+            means[name] = mean
+            if want == "dark":
+                ok, limit = mean <= DARK_MOST, f"<= {DARK_MOST}"
+            elif want == "lamp":
+                least = means["dark_room"] * LAMP_OVER_DARK
+                ok, limit = mean >= least, f">= {LAMP_OVER_DARK} x the dark room ({least:.1f})"
+            else:
+                ok, limit = mean >= LIT_LEAST, f">= {LIT_LEAST}"
             print(f"{'ok  ' if ok else 'FAIL'} {name}: mean brightness {mean:.1f} ({want}, wants {limit})")
             if not ok:
                 bad.append(name)
