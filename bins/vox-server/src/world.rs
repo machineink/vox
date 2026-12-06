@@ -1408,6 +1408,7 @@ impl WorldState {
                     self.sim_step();
                     self.script_step();
                     self.agent_step();
+                    self.agent_send();
                     self.owner_step(Instant::now());
                     self.broadcast_states();
                     self.stream_step();
@@ -3167,6 +3168,8 @@ impl WorldState {
         // a connection shown a ghost is no longer shown it once it has left (ghosts.rs)
         self.ghosts.leave(conn);
         if let Some(mut p) = self.players.remove(&conn) {
+            // what they were told of the agents is forgotten (`agent_send`)
+            self.agents.forget_player(p.id);
             // a witness's leaving is written to its own audit log; the count is of players (witness.md section 3)
             if p.witness {
                 audit_flush(&mut p);
