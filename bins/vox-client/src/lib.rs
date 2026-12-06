@@ -584,8 +584,9 @@ fn setup(mut commands: Commands, render: Res<WorldRender>) {
         vox_world::outdoors::SkyGrade,
         Transform::from_xyz(0.0, 6.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    // the grade is part of the tonemapping pass, but it is still one more thing to run; the browser
-    // and mobile levels leave it off, and so do the two passes below
+    // the grade is part of the tonemapping pass, but it is still one more thing to run; Low leaves
+    // it off, and so do the two passes below (HDR and bloom, defocus). The browser's default level is
+    // Medium, so it carries all of them.
     if render.level >= Level::Medium {
         cam.insert((Hdr, emissive_bloom(), ColorGrading::default(), near_focus()));
     }
