@@ -2723,6 +2723,14 @@ mod column_cost {
                 }
             }
         }
+        let keys: Vec<ChunkKey> = (-2..1).map(|ky| ChunkKey([0, ky, 0])).collect();
+        let t = std::time::Instant::now();
+        let mut o1 = LightMap::default();
+        sky_pass(&w, &solid, &keys, &mut o1);
+        println!("  sky_pass: {:?}", t.elapsed());
+        let t2 = std::time::Instant::now();
+        block_pass(&w, &emit, &solid, &keys, &mut o1);
+        println!("  block_pass: {:?}", t2.elapsed());
         let t = std::time::Instant::now();
         let mut out = LightMap::default();
         light_column(&w, &solid, &emit, (0, 0), &|_| false, &mut out);

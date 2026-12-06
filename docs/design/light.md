@@ -401,6 +401,13 @@ in miniature:
   all 272 of a planet tile's. The air above has no chunk, so it is served open anyway (2.5) and
   needs no light of its own — lighting it would also store about 8 MB of `Uniform(15)` a column.
 
+Where the 15.6 ms goes: `sky_pass` 9.6 ms, `block_pass` 1.1 ms. The sky scan itself is now cheap;
+what is left is the spread's seeding loop, which asks `level_of` for every cell and each of its six
+neighbours, and each of those is a map lookup (`out.get(ChunkKey::of(c))`). Holding the chunk across
+a cell's own neighbours would take most of that out. It is **not** done yet: it is shared code on the
+path of every edit, and the first thing to prove is that light reaches the screen at all. Bead
+`vox-lo1.31`.
+
 **The target is the view radius lit within about ten seconds of joining**, with the world served
 open until each column lands (§2.5). That target is a hypothesis until measured: the first code bead
 after the end-to-end check must report the real per-column cost with the air skipped, on both a
