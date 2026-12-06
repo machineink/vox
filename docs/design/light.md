@@ -389,6 +389,36 @@ shape of the two outages. Instead:
   unlit old world is slightly too bright and settles within a moment. That is the right way round:
   too bright and settling is unremarkable, where dark-and-brightening reads as a bug.
 
+### Measured on a planet tile, 2026-12-06: this does not work, and why
+
+The pass as built lights every chunk a world holds. On the yard's own planet tile
+(`atlas-home-39-154`), started by `vox-host` with one player joining:
+
+| what | number |
+| --- | --- |
+| chunks the pass wants to light | **17,453** |
+| the cap it is refused by (`LIGHT_MAX_CHUNKS`) | 8,192 |
+| peak RSS with the cap raised to 400,000 | **5.7 GB** |
+| time to land, same run | **did not finish in 7 minutes** |
+
+So on the world the game actually ships, `light_step` logs *"too many chunks to light in one pass;
+the world serves open light"*, sets `light_failed`, and no light is ever computed, sent or drawn.
+Every link after it behaves correctly given that: no light to send, so no `ChunkLight`, so the
+client reads open, so a cave looks exactly as it did. An instrumented run confirmed the server
+sends zero light messages.
+
+The cap is not the bug; the cap is the safety rule from §2.4 doing its job. The bug is the shape of
+the work: **a whole-world pass does not fit a planet tile**, and raising the cap makes it worse
+(5.7 GB and still running). The ways out, for the owner to choose:
+
+1. **Light by view radius**, not by world: light the chunks players can see and carry a frontier as
+   they move. Bounded by construction, and the per-tick queue already exists to carry it. This is
+   the lead's recommendation: it is the only option a bigger world cannot defeat.
+2. **Light per zone as zones load**, which matches the storage's own unit and keeps each job small.
+3. **Raise the cap and pay for it** — ruled out by the numbers above.
+
+Until that is settled, parts 0 and 1 (merged, and visibly working) are the light the game has.
+
 ## 2.6 The wire
 
 `PROTOCOL` goes 17 to 18 (`wire.rs:50`), its comment gains a line saying what 18 added, and the
