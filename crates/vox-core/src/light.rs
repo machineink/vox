@@ -1189,6 +1189,18 @@ impl ChunkRelight {
                         let x = xs.start + (self.at % nx) as i32;
                         let z = zs.start + (self.at / nx) as i32;
                         while self.y >= b.lo[1] as i64 {
+                            // If the chunk containing the current Y is absent, skip the entire chunk
+                            // in one budget cell instead of walking it empty Y by Y.
+                            let ky = self.y.div_euclid(CHUNK as i64);
+                            if world.chunk(ChunkKey([k.0[0], ky as i32, k.0[2]])).is_none() {
+                                if *left == 0 {
+                                    return false;
+                                }
+                                *left -= 1;
+                                // Skip to the bottom of this chunk; the next iteration will check the chunk below.
+                                self.y = ky * CHUNK as i64 - 1;
+                                continue;
+                            }
                             if *left == 0 {
                                 return false;
                             }
@@ -1660,6 +1672,36 @@ mod sky_tests {
         assert_eq!(sky(&out, [9, 0, 9]), 15);
         assert_eq!(light_at(&out, [9, 40, 9]), (15, 0));
         assert_eq!(w.get([9, 40, 9]), GLASS);
+    }
+
+    #[test]
+    fn tall_bounds_with_empty_chunks_skips_them() {
+        // A world with tall bounds (like a planet tile, 8704 blocks of empty air)
+        // and a stone floor. The sky scan should skip empty chunks efficiently.
+        let tall_bounds = Bounds { lo: [0, -8704, 0], hi: [64, 64, 64] };
+        let mut w = World::new(tall_bounds, 2);
+        // Place a stone floor at y=0
+        for x in 0..64 {
+            for z in 0..64 {
+                w.set([x, 0, z], STONE);
+            }
+        }
+
+        let mut out = LightMap::default();
+        // List the floor chunk (y=0) and one above it
+        let keys = vec![ChunkKey([0, 0, 0]), ChunkKey([0, 1, 0])];
+
+        // Run the sky pass: should complete quickly even with tall bounds
+        // because it skips the many absent chunks above and below.
+        let relit = sky_pass(&w, &stone, &keys, &mut out);
+
+        // Verify the light is correct: the cells above the stone are lit (15).
+        // We can only check cells in the listed chunks ([0, 0, 0] and [0, 1, 0]).
+        assert_eq!(sky(&out, [0, 1, 0]), 15, "air above stone is lit");
+        assert_eq!(sky(&out, [0, 32, 0]), 15, "air in chunk above is lit");
+
+        // The floor chunk should have been relit
+        assert!(relit.contains(ChunkKey([0, 0, 0])));
     }
 }
 
@@ -2390,5 +2432,42 @@ mod queue_tests {
         q.push_chunk(ChunkKey([0, 0, 0]));
         drain(&mut q, &w, &keys, &mut out);
         same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn tall_bounds_with_many_empty_chunks_costs_per_chunk_not_per_level() {
+        // A world with tall bounds (like a planet tile, 8704 blocks) where only one
+        // floor chunk exists. Without the optimization that skips empty chunks,
+        // the Columns phase alone would cost 1024 columns * 8704 levels = 8.9M cells.
+        // With the optimization, it should cost 1024 * (1 skip for chunk above +
+        // 32 cells for the floor chunk + 271 skips for chunks below) = ~312k cells,
+        // plus overhead from Seed and Spread phases, for a total under 500k cells.
+        let tall_bounds = Bounds { lo: [0, -8704, 0], hi: [64, 64, 64] };
+        let w = floor_world(tall_bounds);
+        // All chunks except the floor chunk (y=0) are absent from the world.
+
+        // List only the chunks at the floor (y=0).
+        let keys = vec![ChunkKey([0, 0, 0]), ChunkKey([1, 0, 0])];
+
+        let mut out = LightMap::default();
+        // First, light the floor with a full pass to establish the baseline.
+        sky_pass(&w, &solid, &keys, &mut out);
+        block_pass(&w, &emit, &solid, &keys, &mut out);
+
+        // Now, test the queue-based relight of the floor chunk.
+        // With the optimization, this should complete in a few ticks (~500k cells max).
+        // Without it, the Columns phase alone would take 8.9M cells (over 2000 ticks).
+        let mut q = LightQueue::default();
+        q.push_chunk(ChunkKey([0, 0, 0]));
+
+        let spent_before = drain(&mut q, &w, &keys, &mut out);
+        // The total should be dominated by the Columns phase skip optimization.
+        // A generous limit based on the expected Columns (312k) + Seed/Spread overhead.
+        let total_spent: usize = spent_before.iter().sum();
+        assert!(
+            total_spent < 500_000,
+            "tall bounds relight costs per-chunk not per-level; spent {} cells",
+            total_spent
+        );
     }
 }
