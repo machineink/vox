@@ -409,14 +409,16 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   with depth, foam and flow.
 - [vox-directory-build.md](docs/design/vox-directory-build.md) (being built): the vox.directory ADRs (0009-0017) as
   tasks, token issuing first: URNs for accounts and the OAuth 2.1 authorization server (`oauth.rs`) are in.
+- [vox-directory-handoff.md](docs/design/vox-directory-handoff.md): where the vox.directory build stands, the
+  rules that came with it, and its beads (`bd import docs/design/vox-directory-beads.jsonl`, epic `vox-vdir`).
 - [procgen.md](docs/design/procgen.md) (built, 0.5.0): landforms, caves, meandering rivers and lakes, ground cover and
   wildlife on the planet (version 3; tiles made before keep their ground).
 
-Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0018; 0003 is accepted and built, 0004 and 0008 built:
+Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0019; 0003 is accepted and built, 0004 and 0008 built:
 
 Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0017; 0003 is accepted and built, 0004 and 0008 built; 0009-0017 are the proposed vox.directory platform: accounts, URNs, workspaces, entitlements, ratings, OAuth, hosting, creating with your own AI:
 simulation in the octree, BSN scenes, Lua triggers, seamless transitions, traversing servers,
-vehicles, the launcher's release key and `vox://`, the planet and Limbo; 0009-0017 vox.directory (proposed); 0018 agent brains as data, accepted, not built). 0004 and 0005 step 2 are partly in code (`vox-core::travel`, `vox-server/src/doors.rs`,
+vehicles, the launcher's release key and `vox://`, the planet and Limbo; 0009-0017 vox.directory (proposed); 0018 agent brains as data, accepted, not built; 0019 first-party sites signing in through vox.directory, proposed, built in #129). 0004 and 0005 step 2 are partly in code (`vox-core::travel`, `vox-server/src/doors.rs`,
 `neighbours.rs`).
 
 ## Known gaps (not yet done)

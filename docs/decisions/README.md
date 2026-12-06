@@ -24,6 +24,7 @@ considered, and what follows. A later record that changes one says so at the top
 | [0016](0016-portable-hosting-and-postgres.md) | Cloudflare first with a thin Worker, portable to Kubernetes; Postgres later, prepared for now | proposed |
 | [0017](0017-creating-with-your-own-ai.md) | Creating content with your own AI: creation tools in the vox MCP server first, linked AI providers later; AI-made content labelled and reviewed like any other | proposed |
 | [0018](0018-agent-brains-as-data.md) | Agent brains (NPCs and automata) as JSON behaviour trees interpreted in `vox-core`, Luau only at the leaves, no Luau per path node; Luau allowed in signed packs as a `script` kind that a world runs only by a per-pack opt-in (amends signed-packs.md decision 2) | accepted, not built ([ai-navigation.md](../design/ai-navigation.md)) |
+| [0019](0019-first-party-sites-sign-in-through-vox-directory.md) | First-party sites sign in through vox.directory with session clients: a code from PKCE traded at `/api/oauth/session` for a host-only cookie on the site's own host, `Origin` checked; the issuer moves to vox.directory in three steps (amends 0009 and 0015) | proposed (built in #129) |
 
 Larger plans live in [../design/](../design/); decisions are also recorded in the project's
 knowledge base (`knowledge/decisions/`, through the `okf_*` tools).
