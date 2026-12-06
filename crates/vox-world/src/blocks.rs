@@ -1340,9 +1340,12 @@ fn mesh_cells_roofs(
             continue;
         }
         let t = tiles[id as usize];
-        // the cell's mood (low byte) and light (high byte): the light is the same on each of its faces
+        // the cell's mood (low byte) and light (high byte). The mood is the cell's own; the light
+        // is **the cell in front of each face**, worked out in the face loop below: light stops at
+        // a block that blocks it, so a wall's own cell is dark and a face lit from its own cell
+        // would draw black in a lamplit room (docs/design/light.md 2.7).
         let lm = mood(p);
-        let light = (lm >> 8) as u8;
+        let own_light = (lm >> 8) as u8;
         let water = f & LIQUID != 0;
         let above_water = water && liquid(get(p + IVec3::Y));
         // the flow is read only when a face of this cell is drawn: a cell inside a lake draws none,
@@ -1373,6 +1376,9 @@ fn mesh_cells_roofs(
             if hidden && shape.is_none() {
                 continue;
             }
+            // the light of the air this face looks into; a face buried against another block (a
+            // shaped block's own side) keeps the cell's own light
+            let light = if get(n) == 0 { (mood(n) >> 8) as u8 } else { own_light };
             // a side that stands against a full neighbour of water: its foot rises to the corner's surface
             let strip = water && dir.y == 0 && liquid(get(n));
             let tile = match dir {

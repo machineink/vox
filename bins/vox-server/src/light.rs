@@ -632,6 +632,15 @@ pub(crate) fn cell_index(c: Cell) -> u16 {
 ///
 /// `rules_json` and `pack_defs` are read as `sim::Rules::from_palette_with` reads them: a name
 /// with no entry of its own takes its shape base's (a stair of a lamp glows as the lamp does).
+/// Light levels a block's `glow` is worth. `glow` in `data/blocks.json` is how brightly a block's
+/// own face burns (the emissive the shader draws), not how far it lights its room: the brightest
+/// block is fire at 8. Taken as a light level that made a lamp (6) light six blocks, dimly, and a
+/// sealed room with a lamp in it came out at a mean brightness of 10 of 255. This scale puts the
+/// brightest block at the full 15: fire 15, magma 13, lamp 11, torch 9, lantern 8, crystal 7,
+/// lumen 4, generator 2. The owner judges the look; what is claimed here is only that the lamp
+/// now lights its room (`tools/test/light_test.py`).
+const LIGHT_PER_GLOW: f64 = 15.0 / 8.0;
+
 pub fn emit_table(names: &[String], rules_json: Option<&str>, pack_defs: &[serde_json::Value]) -> Vec<u8> {
     let parsed: Option<serde_json::Value> = rules_json.and_then(|t| serde_json::from_str(t).ok());
     let base: &[serde_json::Value] = parsed
@@ -656,7 +665,7 @@ pub fn emit_table(names: &[String], rules_json: Option<&str>, pack_defs: &[serde
         };
         let glow = by_name.get(base).and_then(|e| e.get("glow")).and_then(|g| g.as_f64()).unwrap_or(0.0);
         // a NaN or infinite glow is no light (`clamp` alone would keep a NaN)
-        out[i + 1] = if glow.is_finite() { glow.round().clamp(0.0, 15.0) as u8 } else { 0 };
+        out[i + 1] = if glow.is_finite() { (glow * LIGHT_PER_GLOW).round().clamp(0.0, 15.0) as u8 } else { 0 };
     }
     out
 }
@@ -678,9 +687,11 @@ mod tests {
         assert_eq!(table.len(), names.len() + 1);
         assert_eq!(table[0], 0, "air never glows");
         let of = |name: &str| table[names.iter().position(|n| n == name).unwrap() + 1];
-        // data/blocks.json: lamp "glow": 6.0, magma 7.0, stone has none
-        assert_eq!(of("lamp"), 6);
-        assert_eq!(of("magma"), 7);
+        // data/blocks.json: lamp "glow": 6.0, magma 7.0, fire 8.0 (the brightest), stone has none.
+        // A glow is worth `LIGHT_PER_GLOW` light levels, so the brightest block fills the nibble.
+        assert_eq!(of("lamp"), 11);
+        assert_eq!(of("magma"), 13);
+        assert_eq!(of("fire"), 15, "the brightest block is full light");
         assert_eq!(of("stone"), 0);
     }
 
@@ -695,7 +706,8 @@ mod tests {
             {"name":"plain"}
         ]}"#;
         let names: Vec<String> = ["dim", "half", "bright", "bad", "negative", "plain", "unknown"].map(String::from).to_vec();
-        assert_eq!(emit_table(&names, Some(json), &[]), vec![0, 2, 3, 15, 0, 0, 0, 0]);
+        // 2.4 and 2.5 glow are 4.5 and 4.7 levels, which round to 5; 40 is past the nibble
+        assert_eq!(emit_table(&names, Some(json), &[]), vec![0, 5, 5, 15, 0, 0, 0, 0]);
     }
 
     /// The local index of a cell in its chunk, as `vox_core::world` numbers them.
@@ -740,7 +752,9 @@ mod tests {
         let mut w = lamp_worker(bounds);
         let (col, chunks) = w.handle(Feed::Column((0, 0))).expect("a column is answered");
         assert_eq!(col, (0, 0));
-        assert_eq!(chunks.len(), 1, "one level, one chunk: the air the thread lit");
+        // nothing was fed to the worker, so the column holds no chunks and there is nothing to
+        // light: air is served open (light.md 2.5). An empty answer is not a failure.
+        assert!(chunks.is_empty(), "a column of air reports no light");
         assert!(w.lit.contains(&(0, 0)));
         w.handle(Feed::Drop((0, 0)));
         assert!(!w.lit.contains(&(0, 0)), "a dropped column is not lit");
