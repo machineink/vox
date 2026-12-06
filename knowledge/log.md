@@ -1,3 +1,7 @@
+## 2026-12-06
+* **Relate** [2026-12-06T03:32:30Z]: Linked `decisions/release-0-4-3-features.md` to `architecture/voice-and-lipsync.md` (the voice analysis moved from avatar-voice into vox-voice in this release).
+* **Relate** [2026-12-06T03:32:30Z]: Linked `decisions/release-0-4-3-features.md` to `decisions/the-planet-and-limbo.md` (0.5.0 builds procedural generation, planet edges and water on the planet this decision made; players now spawn in the yard).
+
 ## 2026-12-05
 * **Creation** [2026-12-05T23:11:38Z]: Documented concept `decisions/release-0-4-3-features.md` (Decision (built): the 0.4.3 features and how they were decided).
 

@@ -3,7 +3,7 @@ type: Decision
 title: "Decision (built): the 0.4.3 features and how they were decided"
 description: "0.4.3 (protocol 18): witness test character, water simulation and drawing, procedural generation on the planet, health and damage, char decay and far-tile state, copy and paste, planet edges, the voice crate merge; owner delegated open questions to each design's own proposal."
 tags: [decision, release, 0.4.3, witness, water, procgen, health, planet-edges, voice]
-generated: { by: agent/mcp, at: "2026-12-05T23:11:38Z" }
+generated: { by: agent/mcp, at: "2026-12-06T03:32:30Z" }
 status: stable
 ---
 
@@ -22,3 +22,7 @@ The owner asked (2026-12-04/05) for one release carrying everything open: the wi
 ## Consequences
 - The official vox pack is version 5 (data changed); its head pointer is uploaded at deploy.
 - A planet tile's home.db is not in the R2 backup (no vox/home prefix in vox-data): planet edits may not survive a container restart - to investigate.
+
+# Related Concepts
+- [Decision (built): The Planet, Limbo, and Worlds as Files (ADR 0008)](the-planet-and-limbo.md): 0.5.0 builds procedural generation, planet edges and water on the planet this decision made; players now spawn in the yard
+- [Voice Analysis and Lip Sync](../architecture/voice-and-lipsync.md): the voice analysis moved from avatar-voice into vox-voice in this release
