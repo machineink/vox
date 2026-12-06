@@ -27,6 +27,14 @@ pub enum LightStore {
     Dense(Box<[u8; VOL]>),
 }
 
+/// The index of the cell `c` (blocks, world coordinates) within its chunk: `y*1024 + z*32 + x` on
+/// the cell's place inside the chunk, so a caller with a world cell need not do the arithmetic.
+pub fn cell_index(c: crate::world::Cell) -> u16 {
+    let n = CHUNK;
+    let [x, y, z] = [0, 1, 2].map(|i| c[i].rem_euclid(n) as u16);
+    y * (n * n) as u16 + z * n as u16 + x
+}
+
 /// One chunk's light: `(sky, block)` for each of its `VOL` cells, by cell index (`y*1024 + z*32 +
 /// x`, as [`crate::world::Cell`]s are numbered within a chunk).
 #[derive(Clone, Debug)]
