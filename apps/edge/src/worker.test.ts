@@ -546,6 +546,28 @@ describe("GET /api/worlds", () => {
     expect(container.probes).toBe(0);
   });
 
+  test("the copy's sign_in_through list comes along; a malformed one sends /api/me to the directory", async () => {
+    const { seen } = directory();
+    const cache = new FakeCache();
+    const e: Env = { ...env, CACHE: cache };
+    const through = [{ authorize: "https://vox.directory/auth/oauth/authorize", client_id: "vox-fail", redirect_uri: "https://vox.fail/signed-in" }];
+    const keep = (extra: object) =>
+      cache.kept.set(
+        "https://vox.fail/__cache/api/worlds",
+        new Response(JSON.stringify({ worlds: [], downloads: [], sign_in_with: ["steam"], ...extra }), { headers: { "x-vox-stored": String(now) } }),
+      );
+    keep({ sign_in_through: through });
+    let r = await worker.fetch(get("/api/me"), e);
+    expect(await r.json()).toEqual({ name: null, sign_in_with: ["steam"], sign_in_through: through });
+    expect(seen).toEqual([]);
+    for (const bad of ["x", [1], [{ authorize: "a", client_id: "b" }], [{ ...through[0], redirect_uri: 3 }]]) {
+      keep({ sign_in_through: bad });
+      seen.length = 0;
+      r = await worker.fetch(get("/api/me"), e);
+      expect(seen).toEqual(["/api/me"]);
+    }
+  });
+
   test("any vox_session cookie, even a stale or empty one, sends /api/me to the directory", async () => {
     const { seen } = directory();
     const e: Env = { ...env, CACHE: new FakeCache() };

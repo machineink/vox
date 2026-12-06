@@ -236,6 +236,22 @@ impl Directory {
         self.0.oauth.get()
     }
 
+    /// Where a first-party site signs in when the directory is on another host (ADR 0009): each
+    /// session client's authorize endpoint, id and redirect. A page whose origin is a redirect's
+    /// and not the issuer's sends its visitors there; the directory's own pages sign in here.
+    pub(crate) fn sign_in_through(&self) -> Vec<Value> {
+        let Some(o) = self.oauth() else { return vec![] };
+        o.clients
+            .iter()
+            .filter(|c| c.session)
+            .flat_map(|c| {
+                c.redirect_uris.iter().map(|r| {
+                    json!({ "authorize": format!("{}/auth/oauth/authorize", o.issuer), "client_id": c.client_id, "redirect_uri": r })
+                })
+            })
+            .collect()
+    }
+
     /// The public half of the key signing access tokens now, for checking tokens in tests and tools.
     pub fn oauth_public_key(&self) -> Option<[u8; 32]> {
         self.oauth().map(|o| o.keys[0].1.verifying_key().to_bytes())

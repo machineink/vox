@@ -350,6 +350,7 @@ impl Directory {
             .route("/api/oauth/jwks", get(oauth::jwks))
             .route("/api/oauth/session", post(oauth::session))
             .route_service("/oauth", ServeFile::new(web.join("oauth.html")))
+            .route_service("/signed-in", ServeFile::new(web.join("signed-in.html")))
             .route("/auth/steam", get(social::steam_start))
             .route("/auth/steam/return", get(social::steam_return))
             .route("/auth/discord", get(social::discord_start))

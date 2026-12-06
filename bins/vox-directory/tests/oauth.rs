@@ -669,6 +669,12 @@ async fn a_site_signs_in_for_a_session() {
     let (_d, base) = serve_site().await;
     let m: Value = reqwest::get(format!("{base}/.well-known/oauth-authorization-server")).await.unwrap().json().await.unwrap();
     assert_eq!(m["scopes_supported"], json!(["vox:play", "vox:profile"]), "the site's scopes aren't an API's");
+    // the site's pages learn where to send their visitors, signed out and in
+    let through = json!([{ "authorize": format!("{ISSUER}/auth/oauth/authorize"), "client_id": SITE, "redirect_uri": SITE_REDIRECT }]);
+    let me: Value = reqwest::get(format!("{base}/api/me")).await.unwrap().json().await.unwrap();
+    assert_eq!(me["sign_in_through"], through);
+    let worlds: Value = reqwest::get(format!("{base}/api/worlds")).await.unwrap().json().await.unwrap();
+    assert_eq!(worlds["sign_in_through"], through);
     let c = signed_in(&base, "Sam Hill").await;
     let (st, location, back) = authorize(&c, &base, &site_query()).await;
     assert_eq!(st, 303);
