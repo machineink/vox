@@ -21,6 +21,8 @@ pub const LEEWAY: u64 = 60;
 pub const TOKEN_MOST: usize = 8 * 1024;
 /// The most keys a JWKS may hold (the current and the next are two).
 pub const KEYS_MOST: usize = 16;
+/// The longest JWKS document read. The directory's is about 200 bytes a key.
+pub const JWKS_MOST: usize = 64 * 1024;
 
 /// Why a token was refused. A resource server answers 401 for every one of these but
 /// [`Refused::Scope`], which is 403 (RFC 6750 section 3.1).
@@ -88,8 +90,12 @@ struct Jwk {
 
 impl Jwks {
     /// Reads a JWKS document. Keys that aren't Ed25519 signing keys are left out; a document
-    /// that isn't JSON, has too many keys, or names one `kid` twice is refused.
+    /// that isn't JSON, is too long, has too many keys, or names one `kid` twice is refused.
+    /// It is read into fixed types only: nothing in it chooses what is built.
     pub fn parse(json: &str) -> Result<Jwks, String> {
+        if json.len() > JWKS_MOST {
+            return Err(format!("the JWKS is longer than {JWKS_MOST} bytes"));
+        }
         let doc: JwksDoc = serde_json::from_str(json).map_err(|e| format!("the JWKS isn't JSON of keys: {e}"))?;
         if doc.keys.len() > KEYS_MOST {
             return Err(format!("the JWKS has more than {KEYS_MOST} keys"));

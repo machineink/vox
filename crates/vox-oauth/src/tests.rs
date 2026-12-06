@@ -202,6 +202,8 @@ fn jwks_parsing() {
     assert_eq!(set.len(), 1);
     assert!(set.key("ok").is_some());
     assert!(Jwks::parse("not json").is_err());
+    let padded = format!("{}{}", jwks(&[("a", &k)]), " ".repeat(JWKS_MOST));
+    assert!(Jwks::parse(&padded).is_err());
     assert!(Jwks::parse(r#"{"keys": {}}"#).is_err());
     assert!(Jwks::parse(&jwks(&[("a", &k), ("a", &key(4))])).is_err());
     let short = json!({"keys": [{"kty": "OKP", "crv": "Ed25519", "kid": "s", "x": B64.encode([1u8; 31])}]});
