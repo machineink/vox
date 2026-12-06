@@ -1,0 +1,682 @@
+{
+ "version": 1,
+ "units": "m",
+ "facing": "+Z",
+ "rigs": {
+  "quad": {
+   "joints": [
+    {
+     "name": "Body",
+     "parent": null,
+     "at": [
+      0.0,
+      0.65,
+      0.0
+     ]
+    },
+    {
+     "name": "Chest",
+     "parent": "Body",
+     "at": [
+      0.0,
+      0.0,
+      0.9
+     ]
+    },
+    {
+     "name": "Neck",
+     "parent": "Chest",
+     "at": [
+      0.0,
+      0.55,
+      0.2
+     ]
+    },
+    {
+     "name": "Head",
+     "parent": "Neck",
+     "at": [
+      0.0,
+      0.45,
+      0.0
+     ]
+    },
+    {
+     "name": "Jaw",
+     "parent": "Head",
+     "at": [
+      0.0,
+      0.0,
+      0.45
+     ]
+    },
+    {
+     "name": "Ear_L",
+     "parent": "Head",
+     "at": [
+      0.14,
+      0.315,
+      0.1125
+     ]
+    },
+    {
+     "name": "Ear_R",
+     "parent": "Head",
+     "at": [
+      -0.14,
+      0.315,
+      0.1125
+     ]
+    },
+    {
+     "name": "Tail1",
+     "parent": "Body",
+     "at": [
+      0.0,
+      0.45,
+      -0.1
+     ]
+    },
+    {
+     "name": "Tail2",
+     "parent": "Tail1",
+     "at": [
+      0.0,
+      -0.25,
+      0.0
+     ]
+    },
+    {
+     "name": "HindUpper_L",
+     "parent": "Body",
+     "at": [
+      0.2,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "HindLower_L",
+     "parent": "HindUpper_L",
+     "at": [
+      0.0,
+      -0.32,
+      0.0
+     ]
+    },
+    {
+     "name": "HindFoot_L",
+     "parent": "HindLower_L",
+     "at": [
+      0.0,
+      -0.28,
+      0.0
+     ]
+    },
+    {
+     "name": "HindUpper_R",
+     "parent": "Body",
+     "at": [
+      -0.2,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "HindLower_R",
+     "parent": "HindUpper_R",
+     "at": [
+      0.0,
+      -0.32,
+      0.0
+     ]
+    },
+    {
+     "name": "HindFoot_R",
+     "parent": "HindLower_R",
+     "at": [
+      0.0,
+      -0.28,
+      0.0
+     ]
+    },
+    {
+     "name": "FrontUpper_L",
+     "parent": "Chest",
+     "at": [
+      0.2,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "FrontLower_L",
+     "parent": "FrontUpper_L",
+     "at": [
+      0.0,
+      -0.32,
+      0.0
+     ]
+    },
+    {
+     "name": "FrontFoot_L",
+     "parent": "FrontLower_L",
+     "at": [
+      0.0,
+      -0.28,
+      0.0
+     ]
+    },
+    {
+     "name": "FrontUpper_R",
+     "parent": "Chest",
+     "at": [
+      -0.2,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "FrontLower_R",
+     "parent": "FrontUpper_R",
+     "at": [
+      0.0,
+      -0.32,
+      0.0
+     ]
+    },
+    {
+     "name": "FrontFoot_R",
+     "parent": "FrontLower_R",
+     "at": [
+      0.0,
+      -0.28,
+      0.0
+     ]
+    }
+   ],
+   "feet": [
+    "HindFoot_L",
+    "HindFoot_R",
+    "FrontFoot_L",
+    "FrontFoot_R"
+   ],
+   "proportions": {
+    "body_length": 1.2,
+    "body_width": 0.6,
+    "body_height": 0.55,
+    "leg_upper": 0.32,
+    "leg_lower": 0.28,
+    "foot": 0.05,
+    "neck_length": 0.45,
+    "head_width": 0.35,
+    "head_height": 0.35,
+    "head_length": 0.45,
+    "jaw": 0.12,
+    "ear": 0.1,
+    "tail_length": 0.5
+   },
+   "clips": {
+    "idle": {
+     "length_s": 3.0,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    },
+    "walk": {
+     "length_s": 1.2,
+     "loops": true,
+     "grounded": true,
+     "stride_m": 0.194
+    },
+    "run": {
+     "length_s": 0.6,
+     "loops": true,
+     "grounded": true,
+     "stride_m": 0.336
+    },
+    "hop": {
+     "length_s": 0.7,
+     "loops": true,
+     "grounded": true,
+     "stride_m": 0.203
+    },
+    "eat": {
+     "length_s": 2.5,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    },
+    "sit": {
+     "length_s": 3.0,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    },
+    "lie": {
+     "length_s": 4.0,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    },
+    "shake": {
+     "length_s": 0.8,
+     "loops": false,
+     "grounded": true,
+     "stride_m": null
+    },
+    "special": {
+     "length_s": 1.0,
+     "loops": false,
+     "grounded": true,
+     "stride_m": null
+    }
+   }
+  },
+  "biped": {
+   "joints": [
+    {
+     "name": "Body",
+     "parent": null,
+     "at": [
+      0.0,
+      0.29,
+      0.0
+     ]
+    },
+    {
+     "name": "Neck",
+     "parent": "Body",
+     "at": [
+      0.0,
+      0.25,
+      0.08
+     ]
+    },
+    {
+     "name": "Head",
+     "parent": "Neck",
+     "at": [
+      0.0,
+      0.12,
+      0.0
+     ]
+    },
+    {
+     "name": "Beak",
+     "parent": "Head",
+     "at": [
+      0.0,
+      0.075,
+      0.075
+     ]
+    },
+    {
+     "name": "Tail",
+     "parent": "Body",
+     "at": [
+      0.0,
+      0.2,
+      -0.175
+     ]
+    },
+    {
+     "name": "Wing_L",
+     "parent": "Body",
+     "at": [
+      0.125,
+      0.23,
+      0.0
+     ]
+    },
+    {
+     "name": "Wing_R",
+     "parent": "Body",
+     "at": [
+      -0.125,
+      0.23,
+      0.0
+     ]
+    },
+    {
+     "name": "Thigh_L",
+     "parent": "Body",
+     "at": [
+      0.0625,
+      0.0,
+      0.022
+     ]
+    },
+    {
+     "name": "Shin_L",
+     "parent": "Thigh_L",
+     "at": [
+      0.0,
+      -0.12,
+      0.0
+     ]
+    },
+    {
+     "name": "Foot_L",
+     "parent": "Shin_L",
+     "at": [
+      0.0,
+      -0.12,
+      0.0
+     ]
+    },
+    {
+     "name": "Thigh_R",
+     "parent": "Body",
+     "at": [
+      -0.0625,
+      0.0,
+      0.022
+     ]
+    },
+    {
+     "name": "Shin_R",
+     "parent": "Thigh_R",
+     "at": [
+      0.0,
+      -0.12,
+      0.0
+     ]
+    },
+    {
+     "name": "Foot_R",
+     "parent": "Shin_R",
+     "at": [
+      0.0,
+      -0.12,
+      0.0
+     ]
+    }
+   ],
+   "feet": [
+    "Foot_L",
+    "Foot_R"
+   ],
+   "proportions": {
+    "body_length": 0.35,
+    "body_width": 0.25,
+    "body_height": 0.25,
+    "thigh": 0.12,
+    "shin": 0.12,
+    "foot_length": 0.1,
+    "foot_width": 0.06,
+    "foot_height": 0.02,
+    "neck_length": 0.12,
+    "head": 0.12,
+    "beak": 0.05,
+    "tail": 0.12,
+    "wing_thickness": 0.03,
+    "wing_height": 0.15,
+    "wing_length": 0.25
+   },
+   "clips": {
+    "idle": {
+     "length_s": 3.0,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    },
+    "walk": {
+     "length_s": 0.6,
+     "loops": true,
+     "grounded": true,
+     "stride_m": 0.149
+    },
+    "run": {
+     "length_s": 0.35,
+     "loops": true,
+     "grounded": true,
+     "stride_m": 0.19
+    },
+    "peck": {
+     "length_s": 1.5,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    },
+    "sit": {
+     "length_s": 3.0,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    },
+    "sleep": {
+     "length_s": 4.0,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    },
+    "flap": {
+     "length_s": 0.25,
+     "loops": true,
+     "grounded": false,
+     "stride_m": null
+    },
+    "special": {
+     "length_s": 0.8,
+     "loops": false,
+     "grounded": true,
+     "stride_m": null
+    }
+   }
+  },
+  "flier": {
+   "joints": [
+    {
+     "name": "Body",
+     "parent": null,
+     "at": [
+      0.0,
+      0.13,
+      0.0
+     ]
+    },
+    {
+     "name": "Neck",
+     "parent": "Body",
+     "at": [
+      0.0,
+      0.15,
+      0.075
+     ]
+    },
+    {
+     "name": "Head",
+     "parent": "Neck",
+     "at": [
+      0.0,
+      0.05,
+      0.0
+     ]
+    },
+    {
+     "name": "Beak",
+     "parent": "Head",
+     "at": [
+      0.0,
+      0.05,
+      0.05
+     ]
+    },
+    {
+     "name": "Tail",
+     "parent": "Body",
+     "at": [
+      0.0,
+      0.105,
+      -0.125
+     ]
+    },
+    {
+     "name": "WingInner_L",
+     "parent": "Body",
+     "at": [
+      0.1,
+      0.12,
+      0.0
+     ]
+    },
+    {
+     "name": "WingOuter_L",
+     "parent": "WingInner_L",
+     "at": [
+      0.15,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "WingInner_R",
+     "parent": "Body",
+     "at": [
+      -0.1,
+      0.12,
+      0.0
+     ]
+    },
+    {
+     "name": "WingOuter_R",
+     "parent": "WingInner_R",
+     "at": [
+      -0.15,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "Leg_L",
+     "parent": "Body",
+     "at": [
+      0.0375,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "Shin_L",
+     "parent": "Leg_L",
+     "at": [
+      0.0,
+      -0.04,
+      0.0
+     ]
+    },
+    {
+     "name": "Foot_L",
+     "parent": "Shin_L",
+     "at": [
+      0.0,
+      -0.04,
+      0.0
+     ]
+    },
+    {
+     "name": "Leg_R",
+     "parent": "Body",
+     "at": [
+      -0.0375,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "name": "Shin_R",
+     "parent": "Leg_R",
+     "at": [
+      0.0,
+      -0.04,
+      0.0
+     ]
+    },
+    {
+     "name": "Foot_R",
+     "parent": "Shin_R",
+     "at": [
+      0.0,
+      -0.04,
+      0.0
+     ]
+    }
+   ],
+   "feet": [
+    "Foot_L",
+    "Foot_R"
+   ],
+   "proportions": {
+    "body_length": 0.22,
+    "body_width": 0.12,
+    "body_height": 0.14,
+    "leg": 0.04,
+    "shin": 0.04,
+    "foot_length": 0.06,
+    "foot_width": 0.04,
+    "foot_height": 0.02,
+    "neck_length": 0.05,
+    "head": 0.09,
+    "beak": 0.04,
+    "tail_width": 0.06,
+    "tail_thickness": 0.02,
+    "tail_length": 0.18,
+    "wing_inner": 0.14,
+    "wing_outer": 0.18,
+    "wing_depth": 0.12,
+    "wing_thickness": 0.02
+   },
+   "clips": {
+    "perch": {
+     "length_s": 3.0,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    },
+    "walk": {
+     "length_s": 0.5,
+     "loops": true,
+     "grounded": true,
+     "stride_m": 0.03
+    },
+    "takeoff": {
+     "length_s": 0.6,
+     "loops": false,
+     "grounded": false,
+     "stride_m": null
+    },
+    "fly": {
+     "length_s": 0.3,
+     "loops": true,
+     "grounded": false,
+     "stride_m": null
+    },
+    "glide": {
+     "length_s": 2.0,
+     "loops": true,
+     "grounded": false,
+     "stride_m": null
+    },
+    "hover": {
+     "length_s": 0.2,
+     "loops": true,
+     "grounded": false,
+     "stride_m": null
+    },
+    "land": {
+     "length_s": 0.6,
+     "loops": false,
+     "grounded": false,
+     "stride_m": null
+    },
+    "sleep": {
+     "length_s": 4.0,
+     "loops": true,
+     "grounded": true,
+     "stride_m": null
+    }
+   }
+  }
+ }
+}

@@ -1,6 +1,6 @@
 # Design: animals, the first agents players meet (proposed)
 
-- **Status:** proposed, 2026-12-05. Nothing here is built.
+- **Status:** proposed, 2026-12-05. Phase R (the rigs) is being built; nothing else is.
 - **Builds on:** [ai-navigation.md](ai-navigation.md) (agents, brains, navigation; N0 to N3),
   [controls-and-hud.md](controls-and-hud.md) ("Inventory and health: who decides", phase 5),
   [health.md](health.md) (damage, later), [biomes.md](biomes.md), [planet.md](planet.md),
@@ -16,11 +16,16 @@ matched by function, made as our own. Owner decisions, 2026-12-05:
 1. **Land first.** The 21 animals that walk (18) or walk and wade (3) ship first. The 3 that fly
    and the 7 that swim wait for their own release, after flight and swimming movement and a 3D
    search exist. Agents only walk today (ai-navigation.md section 3).
-2. **Interactions are in.** Feeding, breeding, taming, leads, shearing, milking, eggs and riding
-   ship with the animals. They need server-side items and an inventory, which are not built, so
+2. **Interactions are in.** Feeding, breeding, taming, leads, shearing, milking and eggs ship
+   with the animals. They need server-side items and an inventory, which are not built, so
    those come first (phase A2).
 3. **Predators chase, nobody is hurt.** Wolves and foxes stalk and chase prey, polar bears warn
    players off; nothing takes damage until health (health.md, ai-navigation.md phase N10).
+4. **Riding is the next release, not the first.** Saddles, riding and chests on animals (phase
+   A4) wait for vehicles (ADR 0006).
+5. **Three rigs, built now.** A four-legged rig, a two-legged rig and a winged rig (section 2),
+   built ahead of the brains so the models can start; the winged rig serves the second release's
+   fliers.
 
 **Hard constraints** (AGENTS.md, okf `convention/hard-constraints`): real animals only. The
 reference game's invented creatures (its mushroom cow, glowing squid, sniffer, strider, hoglin and
@@ -63,16 +68,67 @@ tadpole) are the second release. The frog's tadpole waits with them: frogs are b
 ## 2. Bodies and looks
 
 The animal models today (dog, donkey, rhino, capybara, the cats) stand upright on the shared
-avatar rig (`tools/assets/build_animals.py`, docs/avatar/avatar-workflow.md). Animals need a
-**four-legged block rig** of their own: body, neck and head, four legs, a tail, and an optional
-saddle and chest slot. Two-legged animals (the chicken) and the hopping ones (rabbit, frog) use
-the same rig with legs left out or folded. Clips shared by every animal: idle, walk, run, eat,
-sit, sleep, and a "special" slot (the goat's butt, the armadillo's roll, the llama's spit). A
-baby is the adult's model at half size with a larger head, not a second model.
+avatar rig (`tools/assets/build_animals.py`, docs/avatar/avatar-workflow.md). Animals get three
+rigs of their own, built by one Python builder, `tools/assets/build_fauna.py`, in the avatar rig's
+style (okf `architecture/asset-pipeline`, "Rig rule"):
 
-The models are built like the avatars (a Python builder, `tools/assets/build_fauna.py`, and the
-review sheets in `tools/review/`), each reviewed in the avatar pull request format: an original
-design, the face readable in every clip.
+- glTF 2.0, no skins: a tree of named joint nodes, each node's origin at its joint, and each body
+  part a rigid mesh child of its joint (blocks bend at joints, never inside a part). Facing +Z,
+  Y up, metres; parts are drawn in 5 cm voxels, as the avatars are.
+- The root is `Animal`, at the ground under the body's centre, then `Rig`, then the joints. Clips
+  animate only joint rotations, plus `Body`'s translation (bob, crouch, lie down); nothing moves
+  `Animal` or `Rig` (no root motion: the server moves the agent).
+- Each rig is made from **proportions** (body length, leg length, neck, head and tail sizes, in
+  metres) with defaults, so one species is its proportions and its voxels, and the clips follow
+  the proportions (a longer leg takes a longer stride). Optional parts (ears, jaw, tail segments)
+  are left out by giving them no size; their joints stay, so every model of a rig has the same
+  joint names and plays the same clips.
+
+| Rig | Joints | For |
+| --- | --- | --- |
+| `quad` (four legs) | `Body` > `Chest` > `Neck` > `Head` > `Jaw`, `Ear_L`, `Ear_R`; `Body` > `Tail1` > `Tail2`; `Body` > `HindUpper_*` > `HindLower_*` > `HindFoot_*`; `Chest` > `FrontUpper_*` > `FrontLower_*` > `FrontFoot_*` | the 18 four-legged land animals, the hoppers (rabbit, frog) and the waders (turtle, axolotl) |
+| `biped` (two legs) | `Body` > `Neck` > `Head` > `Beak`; `Body` > `Tail`; `Body` > `Wing_L`, `Wing_R` (folded); `Body` > `Thigh_*` > `Shin_*` > `Foot_*` | the chicken; later ground birds |
+| `flier` (wings) | `Body` > `Neck` > `Head` > `Beak`; `Body` > `Tail`; `Body` > `WingInner_*` > `WingOuter_*`; `Body` > `Leg_*` > `Shin_*` > `Foot_*` | the second release's fliers (parrot, bat, bee: legs or beak left out) |
+
+(`_*` is `_L` and `_R`.)
+
+Clips, in place, each a loop whose first and last keys are equal unless marked once:
+
+| Rig | Clips |
+| --- | --- |
+| `quad` | `idle`, `walk`, `run`, `hop`, `eat` (head down), `sit`, `lie` (sleep), `shake` (once), `special` (once: a head butt by default; a species may replace it) |
+| `biped` | `idle`, `walk`, `run`, `peck`, `sit`, `sleep`, `flap` (the slow fall), `special` (once) |
+| `flier` | `perch`, `walk`, `takeoff` (once), `fly`, `glide`, `hover`, `land` (once), `sleep` |
+
+The builder writes a mannequin of each rig (grey boxes at the default proportions:
+`assets/models/fauna/rig_quad.glb`, `rig_biped.glb`, `rig_flier.glb`) and `data/fauna_rigs.json`:
+per rig, its joints and their parents, its default proportions, and per clip its length in
+seconds, whether it loops, and for a moving clip the ground it covers in one cycle at the default
+proportions (`stride_m`), so the client plays a walk at the speed the agent moves. A side and
+front contact sheet of every clip (`docs/design/fauna-rigs.png`, `--sheet`) is the review.
+Species models and their own clips come with phase A0 and A1, each reviewed in the avatar pull
+request format: an original design, the face readable in every clip.
+
+**As built (vox-s02, phase R).** `tools/assets/build_fauna.py` with the `fauna/` package:
+`core` (joints, clips, forward kinematics, the glb writer, the manifest), `anim` (the looping
+helpers and the two-bone leg solve the rigs share), one module per rig, and `sheet`. What the
+build settled:
+
+- Every part stays at or above the ground (-5 mm) in every clip, flying ones included: the
+  agent's origin is the bottom of its box, so a flying clip lifts the body (`Body@`) rather than
+  hanging below the agent's position. Grounded clips also touch the ground.
+- `stride_m` is measured, not declared: per foot, its backward travel while it is on the ground,
+  averaged over the feet. Reach and lift are fractions of the leg length, so a longer-legged
+  species walks a longer stride (tested at 1.3 times the legs).
+- The winged rig's leg has a knee (`Leg_*` > `Shin_*` > `Foot_*`): a one-bone leg cannot lift a
+  foot clear of the ground while the other stays planted.
+- Joints carry no rest rotation: rest angles (the four-legged neck's 45 degrees, the birds'
+  lean, folded wings) are in every clip's pose, so the glb's unanimated pose has them at zero.
+- Glb floats are rounded to 6 places before packing, so `--check` compares bytes across
+  machines. `test_fauna.py` and `test_sheet.py` run in CI.
+
+A baby is the adult's model at half size with a larger head, not a second model. Riding's
+saddle and chest slots are added to `quad` with phase A4.
 
 ## 3. Brains: what ambient life needs
 
@@ -143,7 +199,7 @@ so they are capped (64 a zone, like props) and checked like any entity.
 An animal's owner, love timer, shorn state and age are server state kept with the agent's row
 (`agent_state`, vox-agt.15), never in `params`, which editors write.
 
-## 7. Riding and pack animals (phase A4)
+## 7. Riding and pack animals (phase A4, the next release)
 
 Horse, donkey, mule, camel, pig and llama: a saddle (and a chest on the donkey, mule and llama).
 Riding is a vehicle (ADR 0006: simulated by its driver). The rider's client moves the animal
@@ -162,11 +218,12 @@ bounded by the 128 awake.
 
 | Phase | What | Acceptance |
 | --- | --- | --- |
-| **A0** Pilot (after N3) | the four-legged rig and its clips; cow, sheep and chicken; `kin_near`, `Follow`/`Flee` an agent; a herd of each in the yard (replaces vox-agt.22's villager) | `cargo test -p vox-server agents` (a herd keeps together); the screenshot |
+| **R** Rigs (now) | the three rigs, their mannequins, clips and `data/fauna_rigs.json` (section 2) | `python3 tools/assets/test_fauna.py`; the contact sheet |
+| **A0** Pilot (after N3) | cow, sheep and chicken on the rigs; `kin_near`, `Follow`/`Flee` an agent; a herd of each in the yard (replaces vox-agt.22's villager) | `cargo test -p vox-server agents` (a herd keeps together); the screenshot |
 | **A1** The 21 | every model; a tree each; `prey_near`, `predator_near`, `leader`; chases without damage; biome spawn lists and the planet generator placing groups | `cargo test -p vox-core biome` (spawns are the same for the same seed); a screenshot per biome |
 | **A2** Items and inventory | controls-and-hud phase 5 with items: `items.json`, slots of blocks or items, world modes, drops from plants, `ToServer::UseAgent` | `cargo test -p vox-server inventory` (a modified client cannot give itself items) |
 | **A3** Interactions | breed and babies, tame, trust, lead, shear, milk, lay; `Component::Drop` and pick-up | `cargo test -p vox-server animal_` per effect |
-| **A4** Riding | saddles, riding as a vehicle, chests on animals | per ADR 0006's acceptance, with a horse |
+| **A4** Riding (the next release) | saddles, riding as a vehicle, chests on animals | per ADR 0006's acceptance, with a horse |
 
 The second release (fliers and swimmers) needs flight and swimming in `Body`, a 3D search, and
 the water and air profiles; it is designed separately.
@@ -175,7 +232,6 @@ the water and air profiles; it is designed separately.
 
 1. **Survival item sources.** Are plant drops (section 5) enough for the first release, or must
    crafting (shears, buckets, leads, saddles) come with it?
-2. **Riding in the first release.** A4 depends on vehicles (ADR 0006, proposed, nothing built).
-   Ship A0 to A3 as the first release and riding as the next, or hold the release for it?
+2. ~~Riding in the first release.~~ Decided 2026-12-05: the next release (decision 4).
 3. **Spawning by the land.** Animals placed once when a planet zone is made (proposed), or also
    respawning over time to replace ones lost (to a lead, a pen, a tamed wolf wandering off)?

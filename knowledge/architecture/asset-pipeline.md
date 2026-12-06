@@ -3,7 +3,7 @@ type: Process
 title: "Asset Pipeline: MagicaVoxel to glTF"
 description: "How characters, props, sets, levels and textures are authored and generated, and which script rebuilds what."
 tags: [process, assets, python, tools, glb]
-generated: { by: agent/mcp, at: "2026-12-01T22:58:03Z" }
+generated: { by: agent/mcp, at: "2026-12-06T01:09:28Z" }
 status: stable
 code_refs: [tools/, source/vox/, data/]
 ---
@@ -17,6 +17,7 @@ Sources: MagicaVoxel `.vox` files in `source/vox/` (characters, props, sets, ear
 | `build_animals.py` | Blue, dog, rhino, donkey, capybara, the Brain and Pub on the shared rig (e.g. `python3 tools/assets/build_animals.py`) |
 | `build_cats.py` | The cat family: `cat` and 24 `cat_*` (coats, outfits, the shared cat props and emotes); `--props` also writes the cat hand props to `assets/props/cats/` |
 | `build_roasted.py` | The six roasted-peanut outfits and their props |
+| `build_fauna.py` (with `tools/assets/fauna/`) | The three animal rigs for agents (`quad`, `biped`, `flier`): grey mannequins at default proportions in `assets/models/fauna/rig_*.glb`, and `data/fauna_rigs.json` (joints, clips, loops, `stride_m`); `--sheet` draws `docs/design/fauna-rigs.png`, `--check` compares with the committed files; tested by `test_fauna.py` (in CI). Node-tree rigs with rigid parts, no skins, clips in place (docs/design/animals.md section 2) |
 | `repack.py`, `make_stepped.py` | Re-pack rigs; make stepped-timing twins (`make_stepped.py in.glb out.glb data/lead_manifest.json`) |
 | `build_wardrobe.py` | Hats and face pieces; measures each head into `data/head_fit.json` |
 | `build_bare_heads.py` | Second, capless head for ten characters (`data/bare_heads.json`) |
@@ -56,9 +57,10 @@ The props that worlds accept and the editor places are built by `bins/vox-props`
 - Characters are built from 5 cm blocks, facing +Z.
 - Swappable parts are children toggled by scale 0/1. A prop parented to `Rig` (the cats' box and laser dots) stays on the floor while the body moves.
 - A new character that follows this rig gets all 100+ shared clips, faces and props for free.
+- Animals in worlds use the fauna rigs instead (`Animal > Rig > Body > ...`, same node-tree style, their own joints and clips; [[decisions/animals-first-agent-release]]).
 
 ## Manifests
-`data/lead_manifest.json` and `cast_manifest.json` give clip timing, the props used, and dialogue lines. `characters.json` is the catalogue shared by the app, the directory and the web pages.
+`data/lead_manifest.json` and `cast_manifest.json` give clip timing, the props used, and dialogue lines. `characters.json` is the catalogue shared by the app, the directory and the web pages. `data/fauna_rigs.json` is the animal rigs' manifest.
 
 ## Rules
 All assets must satisfy `convention/hard-constraints`. Sound effects stay real CC0 recordings. The assets were 110 MB before the cat family (about 100 MB more), but compress to a small installer.
@@ -69,3 +71,4 @@ All assets must satisfy `convention/hard-constraints`. Sound effects stay real C
 - [Decision: The World Editor](../decisions/world-editor.md): the editor that places these props
 - [Quarter-metre blocks](quarter-metre-blocks-decision.md): why levels are written through the rescaler
 - [Decision: Finer Voxel Parts and a Sloshing Fluid Material for Avatars](../decisions/fine-voxel-parts-and-jar-fluid.md): Finer-than-5 cm avatar parts and the VoxelFluid material
+- [Decision: The First Agent Release Is Animals](../decisions/animals-first-agent-release.md): why the fauna rigs exist

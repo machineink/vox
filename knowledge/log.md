@@ -1,3 +1,7 @@
+## 2026-12-06
+* **Update** [2026-12-06T01:09:28Z]: Updated concept `architecture/asset-pipeline.md`. — The animal rig builder (build_fauna.py, vox-s02).
+* **Update** [2026-12-06T00:27:00Z]: Updated concept `decisions/animals-first-agent-release.md`. — Owner, 2026-12-05: riding moves to the next release; three animal rigs (four-legged, two-legged, winged) are built now.
+
 ## 2026-12-05
 * **Relate** [2026-12-05T22:56:37Z]: Linked `convention/hard-constraints.md` to `decisions/animals-first-agent-release.md` (The animal roster leaves out the reference game's invented creatures and uses only real CC0 animal recordings.). — The hard constraints shape the animal roster.
 * **Relate** [2026-12-05T22:56:37Z]: Linked `decisions/block-catalogue-and-resource-packs.md` to `decisions/animals-first-agent-release.md` (Animals follow the same rule as the blocks: match the reference block game by function, under our own names and looks.). — Link the animals decision to the by-function precedent.
