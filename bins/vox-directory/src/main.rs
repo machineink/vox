@@ -45,7 +45,9 @@
 //! OAuth 2.1 (ADR 0015): `--oauth-clients <file>` turns the authorization server on with the apps
 //! in that JSON file (`[{"client_id", "name", "redirect_uris": [...], "scopes": [...]}]`), and
 //! `--oauth-resource <url>` (repeat it) names an API its tokens may be for. The issuer is
-//! `--oauth-issuer`, else `--public-url`.
+//! `--oauth-issuer`, else `--public-url`. Without the flags, the same come from the environment:
+//! `VOX_OAUTH_CLIENTS` (the file's JSON text) and `VOX_OAUTH_RESOURCES` (URLs separated by
+//! spaces), so a host can keep the apps it serves out of its args files.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -213,13 +215,27 @@ async fn main() {
     }
     dir.set_witness_tiles(all("--witness-tile"));
     // the OAuth authorization server, when apps are registered (ADR 0015)
-    if let Some(path) = arg("--oauth-clients") {
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| refuse(&format!("--oauth-clients {path}: {e}")));
-        let clients: Vec<vox_directory::OAuthClient> =
-            serde_json::from_str(&text).unwrap_or_else(|e| refuse(&format!("--oauth-clients {path}: {e}")));
-        let issuer = arg("--oauth-issuer").or_else(|| arg("--public-url")).unwrap_or_else(|| refuse("--oauth-clients needs --oauth-issuer or --public-url"));
-        dir.set_oauth(&issuer, clients, all("--oauth-resource")).unwrap_or_else(|e| refuse(&e));
-        eprintln!("OAuth: tokens issued as {issuer}");
+    // (the flags win over the environment; a value that doesn't parse stops the start, as a wrong
+    // registration must not leave apps signing people in against the wrong rules)
+    // The registrations are private (a secret in production), so a parse error names only where
+    // it is, never the text around it.
+    let from = if arg("--oauth-clients").is_some() { "--oauth-clients" } else { "VOX_OAUTH_CLIENTS" };
+    let oauth_clients = match arg("--oauth-clients") {
+        Some(path) => Some(std::fs::read_to_string(&path).unwrap_or_else(|e| refuse(&format!("--oauth-clients {path}: {e}")))),
+        None => env("VOX_OAUTH_CLIENTS"),
+    };
+    if let Some(text) = oauth_clients {
+        let clients: Vec<vox_directory::OAuthClient> = serde_json::from_str(&text).unwrap_or_else(|e| {
+            refuse(&format!("{from}: not a list of apps ({:?} error at line {}, column {})", e.classify(), e.line(), e.column()))
+        });
+        let issuer = arg("--oauth-issuer").or_else(|| arg("--public-url")).unwrap_or_else(|| refuse(&format!("{from} needs --oauth-issuer or --public-url")));
+        let mut resources = all("--oauth-resource");
+        if resources.is_empty() {
+            resources = env("VOX_OAUTH_RESOURCES").map(|v| v.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+        }
+        let count = clients.len();
+        dir.set_oauth(&issuer, clients, resources).unwrap_or_else(|e| refuse(&format!("{from}: {e}")));
+        eprintln!("OAuth: tokens issued as {issuer}, for {count} app(s)");
     }
     // expired launcher codes and long-idle launcher devices are pruned on a timer, not per request
     dir.start_pruning();

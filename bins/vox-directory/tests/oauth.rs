@@ -491,4 +491,29 @@ async fn browser_apps_may_read_the_answers() {
     assert_eq!(r.headers().get("access-control-allow-origin").unwrap(), "https://app.example.test");
     let r = send("https://evil.example").await;
     assert!(r.headers().get("access-control-allow-origin").is_none());
+    // the preflight, which some browsers send even for a form POST
+    for path in ["/api/oauth/token", "/api/oauth/revoke"] {
+        let ask = |origin: &'static str| {
+            let base = base.clone();
+            async move {
+                reqwest::Client::new()
+                    .request(reqwest::Method::OPTIONS, format!("{base}{path}"))
+                    .header("origin", origin)
+                    .header("access-control-request-method", "POST")
+                    .header("access-control-request-headers", "content-type")
+                    .send()
+                    .await
+                    .unwrap()
+            }
+        };
+        let r = ask("https://app.example.test").await;
+        assert_eq!(r.status().as_u16(), 204);
+        assert_eq!(r.headers().get("access-control-allow-origin").unwrap(), "https://app.example.test");
+        assert_eq!(r.headers().get("access-control-allow-methods").unwrap(), "POST");
+        assert!(r.headers().get("access-control-allow-headers").unwrap().to_str().unwrap().eq_ignore_ascii_case("content-type"));
+        assert!(r.headers().get("access-control-allow-credentials").is_none());
+        let r = ask("https://evil.example").await;
+        assert!(r.headers().get("access-control-allow-origin").is_none());
+        assert!(r.headers().get("access-control-allow-methods").is_none());
+    }
 }
