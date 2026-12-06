@@ -55,18 +55,30 @@ ROOM = {
 }
 
 # (name, where the camera stands, what it must be)
+# `look` is yaw then pitch, both in degrees (`world:look:yaw:pitch`). Both rooms are framed the
+# same way — standing at the west end, looking east and a little up, which in the lamp room puts
+# the lamp in the ceiling ahead. Yaw 270 was found by trying all four and keeping the one facing
+# into the room, not by guessing the convention.
 SHOTS = [
-    ("dark_room", "goto:0:4:0;look:0:0", "dark"),
-    ("lamp_room", "goto:40:4:6;look:-20:180", "lamp"),
-    ("roof", "goto:0:16:0;look:20:0", "lit"),
+    ("dark_room", "goto:-6:3:0;look:270:15", "dark"),
+    ("lamp_room", "goto:34:3:0;look:270:15", "lamp"),
+    ("roof", "goto:0:16:0;look:0:20", "lit"),
 ]
 DARK_MOST = 45.0    # mean of 0..255: a sealed room with no lamp is dark
 LIT_LEAST = 90.0    # the roof at noon
-# The lamp room against the identical room without a lamp. An absolute threshold was the wrong
-# test and it was measured to be so: on main, with no light field at all, the *unlit* room reads
-# 62.1 and the lamp room 51.9 — the flat ambient fills a sealed room brighter than a lamp does, and
-# the lamp contributes nothing. What says the light field works is that the lamp's room is clearly
-# brighter than the same room without one. With light: 26.2 dark, 39.7 lamplit, a ratio of 1.5.
+# The lamp room against the identical room without a lamp.
+#
+# Which case catches a missing light field, measured both ways on 2026-12-06:
+#
+#                      no light field (main)   with light
+#   sealed room             66.6                  38.7
+#   the same, with a lamp   93.7                  79.0
+#
+# **The dark room is the case that discriminates** (66.6 against a limit of 45): without a light
+# field the flat ambient fills a sealed room as if it were outdoors. The lamp shot passes either
+# way, because the lamp's own face is in frame and glows whatever the light field does — so the
+# ratio below is a weak check, kept because it would catch the lamp lighting nothing at all. The
+# suite as a whole fails on main and passes with light, which is what it is for.
 LAMP_OVER_DARK = 1.3
 
 
