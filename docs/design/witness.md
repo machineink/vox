@@ -750,6 +750,8 @@ Steps W1a to W5 are built as this note says.
 | W6 production run | prepared, not confirmed here | `deploy/docker/directory.args` names the account `witness-runner`; its password is the operator's and is not in the repository. `deploy/README.md` does not describe it yet. |
 | W7 docs | done | this note, `AGENTS.md`, the 0.4.3 release notes |
 
+The witness role follows the account, not the session: a listed account signed in with a normal `v1.` token still gets `wt1.` tickets when it crosses (`bins/vox-directory/src/game.rs`, `is_witness` on the ticket's account).
+
 What the runs found:
 
 - **The portal loop** was reproduced by `tools/witness/portal-walk.witness` (exit 1) and is fixed: you step out

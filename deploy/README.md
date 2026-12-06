@@ -77,7 +77,9 @@ before the tag), by hand or by an agent:
    - `okf update` the status concepts (`status/current-state`, `status/roadmap`) to what ships;
    - `okf create … --type decision` for decisions made since the last release;
    - `okf validate knowledge --strict --drift` passes with no errors and no warnings.
-3. Merge, then tag the merge commit.
+3. Before the deploy, the witness account `witness-runner` (named in `deploy/docker/directory.args`) must exist on
+   production. It has existed since 2026-12-04; its password is the operator's and is not in the repository.
+4. Merge, then tag the merge commit.
 
 Release notes live in `docs/releases/<version>.md` (for 0.2.0, `docs/releases/0.2.0.md`).
 

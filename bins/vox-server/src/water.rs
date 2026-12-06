@@ -3,9 +3,6 @@
 //! this module reads the world through it, keeps the awake set, and returns the tick's net block
 //! changes for the caller to apply, as fire's and the reactions' steps do. It sends nothing.
 
-// Nothing calls this module yet: the tick hook (water.md bead 4) wires it in. The allow goes then.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use vox_core::flow::{self, FULL, Fill, Pass, Weather};

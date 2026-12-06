@@ -25,7 +25,7 @@
 //! the database; the pack routes answer 503 until it is set, which `main` always does).
 //! `--pack-moderator <name>` (repeat it) makes that account a pack moderator at each start; the
 //! account must exist, or the flag is reported and skipped. `--witness <name>` (repeat it) makes
-//! an account a witness (an unknown name stops the start), and `--witness-tile <id>` (repeat it) lists an atlas tile witnesses may
+//! an account a witness (an unknown name is logged and skipped), and `--witness-tile <id>` (repeat it) lists an atlas tile witnesses may
 //! enter; the witnesses are cleared and set again at each start.
 //!
 //! Signing in with Steam needs only `--steam` (and `--public-url`, where Steam sends people
@@ -201,11 +201,9 @@ async fn main() {
     for name in all("--witness") {
         match dir.add_witness(&name) {
             Ok(s) => eprintln!("vox-directory: {s}"),
-            // a typo would leave a runner without a token and no clue why: refuse to start
-            Err(e) => {
-                eprintln!("vox-directory: --witness {name}: {e}; not starting");
-                std::process::exit(1);
-            }
+            // a typo leaves that name without a witness role, and the log says why; the directory
+            // still starts, since one bad flag must not take the whole container down
+            Err(e) => eprintln!("vox-directory: --witness {name}: {e}; skipped"),
         }
     }
     dir.set_witness_tiles(all("--witness-tile"));

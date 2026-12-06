@@ -170,6 +170,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unknown_witness_name_is_an_error_and_the_rest_still_count() {
+        let (d, base) = serve(false).await;
+        let sam = player(&base, "Sam Hill").await;
+        d.clear_witnesses().unwrap();
+        // the start logs this and goes on (main.rs), so it must be an error, not a panic
+        assert!(d.add_witness("Nobody Here").is_err());
+        d.add_witness("Sam Hill").unwrap();
+        assert_eq!(ask(&sam, &base, "203.0.113.6").await.0, 200);
+    }
+
+    #[tokio::test]
     async fn witness_token_refuses_other_accounts_and_no_session() {
         let (d, base) = serve(false).await;
         let sam = player(&base, "Sam Hill").await;
