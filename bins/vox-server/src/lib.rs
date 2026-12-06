@@ -426,9 +426,10 @@ enum Event {
     /// a far tile built off the world thread (`world.rs`, `start_far_build`); None if the build
     /// panicked
     FarBuilt { key: vox_core::octree::TileKey, made: Option<far::Encodings> },
-    /// a world's light pass, lit off the world thread (`light.rs`, `light_step`); None if it panicked.
-    /// `pass` is the pass's number (`LightJob::pass`)
-    LightBuilt { pass: u64, map: Option<vox_core::light::LightMap> },
+    /// a column's light, lit off the world thread (`light.rs`, `Worker`): its chunks with the version each
+    /// was copied at (`light::ABSENT` for air the world does not hold). An empty list means it panicked.
+    /// `pass` is the light thread's generation (`Columns::pass`).
+    ColumnLit { pass: u64, col: (i32, i32), chunks: Vec<(vox_core::world::ChunkKey, u32, vox_core::light::ChunkLight)> },
     /// a border a linked neighbour sent over its link (neighbours.rs)
     Border { from: String, border: vox_core::neighbour::Border },
     /// a neighbour's link came up (neighbours.rs)
@@ -1011,14 +1012,9 @@ struct WorldState {
     /// the version each chunk in `light` was lit at: its light is good only while the chunk is still that
     /// version (`WorldState::light_of`). A zone written with light takes only the light that is good.
     light_versions: HashMap<ChunkKey, u32>,
-    /// the pass in progress, if any: the copy of the world it is lighting, sent a few chunks a tick
-    light_job: Option<light::LightJob>,
-    /// the number of the last pass started (`LightJob::pass`)
-    light_gen: u64,
-    /// a pass is owed: at open, and again after a pass that an edit made stale
-    light_pending: bool,
-    /// a pass could not start or panicked; the world serves open light from then on
-    light_failed: bool,
+    /// the columns the players' views want lit, and the light thread that lights them (`light::Columns`,
+    /// docs/design/light.md 2.3a); a column is lit where a player can see it
+    light_cols: light::Columns,
     /// the relights the world owes its edits (`light::Relights`, light.md 2.4): every block change queues
     /// one here, and the tick drains it once, spending at most `LIGHT_CELLS_PER_TICK` cells
     relights: light::Relights,

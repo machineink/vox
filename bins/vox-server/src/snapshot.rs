@@ -316,14 +316,13 @@ impl WorldState {
         // of the bounds take light from it too. The pass's map replaces this one when it lands.
         self.light = Default::default();
         self.light_versions.clear();
-        self.light_job = None;
+        self.light_cols.reset();
         for (k, v, l) in snap_light {
             if self.world.chunk(k).is_some_and(|c| c.version == v) {
                 self.light.insert(k, l);
                 self.light_versions.insert(k, v);
             }
         }
-        self.light_pending = true;
         self.state_dirty.extend(stateful);
         self.pending_states.clear();
         // the timers are in memory only: the restored world runs them from empty, as a reopen does
