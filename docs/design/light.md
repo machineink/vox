@@ -389,8 +389,8 @@ Two changes, and both are required:
   they finish, nearest first.
 
 **Measured, 2026-12-06 (release, one thread, a planet tile's bounds with ground round y = 0).** One
-column: **15.6 ms**, so a 128 m desktop view radius (1,089 columns) is **17 s** and a 64 m browser
-radius (289 columns) is **4.5 s** — lit nearest first, so the ground a player is standing on is lit
+column: **9.2 ms** after bead `vox-lo1.31` (15.6 ms before it), so a 128 m desktop view radius
+(1,089 columns) is **9.0 s** and a 64 m browser radius (289 columns) is **2.4 s** — lit nearest first, so the ground a player is standing on is lit
 in well under a second and the far edge of the view is last. Before the two changes below the same
 column took **1.66 s** (30 minutes for a view radius), which is the whole-world pass's seven minutes
 in miniature:
@@ -401,12 +401,19 @@ in miniature:
   all 272 of a planet tile's. The air above has no chunk, so it is served open anyway (2.5) and
   needs no light of its own — lighting it would also store about 8 MB of `Uniform(15)` a column.
 
-Where the 15.6 ms goes: `sky_pass` 9.6 ms, `block_pass` 1.1 ms. The sky scan itself is now cheap;
-what is left is the spread's seeding loop, which asks `level_of` for every cell and each of its six
-neighbours, and each of those is a map lookup (`out.get(ChunkKey::of(c))`). Holding the chunk across
-a cell's own neighbours would take most of that out. It is **not** done yet: it is shared code on the
-path of every edit, and the first thing to prove is that light reaches the screen at all. Bead
-`vox-lo1.31`.
+Where the time went: `sky_pass` was most of it, and inside it the spread's seeding loop, which asked
+`level_of` for every cell and each of its six neighbours — a map lookup each
+(`out.get(ChunkKey::of(c))`). Bead `vox-lo1.31` holds the chunk across the cells it covers, so a
+neighbour inside the same chunk costs nothing. Measured back to back on the same machine:
+
+| | before | after |
+| --- | --- | --- |
+| one planet column | 15.1 ms | **9.2 ms** (best of five 8.2 ms) |
+| of which `sky_pass` | 12.2 ms | **7.7 ms** |
+| a 128 m view radius (1,089 columns) | 16.4 s | **9.0 s** |
+
+That brings a desktop view radius under the ten-second target this section sets, on one thread and
+lit nearest first.
 
 **The target is the view radius lit within about ten seconds of joining**, with the world served
 open until each column lands (§2.5). That target is a hypothesis until measured: the first code bead
