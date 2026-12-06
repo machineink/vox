@@ -119,8 +119,10 @@ fn query(changes: &[(&str, &str)]) -> String {
 
 /// Where an authorize request sends the browser, and that address's query.
 async fn authorize(c: &reqwest::Client, base: &str, q: &str) -> (u16, String, HashMap<String, String>) {
-    let endpoint = local_base(base).join("/auth/oauth/authorize").unwrap();
-    let r = c.get(endpoint).query(&[("q", q)]).send().await.unwrap();
+    let mut endpoint = local_base(base).join("/auth/oauth/authorize").unwrap();
+    // The query is already encoded, and some tests send it malformed on purpose.
+    endpoint.set_query(Some(q));
+    let r = c.get(endpoint).send().await.unwrap();
     let status = r.status().as_u16();
     let location = r.headers().get("location").map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
     let params = url::Url::parse(&location)
