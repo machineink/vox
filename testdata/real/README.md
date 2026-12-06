@@ -24,3 +24,8 @@ recording here or in demo/.
 
 `praat_pitch.csv` holds Praat's pitch (parselmouth 0.4.7, `To Pitch (ac)`, 70-400 Hz) at the centre
 of each of the app's 10 ms analysis frames: the reference the pitch test compares against.
+
+`LJ001-0002.frames.csv` holds the lip-sync analyser's frames for `LJ001-0002.wav`, written by the
+analyser as it was before the voice crate merge (`VOX_WRITE_FRAMES=1 cargo test -p vox-voice
+analyzer_frames`): the reference `analyzer_frames_are_unchanged_on_a_real_recording` compares
+against, within a small tolerance, since the maths library's last bit differs between machines.
