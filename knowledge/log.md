@@ -1,4 +1,5 @@
 ## 2026-12-06
+* **Update** [2026-12-06T03:40:13Z]: Updated concept `project/product-family.md`. — The owner confirmed what vox.pet is (2026-12-05).
 * **Relate** [2026-12-06T03:16:58Z]: Linked `project/overview.md` to `project/product-family.md` (The family of products this project feeds.).
 * **Relate** [2026-12-06T03:16:58Z]: Linked `project/product-family.md` to `decisions/vox-directory-platform.md` (The shared account and content platform.).
 * **Relate** [2026-12-06T03:16:58Z]: Linked `decisions/vox-directory-platform.md` to `project/product-family.md` (The products that would share these accounts and entitlements.).
