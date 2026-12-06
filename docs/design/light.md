@@ -388,6 +388,19 @@ Two changes, and both are required:
   the `LightJob` thread that already exists), which has no tick to miss, and are handed back as
   they finish, nearest first.
 
+**Measured, 2026-12-06 (release, one thread, a planet tile's bounds with ground round y = 0).** One
+column: **15.6 ms**, so a 128 m desktop view radius (1,089 columns) is **17 s** and a 64 m browser
+radius (289 columns) is **4.5 s** — lit nearest first, so the ground a player is standing on is lit
+in well under a second and the far edge of the view is last. Before the two changes below the same
+column took **1.66 s** (30 minutes for a view radius), which is the whole-world pass's seven minutes
+in miniature:
+
+- the sky scan crosses a chunk of air in one step instead of walking its 32 levels, in
+  `ChunkRelight::Columns` **and** in `sky_pass`'s own phase 1;
+- a column lights only the chunks that are really there, with one above and below each, instead of
+  all 272 of a planet tile's. The air above has no chunk, so it is served open anyway (2.5) and
+  needs no light of its own — lighting it would also store about 8 MB of `Uniform(15)` a column.
+
 **The target is the view radius lit within about ten seconds of joining**, with the world served
 open until each column lands (§2.5). That target is a hypothesis until measured: the first code bead
 after the end-to-end check must report the real per-column cost with the air skipped, on both a
