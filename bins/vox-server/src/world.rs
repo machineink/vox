@@ -41,6 +41,9 @@ const DOOR_URL_MAX: usize = 512;
 const HOLD_MOST: Duration = Duration::from_secs(90);
 /// Farther than this (blocks) from the sill, a held player has walked away: 3 m.
 const HOLD_NEAR: f32 = vox_core::in_blocks(3.0);
+/// Farther than this (blocks) across an edge from where a held player stood at it, they have walked off:
+/// 6 m. Generous on purpose: a step back from the edge is still waiting, and a walk along it is no walk-off.
+const EDGE_HOLD_NEAR: f32 = vox_core::in_blocks(6.0);
 use vox_core::wire::{EntityChange, View};
 use crate::interest::{self, Interest};
 use crate::far::{self, FarInterest};
@@ -212,6 +215,25 @@ fn down_way(y: f32, at: [f32; 3]) -> ([f32; 3], Frame) {
     // the landing tile's bounds are -512..512 blocks across: stay inside them
     let arrive = [at[0].clamp(-511.0, 511.0), y, at[2].clamp(-511.0, 511.0)];
     (arrive, Frame::moved([0.0, y - at[1], 0.0]))
+}
+
+/// The name of the world at `url` when it is on this host (`:7781`, `/w/<name>/ws`): only those can
+/// be asked about or woken from here. None for an address on another host.
+fn local_name(url: &str) -> Option<String> {
+    if !(url.starts_with(':') || url.starts_with('/')) {
+        return None;
+    }
+    doors::name_of(url)
+}
+
+/// The name a crossing is shown by in a notice: a doorway's own name, or a plain phrase for an edge
+/// or the way down, whose names are sides and keys (`edge:east`), which no player should read.
+fn shown_name(door: &str) -> &str {
+    match door {
+        "edge:down" => "the world below",
+        d if d.starts_with("edge:") => "the next tile",
+        _ => door,
+    }
 }
 
 /// The name of a message's kind, as `ToServer` names it, for the log of dropped witness messages.
@@ -1952,6 +1974,13 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
+        // a Limbo's way on is woken as a player arrives, so its respawn (`limbo_step`, `Respawn`) finds
+        // the world up rather than stopped: those trips are sent at once, with no hold
+        if is_limbo(&self.applied)
+            && let Some(url) = respawn_of(&self.applied).url
+        {
+            self.wake_on_host(&url);
+        }
         self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false, breath: vox_core::health::Breath::full(), blob: Vec::new(), pose_n: 0 });
         // a signed-in account that joins here for real is no ghost here any more (ghosts.rs): a crossing
         // does not show the same account twice
@@ -2205,15 +2234,19 @@ impl WorldState {
     /// host (`":7781"`, `"/w/<id>/ws"`) is asked of the host; one on another host is what the
     /// directory said of it (unknown until it has said).
     fn door_dest(&self, p: &Portal) -> doors::Dest {
-        let url = match self.door_target(p) {
-            Ok(url) => url,
-            Err(dest) => return dest,
-        };
+        match self.door_target(p) {
+            Ok(url) => self.url_dest(&url),
+            Err(dest) => dest,
+        }
+    }
+
+    /// Where an address leads, as `door_dest` says (the edges' and the way down's are asked this way too).
+    fn url_dest(&self, url: &str) -> doors::Dest {
         if url.starts_with(':') || url.starts_with('/') {
-            return doors::name_of(&url).map_or(doors::Dest::Unrouted, doors::Dest::World);
+            return doors::name_of(url).map_or(doors::Dest::Unrouted, doors::Dest::World);
         }
         let fresh = self.remote.as_ref().filter(|(at, _)| at.elapsed() < REMOTE_STALE);
-        match fresh.and_then(|(_, ways)| ways.get(&url)) {
+        match fresh.and_then(|(_, ways)| ways.get(url)) {
             Some(r) => doors::Dest::Remote(*r),
             None => doors::Dest::Unrouted,
         }
@@ -2297,6 +2330,7 @@ impl WorldState {
     /// 12). Run every [`DOOR_CHECK`].
     fn check_doors(&mut self) {
         self.share_door_urls();
+        self.check_edge_doors();
         let near: Vec<(String, [f32; 3], doors::Dest)> = self
             .entities
             .map
@@ -2337,15 +2371,79 @@ impl WorldState {
         }
     }
 
-    /// A held player's wait is over without a way: told so.
+    /// A held player's wait is over without a way: told so (the crossing's name as `shown_name` gives it).
     fn give_up(&mut self, h: &Held, tx: &mpsc::Sender<Message>) {
-        let text = DoorState::Unlinked.line(&h.door).unwrap_or_default();
+        let text = DoorState::Unlinked.line(shown_name(&h.door)).unwrap_or_default();
         let _ = Self::send_to(tx, &ToClient::Notice { text });
         self.tell_door(h.conn, &h.door, DoorState::Unlinked);
     }
 
-    /// Players held at a waking doorway: sent on once the world there is up, or told the way
-    /// closed if it went away or took too long.
+    /// Whether a held player has walked off their crossing (`send_held`). A doorway's reach is from its
+    /// sill in any direction. The way down's is up and down only: the client holds the height while it
+    /// waits, so a sideways drift is no walk-off. An edge's is across it, from where they stood: a walk
+    /// along the edge is no walk-off. It is measured from the sill, not the edge's line, because a witness
+    /// is not checked for its position and may cross from well off the line. No position is walked off.
+    fn walked_off(&self, h: &Held, at: Option<[f32; 3]>) -> bool {
+        let Some(at) = at else { return true };
+        if h.door == "edge:down" {
+            return (at[1] - h.sill[1]).abs() > h.reach;
+        }
+        if let Some(edge) = h.door.strip_prefix("edge:") {
+            let axis = if matches!(edge, "east" | "west") { 0 } else { 2 };
+            return (at[axis] - h.sill[axis]).abs() > h.reach;
+        }
+        (0..3).map(|i| (at[i] - h.sill[i]).powi(2)).sum::<f32>() > h.reach * h.reach
+    }
+
+    /// Where the crossing `key` (`edge:<side>` or `edge:down`) leads, as far as this world knows. None
+    /// for no such crossing, or one this world has closed.
+    fn edge_dest(&self, key: &str) -> Option<doors::Dest> {
+        if key == "edge:down" {
+            let settings = serde_json::from_str::<serde_json::Value>(&self.settings_now()).unwrap_or_default();
+            let (url, _) = down_of(&settings)?;
+            return Some(self.url_dest(&url));
+        }
+        let edge = key.strip_prefix("edge:")?;
+        let (_, d) = vox_core::terrain::EDGES.iter().find(|(n, _)| *n == edge)?;
+        let next = self.cfg.tile.as_ref()?.next(*d)?;
+        if !self.edge_open(edge) {
+            return None;
+        }
+        Some(self.url_dest(&format!("/w/{}/ws", next.id())))
+    }
+
+    /// Tells a player again what a crossing shows once the world there is up. A crossing (an edge or
+    /// the way down) is not a doorway in the entities, so `check_doors` never looks at it: after a walk
+    /// off, its `Unlinked` would stay, and the client would read the next try as closed. Only an
+    /// `Unlinked` is refreshed, and only to a state that lets through (open, or unknown with no host).
+    fn check_edge_doors(&mut self) {
+        let ways = self.cfg.ways.clone();
+        let sign_in = self.cfg.directory.is_some();
+        let mut tell: Vec<(u64, String, DoorState)> = Vec::new();
+        for (conn, p) in self.players.iter() {
+            let who = self.who(p.account);
+            for (key, state) in p.doors.iter() {
+                if *state != DoorState::Unlinked || !key.starts_with("edge:") {
+                    continue;
+                }
+                let Some(dest) = self.edge_dest(key) else { continue };
+                let now = doors::state(&dest, who, sign_in, ways.as_deref());
+                if now.lets_through() {
+                    tell.push((*conn, key.clone(), now));
+                }
+            }
+        }
+        for (conn, key, state) in tell {
+            self.tell_door(conn, &key, state);
+        }
+    }
+
+    /// Players held at a waking doorway (or an edge, or the way down): sent on once the world there
+    /// is up, or told the way closed if it went away or took too long. A way that is up sends them
+    /// on at once, even if they have walked off in the meantime: that is a world that came up on
+    /// this tick, and the trip was asked for. Otherwise a player who walked off is no longer waiting,
+    /// and is told so (the state the client needs to stop waiting is `Unlinked`, which it reads as
+    /// no longer waiting; a doorway shows its true state again at the next check if still near).
     fn send_held(&mut self) {
         if self.held.is_empty() {
             return;
@@ -2353,21 +2451,63 @@ impl WorldState {
         let ways = self.cfg.ways.clone();
         for h in std::mem::take(&mut self.held) {
             let Some(p) = self.players.get(&h.conn) else { continue };
-            // walked away from the doorway: no longer waiting
-            let away = p.at.is_none_or(|at| (0..3).map(|i| (at[i] - h.sill[i]).powi(2)).sum::<f32>() > h.reach * h.reach);
-            if away {
+            let (at, account, tx) = (p.at, p.account, p.tx.clone());
+            let way = ways.as_deref().map_or(doors::Way::Running, |w| w.way(&h.name));
+            if way == doors::Way::Running {
+                self.send_on(h.conn, account, &tx, h.url, h.arrive, h.motion, h.frame);
                 continue;
             }
-            let (account, tx) = (p.account, p.tx.clone());
-            let way = ways.as_deref().map_or(doors::Way::Running, |w| w.way(&h.name));
+            if self.walked_off(&h, at) {
+                self.tell_door(h.conn, &h.door, DoorState::Unlinked);
+                continue;
+            }
             match way {
-                doors::Way::Running => self.send_on(h.conn, account, &tx, h.url, h.arrive, h.motion, h.frame),
                 // gone, or too long: the way is closed (told as the doorway's state too, which
                 // ends the client's wait)
                 doors::Way::Absent => self.give_up(&h, &tx),
                 _ if h.since.elapsed() >= HOLD_MOST => self.give_up(&h, &tx),
+                // stopped: its start failed, or nothing has woken it since. Woken again (the host lets a
+                // wake through only now and then, so asking each second costs next to nothing)
+                doors::Way::Stopped => {
+                    if let Some(w) = ways.as_deref() {
+                        w.wake(&h.name);
+                    }
+                    self.held.push(h);
+                }
                 _ => self.held.push(h),
             }
+        }
+    }
+
+    /// Sends `conn` on by a way that is not a doorway (`portal` is `edge:<side>` or `edge:down`) to
+    /// `url`, as `go_through` does for a doorway: a world that is up takes them at once; a stopped
+    /// one is woken, and a starting one (or one just woken) holds them at `sill` (`Held`, `reach`
+    /// blocks) until it is up, told as the doorway's state `Waking` so the client waits. A world
+    /// that is absent here, or an address on another host, is sent on as it always was.
+    fn cross(&mut self, conn: u64, portal: &str, (sill, reach): ([f32; 3], f32), (url, arrive, motion, frame): (String, [f32; 3], Motion, Frame)) {
+        let Some(p) = self.players.get(&conn) else { return };
+        let (account, tx) = (p.account, p.tx.clone());
+        let name = local_name(&url);
+        let ways = self.cfg.ways.clone();
+        let way = match (name.as_deref(), ways.as_deref()) {
+            (Some(name), Some(ways)) => match ways.way(name) {
+                doors::Way::Stopped => {
+                    ways.wake(name);
+                    doors::Way::Starting
+                }
+                way => way,
+            },
+            _ => doors::Way::Running,
+        };
+        match name {
+            Some(name) if way == doors::Way::Starting => {
+                let text = DoorState::Waking.line(shown_name(portal)).unwrap_or_default();
+                let _ = Self::send_to(&tx, &ToClient::Notice { text });
+                self.tell_door(conn, portal, DoorState::Waking);
+                self.held.retain(|h| h.conn != conn);
+                self.held.push(Held { conn, name, door: portal.to_string(), sill, reach, url, arrive, motion, frame, since: Instant::now() });
+            }
+            _ => self.send_on(conn, account, &tx, url, arrive, motion, frame),
         }
     }
 
@@ -2391,8 +2531,9 @@ impl WorldState {
             return;
         }
         let Some((url, arrive, frame)) = self.edge_way(edge, at) else { return };
-        let (account, tx) = (p.account, p.tx.clone());
-        self.send_on(conn, account, &tx, url, arrive, motion, frame);
+        // an edge is a whole side: a held player is held until they step EDGE_HOLD_NEAR across it from
+        // where they stood (the client does not pin them there, as it does at the bottom)
+        self.cross(conn, &format!("edge:{edge}"), (at, EDGE_HOLD_NEAR), (url, arrive, motion, frame));
     }
 
     /// The crossing off this tile's `edge` from `at`: the next tile's address, the arrival point on it
@@ -2438,8 +2579,11 @@ impl WorldState {
             return;
         }
         let (arrive, frame) = down_way(y, at);
-        let (account, tx) = (p.account, p.tx.clone());
-        self.send_on(conn, account, &tx, url, arrive, motion.through(&frame), frame);
+        // a falling player is held at the bottom, a block above it (`hold_for_answer` in the client),
+        // so the hold's reach must cover the whole drop from the sill to there, and a walk-off from it;
+        // a hold dropped mid-fall would send the crossing nowhere
+        let reach = (at[1] - self.cfg.bounds.lo[1] as f32).max(0.0) + HOLD_NEAR;
+        self.cross(conn, "edge:down", (at, reach), (url, arrive, motion.through(&frame), frame));
     }
 
     /// Tells each player who is about to reach a crossing to prepare it (ADR 0004 decision 1): a
@@ -2533,10 +2677,7 @@ impl WorldState {
     /// with no host to ask.
     fn wake_on_host(&self, url: &str) {
         let Some(ways) = self.cfg.ways.as_deref() else { return };
-        if !(url.starts_with(':') || url.starts_with('/')) {
-            return;
-        }
-        let Some(name) = doors::name_of(url) else { return };
+        let Some(name) = local_name(url) else { return };
         if ways.way(&name) == doors::Way::Stopped {
             ways.wake(&name);
         }
@@ -8221,6 +8362,215 @@ mod net_tests {
         assert_eq!(trips.len(), 1, "a witness far above the bottom is answered");
         assert_eq!(trips[0].0, ":7790");
         assert_eq!(trips[0].1[1], -100.0, "it arrives at the height the settings name");
+    }
+
+    /// The worlds on this host as a test has them (`doors::tests::FakeHost`), installed as the world's
+    /// `ways`: with none, a doorway to a world is unknown and sends on.
+    fn host_with(s: &mut WorldState, worlds: &[(&str, doors::Way)]) -> Arc<doors::tests::FakeHost> {
+        let host = Arc::new(doors::tests::FakeHost::default());
+        host.worlds.lock().unwrap_or_else(|e| e.into_inner()).extend(worlds.iter().map(|(n, w)| (n.to_string(), *w)));
+        s.cfg.ways = Some(host.clone());
+        host
+    }
+
+    fn set_way(host: &doors::tests::FakeHost, name: &str, way: doors::Way) {
+        host.worlds.lock().unwrap_or_else(|e| e.into_inner()).insert(name.to_string(), way);
+    }
+
+    /// A player at a waking doorway's sill is held, not sent on: told it is opening, and sent on once
+    /// the world there is running (`send_held`, the server's once-a-second check).
+    #[test]
+    fn held_at_a_waking_doorway_is_sent_on_once_the_world_is_up() {
+        let mut s = open("held-waking");
+        let host = host_with(&mut s, &[("7782", doors::Way::Starting)]);
+        gate(&mut s, SILL, ":7782", [9.0, 3.0, 9.0]);
+        let mut player = join_as(&mut s, 1, 7, SILL);
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        let got = received(&mut player);
+        assert!(trips_in(&got).is_empty(), "no trip to a world that is not up");
+        assert!(got.iter().any(|m| matches!(m, ToClient::Notice { .. })), "the player is told the way is opening");
+        assert_eq!(s.held.len(), 1, "the player is held at the sill");
+        set_way(&host, "7782", doors::Way::Running);
+        s.send_held();
+        assert_eq!(trips_in(&received(&mut player)).len(), 1, "sent on once the world is up");
+        assert!(s.held.is_empty());
+    }
+
+    /// Walking off a waking doorway's sill drops the hold: no trip even once the world is up, and the
+    /// player is told the doorway's state so the client stops waiting.
+    #[test]
+    fn held_walked_away_from_is_dropped_and_the_client_told() {
+        let mut s = open("held-away");
+        let host = host_with(&mut s, &[("7782", doors::Way::Starting)]);
+        gate(&mut s, SILL, ":7782", [9.0, 3.0, 9.0]);
+        let mut player = join_as(&mut s, 1, 7, SILL);
+        s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut player);
+        // 40 blocks along from the sill: past any doorway's reach
+        move_to(&mut s, 1, [SILL[0], SILL[1], SILL[2] + 40.0]);
+        s.send_held();
+        assert!(s.held.is_empty(), "the hold is gone");
+        let got = received(&mut player);
+        assert!(got.iter().any(|m| matches!(m, ToClient::DoorState { portal, .. } if portal == "gate")), "the player is told the doorway's state");
+        set_way(&host, "7782", doors::Way::Running);
+        s.send_held();
+        assert!(trips_in(&received(&mut player)).is_empty(), "walked away: no trip");
+    }
+
+    /// The way down to a starting world holds a falling player at the bottom (a block above it, as the
+    /// client holds them) and sends them on once it is running; held at the bottom is not walking off.
+    #[test]
+    fn held_way_down_waits_for_a_starting_world_then_sends_on() {
+        let mut s = open_with_settings("held-down", r#"{"down": {"url": ":7782", "y": -100.0}}"#);
+        let host = host_with(&mut s, &[("7782", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, AT);
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        assert!(trips_in(&received(&mut player)).is_empty(), "no trip to a world that is not up");
+        assert_eq!(s.held.len(), 1, "the player is held");
+        let bottom = s.cfg.bounds.lo[1] as f32 + 1.0;
+        move_to(&mut s, 1, [AT[0], bottom, AT[2]]);
+        s.send_held();
+        assert_eq!(s.held.len(), 1, "held at the bottom, the hold stays");
+        set_way(&host, "7782", doors::Way::Running);
+        s.send_held();
+        let trips = trips_in(&received(&mut player));
+        assert_eq!(trips.len(), 1, "sent on once the world is up");
+        assert_eq!(trips[0].0, ":7782");
+        assert_eq!(trips[0].1[1], -100.0, "it arrives at the height the settings name");
+    }
+
+    /// A world on the atlas tile `atlas-x-0-0` (of two by one tiles, so its east edge is `atlas-x-1-0`):
+    /// 16 by 8 by 16 blocks, its east edge at x 16.
+    fn open_tile(name: &str) -> WorldState {
+        let dir = std::env::temp_dir().join(format!("vox-net-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into(), "stone".into()]);
+        c.name = "unit".into();
+        c.edit_rate = 1_000_000.0;
+        c.bounds = vox_core::Bounds { lo: [0, 0, 0], hi: [16, 8, 16] };
+        c.tile = vox_core::terrain::Tile::from_id("atlas-x-0-0", "x", 1, [2, 1]);
+        WorldState::open(c).unwrap()
+    }
+
+    /// A player standing at the east edge of `open_tile`, held there by `Through` on `edge:east`.
+    const EAST_EDGE: [f32; 3] = [15.0, 3.0, 8.0];
+
+    /// At an edge with the next tile still starting, the player is held (told it is opening), and sent
+    /// on to that tile once it is up.
+    #[test]
+    fn held_at_an_edge_waits_for_the_next_tile_then_goes_on() {
+        let mut s = open_tile("held-edge");
+        let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, EAST_EDGE);
+        s.message(1, ToServer::Through { portal: "edge:east".into(), side: 1, motion: Motion::still(0.0) });
+        let got = received(&mut player);
+        assert!(trips_in(&got).is_empty(), "no trip to a tile that is not up");
+        assert!(got.iter().any(|m| matches!(m, ToClient::Notice { text } if text.contains("next tile"))), "the player is told the next tile is opening");
+        assert_eq!(s.held.len(), 1, "the player is held at the edge");
+        set_way(&host, "atlas-x-1-0", doors::Way::Running);
+        s.send_held();
+        let trips = trips_in(&received(&mut player));
+        assert_eq!(trips.len(), 1, "sent on once the next tile is up");
+        assert_eq!(trips[0].0, "/w/atlas-x-1-0/ws", "to the next tile, by its address");
+    }
+
+    /// Walking along an edge is no walk-off, and a walk away from it drops the hold, told as the edge's
+    /// state (`edge:east`), which the world then refreshes once the next tile is up.
+    #[test]
+    fn held_at_an_edge_walked_along_is_held_and_walked_off_is_dropped_then_refreshed() {
+        let mut s = open_tile("held-edge-walk");
+        let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, EAST_EDGE);
+        s.message(1, ToServer::Through { portal: "edge:east".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut player);
+        move_to(&mut s, 1, [15.0, 3.0, 2.0]);
+        s.send_held();
+        assert_eq!(s.held.len(), 1, "along the edge is still held");
+        move_to(&mut s, 1, [47.0, 3.0, 8.0]);
+        s.send_held();
+        assert!(s.held.is_empty(), "walked well away from the edge: the hold is gone");
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Unlinked)), "told the edge is no longer waited for");
+        set_way(&host, "atlas-x-1-0", doors::Way::Running);
+        s.check_doors();
+        assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Open)), "once the next tile is up, the edge shows open again");
+    }
+
+    /// Given up while held (the next tile has gone), the player is told it is closed, by the next tile's
+    /// plain name rather than a side.
+    #[test]
+    fn held_at_an_edge_given_up_names_the_next_tile() {
+        let mut s = open_tile("held-edge-gone");
+        let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, EAST_EDGE);
+        s.message(1, ToServer::Through { portal: "edge:east".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut player);
+        set_way(&host, "atlas-x-1-0", doors::Way::Absent);
+        s.send_held();
+        assert!(s.held.is_empty(), "the hold is over");
+        let got = received(&mut player);
+        assert!(got.iter().any(|m| matches!(m, ToClient::Notice { text } if text == "The way to the next tile is closed")), "told the way is closed");
+        assert!(got.iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Unlinked)), "and its state");
+    }
+
+    /// A witness crosses from wherever it stands (it is not checked for its position, witness.md), so a
+    /// far-off sill is held while the next tile starts, not dropped as walked off.
+    #[test]
+    fn held_witness_at_an_edge_from_far_off_is_held_while_the_next_tile_starts() {
+        let mut s = open_tile("held-edge-witness");
+        let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Starting)]);
+        let mut witness = join_as(&mut s, 1, 7, AT);
+        make_witness(&mut s, 1);
+        s.message(1, ToServer::Through { portal: "edge:east".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut witness);
+        assert_eq!(s.held.len(), 1, "held where the witness stands, far from the edge");
+        s.send_held();
+        assert_eq!(s.held.len(), 1, "still held while the next tile starts");
+        set_way(&host, "atlas-x-1-0", doors::Way::Running);
+        s.send_held();
+        assert_eq!(trips_in(&received(&mut witness)).len(), 1, "sent on once the next tile is up");
+    }
+
+    /// The way down holds a falling player through a sideways drift (the height is what the client pins).
+    #[test]
+    fn held_way_down_drifting_sideways_is_still_held() {
+        let mut s = open_with_settings("held-down-drift", r#"{"down": {"url": ":7782", "y": -100.0}}"#);
+        let _host = host_with(&mut s, &[("7782", doors::Way::Starting)]);
+        let mut player = join_as(&mut s, 1, 7, AT);
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        received(&mut player);
+        move_to(&mut s, 1, [AT[0] + 100.0, AT[1], AT[2] - 100.0]);
+        s.send_held();
+        assert_eq!(s.held.len(), 1, "a long sideways drift at the same height is still held");
+    }
+
+    /// A held way that goes Stopped (its start failed, or nothing woke it) is woken again while the
+    /// player waits, and the player stays held. One hold per player: a second ask replaces the first.
+    #[test]
+    fn held_stopped_way_is_woken_again_and_one_hold_per_player() {
+        let mut s = open_with_settings("held-stopped", r#"{"down": {"url": ":7782", "y": -100.0}}"#);
+        let host = host_with(&mut s, &[("7782", doors::Way::Stopped)]);
+        let mut player = join_as(&mut s, 1, 7, AT);
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(host.woken.lock().unwrap_or_else(|e| e.into_inner()).as_slice(), ["7782".to_string()], "woken when asked");
+        assert_eq!(s.held.len(), 1, "held while it starts");
+        s.message(1, ToServer::Through { portal: "edge:down".into(), side: 1, motion: Motion::still(0.0) });
+        assert_eq!(s.held.len(), 1, "a second ask does not add a second hold");
+        received(&mut player);
+        set_way(&host, "7782", doors::Way::Stopped);
+        s.send_held();
+        assert_eq!(host.woken.lock().unwrap_or_else(|e| e.into_inner()).len(), 2, "a stopped way is woken again while the player waits");
+        assert_eq!(s.held.len(), 1, "still held");
+    }
+
+    /// A Limbo wakes its respawn's world as a player joins, so the trip there finds it up.
+    #[test]
+    fn limbo_join_wakes_the_yard_it_will_send_on_to() {
+        let mut s = open_with_settings("limbo-wake", r#"{"limbo": true, "respawn": {"url": ":7784", "arrive": [1, 2, 3], "yaw": 90, "wait_s": 5, "auto_s": 60}}"#);
+        let host = host_with(&mut s, &[("7784", doors::Way::Stopped)]);
+        let _player = join_as(&mut s, 1, 7, AT);
+        assert_eq!(host.woken.lock().unwrap_or_else(|e| e.into_inner()).as_slice(), ["7784".to_string()], "the respawn's world is woken on the join");
     }
 
     /// A witness on `conn` of `account`, standing at `at`: `join_as` with `witness`, as admission does.

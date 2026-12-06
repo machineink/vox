@@ -10,8 +10,11 @@ expect world orbit
 goto -19 0 0
 look 90 0
 wait 6
-walk forward 3
-until not travelling 60
+# Only 0.7 s past the sill: a waking doorway holds a player within 3 m of its sill (world.rs
+# HOLD_NEAR, 12 blocks) until the Sea is up, which takes about 10 s here. Walking on further drops the
+# hold and nothing sends the trip. So wait for the Sea itself, not for the travel to end.
+walk forward 0.7
+until world sea 90
 until ready 60
 expect status In
 expect world sea

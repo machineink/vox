@@ -640,9 +640,20 @@ async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instan
     }
 }
 
+/// Starts `w` (`World::ensure`) on a task of its own. Dropping the handle does not stop it: a client
+/// that gives up waiting (its request is dropped) must not cancel the start, or the world goes back
+/// to stopped and the next client starts it all over. The start still ends by its own guard.
+fn start_detached(w: Arc<World>) -> tokio::task::JoinHandle<Result<Server, String>> {
+    tokio::spawn(async move { w.ensure().await })
+}
+
 async fn connect(State(host): State<Host>, Path(name): Path<String>, ws: WebSocketUpgrade) -> Response {
     let Some(w) = host.world_or_tile(&name) else { return StatusCode::NOT_FOUND.into_response() };
-    match w.ensure().await {
+    let started = match start_detached(w.clone()).await {
+        Ok(started) => started,
+        Err(e) => Err(e.to_string()),
+    };
+    match started {
         Ok(server) => server.accept(ws),
         // a stopped instance is gone, not asleep: it doesn't start again
         Err(_) if w.gone.load(Ordering::Acquire) => StatusCode::NOT_FOUND.into_response(),
@@ -876,6 +887,27 @@ mod tests {
         assert!(c.cfg.sky.is_none(), "a plain atlas has no planet sky");
         host.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A start is not cancelled by the request that asked for it: the handle is dropped before the
+    /// world is up (a client that gave up), and the world still comes up for the next client.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_outlives_the_request_that_asked() {
+        const BLOCKS: &str = include_str!("../../../data/blocks.json");
+        let palette = vox_core::palette_names(BLOCKS).unwrap();
+        let cfg = hosted_config(":memory:", palette, BLOCKS, &[], "127.0.0.1:7790").unwrap();
+        let spec = Spec { id: "wake".into(), aliases: vec![], cfg, keep: false };
+        let host = Host::start(vec![spec], Options { idle: Some(Duration::from_secs(60)), ..Default::default() }).await.unwrap();
+        let w = host.world("wake").expect("the world");
+        assert_eq!(w.way(), vox_server::doors::Way::Stopped);
+        drop(start_detached(w.clone()));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while w.way() != vox_server::doors::Way::Running {
+            assert!(Instant::now() < deadline, "the start was cancelled with the request");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(w.running().await.is_some());
+        host.shutdown().await;
     }
 
     #[test]
