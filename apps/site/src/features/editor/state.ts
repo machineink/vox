@@ -110,11 +110,24 @@ export interface Rights {
   plots: number;
 }
 
-/** The editor's tool state. The fill mode and brush are the page's own (the client sends no event
- *  back for them), so the page sets them when it sends them. The slice, view, play, box, last fill
- *  and rights are the client's: the page takes them from its events (the keys V, P and the slice
- *  change them too). The page also sets the view and play when it sends them, so the header does
- *  not wait for the echo. */
+/** The Paste tool's options. The page sets them when it sends them (the client sends no event back
+ *  for them), and a new world resets them. `turn` is quarter turns about the vertical axis. */
+export interface PasteMode {
+  turn: 0 | 1 | 2 | 3;
+  mirror: boolean;
+  air: boolean;
+}
+
+/** The Paste tool's options at the start: no turn, no mirror, air not pasted. */
+function startPaste(): PasteMode {
+  return { turn: 0, mirror: false, air: false };
+}
+
+/** The editor's tool state. The fill mode, brush and paste options are the page's own (the client sends
+ *  no event back for them), so the page sets them when it sends them. The slice, view, play, box, last
+ *  fill, rights and clipboard are the client's: the page takes them from its events (the keys V, P and
+ *  the slice change them too). The page also sets the view and play when it sends them, so the header
+ *  does not wait for the echo. */
 export interface ToolState {
   fillMode: FillChoice;
   /** the block a Replace fill writes over; null until one is chosen */
@@ -127,10 +140,13 @@ export interface ToolState {
   box: BoxSpan | null;
   lastFill: FillDone | null;
   rights: Rights | null;
+  /** the clipboard's size in blocks and how many of its cells are not air (`copy_done`); null before a copy */
+  clip: { size: Vec3; solid: number } | null;
+  paste: PasteMode;
 }
 
 /** The start: a Solid fill, one-block brush, no slice, the orbit view, editing (not playing), no box,
- *  nothing filled yet, and rights not yet known. */
+ *  nothing filled yet, rights not yet known, nothing copied, and the paste options at their start. */
 export function startTools(): ToolState {
   return {
     fillMode: "solid",
@@ -142,6 +158,8 @@ export function startTools(): ToolState {
     box: null,
     lastFill: null,
     rights: null,
+    clip: null,
+    paste: startPaste(),
   };
 }
 
@@ -151,7 +169,7 @@ export function startTools(): ToolState {
 export function toolStateOf(t: ToolState, e: Event): ToolState {
   switch (e.type) {
     case "ready":
-      return { ...t, fillMode: "solid", replaceFrom: null, box: null, lastFill: null };
+      return { ...t, fillMode: "solid", replaceFrom: null, box: null, lastFill: null, clip: null, paste: startPaste() };
     case "box":
       // a new box (none was shown) starts afresh: the last fill's count belongs to the old one
       return { ...t, box: { min: e.min, max: e.max, cells: e.cells, why: e.why }, lastFill: t.box === null ? null : t.lastFill };
@@ -168,6 +186,8 @@ export function toolStateOf(t: ToolState, e: Event): ToolState {
       return { ...t, playing: e.on };
     case "rights":
       return { ...t, rights: { editor: e.editor, plots: e.plots } };
+    case "copy_done":
+      return { ...t, clip: { size: e.size, solid: e.solid } };
     default:
       return t;
   }
@@ -202,6 +222,25 @@ export const playCommand = (on: boolean): Command => ({ type: "play", on });
 
 /** Sends the Box tool's box, with the page's ref for it (the client answers with `fill_done` carrying it). */
 export const fillCommand = (ref: number): Command => ({ type: "fill", ref });
+
+/** Sends the Box tool's box as a copy, with the page's ref for it (the client answers with `copy_done` carrying it). */
+export const copyCommand = (ref: number): Command => ({ type: "copy", ref });
+
+/** Sends the Paste tool's options: set before the click, so the outline can follow them. */
+export const pasteModeCommand = (paste: PasteMode): Command => ({
+  type: "paste_mode",
+  turn: paste.turn,
+  mirror: paste.mirror,
+  air: paste.air,
+});
+
+/** Sends a paste at the held spot, with the page's ref for it (the client answers with `fill_done` carrying it). */
+export const pasteCommand = (ref: number): Command => ({ type: "paste", ref });
+
+/** A clipboard's size after a turn: x and z swap on an odd number of quarter turns. */
+export function turnedSize(size: Vec3, turn: number): Vec3 {
+  return turn % 2 === 1 ? [size[2], size[1], size[0]] : [size[0], size[1], size[2]];
+}
 
 
 /** The price of a portal, in Authority: the directory's COST_PORTAL (bins/vox-directory/src/game.rs). */

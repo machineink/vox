@@ -161,6 +161,14 @@
     { "name": "gate_and", "material": "iron_plate", "top": "iron_plate", "roughness": 0.35, "metallic": 0.9, "bump": 0.7, "group": "works", "tags": ["metal", "conducts"] },
     { "name": "gate_or", "material": "iron_plate", "top": "iron_plate", "roughness": 0.35, "metallic": 0.9, "bump": 0.7, "group": "works", "tags": ["metal", "conducts"] },
     { "name": "gate_xor", "material": "iron_plate", "top": "iron_plate", "roughness": 0.35, "metallic": 0.9, "bump": 0.7, "group": "works", "tags": ["metal", "conducts"] },
-    { "name": "sensor", "material": "iron_plate", "top": "iron_plate", "roughness": 0.35, "metallic": 0.9, "bump": 0.7, "group": "works", "tags": ["metal", "conducts"] }
+    { "name": "sensor", "material": "iron_plate", "top": "iron_plate", "roughness": 0.35, "metallic": 0.9, "bump": 0.7, "group": "works", "tags": ["metal", "conducts"] },
+    { "name": "water_1", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 1, "tags": ["liquid", "conducts"] },
+    { "name": "water_2", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 2, "tags": ["liquid", "conducts"] },
+    { "name": "water_3", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 3, "tags": ["liquid", "conducts"] },
+    { "name": "water_4", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 4, "tags": ["liquid", "conducts"] },
+    { "name": "water_5", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 5, "tags": ["liquid", "conducts"] },
+    { "name": "water_6", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 6, "tags": ["liquid", "conducts"] },
+    { "name": "water_7", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 7, "tags": ["liquid", "conducts"] },
+    { "name": "water_8", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 8, "tags": ["liquid", "conducts"] }
   ]
 }

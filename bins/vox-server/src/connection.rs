@@ -32,6 +32,10 @@ pub(super) fn unix_now() -> u64 {
 pub(super) struct Gate {
     pub key: Option<vox_core::auth::VerifyingKey>,
     pub guests: bool,
+    /// local names that are witnesses when there is no key (`--witnesses`)
+    pub witnesses: Vec<String>,
+    /// `--no-witness`: witness tokens and tickets are refused
+    pub no_witness: bool,
     pub world: String,
     /// ticket nonces seen, with when each ticket runs out (forgotten after that)
     pub used: Mutex<HashMap<u64, u64>>,
@@ -47,6 +51,9 @@ pub(super) struct Admitted {
     pub name: String,
     pub account: Option<u64>,
     pub arrive: Option<[f32; 3]>,
+    /// admitted as a witness (witness.md section 2): a `w1.` token, a `wt1.` ticket, or a local name
+    /// that `--witnesses` lists
+    pub witness: bool,
 }
 
 /// What someone is called when their name is nothing to show: a blank token name, or one made
@@ -68,27 +75,51 @@ fn shown(name: &str) -> String {
 /// refused); without either they're a guest (if guests are let in). Without a key, any name
 /// goes.
 pub(super) fn admit(gate: &Gate, name: String, token: Option<&str>, now: u64) -> Result<Admitted, String> {
-    let Some(key) = &gate.key else { return Ok(Admitted { name, account: None, arrive: None }) };
+    // a witness's token or ticket is refused outright where the world does not take witnesses
+    let witness_proof = token.is_some_and(|t| t.trim().starts_with("w1.") || vox_core::auth::is_witness_ticket(t));
+    if gate.no_witness && witness_proof {
+        return Err("this world does not take witnesses".into());
+    }
+    let Some(key) = &gate.key else {
+        // no directory, so no accounts: a guest, and a witness when the operator named it
+        let witness = !gate.no_witness && gate.witnesses.iter().any(|w| *w == clean(&name, 32));
+        return Ok(Admitted { name, account: None, arrive: None, witness });
+    };
     match token {
+        Some(t) if vox_core::auth::is_witness_ticket(t) => {
+            let t = vox_core::auth::verify_witness_ticket(t, key, &gate.world, now)?;
+            take_nonce(gate, &t, now)?;
+            Ok(Admitted { name: t.claims.name, account: Some(t.claims.account), arrive: Some(t.arrive), witness: true })
+        }
         Some(t) if vox_core::auth::is_ticket(t) => {
             let t = vox_core::auth::verify_ticket(t, key, &gate.world, now)?;
-            let mut used = gate.used.lock().unwrap_or_else(|e| e.into_inner());
-            used.retain(|_, until| *until > now);
-            if used.len() >= MAX_USED_TICKETS {
-                return Err("too many arrivals at once: try again in a minute".into());
-            }
-            if used.insert(t.nonce, t.claims.expires).is_some() {
-                return Err("that ticket has been used: go through again".into());
-            }
-            Ok(Admitted { name: shown(&t.claims.name), account: Some(t.claims.account), arrive: Some(t.arrive) })
+            take_nonce(gate, &t, now)?;
+            Ok(Admitted { name: shown(&t.claims.name), account: Some(t.claims.account), arrive: Some(t.arrive), witness: false })
         }
-        Some(t) => vox_core::auth::verify(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None }),
+        Some(t) if t.trim().starts_with("w1.") => {
+            vox_core::auth::verify_witness(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, witness: true })
+        }
+        Some(t) => vox_core::auth::verify(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, witness: false }),
         None if gate.guests => {
             let n = clean(&name, 24);
-            Ok(Admitted { name: if n.is_empty() { "guest".into() } else { format!("{n} (guest)") }, account: None, arrive: None })
+            Ok(Admitted { name: if n.is_empty() { "guest".into() } else { format!("{n} (guest)") }, account: None, arrive: None, witness: false })
         }
         None => Err("this world needs you to sign in first".into()),
     }
+}
+
+/// Remember a ticket's nonce, so it is used once: a ticket seen before is refused. Player and
+/// witness tickets share the one list. Forgotten once the ticket runs out.
+fn take_nonce(gate: &Gate, t: &vox_core::auth::Ticket, now: u64) -> Result<(), String> {
+    let mut used = gate.used.lock().unwrap_or_else(|e| e.into_inner());
+    used.retain(|_, until| *until > now);
+    if used.len() >= MAX_USED_TICKETS {
+        return Err("too many arrivals at once: try again in a minute".into());
+    }
+    if used.insert(t.nonce, t.claims.expires).is_some() {
+        return Err("that ticket has been used: go through again".into());
+    }
+    Ok(())
 }
 
 /// A watcher's connection: the world goes out, nothing comes in. Anything they send ends it.
@@ -128,6 +159,20 @@ pub(super) async fn watch_connection(
 /// Views a player may send in a second (see the cap in [`run_connection`]).
 const MAX_VIEWS_PER_SECOND: u32 = 10;
 
+/// One message before a connection's hello. A view is kept (the latest one): a client may send a
+/// second view ahead of its hello, when its link came up with one (vox-world's `receive`), and the
+/// second replaces the first instead of ending the wait with a Bye. Anything else ends the wait
+/// and is returned.
+pub(super) fn before_hello(view: &mut Option<vox_core::wire::View>, m: ToServer) -> Option<ToServer> {
+    match m {
+        ToServer::View(v) => {
+            *view = Some(v.sane());
+            None
+        }
+        other => Some(other),
+    }
+}
+
 pub(super) async fn run_connection(server: Server, socket: WebSocket) {
     let conn = server.next_conn.fetch_add(1, Ordering::Relaxed);
     let (mut sink, mut stream) = socket.split();
@@ -137,9 +182,10 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
     let hello = tokio::time::timeout(HELLO_WITHIN, async {
         while let Some(Ok(m)) = stream.next().await {
             if let Message::Binary(b) = m {
-                match wire::decode::<ToServer>(&b).ok() {
-                    Some(ToServer::View(v)) if view.is_none() => view = Some(v.sane()),
-                    other => return other,
+                // (a message that does not decode ends the wait too: it is answered with a Bye)
+                let m = wire::decode::<ToServer>(&b).ok()?;
+                if let Some(other) = before_hello(&mut view, m) {
+                    return Some(other);
                 }
             }
         }
@@ -156,7 +202,7 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
         }
     };
     // who they are: from their sign-in, when this world checks it
-    let Admitted { name, account, arrive } = match admit(&server.gate, name, token.as_deref(), unix_now()) {
+    let Admitted { name, account, arrive, witness } = match admit(&server.gate, name, token.as_deref(), unix_now()) {
         Ok(x) => x,
         Err(why) => {
             let bye = wire::encode(&ToClient::Bye { why });
@@ -174,7 +220,7 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
         let _ = sink.close().await;
     });
     let name = clean(&name, 32);
-    if server.tx.send(Event::Join { conn, tx, protocol, name, avatar, account, arrive, view }).await.is_err() {
+    if server.tx.send(Event::Join { conn, tx, protocol, name, avatar, account, arrive, view, witness }).await.is_err() {
         return;
     }
     // poses and voice have no limit further on: cap them here, before they queue. Each has its
@@ -452,8 +498,23 @@ pub(super) async fn owner_office(tx: mpsc::Sender<Event>, mut asks: mpsc::Receiv
 
 #[cfg(test)]
 mod tests {
-    use super::parse_parties;
+    use super::{before_hello, parse_parties};
     use serde_json::json;
+
+    /// A client that sent its view as it connected may send another before its hello: the second
+    /// replaces the first (it used to end the wait with a Bye, "say hello first"). The hello after
+    /// them is what the wait returns; a Pose ends it too.
+    #[test]
+    fn a_repeated_view_before_hello_replaces_the_first() {
+        let view = |x: i32| vox_core::wire::View { centre: vox_core::world::ChunkKey([x, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        let mut kept = None;
+        assert!(before_hello(&mut kept, ToServer::View(view(1))).is_none());
+        assert!(before_hello(&mut kept, ToServer::View(view(2))).is_none(), "a second view is taken, not a Bye");
+        assert_eq!(kept.map(|v| v.centre.0), Some([2, 0, 0]), "the second one is the view");
+        let hello = ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None };
+        assert!(matches!(before_hello(&mut kept, hello), Some(ToServer::Hello { .. })));
+        assert!(matches!(before_hello(&mut kept, ToServer::Pose { at: [0.0; 3], blob: Vec::new() }), Some(ToServer::Pose { .. })));
+    }
 
     #[test]
     fn parses_parties() {
@@ -484,6 +545,151 @@ mod tests {
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].len(), 24);
     }
+
+    use super::*;
+    use vox_core::auth::{Character, Claims, LIFETIME, Ticket, TICKET_LIFETIME, WITNESS_LIFETIME};
+
+    const NOW: u64 = 1_000_000;
+    const WORLD: &str = "yard";
+
+    fn key() -> vox_core::auth::SigningKey {
+        vox_core::auth::key_from_seed([3; 32])
+    }
+
+    fn claims(life: u64) -> Claims {
+        Claims { account: 7, name: "Sam".into(), character: Character::default(), issued: NOW, expires: NOW + life }
+    }
+
+    fn ticket(nonce: u64) -> Ticket {
+        Ticket { claims: claims(TICKET_LIFETIME), world: WORLD.into(), arrive: [1.0, 0.0, 2.0], nonce, motion: vox_core::travel::Motion { velocity: [0.0; 3], yaw: 0.0 } }
+    }
+
+    fn gate(keyed: bool, guests: bool, witnesses: &[&str], no_witness: bool) -> Gate {
+        Gate {
+            key: keyed.then(|| key().verifying_key()),
+            guests,
+            witnesses: witnesses.iter().map(|w| w.to_string()).collect(),
+            no_witness,
+            world: WORLD.into(),
+            used: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn sam(witness: bool) -> Admitted {
+        Admitted { name: "Sam".into(), account: Some(7), arrive: None, witness }
+    }
+
+    #[test]
+    fn admit_keeps_v1_and_t1_as_before() {
+        let g = gate(true, true, &[], false);
+        let v1 = vox_core::auth::sign(&claims(LIFETIME), &key());
+        assert_eq!(admit(&g, "x".into(), Some(&v1), NOW), Ok(sam(false)));
+        let t1 = vox_core::auth::sign_ticket(&ticket(1), &key());
+        assert_eq!(
+            admit(&g, "x".into(), Some(&t1), NOW),
+            Ok(Admitted { name: "Sam".into(), account: Some(7), arrive: Some([1.0, 0.0, 2.0]), witness: false })
+        );
+        assert_eq!(admit(&g, "x".into(), Some(&t1), NOW), Err("that ticket has been used: go through again".into()));
+        // a guest, as before: no account, and a name cleaned and marked
+        assert_eq!(admit(&g, " Ann ".into(), None, NOW).unwrap().name, "Ann (guest)");
+        // without a key, any name goes and nobody is a witness
+        assert_eq!(admit(&gate(false, false, &[], false), "Ann".into(), None, NOW), Ok(Admitted { name: "Ann".into(), account: None, arrive: None, witness: false }));
+    }
+
+    #[test]
+    fn admit_witness_token_and_ticket_admit_as_witness() {
+        let g = gate(true, false, &[], false);
+        let w1 = vox_core::auth::sign_witness(&claims(WITNESS_LIFETIME), &key());
+        assert_eq!(admit(&g, "x".into(), Some(&w1), NOW), Ok(sam(true)));
+        let wt1 = vox_core::auth::sign_witness_ticket(&ticket(2), &key());
+        assert_eq!(
+            admit(&g, "x".into(), Some(&wt1), NOW),
+            Ok(Admitted { name: "Sam".into(), account: Some(7), arrive: Some([1.0, 0.0, 2.0]), witness: true })
+        );
+        // a witness ticket is for one use, and its own world only
+        assert!(admit(&g, "x".into(), Some(&wt1), NOW).is_err());
+        let other = Ticket { world: "sea".into(), nonce: 3, ..ticket(3) };
+        assert!(admit(&g, "x".into(), Some(&vox_core::auth::sign_witness_ticket(&other, &key())), NOW).is_err());
+        // a witness token past its life is refused
+        assert!(admit(&g, "x".into(), Some(&w1), NOW + 2 * WITNESS_LIFETIME).is_err());
+    }
+
+    #[test]
+    fn admit_refuses_a_token_relabelled_as_the_other_kind() {
+        let g = gate(true, false, &[], false);
+        let v1 = vox_core::auth::sign(&claims(LIFETIME), &key());
+        assert!(admit(&g, "x".into(), Some(&v1.replacen("v1.", "w1.", 1)), NOW).is_err());
+        let t1 = vox_core::auth::sign_ticket(&ticket(9), &key());
+        assert!(admit(&g, "x".into(), Some(&t1.replacen("t1.", "wt1.", 1)), NOW).is_err());
+        let w1 = vox_core::auth::sign_witness(&claims(WITNESS_LIFETIME), &key());
+        assert!(admit(&g, "x".into(), Some(&w1.replacen("w1.", "v1.", 1)), NOW).is_err());
+    }
+
+    #[test]
+    fn admit_no_witness_refuses_witness_tokens_and_tickets() {
+        let refused = || Err::<Admitted, String>("this world does not take witnesses".into());
+        let g = gate(true, false, &[], true);
+        let w1 = vox_core::auth::sign_witness(&claims(WITNESS_LIFETIME), &key());
+        assert_eq!(admit(&g, "x".into(), Some(&w1), NOW), refused());
+        let wt1 = vox_core::auth::sign_witness_ticket(&ticket(4), &key());
+        assert_eq!(admit(&g, "x".into(), Some(&wt1), NOW), refused());
+        // players still come in
+        let v1 = vox_core::auth::sign(&claims(LIFETIME), &key());
+        assert_eq!(admit(&g, "x".into(), Some(&v1), NOW), Ok(sam(false)));
+        // and a listed local name is no witness here
+        assert!(!admit(&gate(false, false, &["Sam"], true), "Sam".into(), None, NOW).unwrap().witness);
+    }
+
+    #[test]
+    fn admit_a_listed_local_name_is_a_witness() {
+        let g = gate(false, false, &["Sam"], false);
+        assert!(admit(&g, " Sam ".into(), None, NOW).unwrap().witness);
+        assert!(!admit(&g, "Ann".into(), None, NOW).unwrap().witness);
+        // with a key, a guest of that name is a guest, not a witness
+        let keyed = gate(true, true, &["Sam"], false);
+        let guest = admit(&keyed, "Sam".into(), None, NOW).unwrap();
+        assert_eq!((guest.name.as_str(), guest.witness), ("Sam (guest)", false));
+    }
+
+    /// One witness account holds one place: its second connection replaces the first (the first is
+    /// told why and dropped). A player of the same account is not a witness, so is never replaced.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn admit_a_second_witness_connection_replaces_the_first() {
+        let server = Server::start(Config::new(":memory:", vec![])).unwrap();
+        let join = |conn: u64, tx: mpsc::Sender<Message>, witness: bool| Event::Join {
+            conn,
+            tx,
+            protocol: vox_core::wire::PROTOCOL,
+            name: "Sam".into(),
+            avatar: Vec::new(),
+            account: Some(7),
+            arrive: None,
+            view: None,
+            witness,
+        };
+        let (tx1, mut rx1) = mpsc::channel::<Message>(4096);
+        let (tx2, _rx2) = mpsc::channel::<Message>(4096);
+        server.tx.send(join(1, tx1, true)).await.unwrap();
+        server.tx.send(join(2, tx2, true)).await.unwrap();
+        // a witness is not named on the status page (witness.md section 3); one witness is here,
+        // the second connection having replaced the first
+        let st = server.status().await.unwrap();
+        assert_eq!(st.players, Vec::<String>::new());
+        assert_eq!(st.witnesses, 1, "the second connection replaced the first");
+        let mut said = Vec::new();
+        while let Ok(m) = rx1.try_recv() {
+            if let Message::Binary(b) = m {
+                said.push(wire::decode::<ToClient>(&b));
+            }
+        }
+        assert!(said.iter().any(|m| matches!(m, Ok(ToClient::Bye { .. }))), "the old connection is told why");
+        // a player (not a witness) of the same account joins beside the witness: nobody is replaced
+        let (tx3, _rx3) = mpsc::channel::<Message>(4096);
+        server.tx.send(join(3, tx3, false)).await.unwrap();
+        let st = server.status().await.unwrap();
+        assert_eq!(st.players, vec!["Sam".to_string()]);
+        assert_eq!(st.witnesses, 1, "the witness stays beside the player");
+    }
 }
 
 #[cfg(test)]
@@ -498,6 +704,8 @@ mod admit_tests {
             guests: true,
             world: "yard".into(),
             used: Mutex::new(HashMap::new()),
+            witnesses: Vec::new(),
+            no_witness: false,
         };
         (gate, key)
     }

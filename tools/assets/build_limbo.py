@@ -5,7 +5,7 @@ An endless, flat, white space: the same pale floor as the Void (drawn by the flo
 everything below it is solid) under a white sky, with nothing standing in it. There are no
 pillars, doorways, lights, cameras or portals. A player who has not spawned yet stands here.
 Players may not build here (`"build": false`), and the world is marked `"limbo": true`. Its
-`respawn` setting says where a player goes on to from here (the orbit station, `:7784`) after 5 s,
+`respawn` setting says where a player goes on to from here (the yard, `:7781`) after 5 s,
 or after 60 s on their own.
 
     python3 tools/assets/build_limbo.py       # writes data/levels/limbo.json
@@ -39,7 +39,9 @@ def main():
             "limbo": True,
             # rescale_level.py leaves "respawn" alone, so these are written as they are: the arrival
             # point is in blocks already (the origin is the same at any scale), the times in seconds.
-            "respawn": {"url": ":7784", "level": "orbit", "arrive": [0, 0, 0], "yaw": 0, "wait_s": 5, "auto_s": 60},
+            # players spawn in the yard on the planet (0.5.0). (0, 21, 19) is the yard's place in
+            # data/worlds/home/world.ron ("yard", y 21), the arrival orbit's way home uses too
+            "respawn": {"url": ":7781", "level": "yard", "arrive": [0, 21, 19], "yaw": 0, "wait_s": 5, "auto_s": 60},
             "camera": {"yaw": 0, "zoom": 14},
         },
         # the Void's bounds: 25.6 km across, from 16 m under the floor to 96 m over it

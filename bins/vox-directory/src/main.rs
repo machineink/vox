@@ -24,7 +24,9 @@
 //! Content packs: `--packs-dir <path>` is where uploaded packs are kept (default `packs` next to
 //! the database; the pack routes answer 503 until it is set, which `main` always does).
 //! `--pack-moderator <name>` (repeat it) makes that account a pack moderator at each start; the
-//! account must exist, or the flag is reported and skipped.
+//! account must exist, or the flag is reported and skipped. `--witness <name>` (repeat it) makes
+//! an account a witness (an unknown name is logged and skipped), and `--witness-tile <id>` (repeat it) lists an atlas tile witnesses may
+//! enter; the witnesses are cleared and set again at each start.
 //!
 //! Signing in with Steam needs only `--steam` (and `--public-url`, where Steam sends people
 //! back); with `VOX_STEAM_KEY` (a Steam Web API key) in the environment, new accounts take
@@ -190,6 +192,21 @@ async fn main() {
             Err(e) => eprintln!("vox-directory: --pack-moderator {name}: {e}"),
         }
     }
+    // the witnesses are the flags of this start: the table is cleared, then filled (docs/design/witness.md, section 2)
+    // the clear is the revocation: a directory that can't clear them must not start with old witnesses
+    if let Err(e) = dir.clear_witnesses() {
+        eprintln!("vox-directory: couldn't clear the witnesses ({e}); not starting");
+        std::process::exit(1);
+    }
+    for name in all("--witness") {
+        match dir.add_witness(&name) {
+            Ok(s) => eprintln!("vox-directory: {s}"),
+            // a typo leaves that name without a witness role, and the log says why; the directory
+            // still starts, since one bad flag must not take the whole container down
+            Err(e) => eprintln!("vox-directory: --witness {name}: {e}; skipped"),
+        }
+    }
+    dir.set_witness_tiles(all("--witness-tile"));
     // expired launcher codes and long-idle launcher devices are pruned on a timer, not per request
     dir.start_pruning();
     let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("can't listen on {listen}: {e}"));

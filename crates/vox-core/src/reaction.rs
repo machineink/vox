@@ -19,9 +19,9 @@ use crate::state::Kind;
 pub const MAX_JSON: usize = 64 * 1024;
 /// Most rows a table may hold.
 pub const MAX_ROWS: usize = 256;
-/// The lowest salt a row may use. Salts below it belong to fire, snow and wet: `sim.rs` rolls with
-/// 1, 2, 3 to 12, 13 and 20 to 25, `snow.rs` with 40 to 42, and `wet.rs` with 50 and 51. A collision
-/// would correlate two rolls without any error.
+/// The lowest salt a row may use. Salts below it belong to fire, snow, wet and decay: `sim.rs`
+/// rolls with 1, 2, 3 to 12, 13 and 20 to 25, `snow.rs` with 40 to 42, `wet.rs` with 50 and 51,
+/// and `decay.rs` with 60 and 61. A collision would correlate two rolls without any error.
 pub const MIN_SALT: u8 = 100;
 /// The longest a row's id may be.
 const MAX_ID: usize = 64;
@@ -596,5 +596,19 @@ mod tests {
         assert_eq!(t.rows[1].then, vec![Action { on: On::Below, outcome: Outcome::SetState(Kind::Wet, 8) }]);
         let bad = MAGMA.replace("\"then\":[{\"set_block\":\"basalt\"}]", "\"then\":[{\"set_state\":\"wet\",\"value\":8,\"on\":\"up\"}]");
         assert!(parse(&bad).unwrap_err().contains("below"));
+    }
+
+    #[test]
+    fn reaction_charred_dirt_is_not_dry_dirt() {
+        // the shipped mud row reads a missing `Char` as 0, so clean dirt matches it; charred dirt does not
+        let mut names = crate::palette_names(include_str!("../../../data/blocks.json")).unwrap();
+        names.push("air".to_string());
+        let tags: Vec<String> = ["heat", "burnable", "cold", "liquid"].iter().map(|s| s.to_string()).collect();
+        let shipped = Table::parse(include_str!("../../../data/reactions.json"), &names, &tags).unwrap();
+        let mud = shipped.rows.iter().find(|r| r.id == "dirt_turns_to_mud").unwrap();
+        let char_of = |v: u16| move |k: Kind| if k == Kind::Char { v } else { 0 };
+        assert!(matches(&mud.when, "dirt", &[], char_of(0)), "clean dirt did not match");
+        assert!(!matches(&mud.when, "dirt", &[], char_of(1)), "dirt with Char 1 matched");
+        assert!(!matches(&mud.when, "dirt", &[], char_of(255)), "scorched dirt matched");
     }
 }

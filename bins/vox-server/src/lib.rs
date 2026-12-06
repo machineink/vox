@@ -19,6 +19,8 @@
 //! change blocks inside one) and the portals they opened (kept as portal entities, which new
 //! arrivals get with the rest).
 
+mod agents;
+mod air;
 mod connection;
 pub mod doors;
 mod entities;
@@ -27,6 +29,9 @@ pub mod flags;
 // which blocks it fills. Only fire reads them (sim.rs and the world's fire steps)
 mod flora;
 mod far;
+// the ghosts a neighbouring planet tile sends (docs/design/planet-edges.md, E2b): the book, its
+// checks and its change list; the world reads them from E2d
+mod ghosts;
 mod interest;
 mod neighbours;
 // content packs: a world's required packs from --packs (docs/design/content-packs.md)
@@ -50,9 +55,18 @@ mod sim;
 // snow on the tops of blocks and plants (docs/design/block-state.md §2), read by the world's sim tick
 mod snow;
 mod wet;
+// char decay: how a burnt plant's state counts down and the ground grows back (decay.rs), run by
+// the world's sim tick (`world::decay_one`)
+mod decay;
+// water's sweep (docs/design/water.md, section 6): the awake set of flowing cells and the two passes
+// a tick runs over it, on the rule of `vox_core::flow`. The world's tick calls it (`water_one`).
+mod water;
 mod works;
 mod snapshot;
 mod world;
+// the rectangles of chunks a planet tile asks its neighbour for (planet-edges.md, E4b): pure maths,
+// used by the receiver's Want (E4c) and the sender's answer (E4d)
+mod wants;
 #[allow(unused_imports)]
 pub use connection::*;
 #[allow(unused_imports)]
@@ -203,6 +217,17 @@ pub struct Config {
     /// play and tests only: a live world asks the directory who may edit, and a world with a
     /// directory refuses this flag. Without it, guests may not edit.
     pub editors_all: bool,
+    /// local names a guest may use to be a witness (`--witnesses`; docs/design/witness.md section 2).
+    /// Only with no directory key: a name is no proof, so a directory refuses this. Empty: none.
+    pub witnesses: Vec<String>,
+    /// `--no-witness`: this world refuses witness tokens and tickets. Worlds take witnesses by default.
+    pub no_witness: bool,
+    /// how many witnesses may be in the world at once (`--max-witnesses`); they are not counted
+    /// in `max_players` (witness.md section 3)
+    pub max_witnesses: usize,
+    /// `--witness-triggers`: a witness's position raises box events (enter, leave) for the world's
+    /// scripts, as a player's does. Off: a witness sets off nothing (witness.md section 3).
+    pub witness_triggers: bool,
     /// what the host knows about its worlds, for what doorways show ([`doors`]); `vox-host` sets
     /// it. None (a plain `vox-server`): doorways to other worlds show their unchecked look.
     pub ways: Option<Arc<dyn doors::Ways>>,
@@ -236,6 +261,10 @@ pub struct Config {
     /// wetness (docs/design/block-state.md §4): rain wets exposed tops, dry air dries them, and wet
     /// ground does not catch fire. Off: no wetness is made or dried. A world with no weather has none.
     pub wet: bool,
+    /// char decay (docs/design/char-decay-and-far-state.md, decision 1): a burnt plant's char counts
+    /// down and its ground grows back, on every tick, with or without weather. Off: a burnt plant
+    /// stays charred.
+    pub decay: bool,
     /// circuits (docs/design/block-catalogue.md §8): charge runs from the sources through the
     /// conductors and sinks take it, a door panel opening while it is charged. Off: no circuit is
     /// solved. A world with no circuit part in its palette has nothing to solve.
@@ -252,6 +281,13 @@ pub struct Config {
     pub reaction_cap: usize,
     /// the text of `data/reactions.json`; None reads as a table with no rows
     pub reactions_json: Option<String>,
+    /// water (docs/design/water.md): flowing water moves, one cell a pass, two passes a tick. Off: no
+    /// flowing water moves (sources stay put, as they do now).
+    pub water: bool,
+    /// most cells one pass takes (`--water-cap`); the rest wait for the next pass, in a rotating window
+    pub water_cap: usize,
+    /// most net block changes one tick makes (`--water-changes`); a pass stops taking cells past it
+    pub water_changes: usize,
     /// `data/blocks.json`'s text, for the burn rules (`sim::Rules`). None: the built-in defaults.
     pub blocks_json: Option<String>,
     /// the toggle pairs and free bases a `Use` acts on (`data/works.json`, see `works.rs`)
@@ -266,6 +302,10 @@ pub struct Config {
     /// `--packs`: a folder of unpacked content packs, each in a folder named by the BLAKE3 of its
     /// `pack.json` (see packs.rs). None: a world that requires packs does not start.
     pub packs: Option<PathBuf>,
+    /// a planet's sky (`vox_core::planet::PlanetWeather`), read for the air a planet's tile is forced
+    /// by. `vox-host` makes one for each planet atlas and sets it in the atlas's base config, so every
+    /// tile of the planet reads the same sky. None: each tile makes its own from its planet (`world`).
+    pub sky: Option<std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
 }
 
 impl Config {
@@ -298,6 +338,10 @@ impl Config {
             report_every: Duration::from_secs(60),
             rules_every: Duration::from_secs(30),
             editors_all: false,
+            witnesses: Vec::new(),
+            no_witness: false,
+            max_witnesses: 4,
+            witness_triggers: false,
             props: PathBuf::from("data/props"),
             signed_packs: None,
             official_key: Some(vox_core::signed_pack::official_key()),
@@ -313,17 +357,22 @@ impl Config {
             fire_cap: 256,
             snow: true,
             wet: true,
+            decay: true,
             circuits: true,
             circuit_cap: 4096,
             circuits_json: None,
             reactions: true,
             reaction_cap: 4096,
             reactions_json: None,
+            water: true,
+            water_cap: 2048,
+            water_changes: 1024,
             blocks_json: None,
             works: works::Works::builtin(),
             limbo: None,
             places: Vec::new(),
             packs: None,
+            sky: None,
         }
     }
 }
@@ -337,6 +386,9 @@ pub struct Status {
     pub seq: u64,
     /// how many are watching without playing
     pub watchers: usize,
+    /// how many witnesses are here (not named: docs/design/witness.md). They count as use, so a
+    /// host's idle stop does not close a world under a running witness script
+    pub witnesses: usize,
 }
 
 impl Status {
@@ -346,7 +398,7 @@ impl Status {
 }
 
 enum Event {
-    Join { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<vox_core::wire::View> },
+    Join { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<vox_core::wire::View>, witness: bool },
     Watch { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, view: Option<vox_core::wire::View> },
     Msg { conn: u64, msg: ToServer },
     Leave { conn: u64 },
@@ -376,6 +428,22 @@ enum Event {
     Border { from: String, border: vox_core::neighbour::Border },
     /// a neighbour's link came up (neighbours.rs)
     LinkUp { id: String },
+    /// a neighbour's link went down, if it was up (neighbours.rs)
+    // the four below are read by the world in later beads (`ghosts.rs`, `wants.rs`); until then the
+    // world drops them, so their fields are never read
+    #[allow(dead_code)]
+    LinkDown { id: String },
+    /// ghosts a neighbour sent over its link (neighbours.rs; the world reads them in `ghosts.rs`)
+    #[allow(dead_code)]
+    Ghosts { from: String, ghosts: vox_core::neighbour::Ghosts },
+    /// a voice packet a neighbour relayed from a player near the edge (neighbours.rs)
+    #[allow(dead_code)]
+    LinkVoice { from: String, voice: vox_core::neighbour::LinkVoice },
+    /// a neighbour's want for chunks (neighbours.rs; the world reads it in `wants.rs`)
+    #[allow(dead_code)]
+    Want { from: String, want: vox_core::neighbour::Want },
+    /// a neighbour's air at the shared edge (neighbours.rs; the world reads it in `air.rs`, E5c)
+    Air { from: String, air: vox_core::neighbour::AirMsg },
     Shutdown,
 }
 
@@ -463,8 +531,35 @@ pub(crate) const KEPT_ACCOUNTS: usize = 1024;
 /// without it, `KEPT_ACCOUNTS` builds of `KEPT_BUILDS` blocks of 32,768 would be gigabytes.
 pub(crate) const KEPT_CELLS_AWAY: usize = 1 << 21;
 
-/// A box fill held while the directory answers on rights: request number, corners, block, mode.
-pub(crate) type HeldFill = (u32, [i32; 3], [i32; 3], u16, vox_core::edit::FillMode);
+/// A box edit held while the directory answers on rights, with what it needs to be judged again
+/// (`editor_answer` calls the matching `start_*`).
+pub(crate) enum HeldFill {
+    /// request number, corners, block, mode
+    Fill(u32, [i32; 3], [i32; 3], u16, vox_core::edit::FillMode),
+    /// request number and corners: a copy is judged by role as a fill is (docs/design/copy-paste.md, section 3)
+    Copy { id: u32, min: [i32; 3], max: [i32; 3] },
+    /// request number, the paste's place, turn, mirror and air, and the clipboard as it was when the
+    /// paste arrived: a copy sent while the directory is asked must not change what is pasted
+    Paste { id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Clipboard },
+}
+
+impl HeldFill {
+    /// The request number the edit is refused under.
+    pub(crate) fn id(&self) -> u32 {
+        match self {
+            HeldFill::Fill(id, ..) | HeldFill::Copy { id, .. } | HeldFill::Paste { id, .. } => *id,
+        }
+    }
+}
+
+/// What a player copied (`ToServer::Copy`, docs/design/copy-paste.md, section 1): the box's size and
+/// its blocks in `edit::clip_index` order. The ids are this world's palette's, so it means nothing in
+/// another world. It lives on the player's connection and is dropped with the player.
+#[derive(Debug, Clone)]
+pub(crate) struct Clipboard {
+    pub size: [u8; 3],
+    pub cells: Vec<u16>,
+}
 
 /// An edit held while the directory answers, with the request id to refuse it under, and the
 /// role it is judged as. A held edit for advanced rights (`editor_answer`) has no role yet: the
@@ -564,6 +659,8 @@ pub struct Server {
     next_conn: Arc<AtomicU64>,
     /// the neighbours and which are linked
     links: Arc<neighbours::Links>,
+    /// the task that keeps the links (`neighbours::keep_links`), if this world links; `shutdown` waits for it
+    keeper: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
 }
 
 impl Server {
@@ -573,10 +670,14 @@ impl Server {
         if cfg.editors_all && (cfg.directory_url.is_some() || cfg.directory.is_some()) {
             return Err("editors_all is for local play and tests; not with a directory".into());
         }
+        // as flags.rs refuses it: a witness named by a guest's name is for local play only
+        if !cfg.witnesses.is_empty() && (cfg.directory_url.is_some() || cfg.directory.is_some()) {
+            return Err("witnesses is for local play and tests; not with a directory".into());
+        }
         // a directory key without an address and secret: no owner check can be made, so Account
         // triggers wait for ever (fail closed); say so once, as the answers never come
         let keyed = cfg.directory.is_some();
-        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, world: cfg.name.clone(), used: Mutex::new(HashMap::new()) });
+        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, witnesses: cfg.witnesses.clone(), no_witness: cfg.no_witness, world: cfg.name.clone(), used: Mutex::new(HashMap::new()) });
         let office = match (&cfg.directory_url, &cfg.world_secret) {
             (Some(u), Some(s)) => Some((u.trim_end_matches('/').to_string(), s.clone(), cfg.name.clone())),
             _ => None,
@@ -640,9 +741,7 @@ impl Server {
         if let Some(link) = link {
             tokio::spawn(directory_link(tx.clone(), link, rules_now.clone(), door_urls.clone()));
         }
-        if let Some(plan) = plan {
-            tokio::spawn(neighbours::keep_links(links.clone(), plan, tx.clone()));
-        }
+        let keeper = plan.map(|plan| tokio::spawn(neighbours::keep_links(links.clone(), plan, tx.clone())));
         if let Some((url, secret, world)) = office {
             tokio::spawn(objective_reached(goal_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(editor_office(tx.clone(), ask_rx, url.clone(), secret.clone(), world.clone()));
@@ -650,7 +749,7 @@ impl Server {
             tokio::spawn(connection::owner_office(tx.clone(), owner_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(ticket_office(tx.clone(), trip_rx, url, secret, world));
         }
-        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links })
+        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links, keeper: Arc::new(Mutex::new(keeper)) })
     }
 
     pub fn router(&self) -> Router {
@@ -702,18 +801,33 @@ impl Server {
         self.links.send_border(to, border)
     }
 
+    /// Queue ghosts for neighbour `to`, sent over its link ahead of the borders. False when `to` is
+    /// not a neighbour now, or the message would be refused. For tests and the host; the world
+    /// queues its own in a later step.
+    pub fn send_ghosts(&self, to: &str, g: vox_core::neighbour::Ghosts) -> bool {
+        self.links.put_ghosts(to, g)
+    }
+
     pub async fn status(&self) -> Option<Status> {
         let (tx, rx) = oneshot::channel();
         self.tx.send(Event::Status(tx)).await.ok()?;
         rx.await.ok()
     }
 
-    /// Save everything and stop. Players are disconnected.
+    /// Save everything and stop. Players are disconnected. Its links go down and stay down: no
+    /// neighbour's link comes up again while this world winds down (`Links::stop`), and the task
+    /// that dials them has ended when this returns.
     pub async fn shutdown(&self) {
+        self.links.stop();
         let _ = self.tx.send(Event::Shutdown).await;
         let thread = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(t) = thread {
             let _ = tokio::task::spawn_blocking(move || t.join()).await;
+        }
+        // the link task ends once the world's thread has (its channel closes); a stuck one is not waited for
+        let keeper = self.keeper.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(k) = keeper {
+            let _ = tokio::time::timeout(Duration::from_secs(5), k).await;
         }
     }
 }
@@ -733,6 +847,16 @@ struct Player {
     voice: Bucket,
     /// their directory account, when signed in
     account: Option<u64>,
+    /// a witness (admitted by a `w1.` token, a `wt1.` ticket or a listed local name; witness.md
+    /// section 2). Its messages are limited to an allow-list (`world.rs` `message`), and its moves
+    /// and crossings are not checked (witness.md section 3).
+    witness: bool,
+    /// messages a witness sent that were dropped, per kind (`ToServer` variant name): each kind is
+    /// logged on its first drop only (witness.md section 3)
+    witness_dropped: HashMap<&'static str, u64>,
+    /// the pace of a witness's teleport and crossing lines (witness.md section 6): when the last one
+    /// was written, and how many were skipped since (at most one a second)
+    audit: Option<(f64, u32)>,
     /// where they stood at the last report: a player who has not moved since is not active
     reported_at: Option<[f32; 3]>,
     /// entity edits they may still make (a rate of their own, apart from block edits)
@@ -746,6 +870,8 @@ struct Player {
     /// a box fill held while the directory answers on their rights (one at a time): its request
     /// number, corners, block and mode, judged again when the answer comes (`editor_answer`)
     pending_fill: Option<HeldFill>,
+    /// what they last copied (`ToServer::Copy`), for a paste; None until their first copy
+    clipboard: Option<Clipboard>,
     /// their last finished builds, oldest first, for `ToServer::Unbuild` (kept for their account
     /// when they leave, see `WorldState::kept_away`)
     kept: VecDeque<KeptBuild>,
@@ -774,6 +900,23 @@ struct Player {
     velocity: [f32; 3],
     /// when each crossing was last prepared for them, by target (`check_prepare`)
     prepared: HashMap<String, Instant>,
+    /// half-hearts, in a world with damage on (`world.rs` `damage_here`); None for a witness and
+    /// in a world where damage is off
+    health: Option<vox_core::health::Health>,
+    /// the half-hearts last sent to them: `health_flush` sends a message only when they change
+    health_told: u8,
+    /// the highest point since they last stood on something or were in water (a fall)
+    fall: vox_core::health::Fall,
+    /// dead from damage and sent on once already: a second hit before they are back does not send
+    /// them again (`world.rs` `hurt`)
+    dead: bool,
+    /// breath under water (health.md section c, "Drowning"); stepped once a second by `health_step`
+    breath: vox_core::health::Breath,
+    /// the pose blob they last sent, kept on a planet tile for the neighbours' ghosts (`ghosts.rs`);
+    /// empty elsewhere
+    blob: Vec<u8>,
+    /// counts their accepted poses: a neighbour is sent a new pose when this moved (`ghosts.rs`)
+    pose_n: u64,
 }
 
 /// A player held at a waking doorway's sill until the world it leads to is up (ADR 0004
@@ -806,6 +949,8 @@ struct WorldState {
     cfg: Config,
     db: Connection,
     world: World,
+    /// the agents (NPCs and automata): ticked after the scripts (`agents::tick`)
+    agents: agents::tick::AgentWorld,
     seq: u64,
     players: HashMap<u64, Player>,
     /// connections watching without playing: they get what everyone sees, names left out
@@ -814,12 +959,30 @@ struct WorldState {
     watcher_interest: HashMap<u64, interest::Interest>,
     /// the neighbours and their links, shared with the link task (`Server::start` sets it)
     links: Arc<neighbours::Links>,
+    /// the ghosts the neighbouring tiles send, as this tile shows them (`ghosts.rs`). Never in
+    /// `players`; the world reads them from E2e on
+    #[allow(dead_code)]
+    ghosts: ghosts::Book,
+    /// what each linked neighbour has been sent of this tile's players (`ghosts.rs`, `export_ghosts`)
+    exporter: ghosts::Exporter,
     /// a planet tile's neighbours' edited chunks past this tile's edge, in this tile's keys: kept
     /// (not saved), and made into the ground there before the generated one (`borrowed_chunk`)
     neighbour_chunks: HashMap<ChunkKey, Chunk>,
     /// this tile's chunks edited since the last tick that lie in a margin: sent to the neighbours they
     /// face (`send_border_edits`)
     border_dirty: HashSet<ChunkKey>,
+    /// the rectangle of chunks last asked of each linked neighbour, in map chunk coordinates
+    /// (`want_step`, `wants.rs`). Kept while the link is down, so an offline read takes it (E4e);
+    /// `link_up` clears it, so the next step asks again
+    asked: HashMap<String, [[i32; 2]; 2]>,
+    /// when the wants were last worked out (`want_step`: once a second)
+    asked_at: Instant,
+    /// the rectangle each linked neighbour asked this tile for, in this tile's own keys: the edits in
+    /// it go to that neighbour as they change (`want_in`, `send_borders`)
+    want_from: HashMap<String, [[i32; 2]; 2]>,
+    /// the air across the planet's edges (air.rs, E5c): when it was last sent, and the neighbours
+    /// whose refused air is already logged
+    air: air::Air,
     /// when the neighbours' databases were last read for their margins (no link up), and which
     /// neighbours' trouble with that was logged (once each)
     offline_at: Option<Instant>,
@@ -909,6 +1072,8 @@ struct WorldState {
     doors_at: Instant,
     /// when a Limbo last looked for players whose automatic respawn is due (once a second)
     limbo_at: Instant,
+    /// when player health last regenerated (once a second, `health_step`)
+    health_at: Instant,
     /// woken after a keyed-portal change here, so the rules are fetched again at once and the
     /// fetch that follows is one that began after the change (None: no directory)
     rules_now: Option<Arc<Notify>>,
@@ -1028,6 +1193,8 @@ struct WorldState {
     wet_logged_at: u64,
     /// the wetness changes refused in all (a full chunk), for the tests and the log
     wet_refused: usize,
+    /// the char decay sweep (decay.rs): the same chunk rotation as snow's
+    decay: decay::DecaySweep,
     /// the circuit's rules (block-catalogue.md §8), read at open against the palette
     circuit_rules: vox_core::circuit::Rules,
     /// the palette ids the circuit tick scans for; empty: the palette has no circuit part, so no tick runs
@@ -1047,6 +1214,12 @@ struct WorldState {
     /// pressed buttons waiting to be released: cell -> the sim tick they go up. In memory only: a
     /// reopened world releases them (block-catalogue.md §8, "Persistence")
     button_timers: std::collections::BTreeMap<[i32; 3], u64>,
+    /// the awake flowing cells and the chunks waiting for a rescan (`water.rs`, docs/design/water.md);
+    /// in memory only, rebuilt on open and after a restore (`rebuild_reactions`)
+    water: water::Water,
+    /// the tick the rain's rescan of the flowing chunks was last made, while it rains (`water_one`);
+    /// None when it does not rain
+    water_rain_from: Option<u64>,
 }
 
 /// A place in a world to reach: a dungeon's objective.
@@ -1163,6 +1336,20 @@ mod tests {
         assert_eq!(Server::start(c).err().as_deref(), Some("editors_all is for local play and tests; not with a directory"));
         let mut c = Config::new(":memory:", vec![]);
         c.editors_all = true;
+        c.directory = Some(vox_core::auth::key_from_seed([9; 32]).verifying_key());
+        assert!(Server::start(c).is_err());
+    }
+
+    /// `witnesses` (named guests as witnesses) is for local play too: a world with a directory
+    /// URL or key refuses to start with it, as `editors_all` is.
+    #[test]
+    fn admit_witnesses_is_refused_with_a_directory() {
+        let mut c = Config::new(":memory:", vec![]);
+        c.witnesses = vec!["Sam".into()];
+        c.directory_url = Some("http://127.0.0.1:7700".into());
+        assert_eq!(Server::start(c).err().as_deref(), Some("witnesses is for local play and tests; not with a directory"));
+        let mut c = Config::new(":memory:", vec![]);
+        c.witnesses = vec!["Sam".into()];
         c.directory = Some(vox_core::auth::key_from_seed([9; 32]).verifying_key());
         assert!(Server::start(c).is_err());
     }

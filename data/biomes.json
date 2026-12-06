@@ -10,6 +10,7 @@
       "look": { "fog": [1.0, 1.0, 1.0], "sky": [1.0, 1.0, 1.0], "light": 1.0, "haze": 1.0 },
       "plants": [["oak", 0.25], ["birch", 0.15], ["shrub", 0.6]],
       "cover": [["grass", 0.35], ["flower", 0.06]],
+      "fauna": [["rabbit", 0.8], ["deer", 0.3], ["bird", 0.3], ["fish", 0.1]],
       "speed": 1.0,
       "sound": "crickets",
       "gravity": 1.0
@@ -22,6 +23,7 @@
       "look": { "fog": [0.86, 0.95, 0.86], "sky": [0.94, 1.0, 0.94], "light": 0.92, "haze": 0.75 },
       "plants": [["oak", 2.2], ["birch", 1.5], ["autumn maple", 0.5], ["pine", 0.8], ["shrub", 1.2]],
       "cover": [["grass", 0.3], ["fern", 0.25], ["flower", 0.04]],
+      "fauna": [["rabbit", 0.6], ["deer", 0.5], ["bird", 0.3], ["fish", 0.1]],
       "speed": 1.0,
       "sound": "birds",
       "gravity": 1.0
@@ -34,6 +36,7 @@
       "look": { "fog": [1.12, 1.0, 0.82], "sky": [1.04, 0.98, 0.9], "light": 1.12, "haze": 1.3 },
       "plants": [["cactus", 0.5], ["shrub", 0.25], ["acacia", 0.05]],
       "cover": [["beach grass", 0.04]],
+      "fauna": [["bird", 0.2]],
       "speed": 0.9,
       "sound": "wind",
       "gravity": 1.0
@@ -46,6 +49,7 @@
       "look": { "fog": [1.04, 1.06, 1.12], "sky": [0.96, 0.98, 1.04], "light": 0.95, "haze": 0.7 },
       "plants": [["snow pine", 1.0]],
       "cover": [],
+      "fauna": [["bird", 0.2]],
       "speed": 0.8,
       "sound": "wind",
       "gravity": 1.0
@@ -58,6 +62,7 @@
       "look": { "fog": [0.82, 0.9, 0.76], "sky": [0.9, 0.96, 0.88], "light": 0.8, "haze": 0.45 },
       "plants": [["swamp tree", 1.6], ["shrub", 0.8]],
       "cover": [["grass", 0.35], ["fern", 0.15]],
+      "fauna": [["bird", 0.3], ["fish", 0.4]],
       "speed": 0.75,
       "sound": "frogs",
       "gravity": 1.0
@@ -70,6 +75,7 @@
       "look": { "fog": [0.82, 0.74, 0.7], "sky": [0.86, 0.8, 0.78], "light": 0.7, "haze": 0.4 },
       "plants": [["snag", 0.6]],
       "cover": [],
+      "fauna": [["bird", 0.1]],
       "speed": 1.0,
       "sound": "fire",
       "gravity": 1.0
@@ -82,6 +88,7 @@
       "look": { "fog": [0.94, 1.02, 1.08], "sky": [0.94, 1.0, 1.08], "light": 1.08, "haze": 1.3 },
       "plants": [["palm", 1.2]],
       "cover": [["beach grass", 0.2]],
+      "fauna": [["crab", 0.8], ["bird", 0.3]],
       "speed": 0.9,
       "sound": "waves",
       "gravity": 1.0
@@ -94,6 +101,7 @@
       "look": { "fog": [0.9, 1.0, 1.06], "sky": [1.0, 1.0, 1.0], "light": 1.0, "haze": 1.0 },
       "plants": [["kelp", 4.0], ["coral", 2.0]],
       "cover": [["seagrass", 0.3]],
+      "fauna": [["fish", 1.0]],
       "speed": 1.0,
       "sound": "waves",
       "gravity": 1.0
@@ -118,6 +126,7 @@
       "look": { "fog": [1.0, 1.0, 1.0], "sky": [1.0, 1.0, 1.0], "light": 1.0, "haze": 1.0 },
       "plants": [["pine", 0.3], ["shrub", 0.3]],
       "cover": [],
+      "fauna": [["goat", 0.4], ["bird", 0.3]],
       "speed": 0.9,
       "sound": "wind",
       "gravity": 1.0
@@ -130,6 +139,7 @@
       "look": { "fog": [1.04, 1.06, 1.12], "sky": [0.96, 0.98, 1.04], "light": 0.95, "haze": 0.7 },
       "plants": [["snow pine", 0.2]],
       "cover": [],
+      "fauna": [["goat", 0.5], ["bird", 0.3]],
       "speed": 0.85,
       "sound": "wind",
       "gravity": 1.0
@@ -142,6 +152,7 @@
       "look": { "fog": [1.04, 1.06, 1.12], "sky": [0.96, 0.98, 1.04], "light": 0.95, "haze": 0.7 },
       "plants": [],
       "cover": [],
+      "fauna": [["bird", 0.2]],
       "speed": 0.85,
       "sound": "wind",
       "gravity": 1.0
@@ -154,6 +165,7 @@
       "look": { "fog": [0.86, 0.95, 0.86], "sky": [0.94, 1.0, 0.94], "light": 0.92, "haze": 0.75 },
       "plants": [["palm", 1.5], ["swamp tree", 1.2], ["shrub", 2.0]],
       "cover": [["fern", 0.4], ["grass", 0.3]],
+      "fauna": [["bird", 0.5]],
       "speed": 0.9,
       "sound": "birds",
       "gravity": 1.0
@@ -166,6 +178,7 @@
       "look": { "fog": [1.0, 1.0, 1.0], "sky": [1.0, 1.0, 1.0], "light": 1.0, "haze": 1.0 },
       "plants": [["acacia", 0.4], ["shrub", 0.3]],
       "cover": [["grass", 0.25]],
+      "fauna": [["deer", 0.5], ["bird", 0.3]],
       "speed": 1.0,
       "sound": "crickets",
       "gravity": 1.0
@@ -178,6 +191,7 @@
       "look": { "fog": [0.9, 1.0, 1.06], "sky": [1.0, 1.0, 1.0], "light": 1.0, "haze": 1.0 },
       "plants": [["kelp", 0.5]],
       "cover": [],
+      "fauna": [["fish", 0.6]],
       "speed": 1.0,
       "sound": "waves",
       "gravity": 1.0

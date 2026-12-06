@@ -159,6 +159,8 @@ pub fn ring_drop(level: u8) -> f32 {
 fn cells_hash(grid: &RingGrid) -> u64 {
     let mut h = DefaultHasher::new();
     grid.cells.hash(&mut h);
+    // the mood too: a char change alone must remesh the ring (its tile's version bump marks it dirty)
+    grid.mood.hash(&mut h);
     h.finish()
 }
 
@@ -185,6 +187,34 @@ fn grid_block(grid: &RingGrid, key: RingKey, p: IVec3, local: impl Fn(u16) -> u1
         0 => 0,
         id => local(id),
     }
+}
+
+/// The char level to draw the cell at absolute ring cell `p` (of `key`'s level) with: the chunk's
+/// column level (`RingGrid::mood`) when the cell is solid and no solid cell lies above it in the
+/// chunk, else 0. The mesher reads it only for an opaque face, and a top face takes its sky bit from
+/// the cells above, so a cliff side or a lower cell of a charred column stays clean. The mesher's own
+/// sky test looks 24 blocks up through `get`; this one looks up the chunk's column, as the bead asks.
+/// "Solid" here is a non-air id in the grid: unlike the mesher (`!clear(b)`) it cannot see that a glass
+/// or water id is clear, as the palette is not passed in. Above the chunk's top row the cell is read as
+/// air, as `grid_block` reads outside the grid, so a cell under a block in the chunk above can take the
+/// level and tint.
+pub fn mood_at(grid: &RingGrid, key: RingKey, p: IVec3) -> u8 {
+    if grid.mood.is_empty() {
+        return 0;
+    }
+    let l = p - IVec3::from(key.at) * SIDE;
+    if !(l.cmpge(IVec3::ZERO).all() && l.cmplt(IVec3::splat(SIDE)).all()) {
+        return 0;
+    }
+    let level = grid.mood[(l.z * SIDE + l.x) as usize];
+    if level == 0 {
+        return 0;
+    }
+    let solid = |y: i32| grid.cells[grid_index((l.x + 1) as usize, (y + 1) as usize, (l.z + 1) as usize)] != 0;
+    if !solid(l.y) || (l.y + 1..SIDE).any(solid) {
+        return 0;
+    }
+    level
 }
 
 /// The non-air cells of a ring chunk, at their absolute ring cells (`key.at * 32`, plus the cell's
@@ -260,7 +290,7 @@ fn spawn_ring(
     let local = |id: u16| w.local(id);
     let cells = cells_for(key, grid, local);
     let get = |p: IVec3| grid_block(grid, key, p, local);
-    let Meshes { opaque, glass, water, flame } = mesh_cells_with_tables(cells, get, |_| 0, tables, true);
+    let Meshes { opaque, glass, water, flame } = mesh_cells_with_tables(cells, get, |p| mood_at(grid, key, p), tables, true);
     let want = ring_parts(key.level, opaque.faces() > 0, glass.faces() > 0, flame.faces() > 0, water.faces() > 0);
     // nothing wanted (a coarse ring whose only faces were glass or flame): no entity at all
     if !(want.opaque || want.glass || want.flame || want.water) {
@@ -459,7 +489,7 @@ pub fn far_rings(
             // the same cells as its mesh: keep the mesh, and spawn nothing
             continue;
         }
-        let sp = st.tables.entry(k.level).or_insert_with(|| MeshTables::new(&scaled_palette(pal, k.level), &blocks.rects, &blocks.materials));
+        let sp = st.tables.entry(k.level).or_insert_with(|| MeshTables::for_rings(&scaled_palette(pal, k.level), &blocks.rects, &blocks.materials));
         match spawn_ring(k, &grid, &w, sp, &blocks, &mut meshes, &mut commands) {
             Some(s) => {
                 meshed += 1;
@@ -536,7 +566,7 @@ pub fn hide_far_chunks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::blocks::{mesh_cells, test_tables};
+    use crate::blocks::{RING_DEPTH, mesh_cells, mesh_cells_with_tables, test_tables};
 
     fn palette() -> Palette {
         Palette::load(&crate::files::base().join("data/blocks.json")).expect("data/blocks.json")
@@ -550,7 +580,7 @@ mod tests {
 
     /// A grid with the given cells set (chunk-local coordinates, `0..32`), the rest air.
     fn grid_with(cells: &[([usize; 3], u16)]) -> RingGrid {
-        let mut g = RingGrid { cells: vec![0; GRID_SIDE * GRID_SIDE * GRID_SIDE], drawn: 0 };
+        let mut g = RingGrid { cells: vec![0; GRID_SIDE * GRID_SIDE * GRID_SIDE], drawn: 0, mood: Vec::new() };
         for &([x, y, z], id) in cells {
             g.cells[grid_index(x + 1, y + 1, z + 1)] = id;
             g.drawn += 1;
@@ -582,7 +612,7 @@ mod tests {
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let mut commands = Commands::new(&mut queue, &world);
         st.follow_generation(0, &mut commands);
-        st.tables.insert(1, MeshTables::new(&pal, &HashMap::new(), &crate::materials::MaterialIndex::empty()));
+        st.tables.insert(1, MeshTables::for_rings(&pal, &HashMap::new(), &crate::materials::MaterialIndex::empty()));
         st.hashes.insert(ring(0), 7);
         st.plan.inputs = Some(inputs());
         st.follow_generation(0, &mut commands);
@@ -809,6 +839,39 @@ mod tests {
     }
 
     #[test]
+    fn far_ring_water_is_flat_and_deep_with_no_flow() {
+        // a level-2 ring of water: a full cell beside a level-3 one, on air, with no neighbours
+        // to scan. Its water is 4 m deep at every vertex, no flow, and bits 1 (open top) and 2
+        // (side) as its faces demand: no foot and no fall.
+        let pal = palette();
+        let scaled = scaled_palette(&pal, 2);
+        let (mats, rects) = tables();
+        let (full, low) = (pal.id("water_8").unwrap(), pal.id("water_3").unwrap());
+        let cells: HashMap<IVec3, u16> = [(IVec3::ZERO, full), (IVec3::X, low)].into();
+        let get = |p: IVec3| cells.get(&p).copied().unwrap_or(0);
+        let list: Vec<(IVec3, u16)> = cells.iter().map(|(p, id)| (*p, *id)).collect();
+        let ring = MeshTables::for_rings(&scaled, &rects, &mats);
+        let w = mesh_cells_with_tables(list.clone(), get, |_| 0, &ring, true).water;
+        assert!(w.faces() > 0, "the ring's water is drawn");
+        for ((n, c), p) in w.nrm.iter().zip(&w.col).zip(&w.pos) {
+            assert_eq!(c[0], RING_DEPTH, "depth at {p:?} is 4 m");
+            assert_eq!((c[1], c[2]), (0.0, 0.0), "no flow at {p:?}");
+            let want = if *n == [0.0, 1.0, 0.0] {
+                1.0
+            } else if *n == [0.0, -1.0, 0.0] {
+                0.0
+            } else {
+                2.0
+            };
+            assert_eq!(c[3], want, "bits at {p:?} facing {n:?}");
+        }
+        // the same cells scanned (the chunks' tables) do have flow, so the ring's zero is the rule
+        let scan = MeshTables::new(&scaled, &rects, &mats);
+        let s = mesh_cells_with_tables(list, get, |_| 0, &scan, true).water;
+        assert!(s.col.iter().any(|c| c[1] != 0.0 || c[2] != 0.0), "a scanned level step has flow");
+    }
+
+    #[test]
     fn far_ring_parts_at_level_one_keep_every_mesh() {
         let all = ring_parts(1, true, true, true, true);
         assert_eq!(all, RingParts { opaque: true, glass: true, flame: true, water: true, single: false });
@@ -838,5 +901,57 @@ mod tests {
             let glass_flame = ring_parts(level, false, true, true, false);
             assert_eq!(glass_flame, RingParts { opaque: false, glass: false, flame: false, water: false, single: false }, "level {level}");
         }
+    }
+
+    #[test]
+    fn far_mood_at_reads_the_level_of_a_charred_top_cell() {
+        const STONE: u16 = 3;
+        let key = RingKey { level: 1, at: [0, 0, 0] };
+        for level in 1..=3u8 {
+            // stone at (4, 0, 4) and (4, 1, 4), the column charred to `level`; stone at (5, 0, 4) beside it
+            let mut g = grid_with(&[([4, 0, 4], STONE), ([4, 1, 4], STONE), ([5, 0, 4], STONE)]);
+            g.mood = vec![0; 32 * 32];
+            g.mood[4 * 32 + 4] = level;
+            let at = |x: i32, y: i32, z: i32| mood_at(&g, key, IVec3::new(x, y, z));
+            assert_eq!(at(4, 1, 4), level, "the top cell of the charred column, level {level}");
+            assert_eq!(at(4, 0, 4), 0, "a cell with a solid cell above it stays clean");
+            assert_eq!(at(5, 0, 4), 0, "a cell beside it, in a clean column");
+            assert_eq!(at(4, 2, 4), 0, "air in the charred column");
+            assert_eq!(at(-1, 1, 4), 0, "outside the chunk");
+        }
+    }
+
+    #[test]
+    fn far_a_mood_change_alone_changes_the_mesh_fingerprint() {
+        let mut a = grid_with(&[([1, 2, 3], 4)]);
+        let mut b = grid_with(&[([1, 2, 3], 4)]);
+        a.mood = vec![0; 32 * 32];
+        b.mood = vec![0; 32 * 32];
+        a.mood[5] = 1;
+        b.mood[5] = 2;
+        assert_eq!(a.cells, b.cells);
+        assert_ne!(cells_hash(&a), cells_hash(&b));
+    }
+
+    #[test]
+    fn far_two_stones_of_different_mood_draw_two_top_faces() {
+        const STONE: u16 = 3;
+        let pal = palette();
+        let scaled = scaled_palette(&pal, 2);
+        let key = RingKey { level: 2, at: [0, 0, 0] };
+        let (mats, rects) = tables();
+        // the top faces of two neighbouring stones on a floor: one merged face when their moods agree
+        let top_faces = |a: u8, b: u8| {
+            let mut g = grid_with(&[([0, 0, 0], STONE), ([1, 0, 0], STONE)]);
+            g.mood = vec![0; 32 * 32];
+            g.mood[0] = a;
+            g.mood[1] = b;
+            let cells = cells_for(key, &g, |id| id);
+            let m = mesh_cells(cells, |p| grid_block(&g, key, p, |id| id), |p| mood_at(&g, key, p), &scaled, &rects, &mats, true);
+            // four vertices a face, and a top's normal points up
+            m.opaque.nrm.iter().filter(|n| n[1] > 0.5).count() / 4
+        };
+        assert_eq!(top_faces(2, 2), 1, "equal moods merge their tops");
+        assert_eq!(top_faces(1, 2), 2, "different moods draw two tops");
     }
 }

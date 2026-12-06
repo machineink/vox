@@ -17,7 +17,7 @@ use vox_core::{
     wire::{self, PROTOCOL, ToClient, ToServer, VOICE_NEARBY, VOICE_PARTY, VoicePacket},
 };
 use vox_server::{Config, Server};
-use vox_voice::{Packet, Packetizer, RATE, resample::Resampler};
+use vox_voice::{Packet, Packetizer};
 
 type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -110,10 +110,8 @@ async fn heard(ws: &mut Ws) -> Vec<(u32, VoicePacket)> {
 /// The recording as 16 kHz mono samples and as the packets a client would send.
 fn speech() -> (Vec<f32>, Vec<Packet>) {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../testdata/real/LJ001-0004.wav");
-    let (rate, channels, interleaved) = avatar_voice::wav::read_wav(path).expect("a real recording");
-    let mono: Vec<f32> = interleaved.chunks(channels.max(1)).map(|f| f.iter().sum::<f32>() / f.len() as f32).collect();
-    let mut at16k = Vec::new();
-    Resampler::new(rate, RATE).push(&mono, &mut at16k);
+    let bytes = std::fs::read(path).expect("a real recording");
+    let at16k = vox_voice::wav::decode_wav_wire(&bytes).expect("a real recording");
     let mut packets = Vec::new();
     let mut p = Packetizer::new();
     p.set_ptt(Some(true)); // always send: the recording has pauses, and we want all of it

@@ -113,7 +113,7 @@ Capped at `MAX_STATES_PER_CHUNK = 4096`. Absent state costs nothing.
   it sets a flag that the next `flush` acts on inside its transaction (the table is emptied first,
   and the flag clears only after the commit). States are re-derived by fire and weather. On open, a
   row for a chunk with no blocks is left out (logged), and its row stays.
-- Far tiles carry no state in 0.2 (distant char and snow are a follow-up bead).
+- Far tiles carry no state in 0.2 (distant char and snow are a follow-up bead). (Char since 0.5.0, see Far tiles below)
 
 ## 3. The scheduler (`bins/vox-server/src/sim.rs`)
 
@@ -208,6 +208,27 @@ Block data `"burn": { "ticks": N, "spread": 0..255, "leaves": "char" | "air" }`,
   layer, then z and x), so the surface is read before what lies under it. A chunk already holding more
   than 3072 states takes no new wetness (the refusals are counted with the full chunk's). The
   ground-water field (puddles) is separate and unchanged. Flag `--wet off|on` (default `on`).
+- **Decay (0.5.0, `bins/vox-server/src/decay.rs`):** a burnt plant's `PlantChar` counts down, and the value is
+  the clock. Each plant's ground cell has its own beat, one tick in every 256 (`PERIOD`, phase from the roll with
+  salt 60). On a beat, a roll with salt 61 below 128 (`REGROW_CHANCE`) lowers the value by 16 (`STEP`), down
+  to 0; 0 removes the state, and the plant is drawn whole again. The rolls are `sim::roll` on the world's seed
+  and the tick: no clock, no float. A plant at 255 takes about 68 minutes, and one that rain put out (128)
+  about 34. The sweep reads chunks as the snow and wet sweeps do, a world that is asleep does not count its
+  ticks, and an anchor that is `Burning` is left alone, as is one with `Char` above 0 (scorched ground, below).
+  Charred logs and planks keep their `Char`; only `PlantChar` counts down. Flag `--decay off|on` (default `on`).
+- **Scorch (0.5.0, `sim.rs`):** when fire burns out a plant whose ground is `grass`, the ground becomes `dirt`
+  with `Char` 255, and the plant gets `PlantChar` 255 on that ground, in that order (a block change clears the
+  cell's states). In a claimed plot the ground stays grass, but the plant is still charred. A fire that rain
+  put out (`PlantChar` 128) does not scorch.
+- **Green row (0.5.0, `data/reactions.json`, `scorched_dirt_greens`, salt 111, `chance` 1):** dirt with `Char`
+  above 0 and grass among the ten cells fire uses (`where` `ten`) turns to `grass` on a roll of 1 in 256 a tick.
+  The patch greens from its edge in: about 2 minutes on average next to grass, about 20 minutes across a patch
+  10 blocks wide. The block change clears the cell's states, so the plant returns with its grass. The mud row
+  (`dirt_turns_to_mud`) now takes only dirt with no `Char`, so scorched dirt does not turn to mud when wet.
+- **Far tiles (0.5.0, `crates/vox-core/src/octree.rs` for the format and `bins/vox-server/src/far.rs` for the server side, version 2):** a far tile whose blocks have `Char` carries a
+  layer of 8 x 8 block patches at three levels, and the far rings draw it, so burnt ground reads charred at a
+  distance. Only `Char` is sent. `PlantChar`, snow and wetness stay near-only. A char change or a block edit
+  updates its patch (`FarField::note_mood`, `bins/vox-server/src/far.rs:514`), and a tile with no char is written as version 1, as before.
 - **Icicles (client):** an icicle hangs in an air cell directly under a solid cell whose top is
   exposed, and only where at least one of its four horizontal neighbours is air (a sealed cavity
   gets none). It needs the column's snow at 4/16 or more (250 of 1000) and the keyframe temperature
@@ -264,5 +285,9 @@ Block data `"burn": { "ticks": N, "spread": 0..255, "leaves": "char" | "air" }`,
    bits also touch): sequence them before spike B.
 - **Determinism:** the same seed and the same injected Env sequence give identical `ChunkStates`
   and block bytes after 600 ticks (a test compares encodings); a restart continues identically.
-- **Cut or deferred from 0.2:** char decay and regrowth, state in far tiles, the
-  swept-box helper beyond its tests, damage to players.
+- **Decay (0.5.0):** for a fixed seed and read schedule the sweep gives identical states (a test compares
+  the bytes). It is not exact across a reopen: each chunk's last read is kept in memory only, so the beats
+  between that read and the restart are not counted. Regrowth after a restart is a little slower, never wrong.
+- **Cut from 0.2, built in 0.5.0:** char decay and regrowth, and state in far tiles (the rules above, and
+  [char-decay-and-far-state.md](char-decay-and-far-state.md)). The swept-box helper beyond its tests and
+  damage to players were cut too; that page does not cover them.

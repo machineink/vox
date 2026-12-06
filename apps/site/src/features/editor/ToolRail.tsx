@@ -27,14 +27,17 @@ interface Props {
   /** the Blocks tool's brush size (the fill mode does not apply to a brush) */
   brush: Brush;
   onBrush: (size: Brush) => void;
+  /** whether a box is copied: the Paste tool is listed only then */
+  hasClip: boolean;
 }
 
-const TOOLS: { tool: Tool; label: string; soon?: boolean; advancedOnly?: boolean }[] = [
+const TOOLS: { tool: Tool; label: string; soon?: boolean; advancedOnly?: boolean; needsClip?: boolean }[] = [
   { tool: "select", label: "Select" },
   { tool: "blocks", label: "Blocks" },
   { tool: "portal", label: "Portal" },
   { tool: "prop", label: "Prop" },
   { tool: "box", label: "Box" },
+  { tool: "paste", label: "Paste", needsClip: true },
   // nodes are added with Add node (Advanced) and drawn as outlines; there is no Node tool to hold
 ];
 
@@ -53,13 +56,14 @@ export function ToolRail({
   onFillMode,
   brush,
   onBrush,
+  hasClip,
 }: Props) {
   return (
     <Stack gap="xs" p="sm" w={{ base: "100%", md: 180 }} style={{ flexShrink: 0 }}>
       <Text fw={700} fz="sm">
         Tools
       </Text>
-      {TOOLS.filter((t) => !t.advancedOnly || advanced).map((t) => {
+      {TOOLS.filter((t) => (!t.advancedOnly || advanced) && (!t.needsClip || hasClip)).map((t) => {
         const button = (
           <Button
             variant={active === t.tool ? "filled" : "default"}

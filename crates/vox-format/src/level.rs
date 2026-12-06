@@ -7,6 +7,9 @@
 //! zones/-1_0.blocks  and so on; a zone with no blocks has no file
 //! scripts/<hash>.luau  a script a trigger names (its hash is the trigger's `script`); a level
 //!                      with no triggers has none
+//! agents/defs.json     the agent defs (vox_core::agent); agents/brains/<id>.json a behaviour
+//!                      tree per file, agents/profiles/<id>.json a nav profile per file
+//!                      (ai-navigation.md, section 7); a level with no agents has none of these
 //! ```
 //!
 //! RON is for the readable part: a person can open `world.ron` and see the name, the palette
@@ -27,8 +30,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vox_core::{
     Bounds, CHUNK, Chunk, ChunkKey, World,
+    agent::{AgentDefs, BrainRef},
+    brain::{Brains, Tree},
     entity::{Component, Settings},
     level as json_level,
+    nav::Profile,
     planet::Params,
 };
 
@@ -78,6 +84,18 @@ const SCRIPTS_DIR: &str = "scripts";
 /// The extension of a script's file name.
 #[cfg(not(target_arch = "wasm32"))]
 const SCRIPT_EXT: &str = ".luau";
+/// The folder of agent files beside `world.ron`.
+const AGENTS_DIR: &str = "agents";
+/// The agent defs file in [`AGENTS_DIR`].
+const DEFS_FILE: &str = "defs.json";
+/// The folder of behaviour trees in [`AGENTS_DIR`], one `<id>.json` each.
+const BRAINS: &str = "brains";
+/// The folder of nav profiles in [`AGENTS_DIR`], one `<id>.json` each.
+const PROFILES: &str = "profiles";
+/// The extension of an agent file's name.
+const AGENT_EXT: &str = ".json";
+/// Most brain files, and most profile files, a folder may hold.
+const MAX_AGENT_FILES: usize = 64;
 
 /// What a world folder's `world.ron` says. Blocks are not here: they are in the zones.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -134,6 +152,93 @@ pub struct PlaceRef {
     pub biome: String,
 }
 
+/// A level's agent files: the defs, the behaviour trees and the nav profiles, parsed and checked
+/// together. The text of each file is kept in `sources`, so a folder is written back as it was read.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AgentFiles {
+    /// `agents/defs.json`: the agents, by id.
+    pub defs: AgentDefs,
+    /// `agents/brains/<id>.json`: the behaviour trees, by id.
+    pub brains: Brains,
+    /// `agents/profiles/<id>.json`: the nav profiles, by id.
+    pub profiles: BTreeMap<String, Profile>,
+    /// Each file's text, by its path in the folder (`agents/defs.json`, `agents/brains/<id>.json`,
+    /// `agents/profiles/<id>.json`). This is what [`Level::write_dir`] writes.
+    pub sources: BTreeMap<String, String>,
+}
+
+impl AgentFiles {
+    /// The agent files from their sources (path in the folder, to text), checked as values from a
+    /// folder are: each path has one of the three shapes, a brain or profile file's id is its file
+    /// name, each file parses (the parsers cap the text), no more than [`MAX_AGENT_FILES`] of each
+    /// kind, every def names a tree and a profile that are held, and the trees pass
+    /// [`Brains::validate`]. An error names the file.
+    pub fn from_sources(sources: BTreeMap<String, String>) -> Result<AgentFiles, String> {
+        let defs_path = defs_key();
+        let mut defs = AgentDefs::default();
+        let mut brains = Brains::new();
+        let mut profiles = BTreeMap::new();
+        let (mut n_brains, mut n_profiles) = (0usize, 0usize);
+        for (path, text) in &sources {
+            if *path == defs_path {
+                defs = AgentDefs::parse(text)?;
+            } else if let Some(id) = agent_file_id(path, BRAINS) {
+                n_brains += 1;
+                if n_brains > MAX_AGENT_FILES {
+                    return Err(format!("{AGENTS_DIR}/{BRAINS} holds more than {MAX_AGENT_FILES} files"));
+                }
+                let tree = Tree::parse(text).map_err(|e| format!("{path}: {e}"))?;
+                if tree.id != id {
+                    return Err(format!("{path}: the tree in it is brain \"{}\"", tree.id));
+                }
+                brains.insert(tree).map_err(|e| format!("{path}: {e}"))?;
+            } else if let Some(id) = agent_file_id(path, PROFILES) {
+                n_profiles += 1;
+                if n_profiles > MAX_AGENT_FILES {
+                    return Err(format!("{AGENTS_DIR}/{PROFILES} holds more than {MAX_AGENT_FILES} files"));
+                }
+                let profile = Profile::parse(text).map_err(|e| format!("{path}: {e}"))?;
+                if profile.id != id {
+                    return Err(format!("{path}: the profile in it is \"{}\"", profile.id));
+                }
+                profiles.insert(id.to_string(), profile);
+            } else {
+                return Err(format!("{path} is not a file an agents folder holds"));
+            }
+        }
+        for def in defs.defs.values() {
+            let BrainRef::Tree(tree) = &def.brain;
+            if brains.get(tree).is_none() {
+                return Err(format!(
+                    "{defs_path}: agent \"{}\" names brain \"{tree}\", which {AGENTS_DIR}/{BRAINS}/ has no file for",
+                    def.id
+                ));
+            }
+            if !profiles.contains_key(&def.profile) {
+                return Err(format!(
+                    "{defs_path}: agent \"{}\" names profile \"{}\", which {AGENTS_DIR}/{PROFILES}/ has no file for",
+                    def.id, def.profile
+                ));
+            }
+        }
+        brains.validate().map_err(|e| format!("{AGENTS_DIR}/{BRAINS}: {e}"))?;
+        Ok(AgentFiles { defs, brains, profiles, sources })
+    }
+}
+
+/// The path of the defs file in a folder: `agents/defs.json`.
+fn defs_key() -> String {
+    format!("{AGENTS_DIR}/{DEFS_FILE}")
+}
+
+/// The id of an agent file at `path` in a folder, when it is `agents/<kind>/<id>.json`: the
+/// part between the folder and the extension, which is non-empty and has no `/` or `.` in it.
+fn agent_file_id<'a>(path: &'a str, kind: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(AGENTS_DIR)?.strip_prefix('/')?.strip_prefix(kind)?.strip_prefix('/')?;
+    let id = rest.strip_suffix(AGENT_EXT)?;
+    (!id.is_empty() && !id.contains(['/', '.'])).then_some(id)
+}
+
 /// A world: what `world.ron` says, and its zones' blocks.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Level {
@@ -146,6 +251,9 @@ pub struct Level {
     /// The scripts the level's triggers name, by the hash of their source (the trigger's `script`).
     /// Written to `scripts/<hash>.luau`. Empty for a level with no triggers.
     pub scripts: BTreeMap<Hash, String>,
+    /// The agent files in `agents/` (defs, behaviour trees and nav profiles). Empty for a level
+    /// with no agents.
+    pub agents: AgentFiles,
 }
 
 impl Level {
@@ -236,7 +344,7 @@ impl Level {
             places: Vec::new(),
         };
         check_scripts(&file, &scripts)?;
-        Ok(Level { file, zones, params: None, scripts })
+        Ok(Level { file, zones, params: None, scripts, agents: AgentFiles::default() })
     }
 
     /// The world's size, if it gave one.
@@ -334,6 +442,7 @@ impl Level {
     pub fn write_dir(&self, dir: &Path) -> Result<(), Error> {
         // what is written must read back: the same check as reading
         check_scripts(&self.file, &self.scripts)?;
+        check_agents(&self.agents)?;
         let zones_dir = dir.join(ZONES_DIR);
         fs::create_dir_all(&zones_dir)?;
         // planet.ron belongs to a planet and only to one: what is written must read back the same
@@ -402,6 +511,7 @@ impl Level {
                 }
             }
         }
+        write_agents(dir, &self.agents)?;
         Ok(())
     }
 
@@ -554,7 +664,8 @@ impl Level {
         zones.sort_by_key(|z| z.key);
         let scripts = read_scripts(dir, &file)?;
         check_scripts(&file, &scripts)?;
-        Ok(Level { file, zones, params, scripts })
+        let agents = AgentFiles::from_sources(read_agent_sources(dir)?).map_err(Error)?;
+        Ok(Level { file, zones, params, scripts, agents })
     }
 }
 
@@ -771,6 +882,150 @@ fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
+/// Refuses agent files that would not read back as they are: the sources must parse to the values
+/// held, since write_dir writes the sources and read_dir parses them.
+#[cfg(not(target_arch = "wasm32"))]
+fn check_agents(agents: &AgentFiles) -> Result<(), Error> {
+    let again = AgentFiles::from_sources(agents.sources.clone()).map_err(Error)?;
+    if again != *agents {
+        return Err(Error("agents: the parsed files don't match their sources".into()));
+    }
+    Ok(())
+}
+
+/// Writes each agent source under its path, then removes what the folder holds beyond them (as
+/// stale scripts are removed): read_dir refuses any other file in `agents/`.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_agents(dir: &Path, agents: &AgentFiles) -> Result<(), Error> {
+    // Nothing is written or removed through a link: a symlinked agents/ (or brains/, profiles/,
+    // or file) would send the writes, and the removal of what is not a source, somewhere else.
+    let root = dir.join(AGENTS_DIR);
+    for folder in [root.clone(), root.join(BRAINS), root.join(PROFILES)] {
+        match fs::symlink_metadata(&folder) {
+            Ok(m) if m.is_dir() => {}
+            Ok(_) => return Err(Error(format!("{} isn't a folder", folder.display()))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    for path in agents.sources.keys() {
+        match fs::symlink_metadata(dir.join(path)) {
+            Ok(m) if m.is_file() => {}
+            Ok(_) => return Err(Error(format!("{path} isn't a file"))),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    for (path, text) in &agents.sources {
+        let file = dir.join(path);
+        if let Some(parent) = file.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&file, text)?;
+    }
+    if !fs::symlink_metadata(&root).is_ok_and(|m| m.is_dir()) {
+        return Ok(());
+    }
+    for entry in fs::read_dir(&root)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let key = format!("{AGENTS_DIR}/{name}");
+        if (name == BRAINS || name == PROFILES) && entry.file_type()?.is_dir() {
+            for sub in fs::read_dir(entry.path())? {
+                let sub = sub?;
+                let sub_key = format!("{key}/{}", sub.file_name().to_string_lossy());
+                if !agents.sources.contains_key(&sub_key) {
+                    remove_entry(&sub)?;
+                }
+            }
+        } else if !agents.sources.contains_key(&key) {
+            remove_entry(&entry)?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes a file, or a folder and all in it.
+#[cfg(not(target_arch = "wasm32"))]
+fn remove_entry(entry: &fs::DirEntry) -> Result<(), Error> {
+    if entry.file_type()?.is_dir() {
+        fs::remove_dir_all(entry.path())?;
+    } else {
+        fs::remove_file(entry.path())?;
+    }
+    Ok(())
+}
+
+/// The agent files of a folder's `agents/`, by path in the folder, each read with the cap its
+/// parser has. A folder with no `agents/` has none. Anything else in `agents/` is refused, and so
+/// is a brain or profile folder past [`MAX_AGENT_FILES`] files (refused before any is read).
+#[cfg(not(target_arch = "wasm32"))]
+fn read_agent_sources(dir: &Path) -> Result<BTreeMap<String, String>, Error> {
+    let mut sources = BTreeMap::new();
+    let root = dir.join(AGENTS_DIR);
+    match fs::symlink_metadata(&root) {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => return Err(Error(format!("{AGENTS_DIR} isn't a folder"))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(sources),
+        Err(e) => return Err(e.into()),
+    }
+    for entry in fs::read_dir(&root)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let key = format!("{AGENTS_DIR}/{name}");
+        if name == DEFS_FILE {
+            let text = read_agent_file(&entry.path(), &key, vox_core::agent::MAX_DEFS_TEXT as u64)?;
+            sources.insert(key, text);
+        } else if name == BRAINS || name == PROFILES {
+            if !entry.file_type()?.is_dir() {
+                return Err(Error(format!("{key} isn't a folder")));
+            }
+            let max: u64 = if name == BRAINS {
+                vox_core::brain::MAX_TREE_BYTES as u64
+            } else {
+                vox_core::nav::PROFILE_MAX_BYTES as u64
+            };
+            read_agent_folder(&entry.path(), &name, max, &mut sources)?;
+        } else {
+            return Err(Error(format!(
+                "{key} is not part of an agents folder, which holds {DEFS_FILE}, {BRAINS}/ and {PROFILES}/"
+            )));
+        }
+    }
+    Ok(sources)
+}
+
+/// The `<id>.json` files of one agent folder (`sub` is its name), each read into `out`. Every
+/// entry must be a `.json` file; the count is checked before any file is read.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_agent_folder(folder: &Path, sub: &str, max: u64, out: &mut BTreeMap<String, String>) -> Result<(), Error> {
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !name.ends_with(AGENT_EXT) {
+            return Err(Error(format!("{AGENTS_DIR}/{sub}/{name} isn't a {AGENT_EXT} file")));
+        }
+        if found.len() == MAX_AGENT_FILES {
+            return Err(Error(format!("{AGENTS_DIR}/{sub} holds more than {MAX_AGENT_FILES} files")));
+        }
+        found.push((name, entry.path()));
+    }
+    for (name, path) in found {
+        let key = format!("{AGENTS_DIR}/{sub}/{name}");
+        let text = read_agent_file(&path, &key, max)?;
+        out.insert(key, text);
+    }
+    Ok(())
+}
+
+/// The text of one agent file, read with its cap. The error names the file.
+#[cfg(not(target_arch = "wasm32"))]
+fn read_agent_file(path: &Path, key: &str, max: u64) -> Result<String, Error> {
+    let bytes = read_capped(path, max).map_err(|e| Error(format!("{key}: {e}")))?;
+    String::from_utf8(bytes).map_err(|_| Error(format!("{key} isn't UTF-8")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -951,6 +1206,7 @@ mod tests {
             zones: vec![zone],
             params: None,
             scripts: BTreeMap::new(),
+            agents: AgentFiles::default(),
         };
         let dir = TempDir::new("crafted-chunk");
         level.write_dir(&dir.0).unwrap();
@@ -982,6 +1238,7 @@ mod tests {
             zones: Vec::new(),
             params: None,
             scripts: BTreeMap::new(),
+            agents: AgentFiles::default(),
         };
         level.write_dir(&dir.0).unwrap();
         let err = Level::read_dir(&dir.0).unwrap_err();
@@ -1024,9 +1281,10 @@ mod tests {
         assert_eq!(home.file.name, "Home");
         assert_eq!(
             home.file.generator,
-            Some(Generator::Planet { seed: 7, size: [200, 200], version: 2 })
+            Some(Generator::Planet { seed: 7, size: [200, 200], version: 3 })
         );
-        assert_eq!(home.params, Some(Params::default()));
+        // the landing tile was made before version 3, so it is the whole legacy list (see planet.ron)
+        assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], ..Params::default() }));
         assert_eq!(home.file.palette, palette());
         assert!(home.zones.is_empty(), "the planet makes the ground; home has no blocks of its own");
         // the yard, then the Crypt's gate; both name their height, so doorways elsewhere can name
@@ -1091,10 +1349,11 @@ mod tests {
         assert_eq!(below["size"], serde_json::json!(size));
         assert_eq!(below["version"], version);
         assert_eq!(below["over"], serde_json::json!(yard.tile));
-        // orbit gives no numbers of its own, so the client uses the generator's defaults: home's
-        // planet.ron must be those
-        assert_eq!(home.params, Some(Params::default()));
-        assert!(below.get("params").is_none());
+        // orbit gives its numbers as home's (the generator's defaults and the legacy list), so the
+        // client's planet is home's planet over the legacy tiles too
+        assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], ..Params::default() }));
+        let below_params: Params = serde_json::from_value(below["params"].clone()).unwrap();
+        assert_eq!(Some(below_params), home.params);
     }
 
     /// Reads a copy of `home`'s `world.ron` in a folder of its own, with `from` replaced by `to`.
@@ -1213,5 +1472,152 @@ mod tests {
         assert!(!dir.0.join(SCRIPTS_DIR).exists());
         assert_eq!(Level::read_dir(&dir.0).unwrap(), level);
         assert_eq!(level, Level::from_json(text, &palette()).unwrap());
+    }
+
+    /// A guard's tree, as brain.rs's tests have it: the id is the first `"guard"`, the node is another.
+    const GUARD_FILE: &str = r#"{ "brain": "guard", "version": 1,
+      "root": { "selector": [
+        { "guard": { "player_near": 6, "blackboard": ["hostile", "==", true] },
+          "do": { "sequence": [ { "say": "halt" }, { "follow": "nearest_player", "distance": 2 } ] } },
+        { "sequence": [ { "time_of_day": [20, 6] }, { "move_to": "@post" }, { "wait": 30 } ] },
+        { "patrol": "market_round" } ] } }"#;
+
+    /// A def for one guard, with its brain and profile named.
+    const AGENT_DEFS: &str = r#"{ "version": 1, "agents": [
+        { "id": "guard", "name": "Guard", "look": { "character": "guard" },
+          "profile": "walker", "brain": "guard", "speed": 2.0 } ] }"#;
+
+    /// The walker profile of ai-navigation.md, section 3.
+    const WALKER_FILE: &str = r#"{ "profile": "walker", "version": 1,
+      "half_width_m": 0.3, "height_m": 1.8, "step_m": 0.525, "drop_m": 3.0,
+      "swims": false, "opens_doors": true,
+      "flags": { "flame": "never", "liquid": "never", "burning": "never", "slow": 2.0 },
+      "tags": { "burnable": 1.2 },
+      "blocks": { "cobblestone": 0.6, "mud": 4.0, "acme-castle:carpet": 0.8 },
+      "search": { "radius_m": 64, "max_nodes": 8192, "heuristic_weight": 1.2 },
+      "smooth": true }"#;
+
+    /// The three files of one guard, by their paths in a folder.
+    fn guard_sources() -> BTreeMap<String, String> {
+        [
+            ("agents/defs.json", AGENT_DEFS),
+            ("agents/brains/guard.json", GUARD_FILE),
+            ("agents/profiles/walker.json", WALKER_FILE),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+    }
+
+    /// A level with no blocks, written to `dir`, then `files` (path in the folder, text) added.
+    fn folder_with(dir: &TempDir, files: &[(String, String)]) {
+        Level::from_json(r#"{"name": "agents", "boxes": []}"#, &palette())
+            .unwrap()
+            .write_dir(&dir.0)
+            .unwrap();
+        for (path, text) in files {
+            let p = dir.0.join(path);
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, text).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_folder_of_agents_reads_and_round_trips() {
+        let agents = AgentFiles::from_sources(guard_sources()).unwrap();
+        assert_eq!(agents.defs.defs["guard"].profile, "walker");
+        assert_eq!(agents.defs.defs["guard"].brain, BrainRef::Tree("guard".into()));
+        assert_eq!(agents.brains.get("guard").map(|t| t.id.as_str()), Some("guard"));
+        assert_eq!(agents.profiles["walker"].id, "walker");
+
+        let mut level = Level::from_json(r#"{"name": "agents", "boxes": []}"#, &palette()).unwrap();
+        level.agents = agents.clone();
+        let dir = TempDir::new("agents-round-trip");
+        level.write_dir(&dir.0).unwrap();
+        for (path, text) in guard_sources() {
+            assert_eq!(fs::read_to_string(dir.0.join(path)).unwrap(), text);
+        }
+        let back = Level::read_dir(&dir.0).unwrap();
+        assert_eq!(back.agents, agents);
+        assert_eq!(back, level);
+    }
+
+    #[test]
+    fn a_def_naming_a_missing_brain_is_refused() {
+        let mut sources = guard_sources();
+        sources.remove("agents/brains/guard.json");
+        let err = AgentFiles::from_sources(sources).unwrap_err();
+        assert!(err.contains("agents/defs.json") && err.contains("brain \"guard\""), "{err}");
+    }
+
+    #[test]
+    fn a_65th_brain_file_is_refused_before_it_is_read() {
+        let dir = TempDir::new("agents-65-brains");
+        let files: Vec<(String, String)> = (0..65)
+            .map(|i| (format!("agents/brains/b{i}.json"), GUARD_FILE.replacen("\"guard\"", &format!("\"b{i}\""), 1)))
+            .collect();
+        folder_with(&dir, &files);
+        // a file that could not be read as text: the count is refused before any file is read
+        fs::write(dir.0.join("agents/brains/b0.json"), [0xff, 0xfe]).unwrap();
+        let err = Level::read_dir(&dir.0).unwrap_err();
+        assert!(err.0.contains("agents/brains") && err.0.contains("64"), "{err}");
+    }
+
+    #[test]
+    fn a_brain_file_named_for_another_id_is_refused() {
+        let dir = TempDir::new("agents-brain-name");
+        folder_with(&dir, &[("agents/brains/other.json".to_string(), GUARD_FILE.to_string())]);
+        let err = Level::read_dir(&dir.0).unwrap_err();
+        assert!(err.0.contains("agents/brains/other.json"), "{err}");
+    }
+
+    #[test]
+    fn a_stray_file_in_brains_is_refused() {
+        let dir = TempDir::new("agents-stray");
+        folder_with(&dir, &[("agents/brains/notes.txt".to_string(), "x".to_string())]);
+        let err = Level::read_dir(&dir.0).unwrap_err();
+        assert!(err.0.contains("notes.txt"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_agents_folder_is_neither_read_nor_written_through() {
+        let elsewhere = TempDir::new("agents-elsewhere");
+        fs::create_dir_all(&elsewhere.0).unwrap();
+        fs::write(elsewhere.0.join("keep.txt"), "mine").unwrap();
+        let dir = TempDir::new("agents-link");
+        folder_with(&dir, &[]);
+        std::os::unix::fs::symlink(&elsewhere.0, dir.0.join("agents")).unwrap();
+        assert!(Level::read_dir(&dir.0).is_err());
+        let mut level = Level::from_json(r#"{"name": "agents", "boxes": []}"#, &palette()).unwrap();
+        level.agents = AgentFiles::from_sources(guard_sources()).unwrap();
+        assert!(level.write_dir(&dir.0).is_err());
+        level.agents = AgentFiles::default();
+        assert!(level.write_dir(&dir.0).is_err());
+        // nothing was written into, or removed from, the folder the link points at
+        assert_eq!(fs::read_to_string(elsewhere.0.join("keep.txt")).unwrap(), "mine");
+        assert!(!elsewhere.0.join("defs.json").exists());
+    }
+
+    #[test]
+    fn a_def_naming_a_missing_profile_is_refused() {
+        let mut sources = guard_sources();
+        sources.remove("agents/profiles/walker.json");
+        let err = AgentFiles::from_sources(sources).unwrap_err();
+        assert!(err.contains("agents/defs.json") && err.contains("walker"), "{err}");
+    }
+
+    #[test]
+    fn writing_again_removes_agent_files_the_level_no_longer_has() {
+        let mut level = Level::from_json(r#"{"name": "agents", "boxes": []}"#, &palette()).unwrap();
+        level.agents = AgentFiles::from_sources(guard_sources()).unwrap();
+        let dir = TempDir::new("agents-stale");
+        level.write_dir(&dir.0).unwrap();
+        level.agents = AgentFiles::default();
+        level.write_dir(&dir.0).unwrap();
+        assert!(!dir.0.join("agents/defs.json").exists());
+        assert!(!dir.0.join("agents/brains/guard.json").exists());
+        assert!(!dir.0.join("agents/profiles/walker.json").exists());
+        assert_eq!(Level::read_dir(&dir.0).unwrap().agents, AgentFiles::default());
     }
 }

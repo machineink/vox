@@ -43,6 +43,11 @@ fn borders_in(server: &Server, other: &str) -> u64 {
     server.neighbours().iter().find(|n| n.world == other).map_or(0, |n| n.borders_in)
 }
 
+/// How many ghost, voice or want messages `server` has had from `other` over their link.
+fn lossy_in(server: &Server, other: &str) -> u64 {
+    server.neighbours().iter().find(|n| n.world == other).map_or(0, |n| n.lossy_in)
+}
+
 /// Wait up to `secs` for `want`.
 async fn until(secs: u64, mut want: impl FnMut() -> bool) -> bool {
     let end = tokio::time::Instant::now() + Duration::from_secs(secs);
@@ -174,4 +179,58 @@ async fn the_listener_refuses_bad_hails() {
     tokio::spawn(async move { axum::serve(l, router).await.unwrap() });
     let (_, answer) = hail(&lone_url, hello(&a_id, LINK_PROTOCOL)).await;
     assert_eq!(answer, Answer::Bye { why: "this world keeps no links".into() });
+}
+
+/// A ghost from tile `from`: one pose with an intro, sent once.
+fn ghosts(from: [i32; 2]) -> vox_core::neighbour::Ghosts {
+    let pose = vox_core::neighbour::GhostPose {
+        id: 3,
+        account: None,
+        at: [1.0, 2.0, 3.0],
+        blob: vec![1; 8],
+        intro: Some(vox_core::neighbour::Intro { name: "Sam".into(), avatar: vec![1, 2, 3] }),
+    };
+    vox_core::neighbour::Ghosts { from, players: vec![pose], gone: Vec::new() }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ghosts_cross_the_link_both_ways() {
+    let (a_id, b_id) = (tile(0).id(), tile(1).id());
+    let la = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let lb = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let (a_addr, b_addr) = (la.local_addr().unwrap(), lb.local_addr().unwrap());
+    // 0-0 dials 1-0, so the first ghosts are sent by the dialler and the second by the listener
+    let (a, _sa) = world(0, "s3cret", format!("ws://{b_addr}"), la).await;
+    let (b, _sb) = world(1, "s3cret", format!("ws://{a_addr}"), lb).await;
+    assert!(until(10, || linked(&a, &b_id) && linked(&b, &a_id)).await, "never linked");
+
+    assert!(a.send_ghosts(&b_id, ghosts([0, 0])), "1-0 is a neighbour of 0-0");
+    assert!(until(10, || lossy_in(&b, &a_id) >= 1).await, "no ghosts arrived from the dialler");
+    assert_eq!(lossy_in(&b, &a_id), 1);
+    assert_eq!(lossy_in(&a, &b_id), 0);
+
+    assert!(b.send_ghosts(&a_id, ghosts([1, 0])));
+    assert!(until(10, || lossy_in(&a, &b_id) >= 1).await, "no ghosts arrived from the listener");
+    assert_eq!(lossy_in(&a, &b_id), 1);
+
+    // a world that is not a neighbour gets nothing queued
+    assert!(!a.send_ghosts("yard", ghosts([0, 0])));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ghost_before_the_proof_is_refused() {
+    let lb = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let b_addr = lb.local_addr().unwrap();
+    // as in `the_listener_refuses_bad_hails`: 1-0 has no one to dial, and 0-0 dials by hand here
+    let (b, _sb) = world(1, "s3cret", "ws://127.0.0.1:9".into(), lb).await;
+    assert!(until(5, || !b.neighbours().is_empty()).await);
+    let url = format!("ws://{b_addr}/w/{}/link", tile(1).id());
+    let a_id = tile(0).id();
+    let (mut ws, answer) = hail(&url, Hail::Hello { protocol: LINK_PROTOCOL, from: a_id.clone(), nonce: [4; 32] }).await;
+    assert!(matches!(answer, Answer::Challenge { .. }), "{answer:?}");
+
+    // no proof yet: a ghost is not a proof, so the listener says goodbye and counts nothing
+    ws.send(Message::Binary(neighbour::encode(&Hail::Ghosts(ghosts([0, 0]))).into())).await.unwrap();
+    assert_eq!(next(&mut ws).await, Answer::Bye { why: "wrong proof".into() });
+    assert_eq!(lossy_in(&b, &a_id), 0);
 }

@@ -35,6 +35,17 @@
 //! of a token, through the directory (`--directory`, default `https://vox.fail`). It needs the
 //! `steam` feature (`steam.rs`); without it the start says so and goes on as a guest.
 //!
+//! `--witness` starts witness mode (docs/design/witness.md): the sign-in token is a witness token,
+//! from `VOX_WITNESS_TOKEN`, or from the directory with `--witness-login <name>` and the password in
+//! `VOX_WITNESS_PASSWORD` (never on the command line). Nothing from it is saved, and a witness start
+//! that cannot sign in exits with code 2. Without `--directory` and without a token it joins as a
+//! guest named by `--name`, as local play does. `--witness` also leaves the intro out.
+//!
+//! `--witness --script <file> --out <dir>` runs a witness script (section 5): one step per frame,
+//! logged to `<dir>/witness.log` (default `./witness-out`), with its pictures beside it. Exit 0 when
+//! every check held, 1 when an `expect` or `until` failed or the app ended before the script did, 2
+//! when the script does not read or parse or the sign-in fails.
+//!
 //! Without a token on the command line, the client uses a `vox://login/<code>` link if one is
 //! given (the site's "Open in the desktop app" button), else the code saved by an earlier start
 //! (`launch.rs`). A code given by `--token` or `VOX_TOKEN` is saved for the next start; a link's
@@ -53,6 +64,9 @@ mod applog;
 mod launch;
 #[cfg(not(target_arch = "wasm32"))]
 mod steam;
+// witness mode's sign-in (`--witness`, docs/design/witness.md section 2)
+#[cfg(not(target_arch = "wasm32"))]
+mod witness_login;
 
 use std::path::PathBuf;
 
@@ -105,17 +119,19 @@ fn main() {
     vox_world::files::set_base(root.clone());
     #[cfg(not(target_arch = "wasm32"))]
     vox_world::files::set_overlays(load_packs(&pack_args(&args), &root));
+    // a witness run's script is read before anything connects: a bad script stops the start here
     #[cfg(not(target_arch = "wasm32"))]
-    let token = {
-        let nosave = launch::nosave(std::env::var("VOX_TOKEN_NOSAVE").ok().as_deref());
-        launch_token(&args, arg("--token"), std::env::var("VOX_TOKEN").ok(), nosave, &arg("--directory").unwrap_or_else(|| DEFAULT_DIRECTORY.into()))
-    };
+    let mut witness = witness_runner(&args);
+    #[cfg(not(target_arch = "wasm32"))]
+    let (token, name) = native_identity(&args, &arg, witness.as_mut());
     #[cfg(target_arch = "wasm32")]
     let token = arg("--token").or_else(|| std::env::var("VOX_TOKEN").ok()).filter(|t| !t.trim().is_empty());
+    #[cfg(target_arch = "wasm32")]
+    let name = arg("--name").unwrap_or_default();
     let start = vox_client::Start {
         url: vox_world::client::ws_url(&arg("--world").unwrap_or_else(|| DEFAULT_WORLD.into())),
         token,
-        name: arg("--name").unwrap_or_default(),
+        name,
         model: arg("--model").unwrap_or_default(),
         wear: arg("--wear").map(|w| w.split(',').map(String::from).collect()).unwrap_or_default(),
         canvas: None,
@@ -128,7 +144,7 @@ fn main() {
         quality: arg("--quality"),
         far: far_with_defaults(&graphics, far_overrides(&args)),
         bevel: bevel_flag(arg("--bevel").as_deref()),
-        intro: intro_on(args.iter().any(|a| a == "--no-intro"), std::env::var("VOX_NO_INTRO").ok().as_deref(), graphics.intro),
+        intro: intro_on(args.iter().any(|a| a == "--no-intro" || a == "--witness"), std::env::var("VOX_NO_INTRO").ok().as_deref(), graphics.intro),
         // the desktop's directory (the browser build uses its page's origin instead)
         #[cfg(not(target_arch = "wasm32"))]
         directory: Some(arg("--directory").unwrap_or_else(|| DEFAULT_DIRECTORY.into())),
@@ -140,7 +156,24 @@ fn main() {
     // the Send a report screen's work in the game's folder (applog::support_report)
     #[cfg(not(target_arch = "wasm32"))]
     app.add_systems(bevy::prelude::Update, applog::support_report);
+    #[cfg(not(target_arch = "wasm32"))]
+    let outcome = witness.map(|runner| vox_client::witness_app(&mut app, runner));
     let exit = app.run();
+    // a witness run's exit code is its runner's verdict, not the app's exit. The runner is dropped by
+    // the time the app is (inside `run`, or by the `drop` below), and its `Drop` records an end the
+    // script did not reach, so the verdict is set before it is read.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(outcome) = outcome {
+        drop(app);
+        // only a plain success or the runner's own verdict removes run.json (applog::clean_exit); an
+        // error the runner did not cause keeps its crash record
+        if exit.is_success() || outcome.own() {
+            applog::clean_exit();
+        }
+        // no verdict cannot happen after the drop above; if it did, the run did not finish: exit 2
+        let code = outcome.verdict().map_or(2, |v| vox_client::witness::exit_code(&v));
+        std::process::exit(i32::from(code));
+    }
     // only a clean exit removes run.json (applog::clean_exit); anything else is a run to report
     #[cfg(not(target_arch = "wasm32"))]
     if exit.is_success() {
@@ -250,6 +283,77 @@ fn launch_token(args: &[String], flag: Option<String>, env: Option<String>, nosa
         return Some(h.code);
     }
     steam::sign_in_if_asked(args, directory).or_else(|| launch::load_saved(&dir, now))
+}
+
+/// The sign-in token and the player's name for this start, on the desktop. Without `--witness` they
+/// are the player's own (`launch_token`, and `--name`). With `--witness` the token is the witness
+/// token (`witness_login`): never a saved or handed player's code, and the name the directory gives
+/// (`--name` when the token came from `VOX_WITNESS_TOKEN`). A witness start that cannot sign in
+/// stops with exit code 2; nothing about it is saved.
+#[cfg(not(target_arch = "wasm32"))]
+fn native_identity(args: &[String], arg: &dyn Fn(&str) -> Option<String>, witness: Option<&mut vox_client::witness::Runner>) -> (Option<String>, String) {
+    let name = arg("--name").unwrap_or_default();
+    let directory = arg("--directory").unwrap_or_else(|| DEFAULT_DIRECTORY.into());
+    if !args.iter().any(|a| a == "--witness") {
+        if arg("--witness-login").is_some() {
+            eprintln!("--witness-login needs --witness");
+            std::process::exit(2);
+        }
+        let nosave = launch::nosave(std::env::var("VOX_TOKEN_NOSAVE").ok().as_deref());
+        let token = launch_token(args, arg("--token"), std::env::var("VOX_TOKEN").ok(), nosave, &directory);
+        return (token, name);
+    }
+    let env_token = std::env::var("VOX_WITNESS_TOKEN").ok();
+    let env_password = std::env::var("VOX_WITNESS_PASSWORD").ok();
+    match witness_login::start(env_token.as_deref(), arg("--witness-login").as_deref(), env_password.as_deref(), arg("--directory").is_some(), &directory) {
+        Ok(Some((token, witness_name))) => (Some(token), witness_name.unwrap_or(name)),
+        Ok(None) => {
+            // a guest is not a witness unless the world lists the name (witness.md section 5); say so
+            eprintln!("--witness: no --directory and no VOX_WITNESS_TOKEN, so joining as a guest named by --name");
+            (None, name)
+        }
+        Err(why) => {
+            eprintln!("--witness: {why}");
+            // the log names the refusal too: it was opened before the sign-in
+            if let Some(runner) = witness {
+                runner.refuse(&why);
+            }
+            std::process::exit(2);
+        }
+    }
+}
+
+/// The witness runner for `--witness --script <file> --out <dir>` (docs/design/witness.md section 5),
+/// or `None` when no `--script` is given. A script that does not read or parse, or a folder that
+/// cannot be made, stops the start with exit code 2 before anything connects; the log says why when
+/// its folder exists.
+#[cfg(not(target_arch = "wasm32"))]
+fn witness_runner(args: &[String]) -> Option<vox_client::witness::Runner> {
+    let given = args.iter().any(|a| a == "--script" || a.starts_with("--script="));
+    if !given {
+        if args.iter().any(|a| a == "--out" || a.starts_with("--out=")) {
+            eprintln!("--out needs --script: --script <file.witness> --out <dir>");
+            std::process::exit(2);
+        }
+        return None;
+    }
+    let Some(script) = flag_path(args, "--script") else {
+        // as --support-bundle: a bare flag is a mistake, not a request to start the game
+        eprintln!("--script needs a file: --script <file.witness>");
+        std::process::exit(2);
+    };
+    if !args.iter().any(|a| a == "--witness") {
+        eprintln!("--script needs --witness");
+        std::process::exit(2);
+    }
+    let out = flag_path(args, "--out").unwrap_or_else(|| PathBuf::from("witness-out"));
+    match vox_client::witness::Runner::open(&script, &out) {
+        Ok(runner) => Some(runner),
+        Err(why) => {
+            eprintln!("--witness: {why}");
+            std::process::exit(i32::from(vox_client::witness::exit_code(&vox_client::witness::Verdict::Error(why))));
+        }
+    }
 }
 
 /// The far-field overrides as `key=value` pairs: `--far-<key>` on the command line, else the

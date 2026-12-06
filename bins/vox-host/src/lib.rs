@@ -333,7 +333,7 @@ impl World {
         let Some((server, used)) = slot.as_mut() else { return false };
         let over = self.ends.is_some_and(|e| Instant::now() >= e);
         if !over {
-            let busy = server.status().await.is_none_or(|s| !s.players.is_empty() || s.watchers > 0);
+            let busy = server.status().await.is_none_or(|s| !s.players.is_empty() || s.watchers > 0 || s.witnesses > 0);
             if busy {
                 *used = Instant::now();
                 return false;
@@ -492,6 +492,11 @@ impl Host {
         for a in &mut atlases {
             a.base.ways = Some(dyn_ways.clone());
             a.base.far_cache = Some(far_cache.clone());
+            // one sky for a planet's tiles: each tile would otherwise make its own from the planet
+            // (`vox_server` world.rs, `planet_sky`); the sky's values are the same either way
+            if let Some(p) = &a.planet {
+                a.base.sky = Some(Arc::new(vox_core::planet::Formula { planet: p.clone() }));
+            }
         }
         let instances = options.instances.map(|mut i| {
             i.base.ways = Some(dyn_ways.clone());
@@ -635,9 +640,20 @@ async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instan
     }
 }
 
+/// Starts `w` (`World::ensure`) on a task of its own. Dropping the handle does not stop it: a client
+/// that gives up waiting (its request is dropped) must not cancel the start, or the world goes back
+/// to stopped and the next client starts it all over. The start still ends by its own guard.
+fn start_detached(w: Arc<World>) -> tokio::task::JoinHandle<Result<Server, String>> {
+    tokio::spawn(async move { w.ensure().await })
+}
+
 async fn connect(State(host): State<Host>, Path(name): Path<String>, ws: WebSocketUpgrade) -> Response {
     let Some(w) = host.world_or_tile(&name) else { return StatusCode::NOT_FOUND.into_response() };
-    match w.ensure().await {
+    let started = match start_detached(w.clone()).await {
+        Ok(started) => started,
+        Err(e) => Err(e.to_string()),
+    };
+    match started {
         Ok(server) => server.accept(ws),
         // a stopped instance is gone, not asleep: it doesn't start again
         Err(_) if w.gone.load(Ordering::Acquire) => StatusCode::NOT_FOUND.into_response(),
@@ -848,6 +864,50 @@ mod tests {
         assert!(ca.same_as(cb), "two tiles of one host, one cache");
         host.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The tiles of a planet all hold the host's one sky (`Config::sky`), and a plain atlas has none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_host_shares_one_sky() {
+        const BLOCKS: &str = include_str!("../../../data/blocks.json");
+        let palette = vox_core::palette_names(BLOCKS).unwrap();
+        let dir = std::env::temp_dir().join(format!("vox-host-sky-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let planet = Planet::new(7, [2, 1], vox_core::planet::Params::default()).unwrap();
+        let base = hosted_config(":memory:", palette, BLOCKS, &[], "127.0.0.1:7790").unwrap();
+        let home = Atlas { name: "home".into(), seed: 7, size: [2, 1], base: base.clone(), data: dir.clone(), snapshots: false, planet: Some(Arc::new(planet)), places: Vec::new(), landing: None, aliases: Vec::new(), keep: false };
+        let plain = Atlas { name: "earth".into(), seed: 1, size: [2, 1], base, data: dir.clone(), snapshots: false, planet: None, places: Vec::new(), landing: None, aliases: Vec::new(), keep: false };
+        let options = Options { idle: Some(Duration::from_secs(60)), atlases: vec![home, plain], ..Default::default() };
+        let host = Host::start(Vec::new(), options).await.unwrap();
+        let a = host.world_or_tile("atlas-home-0-0").expect("tile 0,0");
+        let b = host.world_or_tile("atlas-home-1-0").expect("tile 1,0");
+        let (sa, sb) = (a.cfg.sky.as_ref().expect("a planet's sky"), b.cfg.sky.as_ref().expect("a planet's sky"));
+        assert!(Arc::ptr_eq(sa, sb), "two tiles of one planet, one sky");
+        let c = host.world_or_tile("atlas-earth-0-0").expect("a plain tile");
+        assert!(c.cfg.sky.is_none(), "a plain atlas has no planet sky");
+        host.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A start is not cancelled by the request that asked for it: the handle is dropped before the
+    /// world is up (a client that gave up), and the world still comes up for the next client.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_start_outlives_the_request_that_asked() {
+        const BLOCKS: &str = include_str!("../../../data/blocks.json");
+        let palette = vox_core::palette_names(BLOCKS).unwrap();
+        let cfg = hosted_config(":memory:", palette, BLOCKS, &[], "127.0.0.1:7790").unwrap();
+        let spec = Spec { id: "wake".into(), aliases: vec![], cfg, keep: false };
+        let host = Host::start(vec![spec], Options { idle: Some(Duration::from_secs(60)), ..Default::default() }).await.unwrap();
+        let w = host.world("wake").expect("the world");
+        assert_eq!(w.way(), vox_server::doors::Way::Stopped);
+        drop(start_detached(w.clone()));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while w.way() != vox_server::doors::Way::Running {
+            assert!(Instant::now() < deadline, "the start was cancelled with the request");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(w.running().await.is_some());
+        host.shutdown().await;
     }
 
     #[test]

@@ -682,15 +682,8 @@ pub mod tests {
 
     #[test]
     fn noise_is_unvoiced() {
-        let mut s = 99u32;
-        let sig: Vec<f32> = (0..24000)
-            .map(|_| {
-                s ^= s << 13;
-                s ^= s >> 17;
-                s ^= s << 5;
-                (s as f32 / u32::MAX as f32 - 0.5) * 0.4
-            })
-            .collect();
+        let mut g = crate::synth::Xorshift32::new(99);
+        let sig: Vec<f32> = (0..24000).map(|_| (g.unit() - 0.5) * 0.4).collect();
         let v = track(&sig, 48000);
         assert!(v.last().unwrap().clarity < 0.6);
     }

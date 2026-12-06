@@ -7,8 +7,8 @@ use super::*;
 // Audio
 // ------------------------------------------------------------------------------------------
 
-// the WAV reader and writer are avatar-voice's (one, hardened, for everything)
-pub use avatar_voice::wav::{parse_wav_mono16, wav16_bytes, write_wav16};
+// the WAV reader and writer are vox-voice's (one, hardened, for everything)
+pub use vox_voice::wav::{parse_wav_mono16, wav16_bytes, write_wav16};
 
 /// Levels a recording so every viewer comes out about as loud as the others: one gain for the
 /// whole clip (no compression, no effects), set from the speech parts, capped so peaks stay

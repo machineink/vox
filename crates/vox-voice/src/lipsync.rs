@@ -57,6 +57,7 @@ pub struct Analyzer {
     voice: VoiceTracker,
 }
 
+use crate::pcm;
 use crate::voice::{VoiceTracker, VowelRefs};
 
 impl Analyzer {
@@ -111,8 +112,9 @@ impl Analyzer {
         mut on_frame: impl FnMut(Frame),
     ) {
         let ch = channels.max(1);
-        for block in interleaved.chunks(ch) {
-            let x = block.iter().sum::<f32>() / ch as f32;
+        // whole frames only: a partial last frame would be divided by the full channel count
+        // and read too low
+        for x in interleaved.chunks_exact(ch).map(pcm::mean) {
             self.voice.push(x);
             self.lp500 += self.a500 * (x - self.lp500);
             self.lp900 += self.a900 * (x - self.lp900);
@@ -143,14 +145,14 @@ impl Analyzer {
             self.release
         };
         self.env += k * (rms - self.env);
-        let db = 20.0 * self.env.max(1e-5).log10();
+        let db = pcm::level_db(self.env);
         let kf = if rms > self.fast_env {
             self.attack
         } else {
             self.fast_release
         };
         self.fast_env += kf * (rms - self.fast_env);
-        let fast_db = 20.0 * self.fast_env.max(1e-5).log10();
+        let fast_db = pcm::level_db(self.fast_env);
         if rms > 1e-4 && self.e_all > 1e-9 {
             let share = |e: f32| (e / self.e_all).clamp(0.0, 1.0);
             let s = self.smooth;
@@ -545,6 +547,7 @@ pub use crate::wav::{decode_wav_mono, parse_wav, read_wav};
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::synth::Xorshift32;
     const FS: u32 = 48000;
     fn tone(freq: f32, amp: f32, secs: f32) -> Vec<f32> {
         (0..(secs * FS as f32) as usize)
@@ -552,14 +555,9 @@ mod tests {
             .collect()
     }
     fn noise(amp: f32, secs: f32) -> Vec<f32> {
-        let mut s = 22222u32;
+        let mut g = Xorshift32::new(22222);
         (0..(secs * FS as f32) as usize)
-            .map(|_| {
-                s ^= s << 13;
-                s ^= s >> 17;
-                s ^= s << 5;
-                amp * ((s as f32 / u32::MAX as f32) * 2.0 - 1.0)
-            })
+            .map(|_| amp * (g.unit() * 2.0 - 1.0))
             .collect()
     }
     fn run(sig: &[f32], mode: LipMode) -> Vec<Mouth> {
@@ -658,5 +656,25 @@ mod tests {
         let mut last = 0;
         a.process(&sig, 1, |f| last = f.onsets);
         assert_eq!(last, 4);
+    }
+
+    #[test]
+    fn a_partial_last_frame_is_dropped() {
+        // Stereo: one frame is two samples. A stray sample must not finish a 10 ms window, which
+        // it would do if it were read in as a frame (averaged over the channel count).
+        let hop = Analyzer::new(FS).hop;
+        let stereo: Vec<f32> = tone(250.0, 0.3, 0.2)
+            .into_iter()
+            .take(hop - 1)
+            .flat_map(|s| [s, s])
+            .collect();
+        let mut with_stray = stereo.clone();
+        with_stray.push(0.9);
+        let (mut a, mut b) = (Analyzer::new(FS), Analyzer::new(FS));
+        let (mut out_a, mut out_b) = (vec![], vec![]);
+        a.process(&stereo, 2, |f| out_a.push(format!("{f:?}")));
+        b.process(&with_stray, 2, |f| out_b.push(format!("{f:?}")));
+        assert!(out_a.is_empty());
+        assert_eq!(out_a, out_b);
     }
 }

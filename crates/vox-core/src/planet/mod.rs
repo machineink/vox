@@ -26,14 +26,27 @@ use serde::{Deserialize, Serialize};
 
 use crate::biome;
 use crate::terrain::{SEA, TILE, mix};
+use crate::world::{CHUNK, ChunkKey};
 
+#[cfg_attr(not(test), allow(dead_code))] // used by the carving bead (pgn.11)
+mod arch;
+#[cfg_attr(not(test), allow(dead_code))] // used by the cave carving bead (pgn.14)
+mod caves;
+#[cfg_attr(not(test), allow(dead_code))] // used by the cave beads (pgn.14, pgn.15)
+mod carve;
 mod chunk;
 mod climate;
+mod features;
 mod ground;
+mod landform;
 mod map;
+mod noise3;
+#[cfg_attr(not(test), allow(dead_code))] // used by the river bead (pgn.8)
+mod river;
 mod sky;
 
-pub use ground::Column;
+pub use chunk::Detail;
+pub use ground::{Column, WaterKind};
 pub use sky::{Formula, PlanetWeather, Sky, atan2_deg, declination_deg, planet_time, sun_height, tri, wave};
 
 /// Most places a planet can hold (see [`Planet::set_places`]).
@@ -42,9 +55,11 @@ const MAX_PLACES: usize = 64;
 const MAX_FOOTPRINT: i64 = 4096;
 /// Largest blend a place may ask for, in blocks.
 const MAX_BLEND: i32 = 1024;
+/// Most legacy tiles a planet may list (see [`Params::legacy`]).
+const MAX_LEGACY: usize = 256;
 
 /// Pins what a seed and parameters make (see the module doc). Raise it when the output changes.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// The planet's numbers, from `planet.ron` later on. Every field is a whole number;
 /// [`Params::sane`] clamps each one to the range given here, so a file can't ask for anything
@@ -88,6 +103,22 @@ pub struct Params {
     pub system_days: u16,
     /// Share of the lows that are storms, in thousandths. Range 0..=1000.
     pub storm_permille: u16,
+    /// Strength of the new landforms (ridged crests, plateaus, valleys, arches), in thousandths.
+    /// 0 keeps version 2's ground. Range 0..=1000.
+    pub landform_permille: u16,
+    /// Density of the cave network, in thousandths. 0 has no caves. Range 0..=1000.
+    pub cave_permille: u16,
+    /// Share of the lakes kept, in thousandths. 0 turns every lake back into dry basin. Range
+    /// 0..=1000.
+    pub lake_permille: u16,
+    /// How many animals the ambient wildlife places, in thousandths. 0 has none. Range 0..=1000.
+    pub wildlife_permille: u16,
+    /// Tiles `[i, j]` made before the new ground, which keep version 2's shape (`features`).
+    /// At most 256 entries kept: [`Planet::new`] drops those off the map first, then cuts the
+    /// list to 256.
+    pub legacy: Vec<[i32; 2]>,
+    /// Blocks outside a legacy tile over which the new ground fades in. Range 0..=1024.
+    pub legacy_blend: i32,
 }
 
 impl Default for Params {
@@ -109,6 +140,12 @@ impl Default for Params {
             systems: 6,
             system_days: 3,
             storm_permille: 150,
+            landform_permille: 1000,
+            cave_permille: 300,
+            lake_permille: 1000,
+            wildlife_permille: 1000,
+            legacy: Vec::new(),
+            legacy_blend: 512,
         }
     }
 }
@@ -133,6 +170,12 @@ impl Params {
             systems: self.systems.clamp(3, 256),
             system_days: self.system_days.clamp(1, 365),
             storm_permille: self.storm_permille.min(1000),
+            landform_permille: self.landform_permille.min(1000),
+            cave_permille: self.cave_permille.min(1000),
+            lake_permille: self.lake_permille.min(1000),
+            wildlife_permille: self.wildlife_permille.min(1000),
+            legacy: self.legacy.into_iter().take(MAX_LEGACY).collect(),
+            legacy_blend: self.legacy_blend.clamp(0, MAX_BLEND),
         }
     }
 }
@@ -158,6 +201,13 @@ pub struct Planet {
     pub(crate) down: Vec<u32>,
     /// How many cells drain through each cell, itself included.
     pub(crate) acc: Vec<u32>,
+    /// Each cell's routed height before the last fill, in blocks (`map`): the bed a lake is
+    /// measured from. Equal to `height` where no fill was added.
+    pub(crate) bed: Vec<i32>,
+    /// Each cell's lake, as an index into `lake_levels`, or `u32::MAX` for none (`map`).
+    pub(crate) lake_of: Vec<u32>,
+    /// Each lake's level in blocks: the lowest filled height among its cells (`map`).
+    pub(crate) lake_levels: Vec<i32>,
     /// How hard each cell's plate border converges, 0..=1024 (0 away from a ridge).
     pub(crate) ridge: Vec<u16>,
     /// Each cell's base temperature in tenths of a degree C (`climate`): latitude, then height.
@@ -274,16 +324,26 @@ impl Planet {
             (i64::from(size[0]) / k) as usize,
             (i64::from(size[1]) / k) as usize,
         ];
+        // a legacy tile off the map has no ground to keep. These go before `sane` cuts the list
+        // to 256, so the on-map entries are the ones that count against that limit.
+        let mut params = params;
+        params
+            .legacy
+            .retain(|t| (0..size[0]).contains(&t[0]) && (0..size[1]).contains(&t[1]));
+        let params = params.sane();
         let mut planet = Planet {
             seed,
             size,
-            params: params.sane(),
+            params,
             cell,
             grid,
             continent: Vec::new(),
             height: Vec::new(),
             down: Vec::new(),
             acc: Vec::new(),
+            bed: Vec::new(),
+            lake_of: Vec::new(),
+            lake_levels: Vec::new(),
             ridge: Vec::new(),
             temp: Vec::new(),
             moist: Vec::new(),
@@ -465,14 +525,47 @@ impl Planet {
     }
 }
 
-/// The determinism check (see the module doc): five hashes of the planet made from `seed` and
+/// The determinism check (see the module doc): seven hashes of the planet made from `seed` and
 /// `size` with the default numbers, in this order: the continent heights; the map (heights after
 /// erosion, downstream cells, flow); the climate (temperature, moisture, coast distance); the
-/// ground of 256 × 256 sampled columns; and the sky (`sky`) over 16 × 16 columns at three times. They are the same folds the module tests pin, so
-/// `tools/dev/wasm_golden.sh` can compare native with WebAssembly. Panics if `size` is not a
-/// valid planet size (see [`Planet::new`]).
-pub fn golden(seed: u64, size: [i32; 2]) -> [u64; 5] {
-    let p = Planet::new(seed, size, Params::default()).expect("golden: a valid planet size");
+/// ground of 256 × 256 sampled columns; the sky (`sky`) over 16 × 16 columns at three times; the
+/// water of the same 256 × 256 columns ([`Planet::water_at`]); and the blocks of the
+/// [`GOLDEN_CHUNKS`]. The default numbers are the new-feature defaults (version 3, switches on),
+/// not version 2's: `golden` does not equal version 2's pinned values (`features::golden_equals_v2_golden`
+/// pins those, the first five, with the switches at 0). They are the same folds the module tests
+/// pin, so `tools/dev/wasm_golden.sh` can compare native with WebAssembly. Panics if `size` is not
+/// a valid planet size (see [`Planet::new`]).
+pub fn golden(seed: u64, size: [i32; 2]) -> [u64; 7] {
+    golden_with(seed, size, &Params::default())
+}
+
+/// The chunks the golden's seventh hash folds, as `(tile, key)` on the golden planet (seed 7,
+/// 64 × 32 tiles). Found by the search `golden_chunks_search` (ignored; run it by hand): some hold
+/// caves, one a cave mouth, and some an arch. They are fixed, so a change to the chunk fill moves
+/// the hash and not the list.
+const GOLDEN_CHUNKS: [([i32; 2], [i32; 3]); 16] = [
+    ([52, 0], [0, 6, 2]),
+    ([46, 2], [4, 4, 0]),
+    ([0, 0], [-8, -5, -16]),
+    ([40, 0], [12, -3, -2]),
+    ([16, 2], [4, -11, -2]),
+    ([56, 2], [2, -3, 10]),
+    ([34, 4], [-8, -10, -8]),
+    ([10, 6], [-14, -10, -2]),
+    ([52, 6], [-16, -2, -14]),
+    ([36, 14], [8, 8, 2]),
+    ([34, 20], [-12, 30, 6]),
+    ([32, 22], [0, 29, -12]),
+    ([50, 6], [-8, 13, 10]),
+    ([32, 22], [-12, 23, 4]),
+    ([32, 22], [8, 29, -12]),
+    ([32, 22], [8, 30, 2]),
+];
+
+/// [`golden`] with the given numbers instead of the defaults, so a test can pin a planet with a
+/// feature switched on. Panics if `size` is not a valid planet size (see [`Planet::new`]).
+pub fn golden_with(seed: u64, size: [i32; 2], params: &Params) -> [u64; 7] {
+    let p = Planet::new(seed, size, params.clone()).expect("golden: a valid planet size");
     let continent = p
         .continent
         .iter()
@@ -499,9 +592,11 @@ pub fn golden(seed: u64, size: [i32; 2]) -> [u64; 5] {
     }
     let (w, span) = (p.width(), p.height());
     let mut column = 0u64;
+    let mut water = 0u64;
     for b in 0..256i64 {
         for a in 0..256i64 {
-            let c = p.column((a * w / 256 - 512) as i32, (b * span / 256 - 512) as i32);
+            let (x, z) = ((a * w / 256 - 512) as i32, (b * span / 256 - 512) as i32);
+            let c = p.column(x, z);
             for f in [
                 i64::from(c.height),
                 i64::from(c.water),
@@ -511,9 +606,75 @@ pub fn golden(seed: u64, size: [i32; 2]) -> [u64; 5] {
             ] {
                 column = mix(column.rotate_left(7) ^ f as u64);
             }
+            // a dry column is all zeros; a wet one gives its kind (1 sea, 2 lake, 3 river), its
+            // level and its flow
+            let f = match p.water_at(x, z) {
+                None => [0i64; 4],
+                Some(wc) => [
+                    match wc.kind {
+                        WaterKind::Sea => 1,
+                        WaterKind::Lake => 2,
+                        WaterKind::River => 3,
+                    },
+                    i64::from(wc.level),
+                    i64::from(wc.flow[0]),
+                    i64::from(wc.flow[1]),
+                ],
+            };
+            for v in f {
+                water = mix(water.rotate_left(7) ^ v as u64);
+            }
         }
     }
-    [continent, map, climate, column, sky::golden_hash(p)]
+    let palette = golden_palette();
+    let mut chunks = 0u64;
+    for (tile, key) in GOLDEN_CHUNKS {
+        let chunk = p.chunk(tile, ChunkKey(key), &palette);
+        for ly in 0..CHUNK {
+            for lz in 0..CHUNK {
+                for lx in 0..CHUNK {
+                    chunks = mix(chunks.rotate_left(7) ^ u64::from(chunk.get([lx, ly, lz])));
+                }
+            }
+        }
+    }
+    [
+        continent,
+        map,
+        climate,
+        column,
+        sky::golden_hash(p),
+        water,
+        chunks,
+    ]
+}
+
+/// The palette the golden chunks are made with: water, snow, and every block name the biome table
+/// gives, sorted without repeats, as the chunk tests make theirs. Its order fixes the ids the
+/// chunk hash folds.
+fn golden_palette() -> Vec<String> {
+    let mut names = vec!["water".to_string(), "snow".to_string()];
+    for b in &biome::table().biomes {
+        names.extend(b.ground.top.iter().cloned());
+        names.push(b.ground.under.clone());
+        names.push(b.ground.deep.clone());
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Version 2's ground: every new switch off. Tests that compare against version 2's rule (the
+/// column rule, the arches, the ice cap) start from these, so a new switch cannot leak in.
+#[cfg(test)]
+fn v2_params() -> Params {
+    Params {
+        landform_permille: 0,
+        cave_permille: 0,
+        lake_permille: 0,
+        wildlife_permille: 0,
+        ..Params::default()
+    }
 }
 
 #[cfg(test)]
@@ -581,7 +742,7 @@ mod tests {
         assert_eq!(planet, again);
         let got = fold(&planet.continent);
         println!("golden continent hash (seed 7, 64x32 tiles): {got:#x}");
-        // Pins today's output (VERSION 2). Changing the generator means raising VERSION and
+        // Pins today's output (VERSION 3). Changing the generator means raising VERSION and
         // this value together.
         const GOLDEN: u64 = 0x4f58_7a5b_2e2c_3d47;
         assert_eq!(got, GOLDEN);
@@ -590,17 +751,147 @@ mod tests {
     #[test]
     fn golden_is_the_pinned_values() {
         // the same pins as the module tests: continent here, map in `map`, climate in
-        // `climate`, column in `ground`, sky in `sky`
+        // `climate`, column in `ground`, sky in `sky`; then the water and the chunks (pgn.25)
         assert_eq!(
             golden(7, [64, 32]),
             [
                 0x4f58_7a5b_2e2c_3d47,
                 0x9914_af72_f74c_80db,
                 0x756d_bc82_a3e3_442f,
-                0x154f_6492_601d_9618,
+                0xb5be_3a0f_c3c7_ed77,
                 sky::GOLDEN,
+                0xc807_6ccc_1a22_1246,
+                0xea8f_c104_bec3_861e,
             ]
         );
+    }
+
+    /// The chunks `GOLDEN_CHUNKS` lists hold what their search said: some with caves (the planet
+    /// with the cave switch at 0 differs there), one or more with a cave mouth, and some with an arch.
+    #[test]
+    fn golden_chunks_hold_caves_a_mouth_and_an_arch() {
+        let p = Planet::new(7, [64, 32], Params::default()).unwrap();
+        let q = Planet::new(
+            7,
+            [64, 32],
+            Params {
+                cave_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let palette = golden_palette();
+        let (mut caves, mut mouths, mut arches) = (0, 0, 0);
+        for (tile, key) in GOLDEN_CHUNKS {
+            let [kx, ky, kz] = key;
+            let (x0, y0, z0) = (
+                tile[0] * TILE + kx * CHUNK,
+                ky * CHUNK,
+                tile[1] * TILE + kz * CHUNK,
+            );
+            if !p
+                .arches_near(
+                    [x0, y0, z0],
+                    [x0 + CHUNK - 1, y0 + CHUNK - 1, z0 + CHUNK - 1],
+                )
+                .is_empty()
+            {
+                arches += 1;
+            }
+            let with = p.chunk(tile, ChunkKey(key), &palette);
+            let without = q.chunk(tile, ChunkKey(key), &palette);
+            if with != without {
+                caves += 1;
+            }
+            for lz in 0..CHUNK {
+                for lx in 0..CHUNK {
+                    for ly in 0..CHUNK {
+                        let cell = [lx, ly, lz];
+                        if without.get(cell) != 0
+                            && with.get(cell) == 0
+                            && y0 + ly >= p.column(x0 + lx, z0 + lz).height - 2
+                        {
+                            mouths += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(caves >= 4, "{caves} chunks with caves");
+        assert!(mouths >= 1, "no chunk with a cave mouth");
+        assert!(arches >= 4, "{arches} chunks with an arch");
+    }
+
+    /// Finds the chunks `GOLDEN_CHUNKS` lists: a sweep of the golden planet's tiles and chunks,
+    /// printing each chunk with caves (against the same planet with the cave switch at 0), one
+    /// with a cave mouth (a carved cell at most 2 blocks under its column's top), and each arch.
+    /// Slow, so it is ignored: `cargo test -p vox-core golden_chunks_search -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "a search for GOLDEN_CHUNKS; run by hand"]
+    fn golden_chunks_search() {
+        let p = Planet::new(7, [64, 32], Params::default()).unwrap();
+        let q = Planet::new(
+            7,
+            [64, 32],
+            Params {
+                cave_permille: 0,
+                ..Params::default()
+            },
+        )
+        .unwrap();
+        let palette = golden_palette();
+        let t = i64::from(TILE);
+        for tj in (0..32).step_by(2) {
+            for ti in (0..64).step_by(2) {
+                for kz in (-16..16).step_by(2) {
+                    for kx in (-16..16).step_by(2) {
+                        // the chunks round the ground under this chunk column's middle
+                        let mx = (i64::from(ti) * t + i64::from(kx) * 32 + 16) as i32;
+                        let mz = (i64::from(tj) * t + i64::from(kz) * 32 + 16) as i32;
+                        let ks = p.column(mx, mz).height.div_euclid(32);
+                        for ky in ks - 3..=ks + 1 {
+                            let key = ChunkKey([kx, ky, kz]);
+                            let tile = [ti, tj];
+                            let x0 = (i64::from(ti) * t + i64::from(kx) * 32) as i32;
+                            let z0 = (i64::from(tj) * t + i64::from(kz) * 32) as i32;
+                            let y0 = ky * 32;
+                            let arch = !p
+                                .arches_near([x0, y0, z0], [x0 + 31, y0 + 31, z0 + 31])
+                                .is_empty();
+                            let with = p.chunk(tile, key, &palette);
+                            let without = q.chunk(tile, key, &palette);
+                            let caves = with != without;
+                            let mut mouth = false;
+                            if caves {
+                                'cells: for lz in 0..CHUNK {
+                                    for lx in 0..CHUNK {
+                                        let col = p.column(x0 + lx, z0 + lz);
+                                        for ly in 0..CHUNK {
+                                            let y = y0 + ly;
+                                            let cell = [lx, ly, lz];
+                                            if without.get(cell) != 0
+                                                && with.get(cell) == 0
+                                                && y >= col.height - 2
+                                            {
+                                                mouth = true;
+                                                break 'cells;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if arch || caves {
+                                println!(
+                                    "tile {tile:?} key {:?} arch {arch} caves {caves} mouth {mouth} empty {}",
+                                    key.0,
+                                    with.is_empty()
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -625,6 +916,39 @@ mod tests {
     }
 
     #[test]
+    fn params_sane_clamps_the_new_fields() {
+        let huge = Params {
+            landform_permille: u16::MAX,
+            cave_permille: u16::MAX,
+            lake_permille: u16::MAX,
+            wildlife_permille: u16::MAX,
+            legacy: (0..257).map(|i| [i, 0]).collect(),
+            legacy_blend: i32::MAX,
+            ..Params::default()
+        }
+        .sane();
+        assert_eq!(huge.landform_permille, 1000);
+        assert_eq!(huge.cave_permille, 1000);
+        assert_eq!(huge.lake_permille, 1000);
+        assert_eq!(huge.wildlife_permille, 1000);
+        assert_eq!(huge.legacy.len(), 256);
+        assert_eq!(huge.legacy.last(), Some(&[255, 0]));
+        assert_eq!(huge.legacy_blend, 1024);
+        let negative = Params {
+            legacy_blend: -5,
+            ..Params::default()
+        }
+        .sane();
+        assert_eq!(negative.legacy_blend, 0);
+        // the defaults switch the new features on (procgen pgn.24); no legacy list
+        let d = Params::default();
+        let switches = (d.landform_permille, d.cave_permille, d.lake_permille, d.wildlife_permille);
+        assert_eq!(switches, (1000, 300, 1000, 1000));
+        assert!(d.legacy.is_empty());
+        assert_eq!(d.legacy_blend, 512);
+    }
+
+    #[test]
     fn sane_clamps_huge_numbers() {
         let huge = Params {
             land_permille: u16::MAX,
@@ -643,6 +967,12 @@ mod tests {
             systems: u16::MAX,
             system_days: u16::MAX,
             storm_permille: u16::MAX,
+            landform_permille: u16::MAX,
+            cave_permille: u16::MAX,
+            lake_permille: u16::MAX,
+            wildlife_permille: u16::MAX,
+            legacy: (0..257).map(|i| [i, 0]).collect(),
+            legacy_blend: i32::MAX,
         };
         let s = huge.sane();
         assert_eq!(s.land_permille, 1000);

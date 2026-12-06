@@ -285,6 +285,33 @@ impl std::fmt::Debug for Forcing {
     }
 }
 
+/// How many fields a [`Strip`] carries: `u, v, w, t, q, qc, qr`, in that order.
+pub const STRIP_FIELDS: usize = 7;
+
+/// An inflow strip older than this many seconds of weather time is not used: the formula's air is
+/// (see `Weather::advect`). A neighbour sends its edge every few seconds, so a strip that is this old
+/// has stopped coming (its neighbour is closed, or the link is down).
+pub const INFLOW_FRESH: f64 = 10.0;
+
+/// The wind a strip may carry, m/s: the same limit as the sky's (`planet/sky.rs`, `WIND_MAX`, which is
+/// private there).
+const STRIP_WIND_MAX: f32 = 30.0;
+
+/// One edge column of a grid, sent to the neighbour whose air it becomes at that edge (E5a,
+/// `docs/design/planet-edges.md`). `fields` holds the seven fields `u, v, w, t, q, qc, qr` (see
+/// [`STRIP_FIELDS`]); each is `ny` levels of `n` columns along the edge, so the value of field `f`
+/// at level `j` and column `k` is `fields[(f * ny + j) * n + k]`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Strip {
+    /// columns along the edge
+    pub n: u16,
+    /// levels
+    pub ny: u16,
+    /// cell size (x, y, z), m: a strip only fits a grid of the same cell
+    pub cell: [f32; 3],
+    pub fields: Vec<f32>,
+}
+
 /// The simulated air over a world.
 #[derive(Clone, Debug)]
 pub struct Weather {
@@ -321,6 +348,9 @@ pub struct Weather {
     col_ground: Vec<f32>,
     /// the weather time the column targets were last worked out
     col_at: f64,
+    /// the air coming in through each side (0 east, 1 west, 2 south, 3 north, as `terrain::EDGES`),
+    /// as the neighbour sent it and the weather time it arrived; `advect` uses it while it is fresh
+    inflow: [Option<(Strip, f64)>; 4],
     seed: u32,
 }
 
@@ -362,6 +392,7 @@ impl Weather {
             col: Vec::new(),
             col_ground: Vec::new(),
             col_at: f64::NEG_INFINITY,
+            inflow: Default::default(),
             seed,
         };
         w.reset_air();
@@ -439,6 +470,95 @@ impl Weather {
             self.reset_air();
         }
         true
+    }
+
+    /// The edge column along `side` (0 east, 1 west, 2 south, 3 north, as `terrain::EDGES`): the air
+    /// a neighbour on that side takes in from this grid. `None` without forcing: a plain grid wraps
+    /// and has no edge to send.
+    pub fn edge_strip(&self, side: usize) -> Option<Strip> {
+        if self.forcing.is_none() || side >= 4 {
+            return None;
+        }
+        // an east or west edge runs along z, a south or north edge along x
+        let n = if side < 2 { self.nz } else { self.nx };
+        let column = |a: usize| match side {
+            0 => (self.nx - 1, a),
+            1 => (0, a),
+            2 => (a, self.nz - 1),
+            _ => (a, 0),
+        };
+        let grids = [&self.u, &self.v, &self.w, &self.t, &self.q, &self.qc, &self.qr];
+        let mut fields = Vec::with_capacity(STRIP_FIELDS * n * self.ny);
+        for g in grids {
+            for j in 0..self.ny {
+                for a in 0..n {
+                    let (i, k) = column(a);
+                    fields.push(g[self.idx(i, j, k)]);
+                }
+            }
+        }
+        Some(Strip { n: u16::try_from(n).ok()?, ny: u16::try_from(self.ny).ok()?, cell: self.cell, fields })
+    }
+
+    /// Takes in a neighbour's edge column as the air coming in through `side` of this grid (the
+    /// neighbour's opposite side: `side ^ 1`). The strip is refused whole, and nothing changes, if its
+    /// size or cell is not this grid's, its field count is wrong, or any value is not finite. Otherwise
+    /// its values are clamped to the ranges the simulation keeps, and it is kept with the current
+    /// weather time: `advect` uses it for [`INFLOW_FRESH`] seconds.
+    pub fn set_inflow(&mut self, side: usize, mut s: Strip) -> Result<(), String> {
+        if side >= 4 {
+            return Err(format!("no side {side}"));
+        }
+        let n = if side < 2 { self.nz } else { self.nx };
+        if usize::from(s.n) != n || usize::from(s.ny) != self.ny {
+            return Err(format!("strip is {} by {}, the grid's edge is {n} by {}", s.n, s.ny, self.ny));
+        }
+        if s.cell.map(f32::to_bits) != self.cell.map(f32::to_bits) {
+            return Err(format!("strip cell {:?} is not the grid's {:?}", s.cell, self.cell));
+        }
+        let m = n * self.ny;
+        if s.fields.len() != STRIP_FIELDS * m {
+            return Err(format!("strip has {} values, want {}", s.fields.len(), STRIP_FIELDS * m));
+        }
+        if !s.fields.iter().all(|v| v.is_finite()) {
+            return Err("strip has a value that is not finite".to_string());
+        }
+        // the wind is held to the sky's limit (`STRIP_WIND_MAX`). Temperature to `Climate::sane`'s
+        // range (-40 to 45 °C). Vapour to `Climate::sane`'s humidity (1.3) times the saturation at its
+        // lowest pressure (900 hPa, `Climate::sane`), so `saturation` gives the bound at that
+        // temperature. Cloud and rain no more than that saturation.
+        for v in &mut s.fields[..3 * m] {
+            *v = v.clamp(-STRIP_WIND_MAX, STRIP_WIND_MAX);
+        }
+        for idx in 0..m {
+            let t = s.fields[3 * m + idx].clamp(-40.0, 45.0);
+            let sat = saturation(t, 900.0);
+            s.fields[3 * m + idx] = t;
+            s.fields[4 * m + idx] = s.fields[4 * m + idx].clamp(0.0, 1.3 * sat);
+            s.fields[5 * m + idx] = s.fields[5 * m + idx].clamp(0.0, sat);
+            s.fields[6 * m + idx] = s.fields[6 * m + idx].clamp(0.0, sat);
+        }
+        self.inflow[side] = Some((s, self.time));
+        Ok(())
+    }
+
+    /// Forgets the air coming in through `side`: the formula's air is used there again.
+    pub fn clear_inflow(&mut self, side: usize) {
+        if let Some(slot) = self.inflow.get_mut(side) {
+            *slot = None;
+        }
+    }
+
+    /// The fresh strip for the air leaving the grid at `(bx, bz)` (cell units), and its side. The side
+    /// is the one the backtrace leaves through: x before z, so a corner exit tries the x side first;
+    /// if that side has no fresh strip, the z side is tried.
+    fn fresh_inflow(&self, bx: f32, bz: f32) -> Option<(&Strip, usize)> {
+        let (xmax, zmax) = ((self.nx - 1) as f32, (self.nz - 1) as f32);
+        let leaving = [(bx < 0.0, 1), (bx > xmax, 0), (bz < 0.0, 3), (bz > zmax, 2)];
+        leaving.into_iter().filter(|&(out, _)| out).find_map(|(_, side)| {
+            let (s, arrived) = self.inflow[side].as_ref()?;
+            (self.time - *arrived <= INFLOW_FRESH).then_some((s, side))
+        })
     }
 
     /// The map block a grid column is centred on, for a forcing whose corner is `corner`.
@@ -774,6 +894,17 @@ impl Weather {
                     // Open edges (with forcing): air from beyond the grid in x or z is the planet's air
                     // at the nearest edge column, not the air from the far side (which wrapping would give)
                     if self.forcing.is_some() && (bx < 0.0 || bx > (nx - 1) as f32 || bz < 0.0 || bz > (nz - 1) as f32) {
+                        // a fresh strip from the neighbour on the side the air comes through is the
+                        // real air there (E5a): its column along the edge, at this level
+                        if let Some((s, side)) = self.fresh_inflow(bx, bz) {
+                            let along = if side < 2 { bz } else { bx };
+                            let a = along.round().clamp(0.0, f32::from(s.n.saturating_sub(1))) as usize;
+                            let (n, ny) = (usize::from(s.n), self.ny);
+                            for (f, o) in out.iter_mut().enumerate() {
+                                o[c] = s.fields[(f * ny + j) * n + a];
+                            }
+                            continue;
+                        }
                         let (ei, ek) = self.nearest_column(bx, bz);
                         let (et, eq) = self.climate_air(ei, ek, j);
                         let wind = self.climate_of(ei, ek).wind();
@@ -1284,6 +1415,108 @@ mod tests {
         let mut w = Weather::with_grid(Climate::default(), 7, [8, 4, 8], [8.0, 5.0, 8.0], [-32.0, -32.0]);
         w.set_forcing(Some(Forcing { sky: Arc::new(sky), corner: [-128, -128], t0: 0.0, every: 10.0 }));
         w
+    }
+
+    /// A strip for `forced_small`'s east side, every field `v`.
+    fn strip_of(v: f32) -> Strip {
+        let (n, ny) = (8, 4);
+        Strip { n, ny, cell: [8.0, 5.0, 8.0], fields: vec![v; STRIP_FIELDS * n as usize * ny as usize] }
+    }
+
+    #[test]
+    fn a_bad_air_strip_is_refused() {
+        let mut w = forced_small(Flat(0.0));
+        let good = w.edge_strip(0).unwrap();
+        assert_eq!(good.fields.len(), STRIP_FIELDS * 8 * 4);
+        // a plain grid wraps, so it has no edge to send
+        assert!(Weather::new(Climate::default(), 7).edge_strip(0).is_none());
+        let mut nan = good.clone();
+        nan.fields[9] = f32::NAN;
+        let mut inf = good.clone();
+        inf.fields[9] = f32::INFINITY;
+        let mut wrong_n = good.clone();
+        wrong_n.n = 7;
+        let mut wrong_ny = good.clone();
+        wrong_ny.ny = 3;
+        let mut wrong_cell = good.clone();
+        wrong_cell.cell[0] = 4.0;
+        let mut short = good.clone();
+        short.fields.pop();
+        for bad in [nan, inf, wrong_n, wrong_ny, wrong_cell, short] {
+            assert!(w.set_inflow(1, bad).is_err());
+            assert!(w.inflow[1].is_none());
+        }
+        // out of range is clamped, not refused: wind to 30 m/s, temperature to 45 C, cloud to none
+        let mut wild = good.clone();
+        let (t_at, qc_at) = (3 * 32, 5 * 32);
+        wild.fields[0] = 1000.0;
+        wild.fields[1] = -1000.0;
+        wild.fields[t_at] = 100.0;
+        wild.fields[qc_at] = -1.0;
+        w.set_inflow(1, wild).unwrap();
+        let (sent, _) = w.inflow[1].clone().unwrap();
+        assert_eq!((sent.fields[0], sent.fields[1]), (30.0, -30.0));
+        assert_eq!(sent.fields[t_at], 45.0);
+        assert_eq!(sent.fields[qc_at], 0.0);
+        // thirty minutes with the strip sent every ten seconds: the grid stays finite
+        for _ in 0..180 {
+            w.set_inflow(1, sent.clone()).unwrap();
+            w.step(10.0);
+        }
+        let fields = [&w.u, &w.v, &w.w, &w.t, &w.q, &w.qc, &w.qr];
+        assert!(fields.iter().all(|f| f.iter().all(|v| v.is_finite())));
+    }
+
+    #[test]
+    fn an_inflow_strip_replaces_the_formula() {
+        // cloud water and rain come in from the west, a different amount in each row of columns
+        let mut w = forced_small(Flat(0.0));
+        let mut s = strip_of(0.0);
+        for f in [STRIP_FIELDS - 2, STRIP_FIELDS - 1] {
+            for j in 0..4 {
+                for k in 0..8 {
+                    s.fields[(f * 4 + j) * 8 + k] = (k + 1) as f32 * 1e-4;
+                }
+            }
+        }
+        w.set_inflow(1, s).unwrap();
+        // 2 m/s to the east: the backtrace from the west edge leaves through the west side
+        w.u.iter_mut().for_each(|u| *u = 2.0);
+        w.v.iter_mut().for_each(|v| *v = 0.0);
+        w.w.iter_mut().for_each(|v| *v = 0.0);
+        w.advect(2.0);
+        for k in 0..8 {
+            for j in 0..4 {
+                let c = w.idx(0, j, k);
+                assert_eq!(w.qc[c], (k + 1) as f32 * 1e-4, "column 0, {j}, {k}");
+            }
+            // rain falls out of the bottom layer at once (`advect`), so the rain is the ground's
+            let c = w.idx(0, 1, k);
+            assert_eq!(w.qr[c], (k + 1) as f32 * 1e-4, "column 0, 1, {k}");
+            assert!(w.rain[k * w.nx] > 0.0, "column 0, {k}: no rain on the ground");
+        }
+        // the cells inside the grid take their air from the grid, which had none
+        assert_eq!(w.qc[w.idx(1, 1, 3)], 0.0);
+        // a stale strip (older than INFLOW_FRESH) is not used: the result is the one a weather that
+        // never had it gives, bit for bit
+        let mut wet = strip_of(0.0);
+        wet.fields[5 * 32..].iter_mut().for_each(|v| *v = 1e-3);
+        let mut stale = forced_small(Flat(0.0));
+        stale.inflow[1] = Some((wet, stale.time - (INFLOW_FRESH + 1.0)));
+        let mut plain = forced_small(Flat(0.0));
+        for x in [&mut stale, &mut plain] {
+            x.u.iter_mut().for_each(|u| *u = 2.0);
+            x.step(60.0);
+        }
+        assert_eq!(stale.time, plain.time);
+        assert_eq!(stale.t, plain.t);
+        assert_eq!(stale.q, plain.q);
+        assert_eq!(stale.qc, plain.qc);
+        assert_eq!(stale.qr, plain.qr);
+        assert_eq!(stale.u, plain.u);
+        assert_eq!(stale.v, plain.v);
+        assert_eq!(stale.w, plain.w);
+        assert_eq!(stale.rain, plain.rain);
     }
 
     #[test]

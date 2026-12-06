@@ -79,7 +79,7 @@ impl Decodable for Clip {
 /// A `.wav` file's bytes as a [`Clip`], as [`ClipLoader`] reads them (public for tests that check
 /// a sound decodes before it ships: issue #83).
 pub fn clip_from_wav(bytes: &[u8]) -> Result<Clip, String> {
-    let (rate, samples) = avatar_voice::wav::decode_wav_mono(bytes).map_err(|e| e.to_string())?;
+    let (rate, samples) = vox_voice::wav::decode_wav_mono(bytes).map_err(|e| e.to_string())?;
     Ok(Clip { rate, samples: samples.into() })
 }
 
@@ -275,7 +275,7 @@ mod tests {
         let dir = crate::files::base().join("assets");
         for sound in ["sounds/door_creak.wav", "sounds/lever_click.wav", "sounds/button_click.wav", "sounds/thud.wav"] {
             let bytes = std::fs::read(dir.join(sound)).unwrap_or_else(|e| panic!("{sound}: {e}"));
-            let (rate, samples) = avatar_voice::wav::decode_wav_mono(&bytes).unwrap_or_else(|e| panic!("{sound}: {e}"));
+            let (rate, samples) = vox_voice::wav::decode_wav_mono(&bytes).unwrap_or_else(|e| panic!("{sound}: {e}"));
             let secs = samples.len() as f64 / rate.max(1) as f64;
             assert!(rate >= 8000, "{sound}: a rate of {rate}");
             // ESC-50 clips are five seconds at most, and these are trimmed from them

@@ -56,8 +56,12 @@ import {
   sortedRows,
   type Spot,
   brushCommand,
+  copyCommand,
   fillCommand,
   fillModeCommand,
+  type PasteMode,
+  pasteCommand,
+  pasteModeCommand,
   playCommand,
   sliceCommand,
   startTools,
@@ -76,6 +80,13 @@ interface ShortcutActions {
   redo: () => boolean;
   remove: () => boolean;
   deselect: () => boolean;
+  /** copies the marked box (the Copy button) */
+  copy: () => boolean;
+  /** picks the Paste tool, when there is a clipboard */
+  paste: () => boolean;
+  /** turns the Paste tool a quarter, and mirrors it: only with the Paste tool held */
+  turn: () => boolean;
+  mirror: () => boolean;
   /** the link to the world is up: undo and redo wait for it */
   linkUp: boolean;
 }
@@ -282,6 +293,7 @@ export function EditorPage() {
         case "view":
         case "play":
         case "rights":
+        case "copy_done":
           setTools((prev) => toolStateOf(prev, e));
           break;
         default:
@@ -398,6 +410,27 @@ export function EditorPage() {
     redo: () => takeStep("redo"),
     remove: askRemove,
     deselect,
+    // the same as the buttons: a copy needs a marked box, a paste needs a clipboard (the rail shows it then)
+    copy: () => {
+      if (tools.box === null) return false;
+      copyBox();
+      return true;
+    },
+    paste: () => {
+      if (tools.clip === null) return false;
+      pickTool("paste");
+      return true;
+    },
+    turn: () => {
+      if (tool !== "paste") return false;
+      pickPaste({ ...tools.paste, turn: ((tools.paste.turn + 1) % 4) as PasteMode["turn"] });
+      return true;
+    },
+    mirror: () => {
+      if (tool !== "paste") return false;
+      pickPaste({ ...tools.paste, mirror: !tools.paste.mirror });
+      return true;
+    },
     linkUp: presence.up !== false,
   });
 
@@ -477,6 +510,23 @@ export function EditorPage() {
     const ref = nextRef.current;
     nextRef.current += 1;
     send(fillCommand(ref));
+  };
+  // sends the Box tool's box as a copy, and a paste at the held spot, each with a fresh ref; the client
+  // answers with copy_done or fill_done carrying it
+  const copyBox = () => {
+    const ref = nextRef.current;
+    nextRef.current += 1;
+    send(copyCommand(ref));
+  };
+  const pasteNow = () => {
+    const ref = nextRef.current;
+    nextRef.current += 1;
+    send(pasteCommand(ref));
+  };
+  // the Paste tool's options: the page's own, set here and sent before the click so the outline follows them
+  const pickPaste = (paste: PasteMode) => {
+    setTools((prev) => ({ ...prev, paste }));
+    send(pasteModeCommand(paste));
   };
 
   // the Node tool is hidden in Basic, so leaving Advanced while it is active puts the Select tool back
@@ -608,6 +658,7 @@ export function EditorPage() {
           onFillMode={pickFillMode}
           brush={tools.brush}
           onBrush={pickBrush}
+          hasClip={tools.clip !== null}
         />
         <Box flex={1} mih={420} pos="relative" style={{ minWidth: 0 }}>
           <canvas
@@ -771,6 +822,11 @@ export function EditorPage() {
             box={tools.box}
             lastFill={tools.lastFill}
             onFill={fillBox}
+            clip={tools.clip}
+            onCopy={copyBox}
+            paste={tools.paste}
+            onPasteMode={pickPaste}
+            onPaste={pasteNow}
           />
         )}
       </Flex>

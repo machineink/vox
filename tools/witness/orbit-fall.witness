@@ -1,0 +1,25 @@
+# The orbit fall: from 2 km above orbit's floor, fall, cross to the planet's landing tile and land.
+# Orbit's floor is y -32064 (data/worlds/orbit/world.ron).
+until ready 30
+expect not travelling
+expect status In
+shot orbit-hub
+# 2 km above the floor, over the Hub: about 23 s of falling to 120 m/s.
+goto 0 -24000 0
+look 0 -90
+shot falling
+# The client asks edge:down by itself near the bottom. While it asks, `ready` stays true and
+# `travelling` false, so wait for the world to change, then for the arrival.
+until world atlas-home 120
+until ready 90
+expect not travelling
+# The bug: the client never connects. status would read "Can't reach the world".
+expect status In
+shot arrived-over-home
+# Land, and stay there.
+until not travelling 60
+wait 40
+expect not travelling
+expect status In
+expect world atlas-home
+shot landed

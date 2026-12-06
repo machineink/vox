@@ -92,7 +92,7 @@ const JUMP_HEIGHT: f32 = 0.7;
 const CAM_DIST: f32 = 3.4;
 const POSE_EVERY: f64 = 1.0 / proto::POSE_HZ as f64;
 /// The blocks on the bar when a world doesn't say otherwise.
-const HOTBAR: [&str; 9] = ["grass", "dirt", "stone", "cobblestone", "bricks", "planks", "glass", "water", "lamp"];
+const HOTBAR: [&str; 9] = ["grass", "dirt", "stone", "cobblestone", "bricks", "planks", "glass", "water_8", "lamp"];
 
 enum Incoming {
     Status(String),
@@ -187,6 +187,13 @@ fn open_link(url: String) -> Link {
         web_link::open(url, out_rx, in_tx, stop.clone());
         Link { out: out_tx, inbox: Mutex::new(in_rx), stop }
     }
+}
+
+/// What may go out on a new link before its Hello. The server takes a Hello (or a Watch) first and
+/// answers anything else with "say hello first" and a Bye. The one View a client sends on
+/// connecting goes out raw, ahead of the Hello (`receive`).
+fn allowed_before_hello(m: &ToServer) -> bool {
+    matches!(m, ToServer::Hello { .. } | ToServer::Watch { .. })
 }
 
 /// How far ahead (seconds) of a crossing the prepared view looks: where you will be by then.
@@ -340,6 +347,17 @@ struct Other {
     stream: Stream,
     /// (tick, position, facing) from each pose
     places: VecDeque<(u64, Vec3, f32)>,
+    /// a witness (`ToClient::Ghost`): drawn as a ghost, announced by no notice, left out of the
+    /// control page's list and of `others_at`, so it never pushes anyone (witness.md section 4)
+    ghost: bool,
+    /// where this player's tile is from this one, in metres (`ToClient::Elsewhere`; zero on
+    /// this tile): added to each pose's position (planet-edges.md)
+    offset: Vec3,
+}
+
+/// The notice for a player who has joined. A witness's is taken back when its `Ghost` comes.
+fn here_text(name: &str) -> String {
+    format!("{name} is here")
 }
 
 /// How the camera follows you.
@@ -484,6 +502,10 @@ pub struct WorldClient {
     /// (set in `apply_settings`); the server's move check reads the same settings
     pub falling: Falling,
     pub ready: bool,
+    /// the new link's Hello (or Watch) is sent: until then only [`allowed_before_hello`] goes out
+    /// on it. A held crossing keeps `ready` while the link connects, so this is what holds back
+    /// the frame's Poses and Views.
+    greeted: bool,
     dirty: HashSet<ChunkKey>,
     /// the load of packs in progress, if any
     pack_job: Option<PackJob>,
@@ -514,6 +536,9 @@ pub struct WorldClient {
     fire_id: u16,
     /// by server id: water, fire and the like, which you walk through
     liquid: Vec<bool>,
+    /// by server id: a water block's level, 1 to 8 (8 for the source `water`), 0 for not water
+    /// (docs/design/water.md section 7); the mesher and the underwater tests read it
+    water_level: Vec<u8>,
     /// the world's settings (its sky, its time), until the sky takes them
     settings: Option<serde_json::Value>,
     /// the settings as last applied (Welcome, or a live change), through `settings_key`: a
@@ -623,6 +648,9 @@ pub struct WorldClient {
     /// painted over it (its `BiomePaint` entities, kept up by `crate::biomes::paint`)
     pub biomes: vox_core::biome::Lookup,
     pub portals_gen: u32,
+    /// where the last arrival put you, until its doorway step is done or you have walked off:
+    /// the step needs this world's portals, which can come after the Welcome (`step_out_after_arrival`)
+    pub(crate) arrived_at: Option<[f32; 3]>,
     /// where to come out in the next world (going through a portal)
     arrival: Option<Arrival>,
     /// on the way to another world: the one you came from, when you left and where you stood
@@ -651,6 +679,13 @@ pub struct WorldClient {
     /// it says, and again after a new connection or world: the editor's previews judge with it (see
     /// [`WorldClient::judge_as`]).
     pub rights: Option<Rights>,
+    /// this player's hearts, as the server last said (`ToClient::Health`, protocol 18): half-hearts
+    /// left and the most. None until it says, and again after a new connection or world, and never
+    /// set in a world with damage off (health.md section g)
+    pub health: Option<(u8, u8)>,
+    /// whether this world has damage on (its settings' `"damage": true`, `apply_settings`): flight is
+    /// off here (`controls::fly_allowed`), as the server cannot tell a flight from a fall
+    pub damage: bool,
     /// the world a Prepare named, watched ahead of the crossing (at most one)
     pub(crate) prepared: Option<Prepared>,
     /// set from a Travel to the world's Welcome when the scene on screen is kept through it
@@ -701,6 +736,7 @@ impl Default for WorldClient {
             missing: 1,
             block_size: vox_core::BLOCK_M,
             ready: false,
+            greeted: false,
             dirty: HashSet::new(),
             pack_job: None,
             pack_active: None,
@@ -722,6 +758,7 @@ impl Default for WorldClient {
             settings_seen: None,
             limbo: None,
             liquid: Vec::new(),
+            water_level: Vec::new(),
             sky_cmds: Vec::new(),
             hours: 0.0,
             weather: None,
@@ -780,6 +817,7 @@ impl Default for WorldClient {
             biome_shift: [0.0, 0.0],
             biomes: vox_core::biome::Lookup::default(),
             portals_gen: 0,
+            arrived_at: None,
             arrival: None,
             travel: None,
             back: None,
@@ -790,6 +828,8 @@ impl Default for WorldClient {
             voice_in: Vec::new(),
             voice_radius: crate::voice::plugin::NEARBY_RADIUS,
             rights: None,
+            health: None,
+            damage: false,
             prepared: None,
             crossing: None,
         }
@@ -852,9 +892,18 @@ impl WorldClient {
     }
 
     fn send(&self, m: &ToServer) {
+        if !self.may_send(m) {
+            return;
+        }
         if let Some(l) = &self.link {
             l.send(wire::encode(m));
         }
+    }
+
+    /// Whether `m` may go out on the link now: anything once it is greeted, else only what
+    /// [`allowed_before_hello`] lets through.
+    fn may_send(&self, m: &ToServer) -> bool {
+        self.greeted || allowed_before_hello(m)
     }
 
     /// Sends one packet of your voice to the world (the caller checks [`Self::voice_ready`]).
@@ -943,6 +992,7 @@ impl WorldClient {
     /// live change leaves the camera where you have it, and keeps the hotbar slot in range.
     pub fn apply_settings(&mut self, set: &serde_json::Value, join: bool) {
         self.falling = Falling::from_settings(set);
+        self.damage = vox_core::health::damage_on(set);
         // a live change that keeps the same respawn timing keeps the time you arrived
         let kept = self.limbo.filter(|_| !join);
         self.limbo = LimboWait::from_settings(set, self.now()).map(|fresh| match kept {
@@ -1046,17 +1096,35 @@ impl WorldClient {
         self.zoom = a.zoom;
         self.zoom_now = a.zoom;
         self.move_yaw = a.move_yaw;
+        self.arrived_at = Some(a.pos);
         if let Some(away) = away_from_doorway(&self.portals, Vec3::from(a.pos), a.cam_yaw) {
             self.cam_yaw = away;
             self.yaw = away + std::f32::consts::PI;
             // still walking: on, away from it
             self.move_yaw = a.move_yaw.map(|_| away);
+            self.arrived_at = None;
         }
         // the place you were walking to is in the world you left
         if self.goal.is_some() {
             self.goal = None;
         }
         self.focus = None;
+    }
+
+    /// The doorway step for an arrival whose portals came after its Welcome (`arrive` found none
+    /// then): once they are known, step out of the doorway you stand in onto the side you face
+    /// (`step_out`). The facing stays. Only while you are still where you came out; after that you
+    /// walk on as you are.
+    pub(crate) fn step_out_after_arrival(&mut self) {
+        let Some(at) = self.arrived_at.take() else { return };
+        let pos = self.body.pos;
+        // 1 m: a walk away from the sill is not the arrival any more
+        if (pos[0] - at[0]).hypot(pos[2] - at[2]) > vox_core::in_blocks(1.0) {
+            return;
+        }
+        if let Some(p) = step_out(&self.portals, Vec3::from(pos), self.cam_yaw) {
+            self.body.pos = p.to_array();
+        }
     }
 
     /// Go through a portal to another world (another server): come out at `a`.
@@ -1074,6 +1142,7 @@ impl WorldClient {
         self.back = None;
         self.pack_reset();
         self.link = None;
+        self.greeted = false;
         self.status.clear();
         // nothing goes out until the new world has said hello (a pose first would be refused); a
         // crossing that holds ground keeps you moving while the link connects
@@ -1322,6 +1391,7 @@ impl WorldClient {
         self.zoom = a.zoom;
         self.zoom_now = a.zoom;
         self.move_yaw = a.move_yaw;
+        self.arrived_at = Some(a.pos);
         self.goal = None;
         self.focus = None;
     }
@@ -1467,6 +1537,7 @@ impl WorldClient {
         self.url = Some(back);
         self.pack_reset();
         self.link = None;
+        self.greeted = false;
         self.status.clear();
         self.ready = false;
         self.arrival = Some(a);
@@ -1475,6 +1546,13 @@ impl WorldClient {
 
     pub fn travelling(&self) -> bool {
         self.travel.is_some()
+    }
+
+    /// Whether a way through a doorway is asked for and not yet answered, or its packs are still being
+    /// fetched. A `through` now would not send a new ask (or would start a trip to no url), so a
+    /// caller that needs its own ask out checks this first and then looks again after `through`.
+    pub fn ask_open(&self) -> bool {
+        self.asked.is_some() || self.travel_pending()
     }
 
     /// Solid to walk into (water and fire aren't; the endless floor is).
@@ -1596,7 +1674,7 @@ impl WorldClient {
     /// the emote wheel's targets.
     pub fn others_at(&self) -> Vec<(u32, Vec3)> {
         let size = if self.block_size > 0.0 { self.block_size } else { vox_core::BLOCK_M };
-        self.others.iter().filter_map(|(id, o)| o.places.back().map(|(_, at, _)| (*id, *at / size))).collect()
+        self.others.iter().filter(|(_, o)| !o.ghost).filter_map(|(id, o)| o.places.back().map(|(_, at, _)| (*id, *at / size))).collect()
     }
 
     /// A stick's direction (x right, y up the screen) on the ground, as walking reads it: up
@@ -1620,6 +1698,34 @@ impl WorldClient {
     /// Water, lava and the like: not for holding.
     pub fn is_liquid(&self, block: u16) -> bool {
         self.liquid.get(block as usize).copied().unwrap_or(false)
+    }
+
+    /// A block's water level (docs/design/water.md section 3): 1 to 8 for flowing water, 8 for
+    /// the source, 0 for anything that is not water.
+    pub fn water_level(&self, block: u16) -> u8 {
+        self.water_level.get(block as usize).copied().unwrap_or(0)
+    }
+
+    /// How far `eye` (in blocks) is below the surface of the water it is in, in metres; None when
+    /// it is not under water (docs/design/water.md sections 7 and 8). The surface of a cell is
+    /// `0.88 * level / 8` of a block above its foot, as the mesher draws it, or a full block when
+    /// water stands above the cell. Only the cell the eye is in counts: a surface above the eye
+    /// is air to it.
+    pub fn depth_below_surface(&self, eye: Vec3) -> Option<f32> {
+        let c = eye.floor();
+        let at = [c.x as i32, c.y as i32, c.z as i32];
+        let level = self.water_level(self.view.get(at));
+        if level == 0 {
+            return None;
+        }
+        // the same formula as `blocks::water_surface`, which is private to the mesher
+        let top = if self.water_level(self.view.get([at[0], at[1] + 1, at[2]])) > 0 {
+            1.0
+        } else {
+            0.88 * f32::from(level) / 8.0
+        };
+        let below = c.y + top - eye.y;
+        (below > 0.0).then_some(below * vox_core::BLOCK_M)
     }
 
     /// The blocks in the hotbar, by slot.
@@ -1659,6 +1765,7 @@ impl WorldClient {
         self.view.confirmed.kinds = u16::try_from(names.len()).unwrap_or(u16::MAX);
         self.remap = remap_of(&names, local);
         self.liquid = liquid_of(&names, local);
+        self.water_level = water_level_of(&names, local);
         self.missing = local.missing().unwrap_or(1);
         self.names = names;
     }
@@ -1668,9 +1775,10 @@ impl WorldClient {
     }
 
     /// Everyone else in the world as (their number, their name), by name: for the voice HUD
-    /// (who is speaking) and the menu's per-player mute.
+    /// (who is speaking) and the menu's per-player mute. A witness (a ghost) is not listed: it is
+    /// not a player here (witness.md section 4).
     pub fn others_named(&self) -> Vec<(u32, String)> {
-        let mut v: Vec<(u32, String)> = self.others.iter().map(|(id, o)| (*id, o.name.clone())).collect();
+        let mut v: Vec<(u32, String)> = self.others.iter().filter(|(_, o)| !o.ghost).map(|(id, o)| (*id, o.name.clone())).collect();
         v.sort_by(|a, b| a.1.cmp(&b.1).then(a.0.cmp(&b.0)));
         v
     }
@@ -1678,7 +1786,7 @@ impl WorldClient {
     /// A test's other player, by number and name (no entity, no poses).
     #[cfg(test)]
     pub(crate) fn add_other_for_test(&mut self, player: u32, name: &str) {
-        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new() });
+        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
     }
 
     /// A test's world with the expanded base blocks and pack `cave-stone`'s two (`rock` and `vein`,
@@ -1699,9 +1807,55 @@ impl WorldClient {
     }
 
     pub fn players(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.others.values().map(|o| o.name.clone()).collect();
+        let mut v: Vec<String> = self.others.values().filter(|o| !o.ghost).map(|o| o.name.clone()).collect();
         v.sort();
         v
+    }
+
+    /// `ToClient::Joined`: a player is here. Says so, and returns the entity they replaced (if
+    /// any) for the caller to despawn.
+    pub(crate) fn joined(&mut self, player: u32, name: String, entity: Entity) -> Option<Entity> {
+        self.notice(here_text(&name));
+        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
+        old.and_then(|o| o.entity)
+    }
+
+    /// `ToClient::Left`: a player is gone. Returns their entity to despawn. A witness leaves
+    /// without a word: nobody was told it came.
+    pub(crate) fn left(&mut self, player: u32) -> Option<Entity> {
+        let o = self.others.remove(&player)?;
+        if !o.ghost {
+            self.notice(format!("{} left", o.name));
+        }
+        o.entity
+    }
+
+    /// `ToClient::Ghost`: the player is a witness. Its "is here" notice goes, if it is still the one
+    /// showing (a `Ghost` in the same batch as its `Joined` comes straight after it). Returns the
+    /// entity to mark with `GhostLook`.
+    pub(crate) fn ghost(&mut self, player: u32) -> Option<Entity> {
+        let o = self.others.get_mut(&player)?;
+        o.ghost = true;
+        let here = here_text(&o.name);
+        let entity = o.entity;
+        if self.notice.as_ref().is_some_and(|(s, _)| *s == here) {
+            self.notice = None;
+        }
+        entity
+    }
+
+    /// `ToClient::Elsewhere`: the player stands on the tile across an edge, `offset` blocks from
+    /// this tile (protocol 18, docs/design/planet-edges.md). Their poses are placed at that offset
+    /// from now on. It is kept in metres, as the poses are. An unknown player changes nothing.
+    pub(crate) fn elsewhere(&mut self, player: u32, offset: [i32; 3]) {
+        let size = if self.block_size > 0.0 { self.block_size } else { vox_core::BLOCK_M };
+        let m = Vec3::new(offset[0] as f32, offset[1] as f32, offset[2] as f32) * size;
+        if !m.is_finite() {
+            return;
+        }
+        if let Some(o) = self.others.get_mut(&player) {
+            o.offset = m;
+        }
     }
 
     fn mark(&mut self, c: [i32; 3]) {
@@ -1771,6 +1925,7 @@ impl WorldClient {
     fn connect(&mut self) {
         let Some(url) = self.url.clone() else { return };
         self.link = Some(open_link(url));
+        self.greeted = false;
         self.status = "Connecting".into();
     }
 
@@ -1815,6 +1970,7 @@ impl WorldClient {
         self.lamp_id = self.block_id("lamp").unwrap_or(0);
         self.fire_id = self.block_id("fire").unwrap_or(0);
         self.liquid = liquid_of(&self.names, local);
+        self.water_level = water_level_of(&self.names, local);
     }
 
     /// Whether a crossing is carrying the scene (set by `travelled`, until the new world's Welcome
@@ -1850,6 +2006,8 @@ impl WorldClient {
         self.door_states.clear();
         // the last world's rights are not this one's; the server says them again after Welcome
         self.rights = None;
+        // and its hearts: the server says them again, if this world has damage
+        self.health = None;
         self.you = Some(you);
         self.world = world;
         // the last world's air stays behind: this one sends its own, or has none (orbit)
@@ -1960,6 +2118,14 @@ fn liquid_of(names: &[String], local: &crate::blocks::Palette) -> Vec<bool> {
         .collect()
 }
 
+/// Each server id's water level, by id (index 0 is air); see [`WorldClient::water_level`].
+fn water_level_of(names: &[String], local: &crate::blocks::Palette) -> Vec<u8> {
+    let index = local.index();
+    std::iter::once(0)
+        .chain(names.iter().map(|n| index.get(n.as_str()).and_then(|i| local.def(*i)).map_or(0, crate::blocks::water_level)))
+        .collect()
+}
+
 /// A world's settings as the Settings entity holds them: without the keys the server merges
 /// into a Welcome's copy (`voice_radius`, `portals`), so the two compare equal when nothing
 /// changed.
@@ -1990,6 +2156,40 @@ fn away_from_doorway(portals: &[crate::portals::PortalDef], pos: Vec3, facing: f
     let out = n * sign;
     // -Z forward: forward is (-sin yaw, 0, -cos yaw)
     Some((-out.x).atan2(-out.z))
+}
+
+/// How far out of a doorway's plane `step_out` puts you (blocks): half a metre. The body is then
+/// clearly on the side it faces, not left on the plane, where the next step would count as a
+/// crossing back.
+const STEP: f32 = vox_core::in_blocks(0.5);
+
+/// Where to stand to be out of the doorway you are in, on the side you face, keeping the facing:
+/// `pos` moved along the doorway's normal to `STEP` on the faced side. Only for someone in a
+/// doorway's opening within 2 m of its plane (as `away_from_doorway`) and behind the plane for
+/// the way they face. `None` when already out on the faced side, when facing along the plane, or
+/// away from every doorway. `side_of` is the signed distance along `normal()`: positive on the
+/// side the normal points to, so `want` (the sign of `ahead · normal`) is the side you face.
+pub(crate) fn step_out(portals: &[crate::portals::PortalDef], pos: Vec3, facing: f32) -> Option<Vec3> {
+    // how far out of a doorway still counts as coming out of it (blocks: 2 m)
+    const NEAR: f32 = vox_core::in_blocks(2.0);
+    let (p, side) = portals
+        .iter()
+        .filter(|p| p.within(pos))
+        .map(|p| (p, p.side_of(pos)))
+        .filter(|(_, d)| d.abs() <= NEAR)
+        .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))?;
+    let n = p.normal();
+    // forward for yaw `y` is (-sin y, 0, -cos y), as in `away_from_doorway`
+    let ahead = Vec3::new(-facing.sin(), 0.0, -facing.cos());
+    let along = ahead.dot(n);
+    if along.abs() < 1e-3 {
+        return None;
+    }
+    let want = along.signum();
+    if side * want >= STEP {
+        return None;
+    }
+    Some(pos + n * (want * STEP - side))
 }
 
 /// The world's palette ids as this app's ids, by name, with air (0) first. A name this app does
@@ -2061,6 +2261,59 @@ mod tests {
         assert_eq!(away_from_doorway(&portals, Vec3::new(5.0, 0.0, 1.0), 0.0), None, "beside the opening");
     }
 
+    #[test]
+    fn step_out_moves_a_player_behind_the_plane_to_the_side_they_face() {
+        use std::f32::consts::FRAC_PI_2;
+        // an east-west doorway at x = 0, 4 blocks wide; facing east (yaw -PI/2) is facing through it
+        let portals = crate::portals::parse(&serde_json::json!({ "portals": [
+            { "name": "east", "at": [0, 0, 0], "axis": "x", "size": [4, 6], "level": "islands", "arrive": [0, 0, 0] },
+        ]}));
+        let east = -FRAC_PI_2;
+        // 0.37 blocks behind the plane, facing through: out on the side you face, same height and place
+        let behind = Vec3::new(-0.37, 0.5, 0.5);
+        let p = step_out(&portals, behind, east).expect("behind the plane");
+        assert!((p.x - STEP).abs() < 1e-5, "{p}");
+        assert!((p.y - behind.y).abs() < 1e-6 && (p.z - behind.z).abs() < 1e-6, "{p}");
+        // a metre out on the side you face: already out, nothing to do
+        assert_eq!(step_out(&portals, Vec3::new(vox_core::in_blocks(1.0), 0.5, 0.5), east), None);
+        // facing along the plane (north): nothing to decide
+        assert_eq!(step_out(&portals, behind, 0.0), None);
+        // nowhere near the doorway: nothing
+        assert_eq!(step_out(&portals, Vec3::new(10.0, 0.0, 10.0), east), None);
+    }
+
+    #[test]
+    fn step_out_after_arrival_moves_once_and_keeps_the_facing() {
+        use std::f32::consts::FRAC_PI_2;
+        let mut w = WorldClient {
+            portals: crate::portals::parse(&serde_json::json!({ "portals": [
+                { "name": "east", "at": [0, 0, 0], "axis": "x", "size": [4, 6], "level": "islands", "arrive": [0, 0, 0] },
+            ]})),
+            ..Default::default()
+        };
+        let east = -FRAC_PI_2;
+        w.body.pos = [-0.37, 0.5, 0.5];
+        w.cam_yaw = east;
+        w.yaw = 0.3;
+        w.move_yaw = Some(east);
+        w.arrived_at = Some([-0.37, 0.5, 0.5]);
+        w.step_out_after_arrival();
+        assert!((w.body.pos[0] - STEP).abs() < 1e-5, "{:?}", w.body.pos);
+        assert_eq!((w.body.pos[1], w.body.pos[2]), (0.5, 0.5));
+        assert_eq!((w.cam_yaw, w.yaw, w.move_yaw), (east, 0.3, Some(east)), "the facing is kept");
+        assert_eq!(w.arrived_at, None, "done once");
+        // a second call does nothing, even with the arrival set again
+        let after = w.body.pos;
+        w.step_out_after_arrival();
+        assert_eq!(w.body.pos, after);
+        // (a metre out, not the step's own edge: a body exactly at STEP can move by float noise)
+        let out = [vox_core::in_blocks(1.0), 0.5, 0.5];
+        w.body.pos = out;
+        w.arrived_at = Some(out);
+        w.step_out_after_arrival();
+        assert_eq!(w.body.pos, out, "already out: no step");
+    }
+
     fn armed() -> BuildRepeat {
         let mut r = BuildRepeat::default();
         r.step((false, false), (false, false), 0.0, 0.0);
@@ -2080,7 +2333,7 @@ mod tests {
         // one block away from the listener: poses are in metres, so scale the listener's place
         let m = vox_core::BLOCK_M;
         places.push_back((1, Vec3::new(101.0 * m, 0.0, 100.0 * m), 0.0));
-        w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places });
+        w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places, ghost: false, offset: Vec3::ZERO });
         assert_eq!(w.place_of(7), Some([101.0, 0.0, 100.0]));
         assert_eq!(w.place_of(8), None);
         let (at, yaw) = w.listener();
@@ -2138,6 +2391,25 @@ mod tests {
         assert!(facing(0.0, -0.5).y < 0.0);
         // a quarter turn left
         assert!((facing(std::f32::consts::FRAC_PI_2, 0.0) - Vec3::NEG_X).length() < 1e-6);
+    }
+
+    #[test]
+    fn under_water_by_level_and_depth() {
+        let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
+        // id 2 is a level-3 cell; id 3 a source
+        w.water_level = vec![0, 0, 3, 8];
+        w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
+        w.view.confirmed.set([0, 0, 0], 2);
+        // its surface is 0.88 * 3 / 8 = 0.33 of a block up
+        let below = w.depth_below_surface(Vec3::new(0.5, 0.2, 0.5)).expect("under the surface");
+        assert!((below - 0.13 * vox_core::BLOCK_M).abs() < 1e-5, "{below}");
+        assert_eq!(w.depth_below_surface(Vec3::new(0.5, 0.5, 0.5)), None, "above a level-3 surface");
+        assert_eq!(w.depth_below_surface(Vec3::new(0.5, 1.5, 0.5)), None, "in the air above");
+        assert_eq!(w.depth_below_surface(Vec3::new(0.5, -0.5, 0.5)), None, "in the cell below");
+        // water above the cell makes it full: its surface is the block's top
+        w.view.confirmed.set([0, 1, 0], 3);
+        let full = w.depth_below_surface(Vec3::new(0.5, 0.9, 0.5)).expect("under a full cell");
+        assert!((full - 0.1 * vox_core::BLOCK_M).abs() < 1e-5, "{full}");
     }
 
     #[test]
@@ -2203,6 +2475,21 @@ mod tests {
         let mut w = WorldClient::new(None, "me".into());
         w.names = vec!["grass".into(), "dirt".into(), "stone".into()];
         w
+    }
+
+    #[test]
+    fn a_welcome_clears_the_hearts_and_damage_comes_from_the_settings() {
+        let pal = palette();
+        let mut w = settings_world();
+        w.health_said(9, 20);
+        assert_eq!(w.health, Some((9, 20)));
+        w.welcome(7, "b".into(), vec!["grass".into(), "dirt".into()], vox_core::BLOCK_M, vox_core::Bounds::default(), [0.5, 8.0, 0.5], &pal, None);
+        assert_eq!(w.health, None, "the last world's hearts are not this one's");
+        assert!(!w.damage, "no setting: damage off, as before");
+        w.apply_settings(&serde_json::json!({"damage": true}), true);
+        assert!(w.damage);
+        w.apply_settings(&serde_json::json!({"damage": "yes"}), false);
+        assert!(!w.damage, "only true turns damage on");
     }
 
     #[test]

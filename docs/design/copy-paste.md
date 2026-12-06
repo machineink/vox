@@ -1,6 +1,6 @@
 # Design: copy and paste of a box
 
-Status: **proposed** · 0.5 · settles bead `vox-5b3.11`; nothing here is built
+Status: **built (0.5.0)** · settles bead `vox-5b3.11`
 
 Builds on: [editor-camera-and-volumes.md](editor-camera-and-volumes.md) (box fills as built; its
 open question 3 asks for this, line 313), [world-editor-workshops.md](world-editor-workshops.md)
@@ -21,6 +21,21 @@ The clipboard lives **on the server**, per connection. The client never holds th
 nothing large crosses the wire. Rotation and mirror also turn the shape variants that have a
 facing (stairs, doors, trapdoors, gates, torches, levers, buttons, relays), so a stair still
 climbs the right way.
+
+## Decisions taken for 0.5.0
+
+The owner answered each open question (at the end of this note) with the proposal the note made.
+It is built to land in 0.5.0 on protocol 18: the new messages are appended to 18, with no new number.
+
+1. **Copying a foreign plot**: refused (`NotYours`) for a builder; no plot setting. An editor may copy anywhere.
+2. **A builder pasting on open ground**: refused (`NotYours`); a builder pastes only inside their own plots.
+3. **A ghost of the pasted blocks**: none in v1. You get the outline of the turned box and its cell count.
+4. **Blocks that did not turn**: the server logs the count only. No new field on any answer.
+5. **Redo of a paste**: none. A paste can be undone, not redone.
+6. **Air**: `air: false` is the default: clipboard air leaves what is there alone.
+7. **Vertical flip and tilt**: not offered. Turns are about the vertical axis only.
+8. **A clipboard across worlds**: lost on travel (and on any reconnect). It lives on one connection.
+9. **Workshops' paste**: `ToServer::Paste` stays its own message, beside the workshops' blob paste.
 
 ## What stays the same
 
@@ -90,16 +105,15 @@ ToClient::CopyDone { id: u32, size: [u8; 3], solid: u32 }
 - Size: both requests are a few dozen bytes, `CopyDone` under 20. No message approaches
   `MAX_MESSAGE`. A wire test pins that.
 
-**Protocol bump.** `PROTOCOL` is 17 today (`wire.rs:52`), the number 0.4.0 ships
-(`docs/releases/0.4.0.md:177`). New variants change the encoding in a way old clients cannot read,
-so a bump is needed (14 was the bump for `Fill`). 0.5 shares one bump to protocol 18, made by a
-first shell bead (`PROTOCOL`, the history line, the `assert_eq!(PROTOCOL, ..)` test at
-`wire.rs:817`, and the protocol number in AGENTS.md); feature beads only append variants, with no
-literal slot numbers. So this note's beads append `ToServer::Copy`, `ToServer::Paste` and
-`ToClient::CopyDone` after whatever variants are last when they land, add one byte-pin line each
-(`wire.rs:667-690`) at the next free slot, and do not edit `PROTOCOL`, its history comment, its
-test or AGENTS.md. A client of 0.4 and a server of 0.5 refuse each other at `Hello`, as they do
-at every bump.
+**No protocol bump.** `PROTOCOL` is 18 (`crates/vox-core/src/wire.rs:56`): the witness took 18
+for 0.5.0 and said the 0.5 designs append to it rather than bump again. So these beads only append
+`ToServer::Copy`, `ToServer::Paste` after the last `ToServer` variant and `ToClient::CopyDone` after the
+last `ToClient` variant, add one byte-pin line each next to the others (`wire.rs:695-715`) at
+the next free slot, and add their names to the history comment. They do not change `PROTOCOL`, its
+test (`wire.rs:840`) or the number in AGENTS.md. Two things this adds beyond `wire.rs`:
+`to_server_kind` and `message` in `bins/vox-server/src/world.rs` and the match in
+`crates/vox-world/src/client/receive.rs` are matched in full, so each needs an arm the moment the
+variants exist (bead P2 adds them).
 
 ## 3. Rights
 
@@ -242,7 +256,9 @@ the cap (`lib.rs:447`).
 ## 6. The page and the client
 
 Box tool: a **Copy** button beside Fill (`apps/site/src/features/editor/Inspector.tsx:47`),
-enabled when the box is valid for Copy (`why === null`). After a copy, the Inspector shows the
+enabled when a box is marked. (Not when `why === null`: the box's `why` is the fill's verdict,
+and a builder may copy open ground that a fill would refuse. The client runs `check_copy` and the
+server judges it again.) After a copy, the Inspector shows the
 clipboard's size and solid count, and a second tool **Paste** appears in `ToolRail.tsx`.
 
 Paste tool, the page's controls:
@@ -261,9 +277,11 @@ Ctrl+V picks the Paste tool, `R` turns it a quarter, `M` mirrors it. Ctrl+Z alre
 Ctrl+C and Ctrl+V do nothing while a text field has focus (`shortcuts.ts`, `typing`), so
 copying text still works.
 
-Client: the bridge gets `Command::Copy { ref }`, `Command::Paste { ref, turn, mirror, air }`,
-the tool name `"paste"` (`apps/site/src/game/editor.ts:26`, and its `isTool`, `:259`), and
-`Event::CopyDone { ref, size, solid }`. A paste answers with the existing `Event::FillDone`
+Client: the bridge gets `Command::Copy { ref }`, `Command::PasteMode { turn, mirror, air }`
+(the options, set before you click, so the outline can follow them), `Command::Paste { ref }`
+(send at the held spot), the tool name `"paste"` (`apps/site/src/game/editor.ts:26`, and its
+`isTool`, `:447`), and `Event::CopyDone { ref, size, solid }`. The outline's cell count and its
+refusal reach the page as the existing `Event::Box`. A paste answers with the existing `Event::FillDone`
 (`bridge.rs:200`). The client's preview in v1 is an **outline of the turned box** at `at`, in the
 colour the box tool already uses, and the number of cells it would touch; it draws **no
 blocks**, because it has none (the clipboard is on the server). A ghost of the blocks is open
@@ -283,8 +301,8 @@ question 3.
 - A `Paste` arm: the checks, the id table of section 4, a `BuildJob` of the transformed cells.
   The job is the one `start_fill` makes (`world.rs:4572`), including the small-job fast path.
 - A paste whose rights are unknown is held while the directory is asked, as a fill is.
-  `Player::pending_fill`'s `HeldFill` tuple (`lib.rs:459`, held in `Player::pending_fill`, `lib.rs:740`) becomes an enum of a held fill or a
-  held paste; the answer handler (`world.rs:3836`) calls the matching `start_*`. **The clipboard
+  `Player::pending_fill`'s `HeldFill` tuple (`lib.rs:459`, held in `Player::pending_fill`, `lib.rs:740`) becomes an enum of a held fill, a held copy
+  (section 3's table holds it too) or a held paste; the answer handler (`world.rs:3836`) calls the matching `start_*`. **The clipboard
   moves into the held item when the paste arrives** (it is taken out of `Player::clipboard`, or
   copied once), not read when the directory answers: a `Copy` sent in between would otherwise
   change what is pasted. The held paste is judged on the cells it held, and the clipboard is put
@@ -319,64 +337,489 @@ question 3.
 - Site: `shortcuts.test.ts` for Ctrl+C and Ctrl+V (and that they do nothing in a text field).
 - End to end: `tools/test/editor_e2e.py` gains a copy, a turned paste and its undo.
 
-## Plan (phases)
+## Beads
 
-Each phase is a bead for one writer, in this order; each ends in a review.
+Seventeen beads, each for one `vox-writer` run (haiku, under 100k tokens, one reviewer after each).
+Line numbers are from the tree when this section was written; earlier beads add lines, so find
+a name with `grep -n` before trusting a number. The line numbers in sections 1 to 7 above are
+older and some are stale (for example `start_fill` is at `world.rs:4756`, not 4572); use these.
 
-### P1. Core: the cell map and the checks
+Every bead ends with its acceptance command and its reviewer. Test names carry the prefix shown,
+so the command's filter finds them.
 
-- **Read**: `crates/vox-core/src/edit.rs:539` to `:680` (fill rules and tests),
-  `crates/vox-core/src/shape.rs:26` to `:150` and `:446` to `:700` (boxes, variant keys).
-- **Change**: `crates/vox-core/src/edit.rs` (`check_copy`, `check_paste`, the cell map);
-  `crates/vox-core/src/shape.rs` (`Shape::turned`, `turn_variant`).
-- **Acceptance**: `cargo test -p vox-core -- edit shape` -> all pass, including the tests above.
+```text
+P1a  core: cell map and checks   (edit.rs)            no deps
+P1b  core: turned shapes         (shape.rs)           no deps
+P2   wire: three messages        (wire.rs + 2 arms)   after health H3
+P3r  server: split start_fill (refactor)               no deps
+P3a  server: Copy                                     after P1a, P2, P3r
+P3b  server: Paste                                    after P3a, P1b
+P3c  server: paste tests                              after P3b
+P4a  client: bridge              (bridge.rs, mod.rs, samples) no deps
+P4b  client: undo of a paste     (undo.rs)            no deps
+P4c  client: editor state, send  (mod.rs, receive.rs) after P2, P4a, P4b
+P4d  client: Paste tool, Copy    (paste.rs, fill.rs)  after P1a, P4c
+P5a  page: types and guards      (editor.ts)          after P4a
+P5b  page: tool state            (state.ts)           after P5a
+P5c  page: Inspector and rail    (3 files)            after P5b
+P5d  page: shortcuts             (shortcuts.ts)       after P5c
+P6a  end to end                  (editor_e2e.py)      after P5d, P3c, P4d
+P6b  docs                        (3 docs)             after P6a
+```
 
-### P2. Wire
+P1a, P1b, P2, P4a and P4b can run at the same time (they share no file), except that P2 and P3r
+both change `world.rs`: run those two one after the other. P3r, P3a and P3b all change `world.rs`:
+never run them together.
 
-- **Read**: `crates/vox-core/src/wire.rs:30` to `:60`, `:300` to `:310`, `:440` to `:445`, `:660` to
-  `:690`, `:810` to `:820`.
-- **Change**: `crates/vox-core/src/wire.rs` (three messages appended, their byte pins and round
-  trips). Not the protocol number, its history comment, its test or `AGENTS.md`: the shared shell
-  bead owns those. Depends on that bead.
-- **Acceptance**: `cargo test -p vox-core wire` -> pass.
+**Wire landing order (all three 0.5 designs add messages to `wire.rs`).** Land health's H3 first,
+then this doc's P2, then planet-edges' E2a, one at a time, because each pins a byte at the next
+free slot and each adds arms to the full matches in `receive.rs`. Today `PutScript` is 16
+and `Ghost` is 26 (`wire.rs:712,714`). In that order the slots are: `ToServer::Copy` 17,
+`ToServer::Paste` 18 (only P2 adds `ToServer` variants); `ToClient::Health` 27 (H3), `ToClient::CopyDone`
+28 (P2), `ToClient::Elsewhere` 29 (E2a). Two of these must never be in flight together.
 
-### P3. Server
+### P1a. Core: the cell map and the checks
 
-- **Read**: `bins/vox-server/src/world.rs:4400` to `:4580`, `:4740` to `:4775`, `:3820` to `:3845`,
-  `:5035` to `:5045`; `bins/vox-server/src/lib.rs:430` to `:460`, `:725` to `:740`.
-- **Change**: `bins/vox-server/src/world.rs`, `bins/vox-server/src/lib.rs` (`Clipboard`,
-  `Player::clipboard`, the arms, the id table, the held paste, tests).
-- **Acceptance**: `cargo test -p vox-server -- paste copy` -> pass; `cargo clippy -p vox-server` ->
-  no new warnings.
+- **Read**: `crates/vox-core/src/edit.rs:40-55` (`Role`, `PlotArea`), `:200-220` (`in_own_plot`,
+  `plot_index`), `:536-672` (`FillMode` to `fill_count`), `:673-730` (test helpers `plot`, `ctx`),
+  `:1567-1640` (`fill_ctx` and the fill tests). `crates/vox-core/src/world.rs:384` (`World::get`
+  gives 0 for a chunk that is not loaded).
+- **Change**: `crates/vox-core/src/edit.rs`.
+- **Do**:
+  1. `pub fn turn_size(size: [u8; 3], turn: u8) -> [u8; 3]`: x and z swap when `turn` is odd.
+  2. `pub fn turn_cell(size: [u8; 3], cell: [u8; 3], turn: u8, mirror: bool) -> [u8; 3]`: section 4's
+     map. Mirror first (`x' = sx - 1 - x`), then `turn % 4` times `(x, z) -> (sz - 1 - z, x)`, the
+     size swapping each time. `cell` is inside `size`.
+  3. `pub fn clip_index(size: [u8; 3], cell: [u8; 3]) -> usize`: `(x * sz + z) * sy + y`, the
+     order `fill_cells` walks (x, then z, then y).
+  4. `pub fn check_copy(c: &FillCheck, a: Cell, b: Cell) -> Result<(Cell, Cell, u32), EntityWhy>`:
+     `fill_box` (`TooBig`), the bounds (`Outside`), no account (`NotYours`), then for a builder every
+     column must be in a plot they build in or in no plot (`plot_index` is `None`), else `NotYours`.
+     An editor may copy anywhere. Returns the ordered corners and the volume.
+  5. `pub fn check_paste(c: &FillCheck, at: Cell, size: [u8; 3], turn: u8) -> Result<(Cell, Cell, u32), EntityWhy>`:
+     a side of 0 or over `MAX_FILL_SIDE` is `TooBig`, `turn` over 3 is `Invalid`, then the box
+     `at ..= at + turn_size - 1` worked out in `i64` (a corner past `i32` is `Outside`), the bounds,
+     then rights as `check_fill`'s: a builder needs every column in a plot they build in, so open
+     ground is `NotYours`. Returns the corners and the volume. It does not know the clipboard's
+     ids or its air; the server checks the ids and counts the cost.
+  6. Tests, named `copy_*` and `paste_*`: each rule and its refusal; an editor anywhere; a builder
+     over own plots, over open ground (copy yes, paste no) and over a foreign plot (copy no); a side
+     of 65; a turned size that leaves the world; extreme coordinates without overflow; the cell map
+     for turns 0 to 3 and mirror on a 2 x 3 x 4 box where no two cells look alike; four turns and
+     two mirrors are the identity; `turn_cell` always mirrors first, so test the other order with a
+     helper in the test module, `flip_x(size, cell)` (`size[0] - 1 - x`): for every `t`,
+     `turn_cell(size, c, t, true)` equals `flip_x(turn_size(size, t), turn_cell(size, c, (4 - t) % 4, false))`;
+     `clip_index` visits `0..volume` in the order `fill_cells` yields.
+- **Acceptance**: `cargo test -p vox-core -- copy_ paste_` -> all pass; `cargo clippy -p vox-core` -> no new warnings.
+- **Depends on**: nothing.
 
-### P4. Client: the bridge, undo and preview
+### P1b. Core: turned shapes and variants
 
-- **Read**: `crates/vox-world/src/editor/bridge.rs:77` to `:215`,
-  `crates/vox-world/src/editor/undo.rs:1` to `:80`, `crates/vox-world/src/editor/fill.rs:30` to
-  `:160`.
-- **Change**: `crates/vox-world/src/editor/bridge.rs`, `undo.rs`, `fill.rs` (or a new
-  `editor/paste.rs` with its own `//!`), `ghost.rs` for the outline.
+- **Read**: `crates/vox-core/src/shape.rs:17-60` (`Box16`), `:85-160` (`Side`, `Facing`, `Hinge`),
+  `:215-260` (`Shape`), `:262-340` (stairs, door, trapdoor), `:440-500` (`FACINGS`, `SIDES`,
+  `variant_keys`, `variant_name`), `:608-700` (`Variant`, `variant_in`, `base_of_any`,
+  `shape_of_variant`), `:750-840` (key letters), `:937-975` (`turn_left`, `turn_right`), and the
+  test style at `:1178-1230` and `:1487-1545`.
+- **Change**: `crates/vox-core/src/shape.rs`.
+- **Do**:
+  1. `Shape::turned(&self, turns: u8, mirror: bool) -> Shape`: every box in sixteenths about the
+     block's middle. Mirror: `(min, max)` on x becomes `(16 - max, 16 - min)`. One turn:
+     `x` becomes `(16 - zmax, 16 - zmin)` and `z` becomes `(xmin, xmax)`; `y` stays. Build with
+     `Box16::new` and `Shape::new` so the covered sides are worked out again.
+  2. `pub fn variant_of_any<'a>(name: &str, base_names: &'a [String]) -> Option<Variant<'a>>`, beside
+     `base_of_any` (`variant_in` with `|_, _| true`). The server has no `Families`, only the palette.
+  3. `pub fn turn_variant(family: &str, key: &str, turns: u8, mirror: bool) -> Option<String>`: the
+     new key (the caller makes the name with `variant_name`). Letter rule first: for stairs, gate,
+     door, trapdoor, relay and logic the first part of the key is a facing letter; for lever, button
+     and torch it is a side letter, where `u` and `d` stay. Mirror swaps `e` and `w`, then each turn
+     takes n, e, s, w to e, s, w, n. A family whose `shape_of_variant` gives a real shape is then checked
+     (relay and logic return `Shape::full()`, `shape.rs:693-697`, so for them the letter rule is
+     all there is): the answer's shape must equal the source's `turned` shape; if not (a door's hinge), search `variant_keys(family)` for the key
+     whose shape does. A family with no horizontal facing gives its own key back. `None` for an
+     unknown family or key.
+  4. `Shape`'s `==` compares the box list in order, so compare the boxes sorted by `(min, max)`.
+  5. Tests, named `shape_turned_*` and `shape_turn_variant_*`: for every family in `FAMILY_NAMES` and
+     every key `variant_keys` gives, for turns 0 to 3 with and without mirror, the answer exists and
+     its shape equals the source's turned shape; four turns are the identity; two mirrors are the
+     identity; a door keeps its hinge side (name the case); a stair facing north turned once faces
+     east; a mirrored east stair faces west; `variant_of_any("planks_stairs_n_bottom", ..)` splits it.
+     A family whose keys share one shape (plate) is named by the test that finds it.
+- **Acceptance**: `cargo test -p vox-core shape_turn` -> all pass; `cargo clippy -p vox-core` -> no new warnings.
+- **Depends on**: nothing. (`edit.rs` is P1a's; the two share no code.)
+
+### P2. Wire: three messages
+
+- **Read**: `crates/vox-core/src/wire.rs:25-58` (the history comment, `PROTOCOL`), `:300-335`
+  (`ToServer` tail), `:462-475` (`ToClient` tail), `:540-572` and `:596-612` (round-trip lists),
+  `:676-715` (the byte pins); `bins/vox-server/src/world.rs:210-236`
+  (`to_server_kind`), `:5288-5312` and `:5355-5362` (`message`); `crates/vox-world/src/client/receive.rs:855-880`.
+- **Change**: `crates/vox-core/src/wire.rs`; `bins/vox-server/src/world.rs` and
+  `crates/vox-world/src/client/receive.rs` for the match arms only.
+- **Do**:
+  1. Append `ToServer::Copy { id: u32, min: Cell, max: Cell }` and
+     `ToServer::Paste { id: u32, at: Cell, turn: u8, mirror: bool, air: bool }` after `PutScript`, and
+     `ToClient::CopyDone { id: u32, size: [u8; 3], solid: u32 }` after `Ghost`. Doc comments in the
+     style around them ("protocol 18 ... Added last, so older messages keep their numbers").
+     `PROTOCOL` stays 18; add the three names to its history comment next to `Ghost`.
+  2. Round trips in both lists; byte pins at the next free slots. `PutScript` is 16 and `Ghost`
+     is 26, so `ToServer::Copy` is 17 and `ToServer::Paste` is 18. `ToClient::CopyDone` is 28 when
+     health's H3 has landed (it takes `Health` at 27), as the landing order above says; if
+     `Health` is not in `wire.rs` yet, stop and report, do not take 27. Read the last pin in
+     `wire.rs` to confirm. A test that a `Paste` and a `CopyDone` are each under 64 bytes.
+  3. The server and client matches are exhaustive, so add the names to `to_server_kind`, an arm in
+     `message` that ignores `Copy` and `Paste` for now, and an arm in `receive.rs` that ignores
+     `CopyDone`. P3a, P3b and P4c replace them. The witness allow-list already drops both.
+- **Acceptance**: `cargo test -p vox-core wire` -> pass; `cargo check --workspace` -> clean.
+- **Depends on**: health's H3 (wire slot 27; see the landing order above). There is no shell
+  bead: `PROTOCOL` is already 18 (`wire.rs:56`). Planet-edges' E2a lands after this bead and takes 29.
+
+### P3r. Server: split `start_fill` (refactor)
+
+- **Read**: `bins/vox-server/src/lib.rs:469-490` (`KeptBuild`, `HeldFill`), `:743-800` (`Player`);
+  `bins/vox-server/src/world.rs:4090-4115` (`editor_answer`), `:4751-4875` (`start_fill`,
+  `block_defined`).
+- **Change**: `bins/vox-server/src/lib.rs`, `bins/vox-server/src/world.rs`.
+- **Do**: no change in what the server does.
+  1. `lib.rs`: turn the `HeldFill` tuple into `pub(crate) enum HeldFill { Fill(u32, Cell, Cell, u16, FillMode) }`
+     and update `Player::pending_fill`, the hold in `start_fill` and the answer in `editor_answer`
+     (`:4098`). P3a adds `Copy` and P3b adds `Paste`.
+  2. Out of `start_fill` take two helpers it then calls:
+     `fn rights_or_hold(&mut self, conn, id, held: HeldFill) -> Option<(Role, Option<u64>)>` (the
+     `(role, judged)` match: the local guest, the known role, or hold and ask the directory; `None`
+     when refused or held) and `fn box_in_view(&self, conn, min, max) -> bool` (the chunk probes
+     and the no-view reach test).
+- **Acceptance**: `cargo test -p vox-server fill` -> still pass; `cargo clippy -p vox-server` -> no new warnings.
+- **Depends on**: nothing.
+
+### P3a. Server: Copy
+
+- **Read**: `bins/vox-server/src/lib.rs:112-122` (`FILL_CELLS_PER_MINUTE`), `:469-490`
+  (`KeptBuild`, `HeldFill`), `:743-800` (`Player`); `bins/vox-server/src/world.rs:1840-1862`
+  (`join_as` builds a `Player`), `:4090-4115` (`editor_answer`), `:4751-4875` (`start_fill`,
+  `block_defined`), `:5288-5312` and `:5355-5362` (`message`), `:10600-10620` (`Bucket::take_n`),
+  `:13595-13650` (`script_upload_tests`: a test module's helpers); `crates/vox-core/src/edit.rs`
+  (P1a's `check_copy`, `clip_index`).
+- **Change**: `bins/vox-server/src/lib.rs`, `bins/vox-server/src/world.rs`.
+- **Do**:
+  1. `lib.rs`: `pub(crate) struct Clipboard { pub size: [u8; 3], pub cells: Vec<u16> }` (ids of this
+     world's palette, in `clip_index` order) and `Player::clipboard: Option<Clipboard>` (`None` in
+     `join_as`). It is dropped with the player; nothing else keeps it.
+  2. `lib.rs`: add `HeldFill::Copy { id: u32, min: Cell, max: Cell }` (P3r made the enum) and
+     have `editor_answer` call `start_copy` for it. A copy is held too (section 3's table), since
+     it is judged by role. `start_fill`'s helpers `rights_or_hold` and `box_in_view` are P3r's.
+  3. `fn start_copy(&mut self, conn, id, a, b)`: no `building_allowed` test (a copy writes nothing);
+     `rights_or_hold`; `check_copy` with a `FillCheck` as `start_fill` builds it; `box_in_view`
+     else `TooFar`; a running job of the account is `Unavailable`; `p.edits.take(now)` and
+     `p.fill_cells.take_n(now, volume as f32)` else `TooFast`. Then read the box with `World::get` in
+     `clip_index` order into `Player::clipboard` (a new copy replaces the old) and send
+     `ToClient::CopyDone { id, size, solid }`, leaving the connection if the send fails.
+  4. `message`: `ToServer::Copy` calls `start_copy`.
+  5. A new test module at the end of `world.rs`, `copy_paste_tests`, modelled on `script_upload_tests`.
+     Tests named `copy_*`: a copy answers with its size and solid count and fills the clipboard; a
+     second copy replaces it; an editor copies anywhere; a builder copies open ground and own plot
+     but a foreign plot is `NotYours`; a guest is `NotYours`; a side of 65 is `TooBig`; a copy over
+     the cell bucket is `TooFast` and one while a job runs is `Unavailable`; a held copy is judged
+     when the directory answers (the pattern is `a_fill_waits_for_the_directory_answer_then_applies`,
+     `world.rs:6348`); the clipboard is gone after `leave`. One more times a full 64 x 64 x 64 copy
+     with `std::time::Instant` and prints the time with `eprintln!`, with no assert (a time bound
+     fails on a slow machine): put that number and `sim::TICK_MS` in your report (section 7 turns the read into a
+     job if it is too slow, which is the lead's call).
+- **Acceptance**: `cargo test -p vox-server copy_` -> pass; `cargo test -p vox-server fill` -> still pass; `cargo clippy -p vox-server` -> no new warnings.
+- **Depends on**: P1a, P2, P3r.
+
+### P3b. Server: Paste
+
+- **Read**: `bins/vox-server/src/world.rs:1024-1030` (`names`, `block_ids`), `:4751-4875`
+  (`start_fill`, as P3a left it), `:4942-5075` (`build_step`), `:10879-10887` (`block_ids_of`),
+  `:11452-11458` (`block_of`); `bins/vox-server/src/lib.rs` (`HeldFill`, `Clipboard`);
+  `crates/vox-core/src/shape.rs` (P1b's `variant_of_any`, `turn_variant`, `variant_name`);
+  `crates/vox-core/src/edit.rs` (`check_paste`, `turn_cell`, `turn_size`, `clip_index`).
+- **Change**: `bins/vox-server/src/lib.rs`, `bins/vox-server/src/world.rs`.
+- **Do**:
+  1. `HeldFill::Paste { id, at, turn, mirror, air, clip: Clipboard }`. The clipboard is copied into
+     it when the paste arrives, so a `Copy` sent before the directory answers does not change what
+     is pasted (`Clipboard` derives `Clone`). `editor_answer` calls `start_paste` for it.
+  2. `fn turned_ids(&self, ids: &BTreeSet<u16>, turn: u8, mirror: bool) -> (HashMap<u16, u16>, u32)`: for each
+     id, take its name (`names[id - 1]`, `names` as `world.rs:1027` picks it), split it with
+     `variant_of_any(name, &self.cfg.palette)`, turn the key with `turn_variant`, make the name with
+     `variant_name(v.base, v.family, &key)` and look it up with `block_of`. A name the palette lacks
+     (a pack's), or no variant, keeps the id. The second value counts ids whose turned name
+     differed and was missing. Id 0 maps to 0.
+  3. `fn start_paste(&mut self, conn, id, at, turn, mirror, air)`, in `start_fill`'s order: the world
+     allows building (`Unavailable`); no clipboard is `Changed`; `rights_or_hold` (the held paste
+     carries the clipboard); every distinct id in the clipboard passes `block_defined`
+     (`Invalid`); `check_paste`; `box_in_view` (`TooFar`); a running job is `Unavailable`; then
+     `p.edits.take(now)` and `p.fill_cells.take_n(now, cost)` (`TooFast`) where `cost` is the
+     clipboard's solid count when `air` is false and its volume when true.
+  4. Build the job's cells: walk the clipboard in `clip_index` order; the cell goes to
+     `at + turn_cell(..)`; its block is the table's; air is skipped when `air` is false; a cell in a
+     plot the judged account does not build in is skipped and counted in `left`, as `start_fill` does.
+     Then the same ending as `start_fill`: nothing to write answers `FillDone` at once, a job of at
+     most `FILL_AT_ONCE` cells goes to the front and runs, else it queues. The job has `node: None`,
+     so `build_step` keeps it as a `KeptBuild { fill: true, .. }` and answers `FillDone`.
+  5. If `turned_ids` counted unturned blocks, `eprintln!` one line with the world, the player and
+     the count (the server logs with `eprintln!`, as `world.rs` does; there is no `crate::note!`
+     in it). The count is not sent to the client.
+  6. `message`: `ToServer::Paste` calls `start_paste`.
+  7. Tests in `copy_paste_tests`, named `paste_*`: a copy then a paste applies and answers
+     `FillDone` with the count; a paste with no clipboard is `Changed`; a turn of 4 is `Invalid`;
+     with `air: false` the target cells under clipboard air stay, with `air: true` they clear; a
+     builder's paste over open ground is `NotYours`; a builder pastes inside own plot.
+- **Acceptance**: `cargo test -p vox-server paste_` -> pass; `cargo test -p vox-server copy_` -> pass; `cargo clippy -p vox-server` -> no new warnings.
+- **Depends on**: P3a, P1b.
+
+### P3c. Server: the paste tests that need setup
+
+- **Read**: `bins/vox-server/src/world.rs`: the `copy_paste_tests` module P3a and P3b made, and the
+  tests at `:6050-6150` and `:6346-6390`; `bins/vox-server/src/lib.rs:469-490`.
+- **Change**: `bins/vox-server/src/world.rs` (the test module only).
+- **Do**: tests named `paste_*`, each on its own `Config::new(db, palette)`:
+  1. A pasted stair turns: palette `["stone", "planks", "planks_stairs_n_bottom", "planks_stairs_e_bottom", "planks_stairs_s_bottom", "planks_stairs_w_bottom"]`,
+     copy one north stair, paste with turn 1: the cell holds the east stair's id. Mirror turns
+     east to west. A turn with a palette that lacks the turned twin keeps the id and the paste goes ahead.
+  2. An editor's paste skips a foreign plot (`left` counts the cells; the blocks are not written).
+  3. Undo puts back only cells that still hold what the paste wrote: paste, change one cell,
+     `Unbuild` the paste, `FillDone { changed: n - 1, left: 1 }`.
+  4. Over the cell bucket is `TooFast`; a copy that would overdraw it is `TooFast`; a 64 x 64 x 64 copy
+     then an at-once second full paste is `TooFast` (they share one bucket, section 3).
+  5. The held paste is judged when the directory answers, with the clipboard it held: copy A, paste
+     (held), copy B, answer: A is written. A refused held paste leaves the clipboard.
+  6. The clipboard is gone after the connection `leave`s and the account joins again.
+- **Acceptance**: `cargo test -p vox-server paste_` -> pass.
+- **Depends on**: P3b.
+
+### P4a. Client: the bridge
+
+- **Read**: `crates/vox-world/src/editor/bridge.rs:19-45` (`Tool`), `:70-165` (`Command`),
+  `:166-258` (`Event`, `parse_command`), `:312-460` (the sample lists and `bridge_samples`),
+  `:520-535`; `apps/site/src/game/editor.samples.json:190-245` and `:490-540`.
+- **Change**: `crates/vox-world/src/editor/bridge.rs`; `crates/vox-world/src/editor/mod.rs` (two
+  placeholder arms only); `apps/site/src/game/editor.samples.json` (written by the test with
+  `UPDATE_SAMPLES=1`, not by hand).
+- **Also read**: `crates/vox-world/src/editor/mod.rs:476-558` (`apply_commands`).
+- **Do**:
+  1. `Tool::Paste` (JSON `"paste"`); `consumes_click` is true for it.
+  2. `Command::Copy { ref: Option<u32> }` (copy the Box tool's box), `Command::PasteMode { turn: u8, mirror: bool, air: bool }`
+     (the options the outline and the next paste use) and `Command::Paste { ref: Option<u32> }`
+     (send at the held spot). Same `ref` serde as `Fill`. This changes section 2's `Paste { ref, turn, mirror, air }`:
+     the options are set first so the outline can follow them before you click.
+  3. `Event::CopyDone { ref: Option<u32>, size: [u8; 3], solid: u32 }`.
+  4. `parse_command` refuses a `PasteMode` whose `turn` is over 3.
+  5. `apply_commands` matches `Command` with no wildcard, so the crate does not build until it has
+     arms: add one arm for `Copy`, `PasteMode` and `Paste` that ignores them. P4c replaces it.
+  6. Add one sample of each, run `UPDATE_SAMPLES=1 cargo test -p vox-world bridge_samples`, then
+     the plain test. Tests named `bridge_paste_*` for the turn limit and the click rule.
+- **Acceptance**: `cargo test -p vox-world bridge` -> pass.
+- **Depends on**: nothing.
+
+### P4b. Client: undo of a paste
+
+- **Read**: `crates/vox-world/src/editor/undo.rs:1-135` (header, `Step`, `Sent`), `:296-350`
+  (`sent_fill`, `fill_done`), `:385-425` (`take_next`, `take_build`), `:514-535` (`push_undo`),
+  tests `:1025-1070` and `:1132-1145`.
+- **Change**: `crates/vox-world/src/editor/undo.rs`.
+- **Do**:
+  1. `Sent::Paste` and `History::sent_paste(id)`.
+  2. A paste is answered by `FillDone`, not `EntityDone`, so `fill_done` must take it. Today it
+     returns false for a `Taken` step with `fill: None` and the undo would wait for ever (`flight`
+     never clears). Extend `fill_done`: `Sent::Paste` with `changed > 0` clears redo and pushes
+     `Step { entity: EntityId(0), build: Some(id), fill: None, .. }`; with `changed == 0` it is no
+     step. A `Taken` undo of a step with `fill: None` and `build: Some(_)` clears `flight` and drops
+     the step (no redo, as for a Build, section 5); `take_next` already sends `Unbuild` for it.
+  3. Update the module header (a paste is a build-like step answered by `FillDone`).
+  4. Tests named `editor_undo_paste_*`: a finished paste is a step undone by `Unbuild`; its
+     `FillDone` drops it and `depths().redo` stays 0; a paste that changed nothing is no step; a
+     refused paste leaves none; a refused undo of a paste is kept or dropped as for a build; a new
+     paste clears redo.
+- **Acceptance**: `cargo test -p vox-world editor_undo` -> pass (old and new).
+- **Depends on**: nothing.
+
+### P4c. Client: editor state and sending
+
+- **Read**: `crates/vox-world/src/editor/mod.rs:86-140` (`EditorState`), `:168-198` (`reset`),
+  `:238-300` (`refused`, `fill_done`), `:395-420`, `:500-512` (`apply_commands`, the `Fill` arm),
+  `:585-650` (`send_fill`), `:940-965` (state tests); `crates/vox-world/src/client/receive.rs:855-880`;
+  `crates/vox-world/src/editor/bridge.rs` (P4a's types); `crates/vox-world/src/editor/undo.rs`
+  (`sent_paste`).
+- **Change**: `crates/vox-world/src/editor/mod.rs`, `crates/vox-world/src/client/receive.rs`.
+- **Do**:
+  1. `EditorState`: `pub clip: Option<ClipInfo>` (`ClipInfo { size: [u8; 3], solid: u32 }`),
+     `pub paste_turn: u8`, `pub paste_mirror: bool`, `pub paste_air: bool`,
+     `pub copy_request: Option<Option<u32>>`, `pub paste_request: Option<Option<u32>>`, and
+     `copies_out: BTreeSet<u32>`. `reset` clears all of them: a clipboard lives on one connection,
+     so every Welcome forgets it (a reconnect to the same world too).
+  2. `apply_commands`: replace P4a's placeholder arms. `PasteMode` stores the three options; `Copy` and `Paste` set the requests
+     (the tools in P4d take them, as `fill_request` is taken by `box_tool`).
+  3. `pub fn send_copy(w, state, min, max, page_ref) -> Result<u32, Event>` and
+     `pub fn send_paste(w, state, at, page_ref) -> Result<u32, Event>`, like `send_fill`: the
+     `Offline` refusal with no link; a number from `fresh_id`; `send_paste` records
+     `history.sent_paste(id)`, `fills_out` and `fill_refs` (so its `FillDone` and refusals reach the
+     page under the ref); `send_copy` records `copies_out` and `fill_refs`. `send_paste` with no
+     clipboard is refused here as `Nothing` ("copy a box first") and sends nothing.
+  4. `EditorState::copy_done(id, size, solid) -> Option<Event>`: for an id in `copies_out`, keep
+     the `ClipInfo` and give `Event::CopyDone` with the page's ref. `refused` also forgets a
+     refused copy's `copies_out` entry. `receive.rs`: the `CopyDone` arm calls it, as the
+     `ScriptDone` arm calls `script_done`.
+  5. Tests named `editor_paste_*` in the `mod.rs` test module: a `copy_done` keeps the clip and
+     answers with the ref; a copy refused (`EntityRefused`) is an `Event::Refused` with the ref and no
+     clip; `reset` forgets the clip; a paste with no clip sends nothing.
 - **Acceptance**: `cargo test -p vox-world editor` -> pass; `cargo check --workspace` -> clean.
+- **Depends on**: P2, P4a, P4b.
 
-### P5. Page
+### P4d. Client: the Paste tool and the Copy request
 
-- **Read**: `apps/site/src/game/editor.ts:26` and `:130` to `:300`, `Inspector.tsx:40` to `:90`,
-  `ToolRail.tsx`, `shortcuts.ts`, `shortcuts.test.ts`.
-- **Change**: `apps/site/src/game/editor.ts`, `features/editor/Inspector.tsx`,
-  `ToolRail.tsx`, `EditorPage.tsx`, `shortcuts.ts` and its test.
+- **Read**: `crates/vox-world/src/editor/fill.rs:14-60` (imports, `anchor`), `:136-230`
+  (`preview`, `judged`, `BoxState`, `refused`), `:285-330` (`draw_box`, `box_tool`'s start),
+  `:455-480`; `crates/vox-world/src/editor/mod.rs:285-345` (the plugin) and `send_copy`,
+  `send_paste`, `ClipInfo`; `crates/vox-world/src/editor/view.rs:325-340`;
+  `crates/vox-core/src/edit.rs` (`check_copy`, `check_paste`, `turn_size`).
+- **Change**: new `crates/vox-world/src/editor/paste.rs`; `crates/vox-world/src/editor/fill.rs`,
+  `crates/vox-world/src/editor/view.rs`, `crates/vox-world/src/editor/mod.rs`.
+- **Do**:
+  1. `fill.rs`: `box_tool` takes `state.copy_request` each frame, before its `active` test, as it takes
+     `fill_request`. With a `Sized` box it runs `check_copy` (a `FillCheck` built as `judged` builds
+     it) and refuses with the reason and the page's ref, or sends `send_copy`; with no box, or the
+     tool not held, it refuses `Nothing` ("no box to copy: drag one with the Box tool first").
+     The box stays after a copy. Make `draw_box` `pub(super)`.
+  2. `paste.rs` (starts with a `//!`): `PasteTool { at: Option<Cell>, told: Option<Event> }` as a
+     resource; `pub fn paste_box(at: Cell, size: [u8; 3], turn: u8) -> (Cell, Cell)` (saturating);
+     the system `paste_tool`, active only with `Tool::Paste`, the view on, the world ready and no
+     menu. A click on a block (`Action::Break`, pointer not claimed) sets `at` to
+     `fill::anchor(FillChoice::Solid, hit.cell, hit.normal)`; Esc (`Action::Back`) clears it. With a
+     clip and an `at`: draw the turned box with `fill::draw_box` (green if `check_paste` allows it,
+     red if not) and tell the page `Event::Box { min, max, cells, why, reason }` when it changes
+     (`cells` is the clip's solid count, or its volume with `paste_air`), `Event::NoBox {}` when it
+     goes. Enter, or `state.paste_request`, calls `send_paste`; `paste_request` with the tool not
+     held, no `at` or no clip is refused `Nothing`. It draws no blocks (v1: outline only).
+  3. `view.rs`: the bare `V` toggle at `:336` ignores a press with Ctrl or Meta held, so the page's
+     Ctrl+V does not also switch the view.
+  4. `mod.rs`: `pub mod paste;`, `.init_resource::<paste::PasteTool>()`, and
+     `paste::paste_tool` added after `EditorSystems` and `client::controls` like `fill::box_tool`.
+  5. Tests named `editor_paste_*` in `paste.rs`: `paste_box` for turns 0 to 3, the preview's count
+     with and without air, a builder over open ground refused, the turned box leaving the world refused.
+- **Acceptance**: `cargo test -p vox-world editor` -> pass; `cargo check --workspace` -> clean; `cargo clippy -p vox-world` -> no new warnings.
+- **Depends on**: P1a, P4c.
+
+### P5a. Page: types and guards
+
+- **Read**: `apps/site/src/game/editor.ts:20-35`, `:320-345`, `:360-385`, `:440-450`, `:690-745`,
+  `:800-835`; `apps/site/src/game/editor.test.ts:1-40`; `apps/site/src/game/editor.samples.json`
+  (P4a wrote the samples).
+- **Change**: `apps/site/src/game/editor.ts`, `apps/site/src/game/editor.test.ts`.
+- **Do**: `Tool` and `isTool` gain `"paste"`; `Command` gains `{ type: "copy"; ref?: number | null }`,
+  `{ type: "paste_mode"; turn: number; mirror: boolean; air: boolean }` (turn an integer 0 to 3) and
+  `{ type: "paste"; ref?: number | null }`, with their cases in `isCommand`; `Event` gains
+  `{ type: "copy_done"; ref: number | null; size: [number, number, number]; solid: number }` with its
+  case in the event parser. Tests: a turn of 4 or 1.5 is refused, an extra field is refused, a
+  `copy_done` parses.
+- **Acceptance**: `cd apps/site && bun test src/game/editor.test.ts` -> pass (it reads the samples file).
+- **Depends on**: P4a.
+
+### P5b. Page: tool state
+
+- **Read**: `apps/site/src/features/editor/state.ts:1-40` (imports), `:88-215`;
+  `apps/site/src/features/editor/state.test.ts:1-40` and `:952-1070`.
+- **Change**: `apps/site/src/features/editor/state.ts`, `apps/site/src/features/editor/state.test.ts`.
+- **Do**: `ToolState` gains `clip: { size: Vec3; solid: number } | null` (the client's, from
+  `copy_done`) and `paste: { turn: 0 | 1 | 2 | 3; mirror: boolean; air: boolean }` (the page's own,
+  default `0`, `false`, `false`). `toolStateOf`: `copy_done` sets `clip`; `ready` clears `clip` and
+  resets `paste`. Add `copyCommand(ref)`, `pasteModeCommand(paste)`, `pasteCommand(ref)` and
+  `turnedSize(size, turn)` (x and z swap on an odd turn), beside `fillCommand`. Tests for each.
+- **Acceptance**: `cd apps/site && bun test src/features/editor/state.test.ts` -> pass.
+- **Depends on**: P5a.
+
+### P5c. Page: the rail, the Inspector and the page
+
+- **Read**: `apps/site/src/features/editor/ToolRail.tsx` (all), `Inspector.tsx:1-172`,
+  `EditorPage.tsx:125-150`, `:270-290`, `:430-490`, `:590-615`, `:755-785`; `state.ts` (P5b's names).
+- **Change**: `apps/site/src/features/editor/ToolRail.tsx`, `Inspector.tsx`, `EditorPage.tsx`.
+- **Do**:
+  1. `ToolRail`: a **Paste** tool, listed only while `tools.clip` is not null (after a copy).
+  2. `Inspector`: in the Box section a **Copy** button beside **Fill**, enabled whenever a box is marked
+     (`box !== null`, not `why === null`: the box's `why` is the fill's verdict, and a builder may copy
+     open ground the fill would refuse; the client and the server judge the copy). After a copy:
+     `Copied: {x} × {y} × {z}, {solid} solid`. A Paste section for `tool === "paste"`: the
+     clipboard size (turned), a **Turn** control with `0°`, `90°`, `180°`, `270°`, switches
+     **Mirror** and **Paste air**, a **Paste now** button, and `Pasted: {changed} changed, {left} left`
+     from `lastFill`. Changing a control sends `pasteModeCommand`.
+  3. `EditorPage`: send `copyCommand` and `pasteCommand` with fresh refs (as `fillBox` does), route
+     `copy_done` into `toolStateOf` (the switch at `:278`), and keep `paste` in `tools`.
 - **Acceptance**: `cd apps/site && bun test && bun run build` -> pass.
+- **Depends on**: P5b.
 
-### P6. End to end and docs
+### P5d. Page: the keys
 
-- **Read**: `tools/test/editor_e2e.py` (the fill case), `docs/help/editor.md`,
-  `docs/design/world-editor.md` (*As built*).
-- **Change**: `tools/test/editor_e2e.py`; `docs/help/editor.md` (the Copy and Paste tools, the
-  keys as built); `docs/design/world-editor.md` (*As built*); this file (status: built, an
-  *As built* section).
-- **Acceptance**: `python3 tools/test/editor_e2e.py` -> the copy, paste and undo case passes;
-  `tools/dev/check_links.sh` -> all links ok.
+- **Read**: `apps/site/src/features/editor/shortcuts.ts` (all), `shortcuts.test.ts:1-136`,
+  `EditorPage.tsx:70-120` (`useEditorShortcuts`), `:390-425` (its use).
+- **Change**: `apps/site/src/features/editor/shortcuts.ts`, `shortcuts.test.ts`, `EditorPage.tsx`.
+- **Do**: `Shortcut` gains `"copy"`, `"paste"`, `"turn"` and `"mirror"`. Ctrl or Cmd with `c` is `copy`,
+  with `v` is `paste`; a plain `r` is `turn` and a plain `m` is `mirror` (not with Shift or Alt). A held
+  key repeats nothing. The existing rules stand: nothing while typing in a field, with Alt, or with a
+  dialog open. In `EditorPage`: `copy` calls the Copy request when a box is marked; `paste` picks
+  the Paste tool when there is a clipboard; `turn` and `mirror` act only with the Paste tool held.
+  Each returns true only when it acted, so a Ctrl+C that copies text is left alone. Tests: the four
+  keys, no effect in a text field, no repeat, Shift and Alt leave `r` and `m` alone. Note for the
+  report: the client's diablo camera also turns on `R` (`client/controls.rs:305`).
+- **Acceptance**: `cd apps/site && bun test src/features/editor/shortcuts.test.ts && bun run build` -> pass.
+- **Depends on**: P5c.
+
+### P6a. End to end
+
+- **Read**: `tools/test/editor_e2e.py:1-46` (the docstring), `:100-170` (helpers), `:237-262`
+  (step 6, the fill); the labels P5c made (`Copy`, `Paste`, `Turn`, `90°`, `Paste now`,
+  `Copied:`, `Pasted:`).
+- **Change**: `tools/test/editor_e2e.py`.
+- **Do**: after the fill and its undo, mark a box again with `drag_box`, click **Copy**, wait for
+  `Copied:`; hold the **Paste** tool, click the canvas at an offset, choose `90°`, click **Paste now**,
+  wait for `Pasted: N changed` with N above 0; click **Undo**. Take a screenshot at each step. Update
+  the docstring's flow and renumber the steps after it.
+- **Acceptance**: `python3 -m py_compile tools/test/editor_e2e.py` -> no output, and
+  `python3 tools/test/editor_e2e.py` -> prints its usage, exit 0. The full run needs a directory,
+  worlds, a built client and playwright (not installed here): the lead runs it by hand and reports.
+- **Depends on**: P5d, P3c, P4d.
+
+### P6b. Docs
+
+- **Read**: `docs/help/editor.md:66-115`; `docs/design/world-editor.md:460-520` (*As built*);
+  the built code for each claim: `bridge.rs`, `paste.rs`, `Inspector.tsx`, `shortcuts.ts`.
+- **Change**: `docs/help/editor.md` (the Copy and Paste tools, the keys as built, undo only);
+  `docs/design/world-editor.md` (*As built*: a short entry); this file (status **built**, and an *As
+  built* section for what implementation settled: the numbers measured in P3a, the `PasteMode`
+  command, anything else the reviews found).
+- **Do not**: write a claim you cannot point at in code.
+- **Acceptance**: `tools/dev/check_links.sh` -> all links ok.
+- **Depends on**: P6a.
+
+## As built
+
+What the beads settled that the sections above did not:
+
+- **Measured copy time.** A full box of 64 × 64 × 64 blocks, its lower half solid (131,072 solid
+  cells), was read on the world thread in 8.8 ms, in a debug build (`cargo test -p vox-server
+  a_full_box_copy_is_timed`, re-run for P6b). The sim tick is 500 ms (`sim::TICK_MS`). So the read stays
+  on the world thread: section 7's fallback to a job is not built. The number from P3a is not kept
+  in the repository; this one is the record. A release build was not timed.
+- **Protocol numbers.** `ToServer::Copy` encodes as 17, `ToServer::Paste` as 18 and
+  `ToClient::CopyDone` as 28 (pinned in `wire.rs`). `PROTOCOL` stays 18.
+- **`PasteMode` is local.** The page's `paste_mode` command sets the turn, mirror and air that the
+  outline follows (`bridge.rs`, `editor/mod.rs`). It sends nothing by itself. Each `Paste` message
+  carries the options as they were when the page sent it.
+- **Held paste keeps its clipboard.** `HeldFill::Paste` carries the clipboard as it was when the
+  paste arrived (`bins/vox-server/src/lib.rs`), so a copy sent while the directory is asked does
+  not change what is pasted.
+- **Copy keeps the box marked.** The Box tool's box stays marked after a copy (`editor/fill.rs`).
+- **Enter pastes too.** In the Paste tool, Enter sends the paste as the page's Paste now does
+  (`editor/paste.rs`). Esc drops the spot.
+- **Keys.** Ctrl (or Cmd) with `c` and `v` (not with Shift); a plain `r` and `m`, acting only with the
+  Paste tool held (`shortcuts.ts`, `EditorPage.tsx`). The client's diablo camera also turns on `R`
+  (`client/controls.rs`, *Q and R turn the view*); this is not changed.
+- **Undo.** A paste's undo drops the step when its answer comes, so there is no redo (`editor/undo.rs`).
+- **Blocks that did not turn** are counted in the server's log only (`turned_ids` in
+  `bins/vox-server/src/world.rs`), as decided in the answers above.
 
 ## Open questions
+
+All nine are answered above, in *Decisions taken for 0.5.0*. They are kept as asked.
 
 1. **Copying a foreign plot.** The proposal refuses a builder's copy from a plot they do not
    build in, until plots are structures and `Right::Copy` can decide. Should a plot owner be able

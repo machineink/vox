@@ -49,10 +49,6 @@ jobs:
         with:
           # Only main writes the cache, so a pull request cannot evict main's entries.
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Force a rebuild of avatar-voice
-        # Its tests run on the real recordings in testdata/real; rebuild it so they run against
-        # this checkout, not a cached build.
-        run: touch crates/avatar-voice/src/lib.rs
       - name: Test the workspace
         run: cargo test --workspace --locked
       - name: Check the workspace
@@ -187,6 +183,10 @@ jobs:
         run: python3 tools/assets/test_materials.py
       - name: Block materials check (committed data; build/ originals are optional, a note only)
         run: python3 tools/assets/build_materials.py check
+      - name: Animal rig tests (tools/assets/test_fauna.py; includes build_fauna.py --check)
+        run: python3 tools/assets/test_fauna.py
+      - name: Animal rig contact sheet tests (tools/assets/test_sheet.py)
+        run: python3 tools/assets/test_sheet.py
 
   gate:
     # The one check to require in branch protection: it covers the four jobs above.

@@ -2,7 +2,7 @@
 // on the canvas. It reports how it's getting on through window.vox_status, vox_ready and
 // vox_error.
 
-import { Anchor, Box, Center, Progress, Stack, Text, Transition } from "@mantine/core";
+import { Anchor, Center, Progress, Stack, Text, Transition } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import { api, messageOf, post, worldUrl } from "../../api/client";
 import type { Me, Token } from "../../api/types";
@@ -100,9 +100,6 @@ export function PlayPage() {
           </Center>
         )}
       </Transition>
-      <Box pos="fixed" top={14} left={16}>
-        <Wordmark small />
-      </Box>
       <Transition mounted={keys} transition="slide-up">
         {(style) => (
           <Text

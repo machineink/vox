@@ -15,6 +15,8 @@ export const HOST_API: readonly string[] = [
   "players.near",
   "players.move",
   "players.send_through",
+  "players.damage",
+  "players.heal",
   "props.get",
   "props.find",
   "props.set_state",

@@ -2,6 +2,9 @@
 
 Status: **done** · 2026-11-26 · the avatar app's plugins follow its pipelines (see AGENTS.md), not its folders
 
+Later: `avatar-voice` was rolled into `vox-voice` (see [voice-crate.md](voice-crate.md)); the
+`avatar-voice` lines below are history.
+
 ## Problem
 
 The repository is hard to navigate:

@@ -26,7 +26,11 @@ pub enum Profile {
 }
 
 /// The setting names [`Detail::with_overrides`] accepts (`--far-<key>`, `VOX_FAR_<KEY>`).
-pub const OVERRIDE_KEYS: [&str; 12] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex"];
+pub const OVERRIDE_KEYS: [&str; 13] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex", "water"];
+
+/// The highest water level (`Detail::water`): 2 is full, 1 lite, 0 flat. Above it the water shader
+/// has no row of its table (docs/design/water.md section 9).
+pub const WATER_MAX: u8 = 2;
 
 impl Profile {
     /// A profile by name (`desktop`, `browser`, `mobile`), as the page sends it.
@@ -65,6 +69,7 @@ impl Profile {
                 far_mb: 64,
                 far_ambient: 0.5,
                 texture_px: 512,
+                water: 2,
             },
             Profile::Browser => Detail {
                 profile: self,
@@ -83,6 +88,7 @@ impl Profile {
                 far_mb: 16,
                 far_ambient: 0.5,
                 texture_px: 256,
+                water: 1,
             },
             Profile::Mobile => Detail {
                 profile: self,
@@ -101,6 +107,7 @@ impl Profile {
                 far_mb: 8,
                 far_ambient: 0.5,
                 texture_px: 128,
+                water: 0,
             },
         }
     }
@@ -147,6 +154,12 @@ pub struct Detail {
     /// compressed format takes 128; the profile cannot see the format (`materials::pick_format`
     /// does), so that step is not made here.
     pub texture_px: u32,
+    /// how much of the water the shader draws: 2 full (waves, scroll, foam, streaks, the window
+    /// from below), 1 lite (three waves, no gusts, no second ripple, no crest streaks), 0 flat
+    /// (depth colour, shore foam, two waves, no swell in the vertex shader, no window). Desktop 2,
+    /// browser 1, phone 0.
+    /// Section 9 of water.md is the table; the level reaches the shader in `water_numbers.w`.
+    pub water: u8,
 }
 
 impl Default for Detail {
@@ -192,6 +205,7 @@ impl Detail {
                 "far_kbps" => whole(value).map(|v| d.far_kbps = v),
                 "far_mb" => whole(value).map(|v| d.far_mb = v),
                 "far_ambient" => float(value).map(|v| d.far_ambient = v),
+                "water" => whole(value).map(|v| d.water = v),
                 // clamped to a size a pack comes in, so a bad value never reaches the loader
                 "tex" => whole(value).map(|v| d.texture_px = clamp_px(v)),
                 _ => {
@@ -245,6 +259,8 @@ impl Detail {
         if !self.march {
             self.march_m = 0.0;
         }
+        // the shader's table has three rows; a bigger level has no row and would draw as full
+        self.water = self.water.min(WATER_MAX);
         self
     }
 }
@@ -537,5 +553,23 @@ mod tests {
         let (d, problems) = Profile::Mobile.detail().with_overrides(&ov(&["tex=big"]));
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert_eq!(d.texture_px, 128, "a value that does not parse is ignored");
+    }
+
+    #[test]
+    fn water_level_per_profile_and_override() {
+        assert!(OVERRIDE_KEYS.contains(&"water"));
+        assert_eq!(Profile::Desktop.detail().water, 2);
+        assert_eq!(Profile::Browser.detail().water, 1);
+        assert_eq!(Profile::Mobile.detail().water, 0);
+
+        let (d, problems) = Profile::Mobile.detail().with_overrides(&ov(&["water=2"]));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(d.water, 2);
+        // a level above the table's top is held to it, not drawn as something it is not
+        let (d, _) = Profile::Desktop.detail().with_overrides(&ov(&["water=9"]));
+        assert_eq!(d.water, WATER_MAX);
+        let (d, problems) = Profile::Desktop.detail().with_overrides(&ov(&["water=lots"]));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(d.water, 2, "a value that does not parse is ignored");
     }
 }

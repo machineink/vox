@@ -1,0 +1,17 @@
+# The GPU smoke test: one view in each world, to check the renderer on a machine with a GPU.
+until ready 60
+expect not travelling
+shot orbit-hub
+goto 0 0 -27
+wait 1
+through home
+wait 1
+until not travelling 60
+until ready 60
+expect status In
+wait 5
+shot home-arrival
+look 90 -10
+wait 2
+shot home-east
+expect not travelling

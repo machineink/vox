@@ -608,6 +608,7 @@ pub(crate) fn position(c: &Component) -> Option<[f32; 3]> {
             vox_core::trigger::Watch::Box { min, .. } => Some(min.map(|c| c as f32)),
             _ => None,
         },
+        Component::Agent(a) => Some(a.home),
         // a painted biome is kept in the zone of its middle
         Component::BiomePaint(b) => {
             let m = b.middle();
@@ -689,13 +690,18 @@ pub(crate) fn from_directory(v: &serde_json::Value) -> Option<(i64, Component, R
 
 /// Changes split into `Entities` messages: at most `wire::ENTITIES_PER_MESSAGE` to a message,
 /// and none that would encode over `wire::MAX_MESSAGE`. A change's encoded size adds up exactly
-/// inside a message; the header room covers the tag and the count.
+/// inside a message; the header room covers the tag and the count. Agents are left out for now
+/// (below).
 pub(crate) fn batches(changes: Vec<EntityChange>) -> Vec<Vec<EntityChange>> {
     const HEADER: usize = 8;
     let mut out = Vec::new();
     let mut cur: Vec<EntityChange> = Vec::new();
     let mut bytes = 0usize;
-    for c in changes {
+    // agents are not sent until the protocol bump that brings them to clients (vox-agt.17,
+    // ai-navigation.md section 6): a client of protocol 17 can't decode the variant, and a whole
+    // message it can't decode would lose it every other entity in it. Their removals go out (a
+    // removal names no kind), which a client takes as removing nothing.
+    for c in changes.into_iter().filter(|c| !matches!(c.component, Some(Component::Agent(_)))) {
         let n = wire::encode(&c).len();
         if !cur.is_empty() && (cur.len() >= wire::ENTITIES_PER_MESSAGE || bytes + n + HEADER > wire::MAX_MESSAGE) {
             out.push(std::mem::take(&mut cur));

@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Deserialize;
 
-use crate::planet::{Formula, Params, Planet, PlanetWeather};
+use crate::planet::{Formula, Params, Planet, PlanetWeather, WaterKind};
 use crate::terrain::{SEA, TILE, noise};
 
 /// The biome map this build makes. A world whose settings ask for another version still gets
@@ -88,6 +88,10 @@ pub struct Biome {
     pub plants: Vec<(String, f32)>,
     /// small plants and how many per m²
     pub cover: Vec<(String, f32)>,
+    /// animals (`wildlife`, by species name) and how many a 64 m cell has at full
+    /// `wildlife_permille`; none when the key is absent
+    #[serde(default)]
+    pub fauna: Vec<(String, f32)>,
     /// walking speed on its natural ground (its `ground.top` blocks), as a factor
     pub speed: f32,
     /// gravity anywhere in it, as a factor (space is light)
@@ -530,21 +534,67 @@ pub struct Rooted {
 /// The plant cell size, blocks (4 m).
 pub const CELL: i32 = 16;
 
+/// How far (blocks) a river's or lake's water raises a cell's plant density (`bank_boost`).
+pub const BANK_BLOCKS: i32 = 24;
+/// The density multiplier of a bank cell: the most `bank_boost` gives, so `plant_boosted` is
+/// first tried with it (a cell that roots nothing at this multiple roots nothing at any).
+pub const BANK_BOOST: f32 = 2.0;
+
+/// Whether column `(x, z)` is river or lake water (not the sea). Only a planet has water to
+/// ask; any other source has none. The sea is not water here: its kelp and coral keep their
+/// density, and a plant rooted in it is not stopped by this.
+pub fn in_fresh_water(src: &Lookup, x: i32, z: i32) -> bool {
+    let Some(Source::Planet { planet, origin, .. }) = &src.source else {
+        return false;
+    };
+    let (px, pz) = (origin[0].saturating_add(x), origin[1].saturating_add(z));
+    planet.water_at(px, pz).is_some_and(|w| w.kind != WaterKind::Sea)
+}
+
+/// The density multiplier for the cell whose middle is column `(x, z)`: 0 in a river or lake,
+/// [`BANK_BOOST`] within [`BANK_BLOCKS`] of one, else 1. Only a planet has water to probe.
+/// The probes sit every 8 blocks, so the test sees water at least about 8 blocks across, and a
+/// narrower channel only if a probe lands on it. A miss means a cell next to a thin stream gets
+/// no boost; it does not put a plant in the water (`place_cell` refuses a root in fresh water).
+pub fn bank_boost(src: &Lookup, x: i32, z: i32) -> f32 {
+    let Some(Source::Planet { planet, origin, .. }) = &src.source else {
+        return 1.0;
+    };
+    let (px, pz) = (origin[0].saturating_add(x), origin[1].saturating_add(z));
+    let fresh = |wx: i32, wz: i32| planet.water_at(wx, wz).is_some_and(|w| w.kind != WaterKind::Sea);
+    if fresh(px, pz) {
+        return 0.0;
+    }
+    let r = BANK_BLOCKS;
+    let near = (-r..=r)
+        .step_by(8)
+        .flat_map(|dz| (-r..=r).step_by(8).map(move |dx| (dx, dz)))
+        .filter(|(dx, dz)| dx * dx + dz * dz <= r * r)
+        .any(|(dx, dz)| fresh(px.saturating_add(dx), pz.saturating_add(dz)));
+    if near { BANK_BOOST } else { 1.0 }
+}
+
 /// The tree or shrub (if any) rooted in world cell `(cx, cz)` of `biome`, for a world whose
 /// plants are seeded by `seed`. Densities are per 100 m²; a 4 m cell is 16 m², so a density of
 /// 2 roots a tree in about a third of the cells.
 pub fn plant(seed: u64, biome: BiomeId, cx: i32, cz: i32) -> Option<Rooted> {
+    plant_boosted(seed, biome, cx, cz, 1.0)
+}
+
+/// [`plant`] with every density times `boost` (0 roots nothing; a bank's cell gets [`BANK_BOOST`]).
+/// At a boost of 1 it is `plant`, to the bit.
+pub fn plant_boosted(seed: u64, biome: BiomeId, cx: i32, cz: i32, boost: f32) -> Option<Rooted> {
     let b = table().get(biome);
     let h = crate::terrain::mix(seed ^ 0x9_1A47 ^ (cx as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (cz as u64).wrapping_mul(0xC2B2_AE3D_27D4_EB4F));
     // a number in 0..1 from the hash, and a second one for the species
     let u = (h >> 40) as f32 / (1u64 << 24) as f32;
-    let total: f32 = b.plants.iter().map(|(_, d)| d * 0.16).sum();
+    let total: f32 = b.plants.iter().map(|(_, d)| d * 0.16 * boost).sum();
     if total <= 0.0 || u >= total.min(0.9) {
         return None;
     }
     let mut pick = u / total.min(0.9) * total;
     let species = b.plants.iter().find(|(_, d)| {
-        pick -= d * 0.16;
+        pick -= d * 0.16 * boost;
         pick < 0.0
     })?;
     let at = [2 + ((h >> 8) & 0xF) as i32 % (CELL - 4), 2 + ((h >> 16) & 0xF) as i32 % (CELL - 4)];
@@ -653,6 +703,23 @@ mod tests {
             let r = rules(b, Some(&t.get(b).ground.top[0]));
             assert!((0.2..=1.0).contains(&r.speed) && (0.1..=1.0).contains(&r.gravity));
         }
+    }
+
+    #[test]
+    fn a_biome_without_fauna_loads() {
+        // the key is optional: a biome written before it existed has no animals
+        let old = r#"{"version": 1, "biomes": [{
+            "id": "old", "name": "Old",
+            "ground": {"top": ["grass"], "under": "dirt", "under_m": 1.5, "deep": "stone"},
+            "shape": {"scale": 1.0, "base_m": 0.0, "dunes_m": 0.0, "flatten": 0.0},
+            "climate": {"temperature": 0.0, "humidity": 0.0},
+            "look": {"fog": [1.0, 1.0, 1.0], "sky": [1.0, 1.0, 1.0], "light": 1.0, "haze": 1.0},
+            "plants": [], "cover": [], "speed": 1.0, "sound": null, "gravity": 1.0}]}"#;
+        let t: Table = serde_json::from_str(old).unwrap();
+        assert!(t.biomes[0].fauna.is_empty());
+        // the shipped table: none in space, and some biomes have animals
+        assert!(table().get(table().id("space").unwrap()).fauna.is_empty());
+        assert!(table().biomes.iter().any(|b| !b.fauna.is_empty()));
     }
 
     #[test]
@@ -781,5 +848,59 @@ mod tests {
                 assert!((0..CELL).contains(&p.at[0]) && (0..CELL).contains(&p.at[1]));
             }
         }
+    }
+
+    #[test]
+    fn plant_is_unchanged_without_a_boost() {
+        let t = table();
+        for name in ["forest", "meadow", "desert", "tundra", "swamp"] {
+            let b = t.id(name).unwrap();
+            for k in 0..500 {
+                assert_eq!(plant(9, b, k % 37, k / 37), plant_boosted(9, b, k % 37, k / 37, 1.0), "{name} {k}");
+            }
+        }
+        // a boost of nothing roots nothing
+        let forest = t.id("forest").unwrap();
+        assert!((0..500).all(|k| plant_boosted(9, forest, k, 3, 0.0).is_none()));
+    }
+
+    #[test]
+    fn banks_have_denser_trees() {
+        // seed 7's planet has rivers; a bank is a dry column with fresh water on its probe grid
+        let planet = Arc::new(Planet::new(7, [200, 200], Params::default()).unwrap());
+        let sky: Arc<dyn PlanetWeather> = Arc::new(Formula { planet: planet.clone() });
+        let src = Lookup { source: Some(Source::Planet { planet: planet.clone(), origin: [0, 0], sky }), paint: Vec::new() };
+        let fresh = |x: i32, z: i32| planet.water_at(x, z).is_some_and(|w| w.kind != WaterKind::Sea);
+        // the fresh water columns at the middles of the river cells (the ground's tests find them the same way)
+        let c = i64::from(planet.cell);
+        let water: Vec<[i32; 2]> = (0..planet.grid[1])
+            .flat_map(|cy| (0..planet.grid[0]).map(move |cx| (cx, cy)))
+            .filter(|&(cx, cy)| planet.is_river(cx, cy) && planet.lake_level(cx, cy).is_none())
+            .map(|(cx, cy)| [(cx as i64 * c + c / 2 - 512) as i32, (cy as i64 * c + c / 2 - 512) as i32])
+            .filter(|p| fresh(p[0], p[1]))
+            .collect();
+        assert!(!water.is_empty(), "a river on the test planet");
+        // a dry column 8, 16 or 24 blocks from river water, on the probe grid, so its bank must show
+        let steps: Vec<(i32, i32)> = (-3..=3).flat_map(|j| (-3..=3).map(move |i| (i, j))).filter(|&(i, j)| (i, j) != (0, 0) && i * i + j * j <= 9).collect();
+        let bank = water
+            .iter()
+            .find_map(|q| steps.iter().map(|&(i, j)| [q[0] - 8 * i, q[1] - 8 * j]).find(|p| !fresh(p[0], p[1])))
+            .expect("a dry column beside the river");
+        let river = water[0];
+        assert_eq!(bank_boost(&src, river[0], river[1]), 0.0, "the river itself");
+        assert_eq!(bank_boost(&src, bank[0], bank[1]), BANK_BOOST, "a bank");
+        // some dry column well away from every river has no boost at all
+        let far = (0..8)
+            .map(|k| {
+                let (c, s) = ((k as f32 * std::f32::consts::FRAC_PI_4).cos(), (k as f32 * std::f32::consts::FRAC_PI_4).sin());
+                [river[0] + (c * 64.0) as i32, river[1] + (s * 64.0) as i32]
+            })
+            .any(|p| !fresh(p[0], p[1]) && bank_boost(&src, p[0], p[1]) == 1.0);
+        assert!(far, "no dry column away from the water is unboosted");
+        // and the boost is what makes the denser trees. Meadow is used: forest's density is at the
+        // cap already, so doubling it roots no more trees
+        let meadow = table().id("meadow").unwrap();
+        let count = |boost| (0..2000).filter(|k| plant_boosted(5, meadow, k % 50, k / 50, boost).is_some()).count();
+        assert!(count(BANK_BOOST) * 2 > count(1.0) * 3, "{} banked vs {} plain", count(BANK_BOOST), count(1.0));
     }
 }

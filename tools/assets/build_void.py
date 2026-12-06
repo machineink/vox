@@ -139,7 +139,7 @@ def main():
                 {"name": "crypt", "at": [0, 0, 40.5], "axis": "z", "size": [4, 7],
                  "level": "dungeons/crypt", "url": "dungeon:crypt", "arrive": [0, 0, 10], "yaw": 0},
             ],
-            "hotbar": ["pearl", "lumen", "glass", "concrete", "water", "crystal", "planks", "stone", "bricks"],
+            "hotbar": ["pearl", "lumen", "glass", "concrete", "water_8", "crystal", "planks", "stone", "bricks"],
         },
         # 25.6 km across, from 16 m under the floor to 96 m over it (half-metre units, as
         # everything here)

@@ -25,6 +25,8 @@ them in the controls menu (press Esc to open the menu).
 | Push to talk (hold to send voice) | V |
 | Voice channel (switch between nearby and party) | N |
 
+In a world with health, such as the Dark Sea, flight is off.
+
 You start in first person: look around with the mouse (the first click captures it). The mouse
 wheel cycles the quick blocks. The hotbar at the bottom centre shows the nine of them; the lit slot is the block in your hand.
 

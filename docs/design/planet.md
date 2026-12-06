@@ -8,7 +8,8 @@ Related: [world-network.md](world-network.md) (the atlas), [world-scaling.md](wo
 (generated terrain, stored edits, weather in two layers), [world-format.md](world-format.md)
 (levels as files), [biomes.md](biomes.md), [far-field-octree.md](far-field-octree.md),
 [ADR 0004](../decisions/0004-seamless-transitions.md) (the fall), [ADR 0005](../decisions/0005-traversing-servers.md)
-(the border margin), [planet-graph.md](planet-graph.md) (proposed: sites and roles on the planet).
+(the border margin), [procgen.md](procgen.md) (landforms, caves, rivers, lakes, plants and wildlife on
+this generator), [planet-graph.md](planet-graph.md) (proposed: sites and roles on the planet).
 
 ## Summary
 
@@ -204,7 +205,8 @@ river, ice), `chunk.rs` (`Planet::chunk`, `Planet::fill`). What settled:
 - **Client:** keeps and draws chunks and far tiles past the bounds and collides with them (you
   walk to the edge on the neighbour's ground); no break, place or hover target is offered past
   the bounds. Biomes come from the planet (vox-pln.4.6), so they continue across.
-- **Not yet:** edits on the neighbour (Layer B); the editor's own pick is not cut at the bounds.
+- **Not yet:** the editor's own pick is not cut at the bounds. Edits on the neighbour are Layer B
+  below; players across the edge and edits past 32 m on view are built (planet-edges.md).
 
 ### Layer B: edits within 32 m
 
@@ -226,9 +228,9 @@ facing margin within the sender's own tile and in this tile's rows, keeps it (ca
 views that had the chunk. Without a link, the neighbour's database (`tile_dir`, set by vox-host)
 is read read-only for its margin, then at most once a minute. Borders coming in from one
 neighbour are taken up to 16 MiB in 10 s; past that they are dropped (logged), and what was
-dropped comes again when the link next comes up or the chunk is next edited. Not yet: players across the edge,
-edits farther than 32 m (the far tiles stay generated), a restore's margin chunks before the
-next link-up.
+dropped comes again when the link next comes up or the chunk is next edited. Players across the
+edge, and edits farther than 32 m on view, are built (planet-edges.md, *As built*; the far tiles
+stay generated). Not yet: a restore's margin chunks before the next link-up.
 
 ## Weather
 
@@ -285,8 +287,9 @@ pub struct Sky { climate: Climate, cloud, rain, snow: bool, storm, blizzard, lig
   freely.
 - **Ground-following grid (built):** each column's bottom is the ground there (the planet's,
   in m), and the air's pressure and height are measured from it, so the 50 m of air follows hills.
-- **Not built:** over the link, neighbours swapping edge columns (`vox-7jh.2`'s weather part).
-  A link carries only a heartbeat today.
+- **Built (planet-edges.md, Option B):** the tiles swap their edge columns over the link every 2 s;
+  a neighbour's column is used as the inflow while it is no older than 10 s. The global simulation
+  is not built.
 - **Client (built):** on a planet tile the client attaches the forcing to each weather keyframe it
   receives (`ToClient::Weather`, `vox-world`'s `client/receive.rs`), with `t0` set from the
   keyframe's weather time. It sets the field directly, so the keyframe's air is kept. Keyframes do
@@ -312,7 +315,7 @@ pub struct Sky { climate: Climate, cloud, rain, snow: bool, storm, blizzard, lig
 - **Blizzards** lower visibility through the existing fog (`weather::visibility`).
 - **Wind:** gusts (a storm raises them), flames and water already follow the local wind, which is
   pulled towards the planet's wind.
-- No damage to players until health exists.
+- Players take damage only in worlds whose settings say `"damage": true` (docs/design/health.md).
 
 ### The clock
 
@@ -453,3 +456,5 @@ steps, acceptance command) when it starts. The fall's beads stay in `vox-81l`.
 - The planet's full size, and storage cost of many tile databases in R2.
 - Respawn points (beds, beacons) and health.
 - The global weather simulation's grid and owner.
+- Procedural generation's starting numbers (cave density, arch frequency, mountain cap, `LAKE_DEPTH`)
+  are tuned from the witness pictures; see [procgen.md](procgen.md).

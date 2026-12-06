@@ -492,6 +492,10 @@ What implementation (beads `vox-tol.1` to `vox-tol.6`) settled that the sections
   undoable. A build is one step with no redo; an editor removed since may not undo their build.
 - **Local play**: `--editors-all` lets guests edit a world with no directory (each guest a local
   account); it is refused with a directory, and must never be given to a production host.
+- **Copy and paste** (0.5.0, [copy-paste.md](copy-paste.md)): the clipboard is one box of block ids
+  on the server, per connection; it is judged by the fill's rules, and a copy of a foreign plot is
+  refused for builders. A paste is one job with one undo step and no redo. `Copy`, `Paste` and
+  `CopyDone` were appended to protocol 18 (`vox_core::wire::PROTOCOL` did not change).
 
 The editor's own camera, the layer slice, box fills (the Box tool and the Blocks tool's brushes),
 undo of fills, play mode and the rights the server sends a player are described, as built, in

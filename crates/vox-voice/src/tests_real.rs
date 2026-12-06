@@ -173,3 +173,30 @@ fn statements_dont_tilt_like_questions() {
         assert_eq!(q, 0, "{f}");
     }
 }
+
+/// FNV-1a over the bits of every field of every frame: one number that moves if any frame moves.
+fn frames_hash(fr: &[Frame]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut eat = |bits: u32| {
+        for b in bits.to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    };
+    for f in fr {
+        for v in [f.db, f.pitch_hz, f.clarity, f.f1, f.f2, f.bright, f.low, f.high, f.zcr] {
+            eat(v.to_bits());
+        }
+        eat(f.onsets);
+    }
+    h
+}
+
+#[test]
+fn analyzer_frames_are_unchanged_on_a_real_recording() {
+    // Taken from the lip-sync code before V6 moved its inline mixdown, dB and 16-bit
+    // expressions onto `pcm`: the frames of one real recording must not move.
+    const EXPECTED: u64 = 12_395_396_063_637_291_218;
+    let fr = frames("LJ001-0002.wav");
+    assert_eq!(frames_hash(&fr), EXPECTED, "{} frames", fr.len());
+}

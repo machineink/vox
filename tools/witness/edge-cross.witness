@@ -1,0 +1,45 @@
+# Cross a planet tile's edge with the links up: fall to the planet's landing tile, walk over its east
+# edge into the next tile, then back over the west edge.
+# The run is the orbit fall's (orbit-fall.witness), so the first lines are the same.
+until ready 30
+expect not travelling
+expect status In
+shot orbit-hub
+# 2 km above the floor, over the Hub: about 23 s of falling to 120 m/s.
+goto 0 -24000 0
+look 0 -90
+shot falling
+# The client asks edge:down by itself near the bottom. While it asks, `ready` stays true and
+# `travelling` false, so wait for the world to change, then for the arrival.
+until world atlas-home 120
+until ready 90
+expect not travelling
+expect status In
+expect world atlas-home
+# Land first: the crossings are asked from the ground, as a player's are.
+until not travelling 60
+wait 40
+expect not travelling
+expect status In
+# The tiles are one host, so each tile links to its neighbours (the links are up for this run).
+# A witness crosses without being exported to them and without its crossing being refused for
+# its position (`over_edge`, world.rs: a witness is not position-checked), so this guards the
+# crossing itself with the links up.
+# Wait for the world to change, not just for `travelling` to read false: right after `edge` the
+# client may not have started the trip yet, and the old world would pass `until not travelling`.
+edge east
+until world atlas-home-40-154 120
+until not travelling 60
+until ready 60
+expect not travelling
+expect status In
+expect world atlas-home-40-154
+shot crossed-east
+# Back over the west edge, so the run ends on the tile it landed on.
+edge west
+until world atlas-home-39-154 120
+until not travelling 60
+until ready 60
+expect not travelling
+expect status In
+expect world atlas-home-39-154

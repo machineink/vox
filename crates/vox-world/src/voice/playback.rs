@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use vox_voice::jitter::Jitter;
-use vox_voice::{Packet, RATE};
+use vox_voice::{Packet, RATE, pcm};
 
 use super::cpal_io::find_output;
 use super::device::{self, Slot, Status};
@@ -204,15 +204,9 @@ fn open_stream(
     let err = stream_error_hook(report);
     let stream = match config.sample_format() {
         cpal::SampleFormat::F32 => build::<f32>(&device, &cfg, ch, step, shared, |v| v, err),
-        cpal::SampleFormat::I16 => build::<i16>(
-            &device,
-            &cfg,
-            ch,
-            step,
-            shared,
-            |v| (v * 32767.0) as i16,
-            err,
-        ),
+        cpal::SampleFormat::I16 => {
+            build::<i16>(&device, &cfg, ch, step, shared, pcm::f32_to_i16, err)
+        }
         other => return Err(format!("unsupported output format {other:?}")),
     }?;
     stream.play().map_err(|e| e.to_string())?;

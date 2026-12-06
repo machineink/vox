@@ -3,6 +3,10 @@
 
 use std::path::Path;
 
+use crate::pcm;
+use crate::resample::Resampler;
+use crate::RATE;
+
 /// A decoded WAV: sample rate, channels, and the samples interleaved as -1.0..1.0.
 pub struct Wav {
     pub rate: u32,
@@ -35,7 +39,7 @@ pub fn parse(b: &[u8]) -> Result<Wav, String> {
             let (format, ch, rate, bits) = fmt.ok_or("data before format")?;
             let body = &b[start..end];
             let samples: Vec<f32> = match (format, bits) {
-                (1, 16) => body.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect(),
+                (1, 16) => body.as_chunks::<2>().0.iter().map(|c| pcm::i16_to_f32(i16::from_le_bytes(*c))).collect(),
                 (3, 32) => body.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
                 _ => return Err(format!("unsupported WAV format {format}/{bits}-bit")),
             };
@@ -60,7 +64,19 @@ pub fn read_wav(path: &str) -> Result<(u32, usize, Vec<f32>), String> {
 /// Any 16-bit or float WAV, mixed down to mono.
 pub fn decode_wav_mono(b: &[u8]) -> Result<(u32, Vec<f32>), String> {
     let w = parse(b)?;
-    Ok((w.rate, w.samples.chunks(w.channels).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect()))
+    // whole frames only: a partial last frame is dropped, as the capture drops it
+    let mut mono = Vec::new();
+    pcm::downmix(&w.samples, w.channels, &mut mono);
+    Ok((w.rate, mono))
+}
+
+/// A recording as the chat codec takes it: mono at [`RATE`]. The mixdown is [`decode_wav_mono`]'s;
+/// the rate change is one [`Resampler`] run over the whole recording.
+pub fn decode_wav_wire(b: &[u8]) -> Result<Vec<f32>, String> {
+    let (rate, mono) = decode_wav_mono(b)?;
+    let mut out = Vec::new();
+    Resampler::new(rate, RATE).push(&mono, &mut out);
+    Ok(out)
 }
 
 /// An uploaded recording: 16-bit PCM, mono, 8 to 48 kHz, and nothing else.
@@ -99,7 +115,7 @@ pub fn wav16_bytes(rate: u32, s: &[f32]) -> Vec<u8> {
     b.extend_from_slice(b"data");
     b.extend_from_slice(&data_len.to_le_bytes());
     for x in s {
-        b.extend_from_slice(&((x.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
+        b.extend_from_slice(&pcm::f32_to_i16_round(*x).to_le_bytes());
     }
     b
 }
@@ -116,6 +132,41 @@ mod tests {
         assert_eq!(s.len(), 3);
         assert!((s[1] + 0.5).abs() < 1e-3);
         assert_eq!(decode_wav_mono(&b).unwrap().1.len(), 3);
+    }
+
+    #[test]
+    fn decode_wav_mono_drops_a_partial_frame() {
+        // Stereo with one sample left over: the leftover is not a frame, so it is dropped
+        // rather than averaged over one channel. Channels sit at byte 22 of the header.
+        let mut b = wav16_bytes(16000, &[0.5, -0.5, 0.25]);
+        b[22] = 2;
+        let (rate, mono) = decode_wav_mono(&b).unwrap();
+        assert_eq!(rate, 16000);
+        assert_eq!(mono.len(), 1);
+        assert!(mono[0].abs() < 1e-6);
+    }
+
+    #[test]
+    fn decode_wav_wire_is_decode_wav_mono_resampled_to_the_wire_rate() {
+        // Mono at 32 kHz: the wire version is the mono samples, run through one resampler.
+        let vals: Vec<f32> = (0..200).map(|i| ((i * 37 % 100) as f32 / 50.0) - 1.0).collect();
+        let b = wav16_bytes(32_000, &vals);
+        let (rate, mono) = decode_wav_mono(&b).unwrap();
+        let mut want = Vec::new();
+        Resampler::new(rate, RATE).push(&mono, &mut want);
+        assert_eq!(decode_wav_wire(&b).unwrap(), want);
+        assert!(want.len() > 90 && want.len() < 110, "{} samples at 16 kHz", want.len());
+
+        // Stereo with equal channels and a partial last frame: the mixdown drops the leftover
+        // sample, and the result is the same as the mono file's.
+        let mut stereo = Vec::new();
+        for v in &vals {
+            stereo.extend_from_slice(&[*v, *v]);
+        }
+        stereo.push(0.9);
+        let mut b2 = wav16_bytes(32_000, &stereo);
+        b2[22] = 2;
+        assert_eq!(decode_wav_wire(&b2).unwrap(), want);
     }
 
     #[test]

@@ -22,12 +22,16 @@ import {
   BLOCK_M,
   boxSize,
   brushCommand,
+  copyCommand,
   fillCommand,
   fillModeCommand,
+  pasteCommand,
+  pasteModeCommand,
   playCommand,
   sliceCommand,
   startTools,
   toolStateOf,
+  turnedSize,
   viewCommand,
 } from "./state";
 import type { Node, Trigger } from "../../game/editor";
@@ -963,6 +967,8 @@ describe("box, fill, slice and rights", () => {
       box: null,
       lastFill: null,
       rights: null,
+      clip: null,
+      paste: { turn: 0, mirror: false, air: false },
     });
   });
 
@@ -1041,6 +1047,23 @@ describe("box, fill, slice and rights", () => {
     expect(next.slice).toBe(2);
   });
 
+  test("copy_done sets the clipboard's size and solid count, and a new copy replaces it", () => {
+    const t = toolStateOf(startTools(), { type: "copy_done", ref: 3, size: [4, 2, 4], solid: 20 });
+    expect(t.clip).toEqual({ size: [4, 2, 4], solid: 20 });
+    const again = toolStateOf(t, { type: "copy_done", ref: null, size: [1, 1, 8], solid: 8 });
+    expect(again.clip).toEqual({ size: [1, 1, 8], solid: 8 });
+  });
+
+  test("a new world clears the clipboard and resets the paste options, but keeps the slice", () => {
+    let t = toolStateOf(startTools(), { type: "copy_done", ref: 3, size: [4, 2, 4], solid: 20 });
+    t = { ...t, paste: { turn: 2, mirror: true, air: true } };
+    t = toolStateOf(t, { type: "slice", top: 5 });
+    const next = toolStateOf(t, { type: "ready", world: "yard", palette: ["stone"] });
+    expect(next.clip).toBe(null);
+    expect(next.paste).toEqual({ turn: 0, mirror: false, air: false });
+    expect(next.slice).toBe(5);
+  });
+
   test("an event this reducer does not hold leaves the state as it was (the same object)", () => {
     const t = toolStateOf(startTools(), box);
     expect(toolStateOf(t, { type: "selected", entity: null })).toBe(t);
@@ -1055,6 +1078,13 @@ describe("box, fill, slice and rights", () => {
   test("a block is a quarter of a metre, so 4 blocks are 1 m", () => {
     expect(BLOCK_M).toBe(0.25);
     expect(boxSize({ min: [0, 0, 0], max: [3, 1, 3] }).map((n) => n * BLOCK_M)).toEqual([1, 0.5, 1]);
+  });
+
+  test("a turn swaps x and z on an odd number of quarter turns only", () => {
+    expect(turnedSize([4, 2, 8], 0)).toEqual([4, 2, 8]);
+    expect(turnedSize([4, 2, 8], 1)).toEqual([8, 2, 4]);
+    expect(turnedSize([4, 2, 8], 2)).toEqual([4, 2, 8]);
+    expect(turnedSize([4, 2, 8], 3)).toEqual([8, 2, 4]);
   });
 });
 
@@ -1075,11 +1105,18 @@ describe("the page's tool commands", () => {
       viewCommand("plan"),
       playCommand(true),
       fillCommand(9),
+      copyCommand(10),
+      pasteModeCommand({ turn: 3, mirror: true, air: false }),
+      pasteCommand(11),
     ];
     for (const c of all) expect(isCommand(c)).toBe(true);
     expect(Object.keys(brushCommand("m1")).sort()).toEqual(["size", "type"]);
     expect(Object.keys(sliceCommand(null)).sort()).toEqual(["top", "type"]);
     expect(fillCommand(9)).toEqual({ type: "fill", ref: 9 });
+    expect(copyCommand(10)).toEqual({ type: "copy", ref: 10 });
+    expect(pasteCommand(11)).toEqual({ type: "paste", ref: 11 });
+    expect(pasteModeCommand({ turn: 1, mirror: false, air: true })).toEqual({ type: "paste_mode", turn: 1, mirror: false, air: true });
+    expect(Object.keys(pasteModeCommand({ turn: 0, mirror: false, air: false })).sort()).toEqual(["air", "mirror", "turn", "type"]);
   });
 });
 

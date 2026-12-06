@@ -22,12 +22,15 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The link protocol's version; a hello with another is refused. 2 adds [`Border`].
-pub const LINK_PROTOCOL: u32 = 2;
+use crate::weather::{STRIP_FIELDS, Strip};
+
+/// The link protocol's version; a hello with another is refused. 2 adds [`Border`]; 3 adds
+/// [`Ghosts`], [`LinkVoice`] and [`Want`].
+pub const LINK_PROTOCOL: u32 = 3;
 /// The longest world id a link names (as vox-host's ids).
 pub const MAX_WORLD_ID: usize = 64;
 /// The largest link message taken (a hello is under 120 bytes; a goodbye's reason is capped).
-/// Only a [`Border`] may be longer.
+/// Only a [`Border`] or a [`Ghosts`] may be longer (each up to its own cap, see `cap_of`).
 pub const MAX_LINK_MESSAGE: usize = 1024;
 /// The most chunks one [`Border`] names.
 pub const MAX_BORDER_CHUNKS: usize = 64;
@@ -35,6 +38,34 @@ pub const MAX_BORDER_CHUNKS: usize = 64;
 pub const MAX_BORDER_MESSAGE: usize = 4 << 20;
 /// The longest reason a goodbye gives.
 pub const MAX_WHY: usize = 200;
+/// The largest [`Ghosts`] message taken: 64 poses of [`GHOST_POSE_BLOB`] each, with their headers,
+/// rounded up. It does not count an intro's name or avatar (up to `GHOST_AVATAR`), so a list of
+/// many first-time intros can be over it; a sender must then cut it into more than one message.
+pub const MAX_GHOSTS_MESSAGE: usize = 72 << 10;
+/// The largest [`LinkVoice`] message taken (a packet is 170 bytes on the wire).
+pub const MAX_LINK_VOICE_MESSAGE: usize = 1024;
+/// The largest [`Want`] message taken.
+pub const MAX_WANT_MESSAGE: usize = 1024;
+/// The largest [`AirMsg`] taken. An edge strip of the default weather grid (32 columns, 10 levels,
+/// seven fields of `f32`, `weather.rs`) is about 9 KB; a bigger grid is refused by the sender.
+pub const MAX_AIR_MESSAGE: usize = 16 << 10;
+/// The most ghosts one [`Ghosts`] message shows.
+pub const MAX_GHOSTS: usize = 64;
+/// The most ghost ids one [`Ghosts`] message says have gone.
+pub const MAX_GHOST_GONE: usize = 256;
+/// The largest pose blob of a ghost (a built pose is 231 bytes; see the design's *Measured*).
+pub const GHOST_POSE_BLOB: usize = 1 << 10;
+/// The largest avatar (a short `proto::Hello`) a ghost's [`Intro`] carries.
+pub const GHOST_AVATAR: usize = 1 << 10;
+/// Ghost ids from a sender are below this: a sender's ids are its connection numbers, and the top
+/// of the range belongs to the receiver ([`GHOST_ID_LAST`] and up).
+pub const GHOST_ID_BASE: u32 = 0x8000_0000;
+/// The last id a receiver gives its own ghosts.
+pub const GHOST_ID_LAST: u32 = u32::MAX - 16;
+/// The longest name a ghost's [`Intro`] carries, in characters.
+pub const MAX_NAME: usize = 32;
+/// The most chunks across a [`Want`] rectangle (a neighbour's tile is 32 chunks).
+pub const MAX_WANT_SPAN: i32 = 32;
 
 /// What the dialling world sends.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -47,6 +78,14 @@ pub enum Hail {
     Ping { t: u64 },
     /// edited chunks near the shared edge (once linked)
     Border(Border),
+    /// the ghosts (other worlds' players, shown here) near the edge (once linked)
+    Ghosts(Ghosts),
+    /// a player's voice packet, for the players near the edge (once linked)
+    Voice(LinkVoice),
+    /// the chunks the sender wants to be sent (once linked)
+    Want(Want),
+    /// the air at the shared edge, as the sender's edge column (once linked)
+    Air(AirMsg),
 }
 
 /// What the listening world answers.
@@ -62,6 +101,14 @@ pub enum Answer {
     Bye { why: String },
     /// edited chunks near the shared edge (once linked)
     Border(Border),
+    /// the ghosts near the edge (once linked)
+    Ghosts(Ghosts),
+    /// a player's voice packet near the edge (once linked)
+    Voice(LinkVoice),
+    /// the chunks the sender wants (once linked)
+    Want(Want),
+    /// the air at the shared edge (once linked)
+    Air(AirMsg),
 }
 
 /// Edited chunks near a shared edge, from one tile to its neighbour. Keys are in map chunk
@@ -83,6 +130,62 @@ pub struct BorderChunk {
     pub version: u32,
     /// `Chunk::encode`; empty when the chunk was emptied
     pub data: Vec<u8>,
+}
+
+/// The players of the sender's side that are near the shared edge, as the receiver shows them
+/// (ghosts). `from` is the sender's tile, as in [`Border`]; `at` is in the sender's blocks.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Ghosts {
+    pub from: [i32; 2],
+    pub players: Vec<GhostPose>,
+    /// ids that were shown and are gone (left, or walked out of reach)
+    pub gone: Vec<u32>,
+}
+
+/// One ghost's pose. `id` is the sender's connection number; `account` never leaves the link
+/// (the receiver uses it to keep a player's ghost across a drop); `blob` is the pose as the
+/// clients send it, and `intro` is sent once, the first time the ghost is shown.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct GhostPose {
+    pub id: u32,
+    pub account: Option<u64>,
+    pub at: [f32; 3],
+    pub blob: Vec<u8>,
+    pub intro: Option<Intro>,
+}
+
+/// What a ghost is called and how it looks.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Intro {
+    pub name: String,
+    pub avatar: Vec<u8>,
+}
+
+/// One voice packet from a player near the edge, with where the speaker stands.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct LinkVoice {
+    pub from: [i32; 2],
+    /// the speaker's id on the sender (a connection number, as in [`GhostPose`])
+    pub id: u32,
+    pub at: [f32; 3],
+    pub packet: crate::wire::VoicePacket,
+}
+
+/// The chunks the sender wants sent to it, as map chunk coordinates. `None` clears the want.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Want {
+    pub from: [i32; 2],
+    /// the rectangle `[lo, hi]`, both corners inclusive, in map chunk coordinates
+    pub rect: Option<[[i32; 2]; 2]>,
+}
+
+/// The air along a shared edge: the sender's edge column (`Weather::edge_strip`), sent every few
+/// seconds so the receiver's air there follows its neighbour's (`Weather::set_inflow`). `from` is
+/// the sender's tile, as in [`Border`].
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct AirMsg {
+    pub from: [i32; 2],
+    pub strip: Strip,
 }
 
 /// Which end a proof is made by: the two ends' proofs differ even over the same nonce, so one
@@ -125,8 +228,9 @@ pub fn encode<T: Serialize>(m: &T) -> Vec<u8> {
     crate::wire::encode(m)
 }
 
-/// Only a [`Border`] may be longer than [`MAX_LINK_MESSAGE`]; a border is checked by
-/// [`check_border`] after it decodes. Other messages are size-capped after decoding too, so a
+/// Only a [`Border`] or a [`Ghosts`] may be longer than [`MAX_LINK_MESSAGE`]; each is checked by
+/// its own cap (see `cap_of`) before it decodes, and a border is also checked by [`check_border`]
+/// after it decodes. Other messages are size-capped after decoding too, so a
 /// padded message decodes as what it is and is then refused by its length.
 const TOO_LONG: &str = "too long for a link message";
 
@@ -144,26 +248,128 @@ fn check_border(b: &Border) -> Result<(), String> {
     Ok(())
 }
 
-/// A dialler's message, from the network: size-capped, and the hello's world id checked.
-/// Postcard's tag for `Hail::Border` and `Answer::Border` (their variant index): checked before
-/// decoding a long message. A test holds them to the enums.
+/// Postcard's tag for each message (its variant index), one set per enum: `Hail` and `Answer`
+/// number their variants differently, so `4` is `Hail::Ghosts` and `Answer::Border`. Checked
+/// before decoding a long message; a test holds them to the enums.
 const HAIL_BORDER_TAG: u8 = 3;
+const HAIL_GHOSTS_TAG: u8 = 4;
+const HAIL_VOICE_TAG: u8 = 5;
+const HAIL_WANT_TAG: u8 = 6;
+const HAIL_AIR_TAG: u8 = 7;
 const ANSWER_BORDER_TAG: u8 = 4;
+const ANSWER_GHOSTS_TAG: u8 = 5;
+const ANSWER_VOICE_TAG: u8 = 6;
+const ANSWER_WANT_TAG: u8 = 7;
+const ANSWER_AIR_TAG: u8 = 8;
+/// The tags of [`Border`], [`Ghosts`], [`LinkVoice`], [`Want`] and [`AirMsg`] in each enum, in that
+/// order.
+const HAIL_TAGS: [u8; 5] = [HAIL_BORDER_TAG, HAIL_GHOSTS_TAG, HAIL_VOICE_TAG, HAIL_WANT_TAG, HAIL_AIR_TAG];
+const ANSWER_TAGS: [u8; 5] = [ANSWER_BORDER_TAG, ANSWER_GHOSTS_TAG, ANSWER_VOICE_TAG, ANSWER_WANT_TAG, ANSWER_AIR_TAG];
 
-/// A dialler's message, from the network. Before a link is proved its end should refuse anything
-/// over [`MAX_LINK_MESSAGE`] itself (a Border is for linked neighbours only); senders split a
+/// The size cap of a message from its tag (`tags`: the enum's, see [`HAIL_TAGS`]). Any other tag
+/// is a small message.
+fn cap_of(tag: u8, tags: &[u8; 5]) -> usize {
+    if tag == tags[0] {
+        MAX_BORDER_MESSAGE
+    } else if tag == tags[1] {
+        MAX_GHOSTS_MESSAGE
+    } else if tag == tags[2] {
+        MAX_LINK_VOICE_MESSAGE
+    } else if tag == tags[3] {
+        MAX_WANT_MESSAGE
+    } else if tag == tags[4] {
+        MAX_AIR_MESSAGE
+    } else {
+        MAX_LINK_MESSAGE
+    }
+}
+
+/// A float triple with no NaN or infinity.
+fn finite(at: &[f32; 3]) -> bool {
+    at.iter().all(|v| v.is_finite())
+}
+
+/// `s` cut to `max` characters, control characters removed (as a goodbye's reason is).
+fn cut(s: &str, max: usize) -> String {
+    s.chars().filter(|c| !c.is_control()).take(max).collect()
+}
+
+/// A ghost message's untrusted parts: the counts, the ids (a sender's own range only), the poses'
+/// positions and blobs, and the intros' names (cut) and avatars.
+fn check_ghosts(g: &mut Ghosts) -> Result<(), String> {
+    if g.players.len() > MAX_GHOSTS || g.gone.len() > MAX_GHOST_GONE {
+        return Err("too many ghosts".into());
+    }
+    if g.gone.iter().any(|&id| id >= GHOST_ID_BASE) {
+        return Err("a ghost id is outside the sender's range".into());
+    }
+    for p in &mut g.players {
+        if p.id >= GHOST_ID_BASE || !finite(&p.at) || p.blob.len() > GHOST_POSE_BLOB {
+            return Err("a ghost is outside its limits".into());
+        }
+        if let Some(intro) = &mut p.intro {
+            if intro.avatar.len() > GHOST_AVATAR {
+                return Err("an avatar is too long".into());
+            }
+            intro.name = cut(&intro.name, MAX_NAME);
+        }
+    }
+    Ok(())
+}
+
+/// A voice packet's untrusted parts: the packet itself, a finite place and the speaker's id.
+fn check_voice(v: &LinkVoice) -> Result<(), String> {
+    if v.id >= GHOST_ID_BASE || !finite(&v.at) || !v.packet.valid() {
+        return Err("a voice packet is outside its limits".into());
+    }
+    Ok(())
+}
+
+/// An air message's untrusted parts: a strip that is not empty, whose field count is the one its
+/// size says (checked, so a large `n` and `ny` cannot overflow on a 32-bit wasm build), and whose
+/// values are finite. The receiver's grid still checks the size against its own and clamps the
+/// values (`Weather::set_inflow`).
+fn check_air(a: &AirMsg) -> Result<(), String> {
+    let s: &Strip = &a.strip;
+    let (n, ny) = (usize::from(s.n), usize::from(s.ny));
+    let want = STRIP_FIELDS.checked_mul(n).and_then(|m| m.checked_mul(ny));
+    if n == 0 || ny == 0 || want != Some(s.fields.len()) {
+        return Err("an air strip has the wrong size".into());
+    }
+    if !s.cell.iter().all(|c| c.is_finite()) || !s.fields.iter().all(|v| v.is_finite()) {
+        return Err("an air strip is not finite".into());
+    }
+    Ok(())
+}
+
+/// A want's rectangle: each axis has at least one chunk (`lo <= hi`) and at most
+/// [`MAX_WANT_SPAN`].
+fn check_want(w: &Want) -> Result<(), String> {
+    if let Some([lo, hi]) = w.rect {
+        for axis in 0..2 {
+            let span = i64::from(hi[axis]) - i64::from(lo[axis]) + 1;
+            if span < 1 || span > i64::from(MAX_WANT_SPAN) {
+                return Err("a rectangle is empty or too big".into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A dialler's message, from the network: size-capped, and the hello's world id checked. Before a
+/// link is proved its end should refuse anything over [`MAX_LINK_MESSAGE`] itself (a Border is for linked neighbours only); senders split a
 /// border by bytes as well as by count, since 64 busy chunks can be over [`MAX_BORDER_MESSAGE`].
 pub fn decode_hail(b: &[u8]) -> Result<Hail, String> {
     if b.len() > MAX_BORDER_MESSAGE {
         return Err(TOO_LONG.into());
     }
-    // only a Border may be long: refused by its tag before anything is decoded (postcard writes
-    // the variant first, as one byte for these few variants)
-    if b.len() > MAX_LINK_MESSAGE && b.first() != Some(&HAIL_BORDER_TAG) {
+    // only a border, a ghost list or a voice packet may be long: refused by its tag before
+    // anything is decoded (postcard writes the variant first, as one byte for these few variants)
+    if b.first().is_some_and(|&t| b.len() > cap_of(t, &HAIL_TAGS)) {
         return Err(TOO_LONG.into());
     }
-    let h: Hail = crate::wire::decode(b)?;
-    if !matches!(h, Hail::Border(_)) && b.len() > MAX_LINK_MESSAGE {
+    let mut h: Hail = crate::wire::decode(b)?;
+    if b.len() > b.first().map_or(MAX_LINK_MESSAGE, |&t| cap_of(t, &HAIL_TAGS)) {
         return Err(TOO_LONG.into());
     }
     if let Hail::Hello { from, .. } = &h
@@ -171,8 +377,13 @@ pub fn decode_hail(b: &[u8]) -> Result<Hail, String> {
     {
         return Err("not a world id".into());
     }
-    if let Hail::Border(border) = &h {
-        check_border(border)?;
+    match &mut h {
+        Hail::Border(border) => check_border(border)?,
+        Hail::Ghosts(g) => check_ghosts(g)?,
+        Hail::Voice(v) => check_voice(v)?,
+        Hail::Want(w) => check_want(w)?,
+        Hail::Air(a) => check_air(a)?,
+        _ => {}
     }
     Ok(h)
 }
@@ -183,19 +394,35 @@ pub fn decode_answer(b: &[u8]) -> Result<Answer, String> {
     if b.len() > MAX_BORDER_MESSAGE {
         return Err(TOO_LONG.into());
     }
-    if b.len() > MAX_LINK_MESSAGE && b.first() != Some(&ANSWER_BORDER_TAG) {
+    if b.first().is_some_and(|&t| b.len() > cap_of(t, &ANSWER_TAGS)) {
         return Err(TOO_LONG.into());
     }
     let a: Answer = crate::wire::decode(b)?;
-    if !matches!(a, Answer::Border(_)) && b.len() > MAX_LINK_MESSAGE {
+    if b.len() > b.first().map_or(MAX_LINK_MESSAGE, |&t| cap_of(t, &ANSWER_TAGS)) {
         return Err(TOO_LONG.into());
     }
     match a {
         Answer::Challenge { world, .. } if !valid_world(&world) => Err("not a world id".into()),
-        Answer::Bye { why } => Ok(Answer::Bye { why: why.chars().filter(|c| !c.is_control()).take(MAX_WHY).collect() }),
+        Answer::Bye { why } => Ok(Answer::Bye { why: cut(&why, MAX_WHY) }),
         Answer::Border(border) => {
             check_border(&border)?;
             Ok(Answer::Border(border))
+        }
+        Answer::Ghosts(mut g) => {
+            check_ghosts(&mut g)?;
+            Ok(Answer::Ghosts(g))
+        }
+        Answer::Voice(v) => {
+            check_voice(&v)?;
+            Ok(Answer::Voice(v))
+        }
+        Answer::Want(w) => {
+            check_want(&w)?;
+            Ok(Answer::Want(w))
+        }
+        Answer::Air(a) => {
+            check_air(&a)?;
+            Ok(Answer::Air(a))
         }
         a => Ok(a),
     }
@@ -210,6 +437,185 @@ mod tests {
         let b = Border { from: [0, 0], chunks: vec![] };
         assert_eq!(encode(&Hail::Border(b.clone()))[0], HAIL_BORDER_TAG);
         assert_eq!(encode(&Answer::Border(b))[0], ANSWER_BORDER_TAG);
+    }
+
+    #[test]
+    fn new_tags_are_the_variants() {
+        let g = Ghosts { from: [0, 0], players: vec![], gone: vec![] };
+        let w = Want { from: [0, 0], rect: None };
+        assert_eq!(encode(&Hail::Air(sample_air()))[0], HAIL_AIR_TAG);
+        assert_eq!(encode(&Answer::Air(sample_air()))[0], ANSWER_AIR_TAG);
+        assert_eq!(encode(&Hail::Ghosts(g.clone()))[0], HAIL_GHOSTS_TAG);
+        assert_eq!(encode(&Hail::Voice(sample_voice()))[0], HAIL_VOICE_TAG);
+        assert_eq!(encode(&Hail::Want(w.clone()))[0], HAIL_WANT_TAG);
+        assert_eq!(encode(&Answer::Ghosts(g))[0], ANSWER_GHOSTS_TAG);
+        assert_eq!(encode(&Answer::Voice(sample_voice()))[0], ANSWER_VOICE_TAG);
+        assert_eq!(encode(&Answer::Want(w))[0], ANSWER_WANT_TAG);
+    }
+
+    fn sample_packet() -> crate::wire::VoicePacket {
+        crate::wire::VoicePacket { channel: crate::wire::VOICE_NEARBY, seq: 1, samples: crate::wire::VOICE_SAMPLES, pred: -4, index: 9, data: vec![0x5a; crate::wire::VOICE_BYTES] }
+    }
+
+    fn sample_voice() -> LinkVoice {
+        LinkVoice { from: [-1, 0], id: 5, at: [4.0, 0.5, -2.0], packet: sample_packet() }
+    }
+
+    fn sample_ghosts() -> Ghosts {
+        Ghosts {
+            from: [-1, 0],
+            players: vec![
+                GhostPose { id: 3, account: Some(42), at: [1.5, 2.0, -3.25], blob: vec![9; 231], intro: Some(Intro { name: "Sam".into(), avatar: vec![1, 2, 3] }) },
+                GhostPose { id: 4, account: None, at: [0.0, 1.0, 2.0], blob: Vec::new(), intro: None },
+            ],
+            gone: vec![7, 8],
+        }
+    }
+
+    fn sample_want(rect: Option<[[i32; 2]; 2]>) -> Want {
+        Want { from: [-1, 0], rect }
+    }
+
+    /// An edge strip of 4 columns and 2 levels: 7 fields of 8 values each.
+    fn sample_air() -> AirMsg {
+        AirMsg { from: [-1, 0], strip: Strip { n: 4, ny: 2, cell: [8.0, 5.0, 8.0], fields: (0..56).map(|i| i as f32).collect() } }
+    }
+
+    #[test]
+    fn link_messages_roundtrip_and_caps() {
+        let hails = [Hail::Ghosts(sample_ghosts()), Hail::Voice(sample_voice()), Hail::Want(sample_want(Some([[0, 0], [31, 31]]))), Hail::Want(sample_want(None)), Hail::Air(sample_air())];
+        for h in hails {
+            assert_eq!(decode_hail(&encode(&h)).unwrap(), h);
+        }
+        let answers = [Answer::Ghosts(sample_ghosts()), Answer::Voice(sample_voice()), Answer::Want(sample_want(Some([[-32, 0], [-1, 31]]))), Answer::Want(sample_want(None)), Answer::Air(sample_air())];
+        for a in answers {
+            assert_eq!(decode_answer(&encode(&a)).unwrap(), a);
+        }
+
+        // over its cap, by its tag: padded past the cap, each is refused before it is decoded
+        let mut big = encode(&Hail::Ghosts(sample_ghosts()));
+        big.resize(MAX_GHOSTS_MESSAGE + 1, 0);
+        assert!(decode_hail(&big).is_err());
+        let mut big = encode(&Answer::Ghosts(sample_ghosts()));
+        big.resize(MAX_GHOSTS_MESSAGE + 1, 0);
+        assert!(decode_answer(&big).is_err());
+        let mut voice = encode(&Hail::Voice(sample_voice()));
+        voice.resize(MAX_LINK_VOICE_MESSAGE + 1, 0);
+        assert!(decode_hail(&voice).is_err());
+        let mut want = encode(&Answer::Want(sample_want(None)));
+        want.resize(MAX_WANT_MESSAGE + 1, 0);
+        assert!(decode_answer(&want).is_err());
+
+        // a tag no variant has is an error, whatever the body
+        let mut odd = encode(&Hail::Want(sample_want(None)));
+        odd[0] = 8;
+        assert!(decode_hail(&odd).is_err());
+        let mut odd = encode(&Answer::Want(sample_want(None)));
+        odd[0] = 9;
+        assert!(decode_answer(&odd).is_err());
+
+        // an air message over its cap, by its tag, is refused before it is decoded
+        let mut air = encode(&Hail::Air(sample_air()));
+        air.resize(MAX_AIR_MESSAGE + 1, 0);
+        assert!(decode_hail(&air).is_err());
+        let mut air = encode(&Answer::Air(sample_air()));
+        air.resize(MAX_AIR_MESSAGE + 1, 0);
+        assert!(decode_answer(&air).is_err());
+
+        // a strip whose field count is not n * ny * 7, or that has a NaN or an infinity
+        let mut a = sample_air();
+        a.strip.fields.pop();
+        assert!(decode_hail(&encode(&Hail::Air(a.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Air(a))).is_err());
+        let mut a = sample_air();
+        a.strip.n = 0;
+        a.strip.fields.clear();
+        assert!(decode_hail(&encode(&Hail::Air(a.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Air(a))).is_err());
+        let mut a = sample_air();
+        a.strip.fields[3] = f32::NAN;
+        assert!(decode_hail(&encode(&Hail::Air(a.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Air(a))).is_err());
+        let mut a = sample_air();
+        a.strip.cell[0] = f32::INFINITY;
+        assert!(decode_hail(&encode(&Hail::Air(a.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Air(a))).is_err());
+
+        // a garbled body (one byte short) is an error
+        let full = encode(&Hail::Ghosts(sample_ghosts()));
+        assert!(decode_hail(&full[..full.len() - 1]).is_err());
+        let full = encode(&Answer::Voice(sample_voice()));
+        assert!(decode_answer(&full[..full.len() - 1]).is_err());
+
+        // a NaN or infinite place
+        let mut g = sample_ghosts();
+        g.players[0].at[1] = f32::NAN;
+        assert!(decode_hail(&encode(&Hail::Ghosts(g.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Ghosts(g))).is_err());
+        let mut v = sample_voice();
+        v.at[0] = f32::INFINITY;
+        assert!(decode_hail(&encode(&Hail::Voice(v.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Voice(v))).is_err());
+
+        // an oversize pose blob, and an oversize avatar
+        let mut g = sample_ghosts();
+        g.players[1].blob = vec![0; GHOST_POSE_BLOB + 1];
+        assert!(decode_hail(&encode(&Hail::Ghosts(g.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Ghosts(g))).is_err());
+        let mut g = sample_ghosts();
+        g.players[0].intro = Some(Intro { name: "Sam".into(), avatar: vec![0; GHOST_AVATAR + 1] });
+        assert!(decode_hail(&encode(&Hail::Ghosts(g.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Ghosts(g))).is_err());
+
+        // 65 players, and 257 gone ids
+        let mut g = sample_ghosts();
+        g.players = (0..=MAX_GHOSTS as u32).map(|id| GhostPose { id, account: None, at: [0.0; 3], blob: Vec::new(), intro: None }).collect();
+        assert!(decode_hail(&encode(&Hail::Ghosts(g.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Ghosts(g))).is_err());
+        let mut g = sample_ghosts();
+        g.gone = (0..=MAX_GHOST_GONE as u32).collect();
+        assert!(decode_hail(&encode(&Hail::Ghosts(g.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Ghosts(g))).is_err());
+
+        // an id in the receiver's range, in a ghost or in the gone list or a voice packet
+        let mut g = sample_ghosts();
+        g.players[0].id = GHOST_ID_BASE;
+        assert!(decode_hail(&encode(&Hail::Ghosts(g.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Ghosts(g))).is_err());
+        let mut g = sample_ghosts();
+        g.gone = vec![GHOST_ID_BASE];
+        assert!(decode_hail(&encode(&Hail::Ghosts(g.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Ghosts(g))).is_err());
+        let mut v = sample_voice();
+        v.id = GHOST_ID_BASE + 1;
+        assert!(decode_hail(&encode(&Hail::Voice(v.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Voice(v))).is_err());
+
+        // a rectangle with lo above hi, or wider than 32 chunks
+        for rect in [[[5, 0], [4, 0]], [[0, 5], [0, 4]], [[0, 0], [32, 0]]] {
+            let w = sample_want(Some(rect));
+            assert!(decode_hail(&encode(&Hail::Want(w.clone()))).is_err());
+            assert!(decode_answer(&encode(&Answer::Want(w))).is_err());
+        }
+        assert!(decode_hail(&encode(&Hail::Want(sample_want(Some([[0, 0], [31, 31]]))))).is_ok());
+
+        // a voice packet that is not valid: short data, or a channel no one has
+        let mut v = sample_voice();
+        v.packet.data.pop();
+        assert!(decode_hail(&encode(&Hail::Voice(v.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Voice(v))).is_err());
+        let mut v = sample_voice();
+        v.packet.channel = 9;
+        assert!(decode_hail(&encode(&Hail::Voice(v.clone()))).is_err());
+        assert!(decode_answer(&encode(&Answer::Voice(v))).is_err());
+
+        // a name is cut to MAX_NAME characters, control characters removed
+        let mut g = sample_ghosts();
+        g.players[0].intro = Some(Intro { name: format!("a\n{}", "x".repeat(60)), avatar: Vec::new() });
+        let Hail::Ghosts(got) = decode_hail(&encode(&Hail::Ghosts(g))).unwrap() else { panic!() };
+        let name = &got.players[0].intro.as_ref().unwrap().name;
+        assert_eq!(name.chars().count(), MAX_NAME);
+        assert!(!name.contains('\n'));
     }
 
     /// A border of two chunks: one with a few edited blocks, one emptied.

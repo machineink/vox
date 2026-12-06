@@ -645,7 +645,7 @@ pub(crate) mod tests {
         files.extend(tiles.into_iter().map(|(n, b)| (format!("blocks/tiles/{n}.png"), b)));
         let listed: Vec<String> = files.iter().map(|(p, b)| format!(r#"{{"path":"{p}","sha256":"{}","size":{}}}"#, sha256_hex(b), b.len())).collect();
         let pack_json = format!(
-            r#"{{"schema":1,"id":"cave-stone","version":"1.0.0","kind":"content","name":"Cave stone","protocol":{{"min":16,"max":17}},"files":[{}]}}"#,
+            r#"{{"schema":1,"id":"cave-stone","version":"1.0.0","kind":"content","name":"Cave stone","protocol":{{"min":16,"max":18}},"files":[{}]}}"#,
             listed.join(",")
         )
         .into_bytes();
@@ -842,7 +842,7 @@ pub(crate) mod tests {
             let h = vox_dist::pack::pack_hash(&j);
             (Loader::new(vec![want(&h, None)], "https://dir".into(), 0.0).unwrap(), j)
         };
-        let (l, j) = other(r#""min":16,"max":17"#, r#""min":18,"max":18"#);
+        let (l, j) = other(r#""min":16,"max":18"#, r#""min":19,"max":19"#);
         assert!(l.manifest(0, &j).unwrap_err().contains("version of the game"));
         let (l, j) = other("blocks/tiles/rock.png", "shaders/rock.wgsl");
         assert!(l.manifest(0, &j).unwrap_err().contains("not a file"));
@@ -886,7 +886,7 @@ pub(crate) mod tests {
         ];
         let listed: Vec<String> = files.iter().map(|(p, b)| format!(r#"{{"path":"{p}","sha256":"{}","size":{}}}"#, sha256_hex(b), b.len())).collect();
         let pack_json = format!(
-            r#"{{"schema":1,"id":"props-only","version":"1.0.0","kind":"content","name":"Props","protocol":{{"min":16,"max":17}},"files":[{}]}}"#,
+            r#"{{"schema":1,"id":"props-only","version":"1.0.0","kind":"content","name":"Props","protocol":{{"min":16,"max":18}},"files":[{}]}}"#,
             listed.join(",")
         )
         .into_bytes();

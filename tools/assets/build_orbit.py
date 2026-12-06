@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Orbit: a station 250 km above the planet, the world turning slowly beneath it.
 
-    the Hub          where you arrive from Limbo: a deck under a glass dome open at its crown,
+    the Hub          where you arrive from the yard's station door: a deck under a glass dome open at its crown,
                      its outer ring glass underfoot (the planet below), the Down Gate (back to
                      the dark sea) on its west side, the Ember Gate (to the islands) on its east, and
                      the Planet Gate (down to the planet's yard) to the north
@@ -242,7 +242,7 @@ def main():
         "name": "Orbit",
         "about": "A station 250 km above the planet, which turns slowly beneath it: the Hub under its "
                  "glass dome (the Down Gate back to the dark sea, the Ember Gate to the islands, the Planet Gate "
-                 "down to the planet's yard; you arrive here from Limbo), a truss east and west with solar wings and radiators, a habitat at each "
+                 "down to the planet's yard; you arrive here through the yard's station door), a truss east and west with solar wings and radiators, a habitat at each "
                  "end, and a lander docked to the north. Black sky, hard sunlight, stars. "
                  "Made by tools/assets/build_orbit.py.",
         # written in half-metres like the rest: the descent (32000 blocks) and the default's 64 below
@@ -253,10 +253,12 @@ def main():
             "sky": "orbit",
             "time": 10.0,
             # the planet below is home (the seed, size and version of data/worlds/home; its numbers are
-            # the generator's defaults), and the station hangs over the yard's tile: the sky draws
-            # that planet's own map and clouds, and the sky changes with the true altitude. Not
+            # the generator's defaults and its legacy list, the tiles made before version 3, as
+            # data/worlds/home/planet.ron has them), and the station hangs over the yard's tile: the sky
+            # draws that planet's own map and clouds, and the sky changes with the true altitude. Not
             # rescaled: these are tiles, not blocks. A vox-format test keeps them equal to home's.
-            "planet_below": {"seed": 7, "size": [200, 200], "version": 2, "over": [39, 154]},
+            "planet_below": {"seed": 7, "size": [200, 200], "version": 3, "over": [39, 154],
+                             "params": {"legacy": [[39, 154]]}},
             # falling 8 km from the station: gravity, and the fastest a player falls (m/s, not scaled)
             "falling": {"gravity": 9.81, "terminal": 120},
             # the bottom of the descent (8000 blocks is 2 km at a quarter metre): arrive 2 km up on
