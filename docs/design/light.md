@@ -644,6 +644,24 @@ room with no lamp stays at 26.2 and its roof at noon stays at 180.1, so nothing 
 the eight worlds of `tools/dev/screenshots.sh` the means change by at most 1.2 — an outdoor scene
 under open sky is sky 15 and looks as it did, which is the point.
 
+### What it costs, measured 2026-12-06 (release, Radeon 890M iGPU)
+
+| | main | with light | change |
+| --- | --- | --- | --- |
+| frame, islands, 600 frames, mean | 15.37 ms | **16.39 ms** | **+1.02 ms (+6.6 %)** |
+| the same, p99 | 16.84 ms | 18.02 ms | +1.18 ms |
+| GPU main opaque, mean | 2.41 ms | 2.88 ms | +0.47 ms |
+| server RSS, planet tile, one player, 3 min | 1,226 MB | 1,137 MB | none measurable |
+
+The frame cost is real and is the price of the field: a 24-byte vertex instead of 20 (bead
+`vox-lo1.20` measured the meshing side) and the light branch in the fragment shader. The GPU's share
+of it is half; the rest is meshing and upload.
+
+The server's memory did **not** measurably rise. That is not the same as "light is free": the
+run-to-run spread on a planet tile is wider than the roughly 80-95 MB the lit set was estimated to
+cost, so the measurement cannot resolve it. What it does rule out is a repeat of the whole-world
+pass's 5.7 GB.
+
 ## 2.8 Face merging, and the first bead
 
 Faces merge today when their material row, shading and mood all agree
