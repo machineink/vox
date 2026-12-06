@@ -410,7 +410,8 @@ pub fn sky_pass(world: &World, solid: &dyn Fn(u16) -> bool, chunks: &[ChunkKey],
             for z in axis_span(kz, b.lo[2], b.hi[2]) {
                 let mut open = true;
                 let mut held: Option<(i32, Option<&Chunk>, bool)> = None;
-                for y in (b.lo[1]..b.hi[1]).rev() {
+                let mut y = b.hi[1] - 1;
+                while y >= b.lo[1] {
                     let ky = y.div_euclid(CHUNK);
                     let (ch, want) = match held {
                         Some((k, ch, want)) if k == ky => (ch, want),
@@ -422,12 +423,20 @@ pub fn sky_pass(world: &World, solid: &dyn Fn(u16) -> bool, chunks: &[ChunkKey],
                             (ch, want)
                         }
                     };
+                    // A chunk that is neither in the world nor being written is 32 levels of air
+                    // that change nothing: cross it in one step. A planet tile is 8,704 blocks
+                    // tall, so walking that air is most of the cost of lighting a column.
+                    if ch.is_none() && !want {
+                        y = ky * CHUNK - 1;
+                        continue;
+                    }
                     let blocking = blocks(ch.map_or(0, |c| c.get([x, y, z])));
                     let sky = if open && !blocking { 15 } else { 0 };
                     open &= !blocking;
                     if want {
                         set_level(out, &mut relit, [x, y, z], Channel::Sky, sky);
                     }
+                    y -= 1;
                 }
             }
         }
@@ -563,7 +572,29 @@ pub fn light_column(
     let b = world.bounds;
     let blocks = |id: u16| id != 0 && solid(id);
     let ys = b.lo[1].div_euclid(CHUNK)..=(b.hi[1] - 1).div_euclid(CHUNK);
-    let mine: Vec<ChunkKey> = ys.clone().map(|ky| ChunkKey([col.0, ky, col.1])).collect();
+    // Only the chunks that are really there, with one empty chunk above and below each of them so
+    // the light at their faces is right. A planet tile's column is 272 chunks and all but a few are
+    // air: lighting those would store 8 MB of `Uniform(15)` a column and cost the time that made
+    // the whole-world pass impossible. Air with no chunk is served open anyway (2.5), so it needs
+    // no light of its own.
+    let near: Vec<ChunkKey> = {
+        let mut v: Vec<ChunkKey> = Vec::new();
+        for ky in ys.clone() {
+            let k = ChunkKey([col.0, ky, col.1]);
+            if world.chunk(k).is_some() {
+                for dy in -1..=1 {
+                    let at = ky + dy;
+                    if ys.contains(&at) {
+                        v.push(ChunkKey([col.0, at, col.1]));
+                    }
+                }
+            }
+        }
+        v.sort();
+        v.dedup();
+        v
+    };
+    let mine = near;
 
     // The column itself is computed from scratch: both passes reset the levels of the chunks they
     // are given before spreading.
@@ -578,7 +609,7 @@ pub fn light_column(
     for (dx, dz) in [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)] {
         let at = (col.0 + dx, col.1 + dz);
         if lit(at) {
-            wider.extend(ys.clone().map(|ky| ChunkKey([at.0, ky, at.1])));
+            wider.extend(mine.iter().map(|k| ChunkKey([at.0, k.0[1], at.1])));
         }
     }
     if wider.len() > mine.len() {
@@ -2667,5 +2698,36 @@ mod queue_tests {
             "tall bounds relight costs per-chunk not per-level; spent {} cells",
             total_spent
         );
+    }
+}
+
+#[cfg(test)]
+mod column_cost {
+    use super::*;
+    const STONE: u16 = 1;
+    fn solid(id: u16) -> bool { id == STONE }
+    fn emit(_: u16) -> u8 { 0 }
+
+    /// Not a test of behaviour: the measurement the design's ten-second target rests on.
+    /// `cargo test -p vox-core column_cost -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn one_planet_column() {
+        // a planet tile's bounds, with ground round y = 0
+        let b = Bounds { lo: [-512, -512, -512], hi: [512, 8192, 512] };
+        let mut w = World::new(b, 8);
+        for x in 0..CHUNK {
+            for z in 0..CHUNK {
+                for y in -40..((x * 7 + z * 3) % 9) {
+                    w.set([x, y, z], STONE);
+                }
+            }
+        }
+        let t = std::time::Instant::now();
+        let mut out = LightMap::default();
+        light_column(&w, &solid, &emit, (0, 0), &|_| false, &mut out);
+        let one = t.elapsed();
+        println!("one column of a planet tile: {one:?}");
+        println!("1,089 columns (a 128 m view): {:?}", one * 1089);
     }
 }
