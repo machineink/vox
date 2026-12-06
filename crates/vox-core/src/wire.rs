@@ -55,7 +55,9 @@ use serde::{Deserialize, Serialize};
 /// (docs/design/health.md); `ToServer::Copy` and `ToServer::Paste`, a box read into the sender's
 /// clipboard and written back from it, with `ToClient::CopyDone` (docs/design/copy-paste.md);
 /// `ToClient::Elsewhere`, a player on the tile across an edge, placed by an offset
-/// (docs/design/planet-edges.md); the palette gains the flowing water names `water_1` to
+/// (docs/design/planet-edges.md); `ToClient::Agents`, the agents a player sees (Appear, Move,
+/// Gone; docs/design/ai-navigation.md section 6) and `Component::Agent` in `ToClient::Entities`
+/// join 18, as the 0.5 designs do; the palette gains the flowing water names `water_1` to
 /// `water_8` at its end (docs/design/water.md), and the edits the water makes go out under
 /// [`WATER_PLAYER`]. The 0.5 designs (health, char decay, copy-paste, planet edges) append to 18
 /// rather than bumping again (docs/design/witness.md section 7).
@@ -503,6 +505,61 @@ pub enum ToClient {
     /// `offset` is in blocks. Never dropped: a missed offset would draw the player in the wrong
     /// place. Added last, so older messages keep their numbers.
     Elsewhere { player: u32, offset: [i32; 3] },
+    /// The agents this player sees (protocol 18, docs/design/ai-navigation.md section 6): `Appear`,
+    /// `Move` and `Gone` changes, at most [`MAX_AGENT_CHANGES`] (see [`sane_agents`]). Never
+    /// dropped: an `Appear` or `Gone` is not re-sent. Added last, so older messages keep their
+    /// numbers.
+    Agents(Vec<AgentChange>),
+}
+
+/// Most agent changes in one [`ToClient::Agents`]. The receivers' cap: a longer list is refused whole.
+/// (At most 64 bytes of model and 32 characters of name a change, so this stays under [`MAX_MESSAGE`].)
+pub const MAX_AGENT_CHANGES: usize = 256;
+
+/// Units of an agent's position: `at` is in 1/16 of a block.
+pub const AGENT_UNITS: i32 = 16;
+
+/// What an agent looks like and does, as one player sees it. `id` is the agent's entity id
+/// (`EntityId.0`); `at` is in 1/16 blocks ([`AGENT_UNITS`]), `yaw` in 256 steps of a full turn.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum AgentChange {
+    /// the agent comes into view, with everything a client needs to draw it
+    Appear { id: u32, look: crate::agent::Look, name: String, at: [i32; 3], yaw: u8 },
+    /// the agent moved, turned or changed animation; `tick` is the world's tick it was made on
+    Move { id: u32, at: [i32; 3], yaw: u8, anim: Anim, tick: u32 },
+    /// the agent went out of view or was removed
+    Gone { id: u32 },
+}
+
+/// How an agent is animated: more appended later.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Anim {
+    Idle,
+    Walk,
+    Run,
+    Fall,
+}
+
+/// Whether a [`ToClient::Agents`] is one to use: no longer than [`MAX_AGENT_CHANGES`], every
+/// `Appear`'s name at most [`crate::agent::MAX_NAME`] characters with no control characters, and
+/// every character model at most [`crate::agent::MAX_MODEL`] bytes with no control characters.
+/// A list that fails is refused whole.
+pub fn sane_agents(v: &[AgentChange]) -> bool {
+    fn clean(s: &str) -> bool {
+        !s.chars().any(char::is_control)
+    }
+    v.len() <= MAX_AGENT_CHANGES
+        && v.iter().all(|c| match c {
+            AgentChange::Appear { name, look, .. } => {
+                name.chars().count() <= crate::agent::MAX_NAME
+                    && clean(name)
+                    && match look {
+                        crate::agent::Look::Character { model } => model.len() <= crate::agent::MAX_MODEL && clean(model),
+                        _ => true,
+                    }
+            }
+            _ => true,
+        })
 }
 
 /// Whether a far tile from the network is one to read: not too deep, and no bigger than a frame.
@@ -615,6 +672,11 @@ mod tests {
             },
             ToClient::Packs { required: vec![] },
             ToClient::Packs { required: vec![pack("cave-stone", 0), pack("lunar-dust", 1)] },
+            ToClient::Agents(vec![
+                AgentChange::Appear { id: 7, look: crate::agent::Look::Character { model: "villager".into() }, name: "Mabel".into(), at: [16, -32, 8], yaw: 64 },
+                AgentChange::Move { id: 7, at: [20, -32, 9], yaw: 65, anim: Anim::Walk, tick: 1234 },
+                AgentChange::Gone { id: 7 },
+            ]),
         ];
         for m in msgs {
             let back: ToClient = decode(&encode(&m)).unwrap();
@@ -756,6 +818,7 @@ mod tests {
         assert_eq!(encode(&ToServer::Paste { id: 0, at: [0; 3], turn: 0, mirror: false, air: false })[0], 18);
         assert_eq!(encode(&ToClient::CopyDone { id: 0, size: [0; 3], solid: 0 })[0], 28);
         assert_eq!(encode(&ToClient::Elsewhere { player: 0, offset: [0; 3] })[0], 29);
+        assert_eq!(encode(&ToClient::Agents(vec![]))[0], 30);
     }
 
     #[test]
@@ -1038,6 +1101,36 @@ mod tests {
         assert!(!ToClient::Health { hp: 0, max: 20 }.droppable());
         // a dropped Elsewhere would draw a player across the edge in the wrong place
         assert!(!ToClient::Elsewhere { player: 1, offset: [0; 3] }.droppable());
+        // an Appear or Gone is never re-sent, so a dropped one would leave an agent wrong for good
+        assert!(!ToClient::Agents(vec![AgentChange::Gone { id: 1 }]).droppable());
+    }
+
+    #[test]
+    fn agents_are_checked() {
+        use crate::agent::{Look, MAX_MODEL, MAX_NAME};
+        let appear = |name: &str, model: &str| AgentChange::Appear {
+            id: 1,
+            look: Look::Character { model: model.into() },
+            name: name.into(),
+            at: [0; 3],
+            yaw: 0,
+        };
+        assert!(sane_agents(&[]));
+        assert!(sane_agents(&[appear("Mabel", "villager"), AgentChange::Move { id: 1, at: [1, 2, 3], yaw: 9, anim: Anim::Run, tick: 5 }]));
+        assert!(!sane_agents(&vec![AgentChange::Gone { id: 1 }; MAX_AGENT_CHANGES + 1]));
+        assert!(sane_agents(&vec![AgentChange::Gone { id: 1 }; MAX_AGENT_CHANGES]));
+        // the name counts characters: 'é' is two bytes, so 32 of them are 64 bytes and still pass
+        let accented = "é".repeat(MAX_NAME);
+        assert!(sane_agents(&[appear(&accented, "villager")]));
+        assert!(!sane_agents(&[appear(&"é".repeat(MAX_NAME + 1), "villager")]));
+        assert!(!sane_agents(&[appear("Ma\nbel", "villager")]));
+        assert!(!sane_agents(&[appear("Mabel", &"x".repeat(MAX_MODEL + 1))]));
+        assert!(sane_agents(&[appear("Mabel", &"x".repeat(MAX_MODEL))]));
+        // the largest legal message stays a frame
+        let biggest = vec![appear(&"é".repeat(MAX_NAME), &"m".repeat(MAX_MODEL)); MAX_AGENT_CHANGES];
+        assert!(sane_agents(&biggest));
+        let bytes = encode(&ToClient::Agents(biggest));
+        assert!(bytes.len() < MAX_MESSAGE, "a full Agents is {} bytes", bytes.len());
     }
 
     #[test]

@@ -1,0 +1,8 @@
+{ "profile": "walker", "version": 1,
+  "half_width_m": 0.3, "height_m": 1.8, "step_m": 0.525, "drop_m": 3.0,
+  "swims": false, "opens_doors": true,
+  "flags": { "flame": "never", "liquid": "never", "burning": "never", "slow": 2.0 },
+  "tags": { "burnable": 1.2 },
+  "blocks": { "cobblestone": 0.6, "mud": 4.0 },
+  "search": { "radius_m": 64, "max_nodes": 8192, "heuristic_weight": 1.2 },
+  "smooth": true }

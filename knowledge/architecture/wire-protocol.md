@@ -1,9 +1,9 @@
 ---
 type: Architecture
-title: World Wire Protocol (PROTOCOL = 17)
-description: "The message set between a world server and its players, how it is encoded, and what each protocol version added (12: streaming by view; 15: content packs; 17: triggers, ToServer::Use, ToServer::UseBlock, signed packs in Welcome, Charged)."
+title: World Wire Protocol (PROTOCOL = 18)
+description: "The message set between a world server and its players, how it is encoded, and what each protocol version added (12: streaming by view; 15: content packs; 17: triggers, Use, UseBlock, signed packs, Charged; 18: release 0.5.0's ghosts, health, copy and paste, and agents)."
 tags: [architecture, protocol, networking, postcard]
-generated: { by: agent/mcp, at: "2026-12-03T15:16:27Z" }
+generated: { by: agent/mcp, at: "2026-12-06T12:33:28Z" }
 status: stable
 governance: constraint
 code_refs: [crates/vox-core/src/wire.rs, crates/vox-world/src/proto.rs]
@@ -11,7 +11,7 @@ code_refs: [crates/vox-core/src/wire.rs, crates/vox-world/src/proto.rs]
 
 # World Wire Protocol
 
-Defined in `crates/vox-core/src/wire.rs` (`pub const PROTOCOL: u32 = 17`). Each WebSocket **binary** message is one postcard-encoded value. Bump the constant whenever messages change in a way old players cannot read; the server refuses a wrong version.
+Defined in `crates/vox-core/src/wire.rs` (`pub const PROTOCOL: u32 = 18`). Each WebSocket **binary** message is one postcard-encoded value. Bump the constant whenever messages change in a way old players cannot read; the server refuses a wrong version.
 
 ## Messages
 **ToServer**:
@@ -31,7 +31,7 @@ Defined in `crates/vox-core/src/wire.rs` (`pub const PROTOCOL: u32 = 17`). Each 
 - `Voice {player, packet}` (protocol 7).
 - The entity messages `Entities`, `EntityRefused`, `EntityDone` (protocol 9).
 - `Prepare {url, ticket, frame}` and `DoorState {portal, state}` (protocol 11).
-- `FarTile {key, depth, bytes}` (protocol 12): the far-field octree of one 256 m tile. Defined but not sent yet; it is checked with `far_tile_ok`.
+- `FarTile {key, depth, bytes}` (protocol 12): the far-field octree of one 256 m tile, checked with `far_tile_ok`.
 
 New messages always go last, so older ones keep their numbers; a test pins each one's first byte. `Pose`, `Weather` and `Voice` are *droppable*: a newer one follows, so a full queue drops them instead of disconnecting the player. Everything else is reliable.
 
@@ -39,7 +39,7 @@ New messages always go last, so older ones keep their numbers; a test pins each 
 
 **Weather keyframes (protocol 8).** `Keyframe {climate, time, sun, size, cell, origin, seed, fields (7 per cell), rain (per column), ground (per column)}`, all quantised to `u16`. `ground` is how full the ground's dips are (puddles; see `architecture/ground-relief-design`). `Weather::from_keyframe` checks every length against the grid size.
 
-**Entities (protocol 9).** The things placed in a world beside its blocks (`vox_core::entity::Component`: portals, spawn, objective, settings, props, nodes).
+**Entities (protocol 9).** The things placed in a world beside its blocks (`vox_core::entity::Component`: portals, spawn, objective, settings, props, nodes; triggers since 17, placed agents since 18).
 - After the chunks and before `Ready`, the server sends every entity in `Entities(Vec<EntityChange{seq, entity, component: Option}>)` batches. Each batch holds at most `ENTITIES_PER_MESSAGE` (512) and is split to stay under `MAX_MESSAGE` (64 KiB), which is also the server's WebSocket frame cap.
 - A later change (placed, changed, or removed as `component: None`) takes the next edit `seq`, shared with block edits, so everyone sees one order.
 - Client to server:
@@ -90,13 +90,14 @@ Shows (host, guest, viewers) use a different format in `crates/vox-world/src/pro
 - The server orders everything; clients predict and reconcile (`vox-core::predict`).
 - Known protocol gap: the hello carries the model only, so other players do not see what you wear. Fixing it needs a version bump (risk 29).
 
-## Later versions (13-17)
+## Later versions (13-18)
 From the history comment on `PROTOCOL` in `wire.rs`:
 - **13**: per-block state (`ToClient::ChunkState`, `ToClient::State`, `Keyframe::snow`).
 - **14**: box fills and rights (`ToServer::Fill`, `ToClient::FillDone`, `ToClient::Rights`).
 - **15**: content packs (`ToClient::Packs`, `PackRef`, a trailing `packs` list on `Travel` and `Prepare`; a hard bump).
 - **16**: respawning (`ToServer::Respawn`).
 - **17**: scripting (ADR 0003): `Component::Trigger` (clients store triggers but never run them), `ToServer::Use { prop }` (sent once per press on a prop within reach; the server checks reach and a 4-a-second use bucket and raises `use` events), `EntityWhy::NoSuchScript`. Also under 17 (unreleased together, owner 2026-12-03): the block catalogue and signed packs: `ToClient::Welcome` gains a trailing `signed_packs` list (`PackUse`, checked by `sane_signed_packs`), `ToServer::UseBlock { id, cell }` (index 15, after `Use`: a lever, door, gate, trapdoor or button used; the server checks reach, rights and the edit rate), `state::Kind::Charged` (6), and the reserved players `CIRCUIT_PLAYER` (u32::MAX - 2), `REACTION_PLAYER` (u32::MAX - 3) and `SCRIPT_PLAYER` (u32::MAX - 4).
+- **18** (release 0.5.0): `ToClient::Ghost`, `Health`, `CopyDone`, `Elsewhere`; `ToServer::Copy`, `Paste`; char in version 2 far tiles. Agents (N3 of `docs/design/ai-navigation.md`, owner 2026-12-06: hold 0.5.0 for N3 and add no bump) join it: `Component::Agent` among the entities, and `ToClient::Agents(Vec<AgentChange>)` appended after `Elsewhere` (first byte 30). `AgentChange` is `Appear {id, look, name, at, yaw}`, `Move {id, at, yaw, anim, tick}` or `Gone {id}`; `at` is in sixteenths of a block (`AGENT_UNITS`), `yaw` in 256 steps, at most `MAX_AGENT_CHANGES` (256) a message, checked by `sane_agents`. The server sends agents within 16 m every tick and the rest every fifth, at most 64 changes a player a tick.
 
 # Related Concepts
 - [Decision: The World Editor](../decisions/world-editor.md): why the entity messages exist
@@ -104,3 +105,4 @@ From the history comment on `PROTOCOL` in `wire.rs`:
 - [Quarter-metre blocks](quarter-metre-blocks-decision.md): protocol 10
 - [Seamless transitions](../decisions/seamless-transitions.md): protocol 11
 - [Streaming by view radius, as built](../decisions/streaming-by-view-as-built.md): protocol 12
+- [Decision: Agent brains as data](../decisions/agent-brains-as-data.md): the agents of protocol 18

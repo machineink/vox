@@ -196,5 +196,11 @@
             ),
             key: None,
         )),
+        Agent((
+            def: "villager",
+            home: (-30.5, 0.0, 10.5),
+            leash_m: 6.0,
+            params: "{}",
+        )),
     ],
 )

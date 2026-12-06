@@ -36,7 +36,8 @@ fn fall_step(vy: f32, falling: Falling, biome_gravity: f32, dt: f32, size: f32) 
 
 /// The optional resources the walk reads: the wheels, the prop cells, the plant cells, the
 /// editor's view and its outbox (in edit mode; the outbox takes a brush's refusal), and the
-/// blocks (their shapes; without a palette every solid block is a cube).
+/// blocks (their shapes; without a palette every solid block is a cube), and the agents on screen
+/// (players are pushed off them as off other players).
 type Overlay<'w> = (
     Option<Res<'w, crate::wheel::Wheels>>,
     Option<Res<'w, crate::props::PropOccupancy>>,
@@ -46,6 +47,7 @@ type Overlay<'w> = (
     Option<Res<'w, crate::blocks::Blocks>>,
     Option<ResMut<'w, crate::wheel::ShapeMenu>>,
     Option<Res<'w, crate::entities::WorldEntities>>,
+    Option<Res<'w, crate::agents::AgentViews>>,
 );
 
 /// The most a player is pushed by the others, in blocks a second (1 m/s), and the overlap it
@@ -175,7 +177,7 @@ pub fn controls(
     overlay: Overlay<'_>,
     mut editor: Option<ResMut<crate::editor::EditorState>>,
 ) {
-    let (wheels, props, plant_cells, editor_view, mut outbox, blocks, mut shapes, world_entities) = overlay;
+    let (wheels, props, plant_cells, editor_view, mut outbox, blocks, mut shapes, world_entities, agents) = overlay;
     let pal = blocks.as_ref().and_then(|b| b.palette.as_ref());
     // a wheel open has the mouse and the right stick, and you stand still while you choose
     let wheel_open = wheels.as_ref().is_some_and(|q| q.is_open());
@@ -491,7 +493,11 @@ pub fn controls(
     let push = if w.fly || edit {
         [0.0; 2]
     } else {
-        let others: Vec<(u32, [f32; 3])> = w.others_at().into_iter().map(|(id, p)| (id, p.to_array())).collect();
+        let mut others: Vec<(u32, [f32; 3])> = w.others_at().into_iter().map(|(id, p)| (id, p.to_array())).collect();
+        // agents push a player as players do, drawn where the player sees them
+        if let Some(views) = &agents {
+            others.extend(views.drawn_blocks(w.block_size).into_iter().map(|(id, p)| (crate::agents::push_id(id), p)));
+        }
         push_from_others(w.body.pos, w.you.unwrap_or(u32::MAX), &others)
     };
     // water slows a fall (ADR 0004 decision 9): in water of level 4 or more the fall is held to a
@@ -928,6 +934,18 @@ mod tests {
         let low = push_from_others(me, 1, &[(2, me)]);
         let high = push_from_others(me, 2, &[(1, me)]);
         assert!(low[0] < 0.0 && high[0] > 0.0 && (low[0] + high[0]).abs() < 1e-6, "{low:?} {high:?}");
+    }
+
+    #[test]
+    fn an_agent_pushes_a_player_aside() {
+        let me = [10.0, 0.0, 10.0];
+        let agent = crate::agents::push_id(3);
+        // half a block off: the player is pushed along -x
+        let p = push_from_others(me, 1, &[(agent, [10.5, 0.0, 10.0])]);
+        assert!(p[0] < 0.0 && p[1].abs() < 1e-6, "{p:?}");
+        // on the agent's spot: the player (the lower id) goes to -x
+        let q = push_from_others(me, 1, &[(agent, me)]);
+        assert!(q[0] < 0.0 && q[1].abs() < 1e-6, "{q:?}");
     }
 
     #[test]

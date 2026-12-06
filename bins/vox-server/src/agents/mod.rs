@@ -11,13 +11,14 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::TAU;
 
-use vox_core::agent::{Agent, BrainRef};
+use vox_core::agent::{Agent, BrainRef, Look};
 use vox_core::body::Body;
 use vox_core::brain::{self, Intent, Mind, PlayerId, Senses, Value};
 use vox_core::entity::EntityId;
 use vox_core::in_blocks;
 use vox_core::nav::{self, NavWorld, Profile, Size};
 use vox_core::ray::raycast_with;
+use vox_core::wire::Anim;
 use vox_core::world::Cell;
 use vox_format::level::AgentFiles;
 
@@ -26,6 +27,7 @@ pub(crate) mod cache;
 pub(crate) mod ground;
 pub(crate) mod tick;
 pub(crate) mod persist;
+pub(crate) mod places;
 
 use cache::{Cached, NavCache};
 use steer::{Mover, StepResult};
@@ -81,6 +83,53 @@ struct Live {
     awake: bool,
     /// what its last step reported to the brain
     last: Option<StepResult>,
+    /// its heading, in 256 steps of a turn (`heading`); kept while it does not move
+    yaw: u8,
+    /// its animation this tick (`Live::observe`); Idle while it sleeps
+    anim: Anim,
+}
+
+/// Feet that move less than this many blocks in a tick have not moved: the threshold for a walk,
+/// a fall and a turn (`Live::observe`).
+const MOVED: f32 = 0.01;
+
+/// The heading of a horizontal motion `(dx, dz)` in 256 steps of a full turn: `atan2(dx, dz)`, so
+/// +z is 0, +x is 64, -z is 128 and -x is 192. The wire's yaw is a byte in 256 steps (`Move`'s
+/// `yaw`), so a client turns it into a facing with one table; this fixes which way that table runs.
+fn heading(dx: f32, dz: f32) -> u8 {
+    let turns = (dx.atan2(dz) / TAU).rem_euclid(1.0);
+    ((turns * 256.0).round() as u32 % 256) as u8
+}
+
+impl Live {
+    /// Reads a tick's motion from the feet's positions before and after the walk. A turn follows
+    /// the horizontal motion, and a still agent keeps its heading. Its animation is Walk when it
+    /// moved across the ground, Fall when it dropped with no horizontal motion, else Idle. Why no
+    /// ground flag: the mover keeps its falls and its ground to itself, so a fall is read from the
+    /// feet's drop, which a walk down a step (with motion across the ground) reads as Walk.
+    fn observe(&mut self, before: [f32; 3], after: [f32; 3]) {
+        let (dx, dz) = (after[0] - before[0], after[2] - before[2]);
+        let across = dx.hypot(dz);
+        self.anim = if across > MOVED {
+            self.yaw = heading(dx, dz);
+            Anim::Walk
+        } else if before[1] - after[1] > MOVED {
+            Anim::Fall
+        } else {
+            Anim::Idle
+        };
+    }
+}
+
+/// One live agent as the wire shows it (`WorldState::agent_send`).
+pub(crate) struct AgentView<'a> {
+    pub(crate) id: EntityId,
+    pub(crate) name: &'a str,
+    pub(crate) look: &'a Look,
+    /// its feet, in blocks
+    pub(crate) at: [f32; 3],
+    pub(crate) yaw: u8,
+    pub(crate) anim: Anim,
 }
 
 /// A world's live agents and the files that define them.
@@ -139,6 +188,15 @@ impl Agents {
     /// How many agents live now (placed, with a def and profile the files hold).
     pub(crate) fn len(&self) -> usize {
         self.live.len()
+    }
+
+    /// Each live agent as the wire shows it: its def's name and look, its feet, its heading and
+    /// its animation. An agent whose def the files no longer hold is left out.
+    pub(crate) fn views(&self) -> impl Iterator<Item = AgentView<'_>> + '_ {
+        self.live.values().filter_map(|l| {
+            let def = self.files.defs.defs.get(&l.def)?;
+            Some(AgentView { id: l.id, name: &def.name, look: &def.look, at: l.mover.at(), yaw: l.yaw, anim: l.anim })
+        })
     }
 
     /// Builds or rebuilds up to `budget` nav layers, most demanded first.
@@ -216,6 +274,8 @@ impl Agents {
                 leash,
                 awake: false,
                 last: None,
+                yaw: 0,
+                anim: Anim::Idle,
             };
             self.live.insert(id, live);
         }
@@ -247,6 +307,8 @@ impl Agents {
         let was_awake: BTreeSet<EntityId> = live.values().filter(|l| l.awake).map(|l| l.id).collect();
         for l in live.values_mut() {
             l.awake = false;
+            // a sleeping agent stands still: it is not shown walking
+            l.anim = Anim::Idle;
         }
         let wake2 = WAKE_RADIUS * WAKE_RADIUS;
         let mut near: Vec<(f32, EntityId)> = live
@@ -421,7 +483,10 @@ impl Agents {
 
             // the move, pushed off the other awake agents
             let speed = in_blocks(def.speed);
+            let before = l.mover.at();
             let r = l.mover.step(|c| ground.solid(c), speed, &others, DT, tick);
+            let after = l.mover.at();
+            l.observe(before, after);
             // with no path the mover reports Arrived at once; the brain must not take that for a goal
             // the end of a partial path is not the goal: GaveUp, so a brain that asks again plans
             // again from nearer
@@ -794,6 +859,25 @@ pub(crate) mod tests {
         a.sync([(EntityId(1), home, &guard)].into_iter(), &|_| false, 0);
         assert_eq!(a.live[&EntityId(1)].def, "guard");
         assert!(!a.live[&EntityId(1)].mind.blackboard.contains_key("k"), "another def starts afresh");
+    }
+
+    /// A turn follows the motion across the ground (+x is 64, -z is 128, -x is 192, +z is 0), a
+    /// still agent keeps its heading, and a drop with no motion across is a fall.
+    #[test]
+    fn a_turn_follows_the_motion_and_a_still_agent_keeps_its_heading() {
+        let home = [0.5, 1.0, 0.5];
+        let mut a = agents_with(&[(1, home, villager(home, 2.0))]);
+        let l = a.live.get_mut(&EntityId(1)).unwrap();
+        assert_eq!((l.yaw, l.anim), (0, Anim::Idle));
+        l.observe([0.0, 1.0, 0.0], [1.0, 1.0, 0.0]);
+        assert_eq!((l.yaw, l.anim), (64, Anim::Walk), "east");
+        l.observe([1.0, 1.0, 0.0], [1.0, 1.0, 0.0]);
+        assert_eq!((l.yaw, l.anim), (64, Anim::Idle), "still: the heading stays");
+        l.observe([1.0, 1.0, 0.0], [1.0, 1.0, -1.0]);
+        assert_eq!((l.yaw, l.anim), (128, Anim::Walk), "north is -z");
+        l.observe([1.0, 1.0, -1.0], [1.0, 0.5, -1.0]);
+        assert_eq!((l.yaw, l.anim), (128, Anim::Fall), "dropped with no motion across");
+        assert_eq!((heading(0.0, 1.0), heading(-1.0, 0.0)), (0, 192), "south, west");
     }
 
     #[test]

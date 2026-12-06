@@ -21,7 +21,9 @@
 //! This is the level-as-files step of ADR 0008 decision 12 (`docs/design/world-format.md`,
 //! "Levels as files"). A JSON level ([`vox_core::level`]) converts to a folder with
 //! [`Level::from_json`] and [`Level::write_dir`], and back with [`Level::read_dir`]; both
-//! give the same blocks and entities. The folder functions use the file system, so they are
+//! give the same blocks and entities. A JSON level's agent files are in `<stem>.agents/` beside
+//! its JSON, with the same `defs.json`, `brains/` and `profiles/` as a folder's `agents/`
+//! ([`Level::from_json_with_agents`]). The folder functions use the file system, so they are
 //! not built for wasm32.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -263,7 +265,18 @@ impl Level {
     pub fn from_json(text: &str, palette: &[String]) -> Result<Level, Error> {
         // a level with triggers is refused here (its entities need their scripts): use from_json_in
         let components = json_level::entities(text).map_err(Error)?;
-        Self::from_components(text, palette, components, BTreeMap::new())
+        Self::from_components(text, palette, components, BTreeMap::new(), AgentFiles::default())
+    }
+
+    /// As [`Level::from_json`], for a level whose agents its `<stem>.agents/` folder defines: the
+    /// folder's `defs.json`, `brains/*.json` and `profiles/*.json` are read (each with the cap its
+    /// parser has), checked, and kept as the level's agent files. A folder that is absent gives no
+    /// agent files, so a level with `world.agents` and no folder is refused. Its triggers' scripts
+    /// are read from `scripts_dir` as [`Level::from_json_in`] does.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_json_with_agents(text: &str, palette: &[String], scripts_dir: &Path, agents_dir: &Path) -> Result<Level, Error> {
+        let agents = AgentFiles::from_sources(read_agent_sources(agents_dir)?).map_err(Error)?;
+        Self::from_json_parts(text, palette, scripts_dir, agents)
     }
 
     /// As [`Level::from_json`], for a level whose triggers name scripts: each script a trigger
@@ -271,6 +284,13 @@ impl Level {
     /// checked and hashed. A missing or bad script is an error that names it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_json_in(text: &str, palette: &[String], scripts_dir: &Path) -> Result<Level, Error> {
+        Self::from_json_parts(text, palette, scripts_dir, AgentFiles::default())
+    }
+
+    /// The scripts and the entities of a JSON level, with the agent files it was given. A level
+    /// with placed agents is refused unless its files hold each agent's def.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn from_json_parts(text: &str, palette: &[String], scripts_dir: &Path, agents: AgentFiles) -> Result<Level, Error> {
         let v: Value = serde_json::from_str(text).map_err(|e| Error(e.to_string()))?;
         let mut hashes: BTreeMap<String, Hash> = BTreeMap::new();
         let mut scripts = BTreeMap::new();
@@ -288,16 +308,34 @@ impl Level {
         }
         let resolve = |stem: &str| hashes.get(stem).map(|h| h.0).ok_or_else(|| format!("no script `{stem}`"));
         let components = json_level::entities_with(text, &resolve).map_err(Error)?;
-        Self::from_components(text, palette, components, scripts)
+        Self::from_components(text, palette, components, scripts, agents)
     }
 
-    /// The level from its entities (as `vox_core::level` gives them) and its scripts.
+    /// The level from its entities (as `vox_core::level` gives them), its scripts and its agent
+    /// files. Each placed agent must name a def the agent files hold.
     fn from_components(
         text: &str,
         palette: &[String],
         components: Vec<Component>,
         scripts: BTreeMap<Hash, String>,
+        agents: AgentFiles,
     ) -> Result<Level, Error> {
+        for c in &components {
+            if let Component::Agent(a) = c {
+                if agents.sources.is_empty() {
+                    return Err(Error(format!(
+                        "world.agents places agent `{}`, but the level has no agents folder (`<stem>.agents/`)",
+                        a.def
+                    )));
+                }
+                if !agents.defs.defs.contains_key(&a.def) {
+                    return Err(Error(format!(
+                        "world.agents places agent `{}`, which the agents folder's {DEFS_FILE} has no def for",
+                        a.def
+                    )));
+                }
+            }
+        }
         let v: Value = serde_json::from_str(text).map_err(|e| Error(e.to_string()))?;
         let text_of = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
         let bounds = json_level::bounds(text);
@@ -344,7 +382,7 @@ impl Level {
             places: Vec::new(),
         };
         check_scripts(&file, &scripts)?;
-        Ok(Level { file, zones, params: None, scripts, agents: AgentFiles::default() })
+        Ok(Level { file, zones, params: None, scripts, agents })
     }
 
     /// The world's size, if it gave one.
@@ -664,7 +702,7 @@ impl Level {
         zones.sort_by_key(|z| z.key);
         let scripts = read_scripts(dir, &file)?;
         check_scripts(&file, &scripts)?;
-        let agents = AgentFiles::from_sources(read_agent_sources(dir)?).map_err(Error)?;
+        let agents = AgentFiles::from_sources(read_agent_sources(&dir.join(AGENTS_DIR))?).map_err(Error)?;
         Ok(Level { file, zones, params, scripts, agents })
     }
 }
@@ -956,20 +994,20 @@ fn remove_entry(entry: &fs::DirEntry) -> Result<(), Error> {
     Ok(())
 }
 
-/// The agent files of a folder's `agents/`, by path in the folder, each read with the cap its
-/// parser has. A folder with no `agents/` has none. Anything else in `agents/` is refused, and so
-/// is a brain or profile folder past [`MAX_AGENT_FILES`] files (refused before any is read).
+/// The agent files of an agents folder `root` (a folder's `agents/`, or a JSON level's
+/// `<stem>.agents/`), by path in the folder (`agents/...`), each read with the cap its parser has.
+/// A missing folder has none. Anything else in it is refused, and so is a brain or profile folder
+/// past [`MAX_AGENT_FILES`] files (refused before any is read).
 #[cfg(not(target_arch = "wasm32"))]
-fn read_agent_sources(dir: &Path) -> Result<BTreeMap<String, String>, Error> {
+fn read_agent_sources(root: &Path) -> Result<BTreeMap<String, String>, Error> {
     let mut sources = BTreeMap::new();
-    let root = dir.join(AGENTS_DIR);
-    match fs::symlink_metadata(&root) {
+    match fs::symlink_metadata(root) {
         Ok(m) if m.is_dir() => {}
         Ok(_) => return Err(Error(format!("{AGENTS_DIR} isn't a folder"))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(sources),
         Err(e) => return Err(e.into()),
     }
-    for entry in fs::read_dir(&root)? {
+    for entry in fs::read_dir(root)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let key = format!("{AGENTS_DIR}/{name}");
@@ -1061,7 +1099,8 @@ mod tests {
         let mut entries: Vec<PathBuf> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
         entries.sort();
         for p in entries {
-            if p.is_dir() {
+            // a level's own folders (`<stem>.scripts/`, `<stem>.agents/`) hold no levels
+            if p.is_dir() && !p.extension().is_some_and(|e| e == "scripts" || e == "agents") {
                 level_files(&p, out);
             } else if p.extension().is_some_and(|e| e == "json") {
                 out.push(p);
@@ -1100,9 +1139,12 @@ mod tests {
             let text = fs::read_to_string(&path).unwrap();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let started = std::time::Instant::now();
-            // a level's triggers name scripts in its `<stem>.scripts/` folder (as vox-convert reads them)
-            let scripts = path.with_file_name(format!("{}.scripts", path.file_stem().unwrap().to_string_lossy()));
-            let level = Level::from_json_in(&text, &pal, &scripts).unwrap_or_else(|e| panic!("{name}: {e}"));
+            // a level's triggers name scripts in its `<stem>.scripts/` folder and its placed agents
+            // are defined in `<stem>.agents/` (as vox-convert reads them)
+            let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let scripts = path.with_file_name(format!("{stem}.scripts"));
+            let agents = path.with_file_name(format!("{stem}.agents"));
+            let level = Level::from_json_with_agents(&text, &pal, &scripts, &agents).unwrap_or_else(|e| panic!("{name}: {e}"));
             let dir = TempDir::new(&name);
             level.write_dir(&dir.0).unwrap_or_else(|e| panic!("{name}: {e}"));
             let back = Level::read_dir(&dir.0).unwrap_or_else(|e| panic!("{name}: {e}"));

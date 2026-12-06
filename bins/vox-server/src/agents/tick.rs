@@ -18,11 +18,14 @@ use vox_format::level::AgentFiles;
 use rusqlite::{Connection, Transaction};
 use vox_core::nav::NavWorld;
 
-use super::Agents;
 use super::ground::{Ground, water_id};
 use super::persist::{self, Written};
+use super::{AgentView, Agents, cell_of, dist2};
 use crate::WorldState;
 use crate::scripting::cpu_now;
+use vox_core::in_blocks;
+use vox_core::wire::{AGENT_UNITS, AgentChange, Anim, ToClient, sane_agents};
+use vox_core::world::{Cell, ChunkKey};
 
 /// The agents' share of a tick's CPU time: layer builds past the first stop when the step has
 /// used it.
@@ -51,6 +54,68 @@ pub(crate) struct AgentWorld {
     tick: u64,
     /// the clock as last written
     tick_saved: u64,
+    /// what each player was last told about each agent, by player id then agent id (`agent_send`).
+    /// Not kept across a restart: a player who joins again is told every agent afresh.
+    told: BTreeMap<u32, BTreeMap<u32, Told>>,
+}
+
+/// What a player was last sent about one agent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Told {
+    /// the agent's feet, in 1/16 blocks
+    at: [i32; 3],
+    yaw: u8,
+    anim: Anim,
+    /// the agents' clock when it was sent
+    sent: u64,
+}
+
+/// The most agent changes one player is sent in a tick (`agent_send`).
+const MAX_CHANGES_TICK: usize = 64;
+/// An agent within this many blocks (16 m) of a player has its moves sent every tick; farther
+/// off, every [`FAR_EVERY`]th tick.
+const NEAR: f32 = in_blocks(16.0);
+const FAR_EVERY: u64 = 5;
+
+/// A change one player is owed: a `Gone` (`next` None), or the `Appear` or `Move` that brings the
+/// player to `next`.
+pub(crate) struct Owed {
+    id: u32,
+    msg: AgentChange,
+    next: Option<Told>,
+    /// the clock the player was last sent this agent at (None: never)
+    last: Option<u64>,
+}
+
+/// The changes a player gets this tick, at most [`MAX_CHANGES_TICK`]: the `Gone`s first, then the
+/// rest, the agents sent longest ago first (never sent first, by agent id; then by the clock they
+/// were last sent, then by agent id). The rest wait for the next tick, where they sort first.
+/// Why this order: an agent that was never shown must be reached, and no agent may wait forever
+/// behind the others.
+fn choose(mut owed: Vec<Owed>) -> Vec<Owed> {
+    owed.sort_by_key(|o| (o.next.is_some(), o.last.is_some(), o.last.unwrap_or(0), o.id));
+    owed.truncate(MAX_CHANGES_TICK);
+    owed
+}
+
+/// A position in 1/16 blocks ([`AGENT_UNITS`]), or None when a coordinate is not finite or is out
+/// of `i32`.
+fn quantise(at: [f32; 3]) -> Option<[i32; 3]> {
+    let mut out = [0; 3];
+    for (o, v) in out.iter_mut().zip(at) {
+        let q = (v * AGENT_UNITS as f32).round();
+        if !q.is_finite() || q.abs() > i32::MAX as f32 {
+            return None;
+        }
+        *o = q as i32;
+    }
+    Some(out)
+}
+
+/// Whether a player may be told of an agent standing in `cell`: they have no view (they get
+/// everything), or the agent's chunk is in their view.
+fn in_view_of(interest: Option<&crate::interest::Interest>, cell: Cell) -> bool {
+    interest.is_none_or(|i| i.in_view(ChunkKey::of(cell)))
 }
 
 impl AgentWorld {
@@ -71,7 +136,17 @@ impl AgentWorld {
         }
         // FNV-1a of the name: a seed that stays put across restarts
         let seed = name.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-        AgentWorld { agents, props: Occupancy::default(), costs, water: water_id(palette), seed, floor: None, tick: 0, tick_saved: 0 }
+        AgentWorld {
+            agents,
+            props: Occupancy::default(),
+            costs,
+            water: water_id(palette),
+            seed,
+            floor: None,
+            tick: 0,
+            tick_saved: 0,
+            told: BTreeMap::new(),
+        }
     }
 
     /// Reads what a flush kept (`persist`): the clock, and the agents' rows, which the agents use
@@ -102,6 +177,11 @@ impl AgentWorld {
     pub(crate) fn written(&mut self, (tick, rows): (u64, Written)) {
         self.tick_saved = tick;
         self.agents.written(rows);
+    }
+
+    /// Forgets what a player was told: they have left (`WorldState::leave`).
+    pub(crate) fn forget_player(&mut self, player: u32) {
+        self.told.remove(&player);
     }
 }
 
@@ -197,4 +277,138 @@ fn placed(entities: &crate::entities::Entities) -> impl Iterator<Item = (vox_cor
         Component::Agent(a) => Some((*id, a.home, a)),
         _ => None,
     })
+}
+
+impl WorldState {
+    /// Sends each player the agents in its view, after the agents' step (`agent_step`): an
+    /// `Appear` for an agent it was not told of, a `Move` when a told agent's cell, heading or
+    /// animation changed (on every tick within 16 m of the player, on every fifth tick beyond), and
+    /// a `Gone` when a told agent is no longer live or no longer in view. At most
+    /// [`MAX_CHANGES_TICK`] changes go to a player a tick (see `choose`), in one
+    /// `ToClient::Agents` that is sent only when it has changes. What a player was told is kept in
+    /// `AgentWorld::told` (only for players who were told something) and changes only when the
+    /// message is queued. A player whose queue cannot take it is dropped, as `broadcast` drops one:
+    /// an `Appear` or `Gone` lost would leave their view wrong for good. Watchers are not sent any.
+    pub(crate) fn agent_send(&mut self) {
+        let WorldState { agents: aw, players, .. } = self;
+        let AgentWorld { agents, told, tick, .. } = aw;
+        let clock = *tick;
+        if agents.len() == 0 && told.is_empty() {
+            return;
+        }
+        let nothing = BTreeMap::new();
+        let mut gone = Vec::new();
+        // the live agents with a finite position, by agent id
+        let mut live: BTreeMap<u32, (AgentView<'_>, [i32; 3])> = BTreeMap::new();
+        for v in agents.views() {
+            if let Some(q) = quantise(v.at) {
+                live.insert(v.id.0, (v, q));
+            }
+        }
+        for (conn, p) in players.iter() {
+            let mine = told.get(&p.id).unwrap_or(&nothing);
+            let me = p.at;
+            let mut owed = Vec::new();
+            // the agents this player was told of: a change to send, or gone
+            for (&id, t) in mine.iter() {
+                match live.get(&id) {
+                    Some((v, q)) if in_view_of(p.interest.as_ref(), cell_of(v.at)) => {
+                        let changed = t.at != *q || t.yaw != v.yaw || t.anim != v.anim;
+                        let near = me.is_some_and(|m| dist2(v.at, m) <= NEAR * NEAR);
+                        if changed && (near || clock % FAR_EVERY == 0) {
+                            let next = Told { at: *q, yaw: v.yaw, anim: v.anim, sent: clock };
+                            let msg = AgentChange::Move { id, at: *q, yaw: v.yaw, anim: v.anim, tick: clock as u32 };
+                            owed.push(Owed { id, msg, next: Some(next), last: Some(t.sent) });
+                        }
+                    }
+                    _ => owed.push(Owed { id, msg: AgentChange::Gone { id }, next: None, last: Some(t.sent) }),
+                }
+            }
+            // the agents in view this player was not told of
+            for (&id, (v, q)) in &live {
+                if mine.contains_key(&id) || !in_view_of(p.interest.as_ref(), cell_of(v.at)) {
+                    continue;
+                }
+                let msg = AgentChange::Appear { id, look: v.look.clone(), name: v.name.to_string(), at: *q, yaw: v.yaw };
+                // a def whose name the wire refuses is not shown (the files check names, so this is a backstop)
+                if !sane_agents(std::slice::from_ref(&msg)) {
+                    continue;
+                }
+                let next = Told { at: *q, yaw: v.yaw, anim: v.anim, sent: clock };
+                owed.push(Owed { id, msg, next: Some(next), last: None });
+            }
+            let chosen = choose(owed);
+            if chosen.is_empty() {
+                continue;
+            }
+            let msgs: Vec<AgentChange> = chosen.iter().map(|o| o.msg.clone()).collect();
+            // the record moves on only once the message is queued; a player who cannot take it is
+            // dropped below (and told every agent afresh if they come back)
+            if !Self::send_to(&p.tx, &ToClient::Agents(msgs)) {
+                gone.push(*conn);
+                continue;
+            }
+            let mine = told.entry(p.id).or_default();
+            for o in chosen {
+                match o.next {
+                    Some(t) => {
+                        mine.insert(o.id, t);
+                    }
+                    None => {
+                        mine.remove(&o.id);
+                    }
+                }
+            }
+            if mine.is_empty() {
+                told.remove(&p.id);
+            }
+        }
+        for conn in gone {
+            self.leave(conn);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn move_to(id: u32, last: u64) -> Owed {
+        let t = Told { at: [0; 3], yaw: 0, anim: Anim::Walk, sent: last };
+        Owed { id, msg: AgentChange::Move { id, at: [0; 3], yaw: 0, anim: Anim::Walk, tick: 0 }, next: Some(t), last: Some(last) }
+    }
+
+    fn gone(id: u32) -> Owed {
+        Owed { id, msg: AgentChange::Gone { id }, next: None, last: Some(1) }
+    }
+
+    /// 70 changes wanted: 2 Gones, a never-sent Appear and 67 Moves, the agent `id` last sent at
+    /// clock `1000 - id`. 64 go: the Gones first, the never-sent Appear next, then the Moves
+    /// oldest-sent first (the highest ids). The 6 most recently sent wait for the next tick.
+    #[test]
+    fn agents_the_cap_is_64_the_gones_come_first_and_the_oldest_sent_go_first() {
+        let mut owed = vec![gone(900), gone(901)];
+        owed.push(Owed {
+            id: 500,
+            msg: AgentChange::Appear { id: 500, look: vox_core::agent::Look::None, name: "New".into(), at: [0; 3], yaw: 0 },
+            next: Some(Told { at: [0; 3], yaw: 0, anim: Anim::Idle, sent: 1 }),
+            last: None,
+        });
+        owed.extend((0..67).map(|id| move_to(id, 1000 - u64::from(id))));
+        let chosen = choose(owed);
+        assert_eq!(chosen.len(), MAX_CHANGES_TICK);
+        let ids: Vec<u32> = chosen.iter().map(|o| o.id).collect();
+        assert_eq!(&ids[..3], &[900, 901, 500]);
+        // the Moves that went: agents 66 down to 6, the oldest sent first; 0 to 5 wait
+        let moved: Vec<u32> = ids[3..].to_vec();
+        assert_eq!(moved, (6..=66).rev().collect::<Vec<u32>>());
+        assert!(!ids.contains(&0) && !ids.contains(&5));
+    }
+
+    #[test]
+    fn agents_quantise_to_sixteenths_and_refuse_what_is_not_finite() {
+        assert_eq!(quantise([1.0, -0.5, 0.03]), Some([16, -8, 0]));
+        assert_eq!(quantise([f32::NAN, 0.0, 0.0]), None);
+        assert_eq!(quantise([0.0, f32::INFINITY, 0.0]), None);
+    }
 }

@@ -2,6 +2,7 @@
 //! and the player client (`vox-client`, on the desktop and in the browser).
 //!
 //! - [`ambience`]: the biome's sound round you (loops of real recordings, blended).
+//! - [`agents`]: the agents the server moves (characters, drawn 0.2 s behind their samples).
 //! - [`works_sound`]: the click or creak when a door, lever, button or plate changes, near you.
 //! - [`bevel`]: the bevelled edges, seams and beard, hair and cloth detail on voxel models (a
 //!   normal-map atlas, and the pass that puts it on the meshes).
@@ -29,6 +30,7 @@
 //! the player's own character (and acting on its `walking`), and a [`WorldRender`] with the
 //! quality to draw at. Lights it wants the sun to drive are marked [`KeyLight`].
 
+pub mod agents;
 pub mod ambience;
 pub mod appdir;
 pub mod bevel;

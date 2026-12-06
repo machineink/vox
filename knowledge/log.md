@@ -1,4 +1,6 @@
 ## 2026-12-06
+* **Update** [2026-12-06T12:33:28Z]: Updated concept `decisions/agent-brains-as-data.md`. — N0 to N3 built for release 0.5.0: agents on protocol 18 with no bump, the villager on Home's landing tile through the yard place.
+* **Update** [2026-12-06T12:33:28Z]: Updated concept `architecture/wire-protocol.md`. — Protocol 18: release 0.5.0's messages and ToClient::Agents (agents N3), appended without a bump of its own.
 * **Relate** [2026-12-06T03:32:30Z]: Linked `decisions/release-0-4-3-features.md` to `architecture/voice-and-lipsync.md` (the voice analysis moved from avatar-voice into vox-voice in this release).
 * **Relate** [2026-12-06T03:32:30Z]: Linked `decisions/release-0-4-3-features.md` to `decisions/the-planet-and-limbo.md` (0.5.0 builds procedural generation, planet edges and water on the planet this decision made; players now spawn in the yard).
 * **Update** [2026-12-06T03:01:59Z]: Updated concept `decisions/animals-first-agent-release.md`. — The agent brains ADR is now 0018 (renumbered at the merge with main).
@@ -37,6 +39,11 @@
 * **Relate** [2026-12-05T13:20:22Z]: Linked `decisions/agent-brains-as-data.md` to `decisions/content-packs.md` (Content packs keep carrying scripts; ADR 0009 lets signed packs carry them too, behind a per-pack opt-in.). — Link ADR 0009 to content packs.
 * **Relate** [2026-12-05T13:20:03Z]: Linked `decisions/agent-brains-as-data.md` to `decisions/lua-triggers.md` (Agent brains reuse the Luau runtime and budgets of ADR 0003 for script leaves.). — Link ADR 0009 to ADR 0003.
 * **Creation** [2026-12-05T13:18:57Z]: Documented concept `decisions/agent-brains-as-data.md` (Decision: Agent Brains as Data, Luau at the Leaves, Luau in Signed Packs (accepted, not built)). — ADR 0009 recorded after the ai-navigation.md stress test (bead vox-11j).
+* **Relate** [2026-12-06T03:32:30Z]: Linked `decisions/release-0-4-3-features.md` to `architecture/voice-and-lipsync.md` (the voice analysis moved from avatar-voice into vox-voice in this release).
+* **Relate** [2026-12-06T03:32:30Z]: Linked `decisions/release-0-4-3-features.md` to `decisions/the-planet-and-limbo.md` (0.5.0 builds procedural generation, planet edges and water on the planet this decision made; players now spawn in the yard).
+
+## 2026-12-05
+* **Creation** [2026-12-05T23:11:38Z]: Documented concept `decisions/release-0-4-3-features.md` (Decision (built): the 0.4.3 features and how they were decided).
 * **Update** [2026-12-05T12:40:44Z]: Updated concept `decisions/planet-graph-and-vocabularies.md`. — Weather integrated into the planet-graph design (owner's request, 2026-12-05).
 * **Relate** [2026-12-05T12:33:29Z]: Linked `decisions/planet-graph-and-vocabularies.md` to `architecture/world-graph-and-art-design.md` (The world-graph design this extends to the planet.).
 * **Relate** [2026-12-05T12:33:19Z]: Linked `architecture/world-graph-and-art-design.md` to `decisions/planet-graph-and-vocabularies.md` (The planet graph: generated intent nodes from per-world vocabularies, refined by Claude (docs/design/planet-graph.md).). — Link the planet-graph decision from the world-graph design.

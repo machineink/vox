@@ -448,9 +448,10 @@ fn with_tile_keys(json: &str, tile: &vox_core::terrain::Tile) -> Option<String> 
 
 /// The entities of a planet's place, as they stand on its tile: moved by the place's origin
 /// `shape.at`. Its Settings and Spawn stay out: the tile's own settings stand, and its spawn is the
-/// place's floor (see `open`). Portals, objectives and props move. A node or a biome paint is left
-/// out with a note: a node names its parent by entity id, and a paint is on the 4 m cell grid, so
-/// neither moves by a whole number here yet.
+/// place's floor (see `open`). Portals, objectives and props move, and so do placed agents (their
+/// home; the agent files and the once-only mark are in `agents::places`). A node or a biome paint
+/// is left out with a note: a node names its parent by entity id, and a paint is on the 4 m cell
+/// grid, so neither moves by a whole number here yet.
 fn place_components(shape: &vox_core::planet::PlaceShape, level: &vox_format::level::Level) -> Vec<Component> {
     let at = shape.at;
     let mut out = Vec::new();
@@ -469,6 +470,10 @@ fn place_components(shape: &vox_core::planet::PlaceShape, level: &vox_format::le
                 let units = vox_core::entity::PROP_UNITS_PER_BLOCK;
                 p.at = std::array::from_fn(|i| p.at[i].saturating_add(at[i].saturating_mul(units)));
                 Component::Prop(p)
+            }
+            Component::Agent(mut a) => {
+                a.home = moved_by(a.home, at);
+                Component::Agent(a)
             }
             Component::Settings(_) | Component::Spawn(_) => continue,
             other => {
@@ -1018,6 +1023,35 @@ impl WorldState {
                 }
             }
         }
+        // a planet's tile takes each place's agents once, marked by `agents::places::mark`. A tile seeded
+        // just now has them in its seed (above); a tile seeded before the place had agents gets them
+        // put here. A place with no agents gets no mark, so agents added to its folder later still
+        // reach the tile. The puts and the marks are written together (`write_place_marks`, below).
+        let mut place_marks: Vec<String> = Vec::new();
+        if let Some(t) = cfg.tile.as_ref().filter(|t| t.planet.is_some()) {
+            for (shape, level) in cfg.places.iter().filter(|(s, _)| s.tile == t.at) {
+                let mark = crate::agents::places::mark(&shape.name);
+                if meta(mark.as_str()).is_some() || !level.components().iter().any(|c| matches!(c, Component::Agent(_))) {
+                    continue;
+                }
+                if !reseeded {
+                    for c in place_components(shape, level).into_iter().filter(|c| matches!(c, Component::Agent(_))) {
+                        let next = seq + 1;
+                        match ents.put(next, now, "place".into(), None, None, c) {
+                            Some(_) => seq = next,
+                            None => {
+                                // no id is left. The place is marked all the same: the agents put so
+                                // far are kept, and putting the whole place again at the next open
+                                // would double them. A missing agent is better than two of one.
+                                eprintln!("{}: no entity id is left for place {}'s agents: the rest are not put", cfg.name, shape.name);
+                                break;
+                            }
+                        }
+                    }
+                }
+                place_marks.push(mark);
+            }
+        }
         // a planet's tile puts its `planet` and `atlas` keys into its Settings entity on every open
         // (a stored one may be from an older planet). The change is an edit like any other: it takes
         // the next edit number and is logged, so the next flush writes it.
@@ -1110,7 +1144,17 @@ impl WorldState {
         let mut reactions = reactions::Reactions::default();
         let presses = works::Presses::from_palette(&cfg.palette);
         // the agents' cost tables read the same names and rules the sim does
-        let agent_files = cfg.seed_world.as_ref().map(|l| l.agents.clone()).unwrap_or_default();
+        // a planet's tile takes the merged agent files of the places on it (`agents::places`); a folder
+        // world takes its seed's; any other world has none
+        let agent_files = match (&cfg.seed_world, cfg.tile.as_ref().filter(|t| t.planet.is_some())) {
+            (Some(l), _) => l.agents.clone(),
+            (None, Some(t)) => {
+                let named: Vec<(&str, [i32; 2], &vox_format::level::AgentFiles)> =
+                    cfg.places.iter().map(|(s, l)| (s.name.as_str(), s.tile, &l.agents)).collect();
+                crate::agents::places::tile_files(&named, t.at, &cfg.name)
+            }
+            (None, None) => Default::default(),
+        };
         let mut agents = crate::agents::tick::AgentWorld::new(agent_files, names, rules_json, &cfg.palette, &cfg.name);
         // the agents' clock and rows, kept by the last flush; rows no agent uses go at the next one
         agents.load_saved(&db)?;
@@ -1299,6 +1343,9 @@ impl WorldState {
         // the entities are the source of truth: where the stored settings differ from them, the
         // world takes the entities' (a change made while it was closed)
         s.refresh_from_entities();
+        if !place_marks.is_empty() {
+            s.write_place_marks(&place_marks)?;
+        }
         if fresh || s.settings_unsaved || !s.state_dirty.is_empty() || s.scripts.changed() {
             s.flush()?;
         }
@@ -1408,6 +1455,7 @@ impl WorldState {
                     self.sim_step();
                     self.script_step();
                     self.agent_step();
+                    self.agent_send();
                     self.owner_step(Instant::now());
                     self.broadcast_states();
                     self.stream_step();
@@ -1511,6 +1559,23 @@ impl WorldState {
         if let Err(e) = self.snapshot() {
             eprintln!("couldn't take a snapshot: {e}");
         }
+    }
+
+    /// Writes the entities waiting (the places' agents put at open among them), the places' agent
+    /// marks (`agents::places::mark`) and the edit number in one transaction, so a place's agents
+    /// and its mark are saved together or not at all. Only the entities and the number are written
+    /// here; the rest of the state follows at the next flush. Nothing is forgotten until the commit.
+    fn write_place_marks(&mut self, marks: &[String]) -> Result<(), String> {
+        let e = |e: rusqlite::Error| e.to_string();
+        let t = self.db.transaction().map_err(e)?;
+        self.entities.write(&t)?;
+        for m in marks {
+            t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, '1')", [m.as_str()]).map_err(e)?;
+        }
+        t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('seq', ?1)", [self.seq.to_string()]).map_err(e)?;
+        t.commit().map_err(e)?;
+        self.entities.written();
+        Ok(())
     }
 
     pub(super) fn save(&mut self) {
@@ -3167,6 +3232,8 @@ impl WorldState {
         // a connection shown a ghost is no longer shown it once it has left (ghosts.rs)
         self.ghosts.leave(conn);
         if let Some(mut p) = self.players.remove(&conn) {
+            // what they were told of the agents is forgotten (`agent_send`)
+            self.agents.forget_player(p.id);
             // a witness's leaving is written to its own audit log; the count is of players (witness.md section 3)
             if p.witness {
                 audit_flush(&mut p);
@@ -7156,9 +7223,10 @@ mod build_queue_tests {
     }
 
     /// Placed agents are capped at 64 a zone and 256 a world (the agent changed is not counted),
-    /// and until the protocol bump (vox-agt.17) no client is sent one.
+    /// and under protocol 18 they are sent like any entity: every player in view gets them, and
+    /// a newcomer too.
     #[test]
-    fn agents_are_capped_and_kept_off_the_wire() {
+    fn agents_are_capped_and_sent() {
         let mut s = open("entity-agents");
         s.cfg.editors_all = true;
         let mut rx = join(&mut s, 1, 7);
@@ -7173,10 +7241,10 @@ mod build_queue_tests {
         s.message(1, ToServer::Put { id: 1, entity: None, expect: None, component: agent(4.5, 0.5) });
         let got = drain(&mut rx);
         let (first, seq) = done(&got, 1).expect("the first agent is placed");
-        assert!(!sent_agent(&got) && !sent_agent(&drain(&mut rx_other)), "an agent went out on the wire");
-        // a newcomer is not sent it either
+        assert!(sent_agent(&got) && sent_agent(&drain(&mut rx_other)), "an agent was not sent to the players in view");
+        // a newcomer is sent it too
         let mut rx_new = join(&mut s, 3, 9);
-        assert!(!sent_agent(&drain(&mut rx_new)));
+        assert!(sent_agent(&drain(&mut rx_new)), "a newcomer was not sent the agent");
         // 63 more in the same zone: the zone is full, but the first may still move within it
         for i in 0..63 {
             s.entities.put(1, 0, "p".into(), None, None, agent(8.5 + i as f32, 8.5)).unwrap();
@@ -10196,7 +10264,9 @@ mod seed_world_tests {
     #[test]
     fn seed_world_fills_and_sets_entities() {
         let palette = vox_core::palette_names(BLOCKS).unwrap();
-        let folder = Level::from_json(YARD, &palette).unwrap();
+        // the yard places a villager: the folder is read with the agent files beside the JSON
+        let levels = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/levels");
+        let folder = Level::from_json_with_agents(YARD, &palette, &levels.join("yard.scripts"), &levels.join("yard.agents")).unwrap();
         let json = open_seeded("json", |c| c.seed = Some(YARD.into()));
         let from_folder = open_seeded("folder", |c| c.seed_world = Some(std::sync::Arc::new(folder)));
 

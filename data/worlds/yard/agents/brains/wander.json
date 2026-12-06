@@ -1,0 +1,1 @@
+{ "brain": "wander", "version": 1, "root": { "sequence": [ { "wander": 4 }, { "wait": 4 } ] } }

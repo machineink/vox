@@ -1,0 +1,4 @@
+{ "version": 1, "agents": [
+  { "id": "villager", "name": "Villager", "look": { "character": "cat_gardener" },
+    "profile": "walker", "brain": "wander", "speed": 1.5 }
+] }

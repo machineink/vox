@@ -394,7 +394,7 @@ fn arrival_marks(s: &vox_core::state::ChunkStates, key: ChunkKey) -> (Vec<vox_co
 }
 
 /// Connect, and take in what the server sends.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn receive(
     mut w: ResMut<WorldClient>,
     av: Res<crate::LocalAvatar>,
@@ -414,10 +414,11 @@ pub fn receive(
     // optional, and one parameter (a system takes at most 16): the working blocks' sounds
     // (works_sound.rs) and the steam of a fire put out in water or of ice a reaction melts
     // (fire_draw.rs) are a client thing, not vox_avatar's; nothing on the wire
-    client_fx: (Option<ResMut<crate::works_sound::WorksSounds>>, Option<ResMut<crate::fire_draw::Steam>>),
+    // (and the agents in view, agents.rs: their queue is kept here, nothing on the wire)
+    client_fx: (Option<ResMut<crate::works_sound::WorksSounds>>, Option<ResMut<crate::fire_draw::Steam>>, Option<ResMut<crate::agents::AgentViews>>),
     mut chunk_t: Query<&mut Transform, With<ChunkMesh>>,
 ) {
-    let (mut works, mut steam) = client_fx;
+    let (mut works, mut steam, mut agents) = client_fx;
     // how far this device sees (its profile can change: the page picks one for a phone)
     let d = crate::detail::Detail::of(detail.as_deref());
     let radius = super::stream_radius(d.view_m);
@@ -552,6 +553,10 @@ pub fn receive(
                             continue;
                         }
                         w.name = name;
+                        // a new world (or the same one again): the last one's agents are not in it
+                        if let Some(views) = agents.as_mut() {
+                            views.clear(&mut commands);
+                        }
                         // the signed packs this world names: the driver fetches them (signed_packs.rs, R4.5)
                         if let Some(wp) = worlds.as_mut() {
                             wp.0 = signed_packs;
@@ -734,6 +739,16 @@ pub fn receive(
                     // protocol 18 (docs/design/planet-edges.md): a player on the tile across an edge; their
                     // poses are placed at this offset from now on
                     ToClient::Elsewhere { player, offset } => w.elsewhere(player, offset),
+                    // protocol 18 (docs/design/ai-navigation.md section 6): the agents in view, kept
+                    // in AgentViews and drawn 0.2 s behind (agents.rs). A list that is not sane is
+                    // refused whole.
+                    ToClient::Agents(v) => {
+                        if wire::sane_agents(&v)
+                            && let Some(views) = agents.as_mut()
+                        {
+                            crate::agents::apply(views, v, now, w.block_size, &mut commands, &assets, &av.fallback);
+                        }
+                    }
                     ToClient::Weather(k) => match Weather::from_keyframe(&k) {
                         Ok(mut wx) => {
                             // a planet's tile steps with the planet's forcing, as the server does. The
