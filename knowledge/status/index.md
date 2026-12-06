@@ -1,5 +1,5 @@
 # Status
-* [Current State of main (as of 2026-12-06)](current-state.md) - A dated snapshot of main (2026-12-06, release 0.5.0): maturity, metrics, what ships, what is unverified and what waits on the owner.
+* [Current State of main (as of 2026-12-06)](current-state.md) - A dated snapshot of main (2026-12-06, release 0.5.2): maturity, metrics, what ships, what is unverified and what waits on the owner.
 * [Restructure and Follow-on Work (the former branch, now on main)](restructure-and-follow-on-work.md) - The 29 commits of 2026-11-25/26 now on main: restructure into crates/bins/apps, controls, site rewrite, world format, hardening and design docs.
 * [Test Results on main (2026-11-26 run)](test-results.md) - Measured output of cargo test --workspace --release on main at 7c4e517, per crate, and what was not run.
 * [Verification Gaps: What Has Never Been Run](verification-gaps.md) - Everything that is written and unit-tested but never exercised on its real target, with the way to verify each one.
