@@ -1018,6 +1018,9 @@ struct WorldState {
     /// the relights the world owes its edits (`light::Relights`, light.md 2.4): every block change queues
     /// one here, and the tick drains it once, spending at most `LIGHT_CELLS_PER_TICK` cells
     relights: light::Relights,
+    /// what the light's rules are built from: the merged palette and its packs' blocks, so a pack's
+    /// lamp lights its room. Built once at `open`, where the merged palette is known.
+    light_rules: light::RulesIn,
     /// chunks whose light has moved and has still to go out, paced by `LIGHT_SENDS_PER_TICK`
     light_sends: std::collections::VecDeque<vox_core::world::ChunkKey>,
     /// chunks' encoded bytes with the version they were encoded at, so many players joining

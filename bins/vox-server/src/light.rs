@@ -60,11 +60,11 @@ pub(crate) struct Rules {
 
 impl Rules {
     /// `clear` is the far field's table (`Config::far_classes`, read from `data/blocks.json`). An id
-    /// it does not list is solid, so an unknown block stops light, and air is never asked. `palette`
-    /// and `blocks_json` are read as [`emit_table`] reads them. Blocks a pack adds are not read here
-    /// yet, so they give no light.
-    pub(crate) fn new(clear: &Classes, palette: &[String], blocks_json: Option<&str>) -> Rules {
-        Rules { clear: clear.clone(), emit: emit_table(palette, blocks_json, &[]) }
+    /// it does not list is solid, so an unknown block stops light, and air is never asked. `palette`,
+    /// `blocks_json` and `packs` are read as [`emit_table`] reads them, so a lamp a content pack adds
+    /// lights its room like any other (the palette here is the merged one, `WorldState::light_rules`).
+    pub(crate) fn new(clear: &Classes, palette: &[String], blocks_json: Option<&str>, packs: &[serde_json::Value]) -> Rules {
+        Rules { clear: clear.clone(), emit: emit_table(palette, blocks_json, packs) }
     }
     pub(crate) fn solid(&self, id: u16) -> bool {
         !self.clear.is_clear(id)
@@ -129,16 +129,16 @@ impl Relights {
     pub(crate) fn drain(
         &mut self,
         world: &World,
-        far: &Classes,
-        palette: &[String],
-        blocks_json: Option<&str>,
+        rules_in: &RulesIn,
         out: &mut LightMap,
         versions: &mut HashMap<ChunkKey, u32>,
     ) -> Vec<ChunkKey> {
         if self.queue.is_empty() {
             return Vec::new();
         }
-        let rules = self.rules.get_or_insert_with(|| Rules::new(far, palette, blocks_json));
+        let rules = self
+            .rules
+            .get_or_insert_with(|| Rules::new(&rules_in.clear, &rules_in.palette, rules_in.blocks_json.as_deref(), &rules_in.packs));
         // the chunks light may be written in: every loaded chunk. The sky reaches down a whole column,
         // so an edit can change chunks far from it; a list of the neighbours alone would miss them.
         let keys: Vec<ChunkKey> = world.chunk_keys().collect();
@@ -159,10 +159,14 @@ impl Relights {
 
 /// What `Rules` is made from, copied off the world thread. The block file is parsed on the light
 /// thread (`Worker::from_inputs`), not in a tick of the world.
+#[derive(Clone)]
 pub(crate) struct RulesIn {
     pub(crate) clear: Classes,
+    /// the merged palette (the world's own names, then its packs'), as the simulation's rules use
     pub(crate) palette: Vec<String>,
     pub(crate) blocks_json: Option<String>,
+    /// the packs' block definitions, so a pack's lamp gives light
+    pub(crate) packs: Vec<serde_json::Value>,
 }
 
 /// What the light thread is sent, in order. The world sends a column's chunks before its `Column`, so
@@ -534,7 +538,7 @@ struct Worker {
 
 impl Worker {
     fn from_inputs(bounds: Bounds, kinds: u16, inputs: RulesIn) -> Worker {
-        let rules = Arc::new(Rules::new(&inputs.clear, &inputs.palette, inputs.blocks_json.as_deref()));
+        let rules = Arc::new(Rules::new(&inputs.clear, &inputs.palette, inputs.blocks_json.as_deref(), &inputs.packs));
         let r = Arc::clone(&rules);
         Worker::with(bounds, kinds, Box::new(move |id| r.solid(id)), Box::new(move |id| rules.emit(id)))
     }
@@ -716,6 +720,19 @@ mod tests {
         assert_eq!(of("magma"), 13);
         assert_eq!(of("fire"), 15, "the brightest block is full light");
         assert_eq!(of("stone"), 0);
+    }
+
+    /// A lamp a content pack adds lights its room like any other. The light's rules are built from
+    /// the merged palette and the packs' block definitions (`WorldState::light_rules`); before that
+    /// they read the base files alone and a pack's lamp gave no light at all (the oracle's review of
+    /// 2026-12-06 found it).
+    #[test]
+    fn a_packs_own_lamp_gives_light() {
+        let base = r#"{"blocks":[{"name":"stone"}]}"#;
+        let pack: serde_json::Value = serde_json::from_str(r#"{"name":"pack-lantern","glow":8.0}"#).unwrap();
+        let names: Vec<String> = ["stone", "pack-lantern"].map(String::from).to_vec();
+        assert_eq!(emit_table(&names, Some(base), &[]), vec![0, 0, 0], "without the pack's blocks it gives nothing");
+        assert_eq!(emit_table(&names, Some(base), std::slice::from_ref(&pack)), vec![0, 0, 15], "with them it is a full lamp");
     }
 
     #[test]

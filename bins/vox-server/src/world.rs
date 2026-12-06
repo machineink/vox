@@ -1257,6 +1257,14 @@ impl WorldState {
         let block_ids = block_ids_of(names);
         let rules_json = required.as_ref().map_or(cfg.blocks_json.as_deref(), |a| Some(a.merged.blocks_json.as_str()));
         let pack_defs: Vec<serde_json::Value> = packs.iter().flat_map(|p| p.blocks.iter().cloned()).collect();
+        // the light's rules come from the same merged palette and pack blocks as the simulation's, so
+        // a lamp a content pack adds lights its room (built here, where the merge is known)
+        let light_rules = light::RulesIn {
+            clear: cfg.far_classes.clone(),
+            palette: names.to_vec(),
+            blocks_json: rules_json.map(str::to_string),
+            packs: pack_defs.clone(),
+        };
         let mut rules = sim::Rules::from_palette_with(names, rules_json, &pack_defs);
         // the packs' circuit parts and reaction rows join the base files in pack order; a pack row
         // that does not check refuses the open, while a bad base file only logs (signed-packs.md section 7)
@@ -1356,6 +1364,7 @@ impl WorldState {
             light_versions: HashMap::new(),
             light_cols: light::Columns::default(),
             relights: light::Relights::default(),
+            light_rules: light_rules.clone(),
             light_sends: std::collections::VecDeque::new(),
             neighbour_chunks: HashMap::new(),
             border_dirty: HashSet::new(),
@@ -4659,7 +4668,7 @@ impl WorldState {
             }
             // without the event channel (the unit tests, which run no event loop) nothing can come back
             let Some(events) = self.far_events.clone() else { return 0 };
-            let rules = light::RulesIn { clear: self.cfg.far_classes.clone(), palette: self.cfg.palette.clone(), blocks_json: self.cfg.blocks_json.clone() };
+            let rules = self.light_rules.clone();
             let pass = self.light_cols.next_pass();
             match light::start(b, self.world.kinds, rules, pass, events, &self.cfg.name) {
                 Ok(tx) => self.light_cols.attach(tx, pass),
@@ -4709,14 +4718,7 @@ impl WorldState {
         if self.relights.is_empty() {
             return;
         }
-        let moved = self.relights.drain(
-            &self.world,
-            &self.cfg.far_classes,
-            &self.cfg.palette,
-            self.cfg.blocks_json.as_deref(),
-            &mut self.light,
-            &mut self.light_versions,
-        );
+        let moved = self.relights.drain(&self.world, &self.light_rules, &mut self.light, &mut self.light_versions);
         self.light_sends.extend(moved);
     }
 
