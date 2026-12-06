@@ -95,6 +95,13 @@ test("a wrong state, issuer, an error, an old start or none at all is refused", 
   expect("problem" in finishSignIn("?code=abc&state=s&iss=https://vox.directory", undefined, T0)).toBe(true);
 });
 
+test("an error the page doesn't know is said generally, whatever its name", async () => {
+  const store = new Memory();
+  const state = (await started(store)).get("state") as string;
+  const done = finishSignIn(`?error=toString&state=${state}&iss=https://vox.directory`, store, T0 + 1000);
+  expect(done).toEqual({ problem: "That didn't work. Try again." });
+});
+
 test("without storage there is no start", async () => {
   expect(await startSignIn(T, "/", undefined, T0)).toBeUndefined();
 });

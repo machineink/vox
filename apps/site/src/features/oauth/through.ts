@@ -129,7 +129,7 @@ export function finishSignIn(search: string, store: Store | undefined = tabStore
   }
   if (q.get("iss") !== issuerOf(t)) return { problem: "That sign-in didn't come from Vox. Try again." };
   const error = q.get("error");
-  if (error) return { problem: SAID[error] ?? "That didn't work. Try again." };
+  if (error) return { problem: (Object.hasOwn(SAID, error) ? SAID[error] : undefined) ?? "That didn't work. Try again." };
   const code = q.get("code");
   if (!code || q.getAll("code").length !== 1) return { problem: "That didn't work. Try again." };
   const form = new URLSearchParams({ code, client_id: t.client_id, redirect_uri: t.redirect_uri, code_verifier: t.verifier });

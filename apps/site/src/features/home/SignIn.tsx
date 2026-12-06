@@ -24,7 +24,7 @@ function siteError(): string | undefined {
   const why = new URLSearchParams(location.search).get("error");
   if (!why) return undefined;
   history.replaceState(null, "", "/");
-  return FAILED[why] ?? "That didn't work. Try again.";
+  return (Object.hasOwn(FAILED, why) ? FAILED[why] : undefined) ?? "That didn't work. Try again.";
 }
 
 export function SignIn({ offered, through, onDone }: { offered: Site[]; through?: unknown; onDone: () => void }) {
