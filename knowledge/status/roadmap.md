@@ -3,7 +3,7 @@ type: Status
 title: Roadmap and Next Steps
 description: "The planned milestones from the project document, updated with what the restructure and follow-on commits already delivered."
 tags: [status, roadmap, planning]
-generated: { by: agent/mcp, at: "2026-12-03T16:09:16Z" }
+generated: { by: agent/mcp, at: "2026-12-06T03:16:57Z" }
 status: stable
 stale_after: 2026-12-26
 ---
@@ -40,3 +40,4 @@ Install beads and run `bd init`; open GitHub issues for user-facing items; keep 
 - [Hard Constraints Set by the Owner](../convention/hard-constraints.md): rules for the backlog Capitol world
 - [Props: Phases and Open Questions](props-phases-and-open-questions.md): The proposed prop pipeline's phases and open questions.
 - [Project Audit (2026-11-28): Engineering Practice, Gameplay, Graphics and the Editor](project-audit-2026-11-28.md): The 2026-11-28 audit's ranked recommendations for engineering practice, gameplay, graphics and the editor.
+- [Project Audit (2026-12-05): A Week On, the Look, and What vox.pet Needs](project-audit-2026-12-05.md): The 2026-12-05 audit's ranked recommendations.

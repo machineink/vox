@@ -335,12 +335,14 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   connection (ADR 0005 step 3), in `vox-host` rather than the Durable Object; everything still
   goes through the player's own world (which forwards across borders, as ADR 0005 says); a
   crossing as a slot swap over one socket; resume tokens MACed with the world secret; cost per hop.
+- [audit-2026-12-05.md](docs/design/audit-2026-12-05.md) (analysis): the code a week after the
+  2026-11-28 audit, the look and its recommendations, and what a creature product (vox.pet) needs.
 - The far field (built, release 0.2): [far-field-octree.md](docs/design/far-field-octree.md)
   (tiles and rings), [tree64.md](docs/design/tree64.md) (the GPU's 64-tree),
   [far-march-pass.md](docs/design/far-march-pass.md) (the ray-march pass),
   [far-bench-2026-11-28.md](docs/design/far-bench-2026-11-28.md) (why the march is off),
   [render-hot-path.md](docs/design/render-hot-path.md) (measured meshing costs).
-- Light (designed, reviewed, nothing built): [light.md](docs/design/light.md) — part 0 the
+- Light (parts 0 and 1 built: authored values, grading; part 2 designed): [light.md](docs/design/light.md) — part 0 the
   authored values (the dark worlds are filled brighter than a sunny afternoon), part 1 grading,
   part 2 a per-cell sky and block light field at protocol 18, with the bound that keeps it off the
   world thread; the oracle's review is
@@ -381,7 +383,7 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   (build, machine, backtrace, scrubbed log tails), for the desktop client, the browser, the launcher and
   the servers; private storage, never in the public issue; symbols; phases S1-S6.
 
-Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0008; 0003 is accepted and built, 0004 and 0008 built:
+Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0017; 0003 is accepted and built, 0004 and 0008 built; 0009-0017 are the proposed vox.directory platform: accounts, URNs, workspaces, entitlements, ratings, OAuth, hosting, creating with your own AI:
 simulation in the octree, BSN scenes, Lua triggers, seamless transitions, traversing servers,
 vehicles, the launcher's release key and `vox://`, the planet and Limbo). 0004 and 0005 step 2 are partly in code (`vox-core::travel`, `vox-server/src/doors.rs`,
 `neighbours.rs`).

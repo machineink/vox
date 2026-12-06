@@ -3,7 +3,7 @@ type: Analysis
 title: "Project Audit (2026-11-28): Engineering Practice, Gameplay, Graphics and the Editor"
 description: "A code-read audit of the v0.2 branch: no Rust gate on pull requests, a creative builder with no game layer yet, flat lighting and far-texture shimmer, and an editor with sound server checks but real bugs and no block operations; with ranked recommendations."
 tags: [status, audit, analysis, engineering, ci, gameplay, rendering, editor, recommendations]
-generated: { by: agent/cli, at: "2026-11-29T04:06:37Z" }
+generated: { by: agent/mcp, at: "2026-12-06T03:16:56Z" }
 status: draft
 stale_after: 2027-01-28
 ---
@@ -113,3 +113,4 @@ Related: `status/render-hot-path`, `status/roadmap`, `status/risks-and-open-issu
 - [Design (phases 1-4 built): Block-Game Controls, HUD and Menus](../architecture/controls-and-hud-design.md): Health and inventory are designed there but not built; the audit ranks prop use and visits ahead of them.
 - [Player Capacity: An Estimate from the Code (2026-11-28)](player-capacity-estimate.md): How many players a world holds as built, and why pose relay is the limit.
 - [Game Modes Only This Project Could Do (Ideas, 2026-11-28)](../project/game-mode-ideas.md): Ten game modes that build on what only this project has, following the audit's gameplay findings.
+- [Project Audit (2026-12-05): A Week On, the Look, and What vox.pet Needs](project-audit-2026-12-05.md): The follow-up a week later: what was fixed, what is open, what got worse.
