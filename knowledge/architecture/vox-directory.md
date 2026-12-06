@@ -3,7 +3,7 @@ type: Component
 title: "vox-directory: Accounts, Characters, Economy and Web Pages"
 description: "The account service and website: sign-in, characters, signed tokens, the world list, the economy and social API, and the static pages."
 tags: [component, vox-directory, axum, sqlite, accounts]
-generated: { by: agent/mcp, at: "2026-11-28T03:24:20Z" }
+generated: { by: agent/mcp, at: "2026-12-06T03:16:57Z" }
 status: stable
 code_refs: [bins/vox-directory/src/, bins/vox-directory/tests/]
 ---
@@ -59,3 +59,4 @@ The first run makes the Ed25519 signing key `directory.key` and writes `director
 - [Server Stack: axum, tokio, tower-http, reqwest, tiny_http](../technologies/server-stack.md): axum and friends
 - [Serialization, Cryptography and Randomness](../technologies/serialization-and-crypto.md): argon2, ed25519, sha2
 - [Quarter-metre blocks](quarter-metre-blocks-decision.md): why its places were doubled
+- [Decision (proposed): vox.directory as the Platform (ADRs 0009-0017)](../decisions/vox-directory-platform.md): The proposed ADRs that extend this component into the platform.

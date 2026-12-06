@@ -3,7 +3,7 @@ type: Project
 title: "vox.fail: Project Overview"
 description: "What vox.fail is: a Rust/Bevy voxel project made of the Vox Avatar streaming app and the Vox online block world, sharing one codebase."
 tags: [project, overview, vox, vox-avatar]
-generated: { by: agent/mcp, at: "2026-11-26T15:57:58Z" }
+generated: { by: agent/mcp, at: "2026-12-06T03:16:58Z" }
 status: stable
 ---
 
@@ -57,3 +57,4 @@ Crates: `vox-core`, `vox-world`, `vox-format`, `vox-link`, `vox-client`, `vox-se
 - [Vox Online: Player Journey and Worlds](vox-online.md): what the online world does
 - [Characters, Props, Sets and Content Licences](characters-and-content.md): the characters, props, sets and licences
 - [Work Tracking: GitHub Issues, beads and okf](../convention/work-tracking.md): how work is tracked
+- [The Product Family: vox.pet First, Then vox.haus, vox.fail and vox.directory](product-family.md): The family of products this project feeds.
