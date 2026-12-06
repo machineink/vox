@@ -45,7 +45,9 @@ Tick a task in the pull request that finishes it.
   report in `docs/design/`.
 - [ ] **A9. Consent and apps page** (`/me/apps`): what each app may do, and signing it out
   (revoking its families). Needed before any third-party client. Check: site and integration
-  tests.
+  tests. The apps page is built: `/apps` on the site, `GET /api/me/apps` and
+  `POST /api/me/apps/sign-out` (its refresh tokens and unspent codes go). Left: the consent
+  step at authorize, which only third-party clients need, so it comes with A10.
 - [ ] **A10. Client ID Metadata Documents** for third-party and MCP clients: fetched with SSRF
   guards (https only, no private addresses, size and time caps), cached, shown on the consent
   page. Check: integration tests with a local metadata server.
