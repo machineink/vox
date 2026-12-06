@@ -3334,20 +3334,26 @@ mod packed_tests {
         l.clone()
     }
 
+    /// A face carries the light of the **air in front of it**, not of its own block. Light stops at
+    /// a block that blocks it, so a block's own cell is dark: a face lit from it draws black in a
+    /// lamplit room, which is exactly what the first build of the light field did
+    /// (docs/design/light.md 2.7).
     #[test]
-    fn a_face_carries_the_light_of_its_cell() {
+    fn a_face_carries_the_light_of_the_air_in_front_of_it() {
         let pal = palette();
         let (rects, mats) = index_and_rects();
         let stone = pal.id("stone").unwrap();
-        // a 3 x 3 floor, its middle block lit (sky 15, block 0, so the byte is 0xF0): its top and its
-        // bottom carry 0xF0 on all eight vertices, and every other vertex carries 0
+        // a 3 x 3 floor. The air cell over the middle block is lit (sky 15, block 0: the byte is
+        // 0xF0); every block cell, as in a real world, is dark.
         let at = |p: IVec3| if (0..3).contains(&p.x) && (0..3).contains(&p.z) && p.y == 0 { stone } else { 0 };
         let cells: Vec<_> = (0..3).flat_map(|z| (0..3).map(move |x| (IVec3::new(x, 0, z), stone))).collect();
-        let light = |p: IVec3| if p == IVec3::new(1, 0, 1) { 0xF0 << 8 } else { 0 };
+        let light = |p: IVec3| if p == IVec3::new(1, 1, 1) { 0xF0 << 8 } else { 0 };
         let mesh = mesh_cells(cells, at, light, &pal, &rects, &mats, true).opaque.into_packed_mesh();
         let words = light_words(&mesh);
         assert_eq!(words.len(), mesh.count_vertices(), "one light word a vertex");
-        assert_eq!(words.iter().filter(|w| **w == 0xF0).count(), 8, "the lit block's top and bottom");
+        // only the top of the middle block looks into that cell: four vertices, not eight (its
+        // bottom looks into the dark cell underneath)
+        assert_eq!(words.iter().filter(|w| **w == 0xF0).count(), 4, "the top under the lit air");
         assert!(words.iter().all(|w| *w == 0 || *w == 0xF0), "and nothing else: {words:?}");
     }
 
