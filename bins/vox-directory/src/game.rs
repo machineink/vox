@@ -1626,10 +1626,10 @@ pub(crate) async fn travel(State(d): State<Directory>, h: HeaderMap, Json(t): Js
         // held to what a player can do, whatever the world asking says
         motion: t.motion.sane(vox_core::BLOCK_M),
     };
-    // a witness's ticket is signed as one (`wt1.`): a world admits it as a witness. Logged by
-    // account and destination, never the ticket itself.
+    // a witness's ticket is signed as one (`wt1.`): a world admits it as a witness. Log only
+    // non-sensitive context (destination), never ticket or account-identifying fields.
     let signed = if witness {
-        eprintln!("vox-directory: witness ticket for {} (account {}) to {to_id}", ticket.claims.name, t.account);
+        eprintln!("vox-directory: witness ticket issued to {to_id}");
         vox_core::auth::sign_witness_ticket(&ticket, &d.0.key)
     } else {
         vox_core::auth::sign_ticket(&ticket, &d.0.key)

@@ -607,8 +607,9 @@ fn setup(mut commands: Commands, render: Res<WorldRender>) {
         vox_world::outdoors::SkyGrade,
         Transform::from_xyz(0.0, 6.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    // the grade is part of the tonemapping pass, but it is still one more thing to run; the browser
-    // and mobile levels leave it off, and so do the two passes below
+    // the grade is part of the tonemapping pass, but it is still one more thing to run; Low leaves
+    // it off, and so do the two passes below (HDR and bloom, defocus). The browser's default level is
+    // Medium, so it carries all of them.
     if render.level >= Level::Medium {
         cam.insert((Hdr, emissive_bloom(), ColorGrading::default(), near_focus()));
     }
@@ -852,7 +853,7 @@ fn queue_admits(count: usize, bytes: usize, size: usize) -> bool {
 /// hex digits). The test `the_official_pack_is_the_committed_signed_file` checks it against that file,
 /// so a new signed file (signed-packs.md, R6.2) changes this with it.
 #[cfg(any(target_arch = "wasm32", test))]
-const OFFICIAL_VOX_PACK: &str = "2f6b5161d43bb2ed3383a4b1ba4eaef59377b6bd1e31d869d30346d02c7f800e";
+const OFFICIAL_VOX_PACK: &str = "cfd1cf899cbb30c4a75c781df1d7f3a633635df0f77a43fa23500b98c478887c";
 
 /// The entry of the manifest `m` for `path`, if the pack holds that file. Its hash names where the
 /// file is fetched from. The pack's paths drop `assets/` (tools/assets/pack_official.sh), so

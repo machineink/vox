@@ -6,7 +6,7 @@ worlds, the wire's caps and checks, the merge key's decision rule, the bead spli
 subsystems; see "Settled by the review" at the end). It builds on
 [teardown-look-and-light.md](teardown-look-and-light.md) (the measured costs and the four tiers)
 and [natural-light-art-direction.md](natural-light-art-direction.md) (the art director's second
-opinion, whose finding reorders the work). Nothing here is built.
+opinion, whose finding reorders the work). Parts 0 and 1 are built (0.4.3's `main`); part 2 is not.
 
 Three parts ship separately, in this order, each as its own PR:
 

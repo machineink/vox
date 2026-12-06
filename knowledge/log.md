@@ -1,10 +1,36 @@
 ## 2026-12-06
+* **Relate** [2026-12-06T03:32:30Z]: Linked `decisions/release-0-4-3-features.md` to `architecture/voice-and-lipsync.md` (the voice analysis moved from avatar-voice into vox-voice in this release).
+* **Relate** [2026-12-06T03:32:30Z]: Linked `decisions/release-0-4-3-features.md` to `decisions/the-planet-and-limbo.md` (0.5.0 builds procedural generation, planet edges and water on the planet this decision made; players now spawn in the yard).
 * **Update** [2026-12-06T03:01:59Z]: Updated concept `decisions/animals-first-agent-release.md`. — The agent brains ADR is now 0018 (renumbered at the merge with main).
 * **Update** [2026-12-06T03:01:49Z]: Updated concept `decisions/agent-brains-as-data.md`. — Renumbered ADR 0009 to ADR 0018: main took 0009-0017 for vox.directory first.
 * **Update** [2026-12-06T01:09:28Z]: Updated concept `architecture/asset-pipeline.md`. — The animal rig builder (build_fauna.py, vox-s02).
 * **Update** [2026-12-06T00:27:00Z]: Updated concept `decisions/animals-first-agent-release.md`. — Owner, 2026-12-05: riding moves to the next release; three animal rigs (four-legged, two-legged, winged) are built now.
+* **Relate** [2026-12-06T03:51:39Z]: Linked `project/product-family.md` to `status/project-audit-2026-12-05.md` (The audit that lists what vox.pet lacks; its follow-ups are epic vox-21n, for after release 0.5.0.).
+* **Update** [2026-12-06T03:51:26Z]: Updated concept `status/project-audit-2026-12-05.md`. — Owner (2026-12-05): recommendations are for after the next release; beads filed as epic vox-21n, each blocked on vox-lo1.22; vox.pet confirmed.
+* **Update** [2026-12-06T03:40:13Z]: Updated concept `project/product-family.md`. — The owner confirmed what vox.pet is (2026-12-05).
+* **Relate** [2026-12-06T03:16:58Z]: Linked `project/overview.md` to `project/product-family.md` (The family of products this project feeds.).
+* **Relate** [2026-12-06T03:16:58Z]: Linked `project/product-family.md` to `decisions/vox-directory-platform.md` (The shared account and content platform.).
+* **Relate** [2026-12-06T03:16:58Z]: Linked `decisions/vox-directory-platform.md` to `project/product-family.md` (The products that would share these accounts and entitlements.).
+* **Relate** [2026-12-06T03:16:58Z]: Linked `decisions/vox-directory-platform.md` to `architecture/identity-and-tokens.md` (Today's sign-in and tokens, which ADRs 0011 and 0015 replace.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `architecture/vox-directory.md` to `decisions/vox-directory-platform.md` (The proposed ADRs that extend this component into the platform.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `architecture/world-lighting-and-post.md` to `architecture/weather-simulation.md` (The sky and weather that set the sun, ambient and fog.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `architecture/world-lighting-and-post.md` to `architecture/rendering-and-output.md` (The avatar app's studio light, the better-lit counterpart.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `architecture/vox-world.md` to `architecture/world-lighting-and-post.md` (How a world is lit and post-processed as built.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `status/roadmap.md` to `status/project-audit-2026-12-05.md` (The 2026-12-05 audit's ranked recommendations.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `status/project-audit-2026-12-05.md` to `decisions/vox-directory-platform.md` (URNs and entitlements are the mechanism suggested for a creature that travels between products.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `status/project-audit-2026-12-05.md` to `decisions/cat-family.md` (The cat family is the nearest thing to pet content the audit found.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `status/project-audit-2026-12-05.md` to `status/render-hot-path.md` (The measured meshing costs behind the rule that new work should be GPU or baked work.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `status/project-audit-2026-12-05.md` to `project/product-family.md` (The products the recommendations are framed for, and the assumption made about vox.pet.).
+* **Relate** [2026-12-06T03:16:57Z]: Linked `status/project-audit-2026-12-05.md` to `architecture/world-lighting-and-post.md` (The lighting model as built, which the graphics findings and recommendations are measured against.).
+* **Relate** [2026-12-06T03:16:56Z]: Linked `status/project-audit-2026-11-28.md` to `status/project-audit-2026-12-05.md` (The follow-up a week later: what was fixed, what is open, what got worse.).
+* **Relate** [2026-12-06T03:16:56Z]: Linked `status/project-audit-2026-12-05.md` to `status/project-audit-2026-11-28.md` (The earlier audit whose findings this one re-checks, item by item.).
+* **Creation** [2026-12-06T03:16:22Z]: Documented concept `project/product-family.md` (The Product Family: vox.pet First, Then vox.haus, vox.fail and vox.directory); set stale_after 2027-01-05. — The owner named vox.pet and vox.haus when asking for the 2026-12-05 audit; no definition exists in the repository.
+* **Creation** [2026-12-06T03:16:22Z]: Documented concept `decisions/vox-directory-platform.md` (Decision (proposed): vox.directory as the Platform (ADRs 0009-0017)). — ADRs 0009-0017 (commit f3912f87) had no concept; summarised during the 2026-12-05 audit.
+* **Creation** [2026-12-06T03:16:22Z]: Documented concept `architecture/world-lighting-and-post.md` (World Lighting and Post-Processing As Built (vox-client, 0.4.3)); set stale_after 2027-02-04. — Recorded during the 2026-12-05 audit; the world client's light had no concept of its own.
+* **Creation** [2026-12-06T03:16:22Z]: Documented concept `status/project-audit-2026-12-05.md` (Project Audit (2026-12-05): A Week On, the Look, and What vox.pet Needs); set stale_after 2027-02-04. — Audit of 2026-12-05 (owner's request); full text in docs/design/audit-2026-12-05.md.
 
 ## 2026-12-05
+* **Creation** [2026-12-05T23:11:38Z]: Documented concept `decisions/release-0-4-3-features.md` (Decision (built): the 0.4.3 features and how they were decided).
 * **Relate** [2026-12-05T22:56:37Z]: Linked `convention/hard-constraints.md` to `decisions/animals-first-agent-release.md` (The animal roster leaves out the reference game's invented creatures and uses only real CC0 animal recordings.). — The hard constraints shape the animal roster.
 * **Relate** [2026-12-05T22:56:37Z]: Linked `decisions/block-catalogue-and-resource-packs.md` to `decisions/animals-first-agent-release.md` (Animals follow the same rule as the blocks: match the reference block game by function, under our own names and looks.). — Link the animals decision to the by-function precedent.
 * **Creation** [2026-12-05T22:56:37Z]: Documented concept `decisions/animals-first-agent-release.md` (Decision: The First Agent Release Is Animals). — Owner decisions on the first animal release (docs/design/animals.md).
