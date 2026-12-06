@@ -1,7 +1,7 @@
 # Design: the witness
 
-Status: **built (0.5.0)** · 2026-12-04, on the branch `fix/0.4.3-play`. Steps W1 to W5 and W7 are built; W6
-is prepared (see "As built"). Each step in section 8 was a bead for `vox-writer` (see [AGENTS.md](../../AGENTS.md), "Models and
+Status: **built (0.5.0)** · 2026-12-04, on the branch `fix/0.4.3-play`. Steps W1 to W7 are built; W6, the production run,
+passed against vox.fail on 0.5.2 (2026-12-06, see "As built"). Each step in section 8 was a bead for `vox-writer` (see [AGENTS.md](../../AGENTS.md), "Models and
 subagents"). Numbers marked **proposed** are starting points, not measurements. Items marked **owner**
 need a decision from the owner before the step that depends on them starts.
 
@@ -747,7 +747,7 @@ Steps W1a to W5 are built as this note says.
 | W3b, W3c the server sends it, the client draws it | done | `bins/vox-server/src/world.rs`, `crates/vox-world/src/ghost.rs` |
 | W4a to W4c parser, sign-in, runner | done | `bins/vox-client/src/witness.rs`, `witness_login.rs` |
 | W5 local run and scripts | done | `tools/dev/witness.sh`; scripts in `tools/witness/`: `orbit-fall`, `portal-loop`, `portal-walk`, `smoke`, `edge-cross`, `health`, `water-sea`, `procgen` |
-| W6 production run | prepared, not confirmed here | `deploy/docker/directory.args` names the account `witness-runner`; its password is the operator's and is not in the repository. `deploy/README.md` does not describe it yet. |
+| W6 production run | done, 2026-12-06, on 0.5.2 | `orbit-fall` (18 steps), `portal-loop` (21) and `smoke` (16) exit 0 against vox.fail, run as `witness-runner` (`deploy/docker/directory.args`; its password is the operator's). The runs before it found three faults, each fixed in a 0.5.x patch (below). |
 | W7 docs | done | this note, `AGENTS.md`, the 0.5.0 release notes |
 
 The witness role follows the account, not the session: a listed account signed in with a normal `v1.` token still gets `wt1.` tickets when it crosses (`bins/vox-directory/src/game.rs`, `is_witness` on the ticket's account).
@@ -761,7 +761,18 @@ What the runs found:
   "say hello first". The client now sends nothing but its one `View` and its `Hello` until the new world
   greets it, and the server takes a repeated `View` before `Hello` (`bins/vox-server/src/connection.rs`,
   `before_hello`). `tools/witness/edge-cross.witness` covers it.
-- **The orbit fall** from production is **not reproduced**: the local runs pass.
+- **The orbit fall** from production. Three faults stood between it and the planet, each found by a run
+  against vox.fail:
+  - a crossing to a world that was still waking was lost, and a world's start died with the request that
+    asked for it (0.5.0: crossings wait for a waking world; `vox-host` starts a world on its own task);
+  - orbit and Limbo on vox.fail were saved before their levels gained the way down, the `home` doorway and
+    the yard spawn, and a saved world never took its level's later changes (0.5.1: `level_hash`, the
+    level's settings keys and portals are taken at the next open; `bins/vox-server/src/world.rs`);
+  - joining Home sent the whole planet view at once, about 9,000 chunks and their light, more than a
+    connection's queue of 2,048 holds, so a player on a slow link was dropped and reconnected forever
+    (0.5.2: a join sends the nearest 400 chunks, `JOIN_CHUNKS`, and streams the rest).
+- **`portal-loop` passed on vox.fail while staying in orbit**, before orbit had its `home` doorway: it now
+  expects to arrive on Home (`expect world atlas-home`).
 
 ## 9. Owner's answers (2026-12-04)
 

@@ -1,39 +1,40 @@
 ---
 type: Status
 title: Current State of main (as of 2026-12-06)
-description: "A dated snapshot of main (2026-12-06, release 0.5.0): maturity, metrics, what ships, what is unverified and what waits on the owner."
+description: "A dated snapshot of main (2026-12-06, release 0.5.2): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/cli, at: "2026-12-06T14:02:27Z" }
+generated: { by: agent/cli, at: "2026-12-06T22:06:10Z" }
 status: stable
 stale_after: 2026-12-26
 ---
 
-# Current State of `main` (2026-12-06, release 0.5.0)
+# Current State of `main` (2026-12-06, release 0.5.2)
 
-**Scope**: `main` at the 0.5.0 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`; `launcher-v0.1.0` is published.
+**Scope**: `main` at the 0.5.2 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`; `launcher-v0.1.0` is published.
 
 ## Maturity
-Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
+Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.2`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
 
 ## Metrics (2026-12-06)
 | Measure | Value |
 | --- | --- |
-| Tests | `cargo test --workspace` 3,671 pass, 0 fail (the 0.5.0 candidate, before the agents merge); CI green on `main`; `vox-launcher` 108; site 288, edge 99, launcher page 43 |
+| Tests | `cargo test --workspace` 3,671 pass, 0 fail (the 0.5.0 candidate, before the agents merge); CI green on `main` at v0.5.2 (run 47701978504 on a4b95aa4, the tagged commit); `vox-launcher` 108; site 288, edge 99, launcher page 43 |
 | Protocol | 18 (0.5.0 appends Ghost, Health, CopyDone, Elsewhere, Agents, Copy, Paste); neighbour link 3 |
 | Container | `standard-1` (4 GiB) |
 | Official pack | `vox` version 5, id `cfd1cf89…` |
 | R2 buckets | `vox-packs`, `vox-dl`, `vox-originals`, `vox-support` (30-day rule), `vox-symbols`, `vox-data` |
 
 ## What 0.5.0 adds
-Health and damage (the Dark Sea), water that flows and is drawn by depth, procedural generation on the planet (landforms, caves, rivers and lakes, ground cover, client-side wildlife; planet version 3, the landing tile kept on version 2), copy and paste in the editor, planet edges (players, voice, weather and builds across a tile's edge), char decay and char on far tiles, the light's first two parts (authored values, exposure, grade, bloom on emissives, palette; the sky and block light field landed after the tag and ships in 0.5.1, `decisions/light-in-parts`), the first agent (a villager in the yard: agents N0 to N3), the witness (a test character, account `witness-runner` on vox.fail, harness `tools/dev/witness.sh`), the voice crate merge (`avatar-voice` into `vox-voice`). Fixes: the portal loop, the hello gate on held crossings, crossings that wait for a waking world (the likely orbit-fall cause), and players spawn in the yard instead of orbit. Notes: `docs/releases/0.5.0.md`; the decisions in `decisions/release-0-4-3-features` (the 0.5.0 features, first planned as 0.4.3).
+Health and damage (the Dark Sea), water that flows and is drawn by depth, procedural generation on the planet (landforms, caves, rivers and lakes, ground cover, client-side wildlife; planet version 3, the landing tile kept on version 2), copy and paste in the editor, planet edges (players, voice, weather and builds across a tile's edge), char decay and char on far tiles, the light's first two parts (authored values, exposure, grade, bloom on emissives, palette; the sky and block light field landed after the tag and ships in 0.5.1, `decisions/light-in-parts`), the first agent (a villager in the yard: agents N0 to N3), the witness (a test character, account `witness-runner` on vox.fail, harness `tools/dev/witness.sh`), the voice crate merge (`avatar-voice` into `vox-voice`). Fixes: the portal loop, the hello gate on held crossings, crossings that wait for a waking world (one of the three orbit-fall faults; the other two were fixed in 0.5.1 and 0.5.2), and players spawn in the yard instead of orbit. Notes: `docs/releases/0.5.0.md`; the decisions in `decisions/release-0-4-3-features` (the 0.5.0 features, first planned as 0.4.3).
 
 ## What 0.4.x added
 0.4.0: the block catalogue, signed and content packs, Lua triggers, the planet with a shared far-tile cache, Limbo, the launcher, support bundles (`decisions/support-bundles`), Vox Avatar. 0.4.1 and 0.4.2: the two outage fixes (bigger container, the circuit tick, `MALLOC_ARENA_MAX=2`). 0.4.3: the worlds are saved again when the container stops.
 
+## What 0.5.1 and 0.5.2 add
+0.5.1: the light (sky and block light per cell; lamps light their rooms, sealed places are dark), and saved worlds take their level's later settings and portals (`level_hash`), so orbit's way down and Limbo's yard spawn reached vox.fail. 0.5.2: a join sends the nearest 400 chunks and streams the rest, so joining the planet on a slow link no longer loops on Reconnecting. The witness's production run (W6) passed on 0.5.2: orbit-fall, portal-loop and smoke against vox.fail as `witness-runner`. Notes: `docs/releases/0.5.1.md`, `docs/releases/0.5.2.md`.
+
 ## Unverified
-- The orbit fall on vox.fail: fixed locally (witness runs pass), to be confirmed by the witness's production run (W6).
 - No backup of the planet tile's database was found in R2 `vox-data`: planet edits may not survive a restart.
-- The light field (sky and block light) is deferred to 0.6.0.
 - A planet tile's memory is not bounded; the larger container is the stopgap.
 - Texture memory and frame time measured on one integrated GPU only.
 
