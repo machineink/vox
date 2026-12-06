@@ -51,7 +51,7 @@ use argon2::{
 };
 use axum::{
     Json, Router,
-    extract::{ConnectInfo, DefaultBodyLimit, State},
+    extract::{ConnectInfo, DefaultBodyLimit, RawQuery, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post, put},
@@ -68,6 +68,9 @@ mod editors;
 pub mod people;
 mod rename;
 mod launcher;
+pub mod oauth;
+mod urn;
+pub use oauth::OAuthClient;
 pub mod packs;
 mod rescale;
 pub mod reports;
@@ -232,6 +235,8 @@ struct Inner {
     publishers: std::sync::OnceLock<Vec<u8>>,
     /// the release tag this deployment runs, shown by `GET /api/version`
     release: Option<String>,
+    /// the OAuth authorization server's settings (`set_oauth`); unset: its routes answer 404
+    oauth: std::sync::OnceLock<oauth::OAuth>,
     /// the tiles the operators let witnesses into (`--witness-tile`), set at start (`witness.rs`)
     witness_tiles: Mutex<Vec<String>>,
     /// where content packs are kept (`set_packs_dir`); unset: the pack routes answer 503

@@ -86,6 +86,7 @@ impl Directory {
                 every.tick().await;
                 let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
                 prune(&db);
+                oauth::prune(&db);
             }
         });
     }

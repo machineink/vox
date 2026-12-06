@@ -308,6 +308,15 @@ describe("the servers", () => {
     }
   });
 
+  test("the OAuth metadata goes on to them, and nothing else under /.well-known/", async () => {
+    const seen = servers(200);
+    const r = await worker.fetch(get("/.well-known/oauth-authorization-server"), env);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toBe("server 200");
+    await worker.fetch(get("/.well-known/oauth-authorization-server-other"), env);
+    expect(seen).toEqual(["/.well-known/oauth-authorization-server"]);
+  });
+
   test("they're one Durable Object, told the visitor's address", async () => {
     servers(200);
     named.length = 0;

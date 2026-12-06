@@ -153,6 +153,9 @@ impl Directory {
         if has_renamed == 0 {
             db.execute_batch("ALTER TABLE accounts ADD COLUMN renamed INTEGER").map_err(|e| e.to_string())?;
         }
+        // URNs for accounts (ADR 0010) and the OAuth server's codes and refresh tokens (ADR 0015)
+        crate::urn::migrate(&db)?;
+        crate::oauth::migrate(&db)?;
         // places saved at half-metre blocks are doubled once (docs/design/block-scale.md)
         if crate::rescale::migrate(&db)? {
             eprintln!("vox-directory: places converted to {} m blocks", vox_core::BLOCK_M);
@@ -183,6 +186,7 @@ impl Directory {
                 reports: cfg.reports.filter(|r| !r.token.trim().is_empty()),
                 publishers: std::sync::OnceLock::new(),
                 release: cfg.release,
+                oauth: std::sync::OnceLock::new(),
                 witness_tiles: Mutex::new(Vec::new()),
                 packs_dir: std::sync::OnceLock::new(),
                 packs_busy: tokio::sync::Mutex::new(()),
@@ -339,6 +343,12 @@ impl Directory {
             .route("/api/worlds/editors", post(editors::change).get(editors::list))
             .route("/api/world/{id}/editor", get(editors::check))
             .route("/api/world/{id}/rules", get(game::rules))
+            .route("/.well-known/oauth-authorization-server", get(oauth::metadata))
+            .route("/auth/oauth/authorize", get(oauth::authorize))
+            .route("/api/oauth/token", post(oauth::token))
+            .route("/api/oauth/revoke", post(oauth::revoke))
+            .route("/api/oauth/jwks", get(oauth::jwks))
+            .route_service("/oauth", ServeFile::new(web.join("oauth.html")))
             .route("/auth/steam", get(social::steam_start))
             .route("/auth/steam/return", get(social::steam_return))
             .route("/auth/discord", get(social::discord_start))
