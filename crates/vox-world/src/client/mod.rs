@@ -507,6 +507,11 @@ pub struct WorldClient {
     /// the frame's Poses and Views.
     greeted: bool,
     dirty: HashSet<ChunkKey>,
+    /// Each chunk's sky and block light (protocol 18, docs/design/light.md section 2.7). A chunk
+    /// with no entry reads **open** (sky 15, block 0), which is what the server serves while its
+    /// pass has not landed, and what it sends nothing for (world.rs's `chunk_light_message`). An
+    /// entry goes when its chunk goes.
+    light: HashMap<ChunkKey, vox_core::light::ChunkLight>,
     /// the load of packs in progress, if any
     pack_job: Option<PackJob>,
     /// the packs `Blocks` is built for (none: the base set)
@@ -786,6 +791,7 @@ impl Default for WorldClient {
             vy: 0.0,
             velocity: [0.0; 3],
             door_states: HashMap::new(),
+            light: HashMap::new(),
             stream_radius: stream_radius(crate::detail::Detail::default().view_m),
             last_view: None,
             view_from: None,
@@ -1237,6 +1243,11 @@ impl WorldClient {
         let keep = (v.radius as i64 + STREAM_KEEP_BEYOND).pow(2);
         let c = v.centre.0;
         let gone = self.view.confirmed.drop_chunks(|k| (0..3).map(|i| (k.0[i] as i64 - c[i] as i64).pow(2)).sum::<i64>() <= keep);
+        // a chunk's light goes with the chunk: it is of no use without the blocks, and it is the
+        // larger of the two when a chunk is dense
+        for k in &gone {
+            self.light.remove(k);
+        }
         self.dirty.extend(gone);
         Some(v)
     }
@@ -1858,6 +1869,54 @@ impl WorldClient {
         }
     }
 
+    /// The light of the cell `c` (blocks): sky and block, each 0 to 15. A chunk this client has no
+    /// light for is open (sky 15, block 0), as [`WorldClient::light`] says.
+    pub fn light_at(&self, c: [i32; 3]) -> (u8, u8) {
+        let k = ChunkKey::of(c);
+        match self.light.get(&k) {
+            Some(l) => l.get(vox_core::light::cell_index(c)),
+            None => (15, 0),
+        }
+    }
+
+    /// The light of a chunk, if this client has it (`None`: the chunk is open).
+    pub fn light_of(&self, k: ChunkKey) -> Option<&vox_core::light::ChunkLight> {
+        self.light.get(&k)
+    }
+
+    /// Take a chunk's light from the server. The chunk is remeshed, as a state blob remeshes it.
+    pub(crate) fn chunk_light(&mut self, k: ChunkKey, l: vox_core::light::ChunkLight) {
+        self.light.insert(k, l);
+        self.dirty.insert(k);
+    }
+
+    /// Light changes from the server, once a fill settles. A change for a chunk this client does
+    /// not hold is dropped; each chunk a change moves is remeshed.
+    pub(crate) fn light_changes(&mut self, changes: &[vox_core::wire::LightChange]) -> usize {
+        let mut dropped = 0;
+        for ch in changes {
+            let k = ChunkKey::of(ch.cell);
+            if self.view.confirmed.chunk(k).is_none() {
+                dropped += 1;
+                continue;
+            }
+            // a chunk with no light yet is open, so a change to it starts from open
+            let l = self.light.entry(k).or_insert_with(|| vox_core::light::ChunkLight::uniform(15, 0));
+            let i = vox_core::light::cell_index(ch.cell);
+            if l.get(i) != (ch.sky, ch.block) {
+                l.set(i, ch.sky, ch.block);
+                self.dirty.insert(k);
+            }
+        }
+        dropped
+    }
+
+    /// A chunk's blocks were replaced: its light is no longer that chunk's, so it goes back to open
+    /// until the server sends the new one (`broadcast_chunk` sends light only when it is current).
+    pub(crate) fn chunk_replaced(&mut self, k: ChunkKey) {
+        self.light.remove(&k);
+    }
+
     fn mark(&mut self, c: [i32; 3]) {
         self.dirty.extend(ChunkKey::touched(c));
     }
@@ -2213,6 +2272,48 @@ mod tests {
         assert_eq!(remap, vec![0, local.id("dirt").unwrap(), stone, stone, local.id("grass").unwrap()]);
         // air stays air, whatever the palette says
         assert_eq!(remap[0], 0);
+    }
+
+    /// A client with no light for a chunk reads it open, as the server serves it until its pass
+    /// lands and as `chunk_light_message` relies on when it sends nothing (docs/design/light.md 2.7).
+    #[test]
+    fn a_chunk_with_no_light_reads_open() {
+        let w = WorldClient::new(None, "test".into());
+        assert_eq!(w.light_at([5, 7, 9]), (15, 0));
+        assert!(w.light_of(ChunkKey::of([5, 7, 9])).is_none());
+    }
+
+    #[test]
+    fn a_chunk_light_message_is_kept_and_remeshes_its_chunk() {
+        let mut w = WorldClient::new(None, "test".into());
+        let k = ChunkKey([0, 0, 0]);
+        let mut l = vox_core::light::ChunkLight::uniform(0, 0);
+        l.set(vox_core::light::cell_index([1, 2, 3]), 9, 4);
+        w.chunk_light(k, l);
+        assert_eq!(w.light_at([1, 2, 3]), (9, 4));
+        assert_eq!(w.light_at([0, 0, 0]), (0, 0), "the rest of a dark chunk stays dark");
+        assert!(w.dirty.contains(&k), "the chunk is remeshed");
+    }
+
+    #[test]
+    fn new_blocks_put_a_chunk_back_to_open() {
+        let mut w = WorldClient::new(None, "test".into());
+        let k = ChunkKey([0, 0, 0]);
+        w.chunk_light(k, vox_core::light::ChunkLight::uniform(0, 0));
+        assert_eq!(w.light_at([1, 1, 1]), (0, 0));
+        // the server sends a chunk's light only when it is current for that version, so the light
+        // this client holds is not the new blocks' light
+        w.chunk_replaced(k);
+        assert_eq!(w.light_at([1, 1, 1]), (15, 0));
+    }
+
+    #[test]
+    fn a_light_change_for_a_chunk_this_client_hasnt_is_dropped() {
+        let mut w = WorldClient::new(None, "test".into());
+        let change = vox_core::wire::LightChange { cell: [1, 2, 3], sky: 4, block: 5 };
+        assert_eq!(w.light_changes(&[change]), 1, "dropped: no such chunk here");
+        assert!(w.dirty.is_empty());
+        assert_eq!(w.light_at([1, 2, 3]), (15, 0));
     }
 
     #[test]

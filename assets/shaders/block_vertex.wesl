@@ -9,7 +9,9 @@
 // green and the charged flag folded into the sky flag's blue (see below). `uv` is the place on the texture: the
 // position projected on the face's u and v, in metres, so one texture covers 1 m (4 x 4 blocks)
 // and a merged face continues across its blocks. `uv_b.x` carries the slot as a float (the layer
-// in the material arrays, block.wesl rounds it back).
+// in the material arrays, block.wesl rounds it back). The cell's light byte (vox-lo1.20's
+// ATTRIBUTE_BLOCK_LIGHT: sky in the high nibble, block in the low) comes in at location 3 and is
+// passed on whole in `uv_b.y`; block.wesl unpacks the two nibbles (docs/design/light.md 2.7).
 
 import bevy_pbr::render::{
     mesh_functions,
@@ -22,6 +24,7 @@ struct BlockVertex {
     @location(0) position: vec3<f32>,
     @location(1) slot: u32,
     @location(2) face: u32,
+    @location(3) light: u32,
 };
 
 // +X, -X, +Z, -Z, +Y, -Y: the outward normal
@@ -76,7 +79,9 @@ fn vertex(v: BlockVertex) -> VertexOutput {
     let origin = v.position - place.x * tu - place.y * tv;
     let origin_uv = vec2<f32>(dot(origin, tu), dot(origin, tv));
     out.uv = origin_uv - floor(origin_uv) + place;
-    out.uv_b = vec2<f32>(f32(v.slot), 0.0);
+    // the light byte, 0-255: uv_b.y is the one float of VertexOutput that nothing else uses
+    // (uv_b.x is the slot). Bits 8-31 of the attribute are zero, so `& 255u` only keeps the byte.
+    out.uv_b = vec2<f32>(f32(v.slot), f32(v.light & 255u));
     // the mood: the char level 0-3 and the wet level 0-3 in green, as (char + 4 * wet) / 15 (the
     // fragment stage reads it back by rounding), the sky-exposed top in blue, snow in alpha
     let mood = (v.face >> 28u) & 15u;

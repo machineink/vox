@@ -7,6 +7,7 @@ use crate::decay;
 use crate::entities::{self, Entities};
 use crate::flora;
 use crate::ghosts;
+use crate::light;
 use crate::neighbours;
 use crate::props;
 use crate::reactions;
@@ -1226,6 +1227,11 @@ impl WorldState {
             far_events: None,
             far_id,
             borrowed: HashMap::new(),
+            light: Default::default(),
+            light_versions: HashMap::new(),
+            light_cols: light::Columns::default(),
+            relights: light::Relights::default(),
+            light_sends: std::collections::VecDeque::new(),
             neighbour_chunks: HashMap::new(),
             border_dirty: HashSet::new(),
             asked: HashMap::new(),
@@ -1452,11 +1458,16 @@ impl WorldState {
                         self.save();
                     }
                     self.build_step();
+                    self.light_step();
                     self.sim_step();
                     self.script_step();
                     self.agent_step();
                     self.agent_send();
                     self.owner_step(Instant::now());
+                    // the light follows the tick's edits: one drain, after all of them (light.md 2.4)
+                    self.light_drain();
+                    self.light_send_step();
+                    self.light_send_step();
                     self.broadcast_states();
                     self.stream_step();
                     self.limbo_step();
@@ -1532,6 +1543,7 @@ impl WorldState {
                     let dists = self.far_dists();
                     self.far.insert_remote(key, made, tick, now, far::MAX_REMOTE_BYTES, &dists);
                 }
+                Event::ColumnLit { pass, col, chunks, ok } => self.column_lit(pass, col, chunks, ok),
                 Event::FarBuilt { key, made: None } => {
                     eprintln!("far tile {key:?}: its build panicked; it is not asked for again for a minute");
                     let now = self.started.elapsed().as_secs_f64();
@@ -1906,9 +1918,10 @@ impl WorldState {
         };
         for k in keys {
             if let Some(m) = self.chunk_message(k) {
-                // a chunk's states come right after it (protocol 13)
+                // a chunk's light (protocol 18) and then its states (protocol 13) come right after it
+                let light = self.chunk_light_message(k);
                 let states = self.chunk_state_message(k);
-                ok &= Self::send_chunk(tx, &m, states.as_ref());
+                ok &= Self::send_chunk(tx, &m, light.as_ref(), states.as_ref());
             }
         }
         for batch in entities::batches(self.entities.all_from(from)) {
@@ -3295,9 +3308,32 @@ impl WorldState {
         Some(ToClient::ChunkState { key, data: s.encode() })
     }
 
-    /// A chunk to one player, then its states if it has any. False if the player is gone.
-    fn send_chunk(tx: &mpsc::Sender<Message>, m: &ToClient, states: Option<&ToClient>) -> bool {
-        Self::send_to(tx, m) && states.is_none_or(|s| Self::send_to(tx, s))
+    /// A chunk's light as a message, sent right after its `Chunk` (protocol 18, light.md 2.6). Nothing
+    /// is sent when no pass has lit the chunk's current version, or when it is lit uniform open (sky 15,
+    /// block 0): the client has no light for a chunk it was not sent, and it reads that as open, so the
+    /// message would say nothing. Uniform dark (0, 0) is sent, because sealed rock must not read as open
+    /// sky. Not cached: a chunk's light moves with its edits, and most of it is one byte.
+    fn chunk_light_message(&self, key: ChunkKey) -> Option<ToClient> {
+        let version = self.world.chunk(key)?.version;
+        let light = self.light_of(key, version)?;
+        if light.is_uniform() && light.get(0) == (15, 0) {
+            return None;
+        }
+        let data = light.encode();
+        // the message is the tag, the key (three varints of at most five bytes) and the blob's length
+        // varint: under 32 bytes. A message past `MAX_MESSAGE` is not sent: the receiver's frame limit
+        // would close the link. A blob that long (almost every cell a run of its own) is sent open.
+        const HEADER: usize = 32;
+        if data.len() + HEADER > wire::MAX_MESSAGE {
+            eprintln!("light for {}: chunk {key:?} is too big for one message ({} bytes); it is sent open", self.cfg.name, data.len());
+            return None;
+        }
+        Some(ToClient::ChunkLight { key, data })
+    }
+
+    /// A chunk to one player, then its light and its states if it has them. False if the player is gone.
+    fn send_chunk(tx: &mpsc::Sender<Message>, m: &ToClient, light: Option<&ToClient>, states: Option<&ToClient>) -> bool {
+        Self::send_to(tx, m) && light.is_none_or(|l| Self::send_to(tx, l)) && states.is_none_or(|s| Self::send_to(tx, s))
     }
 
     /// Edits to everyone who sees them: everything to those who don't stream by view, and to
@@ -3368,6 +3404,7 @@ impl WorldState {
             self.reactions.wake(c);
             self.water_wake(c);
             self.dirty.insert(ChunkKey::of(c));
+            self.light_queue_edit(c);
             let now_secs = self.started.elapsed().as_secs_f64();
             self.far.edit(c, |k| self.world.get(k), &self.cfg.far_classes, now_secs);
             self.snap_changed.insert(vox_format::zone_of(ChunkKey::of(c)));
@@ -3558,6 +3595,7 @@ impl WorldState {
                     self.seq += 1;
                     self.log.push((self.seq, now_unix(), "reaction".into(), None, cell, old, block));
                     self.dirty.insert(key);
+                    self.light_queue_edit(cell);
                     let now_secs = self.started.elapsed().as_secs_f64();
                     self.far.edit(cell, |c| self.world.get(c), &self.cfg.far_classes, now_secs);
                     self.snap_changed.insert(vox_format::zone_of(key));
@@ -3650,6 +3688,7 @@ impl WorldState {
             // as fire's changes: a changed cell may start a reaction beside it
             self.reactions.wake(cell);
             self.mark_dirty(key);
+            self.light_queue_edit(cell);
             let now_secs = self.started.elapsed().as_secs_f64();
             self.far.edit(cell, |c| self.world.get(c), &self.cfg.far_classes, now_secs);
             self.snap_changed.insert(vox_format::zone_of(key));
@@ -3759,6 +3798,7 @@ impl WorldState {
                     self.reactions.wake(cell);
                     self.water_wake(cell);
                     self.mark_dirty(key);
+                    self.light_queue_edit(cell);
                     let now_secs = self.started.elapsed().as_secs_f64();
                     self.far.edit(cell, |c| self.world.get(c), &self.cfg.far_classes, now_secs);
                     self.snap_changed.insert(vox_format::zone_of(key));
@@ -3964,6 +4004,7 @@ impl WorldState {
         self.reactions.wake(c);
         self.water_wake(c);
         self.dirty.insert(ChunkKey::of(c));
+        self.light_queue_edit(c);
         let now_secs = self.started.elapsed().as_secs_f64();
         self.far.edit(c, |k| self.world.get(k), &self.cfg.far_classes, now_secs);
         self.snap_changed.insert(vox_format::zone_of(ChunkKey::of(c)));
@@ -4261,9 +4302,37 @@ impl WorldState {
         changes.chunks(wire::MAX_STATE_CHANGES).all(|part| Self::send_to(tx, &ToClient::State(part.to_vec())))
     }
 
+    /// The light of the chunks a column has just lit, to everyone holding them. Without this a
+    /// player who already has a chunk keeps the open light it was served with until something else
+    /// resends the chunk, which is how the first build of this feature drew a lamp that lit nothing
+    /// (the reviewer of bead `vox-lo1.30` found it). The blocks do not change, so only the light
+    /// goes out, and a chunk whose light is uniform-open still sends nothing.
+    fn broadcast_light(&mut self, keys: &[ChunkKey]) {
+        let mut gone = Vec::new();
+        for key in keys {
+            let Some(m) = self.chunk_light_message(*key) else { continue };
+            for (conn, p) in self.players.iter_mut() {
+                let holds = p.interest.as_ref().is_none_or(|i| i.holds(*key));
+                if holds && !Self::send_to(&p.tx, &m) {
+                    gone.push(*conn);
+                }
+            }
+            for (conn, tx) in &self.watchers {
+                let holds = self.watcher_interest.get(conn).is_none_or(|i| i.holds(*key));
+                if holds && !Self::send_to(tx, &m) {
+                    gone.push(*conn);
+                }
+            }
+        }
+        for conn in gone {
+            self.leave(conn);
+        }
+    }
+
     /// A whole chunk again (after a big build) to everyone who sees it.
     fn broadcast_chunk(&mut self, key: ChunkKey) {
         let Some(m) = self.chunk_message(key) else { return };
+        let light = self.chunk_light_message(key);
         let states = self.chunk_state_message(key);
         let mut gone = Vec::new();
         for (conn, p) in self.players.iter_mut() {
@@ -4274,7 +4343,7 @@ impl WorldState {
                 }
                 w
             });
-            if wanted && !Self::send_chunk(&p.tx, &m, states.as_ref()) {
+            if wanted && !Self::send_chunk(&p.tx, &m, light.as_ref(), states.as_ref()) {
                 gone.push(*conn);
             }
         }
@@ -4286,7 +4355,7 @@ impl WorldState {
                 }
                 w
             });
-            if wanted && !Self::send_chunk(tx, &m, states.as_ref()) {
+            if wanted && !Self::send_chunk(tx, &m, light.as_ref(), states.as_ref()) {
                 gone.push(*conn);
             }
         }
@@ -4422,6 +4491,197 @@ impl WorldState {
         }
     }
 
+    /// The views the light follows: every player's and watcher's centre and radius. A client that sent no
+    /// view has none, so the light does not follow it (its chunks are sent as the world is, open where
+    /// no column is lit).
+    fn light_views(&self) -> Vec<(ChunkKey, u16)> {
+        self.players
+            .values()
+            .filter_map(|p| p.interest.as_ref())
+            .chain(self.watcher_interest.values())
+            .map(|i| (i.centre(), i.radius()))
+            .collect()
+    }
+
+    /// The light follows the players (docs/design/light.md, section 2.3a), driven from the tick. When a view
+    /// has moved, the columns it wants are queued and the lit columns it has left are let go, with their
+    /// light. Then the light thread is started if a column waits, and at most `LIGHT_FEED_PER_TICK` chunks
+    /// are copied to it: the copy is the only light work on this thread. Returns the chunks copied. The
+    /// light itself is lit on the thread and comes back as `Event::ColumnLit` (`column_lit`).
+    pub(super) fn light_step(&mut self) -> usize {
+        let b = self.world.bounds;
+        if let Some(gone) = self.light_cols.set_views(self.light_views(), b) {
+            for col in gone {
+                for k in light::keys_of(col, b) {
+                    self.light.remove(k);
+                    self.light_versions.remove(&k);
+                }
+            }
+        }
+        if !self.light_cols.is_running() {
+            if !self.light_cols.wants_worker() {
+                return 0;
+            }
+            // without the event channel (the unit tests, which run no event loop) nothing can come back
+            let Some(events) = self.far_events.clone() else { return 0 };
+            let rules = light::RulesIn { clear: self.cfg.far_classes.clone(), palette: self.cfg.palette.clone(), blocks_json: self.cfg.blocks_json.clone() };
+            let pass = self.light_cols.next_pass();
+            match light::start(b, self.world.kinds, rules, pass, events, &self.cfg.name) {
+                Ok(tx) => self.light_cols.attach(tx, pass),
+                Err(e) => {
+                    eprintln!("light for {}: {e}; the world serves open light", self.cfg.name);
+                    self.light_cols.stop();
+                    return 0;
+                }
+            }
+        }
+        match self.light_cols.feed(&self.world, b, light::LIGHT_FEED_PER_TICK, light::LIGHT_KEYS_PER_TICK) {
+            Ok(n) => n,
+            Err(()) => {
+                eprintln!("light for {}: its thread stopped; the world serves open light", self.cfg.name);
+                self.light_cols.stop();
+                0
+            }
+        }
+    }
+
+    /// Queues the relight of the block that changed at `c` (the world already holds it). Nothing here
+    /// waits for the light: the edit is applied and confirmed as it was, and the light follows at the
+    /// tick's drain (`light_drain`).
+    pub(super) fn light_queue_edit(&mut self, c: Cell) {
+        self.relights.push_edit(c);
+    }
+
+    /// Queues the relight of a chunk a fill or a build changed in this batch (once per batch, light.md 2.9).
+    pub(super) fn light_queue_chunk(&mut self, k: ChunkKey) {
+        self.relights.push_chunk(k);
+    }
+
+    /// The light queue's drain, once a tick, after the tick's edits, scripts and circuits (light.md 2.4):
+    /// it spends at most `LIGHT_CELLS_PER_TICK` cells and keeps the rest for the next tick. Nothing in
+    /// it waits on a player.
+    ///
+    /// When a fill settles, every chunk its light moved goes to the players who hold it, once each, as
+    /// `ChunkLight` (`broadcast_light`). The send is whole chunks, not `ToClient::Light` batches, on
+    /// purpose: a chunk's light is 1,354 to 2,580 bytes measured (light.md 2.8), and a `LightChange` is
+    /// about 14 bytes, so a chunk is worth 100 to 180 changed cells. A lamp in a room changes far more
+    /// than that, so the batches would cost more bytes for every fill that matters. The cell-level diff
+    /// would also need a second copy of every held chunk's light, which `vox_core::light` does not give us
+    /// (its fill reports only the chunks it moved). Do not change this to batches without measuring.
+    /// Settling, not each tick, is the send point: a chunk's light is served only once its version is
+    /// marked, and that happens when the queue empties.
+    pub(super) fn light_drain(&mut self) {
+        if self.relights.is_empty() {
+            return;
+        }
+        let moved = self.relights.drain(
+            &self.world,
+            &self.cfg.far_classes,
+            &self.cfg.palette,
+            self.cfg.blocks_json.as_deref(),
+            &mut self.light,
+            &mut self.light_versions,
+        );
+        self.light_sends.extend(moved);
+    }
+
+    /// The chunks waiting to have their light sent, at most `LIGHT_SENDS_PER_TICK` a tick. A settled
+    /// fill can move hundreds of chunks and each send encodes 32k cells once and the message again
+    /// per holder, so sending them all at once would be unbounded work on the world thread — the
+    /// shape of the two outages of 2026-12-04. Stale light draws fine, so the queue is simply paced.
+    pub(super) fn light_send_step(&mut self) {
+        if self.light_sends.is_empty() {
+            return;
+        }
+        let n = self.light_sends.len().min(light::LIGHT_SENDS_PER_TICK);
+        let batch: Vec<ChunkKey> = self.light_sends.drain(..n).collect();
+        self.broadcast_light(&batch);
+    }
+
+    /// The light for chunk `k` if it is the version the pass lit it at, else None: an edit since then
+    /// leaves the light stale, and a stale light is never served as the chunk's, nor written to a zone.
+    pub(super) fn light_of(&self, k: ChunkKey, version: u32) -> Option<&vox_core::light::ChunkLight> {
+        if self.light_versions.get(&k) != Some(&version) {
+            return None;
+        }
+        self.light.get(k)
+    }
+
+    /// The light of cell `c` as the world serves it now. A chunk the pass lit is served from its light
+    /// only while it is the version the pass lit (`light_versions`); an absent chunk only while it is
+    /// still absent. Anything else, and any chunk no pass has lit, reads open: sky 15, block 0. Open
+    /// first is the right way round for an old world, which is a little too bright and settles, where
+    /// dark-then-brightening reads as a bug (light.md 2.5).
+    #[cfg_attr(not(test), allow(dead_code))] // the wire's light is the next reader (its own bead)
+    pub(super) fn light_at(&self, c: vox_core::world::Cell) -> (u8, u8) {
+        let k = ChunkKey::of(c);
+        let current = match self.world.chunk(k) {
+            Some(ch) => self.light_versions.get(&k) == Some(&ch.version),
+            None => !self.light_versions.contains_key(&k),
+        };
+        match self.light.get(k) {
+            Some(l) if current => l.get(light::cell_index(c)),
+            _ => (15, 0),
+        }
+    }
+
+    /// A column's light, back on the world thread (`Event::ColumnLit`). A result from a thread that a restore
+    /// dropped is ignored. A chunk is kept only while it is the version the thread copied: one the world has
+    /// changed since reads open, and Relights owns its light. A column whose own chunks did not all still
+    /// match is asked for again, so it is copied afresh and lit once more.
+    pub(super) fn column_lit(&mut self, pass: u64, col: (i32, i32), chunks: Vec<(ChunkKey, u32, vox_core::light::ChunkLight)>, ok: bool) {
+        if !self.light_cols.is_current(pass) {
+            return;
+        }
+        let wanted = self.light_cols.finish(col);
+        if !ok {
+            eprintln!("light for {}: column {col:?} panicked; it serves open light", self.cfg.name);
+            self.light_cols.fail(col);
+            return;
+        }
+        // An empty answer is not a failure. A column whose chunks are all air has nothing to light:
+        // `light_column` lights only the chunks that are really there (vox-core), and a chunk with
+        // no light is served open, which is what air is. A panic on the worker comes back as no
+        // answer at all, and is handled there.
+        let mut again = false;
+        let mut kept: Vec<ChunkKey> = Vec::new();
+        for (k, v, l) in chunks {
+            let kc = (k.0[0], k.0[2]);
+            // a neighbour's chunk is kept only if its column is lit; the column's own only if it still wants it
+            let take = if kc == col { wanted } else { self.light_cols.is_lit(kc) };
+            if !take {
+                continue;
+            }
+            let current = match self.world.chunk(k) {
+                Some(c) => c.version == v,
+                None => v == light::ABSENT,
+            };
+            if !current {
+                again |= kc == col;
+                continue;
+            }
+            self.light.insert(k, l);
+            if v == light::ABSENT {
+                self.light_versions.remove(&k);
+            } else {
+                self.light_versions.insert(k, v);
+            }
+            kept.push(k);
+        }
+        if !wanted {
+            return;
+        }
+        if again {
+            self.light_cols.requeue(col, self.world.bounds);
+        } else {
+            self.light_cols.mark_lit(col);
+        }
+        // the players holding these chunks were served open light while the column was owed
+        if !kept.is_empty() {
+            self.broadcast_light(&kept);
+        }
+    }
+
     /// Chunks queued for those who stream by view, paced to each one's budget, then the far tiles
     /// (see [`WorldState::stream_far`]). Run every tick; edits and poses never wait behind these.
     fn stream_step(&mut self) {
@@ -4461,9 +4721,10 @@ impl WorldState {
         let mut gone = Vec::new();
         for (tx, conn, keys) in out {
             for k in keys {
+                let light = self.chunk_light_message(k);
                 let states = self.chunk_state_message(k);
                 if let Some(m) = self.chunk_message(k)
-                    && !Self::send_chunk(&tx, &m, states.as_ref())
+                    && !Self::send_chunk(&tx, &m, light.as_ref(), states.as_ref())
                 {
                     gone.push(conn);
                     break;
@@ -5955,6 +6216,10 @@ impl WorldState {
             *per_chunk.entry(key).or_default() += 1;
             made.push((self.seq, cell, block));
         }
+        // a fill or a build queues the chunks this batch changed, once each, never its cells (light.md 2.9)
+        for k in per_chunk.keys().copied() {
+            self.light_queue_chunk(k);
+        }
         if !relied.is_empty() {
             self.rely_on(&relied);
         }
@@ -6236,6 +6501,7 @@ impl WorldState {
         // `mark_dirty`, inlined: a method would borrow all of self while the player is held
         let k = ChunkKey::of(cell);
         self.dirty.insert(k);
+        self.light_queue_edit(cell);
         if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) && (!margin_dirs(k).is_empty() || self.want_from.values().any(|r| in_want(*r, k))) {
             self.border_dirty.insert(k);
         }
@@ -16514,5 +16780,516 @@ mod queue_tests {
         assert!(!WorldState::send_to(&tx, &ToClient::Bye { why: "full".into() }));
         // a pose can be dropped: the player stays
         assert!(WorldState::send_to(&tx, &ToClient::Pose { player: 1, blob: vec![0; 40] }));
+    }
+}
+
+#[cfg(test)]
+mod light_tests {
+    //! The light the players' views make (`light_step`, `column_lit`; docs/design/light.md, section 2.3a): a
+    //! column is lit where a player can see it, on the light thread, and its chunks come back to the world;
+    //! a tick copies at most `LIGHT_FEED_PER_TICK` chunks; a column that leaves every view is let go with its
+    //! light; a chunk with no light reads as open.
+
+    use super::*;
+    use crate::interest::{Interest, Limits};
+    use vox_core::wire::View;
+    use vox_core::world::Bounds;
+
+    /// The bounds the tests light: 10 x 3 x 10 chunks. Small, because a test runs in a debug build.
+    const LIT: Bounds = Bounds { lo: [-160, -32, -160], hi: [160, 64, 160] };
+
+    /// A world (one block kind, stone) and the receiver its light thread sends back on.
+    fn open(name: &str) -> (WorldState, mpsc::Receiver<Event>) {
+        let dir = std::env::temp_dir().join(format!("vox-light-unit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        let mut c = Config::new(p.to_str().unwrap(), vec!["stone".into()]);
+        c.name = "unit".into();
+        c.edit_rate = 1_000_000.0;
+        let mut s = WorldState::open(c).unwrap();
+        s.world.bounds = LIT;
+        let (tx, rx) = mpsc::channel(64);
+        s.far_events = Some(tx);
+        (s, rx)
+    }
+
+    /// A view of `centre` and `radius` (in chunks), as a client that sent one would have.
+    fn view(centre: [i32; 3], radius: u16, b: Bounds) -> Interest {
+        Interest::new(View { centre: ChunkKey(centre), radius, rings: 0, budget_kbps: 0 }, Limits { radius: 16, rings: 0 }, b)
+    }
+
+    /// Ticks the light the way the event loop does, taking each column back as the loop would, until
+    /// `done` says the light is in. No tick may copy more than the budget.
+    fn pump(s: &mut WorldState, rx: &mut mpsc::Receiver<Event>, done: impl Fn(&WorldState) -> bool) {
+        for _ in 0..200_000 {
+            let n = s.light_step();
+            assert!(n <= light::LIGHT_FEED_PER_TICK, "a tick copied {n} chunks, over the budget");
+            while let Ok(ev) = rx.try_recv() {
+                if let Event::ColumnLit { pass, col, chunks, ok } = ev {
+                    s.column_lit(pass, col, chunks, ok);
+                }
+            }
+            if done(s) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+        panic!("the light did not land");
+    }
+
+    #[test]
+    fn a_chunk_with_no_light_yet_reads_as_open() {
+        let (mut s, _rx) = open("open");
+        // a pillar of stone: nothing is lit, so the air under it reads open
+        for y in 0..3 {
+            s.world.set([5, y, 5], 1);
+        }
+        assert_eq!(s.light_at([5, 1, 5]), (15, 0));
+        assert!(s.light.get(ChunkKey::of([5, 1, 5])).is_none());
+    }
+
+    #[test]
+    fn a_world_over_the_old_cap_lights_the_columns_near_a_player() {
+        let (mut s, mut rx) = open("over-cap");
+        // 91 x 91 columns with a block in each: 8,281 stored chunks, more than the old whole-world pass allowed
+        s.world.bounds = Bounds { lo: [0, 0, 0], hi: [91 * 32, 32, 91 * 32] };
+        for x in 0..91 {
+            for z in 0..91 {
+                s.world.set([x * 32 + 1, 1, z * 32 + 1], 1);
+            }
+        }
+        assert!(s.world.chunk_count() > 8192);
+        // a watcher with a radius of 3 chunks: the 29 columns within it are lit, and no others
+        s.watcher_interest.insert(1, view([10, 0, 10], 3, s.world.bounds));
+        pump(&mut s, &mut rx, |s| s.light_cols.lit_count() >= 29);
+        assert_eq!(s.light_cols.lit_count(), 29, "the columns inside the radius, and no more");
+        assert!(s.light_cols.is_lit((10, 10)) && s.light_cols.is_lit((13, 10)) && !s.light_cols.is_lit((14, 10)));
+        assert!(!s.light_cols.is_lit((80, 80)), "a column no view reaches is not lit");
+        let k = ChunkKey([10, 0, 10]);
+        assert!(s.light.get(k).is_some(), "the chunk near the player has its light");
+        assert_eq!(s.light_versions.get(&k), s.world.chunk(k).map(|c| &c.version), "and it is the version it was lit at");
+    }
+
+    #[test]
+    fn a_column_that_leaves_every_view_is_let_go_and_one_at_the_edge_is_kept() {
+        let (mut s, mut rx) = open("evict");
+        // a row of stone along x, in the bounds (x runs -5 to 4 chunks, z -5 to 4)
+        for x in -2..=2 {
+            s.world.set([x * 32 + 1, 1, 1], 1);
+        }
+        s.watcher_interest.insert(1, view([0, 0, 0], 2, LIT));
+        pump(&mut s, &mut rx, |s| s.light_cols.is_lit((0, 0)));
+        let k = ChunkKey([0, 0, 0]);
+        assert!(s.light.get(k).is_some());
+        // one column over is inside the radius plus KEEP_BEYOND: nothing is let go, and no light is forgotten
+        s.watcher_interest.insert(1, view([1, 0, 0], 2, LIT));
+        s.light_step();
+        assert!(s.light_cols.is_lit((0, 0)), "a column one step back keeps its light");
+        assert!(s.light.get(k).is_some());
+        // far off, the column has left every view: its light and its version go with it
+        s.watcher_interest.insert(1, view([6, 0, 0], 1, LIT));
+        s.light_step();
+        assert!(!s.light_cols.is_lit((0, 0)));
+        assert!(s.light.get(k).is_none(), "the light of a column outside every view is dropped");
+        assert!(!s.light_versions.contains_key(&k));
+    }
+
+    #[test]
+    fn a_joining_player_is_sent_the_light_of_each_chunk_it_is_sent_blocks_for() {
+        let (mut s, mut rx) = open("join-light");
+        for y in 0..3 {
+            s.world.set([5, y, 5], 1);
+        }
+        s.watcher_interest.insert(1, view([0, 0, 0], 3, LIT));
+        pump(&mut s, &mut rx, |s| s.light_cols.is_lit((0, 0)));
+        let mut joiner = view([0, 0, 0], 3, LIT);
+        let got = joined_with(&mut s, &mut joiner);
+        let chunks: Vec<ChunkKey> = got.iter().filter_map(|m| if let ToClient::Chunk { key, .. } = m { Some(*key) } else { None }).collect();
+        assert!(!chunks.is_empty(), "the joiner was sent blocks");
+        // the pillar's chunk is in shadow, so its light is sent, and it decodes to the light the thread made
+        let lights: Vec<ChunkKey> = got.iter().filter_map(|m| if let ToClient::ChunkLight { key, .. } = m { Some(*key) } else { None }).collect();
+        assert!(lights.contains(&ChunkKey::of([5, 1, 5])), "the pillar's chunk is sent its light: {lights:?}");
+        for m in &got {
+            if let ToClient::ChunkLight { key, data } = m {
+                let sent = vox_core::light::ChunkLight::decode(data).unwrap();
+                let v = s.world.chunk(*key).unwrap().version;
+                assert_eq!(s.light_of(*key, v), Some(&sent), "chunk {key:?} is sent the light it was lit at");
+            }
+        }
+        for k in &chunks {
+            let v = s.world.chunk(*k).unwrap().version;
+            let open = s.light_of(*k, v).is_none_or(|l| l.is_uniform() && l.get(0) == (15, 0));
+            assert_eq!(lights.contains(k), !open, "chunk {k:?}: light sent iff it is not open");
+        }
+        assert!(lights.iter().all(|k| chunks.contains(k)), "light without blocks: {lights:?}");
+    }
+
+    /// What a player is sent when it joins with `i` as its view, decoded (`send_world`).
+    fn joined_with(s: &mut WorldState, i: &mut Interest) -> Vec<ToClient> {
+        let (tx, mut rx) = mpsc::channel(65_536);
+        assert!(s.send_world(&tx, 1, "P1", true, [0.0; 3], Some(i)), "the joiner was sent the world");
+        let mut out = Vec::new();
+        while let Ok(m) = rx.try_recv() {
+            if let Message::Binary(b) = m {
+                out.push(wire::decode(&b).unwrap());
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_chunk_lit_uniform_dark_sends_its_light_and_one_lit_open_sends_none() {
+        let (mut s, _rx) = open("uniform-light");
+        s.world.set([5, 0, 5], 1);
+        let k = ChunkKey::of([5, 0, 5]);
+        let v = s.world.chunk(k).unwrap().version;
+        assert!(s.chunk_light_message(k).is_none(), "no pass has lit it: the client's open default is right");
+        s.light.insert(k, vox_core::light::ChunkLight::uniform(0, 0));
+        s.light_versions.insert(k, v);
+        match s.chunk_light_message(k) {
+            Some(ToClient::ChunkLight { key, data }) => {
+                assert_eq!(key, k);
+                // one run of every cell, dark: it reads back as the uniform dark chunk
+                assert_eq!(vox_core::light::ChunkLight::decode(&data).unwrap(), vox_core::light::ChunkLight::uniform(0, 0));
+                assert!(data.len() <= 4, "a uniform chunk is one run, {} bytes", data.len());
+            }
+            other => panic!("a uniform dark chunk must send its light: {other:?}"),
+        }
+        s.light.insert(k, vox_core::light::ChunkLight::uniform(15, 0));
+        assert!(s.chunk_light_message(k).is_none(), "uniform open is the default: nothing is sent");
+    }
+
+    #[test]
+    fn the_worst_chunk_light_is_held_back_and_the_largest_sent_fits_a_message() {
+        let (mut s, _rx) = open("worst-light");
+        s.world.set([5, 0, 5], 1);
+        let k = ChunkKey::of([5, 0, 5]);
+        let v = s.world.chunk(k).unwrap().version;
+        // every cell a run of its own (x alternates, the chunk being an even width): 32,768 runs of two bytes
+        let mut worst = vox_core::light::ChunkLight::uniform(15, 0);
+        for i in (0..(vox_core::CHUNK * vox_core::CHUNK * vox_core::CHUNK) as u16).filter(|i| i % 2 == 1) {
+            worst.set(i, 0, 0);
+        }
+        let blob = worst.encode();
+        assert_eq!(blob.len(), 2 * (vox_core::CHUNK * vox_core::CHUNK * vox_core::CHUNK) as usize);
+        let too_big = wire::encode(&ToClient::ChunkLight { key: k, data: blob.clone() });
+        // the tag (1), the key (1 + 1 + 1 bytes for [5, 0, 5]) and the length (3): 7 bytes over the blob
+        assert_eq!(too_big.len(), blob.len() + 7, "the message's header for this key");
+        assert!(too_big.len() > wire::MAX_MESSAGE, "the worst blob alone is {} bytes", too_big.len());
+        s.light.insert(k, worst);
+        s.light_versions.insert(k, v);
+        assert!(s.chunk_light_message(k).is_none(), "a message past the frame limit is not sent");
+        // the header is under 32 bytes for any key, so a blob of MAX_MESSAGE - 32 fits
+        let key = ChunkKey([i32::MIN; 3]);
+        let biggest = ToClient::ChunkLight { key, data: vec![0; wire::MAX_MESSAGE - 32] };
+        let size = wire::encode(&biggest).len();
+        // the tag (1), three i32::MIN keys (5 bytes each) and the length (3): 19 bytes over the blob
+        assert_eq!(size, wire::MAX_MESSAGE - 32 + 19, "the largest sent light's header");
+        assert!(size <= wire::MAX_MESSAGE, "the largest sent light is {size} bytes");
+    }
+}
+
+#[cfg(test)]
+mod light_queue_tests {
+    //! The light queue on the world thread (docs/design/light.md, sections 2.4 and 2.9): what feeds it,
+    //! that a fill queues its chunks and not its cells, that a tick's drain is resumable, that a placed
+    //! lamp lights its room within a few ticks, and that an edit is confirmed before its light is drawn.
+    //! No socket: edits go through `message`, batches through `build_step`, the light through `light_drain`.
+
+    use super::*;
+
+    const BLOCKS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/blocks.json"));
+
+    /// Where the test player stands (feet, in blocks): every cell these tests edit is in reach.
+    const AT: [f32; 3] = [0.5, 3.0, 0.5];
+
+    /// A world with the real palette, so that `lamp` glows, and with everyone allowed to edit.
+    fn open(name: &str) -> WorldState {
+        let dir = std::env::temp_dir().join(format!("vox-light-queue-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        let mut c = Config::new(p.to_str().unwrap(), vox_core::palette_names(BLOCKS).unwrap());
+        c.name = "unit".into();
+        c.blocks_json = Some(BLOCKS.into());
+        c.edit_rate = 1_000_000.0;
+        let mut s = WorldState::open(c).unwrap();
+        s.cfg.editors_all = true;
+        s
+    }
+
+    fn id(s: &WorldState, name: &str) -> u16 {
+        (s.cfg.palette.iter().position(|n| n == name).unwrap() + 1) as u16
+    }
+
+    /// A player on `conn` standing at `AT`. The receiver must live as long as the test.
+    fn join(s: &mut WorldState, conn: u64) -> mpsc::Receiver<Message> {
+        let (tx, rx) = mpsc::channel(16_384);
+        s.join(conn, tx, PROTOCOL, format!("P{conn}"), vec![], Some(7), Some(AT), None);
+        rx
+    }
+
+    /// Everything waiting in a player's channel, decoded.
+    fn drain(rx: &mut mpsc::Receiver<Message>) -> Vec<ToClient> {
+        let mut out = Vec::new();
+        while let Ok(m) = rx.try_recv() {
+            if let Message::Binary(b) = m {
+                out.push(wire::decode(&b).unwrap());
+            }
+        }
+        out
+    }
+
+    /// Runs `build_step` until no job is queued (the ticks, without the clock).
+    fn finish(s: &mut WorldState) {
+        for _ in 0..10_000 {
+            if s.builds.is_empty() {
+                return;
+            }
+            s.build_step();
+        }
+        panic!("the queue did not empty");
+    }
+
+    /// A sealed stone room: a 5 x 5 x 5 box of stone at x and z 0 to 4 and y 1 to 5, hollow inside
+    /// (x and z 1 to 3, y 2 to 4). It has no opening and no roof open to the sky.
+    fn sealed_room(s: &mut WorldState) {
+        let stone = id(s, "stone");
+        for x in 0..=4 {
+            for y in 1..=5 {
+                for z in 0..=4 {
+                    let shell = x == 0 || x == 4 || z == 0 || z == 4 || y == 1 || y == 5;
+                    if shell {
+                        s.world.set([x, y, z], stone);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_fill_queues_its_chunks_once_per_batch_and_no_cells() {
+        let mut s = open("fill-entries");
+        let _rx = join(&mut s, 1);
+        // 64 cubed from y 1 to 64: 262,144 cells in 64 batches of BUILD_PER_TICK, over 3 x 2 x 2 chunks
+        s.message(1, ToServer::Fill { id: 70, min: [0, 1, 0], max: [63, 64, 63], block: 1, mode: edit::FillMode::Solid });
+        finish(&mut s);
+        assert_eq!(s.world.get([63, 64, 63]), 1, "the fill is in");
+        assert_eq!(s.relights.edit_entries, 0, "a fill queues no cell");
+        let batches = (64 * 64 * 64) / BUILD_PER_TICK;
+        let touched = 3 * 2 * 2;
+        assert!(s.relights.chunk_entries >= touched as u64, "every chunk it touched is queued: {}", s.relights.chunk_entries);
+        assert!(s.relights.chunk_entries <= (batches * touched) as u64, "at most one entry per chunk per batch: {}", s.relights.chunk_entries);
+    }
+
+    #[test]
+    fn a_fill_relight_drains_over_several_ticks() {
+        let mut s = open("fill-drain");
+        let _rx = join(&mut s, 1);
+        s.message(1, ToServer::Fill { id: 71, min: [0, 1, 0], max: [63, 64, 63], block: 1, mode: edit::FillMode::Solid });
+        finish(&mut s);
+        // a tick spends at most LIGHT_CELLS_PER_TICK, so one drain cannot finish twelve whole chunks
+        s.light_drain();
+        assert!(!s.relights.is_empty(), "one tick does not finish the fill's light");
+        let mut ticks = 1;
+        while !s.relights.is_empty() && ticks < 100_000 {
+            s.light_drain();
+            ticks += 1;
+        }
+        assert!(s.relights.is_empty(), "the light converges");
+        assert!(ticks > 1, "the drain took {ticks} ticks");
+    }
+
+    #[test]
+    fn an_edit_is_confirmed_before_its_light_is_drawn() {
+        let mut s = open("confirm-first");
+        let mut rx = join(&mut s, 1);
+        sealed_room(&mut s);
+        let lamp = id(&s, "lamp");
+        s.message(1, ToServer::Edit { id: 5, cell: [2, 3, 2], block: lamp });
+        // the block is in and the player has its confirmation, while the light is still owed
+        assert_eq!(s.world.get([2, 3, 2]), lamp);
+        let got = drain(&mut rx);
+        assert!(
+            got.iter().any(|m| matches!(m, ToClient::Edits(v) if v.iter().any(|a| a.cell == [2, 3, 2] && a.block == lamp))),
+            "the edit is confirmed before any drain"
+        );
+        assert!(!s.relights.is_empty(), "its light waits for the tick");
+    }
+
+    #[test]
+    fn a_placed_lamp_lights_its_room_within_a_few_ticks() {
+        let mut s = open("lamp-room");
+        let _rx = join(&mut s, 1);
+        sealed_room(&mut s);
+        let lamp = id(&s, "lamp");
+        s.message(1, ToServer::Edit { id: 6, cell: [2, 3, 2], block: lamp });
+        let mut ticks = 0;
+        while !s.relights.is_empty() && ticks < 4 {
+            s.light_drain();
+            ticks += 1;
+        }
+        assert!(ticks <= 4, "the lamp's light took more than four ticks");
+        assert!(s.relights.is_empty(), "the lamp's light is done");
+        // a cell in the room, a few cells from the lamp, is lit by it
+        let (_, block) = s.light_at([1, 2, 1]);
+        assert!(block > 0, "the room's block light is {block}");
+    }
+
+    /// A player's view that holds the chunks in `held` as if they had been sent (`Interest::holds`), and
+    /// nothing else. Its centre is far from every test edit, so its streaming sends nothing here.
+    fn view_holding(s: &WorldState, held: &[ChunkKey]) -> crate::interest::Interest {
+        let view = vox_core::wire::View { centre: ChunkKey([1000, 0, 1000]), radius: 1, rings: 0, budget_kbps: 0 };
+        let mut i = crate::interest::Interest::new(view, crate::interest::Limits::new(16.0, 0), s.world.bounds);
+        for k in held {
+            i.mark_sent(*k);
+        }
+        i
+    }
+
+    /// Gives every loaded chunk its sky light, as the light thread would (`sky_pass` lights the listed
+    /// chunks from the sky). An edit only moves light that is already there: an unlit chunk reads dark
+    /// to a fill, so a fill in one would not raise the cells above it.
+    fn sky_light_all(s: &mut WorldState) {
+        let keys: Vec<ChunkKey> = s.world.chunk_keys().collect();
+        let _ = vox_core::light::sky_pass(&s.world, &|id: u16| id != 0, &keys, &mut s.light);
+        for k in keys {
+            let v = s.world.chunk(k).unwrap().version;
+            s.light_versions.insert(k, v);
+        }
+    }
+
+    /// The chunk keys of the `ChunkLight` messages in `msgs`, in order.
+    fn light_keys(msgs: &[ToClient]) -> Vec<ChunkKey> {
+        msgs.iter().filter_map(|m| if let ToClient::ChunkLight { key, .. } = m { Some(*key) } else { None }).collect()
+    }
+
+    /// Asserts that a client holding `light` for chunk `k` shows the server's light in every cell of it.
+    fn same_as_server(s: &WorldState, k: ChunkKey, light: &vox_core::light::ChunkLight) {
+        let n = vox_core::world::CHUNK;
+        let o = k.0.map(|v| v * n);
+        for y in 0..n {
+            for z in 0..n {
+                for x in 0..n {
+                    let c = [o[0] + x, o[1] + y, o[2] + z];
+                    assert_eq!(light.get(vox_core::light::cell_index(c)), s.light_at(c), "cell {c:?} of {k:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_lamp_in_a_dark_room_sends_its_chunks_light_to_a_holder_and_not_to_others() {
+        let mut s = open("lamp-send");
+        let mut rx_a = join(&mut s, 1);
+        let mut rx_b = join(&mut s, 2);
+        sealed_room(&mut s);
+        let room = ChunkKey::of([2, 3, 2]);
+        s.players.get_mut(&1).unwrap().interest = Some(view_holding(&s, &[room]));
+        s.players.get_mut(&2).unwrap().interest = Some(view_holding(&s, &[]));
+        drain(&mut rx_a);
+        drain(&mut rx_b);
+        let lamp = id(&s, "lamp");
+        s.message(1, ToServer::Edit { id: 7, cell: [2, 3, 2], block: lamp });
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        for _ in 0..100 {
+            s.light_drain();
+            // the sends are paced (`LIGHT_SENDS_PER_TICK`), so a tick's step may not send them all
+            s.light_send_step();
+            a.extend(drain(&mut rx_a));
+            b.extend(drain(&mut rx_b));
+            if s.relights.is_empty() && s.light_sends.is_empty() {
+                break;
+            }
+        }
+        assert!(s.relights.is_empty(), "the lamp's light settled");
+        assert_eq!(light_keys(&a), vec![room], "the holder is sent the room's light, once");
+        assert!(light_keys(&b).is_empty(), "a player who does not hold the room is sent no light");
+        let sent = a.iter().find_map(|m| if let ToClient::ChunkLight { key, data } = m { (*key == room).then(|| vox_core::light::ChunkLight::decode(data).unwrap()) } else { None });
+        same_as_server(&s, room, &sent.expect("the room's light was sent"));
+    }
+
+    /// The bound the reviewer of bead `vox-lo1.18` asked for: a settled fill can move hundreds of
+    /// chunks, and each send encodes about 32k cells once and the message again per holder. Sending
+    /// them all on the tick they settle is unbounded work on the world thread, which is exactly what
+    /// the two outages of 2026-12-04 were. At most `LIGHT_SENDS_PER_TICK` go out a tick.
+    #[test]
+    fn a_settled_fill_sends_at_most_its_tick_of_chunks() {
+        let mut s = open("send-bound");
+        let mut rx = join(&mut s, 1);
+        sky_light_all(&mut s);
+        drain(&mut rx);
+        s.message(1, ToServer::Fill { id: 73, min: [0, 1, 0], max: [63, 1, 63], block: 1, mode: edit::FillMode::Solid });
+        finish(&mut s);
+        while !s.relights.is_empty() {
+            s.light_drain();
+        }
+        assert!(!s.light_sends.is_empty(), "a real fill queues its chunks rather than sending them at once");
+        // this little world's fill moves only a few chunks; the bound is what matters, so the queue
+        // is filled to well past a tick's worth with the chunks the world holds
+        let owed = light::LIGHT_SENDS_PER_TICK * 3 + 1;
+        let held: Vec<ChunkKey> = s.world.chunk_keys().collect();
+        s.light_sends.clear();
+        // the keys repeat where the world is small: what is bounded is the sends a tick, not the
+        // chunks a world has
+        s.light_sends.extend((0..owed).map(|i| held[i % held.len()]));
+        let mut ticks = 0;
+        while !s.light_sends.is_empty() {
+            let before = s.light_sends.len();
+            s.light_send_step();
+            let sent = before - s.light_sends.len();
+            assert!(sent <= light::LIGHT_SENDS_PER_TICK, "a tick sent {sent} chunks");
+            ticks += 1;
+            assert!(ticks < 10_000, "the queue drains");
+        }
+        assert!(ticks >= owed.div_ceil(light::LIGHT_SENDS_PER_TICK), "{owed} chunks took {ticks} ticks");
+        let light = drain(&mut rx).into_iter().filter(|m| matches!(m, ToClient::ChunkLight { .. })).count();
+        assert!(light > 0 && light <= owed, "the owed chunks went out over those ticks: {light} of {owed}");
+    }
+
+    #[test]
+    fn a_fill_that_moves_several_chunks_sends_each_once_and_only_to_its_holders() {
+        let mut s = open("fill-send");
+        let mut rx_a = join(&mut s, 1);
+        let mut rx_b = join(&mut s, 2);
+        // stone at each corner column makes its chunks exist; the chunks then get their sky light, as
+        // the light thread gives them, because a fill only moves light that is already there
+        for (x, z) in [(1, 1), (33, 1), (1, 33), (33, 33)] {
+            s.world.set([x, 5, z], 1);
+        }
+        sky_light_all(&mut s);
+        // player 1 has no view here, so it is a holder of every chunk and the fill is checked by reach;
+        // player 2 holds none of them
+        s.players.get_mut(&2).unwrap().interest = Some(view_holding(&s, &[]));
+        drain(&mut rx_a);
+        drain(&mut rx_b);
+        // a floor 64 by 64 at y 1: the sky below it goes dark, and the chunks round the floor change
+        s.message(1, ToServer::Fill { id: 72, min: [0, 1, 0], max: [63, 1, 63], block: 1, mode: edit::FillMode::Solid });
+        finish(&mut s);
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        for _ in 0..100_000 {
+            s.light_drain();
+            s.light_send_step();
+            a.extend(drain(&mut rx_a));
+            b.extend(drain(&mut rx_b));
+            if s.relights.is_empty() && s.light_sends.is_empty() {
+                break;
+            }
+        }
+        assert!(s.relights.is_empty(), "the fill's light settled");
+        let keys = light_keys(&a);
+        let mut once = keys.clone();
+        once.sort();
+        once.dedup();
+        assert!(keys.len() >= 2, "a fill that moves several chunks sends several: {keys:?}");
+        assert_eq!(once.len(), keys.len(), "each chunk is sent once: {keys:?}");
+        assert!(light_keys(&b).is_empty(), "a player holding no chunk is sent no light");
+        for k in &keys {
+            let light = a.iter().find_map(|m| if let ToClient::ChunkLight { key, data } = m { (key == k).then(|| vox_core::light::ChunkLight::decode(data).unwrap()) } else { None });
+            same_as_server(&s, *k, &light.expect("the chunk's light"));
+        }
     }
 }

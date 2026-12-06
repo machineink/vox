@@ -115,6 +115,9 @@ impl WorldState {
             .map(|(z, (ks, es))| {
                 let mut zone = Zone::from_chunks(z, palette, ks.iter().filter_map(|k| self.world.chunk(*k).map(|c| (*k, c))));
                 zone.entities = es;
+                // a chunk's light goes with it when the pass lit it for the chunk as it is now (`light_of`);
+                // a stale light is left out, so a read of this zone lights that chunk again
+                zone.light = Some(zone.chunks.iter().filter_map(|(k, v, _)| self.light_of(*k, *v).map(|l| (*k, l.encode()))).collect());
                 zone
             })
             .collect())
@@ -231,7 +234,15 @@ impl WorldState {
         }
         let mut ents: std::collections::BTreeMap<EntityId, (u64, Component)> = std::collections::BTreeMap::new();
         let mut snap_keys: Vec<ChunkKey> = Vec::new();
+        // each zone's light, with the version of its chunk when the zone was written (checked below)
+        let mut snap_light: Vec<(ChunkKey, u32, vox_core::light::ChunkLight)> = Vec::new();
         for z in snaps.zones(&m).map_err(|e| e.to_string())? {
+            let versions: HashMap<ChunkKey, u32> = z.chunks.iter().map(|(k, v, _)| (*k, *v)).collect();
+            for (k, l) in z.decode_light().map_err(|e| e.to_string())? {
+                if let Some(v) = versions.get(&k) {
+                    snap_light.push((k, *v, l));
+                }
+            }
             for (k, c) in z.decode_chunks().map_err(|e| e.to_string())? {
                 snap_keys.push(k);
                 world.put_chunk(k, c);
@@ -300,6 +311,18 @@ impl WorldState {
         // flush; the new world has none in memory.
         let stateful = self.world.state_chunks();
         self.world = world;
+        // the light the zones kept is served where its chunk is still the version it was written at (a
+        // replayed edit made it stale). The rest is lit by a pass, which is owed now: the absent chunks
+        // of the bounds take light from it too. The pass's map replaces this one when it lands.
+        self.light = Default::default();
+        self.light_versions.clear();
+        self.light_cols.reset();
+        for (k, v, l) in snap_light {
+            if self.world.chunk(k).is_some_and(|c| c.version == v) {
+                self.light.insert(k, l);
+                self.light_versions.insert(k, v);
+            }
+        }
         self.state_dirty.extend(stateful);
         self.pending_states.clear();
         // the timers are in memory only: the restored world runs them from empty, as a reopen does

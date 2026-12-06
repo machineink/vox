@@ -60,7 +60,8 @@ use serde::{Deserialize, Serialize};
 /// join 18, as the 0.5 designs do; the palette gains the flowing water names `water_1` to
 /// `water_8` at its end (docs/design/water.md), and the edits the water makes go out under
 /// [`WATER_PLAYER`]. The 0.5 designs (health, char decay, copy-paste, planet edges) append to 18
-/// rather than bumping again (docs/design/witness.md section 7).
+/// rather than bumping again (docs/design/witness.md section 7). Sky and block light appends to 18
+/// too (`ToClient::ChunkLight`, `ToClient::Light`, `LightChange`; docs/design/light.md section 2.6).
 pub const PROTOCOL: u32 = 18;
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
@@ -84,6 +85,10 @@ pub const WATER_PLAYER: u32 = u32::MAX - 5;
 /// Most [`StateChange`]s in one [`ToClient::State`]. The receivers' cap: a longer one is refused
 /// whole. (At most 13 bytes an entry, so this stays under [`MAX_MESSAGE`].)
 pub const MAX_STATE_CHANGES: usize = 4096;
+/// Most [`LightChange`]s in one [`ToClient::Light`]. The receivers' cap: a longer one is refused
+/// whole. (At most 11 bytes an entry for cells within the world's bounds, so this stays under
+/// [`MAX_MESSAGE`].)
+pub const MAX_LIGHT_CHANGES: usize = 4096;
 
 /// Most packs a world requires at once, and so most in one [`ToClient::Packs`] (or on a
 /// [`ToClient::Travel`] or [`ToClient::Prepare`]). The receivers' cap: a longer list is refused
@@ -183,6 +188,29 @@ pub fn sane_packs(v: &[PackRef]) -> bool {
 /// Whether a [`ToClient::State`] is one to apply: no longer than [`MAX_STATE_CHANGES`].
 pub fn sane_changes(v: &[StateChange]) -> bool {
     v.len() <= MAX_STATE_CHANGES
+}
+
+/// One cell's light, as sent in [`ToClient::Light`] (protocol 18): the sky light and the block
+/// light, each 0 to 15 (docs/design/light.md section 2.6). Check it with [`LightChange::valid`].
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LightChange {
+    pub cell: Cell,
+    pub sky: u8,
+    pub block: u8,
+}
+
+impl LightChange {
+    /// Both values are 0 to 15. A value past 15 would not fit a chunk's one byte of light.
+    pub fn valid(&self) -> bool {
+        self.sky <= 15 && self.block <= 15
+    }
+}
+
+/// Whether a [`ToClient::Light`] is one to apply: no longer than [`MAX_LIGHT_CHANGES`] and every
+/// change [`LightChange::valid`]. A list that fails is refused whole, as [`sane_changes`] refuses
+/// a long [`ToClient::State`].
+pub fn sane_light_changes(v: &[LightChange]) -> bool {
+    v.len() <= MAX_LIGHT_CHANGES && v.iter().all(LightChange::valid)
 }
 
 /// Most plots in one [`ToClient::Rights`]. The receivers' cap: a longer list is refused whole.
@@ -510,6 +538,15 @@ pub enum ToClient {
     /// dropped: an `Appear` or `Gone` is not re-sent. Added last, so older messages keep their
     /// numbers.
     Agents(Vec<AgentChange>),
+    /// The light of the chunk `key` (protocol 18, docs/design/light.md section 2.6): after the
+    /// [`ToClient::Chunk`] for it, and only when its light is not uniform-dark. `data` is
+    /// [`crate::light::ChunkLight::encode`]; a client reads it with
+    /// [`crate::light::ChunkLight::decode`], which checks it first. Added last, so older messages
+    /// keep their numbers.
+    ChunkLight { key: ChunkKey, data: Vec<u8> },
+    /// Light changes once a fill settles (protocol 18). At most [`MAX_LIGHT_CHANGES`]; see
+    /// [`sane_light_changes`]. Added last, so older messages keep their numbers.
+    Light(Vec<LightChange>),
 }
 
 /// Most agent changes in one [`ToClient::Agents`]. The receivers' cap: a longer list is refused whole.
@@ -677,6 +714,8 @@ mod tests {
                 AgentChange::Move { id: 7, at: [20, -32, 9], yaw: 65, anim: Anim::Walk, tick: 1234 },
                 AgentChange::Gone { id: 7 },
             ]),
+            ToClient::ChunkLight { key: ChunkKey([-1, 0, 2]), data: vec![0x0f, 0x10, 0xff, 0x00] },
+            ToClient::Light(vec![LightChange { cell: [-5, 3, 100], sky: 15, block: 0 }, LightChange { cell: [0, 0, 0], sky: 0, block: 7 }]),
         ];
         for m in msgs {
             let back: ToClient = decode(&encode(&m)).unwrap();
@@ -819,6 +858,10 @@ mod tests {
         assert_eq!(encode(&ToClient::CopyDone { id: 0, size: [0; 3], solid: 0 })[0], 28);
         assert_eq!(encode(&ToClient::Elsewhere { player: 0, offset: [0; 3] })[0], 29);
         assert_eq!(encode(&ToClient::Agents(vec![]))[0], 30);
+        // light came after the agents on main, so it takes 31 and 32, not the 30 and 31 it had on
+        // its own branch. Nothing before it moves.
+        assert_eq!(encode(&ToClient::ChunkLight { key: ChunkKey([0; 3]), data: vec![] })[0], 31);
+        assert_eq!(encode(&ToClient::Light(vec![]))[0], 32);
     }
 
     #[test]
@@ -831,6 +874,31 @@ mod tests {
         assert!(encode(&paste).len() < 64, "a Paste is {} bytes", encode(&paste).len());
         assert!(encode(&copy).len() < 64, "a Copy is {} bytes", encode(&copy).len());
         assert!(encode(&done).len() < 20, "a CopyDone is {} bytes", encode(&done).len());
+    }
+
+    #[test]
+    fn the_older_server_messages_keep_their_first_byte() {
+        // the variants that the pins above do not reach: with the protocol 18 bump, nothing
+        // before ChunkLight may move, so each of these is checked here too
+        let welcome = ToClient::Welcome {
+            you: 0,
+            world: String::new(),
+            palette: vec![],
+            block_size: 0.0,
+            bounds: Bounds::default(),
+            spawn: [0.0; 3],
+            settings: String::new(),
+            name: String::new(),
+            signed_packs: vec![],
+        };
+        assert_eq!(encode(&welcome)[0], 0);
+        assert_eq!(encode(&ToClient::Chunk { key: ChunkKey([0; 3]), version: 0, data: vec![] })[0], 1);
+        assert_eq!(encode(&ToClient::Edits(vec![]))[0], 3);
+        assert_eq!(encode(&ToClient::Refused { id: 0, why: Why::TooFar })[0], 4);
+        assert_eq!(encode(&ToClient::Joined { player: 0, name: String::new(), avatar: vec![] })[0], 5);
+        assert_eq!(encode(&ToClient::Left { player: 0 })[0], 6);
+        assert_eq!(encode(&ToClient::Pose { player: 0, blob: vec![] })[0], 7);
+        assert_eq!(encode(&ToClient::Bye { why: String::new() })[0], 9);
     }
 
     #[test]
@@ -982,6 +1050,23 @@ mod tests {
         assert_eq!(packs, vec![pack(1), pack(2)]);
         // the packs are the last field, so a Welcome's first bytes are as before
         assert_eq!(bytes[0], 0);
+    }
+
+    #[test]
+    fn light_changes_are_capped_and_held_to_fifteen() {
+        let ok = LightChange { cell: [0; 3], sky: 15, block: 15 };
+        assert!(sane_light_changes(&[]));
+        assert!(sane_light_changes(&vec![ok; MAX_LIGHT_CHANGES]));
+        assert!(!sane_light_changes(&vec![ok; MAX_LIGHT_CHANGES + 1]));
+        // a value past 15 would spill into the other nibble of the chunk's byte
+        assert!(!sane_light_changes(&[LightChange { sky: 16, ..ok }]));
+        assert!(!sane_light_changes(&[LightChange { block: 16, ..ok }]));
+        assert!(!sane_light_changes(&[LightChange { block: u8::MAX, ..ok }]));
+        assert!(!sane_light_changes(&[ok, LightChange { sky: 200, ..ok }]), "one bad change refuses the list");
+        // the largest a Light can be, with the biggest cells a world allows, stays a frame
+        let far = LightChange { cell: [-((1 << 20) - 1), (1 << 20) - 1, -((1 << 20) - 1)], sky: 15, block: 15 };
+        let bytes = encode(&ToClient::Light(vec![far; MAX_LIGHT_CHANGES]));
+        assert!(bytes.len() < MAX_MESSAGE, "a full Light is {} bytes", bytes.len());
     }
 
     #[test]

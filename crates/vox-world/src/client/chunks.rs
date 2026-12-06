@@ -184,11 +184,21 @@ pub fn remesh(
     mut w: ResMut<WorldClient>,
     blocks: Res<crate::blocks::Blocks>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut block_mats: ResMut<Assets<crate::blocks::BlockMaterial>>,
     mut commands: Commands,
     mut backlog: Local<(usize, f64, f64, u32)>,
 ) {
     if !w.ready || w.dirty.is_empty() {
         return;
+    }
+    // The world's blocks carry light (`ATTRIBUTE_BLOCK_LIGHT`), so the shader reads it:
+    // `BlockExt::params.w` is the switch (docs/design/light.md 2.7). It is set here, in the game's
+    // own meshing system, rather than where the material is made, because the avatar shares that
+    // material and passes no light: for it the switch stays 0 and the look is unchanged.
+    if let Some(mut m) = block_mats.get_mut(&blocks.world_solid)
+        && m.extension.params.w != 1.0
+    {
+        m.extension.params.w = 1.0;
     }
     let Some(tables) = blocks.tables.as_ref() else { return };
     // a plain borrow, so the queue and `dirty` can be used at once
@@ -360,7 +370,7 @@ pub(super) fn spawn_chunk(
     // mesh_cells asks for each face of a cell in turn, so the last cell's answer is kept (two
     // state lookups a call otherwise)
     let last_mood = std::cell::Cell::new((IVec3::splat(i32::MIN), 0u8));
-    let mood = |p: IVec3| {
+    let mood_bits = |p: IVec3| {
         if !has_states {
             return 0;
         }
@@ -379,6 +389,19 @@ pub(super) fn spawn_chunk(
         last_mood.set((p, m));
         m
     };
+    // the chunk's light, one byte a cell (sky high nibble, block low): zero until the client keeps
+    // the chunk's light (docs/design/light.md 2.7): a chunk this client has no light for is open,
+    // which is what the server serves until its pass lands and what it sends nothing for
+    let chunk_light = w.light_of(k).cloned();
+    let light_at = |p: IVec3| match &chunk_light {
+        Some(l) => {
+            let (sky, block) = l.get(vox_core::light::cell_index([p.x, p.y, p.z]));
+            sky << 4 | block
+        }
+        None => 15 << 4,
+    };
+    // the mesher's mood is the low byte and the light the high byte (`blocks::mesh_cells`)
+    let mood = |p: IVec3| u16::from(mood_bits(p)) | u16::from(light_at(p)) << 8;
     // a planet's river flow comes from the planet and the tile's origin in its blocks
     let planet = match w.biomes.source.as_ref() {
         Some(vox_core::biome::Source::Planet { planet, origin, .. }) => Some((planet.as_ref(), *origin)),

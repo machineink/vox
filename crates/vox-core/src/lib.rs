@@ -23,6 +23,7 @@
 //! - [`rescale`]: converting a world saved at half-metre blocks to quarter-metre ones.
 //! - [`pack`]: content packs: the blocks a world's required packs add, their names and ids.
 //! - [`state`]: per-block state (fire's burning and char, snow, a plant's char), cleared with its block.
+//! - [`light`]: a chunk's sky and block light, one byte a cell, run-length encoded and checked on decode.
 //! - [`predict`]: a player's view of the world: confirmed blocks plus their own edits that
 //!   the server hasn't answered yet.
 //!
@@ -43,6 +44,7 @@ pub mod flow;
 pub mod health;
 pub mod icicle;
 pub mod level;
+pub mod light;
 pub mod moves;
 pub mod nav;
 pub mod neighbour;

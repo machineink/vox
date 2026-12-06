@@ -640,6 +640,9 @@ pub fn receive(
                             // note its lamps and fires
                             w.note_chunk_lights(key, &c);
                             w.view.chunk(key, c);
+                            // the blocks are new, so the light this client held for them is not
+                            // theirs: back to open until the server sends the light for this version
+                            w.chunk_replaced(key);
                             w.dirty.insert(key);
                             for d in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] {
                                 w.dirty.insert(ChunkKey([key.0[0] + d[0], key.0[1] + d[1], key.0[2] + d[2]]));
@@ -962,6 +965,32 @@ pub fn receive(
                             && let Some(ev) = st.copy_done(id, size, solid)
                         {
                             out.0.push(ev);
+                        }
+                    }
+                    // A chunk's light (protocol 18, docs/design/light.md 2.7). The blob is checked
+                    // before anything is built; a bad one leaves the chunk as it was, as a bad state
+                    // blob does, and is said once in a while rather than per message.
+                    ToClient::ChunkLight { key, data } => match vox_core::light::ChunkLight::decode(&data) {
+                        Ok(l) => w.chunk_light(key, l),
+                        Err(e) => {
+                            if now - *far_note_at >= 5.0 {
+                                *far_note_at = now;
+                                crate::note!("[world] light for {key:?} refused: {e}");
+                            }
+                        }
+                    },
+                    // light changes once a fill settles. The list is checked whole: a value past 15
+                    // or a list past the cap is the server's doing, so none of it is applied.
+                    ToClient::Light(changes) => {
+                        if vox_core::wire::sane_light_changes(&changes) {
+                            let dropped = w.light_changes(&changes);
+                            if dropped > 0 && now - *far_note_at >= 5.0 {
+                                *far_note_at = now;
+                                crate::note!("[world] {dropped} light changes for chunks this client hasn't");
+                            }
+                        } else if now - *far_note_at >= 5.0 {
+                            *far_note_at = now;
+                            crate::note!("[world] a light list past its limits was refused");
                         }
                     }
                 }

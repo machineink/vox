@@ -36,7 +36,8 @@ import bevy_pbr::render::{
 @if(!BINDLESS)
 import bevy_pbr::render::pbr_bindings;
 
-// x: depth as a fraction of a block face, y: steps (z and w are unused)
+// x: depth as a fraction of a block face, y: steps (z is the tile size, not read here); w: 1 when
+// the blocks carry light (the cell light in uv_b.y, see `fragment`), 0 for the look without it
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> params: vec4<f32>;
 // the material arrays (`materials::build_fallback_arrays`): one layer per base material. The
 // colour is sRGB (alpha for glass); the normal's RG (z is rebuilt here); the data's R height, G
@@ -49,8 +50,9 @@ import bevy_pbr::render::pbr_bindings;
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var table: texture_2d<f32>;
 
 // ground relief: x the deepest dip in blocks (0: none in this world), y the block size (m); z the
-// editor's layer slice, the height (m) above which faces are cut, infinite when it is off (in this
-// vector rather than a binding of its own: WebGPU allows 12 uniform buffers a stage, all in use)
+// editor's layer slice, the height (m) above which faces are cut, infinite when it is off; w the
+// daylight, 0 (night) to 1 (day), from the sky (`outdoors::relief_to_blocks`). All four in this
+// vector rather than a binding of its own: WebGPU allows 12 uniform buffers a stage, all in use
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var<uniform> relief: vec4<f32>;
 // ground relief: the seed, the world's origin on the map (x, z blocks, two's complement), the
 // version
@@ -209,6 +211,12 @@ const NORMAL_STRENGTH: f32 = 0.5;
 const CHARGED_GLOW: f32 = 3.0;
 // how much a charged face without a glow mask warms its own colour (see the fragment)
 const CHARGED_WARM: f32 = 0.6;
+
+// Block light (the emitters' light, which the sky's daylight does not fade): how bright a face lit at
+// the full 15 is, as a share of its own colour, and the warm hue it carries (the same warm as a
+// charged face's). One first guess, to be tuned on the screenshots (docs/design/light.md 2.7).
+const LIGHT_BLOCK_GAIN: f32 = 0.6;
+const LIGHT_BLOCK_TINT: vec3<f32> = vec3<f32>(1.0, 0.8, 0.55);
 
 @fragment
 fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
@@ -424,7 +432,30 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
         pbr_input.material.emissive = vec4(e.rgb * k, e.a);
     }
     var out: FragmentOutput;
+    // The light: max(sky * daylight, block), applied to the lit surface. The sky's share is what the
+    // sun and the sky's ambient give this face (already in the sky's colours), scaled by the cell's sky
+    // nibble over 15 and the daylight; the block share is the face's own colour, warm, by the cell's
+    // block nibble over 15. The larger of the two is the light. A face under open sky in daylight (sky
+    // 15, daylight 1, no block light) comes out as it did before. A glow (emissive) is added after the
+    // max, so a lamp's glow does not fade at dusk with the sky. Without the cell light (the avatar, and
+    // any world not yet given light) the look is exactly the old one.
+    @if(VERTEX_UVS_B) {
+    if params.w > 0.5 {
+        let glow = pbr_input.material.emissive;
+        pbr_input.material.emissive = vec4(0.0, 0.0, 0.0, glow.a);
+        let sun_lit = apply_pbr_lighting(pbr_input);
+        pbr_input.material.emissive = glow;
+        let light = u32(round(vertex_output.uv_b.y));
+        let sky_k = f32(light >> 4u) / 15.0 * relief.w;
+        let block_k = f32(light & 15u) / 15.0;
+        let block_lit = pbr_input.material.base_color.rgb * LIGHT_BLOCK_TINT * block_k * LIGHT_BLOCK_GAIN;
+        out.color = vec4(max(sun_lit.rgb * sky_k, block_lit) + glow.rgb, sun_lit.a);
+    } else {
+        out.color = apply_pbr_lighting(pbr_input);
+    }
+    } @else {
     out.color = apply_pbr_lighting(pbr_input);
+    }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;
 }

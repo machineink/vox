@@ -307,6 +307,159 @@ closure above, so `vox-core` stays free of materials and of Bevy.
 **At generation**, a planet tile is lit inside the job that generates it, off the world thread,
 before it is ever sent. A tile lit afterwards would visibly light up in rings.
 
+## 2.3a Light follows the players (decided 2026-12-06, after the measurement in 2.5)
+
+The first design lit **every chunk a world holds**. The measurement below killed it: a planet tile
+wants 17,453 chunks, needs 5.7 GB and does not finish in seven minutes. The unit of work is wrong.
+A world has no bounded size; a player's view does. So:
+
+> **The lit set is what players can see, not what the world holds.** Light is computed for the
+> chunks inside the streaming radius, carried forward as players move, and dropped with the chunk.
+
+This is the only shape a bigger world cannot defeat, and it reuses the machinery that already
+decides what to send (`interest`) and the queue that already paces light (`LIGHT_CELLS_PER_TICK`).
+
+### The unit is a column, not a chunk
+
+Sky light is computed down a column from the top of the bounds, so a chunk cannot be lit without
+what is above it. The unit of work is therefore a **column of chunks** at one `(x, z)`: eight
+chunks on a 256-block world and **272 on a planet tile**, whose bounds are
+`[-512, -512, -512] .. [512, 8192, 512]` — 8,704 blocks of sky above the ground, for the fall from
+orbit (`world.rs:831`, ADR 0008). Nearly all of that is empty air, which matters twice below: it is
+why the lit set stays cheap in memory (an air chunk is `Uniform(15)`, one byte) and why the sky
+scan must skip it rather than walk it.
+
+```rust
+pub fn light_column(world: &World, emit: &dyn Fn(u16) -> u8, col: (i32, i32), out: &mut LightMap, budget: &mut Budget) -> Relit;
+```
+
+**The listed set, not a second pass, is what heals the border.** `spread` writes only into the
+chunks it is given (`light.rs:452-475`, `open_to` checks `listed(..)`), so `light_column` lists
+**its own chunks and those of the adjacent already-lit columns**. A lamp five blocks inside a new
+column then spreads across the border naturally, in the one pass, because the neighbour's chunks are
+writeable. No separate border pass exists, and `edit`'s un-light phase is not used here: adding a
+column only ever raises light, so the spread converges and cannot oscillate.
+
+A column beside an **unlit** one still has its border light clipped — there is nothing to spread
+into. It heals when that neighbour is lit, because the neighbour lists *this* column in turn. A
+column's listed set is up to nine columns wide, but **the neighbours are only raised, never
+recomputed**: the passes reset the levels of the chunks they are given, so listing a lit neighbour in
+them would erase the light a *third* column had already given it. The column itself goes to the
+passes; the wider set goes only to `spread`, which never lowers a level (bead `vox-lo1.29`, with a
+test that fails on the other shape).
+
+`light_column` takes **no budget**. A column is lit whole on the light worker, which has no tick to
+miss; the per-tick budget is for edits on the world thread. The honest cost of a column is what the
+measurement must report.
+
+### Which columns, and when
+
+- **On a player's arrival**, the columns inside the streaming radius, **nearest first** — the same
+  order `stream_chunks` already uses, so light arrives with the chunks rather than behind them.
+- **As a player moves**, the columns that enter the radius. A column already lit is not relit.
+- **On an edit**, the existing incremental `edit` fill (2.4), unchanged.
+- **Dropped with the chunk.** When a chunk leaves every player's radius it is evicted from the
+  server's light, exactly as the client evicts it (`WorldClient::stream`). Light is a cache of the
+  view, not a second copy of the world. Eviction uses the streaming's own hysteresis —
+  `interest::KEEP_BEYOND` = 2 chunks (`interest.rs:17`) — so a player walking back and forth over a
+  boundary does not relight the same columns. The queue's cap is global and drops the *request*,
+  not light already computed, so a world full of players degrades into lighting the nearest columns
+  rather than into a relighting loop.
+
+### Lighting the first view: off the world thread, and skipping the air
+
+The oracle's review (2026-12-06) found the pacing in the first draft of this section impossible, and
+in doing so explained the seven-minute pass measured in 2.5. `ChunkRelight::Columns`
+(`vox-core/src/light.rs:1188-1210`) charges **one budget cell per Y level** of the sky scan. On a
+planet tile that is 8,704 levels for every one of a column's 1,024 `(x, z)` cells: **8.9 million**
+budget cells for one column. At `LIGHT_CELLS_PER_TICK` = 4,096 that is 2,176 ticks — 218 s — **for a
+single column**, and 66 hours for a view radius. Even a 256-block world would take two hours. The
+old whole-world pass was paying exactly this, which is why it never finished.
+
+Two changes, and both are required:
+
+- **Skip empty chunks in the sky scan.** Where a whole chunk at a Y level is absent from the world,
+  the scan advances 32 levels at the cost of one, instead of walking 32 empty cells. A planet
+  column falls from 8.9 M budget cells to of the order of **20 K**. This is a change to
+  `ChunkRelight::Columns`, not to the design's shape, and it is the single biggest win available.
+- **Initial columns are lit off the world thread.** The per-tick drain
+  (`LIGHT_CELLS_PER_TICK`) is for **edits only** — the thing that must never make the world thread
+  late. The columns a joining player needs are lit on the light worker (a column-scoped version of
+  the `LightJob` thread that already exists), which has no tick to miss, and are handed back as
+  they finish, nearest first.
+
+**Measured, 2026-12-06 (release, one thread, a planet tile's bounds with ground round y = 0).** One
+column: **9.2 ms** after bead `vox-lo1.31` (15.6 ms before it), so a 128 m desktop view radius
+(1,089 columns) is **9.0 s** and a 64 m browser radius (289 columns) is **2.4 s** — lit nearest first, so the ground a player is standing on is lit
+in well under a second and the far edge of the view is last. Before the two changes below the same
+column took **1.66 s** (30 minutes for a view radius), which is the whole-world pass's seven minutes
+in miniature:
+
+- the sky scan crosses a chunk of air in one step instead of walking its 32 levels, in
+  `ChunkRelight::Columns` **and** in `sky_pass`'s own phase 1;
+- a column lights only the chunks that are really there, with one above and below each, instead of
+  all 272 of a planet tile's. The air above has no chunk, so it is served open anyway (2.5) and
+  needs no light of its own — lighting it would also store about 8 MB of `Uniform(15)` a column.
+
+Where the time went: `sky_pass` was most of it, and inside it the spread's seeding loop, which asked
+`level_of` for every cell and each of its six neighbours — a map lookup each
+(`out.get(ChunkKey::of(c))`). Bead `vox-lo1.31` holds the chunk across the cells it covers, so a
+neighbour inside the same chunk costs nothing. Measured back to back on the same machine:
+
+| | before | after |
+| --- | --- | --- |
+| one planet column | 15.1 ms | **9.2 ms** (best of five 8.2 ms) |
+| of which `sky_pass` | 12.2 ms | **7.7 ms** |
+| a 128 m view radius (1,089 columns) | 16.4 s | **9.0 s** |
+
+That brings a desktop view radius under the ten-second target this section sets, on one thread and
+lit nearest first.
+
+**The target is the view radius lit within about ten seconds of joining**, with the world served
+open until each column lands (§2.5). That target is a hypothesis until measured: the first code bead
+after the end-to-end check must report the real per-column cost with the air skipped, on both a
+256-block world and a planet tile. **If a view radius cannot be lit in about ten seconds, this shape
+is wrong too and the design comes back here** rather than shipping something that quietly serves
+open for ever — which is the failure this whole section exists to correct.
+
+### The bound, restated for this shape
+
+| quantity | value | why |
+| --- | --- | --- |
+| columns inside a 128 m radius | 33 × 33 = **1,089** | 128 m is 512 blocks is 16 chunks |
+| chunks held lit, 256-block world | ~8,700 | 1,089 columns × 8 |
+| of those, dense rather than uniform | measured, expected under a third | solid rock and open sky are both `Uniform` |
+| memory at that rate | ~**80-95 MB** | the oracle's arithmetic: 2,900 dense chunks x 32 KiB ~= 93 MB. The 5.7 GB above was 17,453 dense chunks plus the pass's copies |
+| cells a tick | `LIGHT_CELLS_PER_TICK` = 4,096 | unchanged; columns queue, the drain paces them |
+| chunks held lit, planet tile | ~12,000-17,000 | 1,089 columns, but only the ~33 chunks of Y near the ground are dense; the sky above is `Uniform(15)` |
+| columns **queued** at once | `LIGHT_COLUMNS_MOST` = 2,048, **global** | past it the furthest *request* is dropped — never computed light — and re-queued if it is still wanted |
+
+Nothing here runs on the world thread beyond the drain it already has, and nothing scales with the
+world's size — only with the view, which is a constant.
+
+### What this costs us
+
+- **A freshly generated planet tile starts open, not lit.** `light_tile` ran inside the generation
+  job so a tile would not light up in rings (the paragraph above 2.3a). That worry goes with it:
+  columns are lit nearest-first round the player who is standing there, which is the order a ring
+  artefact would need to violate. A new tile is served open (§2.5) and settles as its columns land.
+- **`light_tile` and the whole-world pass go.** `LIGHT_MAX_CHUNKS`, `light_failed`, `light_pending`
+  and the pre-pass thread from beads `vox-lo1.14`, `vox-lo1.25` and `vox-lo1.26` are deleted. Their
+  store, passes, budget, queue, wire and vertex work all stand.
+- **Light is no longer a property of a saved world.** Zone format 3 still carries light for the
+  chunks that have it (a zone written while lit keeps it, and is served without recomputing), but a
+  cold world now lights itself from the view instead of from a pre-pass. That is strictly less
+  work, and the "serve open until it lands" rule in 2.5 is unchanged.
+- **A watcher** (the front page's live view) has a view radius like anyone else, so it lights what
+  it looks at.
+
+### The first bead is an end-to-end check
+
+The bead that opens this rewrite is not code but a test: **join a running world, stand in a cave,
+assert the frame is dark** — and, before the rewrite, assert that it *fails*. Every bead of part 2
+passed review while the feature did nothing, because nothing tested the join of the pieces. That
+must not be possible twice.
+
 ## 2.4 The bound, which is the part that matters
 
 Two outages on 2026-12-04 were unbounded work in the world thread
@@ -345,6 +498,31 @@ The measurement bead must include the tall-shaft scenario, not only a lamp in a 
 test suite must contain the arithmetic as an explicit test: N placements in a tick, the tick's
 light work still at most `LIGHT_CELLS_PER_TICK`.
 
+### Built and measured, 2026-12-05 (beads `vox-lo1.10`, `vox-lo1.11`)
+
+`LIGHT_CELLS_PER_TICK` is **4,096**, the same as `BUILD_PER_TICK`, so a tick spends about as much
+on light as a build already spends on blocks. The queue's length cap is **4,096** edits (48 KiB,
+about seven minutes of one player at the 10-edits-a-second limit); past it the oldest edit is
+dropped and its chunk, with the six round it, is queued for a whole relight.
+
+Measured by the tests, in budget cells:
+
+| case | cells | calls | most in one call |
+| --- | --- | --- | --- |
+| a 230-deep daylight shaft cut at the top | 193,077 | 48 | 4,096 |
+| 256 stones placed under open sky at once | 287,383 | 72 | 4,096 |
+| 4,146 edits in one chunk (the cap trips) | 139,919 | 35 | 4,096 |
+
+The tall shaft comes in near the design's estimate of 246,000 cells and settles in about 4.8 s at a
+100 ms tick, not the "may take a second" this section first guessed. That is the honest number: the
+light trails the edit by a few seconds in the worst case, and by nothing anyone will notice in the
+ordinary one.
+
+Two things the review caught and the code now does: the per-item work (sorting the chunk list,
+making the map entries) is **charged to the budget** rather than running free, so a flood of no-op
+edits cannot do unbounded map work in a tick; and a whole-chunk relight **reads the light of its
+listed neighbours** at the border, so a degraded edit does not leave a seam.
+
 ## 2.5 Existing worlds, and the zone format
 
 `FORMAT_VERSION` in `vox-format` is 2 today, with 1 still readable (`zone.rs:44-46`). Light makes
@@ -364,6 +542,36 @@ shape of the two outages. Instead:
   unlit old world is slightly too bright and settles within a moment. That is the right way round:
   too bright and settling is unremarkable, where dark-and-brightening reads as a bug.
 
+### Measured on a planet tile, 2026-12-06: this does not work, and why
+
+The pass as built lights every chunk a world holds. On the yard's own planet tile
+(`atlas-home-39-154`), started by `vox-host` with one player joining:
+
+| what | number |
+| --- | --- |
+| chunks the pass wants to light | **17,453** |
+| the cap it is refused by (`LIGHT_MAX_CHUNKS`) | 8,192 |
+| peak RSS with the cap raised to 400,000 | **5.7 GB** |
+| time to land, same run | **did not finish in 7 minutes** |
+
+So on the world the game actually ships, `light_step` logs *"too many chunks to light in one pass;
+the world serves open light"*, sets `light_failed`, and no light is ever computed, sent or drawn.
+Every link after it behaves correctly given that: no light to send, so no `ChunkLight`, so the
+client reads open, so a cave looks exactly as it did. An instrumented run confirmed the server
+sends zero light messages.
+
+The cap is not the bug; the cap is the safety rule from §2.4 doing its job. The bug is the shape of
+the work: **a whole-world pass does not fit a planet tile**, and raising the cap makes it worse
+(5.7 GB and still running). The ways out, for the owner to choose:
+
+1. **Light by view radius**, not by world: light the chunks players can see and carry a frontier as
+   they move. Bounded by construction, and the per-tick queue already exists to carry it. This is
+   the lead's recommendation: it is the only option a bigger world cannot defeat.
+2. **Light per zone as zones load**, which matches the storage's own unit and keeps each job small.
+3. **Raise the cap and pay for it** — ruled out by the numbers above.
+
+Until that is settled, parts 0 and 1 (merged, and visibly working) are the light the game has.
+
 ## 2.6 The wire
 
 `PROTOCOL` goes 17 to 18 (`wire.rs:50`), its comment gains a line saying what 18 added, and the
@@ -371,8 +579,8 @@ version test is updated. Two new `ToClient` variants, **added last** in the enum
 addition was, so older messages keep their postcard discriminants:
 
 ```rust
-ChunkLight { key: ChunkKey, data: Vec<u8> },   // beside ToClient::Chunk, only when not uniform-dark
-Light(Vec<LightChange>),                        // after a fill settles; LightChange { cell, sky, block }
+ChunkLight { key: ChunkKey, data: Vec<u8> },   // beside ToClient::Chunk, except when uniform-open
+Light(Vec<LightChange>),                        // in the protocol, not sent by the server: see below
 ```
 
 With them, in the shape `state.rs:158-181` already sets:
@@ -386,6 +594,36 @@ With them, in the shape `state.rs:158-181` already sets:
   the last run. A bad blob is an error, not a panic, and refuses the chunk, not the connection.
 - A `LightChange`'s cell must be inside the chunk and its values below 16; anything else is
   dropped with a note, as a bad state change is.
+
+**A settled fill sends whole chunks, not cell batches (decided 2026-12-06, bead `vox-lo1.18`).**
+The first plan was for `Light(Vec<LightChange>)` after every fill. Two things settled against it
+when the bead was written:
+
+- **`vox_core::light` does not report cells.** A fill's `Relit` names the chunks it moved;
+  `set_level` drops the cell. Sending cell changes would need the server to keep a second copy of
+  every held chunk's light to diff against — the memory shape that killed the whole-world pass.
+- **The arithmetic does not favour it.** A chunk's light blob measures 1,354 to 2,580 bytes (2.8);
+  a `LightChange` is at most 11 bytes on the wire. A chunk is therefore worth roughly 120 to 230
+  changed cells, and a lamp in a room moves far more than that. Batches cost *more* for every fill
+  that matters, and less only for the smallest.
+
+So a settled fill sends each moved chunk's light once, to the players holding it, at most
+`LIGHT_SENDS_PER_TICK` (16) chunks a tick. The pacing is not optional: a fill can move hundreds of
+chunks, each send encodes 32k cells and then the message again per holder, and doing all of that on
+the tick a fill settles is exactly the unbounded world-thread work of the two outages. Stale light
+draws fine (2.4), so a chunk that goes out a tick late costs nothing.
+
+`ToClient::Light`, `LightChange`, `MAX_LIGHT_CHANGES` and `sane_light_changes` stay in the protocol
+and the client still applies them: they are built and tested, and single-cell changes may yet want
+them. Nothing on the wire was removed.
+
+**Which chunks send nothing, corrected 2026-12-06 (bead `vox-lo1.17`).** The first draft said a
+chunk is sent "only when its light is not uniform-dark". That is the wrong way round, as the writer
+of that bead worked out: the client's default for a chunk it has no light for is **open**
+(sky 15, block 0), chosen in §2.5 so an unlit old world is a little too bright and settles. So the
+server skips a chunk whose light is uniform **open** — the default already says it — and **sends**
+uniform dark, because sealed rock must not draw as open sky. A uniform chunk is a byte on the wire
+either way.
 
 **Portal echoes.** `ToClient::Prepare` pre-fetches the next world's chunks for the doorway's echo;
 `ChunkLight` rides with those chunks, or the echo is lit differently from the world behind it.
@@ -413,6 +651,61 @@ With them, in the shape `state.rs:158-181` already sets:
   `max(sky * daylight, block)`, where `daylight` comes from the current `SkyLook`, so sky light
   fades at dusk and a lamp does not. Sky light carries the sky's colour, block light the emitter's.
 
+### What running it taught, 2026-12-06
+
+Every bead of part 2 passed its review and the whole workspace was green while the feature did
+nothing. Three things stood between that and light on screen, none of which a unit test was going
+to find:
+
+1. **A face must take the light of the air in front of it**, not of its own cell. Light stops *at* a
+   blocking cell, so a wall's own cell is always dark: lit from itself, every wall in a lamplit room
+   draws black. The mesher reads `mood(n)` for the neighbour `n` the face looks into.
+2. **A block's `glow` is not a light level.** `glow` in `data/blocks.json` says how brightly a
+   block's own face burns — the brightest is fire at 8 — and taking it raw gave a lamp a six-block
+   reach. It is scaled by `LIGHT_PER_GLOW` (15/8) so the brightest block fills the nibble: fire 15,
+   magma 13, lamp 11, torch 9, lantern 8, crystal 7, lumen 4, generator 2.
+3. **Light must follow a column that lands late.** It is sent beside a chunk, so a player already
+   holding the chunk when its column is lit never saw it. `broadcast_light` sends the light alone.
+
+Measured by `tools/test/light_test.py` (a sealed room with a lamp in its ceiling, drawn by the real
+client against a real server): mean brightness **10.2 before, 39.7 after**. The same test's sealed
+room with no lamp stays at 26.2 and its roof at noon stays at 180.1, so nothing else moved. Across
+the eight worlds of `tools/dev/screenshots.sh` the means change by at most 1.2 — an outdoor scene
+under open sky is sky 15 and looks as it did, which is the point.
+
+### What it costs, measured 2026-12-06 (release, Radeon 890M iGPU)
+
+| | main | with light | change |
+| --- | --- | --- | --- |
+| frame, islands, 600 frames, mean | 15.37 ms | **16.39 ms** | **+1.02 ms (+6.6 %)** |
+| the same, p99 | 16.84 ms | 18.02 ms | +1.18 ms |
+| GPU main opaque, mean | 2.41 ms | 2.88 ms | +0.47 ms |
+| server RSS, planet tile, one player, 3 min | 1,226 MB | 1,137 MB | none measurable |
+
+The frame cost is real and is the price of the field: a 24-byte vertex instead of 20 (bead
+`vox-lo1.20` measured the meshing side) and the light branch in the fragment shader. The GPU's share
+of it is half; the rest is meshing and upload.
+
+The server's memory did **not** measurably rise. That is not the same as "light is free": the
+run-to-run spread on a planet tile is wider than the roughly 80-95 MB the lit set was estimated to
+cost, so the measurement cannot resolve it. What it does rule out is a repeat of the whole-world
+pass's 5.7 GB.
+
+### Snapshot and cold start (bead `vox-lo1.27`)
+
+On the shipped Limbo seed (`data/worlds/limbo`), light build against main:
+
+| | main | with light |
+| --- | --- | --- |
+| cold start to serving | 0.85 s | **0.81 s** |
+| RSS after 15 s | 17 MB | 18 MB |
+| save and stop | 0.02 s | 0.01 s |
+| database | 77,824 B | 81,920 B |
+
+No cost worth the name. **This is the shipped seed, not vox.fail's grown Limbo**, which the agent has
+no copy of: the bead asked for "real Limbo data" and this is the nearest honest substitute. The one
+real difference is the database, 4 KB larger, which is zone format 3 carrying light.
+
 ## 2.8 Face merging, and the first bead
 
 Faces merge today when their material row, shading and mood all agree
@@ -431,10 +724,50 @@ and reports, for the sea, the islands and the Void, and for both merge keys:
 It reports faces, vertex bytes and milliseconds a chunk against today's numbers (0.80, 0.47 and
 0.20 ms a chunk), and the encoded size of the light field over a real world's chunks.
 
-**The decision rule, set now so the measurement settles it:** ship **quantised** unless it is
-within 10 % of full on faces, in which case ship full and keep the simpler shader. Quantised bands
-the light where it changes sharply, which is where faces should not merge anyway. The numbers go
-back into this document before bead 7 starts.
+**The decision rule, set before the measurement so the numbers settle it:** ship **quantised**
+unless it is within 10 % of full on faces, in which case ship full and keep the simpler shader.
+
+### Measured, 2026-12-05 (bead `vox-lo1.6`)
+
+Means per chunk, one run per level, against (a) today's key. Opaque faces are the ones the key
+acts on; water, glass and flame never merge, so the all-faces column dilutes it.
+
+| level | key | opaque faces | change | vertex bytes | change |
+| --- | --- | --- | --- | --- | --- |
+| sea | today | 106.7 | — | 138,778 | — |
+| sea | full | 130.4 | +22.2 % | 140,674 | +1.4 % |
+| sea | **quantised** | 111.8 | **+4.8 %** | 139,189 | +0.3 % |
+| islands | today | 508.3 | — | 43,033 | — |
+| islands | full | 592.7 | +16.6 % | 49,787 | +15.7 % |
+| islands | **quantised** | 525.9 | **+3.5 %** | 44,438 | +3.3 % |
+| void | today | 25.3 | — | 2,105 | — |
+| void | full | 75.9 | +200.2 % | 6,153 | +192.4 % |
+| void | **quantised** | 35.6 | **+41.0 %** | 2,933 | +39.4 % |
+
+**The rule says quantised**: against full it saves 14.3 % of the opaque faces on the sea, 11.3 % on
+the islands and 53 % in the Void, all outside the 10 % band. The islands are closest to the line.
+**So: the merge key is the top 2 bits of each nibble, and the vertex carries all four.**
+
+The millisecond column is not reported here on purpose. The harness groups cells and calls the
+mesher once per group, so it pays for work a real merge key would not; the reviewer asked that the
+decision rest on faces and bytes, and it does.
+
+### The field's size, measured on the same run
+
+| level | chunks | mean bytes a chunk | worst chunk | share of the dense 32 KiB |
+| --- | --- | --- | --- | --- |
+| sea | 2,179 | 1,354 | 11,915 | 4.1 % |
+| islands | 716 | 2,580 | 16,524 | 7.9 % |
+| void | 124 | 1,677 | 11,157 | 5.1 % |
+
+The 32 KiB worst case is never approached: the heaviest chunk measured is about half of it, and the
+mean is a few per cent. The browser's budget in §2.2 is therefore comfortable.
+
+**What these numbers are not.** The field is synthetic — a daylight gradient under each column's
+top plus one point source in every eighth chunk — so they bound the cost for band-shaped light,
+which is the shape real light takes. A face also takes its own cell's light here, where the real
+mesher will take the air in front of it. Both are noted so bead 12a can check them against the
+real field.
 
 ## 2.9 What part 2 touches that is easy to forget
 

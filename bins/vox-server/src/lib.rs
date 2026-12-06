@@ -33,6 +33,8 @@ mod far;
 // checks and its change list; the world reads them from E2d
 mod ghosts;
 mod interest;
+// a planet tile's light as it is made: the sky and block passes over its chunks (light.md 2.3)
+mod light;
 mod neighbours;
 // content packs: a world's required packs from --packs (docs/design/content-packs.md)
 mod packs;
@@ -424,6 +426,10 @@ enum Event {
     /// a far tile built off the world thread (`world.rs`, `start_far_build`); None if the build
     /// panicked
     FarBuilt { key: vox_core::octree::TileKey, made: Option<far::Encodings> },
+    /// a column's light, lit off the world thread (`light.rs`, `Worker`): its chunks with the version each
+    /// was copied at (`light::ABSENT` for air the world does not hold). An empty list means it panicked.
+    /// `pass` is the light thread's generation (`Columns::pass`).
+    ColumnLit { pass: u64, col: (i32, i32), chunks: Vec<(vox_core::world::ChunkKey, u32, vox_core::light::ChunkLight)>, ok: bool },
     /// a border a linked neighbour sent over its link (neighbours.rs)
     Border { from: String, border: vox_core::neighbour::Border },
     /// a neighbour's link came up (neighbours.rs)
@@ -1001,6 +1007,19 @@ struct WorldState {
     /// `stream_borrowed`): None where the ground is empty. Never saved, and never edited (edits
     /// beyond the bounds are refused), so a chunk here is what the neighbouring tile makes.
     borrowed: HashMap<ChunkKey, Option<Chunk>>,
+    /// each chunk's light from the background pass (`light.rs`), which reads open until the pass lights it
+    light: vox_core::light::LightMap,
+    /// the version each chunk in `light` was lit at: its light is good only while the chunk is still that
+    /// version (`WorldState::light_of`). A zone written with light takes only the light that is good.
+    light_versions: HashMap<ChunkKey, u32>,
+    /// the columns the players' views want lit, and the light thread that lights them (`light::Columns`,
+    /// docs/design/light.md 2.3a); a column is lit where a player can see it
+    light_cols: light::Columns,
+    /// the relights the world owes its edits (`light::Relights`, light.md 2.4): every block change queues
+    /// one here, and the tick drains it once, spending at most `LIGHT_CELLS_PER_TICK` cells
+    relights: light::Relights,
+    /// chunks whose light has moved and has still to go out, paced by `LIGHT_SENDS_PER_TICK`
+    light_sends: std::collections::VecDeque<vox_core::world::ChunkKey>,
     /// chunks' encoded bytes with the version they were encoded at, so many players joining
     /// costs copies, not encoding (a chunk that changed is encoded again)
     encoded: std::cell::RefCell<HashMap<ChunkKey, (u32, Vec<u8>)>>,
