@@ -160,6 +160,25 @@ async fn join(url: &str) -> Joined {
     Joined { ws, entities }
 }
 
+/// How many `Agents` messages with a change come in `within`.
+async fn agent_messages_within(ws: &mut Ws, within: Duration) -> usize {
+    let mut n = 0;
+    let until = tokio::time::Instant::now() + within;
+    loop {
+        match tokio::time::timeout_at(until, ws.next()).await {
+            Err(_) | Ok(None) => return n,
+            Ok(Some(Ok(Message::Binary(b)))) => {
+                if let ToClient::Agents(list) = wire::decode(&b).unwrap()
+                    && !list.is_empty()
+                {
+                    n += 1;
+                }
+            }
+            Ok(Some(_)) => {}
+        }
+    }
+}
+
 /// The placed agents in the entities a player was streamed: each entity's id and agent.
 fn placed_agents(j: &Joined) -> Vec<(EntityId, Agent)> {
     j.entities
@@ -193,6 +212,8 @@ async fn a_place_that_gains_agents_puts_them_on_its_tile_once() {
     let agents = placed_agents(&j);
     assert_eq!(agents.len(), 1, "the place's villager is on the tile, once");
     assert_eq!(agents[0].1.home, [2.0, h as f32, 3.0], "its home is moved by the place's origin");
+    // the tile has the place's agent files: the villager runs and is sent to the player
+    assert!(agent_messages_within(&mut j.ws, Duration::from_secs(5)).await > 0, "the villager is sent");
     server.shutdown().await;
     assert_eq!(marks(&db), vec!["place_agents:hall".to_string()], "the place is marked");
 
@@ -246,21 +267,8 @@ async fn places_whose_agent_files_clash_give_the_tile_no_agent_files() {
     // the tile opens, and both villagers are on it as entities
     assert_eq!(placed_agents(&j).len(), 2, "both places' villagers are on the tile");
     // with no agent files the tile runs no agents: no Agents message with a change comes in 2 s
-    let mut agent_messages = 0;
-    let until = tokio::time::Instant::now() + Duration::from_secs(2);
-    loop {
-        match tokio::time::timeout_at(until, j.ws.next()).await {
-            Err(_) | Ok(None) => break,
-            Ok(Some(Ok(Message::Binary(b)))) => {
-                if let ToClient::Agents(list) = wire::decode(&b).unwrap()
-                    && !list.is_empty()
-                {
-                    agent_messages += 1;
-                }
-            }
-            Ok(Some(_)) => {}
-        }
-    }
+    // (the positive control, the same wait seeing the villager, is in the test above)
+    let agent_messages = agent_messages_within(&mut j.ws, Duration::from_secs(2)).await;
     assert_eq!(agent_messages, 0, "no agent is sent: the tile has no agent files");
     server.shutdown().await;
 }

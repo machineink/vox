@@ -2,7 +2,9 @@
 //! an origin: its agent files are the tile's (merged when several places share the tile), and its
 //! placed agents move onto the tile with it, once. The meta row `place_agents:<name>` marks a place
 //! whose agents are on the tile, so an agent an editor removes is not put back. A place with no
-//! agents has no mark, so an agent added to its folder later still reaches the tile.
+//! agents has no mark, so an agent added to its folder later still reaches the tile. The mark says
+//! the place's agents were taken, not how many: an agent added to a place that is already marked
+//! does not reach that tile (a new place, or an editor placing it on the tile, does).
 
 use std::collections::BTreeMap;
 

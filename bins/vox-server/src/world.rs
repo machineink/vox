@@ -1034,24 +1034,22 @@ impl WorldState {
                 if meta(mark.as_str()).is_some() || !level.components().iter().any(|c| matches!(c, Component::Agent(_))) {
                     continue;
                 }
-                let mut all_put = true;
                 if !reseeded {
                     for c in place_components(shape, level).into_iter().filter(|c| matches!(c, Component::Agent(_))) {
                         let next = seq + 1;
                         match ents.put(next, now, "place".into(), None, None, c) {
                             Some(_) => seq = next,
                             None => {
-                                // no id is left: the agents and the mark are both left for the next open
-                                eprintln!("{}: no entity id is left for place {}'s agents: they are put at the next open", cfg.name, shape.name);
-                                all_put = false;
+                                // no id is left. The place is marked all the same: the agents put so
+                                // far are kept, and putting the whole place again at the next open
+                                // would double them. A missing agent is better than two of one.
+                                eprintln!("{}: no entity id is left for place {}'s agents: the rest are not put", cfg.name, shape.name);
                                 break;
                             }
                         }
                     }
                 }
-                if all_put {
-                    place_marks.push(mark);
-                }
+                place_marks.push(mark);
             }
         }
         // a planet's tile puts its `planet` and `atlas` keys into its Settings entity on every open
@@ -10266,7 +10264,9 @@ mod seed_world_tests {
     #[test]
     fn seed_world_fills_and_sets_entities() {
         let palette = vox_core::palette_names(BLOCKS).unwrap();
-        let folder = Level::from_json(YARD, &palette).unwrap();
+        // the yard places a villager: the folder is read with the agent files beside the JSON
+        let levels = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/levels");
+        let folder = Level::from_json_with_agents(YARD, &palette, &levels.join("yard.scripts"), &levels.join("yard.agents")).unwrap();
         let json = open_seeded("json", |c| c.seed = Some(YARD.into()));
         let from_folder = open_seeded("folder", |c| c.seed_world = Some(std::sync::Arc::new(folder)));
 

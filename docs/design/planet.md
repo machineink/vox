@@ -99,6 +99,14 @@ tile that holds a place lays its blocks (`Level::overlay`) and its doorways and 
 (moved by `at`) when it is first made, and spawns players on the first place's floor. A place's air is not carved: a place lays its blocks over the ground and cannot dig
 into it (a cellar would need a carve box later).
 
+*Agents (vox-agt.26):* a place's agent files (its folder's `agents/`) are its tile's, merged when
+several places share a tile (the same file twice counts once; two different files at one path are
+logged and the tile runs no agents). Its placed agents move onto the tile with it, once: a tile
+made after the place had agents takes them in its seed, and an older tile has them put at its next
+open. The meta row `place_agents:<place>` records that, so an agent an editor removes is not put
+back. A place with no agents gets no mark. The mark does not count: an agent added to a place
+already marked does not reach that tile. The yard's villager came to the landing tile this way.
+
 ### Versions and tuning
 
 - `planet.ron` holds the numbers (land fraction, mountain height, erosion passes, river
