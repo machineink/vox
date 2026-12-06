@@ -174,29 +174,43 @@ fn statements_dont_tilt_like_questions() {
     }
 }
 
-/// FNV-1a over the bits of every field of every frame: one number that moves if any frame moves.
-fn frames_hash(fr: &[Frame]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut eat = |bits: u32| {
-        for b in bits.to_le_bytes() {
-            h ^= u64::from(b);
-            h = h.wrapping_mul(0x0100_0000_01b3);
-        }
-    };
+/// The frames of one real recording as text, one frame a line, every float in full (`{:?}` of an
+/// f32 reads back to the same bits).
+fn frames_csv(fr: &[Frame]) -> String {
+    let mut out = String::from("db,pitch_hz,clarity,f1,f2,bright,low,high,zcr,onsets\n");
     for f in fr {
-        for v in [f.db, f.pitch_hz, f.clarity, f.f1, f.f2, f.bright, f.low, f.high, f.zcr] {
-            eat(v.to_bits());
-        }
-        eat(f.onsets);
+        let v = [f.db, f.pitch_hz, f.clarity, f.f1, f.f2, f.bright, f.low, f.high, f.zcr];
+        let line: Vec<String> = v.iter().map(|x| format!("{x:?}")).collect();
+        out.push_str(&format!("{},{}\n", line.join(","), f.onsets));
     }
-    h
+    out
 }
 
 #[test]
 fn analyzer_frames_are_unchanged_on_a_real_recording() {
-    // Taken from the lip-sync code before V6 moved its inline mixdown, dB and 16-bit
-    // expressions onto `pcm`: the frames of one real recording must not move.
-    const EXPECTED: u64 = 12_395_396_063_637_291_218;
+    // The frames of one real recording, taken from the lip-sync code before V6 moved its inline
+    // mixdown, dB and 16-bit expressions onto `pcm` (their FNV hash was 12_395_396_063_637_291_218
+    // here), must not move. They are compared within a small tolerance, not bit for bit: `ln`,
+    // `powf` and friends come from the platform's maths library, whose last bit differs between
+    // machines (CI's runner gave another hash). VOX_WRITE_FRAMES=1 rewrites the file.
     let fr = frames("LJ001-0002.wav");
-    assert_eq!(frames_hash(&fr), EXPECTED, "{} frames", fr.len());
+    let path = dir().join("LJ001-0002.frames.csv");
+    if std::env::var_os("VOX_WRITE_FRAMES").is_some() {
+        std::fs::write(&path, frames_csv(&fr)).unwrap();
+    }
+    let want = std::fs::read_to_string(&path).unwrap();
+    let rows: Vec<&str> = want.lines().skip(1).collect();
+    assert_eq!(rows.len(), fr.len(), "frames");
+    let names = ["db", "pitch_hz", "clarity", "f1", "f2", "bright", "low", "high", "zcr"];
+    for (i, (row, f)) in rows.iter().zip(&fr).enumerate() {
+        let cols: Vec<&str> = row.split(',').collect();
+        assert_eq!(cols.len(), 10, "frame {i}: {row}");
+        let got = [f.db, f.pitch_hz, f.clarity, f.f1, f.f2, f.bright, f.low, f.high, f.zcr];
+        for (k, g) in got.iter().enumerate() {
+            let w: f32 = cols[k].parse().unwrap();
+            let tol = 1e-3 * w.abs().max(1.0);
+            assert!((g - w).abs() <= tol, "frame {i} {}: {g} against {w}", names[k]);
+        }
+        assert_eq!(f.onsets, cols[9].parse::<u32>().unwrap(), "frame {i} onsets");
+    }
 }
