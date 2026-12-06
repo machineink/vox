@@ -3,7 +3,7 @@ type: Fact
 title: "The Product Family: vox.pet First, Then vox.haus, vox.fail and vox.directory"
 description: "The owner's 2026-12-05 framing: the first launch is vox.pet, one creature you keep and care for, browser and phone first (confirmed), which feeds people on to vox.haus and beyond; vox.fail is the worlds and vox.directory the accounts. vox.haus is still undefined."
 tags: [project, products, vox-pet, vox-haus, vox-fail, vox-directory, launch, open-questions]
-generated: { by: agent/mcp, at: "2026-12-06T03:40:13Z" }
+generated: { by: agent/mcp, at: "2026-12-06T03:51:37Z" }
 status: draft
 stale_after: 2027-01-05
 ---
@@ -34,3 +34,4 @@ The audit lists what it lacks, in blocking order (a creature entity, a four-legg
 
 # Related Concepts
 - [Decision (proposed): vox.directory as the Platform (ADRs 0009-0017)](../decisions/vox-directory-platform.md): The shared account and content platform.
+- [Project Audit (2026-12-05): A Week On, the Look, and What vox.pet Needs](../status/project-audit-2026-12-05.md): The audit that lists what vox.pet lacks; its follow-ups are epic vox-21n, for after release 0.5.0.

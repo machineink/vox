@@ -1,4 +1,6 @@
 ## 2026-12-06
+* **Relate** [2026-12-06T03:51:39Z]: Linked `project/product-family.md` to `status/project-audit-2026-12-05.md` (The audit that lists what vox.pet lacks; its follow-ups are epic vox-21n, for after release 0.5.0.).
+* **Update** [2026-12-06T03:51:26Z]: Updated concept `status/project-audit-2026-12-05.md`. — Owner (2026-12-05): recommendations are for after the next release; beads filed as epic vox-21n, each blocked on vox-lo1.22; vox.pet confirmed.
 * **Update** [2026-12-06T03:40:13Z]: Updated concept `project/product-family.md`. — The owner confirmed what vox.pet is (2026-12-05).
 * **Relate** [2026-12-06T03:16:58Z]: Linked `project/overview.md` to `project/product-family.md` (The family of products this project feeds.).
 * **Relate** [2026-12-06T03:16:58Z]: Linked `project/product-family.md` to `decisions/vox-directory-platform.md` (The shared account and content platform.).
