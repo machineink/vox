@@ -1,15 +1,15 @@
 ---
 type: Decision
 title: "Decision: Agent Brains as Data, Luau at the Leaves, Luau in Signed Packs (accepted, not built)"
-description: "ADR 0009 (2026-12-05): NPC and automaton brains are JSON behaviour trees interpreted in vox-core with Luau only at leaves (throttled), path costs are data profiles with no Luau per node, and signed packs may carry Luau as a script kind a world runs only by a per-pack opt-in."
+description: "ADR 0018 (2026-12-05; written as 0009, renumbered when main's vox.directory ADRs took 0009-0017): NPC and automaton brains are JSON behaviour trees interpreted in vox-core with Luau only at leaves (throttled), path costs are data profiles with no Luau per node, and signed packs may carry Luau as a script kind a world runs only by a per-pack opt-in."
 tags: [decision, accepted, agents, npc, navigation, pathfinding, luau, signed-packs, behaviour-trees]
-generated: { by: agent/mcp, at: "2026-12-05T13:20:14Z" }
+generated: { by: agent/mcp, at: "2026-12-06T03:01:49Z" }
 status: stable
 ---
 
 # Decision: agent brains as data, Luau at the leaves, Luau in signed packs
 
-Accepted by the owner on 2026-12-05, in the stress test of `docs/design/ai-navigation.md` (bead `vox-11j`). Nothing is built. The full record is `docs/decisions/0009-agent-brains-as-data.md`.
+Accepted by the owner on 2026-12-05, in the stress test of `docs/design/ai-navigation.md` (bead `vox-11j`). Nothing is built. The full record is `docs/decisions/0018-agent-brains-as-data.md` (written as ADR 0009; renumbered 0018 when main's vox.directory ADRs took 0009 to 0017 first).
 
 ## Decision
 
@@ -38,4 +38,4 @@ Accepted by the owner on 2026-12-05, in the stress test of `docs/design/ai-navig
 
 # Related Concepts
 - [Decision: Lua (Luau) Triggers, Run by the World Server (accepted, built)](lua-triggers.md): Agent brains reuse the Luau runtime and budgets of ADR 0003 for script leaves.
-- [Content packs: never-reused id ranges, protocol 15, registry in the directory](content-packs.md): Content packs keep carrying scripts; ADR 0009 lets signed packs carry them too, behind a per-pack opt-in.
+- [Content packs: never-reused id ranges, protocol 15, registry in the directory](content-packs.md): Content packs keep carrying scripts; ADR 0018 lets signed packs carry them too, behind a per-pack opt-in.

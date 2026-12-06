@@ -1,4 +1,6 @@
 ## 2026-12-06
+* **Update** [2026-12-06T03:01:59Z]: Updated concept `decisions/animals-first-agent-release.md`. — The agent brains ADR is now 0018 (renumbered at the merge with main).
+* **Update** [2026-12-06T03:01:49Z]: Updated concept `decisions/agent-brains-as-data.md`. — Renumbered ADR 0009 to ADR 0018: main took 0009-0017 for vox.directory first.
 * **Update** [2026-12-06T01:09:28Z]: Updated concept `architecture/asset-pipeline.md`. — The animal rig builder (build_fauna.py, vox-s02).
 * **Update** [2026-12-06T00:27:00Z]: Updated concept `decisions/animals-first-agent-release.md`. — Owner, 2026-12-05: riding moves to the next release; three animal rigs (four-legged, two-legged, winged) are built now.
 

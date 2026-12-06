@@ -3,7 +3,7 @@ type: Decision
 title: "Decision: The First Agent Release Is Animals"
 description: "The owner's 2026-12-05 decision: the first agents players meet are the reference block game's real animals by function under our own looks; the 21 land and amphibious ones first (fliers and swimmers later), interactions included but riding in the next release, three animal rigs (four-legged, two-legged, winged) built now, and predators chase without damage until health exists."
 tags: [decision, agents, animals, inventory, items, content]
-generated: { by: agent/mcp, at: "2026-12-06T00:27:00Z" }
+generated: { by: agent/mcp, at: "2026-12-06T03:01:59Z" }
 status: draft
 ---
 
@@ -25,4 +25,4 @@ Owner, 2026-12-05: "First release needs to be a bunch of animals. How about we t
 - The existing animal avatars stand upright on the avatar rig; animals in worlds use the new rigs.
 - Phases R (rigs, now), A0 (pilot) to A3 in `docs/design/animals.md`; A4 (riding) is the next release.
 
-Design: `docs/design/animals.md`. Builds on `docs/design/ai-navigation.md` and ADR 0009.
+Design: `docs/design/animals.md`. Builds on `docs/design/ai-navigation.md` and ADR 0018 ([[decisions/agent-brains-as-data]]).

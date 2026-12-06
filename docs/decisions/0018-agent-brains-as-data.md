@@ -1,4 +1,4 @@
-# ADR 0009: Agent brains as data, Luau at the leaves, and Luau in signed packs
+# ADR 0018: Agent brains as data, Luau at the leaves, and Luau in signed packs
 
 - **Status:** accepted (2026-12-05, agreed with the owner in the design's stress test); not built
 - **Date:** 2026-12-05
