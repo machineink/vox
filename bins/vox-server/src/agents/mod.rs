@@ -27,6 +27,7 @@ pub(crate) mod cache;
 pub(crate) mod ground;
 pub(crate) mod tick;
 pub(crate) mod persist;
+pub(crate) mod places;
 
 use cache::{Cached, NavCache};
 use steer::{Mover, StepResult};
