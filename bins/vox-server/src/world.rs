@@ -7156,9 +7156,10 @@ mod build_queue_tests {
     }
 
     /// Placed agents are capped at 64 a zone and 256 a world (the agent changed is not counted),
-    /// and until the protocol bump (vox-agt.17) no client is sent one.
+    /// and under protocol 18 they are sent like any entity: every player in view gets them, and
+    /// a newcomer too.
     #[test]
-    fn agents_are_capped_and_kept_off_the_wire() {
+    fn agents_are_capped_and_sent() {
         let mut s = open("entity-agents");
         s.cfg.editors_all = true;
         let mut rx = join(&mut s, 1, 7);
@@ -7173,10 +7174,10 @@ mod build_queue_tests {
         s.message(1, ToServer::Put { id: 1, entity: None, expect: None, component: agent(4.5, 0.5) });
         let got = drain(&mut rx);
         let (first, seq) = done(&got, 1).expect("the first agent is placed");
-        assert!(!sent_agent(&got) && !sent_agent(&drain(&mut rx_other)), "an agent went out on the wire");
-        // a newcomer is not sent it either
+        assert!(sent_agent(&got) && sent_agent(&drain(&mut rx_other)), "an agent was not sent to the players in view");
+        // a newcomer is sent it too
         let mut rx_new = join(&mut s, 3, 9);
-        assert!(!sent_agent(&drain(&mut rx_new)));
+        assert!(sent_agent(&drain(&mut rx_new)), "a newcomer was not sent the agent");
         // 63 more in the same zone: the zone is full, but the first may still move within it
         for i in 0..63 {
             s.entities.put(1, 0, "p".into(), None, None, agent(8.5 + i as f32, 8.5)).unwrap();

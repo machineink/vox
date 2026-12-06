@@ -734,6 +734,9 @@ pub fn receive(
                     // protocol 18 (docs/design/planet-edges.md): a player on the tile across an edge; their
                     // poses are placed at this offset from now on
                     ToClient::Elsewhere { player, offset } => w.elsewhere(player, offset),
+                    // protocol 18 (docs/design/ai-navigation.md section 6): the agents in view. Not
+                    // drawn yet: vox-world::agents takes them (vox-agt.19)
+                    ToClient::Agents(_) => {}
                     ToClient::Weather(k) => match Weather::from_keyframe(&k) {
                         Ok(mut wx) => {
                             // a planet's tile steps with the planet's forcing, as the server does. The

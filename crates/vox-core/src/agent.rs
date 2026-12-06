@@ -32,8 +32,10 @@ pub const MAX_LEASH_M: f32 = 64.0;
 /// Most bytes of an agent's blackboard or placed parameters (JSON text): as the state cap.
 pub const MAX_BLACKBOARD: usize = crate::trigger::MAX_STATE;
 
-/// What an agent looks like: a character on the shared rig, a prop, or nothing at all.
-#[derive(Clone, Debug, PartialEq)]
+/// What an agent looks like: a character on the shared rig, a prop, or nothing at all. Its
+/// variant order is part of the wire format (protocol 18, `ToClient::Agents`): append new
+/// variants last.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Look {
     /// a character id, as `data/characters.json` names them
     Character { model: String },
