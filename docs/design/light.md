@@ -307,6 +307,125 @@ closure above, so `vox-core` stays free of materials and of Bevy.
 **At generation**, a planet tile is lit inside the job that generates it, off the world thread,
 before it is ever sent. A tile lit afterwards would visibly light up in rings.
 
+## 2.3a Light follows the players (decided 2026-12-06, after the measurement in 2.5)
+
+The first design lit **every chunk a world holds**. The measurement below killed it: a planet tile
+wants 17,453 chunks, needs 5.7 GB and does not finish in seven minutes. The unit of work is wrong.
+A world has no bounded size; a player's view does. So:
+
+> **The lit set is what players can see, not what the world holds.** Light is computed for the
+> chunks inside the streaming radius, carried forward as players move, and dropped with the chunk.
+
+This is the only shape a bigger world cannot defeat, and it reuses the machinery that already
+decides what to send (`interest`) and the queue that already paces light (`LIGHT_CELLS_PER_TICK`).
+
+### The unit is a column, not a chunk
+
+Sky light is computed down a column from the top of the bounds, so a chunk cannot be lit without
+what is above it. The unit of work is therefore a **column of chunks** at one `(x, z)`: eight
+chunks on a 256-block world and **272 on a planet tile**, whose bounds are
+`[-512, -512, -512] .. [512, 8192, 512]` — 8,704 blocks of sky above the ground, for the fall from
+orbit (`world.rs:831`, ADR 0008). Nearly all of that is empty air, which matters twice below: it is
+why the lit set stays cheap in memory (an air chunk is `Uniform(15)`, one byte) and why the sky
+scan must skip it rather than walk it.
+
+```rust
+pub fn light_column(world: &World, emit: &dyn Fn(u16) -> u8, col: (i32, i32), out: &mut LightMap, budget: &mut Budget) -> Relit;
+```
+
+**The listed set, not a second pass, is what heals the border.** `spread` writes only into the
+chunks it is given (`light.rs:452-475`, `open_to` checks `listed(..)`), so `light_column` lists
+**its own chunks and those of the adjacent already-lit columns**. A lamp five blocks inside a new
+column then spreads across the border naturally, in the one pass, because the neighbour's chunks are
+writeable. No separate border pass exists, and `edit`'s un-light phase is not used here: adding a
+column only ever raises light, so the spread converges and cannot oscillate.
+
+A column beside an **unlit** one still has its border light clipped — there is nothing to spread
+into. It heals when that neighbour is lit, because the neighbour lists *this* column in turn. The
+cost is that a column's listed set is up to nine columns wide; the budget charge is for the cells
+actually written, which is what the measurement above must report.
+
+### Which columns, and when
+
+- **On a player's arrival**, the columns inside the streaming radius, **nearest first** — the same
+  order `stream_chunks` already uses, so light arrives with the chunks rather than behind them.
+- **As a player moves**, the columns that enter the radius. A column already lit is not relit.
+- **On an edit**, the existing incremental `edit` fill (2.4), unchanged.
+- **Dropped with the chunk.** When a chunk leaves every player's radius it is evicted from the
+  server's light, exactly as the client evicts it (`WorldClient::stream`). Light is a cache of the
+  view, not a second copy of the world. Eviction uses the streaming's own hysteresis —
+  `interest::KEEP_BEYOND` = 2 chunks (`interest.rs:17`) — so a player walking back and forth over a
+  boundary does not relight the same columns. The queue's cap is global and drops the *request*,
+  not light already computed, so a world full of players degrades into lighting the nearest columns
+  rather than into a relighting loop.
+
+### Lighting the first view: off the world thread, and skipping the air
+
+The oracle's review (2026-12-06) found the pacing in the first draft of this section impossible, and
+in doing so explained the seven-minute pass measured in 2.5. `ChunkRelight::Columns`
+(`vox-core/src/light.rs:1188-1210`) charges **one budget cell per Y level** of the sky scan. On a
+planet tile that is 8,704 levels for every one of a column's 1,024 `(x, z)` cells: **8.9 million**
+budget cells for one column. At `LIGHT_CELLS_PER_TICK` = 4,096 that is 2,176 ticks — 218 s — **for a
+single column**, and 66 hours for a view radius. Even a 256-block world would take two hours. The
+old whole-world pass was paying exactly this, which is why it never finished.
+
+Two changes, and both are required:
+
+- **Skip empty chunks in the sky scan.** Where a whole chunk at a Y level is absent from the world,
+  the scan advances 32 levels at the cost of one, instead of walking 32 empty cells. A planet
+  column falls from 8.9 M budget cells to of the order of **20 K**. This is a change to
+  `ChunkRelight::Columns`, not to the design's shape, and it is the single biggest win available.
+- **Initial columns are lit off the world thread.** The per-tick drain
+  (`LIGHT_CELLS_PER_TICK`) is for **edits only** — the thing that must never make the world thread
+  late. The columns a joining player needs are lit on the light worker (a column-scoped version of
+  the `LightJob` thread that already exists), which has no tick to miss, and are handed back as
+  they finish, nearest first.
+
+**The target is the view radius lit within about ten seconds of joining**, with the world served
+open until each column lands (§2.5). That target is a hypothesis until measured: the first code bead
+after the end-to-end check must report the real per-column cost with the air skipped, on both a
+256-block world and a planet tile. **If a view radius cannot be lit in about ten seconds, this shape
+is wrong too and the design comes back here** rather than shipping something that quietly serves
+open for ever — which is the failure this whole section exists to correct.
+
+### The bound, restated for this shape
+
+| quantity | value | why |
+| --- | --- | --- |
+| columns inside a 128 m radius | 33 × 33 = **1,089** | 128 m is 512 blocks is 16 chunks |
+| chunks held lit, 256-block world | ~8,700 | 1,089 columns × 8 |
+| of those, dense rather than uniform | measured, expected under a third | solid rock and open sky are both `Uniform` |
+| memory at that rate | ~**80-95 MB** | the oracle's arithmetic: 2,900 dense chunks x 32 KiB ~= 93 MB. The 5.7 GB above was 17,453 dense chunks plus the pass's copies |
+| cells a tick | `LIGHT_CELLS_PER_TICK` = 4,096 | unchanged; columns queue, the drain paces them |
+| chunks held lit, planet tile | ~12,000-17,000 | 1,089 columns, but only the ~33 chunks of Y near the ground are dense; the sky above is `Uniform(15)` |
+| columns **queued** at once | `LIGHT_COLUMNS_MOST` = 2,048, **global** | past it the furthest *request* is dropped — never computed light — and re-queued if it is still wanted |
+
+Nothing here runs on the world thread beyond the drain it already has, and nothing scales with the
+world's size — only with the view, which is a constant.
+
+### What this costs us
+
+- **A freshly generated planet tile starts open, not lit.** `light_tile` ran inside the generation
+  job so a tile would not light up in rings (the paragraph above 2.3a). That worry goes with it:
+  columns are lit nearest-first round the player who is standing there, which is the order a ring
+  artefact would need to violate. A new tile is served open (§2.5) and settles as its columns land.
+- **`light_tile` and the whole-world pass go.** `LIGHT_MAX_CHUNKS`, `light_failed`, `light_pending`
+  and the pre-pass thread from beads `vox-lo1.14`, `vox-lo1.25` and `vox-lo1.26` are deleted. Their
+  store, passes, budget, queue, wire and vertex work all stand.
+- **Light is no longer a property of a saved world.** Zone format 3 still carries light for the
+  chunks that have it (a zone written while lit keeps it, and is served without recomputing), but a
+  cold world now lights itself from the view instead of from a pre-pass. That is strictly less
+  work, and the "serve open until it lands" rule in 2.5 is unchanged.
+- **A watcher** (the front page's live view) has a view radius like anyone else, so it lights what
+  it looks at.
+
+### The first bead is an end-to-end check
+
+The bead that opens this rewrite is not code but a test: **join a running world, stand in a cave,
+assert the frame is dark** — and, before the rewrite, assert that it *fails*. Every bead of part 2
+passed review while the feature did nothing, because nothing tested the join of the pieces. That
+must not be possible twice.
+
 ## 2.4 The bound, which is the part that matters
 
 Two outages on 2026-12-04 were unbounded work in the world thread
