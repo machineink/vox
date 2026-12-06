@@ -70,6 +70,8 @@ pub struct AgentView {
     pub newest_tick: Option<u32>,
     /// oldest first, at most [`MAX_SAMPLES`]
     pub samples: VecDeque<Sample>,
+    /// where [`place`] last put the agent, in world units; `None` until it has been placed
+    pub drawn: Option<Vec3>,
 }
 
 /// Every agent in view, by id.
@@ -87,6 +89,22 @@ impl AgentViews {
             commands.entity(v.entity).try_despawn();
         }
     }
+
+    /// Each placed agent's id and where it is drawn, in blocks (its world position divided by the
+    /// world's block size, or `vox_core::BLOCK_M` when that is not above zero, as
+    /// `client::WorldClient::others_at` does for players). An agent not yet placed is left out.
+    pub fn drawn_blocks(&self, block_size: f32) -> Vec<(u32, [f32; 3])> {
+        let size = if block_size > 0.0 { block_size } else { vox_core::BLOCK_M };
+        self.views.iter().filter_map(|(id, v)| v.drawn.map(|at| (*id, (at / size).to_array()))).collect()
+    }
+}
+
+/// The id an agent takes among the bodies a player is pushed off: `u32::MAX - 1 - agent`. Players
+/// are numbered from 1 up, so this top of the range never meets one; it is never `u32::MAX`, which
+/// `controls` uses for a player with no number yet. Saturating, so an agent id of `u32::MAX` (which
+/// a world does not hand out in practice) gives 0 rather than wrapping.
+pub fn push_id(agent: u32) -> u32 {
+    (u32::MAX - 1).saturating_sub(agent)
 }
 
 /// The model file for a character id, or `None` when the id is not a safe name: 1 to 64 bytes of
@@ -163,7 +181,7 @@ pub fn apply(views: &mut AgentViews, changes: Vec<AgentChange>, now: f64, block_
                 };
                 let mut samples = VecDeque::with_capacity(MAX_SAMPLES);
                 samples.push_back(Sample { t: now, at: world_at(at, block_size), yaw: yaw_rad(yaw), anim: Anim::Idle });
-                views.views.insert(id, AgentView { entity, look, model, newest_tick: None, samples });
+                views.views.insert(id, AgentView { entity, look, model, newest_tick: None, samples, drawn: None });
             }
             AgentChange::Move { id, at, yaw, anim, tick } => {
                 let Some(v) = views.views.get_mut(&id) else { continue };
@@ -197,6 +215,7 @@ pub fn place(w: Res<WorldClient>, mut views: ResMut<AgentViews>, mut tf: Query<&
         if let Ok(mut t) = tf.get_mut(v.entity) {
             t.translation = at;
             t.rotation = Quat::from_rotation_y(yaw);
+            v.drawn = Some(at);
         }
         // `animate` plays what this asks for
         v.model.walking = Some(walks(anim));
@@ -337,6 +356,15 @@ mod tests {
     fn wire_yaw_and_position_convert() {
         assert!((yaw_rad(64) - TAU / 4.0).abs() < 1e-6);
         assert!(world_at([16, -32, 8], 1.0).distance(Vec3::new(1.0, -2.0, 0.5)) < 1e-6);
+    }
+
+    #[test]
+    fn push_id_sits_at_the_top_of_the_range() {
+        assert_eq!(push_id(0), u32::MAX - 1);
+        assert_eq!(push_id(5), u32::MAX - 6);
+        // saturating: an id no world hands out gives 0 instead of wrapping
+        assert_eq!(push_id(u32::MAX), 0);
+        assert_ne!(push_id(0), u32::MAX);
     }
 
     #[test]
