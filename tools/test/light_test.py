@@ -1,0 +1,143 @@
+#!/usr/bin/env python3
+"""The light's end-to-end check: a sealed room must render dark, open sky must not.
+
+Every bead of the light field passed its review while the feature did nothing, because nothing
+tested the join of the pieces: the server's pass, the wire, the client's store, the vertex and the
+shader. This runs the real server and the real client and looks at the pixels.
+
+    tools/test/light_test.py                 # both cases, pass or fail
+    tools/test/light_test.py --keep          # keep the pictures and say where they are
+
+It builds a small level with two sealed stone rooms, one with a lamp in it and one without, starts
+`vox-server` on it, and takes three screenshots with the real client. The case that discriminates is
+the **lamp room**: a sealed room is already dark without any light field (the sun does not reach
+inside), but a lamp only lights the room it is in when block light is computed, sent, meshed and
+drawn. Before the light field works the lamp glows as a bright block and leaves its room black, so
+the lamp case fails while the other two pass.
+"""
+
+import argparse
+import json
+import os
+import pathlib
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+PORT = 7823
+
+# the room is 16 blocks across inside, walls two thick, its floor at y=0; the roof is at y=12
+ROOM = {
+    "name": "Light test",
+    "about": "A sealed stone room under open sky, for tools/test/light_test.py.",
+    "world": {"sky": "yard", "time": 12.0, "floor": 0, "weather": "clear"},
+    "bounds": {"lo": [-128, -16, -128], "hi": [128, 128, 128]},
+    "boxes": [
+        {"block": "stone", "from": [-64, -2, -64], "to": [64, -1, 64]},   # the ground
+        # the dark room, round the origin
+        {"block": "stone", "from": [-10, 0, -10], "to": [10, 12, -9]},
+        {"block": "stone", "from": [-10, 0, 9], "to": [10, 12, 10]},
+        {"block": "stone", "from": [-10, 0, -10], "to": [-9, 12, 10]},
+        {"block": "stone", "from": [9, 0, -10], "to": [10, 12, 10]},
+        {"block": "stone", "from": [-10, 11, -10], "to": [10, 12, 10]},
+        # the lamp room, the same box 40 blocks east, with a lamp in its ceiling
+        {"block": "stone", "from": [30, 0, -10], "to": [50, 12, -9]},
+        {"block": "stone", "from": [30, 0, 9], "to": [50, 12, 10]},
+        {"block": "stone", "from": [30, 0, -10], "to": [31, 12, 10]},
+        {"block": "stone", "from": [49, 0, -10], "to": [50, 12, 10]},
+        {"block": "stone", "from": [30, 11, -10], "to": [50, 12, 10]},
+        {"block": "lamp", "from": [39, 10, -1], "to": [41, 11, 1]},
+    ],
+}
+
+# (name, where the camera stands, what it must be)
+SHOTS = [
+    ("dark_room", "goto:0:4:0;look:0:0", "dark"),
+    ("lamp_room", "goto:40:4:6;look:-20:180", "lamp"),
+    ("roof", "goto:0:16:0;look:20:0", "lit"),
+]
+DARK_MOST = 60.0    # mean of 0..255: a sealed room with no lamp stays dark
+LIT_LEAST = 90.0    # the roof at noon
+# A lamp-lit room is not daylight. This is provisional: measured at 10.2 before the light field
+# (the lamp glows, the room stays black), and to be set from the real picture once it works.
+LAMP_LEAST = 45.0
+
+
+def mean_brightness(png: pathlib.Path) -> float:
+    from PIL import Image
+
+    with Image.open(png) as im:
+        grey = im.convert("L")
+        return statistics.fmean(grey.getdata())
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--keep", action="store_true", help="keep the pictures")
+    ap.add_argument("--bin", default=str(ROOT / "target/release"), help="where vox-server and vox-client are")
+    args = ap.parse_args()
+
+    binaries = pathlib.Path(args.bin)
+    for name in ("vox-server", "vox-client"):
+        if not (binaries / name).exists():
+            print(f"no {name} in {binaries}: cargo build --release -p vox-server -p vox-client", file=sys.stderr)
+            return 2
+
+    work = pathlib.Path(tempfile.mkdtemp(prefix="light-test-"))
+    level = work / "light_test.json"
+    level.write_text(json.dumps(ROOM))
+
+    server = subprocess.Popen(
+        [str(binaries / "vox-server"), "--listen", f"127.0.0.1:{PORT}", "--db", str(work / "w.db"),
+         "--seed", str(level), "--trust-moves", "--no-snapshots"],
+        cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+    )
+    bad = []
+    try:
+        time.sleep(8)
+        if server.poll() is not None:
+            print("the server stopped:", (server.stderr.read() or "")[-800:], file=sys.stderr)
+            return 2
+        for name, where, want in SHOTS:
+            shot = work / f"{name}.png"
+            env = dict(os.environ, VOX_SCREENSHOT=str(shot), VOX_SCREENSHOT_AFTER="14",
+                       VOX_SCREENSHOT_DO=where, VOX_NO_INTRO="1")
+            subprocess.run(
+                [str(binaries / "vox-client"), "--world", f"ws://127.0.0.1:{PORT}/ws",
+                 "--name", "lighttest", "--no-intro", "--data-dir", str(work / "client")],
+                cwd=ROOT, env=env, timeout=180, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            if not shot.exists():
+                print(f"{name}: no picture was taken", file=sys.stderr)
+                return 2
+            mean = mean_brightness(shot)
+            least = {"lit": LIT_LEAST, "lamp": LAMP_LEAST}.get(want)
+            ok = mean <= DARK_MOST if want == "dark" else mean >= least
+            limit = f"<= {DARK_MOST}" if want == "dark" else f">= {least}"
+            print(f"{'ok  ' if ok else 'FAIL'} {name}: mean brightness {mean:.1f} ({want}, wants {limit})")
+            if not ok:
+                bad.append(name)
+    finally:
+        server.terminate()
+        try:
+            server.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            server.kill()
+        if args.keep:
+            print(f"pictures in {work}")
+        else:
+            shutil.rmtree(work, ignore_errors=True)
+
+    if bad:
+        print(f"light is not reaching the screen: {', '.join(bad)}", file=sys.stderr)
+        return 1
+    print("light reaches the screen")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
