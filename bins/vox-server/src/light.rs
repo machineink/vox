@@ -75,6 +75,9 @@ pub(crate) struct Relights {
     /// the chunks whose light the queue has been asked to move, or has moved, since the queue last
     /// emptied. When it empties each one is marked lit at the version it has then (`WorldState::light_of`).
     owed: BTreeSet<ChunkKey>,
+    /// the chunks whose light a pass actually changed since the queue last emptied (a subset of `owed`).
+    /// Returned to the world when the queue empties, so the players holding them are sent the new light.
+    moved: BTreeSet<ChunkKey>,
     /// the palette's solid and glow tables, built on the first drain that has work: the block file is
     /// read once, not every tick
     rules: Option<Rules>,
@@ -109,6 +112,11 @@ impl Relights {
     /// When the queue has emptied, each chunk it owed is marked lit at its current version in `versions`,
     /// which is what makes its light served (`WorldState::light_at`). A chunk the queue has not
     /// emptied for keeps its old mark, so it reads as the pass left it until the queue is done.
+    ///
+    /// Returns the chunks whose light moved, but only on the tick the queue empties: a chunk's light is
+    /// served only once its version is marked (`light_of`), so there is nothing to send before that. A
+    /// tick that leaves work behind returns nothing. Each chunk is in the list once however often the
+    /// fill moved it.
     pub(crate) fn drain(
         &mut self,
         world: &World,
@@ -117,9 +125,9 @@ impl Relights {
         blocks_json: Option<&str>,
         out: &mut LightMap,
         versions: &mut HashMap<ChunkKey, u32>,
-    ) {
+    ) -> Vec<ChunkKey> {
         if self.queue.is_empty() {
-            return;
+            return Vec::new();
         }
         let rules = self.rules.get_or_insert_with(|| Rules::new(far, palette, blocks_json));
         // the chunks light may be written in: every loaded chunk. The sky reaches down a whole column,
@@ -127,14 +135,16 @@ impl Relights {
         let keys: Vec<ChunkKey> = world.chunk_keys().collect();
         let relit = self.queue.step(world, &|id: u16| rules.solid(id), &|id: u16| rules.emit(id), &keys, out);
         self.owed.extend(relit.iter());
+        self.moved.extend(relit.iter());
         if !self.queue.is_empty() {
-            return;
+            return Vec::new();
         }
         for k in std::mem::take(&mut self.owed) {
             if let Some(c) = world.chunk(k) {
                 versions.insert(k, c.version);
             }
         }
+        std::mem::take(&mut self.moved).into_iter().collect()
     }
 }
 
