@@ -252,6 +252,23 @@ async fn code_for_tokens() {
     assert!(sub.starts_with("urn:vox:user:") && sub.len() == "urn:vox:user:".len() + 26, "{sub}");
     assert!(!sub.contains("Sam"), "the subject is never the name");
 
+    // what an API does with it: vox-oauth checks it against the published keys
+    let jwks = reqwest::get(format!("{base}/api/oauth/jwks")).await.unwrap().text().await.unwrap();
+    let jwks = vox_oauth::Jwks::parse(&jwks).unwrap();
+    let access = v["access_token"].as_str().unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let api = vox_oauth::Checker::new(ISSUER, RESOURCE);
+    let got = api.check(&jwks, access, now, Some("vox:profile")).unwrap();
+    assert_eq!(got.sub, sub);
+    assert_eq!(got.client_id.as_deref(), Some(CLIENT));
+    assert_eq!(api.check(&jwks, access, now, Some("vox:admin")), Err(vox_oauth::Refused::Scope));
+    assert_eq!(vox_oauth::Checker::new(ISSUER, "https://other.example").check(&jwks, access, now, None), Err(vox_oauth::Refused::Audience));
+    assert_eq!(api.check(&jwks, access, now + 600 + vox_oauth::LEEWAY + 1, None), Err(vox_oauth::Refused::Expired));
+    let mut tampered = access.to_string();
+    let last = tampered.pop().unwrap();
+    tampered.push(if last == 'A' { 'Q' } else { 'A' });
+    assert!(api.check(&jwks, &tampered, now, None).is_err());
+
     // the same account gets the same subject the next time
     let (_, _, again) = authorize(&c, &base, &query(&[])).await;
     let (_, v) = token(&base, &[
