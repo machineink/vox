@@ -348,6 +348,7 @@ impl Directory {
             .route("/api/oauth/token", post(oauth::token).options(oauth::preflight))
             .route("/api/oauth/revoke", post(oauth::revoke).options(oauth::preflight))
             .route("/api/oauth/jwks", get(oauth::jwks))
+            .route("/api/oauth/session", post(oauth::session))
             .route_service("/oauth", ServeFile::new(web.join("oauth.html")))
             .route("/auth/steam", get(social::steam_start))
             .route("/auth/steam/return", get(social::steam_return))
