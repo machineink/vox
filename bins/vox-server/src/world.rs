@@ -1492,7 +1492,7 @@ impl WorldState {
                     let dists = self.far_dists();
                     self.far.insert_remote(key, made, tick, now, far::MAX_REMOTE_BYTES, &dists);
                 }
-                Event::ColumnLit { pass, col, chunks } => self.column_lit(pass, col, chunks),
+                Event::ColumnLit { pass, col, chunks, ok } => self.column_lit(pass, col, chunks, ok),
                 Event::FarBuilt { key, made: None } => {
                     eprintln!("far tile {key:?}: its build panicked; it is not asked for again for a minute");
                     let now = self.started.elapsed().as_secs_f64();
@@ -4535,11 +4535,16 @@ impl WorldState {
     /// dropped is ignored. A chunk is kept only while it is the version the thread copied: one the world has
     /// changed since reads open, and Relights owns its light. A column whose own chunks did not all still
     /// match is asked for again, so it is copied afresh and lit once more.
-    pub(super) fn column_lit(&mut self, pass: u64, col: (i32, i32), chunks: Vec<(ChunkKey, u32, vox_core::light::ChunkLight)>) {
+    pub(super) fn column_lit(&mut self, pass: u64, col: (i32, i32), chunks: Vec<(ChunkKey, u32, vox_core::light::ChunkLight)>, ok: bool) {
         if !self.light_cols.is_current(pass) {
             return;
         }
         let wanted = self.light_cols.finish(col);
+        if !ok {
+            eprintln!("light for {}: column {col:?} panicked; it serves open light", self.cfg.name);
+            self.light_cols.fail(col);
+            return;
+        }
         // An empty answer is not a failure. A column whose chunks are all air has nothing to light:
         // `light_column` lights only the chunks that are really there (vox-core), and a chunk with
         // no light is served open, which is what air is. A panic on the worker comes back as no
@@ -16724,8 +16729,8 @@ mod light_tests {
             let n = s.light_step();
             assert!(n <= light::LIGHT_FEED_PER_TICK, "a tick copied {n} chunks, over the budget");
             while let Ok(ev) = rx.try_recv() {
-                if let Event::ColumnLit { pass, col, chunks } = ev {
-                    s.column_lit(pass, col, chunks);
+                if let Event::ColumnLit { pass, col, chunks, ok } = ev {
+                    s.column_lit(pass, col, chunks, ok);
                 }
             }
             if done(s) {

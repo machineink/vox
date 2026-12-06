@@ -429,7 +429,7 @@ enum Event {
     /// a column's light, lit off the world thread (`light.rs`, `Worker`): its chunks with the version each
     /// was copied at (`light::ABSENT` for air the world does not hold). An empty list means it panicked.
     /// `pass` is the light thread's generation (`Columns::pass`).
-    ColumnLit { pass: u64, col: (i32, i32), chunks: Vec<(vox_core::world::ChunkKey, u32, vox_core::light::ChunkLight)> },
+    ColumnLit { pass: u64, col: (i32, i32), chunks: Vec<(vox_core::world::ChunkKey, u32, vox_core::light::ChunkLight)>, ok: bool },
     /// a border a linked neighbour sent over its link (neighbours.rs)
     Border { from: String, border: vox_core::neighbour::Border },
     /// a neighbour's link came up (neighbours.rs)
