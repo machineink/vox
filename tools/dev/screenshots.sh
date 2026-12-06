@@ -31,6 +31,7 @@ shots=(
   "orbit|host:7784|4|goto:0:-400:0;look:0:-30"             # the planet from just below the station
   "fall|host:7784|4|goto:0:-31800:0;look:0:-20"            # 2 km above home, falling from the station
   "limbo|host:7780|3|look:0:-10"                           # Limbo, where you wait to spawn
+  "villager|host:7781|10|goto:-30:40:40;look:0:-10"       # the yard's villager (it wanders, so it may be off to a side)
 )
 
 # SHOTS (one shot a line, in the same form) replaces the list: for trying out views

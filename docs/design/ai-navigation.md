@@ -645,6 +645,8 @@ The first playable slice is N0 to N3: one villager wandering the yard on a hand-
 - **On the client** (`vox-world::agents`): each agent is its own glTF scene with an idle and a
   walk clip, drawn 0.2 s behind the newest sample and stretched up to 0.6 s when samples are
   late; at most 1,024 are drawn. Players are pushed off agents, on the client only.
+- **Seen:** [docs/screenshots/villager.png](../screenshots/villager.png), drawn by the real client
+  (`tools/dev/screenshots.sh docs/screenshots villager`).
 - **Not built:** everything from N4 (long routes, Luau, dialogue, packs, nav links, damage).
 
 ## Open questions for the owner
