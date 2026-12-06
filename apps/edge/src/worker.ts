@@ -1,7 +1,7 @@
 // vox.fail's front door on Cloudflare (docs/design/cloudflare-hosting.md). The Worker serves the
 // site itself: the pages, the browser client (/pkg/), /assets/ and /data/, from its static files,
 // with the headers the directory used to set, and /packs/ (the signed packs) from the vox-packs
-// bucket. Only /api/, /auth/ and /w/ go on to the servers, which run in a container behind the Durable Object SERVERS (src/container.ts). When they can't
+// bucket. Only /api/, /auth/ and /w/ (and the OAuth metadata) go on to the servers, which run in a container behind the Durable Object SERVERS (src/container.ts). When they can't
 // be started, the API answers a JSON 503 that the site turns into the offline page, and a page
 // request gets that page.
 
@@ -67,6 +67,8 @@ const OFFLINE_PAGE = "/_offline/offline.html";
 
 /** What goes on to the servers. */
 const DYNAMIC = ["/api/", "/auth/", "/w/"];
+/** The directory's OAuth 2.1 metadata (RFC 8414, ADR 0015): one exact path, outside /api/. */
+const OAUTH_METADATA = "/.well-known/oauth-authorization-server";
 /** For the servers on localhost only (world reports, travel, dungeon instances): never from outside. */
 const INTERNAL = ["/api/world/", "/api/host/"];
 /** A world's link to its neighbours (`/w/<id>/link`, ADR 0005): between worlds inside the container only. */
@@ -668,7 +670,7 @@ export default {
       const me = await signedOutMe(req, env, url);
       if (me) return me;
     }
-    if (starts(path, DYNAMIC)) return toServers(req, env, url);
+    if (starts(path, DYNAMIC) || path === OAUTH_METADATA) return toServers(req, env, url);
 
     // the site's files
     if (req.method !== "GET" && req.method !== "HEAD") {

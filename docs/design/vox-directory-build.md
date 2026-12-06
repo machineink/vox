@@ -1,0 +1,72 @@
+# vox.directory: the build, task by task
+
+Status: being built. The decisions are ADRs [0009](../decisions/0009-vox-directory.md) to
+[0017](../decisions/0017-creating-with-your-own-ai.md). This page breaks them into tasks small
+enough for one pull request each, in the order they are built. Each task names where it lands and
+the check that says it is done. Token issuing comes first, because the first-party app's sign-in
+waits on it; the rest follows the ADRs' phases.
+
+Tick a task in the pull request that finishes it.
+
+## Phase A: tokens for apps (ADR 0015, ADR 0010)
+
+- [x] **A1. URN registry for accounts.** `urns` table (urn, kind, local, created, tombstoned);
+  every account gets `urn:vox:user:<26 base32>` at open or on first use.
+  `bins/vox-directory/src/urn.rs`. Check: `cargo test -p vox-directory --lib urn`.
+- [x] **A2. Authorization server core.** RFC 8414 metadata, JWKS, authorize (code with PKCE
+  S256, exact redirect URIs, one resource, `iss` in the answer), token (code and refresh grants),
+  refresh rotation with family revocation on reuse, revocation, CORS for registered origins.
+  Clients are registered by the operators (`--oauth-clients`, `--oauth-resource`).
+  `bins/vox-directory/src/oauth.rs`. Check: `cargo test -p vox-directory --test oauth`.
+- [x] **A3. The site's sign-in page for apps** (`/oauth`), kept across Steam and Discord sign-in,
+  and the edge Worker passing the metadata path on. `apps/site/src/features/oauth/`,
+  `apps/edge/src/worker.ts`. Check: `bun test` in `apps/site` and `apps/edge`.
+- [ ] **A4. Deploy it.** The clients file and the resource on vox.fail (and vox.directory once its
+  domain is up): `deploy/` args and secrets, the container's start. Check: `curl
+  https://vox.fail/.well-known/oauth-authorization-server` answers the issuer.
+- [ ] **A5. A token checker for resource servers.** A small crate (`crates/vox-oauth`, no
+  engine) that checks an access token against the JWKS: `alg` EdDSA only, `typ` at+jwt, `iss`,
+  `aud`, `exp` with a minute's leeway, the scope. Check: its tests, with tokens from the
+  directory's tests and tampered copies.
+- [ ] **A6. Signing key rotation.** Keys from the platform's secret store with a `kid` each, the
+  JWKS listing the current and the next, and a rotation runbook. Check: a test that tokens from
+  the old key pass until it leaves the JWKS.
+- [ ] **A7. Introspection (RFC 7662)** for resource servers that can't check JWTs. Check: an
+  integration test.
+- [ ] **A8. Conformance.** Run the OpenID Foundation's OAuth 2 conformance tests that apply, and
+  the same scripted suite against Cloudflare's workers-oauth-provider as an oracle. Check: a
+  report in `docs/design/`.
+- [ ] **A9. Consent and apps page** (`/me/apps`): what each app may do, and signing it out
+  (revoking its families). Needed before any third-party client. Check: site and integration
+  tests.
+- [ ] **A10. Client ID Metadata Documents** for third-party and MCP clients: fetched with SSRF
+  guards (https only, no private addresses, size and time caps), cached, shown on the consent
+  page. Check: integration tests with a local metadata server.
+- [ ] **A11. External security review** of A1 to A10. A release gate for third-party clients.
+
+## Phase B: foundations (ADR 0009, 0011, 0012)
+
+- [ ] **B1. vox.directory domain and edge**: the Worker answering on vox.directory, cookies
+  scoped to it, vox.fail signing in through it.
+- [ ] **B2. Verified email** on every account: a code by email, `email_verified_at`, one
+  address per account.
+- [ ] **B3. Google, Apple and passkey sign-in**, linked to one account as identities; password
+  sign-in retired with the vox.fail data wipe.
+- [ ] **B4. Names with tags** (`Sam#0420`, four digits that grow) and the rename cooldown (7, 14,
+  30, 90 days, dropping one step after a quiet stretch as long as the wait).
+- [ ] **B5. URNs for every resource** (crews, worlds, packs, structures, then the new tables)
+  and the responder at `/urn/<urn>`.
+- [ ] **B6. Age gate** (birth month, 13+ to sign up) and the consent age per EU country.
+- [ ] **B7. Alpha codes**: staff and workspace owners issue them, invite links can carry one,
+  per-account quotas.
+- [ ] **B8. Site roles and settings** (`site_roles`, `site_settings`, `/admin`) and the audit
+  log.
+- [ ] **B9. Workspaces** with composable roles (owner, admin, content manager, builder) and
+  `may()`.
+
+## Phase C onwards
+
+Invites (link and QR, landing page, straight into a live world), the catalogue and releases
+(listings, ratings, the content review agent), entitlement plumbing, sessions (launch and join
+private copies), and the vox MCP server with creation tools: each becomes its own list here when
+phase B is under way. The order and contents are the ADRs'.

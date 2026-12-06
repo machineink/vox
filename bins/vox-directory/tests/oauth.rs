@@ -1,0 +1,464 @@
+//! The OAuth 2.1 authorization server over real HTTP (ADR 0015): the metadata and key, the
+//! authorization code with PKCE, the access token's claims and signature, refresh tokens used
+//! once with reuse revoking the family, revocation, and the requests it refuses.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use vox_core::auth;
+use vox_directory::{Config, Directory, OAuthClient, WorldInfo};
+
+const ISSUER: &str = "https://vox.directory";
+const RESOURCE: &str = "https://api.example.test";
+const CLIENT: &str = "test-app";
+const REDIRECT: &str = "https://app.example.test/callback";
+const NATIVE_REDIRECT: &str = "test.example.app:/callback";
+const VERIFIER: &str = "oauth-test.verifier_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ~";
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn config() -> Config {
+    Config {
+        db: ":memory:".into(),
+        key: auth::key_from_seed([7; 32]),
+        web: root().join("web"),
+        assets: root().join("assets"),
+        data: root().join("data"),
+        worlds: vec![WorldInfo { id: "void".into(), name: "The Void".into(), url: ":7780".into(), about: String::new() }],
+        secure_cookies: false,
+        downloads: vec![],
+        behind_proxy: false,
+        social: Default::default(),
+        world_secret: None,
+        report_every: 0,
+        instance_host: None,
+        atlases: vec![],
+        reports: None,
+        release: None,
+    }
+}
+
+async fn listen(d: &Directory) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = d.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{addr}")
+}
+
+async fn serve() -> (Directory, String) {
+    let d = Directory::open(config()).unwrap();
+    d.set_oauth(
+        ISSUER,
+        vec![OAuthClient {
+            client_id: CLIENT.into(),
+            name: "Test app".into(),
+            redirect_uris: vec![REDIRECT.into(), NATIVE_REDIRECT.into()],
+            scopes: vec!["vox:profile".into(), "vox:play".into()],
+        }],
+        vec![RESOURCE.into()],
+    )
+    .unwrap();
+    let base = listen(&d).await;
+    (d, base)
+}
+
+/// A browser: keeps cookies, and doesn't follow redirects, so the test sees where it is sent.
+fn browser() -> reqwest::Client {
+    reqwest::Client::builder().cookie_store(true).redirect(reqwest::redirect::Policy::none()).build().unwrap()
+}
+
+fn challenge(verifier: &str) -> String {
+    B64.encode(Sha256::digest(verifier.as_bytes()))
+}
+
+async fn signed_in(base: &str, name: &str) -> reqwest::Client {
+    let c = browser();
+    let r = c.post(format!("{base}/api/signup")).json(&json!({"name": name, "password": "correct horse"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    c
+}
+
+/// The authorize request's query, with `changes` replacing (or, with an empty value, dropping)
+/// the usual parameters.
+fn query(changes: &[(&str, &str)]) -> String {
+    let c = challenge(VERIFIER);
+    let mut params: Vec<(&str, &str)> = vec![
+        ("response_type", "code"),
+        ("client_id", CLIENT),
+        ("redirect_uri", REDIRECT),
+        ("code_challenge", &c),
+        ("code_challenge_method", "S256"),
+        ("scope", "vox:profile"),
+        ("state", "s-123"),
+        ("resource", RESOURCE),
+    ];
+    for (k, v) in changes {
+        params.retain(|(pk, _)| pk != k);
+        if !v.is_empty() {
+            params.push((k, v));
+        }
+    }
+    url::form_urlencoded::Serializer::new(String::new()).extend_pairs(params).finish()
+}
+
+/// Where an authorize request sends the browser, and that address's query.
+async fn authorize(c: &reqwest::Client, base: &str, q: &str) -> (u16, String, HashMap<String, String>) {
+    let r = c.get(format!("{base}/auth/oauth/authorize?{q}")).send().await.unwrap();
+    let status = r.status().as_u16();
+    let location = r.headers().get("location").map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
+    let params = url::Url::parse(&location)
+        .map(|u| u.query_pairs().into_owned().collect())
+        .unwrap_or_default();
+    (status, location, params)
+}
+
+async fn token(base: &str, form: &[(&str, &str)]) -> (u16, Value) {
+    let r = reqwest::Client::new().post(format!("{base}/api/oauth/token")).form(form).send().await.unwrap();
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+/// A signed-in browser's code, traded for tokens.
+async fn signed_in_tokens(base: &str, name: &str) -> Value {
+    let c = signed_in(base, name).await;
+    let (_, _, back) = authorize(&c, base, &query(&[])).await;
+    let (st, v) = token(base, &[
+        ("grant_type", "authorization_code"),
+        ("code", &back["code"]),
+        ("redirect_uri", REDIRECT),
+        ("client_id", CLIENT),
+        ("code_verifier", VERIFIER),
+    ])
+    .await;
+    assert_eq!(st, 200, "{v}");
+    v
+}
+
+/// The access token's header and claims, after checking its signature with the published key.
+async fn check_jwt(base: &str, jwt: &str) -> (Value, Value) {
+    let keys: Value = reqwest::get(format!("{base}/api/oauth/jwks")).await.unwrap().json().await.unwrap();
+    let key = &keys["keys"][0];
+    let x: [u8; 32] = B64.decode(key["x"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let vk = VerifyingKey::from_bytes(&x).unwrap();
+    let parts: Vec<&str> = jwt.split('.').collect();
+    assert_eq!(parts.len(), 3);
+    let sig = Signature::from_slice(&B64.decode(parts[2]).unwrap()).unwrap();
+    vk.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &sig).expect("signed by the published key");
+    let header: Value = serde_json::from_slice(&B64.decode(parts[0]).unwrap()).unwrap();
+    let claims: Value = serde_json::from_slice(&B64.decode(parts[1]).unwrap()).unwrap();
+    assert_eq!(header["kid"], key["kid"]);
+    (header, claims)
+}
+
+#[tokio::test]
+async fn off_until_set() {
+    let d = Directory::open(config()).unwrap();
+    let base = listen(&d).await;
+    for path in ["/.well-known/oauth-authorization-server", "/api/oauth/jwks", "/auth/oauth/authorize"] {
+        assert_eq!(reqwest::get(format!("{base}{path}")).await.unwrap().status().as_u16(), 404, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn bad_settings_are_refused() {
+    let d = Directory::open(config()).unwrap();
+    let app = |redirect: &str, scope: &str| OAuthClient {
+        client_id: CLIENT.into(),
+        name: "App".into(),
+        redirect_uris: vec![redirect.into()],
+        scopes: vec![scope.into()],
+    };
+    assert!(d.set_oauth("http://vox.directory", vec![], vec![RESOURCE.into()]).is_err(), "plain http issuer");
+    assert!(d.set_oauth(ISSUER, vec![], vec![]).is_err(), "no resource");
+    assert!(d.set_oauth(ISSUER, vec![app("http://app.example/cb", "a")], vec![RESOURCE.into()]).is_err(), "plain http redirect");
+    assert!(d.set_oauth(ISSUER, vec![app("myapp:/cb", "a")], vec![RESOURCE.into()]).is_err(), "bare private scheme");
+    assert!(d.set_oauth(ISSUER, vec![app(REDIRECT, "two words")], vec![RESOURCE.into()]).is_err(), "bad scope");
+    assert!(d.set_oauth(ISSUER, vec![app(REDIRECT, "a"), app(REDIRECT, "a")], vec![RESOURCE.into()]).is_err(), "same id twice");
+}
+
+#[tokio::test]
+async fn metadata_and_key() {
+    let (_d, base) = serve().await;
+    let m: Value = reqwest::get(format!("{base}/.well-known/oauth-authorization-server")).await.unwrap().json().await.unwrap();
+    assert_eq!(m["issuer"], ISSUER);
+    assert_eq!(m["token_endpoint"], format!("{ISSUER}/api/oauth/token"));
+    assert_eq!(m["authorization_endpoint"], format!("{ISSUER}/auth/oauth/authorize"));
+    assert_eq!(m["code_challenge_methods_supported"], json!(["S256"]));
+    assert_eq!(m["grant_types_supported"], json!(["authorization_code", "refresh_token"]));
+    assert_eq!(m["authorization_response_iss_parameter_supported"], true);
+    assert_eq!(m["scopes_supported"], json!(["vox:play", "vox:profile"]));
+    let k: Value = reqwest::get(format!("{base}/api/oauth/jwks")).await.unwrap().json().await.unwrap();
+    assert_eq!(k["keys"][0]["kty"], "OKP");
+    assert_eq!(k["keys"][0]["crv"], "Ed25519");
+    // not the key player tokens are signed with
+    let player = reqwest::get(format!("{base}/api/key")).await.unwrap().text().await.unwrap();
+    let x = B64.decode(k["keys"][0]["x"].as_str().unwrap()).unwrap();
+    let hex: String = x.iter().map(|b| format!("{b:02x}")).collect();
+    assert!(!player.contains(&hex));
+}
+
+#[tokio::test]
+async fn code_for_tokens() {
+    let (_d, base) = serve().await;
+    let c = signed_in(&base, "Sam Hill").await;
+    let (st, location, back) = authorize(&c, &base, &query(&[])).await;
+    assert_eq!(st, 303);
+    assert!(location.starts_with(REDIRECT), "{location}");
+    assert_eq!(back["state"], "s-123");
+    assert_eq!(back["iss"], ISSUER);
+    assert_eq!(back["code"].len(), 64);
+    let (st, v) = token(&base, &[
+        ("grant_type", "authorization_code"),
+        ("code", &back["code"]),
+        ("redirect_uri", REDIRECT),
+        ("client_id", CLIENT),
+        ("code_verifier", VERIFIER),
+        ("resource", RESOURCE),
+    ])
+    .await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["token_type"], "Bearer");
+    assert_eq!(v["expires_in"], 600);
+    assert_eq!(v["scope"], "vox:profile");
+    assert!(v["refresh_token"].as_str().unwrap().starts_with("vr1_"));
+    let (header, claims) = check_jwt(&base, v["access_token"].as_str().unwrap()).await;
+    assert_eq!(header["alg"], "EdDSA");
+    assert_eq!(header["typ"], "at+jwt");
+    assert_eq!(claims["iss"], ISSUER);
+    assert_eq!(claims["aud"], RESOURCE);
+    assert_eq!(claims["client_id"], CLIENT);
+    assert_eq!(claims["scope"], "vox:profile");
+    assert_eq!(claims["exp"].as_u64().unwrap() - claims["iat"].as_u64().unwrap(), 600);
+    let sub = claims["sub"].as_str().unwrap();
+    assert!(sub.starts_with("urn:vox:user:") && sub.len() == "urn:vox:user:".len() + 26, "{sub}");
+    assert!(!sub.contains("Sam"), "the subject is never the name");
+
+    // the same account gets the same subject the next time
+    let (_, _, again) = authorize(&c, &base, &query(&[])).await;
+    let (_, v) = token(&base, &[
+        ("grant_type", "authorization_code"),
+        ("code", &again["code"]),
+        ("redirect_uri", REDIRECT),
+        ("client_id", CLIENT),
+        ("code_verifier", VERIFIER),
+    ])
+    .await;
+    let (_, claims2) = check_jwt(&base, v["access_token"].as_str().unwrap()).await;
+    assert_eq!(claims2["sub"], claims["sub"]);
+    assert_ne!(claims2["jti"], claims["jti"]);
+}
+
+#[tokio::test]
+async fn native_apps_and_no_scope() {
+    let (_d, base) = serve().await;
+    let c = signed_in(&base, "Kim").await;
+    let (st, location, back) = authorize(&c, &base, &query(&[("redirect_uri", NATIVE_REDIRECT), ("scope", "")])).await;
+    assert_eq!(st, 303);
+    assert!(location.starts_with(NATIVE_REDIRECT), "{location}");
+    let (st, v) = token(&base, &[
+        ("grant_type", "authorization_code"),
+        ("code", &back["code"]),
+        ("redirect_uri", NATIVE_REDIRECT),
+        ("client_id", CLIENT),
+        ("code_verifier", VERIFIER),
+    ])
+    .await;
+    assert_eq!(st, 200, "{v}");
+    // no scope asked for: all the app's scopes
+    assert_eq!(v["scope"], "vox:profile vox:play");
+}
+
+#[tokio::test]
+async fn codes_are_checked_and_used_once() {
+    let (_d, base) = serve().await;
+    let c = signed_in(&base, "Ade").await;
+    let code_for = |q: String| {
+        let c = c.clone();
+        let base = base.clone();
+        async move { authorize(&c, &base, &q).await.2["code"].clone() }
+    };
+    let trade = |code: String, verifier: &'static str, redirect: &'static str, client: &'static str| {
+        let base = base.clone();
+        async move {
+            token(&base, &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", redirect),
+                ("client_id", client),
+                ("code_verifier", verifier),
+            ])
+            .await
+        }
+    };
+    let wrong = "a-different-verifier-that-is-long-enough-to-pass-0123456789";
+    let code = code_for(query(&[])).await;
+    let (st, v) = trade(code.clone(), wrong, REDIRECT, CLIENT).await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("invalid_grant")));
+    // the failure spent it
+    let (st, _) = trade(code, VERIFIER, REDIRECT, CLIENT).await;
+    assert_eq!(st, 400);
+
+    let code = code_for(query(&[])).await;
+    let (st, v) = trade(code.clone(), VERIFIER, NATIVE_REDIRECT, CLIENT).await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("invalid_grant")), "another redirect URI");
+
+    let code = code_for(query(&[])).await;
+    let (st, v) = trade(code, VERIFIER, REDIRECT, "someone-else").await;
+    assert_eq!((st, v["error"].as_str()), (401, Some("invalid_client")));
+
+    // a code used twice: the second use fails, and the tokens the first made stop working
+    let code = code_for(query(&[])).await;
+    let (st, first) = trade(code.clone(), VERIFIER, REDIRECT, CLIENT).await;
+    assert_eq!(st, 200);
+    let (st, v) = trade(code, VERIFIER, REDIRECT, CLIENT).await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("invalid_grant")));
+    let (st, _) = token(&base, &[("grant_type", "refresh_token"), ("refresh_token", first["refresh_token"].as_str().unwrap()), ("client_id", CLIENT)]).await;
+    assert_eq!(st, 400, "the replay revoked the first sign-in");
+
+    let (st, v) = token(&base, &[("grant_type", "password"), ("client_id", CLIENT)]).await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("unsupported_grant_type")));
+    // JSON isn't a form
+    let r = reqwest::Client::new().post(format!("{base}/api/oauth/token")).json(&json!({"grant_type": "refresh_token"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 400);
+}
+
+#[tokio::test]
+async fn refresh_tokens_rotate_and_reuse_revokes() {
+    let (_d, base) = serve().await;
+    let first = signed_in_tokens(&base, "Rue").await;
+    let refresh = |t: String, extra: Vec<(&'static str, &'static str)>| {
+        let base = base.clone();
+        async move {
+            let mut form = vec![("grant_type", "refresh_token"), ("refresh_token", t.as_str()), ("client_id", CLIENT)];
+            form.extend(extra);
+            token(&base, &form).await
+        }
+    };
+    let r1 = first["refresh_token"].as_str().unwrap().to_string();
+    let (st, second) = refresh(r1.clone(), vec![]).await;
+    assert_eq!(st, 200, "{second}");
+    let r2 = second["refresh_token"].as_str().unwrap().to_string();
+    assert_ne!(r1, r2);
+    let (_, claims) = check_jwt(&base, second["access_token"].as_str().unwrap()).await;
+    assert_eq!(claims["scope"], "vox:profile");
+
+    // the spent one comes back: refused, and the newest goes too
+    let (st, v) = refresh(r1, vec![]).await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("invalid_grant")));
+    let (st, _) = refresh(r2, vec![]).await;
+    assert_eq!(st, 400, "the whole family is revoked");
+}
+
+#[tokio::test]
+async fn refresh_scope_only_narrows() {
+    let (_d, base) = serve().await;
+    let c = signed_in(&base, "Jo Two").await;
+    let (_, _, back) = authorize(&c, &base, &query(&[("scope", "vox:profile vox:play")])).await;
+    let (_, v) = token(&base, &[
+        ("grant_type", "authorization_code"),
+        ("code", &back["code"]),
+        ("redirect_uri", REDIRECT),
+        ("client_id", CLIENT),
+        ("code_verifier", VERIFIER),
+    ])
+    .await;
+    assert_eq!(v["scope"], "vox:profile vox:play");
+    let rt = v["refresh_token"].as_str().unwrap();
+    let (st, narrowed) = token(&base, &[("grant_type", "refresh_token"), ("refresh_token", rt), ("client_id", CLIENT), ("scope", "vox:play")]).await;
+    assert_eq!(st, 200, "{narrowed}");
+    assert_eq!(narrowed["scope"], "vox:play");
+    let rt = narrowed["refresh_token"].as_str().unwrap();
+    let (st, v) = token(&base, &[("grant_type", "refresh_token"), ("refresh_token", rt), ("client_id", CLIENT), ("scope", "vox:profile")]).await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("invalid_scope")));
+}
+
+#[tokio::test]
+async fn revoking_signs_the_app_out() {
+    let (_d, base) = serve().await;
+    let t = signed_in_tokens(&base, "Mika").await;
+    let rt = t["refresh_token"].as_str().unwrap();
+    let r = reqwest::Client::new().post(format!("{base}/api/oauth/revoke")).form(&[("token", rt), ("client_id", CLIENT)]).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let (st, _) = token(&base, &[("grant_type", "refresh_token"), ("refresh_token", rt), ("client_id", CLIENT)]).await;
+    assert_eq!(st, 400);
+    // an unknown token gets the same answer
+    let r = reqwest::Client::new().post(format!("{base}/api/oauth/revoke")).form(&[("token", "vr1_nothing"), ("client_id", CLIENT)]).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+}
+
+#[tokio::test]
+async fn signed_out_browsers_go_to_the_sign_in_page() {
+    let (_d, base) = serve().await;
+    let q = query(&[]);
+    let (st, location, _) = authorize(&browser(), &base, &q).await;
+    assert_eq!(st, 303);
+    assert_eq!(location, format!("/oauth?{q}"));
+    // an app asking not to show anything gets an error instead
+    let (st, location, back) = authorize(&browser(), &base, &query(&[("prompt", "none")])).await;
+    assert_eq!(st, 303);
+    assert!(location.starts_with(REDIRECT));
+    assert_eq!(back["error"], "login_required");
+    assert_eq!(back["state"], "s-123");
+}
+
+#[tokio::test]
+async fn bad_requests() {
+    let (_d, base) = serve().await;
+    let c = signed_in(&base, "Pat").await;
+    // the app or its redirect can't be trusted: shown here, never sent on
+    for q in [
+        query(&[("client_id", "nobody")]),
+        query(&[("redirect_uri", "https://evil.example/callback")]),
+        query(&[("redirect_uri", "")]),
+        format!("{}&client_id={CLIENT}", query(&[])),
+    ] {
+        let (st, location, _) = authorize(&c, &base, &q).await;
+        assert_eq!((st, location.as_str()), (400, ""), "{q}");
+    }
+    // the rest go back to the app with an error
+    for (changes, error) in [
+        (vec![("response_type", "token")], "unsupported_response_type"),
+        (vec![("code_challenge_method", "plain")], "invalid_request"),
+        (vec![("code_challenge", "")], "invalid_request"),
+        (vec![("code_challenge", "short")], "invalid_request"),
+        (vec![("scope", "vox:admin")], "invalid_scope"),
+        (vec![("resource", "")], "invalid_target"),
+        (vec![("resource", "https://other.example.test")], "invalid_target"),
+    ] {
+        let (st, location, back) = authorize(&c, &base, &query(&changes)).await;
+        assert_eq!(st, 303, "{changes:?}");
+        assert!(location.starts_with(REDIRECT));
+        assert_eq!(back.get("error").map(String::as_str), Some(error), "{changes:?}");
+        assert!(!back.contains_key("code"));
+    }
+    let two = format!("{}&resource=https%3A%2F%2Fother.example.test", query(&[]));
+    let (_, _, back) = authorize(&c, &base, &two).await;
+    assert_eq!(back["error"], "invalid_target");
+}
+
+#[tokio::test]
+async fn browser_apps_may_read_the_answers() {
+    let (_d, base) = serve().await;
+    let send = |origin: &'static str| {
+        let base = base.clone();
+        async move {
+            reqwest::Client::new()
+                .post(format!("{base}/api/oauth/token"))
+                .header("origin", origin)
+                .form(&[("grant_type", "refresh_token"), ("refresh_token", "vr1_x"), ("client_id", CLIENT)])
+                .send()
+                .await
+                .unwrap()
+        }
+    };
+    let r = send("https://app.example.test").await;
+    assert_eq!(r.headers().get("access-control-allow-origin").unwrap(), "https://app.example.test");
+    let r = send("https://evil.example").await;
+    assert!(r.headers().get("access-control-allow-origin").is_none());
+}

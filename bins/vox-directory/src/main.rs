@@ -41,6 +41,11 @@
 //! next to it (`directory.key.pub`) and served at `/api/key`. Start world servers with
 //! `--directory-key directory.key.pub` so they let in the people who sign in here.
 //! A world's address `:7780` means the same host as the page, that port.
+//!
+//! OAuth 2.1 (ADR 0015): `--oauth-clients <file>` turns the authorization server on with the apps
+//! in that JSON file (`[{"client_id", "name", "redirect_uris": [...], "scopes": [...]}]`), and
+//! `--oauth-resource <url>` (repeat it) names an API its tokens may be for. The issuer is
+//! `--oauth-issuer`, else `--public-url`.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -207,6 +212,15 @@ async fn main() {
         }
     }
     dir.set_witness_tiles(all("--witness-tile"));
+    // the OAuth authorization server, when apps are registered (ADR 0015)
+    if let Some(path) = arg("--oauth-clients") {
+        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| refuse(&format!("--oauth-clients {path}: {e}")));
+        let clients: Vec<vox_directory::OAuthClient> =
+            serde_json::from_str(&text).unwrap_or_else(|e| refuse(&format!("--oauth-clients {path}: {e}")));
+        let issuer = arg("--oauth-issuer").or_else(|| arg("--public-url")).unwrap_or_else(|| refuse("--oauth-clients needs --oauth-issuer or --public-url"));
+        dir.set_oauth(&issuer, clients, all("--oauth-resource")).unwrap_or_else(|e| refuse(&e));
+        eprintln!("OAuth: tokens issued as {issuer}");
+    }
     // expired launcher codes and long-idle launcher devices are pruned on a timer, not per request
     dir.start_pruning();
     let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("can't listen on {listen}: {e}"));
