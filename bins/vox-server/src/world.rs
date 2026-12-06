@@ -4299,6 +4299,33 @@ impl WorldState {
         changes.chunks(wire::MAX_STATE_CHANGES).all(|part| Self::send_to(tx, &ToClient::State(part.to_vec())))
     }
 
+    /// The light of the chunks a column has just lit, to everyone holding them. Without this a
+    /// player who already has a chunk keeps the open light it was served with until something else
+    /// resends the chunk, which is how the first build of this feature drew a lamp that lit nothing
+    /// (the reviewer of bead `vox-lo1.30` found it). The blocks do not change, so only the light
+    /// goes out, and a chunk whose light is uniform-open still sends nothing.
+    fn broadcast_light(&mut self, keys: &[ChunkKey]) {
+        let mut gone = Vec::new();
+        for key in keys {
+            let Some(m) = self.chunk_light_message(*key) else { continue };
+            for (conn, p) in self.players.iter_mut() {
+                let holds = p.interest.as_ref().is_none_or(|i| i.holds(*key));
+                if holds && !Self::send_to(&p.tx, &m) {
+                    gone.push(*conn);
+                }
+            }
+            for (conn, tx) in &self.watchers {
+                let holds = self.watcher_interest.get(conn).is_none_or(|i| i.holds(*key));
+                if holds && !Self::send_to(tx, &m) {
+                    gone.push(*conn);
+                }
+            }
+        }
+        for conn in gone {
+            self.leave(conn);
+        }
+    }
+
     /// A whole chunk again (after a big build) to everyone who sees it.
     fn broadcast_chunk(&mut self, key: ChunkKey) {
         let Some(m) = self.chunk_message(key) else { return };
@@ -4580,12 +4607,12 @@ impl WorldState {
             return;
         }
         let wanted = self.light_cols.finish(col);
-        if chunks.is_empty() {
-            eprintln!("light for {}: column {col:?} gave no light (a panic); it serves open light", self.cfg.name);
-            self.light_cols.fail(col);
-            return;
-        }
+        // An empty answer is not a failure. A column whose chunks are all air has nothing to light:
+        // `light_column` lights only the chunks that are really there (vox-core), and a chunk with
+        // no light is served open, which is what air is. A panic on the worker comes back as no
+        // answer at all, and is handled there.
         let mut again = false;
+        let mut kept: Vec<ChunkKey> = Vec::new();
         for (k, v, l) in chunks {
             let kc = (k.0[0], k.0[2]);
             // a neighbour's chunk is kept only if its column is lit; the column's own only if it still wants it
@@ -4607,6 +4634,7 @@ impl WorldState {
             } else {
                 self.light_versions.insert(k, v);
             }
+            kept.push(k);
         }
         if !wanted {
             return;
@@ -4615,6 +4643,10 @@ impl WorldState {
             self.light_cols.requeue(col, self.world.bounds);
         } else {
             self.light_cols.mark_lit(col);
+        }
+        // the players holding these chunks were served open light while the column was owed
+        if !kept.is_empty() {
+            self.broadcast_light(&kept);
         }
     }
 
