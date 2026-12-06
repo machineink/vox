@@ -706,6 +706,29 @@ No cost worth the name. **This is the shipped seed, not vox.fail's grown Limbo**
 no copy of: the bead asked for "real Limbo data" and this is the nearest honest substitute. The one
 real difference is the database, 4 KB larger, which is zone format 3 carrying light.
 
+### What to watch in production (the oracle's final review, 2026-12-06: PASS)
+
+The review found no blocker, major or minor, and checked every path from an edit, a fill, a join, a
+view move, a restore and a panic for unbounded work on the world thread. What it asked to be watched
+once real players are on it:
+
+1. **RSS on a planet tile.** Each player's lit set is their own, and the 80-95 MB estimate is still
+   unresolved against run-to-run variance. Watch `vox-host` on the planet with several players.
+2. **The light thread under a crowd.** A column is about 9 ms and the thread works serially, so many
+   players joining at once push the furthest columns well past the ten-second target. The near ones
+   still land first.
+3. **`light_sends` depth after a big fill.** 32 chunks a tick (two steps of 16), so a fill that moves
+   500 chunks takes about 1.5 s to go out. By design the light is stale, not wrong, meanwhile.
+4. **The far field is not lit.** The near field is; the seam lives in the fog, and on a clear day
+   with a wide view it may show.
+5. **A light-thread panic clears the whole thread's map.** `catch_unwind` is correct, but the blast
+   radius is every computed column in that world, not just the one that panicked. Watch for
+   "panicked" in a world's light log.
+
+The sixth, that a content pack's lamp gave no light, is **fixed** rather than watched: the light's
+rules are now built from the merged palette and the packs' block definitions
+(`WorldState::light_rules`), as the simulation's rules already were, with a test.
+
 ## 2.8 Face merging, and the first bead
 
 Faces merge today when their material row, shading and mood all agree
