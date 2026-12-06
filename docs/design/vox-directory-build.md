@@ -24,6 +24,9 @@ Tick a task in the pull request that finishes it.
 - [ ] **A4. Deploy it.** The clients file and the resource on vox.fail (and vox.directory once its
   domain is up): `deploy/` args and secrets, the container's start. Check: `curl
   https://vox.fail/.well-known/oauth-authorization-server` answers the issuer.
+  Wired: the directory reads `VOX_OAUTH_CLIENTS` and `VOX_OAUTH_RESOURCES` when the flags are
+  absent, and the Worker, `cloudflare-setup.sh`, `directory.env` and the Helm chart pass them as
+  secrets. Left: the operator sets the two secrets, and the next release deploys it.
 - [ ] **A5. A token checker for resource servers.** A small crate (`crates/vox-oauth`, no
   engine) that checks an access token against the JWKS: `alg` EdDSA only, `typ` at+jwt, `iss`,
   `aud`, `exp` with a minute's leeway, the scope. Check: its tests, with tokens from the

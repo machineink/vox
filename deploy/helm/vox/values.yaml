@@ -39,6 +39,11 @@ secrets:
   # a fine-grained GitHub token with Issues: read and write on the repository reports go to;
   # empty: the form says reports are off
   githubToken: ""
+  # the apps that sign in with the directory (OAuth 2.1, ADR 0015): the JSON text of a list of
+  # {client_id, name, redirect_uris, scopes}, and the APIs their tokens may be for, separated by
+  # spaces; empty: no app can sign in
+  oauthClients: ""
+  oauthResources: ""
 
 podSecurityContext:
   runAsNonRoot: true
