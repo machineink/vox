@@ -535,6 +535,66 @@ pub fn block_pass(
     relit
 }
 
+/// Lights one column of chunks at `col` (a chunk `(x, z)`, not a block), through the whole of the
+/// world's bounds: sky first, then block light.
+///
+/// **The listed set is what heals the border.** [`spread`] writes only into the chunks it is given,
+/// so this lists the column's own chunks *and* those of the eight adjacent columns for which `lit`
+/// says light has already been computed. A lamp a few blocks inside this column therefore spreads
+/// into its lit neighbours in this one pass, with no seam and no second pass. A neighbour that is
+/// not lit is left out: there is nothing there to spread into, and it will list *this* column in
+/// turn when its own call comes (docs/design/light.md 2.3a).
+///
+/// Adding a column only ever raises light, so there is no un-light phase and the spread converges.
+///
+/// **This is not budgeted, and must not be called on the world thread.** A column is lit whole, on
+/// the light worker, which has no tick to miss; the world thread's budget
+/// (`LIGHT_CELLS_PER_TICK`) is for edits. The returned [`Relit`] says which chunks changed, and
+/// `cells` says how many cells the call worked on, which is what the pacing in 2.3a is measured
+/// against.
+pub fn light_column(
+    world: &World,
+    solid: &dyn Fn(u16) -> bool,
+    emit: &dyn Fn(u16) -> u8,
+    col: (i32, i32),
+    lit: &dyn Fn((i32, i32)) -> bool,
+    out: &mut LightMap,
+) -> Relit {
+    let b = world.bounds;
+    let blocks = |id: u16| id != 0 && solid(id);
+    let ys = b.lo[1].div_euclid(CHUNK)..=(b.hi[1] - 1).div_euclid(CHUNK);
+    let mine: Vec<ChunkKey> = ys.clone().map(|ky| ChunkKey([col.0, ky, col.1])).collect();
+
+    // The column itself is computed from scratch: both passes reset the levels of the chunks they
+    // are given before spreading.
+    let mut relit = sky_pass(world, solid, &mine, out);
+    relit.changed.extend(block_pass(world, emit, solid, &mine, out).changed);
+
+    // The border, into the lit neighbours. `spread` only ever **raises** a level, so running it
+    // over the wider set carries this column's light across the border without recomputing the
+    // neighbours — which would erase what reached them from columns this call does not list.
+    // That is why the neighbours are not simply passed to the passes above.
+    let mut wider = mine.clone();
+    for (dx, dz) in [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)] {
+        let at = (col.0 + dx, col.1 + dz);
+        if lit(at) {
+            wider.extend(ys.clone().map(|ky| ChunkKey([at.0, ky, at.1])));
+        }
+    }
+    if wider.len() > mine.len() {
+        wider.sort();
+        wider.dedup();
+        spread(world, &blocks, &wider, out, &mut relit, Channel::Sky);
+        spread(world, &blocks, &wider, out, &mut relit, Channel::Block);
+        for &k in &wider {
+            if let Some(l) = out.get_mut(k) {
+                l.settle();
+            }
+        }
+    }
+    relit
+}
+
 /// What one call of [`edit`] may spend, and the fill it has not finished. A call spends one cell of
 /// `left` for each cell it works on. When `left` runs out it returns, and the fill's frontier (the
 /// cells taken down, the spread's queue and the step it is in) stays here, so the next call with
@@ -1189,10 +1249,14 @@ impl ChunkRelight {
                         let x = xs.start + (self.at % nx) as i32;
                         let z = zs.start + (self.at / nx) as i32;
                         while self.y >= b.lo[1] as i64 {
-                            // If the chunk containing the current Y is absent, skip the entire chunk
-                            // in one budget cell instead of walking it empty Y by Y.
+                            // An absent chunk is all air, so the scan can cross it in one budget
+                            // cell instead of walking its 32 empty levels: a planet tile is 8,704
+                            // blocks tall, and walking it is why the old whole-world pass took
+                            // minutes. **Never the chunk being relit**: its own levels must be
+                            // written, absent or not, or a listed-but-absent chunk ends dark where
+                            // a full pass leaves it open (its entry starts at uniform(0, 0)).
                             let ky = self.y.div_euclid(CHUNK as i64);
-                            if world.chunk(ChunkKey([k.0[0], ky as i32, k.0[2]])).is_none() {
+                            if ky as i32 != k.0[1] && world.chunk(ChunkKey([k.0[0], ky as i32, k.0[2]])).is_none() {
                                 if *left == 0 {
                                     return false;
                                 }
@@ -2175,6 +2239,98 @@ mod edit_tests {
 }
 
 #[cfg(test)]
+mod column_tests {
+    use super::*;
+
+    const STONE: u16 = 1;
+    const LAMP: u16 = 2;
+
+    fn solid(id: u16) -> bool {
+        id == STONE
+    }
+    fn emit(id: u16) -> u8 {
+        if id == LAMP { 15 } else { 0 }
+    }
+    fn block(out: &LightMap, c: Cell) -> u8 {
+        out.get(ChunkKey::of(c)).map_or(0, |l| l.get(index(c) as u16).1)
+    }
+    /// A world three columns wide (chunks x = 0, 1, 2) with a roof, so the sky does not drown the
+    /// block light being measured.
+    fn roofed() -> World {
+        let b = Bounds { lo: [0, 0, 0], hi: [3 * CHUNK, CHUNK, CHUNK] };
+        let mut w = World::new(b, 4);
+        for x in 0..3 * CHUNK {
+            for z in 0..CHUNK {
+                w.set([x, CHUNK - 1, z], STONE);
+            }
+        }
+        w
+    }
+    fn light(w: &World, col: (i32, i32), lit: &[(i32, i32)], out: &mut LightMap) -> Relit {
+        let is_lit = |c: (i32, i32)| lit.contains(&c);
+        light_column(w, &solid, &emit, col, &is_lit, out)
+    }
+
+    /// A lamp near a column's border lights the neighbour when that neighbour is already lit, and
+    /// does not when it is not: `spread` writes only into listed chunks (light.rs `open_to`).
+    #[test]
+    fn a_lamp_near_the_border_lights_a_lit_neighbour_and_not_an_unlit_one() {
+        let mut w = roofed();
+        w.set([CHUNK - 3, 2, 16], LAMP); // three blocks inside column 0, next to column 1
+        let over = [CHUNK + 1, 2, 16]; // in column 1, five blocks from the lamp
+
+        let mut alone = LightMap::default();
+        light(&w, (0, 0), &[], &mut alone);
+        assert_eq!(block(&alone, over), 0, "an unlit neighbour is not written into");
+
+        let mut with = LightMap::default();
+        light(&w, (1, 0), &[], &mut with); // column 1 first, so it counts as lit
+        light(&w, (0, 0), &[(1, 0)], &mut with);
+        assert!(block(&with, over) > 0, "a lit neighbour takes the lamp's light across the border");
+    }
+
+    /// The seam heals: lighting both columns in either order ends at the same light as lighting
+    /// them together, because a column lists its lit neighbours and `spread` only raises.
+    #[test]
+    fn lighting_the_neighbour_afterwards_heals_the_seam() {
+        let mut w = roofed();
+        w.set([CHUNK - 3, 2, 16], LAMP);
+        let mut apart = LightMap::default();
+        light(&w, (0, 0), &[], &mut apart);
+        light(&w, (1, 0), &[(0, 0)], &mut apart);
+
+        let keys: Vec<ChunkKey> = (0..2).map(|x| ChunkKey([x, 0, 0])).collect();
+        let mut together = LightMap::default();
+        sky_pass(&w, &solid, &keys, &mut together);
+        block_pass(&w, &emit, &solid, &keys, &mut together);
+        for k in keys {
+            assert_eq!(apart.get(k), together.get(k), "chunk {k:?} after the seam healed");
+        }
+    }
+
+    /// The case the reviewer of bead vox-lo1.29 found: a column must not **recompute** its lit
+    /// neighbours, only raise them. The first draft listed them in the passes, which reset their
+    /// levels and erased the light they had taken from a third column outside the listed set.
+    #[test]
+    fn lighting_a_column_does_not_erase_what_a_third_column_gave_its_neighbour() {
+        let mut w = roofed();
+        w.set([2 * CHUNK + 2, 2, 16], LAMP); // in column 2, near column 1's border
+        let in_one = [2 * CHUNK - 2, 2, 16]; // in column 1, four blocks from the lamp
+
+        let mut out = LightMap::default();
+        light(&w, (1, 0), &[], &mut out);
+        light(&w, (2, 0), &[(1, 0)], &mut out); // column 2 raises column 1 across the border
+        let from_two = block(&out, in_one);
+        assert!(from_two > 0, "column 2's lamp reached column 1");
+
+        // now light column 0, which lists column 1 as a lit neighbour. Column 1 must keep the light
+        // column 2 gave it: column 0 does not list column 2 and cannot recompute it.
+        light(&w, (0, 0), &[(1, 0)], &mut out);
+        assert_eq!(block(&out, in_one), from_two, "column 1 kept the light from column 2");
+    }
+}
+
+#[cfg(test)]
 mod queue_tests {
     use super::*;
 
@@ -2214,6 +2370,48 @@ mod queue_tests {
         for &k in keys {
             assert_eq!(out.get(k), want.get(k), "chunk {k:?}");
         }
+    }
+
+    /// The sky scan crosses an absent chunk in one budget cell, but never the chunk it is relighting:
+    /// a listed chunk with no blocks is open sky and must end at 15, as a full pass leaves it, not
+    /// dark from its `uniform(0, 0)` entry. The reviewer of bead vox-lo1.28 caught this.
+    #[test]
+    fn relighting_a_chunk_that_is_not_in_the_world_still_lights_it_open() {
+        let b = Bounds { lo: [0, 0, 0], hi: [CHUNK, 3 * CHUNK, CHUNK] };
+        let w = World::new(b, 4); // no blocks at all: every chunk is absent, and the sky is open
+        let empty = ChunkKey([0, 1, 0]);
+        let mut out = LightMap::default();
+        let mut q = LightQueue::default();
+        q.push_chunk(empty);
+        drain(&mut q, &w, &[empty], &mut out);
+        assert_eq!(sky(&out, [1, CHUNK + 1, 1]), 15, "an absent chunk under open sky is open, not dark");
+        same(&out, &full(&w, &[empty]), &[empty]);
+    }
+
+    /// What the skip is for: a column under 8,704 blocks of empty air (a planet tile's bounds) must
+    /// cost of the order of hundreds of budget cells, not the 8.9 million the old scan spent, which
+    /// is why the whole-world pass never finished.
+    #[test]
+    fn a_tall_empty_column_costs_hundreds_of_cells_not_millions() {
+        let b = Bounds { lo: [0, 0, 0], hi: [CHUNK, 8704, CHUNK] };
+        let mut w = World::new(b, 4);
+        // a whole floor, so the cells under it are shadowed rather than lit from the side
+        for x in 0..CHUNK {
+            for z in 0..CHUNK {
+                w.set([x, 1, z], STONE);
+            }
+        }
+        let k = ChunkKey([0, 0, 0]);
+        let mut out = LightMap::default();
+        let mut q = LightQueue::default();
+        q.push_chunk(k);
+        let spent: usize = drain(&mut q, &w, &[k], &mut out).iter().sum();
+        // one chunk is 32x32 cells of column: 1,024 columns, each crossing 271 absent chunks at one
+        // cell apiece and walking only its own 32 levels. The old scan walked all 8,704.
+        let old = CHUNK as usize * CHUNK as usize * 8704;
+        assert!(spent < old / 20, "spent {spent} cells, the old scan would spend {old}");
+        assert_eq!(sky(&out, [16, 0, 16]), 0, "under the floor is dark");
+        assert_eq!(sky(&out, [16, 2, 16]), 15, "over it is open sky through 8,700 blocks of air");
     }
 
     fn sky(out: &LightMap, c: Cell) -> u8 {
