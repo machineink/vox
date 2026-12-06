@@ -9,12 +9,12 @@
   "build": false,
   "limbo": true,
   "respawn": {
-   "url": ":7784",
-   "level": "orbit",
+   "url": ":7781",
+   "level": "yard",
    "arrive": [
     0,
-    0,
-    0
+    21,
+    19
    ],
    "yaw": 0,
    "wait_s": 5,

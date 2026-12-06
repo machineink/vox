@@ -10,12 +10,13 @@ no horizon, and nothing stands there. You can't build there.
 
 You come here when you join the game, when you fall out of a world, and when you pick **Respawn**
 in the pause menu. After 5 seconds you may respawn: press Jump, which the screen
-shows. After 60 seconds you go on by yourself. From here you go to the station in orbit, the Hub.
+shows. After 60 seconds you go on by yourself. From here you go to the yard, on the planet.
 
 ## Home, the planet
 
 Home is a planet of 200 by 200 tiles, each 256 m across. It wraps east to west, and it has ice at
-its north and south ends. You come down to it from the station.
+its north and south ends. You spawn in its first place, the yard, after Limbo. You can also
+come down to it from the station.
 
 The yard is its first place, on port 7781. Its sky is the earth sky: sun, clouds and stars. On
 earth the time of day can change. The yard's doorway goes up to the station, to the
@@ -39,7 +40,7 @@ lighthouse, and stacks of basalt, an arch and a wreck stand out of the sea.
 ## Orbit
 
 A station 250 km above the planet, on port 7784, with a black sky, hard sunlight and light
-gravity. You arrive in the Hub under its glass dome, from Limbo. The **Down Gate** leads to the
+gravity. You reach it through the yard's station door and arrive in the Hub under its glass dome. The **Down Gate** leads to the
 Dark Sea, and the **Ember Gate** to the islands. The **Planet Gate**, on the Hub's north side, leads down to
 the yard on the planet. A truss runs east and west with solar wings, and a lander is docked to the north.
 

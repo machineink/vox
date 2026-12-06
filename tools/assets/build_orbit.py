@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Orbit: a station 250 km above the planet, the world turning slowly beneath it.
 
-    the Hub          where you arrive from Limbo: a deck under a glass dome open at its crown,
+    the Hub          where you arrive from the yard's station door: a deck under a glass dome open at its crown,
                      its outer ring glass underfoot (the planet below), the Down Gate (back to
                      the dark sea) on its west side, the Ember Gate (to the islands) on its east, and
                      the Planet Gate (down to the planet's yard) to the north
@@ -242,7 +242,7 @@ def main():
         "name": "Orbit",
         "about": "A station 250 km above the planet, which turns slowly beneath it: the Hub under its "
                  "glass dome (the Down Gate back to the dark sea, the Ember Gate to the islands, the Planet Gate "
-                 "down to the planet's yard; you arrive here from Limbo), a truss east and west with solar wings and radiators, a habitat at each "
+                 "down to the planet's yard; you arrive here through the yard's station door), a truss east and west with solar wings and radiators, a habitat at each "
                  "end, and a lander docked to the north. Black sky, hard sunlight, stars. "
                  "Made by tools/assets/build_orbit.py.",
         # written in half-metres like the rest: the descent (32000 blocks) and the default's 64 below

@@ -11,7 +11,7 @@ export function Pitch() {
         One world of blocks, shared by everyone in it. What you build stays.
       </Text>
       <Text c="moon.6" fz="lg">
-        Start in Limbo, rise to a station in orbit, then fall to the planet below. Build with friends, claim land,
+        Start in Limbo, arrive in the yard on the planet, then rise to a station in orbit. Build with friends, claim land,
         open portals to new worlds and lead raids into dungeons.
       </Text>
       <Text c="moon.5">Free to play, in your browser or on the desktop.</Text>

@@ -143,8 +143,8 @@ they move. Every control is listed in [the player help](../help/controls.md).
 spawn. Its floor and sky are the same white, with no horizon; nothing stands there and you can't
 build there. You come here when you join, when you fall out of a world (where the world has
 `--limbo :7780`), and on **Respawn** (or `world:respawn` from the control page). After 5 seconds you may respawn (press
-Jump); after 60 seconds it happens by itself. From Limbo you go on to the station in orbit, the
-Hub. `tools/assets/build_limbo.py` makes it (`data/levels/limbo.json`). The old floating islands in dark fog are now their own world
+Jump); after 60 seconds it happens by itself. From Limbo you go on to the yard, on the planet. The
+station in orbit, the Hub, is through the yard's station door. `tools/assets/build_limbo.py` makes it (`data/levels/limbo.json`). The old floating islands in dark fog are now their own world
 (`data/levels/islands.json`, `tools/assets/build_islands.py`).
 
 **Portals:** walk towards a portal and an echo of its far side fades into it, faint and pale

@@ -187,12 +187,12 @@
         "respawn": {
             "arrive": [
                 0,
-                0,
-                0,
+                21,
+                19,
             ],
             "auto_s": 60,
-            "level": "orbit",
-            "url": ":7784",
+            "level": "yard",
+            "url": ":7781",
             "wait_s": 5,
             "yaw": 0,
         },
