@@ -1,13 +1,13 @@
 ---
 type: Decision
-title: "Decision (built): the 0.4.3 features and how they were decided"
-description: "0.4.3 (protocol 18): witness test character, water simulation and drawing, procedural generation on the planet, health and damage, char decay and far-tile state, copy and paste, planet edges, the voice crate merge; owner delegated open questions to each design's own proposal."
-tags: [decision, release, 0.4.3, witness, water, procgen, health, planet-edges, voice]
+title: "Decision (built): the 0.5.0 features and how they were decided"
+description: "0.5.0 (protocol 18; first planned as 0.4.3): witness test character, water simulation and drawing, procedural generation on the planet, health and damage, char decay and far-tile state, copy and paste, planet edges, the voice crate merge; owner delegated open questions to each design's own proposal."
+tags: [decision, release, 0.5.0, witness, water, procgen, health, planet-edges, voice]
 generated: { by: agent/mcp, at: "2026-12-06T03:32:30Z" }
 status: stable
 ---
 
-# Decision (built): the 0.4.3 features
+# Decision (built): the 0.5.0 features
 
 The owner asked (2026-12-04/05) for one release carrying everything open: the witness, the orbit-fall and portal-loop fixes, water, procedural generation, the four 0.5 designs, and (later) rolling avatar-voice into vox-voice. Each was designed (sonnet), reviewed to PASS, split into haiku-sized beads, each bead written by vox-writer (haiku), reviewed by vox-reviewer (sonnet) and committed separately; lanes ran in separate git worktrees and were merged into one release branch.
 
