@@ -39,7 +39,7 @@ def main():
             "limbo": True,
             # rescale_level.py leaves "respawn" alone, so these are written as they are: the arrival
             # point is in blocks already (the origin is the same at any scale), the times in seconds.
-            # players spawn in the yard on the planet (0.4.3). (0, 21, 19) is the yard's place in
+            # players spawn in the yard on the planet (0.5.0). (0, 21, 19) is the yard's place in
             # data/worlds/home/world.ron ("yard", y 21), the arrival orbit's way home uses too
             "respawn": {"url": ":7781", "level": "yard", "arrive": [0, 21, 19], "yaw": 0, "wait_s": 5, "auto_s": 60},
             "camera": {"yaw": 0, "zoom": 14},

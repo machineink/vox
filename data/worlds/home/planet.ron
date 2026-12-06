@@ -2,7 +2,7 @@
 // out here so they can be read. Each is a whole number, and the generator clamps each one to its
 // range (Params::sane). Changing one changes the planet this seed makes.
 //
-// legacy: the tiles made before version 3 (0.4.3), which keep version 2's ground so edits already
+// legacy: the tiles made before version 3 (0.5.0), which keep version 2's ground so edits already
 // stored there still fit it (docs/design/procgen.md, "Existing tiles"). Only the landing tile was
 // made before then, so it is the whole list.
 (

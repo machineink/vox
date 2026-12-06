@@ -1938,7 +1938,7 @@ impl WorldState {
             return;
         }
         // a player in a damage world starts at full health, and is told before anyone hears of them
-        // (health.md section g); a witness takes no damage (health.md, decisions for 0.4.3)
+        // (health.md section g); a witness takes no damage (health.md, decisions for 0.5.0)
         let health = (!witness && self.damage_here()).then(|| vox_core::health::Health::full(self.started.elapsed().as_secs_f64()));
         if let Some(h) = health {
             let _ = Self::send_to(&tx, &ToClient::Health { hp: h.hp(), max: vox_core::health::MAX_HP });

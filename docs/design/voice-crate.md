@@ -1,6 +1,6 @@
 # Design: one voice crate
 
-Status: **built (0.4.3)** · owner's request: "roll avatar-voice into vox-voice and
+Status: **built (0.5.0)** · owner's request: "roll avatar-voice into vox-voice and
 integrate/reuse/abstract where possible". Each bead below is sized for `vox-writer` (see
 [AGENTS.md](../../AGENTS.md), "Models and subagents"). Related: [the code Vox Avatar and the game
 share](avatar-and-game-shared-code.md) (rows 13, 14 and 16 are the voice parts).

@@ -1,6 +1,6 @@
 # Design: players, edits and weather across a planet tile's edge
 
-- **Status:** built (0.4.3)
+- **Status:** built (0.5.0)
 - **Bead:** vox-5b3.12
 - **Finishes:** the part of [ADR 0005](../decisions/0005-traversing-servers.md) step 2 that the
   planet's first release left out (`vox-7jh.2`): poses, voice and weather across the edge, and edits
@@ -34,7 +34,7 @@ This document settles how each one crosses the edge, what it costs, and in what 
 | Protocols | Link protocol 2 → 3 (`LINK_PROTOCOL`, between servers only). The client's one new server message (`Elsewhere`, below) is **appended** to wire protocol 18, which the witness already made (`ToClient::Ghost`, `wire.rs:471`; docs/design/witness.md section 7). This note does not bump `PROTOCOL`. |
 | Security | Nothing new is trusted: every ghost, voice packet and want is checked on arrival against the tile the link proved. |
 
-## Decisions taken for 0.4.3
+## Decisions taken for 0.5.0
 
 The owner took this note's own proposal for each of the seven open questions it ended with. One line each:
 
@@ -201,7 +201,7 @@ a loopback WebSocket. That is measured by bead E0a; gateway.md's figure for a di
 ### Corners
 
 A tile exports to the tiles across its four edges, and a corner player goes to two of them, as a
-corner chunk does (planet.md:223). A player in the diagonal tile is not seen. Decided: no diagonal links (see *Decisions taken for 0.4.3*).
+corner chunk does (planet.md:223). A player in the diagonal tile is not seen. Decided: no diagonal links (see *Decisions taken for 0.5.0*).
 
 ### Crossings
 
@@ -280,7 +280,7 @@ by the paths above; your own world gets it back as a border. Nothing here change
 The far tiles stay generated, so an edit shows only inside the rectangle's full-detail range, as ADR
 0008 decision 7 says (`0008-the-planet-and-limbo.md:84-85`). Rebuilding far tiles with a neighbour's
 edits needs the far grid and the 30 s rebuild rule (planet.md:199-203) to be thought through again.
-Decided: no (see *Decisions taken for 0.4.3*).
+Decided: no (see *Decisions taken for 0.5.0*).
 
 ## Weather
 
@@ -910,7 +910,7 @@ Rules for all beads:
 **E7. Docs**
 - **Depends on:** E2f, E3, E4d, E4e, E5c.
 - **Read:** this document, `docs/design/planet.md:195-232, 280-292`, `docs/decisions/0005-traversing-servers.md:60-76`, `docs/help/voice.md:20-40`, `AGENTS.md:150-156`, and the code each claim comes from.
-- **Change:** `docs/design/planet-edges.md` (status `built (0.4.3)`, an *As built* section listing what differs from the text above), `docs/design/planet.md` (the *Not yet* notes at `:229` and `:288`),
+- **Change:** `docs/design/planet-edges.md` (status `built (0.5.0)`, an *As built* section listing what differs from the text above), `docs/design/planet.md` (the *Not yet* notes at `:229` and `:288`),
   `docs/decisions/0005-traversing-servers.md` (an *As built (vox-7jh.2)* paragraph), `docs/help/voice.md` (one sentence: you also hear players across a planet tile's edge, within the same 16 m), `AGENTS.md` (the *World <-> world* bullet: poses, voice, edit wants and air now cross the link; the `vox-server` row: `ghosts`, `wants`, `air`).
 - **Do not:** write release notes (the lead's), or touch `knowledge/`.
 - **Acceptance:** `tools/dev/check_links.sh` -> all links ok; `grep -n "Nothing but a heartbeat" AGENTS.md docs/design/planet.md` -> no match.

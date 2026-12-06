@@ -1,6 +1,6 @@
 # Design: copy and paste of a box
 
-Status: **built (0.4.3)** · settles bead `vox-5b3.11`
+Status: **built (0.5.0)** · settles bead `vox-5b3.11`
 
 Builds on: [editor-camera-and-volumes.md](editor-camera-and-volumes.md) (box fills as built; its
 open question 3 asks for this, line 313), [world-editor-workshops.md](world-editor-workshops.md)
@@ -22,10 +22,10 @@ nothing large crosses the wire. Rotation and mirror also turn the shape variants
 facing (stairs, doors, trapdoors, gates, torches, levers, buttons, relays), so a stair still
 climbs the right way.
 
-## Decisions taken for 0.4.3
+## Decisions taken for 0.5.0
 
 The owner answered each open question (at the end of this note) with the proposal the note made.
-It is built to land in 0.4.3 on protocol 18: the new messages are appended to 18, with no new number.
+It is built to land in 0.5.0 on protocol 18: the new messages are appended to 18, with no new number.
 
 1. **Copying a foreign plot**: refused (`NotYours`) for a builder; no plot setting. An editor may copy anywhere.
 2. **A builder pasting on open ground**: refused (`NotYours`); a builder pastes only inside their own plots.
@@ -106,7 +106,7 @@ ToClient::CopyDone { id: u32, size: [u8; 3], solid: u32 }
   `MAX_MESSAGE`. A wire test pins that.
 
 **No protocol bump.** `PROTOCOL` is 18 (`crates/vox-core/src/wire.rs:56`): the witness took 18
-for 0.4.3 and said the 0.5 designs append to it rather than bump again. So these beads only append
+for 0.5.0 and said the 0.5 designs append to it rather than bump again. So these beads only append
 `ToServer::Copy`, `ToServer::Paste` after the last `ToServer` variant and `ToClient::CopyDone` after the
 last `ToClient` variant, add one byte-pin line each next to the others (`wire.rs:695-715`) at
 the next free slot, and add their names to the history comment. They do not change `PROTOCOL`, its
@@ -819,7 +819,7 @@ What the beads settled that the sections above did not:
 
 ## Open questions
 
-All nine are answered above, in *Decisions taken for 0.4.3*. They are kept as asked.
+All nine are answered above, in *Decisions taken for 0.5.0*. They are kept as asked.
 
 1. **Copying a foreign plot.** The proposal refuses a builder's copy from a plot they do not
    build in, until plots are structures and `Right::Copy` can decide. Should a plot owner be able

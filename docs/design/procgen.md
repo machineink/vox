@@ -1,6 +1,6 @@
-# Design: procedural generation on the planet (0.4.3)
+# Design: procedural generation on the planet (0.5.0)
 
-Status: **built (0.4.3)**. Wire protocol stays 18 and gets no new
+Status: **built (0.5.0)**. Wire protocol stays 18 and gets no new
 message (see "Wire and storage").
 
 Related: [planet.md](planet.md) (the generator this extends), [biomes.md](biomes.md),
@@ -57,7 +57,7 @@ agree at their edges, the client and server agree, and wasm32 gives the same ans
 
 | Question | Decision |
 | --- | --- |
-| Existing tiles | They keep today's ground. `Params.legacy` lists the tiles made before 0.4.3; new features fade to nothing inside them and fade in over 512 blocks outside. |
+| Existing tiles | They keep today's ground. `Params.legacy` lists the tiles made before 0.5.0; new features fade to nothing inside them and fade in over 512 blocks outside. |
 | Version | `planet::VERSION` becomes 3 (bead pgn.23). With every switch at 0 the ground equals version 2's; a test holds that. |
 | Switches | New `Params` numbers, each 0 to 1000, 0 meaning off: `landform_permille`, `cave_permille`, `lake_permille`, `wildlife_permille`. They default to 0 while the features are built (so every bead leaves the ground as it was) and to 1000, 300, 1000, 1000 in bead pgn.24. |
 | Far field | One path. Far tiles come from the same chunk fill, so mountains, rivers, lakes and arches agree. Caves deeper than 6 m (24 blocks) under the surface are skipped in far builds (not visible), mouths kept. |
@@ -545,7 +545,7 @@ Acceptance: `cargo check --workspace && cargo test -p vox-world wildlife` -> pas
 ### G. Release: version, defaults, tests, tuning, docs
 
 **pgn.23 Version 3 and the data.** Deps: pgn.1. The lead pastes the `--list-tiles` output (the
-tiles made before 0.4.3) into the bead.
+tiles made before 0.5.0) into the bead.
 Read: `vox-format/src/level.rs:405-430`, `:1020-1030`, `:1083-1098`, `data/worlds/home/planet.ron`,
 `data/worlds/home/world.ron:168-176`, `data/worlds/orbit/world.ron:190-206`,
 `tools/assets/build_orbit.py:250-265`, `vox-world/src/outdoors.rs:2490-2512`. (Do not read
@@ -617,7 +617,7 @@ per `shot` line; the lead reads them. (Needs a display and a GPU.)
 **pgn.29 Docs.** Deps: pgn.24.
 Read: this file, `planet.md:1-60`, `docs/releases/` (latest file).
 Change: `docs/design/planet.md` (a link here in Related and the open-questions list),
-`docs/releases/0.4.3.md` (a short "Procedural generation" paragraph; the legacy list step in the
+`docs/releases/0.5.0.md` (a short "Procedural generation" paragraph; the legacy list step in the
 deploy notes).
 Acceptance: `tools/dev/check_links.sh` -> `all links ok`.
 

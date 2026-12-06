@@ -262,7 +262,7 @@ predict. Glyph sheets live in `assets/ui/glyphs/<brand>.png`.
 3. Menus with directional navigation: pause, controls (rebinding), settings.
 4. The inventory screen as a creative block palette (the default mode); then server-side
    survival inventories for worlds that opt in.
-5. Health and damage for survival worlds, after server-side movement checks. **Built for 0.4.3**
+5. Health and damage for survival worlds, after server-side movement checks. **Built for 0.5.0**
    as the world setting `"damage": true`; the survival mode is not built (see [health.md](health.md)).
 
 ## Open questions

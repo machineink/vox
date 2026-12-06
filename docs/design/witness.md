@@ -1,6 +1,6 @@
 # Design: the witness
 
-Status: **built (0.4.3)** · 2026-12-04, on the branch `fix/0.4.3-play`. Steps W1 to W5 and W7 are built; W6
+Status: **built (0.5.0)** · 2026-12-04, on the branch `fix/0.4.3-play`. Steps W1 to W5 and W7 are built; W6
 is prepared (see "As built"). Each step in section 8 was a bead for `vox-writer` (see [AGENTS.md](../../AGENTS.md), "Models and
 subagents"). Numbers marked **proposed** are starting points, not measurements. Items marked **owner**
 need a decision from the owner before the step that depends on them starts.
@@ -748,7 +748,7 @@ Steps W1a to W5 are built as this note says.
 | W4a to W4c parser, sign-in, runner | done | `bins/vox-client/src/witness.rs`, `witness_login.rs` |
 | W5 local run and scripts | done | `tools/dev/witness.sh`; scripts in `tools/witness/`: `orbit-fall`, `portal-loop`, `portal-walk`, `smoke`, `edge-cross`, `health`, `water-sea`, `procgen` |
 | W6 production run | prepared, not confirmed here | `deploy/docker/directory.args` names the account `witness-runner`; its password is the operator's and is not in the repository. `deploy/README.md` does not describe it yet. |
-| W7 docs | done | this note, `AGENTS.md`, the 0.4.3 release notes |
+| W7 docs | done | this note, `AGENTS.md`, the 0.5.0 release notes |
 
 The witness role follows the account, not the session: a listed account signed in with a normal `v1.` token still gets `wt1.` tickets when it crosses (`bins/vox-directory/src/game.rs`, `is_witness` on the ticket's account).
 

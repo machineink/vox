@@ -1,19 +1,19 @@
-# Char decay, regrowth and state in far tiles (0.4.3)
+# Char decay, regrowth and state in far tiles (0.5.0)
 
-Status: built (0.4.3). Bead `vox-5b3.10`, 2026-12. It takes up two things
+Status: built (0.5.0). Bead `vox-5b3.10`, 2026-12. It takes up two things
 [block-state.md](block-state.md) cut from 0.2 ("char decay and regrowth, state in far tiles",
 section 6) and [the 0.2.0 notes](../releases/0.2.0.md) list as known gaps. It uses the reaction
 table of [block-catalogue.md](block-catalogue.md) section 9 and the far tiles of
 [far-field-octree.md](far-field-octree.md). The owner took every **recommendation** below; the
-answers are in "Decisions taken for 0.4.3", and the work is split into the beads under "Beads".
+answers are in "Decisions taken for 0.5.0", and the work is split into the beads under "Beads".
 
-## Decisions taken for 0.4.3
+## Decisions taken for 0.5.0
 
 The owner said: build as this page specifies, and take the recommendation for each question (see
 "Questions for the owner" at the end).
 
 1. **Charred wood does not fade.** A log or plank keeps its `Char`; only `PlantChar` counts down.
-2. **A tree pops back whole.** No young stage in 0.4.3; a client-only look may follow later.
+2. **A tree pops back whole.** No young stage in 0.5.0; a client-only look may follow later.
 3. **The timings are the page's.** `PERIOD` 256 ticks, `REGROW_CHANCE` 128 of 256, `STEP` 16 and the
    green row's `chance` 1: about 2 minutes next to grass, about 68 minutes (34 after rain) on sand or
    bare dirt.
@@ -22,11 +22,11 @@ The owner said: build as this page specifies, and take the recommendation for ea
    already took 18 (`crates/vox-core/src/wire.rs:40-56`), and a changed payload needs no number of its own.
 6. **A far wet look is not built now (the lead's call, not the owner's).** Question 6 had no
    recommendation, and section 4's table says the wet line "is better fixed by the client from the
-   weather, a separate bead". The lead left that bead out of 0.4.3 when splitting the work, so far ground
+   weather, a separate bead". The lead left that bead out of 0.5.0 when splitting the work, so far ground
    looks dry after rain. The owner has not confirmed this: if they want the bead, it is a new bead, not
    part of C1 to C12.
 
-Also not in 0.4.3: fading wood, a young plant stage, and any change to the far rings' snow (bead C11
+Also not in 0.5.0: fading wood, a young plant stage, and any change to the far rings' snow (bead C11
 only looks and records).
 
 ## Checked against the code (before the beads)
@@ -40,7 +40,7 @@ down differs from this list, this list and the beads win.
   `savanna` (line 163); `forest`, `swamp` and `jungle` list it. A scorched meadow anchor is dirt, so its
   plant is gone (the server drops it in `Flora::invalidate_column`, `bins/vox-server/src/flora.rs:146`,
   and the client places plants with the same function) and returns when the grass does. The charred
-  stub shows only in forest, swamp and jungle. Accepted for 0.4.3; bead C4 does not change it.
+  stub shows only in forest, swamp and jungle. Accepted for 0.5.0; bead C4 does not change it.
 - **Rain would have made a scorch permanent.** Rain saturates a dirt top (`Wet` 10), and
   `dirt_turns_to_mud` (chance 16) beats the green row (chance 1) about sixteen to one. The block change
   then clears `Char`, mud dries to plain dirt, and nothing greens it. Bead C5 limits
@@ -190,7 +190,7 @@ makes it matter, a later bead can send one `State` message for the last step onl
 plant drawn small for the last third of the countdown) is possible later: the value is already a
 countdown, so the client could read it (`value <= 85` is the last third, as `char_mood`
 reads thirds, `chunks.rs:238`). It needs a scaled plant look in `plants.rs` and is **not** in these
-beads (decision 2 of "Decisions taken for 0.4.3").
+beads (decision 2 of "Decisions taken for 0.5.0").
 
 ### 3. Grass regrows by rows, from the edge in, after a scorch (recommendation)
 
@@ -239,7 +239,7 @@ What would far tiles need to carry, kind by kind:
 | `Char` (on a block) | **yes** | burnt builds and scorched ground are blocks, and they are in far tiles |
 | `PlantChar`, leaf and plant `Snow` | no | grown plants are not in far tiles at all (blocks only, `octree.rs:1-13`), so there is nothing to tint |
 | ground snow | no new data | it is a per-column field drawn from the sky bit (above); bead C11 checks its reach |
-| `Wet` | no | it changes every few seconds, so a tile would be re-sent each time; a hard line between wet near ground and dry far ground is better fixed by the client from the weather, a separate bead (not in 0.4.3; decision 6) |
+| `Wet` | no | it changes every few seconds, so a tile would be re-sent each time; a hard line between wet near ground and dry far ground is better fixed by the client from the weather, a separate bead (not in 0.5.0; decision 6) |
 | `Burning`, `Charged` | no | short-lived; the client draws them near only |
 
 **A per-cell flag in the tree is wrong** (the other choice). A node is pruned into its parent only
@@ -340,7 +340,7 @@ lane C  C6 -> C7 -> C8 (after C3: both change world.rs)    and    C6 -> C9
 then    C4, C5, C8, C9 -> C10 -> C11 ;  C1 to C11 -> C12
 ```
 
-**Order across the other 0.4.3 pages** ([health.md](health.md), [copy-paste.md](copy-paste.md),
+**Order across the other 0.5.0 pages** ([health.md](health.md), [copy-paste.md](copy-paste.md),
 [planet-edges.md](planet-edges.md)). The review of those pages found files that more than one page
 changes. This page adds no wire variant, so it is not in the wire queue (health H3, then copy-paste P2,
 then planet-edges E2a). The shared files, and what each bead here does about them:
@@ -426,8 +426,8 @@ Depends on: C1.
 
 ### C3. The `--decay` flag and the world's tick
 
-Depends on: C2. Also in the `world.rs` and `lib.rs` queue shared with the other 0.4.3 pages (see
-"Order across the other 0.4.3 pages"): run it alone, not beside another bead that changes them.
+Depends on: C2. Also in the `world.rs` and `lib.rs` queue shared with the other 0.5.0 pages (see
+"Order across the other 0.5.0 pages"): run it alone, not beside another bead that changes them.
 - Read: `bins/vox-server/src/lib.rs:245-250` (the `wet` field), `:328-332` (its default) and `:1055-1062`
   (the sweep's fields); `bins/vox-server/src/flags.rs:17-21`, `:158-166` and `:336-347` (docs, the `--wet`
   arm, its test); `bins/vox-server/src/main.rs:3-8` and `:28-33`; `bins/vox-server/src/world.rs:1172-1184`
@@ -594,7 +594,7 @@ Depends on: C6.
 ### C8. The server keeps the layer up to date
 
 Depends on: C7, and C3 (both change `world.rs`: run one after the other). It is also in the `world.rs`
-queue shared with the other 0.4.3 pages (see "Order across the other 0.4.3 pages"): run it alone.
+queue shared with the other 0.5.0 pages (see "Order across the other 0.5.0 pages"): run it alone.
 - Read: `bins/vox-server/src/far.rs:375-430`, `:700-760` (`drop_held`, `edit`, `clear`) and `:931-945`
   (`needs`, to see that `changed_at` paces a re-send); `bins/vox-server/src/world.rs:2790-2802`
   (`set_cell_state`), `:3738-3790` (`stream_far`, the `ensure` call at 3782) and the six `self.far.edit(`
@@ -726,7 +726,7 @@ Depends on: C9 and C10. Run by the lead or the owner on a machine with a GPU.
 Depends on: C1 to C11, and health H16 (both change `docs/help/worlds.md`: H16 first).
 - Read: `docs/design/block-state.md:255-275` (section 6) and sections 2 and 4 (`grep -n "^## " docs/design/block-state.md`);
   `docs/releases/0.2.0.md:110-120`; `docs/vox/README.md:20-30`; `docs/help/worlds.md:80-92`; `README.md:44-52`;
-  this page's "Decisions taken for 0.4.3".
+  this page's "Decisions taken for 0.5.0".
 - Change: `docs/design/block-state.md` (replace the "Cut or deferred from 0.2" line, and add the rules for
   decay, the scorch, the green row and the far layer to sections 4 and 6), `docs/vox/README.md` (the
   `--decay off|on` flag beside `--wet`), `docs/help/worlds.md` (what a player sees: burnt plants come back,
@@ -736,14 +736,14 @@ Depends on: C1 to C11, and health H16 (both change `docs/help/worlds.md`: H16 fi
      the green row's `chance`, the flag.
   2. Say in `docs/help/worlds.md` that in a meadow or savanna a burnt plant disappears with its ground and
      returns with the grass, and that in a forest, swamp or jungle its charred stub stays until then.
-  3. Do not edit `docs/releases/0.2.0.md` (history). Do not write the 0.4.3 release notes (the lead does).
+  3. Do not edit `docs/releases/0.2.0.md` (history). Do not write the 0.5.0 release notes (the lead does).
   4. End the report with the owner's step: `data/reactions.json` changed, so the official `vox` signed pack
      (`data/packs/vox.signed`) needs building and signing again (signed-packs.md, R6.2).
 - Acceptance: `tools/dev/check_links.sh` -> all links ok.
 
 ## Questions for the owner
 
-Questions 1 to 5 are answered, by taking each recommendation, in "Decisions taken for 0.4.3".
+Questions 1 to 5 are answered, by taking each recommendation, in "Decisions taken for 0.5.0".
 Question 6 had no recommendation: the lead's answer (not built now) is decision 6, and it waits for
 the owner to confirm. They are kept as asked.
 

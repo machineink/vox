@@ -1,6 +1,6 @@
-# Design: health and damage (0.4.3)
+# Design: health and damage (0.5.0)
 
-- **Status:** built (0.4.3). The owner's answers are under "Decisions taken for 0.4.3"; the work
+- **Status:** built (0.5.0). The owner's answers are under "Decisions taken for 0.5.0"; the work
   was split into the beads below.
 - **Builds on:** [controls-and-hud.md](controls-and-hud.md) ("Inventory and health: who decides",
   phase 5), [block-state.md](block-state.md) (fire),
@@ -237,7 +237,7 @@ The server computes everything and the client only displays it.
 
 ## Open questions for the owner (answered)
 
-Answered for 0.4.3 in "Decisions taken for 0.4.3" below; the questions stay as they were asked.
+Answered for 0.5.0 in "Decisions taken for 0.5.0" below; the questions stay as they were asked.
 
 1. **Does a portal hop heal you?** This note says yes (full health on arrival), which is simple
    but lets a player step through a doorway to heal. The alternative is to carry `hp` in the
@@ -258,7 +258,7 @@ Answered for 0.4.3 in "Decisions taken for 0.4.3" below; the questions stay as t
 7. **Penalty for dying** (an open question in `controls-and-hud.md:268`): none beyond the trip to
    Limbo, as written here, or a longer Limbo wait?
 
-## Decisions taken for 0.4.3
+## Decisions taken for 0.5.0
 
 The owner said to build every design as written and, for each open question, to take the position
 this note proposes. In the order of the questions above:
@@ -270,7 +270,7 @@ this note proposes. In the order of the questions above:
    `Denied::NotAllowed`, as its `vox.players.move` is. This follows the existing rule for blocks
    (`vox.blocks.set` is World and Account only). The note did not state a position of its own; this is
    the lead's choice, taken from that rule.
-4. **Lava:** `magma` hurts. There is no lava fluid in 0.4.3.
+4. **Lava:** `magma` hurts. There is no lava fluid in 0.5.0.
 5. **The icon:** a row of ten `health_cross` icons drawn green, `cardio_load` for low health. If the
    H13 screenshot shows they read badly, the fallback is a plain pixel bar (section f). Nobody has
    looked at `cardio_load` yet.
@@ -296,7 +296,7 @@ Settled while planning, from the code as it is now:
 - **Low health** (which `cardio_load` marks) is 6 half-hearts or fewer. The note gives no number; this
   is a starting value, kept in one constant.
 - **Drowning** is built last (H14) on the server only. Section g's wire has no breath field, so the
-  breath row on the HUD is left out of 0.4.3. Starting values (the note gives none): 15 s of breath,
+  breath row on the HUD is left out of 0.5.0. Starting values (the note gives none): 15 s of breath,
   refilled in 2 s above water.
 - **The try-out world is the Dark Sea** (`sea`): it is not on any fall path (orbit's way down leads
   to the planet, and a damage world on it would kill every descent from 2 km). The lead may pick
@@ -754,6 +754,6 @@ Every bead ends with `cargo check --workspace` clean as well as its own check.
   3. `scripting.md`: two rows after `send_through` (`:775`) for `vox.players.damage` and `vox.players.heal`
      (judge: player in the world, 1 to 20; apply: `hurt`, `heal`; World and Account; counted with the 4 a call;
      ignored in a world with damage off).
-  4. This note: Status `built (0.4.3)`.
+  4. This note: Status `built (0.5.0)`.
 - **Do not:** touch `AGENTS.md` (the lead updates its "Design documents" line and the release notes).
 - **Acceptance:** `tools/dev/check_links.sh` -> all links ok.

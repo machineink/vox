@@ -1,6 +1,6 @@
 # Design: water, simulated and drawn
 
-Status: **built (0.4.3)** (wire protocol 18, no new messages; the optional flow demo, bead 18, was not built; bead 17 is tools/witness/procgen-sights-lake.witness).
+Status: **built (0.5.0)** (wire protocol 18, no new messages; the optional flow demo, bead 18, was not built; bead 17 is tools/witness/procgen-sights-lake.witness).
 
 Related: [block-state.md](block-state.md) (the sim tick, awake sets),
 [block-catalogue.md](block-catalogue.md) (block ids as variants), [planet.md](planet.md) (sea,
@@ -21,7 +21,7 @@ it a fluid you can dig into and build against, and a surface that shows how deep
   Players place finite water (`water_8`, one cell's worth); only editors place sources.
 - **Drawing.** The mesher gives each water vertex its depth and a flow direction. The shader turns
   depth into colour and opacity, adds foam at shores and in fast water, scrolls ripples along the
-  flow, and shows the surface from below. No scene-depth read and no refraction in 0.4.3, so it
+  flow, and shows the surface from below. No scene-depth read and no refraction in 0.5.0, so it
   is the same on WebGPU, a phone and the desktop.
 
 ## 1. What we have today (checked in code)
@@ -71,7 +71,7 @@ tunnel and stops, the same on every machine; a settled world costs nothing and a
 amount of work and bytes; a surface with depth (shallow and clear, deep and dark, a soft shore,
 foam); and no slower 64 m browser view (`crates/vox-world/src/detail.rs:69-74`).
 
-Not in 0.4.3: lava, swimming, caustics, refraction, tides, water across a tile edge, levels in far
+Not in 0.5.0: lava, swimming, caustics, refraction, tides, water across a tile edge, levels in far
 tiles, pumps and buckets, water in shaped blocks (a stair is a wall), and **communicating
 vessels**: water never moves up, so two pools joined low do not level out (a pressure rule is
 not worth its cost here).
@@ -237,7 +237,7 @@ Only the mesher's flow lookup (bead 9) changes if the form changes.
 - **Wire.** No new message and no change to an enum. Flow edits go out as `ToClient::Edits` with a
   reserved player id, `WATER_PLAYER = u32::MAX - 5` (the next after `SCRIPT_PLAYER`,
   `crates/vox-core/src/wire.rs:71`). `PROTOCOL` stays 18 and bead 4 adds a line to its doc comment
-  naming the new palette names and the player id. An older client in a 0.4.3 world would get
+  naming the new palette names and the player id. An older client in a 0.5.0 world would get
   `liquid_of` false for `water_N` (`liquid_of`, `client/mod.rs`) and walk on it as a solid. That is
   accepted: the web client is served by the server, and the desktop client updates through the
   launcher before play.
@@ -375,7 +375,7 @@ falls with the swell. The lift fades out with distance as it does now (`swell_fa
   the window (`ndv` above 0.66, about 48 degrees from straight up) it is nearly clear
   (`alpha = 0.1`); outside it reflects the fog colour (`alpha = 1`). Sound is muffled as now.
 
-**Refraction.** Not in 0.4.3: it needs a copy of the scene, which the browser and phone cannot
+**Refraction.** Not in 0.5.0: it needs a copy of the scene, which the browser and phone cannot
 afford. A desktop-only one through Bevy's transmission pass can come later behind a `Detail` flag.
 
 ## 9. Profiles and the frame budget
@@ -446,9 +446,9 @@ The owner delegated these; each is adopted here.
    and not logged to the `edits` table; chunks are the saved state.
 9. **Depth comes from the mesher, per vertex, in metres.** No scene-depth read: the same on every
    device. Ring water is flat and deep.
-10. **No refraction in 0.4.3.** Depth opacity, colour shift and the sky reflection instead.
+10. **No refraction in 0.5.0.** Depth opacity, colour shift and the sky reflection instead.
 11. **World water settings keep their names**; `opacity` reads as the opacity at 1 m.
-12. **Shaped blocks are walls to water.** No partial cells in 0.4.3.
+12. **Shaped blocks are walls to water.** No partial cells in 0.5.0.
 
 ## 12. Risks and unverified
 
