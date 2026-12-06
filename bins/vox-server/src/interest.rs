@@ -132,11 +132,25 @@ impl Interest {
         self.pending.make_contiguous().sort_by_key(|k| dist2(*k, centre));
     }
 
-    /// Everything queued, nearest first, marked as sent: what a player gets on joining, before
-    /// they are told the world is ready.
+    /// Everything queued, nearest first, marked as sent (the tests' shorthand; a join takes
+    /// [`Interest::take_first`]).
+    #[cfg(test)]
     pub fn take_all(&mut self) -> Vec<ChunkKey> {
         let out: Vec<ChunkKey> = self.pending.drain(..).collect();
         self.queued.clear();
+        self.sent.extend(out.iter().copied());
+        out
+    }
+
+    /// At most `n` of the queued chunks, nearest first, marked as sent: what a player gets on joining,
+    /// before they are told the world is ready. The rest stay queued and go out paced
+    /// ([`Interest::take_paced`]), so a join never puts more on a connection's queue than it holds.
+    pub fn take_first(&mut self, n: usize) -> Vec<ChunkKey> {
+        let n = n.min(self.pending.len());
+        let out: Vec<ChunkKey> = self.pending.drain(..n).collect();
+        for k in &out {
+            self.queued.remove(k);
+        }
         self.sent.extend(out.iter().copied());
         out
     }
@@ -380,6 +394,22 @@ mod tests {
         // queued again: what's held isn't sent twice
         i.queue([ChunkKey([3, 0, 0])]);
         assert!(i.take_all().is_empty());
+    }
+
+    #[test]
+    fn a_join_takes_the_nearest_few_and_leaves_the_rest_queued() {
+        let mut i = Interest::new(view([0, 0, 0], 4), LIMITS, bounds());
+        let world: Vec<ChunkKey> = (-4..=4).map(|x| ChunkKey([x, 0, 0])).collect();
+        i.queue(world.iter().copied());
+        let first = i.take_first(3);
+        assert_eq!(first.len(), 3);
+        assert_eq!(first[0], ChunkKey([0, 0, 0]));
+        assert!(first.iter().all(|k| k.0[0].abs() <= 1), "the nearest: {first:?}");
+        assert!(first.iter().all(|k| i.holds(*k)));
+        // the other six are still queued: an edit there is not sent on its own, and pacing sends them
+        assert!(!i.wants_edit(ChunkKey([4, 0, 0])));
+        assert_eq!(i.take_paced(100.0, |_| 1).len(), 6);
+        assert!(i.take_first(10).is_empty());
     }
 
     #[test]
