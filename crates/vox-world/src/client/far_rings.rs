@@ -290,7 +290,7 @@ fn spawn_ring(
     let local = |id: u16| w.local(id);
     let cells = cells_for(key, grid, local);
     let get = |p: IVec3| grid_block(grid, key, p, local);
-    let Meshes { opaque, glass, water, flame } = mesh_cells_with_tables(cells, get, |p| mood_at(grid, key, p), tables, true);
+    let Meshes { opaque, glass, water, flame } = mesh_cells_with_tables(cells, get, |p| u16::from(mood_at(grid, key, p)), tables, true);
     let want = ring_parts(key.level, opaque.faces() > 0, glass.faces() > 0, flame.faces() > 0, water.faces() > 0);
     // nothing wanted (a coarse ring whose only faces were glass or flame): no entity at all
     if !(want.opaque || want.glass || want.flame || want.water) {
@@ -947,7 +947,7 @@ mod tests {
             g.mood[0] = a;
             g.mood[1] = b;
             let cells = cells_for(key, &g, |id| id);
-            let m = mesh_cells(cells, |p| grid_block(&g, key, p, |id| id), |p| mood_at(&g, key, p), &scaled, &rects, &mats, true);
+            let m = mesh_cells(cells, |p| grid_block(&g, key, p, |id| id), |p| u16::from(mood_at(&g, key, p)), &scaled, &rects, &mats, true);
             // four vertices a face, and a top's normal points up
             m.opaque.nrm.iter().filter(|n| n[1] > 0.5).count() / 4
         };

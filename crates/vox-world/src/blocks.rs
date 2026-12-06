@@ -802,7 +802,7 @@ const FACES: [(IVec3, Vec3, Vec3); 6] = [
     (IVec3::NEG_Y, Vec3::X, Vec3::NEG_Z),
 ];
 
-/// World chunks' packed vertex (20 bytes instead of 64): the position as usual (shadows and
+/// World chunks' packed vertex (20 bytes, and 24 with [`ATTRIBUTE_BLOCK_LIGHT`], instead of 64): the position as usual (shadows and
 /// culling use it), the face's material slot (its row in the material index, see
 /// `materials::MaterialIndex`; the shader reads the row's array layer from the table) as one u32,
 /// and one number holding the face (which of the six, so
@@ -819,6 +819,13 @@ pub const ATTRIBUTE_BLOCK_SLOT: bevy::mesh::MeshVertexAttribute =
 /// 28-31: the mood ([`with_mood`]): the char level in 28-29, a sky-exposed top in 30, snow in 31.
 pub const ATTRIBUTE_BLOCK_FACE: bevy::mesh::MeshVertexAttribute =
     bevy::mesh::MeshVertexAttribute::new("BlockFace", 0x766f_7802, bevy::mesh::VertexFormat::Uint32);
+/// World chunks' light, a third u32 per vertex (the fallback route of docs/design/light.md section
+/// 2.7): bits 0-7 are the cell's light byte, sky in the high nibble and block in the low, as
+/// `vox_core::light` stores it; bits 8-31 are zero. The shader reads it at location 3 (`block_vertex.wesl`,
+/// bead vox-lo1.21) and applies it only where `BlockExt::params` z says the cells carry light. Its own id,
+/// so a mesh without it never binds here.
+pub const ATTRIBUTE_BLOCK_LIGHT: bevy::mesh::MeshVertexAttribute =
+    bevy::mesh::MeshVertexAttribute::new("BlockLight", 0x766f_7804, bevy::mesh::VertexFormat::Uint32);
 
 /// Which of `FACES` a face normal is.
 fn face_index(n: [f32; 3]) -> u32 {
@@ -855,6 +862,13 @@ pub fn with_mood(face: u32, mood: u8) -> u32 {
         | u32::from((mood >> 6) & 1) << 6
 }
 
+/// The part of a cell's light that a merge may join faces on: the top 2 bits of each nibble (bits
+/// 6-7 and 2-3 of the light byte), the key the measurement in docs/design/light.md section 2.8
+/// settled on. A face still carries all eight bits (`ATTRIBUTE_BLOCK_LIGHT`).
+pub fn light_key(light: u8) -> u8 {
+    light & 0b1100_1100
+}
+
 #[derive(Default)]
 pub struct MeshData {
     pub pos: Vec<[f32; 3]>,
@@ -873,6 +887,9 @@ pub struct MeshData {
     /// for the packed form: the mood bits of each vertex's face (six bits, see [`with_mood`]);
     /// glass and water keep 0
     pub mood: Vec<u8>,
+    /// for the packed form: each vertex's cell light byte (see [`ATTRIBUTE_BLOCK_LIGHT`]); a merged
+    /// face carries the light of the cell it was started from
+    pub light: Vec<u8>,
 }
 
 impl MeshData {
@@ -929,12 +946,14 @@ impl MeshData {
                 with_mood(face, self.mood.get(i).copied().unwrap_or(0))
             })
             .collect();
+        let light: Vec<u32> = (0..self.pos.len()).map(|i| u32::from(self.light.get(i).copied().unwrap_or(0))).collect();
         // the GPU's copy is the only one: nothing reads a chunk's mesh back (the caller sets
         // its bounds, see `bounds`)
         Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
             .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
             .with_inserted_attribute(ATTRIBUTE_BLOCK_SLOT, bevy::mesh::VertexAttributeValues::Uint32(self.slot))
             .with_inserted_attribute(ATTRIBUTE_BLOCK_FACE, face)
+            .with_inserted_attribute(ATTRIBUTE_BLOCK_LIGHT, bevy::mesh::VertexAttributeValues::Uint32(light))
             .with_inserted_indices(Indices::U32(self.idx))
     }
 
@@ -1158,10 +1177,10 @@ pub fn mesh_world(world: &vox_core::World, pal: &Palette, rects: &HashMap<String
 pub fn mesh_cells(
     cells: impl IntoIterator<Item = (IVec3, u16)>,
     get: impl Fn(IVec3) -> u16,
-    // the mood of a block (its char, snow, wet and charged levels, see `with_mood`); only opaque faces read
-    // it. A
-    // top face also gets its sky-exposure bit here, from `get`.
-    mood: impl Fn(IVec3) -> u8,
+    // the mood of a block in the low byte (its char, snow, wet and charged levels, see `with_mood`),
+    // and its light in the high byte (sky high nibble, block low; `ATTRIBUTE_BLOCK_LIGHT`). Only opaque
+    // faces read the mood; a top face also gets its sky-exposure bit here, from `get`.
+    mood: impl Fn(IVec3) -> u16,
     pal: &Palette,
     rects: &HashMap<String, [f32; 4]>,
     materials: &MaterialIndex,
@@ -1175,7 +1194,7 @@ pub fn mesh_cells(
 pub fn mesh_cells_with_tables(
     cells: impl IntoIterator<Item = (IVec3, u16)>,
     get: impl Fn(IVec3) -> u16,
-    mood: impl Fn(IVec3) -> u8,
+    mood: impl Fn(IVec3) -> u16,
     tables: &MeshTables,
     merge: bool,
 ) -> Meshes {
@@ -1188,7 +1207,7 @@ pub fn mesh_cells_with_tables(
 pub fn mesh_cells_with_flow(
     cells: impl IntoIterator<Item = (IVec3, u16)>,
     get: impl Fn(IVec3) -> u16,
-    mood: impl Fn(IVec3) -> u8,
+    mood: impl Fn(IVec3) -> u16,
     flow_hint: impl Fn(IVec3) -> [f32; 2],
     tables: &MeshTables,
     merge: bool,
@@ -1203,7 +1222,7 @@ pub fn mesh_cells_with_flow(
 fn mesh_cells_with(
     cells: impl IntoIterator<Item = (IVec3, u16)>,
     get: impl Fn(IVec3) -> u16,
-    mood: impl Fn(IVec3) -> u8,
+    mood: impl Fn(IVec3) -> u16,
     pal: &Palette,
     rects: &HashMap<String, [f32; 4]>,
     materials: &MaterialIndex,
@@ -1219,7 +1238,7 @@ fn mesh_cells_with(
 fn mesh_cells_roofs(
     cells: impl IntoIterator<Item = (IVec3, u16)>,
     get: impl Fn(IVec3) -> u16,
-    mood: impl Fn(IVec3) -> u8,
+    mood: impl Fn(IVec3) -> u16,
     flow_hint: impl Fn(IVec3) -> [f32; 2],
     tables: &MeshTables,
     merge: bool,
@@ -1321,6 +1340,9 @@ fn mesh_cells_roofs(
             continue;
         }
         let t = tiles[id as usize];
+        // the cell's mood (low byte) and light (high byte): the light is the same on each of its faces
+        let lm = mood(p);
+        let light = (lm >> 8) as u8;
         let water = f & LIQUID != 0;
         let above_water = water && liquid(get(p + IVec3::Y));
         // the flow is read only when a face of this cell is drawn: a cell inside a lake draws none,
@@ -1380,7 +1402,7 @@ fn mesh_cells_roofs(
                 0
             } else {
                 let open = dir == IVec3::Y && roofs && sky(p);
-                (mood(p) & 0b111_1011) | if open { 0b100 } else { 0 }
+                ((lm as u8) & 0b111_1011) | if open { 0b100 } else { 0 }
             };
             // only a top is wet (the shader darkens tops alone): a side keeps no wet level, so
             // sides of wet and dry blocks still merge
@@ -1414,14 +1436,14 @@ fn mesh_cells_roofs(
                         [(d.dot(udir) * 16.0).round().clamp(0.0, 16.0) as u8, (d.dot(vdir) * 16.0).round().clamp(0.0, 16.0) as u8]
                     });
                     let corners = local.map(|c| (p.as_vec3() + c) * s);
-                    quad(out, corners, (dir, udir, vdir), r, Place::Cells(place), ao, md);
+                    quad(out, corners, (dir, udir, vdir), r, Place::Cells(place), ao, (md, light));
                 }
                 continue;
             }
             if merge && plain && ao.iter().all(|a| *a == ao[0]) {
                 // a candidate for merging: by its slice, and where it is across the face
                 let (u, v) = (p.as_vec3().dot(udir).round() as i32, p.as_vec3().dot(vdir).round() as i32);
-                patches.set(fi, p.as_vec3().dot(nrm).round() as i32, u, v, (r, ao[0], md));
+                patches.set(fi, p.as_vec3().dot(nrm).round() as i32, u, v, (r, ao[0], md, light));
                 continue;
             }
             let top = (p.y as f32 + 1.0) * s;
@@ -1445,7 +1467,7 @@ fn mesh_cells_roofs(
                 c
             });
             let at = out.col.len();
-            quad(out, corners, (dir, udir, vdir), r, Place::Blocks([1, 1]), ao, md);
+            quad(out, corners, (dir, udir, vdir), r, Place::Blocks([1, 1]), ao, (md, light));
             if water {
                 // the water's colour (section 8): the depth in metres at each corner, the cell's flow,
                 // and the bits (1 open top, 2 side, 4 falling, 8 foot), the same on the whole face.
@@ -1474,14 +1496,16 @@ fn mesh_cells_roofs(
     let mut order = std::mem::take(&mut patches.order);
     order.sort_unstable_by_key(|&(fi, slice, u, v)| (fi, slice, v, u));
     for (fi, slice, u0, v0) in order {
-        let Some((r, shade, md)) = patches.get(fi, slice, u0, v0) else { continue };
+        let Some((r, shade, md, light)) = patches.get(fi, slice, u0, v0) else { continue };
         let (dir, udir, vdir) = FACES[fi];
         let nrm = dir.as_vec3();
-        // faces merge only when slot, atlas rectangle, shade and mood (char, sky, snow, wet) all
-        // match: the rectangle decides the UVs of the standard mesh (the avatar's `into_mesh`, and
-        // glass), which stay on the atlas until P4.7, so a slot alone would join faces that draw
-        // differently
-        let same = |u: i32, v: i32| patches.get(fi, slice, u, v).is_some_and(|(r2, s2, m2)| r2 == r && s2 == shade && m2 == md);
+        // faces merge only when slot, atlas rectangle, shade, mood (char, sky, snow, wet) and the
+        // light's merge key (`light_key`) all match: the rectangle decides the UVs of the standard
+        // mesh (the avatar's `into_mesh`, and glass), which stay on the atlas until P4.7, so a slot
+        // alone would join faces that draw differently
+        let same = |u: i32, v: i32| {
+            patches.get(fi, slice, u, v).is_some_and(|(r2, s2, m2, l2)| r2 == r && s2 == shade && m2 == md && light_key(l2) == light_key(light))
+        };
         let mut w = 1;
         while w < 32 && same(u0 + w, v0) {
             w += 1;
@@ -1510,7 +1534,7 @@ fn mesh_cells_roofs(
             corner(block(u1, v1), 1.0, 1.0),
             corner(block(u0, v1), -1.0, 1.0),
         ];
-        quad(&mut m.opaque, corners, (dir, udir, vdir), r, Place::Blocks([w as u8, h as u8]), [shade; 4], md);
+        quad(&mut m.opaque, corners, (dir, udir, vdir), r, Place::Blocks([w as u8, h as u8]), [shade; 4], (md, light));
     }
     m
 }
@@ -1545,7 +1569,7 @@ enum Place {
 
 /// One face (`place` across along u and v) into `out`: its corners in [`CORNERS`] order,
 /// counter-clockwise seen from outside, split along the brighter diagonal.
-fn quad(out: &mut MeshData, corners: [Vec3; 4], (dir, udir, vdir): (IVec3, Vec3, Vec3), r: Tile, place: Place, ao: [f32; 4], mood: u8) {
+fn quad(out: &mut MeshData, corners: [Vec3; 4], (dir, udir, vdir): (IVec3, Vec3, Vec3), r: Tile, place: Place, ao: [f32; 4], (mood, light): (u8, u8)) {
     let nrm = dir.as_vec3();
     let base = out.pos.len() as u32;
     let w = if nrm.cross(udir).dot(vdir) >= 0.0 { 1.0 } else { -1.0 };
@@ -1563,6 +1587,7 @@ fn quad(out: &mut MeshData, corners: [Vec3; 4], (dir, udir, vdir): (IVec3, Vec3,
         out.sub.push(matches!(place, Place::Cells(_)));
         out.slot.push(r.slot);
         out.mood.push(mood);
+        out.light.push(light);
     }
     // split the square along the brighter diagonal, so the shading doesn't zigzag
     if ao[0] + ao[2] >= ao[1] + ao[3] {
@@ -1766,8 +1791,8 @@ struct Patches {
 }
 
 type PatchKey = (usize, i32, i32, i32);
-/// A face waiting to be merged: its tile, its shade and its mood.
-type Face = (Tile, f32, u8);
+/// A face waiting to be merged: its tile, its shade, its mood and its cell's light.
+type Face = (Tile, f32, u8, u8);
 
 impl Patches {
     /// The key of the patch holding (u, v), and the cell within it.
@@ -2078,13 +2103,16 @@ pub type BlockMaterial = bevy::pbr::ExtendedMaterial<StandardMaterial, BlockExt>
 
 #[derive(Asset, AsBindGroup, Reflect, Debug, Clone)]
 pub struct BlockExt {
-    /// depth (fraction of a block face), steps; z and w unused
+    /// depth (fraction of a block face), steps; z the tile size (not read by the shader); w 1 when
+    /// the cells carry light (`ATTRIBUTE_BLOCK_LIGHT`), 0 (the default) for the look without it. The
+    /// avatar keeps 0: it passes no light, so zero light must not darken its blocks.
     #[uniform(100)]
     pub params: Vec4,
     /// ground relief (`vox_core::relief`): x the deepest dip in blocks (0: none in this world),
     /// y the block size in metres; z the editor's layer slice in metres, faces above it cut away
-    /// (`f32::INFINITY` when off, the default; set by `editor::slice::apply_slice`). The slice
-    /// rides here because WebGPU allows 12 uniform buffers a stage and the material uses them all.
+    /// (`f32::INFINITY` when off, the default; set by `editor::slice::apply_slice`); w the daylight,
+    /// 0 (night) to 1 (day), from the sky (`outdoors::relief_to_blocks`). The slice and the daylight
+    /// ride here because WebGPU allows 12 uniform buffers a stage and the material uses them all.
     #[uniform(104)]
     pub relief: Vec4,
     /// ground relief: the world's seed, its origin on the map (x, z blocks, as two's-complement
@@ -2140,6 +2168,7 @@ impl bevy::pbr::MaterialExtension for BlockExt {
             Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
             ATTRIBUTE_BLOCK_SLOT.at_shader_location(1),
             ATTRIBUTE_BLOCK_FACE.at_shader_location(2),
+            ATTRIBUTE_BLOCK_LIGHT.at_shader_location(3),
         ])?;
         descriptor.vertex.buffers = vec![vertex];
         for def in ["VERTEX_NORMALS", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_UVS_B", "VERTEX_TANGENTS", "VERTEX_COLORS"] {
@@ -3055,7 +3084,7 @@ mod packed_tests {
     }
 
     #[test]
-    fn the_packed_mesh_has_the_three_attributes_and_nothing_else() {
+    fn the_packed_mesh_has_four_attributes_and_nothing_else() {
         // a face three blocks wide and two high, of material slot 5
         let m = MeshData {
             pos: vec![[0.0; 3]; 4],
@@ -3071,15 +3100,16 @@ mod packed_tests {
         };
         let mesh = m.into_packed_mesh();
         let ids: Vec<_> = mesh.attributes().map(|(a, _)| a.id).collect();
-        assert_eq!(ids.len(), 3);
+        assert_eq!(ids.len(), 4, "position, slot, face and light");
+        assert!(mesh.attribute(ATTRIBUTE_BLOCK_LIGHT).is_some());
         assert!(mesh.attribute(Mesh::ATTRIBUTE_POSITION).is_some());
         let Some(bevy::mesh::VertexAttributeValues::Uint32(slot)) = mesh.attribute(ATTRIBUTE_BLOCK_SLOT) else { panic!("slot") };
         assert_eq!(slot[2], 5);
         let Some(bevy::mesh::VertexAttributeValues::Uint32(f)) = mesh.attribute(ATTRIBUTE_BLOCK_FACE) else { panic!("face") };
         // +X face, shading 209, 3 blocks along u and 2 along v at the far corner
         assert_eq!(f[2], 209 << 8 | 3 << 16 | 2 << 22);
-        // 12 + 4 + 4 bytes a vertex
-        assert_eq!(mesh.get_vertex_size(), 20);
+        // 12 + 4 + 4 + 4 bytes a vertex
+        assert_eq!(mesh.get_vertex_size(), 24);
     }
 
     fn palette() -> Palette {
@@ -3290,6 +3320,69 @@ mod packed_tests {
         let Some(bevy::mesh::VertexAttributeValues::Uint32(f)) = mesh.attribute(ATTRIBUTE_BLOCK_FACE) else { panic!("face") };
         let wet_sides = f.chunks(4).filter(|q| q[0] & 7 != 4 && (q[0] >> 3) & 3 != 0).count();
         assert_eq!(wet_sides, 0, "a side face carries a wet level");
+    }
+
+    /// The light word of every vertex of a packed mesh (`ATTRIBUTE_BLOCK_LIGHT`).
+    fn light_words(mesh: &Mesh) -> Vec<u32> {
+        let Some(bevy::mesh::VertexAttributeValues::Uint32(l)) = mesh.attribute(ATTRIBUTE_BLOCK_LIGHT) else { panic!("light") };
+        l.clone()
+    }
+
+    #[test]
+    fn a_face_carries_the_light_of_its_cell() {
+        let pal = palette();
+        let (rects, mats) = index_and_rects();
+        let stone = pal.id("stone").unwrap();
+        // a 3 x 3 floor, its middle block lit (sky 15, block 0, so the byte is 0xF0): its top and its
+        // bottom carry 0xF0 on all eight vertices, and every other vertex carries 0
+        let at = |p: IVec3| if (0..3).contains(&p.x) && (0..3).contains(&p.z) && p.y == 0 { stone } else { 0 };
+        let cells: Vec<_> = (0..3).flat_map(|z| (0..3).map(move |x| (IVec3::new(x, 0, z), stone))).collect();
+        let light = |p: IVec3| if p == IVec3::new(1, 0, 1) { 0xF0 << 8 } else { 0 };
+        let mesh = mesh_cells(cells, at, light, &pal, &rects, &mats, true).opaque.into_packed_mesh();
+        let words = light_words(&mesh);
+        assert_eq!(words.len(), mesh.count_vertices(), "one light word a vertex");
+        assert_eq!(words.iter().filter(|w| **w == 0xF0).count(), 8, "the lit block's top and bottom");
+        assert!(words.iter().all(|w| *w == 0 || *w == 0xF0), "and nothing else: {words:?}");
+    }
+
+    #[test]
+    fn faces_merge_only_when_their_lights_share_a_bucket() {
+        let pal = palette();
+        let (rects, mats) = index_and_rects();
+        let stone = pal.id("stone").unwrap();
+        let at = |p: IVec3| if (0..3).contains(&p.x) && (0..3).contains(&p.z) && p.y == 0 { stone } else { 0 };
+        let cells = || (0..3).flat_map(|z| (0..3).map(move |x| (IVec3::new(x, 0, z), stone)));
+        // only the first column (x = 0) has this light; the other six blocks have none
+        let column = |light: u8| move |p: IVec3| if p.x == 0 { u16::from(light) << 8 } else { 0 };
+        let tops = |light: u8| top_faces(&mesh_cells(cells(), at, column(light), &pal, &rects, &mats, true).opaque.into_packed_mesh()).len();
+        assert_eq!(tops(0), 1, "no light at all: the floor's nine tops are one face");
+        // 0x03 has the top two bits of each nibble at 0, as 0 has: the column merges
+        assert_eq!(tops(0x03), 1, "light in the same bucket still merges");
+        // 0x04 has bit 2 set (the block nibble's top two bits are 01): the column is a face of its own,
+        // and the other six blocks a second
+        assert_eq!(tops(0x04), 2, "light in another bucket does not merge");
+        // the sky nibble's top bits are the byte's bits 6-7: 0x40 is sky 4, another bucket
+        assert_eq!(tops(0x40), 2, "and neither does sky light");
+    }
+
+    #[test]
+    fn zero_light_adds_no_faces_and_is_carried_as_zero() {
+        let pal = palette();
+        let (rects, mats) = index_and_rects();
+        let stone = pal.id("stone").unwrap();
+        let at = |p: IVec3| if (0..3).contains(&p.x) && (0..3).contains(&p.z) && p.y == 0 { stone } else { 0 };
+        let cells = || (0..3).flat_map(|z| (0..3).map(move |x| (IVec3::new(x, 0, z), stone)));
+        // what the avatar passes (`|_| 0`): every light word is 0
+        let zero = mesh_cells(cells(), at, |_| 0, &pal, &rects, &mats, true).opaque.into_packed_mesh();
+        assert!(light_words(&zero).iter().all(|w| *w == 0));
+        // light whose key is all zero (0x03) gives the same faces: the light word is the only difference
+        let dim = mesh_cells(cells(), at, |_| 0x03 << 8, &pal, &rects, &mats, true).opaque.into_packed_mesh();
+        let face_words = |m: &Mesh| {
+            let Some(bevy::mesh::VertexAttributeValues::Uint32(f)) = m.attribute(ATTRIBUTE_BLOCK_FACE) else { panic!("face") };
+            f.clone()
+        };
+        assert_eq!(face_words(&zero), face_words(&dim), "the same faces, face word for face word");
+        assert_eq!(zero.count_vertices(), dim.count_vertices());
     }
 
     #[test]
@@ -3623,7 +3716,7 @@ mod mesh_equality_tests {
                     }
                     c
                 });
-                quad(out, corners, (dir, udir, vdir), r, Place::Blocks([1, 1]), ao, 0);
+                quad(out, corners, (dir, udir, vdir), r, Place::Blocks([1, 1]), ao, (0, 0));
             }
         }
         // merge: the greedy way, row by row, each face as wide and then as tall as it can go
@@ -3665,7 +3758,7 @@ mod mesh_equality_tests {
                     corner(block(u1, v1), 1.0, 1.0),
                     corner(block(u0, v1), -1.0, 1.0),
                 ];
-                quad(&mut m.opaque, corners, (dir, udir, vdir), r, Place::Blocks([w as u8, h as u8]), [shade; 4], 0);
+                quad(&mut m.opaque, corners, (dir, udir, vdir), r, Place::Blocks([w as u8, h as u8]), [shade; 4], (0, 0));
             }
         }
         m
@@ -3770,7 +3863,7 @@ mod mesh_equality_tests {
         let rects = atlas.rects;
         let tables = MeshTables::new(&pal, &rects, &mats);
         // a mood that changes from place to place, so the mood and roof bits are in the check
-        let mood = |p: IVec3| (p.x.rem_euclid(16) as u8) | ((p.z.rem_euclid(2) as u8) << 3);
+        let mood = |p: IVec3| u16::from((p.x.rem_euclid(16) as u8) | ((p.z.rem_euclid(2) as u8) << 3));
 
         let yard = load_level(&std::fs::read_to_string(base.join("data/levels/yard.json")).unwrap(), &pal).unwrap();
         let mut keys: Vec<(IVec3, u16)> = yard.iter().map(|(p, b)| (*p, *b)).collect();
