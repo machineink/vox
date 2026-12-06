@@ -1,6 +1,7 @@
-//! The light of a world's chunks: the background pass of a world (docs/design/light.md, section 2.5)
-//! and a planet tile's light as it is made at generation (section 2.3). The passes are the sky and
-//! block passes of `vox_core::light`, with the two closures the server builds from its palette.
+//! The light of a world's chunks: the background pass of a world (docs/design/light.md, section 2.5),
+//! the queue that relights the world's edits a tick at a time (`Relights`, section 2.4), and a planet
+//! tile's light as it is made at generation (section 2.3). The passes are the sky and block passes of
+//! `vox_core::light`, with the two closures the server builds from its palette.
 //!
 //! The pass never runs on the world thread. `LightJob` copies the world's stored chunks to a thread
 //! of its own a few a tick (`LIGHT_FEED_PER_TICK`); that thread lights them and sends the map back as
@@ -11,7 +12,7 @@
 use crate::Event;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::mpsc;
-use vox_core::light::{LightMap, block_pass, sky_pass};
+use vox_core::light::{LightMap, LightQueue, block_pass, sky_pass};
 use vox_core::octree::Classes;
 use vox_core::world::{Bounds, CHUNK, Cell, Chunk, ChunkKey, World};
 
@@ -52,6 +53,86 @@ impl Rules {
     }
     pub(crate) fn emit(&self, id: u16) -> u8 {
         self.emit.get(usize::from(id)).copied().unwrap_or(0)
+    }
+}
+
+/// The light the world thread owes its edits (docs/design/light.md, sections 2.4 and 2.9). Every change
+/// to a block queues its relight here, and the tick drains the queue once, spending at most
+/// `LIGHT_CELLS_PER_TICK` cells (`vox_core::light::LightQueue`). Nothing waits on it: the edit is applied
+/// and confirmed first, and the light follows over the next ticks.
+#[derive(Default)]
+pub(crate) struct Relights {
+    queue: LightQueue,
+    /// the chunks whose light the queue has been asked to move, or has moved, since the queue last
+    /// emptied. When it empties each one is marked lit at the version it has then (`WorldState::light_of`).
+    owed: BTreeSet<ChunkKey>,
+    /// the palette's solid and glow tables, built on the first drain that has work: the block file is
+    /// read once, not every tick
+    rules: Option<Rules>,
+    /// entries the producers made. An edit is one entry; a fill or a build is one entry per chunk it
+    /// changed in each batch, never one per cell (a 64 cubed fill is at most a few dozen chunk entries,
+    /// not 262,144 cells).
+    pub(crate) edit_entries: u64,
+    pub(crate) chunk_entries: u64,
+}
+
+impl Relights {
+    /// A block changed at `c`; the world already holds the new block.
+    pub(crate) fn push_edit(&mut self, c: Cell) {
+        self.edit_entries += 1;
+        self.owed.insert(ChunkKey::of(c));
+        self.queue.push_edit(c);
+    }
+
+    /// A chunk a fill or a build changed in this batch.
+    pub(crate) fn push_chunk(&mut self, k: ChunkKey) {
+        self.chunk_entries += 1;
+        self.owed.insert(k);
+        self.queue.push_chunk(k);
+    }
+
+    /// True when no relight is queued and none is half done.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    /// Queues a whole relight of every chunk still owed. A pass that lands replaces the map the queue
+    /// wrote into, and its copy of an owed chunk is older than the blocks, so each is relit on the new map.
+    pub(crate) fn requeue_owed(&mut self) {
+        for k in self.owed.iter().copied().collect::<Vec<_>>() {
+            self.queue.push_chunk(k);
+        }
+    }
+
+    /// One tick's drain: spends at most `LIGHT_CELLS_PER_TICK` cells on the queue, writing into `out`.
+    /// When the queue has emptied, each chunk it owed is marked lit at its current version in `versions`,
+    /// which is what makes its light served (`WorldState::light_at`). A chunk the queue has not
+    /// emptied for keeps its old mark, so it reads as the pass left it until the queue is done.
+    pub(crate) fn drain(
+        &mut self,
+        world: &World,
+        far: &Classes,
+        palette: &[String],
+        blocks_json: Option<&str>,
+        out: &mut LightMap,
+        versions: &mut HashMap<ChunkKey, u32>,
+    ) {
+        if self.queue.is_empty() {
+            return;
+        }
+        let rules = self.rules.get_or_insert_with(|| Rules::new(far, palette, blocks_json));
+        // the chunks light may be written in: every loaded chunk, as the pass lights its own (`lit_keys`)
+        let keys: Vec<ChunkKey> = world.chunk_keys().collect();
+        let relit = self.queue.step(world, &|id: u16| rules.solid(id), &|id: u16| rules.emit(id), &keys, out);
+        self.owed.extend(relit.iter());
+        if !self.queue.is_empty() {
+            return;
+        }
+        for k in std::mem::take(&mut self.owed) {
+            if let Some(c) = world.chunk(k) {
+                versions.insert(k, c.version);
+            }
+        }
     }
 }
 

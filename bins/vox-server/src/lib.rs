@@ -1019,6 +1019,9 @@ struct WorldState {
     light_pending: bool,
     /// a pass could not start or panicked; the world serves open light from then on
     light_failed: bool,
+    /// the relights the world owes its edits (`light::Relights`, light.md 2.4): every block change queues
+    /// one here, and the tick drains it once, spending at most `LIGHT_CELLS_PER_TICK` cells
+    relights: light::Relights,
     /// chunks' encoded bytes with the version they were encoded at, so many players joining
     /// costs copies, not encoding (a chunk that changed is encoded again)
     encoded: std::cell::RefCell<HashMap<ChunkKey, (u32, Vec<u8>)>>,
