@@ -7210,7 +7210,7 @@ dependencies = [
 
 [[package]]
 name = "vox-oauth"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
