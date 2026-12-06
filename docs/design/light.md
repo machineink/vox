@@ -341,9 +341,16 @@ writeable. No separate border pass exists, and `edit`'s un-light phase is not us
 column only ever raises light, so the spread converges and cannot oscillate.
 
 A column beside an **unlit** one still has its border light clipped — there is nothing to spread
-into. It heals when that neighbour is lit, because the neighbour lists *this* column in turn. The
-cost is that a column's listed set is up to nine columns wide; the budget charge is for the cells
-actually written, which is what the measurement above must report.
+into. It heals when that neighbour is lit, because the neighbour lists *this* column in turn. A
+column's listed set is up to nine columns wide, but **the neighbours are only raised, never
+recomputed**: the passes reset the levels of the chunks they are given, so listing a lit neighbour in
+them would erase the light a *third* column had already given it. The column itself goes to the
+passes; the wider set goes only to `spread`, which never lowers a level (bead `vox-lo1.29`, with a
+test that fails on the other shape).
+
+`light_column` takes **no budget**. A column is lit whole on the light worker, which has no tick to
+miss; the per-tick budget is for edits on the world thread. The honest cost of a column is what the
+measurement must report.
 
 ### Which columns, and when
 
