@@ -4,7 +4,8 @@
 //! ```text
 //! "VOXR"        magic (zones were called regions when the format was made; the bytes stay,
 //!               so every blob already stored keeps its hash)
-//! u16           format version: 1 (chunks only) or 2 (chunks and entities)
+//! u16           format version: 1 (chunks only), 2 (chunks and entities) or 3 (chunks,
+//!               entities and light)
 //! i32, i32      zone key (x, z, in zones)
 //! u16           block palette version (which list of blocks the ids refer to)
 //! u32           chunks
@@ -12,26 +13,38 @@
 //! [u8]          zstd frame: for each chunk, in (y, z, x) order:
 //!                   varint chunk x, z within the zone (0-15), varint chunk y (zigzag)
 //!                   varint chunk version, varint length, the run-length bytes
-//! -- version 2 only, after the chunk section --
+//! -- versions 2 and 3, after the chunk section --
 //! u32           entities
 //! u32           compressed length of the entity section
 //! [u8]          zstd frame: for each entity, in id order:
 //!                   u32 entity id, u16 name length, the name ("vox::Portal"),
 //!                   u16 component version, u32 length, the postcard bytes of the Component
+//! -- version 3 only, after the entity section --
+//! u32           lit chunks
+//! u32           compressed length of the light section
+//! [u8]          zstd frame: for each lit chunk, in (y, z, x) order:
+//!                   varint chunk x, z within the zone (0-15), varint chunk y (zigzag)
+//!                   varint length, the chunk's light (vox-core's `ChunkLight::encode`)
 //! ```
 //!
+//! Light is stored only for chunks the chunk section holds. A version 1 or 2 blob has no light
+//! section and reads with no light.
+//!
 //! The hash (BLAKE3, first 16 bytes) is over the header and the *uncompressed* data, so
-//! compressing differently doesn't change a zone's identity. A version 2 hash also covers the
-//! entity count and the uncompressed entity records. A version 1 blob hashes exactly as it did
-//! before entities existed. Reading is safe on untrusted input: sizes are checked before
-//! anything is allocated, decompression stops at a cap, and every chunk and entity goes through
-//! its bounds-checked decoder and validation.
+//! compressing differently doesn't change a zone's identity. A version 1 hash covers the header
+//! and the chunk records, as it did before entities existed. A version 2 hash also covers the
+//! entity count and the uncompressed entity records. A version 3 hash also covers the light count
+//! and the uncompressed light records. Versions 1 and 2 hash exactly as they did before version 3,
+//! so every stored blob keeps its hash. Reading is safe on untrusted input: sizes are checked
+//! before anything is allocated, decompression stops at a cap, and every chunk, entity and light
+//! record goes through its bounds-checked decoder and validation.
 
 use std::collections::BTreeSet;
 
 use vox_core::{
     Chunk, ChunkKey,
     entity::{Component, EntityId},
+    light::ChunkLight,
     wire,
 };
 
@@ -39,10 +52,14 @@ use crate::{Error, err, store::Hash};
 
 /// Kept from when zones were called regions: changing it would change every stored hash.
 const MAGIC: &[u8; 4] = b"VOXR";
-/// The format new zones are written in. Version 1 (chunks only) is still read.
-pub const FORMAT_VERSION: u16 = 2;
+/// The format new zones are written in. Versions 1 and 2 are still read.
+pub const FORMAT_VERSION: u16 = VERSION_LIGHT;
 /// The format before zones carried entities; still read, and written back unchanged.
 const VERSION_CHUNKS_ONLY: u16 = 1;
+/// The format that added entities; still read, and written back unchanged (it has no light).
+const VERSION_ENTITIES: u16 = 2;
+/// The format that added each chunk's light.
+const VERSION_LIGHT: u16 = 3;
 /// Chunk columns along each side of a zone.
 pub const ZONE_CHUNKS: i32 = 16;
 /// Most chunks a zone may hold (16 × 16 columns, 16 chunks tall).
@@ -58,12 +75,18 @@ pub const MAX_ENTITY_NAME: usize = 64;
 pub const MAX_ENTITY_BYTES: usize = 64 << 10;
 /// Most bytes a zone's entity records may decompress to.
 pub const MAX_ENTITY_DATA: usize = 64 << 20;
+/// Most bytes a zone's light records may decompress to (as the other sections' caps).
+pub const MAX_LIGHT_DATA: usize = 64 << 20;
 /// Fixed bytes of one entity record before its name and payload: id, name length, component
 /// version, payload length. A count the section cannot hold is refused before allocating.
 const RECORD_MIN: usize = 4 + 2 + 2 + 4;
+/// Fixed bytes of one light record before its light: a one-byte varint each for the chunk's x, z
+/// and y and for the light's length, then a light blob of at least four bytes (one run covering
+/// the chunk: a varint of 32,768 and its value).
+const LIGHT_RECORD_MIN: usize = 3 + 1 + 4;
 const HEADER: usize = 4 + 2 + 4 + 4 + 2 + 4 + 4;
-/// The entity section's own header: its count and its compressed length.
-const ENTITY_HEADER: usize = 4 + 4;
+/// Each section after the chunks starts with its own header: its count and its compressed length.
+const SECTION_HEADER: usize = 4 + 4;
 
 /// Which zone: chunk columns `x * 16 .. x * 16 + 16` and the same along z.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
@@ -98,24 +121,41 @@ pub struct Zone {
     pub palette_version: u16,
     /// (chunk, its version, its run-length bytes), any order (written sorted)
     pub chunks: Vec<(ChunkKey, u32, Vec<u8>)>,
-    /// The entities in this zone, any order (written sorted by id). Only a version 2 zone can
-    /// hold any.
+    /// The entities in this zone, any order (written sorted by id). Only a version 2 or 3 zone
+    /// can hold any.
     pub entities: Vec<(EntityId, Component)>,
-    /// The format this zone is written in: [`FORMAT_VERSION`] when made here, 1 when read from
-    /// an older blob (which keeps its hash and has no entities).
+    /// Each lit chunk's light as [`ChunkLight::encode`] writes it, any order (written sorted by
+    /// chunk). Kept as bytes, as the chunks are, so a read zone costs its compressed size, not
+    /// 32 KiB a dense chunk; [`Zone::decode_light`] makes them [`ChunkLight`]s. `Some` in a version
+    /// 3 zone, which always says what its light is (an empty list when none); `None` in a version 1
+    /// or 2 zone, which has no light section. Only chunks the zone holds can be lit.
+    pub light: Option<Vec<(ChunkKey, Vec<u8>)>>,
+    /// The format this zone is written in: [`FORMAT_VERSION`] when made here. An older blob keeps
+    /// its own version (1 or 2) and its hash; it reads with no light, and 1 has no entities.
     pub version: u16,
 }
 
 impl Zone {
-    /// A zone from chunks (encoded with vox-core's run-length encoding), with no entities.
+    /// A zone from chunks (encoded with vox-core's run-length encoding), with no entities and no
+    /// light yet.
     pub fn from_chunks<'a>(key: ZoneKey, palette_version: u16, chunks: impl IntoIterator<Item = (ChunkKey, &'a Chunk)>) -> Zone {
         let chunks = chunks.into_iter().filter(|(_, c)| !c.is_empty()).map(|(k, c)| (k, c.version, c.encode())).collect();
-        Zone { key, palette_version, chunks, entities: Vec::new(), version: FORMAT_VERSION }
+        Zone { key, palette_version, chunks, entities: Vec::new(), light: Some(Vec::new()), version: FORMAT_VERSION }
     }
 
     /// The chunks, decoded.
     pub fn decode_chunks(&self) -> Result<Vec<(ChunkKey, Chunk)>, Error> {
         self.chunks.iter().map(|(k, v, d)| Chunk::decode(d, *v).map(|c| (*k, c)).map_err(Error)).collect()
+    }
+
+    /// The light, decoded: empty for a version 1 or 2 zone. A zone read here has passed the
+    /// same checks, so this only fails on a zone built by hand with bad bytes.
+    pub fn decode_light(&self) -> Result<Vec<(ChunkKey, ChunkLight)>, Error> {
+        self.light
+            .iter()
+            .flatten()
+            .map(|(k, b)| ChunkLight::decode(b).map(|l| (*k, l)).map_err(|e| Error(format!("chunk {:?}'s light: {e}", k.0))))
+            .collect()
     }
 
     fn sorted(&self) -> Vec<&(ChunkKey, u32, Vec<u8>)> {
@@ -128,7 +168,11 @@ impl Zone {
     fn check(&self) -> Result<(), Error> {
         match self.version {
             VERSION_CHUNKS_ONLY if !self.entities.is_empty() => return err("a version 1 zone can't hold entities"),
-            VERSION_CHUNKS_ONLY | FORMAT_VERSION => {}
+            VERSION_CHUNKS_ONLY | VERSION_ENTITIES if self.light.is_some() => {
+                return err(format!("a version {} zone can't hold light", self.version));
+            }
+            VERSION_LIGHT if self.light.is_none() => return err("a version 3 zone must say what its light is (an empty list if none)"),
+            VERSION_CHUNKS_ONLY | VERSION_ENTITIES | VERSION_LIGHT => {}
             v => return err(format!("can't write zone format {v}")),
         }
         if self.entities.len() as u32 > MAX_ZONE_ENTITIES {
@@ -196,6 +240,34 @@ impl Zone {
         Ok(out)
     }
 
+    /// The uncompressed light records, sorted by chunk. Each must be a chunk this zone holds,
+    /// listed once, and its bytes must be a light vox-core decodes, so what is written reads back.
+    fn light_data(&self) -> Result<Vec<u8>, Error> {
+        let held: BTreeSet<ChunkKey> = self.chunks.iter().map(|(k, _, _)| *k).collect();
+        let mut sorted: Vec<&(ChunkKey, Vec<u8>)> = self.light.iter().flatten().collect();
+        sorted.sort_by_key(|(k, _)| (k.0[1], k.0[2], k.0[0]));
+        if sorted.windows(2).any(|w| w[0].0 == w[1].0) {
+            return err("a chunk's light is listed twice");
+        }
+        let mut out = Vec::new();
+        for (k, bytes) in sorted {
+            if zone_of(*k) != self.key || !held.contains(k) {
+                return err(format!("light for chunk {:?}, which zone {} doesn't hold", k.0, self.key));
+            }
+            ChunkLight::decode(bytes).map_err(|e| Error(format!("chunk {:?}'s light: {e}", k.0)))?;
+            varint(&mut out, k.0[0].rem_euclid(ZONE_CHUNKS) as u32);
+            varint(&mut out, k.0[2].rem_euclid(ZONE_CHUNKS) as u32);
+            varint(&mut out, zigzag(k.0[1]));
+            varint(&mut out, bytes.len() as u32);
+            out.extend_from_slice(bytes);
+            // decode refuses a section this big, so refuse to write one
+            if out.len() > MAX_LIGHT_DATA {
+                return err("the zone's light is too big to decode");
+            }
+        }
+        Ok(out)
+    }
+
     /// The zone's identity: its hash (the same however it's compressed).
     pub fn hash(&self) -> Result<Hash, Error> {
         self.check()?;
@@ -203,10 +275,15 @@ impl Zone {
         let mut h = blake3::Hasher::new();
         h.update(&self.header(self.chunks.len() as u32, 0));
         h.update(&data);
-        if self.version >= FORMAT_VERSION {
+        if self.version >= VERSION_ENTITIES {
             // the count is fixed-width, so the records after it can't be mistaken for chunk data
             h.update(&(self.entities.len() as u32).to_le_bytes());
             h.update(&self.entity_data()?);
+        }
+        if self.version >= VERSION_LIGHT {
+            // the same shape as the entities: a fixed-width count, then the records
+            h.update(&(self.light.as_ref().map_or(0, Vec::len) as u32).to_le_bytes());
+            h.update(&self.light_data()?);
         }
         Ok(Hash::from_blake3(h.finalize()))
     }
@@ -222,11 +299,17 @@ impl Zone {
         let packed = zstd::bulk::compress(&data, 9)?;
         let mut out = self.header(self.chunks.len() as u32, packed.len() as u32);
         out.extend_from_slice(&packed);
-        if self.version >= FORMAT_VERSION {
+        if self.version >= VERSION_ENTITIES {
             let packed_entities = zstd::bulk::compress(&self.entity_data()?, 9)?;
             out.extend_from_slice(&(self.entities.len() as u32).to_le_bytes());
             out.extend_from_slice(&(packed_entities.len() as u32).to_le_bytes());
             out.extend_from_slice(&packed_entities);
+        }
+        if self.version >= VERSION_LIGHT {
+            let packed_light = zstd::bulk::compress(&self.light_data()?, 9)?;
+            out.extend_from_slice(&(self.light.as_ref().map_or(0, Vec::len) as u32).to_le_bytes());
+            out.extend_from_slice(&(packed_light.len() as u32).to_le_bytes());
+            out.extend_from_slice(&packed_light);
         }
         Ok((out, self.hash()?))
     }
@@ -239,8 +322,8 @@ impl Zone {
         let u16_at = |i: usize| u16::from_le_bytes([blob[i], blob[i + 1]]);
         let u32_at = |i: usize| u32::from_le_bytes([blob[i], blob[i + 1], blob[i + 2], blob[i + 3]]);
         let version = u16_at(4);
-        if version != VERSION_CHUNKS_ONLY && version != FORMAT_VERSION {
-            return err(format!("zone format {version}, this build reads {VERSION_CHUNKS_ONLY} and {FORMAT_VERSION}"));
+        if !(VERSION_CHUNKS_ONLY..=VERSION_LIGHT).contains(&version) {
+            return err(format!("zone format {version}, this build reads {VERSION_CHUNKS_ONLY} to {VERSION_LIGHT}"));
         }
         let key = ZoneKey { x: u32_at(6) as i32, z: u32_at(10) as i32 };
         let palette_version = u16_at(14);
@@ -252,27 +335,35 @@ impl Zone {
         let len_err = || Error("the zone's length is wrong".into());
         // checked, not wrapping: on wasm32 a usize is 32 bits, so a crafted length must not wrap
         let chunks_end = HEADER.checked_add(compressed).ok_or_else(len_err)?;
-        // where the entity records start, and how many there are (none in a version 1 blob)
-        let (entities_at, ent_count) = if version == VERSION_CHUNKS_ONLY {
-            if blob.len() != chunks_end {
-                return Err(len_err());
-            }
-            (chunks_end, 0)
-        } else {
-            let at = chunks_end.checked_add(ENTITY_HEADER).ok_or_else(len_err)?;
-            if blob.len() < at {
-                return Err(len_err());
-            }
-            let ent_count = u32_at(chunks_end);
-            let ent_len = u32_at(chunks_end + 4) as usize;
-            if ent_count > MAX_ZONE_ENTITIES {
+        // The sections after the chunks, each a count and a compressed length and then its zstd
+        // frame. Each length is checked against the blob before anything is read from it.
+        let section = |at: usize| -> Result<(u32, std::ops::Range<usize>), Error> {
+            let body = at.checked_add(SECTION_HEADER).filter(|&b| b <= blob.len()).ok_or_else(len_err)?;
+            let end = body.checked_add(u32_at(at + 4) as usize).ok_or_else(len_err)?;
+            Ok((u32_at(at), body..end))
+        };
+        let mut at = chunks_end;
+        let mut entity_section = None;
+        if version >= VERSION_ENTITIES {
+            let (count, frame) = section(at)?;
+            if count > MAX_ZONE_ENTITIES {
                 return err("too many entities");
             }
-            if at.checked_add(ent_len) != Some(blob.len()) {
-                return Err(len_err());
+            at = frame.end;
+            entity_section = Some((count, frame));
+        }
+        let mut light_section = None;
+        if version >= VERSION_LIGHT {
+            let (count, frame) = section(at)?;
+            if count > MAX_CHUNKS {
+                return err("too many lit chunks");
             }
-            (at, ent_count)
-        };
+            at = frame.end;
+            light_section = Some((count, frame));
+        }
+        if at != blob.len() {
+            return Err(len_err());
+        }
         // checked, not wrapping: a crafted key near i32::MAX must not overflow on wasm32 either
         let base = |v: i32| v.checked_mul(ZONE_CHUNKS).ok_or_else(|| Error("a zone key out of range".into()));
         let (bx, bz) = (base(key.x)?, base(key.z)?);
@@ -301,9 +392,60 @@ impl Zone {
         if pos != data.len() {
             return err("extra bytes after the chunks");
         }
-        let entities = if version == VERSION_CHUNKS_ONLY { Vec::new() } else { parse_entities(&blob[entities_at..], ent_count)? };
-        Ok(Zone { key, palette_version, chunks, entities, version })
+        let entities = match entity_section {
+            Some((count, frame)) => parse_entities(&blob[frame], count)?,
+            None => Vec::new(),
+        };
+        let light = match light_section {
+            Some((count, frame)) => {
+                let held: BTreeSet<ChunkKey> = chunks.iter().map(|(k, _, _)| *k).collect();
+                Some(parse_light(&blob[frame], count, [bx, bz], &held)?)
+            }
+            None => None,
+        };
+        Ok(Zone { key, palette_version, chunks, entities, light, version })
     }
+}
+
+/// Decodes a version 3 light section (its zstd frame): each record is a chunk the zone holds,
+/// listed once, with its light checked by vox-core's decoder. The count is checked against the
+/// section's size before anything is allocated, and nothing may follow the last record.
+fn parse_light(src: &[u8], count: u32, base: [i32; 2], held: &BTreeSet<ChunkKey>) -> Result<Vec<(ChunkKey, Vec<u8>)>, Error> {
+    let data = unzstd(src, MAX_LIGHT_DATA)?;
+    let n = count as usize;
+    if n.saturating_mul(LIGHT_RECORD_MIN) > data.len() {
+        return err("more lit chunks than the section holds");
+    }
+    let at = |b: i32, v: i32| b.checked_add(v).ok_or_else(|| Error("a zone key out of range".into()));
+    let mut pos = 0;
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        let x = read_varint(&data, &mut pos)? as i32;
+        let z = read_varint(&data, &mut pos)? as i32;
+        let y = unzigzag(read_varint(&data, &mut pos)?);
+        let len = read_varint(&data, &mut pos)? as usize;
+        if !(0..ZONE_CHUNKS).contains(&x) || !(0..ZONE_CHUNKS).contains(&z) {
+            return err("a lit chunk outside its zone");
+        }
+        let k = ChunkKey([at(base[0], x)?, y, at(base[1], z)?]);
+        if !held.contains(&k) {
+            return err(format!("light for chunk {:?}, which the zone doesn't hold", k.0));
+        }
+        if !seen.insert(k) {
+            return err(format!("chunk {:?} is listed twice in the light", k.0));
+        }
+        let end = pos.checked_add(len).filter(|&e| e <= data.len()).ok_or_else(|| Error("a chunk's light runs past the end".into()))?;
+        let bytes = &data[pos..end];
+        // checked here so a bad light is refused on read; kept as bytes, as the chunks are
+        ChunkLight::decode(bytes).map_err(|e| Error(format!("chunk {:?}'s light: {e}", k.0)))?;
+        out.push((k, bytes.to_vec()));
+        pos = end;
+    }
+    if pos != data.len() {
+        return err("extra bytes after the light");
+    }
+    Ok(out)
 }
 
 /// Decodes a version 2 entity section (its zstd frame), checking every record before the
@@ -543,6 +685,7 @@ mod tests {
         let z = Zone::decode(V1_FIXTURE).unwrap();
         assert_eq!(z.version, VERSION_CHUNKS_ONLY);
         assert!(z.entities.is_empty());
+        assert!(z.light.is_none(), "a version 1 zone has no light");
         assert!(!z.chunks.is_empty());
         assert_eq!(z.hash().unwrap().hex(), V1_HASH);
         let (blob, hash) = z.encode().unwrap();
@@ -561,10 +704,13 @@ mod tests {
     #[test]
     fn version_2_round_trips_portal_settings_objective_and_spawn() {
         let mut z = a_zone();
+        z.version = VERSION_ENTITIES;
+        z.light = None;
         z.entities = entities();
         let (blob, hash) = z.encode().unwrap();
         let back = Zone::decode(&blob).unwrap();
-        assert_eq!(back.version, FORMAT_VERSION);
+        assert_eq!(back.version, VERSION_ENTITIES);
+        assert!(back.light.is_none(), "a version 2 zone has no light");
         let mut want = entities();
         want.sort_by_key(|(id, _)| id.0);
         assert_eq!(back.entities, want);
@@ -612,7 +758,7 @@ mod tests {
         let packed = zstd::bulk::compress(raw, 9).unwrap();
         let mut out = Vec::new();
         out.extend_from_slice(MAGIC);
-        out.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+        out.extend_from_slice(&VERSION_ENTITIES.to_le_bytes());
         out.extend_from_slice(&0i32.to_le_bytes());
         out.extend_from_slice(&0i32.to_le_bytes());
         out.extend_from_slice(&1u16.to_le_bytes());
@@ -681,6 +827,8 @@ mod tests {
         assert!(Zone::decode(&zone_with_section(1, &trailing)).is_err());
         // bytes after the entity section
         let mut good = a_zone();
+        good.version = VERSION_ENTITIES;
+        good.light = None;
         good.entities = entities();
         let (blob, _) = good.encode().unwrap();
         let mut junk = blob.clone();
@@ -689,5 +837,178 @@ mod tests {
         for n in 0..blob.len().min(4000) {
             let _ = Zone::decode(&blob[..n]);
         }
+    }
+
+    /// A version 3 zone of the test world's first zone, with light on its first two chunks: one
+    /// uniform, one dense with a different value in every cell.
+    fn lit_zone() -> Zone {
+        let mut z = a_zone();
+        let mut dense = ChunkLight::uniform(15, 0);
+        for idx in 0..32_768u16 {
+            dense.set(idx, ((idx / 1024) % 16) as u8, (idx % 16) as u8);
+        }
+        let (first, second) = (z.chunks[0].0, z.chunks[1].0);
+        z.light = Some(vec![(first, ChunkLight::uniform(15, 0).encode()), (second, dense.encode())]);
+        z
+    }
+
+    /// One light record as the layout has it: the chunk's x, z and y, then the light's length
+    /// and bytes.
+    fn light_record(out: &mut Vec<u8>, k: ChunkKey, bytes: &[u8]) {
+        varint(out, k.0[0].rem_euclid(ZONE_CHUNKS) as u32);
+        varint(out, k.0[2].rem_euclid(ZONE_CHUNKS) as u32);
+        varint(out, zigzag(k.0[1]));
+        varint(out, bytes.len() as u32);
+        out.extend_from_slice(bytes);
+    }
+
+    /// `blob` (a version 3 zone) with its light section replaced by `count` and the raw light
+    /// records, compressed and sized to match, so only the count or the records can be wrong.
+    fn with_light_section(blob: &[u8], count: u32, raw: &[u8]) -> Vec<u8> {
+        let u32_at = |i: usize| u32::from_le_bytes(blob[i..i + 4].try_into().unwrap()) as usize;
+        let chunks_end = HEADER + u32_at(20);
+        let light_at = chunks_end + SECTION_HEADER + u32_at(chunks_end + 4);
+        let packed = zstd::bulk::compress(raw, 9).unwrap();
+        let mut out = blob[..light_at].to_vec();
+        out.extend_from_slice(&count.to_le_bytes());
+        out.extend_from_slice(&(packed.len() as u32).to_le_bytes());
+        out.extend_from_slice(&packed);
+        out
+    }
+
+    #[test]
+    fn version_3_round_trips_light_with_the_chunks() {
+        let z = lit_zone();
+        let (blob, hash) = z.encode().unwrap();
+        let back = Zone::decode(&blob).unwrap();
+        assert_eq!(back.version, FORMAT_VERSION);
+        let mut want = z.light.clone().unwrap();
+        want.sort_by_key(|(k, _)| (k.0[1], k.0[2], k.0[0]));
+        assert_eq!(back.light.as_ref().unwrap(), &want);
+        let decoded = back.decode_light().unwrap();
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded[0].1, ChunkLight::uniform(15, 0));
+        assert_eq!(decoded[1].1.get(1500), (1, 12), "a dense chunk decodes cell by cell: 1500 is y 1, cell 12");
+        assert_eq!(back.hash().unwrap(), hash, "the hash survives the trip");
+        assert_eq!(back.encode().unwrap().0, blob, "written back byte for byte");
+    }
+
+    #[test]
+    fn a_version_3_zone_with_no_light_round_trips_as_an_empty_list() {
+        let z = a_zone();
+        assert_eq!(z.light, Some(Vec::new()));
+        let back = Zone::decode(&z.encode().unwrap().0).unwrap();
+        assert_eq!(back.light, Some(Vec::new()));
+    }
+
+    #[test]
+    fn changing_a_light_value_changes_the_hash() {
+        let a = lit_zone();
+        let before = a.hash().unwrap();
+        let mut b = a.clone();
+        b.light.as_mut().unwrap()[0].1 = ChunkLight::uniform(3, 4).encode();
+        assert_ne!(before, b.hash().unwrap());
+    }
+
+    #[test]
+    fn a_version_2_hash_is_unchanged_by_version_3() {
+        // pinned from the version 2 code before light existed: a version 2 zone's hash must not move
+        const V2_HASH: &str = "319514f1b9ec1484c116475497f7cba0";
+        let mut z = a_zone();
+        z.version = VERSION_ENTITIES;
+        z.light = None;
+        z.entities = entities();
+        assert_eq!(z.hash().unwrap().hex(), V2_HASH);
+        let (blob, hash) = z.encode().unwrap();
+        assert_eq!(hash.hex(), V2_HASH);
+        let back = Zone::decode(&blob).unwrap();
+        assert!(back.light.is_none());
+        assert_eq!(back.hash().unwrap().hex(), V2_HASH);
+        assert_eq!(back.encode().unwrap().0, blob, "written back as version 2, byte for byte");
+    }
+
+    #[test]
+    fn light_must_match_the_format_version() {
+        let mut v2 = lit_zone();
+        v2.version = VERSION_ENTITIES;
+        assert!(v2.encode().is_err(), "a version 2 zone can't hold light");
+        let mut v3 = lit_zone();
+        v3.light = None;
+        assert!(v3.encode().is_err(), "a version 3 zone must say what its light is");
+        assert!(v3.hash().is_err());
+    }
+
+    #[test]
+    fn light_for_a_chunk_the_zone_does_not_hold_is_refused() {
+        // a chunk in this zone's columns, at a height the zone holds none
+        let k = zone_of(lit_zone().chunks[0].0);
+        let stray = ChunkKey([k.x * ZONE_CHUNKS, 1000, k.z * ZONE_CHUNKS]);
+        let mut z = lit_zone();
+        z.light.as_mut().unwrap().push((stray, ChunkLight::uniform(15, 0).encode()));
+        assert!(z.encode().is_err(), "refused on write");
+        assert!(z.hash().is_err());
+        // and on read: the same record, hand-added to a good section
+        let good = lit_zone();
+        let (blob, _) = good.encode().unwrap();
+        let mut raw = good.light_data().unwrap();
+        light_record(&mut raw, stray, &ChunkLight::uniform(15, 0).encode());
+        let n = good.light.as_ref().unwrap().len() as u32;
+        assert!(Zone::decode(&with_light_section(&blob, n, &good.light_data().unwrap())).is_ok());
+        assert!(Zone::decode(&with_light_section(&blob, n + 1, &raw)).is_err());
+    }
+
+    #[test]
+    fn a_light_section_whose_count_does_not_match_is_refused() {
+        let good = lit_zone();
+        let (blob, _) = good.encode().unwrap();
+        let raw = good.light_data().unwrap();
+        let n = good.light.as_ref().unwrap().len() as u32;
+        assert!(Zone::decode(&with_light_section(&blob, n, &raw)).is_ok(), "the same records, counted right, read");
+        assert!(Zone::decode(&with_light_section(&blob, n + 1, &raw)).is_err(), "one more than there are");
+        assert!(Zone::decode(&with_light_section(&blob, n - 1, &raw)).is_err(), "one fewer: bytes are left over");
+        assert!(Zone::decode(&with_light_section(&blob, 0, &raw)).is_err(), "none counted");
+        assert!(Zone::decode(&with_light_section(&blob, MAX_CHUNKS + 1, &raw)).is_err(), "over the chunk cap");
+        // a count the section cannot hold is refused before anything is allocated for it
+        assert!(Zone::decode(&with_light_section(&blob, 1 << 30, &[])).is_err());
+    }
+
+    #[test]
+    fn a_truncated_light_section_is_refused() {
+        let good = lit_zone();
+        let (blob, _) = good.encode().unwrap();
+        for cut in 1..=12 {
+            assert!(Zone::decode(&blob[..blob.len() - cut]).is_err(), "cut {cut} bytes from the end");
+        }
+        // a frame cut short with its header made to match: the last record runs past the end
+        let raw = good.light_data().unwrap();
+        let n = good.light.as_ref().unwrap().len() as u32;
+        assert!(Zone::decode(&with_light_section(&blob, n, &raw[..raw.len() - 1])).is_err());
+    }
+
+    #[test]
+    fn a_version_2_blob_has_no_light_section_to_read() {
+        // a version 2 blob with a light section's bytes after its entities is a length error
+        let mut z = a_zone();
+        z.version = VERSION_ENTITIES;
+        z.light = None;
+        z.entities = entities();
+        let (mut blob, _) = z.encode().unwrap();
+        blob.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
+        assert!(Zone::decode(&blob).is_err());
+    }
+
+    #[test]
+    fn a_light_blob_that_is_not_light_is_refused_on_write_and_on_read() {
+        // a run that covers no cells: not a light vox-core decodes
+        let bad = vec![0u8, 1];
+        let mut z = lit_zone();
+        let k = z.chunks[0].0;
+        z.light.as_mut().unwrap()[0].1 = bad.clone();
+        assert!(z.encode().is_err());
+        let good = lit_zone();
+        let (blob, _) = good.encode().unwrap();
+        let mut raw = Vec::new();
+        light_record(&mut raw, k, &bad);
+        assert!(Zone::decode(&with_light_section(&blob, 1, &raw)).is_err());
     }
 }
