@@ -1,4 +1,5 @@
 ## 2026-12-06
+* **Update** [2026-12-06T14:02:27Z]: Updated concept `status/current-state.md`. — 0.5.0: health, water, procgen, copy/paste, planet edges, char decay, light, the villager, the witness; yard spawn
 * **Update** [2026-12-06T12:33:28Z]: Updated concept `decisions/agent-brains-as-data.md`. — N0 to N3 built for release 0.5.0: agents on protocol 18 with no bump, the villager on Home's landing tile through the yard place.
 * **Update** [2026-12-06T12:33:28Z]: Updated concept `architecture/wire-protocol.md`. — Protocol 18: release 0.5.0's messages and ToClient::Agents (agents N3), appended without a bump of its own.
 * **Relate** [2026-12-06T03:32:30Z]: Linked `decisions/release-0-4-3-features.md` to `architecture/voice-and-lipsync.md` (the voice analysis moved from avatar-voice into vox-voice in this release).
