@@ -1099,7 +1099,8 @@ mod tests {
         let mut entries: Vec<PathBuf> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
         entries.sort();
         for p in entries {
-            if p.is_dir() {
+            // a level's own folders (`<stem>.scripts/`, `<stem>.agents/`) hold no levels
+            if p.is_dir() && !p.extension().is_some_and(|e| e == "scripts" || e == "agents") {
                 level_files(&p, out);
             } else if p.extension().is_some_and(|e| e == "json") {
                 out.push(p);
@@ -1138,9 +1139,12 @@ mod tests {
             let text = fs::read_to_string(&path).unwrap();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let started = std::time::Instant::now();
-            // a level's triggers name scripts in its `<stem>.scripts/` folder (as vox-convert reads them)
-            let scripts = path.with_file_name(format!("{}.scripts", path.file_stem().unwrap().to_string_lossy()));
-            let level = Level::from_json_in(&text, &pal, &scripts).unwrap_or_else(|e| panic!("{name}: {e}"));
+            // a level's triggers name scripts in its `<stem>.scripts/` folder and its placed agents
+            // are defined in `<stem>.agents/` (as vox-convert reads them)
+            let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let scripts = path.with_file_name(format!("{stem}.scripts"));
+            let agents = path.with_file_name(format!("{stem}.agents"));
+            let level = Level::from_json_with_agents(&text, &pal, &scripts, &agents).unwrap_or_else(|e| panic!("{name}: {e}"));
             let dir = TempDir::new(&name);
             level.write_dir(&dir.0).unwrap_or_else(|e| panic!("{name}: {e}"));
             let back = Level::read_dir(&dir.0).unwrap_or_else(|e| panic!("{name}: {e}"));

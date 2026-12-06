@@ -238,6 +238,11 @@ fn folder_beside(json: &Path, kind: &str) -> Result<PathBuf, String> {
     Ok(json.with_file_name(format!("{stem}.{kind}")))
 }
 
+/// A level's own folder of scripts or agent files, `<stem>.scripts/` or `<stem>.agents/`.
+fn is_level_folder(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "scripts" || e == "agents")
+}
+
 /// The level with each zone's chunks in key order. `Level::from_json` and `read_dir` both keep
 /// the zone's own (y, z, x) write order today; sorting here as well keeps the comparison about
 /// the blocks, not the order, should either change.
@@ -250,12 +255,17 @@ fn canonical(level: &Level) -> Level {
     level
 }
 
-/// Every `*.json` under `dir`, subfolders included.
+/// Every `*.json` under `dir`, subfolders included, but not inside a level's own folders
+/// (`<stem>.scripts/`, `<stem>.agents/`): their files belong to the level beside them and are
+/// not levels, and `agents/defs.json` would otherwise be converted as one.
 fn json_files(dir: &Path, found: &mut Vec<PathBuf>) -> Result<(), String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for entry in entries {
         let path = entry.map_err(|e| format!("{}: {e}", dir.display()))?.path();
         if path.is_dir() {
+            if is_level_folder(&path) {
+                continue;
+            }
             json_files(&path, found)?;
         } else if path.extension().is_some_and(|e| e == "json") {
             found.push(path);
@@ -353,7 +363,9 @@ mod tests {
         // convert() already compared the read-back folder; check it again against a fresh
         // conversion of the same JSON, so a change in either path shows here.
         let text = fs::read_to_string(&json).unwrap();
-        let level = Level::from_json(&text, &palette).unwrap();
+        // the yard places a villager, so it is read with its scripts and agents folders
+        let level = Level::from_json_with_agents(&text, &palette, &scripts_dir(&json).unwrap(), &agents_dir(&json).unwrap()).unwrap();
+        assert!(level.agents.defs.defs.contains_key("villager"), "the yard's agent files are read");
         assert_eq!(
             canonical(&Level::read_dir(&temp.0).unwrap()),
             canonical(&level)
@@ -486,6 +498,24 @@ mod tests {
         fs::remove_dir_all(levels.join("guards.agents")).unwrap();
         let err = convert(&none, &temp.0.join("none-out"), &palette).unwrap_err();
         assert!(err.contains("agents folder"), "{err}");
+    }
+
+    /// `--all` finds the levels, not the JSON inside a level's agents or scripts folder.
+    #[test]
+    fn all_skips_a_levels_own_folders() {
+        let temp = TempDir(std::env::temp_dir().join(format!("vox-convert-{}-walk", std::process::id())));
+        let _ = fs::remove_dir_all(&temp.0);
+        let levels = temp.0.join("levels");
+        fs::create_dir_all(levels.join("town.agents/brains")).unwrap();
+        fs::create_dir_all(levels.join("town.scripts")).unwrap();
+        fs::create_dir_all(levels.join("dungeons")).unwrap();
+        for f in ["town.json", "town.agents/defs.json", "town.agents/brains/wander.json", "town.scripts/x.json", "dungeons/crypt.json"] {
+            fs::write(levels.join(f), "{}").unwrap();
+        }
+        let mut found = Vec::new();
+        json_files(&levels, &mut found).unwrap();
+        found.sort();
+        assert_eq!(found, vec![levels.join("dungeons/crypt.json"), levels.join("town.json")]);
     }
 
     #[test]

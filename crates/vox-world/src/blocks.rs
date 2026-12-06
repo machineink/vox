@@ -3009,8 +3009,11 @@ mod tests {
         while let Some(d) = dirs.pop() {
             for e in std::fs::read_dir(d).unwrap().flatten() {
                 let p = e.path();
+                // a level's own folders (`<stem>.scripts/`, `<stem>.agents/`) hold no levels
                 if p.is_dir() {
-                    dirs.push(p);
+                    if !p.extension().is_some_and(|x| x == "scripts" || x == "agents") {
+                        dirs.push(p);
+                    }
                 } else if p.extension().is_some_and(|x| x == "json") {
                     files.push(p);
                 }

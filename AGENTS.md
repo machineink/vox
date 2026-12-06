@@ -363,7 +363,7 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [vehicles.md](docs/design/vehicles.md) (proposed, ADR 0006): vehicles simulated by their driver.
 - [voice-crate.md](docs/design/voice-crate.md) (built): one voice crate: `avatar-voice` rolled into `vox-voice`
   (its analysis modules, the shared `pcm` and `synth` helpers), the duplicates removed, and what was left alone.
-- [ai-navigation.md](docs/design/ai-navigation.md) (proposed and stress-tested, nothing built):
+- [ai-navigation.md](docs/design/ai-navigation.md) (proposed and stress-tested; N0 to N3 built in 0.5.0: a villager wanders the yard on Home's landing tile, agents on protocol 18):
   agents (NPCs and automata) moved by the server with the players' body rules; brains as JSON
   behaviour trees interpreted in `vox-core`, Luau only at the leaves; a two-level A\* tuned by data
   profiles (no Luau per node); nav links; dialogue and per-world memory as data; Luau allowed in

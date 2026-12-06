@@ -1,7 +1,8 @@
 # Design: agents, brains and navigation (NPCs and automata)
 
-- **Status:** proposed, 2026-12-05; stress-tested the same day (results at the end). Nothing here
-  is built. The owner's decisions are in "Owner decisions"; three questions remain open.
+- **Status:** proposed, 2026-12-05; stress-tested the same day (results at the end). Phases N0
+  to N3 are built (2026-12-06, release 0.5.0; "As built: N0 to N3", after section 11); N4 on are
+  not. The owner's decisions are in "Owner decisions"; three questions remain open.
 - **Builds on:** [scripting.md](scripting.md) and [ADR 0003](../decisions/0003-lua-triggers.md)
   (Luau on the world server, budgets, two-phase checked actions, authorities),
   [content-packs.md](content-packs.md) section l (scripts in packs),
@@ -623,6 +624,28 @@ slice end to end; then the hard parts.
 | **N10** Damage | `attack`, `Action::Damage` from agents, `"may_damage"`, reach and rates. **After health (health.md) is built** | `cargo test -p vox-server agent_damage` (out of reach refused; a pack without `"may_damage"` refused; a no-damage world ignores it) |
 
 The first playable slice is N0 to N3: one villager wandering the yard on a hand-written tree.
+
+### As built: N0 to N3 (2026-12-06)
+
+- **Where the villager lives.** The owner chose Home's landing tile. The yard is a place on that
+  tile, so its villager is level data: `data/levels/yard.json` places it (`world.agents`: `def`,
+  `at` in blocks, `leash_m`, `params`?) and `data/levels/yard.agents/` holds its files
+  (`defs.json`, `brains/wander.json`, `profiles/walker.json`); `vox-convert --all` copies both into
+  `data/worlds/yard/`. It looks like `cat_gardener`, an animal character (no real-person
+  likenesses); it walks to a spot within 4 m, waits 4 s, and goes again, inside a 6 m leash.
+- **Places bring agents to tiles** (`vox-server/src/agents/places.rs`, planet.md "Places"): a
+  tile's agent files are the merge of its places' files, and a place's placed agents move onto
+  the tile once, recorded by the meta row `place_agents:<place>`. A tile made before the place
+  had agents (the landing tile on vox.fail) has them put at its next open. The mark does not
+  count: an agent added later to a place already marked does not reach that tile.
+- **No wire bump.** `ToClient::Agents(Vec<AgentChange>)` is appended to protocol 18 (section 6),
+  which 0.5.0 already bumped; positions go in sixteenths of a block, headings in 256 steps.
+  The server sends the agents within 16 m every tick and the rest every fifth, at most 64
+  changes a player a tick (gone first, then never sent, then the oldest sent).
+- **On the client** (`vox-world::agents`): each agent is its own glTF scene with an idle and a
+  walk clip, drawn 0.2 s behind the newest sample and stretched up to 0.6 s when samples are
+  late; at most 1,024 are drawn. Players are pushed off agents, on the client only.
+- **Not built:** everything from N4 (long routes, Luau, dialogue, packs, nav links, damage).
 
 ## Open questions for the owner
 

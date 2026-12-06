@@ -933,7 +933,12 @@ mod tests {
         assert!(matches!(read_seed(&seed_path(&game, "yard", None)), Ok(Seed::Json(_))));
 
         // a folder is there: it is preferred
-        Level::from_json(YARD, &palette).unwrap().write_dir(&game.join("worlds/yard")).unwrap();
+        // the yard places a villager: its folder is made with the agent files beside the JSON
+        let levels = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/levels");
+        Level::from_json_with_agents(YARD, &palette, &levels.join("yard.scripts"), &levels.join("yard.agents"))
+            .unwrap()
+            .write_dir(&game.join("worlds/yard"))
+            .unwrap();
         assert_eq!(seed_path(&game, "yard", None), game.join("worlds/yard"));
         let mut cfg = hosted_config(":memory:", palette.clone(), BLOCKS, &[], "127.0.0.1:7790").unwrap();
         read_seed(&seed_path(&game, "yard", None)).unwrap().into_config(&mut cfg);

@@ -402,7 +402,8 @@ async fn the_yard_entities_seed_once_and_stay_gone() {
 
     open_yard(&db).await;
     let seeded = entity_rows(&db);
-    assert_eq!(seeded, 3);
+    // the doorway, the spawn, the settings and the villager
+    assert_eq!(seeded, 4);
     // reopening a seeded world adds nothing
     open_yard(&db).await;
     assert_eq!(entity_rows(&db), seeded);
@@ -789,13 +790,22 @@ async fn snapshot_cycle(name: &str, oxen: Option<std::path::PathBuf>) {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The yard level's config with snapshots in `dir/snaps`, taken at every flush and on closing.
+/// The yard level without its placed agents: the snapshot tests count its doorway, spawn and
+/// settings, and the villager is not what they are about.
+fn yard_without_agents(data: &str) -> String {
+    let mut level: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(format!("{data}levels/yard.json")).unwrap()).unwrap();
+    level["world"].as_object_mut().unwrap().remove("agents");
+    level.to_string()
+}
+
+/// The yard level's config (without its agents) with snapshots in `dir/snaps`, taken at every
+/// flush and on closing.
 fn yard_snapshotted(db: &str, dir: &std::path::Path) -> Config {
     let data = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/");
     let blocks = std::fs::read_to_string(format!("{data}blocks.json")).unwrap();
     let mut cfg = config(db);
     cfg.palette = vox_core::palette_names(&blocks).unwrap();
-    cfg.seed = Some(std::fs::read_to_string(format!("{data}levels/yard.json")).unwrap());
+    cfg.seed = Some(yard_without_agents(data));
     cfg.snapshots = Some(dir.join("snaps"));
     cfg.snapshot_every = Duration::ZERO;
     cfg
