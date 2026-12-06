@@ -8,6 +8,7 @@ import { Footer } from "../../components/Footer";
 import { LiveWorld } from "../../components/LiveWorld";
 import { Problem } from "../../components/Problem";
 import { pendingLink } from "../launcher/link";
+import { pendingAuthorize } from "../oauth/authorize";
 import { Downloads } from "./Downloads";
 import { Features } from "./Features";
 import { Pitch } from "./Pitch";
@@ -17,10 +18,16 @@ import { SignedIn } from "./SignedIn";
 export function HomePage() {
   const me = useApi<Me>("/api/me");
   const worlds = useApi<Worlds>("/api/worlds");
-  // signed in: no character yet means make one first (the create page comes back here); then a
+  // signed in: an app's sign-in that began on /oauth goes back to it (apps need no character);
+  // otherwise no character yet means make one first (the create page comes back here); then a
   // sign-in that began on /launcher goes back to it
   useEffect(() => {
     if (!me.data?.name) return;
+    const app = pendingAuthorize();
+    if (app) {
+      location.replace(app);
+      return;
+    }
     if (!me.data.character) {
       location.href = "/create";
       return;
