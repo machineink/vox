@@ -389,6 +389,22 @@ fn with_cors(o: &OAuth, h: &HeaderMap, mut r: Response) -> Response {
     r
 }
 
+/// The answer to a browser's CORS preflight for the token and revocation endpoints: allowed for
+/// a registered origin (POST with a Content-Type, no credentials), and for any other origin an
+/// answer without the CORS headers, which the browser takes as a refusal.
+pub(super) async fn preflight(State(d): State<Directory>, h: HeaderMap) -> Response {
+    let Some(o) = d.oauth() else { return not_on() };
+    let mut r = StatusCode::NO_CONTENT.into_response();
+    let origin = h.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+    if origin.is_some_and(|x| o.allowed_origin(x)) {
+        let hs = r.headers_mut();
+        hs.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST"));
+        hs.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("Content-Type"));
+        hs.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
+    }
+    with_cors(o, &h, r)
+}
+
 /// A form body's pairs, after checking its type. Err: the error answer.
 fn form(h: &HeaderMap, body: &[u8]) -> Result<HashMap<String, String>, OErr> {
     let typed = h
