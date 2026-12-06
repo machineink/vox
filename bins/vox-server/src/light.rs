@@ -1,48 +1,214 @@
-//! Light for a planet tile as it is made (docs/design/light.md, section 2.3, "At generation"): the
-//! sky pass and the block pass of `vox_core::light` over every chunk of a tile's bounds, with the
-//! two closures the server builds from its palette. The passes are pure; the caller decides which
-//! thread runs them, and a tile must be lit before it is stored or sent.
+//! The light of a world's chunks: the background pass of a world (docs/design/light.md, section 2.5)
+//! and a planet tile's light as it is made at generation (section 2.3). The passes are the sky and
+//! block passes of `vox_core::light`, with the two closures the server builds from its palette.
 //!
-//! Deliberately not wired in (ruled by the supervisor on vox-lo1.14). `WorldState::open` makes a
-//! planet tile's ground, and open runs synchronously in `Server::start`, before the listener binds
-//! (main.rs). A pass there would delay the first connection by the whole tile: 1,024 blocks across
-//! is 32 x 32 chunks in plan (CHUNK 32), times the tile's height. Bead vox-lo1.13 wires this through
-//! the background pre-pass with its per-tick budget. Until then only the tests call it, which is why
-//! dead code is allowed outside tests; vox-lo1.13 removes that allowance when it adds the call.
+//! The pass never runs on the world thread. `LightJob` copies the world's stored chunks to a thread
+//! of its own a few a tick (`LIGHT_FEED_PER_TICK`); that thread lights them and sends the map back as
+//! `Event::LightBuilt`. A chunk the pass has not lit yet reads as open (`WorldState::light_at`): sky
+//! 15, block 0. Only the columns near stored chunks are lit (`lit_keys`): every other column is air
+//! with no stored chunk in it, and its light is open by the same rule.
 
-#![cfg_attr(not(test), allow(dead_code))]
-
-use std::collections::HashMap;
+use crate::Event;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::mpsc;
 use vox_core::light::{LightMap, block_pass, sky_pass};
-use vox_core::world::{CHUNK, ChunkKey, World};
+use vox_core::octree::Classes;
+use vox_core::world::{Bounds, CHUNK, Cell, Chunk, ChunkKey, World};
 
-/// Every chunk key whose cells lie in `world.bounds`. A chunk with no blocks stored still needs
-/// light: open air above the ground is a sky column of 15, and it is not in the world's chunks.
-fn chunks_in_bounds(world: &World) -> Vec<ChunkKey> {
-    let b = world.bounds;
+/// Chunks copied to the pass's thread each tick (`LightJob::feed`). A world is copied over several
+/// ticks, not in one, so the copy costs the world thread a bounded slice of each tick. 32 is about
+/// 1 MB of a dense chunk's storage a tick at most, a small slice of a tick's memory traffic.
+pub(crate) const LIGHT_FEED_PER_TICK: usize = 32;
+
+/// The most chunks one pass lights (`lit_keys`). A planet tile is 8,192 chunks, the size light.md
+/// 2.3 is sized for; a world with more lit chunks than that serves open light and runs no pass, so
+/// no pass allocates or walks a world's whole bounds (a Limbo's bounds are about 143 million chunks).
+pub(crate) const LIGHT_MAX_CHUNKS: usize = 8192;
+
+/// How far, in chunk columns, the lit set reaches past a column with a stored chunk. Two makes the
+/// light exact: a column three or more away from every stored chunk is all air, so its light is 15 in
+/// sky and 0 in block light, which the passes would give it anyway. Block light travels 15 cells,
+/// under one chunk, so it never gets past the listed columns; sky light falls off sideways only from
+/// lit columns, and every column that could feed a listed one is listed.
+const LIT_MARGIN: i32 = 2;
+
+/// What a pass needs from the palette: which ids stop light, and each id's block light. Built on the
+/// world thread from the world's own tables, then moved to the pass's thread.
+pub(crate) struct Rules {
+    clear: Classes,
+    emit: Vec<u8>,
+}
+
+impl Rules {
+    /// `clear` is the far field's table (`Config::far_classes`, read from `data/blocks.json`). An id
+    /// it does not list is solid, so an unknown block stops light, and air is never asked. `palette`
+    /// and `blocks_json` are read as [`emit_table`] reads them. Blocks a pack adds are not read here
+    /// yet, so they give no light.
+    pub(crate) fn new(clear: &Classes, palette: &[String], blocks_json: Option<&str>) -> Rules {
+        Rules { clear: clear.clone(), emit: emit_table(palette, blocks_json, &[]) }
+    }
+    pub(crate) fn solid(&self, id: u16) -> bool {
+        !self.clear.is_clear(id)
+    }
+    pub(crate) fn emit(&self, id: u16) -> u8 {
+        self.emit.get(usize::from(id)).copied().unwrap_or(0)
+    }
+}
+
+/// What `Rules` is made from, copied off the world thread. The block file is parsed on the pass's
+/// thread (`run`), not in a tick of the world.
+pub(crate) struct RulesIn {
+    pub(crate) clear: Classes,
+    pub(crate) palette: Vec<String>,
+    pub(crate) blocks_json: Option<String>,
+}
+
+/// What the pass's thread is sent: a chunk to keep, and then `Done` once the copy is whole.
+enum Feed {
+    Chunk(ChunkKey, Chunk),
+    Done,
+}
+
+/// A pass in progress, as the world thread holds it: the chunks to copy (in key order) and how far
+/// the copy has got. The lighting itself runs on the thread `start` makes.
+pub(crate) struct LightJob {
+    /// which pass this is: a `LightBuilt` from a pass that was dropped (by a restore) is ignored
+    pub(crate) pass: u64,
+    keys: Vec<ChunkKey>,
+    next: usize,
+    /// None once `Done` is sent
+    tx: Option<mpsc::Sender<Feed>>,
+    /// each chunk's version when it was copied. The map is good for a chunk only while the world
+    /// still holds that version (`WorldState::light_built`); a chunk absent at its copy is not here.
+    pub(crate) fed: HashMap<ChunkKey, u32>,
+}
+
+impl LightJob {
+    /// Starts the thread that lights a world with `bounds`. It keeps what `feed` sends it; on `Done` it
+    /// lights the stored chunks and the columns near them (`lit_keys`) and sends `Event::LightBuilt`
+    /// (with None if the pass panics, or if the lit set is over `LIGHT_MAX_CHUNKS`).
+    pub(crate) fn start(
+        keys: Vec<ChunkKey>,
+        bounds: Bounds,
+        kinds: u16,
+        rules: RulesIn,
+        pass: u64,
+        events: tokio::sync::mpsc::Sender<Event>,
+        name: &str,
+    ) -> Result<LightJob, String> {
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name(format!("light-{name}"))
+            .spawn(move || run(rx, bounds, kinds, rules, pass, events))
+            .map_err(|e| format!("couldn't start its thread: {e}"))?;
+        Ok(LightJob { pass, keys, next: 0, tx: Some(tx), fed: HashMap::new() })
+    }
+
+    /// Copies up to `most` pending keys from `world` to the thread, and `Done` once the last is sent.
+    /// Returns how many keys it went through (a key whose chunk has gone is passed over), so one call
+    /// does at most `most` work. Err when the thread has stopped.
+    pub(crate) fn feed(&mut self, world: &World, most: usize) -> Result<usize, ()> {
+        let Some(tx) = &self.tx else { return Ok(0) };
+        let mut n = 0;
+        while n < most && self.next < self.keys.len() {
+            let k = self.keys[self.next];
+            self.next += 1;
+            n += 1;
+            if let Some(c) = world.chunk(k) {
+                self.fed.insert(k, c.version);
+                tx.send(Feed::Chunk(k, c.clone())).map_err(|_| ())?;
+            }
+        }
+        if self.next == self.keys.len()
+            && let Some(tx) = self.tx.take()
+        {
+            tx.send(Feed::Done).map_err(|_| ())?;
+        }
+        Ok(n)
+    }
+}
+
+/// The pass's thread: keeps the chunks it is sent, then lights them. A panic in the passes, or a lit
+/// set over the cap, is caught and sent as None, so the world is not left waiting for a map that never comes.
+fn run(rx: mpsc::Receiver<Feed>, bounds: Bounds, kinds: u16, inputs: RulesIn, pass: u64, events: tokio::sync::mpsc::Sender<Event>) {
+    let mut world = World::new(bounds, kinds);
+    loop {
+        match rx.recv() {
+            Ok(Feed::Chunk(k, c)) => world.put_chunk(k, c),
+            Ok(Feed::Done) => break,
+            // the world stopped before the copy was whole: nothing to light
+            Err(_) => return,
+        }
+    }
+    // the lit set is worked out here, not on the world thread: a world over the cap gives no map (None)
+    let map = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let rules = Rules::new(&inputs.clear, &inputs.palette, inputs.blocks_json.as_deref());
+        let stored: Vec<ChunkKey> = world.chunk_keys().collect();
+        let keys = lit_keys(world.bounds, &stored)?;
+        Some(light_chunks(&world, &keys, &|id: u16| rules.solid(id), &|id: u16| rules.emit(id)))
+    }))
+    .ok()
+    .flatten();
+    // the world has stopped when this fails, and nothing is left to take the map
+    let _ = events.blocking_send(Event::LightBuilt { pass, map });
+}
+
+/// The index of cell `c` within its chunk, numbered as `vox_core::world` numbers a chunk's cells.
+pub(crate) fn cell_index(c: Cell) -> u16 {
+    let l = |v: i32| v.rem_euclid(CHUNK) as u16;
+    (l(c[1]) * CHUNK as u16 + l(c[2])) * CHUNK as u16 + l(c[0])
+}
+
+/// The chunks a pass lights: every chunk in the bounds of the columns that hold a stored chunk, grown
+/// by `LIT_MARGIN` columns each way and clipped to the bounds, at every height of the bounds. The
+/// columns outside that are all air (`LIT_MARGIN`), so their light is not stored, and the lit set
+/// scales with the stored chunks, not with the bounds. None when the set would be over
+/// `LIGHT_MAX_CHUNKS` (or there are more stored chunks than that): the caller serves open light.
+pub(crate) fn lit_keys(bounds: Bounds, stored: &[ChunkKey]) -> Option<Vec<ChunkKey>> {
+    if stored.len() > LIGHT_MAX_CHUNKS {
+        return None;
+    }
     let span = |lo: i32, hi: i32| lo.div_euclid(CHUNK)..=hi.saturating_sub(1).div_euclid(CHUNK);
-    let (xs, ys, zs) = (span(b.lo[0], b.hi[0]), span(b.lo[1], b.hi[1]), span(b.lo[2], b.hi[2]));
-    let mut keys = Vec::new();
-    for z in zs {
-        for y in ys.clone() {
-            for x in xs.clone() {
-                keys.push(ChunkKey([x, y, z]));
+    let (xs, ys, zs) = (span(bounds.lo[0], bounds.hi[0]), span(bounds.lo[1], bounds.hi[1]), span(bounds.lo[2], bounds.hi[2]));
+    let mut cols: BTreeSet<(i32, i32)> = BTreeSet::new();
+    for k in stored {
+        for dz in -LIT_MARGIN..=LIT_MARGIN {
+            for dx in -LIT_MARGIN..=LIT_MARGIN {
+                let (x, z) = (k.0[0] + dx, k.0[2] + dz);
+                if xs.contains(&x) && zs.contains(&z) {
+                    cols.insert((x, z));
+                }
             }
         }
     }
-    keys
+    if cols.len() * ys.clone().count() > LIGHT_MAX_CHUNKS {
+        return None;
+    }
+    let mut keys = Vec::with_capacity(cols.len() * ys.clone().count());
+    for (x, z) in cols {
+        for y in ys.clone() {
+            keys.push(ChunkKey([x, y, z]));
+        }
+    }
+    Some(keys)
 }
 
-/// The light of every chunk in the world's bounds: the sky pass, then the block pass over the same
-/// chunks. `solid` says which block ids stop light (`vox_core::light`); `emit` gives each id's
-/// block light, 0 to 15. The same result as calling the two passes by hand over the same chunks,
-/// which is what the test checks.
-pub fn light_tile(world: &World, solid: &dyn Fn(u16) -> bool, emit: &dyn Fn(u16) -> u8) -> LightMap {
-    let keys = chunks_in_bounds(world);
+/// The sky pass, then the block pass, over `keys`. `solid` says which block ids stop light
+/// (`vox_core::light`); `emit` gives each id's block light, 0 to 15.
+fn light_chunks(world: &World, keys: &[ChunkKey], solid: &dyn Fn(u16) -> bool, emit: &dyn Fn(u16) -> u8) -> LightMap {
     let mut out = LightMap::default();
-    sky_pass(world, solid, &keys, &mut out);
-    block_pass(world, emit, solid, &keys, &mut out);
+    sky_pass(world, solid, keys, &mut out);
+    block_pass(world, emit, solid, keys, &mut out);
     out
+}
+
+/// The light of the chunks `lit_keys` picks for `world` (the same passes as `light_chunks`). Over the
+/// cap it lights nothing: the pass's thread checks the cap before it lights (`run`).
+#[cfg_attr(not(test), allow(dead_code))] // a planet tile's generation (bead vox-lo1.14) is its next caller
+pub fn light_tile(world: &World, solid: &dyn Fn(u16) -> bool, emit: &dyn Fn(u16) -> u8) -> LightMap {
+    let stored: Vec<ChunkKey> = world.chunk_keys().collect();
+    let Some(keys) = lit_keys(world.bounds, &stored) else { return LightMap::default() };
+    light_chunks(world, &keys, solid, emit)
 }
 
 /// The block light each palette block gives off, by block id: `[id]` for id 1 to `names.len()`,
