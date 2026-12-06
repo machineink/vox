@@ -12706,7 +12706,6 @@ impl WorldState {
     }
 
     /// The view a call of a trigger owned by `auth` reads, with the players it is given.
-
     fn script_view<'a>(&'a self, auth: &'a vox_core::trigger::Authority, players: &'a [(script_host::PlayerInfo, Option<[f32; 3]>)], boxed: Option<([i32; 3], [i32; 3])>) -> ScriptView<'a> {
         ScriptView { world: &self.world, state: self, players, entities: &self.entities, auth, tick: self.script_tick, time: self.script_time(), boxed, anchor: None }
     }

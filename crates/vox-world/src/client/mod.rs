@@ -2285,10 +2285,12 @@ mod tests {
     #[test]
     fn step_out_after_arrival_moves_once_and_keeps_the_facing() {
         use std::f32::consts::FRAC_PI_2;
-        let mut w = WorldClient::default();
-        w.portals = crate::portals::parse(&serde_json::json!({ "portals": [
-            { "name": "east", "at": [0, 0, 0], "axis": "x", "size": [4, 6], "level": "islands", "arrive": [0, 0, 0] },
-        ]}));
+        let mut w = WorldClient {
+            portals: crate::portals::parse(&serde_json::json!({ "portals": [
+                { "name": "east", "at": [0, 0, 0], "axis": "x", "size": [4, 6], "level": "islands", "arrive": [0, 0, 0] },
+            ]})),
+            ..Default::default()
+        };
         let east = -FRAC_PI_2;
         w.body.pos = [-0.37, 0.5, 0.5];
         w.cam_yaw = east;

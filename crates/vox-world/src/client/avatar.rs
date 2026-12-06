@@ -101,13 +101,13 @@ pub fn apply_others(
         while o.places.len() > 2 && o.places[1].0 < a.tick {
             o.places.pop_front();
         }
-        if let Ok(r) = remotes.get(e) {
-            if let (Some(inner), Some(rig)) = (r.inner, &r.rig) {
-                net::put(rig, inner, &a, &b, s, &mut tf);
-                // the mouth from their voice goes on after the pose's own face mask
-                let mouth = mouths.as_ref().map_or(vox_voice::lipsync::Mouth::Rest, |m| m.shown_remote(*id, now));
-                crate::voice::lipsync::set_face(rig, mouth, &mut tf);
-            }
+        if let Ok(r) = remotes.get(e)
+            && let (Some(inner), Some(rig)) = (r.inner, &r.rig)
+        {
+            net::put(rig, inner, &a, &b, s, &mut tf);
+            // the mouth from their voice goes on after the pose's own face mask
+            let mouth = mouths.as_ref().map_or(vox_voice::lipsync::Mouth::Rest, |m| m.shown_remote(*id, now));
+            crate::voice::lipsync::set_face(rig, mouth, &mut tf);
         }
     }
 }

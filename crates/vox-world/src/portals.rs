@@ -730,11 +730,16 @@ pub fn update(
         if l.latched && !latched(&l.def, body) {
             l.latched = false;
         }
-        if let Some(before) = l.last_side {
-            if before * side_now < 0.0 && l.def.within(body) && !l.latched && now >= p.calm_until && !travelling && through.is_none() {
-                let side = before.signum();
-                through = Some((l.def.clone(), body, side));
-            }
+        if let Some(before) = l.last_side
+            && before * side_now < 0.0
+            && l.def.within(body)
+            && !l.latched
+            && now >= p.calm_until
+            && !travelling
+            && through.is_none()
+        {
+            let side = before.signum();
+            through = Some((l.def.clone(), body, side));
         }
         l.last_side = Some(side_now);
         // the doorway's look

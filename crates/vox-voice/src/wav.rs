@@ -39,7 +39,7 @@ pub fn parse(b: &[u8]) -> Result<Wav, String> {
             let (format, ch, rate, bits) = fmt.ok_or("data before format")?;
             let body = &b[start..end];
             let samples: Vec<f32> = match (format, bits) {
-                (1, 16) => body.chunks_exact(2).map(|c| pcm::i16_to_f32(i16::from_le_bytes([c[0], c[1]]))).collect(),
+                (1, 16) => body.as_chunks::<2>().0.iter().map(|c| pcm::i16_to_f32(i16::from_le_bytes(*c))).collect(),
                 (3, 32) => body.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
                 _ => return Err(format!("unsupported WAV format {format}/{bits}-bit")),
             };
