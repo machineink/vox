@@ -446,6 +446,44 @@ fn with_tile_keys(json: &str, tile: &vox_core::terrain::Tile) -> Option<String> 
     changed.then(|| s.to_string())
 }
 
+/// A level folder's hash: FNV-1a 64 over its settings JSON, then the wire bytes of each of its
+/// components, as 16 hex digits. It covers the settings and the components only: not the blocks,
+/// the bounds or the script files. An open stores it (`level_hash` in meta), so a change to the
+/// settings or the components is seen at the next open of a world seeded from it.
+fn level_hash_of(folder: &vox_format::level::Level) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut feed = |bytes: &[u8]| {
+        for b in bytes {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    feed(folder.settings_json().as_bytes());
+    for c in folder.components() {
+        feed(&wire::encode(&c));
+    }
+    format!("{h:016x}")
+}
+
+/// The stored Settings JSON with each top-level key of the level put in (the level's value wins;
+/// other stored keys stay), and the keys that changed. None when none changed, so nothing is
+/// written.
+fn with_level_keys(json: &str, level: &serde_json::Map<String, serde_json::Value>) -> Option<(String, Vec<String>)> {
+    let mut s: serde_json::Value = serde_json::from_str(json).unwrap_or_else(|_| serde_json::json!({}));
+    if !s.is_object() {
+        s = serde_json::json!({});
+    }
+    let obj = s.as_object_mut()?;
+    let mut taken = Vec::new();
+    for (k, v) in level {
+        if obj.get(k) != Some(v) {
+            obj.insert(k.clone(), v.clone());
+            taken.push(k.clone());
+        }
+    }
+    (!taken.is_empty()).then(|| (s.to_string(), taken))
+}
+
 /// The entities of a planet's place, as they stand on its tile: moved by the place's origin
 /// `shape.at`. Its Settings and Spawn stay out: the tile's own settings stand, and its spawn is the
 /// place's floor (see `open`). Portals, objectives and props move, and so do placed agents (their
@@ -1052,6 +1090,93 @@ impl WorldState {
                 place_marks.push(mark);
             }
         }
+        // a world seeded from a level folder takes the folder's later changes to its settings and
+        // portals at this open (the orbit's `down` and the yard's `home` portal reached worlds made
+        // before them). The folder's hash is kept in meta: the same level changes nothing, so an
+        // owner's later edit stands. Settings keys are set (other stored keys stay); a portal goes over
+        // the stored one of its name, or is added. Nothing is removed, so a portal the owner deleted
+        // comes back when the level changes. The first open after this change takes the level's keys
+        // once, since no world has a hash yet. A world seeded just now is not synced (its hash is
+        // written by the flush at the end of the start).
+        // content-pack `required` (above) is computed before this sync, so a level that newly requires
+        // packs takes effect one open later.
+        let mut level_hash: Option<String> = None;
+        let mut pending_level_hash: Option<String> = None;
+        if cfg.tile.is_none()
+            && let Some(folder) = &cfg.seed_world
+        {
+            let hash = level_hash_of(folder);
+            if fresh {
+                // a world seeded just now has this level already, so nothing is taken. Its hash is
+                // written by the flush at the end of the start, with its entities and scripts.
+                pending_level_hash = Some(hash);
+            } else if meta("level_hash").as_deref() != Some(hash.as_str()) {
+                let level_set: serde_json::Map<String, serde_json::Value> = serde_json::from_str(&folder.settings_json()).unwrap_or_default();
+                let held = ents.map.iter().find_map(|(id, (_, c))| match c {
+                    Component::Settings(s) => Some((*id, s.json.clone())),
+                    _ => None,
+                });
+                let (id, json) = match held {
+                    Some((id, json)) => (Some(id), json),
+                    None => (None, "{}".to_string()),
+                };
+                let mut taken_keys: Vec<String> = Vec::new();
+                if let Some((json, keys)) = with_level_keys(&json, &level_set) {
+                    // checked as a stored entity is at load: a merged value that is too big is not
+                    // taken, or the next open would skip the whole Settings entity
+                    let merged = Component::Settings(Settings { json });
+                    if let Err(why) = merged.validate() {
+                        eprintln!("{}: the level's settings can't be taken ({why}): they are not taken", cfg.name);
+                    } else {
+                        let next = seq + 1;
+                        if ents.put(next, now, "level".into(), None, id, merged).is_some() {
+                            seq = next;
+                            taken_keys = keys;
+                        } else {
+                            eprintln!("{}: no entity id is left for the level's settings: they are not taken", cfg.name);
+                        }
+                    }
+                }
+                let mut taken_portals: Vec<String> = Vec::new();
+                let mut claimed: HashSet<EntityId> = HashSet::new();
+                for c in folder.components() {
+                    let Component::Portal(p) = &c else { continue };
+                    // the stored portal of this name; a second one of the same name takes a second stored one
+                    let held = ents.map.iter().find_map(|(id, (_, s))| match s {
+                        Component::Portal(q) if q.name == p.name && !claimed.contains(id) => Some(*id),
+                        _ => None,
+                    });
+                    if let Some(id) = held {
+                        claimed.insert(id);
+                    }
+                    let stored = held.and_then(|id| ents.map.get(&id)).map(|(_, s)| s.clone());
+                    // the directory's key on a portal it gave one stays
+                    let mut want = p.clone();
+                    if let Some(Component::Portal(q)) = &stored {
+                        want.key = q.key;
+                    }
+                    let want = Component::Portal(want);
+                    if stored.as_ref() == Some(&want) {
+                        continue;
+                    }
+                    if let Err(why) = want.validate() {
+                        eprintln!("{}: the level's portal {} can't be taken ({why}): it is not taken", cfg.name, p.name);
+                        continue;
+                    }
+                    let next = seq + 1;
+                    if ents.put(next, now, "level".into(), None, held, want).is_some() {
+                        seq = next;
+                        taken_portals.push(p.name.clone());
+                    } else {
+                        eprintln!("{}: no entity id is left for the level's portal {}: it is not taken", cfg.name, p.name);
+                    }
+                }
+                if !taken_keys.is_empty() || !taken_portals.is_empty() {
+                    eprintln!("{}: the level changed: settings keys {taken_keys:?} and portals {taken_portals:?} taken", cfg.name);
+                }
+                level_hash = Some(hash);
+            }
+        }
         // a planet's tile puts its `planet` and `atlas` keys into its Settings entity on every open
         // (a stored one may be from an older planet). The change is an edit like any other: it takes
         // the next edit number and is logged, so the next flush writes it.
@@ -1339,12 +1464,13 @@ impl WorldState {
             script_budget: SCRIPT_TICK_BUDGET,
             pack_binds_refused: 0,
             block_ids,
+            pending_level_hash,
         };
         // the entities are the source of truth: where the stored settings differ from them, the
         // world takes the entities' (a change made while it was closed)
         s.refresh_from_entities();
-        if !place_marks.is_empty() {
-            s.write_place_marks(&place_marks)?;
+        if !place_marks.is_empty() || level_hash.is_some() {
+            s.write_place_marks(&place_marks, level_hash.as_deref())?;
         }
         if fresh || s.settings_unsaved || !s.state_dirty.is_empty() || s.scripts.changed() {
             s.flush()?;
@@ -1562,13 +1688,16 @@ impl WorldState {
     }
 
     /// Writes the entities waiting (the places' agents put at open among them), the places' agent
-    /// marks (`agents::places::mark`) and the edit number in one transaction, so a place's agents
+    /// marks (`agents::places::mark`), the level's hash (`level_hash`) and the edit number in one transaction, so a place's agents
     /// and its mark are saved together or not at all. Only the entities and the number are written
     /// here; the rest of the state follows at the next flush. Nothing is forgotten until the commit.
-    fn write_place_marks(&mut self, marks: &[String]) -> Result<(), String> {
+    fn write_place_marks(&mut self, marks: &[String], level_hash: Option<&str>) -> Result<(), String> {
         let e = |e: rusqlite::Error| e.to_string();
         let t = self.db.transaction().map_err(e)?;
         self.entities.write(&t)?;
+        if let Some(h) = level_hash {
+            t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('level_hash', ?1)", [h]).map_err(e)?;
+        }
         for m in marks {
             t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, '1')", [m.as_str()]).map_err(e)?;
         }
@@ -1597,7 +1726,7 @@ impl WorldState {
         let required = self.packs.as_ref().map_or_else(Vec::new, |a| a.required_ids());
         self.scripts.prune(&self.entities, &required);
         // a burning fire keeps the sim tick moving, so it is written too (the tick is in the meta rows)
-        if self.dirty.is_empty() && self.state_dirty.is_empty() && self.log.is_empty() && !self.entities.changed() && !self.scripts.changed() && !self.settings_unsaved && !self.clear_state_table && self.fire.is_empty() && self.script_tick == self.script_tick_saved && !self.agents.unsaved() && self.seq > 0 {
+        if self.dirty.is_empty() && self.state_dirty.is_empty() && self.log.is_empty() && !self.entities.changed() && !self.scripts.changed() && !self.settings_unsaved && !self.clear_state_table && self.fire.is_empty() && self.script_tick == self.script_tick_saved && !self.agents.unsaved() && self.seq > 0 && self.pending_level_hash.is_none() {
             return Ok(());
         }
         let e = |e: rusqlite::Error| e.to_string();
@@ -1659,6 +1788,11 @@ impl WorldState {
             t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('packs', ?1)", [p.row()?]).map_err(e)?;
         }
         t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('seq', ?1)", [self.seq.to_string()]).map_err(e)?;
+        // a world seeded just now: its level's hash comes with the seed (`open`), so a crash before this
+        // commit seeds it again rather than keeping the hash without the seed
+        if let Some(h) = &self.pending_level_hash {
+            t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('level_hash', ?1)", [h.as_str()]).map_err(e)?;
+        }
         t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('sim_tick', ?1)", [self.sim_tick.to_string()]).map_err(e)?;
         t.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('script_tick', ?1)", [self.script_tick.to_string()]).map_err(e)?;
         // the wall time of this save: a planet's tile catches up its weather over the time closed (`catch_up_planet`)
@@ -1674,6 +1808,7 @@ impl WorldState {
         self.state_dirty.clear();
         self.clear_state_table = false;
         self.log.clear();
+        self.pending_level_hash = None;
         self.entities.written();
         self.scripts.written();
         self.agents.written(agents_written);
@@ -10308,6 +10443,224 @@ mod seed_world_tests {
         let s = open(&level);
         assert_eq!(s.scripts.script(&name), Some(ALTAR_SRC), "the script did not survive the reopen");
         assert_eq!(s.scripts.held(), vec![name]);
+    }
+}
+
+#[cfg(test)]
+mod level_sync_tests {
+    use super::*;
+    use vox_format::level::Level;
+
+    const BLOCKS: &str = include_str!("../../../data/blocks.json");
+    const YARD: &str = include_str!("../../../data/levels/yard.json");
+
+    /// The yard as a folder, with `change` applied to its JSON first.
+    fn yard_with(change: impl FnOnce(&mut serde_json::Value)) -> Arc<Level> {
+        let mut v: serde_json::Value = serde_json::from_str(YARD).unwrap();
+        change(&mut v);
+        let palette = vox_core::palette_names(BLOCKS).unwrap();
+        let levels = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/levels");
+        let folder = Level::from_json_with_agents(&v.to_string(), &palette, &levels.join("yard.scripts"), &levels.join("yard.agents")).unwrap();
+        Arc::new(folder)
+    }
+
+    /// Opens the world at `db` seeded from `level` (a folder), as a world that is started again
+    /// with the same database reads it.
+    fn open(db: &std::path::Path, level: &Arc<Level>) -> WorldState {
+        let palette = vox_core::palette_names(BLOCKS).unwrap();
+        let mut c = Config::new(db.to_str().unwrap(), palette);
+        c.name = "synced".into();
+        c.seed_world = Some(level.clone());
+        WorldState::open(c).unwrap()
+    }
+
+    /// A new database path for one test, with nothing at it.
+    fn db_for(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("vox-level-sync-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(format!("{name}.db"));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    /// An owner's edit of one key of the Settings entity, saved (as an edit, with its own number).
+    fn owner_sets(s: &mut WorldState, key: &str, value: serde_json::Value) {
+        let (id, json) = s
+            .entities
+            .map
+            .iter()
+            .find_map(|(id, (_, c))| match c {
+                Component::Settings(st) => Some((*id, st.json.clone())),
+                _ => None,
+            })
+            .unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        v[key] = value;
+        s.seq += 1;
+        let seq = s.seq;
+        s.entities.put(seq, 0, "owner".into(), None, Some(id), Component::Settings(Settings { json: v.to_string() })).unwrap();
+        s.flush().unwrap();
+    }
+
+    fn portal_named(s: &WorldState, name: &str) -> bool {
+        s.entities.map.values().any(|(_, c)| matches!(c, Component::Portal(p) if p.name == name))
+    }
+
+    fn portal_count(s: &WorldState) -> usize {
+        s.entities.map.values().filter(|(_, c)| matches!(c, Component::Portal(_))).count()
+    }
+
+    /// The yard with a new key in its settings and a new doorway.
+    fn yard_changed() -> Arc<Level> {
+        yard_with(|v| {
+            v["world"]["test_mark"] = serde_json::json!(1);
+            v["world"]["portals"].as_array_mut().unwrap().push(serde_json::json!({
+                "name": "new door", "at": [0, 0, 5], "level": "yard", "url": ":7781", "arrive": [1, 0, 1]
+            }));
+        })
+    }
+
+    #[test]
+    fn a_changed_level_reaches_a_saved_world() {
+        let db = db_for("changed");
+        let yard = yard_with(|_| {});
+        let before = portal_count(&open(&db, &yard));
+        // the owner's own key is in the stored settings before the level changes
+        let mut s = open(&db, &yard);
+        owner_sets(&mut s, "owner_mark", serde_json::json!(true));
+        drop(s);
+
+        let s = open(&db, &yard_changed());
+        let set: serde_json::Value = serde_json::from_str(&s.settings_now()).unwrap();
+        assert_eq!(set["test_mark"], serde_json::json!(1), "the level's new key is taken");
+        assert_eq!(set["owner_mark"], serde_json::json!(true), "the owner's key stays");
+        assert!(portal_named(&s, "new door"), "the level's new doorway is there");
+        assert_eq!(portal_count(&s), before + 1, "nothing else is added or removed");
+    }
+
+    #[test]
+    fn an_owner_edit_stands_when_the_level_is_unchanged() {
+        let db = db_for("owner");
+        let mut s = open(&db, &yard_changed());
+        // the owner sets the level's own key to another value, and the same level is opened again
+        owner_sets(&mut s, "test_mark", serde_json::json!(2));
+        let seq = s.seq;
+        drop(s);
+
+        let s = open(&db, &yard_changed());
+        let set: serde_json::Value = serde_json::from_str(&s.settings_now()).unwrap();
+        assert_eq!(set["test_mark"], serde_json::json!(2), "the level's old value is not put back");
+        assert_eq!(s.seq, seq, "an open with the same level is no edit");
+    }
+
+    #[test]
+    fn a_fresh_seed_stores_the_level_hash() {
+        let db = db_for("fresh");
+        let yard = yard_with(|_| {});
+        let s = open(&db, &yard);
+        let stored: String = s.db.query_row("SELECT value FROM meta WHERE key = 'level_hash'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored, level_hash_of(&yard));
+        let seq = s.seq;
+        drop(s);
+
+        let s = open(&db, &yard);
+        assert_eq!(s.seq, seq, "a reopen with the same level changes nothing");
+    }
+
+    /// The yard with one doorway named "new door" that arrives at `arrive`.
+    fn yard_with_door(arrive: [i32; 3]) -> Arc<Level> {
+        yard_with(move |v| {
+            v["world"]["portals"].as_array_mut().unwrap().push(serde_json::json!({
+                "name": "new door", "at": [0, 0, 5], "level": "yard", "url": ":7781", "arrive": arrive
+            }));
+        })
+    }
+
+    fn stored_portal(s: &WorldState, name: &str) -> Portal {
+        s.entities
+            .map
+            .values()
+            .find_map(|(_, c)| match c {
+                Component::Portal(p) if p.name == name => Some(p.clone()),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_changed_key_is_replaced_whole() {
+        let db = db_for("replaced");
+        drop(open(&db, &yard_with(|v| v["world"]["respawn"] = serde_json::json!({"at": [1, 2, 3], "extra": true}))));
+        let s = open(&db, &yard_with(|v| v["world"]["respawn"] = serde_json::json!({"at": [4, 5, 6]})));
+        let set: serde_json::Value = serde_json::from_str(&s.settings_now()).unwrap();
+        assert_eq!(set["respawn"], serde_json::json!({"at": [4, 5, 6]}), "the level's object replaces the stored one whole");
+    }
+
+    #[test]
+    fn a_same_name_portal_is_replaced_and_keeps_its_key() {
+        let db = db_for("portal_key");
+        drop(open(&db, &yard_with_door([1, 0, 1])));
+        // the directory gave the stored doorway a key
+        let mut s = open(&db, &yard_with_door([1, 0, 1]));
+        let (id, mut p) = s
+            .entities
+            .map
+            .iter()
+            .find_map(|(id, (_, c))| match c {
+                Component::Portal(p) if p.name == "new door" => Some((*id, p.clone())),
+                _ => None,
+            })
+            .unwrap();
+        p.key = Some(77);
+        s.seq += 1;
+        let seq = s.seq;
+        s.entities.put(seq, 0, "owner".into(), None, Some(id), Component::Portal(p)).unwrap();
+        s.flush().unwrap();
+        let count = portal_count(&s);
+        drop(s);
+
+        let s = open(&db, &yard_with_door([2, 0, 2]));
+        let stored = stored_portal(&s, "new door");
+        assert_eq!(stored.key, Some(77), "the directory's key stays");
+        let want = yard_with_door([2, 0, 2]).components().into_iter().find_map(|c| match c {
+            Component::Portal(p) if p.name == "new door" => Some(p),
+            _ => None,
+        });
+        assert_eq!(Some(stored.to), want.map(|p| p.to), "the level's new contents are there");
+        assert_eq!(portal_count(&s), count, "a same-name portal is replaced, not added");
+    }
+
+    #[test]
+    fn a_level_with_settings_too_big_for_an_entity_is_not_taken() {
+        let db = db_for("too_big");
+        // the owner's stored settings are near the cap; a level key of the same size would take the
+        // merge past it (a level's own settings are checked on their own, so each part is under)
+        let mut s = open(&db, &yard_with(|_| {}));
+        owner_sets(&mut s, "owner_big", serde_json::json!("y".repeat(10_000)));
+        drop(s);
+        let big = "x".repeat(10_000);
+        let s = open(&db, &yard_with(move |v| v["world"]["huge"] = serde_json::json!(big)));
+        let set: serde_json::Value = serde_json::from_str(&s.settings_now()).unwrap();
+        assert!(set.get("huge").is_none(), "the level's settings past the cap are not taken");
+        assert_eq!(set["owner_big"].as_str().map(str::len), Some(10_000), "the owner's key stays");
+        drop(s);
+        // the world's Settings entity is still there and loads
+        let s = open(&db, &yard_with(|_| {}));
+        assert!(serde_json::from_str::<serde_json::Value>(&s.settings_now()).is_ok());
+    }
+
+    #[test]
+    fn a_world_from_before_entities_takes_the_level_once() {
+        let db = db_for("legacy");
+        let s = open(&db, &yard_with(|_| {}));
+        // the rows and marks of entities are removed, as a world from before them has none
+        s.db.execute_batch("DELETE FROM entities; DELETE FROM entity_edits; DELETE FROM meta WHERE key IN ('entities_seeded', 'level_hash');").unwrap();
+        drop(s);
+
+        let s = open(&db, &yard_changed());
+        let set: serde_json::Value = serde_json::from_str(&s.settings_now()).unwrap();
+        assert_eq!(set["test_mark"], serde_json::json!(1), "the level's key is taken once");
+        assert!(portal_named(&s, "new door"), "the level's doorway is taken once");
     }
 }
 

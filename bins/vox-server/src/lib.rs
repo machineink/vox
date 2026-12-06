@@ -1173,6 +1173,9 @@ struct WorldState {
     /// block ids by palette name (`WorldState::block_of`), built at open: packs and the palette do
     /// not change after that (the only writes are in the constructor, `packs: required`)
     block_ids: HashMap<String, u16>,
+    /// the level folder's hash, for a world seeded just now: the flush at the end of the start
+    /// writes it with the entities, chunks and scripts, so the seed is committed as one (`world::open`)
+    pending_level_hash: Option<String>,
     /// when the next sim tick is due (`sim_step` advances it by one tick at a time)
     sim_at: Instant,
     /// the seed the fire's dice are rolled from: the world's name, as the weather's is
