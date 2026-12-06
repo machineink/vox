@@ -67,13 +67,49 @@ pub struct OAuthClient {
     pub scopes: Vec<String>,
 }
 
+/// The most signing keys listed at once: the one signing, the next, and the last one leaving.
+pub const KEYS_MOST: usize = 4;
+
+/// Where an access-token signing key comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OAuthKey {
+    /// The key derived from the directory's own seed (the default, and the key before any rotation).
+    Seed,
+    /// An Ed25519 seed from the operators' secret store.
+    Given([u8; 32]),
+}
+
+impl OAuthKey {
+    /// Reads a list of keys: `seed`, or 64 hex digits, separated by spaces or lines. The error
+    /// names a key by its place only, never its text.
+    pub fn parse_list(text: &str) -> Result<Vec<OAuthKey>, String> {
+        text.split_whitespace()
+            .enumerate()
+            .map(|(i, w)| {
+                if w == "seed" {
+                    return Ok(OAuthKey::Seed);
+                }
+                let refused = || format!("key {} is neither `seed` nor 64 hex digits", i + 1);
+                if w.len() != 64 || !w.is_ascii() {
+                    return Err(refused());
+                }
+                let mut seed = [0u8; 32];
+                for (j, byte) in seed.iter_mut().enumerate() {
+                    *byte = u8::from_str_radix(&w[j * 2..j * 2 + 2], 16).map_err(|_| refused())?;
+                }
+                Ok(OAuthKey::Given(seed))
+            })
+            .collect()
+    }
+}
+
 /// The server's settings, set once at start (`set_oauth`).
 pub(super) struct OAuth {
     issuer: String,
     clients: Vec<OAuthClient>,
     resources: Vec<String>,
-    key: SigningKey,
-    kid: String,
+    /// The signing keys with their `kid`s: the first signs, all are published.
+    keys: Vec<(String, SigningKey)>,
 }
 
 impl OAuth {
@@ -118,8 +154,16 @@ fn scope_ok(s: &str) -> bool {
 impl Directory {
     /// Turns the authorization server on: its issuer (the public URL, no trailing slash), the
     /// registered apps and the APIs tokens may be for. Without it the OAuth routes answer 404.
-    /// Set once; a second call changes nothing.
+    /// Set once; a second call changes nothing. Tokens are signed with the key derived from the
+    /// directory's seed; [`Directory::set_oauth_keys`] names others.
     pub fn set_oauth(&self, issuer: &str, clients: Vec<OAuthClient>, resources: Vec<String>) -> Result<(), String> {
+        self.set_oauth_keys(issuer, clients, resources, &[OAuthKey::Seed])
+    }
+
+    /// [`Directory::set_oauth`] with the signing keys given: the first signs, and every one is
+    /// listed in the JWKS, so tokens signed by a key stay good until it leaves the list
+    /// (rotation: deploy/README.md).
+    pub fn set_oauth_keys(&self, issuer: &str, clients: Vec<OAuthClient>, resources: Vec<String>, keys: &[OAuthKey]) -> Result<(), String> {
         let issuer = issuer.trim_end_matches('/').to_string();
         if !web_url(&issuer) || url::Url::parse(&issuer).is_ok_and(|u| u.query().is_some()) {
             return Err(format!("the OAuth issuer {issuer} must be an https URL with no query"));
@@ -151,11 +195,27 @@ impl Directory {
                 return Err(format!("OAuth client {}: list its scopes", c.client_id));
             }
         }
-        let mut seed = [0u8; 32];
-        seed.copy_from_slice(&Sha256::digest([KEY_DOMAIN, &self.0.key.to_bytes()].concat()));
-        let key = auth::key_from_seed(seed);
-        let kid: String = Sha256::digest(key.verifying_key().as_bytes())[..8].iter().map(|x| format!("{x:02x}")).collect();
-        let _ = self.0.oauth.set(OAuth { issuer, clients, resources, key, kid });
+        if keys.is_empty() || keys.len() > KEYS_MOST {
+            return Err(format!("name 1 to {KEYS_MOST} OAuth signing keys"));
+        }
+        let mut signing: Vec<(String, SigningKey)> = Vec::new();
+        for (i, k) in keys.iter().enumerate() {
+            let seed = match k {
+                OAuthKey::Given(seed) => *seed,
+                OAuthKey::Seed => {
+                    let mut seed = [0u8; 32];
+                    seed.copy_from_slice(&Sha256::digest([KEY_DOMAIN, &self.0.key.to_bytes()].concat()));
+                    seed
+                }
+            };
+            let key = auth::key_from_seed(seed);
+            let kid: String = Sha256::digest(key.verifying_key().as_bytes())[..8].iter().map(|x| format!("{x:02x}")).collect();
+            if signing.iter().any(|(id, _)| *id == kid) {
+                return Err(format!("OAuth signing key {} is listed twice", i + 1));
+            }
+            signing.push((kid, key));
+        }
+        let _ = self.0.oauth.set(OAuth { issuer, clients, resources, keys: signing });
         Ok(())
     }
 
@@ -163,9 +223,9 @@ impl Directory {
         self.0.oauth.get()
     }
 
-    /// The public half of the access-token key, for checking tokens in tests and tools.
+    /// The public half of the key signing access tokens now, for checking tokens in tests and tools.
     pub fn oauth_public_key(&self) -> Option<[u8; 32]> {
-        self.oauth().map(|o| o.key.verifying_key().to_bytes())
+        self.oauth().map(|o| o.keys[0].1.verifying_key().to_bytes())
     }
 }
 
@@ -278,11 +338,12 @@ pub(super) async fn metadata(State(d): State<Directory>) -> Response {
 /// `GET /api/oauth/jwks`: the key access tokens are signed with.
 pub(super) async fn jwks(State(d): State<Directory>) -> Response {
     let Some(o) = d.oauth() else { return not_on() };
-    Json(json!({ "keys": [{
-        "kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig", "kid": o.kid,
-        "x": B64.encode(o.key.verifying_key().as_bytes()),
-    }]}))
-    .into_response()
+    let keys: Vec<Value> = o
+        .keys
+        .iter()
+        .map(|(kid, key)| json!({"kty": "OKP", "crv": "Ed25519", "alg": "EdDSA", "use": "sig", "kid": kid, "x": B64.encode(key.verifying_key().as_bytes())}))
+        .collect();
+    Json(json!({ "keys": keys })).into_response()
 }
 
 /// An answer for a request whose app or redirect URI can't be trusted: shown in the browser,
@@ -421,13 +482,14 @@ fn form(h: &HeaderMap, body: &[u8]) -> Result<HashMap<String, String>, OErr> {
 /// Signs an access token (RFC 9068) for `account` (by its URN).
 fn access_token(o: &OAuth, sub: &str, client: &str, scope: &str, resource: &str) -> String {
     let t = now();
-    let header = json!({ "alg": "EdDSA", "typ": "at+jwt", "kid": o.kid });
+    let (kid, key) = &o.keys[0];
+    let header = json!({ "alg": "EdDSA", "typ": "at+jwt", "kid": kid });
     let claims = json!({
         "iss": o.issuer, "sub": sub, "aud": resource, "client_id": client, "scope": scope,
         "iat": t, "exp": t + ACCESS_LIFETIME, "jti": random_hex(16),
     });
     let input = format!("{}.{}", B64.encode(header.to_string()), B64.encode(claims.to_string()));
-    let sig = o.key.sign(input.as_bytes());
+    let sig = key.sign(input.as_bytes());
     format!("{input}.{}", B64.encode(sig.to_bytes()))
 }
 

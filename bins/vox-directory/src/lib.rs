@@ -70,7 +70,7 @@ mod rename;
 mod launcher;
 pub mod oauth;
 mod urn;
-pub use oauth::OAuthClient;
+pub use oauth::{OAuthClient, OAuthKey};
 pub mod packs;
 mod rescale;
 pub mod reports;
