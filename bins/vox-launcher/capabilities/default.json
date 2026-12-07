@@ -35,6 +35,13 @@
     "allow-account-state",
     "allow-sign-in",
     "allow-cancel-sign-in",
-    "allow-sign-out"
+    "allow-sign-out",
+    "allow-support-pending",
+    "allow-support-preview",
+    "allow-support-save",
+    "allow-support-open-folder",
+    "allow-support-dismiss",
+    "allow-support-send",
+    "allow-dismiss-not-moved"
   ]
 }

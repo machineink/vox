@@ -236,6 +236,36 @@ pub fn save(dir: &Path, incoming: Changes) -> Result<Loaded, String> {
     Ok(load(dir))
 }
 
+/// Merges one installation's graphics into `dir`'s `settings.toml`, key by key, where the file has
+/// no value for that key; a value the file already has is kept. Answers with the graphics the file
+/// holds afterwards, and writes nothing when that is what it already holds. A file that does not
+/// read cleanly is an error, so the move waits instead of overwriting what it cannot read. Any problem
+/// `Settings::load` reports counts. Keys and tables this version does not know are not problems, and
+/// the rewrite (`Settings::save`) replaces the file's `[graphics]` table, so a key inside it that this
+/// version does not know is lost; other tables are kept. The caller (`profiles::migrate`) then leaves
+/// the profiles unmoved until the player fixes the file.
+pub fn fill_graphics(dir: &Path, own: &Graphics) -> Result<Graphics, String> {
+    let (settings, problems) = Settings::load(dir);
+    if !problems.is_empty() {
+        return Err(format!("{SETTINGS_FILE} in {} does not read cleanly: {}", dir.display(), problems.join("; ")));
+    }
+    let mut merged = settings.graphics.clone();
+    if merged.detail.is_none() {
+        merged.detail = own.detail.clone();
+    }
+    if merged.intro.is_none() {
+        merged.intro = own.intro;
+    }
+    for (key, value) in &own.far {
+        merged.far.entry(key.clone()).or_insert_with(|| value.clone());
+    }
+    if merged != settings.graphics {
+        // `Settings::save` copies the file's other tables over; only `[graphics]` is replaced.
+        Settings { graphics: merged.clone() }.save(dir).map_err(|e| format!("could not write {SETTINGS_FILE}: {e}"))?;
+    }
+    Ok(merged)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,7 +471,7 @@ mod tests {
         let mut own = Profile::default_profile();
         own.id = "own".into();
         own.game_dir = Some("/games/vox".into());
-        let book = Profiles { schema: 1, selected: "default".into(), profiles: vec![Profile::default_profile(), own] };
+        let book = Profiles { schema: 1, selected: "default".into(), profiles: vec![Profile::default_profile(), own], not_moved: Vec::new() };
         let player = Path::new("/player");
         assert_eq!(folder_for(&book, "default", player).unwrap(), PathBuf::from("/player"));
         assert_eq!(folder_for(&book, "own", player).unwrap(), PathBuf::from("/games/vox"));

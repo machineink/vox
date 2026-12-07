@@ -726,6 +726,14 @@ fn select_profile(
     profiles::select(&root, &id, &|m| log_line(&app, m))
 }
 
+/// Clears the note that lists the installations whose graphics were not moved.
+#[tauri::command]
+fn dismiss_not_moved(app: AppHandle, launcher: tauri::State<Launcher>) -> Result<profiles::Profiles, String> {
+    let root = data_dir(&app)?;
+    let _store = store_lock(&launcher);
+    profiles::dismiss_not_moved(&root, &|m| log_line(&app, m))
+}
+
 /// The folder the game keeps its settings in for a profile: its game folder, else the player's
 /// folder (the rule `start_channel` uses for `VOX_HOME`).
 fn settings_folder(app: &AppHandle, launcher: &Launcher, profile_id: &str) -> Result<PathBuf, String> {
@@ -935,6 +943,7 @@ pub fn run() {
             save_profile,
             delete_profile,
             select_profile,
+            dismiss_not_moved,
             get_game_settings,
             save_game_settings,
             get_avatar_settings,
@@ -1041,9 +1050,98 @@ mod tests {
             "allow-sign-in",
             "allow-cancel-sign-in",
             "allow-sign-out",
+            "allow-support-pending",
+            "allow-support-preview",
+            "allow-support-save",
+            "allow-support-open-folder",
+            "allow-support-dismiss",
+            "allow-support-send",
+            "allow-dismiss-not-moved",
         ];
         want.sort_unstable();
         assert_eq!(got, want);
+    }
+
+    /// The names in build.rs's `commands(&[...])` list: the launcher's own commands.
+    fn build_commands(build: &str) -> Vec<String> {
+        let start = build
+            .find("commands(&[")
+            .expect("build.rs lists its commands");
+        let block = &build[start..];
+        let block = &block[..block.find(']').expect("the command list ends")];
+        // the quoted names are every second piece when the text is split on quotes
+        block
+            .split('"')
+            .skip(1)
+            .step_by(2)
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The names passed to `invoke` in api.ts, with or without a type (`invoke<T>("name")`).
+    /// Plugin calls (`plugin:event|listen`) are not the launcher's commands, so they are left out.
+    fn invoked_commands(api: &str) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut rest = api;
+        while let Some(i) = rest.find("invoke") {
+            rest = &rest[i + "invoke".len()..];
+            let mut after = rest;
+            if let Some(generic) = after.strip_prefix('<') {
+                let Some(end) = generic.find('>') else { break };
+                after = &generic[end + 1..];
+            }
+            let Some(args) = after.strip_prefix('(').and_then(|a| a.strip_prefix('"')) else {
+                continue;
+            };
+            let Some(end) = args.find('"') else { break };
+            let name = &args[..end];
+            if !name.contains('|') && !name.contains(':') {
+                names.push(name.to_string());
+            }
+            rest = &args[end..];
+        }
+        names
+    }
+
+    #[test]
+    fn build_rs_api_ts_and_capability_name_the_same_commands() {
+        let build = include_str!("../build.rs");
+        let api = include_str!("../../../apps/launcher/src/api.ts");
+        let commands = build_commands(build);
+        let invoked = invoked_commands(api);
+        assert!(!commands.is_empty(), "no commands found in build.rs");
+        assert!(!invoked.is_empty(), "no invoke calls found in api.ts");
+        for name in &invoked {
+            assert!(
+                commands.contains(name),
+                "api.ts invokes {name}, which build.rs does not list"
+            );
+        }
+        let cap: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json"))
+                .expect("capability parses");
+        let perms: Vec<&str> = cap["permissions"]
+            .as_array()
+            .expect("permissions")
+            .iter()
+            .map(|v| v.as_str().expect("permission string"))
+            .collect();
+        for name in &commands {
+            let perm = format!("allow-{}", name.replace('_', "-"));
+            assert!(
+                perms.contains(&perm.as_str()),
+                "build.rs lists {name}, but the capability has no {perm}"
+            );
+        }
+        for perm in perms.iter().filter(|p| !p.starts_with("core:")) {
+            let name = perm
+                .strip_prefix("allow-")
+                .unwrap_or_else(|| panic!("capability entry {perm} is neither core: nor allow-"));
+            assert!(
+                commands.contains(&name.replace('-', "_")),
+                "capability entry {perm} names no build.rs command"
+            );
+        }
     }
 
     #[test]

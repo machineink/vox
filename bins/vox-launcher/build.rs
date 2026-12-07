@@ -33,6 +33,13 @@ fn main() {
             "sign_in",
             "cancel_sign_in",
             "sign_out",
+            "support_pending",
+            "support_preview",
+            "support_save",
+            "support_open_folder",
+            "support_dismiss",
+            "support_send",
+            "dismiss_not_moved",
         ]),
     ))
     .expect("tauri build script failed");
