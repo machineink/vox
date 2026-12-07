@@ -278,6 +278,7 @@ impl Directory {
         Router::new()
             .route("/api/me", get(me))
             .route("/api/name", post(rename))
+            .route("/api/password", post(set_password))
             .route("/api/signup", post(signup))
             .route("/api/signin", post(signin))
             .route("/api/signout", post(signout))
