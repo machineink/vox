@@ -5341,6 +5341,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "url",
+ "vox-core",
  "vox-dist",
  "vox-format",
  "vox-settings",

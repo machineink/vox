@@ -84,9 +84,11 @@ export function Profiles({ book, packs, protocol, running, onBook, onError, onGr
       (next) => setEditing(next.selected),
     );
 
-  // Enabled packs first, in order, then the rest. A hash with no installed pack is not shown.
-  const enabled = p.packs.map((h) => packs.find((k) => k.hash === h)).filter((k): k is PackInfo => k !== undefined);
-  const others = packs.filter((k) => !p.packs.includes(k.hash));
+  // The default packs are always on, so they are not offered as toggles. Enabled packs first, in
+  // order, then the rest. A hash with no installed pack is not shown.
+  const toggles = packs.filter((k) => !k.builtin);
+  const enabled = p.packs.map((h) => toggles.find((k) => k.hash === h)).filter((k): k is PackInfo => k !== undefined);
+  const others = toggles.filter((k) => !p.packs.includes(k.hash));
 
   return (
     <Paper>
@@ -148,7 +150,7 @@ export function Profiles({ book, packs, protocol, running, onBook, onError, onGr
           <Text size="sm" fw={500}>
             Resource packs
           </Text>
-          {packs.length === 0 && (
+          {toggles.length === 0 && (
             <Text size="sm" c="dimmed">
               No packs are installed. Add one in Packs.
             </Text>
