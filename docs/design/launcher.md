@@ -14,8 +14,10 @@ It installs and updates `vox-client`, signs the player in, keeps profiles (versi
 settings, packs) and starts the game. Later it installs packs (mods) and fetches the ones a world
 requires.
 
-Steam builds don't use it: Steam installs and updates the game itself. The client keeps working
-without the launcher (Steam, running from source, `--token`).
+Since launcher v2 ([launcher-v2.md](launcher-v2.md), "Steam"), Steam builds use it too: the Steam
+depot carries the launcher, the game and Vox Avatar, Steam starts the launcher, and the launcher runs
+in Steam mode (no downloads, no self-update). The client still runs without the launcher (running from
+source, `--token`).
 
 ## Settled
 
@@ -24,7 +26,7 @@ without the launcher (Steam, running from source, `--token`).
 | Workspace | Its own Cargo workspace; the root `exclude`s it, so `cargo test --workspace` and CI need no webkit |
 | Update trust | An Ed25519 release key signs the index; its public key is built into the launcher (ADR 0007) |
 | Hosting | R2 behind the edge Worker, under `/dl/` |
-| Steam | Left out for now (waiting on Steam); the Steam depots stay as they are |
+| Steam | The launcher is the Steam launch entry, in Steam mode ([launcher-v2.md](launcher-v2.md), "Steam") |
 | Packs in v1 | Resource packs and content packs a world requires |
 | `vox://` | The launcher owns the scheme (ADR 0007) |
 

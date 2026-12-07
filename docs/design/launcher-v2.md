@@ -261,7 +261,7 @@ packs, and its `detail`, `far` and `intro` become flags that win over `settings.
 - **Settings · Controls (4):** the existing controls editor, grouped by Moving, Building and Talking.
 - **Friends (5):** friends, requests and crews, with each friend's world and Join (L5).
 - **Settings · Account (6):** character, signed-in devices, the presence switch; name, password,
-  signing out other devices and linked sign-ins open the site in the browser; and in Steam mode "Sign in with Steam". Showing your world in Steam
+  signing out other devices and linked sign-ins open the site in the browser; and, with the `steam` feature (not shipped yet), signing in with Steam in Steam mode. Showing your world in Steam
   (rich presence) is L6. The overlay's settings are Steam's own and are not in the launcher.
 - **Settings · Vox Avatar (7):** the allow-listed keys above.
 
@@ -298,7 +298,7 @@ and is reviewed by `vox-reviewer` (AGENTS.md). Screens are checked by the owner 
 **L2 · Steam mode**
 - L2a The spike (lead, with the owner on a Deck): the launcher in or beside sniper with bundled webkit, the native avatar started from it in the runtime, the overlay, controller input. Output: a findings section in this note and the owner's go or no-go per platform.
 - L2b `POST /api/launcher/steam` and `VOX_STEAM_APP_IDS`, the app id sent with the ticket (`tickets.rs`, `launcher.rs`). `cargo test -p vox-directory steam`.
-- L2c Steam mode in the launcher (`steam.json` with the app id and both entries, start from `game/` and `avatar/`, no downloads), behind the `steam` feature. `cargo test` in `bins/vox-launcher`.
+- L2c Steam mode in the launcher (`steam.json` with the app id and both entries, start from `game/` and `avatar/`, no downloads); the Steam ticket sign-in is behind the `steam` feature. `cargo test` in `bins/vox-launcher`.
 - L2d The depot layout and launch option in `steam.yml`, `stage.sh`, the README. `tools/ci/steam_dry_run.sh`.
 - L2e Controller navigation in the launcher's pages (focus order, Web Gamepad API) and the on-screen keyboard hand-off. `bun test`.
 - L2f The SteamOS AppImage: self-contained bundle check, the self-install into the home and its removal, the Game Mode text entry, and the container smoke test (`tools/dev/appimage_smoke.sh`, new). `cargo test` in `bins/vox-launcher` and `tools/dev/appimage_smoke.sh`.
