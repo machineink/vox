@@ -345,6 +345,10 @@ fn on_foot(closing: f32) -> f32 {
     if closing > STILL_BELOW { closing.max(WALK_SPEED) } else { 0.0 }
 }
 
+/// One connection's chunks this tick (`stream_chunks`): its queue, its id, whether it is a watcher,
+/// and each chunk with the bytes the pace was charged for it.
+type ChunkSends = (mpsc::Sender<Message>, u64, bool, Vec<(ChunkKey, usize)>);
+
 /// What the chunk pace counts a chunk not yet encoded as: a chunk of one block throughout encodes
 /// to a handful of bytes (two varints), anything else is guessed at 2 KB (`stream_chunks`).
 const UNIFORM_CHUNK_BYTES: usize = 8;
@@ -4878,7 +4882,7 @@ impl WorldState {
         // a chunk is up to three messages (its blocks, light and states): never more than the
         // connection's queue has room for, with room kept for edits, poses and voice
         let most = |tx: &mpsc::Sender<Message>| (tx.capacity().saturating_sub(QUEUE_KEEP) / 3).min(CHUNKS_PER_TICK);
-        let mut out: Vec<(mpsc::Sender<Message>, u64, bool, Vec<(ChunkKey, usize)>)> = Vec::new();
+        let mut out: Vec<ChunkSends> = Vec::new();
         for (conn, p) in self.players.iter_mut() {
             if let Some(i) = p.interest.as_mut() {
                 let keys = i.take_paced_most(dt, size, most(&p.tx));
