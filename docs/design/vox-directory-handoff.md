@@ -23,8 +23,8 @@ progress.
 | --- | --- |
 | A1-A3, A5, A6 | Merged: account URNs, the OAuth 2.1 server, the `/oauth` page, `crates/vox-oauth`, key rotation (`VOX_OAUTH_KEYS`). |
 | A4 | Live on vox.fail since release 0.5.2. Issuer `https://vox.fail`; one first-party app registered (its registration is a Worker secret, not in this repository). |
-| B1b | Built, [PR #129](https://github.com/machineink/vox/pull/129), branch `claude/oauth-session-handoff`, waiting on CI. Session clients, `POST /api/oauth/session`, `sign_in_through`, the "Sign in to Vox" button and `/signed-in` (ADR 0019). Inert until B1c. Bead `vox-vdir.1`. |
-| A9 (apps page) | Built on branch `claude/oauth-apps-page`, stacked on B1b, no PR yet. Bead `vox-vdir.2`. The consent step is `vox-vdir.11`. |
+| B1b | Merged in [PR #129](https://github.com/machineink/vox/pull/129): session clients, `POST /api/oauth/session`, `sign_in_through`, the "Sign in to Vox" button and `/signed-in` (ADR 0019). Inert until B1c. Bead `vox-vdir.1` (closed). |
+| A9 (apps page) | Built: `/apps`, `GET /api/me/apps`, `POST /api/me/apps/sign-out`, in the pull request from branch `claude/oauth-apps-page`. Bead `vox-vdir.2`. The consent step is `vox-vdir.11`. |
 | B1a | Blocked on the owner: is vox.directory a zone in the same Cloudflare account as vox.fail? (`vox-vdir.3`). |
 | B1c | Planned: `vox-vdir.6` (links on vox.fail), `.7` (config and runbook), `.8` (the release, owner-gated). |
 | A7, A8, A10, A11 | Planned: `vox-vdir.9`, `.12`, `.10`, `.13`. A7's endpoint protection needs the owner's yes. |
