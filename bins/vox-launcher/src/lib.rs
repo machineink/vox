@@ -635,8 +635,12 @@ async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
         let (id, manifest, offline) = resolve_version(&config, &dirs, &channel, platform, &log)?;
         let program = install::entry_path(&dirs.versions(), &manifest)
             .map_err(|e| format!("the entry is refused: {e}"))?;
-        let mut cmd = std::process::Command::new(&program);
-        cmd.current_dir(dirs.versions().join(&id));
+        // The folder the avatar's settings page edits (`avatar_settings::folder`). It is made here
+        // so the avatar finds it on its first start; the version folder is never the avatar's.
+        let home = avatar_settings::folder()?;
+        std::fs::create_dir_all(&home)
+            .map_err(|e| format!("could not make the avatar's folder: {e}"))?;
+        let cmd = game::avatar_command(&program, &dirs.versions().join(&id), &home);
         // Recorded before the start, as for the game: the next install keeps this version.
         if let Err(e) = dl::record_started(&dirs, &channel, &id) {
             log(&format!("could not record the started version: {e}"));
@@ -1540,12 +1544,6 @@ mod tests {
             "allow-sign-in",
             "allow-cancel-sign-in",
             "allow-sign-out",
-            "allow-support-pending",
-            "allow-support-preview",
-            "allow-support-save",
-            "allow-support-open-folder",
-            "allow-support-dismiss",
-            "allow-support-send",
             "allow-dismiss-not-moved",
             "allow-account-profile",
             "allow-account-devices",
