@@ -9,6 +9,7 @@
 //! page needs no dialog permission).
 
 pub mod account;
+pub mod avatar_settings;
 pub mod dl;
 pub mod game;
 pub mod packs;
@@ -780,6 +781,28 @@ fn save_settings_in(
     settings::save(dir, changed)
 }
 
+/// The avatar's settings the launcher edits (the allow-list), from its folder. Secrets and other
+/// lines are not in the answer.
+#[tauri::command]
+fn get_avatar_settings() -> Result<avatar_settings::View, String> {
+    let dir = avatar_settings::folder()?;
+    // L3c: `started_here` becomes true while the avatar this launcher started runs.
+    avatar_settings::load(&dir, avatar_settings::is_running(false))
+}
+
+/// Checks and saves the avatar settings the page edited, then answers with the file read back.
+#[tauri::command]
+fn save_avatar_settings(
+    app: AppHandle,
+    changes: std::collections::BTreeMap<String, String>,
+) -> Result<avatar_settings::View, String> {
+    let dir = avatar_settings::folder()?;
+    // L3c: see `get_avatar_settings`.
+    let running = avatar_settings::is_running(false);
+    avatar_settings::save(&dir, &changes, running).map_err(|e| fail(&app, "save avatar settings", e))?;
+    avatar_settings::load(&dir, running)
+}
+
 /// The installed resource packs.
 #[tauri::command]
 fn list_packs(app: AppHandle, launcher: tauri::State<Launcher>) -> Result<Vec<packs::PackInfo>, String> {
@@ -903,6 +926,8 @@ pub fn run() {
             select_profile,
             get_game_settings,
             save_game_settings,
+            get_avatar_settings,
+            save_avatar_settings,
             list_packs,
             add_pack,
             remove_pack,
