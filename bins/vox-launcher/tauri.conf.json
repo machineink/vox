@@ -37,7 +37,16 @@
       "icons/icon.icns",
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "linux": {
+      "appimage": {
+        "files": {
+          "usr/lib/libfreetype.so.6": "bundle-libs/libfreetype.so.6",
+          "usr/lib/libfontconfig.so.1": "bundle-libs/libfontconfig.so.1",
+          "usr/lib/libharfbuzz.so.0": "bundle-libs/libharfbuzz.so.0"
+        }
+      }
+    }
   },
   "plugins": {
     "deep-link": {

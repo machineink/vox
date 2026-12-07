@@ -17,8 +17,14 @@ path = "src/main.rs"
 
 [workspace]
 
+# The Steam build: Steam mode signs in with the Steam client's ticket (steam_mode.rs). Off by
+# default, as in vox-client; it needs Steam's API library beside the program (deploy/steam/README.md).
+[features]
+steam = ["dep:steamworks"]
+
 [dependencies]
 tauri = "2"
+steamworks = { version = "0.13", optional = true }
 tauri-plugin-updater = "2"
 tauri-plugin-opener = "2"
 # The file dialog for adding a resource pack. Called from Rust only: the page has no permission for it.

@@ -19,12 +19,9 @@ name: vox-avatar
 # (deploy/steam/README.md, Launcher downloads). The "downloads" environment admits avatar-v* tags
 # as well as v* ones, or this job cannot start. It doesn't touch the release or Steam.
 #
-# Steam: vox-avatar is its own Steam app, with one depot, the Windows build (Proton runs it on
-# Linux and the Steam Deck). The upload job runs only when the repository variable
-# STEAM_AVATAR_APP_ID is set, with STEAM_AVATAR_DEPOT_WINDOWS and optional STEAM_AVATAR_BRANCH
-# (beta if unset). It signs in with the game's build account (the "steam" environment's
-# STEAM_USERNAME and STEAM_CONFIG_VDF), which needs the same permissions on this app: see
-# deploy/steam/README.md, "vox-avatar". A manual run builds and keeps artifacts only.
+# Steam: the avatar is no longer uploaded from here. It is a free tool inside the Vox Steam app: the
+# Windows and Linux depots carry it (steam.yml fetches the release named in deploy/steam/avatar-release.txt).
+# The separate avatar Steam app and its STEAM_AVATAR_* variables are retired (deploy/steam/README.md).
 
 on:
   push:
@@ -230,57 +227,3 @@ jobs:
             --platform linux-x64=stage/linux:vox-avatar \
             --platform windows-x64=stage/windows:vox-avatar.exe
 
-  steam:
-    needs: [windows]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    environment: steam
-    # the steam environment only admits tags; until the app exists the variable is unset and this skips
-    if: vars.STEAM_AVATAR_APP_ID != '' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/avatar-v')
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: vox-avatar-windows
-          path: steam/windows
-      - name: Check the depot
-        run: test -f steam/windows/vox-avatar.exe && test -d steam/windows/assets/models && test -f steam/windows/data/surfaces.json
-      - name: Install steamcmd
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends lib32gcc-s1
-          mkdir -p "$RUNNER_TEMP/steamcmd"
-          curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -C "$RUNNER_TEMP/steamcmd" -xz
-          "$RUNNER_TEMP/steamcmd/steamcmd.sh" +quit
-      - name: Restore the build account's saved login
-        env:
-          STEAM_CONFIG_VDF: ${{ secrets.STEAM_CONFIG_VDF }}
-        run: |
-          [ -n "$STEAM_CONFIG_VDF" ] || { echo "the steam environment has no STEAM_CONFIG_VDF secret"; exit 1; }
-          for d in "$RUNNER_TEMP/steamcmd/config" "$HOME/Steam/config"; do
-            mkdir -p "$d"
-            printf '%s' "$STEAM_CONFIG_VDF" | base64 -d > "$d/config.vdf"
-          done
-      - name: Upload to Steam
-        timeout-minutes: 30
-        env:
-          STEAMCMD: ${{ runner.temp }}/steamcmd/steamcmd.sh
-          STEAM_USERNAME: ${{ secrets.STEAM_USERNAME }}
-          APP: ${{ vars.STEAM_AVATAR_APP_ID }}
-          DEPOT_WINDOWS: ${{ vars.STEAM_AVATAR_DEPOT_WINDOWS }}
-          BRANCH: ${{ vars.STEAM_AVATAR_BRANCH || 'beta' }}
-          VERSION: ${{ github.ref_name }}
-        run: |
-          deploy/steam/upload.sh --app "$APP" --branch "$BRANCH" \
-            --desc "$VERSION (${GITHUB_SHA::7})" --root steam --output "$RUNNER_TEMP/steam-output" \
-            --depot "$DEPOT_WINDOWS=windows"
-      - name: Keep steamcmd's build logs
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: steam-avatar-build-logs
-          path: ${{ runner.temp }}/steam-output/
-          if-no-files-found: ignore
-      - name: Forget the login
-        if: always()
-        run: rm -f "$RUNNER_TEMP/steamcmd/config/config.vdf" "$HOME/Steam/config/config.vdf"

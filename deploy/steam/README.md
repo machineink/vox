@@ -8,8 +8,8 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
 1. **Steamworks: the app.** Create it and note its App ID ([Setting it up](#setting-it-up-once),
    step 1).
 2. **Steamworks: the depots.** Windows, Linux + SteamOS, and macOS. Note each depot id (step 2).
-3. **Steamworks: launch options.** Windows `vox-client.exe`, Linux `vox-client`, macOS
-   `Vox.app/Contents/MacOS/vox-client` (not checked, step 3). The launch options need no `vox://`
+3. **Steamworks: launch options.** The launcher starts the game: Windows `vox-launcher.exe`, Linux
+   `vox-launcher.sh`, macOS `Vox Launcher.app/Contents/MacOS/vox-launcher` (not checked, step 3). The launch options need no `vox://`
    entry. Steam's own launch does not pass a link, and the Steam depots register no scheme, so a
    player's launch code reaches the client as `--token <code>` ([The vox:// link](#the-vox-link)).
 4. **Steamworks: runtime and redistributable.** Steam Linux Runtime 3.0 (sniper), and Visual C++
@@ -21,16 +21,16 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
    `STEAM_USERNAME` and `STEAM_CONFIG_VDF` ([GitHub](#github), step 1 and 2).
 8. **GitHub: repository variables.** `STEAM_APP_ID`, `STEAM_DEPOT_WINDOWS` and
    `STEAM_DEPOT_LINUX`. Set `STEAM_DEPOT_MACOS` only once the macOS build works: until then the
-   upload sends Windows and Linux. `STEAM_BRANCH` is optional (`beta` if unset). The upload job
-   does not run until `STEAM_APP_ID` is set ([GitHub](#github), step 3).
+   upload sends Windows and Linux. `STEAM_BRANCH` is optional (`beta` if unset). The launcher build
+   and the upload job do not run until `STEAM_APP_ID` is set ([GitHub](#github), step 3).
 9. **The directory's Steam sign-in (can wait).** On the server, in the directory's environment
    (as for `VOX_STEAM_KEY`), set `VOX_STEAM_PUBLISHER_KEY` (a publisher Web API key) and
    `VOX_STEAM_APP_IDS` (a comma-separated list of the Steam app ids tickets may be for; the first is this game's; `VOX_STEAM_APP_ID` with one id still works). Without them the directory checks no Steam tickets.
    Players still sign in with launch codes.
 10. **The macOS secrets (only for a Mac build).** See [macOS](#macos).
 11. **A dry run, on your machine.** `tools/ci/steam_dry_run.sh` prints the upload script for three
-    fake depots and stages the client, and uploads nothing. The stage needs GNU `cp` and
-    `realpath` (on macOS, GNU coreutils). `deploy/steam/fetch_packs.sh --dry-run` prints the
+    fake depots, stages the client, and builds three depots from stand-ins (the launcher, the game and
+    the avatar), and uploads nothing. The stage needs GNU `cp` and `realpath` (on macOS, GNU coreutils). `deploy/steam/fetch_packs.sh --dry-run` prints the
     official packs' URLs and paths (see [The official signed packs](#the-official-signed-packs)).
 12. **Tag** a `v*` version, as for the release ([Releasing](#releasing)). `steam.yml` builds the
     three depots and uploads them to `beta`.
@@ -41,14 +41,15 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
     says.
 15. **Promote by hand.** Set the build live on `default` in Steamworks. No script does this.
 
-Steam installs, updates and uninstalls the game, so there is no installer: each platform's
-depot is the client and the files it looks for beside it (`find_root` in
-`bins/vox-client/src/main.rs`):
+Steam installs, updates and uninstalls the game, so there is no installer. Each depot holds the
+Vox Launcher, which starts the game from the depot's `game/` folder (the layout is
+[below](#the-depots-layout-the-launcher-is-the-launch-entry)). The game folder holds the client and
+the files it looks for beside it (`find_root` in `bins/vox-client/src/main.rs`):
 
 ```
-vox-client(.exe)
-assets/
-data/
+game/vox-client(.exe)   (macOS: game/Vox.app)
+game/assets/
+game/data/
 ```
 
 `.github/workflows/steam.yml` builds the Windows, Linux and macOS depots for every `v*` tag, the
@@ -63,11 +64,48 @@ upload works: `vox-client-<tag>-windows-x64.zip`, `vox-client-<tag>-linux-x64.ta
 the client, `assets/`, `data/` and `MANIFEST.sha256` (for macOS, `Vox.app` as well). They are also kept as
 the run's artifacts (`vox-client-windows`, `vox-client-linux`, `vox-client-macos`) for 90 days.
 
-vox-avatar (the avatar app) is a separate program with its own Steam app: see [vox-avatar](#vox-avatar).
+vox-avatar (the avatar app) is a free tool inside the Vox Steam app, on Windows and Linux: see [vox-avatar](#vox-avatar).
 
 The release is made as a draft, filled, and then published, because a published release refuses
 new files. A tag whose release is already published fails with a message: see
 [deploy/README.md](../README.md#releasing).
+
+## The depot's layout (the launcher is the launch entry)
+
+Each depot holds the Vox Launcher at the top, the game in `game/`, and on Windows and Linux the
+avatar in `avatar/`, with `steam.json` beside the launcher. `deploy/steam/stage_depot.sh` assembles
+it; the upload job runs it after the builds, the launcher and the avatar are in hand.
+
+```
+Windows:  vox-launcher.exe, steam.json, game/ (vox-client.exe, assets/, data/), avatar/ (vox-avatar.exe, ...)
+Linux:    vox-launcher, vox-launcher.sh, lib/, share/, steam.json, game/ (vox-client, ...), avatar/ (vox-avatar, ...)
+macOS:    Vox Launcher.app; game/ and steam.json in its Contents/MacOS (no avatar)
+```
+
+- `steam.json` is `{"app_id": <the app id>, "game": "game/<entry>", "avatar": "avatar/<entry>" or null}`.
+  The launcher reads it strictly (`bins/vox-launcher/src/steam_mode.rs`). Its Steam mode starts the
+  game from the depot, downloads nothing, and does not update itself.
+- `vox-launcher.sh` (Linux) sets the environment the AppImage's own runner and GTK hook set, with the depot's
+  `lib/` and `share/`, and `WEBKIT_DISABLE_DMABUF_RENDERER=1`, then starts `vox-launcher`. It first saves each
+  original value in `VOX_ORIG_<NAME>` (or `__vox_unset__`), and the launcher gives `game/` and `avatar/` that
+  environment back, so the game and Vox Avatar load the Steam runtime's libraries, not the launcher's.
+- The launcher is built as `launcher.yml` builds it (Ubuntu 22.04 for Linux; the AppImage's files
+  are extracted, FreeType 2.13.3 included), with the updater's artifacts off, so no signing key is
+  needed. The macOS app is not signed here. The launcher is built without the `steam` feature, so
+  Steam mode signs in with the browser (see [Steam sign-in in the client](#steam-sign-in-in-the-client)
+  for what the client does with the feature). Building with it needs `libsteam_api.so` or `steam_api64.dll`
+  staged beside the launcher; that is not done yet, and CI only checks that the feature compiles
+  (`cargo check --features steam`). The Linux launcher is built on Ubuntu 22.04 (glibc 2.35). It runs under
+  the Steam Linux Runtime (glibc 2.31) because pressure-vessel uses the host's glibc when that is newer; a
+  host with an older glibc than 2.35 would not start it.
+- The Windows depot ships the bare `vox-launcher.exe`. It needs the Microsoft Edge WebView2 runtime, which
+  Windows 11 and current Windows 10 have; Tauri's installer would fetch it, the bare program does not. A
+  machine without it cannot open the launcher, and there is no other way to start the game (decision 7).
+  Adding WebView2 as a Steam redistributable is not done yet.
+- The avatar is the release named in `deploy/steam/avatar-release.txt` (`avatar-v<version>`). The upload
+  job downloads its Windows and Linux archives, checks `SHA256SUMS` with cosign and then sha256, and
+  stages each archive's top folder as `avatar/`. Until that release is published, the upload fails at
+  the avatar step; the builds still run.
 
 ## What the depot holds
 
@@ -151,11 +189,12 @@ and a loopback `http://` address is accepted for tests against a local server.
    - Windows: Operating System **Windows**.
    - Linux: Operating System **Linux + SteamOS**. The Steam Deck uses this one.
    - macOS (optional until you have a signed build): Operating System **macOS**. See [macOS](#macos).
-3. **Launch options** (Installation → General Installation):
-   - Windows: executable `vox-client.exe`, Operating System Windows.
-   - Linux: executable `vox-client`, Operating System Linux + SteamOS.
-   - macOS: executable `Vox.app/Contents/MacOS/vox-client`, Operating System macOS (to confirm
-     against Steamworks' own help for macOS launch options; not checked here).
+3. **Launch options** (Installation → General Installation). The launcher is the entry; it starts
+   the game (see [The depot's layout](#the-depots-layout-the-launcher-is-the-launch-entry)):
+   - Windows: executable `vox-launcher.exe`, Operating System Windows.
+   - Linux: executable `vox-launcher.sh`, Operating System Linux + SteamOS.
+   - macOS: executable `Vox Launcher.app/Contents/MacOS/vox-launcher`, Operating System macOS (to
+     confirm against Steamworks' own help for macOS launch options; not checked here).
 4. **The Linux runtime**: choose **Steam Linux Runtime 3.0 (sniper)** for the app (under
    Installation). The workflow builds in that runtime's SDK, so the libraries match.
 5. **Redistributables** (Installation → Redistributables): tick **Visual C++ Redist 2022**.
@@ -227,7 +266,7 @@ Mac runner in `steam.yml`'s `macos` job. Nothing in this section has run on a Ma
 - Signing and notarising, only when all five secrets are set. Otherwise the app is left unsigned
   and the log says so.
 
-**The depot layout.** The depot folder holds `Vox.app`, `assets/` and `data/`, side by side:
+**The depot layout.** The game folder (`game/` in the depot) holds `Vox.app`, `assets/` and `data/`, side by side:
 
 ```
 Vox.app/Contents/MacOS/vox-client
@@ -236,7 +275,7 @@ data/
 ```
 
 `find_root` looks up to four folders above the program: `MacOS`, `Contents`, `Vox.app`, then the
-depot folder, where `assets/` and `data/` are. Putting them in `Contents/Resources` would not
+game folder, where `assets/` and `data/` are. Putting them in `Contents/Resources` would not
 work, because `find_root` never looks there. They are also outside the bundle, so they are not
 part of the signature.
 
@@ -359,40 +398,15 @@ tries again (docs/design/launcher.md).
 
 ## vox-avatar
 
-vox-avatar, the streaming avatar app (the `vox_avatar` crate), is its own Steam app with one
-depot: the Windows build, which Proton runs on Linux and the Steam Deck. Its GitHub release also
-has a native Linux build, but that one isn't uploaded to Steam. `.github/workflows/avatar.yml`
-builds it on every `avatar-v*` tag. Its `steam` job uploads the depot to a test branch with the
-same `upload.sh`.
+vox-avatar, the streaming avatar app (the `vox_avatar` crate), is a free tool inside the Vox Steam
+app. The Windows and Linux depots carry it in `avatar/` (see [The depot's layout](#the-depots-layout-the-launcher-is-the-launch-entry)),
+and the launcher starts it there. Its GitHub release is still built by `.github/workflows/avatar.yml`
+on every `avatar-v*` tag. The avatar's separate Steam app is retired: `avatar.yml` no longer uploads
+to Steam, and the `STEAM_AVATAR_APP_ID`, `STEAM_AVATAR_DEPOT_WINDOWS` and `STEAM_AVATAR_BRANCH`
+variables are no longer read. Nothing else is needed on Steamworks for the avatar.
 
-The depot is what `vox-avatar-v<version>-windows-x64.zip` holds, without its `MANIFEST.sha256`
-(`tools/release/stage.sh avatar`):
-
-```
-vox-avatar.exe
-assets/
-data/
-README.md
-```
-
-**Setting it up (once Steamworks approves the app):**
-
-1. Create the app and **one depot**: Operating System **Windows**. Note both ids.
-2. **Launch option:** executable `vox-avatar.exe`, Operating System Windows. Tick **Visual C++
-   Redist 2022** under Redistributables, as for the game.
-3. **For Linux and the Deck:** leave the Linux launch option empty. Steam then runs the Windows
-   build through Proton (choose a Proton version under Installation if Steamworks asks).
-4. A test branch named `beta`.
-5. **The build account:** give the game's build account (see [A build account](#a-build-account))
-   the same two permissions on this app. The workflow reuses its `STEAM_USERNAME` and
-   `STEAM_CONFIG_VDF` from the `steam` environment.
-6. Allow `avatar-v*` tags in the `steam` environment's deployment rules, next to `v*`.
-7. **Repository variables:**
-   - `STEAM_AVATAR_APP_ID` and `STEAM_AVATAR_DEPOT_WINDOWS`.
-   - `STEAM_AVATAR_BRANCH`, optional; `beta` if unset.
-
-   Until `STEAM_AVATAR_APP_ID` is set, the `steam` job is skipped and the GitHub release still
-   ships.
+To ship a new avatar, bump `deploy/steam/avatar-release.txt` to its `avatar-v<version>` tag and run
+the next Steam upload (a `v*` tag, or a manual run).
 
 Not checked:
 

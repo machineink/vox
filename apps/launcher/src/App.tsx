@@ -5,15 +5,17 @@
 // storage (settings/). The Vox Avatar page (AvatarPage.tsx) is the avatar's own. The pages stay
 // mounted, so a game that runs keeps its output.
 
-import { Alert, Flex, Box, Stack } from "@mantine/core";
+import { Alert, Button, Flex, Box, Group, Paper, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
   checkUpdate,
   friendsInWorld,
   installUpdate,
+  asksSteamKeyboard,
   launcherInfo,
   listPacks,
   listProfiles,
+  openSteamKeyboard,
   people,
   selectProfile,
   type LauncherInfo,
@@ -25,6 +27,19 @@ import {
 import { AccountControl, useAccount } from "./Account";
 import { AvatarPage } from "./AvatarPage";
 import { Friends } from "./Friends";
+import {
+  GAMEPAD_CSS,
+  dialogOpen,
+  domTargets,
+  focusScope,
+  isTextField,
+  openChooser,
+  pressKey,
+  setFieldValue,
+  stepTab,
+  useGamepadNav,
+  type FieldEl,
+} from "./gamepad";
 import { Rail, type View } from "./Rail";
 import { Settings } from "./Settings";
 import type { Section } from "./settings/SettingsNav";
@@ -55,6 +70,18 @@ export function App() {
         .catch((e: unknown) => setError(String(e))),
     [],
   );
+  // The on-screen keyboard, for the text field it was opened on. `seq` remounts it on each open, so
+  // its text starts from that field's value.
+  const [osk, setOsk] = useState<{ el: FieldEl; seq: number } | null>(null);
+  const openKeyboard = (el: FieldEl) => setOsk((prev) => ({ el, seq: (prev?.seq ?? 0) + 1 }));
+  // Closing puts the focus back on the field, so the pad's next move starts from it.
+  const closeKeyboard = () => {
+    const el = osk?.el;
+    setOsk(null);
+    el?.focus({ preventScroll: true });
+  };
+  const steamMode = info?.steam_mode ?? false;
+  const steamKeyboard = asksSteamKeyboard(info);
   const signedIn = account.signedIn;
   useEffect(() => {
     if (signedIn) void reloadFriends();
@@ -107,8 +134,57 @@ export function App() {
   // On success the launcher restarts, so this only returns on failure.
   const install = () => run(() => installUpdate());
 
+  // A keyboard is for the page it was opened on; leaving the page closes it.
+  useEffect(() => setOsk(null), [view]);
+
+  // The controller drives the page (gamepad.ts). Focus stays in the keyboard or the open dialog.
+  useGamepadNav({
+    targets: () => domTargets(focusScope()),
+    focused: () => {
+      const el = document.activeElement;
+      return el instanceof HTMLElement && el !== document.body ? el : null;
+    },
+    focus: (el) => {
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ block: "nearest" });
+    },
+    activate: (el) => el.click(),
+    choosing: openChooser,
+    key: pressKey,
+    isTextField,
+    // A on a text field: under Steam (Steam mode, or Game Mode) Steam's keyboard opens; if the link
+    // cannot be opened, or outside Steam, the launcher's own keyboard does. Y opens the launcher's
+    // keyboard any time.
+    textField: (el) => {
+      if (!isTextField(el)) return;
+      if (!steamKeyboard) openKeyboard(el);
+      else void openSteamKeyboard().catch(() => openKeyboard(el));
+    },
+    keyboard: (el) => {
+      if (isTextField(el)) openKeyboard(el);
+    },
+    back: () => {
+      if (osk) {
+        closeKeyboard();
+        return;
+      }
+      // Escape closes a Mantine modal, which listens for it on the window.
+      if (dialogOpen()) {
+        (document.activeElement ?? document.body).dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+        return;
+      }
+      // The rail's active item (the first active button: the rail comes first in the page).
+      document.querySelector<HTMLElement>("button[data-active]")?.focus();
+    },
+    tabs: stepTab,
+    settings: () => setView("settings"),
+  });
+
   return (
     <Flex h="100vh" wrap="nowrap" align="stretch" style={{ overflow: "hidden" }}>
+      <style>{GAMEPAD_CSS}</style>
       {/*
         The rail's account control stays mounted on every page: a sign-in in progress would be lost
         if it unmounted. The Settings page's Account section reads the same handle.
@@ -144,6 +220,7 @@ export function App() {
               onPacks={setPacks}
               onError={setError}
               onGraphics={openGraphics}
+              steamMode={steamMode}
             />
           </Box>
 
@@ -183,6 +260,84 @@ export function App() {
           </Box>
         </Stack>
       </Box>
+      {osk && <OnScreenKeyboard key={osk.seq} field={osk.el} onClose={closeKeyboard} />}
     </Flex>
+  );
+}
+
+const KEY_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm", "1234567890", "@._-/:", "!?#$%&*()+=;,"];
+
+/**
+ * The launcher's own keyboard, for a text field the controller reached (or Y on one). Its keys are
+ * buttons, so the pad moves between them like the rest of the page. Each key types into the field
+ * through setFieldValue, so the field's React state follows. A password field shows dots, and Shift
+ * capitalises the next letter only.
+ */
+function OnScreenKeyboard({ field, onClose }: { field: FieldEl; onClose: () => void }) {
+  const [text, setText] = useState(field.value);
+  const [shift, setShift] = useState(false);
+  // The keyboard covers the bottom of the page, so bring the field up above it.
+  useEffect(() => {
+    field.scrollIntoView({ block: "center" });
+  }, [field]);
+  const setAll = (next: string) => {
+    setFieldValue(field, next);
+    setText(next);
+  };
+  const type = (ch: string) => {
+    setAll(text + ch);
+    setShift(false);
+  };
+  const shown = field.type === "password" ? "\u2022".repeat(text.length) : text;
+  return (
+    <Paper
+      id="launcher-osk"
+      role="group"
+      aria-label="Keyboard"
+      pos="fixed"
+      left={0}
+      right={0}
+      bottom={0}
+      p="md"
+      bg="dark.7"
+      style={{ zIndex: 1000, borderTop: "1px solid var(--mantine-color-dark-4)" }}
+    >
+      <Text size="sm" ff="monospace" mb="xs" truncate>
+        {shown || " "}
+      </Text>
+      <Stack gap={6}>
+        {KEY_ROWS.map((row) => (
+          <Group key={row} gap={6} justify="center" wrap="nowrap">
+            {Array.from(row).map((key) => {
+              const ch = shift ? key.toUpperCase() : key;
+              return (
+                <Button key={key} size="sm" miw={38} variant="default" onClick={() => type(ch)}>
+                  {ch}
+                </Button>
+              );
+            })}
+          </Group>
+        ))}
+        <Group gap={6} justify="center" wrap="nowrap">
+          <Button
+            size="sm"
+            variant={shift ? "filled" : "default"}
+            aria-pressed={shift}
+            onClick={() => setShift(!shift)}
+          >
+            Shift
+          </Button>
+          <Button size="sm" variant="default" onClick={() => type(" ")}>
+            Space
+          </Button>
+          <Button size="sm" variant="default" onClick={() => setAll(text.slice(0, -1))}>
+            Delete
+          </Button>
+          <Button size="sm" onClick={onClose}>
+            Done
+          </Button>
+        </Group>
+      </Stack>
+    </Paper>
   );
 }

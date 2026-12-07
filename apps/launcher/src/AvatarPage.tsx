@@ -19,6 +19,7 @@ import {
   onAvatarInstallProgress,
   percent,
   playButton,
+  versionLabel,
   startAvatar,
   type AvatarSettings,
   type InstallProgress,
@@ -198,7 +199,7 @@ export function AvatarPage({ active, onError }: Props) {
             Version
           </Text>
           <Text size="sm" fw={600}>
-            {unavailable ? "Not available" : state?.version ? `${state.channel} · ${state.version.id}` : "Checking"}
+            {unavailable ? "Not available" : state?.version ? versionLabel(state) : "Checking"}
           </Text>
         </div>
         <div>

@@ -1,8 +1,8 @@
 # The Vox launcher
 
-The Vox launcher installs Vox outside Steam. It installs and updates the desktop game, signs you
-in, keeps profiles of how the game starts, and starts it. If you get Vox through Steam, you don't
-need the launcher: Steam installs and updates the game itself.
+The Vox launcher installs and updates Vox and Vox Avatar, signs you in, keeps your settings, and
+starts them. If you get Vox through Steam, Steam starts the launcher for you: Steam installs and
+updates the launcher and both games, and the launcher only starts them (its Steam mode).
 
 ## Getting it
 
