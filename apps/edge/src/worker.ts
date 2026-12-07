@@ -312,12 +312,13 @@ const isThrough = (t: unknown) =>
 /**
  * GET /api/me with no session: the signed-out answer, built from the world list's copy (which
  * carries the same sign_in_with and sign_in_through lists as the directory's answer). A page view
- * then never wakes the container. A session cookie, a query, a request that isn't a plain GET, no
- * copy yet, a copy from before sign_in_with was added, or lists that aren't what they should be:
- * all go on to the directory.
+ * then never wakes the container. A session cookie, a bearer credential (the launcher's device
+ * credential, which the directory answers for), a query, a request that isn't a plain GET, no copy
+ * yet, a copy from before sign_in_with was added, or lists that aren't what they should be: all go
+ * on to the directory.
  */
 async function signedOutMe(req: Request, env: Env, url: URL): Promise<Response | undefined> {
-  if (req.method !== "GET" || url.search !== "" || hasSession(req)) return undefined;
+  if (req.method !== "GET" || url.search !== "" || hasSession(req) || req.headers.has("authorization")) return undefined;
   const kept = await keptWorlds(env, url);
   if (!kept?.copy) return undefined;
   let copy: { sign_in_with?: unknown; sign_in_through?: unknown } | null;

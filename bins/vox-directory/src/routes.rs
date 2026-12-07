@@ -234,7 +234,7 @@ pub(super) struct PasswordChange {
 /// web. An account that has a password must give the current one, checked with the same hash and
 /// the same tries limit as sign-in. The new hash is written only while the stored one is still the
 /// one checked, so two changes at once can't both win (docs/design/launcher-v2.md, "Signing in from
-/// the launcher").
+/// the launcher"). A change also signs out the account's other browser sessions; this one stays.
 pub(super) async fn set_password(
     State(d): State<Directory>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
@@ -243,6 +243,8 @@ pub(super) async fn set_password(
 ) -> Res<Json<Value>> {
     json_only(&h)?;
     let (id, _) = d.account(&h).ok_or(ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
+    // account() found this cookie, so it is there; its hash keeps this session when the others go
+    let token = cookie(&h, COOKIE).ok_or(ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
     if d.tried(&d.visitor(addr, &h)) || d.tried(&format!("password:{id}")) {
         return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "too many tries: wait a few minutes".into()));
     }
@@ -274,11 +276,16 @@ pub(super) async fn set_password(
         .await
         .ok_or_else(busy)?
         .map_err(|_| fail())?;
-    let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-    let n = db.execute("UPDATE accounts SET pass = ?1 WHERE id = ?2 AND pass = ?3", params![hash, id as i64, stored]).map_err(|_| fail())?;
+    // One transaction: a change that lands also signs out the account's other sessions (a stolen
+    // cookie stops working), and a change that loses the race signs nobody out.
+    let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    let tx = db.transaction().map_err(|_| fail())?;
+    let n = tx.execute("UPDATE accounts SET pass = ?1 WHERE id = ?2 AND pass = ?3", params![hash, id as i64, stored]).map_err(|_| fail())?;
     if n == 0 {
         return Err(ApiError(StatusCode::CONFLICT, "your password changed meanwhile: try again".into()));
     }
+    tx.execute("DELETE FROM sessions WHERE account = ?1 AND hash != ?2", params![id as i64, sha(&token)]).map_err(|_| fail())?;
+    tx.commit().map_err(|_| fail())?;
     Ok(Json(json!({})))
 }
 

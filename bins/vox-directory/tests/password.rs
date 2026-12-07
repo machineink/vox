@@ -134,6 +134,31 @@ async fn a_change_needs_the_current_password_and_the_old_one_stops_working() {
     assert_eq!(signin(&base, "bella", "a new password").await, 200);
 }
 
+/// The name `/api/me` gives for `c`'s session, or null when it is signed out.
+async fn me_name(base: &str, c: &reqwest::Client) -> Value {
+    let v: Value = c.get(format!("{base}/api/me")).send().await.unwrap().json().await.unwrap();
+    v["name"].clone()
+}
+
+#[tokio::test]
+async fn a_change_signs_out_the_other_sessions_and_keeps_this_one() {
+    let (_d, base) = serve().await;
+    let c = client();
+    signed_up(&base, &c, "fred", "correct horse").await;
+    // a second browser, signed in to the same account
+    let other = client();
+    let (st, v) = post(&other, format!("{base}/api/signin"), json!({"name": "fred", "password": "correct horse"})).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(me_name(&base, &other).await, json!("fred"));
+    // this browser changes the password: the other session is signed out, this one still works
+    let (st, v) = post(&c, format!("{base}/api/password"), json!({"current": "correct horse", "password": "a new password"})).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(me_name(&base, &c).await, json!("fred"));
+    assert_eq!(me_name(&base, &other).await, Value::Null);
+    let (st, _) = post(&other, format!("{base}/api/password"), json!({"current": "a new password", "password": "another password"})).await;
+    assert_eq!(st, 401);
+}
+
 #[tokio::test]
 async fn a_new_password_has_the_same_length_limits_as_sign_up() {
     let (_d, base) = serve().await;

@@ -13,7 +13,7 @@
 //! until its player revokes it or it goes unused for 180 days.
 //!
 //! A credential also reads the routes on the allow-list (`Directory::who_allowed`: the account, the
-//! friends and crews, the character, the devices). Routes that can take over the account (the
+//! friends and crews, the character, the devices, the presence switch). Routes that can take over the account (the
 //! password, the name, revoking a device) still take the session cookie only.
 
 #[allow(unused_imports)]

@@ -71,7 +71,7 @@ game: `POST /api/steam/ticket` with the JSON body `{"ticket": "<hex>"}`. It asks
 the account linked to that SteamID (made the first time, as the site's Steam sign-in makes it).
 The answer is the same JSON as `POST /api/token`, so the token works the same way. Set
 `VOX_STEAM_PUBLISHER_KEY` (the publisher's Steam Web API key, not `VOX_STEAM_KEY`) and
-`VOX_STEAM_APP_ID` (the app's number); with either unset the endpoint answers 503 and nothing
+`VOX_STEAM_APP_IDS` (a comma-separated list of the Steam app ids tickets may be for; the first is the game's; `VOX_STEAM_APP_ID` with one id still works); with either unset the endpoint answers 503 and nothing
 else changes. Each ticket works once (a second use gets 409; the directory remembers ticket
 hashes for 24 hours, up to 100,000). Bad hex, an odd number of digits, or more than 2048 digits
 gets 400 (upper case is the same ticket). Steam refusing the ticket, a ticket for another app, or a
