@@ -12,7 +12,8 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{
-    Error, INDEX_MAX, MANIFEST_MAX, Platform, VERSIONS_MAX, decode_hex, is_hash, valid_version_id,
+    Error, INDEX_MAX, MANIFEST_MAX, Platform, Product, VERSIONS_MAX, decode_hex, is_hash,
+    valid_version_id,
 };
 
 /// The index. Unknown fields are ignored.
@@ -31,7 +32,8 @@ pub struct Index {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Version {
     pub id: String,
-    /// The wire protocol this build speaks; the launcher starts only a matching one.
+    /// The wire protocol this build speaks; the launcher starts only a matching one. 0 for a
+    /// product that speaks none (Vox Avatar); see [`Product::takes_protocol`].
     pub protocol: u32,
     /// Seconds since 1970.
     pub released: u64,
@@ -74,29 +76,48 @@ fn valid_channel(name: &str) -> bool {
 }
 
 impl Index {
-    /// Parse the index without checking a signature. The launcher uses [`Index::parse_verified`].
+    /// Parse the game's index without checking a signature. The launcher uses
+    /// [`Index::parse_verified`].
     pub fn parse_unverified(bytes: &[u8]) -> Result<Index, Error> {
+        Index::parse_unverified_for(bytes, Product::Game)
+    }
+
+    /// Parse `product`'s index without checking a signature.
+    pub fn parse_unverified_for(bytes: &[u8], product: Product) -> Result<Index, Error> {
         if bytes.len() > INDEX_MAX {
             return Err(Error::Limit(format!(
                 "index.json is {} bytes, the limit is {INDEX_MAX}",
                 bytes.len()
             )));
         }
-        let index: Index =
+        let mut index: Index =
             serde_json::from_slice(bytes).map_err(|e| Error::Json(format!("index.json: {e}")))?;
         index.check()?;
+        index.restrict(product)?;
         Ok(index)
     }
 
-    /// Check `bytes` against the signature in `sig_text` and `key`, then parse them.
-    ///
-    /// `sig_text` is the content of `index.json.sig`: 128 hex digits, with at most one trailing
-    /// `\n` or `\r\n`. The signature is checked with `verify_strict` over the exact bytes, and
-    /// nothing is parsed until it passes.
+    /// Check the game's index: the signature over the exact bytes, then the parse. See
+    /// [`Index::parse_verified_for`].
     pub fn parse_verified(
         bytes: &[u8],
         sig_text: &str,
         key: &VerifyingKey,
+    ) -> Result<Index, Error> {
+        Index::parse_verified_for(bytes, sig_text, key, Product::Game)
+    }
+
+    /// Check `bytes` against the signature in `sig_text` and `key`, then parse them as
+    /// `product`'s index.
+    ///
+    /// `sig_text` is the content of `index.json.sig`: 128 hex digits, with at most one trailing
+    /// `\n` or `\r\n`. The signature is checked with `verify_strict` over the exact bytes, and
+    /// nothing is parsed until it passes.
+    pub fn parse_verified_for(
+        bytes: &[u8],
+        sig_text: &str,
+        key: &VerifyingKey,
+        product: Product,
     ) -> Result<Index, Error> {
         if bytes.len() > INDEX_MAX {
             return Err(Error::Limit(format!(
@@ -113,7 +134,7 @@ impl Index {
         let sig = Signature::from_bytes(&sig_bytes);
         key.verify_strict(bytes, &sig)
             .map_err(|_| Error::Signature("index.json does not match its signature".into()))?;
-        Index::parse_unverified(bytes)
+        Index::parse_unverified_for(bytes, product)
     }
 
     /// The index as compact JSON with a trailing newline. The signature is made over these bytes,
@@ -133,6 +154,24 @@ impl Index {
     /// The version with this id.
     pub fn version(&self, id: &str) -> Option<&Version> {
         self.versions.iter().find(|v| v.id == id)
+    }
+
+    /// Keep only what `product` ships: the platforms it has builds for (other names are dropped,
+    /// as unknown names are), and a protocol it takes. A bad protocol refuses the whole index,
+    /// since it was signed that way.
+    fn restrict(&mut self, product: Product) -> Result<(), Error> {
+        for v in &mut self.versions {
+            v.platforms.retain(|name, _| {
+                Platform::parse(name).is_some_and(|p| product.platforms().contains(&p))
+            });
+            if !product.takes_protocol(v.protocol) {
+                return Err(Error::Invalid(format!(
+                    "version {} has protocol {}, which this product does not take",
+                    v.id, v.protocol
+                )));
+            }
+        }
+        Ok(())
     }
 
     fn check(&self) -> Result<(), Error> {
@@ -374,5 +413,42 @@ mod tests {
         let json =
             format!(r#"{{"schema": 1, "generated": 0, "channels": {{}}, "versions": [{list}]}}"#);
         assert!(Index::parse_unverified(&with(&json)).is_err());
+    }
+
+    #[test]
+    fn avatar_index_takes_protocol_zero_and_its_two_platforms() {
+        let json = format!(
+            r#"{{ "schema": 1, "generated": 1795700000,
+              "channels": {{ "stable": "v0.1.0" }},
+              "versions": [ {{ "id": "v0.1.0", "protocol": 0, "released": 1795700000,
+                 "platforms": {{
+                   "windows-x64": {{ "sha256": "{HASH}", "size": 10 }},
+                   "linux-x64": {{ "sha256": "{HASH}", "size": 11 }},
+                   "macos-universal": {{ "sha256": "{HASH}", "size": 12 }} }} }} ] }}"#
+        );
+        let bytes = with(&json);
+        let sig = sig_for(&bytes);
+        let vk = key().verifying_key();
+        let index = Index::parse_verified_for(&bytes, &sig, &vk, Product::Avatar).unwrap();
+        let v = index.channel("stable").unwrap();
+        assert_eq!(v.protocol, 0);
+        assert_eq!(v.platforms.len(), 2, "the avatar has no macOS build");
+        assert!(v.platform(Platform::MacosUniversal).is_none());
+        assert_eq!(v.platform(Platform::LinuxX64).unwrap().size, 11);
+        // the game takes no protocol 0, and it keeps the macOS entry
+        assert!(Index::parse_verified(&bytes, &sig, &vk).is_err());
+    }
+
+    #[test]
+    fn avatar_refuses_a_world_protocol_and_game_keeps_macos() {
+        assert!(Index::parse_unverified_for(&with(&good_json()), Product::Avatar).is_err());
+        let json = good_json().replace("\"linux-x64\"", "\"macos-universal\"");
+        let game = Index::parse_unverified(&with(&json)).unwrap();
+        assert!(
+            game.version("v0.3.0")
+                .unwrap()
+                .platform(Platform::MacosUniversal)
+                .is_some()
+        );
     }
 }

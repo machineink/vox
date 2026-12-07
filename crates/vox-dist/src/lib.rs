@@ -25,6 +25,7 @@ pub mod path;
 pub mod store;
 
 use std::fmt;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -129,6 +130,68 @@ impl Platform {
             Some(Platform::MacosUniversal)
         } else {
             None
+        }
+    }
+}
+
+/// A product the launcher installs. Each has its own signed index and manifests under its own
+/// path on the site, and its own folders under the launcher's data folder (launcher-v2.md,
+/// "Vox Avatar as a product"). The files themselves (`/dl/o/<sha256>`) are shared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Product {
+    /// Vox, the game. Index and manifests under `/dl/`, folders directly under the data folder.
+    Game,
+    /// Vox Avatar. Index and manifests under `/dl/avatar/`, folders under `avatar/`. It speaks
+    /// no world protocol, so its versions carry protocol 0, and it has no macOS build.
+    Avatar,
+}
+
+impl Product {
+    /// The site path the product's `index.json`, `index.json.sig` and manifests sit under.
+    pub fn base_path(self) -> &'static str {
+        match self {
+            Product::Game => "/dl/",
+            Product::Avatar => "/dl/avatar/",
+        }
+    }
+
+    /// The platforms the product ships. An index entry for any other platform is dropped.
+    pub fn platforms(self) -> &'static [Platform] {
+        match self {
+            Product::Game => &[
+                Platform::WindowsX64,
+                Platform::LinuxX64,
+                Platform::MacosUniversal,
+            ],
+            Product::Avatar => &[Platform::WindowsX64, Platform::LinuxX64],
+        }
+    }
+
+    /// Whether a version of this product may carry `protocol`. The game speaks a world protocol
+    /// (never 0); the avatar speaks none, so its protocol is 0 and the launcher skips the check.
+    pub fn takes_protocol(self, protocol: u32) -> bool {
+        match self {
+            Product::Game => protocol != 0,
+            Product::Avatar => protocol == 0,
+        }
+    }
+
+    /// The folder for this product's versions under the launcher's data folder `data`:
+    /// `versions/` for the game, `avatar/versions/` for the avatar.
+    pub fn versions_dir(self, data: &Path) -> PathBuf {
+        self.under(data, "versions")
+    }
+
+    /// The folder for this product's pinned manifests under `data`: `manifests/` for the game,
+    /// `avatar/manifests/` for the avatar.
+    pub fn manifests_dir(self, data: &Path) -> PathBuf {
+        self.under(data, "manifests")
+    }
+
+    fn under(self, data: &Path, leaf: &str) -> PathBuf {
+        match self {
+            Product::Game => data.join(leaf),
+            Product::Avatar => data.join("avatar").join(leaf),
         }
     }
 }
@@ -250,5 +313,34 @@ mod tests {
         assert_eq!(verifying_key_from_hex(&format!("{hex}\n")).unwrap(), key);
         assert!(verifying_key_from_hex(&hex[1..]).is_err());
         assert!(verifying_key_from_hex(&format!("+{}", &hex[1..])).is_err());
+    }
+
+    #[test]
+    fn products_have_their_own_paths_and_platforms() {
+        assert_eq!(Product::Game.base_path(), "/dl/");
+        assert_eq!(Product::Avatar.base_path(), "/dl/avatar/");
+        assert_eq!(
+            Product::Avatar.platforms(),
+            &[Platform::WindowsX64, Platform::LinuxX64]
+        );
+        assert_eq!(Product::Game.platforms().len(), 3);
+        assert!(Product::Avatar.takes_protocol(0));
+        assert!(!Product::Avatar.takes_protocol(18));
+        assert!(Product::Game.takes_protocol(18));
+        assert!(!Product::Game.takes_protocol(0));
+        let data = Path::new("data");
+        assert_eq!(Product::Game.versions_dir(data), Path::new("data/versions"));
+        assert_eq!(
+            Product::Game.manifests_dir(data),
+            Path::new("data/manifests")
+        );
+        assert_eq!(
+            Product::Avatar.versions_dir(data),
+            Path::new("data/avatar/versions")
+        );
+        assert_eq!(
+            Product::Avatar.manifests_dir(data),
+            Path::new("data/avatar/manifests")
+        );
     }
 }
