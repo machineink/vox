@@ -17,7 +17,7 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
 5. **Steamworks: the `beta` branch,** with a password (step 6). Publish last (step 7).
 6. **The build account.** Invite it with only Edit App Metadata and Publish App Changes To Steam,
    sign it in once with steamcmd, and encode its `config.vdf` ([A build account](#a-build-account)).
-7. **GitHub: the `steam` environment.** Its deployment tags allow only `v*`. Its secrets are
+7. **GitHub: the `steam` environment.** Its deployment tags allow `v*` and `avatar-v*`. Its secrets are
    `STEAM_USERNAME` and `STEAM_CONFIG_VDF` ([GitHub](#github), step 1 and 2).
 8. **GitHub: repository variables.** `STEAM_APP_ID`, `STEAM_DEPOT_WINDOWS` and
    `STEAM_DEPOT_LINUX`. Set `STEAM_DEPOT_MACOS` only once the macOS build works: until then the
@@ -311,6 +311,11 @@ three client builds, and only when the variable `VOX_DL_BUCKET` is set. It doesn
 the GitHub release. The steps are in `tools/release/dl_publish.py`; `tools/ci/dl_dry_run.sh`
 tries them on a folder (the docs job runs it, with no bucket).
 
+The vox-avatar's files go up the same way, by the `downloads` job in `.github/workflows/avatar.yml`,
+on an `avatar-v*` tag: its index is `/dl/avatar/index.json` (signed with the same key), and its files
+are the same `/dl/o/` objects as the game's. The game's `index.json` is not touched by it. The channel
+rules below apply to avatar tags too, with the `avatar-` prefix left off the version.
+
 Repository variables:
 
 - `VOX_DL_BUCKET`: the R2 bucket, `vox-dl`. Setting it turns the job on.
@@ -318,7 +323,7 @@ Repository variables:
   published with it, and the new one, and publishes nothing without it.
 - `R2_ENDPOINT`: the R2 S3 endpoint for the account, passed to the aws CLI as `--endpoint-url`.
 
-Secrets, in the `downloads` environment (set it to admit `v*` tags only, as the `steam` one is):
+Secrets, in the `downloads` environment (set it to admit `v*`, `avatar-v*` and `launcher-v*` tags):
 
 - `VOX_RELEASE_KEY`: the release seed (64 hex digits). It signs `index.json` and is never printed.
 - `R2_DL_ACCESS_KEY_ID`, `R2_DL_SECRET_ACCESS_KEY`: an R2 API token with Object Read & Write on `vox-dl`
