@@ -32,6 +32,12 @@ launcher:
 | 2 | Settings shared, or per installation? | Shared: one set of settings for everything. An installation keeps only its version (channel), start world and packs |
 | 3 | Does the launcher install and update Vox Avatar? | Yes, from a signed index of its own; the first release is `avatar-v0.1.0` |
 | 4 | Look | Dark, the site's gate blue as the one accent, Barlow and Bebas as the fonts |
+| 5 | Two Steam apps? | No: Vox Avatar becomes a free tool inside the Vox Steam app. One launcher on Steam; the avatar joins the Vox app's Windows and Linux depots, and the separate avatar Steam app is retired |
+| 6 | Presence by default | Off until the player turns it on |
+| 7 | The launcher on Steam | Must run on Steam on every platform with a depot (Windows, Linux/SteamOS, macOS). There is no fallback that skips the launcher |
+| 8 | SteamOS outside Steam | The launcher's AppImage must install on SteamOS: it runs in Desktop Mode with no system packages on the read-only root, installs itself into the home (desktop entry, icon, `vox://`), works in Game Mode as a non-Steam game with a controller and the on-screen keyboard, installs and updates both games from `/dl/`, and updates itself |
+| 9 | Testing | The lead tests what it can locally (a read-only-root container without webkit, the Steam Linux Runtime); the owner runs the Deck and beta-branch checks |
+| 10 | Done | Merged to main with green CI; no tag without the owner |
 
 ## Signing in from the launcher (needed by Friends and Account)
 
@@ -73,7 +79,7 @@ before it can start.
 - The depot holds the launcher and, in a `game/` folder, the client of the same `v*` tag (as the depot
   holds it today). The Steam launch option names the launcher instead of `vox-client`
   (deploy/steam/README.md, step 3, changes). A small `steam.json` beside the launcher, written by the
-  workflow, names the product (`vox` or `vox-avatar`) and its Steam app id.
+  workflow, holds the Steam app id and the two entries (`game/<entry>` and `avatar/<entry>`).
 - Started with `steam.json` present, the launcher is in **Steam mode**: it starts `game/<entry>` from
   the depot, downloads no game version and does not update itself (Steam does both), offers no channel
   (beta testers use Steam's `beta` branch), and writes nothing into the depot (its data folder is the
@@ -81,20 +87,34 @@ before it can start.
 - The launcher links the Steamworks SDK (the `steamworks` crate, behind a `steam` feature as in
   `vox-client`; the `steam_api` libraries go into the depot) and trades a Web API ticket for a device
   credential (above). The directory today accepts tickets for one app id (`VOX_STEAM_APP_ID`); it takes
-  a list instead (`VOX_STEAM_APP_IDS`), so the Vox Avatar app's launcher can sign in too. The launcher
+  a list instead (`VOX_STEAM_APP_IDS`), so a test app or a later second app can sign in too. The launcher
   sends its app id (from `steam.json`) with the ticket; the directory checks it is in the list, then
   checks the ticket against that app id as today.
 - **Packs** are content, not what's needed to start, so they still download from vox.fail.
-- Vox Avatar is its own Steam app (`.github/workflows/avatar.yml`, Windows depot under Proton). Its depot
-  gets the launcher too; each launcher shows the other game as a store link.
+- **One Steam app (decision 5).** Vox Avatar is a free tool inside the Vox app. Each platform's depot
+  holds the launcher, `game/` (Vox) and `avatar/` (Vox Avatar): Windows and Linux both, since the avatar
+  has a native Linux build (`avatar.yml`, built in the Steam Linux Runtime 3.0 SDK as the game is). macOS
+  has no avatar build, so its depot has no `avatar/` and the launcher shows Vox Avatar as not available
+  there. No Proton is involved.
+- **How the avatar gets into the depots.** The game and the avatar keep their own tags (`v*`,
+  `avatar-v*`). `deploy/steam/avatar-release.txt` names the `avatar-v*` release the Steam app ships.
+  `steam.yml` (on `v*`) downloads that release's `vox-avatar-<v>-windows-x64.zip` and
+  `-linux-x64.tar.gz` from GitHub (`<v>` keeps its leading `v`, as `avatar.yml` names them), checks them
+  against the release's signed `SHA256SUMS` (cosign, as `docs/help/verify-downloads.md` describes), and
+  stages each archive's top folder (`vox-avatar-<v>-<platform>/`, as `pack.py` packs it) as `avatar/`. A new avatar release reaches
+  Steam with the next `v*` tag, or by bumping the file and re-running the Steam upload. `avatar.yml`
+  stops uploading to its own Steam app; the `STEAM_AVATAR_*` variables and the avatar app in the Steam
+  README are retired.
 
 **Unknowns, settled by a spike (L2a) before anything else in L2:**
 
 - **Linux:** the Linux depot runs in the Steam Linux Runtime 3.0 (sniper), and Tauri needs webkit2gtk,
-  which sniper may not carry. Options: bundle it (the AppImage does: 86 MB, against 8.6 MB for the
-  `.deb`), or another runtime choice.
-- **Proton and the Deck:** the Avatar depot is Windows-only, so its launcher's WebView2 would run under
-  Proton. Untested.
+  which sniper may not carry. The launcher must run there regardless (decision 7): either inside sniper
+  with webkit2gtk and its libraries bundled in the depot (as the AppImage bundles them: 86 MB, against
+  8.6 MB for the `.deb`), or as a depot that runs outside the runtime with the same bundled libraries.
+  L2a picks the one that starts, with a log and a screenshot.
+- **The avatar inside the runtime:** the native Linux avatar runs in sniper as the game does; the spike
+  checks that the launcher starts it there, with its microphone and its control page on `127.0.0.1:7777`.
 - **The overlay:** Steamworks says it "automatically hooks into any game launched from Steam" and loads
   in `SteamAPI_Init` before the renderer. Whether it hooks a game the launcher starts is not documented;
   if not, the client calls `SteamAPI_Init` itself before its window (it already links the SDK).
@@ -103,12 +123,48 @@ before it can start.
 - **Size:** the launcher's installers are 4.6 MB (Windows), 8.6 MB (`.deb`) and 13 MB (macOS app) for
   `launcher-v0.1.0`; the Linux depot's share depends on the webkit answer.
 
-If the spike finds Steam mode unworkable on a platform, that platform's depot keeps starting the client
-directly (as today), and the launcher runs there only outside Steam. The owner decides with the spike's
-results.
+There is no fallback that starts the client without the launcher (decision 7). If the spike finds a
+platform where the launcher cannot run on Steam, the work stops there and the owner is asked.
 
 Outside Steam nothing changes: the launcher installs and updates the games from `/dl/` and itself from
 `/dl/launcher/latest.json`.
+
+## SteamOS, from the AppImage (decision 8)
+
+The Linux AppImage (`vox-launcher-<version>-linux-x64.AppImage`) is the way to install the launcher on
+SteamOS outside Steam:
+
+- **Self-contained.** It runs on SteamOS's read-only root with no system packages: webkit2gtk, GTK and
+  their libraries are inside it (Tauri's AppImage bundling, built on Ubuntu 22.04 by `launcher.yml`). It
+  needs FUSE to mount itself, which SteamOS has. An AppImage cannot fall back on its own when FUSE is
+  missing (it fails before our code runs), so the install instructions name `--appimage-extract-and-run`
+  for that case; when the launcher was started with that flag, the desktop entry's `Exec=` carries it too.
+- **Installs itself into the home** on its first start, after asking: the AppImage copies itself to
+  `~/Applications/vox-launcher.AppImage` (the AppImage convention; an existing file there is replaced
+  only after asking), and it writes a desktop entry
+  (`~/.local/share/applications/fail.vox.launcher.desktop`, with `MimeType=x-scheme-handler/vox`), an
+  icon (`~/.local/share/icons/hicolor/256x256/apps/fail.vox.launcher.png`), and registers `vox://` with
+  `xdg-mime` for the user (which writes `~/.config/mimeapps.list`). Nothing outside the home is written.
+  The `Exec=` path is quoted. The launcher records the files it wrote (`install.json` in its data
+  folder), and "Remove from this computer" in Settings · Launcher deletes only those, by their recorded
+  paths. `xdg-mime` and `xdg-open` are run with the AppImage's own `LD_LIBRARY_PATH` cleared, so they use
+  the system's libraries.
+- **Game Mode.** Settings · Launcher has "Add to Steam" instructions (Steam's own "Add a non-Steam game",
+  pointing at the installed AppImage); writing Steam's `shortcuts.vdf` ourselves is not done (Steam
+  rewrites it while running). In Game Mode the launcher is driven by the controller (L2e), and text
+  fields open Steam's on-screen keyboard: Steam shows it for a focused text field when the launcher asks
+  (`steam://open/keyboard`; unverified until the Deck test), and the launcher keeps a fallback on-screen
+  keyboard of its own for when that link is not handled.
+- **Games and updates.** Outside Steam it installs and updates Vox and Vox Avatar from `/dl/` as on any
+  Linux, and updates itself through the Tauri updater (the AppImage is one of the updater files today).
+  On Linux the launcher installs the avatar's native Linux build from `/dl/avatar/` (L3a and L3b list
+  `linux-x64` as well as `windows-x64`).
+- **Tested locally (L2f):** the AppImage on a container with a read-only root and no webkit, GTK or
+  desktop packages (under Xvfb), started, signed in as a guest, the self-install checked (only the home
+  changed), and the gamepad navigation driven by a scripted Web Gamepad input. This proves only that it
+  starts with no system packages. The Deck's own failure modes stay for the owner's check and the
+  findings: SteamOS's Mesa and EGL against the bundled libraries (the `WEBKIT_DISABLE_DMABUF_RENDERER`
+  kind of problem), gamescope in Game Mode, and the on-screen keyboard.
 
 ## Installations (decision 2)
 
@@ -196,7 +252,7 @@ Fonts: the launcher loads nothing from the network (`theme.ts`), so `BarlowSemiC
   (`POST /api/world/report`, whose `players` list each `account`), with the time. It expires after two
   report intervals (two minutes): a player who left shows as not in a world.
 - Shown only to friends (`friends()` in `people.rs` decides) and only when the player allows it: a
-  stored `presence` column on the account, switched in Settings · Account (`POST /api/privacy`). The
+  stored `presence` column on the account, **off by default** (decision 6), switched in Settings · Account (`POST /api/privacy`). The
   directory enforces it; the page only displays.
 - A planet tile (`atlas-home-i-j`) shows as its planet's name (`planet_of`). A dungeon instance shows as
   "in a dungeon" with no Join, since it is private to a party.
@@ -217,14 +273,16 @@ and is reviewed by `vox-reviewer` (AGENTS.md). Screens are checked by the owner 
 - L1e `vox-settings` keeps unknown tables. `cargo test -p vox-settings`.
 
 **L2 · Steam mode**
-- L2a The spike (lead, with the owner on a Deck): webkit in the runtime, WebView2 under Proton, the overlay, controller input. Output: a findings section in this note and the owner's go or no-go per platform.
+- L2a The spike (lead, with the owner on a Deck): the launcher in or beside sniper with bundled webkit, the native avatar started from it in the runtime, the overlay, controller input. Output: a findings section in this note and the owner's go or no-go per platform.
 - L2b `POST /api/launcher/steam` and `VOX_STEAM_APP_IDS`, the app id sent with the ticket (`tickets.rs`, `launcher.rs`). `cargo test -p vox-directory steam`.
-- L2c Steam mode in the launcher (`steam.json`, start from `game/`, no downloads), behind the `steam` feature. `cargo test` in `bins/vox-launcher`.
+- L2c Steam mode in the launcher (`steam.json` with the app id and both entries, start from `game/` and `avatar/`, no downloads), behind the `steam` feature. `cargo test` in `bins/vox-launcher`.
 - L2d The depot layout and launch option in `steam.yml`, `stage.sh`, the README. `tools/ci/steam_dry_run.sh`.
-- L2e Controller navigation in the launcher's pages. `bun test`.
+- L2e Controller navigation in the launcher's pages (focus order, Web Gamepad API) and the on-screen keyboard hand-off. `bun test`.
+- L2f The SteamOS AppImage: self-contained bundle check, the self-install into the home and its removal, the Game Mode text entry, and the container smoke test (`tools/dev/appimage_smoke.sh`, new). `cargo test` in `bins/vox-launcher` and `tools/dev/appimage_smoke.sh`.
+- L2g One Steam app: `deploy/steam/avatar-release.txt`, `steam.yml` fetches and checks that avatar release and stages it as `avatar/` in the Windows and Linux depots, `avatar.yml` stops its own Steam upload, the README's app and depot list. `tools/ci/steam_dry_run.sh`; actionlint.
 
 **L3 · Vox Avatar as a product**
-- L3a `vox-dist`: a product's base path, protocol 0, per-product folders. `cargo test -p vox-dist`.
+- L3a `vox-dist`: a product's base path, protocol 0, per-product folders; the avatar's platforms are `windows-x64` and `linux-x64`. `cargo test -p vox-dist`.
 - L3b `avatar.yml` publishes manifests and the signed `/dl/avatar/index.json`. `actionlint` and a dry run.
 - L3c The launcher installs, updates and starts the avatar (`products.json`). `cargo test` in `bins/vox-launcher`.
 - L3d The avatar settings reader and writer with the allow-list. `cargo test avatar_settings`.
@@ -238,7 +296,7 @@ and is reviewed by `vox-reviewer` (AGENTS.md). Screens are checked by the owner 
 **L5 · Account and friends**
 - L5a The device credential on the allow-listed routes (`state.rs`, `launcher.rs`). `cargo test -p vox-directory launcher`.
 - L5b `POST /api/password` (cookie only) and the site's password form. `cargo test -p vox-directory password`.
-- L5c Presence and `POST /api/privacy`. `cargo test -p vox-directory presence`.
+- L5c Presence and `POST /api/privacy`; the column defaults to off and existing accounts start off (decision 6; the mocks were drawn with it on). `cargo test -p vox-directory presence`.
 - L5d The Account section and the Friends page. `bun test`.
 
 **L6 · Steam extras (optional)**
@@ -252,9 +310,8 @@ launcher, achievements, Authenticode and Apple signing (still known gaps), and t
 
 ## Open questions for the owner
 
-1. **Two Steam apps.** With Vox and Vox Avatar as separate Steam apps, a player who owns both has two
-   launchers, one per app, each showing the other game as a store link. Acceptable, or should Vox Avatar
-   become a free tool inside the Vox app?
-2. **Presence by default:** recommended off until the player turns it on (privacy first); the mocks show
-   it on.
-3. **After the spike (L2a):** go or no-go for Steam mode per platform.
+None open: decisions 5 to 10 answered them (2026-12-06). The spike's findings (L2a, L2f) go below.
+
+## Findings (L2a, L2f)
+
+Not yet run.
