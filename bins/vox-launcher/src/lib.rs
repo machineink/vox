@@ -13,6 +13,7 @@ pub mod avatar_settings;
 pub mod dl;
 pub mod game;
 pub mod packs;
+pub mod products;
 pub mod profiles;
 pub mod settings;
 
@@ -24,7 +25,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
-use vox_dist::{Platform, install};
+use vox_dist::{Manifest, Platform, Product, install};
 
 /// The configuration file, for the tests that check its shape. At run time the key comes from
 /// the configuration the app was built with (`app.config()`), which a release build may have
@@ -193,6 +194,8 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 struct Launcher {
     install: Mutex<()>,
     game: game::Game,
+    /// Vox Avatar, when this launcher started it (`avatar_settings` edits only while it is not running).
+    avatar: game::Game,
     store: Mutex<()>,
 }
 
@@ -356,37 +359,8 @@ fn start_channel(
             .ok_or_else(|| "no profile is selected".to_string())?
     };
     let config = dl::config()?;
-    // Offline: when only the network failed, the version this channel last started may start
-    // again if its kept manifest still matches the pin recorded at install. The protocol is
-    // unknown then, so it is not checked.
-    let mut offline_id = None;
-    let (id, manifest) = match config.fetch_index_or_offline(dirs) {
-        Ok(index) => {
-            let version = dl::channel_version(&index, &profile.channel, platform)?;
-            // An unknown protocol (the directory is down) does not stop play.
-            if let Ok(worlds) = config.fetch_protocol()
-                && worlds != version.protocol
-            {
-                return Err(format!(
-                    "{} speaks protocol {}, the worlds speak {worlds}; install the update first",
-                    version.id, version.protocol
-                ));
-            }
-            let manifest = dl::load_installed(dirs, &index, &version.id, platform)?;
-            // The manifest has just matched the fresh index, so its pin is recorded now: an
-            // install from before pins were kept can then start offline too.
-            if let Err(e) = dl::keep_pin(dirs, &index, &version.id, platform) {
-                log(&format!("could not keep the manifest's pin: {e}"));
-            }
-            (version.id.clone(), manifest)
-        }
-        Err(failure) => {
-            let (id, manifest) = dl::offline_start(failure, dirs, &profile.channel, platform)?;
-            log(&format!("offline: starting {id}, the version played last"));
-            offline_id = Some(id.clone());
-            (id, manifest)
-        }
-    };
+    let (id, manifest, offline) = resolve_version(&config, dirs, &profile.channel, platform, log)?;
+    let offline_id = offline.then(|| id.clone());
     let program = install::entry_path(&dirs.versions(), &manifest)
         .map_err(|e| format!("the entry is refused: {e}"))?;
     let cwd = dirs.versions().join(&id);
@@ -404,6 +378,170 @@ fn start_channel(
     launcher.game.start(command, sink)?;
     log(&format!("started {id}"));
     Ok(offline_id)
+}
+
+/// The version of `channel` to start, and its manifest as the kept copy checks out. Online: the
+/// index is read, the version must match the worlds' protocol when the product speaks one (Vox
+/// does; Vox Avatar speaks none), the kept manifest must match the signed index, and its pin is
+/// recorded. Offline (only the network failed): the version the channel last started, if it still
+/// checks out. The `bool` is true for an offline start, whose protocol is not checked.
+fn resolve_version(
+    config: &dl::Dl,
+    dirs: &dl::Dirs,
+    channel: &str,
+    platform: Platform,
+    log: &dyn Fn(&str),
+) -> Result<(String, Manifest, bool), String> {
+    match config.fetch_index_or_offline(dirs) {
+        Ok(index) => {
+            let version = dl::channel_version(&index, channel, platform)?;
+            // An unknown protocol (the directory is down) does not stop play.
+            if dirs.product() == Product::Game
+                && let Ok(worlds) = config.fetch_protocol()
+                && worlds != version.protocol
+            {
+                return Err(format!(
+                    "{} speaks protocol {}, the worlds speak {worlds}; install the update first",
+                    version.id, version.protocol
+                ));
+            }
+            let manifest = dl::load_installed(dirs, &index, &version.id, platform)?;
+            // The manifest has just matched the fresh index, so its pin is recorded now: an
+            // install from before pins were kept can then start offline too.
+            if let Err(e) = dl::keep_pin(dirs, &index, &version.id, platform) {
+                log(&format!("could not keep the manifest's pin: {e}"));
+            }
+            Ok((version.id.clone(), manifest, false))
+        }
+        // Offline: when only the network failed, the version this channel last started may start
+        // again if its kept manifest still matches the pin recorded at install.
+        Err(failure) => {
+            let (id, manifest) = dl::offline_start(failure, dirs, channel, platform)?;
+            log(&format!("offline: starting {id}, the version played last"));
+            Ok((id, manifest, true))
+        }
+    }
+}
+
+/// Vox Avatar's platform: this system's, if the avatar has a build for it.
+fn avatar_platform() -> Result<Platform, String> {
+    Platform::current()
+        .filter(|p| Product::Avatar.platforms().contains(p))
+        .ok_or_else(|| "there is no Vox Avatar build for this system".to_string())
+}
+
+/// Vox Avatar's folders under the launcher's data folder, and the channel it follows.
+fn avatar_dirs(app: &AppHandle) -> Result<(dl::Dirs, String), String> {
+    let root = data_dir(app)?;
+    let channel = products::channel(&root, products::AVATAR)?;
+    Ok((dl::Dirs::for_product(root, Product::Avatar), channel))
+}
+
+/// The one install lock, as the Vox Avatar commands take it. `install_channel` and `start_game`
+/// take the same lock inline, with their own refusal wording.
+fn install_lock(launcher: &Launcher) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+    match launcher.install.try_lock() {
+        Ok(guard) => Ok(guard),
+        Err(TryLockError::Poisoned(p)) => Ok(p.into_inner()),
+        Err(TryLockError::WouldBlock) => Err("an install is already running".into()),
+    }
+}
+
+/// What the Vox Avatar page shows: the version its channel offers and what is installed.
+#[tauri::command]
+async fn avatar_state(app: AppHandle) -> Result<dl::VersionsState, String> {
+    let platform = avatar_platform()?;
+    let (dirs, channel) = avatar_dirs(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let config = dl::config();
+        dl::state(
+            config.as_ref().map_err(Clone::clone),
+            &dirs,
+            &channel,
+            platform,
+        )
+    })
+    .await
+    .map_err(|e| fail(&app, "avatar check", e))
+}
+
+/// Installs the version Vox Avatar's channel points at. Like `install_channel`: one install at a
+/// time, and none while the avatar runs, since an install replaces the files it is using.
+#[tauri::command]
+async fn install_avatar(app: AppHandle) -> Result<(), String> {
+    let platform = avatar_platform()?;
+    let (dirs, channel) = avatar_dirs(&app)?;
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        let launcher = handle.state::<Launcher>();
+        let _one_at_a_time = install_lock(&launcher)?;
+        if launcher.avatar.is_running() {
+            return Err("close Vox Avatar before installing".to_string());
+        }
+        let config = dl::config()?;
+        let index = config.fetch_index(&dirs)?;
+        let id = dl::channel_version(&index, &channel, platform)?.id.clone();
+        log_line(
+            &handle,
+            &format!("installing Vox Avatar {id} for {}", platform.as_str()),
+        );
+        let note = dl::install_version(&config, &dirs, &index, &id, platform, &|progress| {
+            let _ = handle.emit("avatar-install-progress", progress);
+        })?;
+        match note {
+            Some(note) => log_line(&handle, &format!("installed {id}; tidying failed: {note}")),
+            None => log_line(&handle, &format!("installed Vox Avatar {id}")),
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| fail(&app, "avatar install", e))?
+    .map_err(|e| fail(&app, "avatar install", e))
+}
+
+/// Starts the installed Vox Avatar version of its channel, in its version folder. The checks are
+/// those of `start_game` (the index is read and checked, the kept manifest matches its pin), but
+/// there is no profile, no launch token and no protocol check: the avatar speaks no world protocol.
+/// Its settings are in its own folder (`avatar_settings`). Answers the id started without the index
+/// (offline), if that is how it went.
+#[tauri::command]
+async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
+    let platform = avatar_platform()?;
+    let (dirs, channel) = avatar_dirs(&app)?;
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, String> {
+        let launcher = handle.state::<Launcher>();
+        let _one_at_a_time = install_lock(&launcher)?;
+        if launcher.avatar.is_running() {
+            return Err("Vox Avatar is already running".to_string());
+        }
+        let config = dl::config()?;
+        let log = |m: &str| log_line(&handle, m);
+        let (id, manifest, offline) = resolve_version(&config, &dirs, &channel, platform, &log)?;
+        let program = install::entry_path(&dirs.versions(), &manifest)
+            .map_err(|e| format!("the entry is refused: {e}"))?;
+        let mut cmd = std::process::Command::new(&program);
+        cmd.current_dir(dirs.versions().join(&id));
+        // Recorded before the start, as for the game: the next install keeps this version.
+        if let Err(e) = dl::record_started(&dirs, &channel, &id) {
+            log(&format!("could not record the started version: {e}"));
+        }
+        let events = handle.clone();
+        let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(move |event| {
+            if let game::Event::Exit(exit) = event {
+                match exit.code {
+                    Some(code) => log_line(&events, &format!("Vox Avatar exited with code {code}")),
+                    None => log_line(&events, "Vox Avatar was ended by a signal"),
+                }
+            }
+        });
+        launcher.avatar.start(cmd, sink)?;
+        log(&format!("started Vox Avatar {id}"));
+        Ok(offline.then_some(id))
+    })
+    .await
+    .map_err(|e| fail(&app, "start Vox Avatar", e))?
+    .map_err(|e| fail(&app, "start Vox Avatar", e))
 }
 
 /// Whether a credential is kept, and the account's name.
@@ -793,10 +931,12 @@ fn save_settings_in(
 /// lines are not in the answer. Async: the running probe and the file read block.
 #[tauri::command]
 async fn get_avatar_settings(app: AppHandle) -> Result<avatar_settings::View, String> {
+    let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<avatar_settings::View, String> {
         let dir = avatar_settings::folder()?;
-        // L3c: `started_here` becomes true while the avatar this launcher started runs.
-        avatar_settings::load(&dir, avatar_settings::is_running(false))
+        // True while the avatar this launcher started runs, before its control page answers.
+        let started_here = handle.state::<Launcher>().avatar.is_running();
+        avatar_settings::load(&dir, avatar_settings::is_running(started_here))
     })
     .await
     .map_err(|e| fail(&app, "avatar settings", e))?
@@ -812,8 +952,8 @@ async fn save_avatar_settings(
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<avatar_settings::View, String> {
         let dir = avatar_settings::folder()?;
-        // L3c: see `get_avatar_settings`.
-        let running = avatar_settings::is_running(false);
+        // See `get_avatar_settings`.
+        let running = avatar_settings::is_running(handle.state::<Launcher>().avatar.is_running());
         avatar_settings::save(&dir, &changes, running)
             .map_err(|e| fail(&handle, "save avatar settings", e))?;
         avatar_settings::load(&dir, running)
@@ -948,6 +1088,9 @@ pub fn run() {
             save_game_settings,
             get_avatar_settings,
             save_avatar_settings,
+            avatar_state,
+            install_avatar,
+            start_avatar,
             list_packs,
             add_pack,
             remove_pack,
@@ -1043,6 +1186,9 @@ mod tests {
             "allow-save-game-settings",
             "allow-get-avatar-settings",
             "allow-save-avatar-settings",
+            "allow-avatar-state",
+            "allow-install-avatar",
+            "allow-start-avatar",
             "allow-list-packs",
             "allow-add-pack",
             "allow-remove-pack",

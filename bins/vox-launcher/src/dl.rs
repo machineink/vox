@@ -17,8 +17,8 @@ use reqwest::blocking::{Client, Response};
 use serde::Serialize;
 use vox_dist::store::Store;
 use vox_dist::{
-    INDEX_MAX, Index, MANIFEST_MAX, Manifest, Platform, PlatformRef, VerifyingKey, Version, install,
-    valid_version_id, verifying_key_from_hex,
+    INDEX_MAX, Index, MANIFEST_MAX, Manifest, Platform, PlatformRef, Product, VerifyingKey,
+    Version, install, valid_version_id, verifying_key_from_hex,
 };
 
 /// Where the downloads and the directory's `/api/version` are.
@@ -52,14 +52,28 @@ pub struct Dl {
     pub retry_wait: Duration,
 }
 
-/// The folders under the launcher's data folder.
+/// The folders under the launcher's data folder, for one product. The downloaded files
+/// (`objects/`) are shared by every product; the versions, manifests and the index's record are
+/// each product's own (`Product::versions_dir`, `Product::manifests_dir`).
 pub struct Dirs {
     root: PathBuf,
+    product: Product,
 }
 
 impl Dirs {
+    /// The folders of the game, Vox.
     pub fn new(root: PathBuf) -> Dirs {
-        Dirs { root }
+        Dirs::for_product(root, Product::Game)
+    }
+
+    /// The folders of `product` under `root`, the launcher's data folder.
+    pub fn for_product(root: PathBuf, product: Product) -> Dirs {
+        Dirs { root, product }
+    }
+
+    /// The product these folders are for.
+    pub fn product(&self) -> Product {
+        self.product
     }
 
     pub fn root(&self) -> &Path {
@@ -67,11 +81,11 @@ impl Dirs {
     }
 
     pub fn versions(&self) -> PathBuf {
-        self.root.join("versions")
+        self.product.versions_dir(&self.root)
     }
 
     fn manifests(&self) -> PathBuf {
-        self.root.join("manifests")
+        self.product.manifests_dir(&self.root)
     }
 
     fn manifest_file(&self, id: &str) -> PathBuf {
@@ -316,19 +330,20 @@ impl Dl {
         Ok(bytes)
     }
 
-    fn fetch_index_once(&self, client: &Client) -> Result<Index, IndexError> {
+    fn fetch_index_once(&self, client: &Client, product: Product) -> Result<Index, IndexError> {
+        let base = product.base_path();
         let bytes = self
-            .get_capped(client, "/dl/index.json", INDEX_MAX)
+            .get_capped(client, &format!("{base}index.json"), INDEX_MAX)
             .map_err(IndexError::Net)?;
         let sig = self
-            .get_capped(client, "/dl/index.json.sig", SIG_MAX)
+            .get_capped(client, &format!("{base}index.json.sig"), SIG_MAX)
             .map_err(IndexError::Net)?;
         let sig = String::from_utf8(sig).map_err(|_| {
             IndexError::Bad(vox_dist::Error::Signature(
                 "index.json.sig is not text".to_string(),
             ))
         })?;
-        Index::parse_verified(&bytes, &sig, &self.key).map_err(IndexError::Bad)
+        Index::parse_verified_for(&bytes, &sig, &self.key, product).map_err(IndexError::Bad)
     }
 
     /// The signed index, refused if it is older than one this launcher has already accepted (see
@@ -343,10 +358,11 @@ impl Dl {
     /// a client that cannot be built are never the network's.
     pub fn fetch_index_or_offline(&self, dirs: &Dirs) -> Result<Index, Failure> {
         let client = self.client().map_err(Failure::other)?;
-        let mut result = self.fetch_index_once(&client);
+        let product = dirs.product();
+        let mut result = self.fetch_index_once(&client, product);
         if matches!(result, Err(IndexError::Bad(vox_dist::Error::Signature(_)))) {
             std::thread::sleep(self.retry_wait);
-            result = self.fetch_index_once(&client);
+            result = self.fetch_index_once(&client, product);
         }
         let index = result.map_err(|e| match e {
             IndexError::Net(failure) => failure,
@@ -374,13 +390,19 @@ impl Dl {
     fn fetch_manifest(
         &self,
         client: &Client,
+        product: Product,
         version: &Version,
         platform: Platform,
     ) -> Result<(Manifest, Vec<u8>), String> {
         let pinned = version
             .platform(platform)
             .ok_or_else(|| no_build(platform))?;
-        let path = format!("/dl/v/{}/{}.json", version.id, platform.as_str());
+        let path = format!(
+            "{}v/{}/{}.json",
+            product.base_path(),
+            version.id,
+            platform.as_str()
+        );
         let bytes = self.get_capped(client, &path, MANIFEST_MAX)?;
         let manifest = Manifest::parse(&bytes, pinned, &version.id, platform)
             .map_err(|e| format!("the manifest was refused: {e}"))?;
@@ -475,7 +497,11 @@ pub fn state(
     let found = index.map_err(String::from).and_then(|index| {
         channel_version(&index, channel, platform).map(|v| (v.id.clone(), v.protocol))
     });
-    state.server_protocol = dl.fetch_protocol().ok();
+    // The worlds' protocol is the game's business: Vox Avatar speaks none and is not asked.
+    state.server_protocol = match dirs.product() {
+        Product::Game => dl.fetch_protocol().ok(),
+        Product::Avatar => None,
+    };
     match found {
         Ok((id, protocol)) => {
             // A version with no kept manifest cannot start (`load_installed`), so it is not
@@ -510,7 +536,8 @@ pub fn install_version(
         .version(id)
         .ok_or_else(|| format!("{id} is not in the index"))?;
     let client = dl.client()?;
-    let (manifest, manifest_bytes) = dl.fetch_manifest(&client, version, platform)?;
+    let (manifest, manifest_bytes) =
+        dl.fetch_manifest(&client, dirs.product(), version, platform)?;
     let store = Store::open(dirs.root()).map_err(|e| format!("the download folder: {e}"))?;
     let total = manifest.total_size();
     let mut done = 0u64;
@@ -719,13 +746,28 @@ fn tidy(dirs: &Dirs, store: &Store, new_id: &str) -> Result<(), String> {
             }
         }
     }
+    // The objects are shared by the products, so every manifest still kept, of either product,
+    // keeps its files: a game install must not remove the avatar's files, or the reverse. The
+    // pruning above has just removed this product's manifests it does not keep.
     let mut hashes = HashSet::new();
-    for id in &keep {
-        let manifest = fs::read(dirs.manifest_file(id))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Manifest>(&bytes).ok());
-        if let Some(manifest) = manifest {
-            hashes.extend(manifest.files.into_iter().map(|f| f.sha256));
+    for product in [Product::Game, Product::Avatar] {
+        let Ok(entries) = fs::read_dir(product.manifests_dir(dirs.root())) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(id) = name.strip_suffix(".json") else {
+                continue;
+            };
+            if !valid_version_id(id) {
+                continue;
+            }
+            let manifest = fs::read(entry.path())
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Manifest>(&bytes).ok());
+            if let Some(manifest) = manifest {
+                hashes.extend(manifest.files.into_iter().map(|f| f.sha256));
+            }
         }
     }
     store
@@ -1138,6 +1180,94 @@ mod tests {
                 .unwrap()
                 .has(&vox_dist::sha256_hex(ENTRY), ENTRY.len() as u64)
         );
+    }
+
+    /// A file only the avatar's manifest lists, so tidying the game cannot have a reason to keep it.
+    const EXTRA: &[u8] = b"avatar only\n";
+
+    /// The avatar's manifest of the same version: the game's files and one more.
+    fn avatar_manifest_bytes() -> Vec<u8> {
+        let (entry_sha, data_sha) = (vox_dist::sha256_hex(ENTRY), vox_dist::sha256_hex(DATA));
+        serde_json::to_vec(&serde_json::json!({
+            "schema": 1, "version": ID, "platform": "linux-x64", "entry": "vox-client",
+            "files": [
+                { "path": "vox-client", "sha256": entry_sha, "size": ENTRY.len(), "exec": true },
+                { "path": "data/blocks.json", "sha256": data_sha, "size": DATA.len(), "exec": false },
+                { "path": "avatar.bin", "sha256": vox_dist::sha256_hex(EXTRA), "size": EXTRA.len(), "exec": false },
+            ],
+        }))
+        .unwrap()
+    }
+
+    /// The avatar's index: protocol 0 (it speaks no world protocol), one linux-x64 build.
+    fn avatar_index_doc(generated: u64, manifest: &[u8]) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "schema": 1, "generated": generated,
+            "channels": { "stable": ID },
+            "versions": [{
+                "id": ID, "protocol": 0, "released": 1795700000,
+                "platforms": { "linux-x64": {
+                    "sha256": vox_dist::sha256_hex(manifest), "size": manifest.len() } },
+            }],
+        }))
+        .unwrap()
+    }
+
+    /// The game's release tree plus the avatar's, which share their objects by hash.
+    fn both_products() -> HashMap<String, Vec<u8>> {
+        let manifest = avatar_manifest_bytes();
+        let index = avatar_index_doc(1795700000, &manifest);
+        let sig = hex(&signing_key().sign(&index).to_bytes());
+        let mut routes = tree();
+        routes.extend([
+            ("/dl/avatar/index.json".to_string(), index),
+            ("/dl/avatar/index.json.sig".to_string(), sig.into_bytes()),
+            (format!("/dl/avatar/v/{ID}/linux-x64.json"), manifest),
+            (format!("/dl/o/{}", vox_dist::sha256_hex(EXTRA)), EXTRA.to_vec()),
+        ]);
+        routes
+    }
+
+    #[test]
+    fn the_avatar_installs_into_its_own_folders_and_shares_objects() {
+        let server = Server::start(both_products());
+        let tmp = TempDir::new();
+        let game = Dirs::new(tmp.0.clone());
+        let avatar = Dirs::for_product(tmp.0.clone(), Product::Avatar);
+        let dl = dl_for(&server);
+        install_stable(&dl, &game).unwrap();
+        let index = dl.fetch_index(&avatar).unwrap();
+        let state = state(Ok(&dl), &avatar, "stable", Platform::LinuxX64);
+        assert_eq!(state.server_protocol, None);
+        assert_eq!(state.compatible, None);
+        assert_eq!(state.version.map(|v| v.protocol), Some(Some(0)));
+        install_version(&dl, &avatar, &index, ID, Platform::LinuxX64, &|_| {}).unwrap();
+        assert!(install::is_installed(&tmp.0.join("avatar").join("versions"), ID));
+        assert!(tmp.0.join("avatar").join("manifests").join(format!("{ID}.json")).is_file());
+        assert!(tmp.0.join("versions").join(ID).is_dir());
+        // The game's two files were fetched once; the avatar's shared ones were not fetched again.
+        assert_eq!(server.hits_on("/dl/o/"), 3);
+        let manifest = load_installed(&avatar, &index, ID, Platform::LinuxX64).unwrap();
+        assert_eq!(manifest.files.len(), 3);
+    }
+
+    #[test]
+    fn tidying_the_game_keeps_the_objects_the_avatar_lists() {
+        let server = Server::start(both_products());
+        let tmp = TempDir::new();
+        let game = Dirs::new(tmp.0.clone());
+        let avatar = Dirs::for_product(tmp.0.clone(), Product::Avatar);
+        let dl = dl_for(&server);
+        let index = dl.fetch_index(&avatar).unwrap();
+        install_version(&dl, &avatar, &index, ID, Platform::LinuxX64, &|_| {}).unwrap();
+        // The game installs its own version after the avatar: its tidy must not take the avatar's file.
+        install_stable(&dl, &game).unwrap();
+        assert!(
+            Store::open(&tmp.0)
+                .unwrap()
+                .has(&vox_dist::sha256_hex(EXTRA), EXTRA.len() as u64)
+        );
+        assert!(avatar.manifest_file(ID).exists());
     }
 
     #[test]
