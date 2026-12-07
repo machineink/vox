@@ -140,6 +140,16 @@ must ask for (`VOX_FRAME_LOG`, `bins/vox-client/src/lib.rs:1337-1393`). The prop
 last 60 one-second buckets (count, median, 95th and 99th percentile, worst) kept always, at a cost
 of a few counters a frame.
 
+**The performance and session record (`perf.json`)** is the module `vox_support::perf`. It holds
+the last hour of seconds (at most 3600) and the session's last 500 events, and writes compact JSON
+of at most 256 KiB, dropping the oldest seconds, then the oldest events, to fit. Each second holds
+the frame count and the shortest, median and longest frame, the CPU and GPU time where the platform
+reports it, the mesh time and backlog, and the chunks, bytes and light updates that came in. Each
+event holds a time, a kind (connect, travel, correction and the like) and text of at most 120
+characters, scrubbed before it is kept. The machine part (adapter, backend, profile and the settings
+the caller names) is written as given, so the caller allow-lists it. The module reads no clock:
+the caller passes the time. A bundle does not write `perf.json` yet.
+
 **Never included:**
 
 - sign-in tokens, tickets, the launch code (`VOX_TOKEN`, the launcher's `account::launch_token`,
