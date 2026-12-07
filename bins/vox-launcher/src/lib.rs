@@ -16,9 +16,10 @@ pub mod packs;
 pub mod products;
 pub mod profiles;
 pub mod settings;
+pub mod steam_mode;
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -44,6 +45,8 @@ pub struct LauncherInfo {
     pub platform: String,
     pub data_dir: String,
     pub updates: bool,
+    /// Started beside a `steam.json`: the depot's game and avatar, no downloads and no updates.
+    pub steam_mode: bool,
 }
 
 #[derive(Serialize)]
@@ -130,11 +133,16 @@ fn launcher_info(app: AppHandle) -> Result<LauncherInfo, String> {
             .to_string(),
         data_dir: data_dir.to_string_lossy().into_owned(),
         updates: updates_enabled(&app),
+        steam_mode: steam_mode::managed(),
     })
 }
 
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
+    if steam_mode::managed() {
+        log_line(&app, "update check skipped: Steam updates the launcher");
+        return Ok(None);
+    }
     if !updates_enabled(&app) {
         log_line(&app, &format!("update check skipped: {UPDATES_OFF}"));
         return Ok(None);
@@ -165,6 +173,9 @@ async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
 
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
+    if steam_mode::managed() {
+        return Err(steam_mode::STEAM_LAUNCHER.to_string());
+    }
     if !updates_enabled(&app) {
         return Err(UPDATES_OFF.to_string());
     }
@@ -236,6 +247,9 @@ async fn versions_state(app: AppHandle, channel: String) -> Result<dl::VersionsS
 /// none while the game runs (an install replaces files it is using).
 #[tauri::command]
 async fn install_channel(app: AppHandle, channel: String) -> Result<(), String> {
+    if steam_mode::managed() {
+        return Err(steam_mode::STEAM_FILES.to_string());
+    }
     dl::valid_channel(&channel)?;
     let platform = this_platform()?;
     let dirs = dl::Dirs::new(data_dir(&app)?);
@@ -308,6 +322,12 @@ async fn start_game(app: AppHandle) -> Result<Option<String>, String> {
                 e.message()
             })
         };
+        // Steam mode starts the depot's game: no index, no download, no channel.
+        if let Some(folder) = steam_mode::here() {
+            return start_steam_game(&launcher, &root, &folder?, sink, &token, &|msg| {
+                log_line(&handle, msg)
+            });
+        }
         start_channel(&launcher, &dirs, platform, sink, &token, &|msg| {
             log_line(&handle, msg)
         })
@@ -320,6 +340,77 @@ async fn start_game(app: AppHandle) -> Result<Option<String>, String> {
             e
         } else {
             fail(&app, "start", e)
+        }
+    })
+}
+
+/// Steam mode's start (what `start_game` does in Steam mode): `game/<entry>` from the depot, with the
+/// selected installation's folder, options and launch token, as `start_channel` gives them. No index
+/// is read, no version is downloaded or recorded, and nothing is written into the launcher's folder.
+fn start_steam_game(
+    launcher: &Launcher,
+    root: &Path,
+    folder: &steam_mode::Folder,
+    sink: Arc<dyn Fn(game::Event) + Send + Sync>,
+    token: &dyn Fn() -> Result<Option<String>, String>,
+    log: &dyn Fn(&str),
+) -> Result<Option<String>, String> {
+    let _one_at_a_time = match launcher.install.try_lock() {
+        Ok(guard) => guard,
+        Err(TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(TryLockError::WouldBlock) => return Err("an install is running".into()),
+    };
+    if launcher.game.is_running() {
+        return Err("the game is already running".to_string());
+    }
+    let profile = {
+        let _store = store_lock(launcher);
+        profiles::load(root, log)
+            .selected()
+            .cloned()
+            .ok_or_else(|| "no profile is selected".to_string())?
+    };
+    let start = steam_mode::start_for(&folder.dir, &folder.steam.game, "game")?;
+    let home = profiles::home_for(&profile, &game::player_dir()?);
+    std::fs::create_dir_all(&home).map_err(|e| format!("could not make the game folder: {e}"))?;
+    let args = profiles::game_args(&profile, &packs::packs_dir(root));
+    let token = token()?;
+    let command = game::command(&start.program, &start.cwd, &home, token.as_deref(), &args);
+    launcher.game.start(command, sink)?;
+    log("started the game from Steam's folder");
+    Ok(None)
+}
+
+/// Steam mode's Vox Avatar start (what `start_avatar` does in Steam mode): `avatar/<entry>` from the
+/// depot, in its own folder. As in `start_avatar` there is no profile and no token; nothing is
+/// downloaded or recorded.
+fn start_steam_avatar(
+    launcher: &Launcher,
+    folder: &steam_mode::Folder,
+    handle: &AppHandle,
+) -> Result<Option<String>, String> {
+    let entry = folder
+        .steam
+        .avatar
+        .as_deref()
+        .ok_or("Vox Avatar is not in this build")?;
+    let start = steam_mode::start_for(&folder.dir, entry, "avatar")?;
+    let mut cmd = std::process::Command::new(&start.program);
+    cmd.current_dir(&start.cwd);
+    launcher.avatar.start(cmd, avatar_sink(handle))?;
+    log_line(handle, "started Vox Avatar from Steam's folder");
+    Ok(None)
+}
+
+/// What happens when Vox Avatar exits, for both of its start paths: its exit code goes to the log.
+fn avatar_sink(handle: &AppHandle) -> Arc<dyn Fn(game::Event) + Send + Sync> {
+    let events = handle.clone();
+    Arc::new(move |event| {
+        if let game::Event::Exit(exit) = event {
+            match exit.code {
+                Some(code) => log_line(&events, &format!("Vox Avatar exited with code {code}")),
+                None => log_line(&events, "Vox Avatar was ended by a signal"),
+            }
         }
     })
 }
@@ -469,6 +560,9 @@ async fn avatar_state(app: AppHandle) -> Result<dl::VersionsState, String> {
 /// time, and none while the avatar runs, since an install replaces the files it is using.
 #[tauri::command]
 async fn install_avatar(app: AppHandle) -> Result<(), String> {
+    if steam_mode::managed() {
+        return Err(steam_mode::STEAM_FILES.to_string());
+    }
     let platform = avatar_platform()?;
     let (dirs, channel) = avatar_dirs(&app)?;
     let handle = app.clone();
@@ -515,6 +609,9 @@ async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
         if launcher.avatar.is_running() {
             return Err("Vox Avatar is already running".to_string());
         }
+        if let Some(folder) = steam_mode::here() {
+            return start_steam_avatar(&launcher, &folder?, &handle);
+        }
         let config = dl::config()?;
         let log = |m: &str| log_line(&handle, m);
         let (id, manifest, offline) = resolve_version(&config, &dirs, &channel, platform, &log)?;
@@ -526,16 +623,7 @@ async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
         if let Err(e) = dl::record_started(&dirs, &channel, &id) {
             log(&format!("could not record the started version: {e}"));
         }
-        let events = handle.clone();
-        let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(move |event| {
-            if let game::Event::Exit(exit) = event {
-                match exit.code {
-                    Some(code) => log_line(&events, &format!("Vox Avatar exited with code {code}")),
-                    None => log_line(&events, "Vox Avatar was ended by a signal"),
-                }
-            }
-        });
-        launcher.avatar.start(cmd, sink)?;
+        launcher.avatar.start(cmd, avatar_sink(&handle))?;
         log(&format!("started Vox Avatar {id}"));
         Ok(offline.then_some(id))
     })
@@ -561,15 +649,27 @@ async fn sign_in(app: AppHandle) -> Result<account::AccountState, String> {
     let handle = app.clone();
     let name = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         let api = account::Api::new(&dl::base_url())?;
-        let open = |url: &str| {
-            use tauri_plugin_opener::OpenerExt;
-            handle
-                .opener()
-                .open_url(url, None::<&str>)
-                .map_err(|e| e.to_string())
+        // Steam mode signs in with a Steam ticket when the `steam` feature is built; otherwise the
+        // browser does, as it does outside Steam mode.
+        // A steam.json that cannot be used is an error here too, not a fall back to the browser.
+        let steam = match steam_mode::here() {
+            Some(folder) => steam_mode::sign_in(&folder?, &account::OsKeychain, &api, &root),
+            None => None,
         };
-        let pending = handle.state::<account::Account>();
-        let name = account::sign_in_waiting(&pending, &account::OsKeychain, &api, &root, &open)?;
+        let name = match steam {
+            Some(done) => done?,
+            None => {
+                let open = |url: &str| {
+                    use tauri_plugin_opener::OpenerExt;
+                    handle
+                        .opener()
+                        .open_url(url, None::<&str>)
+                        .map_err(|e| e.to_string())
+                };
+                let pending = handle.state::<account::Account>();
+                account::sign_in_waiting(&pending, &account::OsKeychain, &api, &root, &open)?
+            }
+        };
         log_line(&handle, "signed in");
         Ok(name)
     })
@@ -1166,6 +1266,8 @@ fn scrub_text(text: &str) -> String {
 }
 
 pub fn run() {
+    // First: the webview reads the environment when it starts, and no thread is running yet.
+    steam_mode::prepare_env();
     tauri::Builder::default()
         // First, so a second start hands its link to the running launcher and quits.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -1495,6 +1597,63 @@ mod tests {
     fn the_report_address_is_the_sites_form() {
         assert_eq!(report_url("https://vox.fail"), "https://vox.fail/?report=bug");
         assert_eq!(report_url("http://127.0.0.1:7700/"), "http://127.0.0.1:7700/?report=bug");
+    }
+
+    #[test]
+    fn a_steam_game_start_is_refused_before_any_token_or_index_is_read() {
+        let launcher = Launcher::default();
+        let _install = launcher.install.lock().unwrap_or_else(|e| e.into_inner());
+        let folder = steam_mode::Folder {
+            dir: PathBuf::new(),
+            steam: steam_mode::Steam {
+                app_id: 1,
+                game: "game/vox-client".into(),
+                avatar: None,
+            },
+        };
+        let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(|_| {});
+        let err = start_steam_game(
+            &launcher,
+            Path::new(""),
+            &folder,
+            sink,
+            &|| panic!("no token is asked while an install holds the lock"),
+            &|_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err, "an install is running");
+        assert!(!launcher.game.is_running());
+    }
+
+    #[test]
+    fn a_steam_game_start_with_no_program_in_the_depot_is_refused_before_the_token() {
+        // The depot has no program at `game/vox-client`: the start stops there, before the token
+        // is asked, and nothing is recorded or downloaded.
+        let root = std::env::temp_dir().join(format!("vox-steam-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("make the test folder");
+        let folder = steam_mode::Folder {
+            dir: root.clone(),
+            steam: steam_mode::Steam {
+                app_id: 1,
+                game: "game/vox-client".into(),
+                avatar: None,
+            },
+        };
+        let launcher = Launcher::default();
+        let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(|_| {});
+        let err = start_steam_game(
+            &launcher,
+            &root,
+            &folder,
+            sink,
+            &|| panic!("no token is asked without a profile"),
+            &|_| {},
+        )
+        .unwrap_err();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(err.starts_with("the game program is not in this install"), "{err}");
+        assert!(!launcher.game.is_running());
     }
 
     #[test]

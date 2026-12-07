@@ -573,33 +573,15 @@ impl Api {
     fn exchange(&self, code: &str, verifier: &str) -> Result<(String, String), String> {
         let body = serde_json::json!({ "code": code, "verifier": verifier });
         let (status, bytes) = self.post("/api/launcher/session", Some(&body), None)?;
-        if !status.is_success() {
-            let mut message = match directory_message(status, &bytes) {
-                Some(m) => format!("the sign-in was refused: {m}"),
-                None => format!("the sign-in was refused (the server answered {status}); try again"),
-            };
-            if status == StatusCode::CONFLICT {
-                // This launcher may be one of the devices that fill the account; its own
-                // sign-out frees a place, and signing in again then works.
-                message.push_str("; if this launcher is one of them, sign out here first, then sign in again");
-            }
-            return Err(message);
-        }
-        let answer: SessionAnswer = serde_json::from_slice(&bytes)
-            .map_err(|_| "the server's sign-in answer was not understood".to_string())?;
-        let credential_ok = answer.credential.starts_with("vl1_")
-            && answer.credential.len() <= 200
-            && answer.credential.bytes().all(|b| b.is_ascii_graphic());
-        if !credential_ok {
-            return Err("the server's sign-in answer was not understood".to_string());
-        }
-        let name: String = answer
-            .name
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(200)
-            .collect();
-        Ok((answer.credential, name))
+        session_answer(status, &bytes)
+    }
+
+    /// `POST /api/launcher/steam` (Steam mode): a Steam ticket for `app`, traded for a credential
+    /// and the name, as `exchange` gives them. The device name is checked by the directory.
+    fn steam_exchange(&self, ticket_hex: &str, app: u32, device: &str) -> Result<(String, String), String> {
+        let body = serde_json::json!({ "ticket": ticket_hex, "app": app, "device": device });
+        let (status, bytes) = self.post("/api/launcher/steam", Some(&body), None)?;
+        session_answer(status, &bytes)
     }
 
     /// `POST /api/launcher/token`: a launch token for the credential.
@@ -691,14 +673,39 @@ pub fn sign_in(
     // The browser has its answer; the listener is not needed for the trade.
     drop(listener);
     let (credential, name) = api.exchange(&code, &verifier)?;
+    keep(keychain, root, api, &credential, &name)
+}
+
+/// Signs in with a Steam ticket (Steam mode, steam_mode.rs): the directory trades `ticket` (Steam's
+/// bytes for the `vox-directory` identity, for `app`) for a device credential, which is kept as the
+/// browser sign-in keeps one. Gives the account's name.
+pub fn sign_in_with_steam(
+    keychain: &dyn Keychain,
+    api: &Api,
+    root: &Path,
+    app: u32,
+    ticket: &[u8],
+) -> Result<String, String> {
+    let (credential, name) = api.steam_exchange(&hex(ticket), app, &device_name())?;
+    keep(keychain, root, api, &credential, &name)
+}
+
+/// Lower-case hex, the form the directory takes a Steam ticket in.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Keeps a new credential and the account's name, and tells the server to forget the credential it
+/// replaces (best effort). Gives the name. Shared by the browser sign-in and Steam mode's.
+fn keep(keychain: &dyn Keychain, root: &Path, api: &Api, credential: &str, name: &str) -> Result<String, String> {
     // Read before saving, because saving replaces the earlier credential in the keychain.
     let earlier = keychain.get().ok().flatten();
-    if let Err(e) = save(keychain, root, &credential, &name) {
+    if let Err(e) = save(keychain, root, credential, name) {
         // save sets the keychain before it writes the name, so a failure after that leaves the new
         // credential in the keychain. Put the earlier one back (or remove the new one) first, and
         // tell the server to forget the new credential only once the keychain no longer holds it:
         // signing it out while the keychain still held it would leave a dead credential there.
-        let holds_new = keychain.get().ok().flatten().as_deref() == Some(credential.as_str());
+        let holds_new = keychain.get().ok().flatten().as_deref() == Some(credential);
         if holds_new {
             let restored = match &earlier {
                 Some(old) => keychain.set(old),
@@ -710,14 +717,14 @@ pub fn sign_in(
                 ));
             }
         }
-        let _ = api.sign_out(&credential);
+        let _ = api.sign_out(credential);
         return Err(e);
     }
     // The new credential is kept, so the earlier one is replaced; the server is told, best effort.
-    if let Some(old) = earlier.filter(|old| *old != credential) {
+    if let Some(old) = earlier.filter(|old| old != credential) {
         let _ = api.sign_out(&old);
     }
-    Ok(name)
+    Ok(name.to_string())
 }
 
 /// [`sign_in`] with the waiting time a player gets: five minutes.
@@ -729,6 +736,38 @@ pub fn sign_in_waiting(
     open: &dyn Fn(&str) -> Result<(), String>,
 ) -> Result<String, String> {
     sign_in(account, keychain, api, root, open, SIGN_IN_WAIT)
+}
+
+/// What a sign-in answer (`/api/launcher/session` or `/api/launcher/steam`) comes to: the credential
+/// and the name, or the reason it was refused. The credential must look like one of ours.
+fn session_answer(status: StatusCode, bytes: &[u8]) -> Result<(String, String), String> {
+    if !status.is_success() {
+        let mut message = match directory_message(status, bytes) {
+            Some(m) => format!("the sign-in was refused: {m}"),
+            None => format!("the sign-in was refused (the server answered {status}); try again"),
+        };
+        if status == StatusCode::CONFLICT {
+            // This launcher may be one of the devices that fill the account; its own
+            // sign-out frees a place, and signing in again then works.
+            message.push_str("; if this launcher is one of them, sign out here first, then sign in again");
+        }
+        return Err(message);
+    }
+    let answer: SessionAnswer = serde_json::from_slice(bytes)
+        .map_err(|_| "the server's sign-in answer was not understood".to_string())?;
+    let credential_ok = answer.credential.starts_with("vl1_")
+        && answer.credential.len() <= 200
+        && answer.credential.bytes().all(|b| b.is_ascii_graphic());
+    if !credential_ok {
+        return Err("the server's sign-in answer was not understood".to_string());
+    }
+    let name: String = answer
+        .name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(200)
+        .collect();
+    Ok((answer.credential, name))
 }
 
 /// Why a start could not get a launch token.
@@ -1279,6 +1318,47 @@ mod tests {
             challenge(body["verifier"].as_str().unwrap()),
             q["challenge"]
         );
+    }
+
+    #[test]
+    fn steam_mode_trades_the_ticket_and_keeps_the_credential() {
+        let server = Server::start(&[(
+            "/api/launcher/steam",
+            200,
+            &format!("{{\"credential\":\"{CRED}\",\"name\":\"Sam\"}}"),
+        )]);
+        let api = Api::new(&server.base).unwrap();
+        let (keychain, dir) = (Memory::default(), TempDir::new());
+        let name = sign_in_with_steam(&keychain, &api, &dir.0, 4242, &[0xde, 0xad]).unwrap();
+        assert_eq!(name, "Sam");
+        assert_eq!(keychain.get().unwrap().as_deref(), Some(CRED));
+        assert_eq!(
+            fs::read_to_string(dir.0.join("account.json")).unwrap(),
+            "{\"name\":\"Sam\"}"
+        );
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        let r = &requests[0];
+        assert_eq!((r.method.as_str(), r.path.as_str()), ("POST", "/api/launcher/steam"));
+        // the ticket goes as lower-case hex, with the app it is for
+        let body: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(body["ticket"], "dead");
+        assert_eq!(body["app"], 4242);
+    }
+
+    #[test]
+    fn a_refused_steam_ticket_keeps_nothing() {
+        let server = Server::start(&[(
+            "/api/launcher/steam",
+            401,
+            "{\"error\":\"Steam didn't accept that ticket\"}",
+        )]);
+        let api = Api::new(&server.base).unwrap();
+        let (keychain, dir) = (Memory::default(), TempDir::new());
+        let err = sign_in_with_steam(&keychain, &api, &dir.0, 4242, &[0xca, 0xfe]).unwrap_err();
+        assert_eq!(err, "the sign-in was refused: Steam didn't accept that ticket");
+        assert!(keychain.get().unwrap().is_none());
+        assert!(!dir.0.join("account.json").exists());
     }
 
     #[test]
