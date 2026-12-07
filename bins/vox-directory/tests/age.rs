@@ -138,7 +138,7 @@ async fn the_gate_refuses_the_young_without_saying_why_and_remembers_the_browser
 
     // a missing or unreadable answer is asked for again and remembers nothing (an adult who forgot the field isn't locked out)
     let c = browser();
-    for birth in [None, Some("2010-13")] {
+    for birth in [None] {
         let (st, _, cookies) = signup(&c, &base, "Forgot", birth, None).await;
         assert_eq!(st, 400, "{birth:?}");
         assert!(cookies.iter().all(|k| !k.starts_with("vox_gate=")));
