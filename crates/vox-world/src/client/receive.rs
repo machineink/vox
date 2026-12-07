@@ -103,6 +103,12 @@ impl WorldClient {
         self.pack_job.is_none()
     }
 
+    /// Whether `m` waits for the packs: while they load, the link's data does, in order. Its
+    /// statuses do not: a reconnect's "Connected" must say hello at once (`on_status`).
+    pub(super) fn holds(&self, m: &Incoming) -> bool {
+        self.packs_wait() && matches!(m, Incoming::Data(_))
+    }
+
     /// Hold back what the link said while the packs load, in order. Past [`HELD_MAX`] bytes the
     /// world is refused: a server must not make the client keep an unbounded queue.
     pub(super) fn hold(&mut self, held: impl Iterator<Item = Incoming>) {
@@ -393,6 +399,68 @@ fn arrival_marks(s: &vox_core::state::ChunkStates, key: ChunkKey) -> (Vec<vox_co
     (fire, remesh)
 }
 
+/// What the link's status says. "Connected" opens the view and says hello (or watches). Anything
+/// else means the socket is gone: nothing but a hello goes out until the next "Connected", and the
+/// data held from that socket goes (the world sends its packs again on the new one). Kept out of
+/// `receive` so a test can run it without the frame's systems.
+pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String) {
+    if s == "Connected" {
+        w.granted_radius = None;
+        w.granted_rings = None;
+        // the rights are the last connection's until the server says them again
+        w.rights = None;
+        w.forget_view();
+        // a new connection may be another world: its far tiles are not these (a
+        // crossing's were prepared in its own frame, and stay)
+        if !w.crossing_scene() {
+            w.far.clear();
+        }
+        // the one View that goes out ahead of Hello: raw, as `send` holds everything but
+        // Hello back until it is greeted (the server takes one View before its Hello)
+        if let Some(v) = w.stream()
+            && let Some(l) = &w.link
+        {
+            l.send(wire::encode(&ToServer::View(v)));
+        }
+    }
+    if s == "Connected" && w.watch {
+        w.send(&ToServer::Watch { protocol: PROTOCOL });
+        w.greeted = true;
+    } else if s == "Connected" {
+        // say hello with what you look like
+        let hello = proto::Hello {
+            version: proto::VERSION,
+            name: w.name.clone(),
+            model: av.model.clone(),
+            nodes: w.rig.as_ref().map_or(0, |r| r.1.hash),
+        };
+        let avatar = postcard::to_stdvec(&hello).unwrap_or_default();
+        let name = w.name.clone();
+        // a portal can lead to any host: the sign-in token only goes where you signed
+        // in; a ticket goes to the world it's for (it's good nowhere else), once
+        let here = w.url.as_deref().map(url_host);
+        let token = match w.ticket.take() {
+            Some(t) => Some(t),
+            None if here == w.token_host => w.token.clone(),
+            None => None,
+        };
+        w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
+        w.greeted = true;
+    } else {
+        // the link is not up for us (connecting, dropped, reconnecting): nothing but
+        // Hello goes out on it until it says Connected again
+        w.greeted = false;
+        // the data held while the packs loaded came from the socket that is gone; the new
+        // socket's data comes after its Connected, and the world sends its packs again
+        w.deferred.clear();
+        // (a crossing walks on while its link connects: `travel_check` ends that)
+        if !w.crossing_scene() {
+            w.ready = false;
+        }
+    }
+    w.status = s;
+}
+
 /// Connect, and take in what the server sends.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn receive(
@@ -468,71 +536,20 @@ pub fn receive(
         }
     }
     let now = w.now();
-    let mut msgs = msgs.into_iter();
-    while let Some(m) = msgs.next() {
+    for m in msgs {
         // the world's blocks are not known until its packs are here: nothing it said after
-        // `Packs` is used before then (content-packs.md, g)
-        if w.packs_wait() {
-            w.hold(std::iter::once(m).chain(msgs.by_ref()));
-            break;
+        // `Packs` is used before then (content-packs.md, g). Its statuses are not held: a
+        // reconnect's hello must go at once, or the world gives up on the socket (vox-hdn.3)
+        if w.holds(&m) {
+            w.hold(std::iter::once(m));
+            // refused for holding too much: what is left came from the link that is gone
+            if w.link.is_none() {
+                break;
+            }
+            continue;
         }
         match m {
-            Incoming::Status(s) => {
-                // streaming by view: say how far you see before saying hello, so joining sends
-                // only what's near (docs/design/chunk-streaming.md §3)
-                if s == "Connected" {
-                    w.granted_radius = None;
-                    w.granted_rings = None;
-                    // the rights are the last connection's until the server says them again
-                    w.rights = None;
-                    w.forget_view();
-                    // a new connection may be another world: its far tiles are not these (a
-                    // crossing's were prepared in its own frame, and stay)
-                    if !w.crossing_scene() {
-                        w.far.clear();
-                    }
-                    // the one View that goes out ahead of Hello: raw, as `send` holds everything but
-                    // Hello back until it is greeted (the server takes one View before its Hello)
-                    if let Some(v) = w.stream()
-                        && let Some(l) = &w.link
-                    {
-                        l.send(wire::encode(&ToServer::View(v)));
-                    }
-                }
-                if s == "Connected" && w.watch {
-                    w.send(&ToServer::Watch { protocol: PROTOCOL });
-                    w.greeted = true;
-                } else if s == "Connected" {
-                    // say hello with what you look like
-                    let hello = proto::Hello {
-                        version: proto::VERSION,
-                        name: w.name.clone(),
-                        model: av.model.clone(),
-                        nodes: w.rig.as_ref().map_or(0, |r| r.1.hash),
-                    };
-                    let avatar = postcard::to_stdvec(&hello).unwrap_or_default();
-                    let name = w.name.clone();
-                    // a portal can lead to any host: the sign-in token only goes where you signed
-                    // in; a ticket goes to the world it's for (it's good nowhere else), once
-                    let here = w.url.as_deref().map(url_host);
-                    let token = match w.ticket.take() {
-                        Some(t) => Some(t),
-                        None if here == w.token_host => w.token.clone(),
-                        None => None,
-                    };
-                    w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
-                    w.greeted = true;
-                } else {
-                    // the link is not up for us (connecting, dropped, reconnecting): nothing but
-                    // Hello goes out on it until it says Connected again
-                    w.greeted = false;
-                    // (a crossing walks on while its link connects: `travel_check` ends that)
-                    if !w.crossing_scene() {
-                        w.ready = false;
-                    }
-                }
-                w.status = s;
-            }
+            Incoming::Status(s) => on_status(&mut w, &av, s),
             Incoming::Data(b) => {
                 let Ok(msg) = wire::decode::<ToClient>(&b) else { continue };
                 // no `Packs` came after this Welcome, so the world has none: the base set goes back
@@ -542,8 +559,12 @@ pub fn receive(
                 {
                     w.pack_stale = false;
                     w.start_pack_job(Vec::new(), Then::Base);
-                    w.hold(std::iter::once(Incoming::Data(b)).chain(msgs.by_ref()));
-                    break;
+                    // the rest of the batch goes on: its data is held by `holds`, its statuses are not
+                    w.hold(std::iter::once(Incoming::Data(b)));
+                    if w.link.is_none() {
+                        break;
+                    }
+                    continue;
                 }
                 match msg {
                     // the packs are held to the rules here, so a Welcome with a list the client
@@ -1329,6 +1350,27 @@ mod pack_tests {
         let mut two = refs(hash);
         two.push(PackRef { id: "other-stone".into(), offset: 2303, ..two[0].clone() });
         two
+    }
+
+    #[test]
+    fn a_reconnect_says_hello_while_the_packs_load() {
+        let (hash, _) = cave_stone();
+        let mut r = rig("reconnect", std::collections::HashMap::new());
+        join(&mut r, &hash);
+        assert!(r.w.packs_wait());
+        // the link's data waits for the packs; its statuses do not
+        assert!(r.w.holds(&Incoming::Data(vec![1])));
+        assert!(!r.w.holds(&Incoming::Status("Reconnecting".into())) && !r.w.holds(&Incoming::Status("Connected".into())));
+        r.w.hold(std::iter::once(Incoming::Data(vec![1, 2, 3])));
+        let av = crate::LocalAvatar::default();
+        on_status(&mut r.w, &av, "Reconnecting".into());
+        assert!(r.w.deferred.is_empty() && !r.w.greeted, "the data held was the dead socket's");
+        assert!(r.w.packs_wait(), "the load goes on");
+        assert!(r.w.sent.lock().unwrap_or_else(|e| e.into_inner()).is_empty(), "nothing goes out on a dead socket");
+        on_status(&mut r.w, &av, "Connected".into());
+        assert!(r.w.greeted && r.w.packs_wait(), "the hello goes out while the packs load");
+        let sent = r.w.sent.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert!(sent.iter().any(|b| matches!(wire::decode::<ToServer>(b), Ok(ToServer::Hello { .. }))), "no hello among {} sends", sent.len());
     }
 
     #[test]

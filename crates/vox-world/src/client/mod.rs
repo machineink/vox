@@ -506,6 +506,9 @@ pub struct WorldClient {
     /// on it. A held crossing keeps `ready` while the link connects, so this is what holds back
     /// the frame's Poses and Views.
     greeted: bool,
+    /// (tests) what `send` took in, in order, whether or not a link was open to take it
+    #[cfg(test)]
+    sent: std::sync::Mutex<Vec<Vec<u8>>>,
     dirty: HashSet<ChunkKey>,
     /// Each chunk's sky and block light (protocol 18, docs/design/light.md section 2.7). A chunk
     /// with no entry reads **open** (sky 15, block 0), which is what the server serves while its
@@ -742,6 +745,8 @@ impl Default for WorldClient {
             block_size: vox_core::BLOCK_M,
             ready: false,
             greeted: false,
+            #[cfg(test)]
+            sent: std::sync::Mutex::new(Vec::new()),
             dirty: HashSet::new(),
             pack_job: None,
             pack_active: None,
@@ -901,6 +906,8 @@ impl WorldClient {
         if !self.may_send(m) {
             return;
         }
+        #[cfg(test)]
+        self.sent.lock().unwrap_or_else(|e| e.into_inner()).push(wire::encode(m));
         if let Some(l) = &self.link {
             l.send(wire::encode(m));
         }

@@ -32,6 +32,17 @@ pub enum Event<T> {
     App(T),
 }
 
+/// What may go out on a fresh socket before it is opened (see [`Dial::opening`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opening {
+    /// send it, and keep holding the rest until one says [`Opening::Opens`]
+    Send,
+    /// discard it
+    Drop,
+    /// send it, and from now on send everything
+    Opens,
+}
+
 /// How one kind of link connects.
 pub trait Dial<T>: Send + 'static {
     /// The address to connect to now. Work done first (registering a show) can report to the
@@ -50,6 +61,12 @@ pub trait Dial<T>: Send + 'static {
     /// True to throw away what was queued while disconnected (a hello must go first).
     fn drop_stale(&self) -> bool {
         false
+    }
+    /// What to do with each queued message until the socket is opened. A far end that wants a
+    /// hello first refuses anything else, so such a dial drops those (a pose queued in the
+    /// reconnect window must not reach the new socket ahead of the hello).
+    fn opening(&self, _bytes: &[u8]) -> Opening {
+        Opening::Opens
     }
 }
 
@@ -126,6 +143,8 @@ fn run<T: Send + 'static>(mut dial: impl Dial<T>, out: mpsc::Receiver<Vec<u8>>, 
             }
         };
         wait = FIRST_WAIT;
+        // nothing is sent on this socket until `opening` has let a message open it
+        let mut opened = false;
         // a short read timeout keeps sends flowing between reads
         let short = Some(Duration::from_millis(5));
         match sock.get_mut() {
@@ -146,6 +165,13 @@ fn run<T: Send + 'static>(mut dial: impl Dial<T>, out: mpsc::Receiver<Vec<u8>>, 
         let mut bye = false;
         'live: while !stop.load(Ordering::Relaxed) {
             while let Ok(bytes) = out.try_recv() {
+                if !opened {
+                    match dial.opening(&bytes) {
+                        Opening::Drop => continue,
+                        Opening::Send => {}
+                        Opening::Opens => opened = true,
+                    }
+                }
                 if sock.send(tungstenite::Message::binary(bytes)).is_err() {
                     break 'live;
                 }
@@ -228,6 +254,46 @@ mod tests {
         wait_for(&link, |e| matches!(e, Event::Data(b, _) if b == b"hello"));
         wait_for(&link, |e| matches!(e, Event::Data(b, _) if b == b"bye"));
         assert!(echo.join().unwrap(), "it didn't reconnect after goodbye");
+    }
+
+    /// Lets a View through, drops a pose, and opens the socket on a hello.
+    struct Gate(String);
+    impl Dial<()> for Gate {
+        fn address(&mut self, _: &dyn Fn(())) -> Result<String, String> {
+            Ok(self.0.clone())
+        }
+        fn opening(&self, m: &[u8]) -> Opening {
+            match m {
+                b"view" => Opening::Send,
+                b"hello" => Opening::Opens,
+                _ => Opening::Drop,
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_socket_gets_only_what_is_let_through_before_it_opens() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = server.local_addr().unwrap();
+        let got = std::thread::spawn(move || {
+            let (stream, _) = server.accept().unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let mut got = vec![];
+            while got.len() < 3 {
+                if let tungstenite::Message::Binary(b) = ws.read().unwrap() {
+                    got.push(b.to_vec());
+                }
+            }
+            got
+        });
+        let link = spawn("test-gate", Gate(format!("ws://{addr}/")));
+        // the first pose is dropped (no hello yet); the view goes; the hello opens the socket,
+        // so the last pose goes too
+        let queued: [&[u8]; 5] = [b"pose", b"view", b"pose", b"hello", b"pose"];
+        for m in queued {
+            link.send(m.to_vec());
+        }
+        assert_eq!(got.join().unwrap(), vec![b"view".to_vec(), b"hello".to_vec(), b"pose".to_vec()]);
     }
 
     #[test]

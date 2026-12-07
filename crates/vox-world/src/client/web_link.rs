@@ -15,6 +15,7 @@ use std::{
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{BinaryType, CloseEvent, MessageEvent, WebSocket};
 
+use super::link::{First, first_on_socket};
 use super::{Incoming, ToClient, wire};
 
 struct Open {
@@ -26,6 +27,9 @@ struct Open {
     bye: Rc<RefCell<bool>>,
     retry_at: Option<f64>,
     wait: f64,
+    /// whether the current socket has taken its Hello (or Watch): until then `first_on_socket`
+    /// decides what goes out, as the desktop link does
+    opened: bool,
 }
 
 thread_local! {
@@ -37,6 +41,7 @@ fn now() -> f64 {
 }
 
 fn connect(o: &mut Open) {
+    o.opened = false;
     let ws = match WebSocket::new(&o.url) {
         Ok(ws) => ws,
         Err(e) => {
@@ -78,7 +83,7 @@ fn connect(o: &mut Open) {
 /// so a second one can run beside the first.
 pub fn open(url: String, out: mpsc::Receiver<Vec<u8>>, inbox: mpsc::Sender<Incoming>, stop: Arc<AtomicBool>) {
     LINKS.with(|l| {
-        let mut o = Open { ws: None, url, out, inbox, stop, bye: Rc::new(RefCell::new(false)), retry_at: None, wait: 0.5 };
+        let mut o = Open { ws: None, url, out, inbox, stop, bye: Rc::new(RefCell::new(false)), retry_at: None, wait: 0.5, opened: false };
         connect(&mut o);
         l.borrow_mut().push(o);
     });
@@ -100,6 +105,15 @@ pub fn pump() {
                 Some(WebSocket::OPEN) => {
                     let ws = o.ws.as_ref().unwrap();
                     while let Ok(b) = o.out.try_recv() {
+                        // the page's socket is open before the world has its hello: the same gate
+                        // as the desktop's (a pose queued in the reconnect window waits or goes)
+                        if !o.opened {
+                            match first_on_socket(&b) {
+                                First::Drop => continue,
+                                First::Send => {}
+                                First::Opens => o.opened = true,
+                            }
+                        }
                         let _ = ws.send_with_u8_array(&b);
                     }
                 }
