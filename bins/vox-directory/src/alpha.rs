@@ -5,8 +5,8 @@
 //!   is stored, so it can be shown once, at issue, and never again; a code has no URN (ADR 0010,
 //!   "secrets get no URN"). It has uses, an expiry and an issuer.
 //! - **Who issues:** staff and site admins without limit. A workspace owner issues up to the
-//!   `alpha_quota_per_month` setting in any 30 days (the owner check waits for workspaces, B9; until
-//!   then `workspace_owner` says no and only staff issue).
+//!   `alpha_quota_per_month` setting in any 30 days (an owner of a workspace that isn't their
+//!   personal one, B9).
 //! - **Spending** is atomic: one `UPDATE ... WHERE uses_left > 0 AND expires > now`, in the same
 //!   transaction that makes the account, so a code never goes unspent for an account made with it
 //!   nor spent for one that failed to be made.
@@ -95,9 +95,19 @@ pub(crate) fn spend(db: &Connection, typed: &str, account: u64) -> bool {
     .is_ok_and(|n| n == 1)
 }
 
-/// Is `account` the owner of a workspace? Workspaces arrive with B9; until then nobody is.
-fn workspace_owner(_db: &Connection, _account: u64) -> bool {
-    false
+/// Is `account` an owner of a workspace they made or were given (not their personal one, which
+/// everybody has)?
+fn workspace_owner(db: &Connection, account: u64) -> bool {
+    db.query_row(
+        "SELECT 1 FROM workspace_members m JOIN workspaces w ON w.id = m.workspace
+         WHERE m.account = ?1 AND w.personal = 0 AND (',' || m.roles || ',') LIKE '%,owner,%'",
+        params![account as i64],
+        |_| Ok(()),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some()
 }
 
 /// May an account issue another code now? Staff and site admins always; a workspace owner while

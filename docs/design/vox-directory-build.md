@@ -104,8 +104,18 @@ Tick a task in the pull request that finishes it.
   `GET /api/admin/audit`, `GET/POST /api/admin/roles`; `/api/me` lists `site_roles`; the page is
   `/admin`. Staff read, site admins change, the last admin can't be removed. Check:
   `cargo test -p vox-directory --test site`, `bun test` in `apps/site`.
-- [ ] **B9. Workspaces** with composable roles (owner, admin, content manager, builder) and
-  `may()`.
+- [x] **B9. Workspaces** with composable roles (owner, admin, content manager, builder) and
+  `may()`. Built: `bins/vox-directory/src/workspaces.rs`: every account has a personal workspace
+  (yours alone); roles are a union and imply nothing (`allows`, `permits`, `may(db, account,
+  action, workspace)`), a workspace's maker holds all four so somebody can add the first member,
+  an owner who isn't an admin only gives and takes the owner role, and a workspace always keeps one
+  owner. A workspace has a URN and the API names it by that; `GET/POST /api/workspaces`, `GET
+  /api/workspaces/{urn}`, `POST .../members`, `POST .../members/remove`; member changes go to the
+  audit log; the page is `/workspaces`. Alpha-code quotas (B7) count owners of workspaces that
+  are not their personal one. **Left (B9.3, the owner's go-ahead):** folding `world_owners`,
+  `world_editors` and structure grants into membership and shares, and sending every handler
+  through `may()`. Check: `cargo test -p vox-directory --test workspaces`, `bun test` in
+  `apps/site`.
 
 ## Phase C onwards
 

@@ -159,6 +159,8 @@ impl Directory {
         for w in &cfg.worlds {
             crate::urn::of(&db, "world", &w.id).ok_or("couldn't give a world its URN")?;
         }
+        // workspaces (ADR 0012) and every account's personal one
+        crate::workspaces::migrate(&db)?;
         crate::oauth::migrate(&db)?;
         // site roles, settings and the audit log (B8)
         crate::site::migrate(&db)?;
@@ -369,12 +371,17 @@ impl Directory {
             .route("/api/alpha/revoke", post(alpha::revoke))
             .route("/api/alpha/hold", post(alpha::hold))
             .route("/urn/{urn}", get(urn::resolve))
+            .route("/api/workspaces", get(workspaces::mine).post(workspaces::create))
+            .route("/api/workspaces/{urn}", get(workspaces::show))
+            .route("/api/workspaces/{urn}/members", post(workspaces::set_member))
+            .route("/api/workspaces/{urn}/members/remove", post(workspaces::remove_member))
             .route("/api/me/apps", get(oauth::my_apps))
             .route("/api/me/apps/sign-out", post(oauth::sign_out_app))
             .route_service("/oauth", ServeFile::new(web.join("oauth.html")))
             .route_service("/signed-in", ServeFile::new(web.join("signed-in.html")))
             .route_service("/apps", ServeFile::new(web.join("apps.html")))
             .route_service("/admin", ServeFile::new(web.join("admin.html")))
+            .route_service("/workspaces", ServeFile::new(web.join("workspaces.html")))
             .route("/auth/steam", get(social::steam_start))
             .route("/auth/steam/return", get(social::steam_return))
             .route("/auth/discord", get(social::discord_start))

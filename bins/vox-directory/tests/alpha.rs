@@ -161,12 +161,12 @@ async fn codes_are_shown_once_and_listed_without_their_text() {
 }
 
 #[tokio::test]
-async fn only_staff_issue_until_workspaces_and_revoking_ends_a_code() {
+async fn only_staff_and_workspace_owners_issue_and_revoking_ends_a_code() {
     let (d, base, admin) = gated().await;
     let c = code(&admin, &base, 5).await;
     let nobody = browser();
     assert_eq!(signup(&nobody, &base, "Bob", Some(&c)).await.0, 200);
-    assert_eq!(post(&nobody, &base, "/api/alpha/codes", json!({})).await.0, 403, "no role, no workspace");
+    assert_eq!(post(&nobody, &base, "/api/alpha/codes", json!({})).await.0, 403, "no role, no workspace of their own");
     assert_eq!(post(&Client::new(), &base, "/api/alpha/codes", json!({})).await.0, 401);
     // someone else's code can't be revoked by a non-staff
     let id = admin.get(format!("{base}/api/alpha/codes")).send().await.unwrap().json::<Value>().await.unwrap()["codes"][0]["id"].clone();
@@ -177,6 +177,24 @@ async fn only_staff_issue_until_workspaces_and_revoking_ends_a_code() {
     // nothing left to revoke
     assert_eq!(post(&admin, &base, "/api/alpha/revoke", json!({"id": id})).await.0, 404);
     let _ = d;
+}
+
+#[tokio::test]
+async fn a_workspace_owner_issues_up_to_the_monthly_quota() {
+    let (_d, base, admin) = gated().await;
+    let c = code(&admin, &base, 3).await;
+    let owner = browser();
+    assert_eq!(signup(&owner, &base, "Olive", Some(&c)).await.0, 200);
+    // their personal workspace doesn't make them an owner of one
+    assert_eq!(post(&owner, &base, "/api/alpha/codes", json!({})).await.0, 403);
+    assert_eq!(post(&owner, &base, "/api/workspaces", json!({"name": "The Crew"})).await.0, 200);
+    assert_eq!(post(&owner, &base, "/api/alpha/codes", json!({})).await.0, 200);
+    // the admin sets the quota to one: the owner has used it
+    let r = admin.put(format!("{base}/api/admin/settings")).json(&json!({"key": "alpha_quota_per_month", "value": 1})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(post(&owner, &base, "/api/alpha/codes", json!({})).await.0, 403, "this month's quota is used");
+    // staff are never limited
+    assert_eq!(post(&admin, &base, "/api/alpha/codes", json!({})).await.0, 200);
 }
 
 #[tokio::test]

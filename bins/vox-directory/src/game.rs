@@ -213,9 +213,14 @@ impl Directory {
         }
     }
 
-    /// Give a new account its URN (ADR 0010: from the moment it is made) and its first authority.
+    /// Give a new account its URN (ADR 0010: from the moment it is made), its personal workspace
+    /// (ADR 0012) and its first authority.
     pub(crate) fn welcome(&self, db: &Connection, account: u64) {
         let _ = crate::urn::user(db, account);
+        // and its personal workspace (ADR 0012)
+        if let Ok(name) = db.query_row("SELECT name FROM accounts WHERE id = ?1", params![account as i64], |r| r.get::<_, String>(0)) {
+            let _ = crate::workspaces::personal(db, account, &name);
+        }
         let _ = mint(db, account, AUTH, WELCOME, "welcome to Vox");
     }
 }

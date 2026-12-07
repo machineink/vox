@@ -6,6 +6,9 @@
 //!   `content_manager` and `builder`; what they may do is the union of what each role allows
 //!   ([`allows`]). An admin releases only if they also hold content manager. Code asks for an
 //!   [`Action`], never for a role name, through [`may`].
+//! - **A workspace's maker holds all four roles** (somebody has to be able to add the first member),
+//!   and may drop the ones they don't want. An owner who is not also an admin can only give and
+//!   take the owner role.
 //! - **A workspace always keeps one owner.** The last owner can't be removed, demoted or leave.
 //!   Only an owner gives or takes the owner role, and an admin can't touch an owner's roles.
 //! - **Anyone in a workspace may play and see its internal content** ([`Action::Play`],
@@ -24,6 +27,9 @@ use axum::extract::Path;
 
 /// The roles a member may hold.
 pub const ROLES: &[&str] = &["owner", "admin", "content_manager", "builder"];
+/// What a workspace's maker holds: every role, since none implies another and somebody has to be
+/// able to add the first member. They may drop the ones they don't want, if another owner stays.
+const ALL_ROLES: &str = "owner,admin,content_manager,builder";
 /// The most workspaces one account may be in (its personal one included).
 const MOST_EACH: i64 = 20;
 /// The most members one workspace may have.
@@ -115,7 +121,7 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
 pub(crate) fn personal(db: &Connection, account: u64, name: &str) -> Option<String> {
     db.execute("INSERT INTO workspaces (name, personal, created) VALUES (?1, 1, ?2)", params![name, now() as i64]).ok()?;
     let id = db.last_insert_rowid();
-    db.execute("INSERT INTO workspace_members (workspace, account, roles, joined) VALUES (?1, ?2, 'owner', ?3)", params![id, account as i64, now() as i64]).ok()?;
+    db.execute("INSERT INTO workspace_members (workspace, account, roles, joined) VALUES (?1, ?2, ?3, ?4)", params![id, account as i64, ALL_ROLES, now() as i64]).ok()?;
     crate::urn::of(db, "workspace", &id.to_string())
 }
 
@@ -124,7 +130,7 @@ fn split(roles: &str) -> Vec<String> {
 }
 
 /// The roles `account` holds in workspace `id`, or None when it isn't a member.
-pub(crate) fn roles_of(db: &Connection, id: i64, account: u64) -> Option<Vec<String>> {
+pub fn roles_of(db: &Connection, id: i64, account: u64) -> Option<Vec<String>> {
     db.query_row("SELECT roles FROM workspace_members WHERE workspace = ?1 AND account = ?2", params![id, account as i64], |r| r.get::<_, String>(0))
         .optional()
         .ok()
@@ -135,7 +141,7 @@ pub(crate) fn roles_of(db: &Connection, id: i64, account: u64) -> Option<Vec<Str
 /// The one function every handler asks (ADR 0012): may `account` do `action` in workspace `id`?
 /// Roles are read from the database now, never from a cache, so a removed member loses their
 /// access on the next call.
-pub(crate) fn may(db: &Connection, account: u64, action: Action, id: i64) -> bool {
+pub fn may(db: &Connection, account: u64, action: Action, id: i64) -> bool {
     let roles = roles_of(db, id, account);
     permits(roles.as_deref().unwrap_or(&[]), roles.is_some(), action)
 }
@@ -203,12 +209,12 @@ pub(super) async fn create(State(d): State<Directory>, h: HeaderMap, Json(b): Js
         }
         db.execute("INSERT INTO workspaces (name, personal, created) VALUES (?1, 0, ?2)", params![name, now() as i64]).map_err(oops)?;
         let id = db.last_insert_rowid();
-        db.execute("INSERT INTO workspace_members (workspace, account, roles, joined) VALUES (?1, ?2, 'owner', ?3)", params![id, me as i64, now() as i64]).map_err(oops)?;
+        db.execute("INSERT INTO workspace_members (workspace, account, roles, joined) VALUES (?1, ?2, ?3, ?4)", params![id, me as i64, ALL_ROLES, now() as i64]).map_err(oops)?;
         let urn = crate::urn::of(&db, "workspace", &id.to_string()).ok_or_else(|| oops(()))?;
         crate::site::audit(&db, Some(me), "workspace.create", &urn, "")?;
         Ok(urn)
     })?;
-    Ok(Json(json!({ "urn": urn, "name": name, "roles": ["owner"] })))
+    Ok(Json(json!({ "urn": urn, "name": name, "roles": ROLES })))
 }
 
 /// `GET /api/workspaces/{urn}`: its name and members, for a member.
@@ -247,9 +253,6 @@ pub(super) async fn set_member(State(d): State<Directory>, h: HeaderMap, Path(ur
     // a non-member is told the workspace isn't there
     roles_of(&db, id, me).ok_or_else(missing)?;
     let forbidden = |why: &str| ApiError(StatusCode::FORBIDDEN, why.into());
-    if !may(&db, me, Action::ManageMembers, id) && !may(&db, me, Action::GrantOwner, id) {
-        return Err(forbidden("only admins and owners manage members"));
-    }
     let personal: i64 = db.query_row("SELECT personal FROM workspaces WHERE id = ?1", params![id], |r| r.get(0)).map_err(oops)?;
     if personal == 1 {
         return Err(bad("a personal workspace is yours alone"));
@@ -259,6 +262,13 @@ pub(super) async fn set_member(State(d): State<Directory>, h: HeaderMap, Path(ur
     let touches_owner = roles.contains(&"owner") || before.as_ref().is_some_and(|r| r.iter().any(|x| x == "owner"));
     if touches_owner && !may(&db, me, Action::GrantOwner, id) {
         return Err(forbidden("only an owner gives, or changes, the owner role"));
+    }
+    // managing members is the admin's; an owner who isn't an admin may only give or take the owner role
+    let rest = |r: &[String]| -> Vec<String> { r.iter().filter(|x| *x != "owner").cloned().collect() };
+    let rest_after: Vec<String> = roles.iter().filter(|r| **r != "owner").map(|r| r.to_string()).collect();
+    let only_owner_changes = rest(before.as_deref().unwrap_or(&[])) == rest_after;
+    if !may(&db, me, Action::ManageMembers, id) && !(may(&db, me, Action::GrantOwner, id) && only_owner_changes) {
+        return Err(forbidden("only admins manage members (an owner gives and takes the owner role)"));
     }
     crate::site::atomically(&db, || {
         if before.is_none() {
@@ -296,8 +306,8 @@ pub(super) struct Remove {
     name: String,
 }
 
-/// `POST /api/workspaces/{urn}/members/remove {name}`: removes a member (admins and owners), or
-/// yourself leaving. An admin can't remove an owner, and the last owner can't go.
+/// `POST /api/workspaces/{urn}/members/remove {name}`: removes a member (admins), or yourself
+/// leaving. An admin can't remove an owner, and the last owner can't go.
 pub(super) async fn remove_member(State(d): State<Directory>, h: HeaderMap, Path(urn): Path<String>, Json(b): Json<Remove>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (me, _) = d.who(&h)?;
@@ -311,8 +321,10 @@ pub(super) async fn remove_member(State(d): State<Directory>, h: HeaderMap, Path
     let (target, _) = crate::people::named(&db, &b.name)?;
     let theirs = roles_of(&db, id, target).ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "they aren't a member".into()))?;
     let leaving = target == me;
-    if !leaving && !may(&db, me, Action::ManageMembers, id) && !may(&db, me, Action::GrantOwner, id) {
-        return Err(ApiError(StatusCode::FORBIDDEN, "only admins and owners remove members".into()));
+    // removing is the admin's; an owner who isn't an admin may remove only another who holds nothing but owner
+    let owner_alone = theirs.iter().all(|r| r == "owner");
+    if !leaving && !may(&db, me, Action::ManageMembers, id) && !(may(&db, me, Action::GrantOwner, id) && owner_alone) {
+        return Err(ApiError(StatusCode::FORBIDDEN, "only admins remove members".into()));
     }
     if !leaving && theirs.iter().any(|r| r == "owner") && !may(&db, me, Action::GrantOwner, id) {
         return Err(ApiError(StatusCode::FORBIDDEN, "only an owner removes an owner".into()));
@@ -378,8 +390,8 @@ mod tests {
 
     #[test]
     fn roles_are_cleaned() {
-        assert_eq!(clean_roles(&roles(&["builder", "admin", "builder"])).unwrap(), ["admin", "builder"]);
+        assert_eq!(clean_roles(&roles(&["builder", "admin", "builder"])).ok().unwrap(), ["admin", "builder"]);
         assert!(clean_roles(&roles(&["boss"])).is_err());
-        assert!(clean_roles(&[]).unwrap().is_empty());
+        assert!(clean_roles(&[]).ok().unwrap().is_empty());
     }
 }

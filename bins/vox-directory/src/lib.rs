@@ -32,6 +32,7 @@
 
 mod alpha;
 mod site;
+pub mod workspaces;
 mod util;
 mod state;
 mod routes;

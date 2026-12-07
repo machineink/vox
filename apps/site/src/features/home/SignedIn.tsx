@@ -53,6 +53,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
       <Group justify="center" gap="xl">
         <Anchor href="/inventory">{authority !== undefined ? `${authority} authority, inventory` : "Inventory"}</Anchor>
         <Anchor href="/friends">Friends and raids</Anchor>
+        <Anchor href="/workspaces">Workspaces</Anchor>
         <Anchor href="/apps">Apps signed in</Anchor>
       </Group>
 
