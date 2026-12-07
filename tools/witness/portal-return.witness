@@ -1,0 +1,75 @@
+# The portal return: orbit -> yard -> orbit -> yard -> orbit -> yard, checking the client is In and not
+# travelling after every trip. The 2026-12-06 playtest got "say hello first" going back through a
+# portal the second time (bead vox-hdn.1); portal-loop does not cover the trip back to orbit.
+# Local worlds load no signed packs, so this does not exercise the pack load a production trip
+# does: run it against vox.fail too (witness.md, the production run).
+# Orbit's "home" portal is at (0, 0, -27) and arrives in the yard at (0, 21, 19) (data/worlds/orbit/world.ron).
+# The yard is world atlas-home (its place sits at y 21 in tile 39,154: data/worlds/home/world.ron).
+# The yard's "station" portal is at (0, 21, 23) in tile blocks (yard.json at (0, 0, 23) plus the place's y 21)
+# and arrives in orbit at (0, 0, -23) (data/levels/yard.json).
+until ready 30
+expect not travelling
+expect status In
+expect world orbit
+shot orbit-start
+
+# trip 1: orbit to the yard
+# Stand in the doorway and let a pose or two reach the server, as portal-loop.witness does.
+goto 0 0 -27
+wait 1
+through home
+wait 1
+until world atlas-home 90
+until not travelling 60
+until ready 60
+expect status In
+expect world atlas-home
+shot yard-1
+
+# trip 1 back: the yard to orbit
+goto 0 21 23
+wait 1
+through station
+wait 1
+until world orbit 90
+until not travelling 60
+until ready 60
+expect status In
+expect world orbit
+shot orbit-1
+
+# trip 2: orbit to the yard
+goto 0 0 -27
+wait 1
+through home
+wait 1
+until world atlas-home 90
+until not travelling 60
+until ready 60
+expect status In
+expect world atlas-home
+shot yard-2
+
+# trip 2 back: the yard to orbit
+goto 0 21 23
+wait 1
+through station
+wait 1
+until world orbit 90
+until not travelling 60
+until ready 60
+expect status In
+expect world orbit
+shot orbit-2
+
+# trip 3: orbit to the yard, and stay there
+goto 0 0 -27
+wait 1
+through home
+wait 1
+until world atlas-home 90
+until not travelling 60
+until ready 60
+expect status In
+expect world atlas-home
+shot yard-3

@@ -1,3 +1,11 @@
+## 2026-12-07
+* **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/support-bundles.md`. — links
+* **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/playtest-2026-12-06-plan.md`. — links
+* **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/reconnect-and-hello-rules.md`. — links
+* **Update** [2026-12-07T01:46:49Z]: Updated concept `decisions/support-bundles.md`. — perf.json added to bundles (G1, vox-hdn.9)
+* **Creation** [2026-12-07T01:46:37Z]: Documented concept `decisions/playtest-2026-12-06-plan.md` (Decision: The 2026-12-06 Playtest's Plan in Six Goals (G1-G6)). — playtest plan and owner decisions
+* **Creation** [2026-12-07T01:46:37Z]: Documented concept `decisions/reconnect-and-hello-rules.md` (Decision: The Client's Reconnect and Hello Rules (G1, 2026-12-06)). — G1 (epic vox-hdn) decisions recorded
+
 ## 2026-12-06
 * **Update** [2026-12-06T22:06:10Z]: Updated concept `status/current-state.md`. — review fixes: the orbit fall had three faults; CI run cited
 * **Update** [2026-12-06T21:58:58Z]: Updated concept `status/current-state.md`. — 0.5.1 and 0.5.2 shipped; the witness production run passed on 0.5.2

@@ -1,0 +1,63 @@
+name: PR Windows client
+
+# Builds vox-client for Windows on every pull request and uploads it as a zip the owner can
+# download and playtest. Nothing is signed, published or sent to Steam: the zip is a plain
+# Actions artifact, kept for 7 days. The files are laid out by deploy/steam/stage.sh (the same
+# list of assets the Steam depot ships, deploy/steam/client-assets.txt) and packed by
+# tools/release/pack.py (the same layout the release zip has).
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same pull request replaces the older build.
+concurrency:
+  group: pr-windows-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # the artifact is named by the pull request's number; a manual run has none, so it is named by its run
+      - name: Name the build
+        id: label
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ -n "$PR_NUMBER" ]; then label="pr$PR_NUMBER"; else label="run$RUN_ID"; fi
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked -p vox-client
+      # stage.sh runs under Git Bash here, as it does in steam.yml
+      - name: Stage the client
+        shell: bash
+        run: bash deploy/steam/stage.sh target/release/vox-client.exe stage/windows
+      - name: Pack the zip
+        shell: bash
+        env:
+          LABEL: ${{ steps.label.outputs.label }}
+        run: |
+          python tools/release/pack.py pack stage/windows "out/vox-client-$LABEL-windows-x64.zip" --exec vox-client.exe
+          python tools/release/pack.py verify stage/windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vox-client-windows-${{ steps.label.outputs.label }}
+          path: out/
+          if-no-files-found: error
+          retention-days: 7

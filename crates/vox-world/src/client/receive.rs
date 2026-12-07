@@ -103,6 +103,18 @@ impl WorldClient {
         self.pack_job.is_none()
     }
 
+    /// Whether `m` waits for the packs: while they load, the link's data does, in order. Its
+    /// statuses do not: a reconnect's "Connected" must say hello at once (`on_status`).
+    pub(super) fn holds(&self, m: &Incoming) -> bool {
+        // "Closed" waits too: it follows the far end's Bye, which may be among the held Data, and
+        // must not overtake it (the Bye says whether to redial)
+        let held_kind = match m {
+            Incoming::Data(_) => true,
+            Incoming::Status(s) => s == "Closed",
+        };
+        held_kind && self.packs_wait()
+    }
+
     /// Hold back what the link said while the packs load, in order. Past [`HELD_MAX`] bytes the
     /// world is refused: a server must not make the client keep an unbounded queue.
     pub(super) fn hold(&mut self, held: impl Iterator<Item = Incoming>) {
@@ -127,6 +139,7 @@ impl WorldClient {
         self.ready = false;
         self.link = None;
         self.greeted = false;
+        self.connected_at = None;
         if self.travel.is_none() {
             self.travel = self.back.take();
         }
@@ -393,6 +406,88 @@ fn arrival_marks(s: &vox_core::state::ChunkStates, key: ChunkKey) -> (Vec<vox_co
     (fire, remesh)
 }
 
+/// What the link's status says. "Connected" opens the view and says hello (or watches). Anything
+/// else means the socket is gone: nothing but a hello goes out until the next "Connected", and the
+/// data held from that socket goes (the world sends its packs again on the new one). Kept out of
+/// `receive` so a test can run it without the frame's systems.
+pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String) {
+    // the session record's events: the link's own statuses (the kinds are `perf::EventKind`'s)
+    let kind = match s.as_str() {
+        "Connected" => Some("connected"),
+        "Reconnecting" => Some("reconnecting"),
+        "Closed" => Some("closed"),
+        _ => None,
+    };
+    if let Some(k) = kind {
+        w.stat_event(k, s.clone());
+    }
+    // "Closed" is the end of a link after a goodbye: it is not a status to show, and the redial
+    // (or the reason) it leads to is set by `link_closed`
+    if s == "Closed" {
+        w.link_closed();
+        return;
+    }
+    if s == "Connected" {
+        // the wait for the world's Ready starts now (`no_ready_check`)
+        w.connected_at = Some(w.now());
+        w.granted_radius = None;
+        w.granted_rings = None;
+        // the rights are the last connection's until the server says them again
+        w.rights = None;
+        w.forget_view();
+        // a new connection may be another world: its far tiles are not these (a
+        // crossing's were prepared in its own frame, and stay)
+        if !w.crossing_scene() {
+            w.far.clear();
+        }
+        // the one View that goes out ahead of Hello: raw, as `send` holds everything but
+        // Hello back until it is greeted (the server takes one View before its Hello)
+        if let Some(v) = w.stream()
+            && let Some(l) = &w.link
+        {
+            l.send(wire::encode(&ToServer::View(v)));
+        }
+    }
+    if s == "Connected" && w.watch {
+        w.send(&ToServer::Watch { protocol: PROTOCOL });
+        w.greeted = true;
+    } else if s == "Connected" {
+        // say hello with what you look like
+        let hello = proto::Hello {
+            version: proto::VERSION,
+            name: w.name.clone(),
+            model: av.model.clone(),
+            nodes: w.rig.as_ref().map_or(0, |r| r.1.hash),
+        };
+        let avatar = postcard::to_stdvec(&hello).unwrap_or_default();
+        let name = w.name.clone();
+        // a portal can lead to any host: the sign-in token only goes where you signed
+        // in; a ticket goes to the world it's for (it's good nowhere else), once
+        let here = w.url.as_deref().map(url_host);
+        let token = match w.ticket.take() {
+            Some(t) => Some(t),
+            None if here == w.token_host => w.token.clone(),
+            None => None,
+        };
+        w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
+        w.greeted = true;
+        w.stat_event("hello", "");
+    } else {
+        // the link is not up for us (connecting, dropped, reconnecting): nothing but
+        // Hello goes out on it until it says Connected again
+        w.greeted = false;
+        w.connected_at = None;
+        // the data held while the packs loaded came from the socket that is gone; the new
+        // socket's data comes after its Connected, and the world sends its packs again
+        w.deferred.clear();
+        // (a crossing walks on while its link connects: `travel_check` ends that)
+        if !w.crossing_scene() {
+            w.ready = false;
+        }
+    }
+    w.status = s;
+}
+
 /// Connect, and take in what the server sends.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn receive(
@@ -444,14 +539,27 @@ pub fn receive(
     // the far store keeps what is nearest the player when it runs out of room
     let here = vox_core::octree::tile_of(w.body.pos.map(|v| v.floor() as i32));
     w.far.set_centre(here);
+    // a connected link whose world never said Ready is joined again (vox-hdn.5); before the packs
+    // and the palette below, so a world that never got them is covered too
+    let at = w.now();
+    w.no_ready_check(at);
     // packs being fetched: take in what has come, and build the blocks when all are here
     if w.pack_job.is_some() {
         let a = &mut block_assets;
         w.pack_step(&mut crate::packs::Net, crate::packs::platform_store().as_mut(), &mut blocks, &mut a.images, &mut a.mats, &mut a.block_mats, &mut a.water_mats);
     }
     let Some(local) = blocks.palette.as_ref() else { return };
-    if w.link.is_none() && w.status.is_empty() {
-        w.connect();
+    // a link that is down: connect when a redial is due, or when nothing says why it is down (a
+    // final Bye's reason stays on screen until Respawn)
+    if w.link.is_none() {
+        let due = w.redial_at.is_some_and(|t| w.now() >= t);
+        if due {
+            crate::note!("[world] redialling {} (try {})", w.world, w.redials);
+            w.status.clear();
+        }
+        if due || w.status.is_empty() {
+            w.connect();
+        }
     }
     #[cfg(target_arch = "wasm32")]
     web_link::pump();
@@ -468,71 +576,20 @@ pub fn receive(
         }
     }
     let now = w.now();
-    let mut msgs = msgs.into_iter();
-    while let Some(m) = msgs.next() {
+    for m in msgs {
         // the world's blocks are not known until its packs are here: nothing it said after
-        // `Packs` is used before then (content-packs.md, g)
-        if w.packs_wait() {
-            w.hold(std::iter::once(m).chain(msgs.by_ref()));
-            break;
+        // `Packs` is used before then (content-packs.md, g). Its statuses are not held: a
+        // reconnect's hello must go at once, or the world gives up on the socket (vox-hdn.3)
+        if w.holds(&m) {
+            w.hold(std::iter::once(m));
+            // refused for holding too much: what is left came from the link that is gone
+            if w.link.is_none() {
+                break;
+            }
+            continue;
         }
         match m {
-            Incoming::Status(s) => {
-                // streaming by view: say how far you see before saying hello, so joining sends
-                // only what's near (docs/design/chunk-streaming.md §3)
-                if s == "Connected" {
-                    w.granted_radius = None;
-                    w.granted_rings = None;
-                    // the rights are the last connection's until the server says them again
-                    w.rights = None;
-                    w.forget_view();
-                    // a new connection may be another world: its far tiles are not these (a
-                    // crossing's were prepared in its own frame, and stay)
-                    if !w.crossing_scene() {
-                        w.far.clear();
-                    }
-                    // the one View that goes out ahead of Hello: raw, as `send` holds everything but
-                    // Hello back until it is greeted (the server takes one View before its Hello)
-                    if let Some(v) = w.stream()
-                        && let Some(l) = &w.link
-                    {
-                        l.send(wire::encode(&ToServer::View(v)));
-                    }
-                }
-                if s == "Connected" && w.watch {
-                    w.send(&ToServer::Watch { protocol: PROTOCOL });
-                    w.greeted = true;
-                } else if s == "Connected" {
-                    // say hello with what you look like
-                    let hello = proto::Hello {
-                        version: proto::VERSION,
-                        name: w.name.clone(),
-                        model: av.model.clone(),
-                        nodes: w.rig.as_ref().map_or(0, |r| r.1.hash),
-                    };
-                    let avatar = postcard::to_stdvec(&hello).unwrap_or_default();
-                    let name = w.name.clone();
-                    // a portal can lead to any host: the sign-in token only goes where you signed
-                    // in; a ticket goes to the world it's for (it's good nowhere else), once
-                    let here = w.url.as_deref().map(url_host);
-                    let token = match w.ticket.take() {
-                        Some(t) => Some(t),
-                        None if here == w.token_host => w.token.clone(),
-                        None => None,
-                    };
-                    w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
-                    w.greeted = true;
-                } else {
-                    // the link is not up for us (connecting, dropped, reconnecting): nothing but
-                    // Hello goes out on it until it says Connected again
-                    w.greeted = false;
-                    // (a crossing walks on while its link connects: `travel_check` ends that)
-                    if !w.crossing_scene() {
-                        w.ready = false;
-                    }
-                }
-                w.status = s;
-            }
+            Incoming::Status(s) => on_status(&mut w, &av, s),
             Incoming::Data(b) => {
                 let Ok(msg) = wire::decode::<ToClient>(&b) else { continue };
                 // no `Packs` came after this Welcome, so the world has none: the base set goes back
@@ -542,9 +599,15 @@ pub fn receive(
                 {
                     w.pack_stale = false;
                     w.start_pack_job(Vec::new(), Then::Base);
-                    w.hold(std::iter::once(Incoming::Data(b)).chain(msgs.by_ref()));
-                    break;
+                    // the rest of the batch goes on: its data is held by `holds`, its statuses are not
+                    w.hold(std::iter::once(Incoming::Data(b)));
+                    if w.link.is_none() {
+                        break;
+                    }
+                    continue;
                 }
+                // (counted once, here: a batch held for the packs above was not taken in yet)
+                w.stats.bytes_in += b.len() as u64;
                 match msg {
                     // the packs are held to the rules here, so a Welcome with a list the client
                     // would refuse is dropped like any bad message; then they go to WorldPacks
@@ -572,6 +635,7 @@ pub fn receive(
                         }
                         // a crossing keeps its chunks and their meshes (moved through its frame
                         // when it came); anything else starts with none
+                        w.stat_event("welcome", world.clone());
                         let crossing = w.take_crossing();
                         if crossing.is_none() {
                             for (_, e) in w.meshes.drain() {
@@ -622,6 +686,11 @@ pub fn receive(
                             w.edges.push("down".into());
                         }
                         w.portals_gen = w.portals_gen.wrapping_add(1);
+                        // a Welcome that ends a trip (its travel was set by `travel`) is the arrival
+                        if w.travel.is_some() {
+                            let name = w.world.clone();
+                            w.stat_event("travel-end", name);
+                        }
                         w.back = w.travel.take();
                         // a join or rejoin has no arrival of its own: an old one's step must not run here
                         // (arrive() sets it again when there is one)
@@ -637,6 +706,7 @@ pub fn receive(
                     }
                     ToClient::Chunk { key, version, data } => match Chunk::decode(&data, version) {
                         Ok(c) => {
+                            w.stats.chunks_in += 1;
                             // note its lamps and fires
                             w.note_chunk_lights(key, &c);
                             w.view.chunk(key, c);
@@ -651,6 +721,8 @@ pub fn receive(
                         Err(e) => crate::note!("[world] bad chunk {key:?}: {e}"),
                     },
                     ToClient::Ready => {
+                        w.came_up();
+                        w.stat_event("ready", "");
                         // every entity has arrived (they come before Ready): the editor's page gets them all as
                         // its first Entities event, and hears of nothing before it
                         if let Some(st) = editing.as_mut() {
@@ -776,11 +848,9 @@ pub fn receive(
                         }
                         Err(e) => crate::note!("[world] bad weather: {e}"),
                     },
-                    ToClient::Bye { why } => {
-                        // refused on the far side of a portal: go back at once, not after a wait
-                        w.status = if w.travel.is_some() { format!("Can't reach the world: {why}") } else { why };
-                        w.ready = false;
-                    }
+                    // refused on the far side of a portal: go back at once, not after a wait; else
+                    // a final reason stays on screen and a retryable one redials (`on_bye`)
+                    ToClient::Bye { why } => w.on_bye(why),
                     // the signed packs' list stays until the new world's Welcome replaces it: a
                     // trip that fails and goes back to the old world is Welcomed again with it
                     ToClient::Travel { url, ticket, arrive, motion, frame, packs } => {
@@ -902,11 +972,7 @@ pub fn receive(
                     }
                     ToClient::Correct { at } => {
                         // the server says we can't have got here: back to where it last saw us
-                        if at.iter().all(|v| v.is_finite()) {
-                            w.body.pos = at;
-                            w.vy = 0.0;
-                            w.goal = None;
-                        }
+                        w.corrected(at, now);
                     }
                     ToClient::Voice { player, packet } => w.push_voice(player, packet),
                     // a box fill's answer (protocol 14): the editor (edit mode only) keeps it as an
@@ -971,7 +1037,10 @@ pub fn receive(
                     // before anything is built; a bad one leaves the chunk as it was, as a bad state
                     // blob does, and is said once in a while rather than per message.
                     ToClient::ChunkLight { key, data } => match vox_core::light::ChunkLight::decode(&data) {
-                        Ok(l) => w.chunk_light(key, l),
+                        Ok(l) => {
+                            w.stats.light_in += 1;
+                            w.chunk_light(key, l)
+                        }
                         Err(e) => {
                             if now - *far_note_at >= 5.0 {
                                 *far_note_at = now;
@@ -983,6 +1052,7 @@ pub fn receive(
                     // or a list past the cap is the server's doing, so none of it is applied.
                     ToClient::Light(changes) => {
                         if vox_core::wire::sane_light_changes(&changes) {
+                            w.stats.light_in += 1;
                             let dropped = w.light_changes(&changes);
                             if dropped > 0 && now - *far_note_at >= 5.0 {
                                 *far_note_at = now;
@@ -1329,6 +1399,45 @@ mod pack_tests {
         let mut two = refs(hash);
         two.push(PackRef { id: "other-stone".into(), offset: 2303, ..two[0].clone() });
         two
+    }
+
+    #[test]
+    fn a_reconnect_says_hello_while_the_packs_load() {
+        let (hash, _) = cave_stone();
+        let mut r = rig("reconnect", std::collections::HashMap::new());
+        join(&mut r, &hash);
+        assert!(r.w.packs_wait());
+        // the link's data waits for the packs; its statuses do not
+        assert!(r.w.holds(&Incoming::Data(vec![1])));
+        assert!(!r.w.holds(&Incoming::Status("Reconnecting".into())) && !r.w.holds(&Incoming::Status("Connected".into())));
+        r.w.hold(std::iter::once(Incoming::Data(vec![1, 2, 3])));
+        let av = crate::LocalAvatar::default();
+        on_status(&mut r.w, &av, "Reconnecting".into());
+        assert!(r.w.deferred.is_empty() && !r.w.greeted, "the data held was the dead socket's");
+        assert!(r.w.packs_wait(), "the load goes on");
+        assert!(r.w.sent.lock().unwrap_or_else(|e| e.into_inner()).is_empty(), "nothing goes out on a dead socket");
+        on_status(&mut r.w, &av, "Connected".into());
+        assert!(r.w.greeted && r.w.packs_wait(), "the hello goes out while the packs load");
+        let sent = r.w.sent.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        assert!(sent.iter().any(|b| matches!(wire::decode::<ToServer>(b), Ok(ToServer::Hello { .. }))), "no hello among {} sends", sent.len());
+    }
+
+    #[test]
+    fn a_final_bye_held_behind_the_packs_is_not_overtaken_by_the_close() {
+        let (hash, _) = cave_stone();
+        let mut r = rig("final-bye", std::collections::HashMap::new());
+        join(&mut r, &hash);
+        assert!(r.w.packs_wait());
+        // the Bye is data and waits; the close after it waits too, so it cannot schedule a redial first
+        assert!(r.w.holds(&Incoming::Status("Closed".into())));
+        r.w.hold(std::iter::once(Incoming::Data(vec![9])));
+        // replayed in order, the Bye comes first: a final reason, no redial, and the dead socket's
+        // held data and load are let go
+        r.w.on_bye("you joined again from another place".into());
+        assert_eq!(r.w.status, "you joined again from another place");
+        assert!(r.w.redial_at.is_none() && r.w.deferred.is_empty() && !r.w.packs_wait());
+        r.w.link_closed();
+        assert!(r.w.redial_at.is_none(), "the close after a final Bye changes nothing");
     }
 
     #[test]

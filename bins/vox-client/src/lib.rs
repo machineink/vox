@@ -29,6 +29,8 @@ use vox_world::wardrobe::{DEFAULT_FIT, Fit, Slot, hat_top, load_bare, load_fits,
 /// its candidates were made in, each an example (docs/design/studio-intro.md).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod intro;
+/// The session's performance record (vox-hdn.8): each second's frame and link numbers, and events.
+pub mod perf;
 
 /// The witness script (docs/design/witness.md section 5): its parser (text to steps, no engine) and
 /// the runner that takes the steps through the game (`witness_app`).
@@ -287,6 +289,8 @@ pub fn app(start: Start, assets: String) -> App {
     .add_plugins(vox_world::wildlife::WildlifePlugin)
     // witnesses drawn as a faint hollow ghost (docs/design/witness.md)
     .add_plugins(vox_world::ghost::GhostPlugin)
+    // the session's performance record (perf.rs): a second at a time, and the link's events
+    .add_plugins(perf::PerfPlugin)
     .insert_resource(ClearColor(Color::srgb(0.93, 0.94, 0.96)))
     .insert_resource(steam_env)
     .insert_resource({

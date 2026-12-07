@@ -7,6 +7,7 @@
 
 pub mod crash;
 pub mod manifest;
+pub mod perf;
 pub mod scrub;
 
 #[cfg(not(target_arch = "wasm32"))]

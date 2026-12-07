@@ -61,6 +61,28 @@ pub fn ws_url(url: &str) -> String {
     if u.ends_with("/ws") { u } else { format!("{u}/ws") }
 }
 
+/// What may go out on a new socket before its Hello (`first_on_socket`). Plain, so the browser's
+/// link (`web_link`) and the desktop's (vox-link's `Opening`) share the rule.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum First {
+    /// a View: the server takes one before the Hello, so it goes out and the rest wait
+    Send,
+    /// a Hello or a Watch: the server takes it first; from here everything goes
+    Opens,
+    /// anything else, or what does not decode: the server would answer it with a Bye
+    Drop,
+}
+
+/// The rule for a message queued before a socket is open: only a View, then a Hello or a Watch,
+/// may go out (`allowed_before_hello`, and the one View the connection sends ahead of its Hello).
+pub(super) fn first_on_socket(bytes: &[u8]) -> First {
+    match wire::decode::<ToServer>(bytes) {
+        Ok(ToServer::View(_)) => First::Send,
+        Ok(ToServer::Hello { .. } | ToServer::Watch { .. }) => First::Opens,
+        _ => First::Drop,
+    }
+}
+
 /// How the desktop dials a world server (vox-link does the rest): the "Can't reach" status is
 /// what a portal trip watches for to turn back, a goodbye ends it, and anything queued while
 /// disconnected is stale because the hello must go first.
@@ -83,11 +105,33 @@ impl vox_link::Dial<()> for WorldDial {
     fn drop_stale(&self) -> bool {
         true
     }
+    fn opening(&self, message: &[u8]) -> vox_link::Opening {
+        match first_on_socket(message) {
+            First::Send => vox_link::Opening::Send,
+            First::Opens => vox_link::Opening::Opens,
+            First::Drop => vox_link::Opening::Drop,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vox_core::wire::{ToServer, View};
+    use vox_core::world::ChunkKey;
+
+    #[test]
+    fn only_a_view_then_a_hello_or_a_watch_goes_out_on_a_new_socket() {
+        let view = ToServer::View(View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
+        assert_eq!(first_on_socket(&wire::encode(&view)), First::Send);
+        let hello = ToServer::Hello { protocol: PROTOCOL, name: "me".into(), avatar: Vec::new(), token: None };
+        assert_eq!(first_on_socket(&wire::encode(&hello)), First::Opens);
+        assert_eq!(first_on_socket(&wire::encode(&ToServer::Watch { protocol: PROTOCOL })), First::Opens);
+        let pose = ToServer::Pose { at: [0.0; 3], blob: Vec::new() };
+        assert_eq!(first_on_socket(&wire::encode(&pose)), First::Drop);
+        assert_eq!(first_on_socket(&[0xff, 0x00, 0x13]), First::Drop, "garbage is dropped");
+        assert_eq!(first_on_socket(&[]), First::Drop);
+    }
 
     #[test]
     fn a_port_portal_from_a_named_world_path_stays_on_the_proxy() {

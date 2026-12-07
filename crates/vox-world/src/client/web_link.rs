@@ -15,6 +15,7 @@ use std::{
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{BinaryType, CloseEvent, MessageEvent, WebSocket};
 
+use super::link::{First, first_on_socket};
 use super::{Incoming, ToClient, wire};
 
 struct Open {
@@ -26,6 +27,9 @@ struct Open {
     bye: Rc<RefCell<bool>>,
     retry_at: Option<f64>,
     wait: f64,
+    /// whether the current socket has taken its Hello (or Watch): until then `first_on_socket`
+    /// decides what goes out, as the desktop link does
+    opened: bool,
 }
 
 thread_local! {
@@ -37,6 +41,7 @@ fn now() -> f64 {
 }
 
 fn connect(o: &mut Open) {
+    o.opened = false;
     let ws = match WebSocket::new(&o.url) {
         Ok(ws) => ws,
         Err(e) => {
@@ -57,17 +62,26 @@ fn connect(o: &mut Open) {
     let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
         if let Ok(buf) = e.data().dyn_into::<js_sys::ArrayBuffer>() {
             let b = js_sys::Uint8Array::new(&buf).to_vec();
-            if matches!(wire::decode::<ToClient>(&b), Ok(ToClient::Bye { .. })) {
+            let goodbye = matches!(wire::decode::<ToClient>(&b), Ok(ToClient::Bye { .. }));
+            if goodbye {
                 *bye.borrow_mut() = true;
             }
             let _ = inbox.send(Incoming::Data(b));
+            // as the desktop link (vox-link): a goodbye ends the link, and the app hears "Closed"
+            if goodbye {
+                let _ = inbox.send(Incoming::Status("Closed".into()));
+            }
         }
     });
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     on_message.forget();
     let inbox = o.inbox.clone();
+    let bye = o.bye.clone();
     let on_close = Closure::<dyn FnMut(CloseEvent)>::new(move |_e: CloseEvent| {
-        let _ = inbox.send(Incoming::Status("Reconnecting".into()));
+        // after a goodbye the status is "Closed" (above) and nothing redials: say nothing more
+        if !*bye.borrow() {
+            let _ = inbox.send(Incoming::Status("Reconnecting".into()));
+        }
     });
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
     on_close.forget();
@@ -78,7 +92,7 @@ fn connect(o: &mut Open) {
 /// so a second one can run beside the first.
 pub fn open(url: String, out: mpsc::Receiver<Vec<u8>>, inbox: mpsc::Sender<Incoming>, stop: Arc<AtomicBool>) {
     LINKS.with(|l| {
-        let mut o = Open { ws: None, url, out, inbox, stop, bye: Rc::new(RefCell::new(false)), retry_at: None, wait: 0.5 };
+        let mut o = Open { ws: None, url, out, inbox, stop, bye: Rc::new(RefCell::new(false)), retry_at: None, wait: 0.5, opened: false };
         connect(&mut o);
         l.borrow_mut().push(o);
     });
@@ -100,6 +114,15 @@ pub fn pump() {
                 Some(WebSocket::OPEN) => {
                     let ws = o.ws.as_ref().unwrap();
                     while let Ok(b) = o.out.try_recv() {
+                        // the page's socket is open before the world has its hello: the same gate
+                        // as the desktop's (a pose queued in the reconnect window waits or goes)
+                        if !o.opened {
+                            match first_on_socket(&b) {
+                                First::Drop => continue,
+                                First::Send => {}
+                                First::Opens => o.opened = true,
+                            }
+                        }
                         let _ = ws.send_with_u8_array(&b);
                     }
                 }

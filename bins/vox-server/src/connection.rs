@@ -173,33 +173,101 @@ pub(super) fn before_hello(view: &mut Option<vox_core::wire::View>, m: ToServer)
     }
 }
 
+/// Why a connection ended before its hello. The server logs one line for it (see [`NoHello::line`]).
+#[derive(Debug, PartialEq)]
+pub(super) enum NoHello {
+    /// no hello (or watch) within [`HELLO_WITHIN`]
+    Timeout,
+    /// the socket closed or failed before a hello
+    Closed,
+    /// a binary message that does not decode as a `ToServer`
+    Undecodable,
+    /// the first message was neither a hello nor a watch: its variant's name
+    First(&'static str),
+}
+
+impl NoHello {
+    /// The log line: why, and how many milliseconds after the socket opened. `conn` is the
+    /// connection's number (`next_conn`), so two lines about one socket can be told apart.
+    pub(super) fn line(&self, conn: u64, ms: u128) -> String {
+        let why = match self {
+            NoHello::Timeout => "timeout".to_string(),
+            NoHello::Closed => "closed".to_string(),
+            NoHello::Undecodable => "undecodable".to_string(),
+            NoHello::First(name) => format!("first={name}"),
+        };
+        format!("[conn {conn}] no hello: {why} after {ms} ms")
+    }
+}
+
+/// The name of a message's variant, as the enum spells it, for the log line only. No wildcard
+/// arm: a new variant must be named here before the crate builds.
+fn to_server_name(msg: &ToServer) -> &'static str {
+    match msg {
+        ToServer::Hello { .. } => "Hello",
+        ToServer::Edit { .. } => "Edit",
+        ToServer::Pose { .. } => "Pose",
+        ToServer::Climate(_) => "Climate",
+        ToServer::Watch { .. } => "Watch",
+        ToServer::Through { .. } => "Through",
+        ToServer::Voice(_) => "Voice",
+        ToServer::Put { .. } => "Put",
+        ToServer::Remove { .. } => "Remove",
+        ToServer::Build { .. } => "Build",
+        ToServer::Unbuild { .. } => "Unbuild",
+        ToServer::View(_) => "View",
+        ToServer::Fill { .. } => "Fill",
+        ToServer::Respawn => "Respawn",
+        ToServer::Use { .. } => "Use",
+        ToServer::UseBlock { .. } => "UseBlock",
+        ToServer::PutScript { .. } => "PutScript",
+        ToServer::Copy { .. } => "Copy",
+        ToServer::Paste { .. } => "Paste",
+    }
+}
+
+/// A connection that ends before its hello: log why and when, and say so to the client unless the
+/// socket has already closed (there is nobody to tell).
+async fn no_hello(sink: &mut futures_util::stream::SplitSink<WebSocket, Message>, conn: u64, opened: Instant, why: NoHello) {
+    eprintln!("{}", why.line(conn, opened.elapsed().as_millis()));
+    if why != NoHello::Closed {
+        let bye = wire::encode(&ToClient::Bye { why: "say hello first".into() });
+        let _ = sink.send(Message::Binary(bye.into())).await;
+    }
+}
+
 pub(super) async fn run_connection(server: Server, socket: WebSocket) {
+    let opened = Instant::now();
     let conn = server.next_conn.fetch_add(1, Ordering::Relaxed);
     let (mut sink, mut stream) = socket.split();
     // the first message must be a hello (or a watch), with at most a view before it: a client
     // that streams by view says so first, so joining sends only what it asked for
     let mut view = None;
-    let hello = tokio::time::timeout(HELLO_WITHIN, async {
+    let hello: Result<ToServer, NoHello> = match tokio::time::timeout(HELLO_WITHIN, async {
         while let Some(Ok(m)) = stream.next().await {
             if let Message::Binary(b) = m {
                 // (a message that does not decode ends the wait too: it is answered with a Bye)
-                let m = wire::decode::<ToServer>(&b).ok()?;
+                let m = match wire::decode::<ToServer>(&b) {
+                    Ok(m) => m,
+                    Err(_) => return Err(NoHello::Undecodable),
+                };
                 if let Some(other) = before_hello(&mut view, m) {
-                    return Some(other);
+                    return Ok(other);
                 }
             }
         }
-        None
+        Err(NoHello::Closed)
     })
-    .await;
+    .await
+    {
+        Ok(hello) => hello,
+        Err(_) => Err(NoHello::Timeout),
+    };
     let (protocol, name, avatar, token) = match hello {
-        Ok(Some(ToServer::Hello { protocol, name, avatar, token })) => (protocol, name, avatar, token),
-        Ok(Some(ToServer::Watch { protocol })) => return watch_connection(server, conn, protocol, view, sink, stream).await,
-        _ => {
-            let bye = wire::encode(&ToClient::Bye { why: "say hello first".into() });
-            let _ = sink.send(Message::Binary(bye.into())).await;
-            return;
-        }
+        Ok(ToServer::Hello { protocol, name, avatar, token }) => (protocol, name, avatar, token),
+        Ok(ToServer::Watch { protocol }) => return watch_connection(server, conn, protocol, view, sink, stream).await,
+        Ok(other) => return no_hello(&mut sink, conn, opened, NoHello::First(to_server_name(&other))).await,
+        Err(why) => return no_hello(&mut sink, conn, opened, why).await,
     };
     // who they are: from their sign-in, when this world checks it
     let Admitted { name, account, arrive, witness } = match admit(&server.gate, name, token.as_deref(), unix_now()) {
@@ -514,6 +582,24 @@ mod tests {
         let hello = ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None };
         assert!(matches!(before_hello(&mut kept, hello), Some(ToServer::Hello { .. })));
         assert!(matches!(before_hello(&mut kept, ToServer::Pose { at: [0.0; 3], blob: Vec::new() }), Some(ToServer::Pose { .. })));
+    }
+
+    #[test]
+    fn no_hello_lines_say_why_and_when() {
+        use super::NoHello;
+        assert_eq!(NoHello::Timeout.line(7, 10_003), "[conn 7] no hello: timeout after 10003 ms");
+        assert_eq!(NoHello::Closed.line(7, 120), "[conn 7] no hello: closed after 120 ms");
+        assert_eq!(NoHello::Undecodable.line(7, 4), "[conn 7] no hello: undecodable after 4 ms");
+        assert_eq!(NoHello::First("Edit").line(7, 0), "[conn 7] no hello: first=Edit after 0 ms");
+    }
+
+    #[test]
+    fn the_first_message_is_named_by_its_variant() {
+        use super::to_server_name;
+        assert_eq!(to_server_name(&ToServer::Respawn), "Respawn");
+        assert_eq!(to_server_name(&ToServer::Pose { at: [0.0; 3], blob: Vec::new() }), "Pose");
+        let view = vox_core::wire::View { centre: vox_core::world::ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        assert_eq!(to_server_name(&ToServer::View(view)), "View");
     }
 
     #[test]

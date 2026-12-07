@@ -31,6 +31,7 @@ use std::{
 use vox_world::appdir::{self, Sink};
 use bevy::tasks::{AsyncComputeTaskPool, IoTaskPool, Task, futures_lite::future, poll_once};
 use vox_support::{bundle, crash, manifest, scrub};
+use vox_client::perf::PerfRecord;
 
 /// The most lines of the log a crash record keeps (design section 3).
 const LOG_TAIL_LINES: usize = 50;
@@ -300,6 +301,8 @@ pub fn init() {
         vox_world::note!("[crash] {pending} crash record(s) from earlier runs are waiting in {}", dir.join(crash::CRASH_DIR).display());
     }
     let _ = RUN_DIR.set(dir.clone());
+    // the session record is written to this folder too (perf.rs), once a minute and on exit
+    vox_client::perf::set_folder(dir.clone());
     // a panic is what a player most needs to send back, and a windowless build shows none; the
     // previous hook still runs (it prints to stderr)
     let previous = std::panic::take_hook();
@@ -337,6 +340,7 @@ pub fn support_bytes(dir: &Path) -> Result<Vec<u8>, String> {
         log: log_tail(&dir.join("vox.log")),
         log_prev: log_tail(&dir.join("vox.prev.log")),
         homes: scrub::Homes::from_env(dir, &std::env::temp_dir()),
+        perf: bundle::read_perf(dir),
     };
     bundle::build(&input).map_err(|e| e.to_string())
 }
@@ -399,6 +403,7 @@ pub fn support_report(
     mut menus: bevy::prelude::ResMut<vox_world::menu::Menus>,
     w: bevy::prelude::Res<vox_world::client::WorldClient>,
     mut jobs: bevy::prelude::Local<SupportJobs>,
+    mut perf: Option<bevy::prelude::ResMut<PerfRecord>>,
 ) {
     use vox_world::menu::SupportRequest;
     let Some(dir) = RUN_DIR.get().cloned() else {
@@ -418,6 +423,11 @@ pub fn support_report(
         changed = true;
         match request {
             SupportRequest::Refresh => {
+                // the live record goes to perf.json first, so the bundle holds this moment's numbers
+                // (the file is written once a minute and on exit otherwise)
+                if let Some(perf) = perf.as_mut() {
+                    perf.save(&dir);
+                }
                 let dir = dir.clone();
                 jobs.build = Some(spawn(move || build(&dir)));
             }
@@ -600,6 +610,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn a_support_bundle_carries_the_session_record_when_the_folder_has_one() {
+        let dir = temp_dir("perf");
+        std::fs::write(dir.join("perf.json"), r#"{"schema":1,"machine":null,"seconds":[],"events":[]}"#).unwrap();
+        let back = bundle::read(&support_bytes(&dir).unwrap()).unwrap();
+        let text = std::str::from_utf8(back.get("perf.json").expect("perf.json in the bundle")).unwrap();
+        assert!(vox_support::perf::Record::from_json(text).is_ok());
     }
 
     /// The tests that swap the process's panic hook take this lock, so that one test's panics do

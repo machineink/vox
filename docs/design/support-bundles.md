@@ -104,6 +104,7 @@ One zip. The files are fixed; a bundle never holds anything else.
 | `summary.txt` | the same facts as plain text, for a person | 8 KiB |
 | `crash/<n>.json` | one record per crash since the last send (panic, signal or device loss) | 64 KiB each, last 3 |
 | `log.txt`, `log.prev.txt` | the end of `vox.log` and `vox.prev.log`, scrubbed | 256 KiB each (the launcher already reads 256 KiB, `game.rs:25`) |
+| `perf.json` | the performance and session record (`vox_support::perf`), from `perf.json` in the player's folder; client and launcher bundles only | 256 KiB (`PERF_CAP`), left out whole if over |
 | `frames.json` | the last 60 s of frame times, as percentiles per second | 8 KiB |
 | `settings.json` | an allow-listed view of `settings.toml`, `controls.json` and `voice.json` | 32 KiB |
 
@@ -139,6 +140,16 @@ the shipped file has no names.
 must ask for (`VOX_FRAME_LOG`, `bins/vox-client/src/lib.rs:1337-1393`). The proposal is a ring of the
 last 60 one-second buckets (count, median, 95th and 99th percentile, worst) kept always, at a cost
 of a few counters a frame.
+
+**The performance and session record (`perf.json`)** is the module `vox_support::perf`. It holds
+the last hour of seconds (at most 3600) and the session's last 500 events, and writes compact JSON
+of at most 256 KiB, dropping the oldest seconds, then the oldest events, to fit. Each second holds
+the frame count and the shortest, median and longest frame, the CPU and GPU time where the platform
+reports it, the mesh time and backlog, and the chunks, bytes and light updates that came in. Each
+event holds a time, a kind (connect, travel, correction and the like) and text of at most 120
+characters, scrubbed before it is kept. The machine part (adapter, backend, profile and the settings
+the caller names) is written as given, so the caller allow-lists it. The module reads no clock:
+the caller passes the time. The client writes it to `perf.json` in the player's folder every minute and on exit (`bins/vox-client/src/perf.rs`), and a bundle takes that file (`bundle::read_perf`); the edge accepts the name (`apps/edge/src/support.ts`).
 
 **Never included:**
 

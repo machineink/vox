@@ -173,6 +173,30 @@ impl Link {
     }
 }
 
+/// The first wait before a redial after a lost link, in seconds; each next one in a row is twice
+/// as long (1, 2, 4, 8, 16).
+const REDIAL_FIRST_S: f64 = 1.0;
+/// Redials in a row (none of them yet at a Ready) before the client says why and stays.
+const REDIAL_MOST: u32 = 5;
+/// How long a connected client waits for the world's Ready before it joins again (vox-hdn.5). The
+/// world sends Ready after the join's chunks; a slow link can take a while, so this is generous.
+const NO_READY_S: f64 = 30.0;
+/// A pause between two checks longer than this restarts the wait for Ready.
+const NO_READY_GAP_S: f64 = 5.0;
+/// The least time between two "moved back" notices (`corrected`). Each correction is still logged.
+const CORRECT_NOTE_EVERY_S: f64 = 5.0;
+/// How long after asking to respawn a correction is taken as the respawn, not a refused move.
+const RESPAWN_ASK_S: f64 = 3.0;
+
+/// Whether a world's Bye reason means the far end is done with us, so that trying again won't
+/// help. The two retryable reasons are the server's: "say hello first" (`vox-server`'s
+/// connection.rs, a Hello that came too late) and "the world is closing" (world.rs, a restart).
+/// Every other reason is final: "you joined again from another place", a version mismatch, a full
+/// world, too many witnesses, a sign-in refusal, and the refusals of joining or watching.
+pub fn bye_is_final(why: &str) -> bool {
+    !(why == "say hello first" || why == "the world is closing")
+}
+
 /// Opens a link to the world server at `url`, desktop or browser.
 fn open_link(url: String) -> Link {
     #[cfg(not(target_arch = "wasm32"))]
@@ -477,6 +501,30 @@ pub fn stream_radius(metres: f32) -> u16 {
 /// width and a metre for a wide one, as the world's own limit on holding us (`HOLD_NEAR`).
 const WALKED_OFF: f32 = vox_core::in_blocks(3.0);
 
+/// The most session events kept between two drains (the desktop client's perf record takes them
+/// once a second). The oldest goes first, so a long gap loses events, not the newest.
+const STAT_EVENTS_MOST: usize = 64;
+
+/// What the link did since the desktop client last folded it into its performance record
+/// (`bins/vox-client/src/perf.rs`): bytes and messages in, mesh work, and the session's events.
+/// The counters are bumped by `receive` and `chunks::remesh`; the reader resets them each second.
+/// The avatar app never reads them: its events stop at the cap and the counters just add up.
+/// Event times are `WorldClient::now()`, which may differ slightly from the reader's own clock.
+#[derive(Default)]
+pub struct LinkStats {
+    /// the size of every data message the link took in
+    pub bytes_in: u64,
+    /// full chunks and light updates decoded this second
+    pub chunks_in: u32,
+    pub light_in: u32,
+    /// time spent meshing chunks this second, in milliseconds
+    pub mesh_ms: f32,
+    /// chunks still waiting to be meshed at the last remesh (kept, not reset: a backlog is a level)
+    pub mesh_backlog: u32,
+    /// session events as (seconds since the session started, kind, text), oldest first
+    pub events: Vec<(f64, &'static str, String)>,
+}
+
 #[derive(Resource)]
 pub struct WorldClient {
     /// the server, if this app is in a world
@@ -487,6 +535,17 @@ pub struct WorldClient {
     /// the host the sign-in token belongs to (where you started): portals to other hosts get no token
     token_host: Option<String>,
     link: Option<Link>,
+    /// when the next redial is due (in [`WorldClient::now`]'s seconds), after a retryable Bye or a
+    /// link that closed; `None` when none is pending (vox-hdn.4)
+    redial_at: Option<f64>,
+    /// redials in a row since the last Ready (see [`REDIAL_MOST`])
+    redials: u32,
+    /// when the link said Connected and no Ready has come since (in [`WorldClient::now`]'s seconds);
+    /// `None` while the link is down or once the world said Ready (see [`NO_READY_S`])
+    connected_at: Option<f64>,
+    /// when `no_ready_check` last ran: a long gap (a hidden browser tab, a stall) restarts the wait,
+    /// since the Ready may be sitting unread in the link's queue
+    no_ready_seen: f64,
     pub status: String,
     pub you: Option<u32>,
     pub world: String,
@@ -506,6 +565,9 @@ pub struct WorldClient {
     /// on it. A held crossing keeps `ready` while the link connects, so this is what holds back
     /// the frame's Poses and Views.
     greeted: bool,
+    /// (tests) what `send` took in, in order, whether or not a link was open to take it
+    #[cfg(test)]
+    sent: std::sync::Mutex<Vec<Vec<u8>>>,
     dirty: HashSet<ChunkKey>,
     /// Each chunk's sky and block light (protocol 18, docs/design/light.md section 2.7). A chunk
     /// with no entry reads **open** (sky 15, block 0), which is what the server serves while its
@@ -635,6 +697,10 @@ pub struct WorldClient {
     pub edits: u64,
     pub refused: u64,
     notice: Option<(String, f64)>,
+    /// when the last "moved back" notice was shown (`corrected`), on [`WorldClient::now`]'s clock
+    corrected_note_at: f64,
+    /// when this client last asked to respawn (`respawn`), for `corrected`
+    respawn_asked_at: f64,
     /// a scripted walk (automation): stick direction until a time, and a jump to make
     auto: Option<(Vec2, f64)>,
     auto_jump: bool,
@@ -695,6 +761,8 @@ pub struct WorldClient {
     pub(crate) prepared: Option<Prepared>,
     /// set from a Travel to the world's Welcome when the scene on screen is kept through it
     crossing: Option<Crossing>,
+    /// what the link did this second, for the session record (see [`LinkStats`])
+    pub stats: LinkStats,
 }
 
 /// The editing rights the server gave this player (`ToClient::Rights`): whether they may edit any
@@ -742,6 +810,12 @@ impl Default for WorldClient {
             block_size: vox_core::BLOCK_M,
             ready: false,
             greeted: false,
+            redial_at: None,
+            redials: 0,
+            connected_at: None,
+            no_ready_seen: 0.0,
+            #[cfg(test)]
+            sent: std::sync::Mutex::new(Vec::new()),
             dirty: HashSet::new(),
             pack_job: None,
             pack_active: None,
@@ -816,6 +890,8 @@ impl Default for WorldClient {
             edits: 0,
             refused: 0,
             notice: None,
+            corrected_note_at: f64::NEG_INFINITY,
+            respawn_asked_at: f64::NEG_INFINITY,
             auto: None,
             auto_jump: false,
             portals: Vec::new(),
@@ -838,6 +914,7 @@ impl Default for WorldClient {
             damage: false,
             prepared: None,
             crossing: None,
+            stats: LinkStats::default(),
         }
     }
 }
@@ -885,10 +962,137 @@ impl WorldClient {
         self.started.elapsed().as_secs_f64()
     }
 
+    /// Notes a session event for the performance record (`kind` is a kebab name of
+    /// `vox_support::perf::EventKind`). The text is kept as given; the record scrubs it when it
+    /// drains the event, so a path or a token never reaches a file.
+    pub(crate) fn stat_event(&mut self, kind: &'static str, text: impl Into<String>) {
+        let t = self.now();
+        if self.stats.events.len() >= STAT_EVENTS_MOST {
+            self.stats.events.remove(0);
+        }
+        self.stats.events.push((t, kind, text.into()));
+    }
+
     /// Asks the world to respawn you (ADR 0008): from Limbo once its wait has passed, or from any
     /// other world to Limbo. The world refuses one that comes too soon.
     pub fn respawn(&mut self) {
+        // a dead link (a goodbye, or a close, or a redial pending) can't carry it: rejoin instead,
+        // and `receive` connects again to the same url on its next pass
+        // (not a refused crossing: `travel_check` turns that back on its "Can't reach" status)
+        if self.link.is_none() && self.travel.is_none() {
+            crate::note!("[world] rejoining {} after a dead link", self.world);
+            self.redial_at = None;
+            self.redials = 0;
+            self.status.clear();
+            return;
+        }
+        self.respawn_asked_at = self.now();
+        self.stat_event("respawn", "");
         self.send(&ToServer::Respawn);
+    }
+
+    /// The far end's Bye (`ToClient::Bye`). A crossing keeps its own rule (`travel_check` turns the
+    /// trip back on "Can't reach"). Otherwise the link is gone: a final reason is shown and the
+    /// client stays, and a retryable one schedules a redial ([`WorldClient::schedule_redial`]).
+    pub(super) fn on_bye(&mut self, why: String) {
+        self.stat_event("bye", why.clone());
+        if self.travel.is_some() {
+            self.status = format!("Can't reach the world: {why}");
+            self.ready = false;
+            return;
+        }
+        self.link = None;
+        self.greeted = false;
+        self.connected_at = None;
+        self.ready = false;
+        // what that socket said and the load it started are of no use to the next one
+        self.pack_reset();
+        if bye_is_final(&why) {
+            self.redial_at = None;
+            self.status = why;
+        } else {
+            self.schedule_redial(&why);
+        }
+    }
+
+    /// The link ended after the far end's goodbye ("Closed", from vox-link and the browser). The
+    /// Bye before it has normally dropped the link already, so this acts only on a link still up.
+    pub(super) fn link_closed(&mut self) {
+        if self.link.is_none() {
+            return;
+        }
+        self.link = None;
+        self.greeted = false;
+        self.connected_at = None;
+        if !self.crossing_scene() {
+            self.ready = false;
+        }
+        if self.travel.is_some() {
+            // as a drop during a crossing: `travel_check` turns back on "Reconnecting"
+            if !self.status.starts_with("Can't reach") {
+                self.status = "Reconnecting".into();
+            }
+        } else {
+            self.pack_reset();
+            self.schedule_redial("the connection closed");
+        }
+    }
+
+    /// Schedules the next redial: [`REDIAL_FIRST_S`] doubled for each redial already tried in a
+    /// row. After [`REDIAL_MOST`] of them the status says why, and nothing is scheduled.
+    fn schedule_redial(&mut self, why: &str) {
+        if self.redials >= REDIAL_MOST {
+            self.redial_at = None;
+            self.status = format!("Lost the world: {why}");
+            return;
+        }
+        let wait = REDIAL_FIRST_S * f64::from(1u32 << self.redials);
+        self.redial_at = Some(self.now() + wait);
+        self.redials += 1;
+        self.status = "Reconnecting".into();
+    }
+
+    /// The world said Ready: the link works, so the next lost link starts its redials afresh.
+    pub(super) fn came_up(&mut self) {
+        self.redials = 0;
+        self.connected_at = None;
+    }
+
+    /// A connected link that has had no Ready for [`NO_READY_S`] (and no pack load running, which
+    /// has its own time) is dropped and joined again, through the same redial cap as a lost link.
+    /// Its input is off until Ready (`controls`), so it would otherwise stay frozen. A crossing is
+    /// `travel_check`'s: it turns the trip back.
+    pub(super) fn no_ready_check(&mut self, now: f64) {
+        let gap = now - self.no_ready_seen;
+        self.no_ready_seen = now;
+        let Some(mut t) = self.connected_at else { return };
+        if gap > NO_READY_GAP_S {
+            t = now;
+            self.connected_at = Some(now);
+        }
+        if self.link.is_none() || self.ready || now - t <= NO_READY_S || self.pack_job.is_some() {
+            return;
+        }
+        if self.travel.is_some() {
+            return;
+        }
+        self.link = None;
+        self.greeted = false;
+        self.connected_at = None;
+        self.pack_reset();
+        // welcomed after a portal but never ready: go back the way a refused world does
+        // (`refuse_world`), so `travel_check` turns the trip round instead of losing the way back
+        if let Some(back) = self.back.take() {
+            crate::note!("[world] no Ready from {} in {NO_READY_S} s: going back", self.world);
+            self.travel = Some(back);
+            self.status = "Can't reach the world: no answer".into();
+            return;
+        }
+        crate::note!("[world] no Ready from {} in {NO_READY_S} s: joining again", self.world);
+        self.schedule_redial("no answer");
+        if self.redial_at.is_some() {
+            self.notice("The world did not answer: joining again");
+        }
     }
 
     /// Uses the prop you aim at (`ToServer::Use`, scripting.md): the world checks it is within reach
@@ -901,6 +1105,8 @@ impl WorldClient {
         if !self.may_send(m) {
             return;
         }
+        #[cfg(test)]
+        self.sent.lock().unwrap_or_else(|e| e.into_inner()).push(wire::encode(m));
         if let Some(l) = &self.link {
             l.send(wire::encode(m));
         }
@@ -969,6 +1175,31 @@ impl WorldClient {
     pub fn notice(&mut self, s: impl Into<String>) {
         let at = self.now();
         self.notice = Some((s.into(), at));
+    }
+
+    /// The server puts you at `at` (blocks, feet): `ToClient::Correct`. Mostly a refused move
+    /// (the move check), but the same message also carries a death or a respawn in a world with
+    /// no Limbo, and a script's teleport; it has no reason in it (protocol 18). Every one is
+    /// logged. The player is told "moved back" at most once every [`CORRECT_NOTE_EVERY_S`], and
+    /// not when they have just died or asked to respawn (the health and the ask say why).
+    pub(super) fn corrected(&mut self, at: [f32; 3], now: f64) {
+        // a place that is not a number would put the body nowhere: keep where you are
+        if !at.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let from = self.body.pos;
+        let d = from.iter().zip(at.iter()).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt();
+        self.stat_event("correction", format!("{d:.1} blocks"));
+        self.body.pos = at;
+        self.vy = 0.0;
+        self.goal = None;
+        crate::note!("[world] moved {d:.1} blocks by the server");
+        let dead = matches!(self.health, Some((0, _)));
+        let asked = now - self.respawn_asked_at < RESPAWN_ASK_S;
+        if !dead && !asked && now - self.corrected_note_at >= CORRECT_NOTE_EVERY_S {
+            self.corrected_note_at = now;
+            self.notice("Moved back: the world did not accept that move");
+        }
     }
 
     /// This app's palette id for a server block id.
@@ -1144,11 +1375,13 @@ impl WorldClient {
         // the path only: the host is another server's, and stays out of the log
         let path = url.split_once("://").and_then(|(_, rest)| rest.split_once('/')).map_or(String::new(), |(_, p)| format!("/{p}"));
         crate::note!("[world] through a portal to {path}");
+        self.stat_event("travel-start", path.clone());
         self.url = Some(url);
         self.back = None;
         self.pack_reset();
         self.link = None;
         self.greeted = false;
+        self.connected_at = None;
         self.status.clear();
         // nothing goes out until the new world has said hello (a pose first would be refused); a
         // crossing that holds ground keeps you moving while the link connects
@@ -1549,6 +1782,7 @@ impl WorldClient {
         self.pack_reset();
         self.link = None;
         self.greeted = false;
+        self.connected_at = None;
         self.status.clear();
         self.ready = false;
         self.arrival = Some(a);
@@ -1985,6 +2219,9 @@ impl WorldClient {
         let Some(url) = self.url.clone() else { return };
         self.link = Some(open_link(url));
         self.greeted = false;
+        self.connected_at = None;
+        // a connect supersedes a redial that was waiting
+        self.redial_at = None;
         self.status = "Connecting".into();
     }
 
@@ -2337,6 +2574,222 @@ mod tests {
         assert!(w.may_respawn(15.0));
         assert_eq!(w.auto_left(20.0), 50.0);
         assert_eq!(w.auto_left(100.0), 0.0, "never negative");
+    }
+
+    #[test]
+    fn only_the_two_server_reasons_are_retryable() {
+        assert!(!bye_is_final("say hello first"));
+        assert!(!bye_is_final("the world is closing"));
+        assert!(bye_is_final("you joined again from another place"));
+        assert!(bye_is_final("this world speaks version 18"));
+        assert!(bye_is_final(""), "an empty reason is final: nothing says to try again");
+        assert!(bye_is_final("the world is closing soon"), "the match is exact");
+    }
+
+    #[test]
+    fn a_retryable_bye_drops_the_link_and_schedules_a_redial() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        assert!(w.link.is_some());
+        let before = w.now();
+        w.on_bye("say hello first".into());
+        assert!(w.link.is_none() && !w.ready && !w.greeted);
+        let at = w.redial_at.expect("a redial is due");
+        assert!((before + REDIAL_FIRST_S..=w.now() + REDIAL_FIRST_S).contains(&at), "{at}");
+        assert_eq!(w.status, "Reconnecting");
+        assert_eq!(w.redials, 1);
+    }
+
+    #[test]
+    fn redials_double_and_the_sixth_in_a_row_says_why_and_stays() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        for n in 0..REDIAL_MOST {
+            let before = w.now();
+            w.on_bye("the world is closing".into());
+            let wait = w.redial_at.expect("a redial") - before;
+            let want = REDIAL_FIRST_S * f64::from(1u32 << n);
+            assert!((wait - want).abs() < 0.5, "redial {n} waits {wait}, want {want}");
+            assert_eq!(w.redials, n + 1);
+        }
+        w.on_bye("the world is closing".into());
+        assert!(w.redial_at.is_none(), "no redial after the last");
+        assert_eq!(w.status, "Lost the world: the world is closing");
+        assert!(w.link.is_none());
+    }
+
+    #[test]
+    fn a_final_bye_says_why_and_does_not_redial() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        w.on_bye("you joined again from another place".into());
+        assert!(w.link.is_none() && w.redial_at.is_none() && w.redials == 0);
+        assert_eq!(w.status, "you joined again from another place");
+    }
+
+    #[test]
+    fn a_correction_moves_the_body_and_notices_once_every_five_seconds() {
+        let mut w = WorldClient::new(None, "test".into());
+        w.body.pos = [10.0, 2.0, 10.0];
+        w.vy = -3.0;
+        w.goal = Some(Vec3::new(11.0, 2.0, 11.0));
+        w.corrected([4.0, 2.0, 4.0], 100.0);
+        assert_eq!(w.body.pos, [4.0, 2.0, 4.0]);
+        assert_eq!((w.vy, w.goal), (0.0, None));
+        let (text, _) = w.notice.take().expect("the first correction is noticed");
+        assert_eq!(text, "Moved back: the world did not accept that move");
+
+        // a second one within 5 s still moves the body, but the player is not told again
+        w.corrected([3.0, 2.0, 4.0], 102.0);
+        assert_eq!(w.body.pos, [3.0, 2.0, 4.0]);
+        assert!(w.notice.is_none(), "no second notice within 5 s");
+        w.corrected([2.0, 2.0, 4.0], 104.9);
+        assert!(w.notice.is_none(), "still within 5 s of the last notice");
+
+        // 5 s after the last notice, the next correction is noticed again
+        w.corrected([1.0, 2.0, 4.0], 105.0);
+        assert_eq!(w.body.pos, [1.0, 2.0, 4.0]);
+        assert!(w.notice.is_some(), "noticed again after 5 s");
+    }
+
+    #[test]
+    fn a_death_or_an_asked_respawn_is_not_called_a_refused_move() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.health = Some((0, 20));
+        w.corrected([1.0, 2.0, 3.0], 100.0);
+        assert_eq!(w.body.pos, [1.0, 2.0, 3.0]);
+        assert!(w.notice.is_none(), "a death moves you without a 'moved back'");
+        w.health = Some((20, 20));
+        w.respawn_asked_at = 200.0;
+        w.corrected([4.0, 2.0, 3.0], 201.0);
+        assert!(w.notice.is_none(), "the respawn you asked for");
+        w.corrected([5.0, 2.0, 3.0], 210.0);
+        assert!(w.notice.is_some(), "later, a correction is a refused move again");
+    }
+
+    #[test]
+    fn a_correction_to_a_place_that_is_not_a_number_changes_nothing() {
+        let mut w = WorldClient::new(None, "test".into());
+        w.body.pos = [1.0, 2.0, 3.0];
+        w.vy = -1.0;
+        w.corrected([f32::NAN, 2.0, 3.0], 50.0);
+        w.corrected([1.0, f32::INFINITY, 3.0], 50.0);
+        assert_eq!(w.body.pos, [1.0, 2.0, 3.0]);
+        assert_eq!(w.vy, -1.0);
+        assert!(w.notice.is_none(), "no notice for a refused place");
+    }
+
+    #[test]
+    fn a_ready_world_starts_the_redials_afresh() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        for _ in 0..3 {
+            w.on_bye("say hello first".into());
+        }
+        assert_eq!(w.redials, 3);
+        w.came_up();
+        assert_eq!(w.redials, 0);
+        let before = w.now();
+        w.on_bye("say hello first".into());
+        let wait = w.redial_at.unwrap() - before;
+        assert!((wait - REDIAL_FIRST_S).abs() < 0.5, "back to the first wait: {wait}");
+    }
+
+    #[test]
+    fn respawn_on_a_dead_link_rejoins_so_connect_runs() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.on_bye("say hello first".into());
+        assert!(w.link.is_none() && w.redial_at.is_some());
+        w.respawn();
+        assert!(w.redial_at.is_none() && w.redials == 0);
+        // the same condition `receive` connects on: no link, and no status to wait on
+        assert!(w.link.is_none() && w.status.is_empty());
+        assert!(w.url.is_some(), "the same world's url");
+        // and a final reason is cleared the same way
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.on_bye("you joined again from another place".into());
+        w.respawn();
+        assert!(w.status.is_empty() && w.link.is_none());
+    }
+
+    #[test]
+    fn a_connected_world_that_never_says_ready_is_joined_again_after_30_s() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+        let t0 = w.connected_at.expect("Connected starts the wait");
+        tick(&mut w, t0, t0 + NO_READY_S - 1.0);
+        assert!(w.link.is_some(), "not yet: 29 s");
+        tick(&mut w, t0 + NO_READY_S - 1.0, t0 + NO_READY_S + 1.0);
+        assert!(w.link.is_none() && w.connected_at.is_none() && !w.greeted);
+        assert!(w.redial_at.is_some(), "a redial is scheduled");
+        assert_eq!(w.redials, 1);
+        assert_eq!(w.status, "Reconnecting");
+    }
+
+    #[test]
+    fn no_ready_wait_is_not_run_while_a_pack_load_or_a_crossing_holds_the_link() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+        let t0 = w.connected_at.unwrap();
+        w.start_pack_job(Vec::new(), Then::Base);
+        tick(&mut w, t0, t0 + NO_READY_S + 1.0);
+        assert!(w.link.is_some() && w.redial_at.is_none() && w.connected_at.is_some(), "a load has its own time");
+        w.pack_job = None;
+        w.travel = Some(("ws://127.0.0.1:8/".into(), t0, [0.0; 3]));
+        tick(&mut w, t0 + NO_READY_S + 1.0, t0 + 2.0 * NO_READY_S + 2.0);
+        assert!(w.link.is_some() && w.redial_at.is_none(), "a crossing is travel_check's");
+    }
+
+    /// Runs the check once a second from `from` to `to`, as the frame loop does.
+    fn tick(w: &mut WorldClient, from: f64, to: f64) {
+        let mut t = from;
+        while t <= to {
+            w.no_ready_check(t);
+            t += 1.0;
+        }
+    }
+
+    #[test]
+    fn a_long_pause_restarts_the_wait_and_a_welcomed_portal_trip_goes_back() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+        let t0 = w.connected_at.unwrap();
+        w.no_ready_check(t0);
+        // a hidden tab: no pass for 40 s; the Ready may be waiting unread, so the wait starts again
+        w.no_ready_check(t0 + 40.0);
+        assert!(w.link.is_some() && w.connected_at == Some(t0 + 40.0));
+        // welcomed after a portal (the way back kept in `back`) and never ready: turn round
+        w.back = Some(("ws://127.0.0.1:8/".into(), t0, [0.0; 3]));
+        tick(&mut w, t0 + 41.0, t0 + 72.0);
+        assert!(w.link.is_none() && w.travel.is_some() && w.back.is_none());
+        assert!(w.status.starts_with("Can't reach") && w.redial_at.is_none(), "{}", w.status);
+    }
+
+    #[test]
+    fn ready_before_30_s_clears_the_wait() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+        let t0 = w.connected_at.unwrap();
+        w.came_up();
+        assert!(w.connected_at.is_none());
+        w.ready = true;
+        w.no_ready_check(t0 + NO_READY_S + 1.0);
+        assert!(w.link.is_some() && w.redial_at.is_none(), "no change at 31 s");
+    }
+
+    #[test]
+    fn a_closed_link_redials_once_and_a_second_closed_changes_nothing() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Closed".into());
+        assert!(w.link.is_none() && !w.ready && !w.greeted);
+        assert!(w.redial_at.is_some());
+        assert_eq!(w.status, "Reconnecting");
+        let at = w.redial_at;
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Closed".into());
+        assert_eq!((w.redial_at, w.redials, w.status.as_str()), (at, 1, "Reconnecting"));
     }
 
     #[test]

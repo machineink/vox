@@ -10,6 +10,7 @@ use crate::scrub::{self, Homes};
 use serde::Serialize;
 use std::fmt;
 use std::io::{self, Cursor, Read, Write};
+use std::path::Path;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
@@ -35,6 +36,11 @@ pub const LOG_PREV: &str = "log.prev.txt";
 /// The command-line flags a server was started with, secrets removed (one flag a line). Only a
 /// server's bundle has it (vox-support's `server` module); a player's bundle never does.
 pub const FLAGS: &str = "flags.txt";
+/// The session's performance record (`perf::Record::to_json`). The desktop client writes it to its
+/// Vox folder and the launcher's bundle reads it from the player's folder; a server's bundle has none.
+pub const PERF: &str = "perf.json";
+/// The most `perf.json` may be: the record's own cap, 256 KiB. A bigger one is left out whole.
+pub const PERF_CAP: usize = crate::perf::JSON_CAP;
 
 /// What a bundle is built from. The log texts may be any length: only their ends are kept.
 pub struct Input {
@@ -47,11 +53,14 @@ pub struct Input {
     pub log_prev: Option<String>,
     /// The folders the scrubber replaces.
     pub homes: Homes,
+    /// The text of `perf.json`, when the folder has one (see [`read_perf`]). Left out of the bundle
+    /// when it is over [`PERF_CAP`] or does not read back as a record.
+    pub perf: Option<String>,
 }
 
 /// Builds the bundle's zip file. The file stays within [`MAX_FILE`]: when it would not, the
-/// previous log goes first, then the front of the log, then the older crash records, and the
-/// manifest and the newest record are never dropped.
+/// previous log goes first, then the front of the log, then the older crash records, then the log
+/// and the session record; the manifest and the newest record are never dropped.
 pub fn build(input: &Input) -> io::Result<Vec<u8>> {
     build_parts(input, None)
 }
@@ -80,6 +89,26 @@ fn clean_manifest(m: &Manifest, homes: &Homes) -> Manifest {
     m
 }
 
+/// The text of `perf.json` as the bundle keeps it: scrubbed, and only when it is within [`PERF_CAP`]
+/// and reads back as a record. A record over the cap, or one cut short, is left out whole rather
+/// than kept as broken JSON.
+fn perf_text(text: Option<&str>, homes: &Homes) -> Option<String> {
+    let text = text.filter(|t| t.len() <= PERF_CAP)?;
+    // read as a record and written again, so only the record's own fields go into the bundle
+    let clean = crate::perf::Record::from_json(&scrub::scrub(text, homes)).ok()?.to_json();
+    (clean.len() <= PERF_CAP).then_some(clean)
+}
+
+/// The session record in `dir` (`perf.json`), read as the bundle takes it: at most one byte more
+/// than [`PERF_CAP`], so a file over the cap is seen to be over it and left out by [`build`]. `None`
+/// when there is no such file or it cannot be read.
+pub fn read_perf(dir: &Path) -> Option<String> {
+    let file = std::fs::File::open(dir.join(PERF)).ok()?;
+    let mut text = Vec::new();
+    file.take(PERF_CAP as u64 + 1).read_to_end(&mut text).ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+
 fn build_parts(input: &Input, flags: Option<&str>) -> io::Result<Vec<u8>> {
     let manifest_value = clean_manifest(&input.manifest, &input.homes);
     let manifest = manifest_value.to_json();
@@ -105,8 +134,9 @@ fn build_parts(input: &Input, flags: Option<&str>) -> io::Result<Vec<u8>> {
 
     let mut log = input.log.as_deref().map(|t| scrub::scrub(tail_text(t, LOG_CAP), &input.homes));
     let mut prev = input.log_prev.as_deref().map(|t| scrub::scrub(tail_text(t, LOG_CAP), &input.homes));
+    let mut perf = perf_text(input.perf.as_deref(), &input.homes);
     loop {
-        let bytes = assemble(&manifest, &summary, flags, &crashes, log.as_deref(), prev.as_deref())?;
+        let bytes = assemble(&manifest, &summary, flags, perf.as_deref(), &crashes, log.as_deref(), prev.as_deref())?;
         if bytes.len() <= MAX_FILE {
             return Ok(bytes);
         }
@@ -119,6 +149,8 @@ fn build_parts(input: &Input, flags: Option<&str>) -> io::Result<Vec<u8>> {
             crashes.remove(0);
         } else if log.is_some() {
             log = None;
+        } else if perf.is_some() {
+            perf = None;
         } else {
             return Err(io::Error::other("the bundle is over 2 MiB with only its manifest, summary and newest record"));
         }
@@ -130,6 +162,7 @@ fn assemble(
     manifest: &[u8],
     summary: &str,
     flags: Option<&str>,
+    perf: Option<&str>,
     crashes: &[(String, Vec<u8>)],
     log: Option<&str>,
     prev: Option<&str>,
@@ -146,6 +179,9 @@ fn assemble(
     put(&mut w, SUMMARY, summary.as_bytes())?;
     if let Some(text) = flags {
         put(&mut w, FLAGS, text.as_bytes())?;
+    }
+    if let Some(text) = perf {
+        put(&mut w, PERF, text.as_bytes())?;
     }
     for (name, bytes) in crashes {
         put(&mut w, name, bytes)?;
@@ -211,10 +247,10 @@ pub fn last_lines(text: &str, n: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(n)..].iter().map(|l| l.to_string()).collect()
 }
 
-/// Whether `name` is one of the fixed entry names: the four files, or `crash/<time>.json` (or
+/// Whether `name` is one of the fixed entry names: the fixed files (manifest, summary, flags, perf, the logs), or `crash/<time>.json` (or
 /// `crash/<time>-<n>.json`, digits only). Anything else, a folder or a path, is refused.
 pub fn allowed_name(name: &str) -> bool {
-    if matches!(name, MANIFEST | SUMMARY | FLAGS | LOG | LOG_PREV) {
+    if matches!(name, MANIFEST | SUMMARY | FLAGS | PERF | LOG | LOG_PREV) {
         return true;
     }
     let Some(stem) = name.strip_prefix("crash/").and_then(|s| s.strip_suffix(".json")) else {
@@ -408,7 +444,7 @@ mod tests {
     }
 
     fn input(log: Option<String>) -> Input {
-        Input { manifest: manifest(), crashes: vec![crash(1_800_000_000)], log, log_prev: None, homes: Homes::default() }
+        Input { manifest: manifest(), crashes: vec![crash(1_800_000_000)], log, log_prev: None, homes: Homes::default(), perf: None }
     }
 
     /// Pseudo-random printable text with a line break about every 80 bytes: a log that does not
@@ -452,7 +488,7 @@ mod tests {
         m.build.commit = "C:\\Users\\jo\\x".into();
         m.build.target = "x86_64 from 203.0.113.7".into();
         m.machine.os = "linux /home/jo".into();
-        let input = Input { manifest: m, crashes: Vec::new(), log: None, log_prev: None, homes: Homes::default() };
+        let input = Input { manifest: m, crashes: Vec::new(), log: None, log_prev: None, homes: Homes::default(), perf: None };
         let back = read(&build(&input).unwrap()).unwrap().manifest().unwrap();
         assert_eq!(back.build.commit, "unknown", "a commit that is not hex is not written");
         assert!(!back.build.target.contains("203.0.113.7"), "{}", back.build.target);
@@ -596,6 +632,64 @@ mod tests {
         assert_eq!(read(&vec![0u8; MAX_FILE + 1]).unwrap_err(), ReadError::TooBig);
     }
 
+    /// A session record as the client writes it: one second and one event.
+    fn record_json() -> String {
+        let mut r = crate::perf::Record::new();
+        r.push_second(crate::perf::Second {
+            t: 1.0,
+            frames: 60,
+            frame_ms_min: 15.0,
+            frame_ms_med: 16.6,
+            frame_ms_max: 20.0,
+            cpu_ms: None,
+            gpu_ms: None,
+            mesh_ms: 0.5,
+            mesh_backlog: 0,
+            chunks_in: 2,
+            bytes_in: 900,
+            light_in: 0,
+        });
+        r.push_event(0.5, crate::perf::EventKind::Connected, "connected to the world", &Homes::default());
+        r.to_json()
+    }
+
+    #[test]
+    fn a_bundle_carries_the_session_record_as_perf_json() {
+        let mut inp = input(None);
+        inp.perf = Some(record_json());
+        let back = read(&build(&inp).unwrap()).unwrap();
+        let text = std::str::from_utf8(back.get(PERF).expect("perf.json")).unwrap();
+        let record = crate::perf::Record::from_json(text).unwrap();
+        assert_eq!(record.seconds.len(), 1);
+        assert_eq!(record.events[0].text, "connected to the world");
+    }
+
+    #[test]
+    fn a_perf_record_over_its_cap_or_not_a_record_is_left_out_whole() {
+        let big = format!(
+            r#"{{"schema":{},"machine":null,"seconds":[],"events":[{{"t":0.0,"kind":"note","text":"{}"}}]}}"#,
+            crate::perf::SCHEMA,
+            "x".repeat(PERF_CAP)
+        );
+        assert!(big.len() > PERF_CAP && crate::perf::Record::from_json(&big).is_ok(), "valid, and over the cap");
+        let mut inp = input(None);
+        inp.perf = Some(big);
+        assert!(read(&build(&inp).unwrap()).unwrap().get(PERF).is_none());
+        inp.perf = Some("{\"schema\":1,\"seconds\":[".into());
+        assert!(read(&build(&inp).unwrap()).unwrap().get(PERF).is_none(), "cut-off JSON is not kept");
+    }
+
+    #[test]
+    fn the_perf_record_fits_within_the_entry_count() {
+        let mut inp = input(Some("a\n".into()));
+        inp.crashes = (1..=5).map(|t| crash(1_800_000_000 + t)).collect();
+        inp.log_prev = Some("b\n".into());
+        inp.perf = Some(record_json());
+        let back = read(&build(&inp).unwrap()).unwrap();
+        assert!(back.entries.len() <= MAX_ENTRIES, "{:?}", entry_names(&back));
+        assert!(back.get(PERF).is_some());
+    }
+
     #[test]
     fn tail_text_keeps_whole_lines_only() {
         assert_eq!(tail_text("a\nbb\nccc\n", 6), "ccc\n");
@@ -608,6 +702,8 @@ mod tests {
         assert!(allowed_name("crash/1800000000.json"));
         assert!(allowed_name("crash/1800000000-2.json"));
         assert!(allowed_name("log.prev.txt"));
+        assert!(allowed_name("perf.json"));
+        assert!(!allowed_name("perf.json.part"));
         assert!(!allowed_name("crash/a.json"));
         assert!(!allowed_name("crash/.json"));
         assert!(!allowed_name("notes.txt"));
