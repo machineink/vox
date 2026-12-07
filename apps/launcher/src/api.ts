@@ -296,6 +296,35 @@ export function playButton(state: VersionsState | null, running: boolean): PlayB
   return { label: "Play", action: "play", note: null };
 }
 
+/** Rust's refusal when this system has no Vox Avatar build (avatar_platform in lib.rs). */
+const NO_AVATAR_BUILD = "there is no Vox Avatar build for this system";
+
+/** True when avatarState's rejection says this system has no Vox Avatar build (macOS). */
+export function isNoAvatarBuild(error: unknown): boolean {
+  return String(error).includes(NO_AVATAR_BUILD);
+}
+
+/**
+ * The line under LAUNCH on the Vox Avatar page. Its own words: the game's playStatus says "game".
+ * Pure: it makes no calls.
+ */
+export function avatarStatus(
+  state: VersionsState | null,
+  running: boolean,
+  button: PlayButton,
+  unavailable: boolean,
+): string {
+  if (unavailable) return "Not available on this system";
+  if (running) return "Vox Avatar is running.";
+  if (!state) return "Checking for the latest version…";
+  if (state.offline) return "Offline";
+  if (button.action === "install" && state.version) {
+    return `${button.label === "Update" ? "Update to" : "Install"} ${state.version.id}`;
+  }
+  if (button.action === "play") return "Up to date";
+  return button.note ?? button.label;
+}
+
 /** What to say after the game stops, or null for a clean exit (code 0). */
 export function describeExit(exit: GameExit): string | null {
   if (exit.code === 0) return null;
@@ -485,10 +514,28 @@ export interface VoiceSettings {
   channel: number;
 }
 
+/** settings.toml's [display] table. null is "the game decides": the key is left out of the file. */
+export interface DisplaySettings {
+  /** One of DISPLAY_WINDOWS. */
+  window: string | null;
+  /** One of DISPLAY_FPS; 0 is no limit. */
+  fps: number | null;
+  /** In stops, from -DISPLAY_BRIGHTNESS to DISPLAY_BRIGHTNESS. */
+  brightness: number | null;
+}
+
+/** The window modes `[display] window` takes (vox-settings' WINDOW_MODES). */
+export const DISPLAY_WINDOWS = ["windowed", "borderless", "fullscreen"];
+/** The frame limits `[display] fps` takes (vox-settings' FPS_LIMITS); 0 is no limit. */
+export const DISPLAY_FPS = [30, 60, 144, 0];
+/** The brightness range in stops, either way (vox-settings' BRIGHTNESS_STOPS). */
+export const DISPLAY_BRIGHTNESS = 2;
+
 export interface GameSettings {
   graphics: GraphicsSettings;
   controls: ControlsFile;
   voice: VoiceSettings;
+  display: DisplaySettings;
 }
 
 /** What get_game_settings and save_game_settings return. */
@@ -514,6 +561,7 @@ export function changedSections(now: GameSettings, before: GameSettings): Settin
   if (JSON.stringify(now.graphics) !== JSON.stringify(before.graphics)) changes.graphics = now.graphics;
   if (JSON.stringify(now.controls) !== JSON.stringify(before.controls)) changes.controls = now.controls;
   if (JSON.stringify(now.voice) !== JSON.stringify(before.voice)) changes.voice = now.voice;
+  if (JSON.stringify(now.display) !== JSON.stringify(before.display)) changes.display = now.display;
   return changes;
 }
 
@@ -656,4 +704,329 @@ export function withoutInput(inputs: string[] | undefined, input: string): strin
 /** Whether a far setting's value in settings.toml is acceptable: 1 to 16 letters, digits or dots. */
 export function settingsFarValueOk(value: string): boolean {
   return /^[0-9A-Za-z.]{1,16}$/.test(value);
+}
+
+// ---- Vox Avatar (bins/vox-launcher/src/lib.rs, avatar_settings.rs, products.rs)
+
+/** Where the avatar's control page listens (avatar_settings::CONTROL_PORT, 7777 by default). */
+export const AVATAR_CONTROL_ADDRESS = "127.0.0.1:7777";
+/** The control page's address for the OBS dock and the page. */
+export const AVATAR_CONTROL_URL = `http://${AVATAR_CONTROL_ADDRESS}/`;
+
+/** Vox Avatar's version the launcher offers and has on disk: the same answer as versionsState. */
+export function avatarState(): Promise<VersionsState> {
+  return invoke<VersionsState>("avatar_state");
+}
+
+/** Installs the version Vox Avatar's channel points at. Progress arrives as `avatar-install-progress`. */
+export function installAvatar(): Promise<void> {
+  return invoke<void>("install_avatar");
+}
+
+/** Starts the installed Vox Avatar. Resolves to the version's id when it was started without the index, else null. */
+export function startAvatar(): Promise<string | null> {
+  return invoke<string | null>("start_avatar");
+}
+
+export function onAvatarInstallProgress(handler: (p: InstallProgress) => void): Promise<UnlistenFn> {
+  return listen<InstallProgress>("avatar-install-progress", (e) => handler(e.payload));
+}
+
+/** What get_avatar_settings and save_avatar_settings return. */
+export interface AvatarSettings {
+  /** The settings file exists in the avatar's folder. */
+  found: boolean;
+  /** The allow-listed keys the file sets, as the file spells them. An absent key is not here. */
+  values: Record<string, string>;
+  /** `vowels=` has a value: the microphone's vowels are calibrated. */
+  vowels: boolean;
+  /** The avatar is running, so the page must not save. */
+  running: boolean;
+}
+
+export function getAvatarSettings(): Promise<AvatarSettings> {
+  return invoke<AvatarSettings>("get_avatar_settings");
+}
+
+/** Saves the keys given (Rust checks each value and refuses the whole save on one bad value). */
+export function saveAvatarSettings(changes: Record<string, string>): Promise<AvatarSettings> {
+  return invoke<AvatarSettings>("save_avatar_settings", { changes });
+}
+
+/**
+ * A switch's value from the file, read as the avatar reads it: `!= "false"` for a flag that is on
+ * by default, `== "true"` for one that is off by default. `dflt` is used when the key is absent.
+ */
+export function flagOn(values: Record<string, string>, key: string, dflt: boolean): boolean {
+  const v = values[key];
+  if (v === undefined) return dflt;
+  return dflt ? v !== "false" : v === "true";
+}
+
+/** The background names the avatar takes, with the labels the page shows ("transparent" is Clear). */
+export const AVATAR_BACKGROUNDS = [
+  { value: "green", label: "Green" },
+  { value: "magenta", label: "Magenta" },
+  { value: "studio", label: "Studio" },
+  { value: "transparent", label: "Clear" },
+];
+
+/** The framings by index (the avatar's `framing`): head and shoulders, waist up, full body. */
+export const AVATAR_FRAMINGS = [
+  { value: "0", label: "Head" },
+  { value: "1", label: "Waist" },
+  { value: "2", label: "Full" },
+];
+
+/** The lip-sync styles the avatar takes, spelt as the file spells them. */
+export const AVATAR_LIP_MODES = ["Visemes", "Detailed", "Flap", "Volume", "Chatter"];
+
+/**
+ * The noise gate range the page offers (the avatar's own start-up clamp, cli.rs). Rust accepts a
+ * wider range on save (avatar_settings.rs, gate_db -80 to -10); a file value outside this one is
+ * shown clamped to it.
+ */
+export const AVATAR_GATE = { min: -70, max: -20 };
+
+/**
+ * A number read from the settings file: null when the key is absent, empty or not a finite number
+ * (a hand edit can leave text there, and Number("abc") is NaN).
+ */
+export function fileNumber(value: string | undefined): number | null {
+  if (value === undefined || value.trim() === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** The label for a background name in the file; an absent or unknown one is shown as it is. */
+export function backgroundLabel(value: string | undefined): string {
+  if (value === undefined) return "not set";
+  return AVATAR_BACKGROUNDS.find((b) => b.value === value)?.label ?? value;
+}
+
+/** The label for a framing index in the file. */
+export function framingLabel(value: string | undefined): string {
+  if (value === undefined) return "not set";
+  return AVATAR_FRAMINGS.find((f) => f.value === value)?.label ?? value;
+}
+
+/** A model's name as the page shows it: `models/brain.glb` is `brain`. Absent is the avatar's first model. */
+export function modelLabel(value: string | undefined): string {
+  if (value === undefined) return "the first model";
+  return value.replace(/^models\//, "").replace(/\.glb$/, "");
+}
+
+/** One line of the Before-you-launch checklist (mock 2). `state` is the chip's word. */
+export interface AvatarCheck {
+  label: string;
+  state: "set" | "not set" | "on" | "off";
+  detail: string;
+}
+
+/** The checklist, read from the settings file before the avatar starts. Pure: it makes no calls. */
+export function avatarChecklist(s: AvatarSettings): AvatarCheck[] {
+  const v = s.values;
+  const mic = v.mic ?? "";
+  const gate = v.gate_db !== undefined ? `gate ${v.gate_db} dB` : "no gate saved";
+  const vowels = s.vowels ? "vowels calibrated" : "vowels not calibrated";
+  // An empty background is not a background: Rust passes an empty value through, and the label
+  // would be empty.
+  const picture = Boolean(v.background) && v.framing !== undefined;
+  const webcam = flagOn(v, "webcam", false);
+  return [
+    {
+      label: "Microphone",
+      state: mic ? "set" : "not set",
+      detail: `${mic || "the default device"} · ${gate}, ${vowels}`,
+    },
+    {
+      label: "Picture",
+      state: picture ? "set" : "not set",
+      detail: picture
+        ? `${backgroundLabel(v.background)} background, ${framingLabel(v.framing)} framing`
+        : "background or framing not in the file",
+    },
+    {
+      label: "Twitch channel",
+      state: v.twitch_channel ? "set" : "not set",
+      detail: v.twitch_channel ? v.twitch_channel : "throws and dress-up need it",
+    },
+    {
+      label: "Webcam output",
+      state: webcam ? "on" : "off",
+      detail: "Windows only: a virtual camera",
+    },
+  ];
+}
+
+// ---- Account and Friends (launcher-v2.md, "Signing in from the launcher"; mocks 5 and 6) ----
+// These routes take the launcher's device credential, which only Rust holds. The directory answers
+// them only on its allow-list; name, password and device sign-out stay on the site (openSite).
+
+/** The account as the directory's /api/me shows it: the name and the character. */
+export interface AccountProfile {
+  name: string | null;
+  character: { model: string; wear: unknown } | null;
+}
+
+export function accountProfile(): Promise<AccountProfile> {
+  return invoke<AccountProfile>("account_profile");
+}
+
+/** One launcher signed in to the account, newest first (`used` is the unix time it last ran). */
+export interface AccountDevice {
+  id: number;
+  name: string;
+  created: number;
+  used: number;
+}
+
+export function accountDevices(): Promise<AccountDevice[]> {
+  return invoke<AccountDevice[]>("account_devices");
+}
+
+/** Where a friend is. `url` is null for a dungeon: that is private to its party, so no Join. */
+export interface FriendWhere {
+  name: string;
+  url: string | null;
+}
+
+export interface Friend {
+  name: string;
+  model: string | null;
+  where: FriendWhere | null;
+}
+
+export interface CrewMember {
+  name: string;
+  leads: boolean;
+}
+
+export interface CrewRaid {
+  world_name: string | null;
+  url: string | null;
+  state: string;
+  together: number;
+  needed: number;
+}
+
+export interface Crew {
+  id: number;
+  kind: string;
+  name: string;
+  you_lead: boolean;
+  members: CrewMember[];
+  invited: string[];
+  raid: CrewRaid | null;
+  max: number;
+}
+
+export interface CrewInvite {
+  crew: number;
+  kind: string;
+  name: string;
+  by: string;
+}
+
+/** What GET /api/people answers: the friends, the requests, the crews and the presence switch. */
+export interface People {
+  friends: Friend[];
+  asking: string[];
+  asked: string[];
+  crews: Crew[];
+  invites: CrewInvite[];
+  presence: boolean;
+}
+
+export function people(): Promise<People> {
+  return invoke<People>("people");
+}
+
+/** The actions the launcher may post (Rust's social_path). The body is the directory's own JSON. */
+export type SocialAction =
+  | "befriend"
+  | "answer_friend"
+  | "unfriend"
+  | "new_crew"
+  | "invite"
+  | "answer_invite"
+  | "leave_crew"
+  | "presence";
+
+export function socialAction(action: SocialAction, body: Record<string, unknown>): Promise<unknown> {
+  return invoke("social_action", { action, body });
+}
+
+/** The site's pages the launcher opens: the account page (names, passwords, devices) and Friends. */
+export type SitePage = "account" | "friends";
+
+export function openSite(page: SitePage): Promise<void> {
+  return invoke<void>("open_site", { page });
+}
+
+/** A friend's place in words: "In Home", or "Not in a world". */
+export function friendWhere(friend: Friend): string {
+  return friend.where ? `In ${friend.where.name}` : "Not in a world";
+}
+
+/** Join is offered only for a listed world (a dungeon has no address). */
+export function canJoin(friend: Friend): boolean {
+  return friend.where !== null && friend.where.url !== null;
+}
+
+/** How many friends are in a world, for the Friends tab and the rail's chip. */
+export function friendsInWorld(list: Friend[]): number {
+  return list.filter((f) => f.where !== null).length;
+}
+
+/** The profile Join saves: the friend's world (an address Rust has made ws:// or wss://) becomes its
+ * start world. Null when there is no profile or the friend's world is not listed. */
+export function joinProfile<P extends { world: string | null }>(profile: P | null, friend: Friend): P | null {
+  const url = friend.where?.url;
+  if (!profile || !url) return null;
+  return { ...profile, world: url };
+}
+
+/** A crew's raid in words, or null when it has none. `state` is the directory's: on, over or won. */
+export function raidLine(raid: CrewRaid | null): string | null {
+  if (!raid) return null;
+  const world = raid.world_name ?? "a world";
+  if (raid.state === "won") return `Raid won in ${world}`;
+  if (raid.state === "over") return `Raid over in ${world}`;
+  return `Raid in ${world}: ${raid.together} of ${raid.needed} together`;
+}
+
+/** The crew invites still waiting, in words; null when there are none. */
+export function invitedLine(invited: string[]): string | null {
+  return invited.length === 0 ? null : `Invited: ${invited.join(", ")}`;
+}
+
+/** The rail's chip: "3 in a world". */
+export function inWorldChip(count: number): string {
+  return `${count} in a world`;
+}
+
+/** The wardrobe's count, whatever shape the directory sent it in. */
+export function wearCount(wear: unknown): number {
+  if (Array.isArray(wear)) return wear.length;
+  if (wear && typeof wear === "object") return Object.keys(wear).length;
+  return 0;
+}
+
+/** A device's last use in words, for a time in unix seconds: "Now", "3 days ago". */
+export function usedAgo(used: number, nowSeconds: number): string {
+  const s = Math.max(0, nowSeconds - used);
+  if (s < 60) return "Now";
+  const units: [number, string][] = [
+    [86400, "day"],
+    [3600, "hour"],
+    [60, "minute"],
+  ];
+  for (const [size, word] of units) {
+    if (s >= size) {
+      const n = Math.floor(s / size);
+      return `${n} ${word}${n === 1 ? "" : "s"} ago`;
+    }
+  }
+  return "Now";
 }

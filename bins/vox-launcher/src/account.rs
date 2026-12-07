@@ -535,6 +535,25 @@ impl Api {
                 format!("Bearer {credential}"),
             );
         }
+        self.read(request, path)
+    }
+
+    /// One GET with the device credential: the account routes the launcher reads for the Account
+    /// and Friends pages.
+    fn get(&self, path: &str, credential: &str) -> Result<(StatusCode, Vec<u8>), String> {
+        let request = self.client.get(format!("{}{path}", self.base)).header(
+            reqwest::header::AUTHORIZATION,
+            format!("Bearer {credential}"),
+        );
+        self.read(request, path)
+    }
+
+    /// Sends a request and reads its answer, up to `ANSWER_MAX` bytes.
+    fn read(
+        &self,
+        request: reqwest::blocking::RequestBuilder,
+        path: &str,
+    ) -> Result<(StatusCode, Vec<u8>), String> {
         let response = request
             .send()
             .map_err(|e| format!("could not reach the server for {path}: {e}"))?;
@@ -612,6 +631,32 @@ impl Api {
     fn sign_out(&self, credential: &str) -> Result<(), String> {
         self.post("/api/launcher/signout", None, Some(credential))
             .map(|_| ())
+    }
+
+    /// One account route with the credential: a GET when `body` is None, else a POST of that JSON.
+    /// The answer must be JSON; a 401 is `Unauthorized`, and the directory's own words are kept.
+    fn call(
+        &self,
+        credential: &str,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<serde_json::Value, Reply> {
+        let (status, bytes) = match body {
+            Some(json) => self.post(path, Some(json), Some(credential)),
+            None => self.get(path, credential),
+        }
+        .map_err(Reply::Failed)?;
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(Reply::Unauthorized);
+        }
+        if !status.is_success() {
+            return Err(Reply::Failed(match directory_message(status, &bytes) {
+                Some(m) => m,
+                None => format!("the server answered {status} for {path}"),
+            }));
+        }
+        serde_json::from_slice(&bytes)
+            .map_err(|_| Reply::Failed(format!("the server's answer for {path} was not understood")))
     }
 }
 
@@ -724,6 +769,31 @@ pub fn launch_token(
     };
     match api.launch_token(&credential) {
         Ok(token) => Ok(Some(token)),
+        Err(Reply::Unauthorized) => {
+            // Already refused; a failure to remove it here is not worth stopping for.
+            let _ = forget(keychain, root);
+            Err(LaunchError::SignedOut)
+        }
+        Err(Reply::Failed(m)) => Err(LaunchError::Failed(m)),
+    }
+}
+
+/// One account route for the signed-in account (`Api::call`). A refused credential is forgotten,
+/// as a launch token's is, and the answer is `SignedOut`; with no credential saved, `Failed`.
+pub fn call(
+    keychain: &dyn Keychain,
+    api: &Api,
+    root: &Path,
+    path: &str,
+    body: Option<&serde_json::Value>,
+) -> Result<serde_json::Value, LaunchError> {
+    let credential = match keychain.get() {
+        Ok(Some(c)) => c,
+        Ok(None) => return Err(LaunchError::Failed("sign in first".to_string())),
+        Err(e) => return Err(LaunchError::Failed(e)),
+    };
+    match api.call(&credential, path, body) {
+        Ok(answer) => Ok(answer),
         Err(Reply::Unauthorized) => {
             // Already refused; a failure to remove it here is not worth stopping for.
             let _ = forget(keychain, root);
@@ -887,6 +957,45 @@ mod tests {
         let mut answer = String::new();
         let _ = stream.read_to_string(&mut answer);
         answer.lines().next().unwrap_or("").to_string()
+    }
+
+    #[test]
+    fn an_account_call_without_a_credential_asks_to_sign_in() {
+        let api = Api::new("https://vox.fail").expect("the api");
+        let got = call(&Memory::default(), &api, Path::new("unused"), "/api/me", None);
+        assert_eq!(got, Err(LaunchError::Failed("sign in first".to_string())));
+    }
+
+    #[test]
+    fn a_refused_account_call_forgets_the_credential_and_signs_out() {
+        let server = Server::start(&[("/api/me", 401, "{\"error\":\"signed out\"}")]);
+        let api = Api::new(&server.base).unwrap();
+        let (keychain, dir) = (Memory::default(), TempDir::new());
+        save(&keychain, &dir.0, CRED, "Sam").unwrap();
+        let got = call(&keychain, &api, &dir.0, "/api/me", None);
+        assert_eq!(got, Err(LaunchError::SignedOut));
+        let requests = server.requests();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(
+            requests[0].authorization.as_deref(),
+            Some(format!("Bearer {CRED}").as_str())
+        );
+        assert_eq!(keychain.get().unwrap(), None);
+        assert!(!dir.0.join("account.json").exists());
+        assert!(!state(&keychain, &dir.0).signed_in);
+    }
+
+    #[test]
+    fn an_account_call_that_fails_keeps_the_credential() {
+        let server = Server::start(&[("/api/me", 500, "")]);
+        let api = Api::new(&server.base).unwrap();
+        let (keychain, dir) = (Memory::default(), TempDir::new());
+        save(&keychain, &dir.0, CRED, "Sam").unwrap();
+        assert!(matches!(
+            call(&keychain, &api, &dir.0, "/api/me", None),
+            Err(LaunchError::Failed(_))
+        ));
+        assert!(keychain.get().unwrap().is_some());
     }
 
     #[test]

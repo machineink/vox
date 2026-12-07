@@ -1,10 +1,10 @@
-// The Settings page's second column (mocks 3, 4 and 6): the sections, grouped by the product they
-// belong to. Vox Avatar's sections come in L3, so they are greyed out here.
+// The Settings page's second column (mocks 3, 4, 6 and 7): the sections, grouped by the product they
+// belong to. Vox Avatar has one section so far, Stream & OBS (settings/AvatarSection.tsx).
 
 import { Box, NavLink, Text } from "@mantine/core";
 
 /** The sections of the Settings page. Graphics, controls and voice are the game's files. */
-export type Section = "graphics" | "controls" | "voice" | "packs" | "account" | "launcher";
+export type Section = "graphics" | "controls" | "voice" | "packs" | "avatar" | "account" | "launcher";
 
 /** The sections whose files the game reads: they share one Save and Revert. */
 export const GAME_SECTIONS: Section[] = ["graphics", "controls", "voice"];
@@ -24,9 +24,7 @@ export function SettingsNav({ section, onSection }: Props) {
       <Item section="packs" current={section} onSection={onSection} label="Packs" />
 
       <Heading>Vox Avatar</Heading>
-      <Text size="xs" c="dimmed" px="md" pb="xs">
-        Coming soon
-      </Text>
+      <Item section="avatar" current={section} onSection={onSection} label="Stream & OBS" />
 
       <Heading>You</Heading>
       <Item section="account" current={section} onSection={onSection} label="Account" />
