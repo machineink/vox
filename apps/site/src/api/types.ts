@@ -17,6 +17,8 @@ export interface Me {
   sign_in_through?: Through[];
   /** Creating an account needs an alpha code (B7). */
   alpha_gate?: boolean;
+  /** Creating an account asks for a birth month (B6). */
+  age_gate?: boolean;
   linked?: Site[];
   /** Unix seconds: when the name may next change (capitals-only changes are always allowed). */
   rename_after?: number | null;

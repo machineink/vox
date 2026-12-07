@@ -18,6 +18,7 @@ const FAILED: Record<string, string> = {
   expired: "That sign-in took too long or started in another tab. Try again.",
   busy: "Too many tries. Wait a few minutes, then try again.",
   alpha: "Creating an account needs an alpha code. Enter one and try again.",
+  age: "You can't make an account here.",
 };
 
 /** Back from a site that didn't let you in: what to say (and tidy the address bar). */
@@ -34,10 +35,10 @@ export function alphaFrom(search: string): string {
   return /^[A-Za-z2-7 -]{20,32}$/.test(v) ? v : "";
 }
 
-export function SignIn({ offered, through, alphaGate, onDone }: { offered: Site[]; through?: unknown; alphaGate?: boolean; onDone: () => void }) {
+export function SignIn({ offered, through, alphaGate, ageGate, onDone }: { offered: Site[]; through?: unknown; alphaGate?: boolean; ageGate?: boolean; onDone: () => void }) {
   const elsewhere = throughFor(through, location.origin);
   if (elsewhere) return <SignInThrough go={() => startSignIn(elsewhere, location.pathname + location.search)} />;
-  return <SignInHere offered={offered} alphaGate={alphaGate} onDone={onDone} />;
+  return <SignInHere offered={offered} alphaGate={alphaGate} ageGate={ageGate} onDone={onDone} />;
 }
 
 /** Sign in on the directory's own host, then come back here (through.ts). */
@@ -69,13 +70,15 @@ function SignInThrough({ go }: { go: () => Promise<string | undefined> }) {
   );
 }
 
-function SignInHere({ offered, alphaGate, onDone }: { offered: Site[]; alphaGate?: boolean; onDone: () => void }) {
+function SignInHere({ offered, alphaGate, ageGate, onDone }: { offered: Site[]; alphaGate?: boolean; ageGate?: boolean; onDone: () => void }) {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [error, setError] = useState<string>();
   const [fromSite] = useState(siteError);
   const [busy, setBusy] = useState(false);
   // an invite link may carry a code (/?alpha=...), which fills the field
   const [alpha, setAlpha] = useState(() => alphaFrom(location.search));
+  // the age gate's neutral question: a birth month (YYYY-MM), nothing else about age is said
+  const [birth, setBirth] = useState("");
   const form = useForm({
     initialValues: { name: "", password: "" },
     validate: {
@@ -88,11 +91,12 @@ function SignInHere({ offered, alphaGate, onDone }: { offered: Site[]; alphaGate
   // Steam and Discord leave the page and come back: the directory keeps a checked code for ten
   // minutes in a cookie that only their return reads
   async function viaSite(e: React.MouseEvent<HTMLAnchorElement>, site: string) {
-    if (!alphaGate || !alpha.trim()) return;
+    if (!(alphaGate && alpha.trim()) && !(ageGate && birth)) return;
     e.preventDefault();
     setError(undefined);
     try {
-      await post("/api/alpha/hold", { code: alpha.trim() });
+      if (alphaGate && alpha.trim()) await post("/api/alpha/hold", { code: alpha.trim() });
+      if (ageGate && birth) await post("/api/age/hold", { birth_month: birth });
       location.assign(`/auth/${site}`);
     } catch (err) {
       setError(messageOf(err));
@@ -107,6 +111,7 @@ function SignInHere({ offered, alphaGate, onDone }: { offered: Site[]; alphaGate
         name: v.name.trim(),
         password: v.password,
         ...(mode === "up" && alphaGate && alpha.trim() ? { alpha: alpha.trim() } : {}),
+        ...(mode === "up" && ageGate && birth ? { birth_month: birth } : {}),
       });
       onDone();
     } catch (err) {
@@ -122,6 +127,17 @@ function SignInHere({ offered, alphaGate, onDone }: { offered: Site[]; alphaGate
         <Alert color="ember" role="alert">
           {fromSite}
         </Alert>
+      )}
+      {ageGate && (
+        <TextInput
+          label="Birth month"
+          description="Asked when making a new account."
+          type="month"
+          placeholder="YYYY-MM"
+          value={birth}
+          onChange={(e) => setBirth(e.currentTarget.value)}
+          autoComplete="bday-month"
+        />
       )}
       {alphaGate && (
         <TextInput

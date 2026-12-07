@@ -295,22 +295,28 @@ pub fn name_from(raw: &str, fallback: &str) -> String {
 pub(crate) enum LinkError {
     /// the database is busy
     Busy,
-    /// a new account while the alpha gate is on, with no good code
-    NeedsCode,
+    /// a new account the gates (age, alpha code) refuse
+    Refused(crate::gate::Refused),
 }
 
 impl Directory {
     /// `site` vouches that this browser is its user `subject` (who goes by `name` there).
     fn signed_in_with(&self, h: &HeaderMap, site: &str, subject: &str, name: &str, fallback: &str) -> Response {
-        // a code held across the round trip (`POST /api/alpha/hold`), spent only if the account is new
-        let alpha = crate::alpha::held(h);
+        // a code and a birth month held across the round trip (`/api/alpha/hold`, `/api/age/hold`),
+        // used only if the account is new
+        let entry = crate::gate::Entry::from_cookies(self, h);
         let current = self.account(h).map(|(id, _)| id);
         let account = {
             let mut db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
             let Ok(tx) = db.transaction() else { return failed("busy") };
-            let account = match self.link(&tx, site, subject, name, fallback, current, alpha.as_deref()) {
+            let account = match self.link(&tx, site, subject, name, fallback, current, &entry) {
                 Ok(a) => a,
-                Err(LinkError::NeedsCode) => return failed("alpha"),
+                Err(LinkError::Refused(crate::gate::Refused::Code)) => return failed("alpha"),
+                Err(LinkError::Refused(crate::gate::Refused::Age)) => {
+                    let mut r = failed("age");
+                    r.headers_mut().append(header::SET_COOKIE, crate::gate::refusal_cookie(self));
+                    return r;
+                }
                 Err(LinkError::Busy) => return failed("busy"),
             };
             if tx.commit().is_err() {
@@ -324,7 +330,9 @@ impl Directory {
         let hs = r.headers_mut();
         hs.append(header::SET_COOKIE, HeaderValue::from_static("vox_auth=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0"));
         // a held alpha code is for one sign-in: a later one from this browser asks again
-        hs.append(header::SET_COOKIE, HeaderValue::from_static("vox_alpha=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0"));
+        for c in crate::gate::clear_held() {
+            hs.append(header::SET_COOKIE, c);
+        }
         if let Some(c) = session {
             hs.append(header::SET_COOKIE, c);
         }
@@ -337,7 +345,7 @@ impl Directory {
     /// else a new account named after `name` there (the nearest free name, or `fallback`). `None`
     /// when the database is busy. The caller commits.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn link(&self, tx: &Connection, site: &str, subject: &str, name: &str, fallback: &str, current: Option<u64>, alpha: Option<&str>) -> Result<u64, LinkError> {
+    pub(crate) fn link(&self, tx: &Connection, site: &str, subject: &str, name: &str, fallback: &str, current: Option<u64>, entry: &crate::gate::Entry) -> Result<u64, LinkError> {
         let known: Option<i64> = tx
             .query_row("SELECT account FROM identities WHERE site = ?1 AND subject = ?2", params![site, subject], |r| r.get(0))
             .optional()
@@ -369,7 +377,7 @@ impl Directory {
                 }
                 let a = made.ok_or(LinkError::Busy)?;
                 // a new account needs a code while the gate is on; the caller's transaction rolls the account back
-                crate::alpha::admit(self, tx, alpha, a).map_err(|_| LinkError::NeedsCode)?;
+                crate::gate::admit(self, tx, entry, a).map_err(LinkError::Refused)?;
                 self.welcome(tx, a);
                 a
             }

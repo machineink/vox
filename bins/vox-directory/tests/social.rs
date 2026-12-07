@@ -323,3 +323,32 @@ async fn discord_makes_a_new_account_only_with_a_held_alpha_code() {
     let r = c.post(format!("{base}/api/alpha/hold")).json(&json!({"code": code})).send().await.unwrap();
     assert_eq!(r.status().as_u16(), 400, "used up");
 }
+
+/// With the age gate on (B6), a new account through Discord needs a birth month held across the
+/// round trip; the refusal says nothing about why and is remembered by the browser.
+#[tokio::test]
+async fn discord_makes_a_new_account_only_with_a_held_old_enough_birth_month() {
+    let (d, base, sites) = serve().await;
+    let admin = browser();
+    let r = admin.post(format!("{base}/api/signup")).json(&json!({"name": "Ada Admin", "password": "correct horse"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    d.add_site_admin("Ada Admin").unwrap();
+    let r = admin.put(format!("{base}/api/admin/settings")).json(&json!({"key": "age_gate", "value": true})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+
+    // nothing held: refused, and no account
+    let b = browser();
+    assert_eq!(via_discord(&b, &base, &sites, "abc").await, "/?error=age");
+    assert_eq!(me(&b, &base).await["name"], Value::Null);
+    // an answer that is too young is refused and remembered
+    let young = browser();
+    let r = young.post(format!("{base}/api/age/hold")).json(&json!({"birth_month": "2200-01"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 403);
+    assert_eq!(via_discord(&young, &base, &sites, "abc").await, "/?error=age");
+    // an old enough one is held, and the sign-in makes the account
+    let old = browser();
+    let r = old.post(format!("{base}/api/age/hold")).json(&json!({"birth_month": "1980-01"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(via_discord(&old, &base, &sites, "abc").await, "/create");
+    assert_eq!(me(&old, &base).await["linked"], json!(["discord"]));
+}

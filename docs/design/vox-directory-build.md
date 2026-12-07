@@ -85,7 +85,18 @@ Tick a task in the pull request that finishes it.
   listed world: everyone), a browser going to the page when it has one, and the same 404 for
   unknown, gone or hidden. Later tables (workspaces, listings, releases...) join with theirs.
   Check: `cargo test -p vox-directory --test urn` and `--lib urn`.
-- [ ] **B6. Age gate** (birth month, 13+ to sign up) and the consent age per EU country.
+- [x] **B6. Age gate** (birth month, 13+ to sign up) and the consent age per EU country. Built:
+  `bins/vox-directory/src/gate.rs` (the checks a new account passes: age, then the alpha code,
+  inside the transaction that makes it). Behind the site setting `age_gate` (off by default): a
+  birth month is asked at sign-up (password, Steam ticket, launcher, and `POST /api/age/hold`
+  for Steam and Discord in the browser); under the least age, a missing or odd answer are all
+  refused with one message that says nothing about why, and the browser is remembered for a day
+  (`vox_age_no`) so changing the answer doesn't help. Only the month is kept
+  (`accounts.birth_month`); age counts from the month after the birthday month. The least age is
+  13 and, per country (from `CF-IPCountry` behind Cloudflare), whatever
+  `data/consent_ages.json` lists. **The EU's 13 to 16 are not filled in: the owner checks them
+  before the EU opens.** Check: `cargo test -p vox-directory --test age`, `--test social`,
+  `bun test` in `apps/site`.
 - [x] **B7. Alpha codes**: staff and workspace owners issue them, invite links can carry one,
   per-account quotas. Built: `bins/vox-directory/src/alpha.rs`. With the setting `alpha_gate` on,
   a new account needs a code (password sign-up and the Steam ticket take `alpha` in the body;

@@ -31,6 +31,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr))]
 
 mod alpha;
+pub mod gate;
 mod site;
 pub mod workspaces;
 mod util;
@@ -242,6 +243,8 @@ struct Inner {
     publishers: std::sync::OnceLock<Vec<u8>>,
     /// the release tag this deployment runs, shown by `GET /api/version`
     release: Option<String>,
+    /// the least age to make an account, by country (`data/consent_ages.json`, B6)
+    ages: gate::Ages,
     /// the OAuth authorization server's settings (`set_oauth`); unset: its routes answer 404
     oauth: std::sync::OnceLock<oauth::OAuth>,
     /// the tiles the operators let witnesses into (`--witness-tile`), set at start (`witness.rs`)

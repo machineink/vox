@@ -167,6 +167,13 @@ impl Directory {
         crate::alpha::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
         crate::presence::migrate(&db)?;
+        // the birth month an account gave at sign-up, when the age gate was on (B6)
+        let has_birth: i64 = db
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('accounts') WHERE name = 'birth_month'", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if has_birth == 0 {
+            db.execute_batch("ALTER TABLE accounts ADD COLUMN birth_month TEXT").map_err(|e| e.to_string())?;
+        }
         // places saved at half-metre blocks are doubled once (docs/design/block-scale.md)
         if crate::rescale::migrate(&db)? {
             tracing::info!("vox-directory: places converted to {} m blocks", vox_core::BLOCK_M);
@@ -175,6 +182,7 @@ impl Directory {
         if crate::rename::void_to_limbo(&db)? {
             tracing::info!("vox-directory: world ids renamed from void to limbo");
         }
+        let cfg_data = cfg.data.clone();
         let catalogue = Catalogue::load(&cfg.data);
         if catalogue.characters.is_empty() {
             return Err(format!("no characters in {}/characters.json (tools/assets/build_catalogue.py makes it)", cfg.data.display()));
@@ -197,6 +205,7 @@ impl Directory {
                 reports: cfg.reports.filter(|r| !r.token.trim().is_empty()),
                 publishers: std::sync::OnceLock::new(),
                 release: cfg.release,
+                ages: crate::gate::Ages::load(&cfg_data),
                 oauth: std::sync::OnceLock::new(),
                 witness_tiles: Mutex::new(Vec::new()),
                 presence: Mutex::new(HashMap::new()),
@@ -370,6 +379,7 @@ impl Directory {
             .route("/api/alpha/codes", get(alpha::mine).post(alpha::issue))
             .route("/api/alpha/revoke", post(alpha::revoke))
             .route("/api/alpha/hold", post(alpha::hold))
+            .route("/api/age/hold", post(gate::hold))
             .route("/urn/{urn}", get(urn::resolve))
             .route("/api/workspaces", get(workspaces::mine).post(workspaces::create))
             .route("/api/workspaces/{urn}", get(workspaces::show))
