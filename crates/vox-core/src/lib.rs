@@ -10,6 +10,7 @@
 //! - [`auth`]: sign-in tokens from the directory, checked by world servers.
 //! - [`moves`]: how far a player can really move (the server's check on reported positions).
 //! - [`neighbour`]: the link between neighbouring world servers (its handshake and heartbeat).
+//! - [`netguard`]: which resolved network addresses are never fetched from (the SSRF guard shared by pack and OAuth-metadata fetching).
 //! - [`terrain`]: generated ground for an atlas (a big map of tiles), the same on every machine.
 //! - [`planet`]: the planet's map (tiles wrapping east to west, ice caps at the poles) from a seed, the same on every machine.
 //! - [`noise`]: seeded value noise (the weather's wind, the fog's billows), the same on every machine.
@@ -48,6 +49,7 @@ pub mod light;
 pub mod moves;
 pub mod nav;
 pub mod neighbour;
+pub mod netguard;
 pub mod noise;
 pub mod octree;
 pub mod planet;

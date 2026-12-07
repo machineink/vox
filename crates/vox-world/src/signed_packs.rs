@@ -10,7 +10,6 @@
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::io::Read;
-use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 
 use bevy::image::{CompressedImageFormatSupport, CompressedImageFormats};
@@ -906,43 +905,7 @@ fn write_now(_path: &Path, _bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Whether packs may not be fetched from `ip` (signed-packs.md, section 10): loopback, private,
-/// link-local, unique-local, carrier-grade NAT, unspecified, multicast and broadcast, also in their
-/// IPv4-mapped, NAT64, 6to4 and Teredo forms. A copy of the rules in `bins/vox-server/src/signed_packs.rs`;
-/// the two are kept in step by hand, since the server's are not in a shared crate.
-pub fn forbidden(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => forbidden_v4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return forbidden_v4(v4);
-            }
-            let s = v6.segments();
-            // the IPv4 address is in the last 32 bits of both forms
-            let embedded = Ipv4Addr::new((s[6] >> 8) as u8, s[6] as u8, (s[7] >> 8) as u8, s[7] as u8);
-            if s[..6] == [0u16; 6] || s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
-                return forbidden_v4(embedded);
-            }
-            // 6to4 and Teredo carry an IPv4 address in a public prefix; NAT64's local-use prefix is not routed
-            if s[0] == 0x2002 || (s[0] == 0x2001 && s[1] == 0) || s[..3] == [0x64, 0xff9b, 0x1] {
-                return true;
-            }
-            // multicast ff00::/8, unique-local fc00::/7, link-local fe80::/10
-            v6.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
-        }
-    }
-}
-
-fn forbidden_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
-    a == 0 // 0.0.0.0/8: unspecified, and "this network"
-        || ip.is_loopback() // 127.0.0.0/8
-        || ip.is_private() // 10/8, 172.16/12, 192.168/16
-        || ip.is_link_local() // 169.254.0.0/16
-        || (a == 100 && (b & 0xc0) == 64) // 100.64.0.0/10, carrier-grade NAT
-        || ip.is_multicast() // 224.0.0.0/4
-        || a >= 240 // 240.0.0.0/4, reserved, and the broadcast address
-}
+pub use vox_core::netguard::forbidden;
 
 /// The packs of a list, checked (`check_uses`) and in list order.
 fn packs_of(uses: Vec<PackUse>) -> Result<Vec<Pack>, String> {
