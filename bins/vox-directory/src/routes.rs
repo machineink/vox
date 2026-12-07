@@ -44,6 +44,9 @@ pub(super) fn json_only(h: &HeaderMap) -> Res<()> {
 pub(super) struct Login {
     name: String,
     password: String,
+    /// an alpha code, asked for only while the site's `alpha_gate` is on (B7)
+    #[serde(default)]
+    alpha: Option<String>,
 }
 
 pub(super) async fn signup(
@@ -72,14 +75,17 @@ pub(super) async fn signup(
         if held_by_other(&db, &name, None) {
             return Err(ApiError(StatusCode::CONFLICT, "that name is taken".into()));
         }
-        match db.execute("INSERT INTO accounts (name, pass, created) VALUES (?1, ?2, ?3)", params![name, hash, now() as i64]) {
+        // the account and the alpha code's use stand or fall together
+        crate::site::atomically(&db, || match db.execute("INSERT INTO accounts (name, pass, created) VALUES (?1, ?2, ?3)", params![name, hash, now() as i64]) {
             Ok(_) => {
                 let id = db.last_insert_rowid() as u64;
+                crate::alpha::admit(&d, &db, l.alpha.as_deref(), id)
+                    .map_err(|_| ApiError(StatusCode::FORBIDDEN, "creating an account needs an alpha code".into()))?;
                 d.welcome(&db, id);
-                id
+                Ok(id)
             }
-            Err(_) => return Err(ApiError(StatusCode::CONFLICT, "that name is taken".into())),
-        }
+            Err(_) => Err(ApiError(StatusCode::CONFLICT, "that name is taken".into())),
+        })?
     };
     Ok(([(header::SET_COOKIE, d.session(id))], Json(json!({ "name": name }))).into_response())
 }
@@ -141,10 +147,11 @@ pub(super) async fn me(State(d): State<Directory>, h: HeaderMap) -> Json<Value> 
                 "sign_in_with": offered,
                 "sign_in_through": d.sign_in_through(),
                 "rename_after": d.rename_after(id),
+                "alpha_gate": d.setting_bool("alpha_gate"),
                 "site_roles": site::roles(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
             }))
         }
-        None => Json(json!({ "name": null, "sign_in_with": offered, "sign_in_through": d.sign_in_through() })),
+        None => Json(json!({ "name": null, "sign_in_with": offered, "sign_in_through": d.sign_in_through(), "alpha_gate": d.setting_bool("alpha_gate") })),
     }
 }
 

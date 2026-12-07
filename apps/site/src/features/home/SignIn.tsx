@@ -17,6 +17,7 @@ const FAILED: Record<string, string> = {
   cancelled: "Sign-in was cancelled.",
   expired: "That sign-in took too long or started in another tab. Try again.",
   busy: "Too many tries. Wait a few minutes, then try again.",
+  alpha: "Creating an account needs an alpha code. Enter one and try again.",
 };
 
 /** Back from a site that didn't let you in: what to say (and tidy the address bar). */
@@ -27,10 +28,16 @@ function siteError(): string | undefined {
   return (Object.hasOwn(FAILED, why) ? FAILED[why] : undefined) ?? "That didn't work. Try again.";
 }
 
-export function SignIn({ offered, through, onDone }: { offered: Site[]; through?: unknown; onDone: () => void }) {
+/** The alpha code an invite link carries (/?alpha=...), or "" when there is none or it is odd. */
+export function alphaFrom(search: string): string {
+  const v = new URLSearchParams(search).get("alpha") ?? "";
+  return /^[A-Za-z2-7 -]{20,32}$/.test(v) ? v : "";
+}
+
+export function SignIn({ offered, through, alphaGate, onDone }: { offered: Site[]; through?: unknown; alphaGate?: boolean; onDone: () => void }) {
   const elsewhere = throughFor(through, location.origin);
   if (elsewhere) return <SignInThrough go={() => startSignIn(elsewhere, location.pathname + location.search)} />;
-  return <SignInHere offered={offered} onDone={onDone} />;
+  return <SignInHere offered={offered} alphaGate={alphaGate} onDone={onDone} />;
 }
 
 /** Sign in on the directory's own host, then come back here (through.ts). */
@@ -62,11 +69,13 @@ function SignInThrough({ go }: { go: () => Promise<string | undefined> }) {
   );
 }
 
-function SignInHere({ offered, onDone }: { offered: Site[]; onDone: () => void }) {
+function SignInHere({ offered, alphaGate, onDone }: { offered: Site[]; alphaGate?: boolean; onDone: () => void }) {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [error, setError] = useState<string>();
   const [fromSite] = useState(siteError);
   const [busy, setBusy] = useState(false);
+  // an invite link may carry a code (/?alpha=...), which fills the field
+  const [alpha, setAlpha] = useState(() => alphaFrom(location.search));
   const form = useForm({
     initialValues: { name: "", password: "" },
     validate: {
@@ -76,11 +85,29 @@ function SignInHere({ offered, onDone }: { offered: Site[]; onDone: () => void }
   });
   const sites = offered.filter((s) => SITES[s]);
 
+  // Steam and Discord leave the page and come back: the directory keeps a checked code for ten
+  // minutes in a cookie that only their return reads
+  async function viaSite(e: React.MouseEvent<HTMLAnchorElement>, site: string) {
+    if (!alphaGate || !alpha.trim()) return;
+    e.preventDefault();
+    setError(undefined);
+    try {
+      await post("/api/alpha/hold", { code: alpha.trim() });
+      location.assign(`/auth/${site}`);
+    } catch (err) {
+      setError(messageOf(err));
+    }
+  }
+
   async function submit(v: { name: string; password: string }) {
     setBusy(true);
     setError(undefined);
     try {
-      await post(mode === "in" ? "/api/signin" : "/api/signup", { name: v.name.trim(), password: v.password });
+      await post(mode === "in" ? "/api/signin" : "/api/signup", {
+        name: v.name.trim(),
+        password: v.password,
+        ...(mode === "up" && alphaGate && alpha.trim() ? { alpha: alpha.trim() } : {}),
+      });
       onDone();
     } catch (err) {
       setError(messageOf(err));
@@ -96,11 +123,21 @@ function SignInHere({ offered, onDone }: { offered: Site[]; onDone: () => void }
           {fromSite}
         </Alert>
       )}
+      {alphaGate && (
+        <TextInput
+          label="Alpha code"
+          description="Making a new account needs one. Signing in to an account you have doesn't."
+          value={alpha}
+          onChange={(e) => setAlpha(e.currentTarget.value)}
+          maxLength={32}
+          autoComplete="off"
+        />
+      )}
       {sites.length > 0 && (
         <>
           <Stack gap="xs">
             {sites.map((s) => (
-              <Button key={s} component="a" href={`/auth/${s}`} variant="default" size="md" fullWidth>
+              <Button key={s} component="a" href={`/auth/${s}`} onClick={(e: React.MouseEvent<HTMLAnchorElement>) => void viaSite(e, s)} variant="default" size="md" fullWidth>
                 Sign in with {SITES[s]}
               </Button>
             ))}

@@ -291,14 +291,28 @@ pub fn name_from(raw: &str, fallback: &str) -> String {
     check_name(&n).unwrap_or_else(|_| fallback.to_string())
 }
 
+/// Why a sign-in through a site couldn't make or find its account.
+pub(crate) enum LinkError {
+    /// the database is busy
+    Busy,
+    /// a new account while the alpha gate is on, with no good code
+    NeedsCode,
+}
+
 impl Directory {
     /// `site` vouches that this browser is its user `subject` (who goes by `name` there).
     fn signed_in_with(&self, h: &HeaderMap, site: &str, subject: &str, name: &str, fallback: &str) -> Response {
+        // a code held across the round trip (`POST /api/alpha/hold`), spent only if the account is new
+        let alpha = crate::alpha::held(h);
         let current = self.account(h).map(|(id, _)| id);
         let account = {
             let mut db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
             let Ok(tx) = db.transaction() else { return failed("busy") };
-            let Some(account) = self.link(&tx, site, subject, name, fallback, current) else { return failed("busy") };
+            let account = match self.link(&tx, site, subject, name, fallback, current, alpha.as_deref()) {
+                Ok(a) => a,
+                Err(LinkError::NeedsCode) => return failed("alpha"),
+                Err(LinkError::Busy) => return failed("busy"),
+            };
             if tx.commit().is_err() {
                 return failed("busy");
             }
@@ -320,7 +334,8 @@ impl Directory {
     /// is already linked to; else `current` (signed in here already: the site is added to yours);
     /// else a new account named after `name` there (the nearest free name, or `fallback`). `None`
     /// when the database is busy. The caller commits.
-    pub(crate) fn link(&self, tx: &Connection, site: &str, subject: &str, name: &str, fallback: &str, current: Option<u64>) -> Option<u64> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn link(&self, tx: &Connection, site: &str, subject: &str, name: &str, fallback: &str, current: Option<u64>, alpha: Option<&str>) -> Result<u64, LinkError> {
         let known: Option<i64> = tx
             .query_row("SELECT account FROM identities WHERE site = ?1 AND subject = ?2", params![site, subject], |r| r.get(0))
             .optional()
@@ -350,15 +365,17 @@ impl Directory {
                         break;
                     }
                 }
-                let a = made?;
+                let a = made.ok_or(LinkError::Busy)?;
+                // a new account needs a code while the gate is on; the caller's transaction rolls the account back
+                crate::alpha::admit(self, tx, alpha, a).map_err(|_| LinkError::NeedsCode)?;
                 self.welcome(tx, a);
                 a
             }
         };
         if known.is_none() && tx.execute("INSERT INTO identities (site, subject, account, created) VALUES (?1, ?2, ?3, ?4)", params![site, subject, account as i64, now() as i64]).is_err() {
-            return None;
+            return Err(LinkError::Busy);
         }
-        Some(account)
+        Ok(account)
     }
 
     /// A SteamID's Steam name, when `VOX_STEAM_KEY` is set and Steam answers; else "".

@@ -258,6 +258,9 @@ pub(super) struct SteamSignIn {
     /// the Steam app the ticket is for (the launcher's `steam.json`); must be in `VOX_STEAM_APP_IDS`
     app: u32,
     device: String,
+    /// an alpha code, asked for only while the site's `alpha_gate` is on and the account is new
+    #[serde(default)]
+    alpha: Option<String>,
 }
 
 /// `POST /api/launcher/steam` with `{"ticket": "<hex>", "app": <id>, "device": "<name>"}`: a Steam
@@ -270,7 +273,7 @@ pub(super) async fn steam_sign_in(
     Json(r): Json<SteamSignIn>,
 ) -> Res<Json<Value>> {
     let device = device_name(&r.device)?;
-    let (_, name, credential) = sign_in(&d, addr, &h, &r.ticket, r.app, Some(&device)).await?;
+    let (_, name, credential) = sign_in(&d, addr, &h, &r.ticket, r.app, Some(&device), r.alpha.as_deref()).await?;
     let credential = credential.ok_or_else(couldnt_save)?;
     Ok(Json(json!({ "credential": credential, "name": name })))
 }

@@ -158,6 +158,7 @@ impl Directory {
         crate::oauth::migrate(&db)?;
         // site roles, settings and the audit log (B8)
         crate::site::migrate(&db)?;
+        crate::alpha::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
         crate::presence::migrate(&db)?;
         // places saved at half-metre blocks are doubled once (docs/design/block-scale.md)
@@ -360,6 +361,9 @@ impl Directory {
             .route("/api/admin/settings", get(site::settings).put(site::set_setting))
             .route("/api/admin/audit", get(site::audit_log))
             .route("/api/admin/roles", get(site::list_roles).post(site::set_role))
+            .route("/api/alpha/codes", get(alpha::mine).post(alpha::issue))
+            .route("/api/alpha/revoke", post(alpha::revoke))
+            .route("/api/alpha/hold", post(alpha::hold))
             .route("/api/me/apps", get(oauth::my_apps))
             .route("/api/me/apps/sign-out", post(oauth::sign_out_app))
             .route_service("/oauth", ServeFile::new(web.join("oauth.html")))

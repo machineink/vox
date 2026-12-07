@@ -88,7 +88,7 @@ pub(crate) fn audit(db: &Connection, actor: Option<u64>, action: &str, target: &
 
 /// Runs `work` as one transaction: all of it or none, and never a transaction left open on the
 /// shared connection (a failed COMMIT is rolled back too).
-fn atomically<T>(db: &Connection, work: impl FnOnce() -> Res<T>) -> Res<T> {
+pub(crate) fn atomically<T>(db: &Connection, work: impl FnOnce() -> Res<T>) -> Res<T> {
     db.execute_batch("BEGIN IMMEDIATE").map_err(oops)?;
     let done = work().and_then(|v| db.execute_batch("COMMIT").map(|_| v).map_err(oops));
     if done.is_err() {
@@ -135,6 +135,14 @@ impl Directory {
 
     pub(crate) fn setting_bool_in(&self, db: &Connection, key: &str) -> bool {
         matches!(find(key), Some((_, _, k @ Kind::Bool(_))) if current(db, key, *k) == json!(true))
+    }
+
+    /// [`Directory::setting_num`] for a caller that already holds the database.
+    pub(crate) fn setting_num_in(&self, db: &Connection, key: &str) -> u32 {
+        match find(key) {
+            Some((_, _, k @ Kind::Num(..))) => current(db, key, *k).as_u64().unwrap_or(0) as u32,
+            _ => 0,
+        }
     }
 
     /// A numeric setting (its default when nobody changed it). An unknown key is 0.

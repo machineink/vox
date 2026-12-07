@@ -30,6 +30,7 @@
 // No unwrap and no bare prints outside tests: errors are handled, and logs go through tracing (G2).
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr))]
 
+mod alpha;
 mod site;
 mod util;
 mod state;

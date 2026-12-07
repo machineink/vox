@@ -294,3 +294,32 @@ async fn steam_answers_must_be_plain_and_fully_signed() {
     assert_eq!(at, "/?error=steam");
     assert_eq!(me(&c, &base).await["name"], Value::Null);
 }
+
+/// With the alpha gate on (B7), a new account through Discord needs the code held across the round
+/// trip; the refusal leaves no account, and the same code works on the next try.
+#[tokio::test]
+async fn discord_makes_a_new_account_only_with_a_held_alpha_code() {
+    let (d, base, sites) = serve().await;
+    let admin = browser();
+    let r = admin.post(format!("{base}/api/signup")).json(&json!({"name": "Ada Admin", "password": "correct horse"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    d.add_site_admin("Ada Admin").unwrap();
+    let r = admin.put(format!("{base}/api/admin/settings")).json(&json!({"key": "alpha_gate", "value": true})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let issued: Value = admin.post(format!("{base}/api/alpha/codes")).json(&json!({"uses": 1})).send().await.unwrap().json().await.unwrap();
+    let code = issued["code"].as_str().unwrap();
+
+    // no code held: back to the start page saying so, and no account was made
+    let b = browser();
+    assert_eq!(via_discord(&b, &base, &sites, "abc").await, "/?error=alpha");
+    assert_eq!(me(&b, &base).await["name"], Value::Null);
+
+    // hold the code, then sign in: the account is made and the code is spent
+    let r = b.post(format!("{base}/api/alpha/hold")).json(&json!({"code": code})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(via_discord(&b, &base, &sites, "abc").await, "/create");
+    assert_eq!(me(&b, &base).await["linked"], json!(["discord"]));
+    let c = browser();
+    let r = c.post(format!("{base}/api/alpha/hold")).json(&json!({"code": code})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 400, "used up");
+}

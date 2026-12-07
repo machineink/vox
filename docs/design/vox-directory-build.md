@@ -77,8 +77,16 @@ Tick a task in the pull request that finishes it.
 - [ ] **B5. URNs for every resource** (crews, worlds, packs, structures, then the new tables)
   and the responder at `/urn/<urn>`.
 - [ ] **B6. Age gate** (birth month, 13+ to sign up) and the consent age per EU country.
-- [ ] **B7. Alpha codes**: staff and workspace owners issue them, invite links can carry one,
-  per-account quotas.
+- [x] **B7. Alpha codes**: staff and workspace owners issue them, invite links can carry one,
+  per-account quotas. Built: `bins/vox-directory/src/alpha.rs`. With the setting `alpha_gate` on,
+  a new account needs a code (password sign-up and the Steam ticket take `alpha` in the body;
+  Steam and Discord in the browser hold it with `POST /api/alpha/hold` in a ten-minute cookie);
+  it is spent in the same transaction that makes the account. Codes are stored hashed, shown
+  once, have uses and an expiry, and no URN. Staff and site admins issue without limit; the
+  workspace-owner quota (`alpha_quota_per_month`) is coded but waits for B9 (`workspace_owner`).
+  `POST/GET /api/alpha/codes`, `POST /api/alpha/revoke`; `/?alpha=<code>` fills the form; the
+  `/admin` page issues. Off by default. Check: `cargo test -p vox-directory --test alpha`,
+  `--test social`, `bun test` in `apps/site`.
 - [x] **B8. Site roles and settings** (`site_roles`, `site_settings`, `/admin`) and the audit
   log. Built: `bins/vox-directory/src/site.rs` (roles `site_admin`, `staff`, `moderator`; a fixed
   list of typed settings with defaults and bounds, read by features with `setting_bool` and

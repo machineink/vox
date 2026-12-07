@@ -15,6 +15,8 @@ export interface Me {
   sign_in_with?: Site[];
   /** Where this site signs in when the directory is on another host (ADR 0009). */
   sign_in_through?: Through[];
+  /** Creating an account needs an alpha code (B7). */
+  alpha_gate?: boolean;
   linked?: Site[];
   /** Unix seconds: when the name may next change (capitals-only changes are always allowed). */
   rename_after?: number | null;
