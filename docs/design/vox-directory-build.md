@@ -54,7 +54,18 @@ Tick a task in the pull request that finishes it.
 ## Phase B: foundations (ADR 0009, 0011, 0012)
 
 - [ ] **B1. vox.directory domain and edge**: the Worker answering on vox.directory, cookies
-  scoped to it, vox.fail signing in through it.
+  scoped to it, vox.fail signing in through it. In three steps:
+  - [ ] **B1a.** The Worker answers on vox.directory too (route, DNS, setup script).
+  - [ ] **B1b.** vox.fail signs in through the directory (ADR 0009): a first-party *session
+    client* (`"session": true` in the clients list) authorizes with PKCE and no resource, and
+    its return page trades the code at `POST /api/oauth/session` for a host-only `vox_session`
+    cookie. The page's `Origin` must be the redirect URI's origin (login CSRF). `/api/me` and
+    `/api/worlds` list the session clients (`sign_in_through`); a page whose origin is one's
+    redirect and not the issuer's shows one "Sign in to Vox" button, and `/signed-in` trades the
+    code (`apps/site/src/features/oauth/through.ts`). Built; it takes effect at B1c, when the
+    operators register `vox-fail` with the redirect `https://vox.fail/signed-in`.
+  - [ ] **B1c.** `--public-url` and the issuer become https://vox.directory, released together
+    with the apps that name the issuer.
 - [ ] **B2. Verified email** on every account: a code by email, `email_verified_at`, one
   address per account.
 - [ ] **B3. Google, Apple and passkey sign-in**, linked to one account as identities; password

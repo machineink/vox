@@ -58,6 +58,22 @@ fn test_app() -> OAuthClient {
         name: "Test app".into(),
         redirect_uris: vec![REDIRECT.into(), NATIVE_REDIRECT.into()],
         scopes: vec!["vox:profile".into(), "vox:play".into()],
+        session: false,
+    }
+}
+
+const SITE: &str = "test-site";
+const SITE_ORIGIN: &str = "https://site.example.test";
+const SITE_REDIRECT: &str = "https://site.example.test/auth/return";
+
+/// A first-party site that signs in for a session cookie, not tokens.
+fn test_site() -> OAuthClient {
+    OAuthClient {
+        client_id: SITE.into(),
+        name: "Test site".into(),
+        redirect_uris: vec![SITE_REDIRECT.into()],
+        scopes: vec![],
+        session: true,
     }
 }
 
@@ -193,6 +209,7 @@ async fn bad_settings_are_refused() {
         name: "App".into(),
         redirect_uris: vec![redirect.into()],
         scopes: vec![scope.into()],
+        session: false,
     };
     assert!(d.set_oauth("http://vox.directory", vec![], vec![RESOURCE.into()]).is_err(), "plain http issuer");
     assert!(d.set_oauth(ISSUER, vec![], vec![]).is_err(), "no resource");
@@ -200,6 +217,10 @@ async fn bad_settings_are_refused() {
     assert!(d.set_oauth(ISSUER, vec![app("myapp:/cb", "a")], vec![RESOURCE.into()]).is_err(), "bare private scheme");
     assert!(d.set_oauth(ISSUER, vec![app(REDIRECT, "two words")], vec![RESOURCE.into()]).is_err(), "bad scope");
     assert!(d.set_oauth(ISSUER, vec![app(REDIRECT, "a"), app(REDIRECT, "a")], vec![RESOURCE.into()]).is_err(), "same id twice");
+    let native_site = OAuthClient { redirect_uris: vec![NATIVE_REDIRECT.into()], ..test_site() };
+    assert!(d.set_oauth(ISSUER, vec![native_site], vec![RESOURCE.into()]).is_err(), "session client with a native redirect");
+    assert!(d.set_oauth(ISSUER, vec![test_site()], vec![RESOURCE.into()]).is_ok(), "session clients may list no scopes");
+    assert!(d.set_oauth(ISSUER, vec![OAuthClient { session: false, ..test_site() }], vec![RESOURCE.into()]).is_err(), "other apps list scopes");
 }
 
 #[tokio::test]
@@ -603,4 +624,132 @@ fn signing_key_lists() {
     assert!(set(&[]).is_err(), "no key");
     assert!(set(&[OAuthKey::Seed, OAuthKey::Seed]).is_err(), "one key twice");
     assert!(set(&[OAuthKey::Given([1; 32]), OAuthKey::Given([2; 32]), OAuthKey::Given([3; 32]), OAuthKey::Given([4; 32]), OAuthKey::Seed]).is_err(), "too many");
+}
+
+async fn serve_site() -> (Directory, String) {
+    let d = Directory::open(config()).unwrap();
+    d.set_oauth(ISSUER, vec![test_app(), test_site()], vec![RESOURCE.into()]).unwrap();
+    let base = listen(&d).await;
+    (d, base)
+}
+
+/// The site's authorize query: no resource, no scope.
+fn site_query() -> String {
+    query(&[("client_id", SITE), ("redirect_uri", SITE_REDIRECT), ("scope", ""), ("resource", "")])
+}
+
+/// The site's return page posting the code, from `origin`; the answer's status and cookie.
+async fn trade(c: &reqwest::Client, base: &str, origin: Option<&str>, form: &[(&str, &str)]) -> (u16, Option<String>, Value) {
+    let endpoint = local_base(base).join("/api/oauth/session").unwrap();
+    let mut r = c.post(endpoint).form(form);
+    if let Some(o) = origin {
+        r = r.header("origin", o);
+    }
+    let r = r.send().await.unwrap();
+    let status = r.status().as_u16();
+    let cookie = r.headers().get("set-cookie").map(|v| v.to_str().unwrap().to_string());
+    (status, cookie, r.json().await.unwrap_or(Value::Null))
+}
+
+fn site_form(code: &str) -> Vec<(&'static str, String)> {
+    vec![
+        ("code", code.to_string()),
+        ("client_id", SITE.into()),
+        ("redirect_uri", SITE_REDIRECT.into()),
+        ("code_verifier", VERIFIER.into()),
+    ]
+}
+
+fn pairs<'a>(f: &'a [(&'static str, String)]) -> Vec<(&'static str, &'a str)> {
+    f.iter().map(|(k, v)| (*k, v.as_str())).collect()
+}
+
+#[tokio::test]
+async fn a_site_signs_in_for_a_session() {
+    let (_d, base) = serve_site().await;
+    let m: Value = reqwest::get(format!("{base}/.well-known/oauth-authorization-server")).await.unwrap().json().await.unwrap();
+    assert_eq!(m["scopes_supported"], json!(["vox:play", "vox:profile"]), "the site's scopes aren't an API's");
+    // the site's pages learn where to send their visitors, signed out and in
+    let through = json!([{ "authorize": format!("{ISSUER}/auth/oauth/authorize"), "client_id": SITE, "redirect_uri": SITE_REDIRECT }]);
+    let me: Value = reqwest::get(format!("{base}/api/me")).await.unwrap().json().await.unwrap();
+    assert_eq!(me["sign_in_through"], through);
+    let worlds: Value = reqwest::get(format!("{base}/api/worlds")).await.unwrap().json().await.unwrap();
+    assert_eq!(worlds["sign_in_through"], through);
+    let c = signed_in(&base, "Sam Hill").await;
+    let (st, location, back) = authorize(&c, &base, &site_query()).await;
+    assert_eq!(st, 303);
+    assert!(location.starts_with(SITE_REDIRECT), "{location}");
+    assert_eq!(back["state"], "s-123");
+    // the site's page, another browser here: no cookie yet
+    let site = browser();
+    let me: Value = site.get(format!("{base}/api/me")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(me["name"], Value::Null);
+    let form = site_form(&back["code"]);
+    let (st, cookie, v) = trade(&site, &base, Some(SITE_ORIGIN), &pairs(&form)).await;
+    assert_eq!(st, 204, "{v}");
+    let cookie = cookie.expect("a session cookie");
+    assert!(cookie.starts_with("vox_session="), "{cookie}");
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"), "{cookie}");
+    assert!(!cookie.contains("Domain="), "host-only: {cookie}");
+    let me: Value = site.get(format!("{base}/api/me")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(me["name"], "Sam Hill", "{me}");
+    // used once
+    let (st, cookie, v) = trade(&browser(), &base, Some(SITE_ORIGIN), &pairs(&form)).await;
+    assert_eq!((st, cookie.is_none(), v["error"].as_str()), (400, true, Some("invalid_grant")), "{v}");
+}
+
+#[tokio::test]
+async fn a_site_code_only_trades_from_its_own_page() {
+    let (_d, base) = serve_site().await;
+    let c = signed_in(&base, "Sam Hill").await;
+    for origin in [None, Some("https://evil.example.test"), Some("https://site.example.test:8443"), Some("http://site.example.test")] {
+        let (_, _, back) = authorize(&c, &base, &site_query()).await;
+        let form = site_form(&back["code"]);
+        let (st, cookie, v) = trade(&browser(), &base, origin, &pairs(&form)).await;
+        assert_eq!((st, cookie.is_none()), (403, true), "{origin:?}: {v}");
+        // the refusal didn't spend it
+        let (st, _, v) = trade(&browser(), &base, Some(SITE_ORIGIN), &pairs(&form)).await;
+        assert_eq!(st, 204, "{origin:?}: {v}");
+    }
+    // a wrong verifier spends it
+    let (_, _, back) = authorize(&c, &base, &site_query()).await;
+    let mut form = site_form(&back["code"]);
+    form[3].1 = format!("{VERIFIER}x");
+    let (st, _, v) = trade(&browser(), &base, Some(SITE_ORIGIN), &pairs(&form)).await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("invalid_grant")), "{v}");
+    form[3].1 = VERIFIER.into();
+    let (st, _, _) = trade(&browser(), &base, Some(SITE_ORIGIN), &pairs(&form)).await;
+    assert_eq!(st, 400);
+}
+
+#[tokio::test]
+async fn sessions_and_tokens_stay_apart() {
+    let (_d, base) = serve_site().await;
+    let c = signed_in(&base, "Sam Hill").await;
+    // the site names no resource, and asks for no scope
+    let (_, _, back) = authorize(&c, &base, &query(&[("client_id", SITE), ("redirect_uri", SITE_REDIRECT), ("scope", "")])).await;
+    assert_eq!(back["error"], "invalid_target");
+    let (_, _, back) = authorize(&c, &base, &query(&[("client_id", SITE), ("redirect_uri", SITE_REDIRECT), ("resource", "")])).await;
+    assert_eq!(back["error"], "invalid_scope");
+    // its code is no good for tokens
+    let (_, _, back) = authorize(&c, &base, &site_query()).await;
+    let (st, v) = token(&base, &[
+        ("grant_type", "authorization_code"),
+        ("code", &back["code"]),
+        ("redirect_uri", SITE_REDIRECT),
+        ("client_id", SITE),
+        ("code_verifier", VERIFIER),
+    ])
+    .await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("unauthorized_client")), "{v}");
+    // an app's code is no good for a session, whoever says it is theirs
+    let (_, _, back) = authorize(&c, &base, &query(&[])).await;
+    let app = [("code", back["code"].as_str()), ("client_id", CLIENT), ("redirect_uri", REDIRECT), ("code_verifier", VERIFIER)];
+    let (st, _, v) = trade(&browser(), &base, Some("https://app.example.test"), &app).await;
+    assert_eq!((st, v["error"].as_str()), (401, Some("invalid_client")), "{v}");
+    let mut as_site = app;
+    as_site[1].1 = SITE;
+    as_site[2].1 = SITE_REDIRECT;
+    let (st, cookie, v) = trade(&browser(), &base, Some(SITE_ORIGIN), &as_site).await;
+    assert_eq!((st, cookie.is_none(), v["error"].as_str()), (400, true, Some("invalid_grant")), "{v}");
 }

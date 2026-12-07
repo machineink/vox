@@ -50,7 +50,7 @@ export function HomePage() {
           ) : me.data?.name ? (
             <SignedIn me={me.data} onSignOut={() => void me.reload()} onChanged={() => void me.reload()} />
           ) : (
-            <SignIn offered={me.data?.sign_in_with ?? []} onDone={() => void me.reload()} />
+            <SignIn offered={me.data?.sign_in_with ?? []} through={me.data?.sign_in_through} onDone={() => void me.reload()} />
           )}
         </Paper>
       </SimpleGrid>

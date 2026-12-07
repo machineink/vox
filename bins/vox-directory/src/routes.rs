@@ -139,10 +139,11 @@ pub(super) async fn me(State(d): State<Directory>, h: HeaderMap) -> Json<Value> 
                 "character": d.character(id),
                 "linked": d.linked(id),
                 "sign_in_with": offered,
+                "sign_in_through": d.sign_in_through(),
                 "rename_after": d.rename_after(id),
             }))
         }
-        None => Json(json!({ "name": null, "sign_in_with": offered })),
+        None => Json(json!({ "name": null, "sign_in_with": offered, "sign_in_through": d.sign_in_through() })),
     }
 }
 
@@ -278,8 +279,13 @@ pub(super) async fn worlds(State(d): State<Directory>) -> Json<Value> {
             })
             .collect()
     };
-    // the same sign-in list /api/me gives: the Worker answers a signed-out /api/me from this copy
-    Json(json!({ "worlds": worlds, "downloads": downloads, "sign_in_with": d.0.social.offered() }))
+    // the same sign-in lists /api/me gives: the Worker answers a signed-out /api/me from this copy
+    Json(json!({
+        "worlds": worlds,
+        "downloads": downloads,
+        "sign_in_with": d.0.social.offered(),
+        "sign_in_through": d.sign_in_through(),
+    }))
 }
 
 /// The protocol the worlds speak and the release this deployment runs, so the launcher knows

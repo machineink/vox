@@ -1,11 +1,12 @@
 // Signing in or up: with Steam or Discord when the directory offers them, or a name and
-// password.
+// password. When the directory is on another host (ADR 0009), one button that goes there.
 
 import { Alert, Button, Divider, PasswordInput, SegmentedControl, Stack, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useState } from "react";
 import { messageOf, post } from "../../api/client";
 import type { Site } from "../../api/types";
+import { startSignIn, throughFor } from "../oauth/through";
 
 export const SITES: Record<string, string> = { steam: "Steam", discord: "Discord" };
 
@@ -23,10 +24,45 @@ function siteError(): string | undefined {
   const why = new URLSearchParams(location.search).get("error");
   if (!why) return undefined;
   history.replaceState(null, "", "/");
-  return FAILED[why] ?? "That didn't work. Try again.";
+  return (Object.hasOwn(FAILED, why) ? FAILED[why] : undefined) ?? "That didn't work. Try again.";
 }
 
-export function SignIn({ offered, onDone }: { offered: Site[]; onDone: () => void }) {
+export function SignIn({ offered, through, onDone }: { offered: Site[]; through?: unknown; onDone: () => void }) {
+  const elsewhere = throughFor(through, location.origin);
+  if (elsewhere) return <SignInThrough go={() => startSignIn(elsewhere, location.pathname + location.search)} />;
+  return <SignInHere offered={offered} onDone={onDone} />;
+}
+
+/** Sign in on the directory's own host, then come back here (through.ts). */
+function SignInThrough({ go }: { go: () => Promise<string | undefined> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  async function click() {
+    setBusy(true);
+    setError(undefined);
+    const to = await go().catch(() => undefined);
+    if (to) {
+      location.assign(to);
+      return;
+    }
+    setBusy(false);
+    setError("This browser won't keep the sign-in for this tab. Allow site data, then try again.");
+  }
+  return (
+    <Stack gap="md">
+      <Button size="md" fullWidth loading={busy} onClick={() => void click()}>
+        Sign in to Vox
+      </Button>
+      {error && (
+        <Alert color="ember" role="alert">
+          {error}
+        </Alert>
+      )}
+    </Stack>
+  );
+}
+
+function SignInHere({ offered, onDone }: { offered: Site[]; onDone: () => void }) {
   const [mode, setMode] = useState<"in" | "up">("in");
   const [error, setError] = useState<string>();
   const [fromSite] = useState(siteError);

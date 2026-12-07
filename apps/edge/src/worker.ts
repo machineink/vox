@@ -303,24 +303,35 @@ function hasSession(req: Request): boolean {
   });
 }
 
+/** One of the directory's sign_in_through entries: where a first-party site signs in (ADR 0009). */
+const isThrough = (t: unknown) =>
+  typeof t === "object" &&
+  t !== null &&
+  ["authorize", "client_id", "redirect_uri"].every((k) => typeof (t as Record<string, unknown>)[k] === "string");
+
 /**
  * GET /api/me with no session: the signed-out answer, built from the world list's copy (which
- * carries the same sign_in_with list as the directory's answer). A page view then never wakes the
- * container. A session cookie, a query, a request that isn't a plain GET, no copy yet, or a copy
- * from before sign_in_with was added: all go on to the directory.
+ * carries the same sign_in_with and sign_in_through lists as the directory's answer). A page view
+ * then never wakes the container. A session cookie, a query, a request that isn't a plain GET, no
+ * copy yet, a copy from before sign_in_with was added, or lists that aren't what they should be:
+ * all go on to the directory.
  */
 async function signedOutMe(req: Request, env: Env, url: URL): Promise<Response | undefined> {
   if (req.method !== "GET" || url.search !== "" || hasSession(req)) return undefined;
   const kept = await keptWorlds(env, url);
   if (!kept?.copy) return undefined;
-  let offered: unknown;
+  let copy: { sign_in_with?: unknown; sign_in_through?: unknown } | null;
   try {
-    offered = (JSON.parse(await kept.copy.text()) as { sign_in_with?: unknown } | null)?.sign_in_with;
+    copy = JSON.parse(await kept.copy.text()) as typeof copy;
   } catch {
     return undefined;
   }
+  const offered = copy?.sign_in_with;
   if (!Array.isArray(offered) || !offered.every((s) => typeof s === "string")) return undefined;
-  return Response.json({ name: null, sign_in_with: offered }, { headers: { ...SECURITY, "cache-control": "no-store" } });
+  const through = copy?.sign_in_through;
+  if (through !== undefined && (!Array.isArray(through) || !through.every(isThrough))) return undefined;
+  const me = through === undefined ? { name: null, sign_in_with: offered } : { name: null, sign_in_with: offered, sign_in_through: through };
+  return Response.json(me, { headers: { ...SECURITY, "cache-control": "no-store" } });
 }
 
 function worldsAnswer(body: string, type: string | null, cacheControl: string): Response {

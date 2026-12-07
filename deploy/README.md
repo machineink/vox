@@ -60,7 +60,8 @@ browser ──► Worker vox-edge (vox.fail/*, apps/edge)
      (`bins/vox-directory/src/reports.rs`).
    - **Apps signing in with vox.directory** (OAuth 2.1, ADR 0015): pass the registered apps as
      `VOX_OAUTH_CLIENTS="$(cat clients.json)"` (a JSON list of `client_id`, `name`,
-     `redirect_uris` and `scopes`) and the APIs their tokens may be for as
+     `redirect_uris` and `scopes`; a first-party site signing in for a session cookie, such as
+     vox.fail through vox.directory, adds `"session": true` and may list no scopes) and the APIs their tokens may be for as
      `VOX_OAUTH_RESOURCES="https://… https://…"`. They are secrets so the list of apps stays out
      of this repository. Without them no app can sign in. Check after the next deploy:
      `curl https://vox.fail/.well-known/oauth-authorization-server` names the issuer

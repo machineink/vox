@@ -65,7 +65,16 @@ pub struct OAuthClient {
     pub redirect_uris: Vec<String>,
     /// the scopes it may ask for; a request without `scope` gets all of them
     pub scopes: Vec<String>,
+    /// A first-party site of ours (vox.fail) signing in through the directory: it asks for no
+    /// resource, and its codes are traded at `/api/oauth/session` for that site's session cookie,
+    /// never for tokens.
+    #[serde(default)]
+    pub session: bool,
 }
+
+/// The resource a session client's codes are stored with, which no API can name (an API's
+/// resource is an https URL).
+const SESSION_RESOURCE: &str = "session";
 
 /// The most signing keys listed at once: the one signing, the next, and the last one leaving.
 pub const KEYS_MOST: usize = 4;
@@ -191,7 +200,11 @@ impl Directory {
                     c.client_id
                 ));
             }
-            if c.scopes.is_empty() || !c.scopes.iter().all(|s| scope_ok(s)) {
+            if c.session && !c.redirect_uris.iter().all(|r| web_url(r)) {
+                return Err(format!("OAuth client {}: a session client's redirect URIs are web pages", c.client_id));
+            }
+            // a session client gets no tokens, so it may list no scopes
+            if (c.scopes.is_empty() && !c.session) || !c.scopes.iter().all(|s| scope_ok(s)) {
                 return Err(format!("OAuth client {}: list its scopes", c.client_id));
             }
         }
@@ -221,6 +234,22 @@ impl Directory {
 
     fn oauth(&self) -> Option<&OAuth> {
         self.0.oauth.get()
+    }
+
+    /// Where a first-party site signs in when the directory is on another host (ADR 0009): each
+    /// session client's authorize endpoint, id and redirect. A page whose origin is a redirect's
+    /// and not the issuer's sends its visitors there; the directory's own pages sign in here.
+    pub(crate) fn sign_in_through(&self) -> Vec<Value> {
+        let Some(o) = self.oauth() else { return vec![] };
+        o.clients
+            .iter()
+            .filter(|c| c.session)
+            .flat_map(|c| {
+                c.redirect_uris.iter().map(|r| {
+                    json!({ "authorize": format!("{}/auth/oauth/authorize", o.issuer), "client_id": c.client_id, "redirect_uri": r })
+                })
+            })
+            .collect()
     }
 
     /// The public half of the key signing access tokens now, for checking tokens in tests and tools.
@@ -312,7 +341,7 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 /// `GET /.well-known/oauth-authorization-server`: what this server does (RFC 8414).
 pub(super) async fn metadata(State(d): State<Directory>) -> Response {
     let Some(o) = d.oauth() else { return not_on() };
-    let mut scopes: Vec<&str> = o.clients.iter().flat_map(|c| c.scopes.iter().map(String::as_str)).collect();
+    let mut scopes: Vec<&str> = o.clients.iter().filter(|c| !c.session).flat_map(|c| c.scopes.iter().map(String::as_str)).collect();
     scopes.sort_unstable();
     scopes.dedup();
     let i = &o.issuer;
@@ -408,11 +437,20 @@ pub(super) async fn authorize(State(d): State<Directory>, h: HeaderMap, RawQuery
             wanted
         }
     };
-    if count(&raw, "resource") != 1 {
-        return fail("invalid_target", "name exactly one resource");
-    }
-    let Some(resource) = get("resource").filter(|r| o.resources.iter().any(|x| x == r)) else {
-        return fail("invalid_target", "tokens aren't issued for that resource");
+    let resource = if client.session {
+        // a site signing in for a session: no tokens, so no API to name
+        if count(&raw, "resource") != 0 {
+            return fail("invalid_target", "this app signs in for a session and names no resource");
+        }
+        SESSION_RESOURCE
+    } else {
+        if count(&raw, "resource") != 1 {
+            return fail("invalid_target", "name exactly one resource");
+        }
+        match get("resource").filter(|r| o.resources.iter().any(|x| x == r)) {
+            Some(r) => r,
+            None => return fail("invalid_target", "tokens aren't issued for that resource"),
+        }
     };
     let Some((account, _)) = d.account(&h) else {
         if get("prompt") == Some("none") {
@@ -519,6 +557,90 @@ fn issue(o: &OAuth, db: &Connection, account: i64, client: &str, scope: &str, re
     }))
 }
 
+/// Checks a code for `client` and spends it: the account, scope and resource it was issued for,
+/// and the code. Err: the error answer.
+fn spend_code<'a>(
+    db: &Connection,
+    client: &OAuthClient,
+    get: &dyn Fn(&str) -> Option<&'a str>,
+) -> Result<(i64, String, String, &'a str), OErr> {
+    let code = get("code").ok_or_else(|| oerr(StatusCode::BAD_REQUEST, "invalid_request", "send the code"))?;
+    let row: Option<CodeRow> = db
+        .query_row(
+            "SELECT client, account, redirect, challenge, scope, resource, expires, used, family FROM oauth_codes WHERE hash = ?1",
+            params![sha(code)],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let (owner, account, redirect, challenge, scope, resource, expires, used, family) =
+        row.ok_or_else(|| invalid_grant("that code isn't good"))?;
+    if used != 0 {
+        // a code comes back: whoever used it first may not be the app (RFC 9700 4.4.1)
+        if let Some(f) = family {
+            revoke_family(db, &f);
+        }
+        return Err(invalid_grant("that code was used already"));
+    }
+    // spent now, whatever the answer below
+    let _ = db.execute("UPDATE oauth_codes SET used = 1 WHERE hash = ?1", params![sha(code)]);
+    if expires as u64 <= now() || owner != client.client_id {
+        return Err(invalid_grant("that code isn't good"));
+    }
+    if get("redirect_uri") != Some(redirect.as_str()) {
+        return Err(invalid_grant("redirect_uri doesn't match the one the code was sent to"));
+    }
+    let verifier = get("code_verifier").unwrap_or_default();
+    if !(43..=128).contains(&verifier.len()) || !verifier.bytes().all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b)) {
+        return Err(invalid_grant("code_verifier is 43 to 128 letters, digits, . _ ~ or -"));
+    }
+    if !same(B64.encode(Sha256::digest(verifier.as_bytes())).as_bytes(), challenge.as_bytes()) {
+        return Err(invalid_grant("code_verifier doesn't match"));
+    }
+    Ok((account, scope, resource, code))
+}
+
+/// `POST /api/oauth/session`: a session client's code and verifier for a session cookie on the
+/// host this is sent to (vox.fail signing in through vox.directory, ADR 0009). The page that
+/// sends it must be the redirect URI's origin: a code traded from anywhere else could sign a
+/// browser in as someone it didn't choose (login CSRF), so a missing or other `Origin` is refused.
+pub(super) async fn session(State(d): State<Directory>, ConnectInfo(addr): ConnectInfo<SocketAddr>, h: HeaderMap, body: axum::body::Bytes) -> Response {
+    let Some(o) = d.oauth() else { return not_on() };
+    if d.tried_up_to(&format!("otoken:{}", d.visitor(addr, &h)), REQUESTS_PER_ADDRESS) {
+        return oerr(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable", "too many requests from this address: wait a few minutes").into_response();
+    }
+    let spent = form(&h, &body).and_then(|f| {
+        let get = |k: &str| f.get(k).map(String::as_str).filter(|v| !v.is_empty());
+        let client = get("client_id")
+            .and_then(|id| o.client(id))
+            .filter(|c| c.session)
+            .ok_or_else(|| oerr(StatusCode::UNAUTHORIZED, "invalid_client", "this app doesn't sign in for sessions"))?;
+        let origin = h.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+        let from_its_page = get("redirect_uri")
+            .and_then(|r| url::Url::parse(r).ok())
+            .is_some_and(|u| origin == Some(u.origin().ascii_serialization().as_str()));
+        if !from_its_page {
+            return Err(oerr(StatusCode::FORBIDDEN, "invalid_request", "send this from the app's own page"));
+        }
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        let (account, _, resource, _) = spend_code(&db, client, &get)?;
+        if resource != SESSION_RESOURCE {
+            return Err(invalid_grant("that code isn't good"));
+        }
+        let exists: i64 = db.query_row("SELECT COUNT(*) FROM accounts WHERE id = ?1", params![account], |r| r.get(0)).unwrap_or(0);
+        if exists == 0 {
+            return Err(invalid_grant("that account is gone"));
+        }
+        Ok(account)
+    });
+    match spent {
+        // the lock is dropped: making the session takes it again
+        Ok(account) => (StatusCode::NO_CONTENT, [(header::SET_COOKIE, d.session(account as u64)), (header::CACHE_CONTROL, HeaderValue::from_static("no-store"))]).into_response(),
+        Err(e) => e.into_response(),
+    }
+}
+
 /// Forget every refresh token of `family`: a spent code or refresh token came back.
 fn revoke_family(db: &Connection, family: &str) {
     let _ = db.execute("DELETE FROM oauth_refresh WHERE family = ?1", params![family]);
@@ -548,43 +670,13 @@ fn grant(d: &Directory, o: &OAuth, f: &HashMap<String, String>) -> Result<Value,
     let client = get("client_id")
         .and_then(|id| o.client(id))
         .ok_or_else(|| oerr(StatusCode::UNAUTHORIZED, "invalid_client", "this app isn't known here"))?;
+    if client.session {
+        return Err(oerr(StatusCode::BAD_REQUEST, "unauthorized_client", "this app signs in for a session, not for tokens"));
+    }
     match get("grant_type") {
         Some("authorization_code") => {
-            let code = get("code").ok_or_else(|| oerr(StatusCode::BAD_REQUEST, "invalid_request", "send the code"))?;
             let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-            let row: Option<CodeRow> = db
-                .query_row(
-                    "SELECT client, account, redirect, challenge, scope, resource, expires, used, family FROM oauth_codes WHERE hash = ?1",
-                    params![sha(code)],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?)),
-                )
-                .optional()
-                .ok()
-                .flatten();
-            let (owner, account, redirect, challenge, scope, resource, expires, used, family) =
-                row.ok_or_else(|| invalid_grant("that code isn't good"))?;
-            if used != 0 {
-                // a code comes back: whoever used it first may not be the app (RFC 9700 4.4.1)
-                if let Some(f) = family {
-                    revoke_family(&db, &f);
-                }
-                return Err(invalid_grant("that code was used already"));
-            }
-            // spent now, whatever the answer below
-            let _ = db.execute("UPDATE oauth_codes SET used = 1 WHERE hash = ?1", params![sha(code)]);
-            if expires as u64 <= now() || owner != client.client_id {
-                return Err(invalid_grant("that code isn't good"));
-            }
-            if get("redirect_uri") != Some(redirect.as_str()) {
-                return Err(invalid_grant("redirect_uri doesn't match the one the code was sent to"));
-            }
-            let verifier = get("code_verifier").unwrap_or_default();
-            if !(43..=128).contains(&verifier.len()) || !verifier.bytes().all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b)) {
-                return Err(invalid_grant("code_verifier is 43 to 128 letters, digits, . _ ~ or -"));
-            }
-            if !same(B64.encode(Sha256::digest(verifier.as_bytes())).as_bytes(), challenge.as_bytes()) {
-                return Err(invalid_grant("code_verifier doesn't match"));
-            }
+            let (account, scope, resource, code) = spend_code(&db, client, &get)?;
             if get("resource").is_some_and(|r| r != resource) {
                 return Err(oerr(StatusCode::BAD_REQUEST, "invalid_target", "the code is for another resource"));
             }

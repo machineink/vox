@@ -1,5 +1,7 @@
 // What the directory's API sends back (directory/src/lib.rs, game.rs, people.rs).
 
+import type { Through } from "../features/oauth/through";
+
 export type Site = "steam" | "discord" | (string & {});
 
 export interface Character {
@@ -11,6 +13,8 @@ export interface Me {
   name?: string;
   character?: Character | null;
   sign_in_with?: Site[];
+  /** Where this site signs in when the directory is on another host (ADR 0009). */
+  sign_in_through?: Through[];
   linked?: Site[];
   /** Unix seconds: when the name may next change (capitals-only changes are always allowed). */
   rename_after?: number | null;
@@ -60,6 +64,7 @@ export interface Worlds {
   downloads?: Download[];
   /** The sign-in sites offered here; the edge answers a signed-out /api/me with the same list. */
   sign_in_with?: Site[];
+  sign_in_through?: Through[];
 }
 
 export interface Token {
