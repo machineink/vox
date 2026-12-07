@@ -36,6 +36,9 @@
 //! of a token, through the directory (`--directory`, default `https://vox.fail`). It needs the
 //! `steam` feature (`steam.rs`); without it the start says so and goes on as a guest.
 //!
+//! `VOX_STEAM_PRESENCE=on` shows your world to your Steam friends ("In Vox: <world>", Steam's rich
+//! presence, `steam.rs`). It is off unless it is set to `on`, and it needs the `steam` feature too.
+//!
 //! `--witness` starts witness mode (docs/design/witness.md): the sign-in token is a witness token,
 //! from `VOX_WITNESS_TOKEN`, or from the directory with `--witness-login <name>` and the password in
 //! `VOX_WITNESS_PASSWORD` (never on the command line). Nothing from it is saved, and a witness start
@@ -159,6 +162,9 @@ fn main() {
     }
     .from_token();
     let mut app = vox_client::app(start, root.join("assets").to_string_lossy().into_owned());
+    // Steam's rich presence (steam.rs): only when the player turned it on (off by default)
+    #[cfg(not(target_arch = "wasm32"))]
+    steam::add_presence(&mut app, steam::presence_asked(std::env::var("VOX_STEAM_PRESENCE").ok().as_deref()));
     // the Send a report screen's work in the game's folder (applog::support_report)
     #[cfg(not(target_arch = "wasm32"))]
     app.add_systems(bevy::prelude::Update, applog::support_report);
