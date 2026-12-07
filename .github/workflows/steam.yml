@@ -31,7 +31,7 @@ name: Steam
 # (STEAM_APP_ID, STEAM_DEPOT_WINDOWS, STEAM_DEPOT_LINUX, optional STEAM_DEPOT_MACOS and
 # STEAM_BRANCH) are the repository's: a job's `if` can't see an environment's. The macOS depot is
 # uploaded only when STEAM_DEPOT_MACOS is set. The secrets (STEAM_USERNAME, STEAM_CONFIG_VDF) are
-# in the "steam" environment, limited to v* tags. The macOS signing secrets (MACOS_CERT_P12,
+# in the "steam" environment, limited to v* and avatar-v* tags (the upload job runs on v* only). The macOS signing secrets (MACOS_CERT_P12,
 # MACOS_CERT_PASSWORD, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD) are the repository's: the macOS
 # job signs and notarises only when all five are set (see make-app.sh).
 #
@@ -475,7 +475,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: steam
-    # the steam environment only admits v* tags, so a manual run from a branch builds and stops
+    # the steam environment admits v* and avatar-v* tags, and this job runs on v* only, so a manual run from a branch builds and stops
     if: vars.STEAM_APP_ID != '' && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4

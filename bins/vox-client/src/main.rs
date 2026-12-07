@@ -36,6 +36,9 @@
 //! of a token, through the directory (`--directory`, default `https://vox.fail`). It needs the
 //! `steam` feature (`steam.rs`); without it the start says so and goes on as a guest.
 //!
+//! `VOX_STEAM_PRESENCE=on` shows your world to your Steam friends ("In Vox: <world>", Steam's rich
+//! presence, `steam.rs`). It is off unless it is set to `on`, and it needs the `steam` feature too.
+//!
 //! `--witness` starts witness mode (docs/design/witness.md): the sign-in token is a witness token,
 //! from `VOX_WITNESS_TOKEN`, or from the directory with `--witness-login <name>` and the password in
 //! `VOX_WITNESS_PASSWORD` (never on the command line). Nothing from it is saved, and a witness start
@@ -115,6 +118,10 @@ fn main() {
     let graphics = load_graphics();
     #[cfg(target_arch = "wasm32")]
     let graphics = vox_settings::Graphics::default();
+    #[cfg(not(target_arch = "wasm32"))]
+    let display = load_display();
+    #[cfg(target_arch = "wasm32")]
+    let display = vox_settings::Display::default();
     let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
     let root = find_root();
     vox_world::files::set_base(root.clone());
@@ -151,9 +158,16 @@ fn main() {
         directory: Some(arg("--directory").unwrap_or_else(|| DEFAULT_DIRECTORY.into())),
         #[cfg(target_arch = "wasm32")]
         directory: None,
+        display,
     }
     .from_token();
+    // Steam's rich presence (steam.rs): only when the player turned it on (off by default). Started
+    // here, after the sign-in and before the app is built, for the reasons in `start_presence`
+    #[cfg(not(target_arch = "wasm32"))]
+    let presence = steam::start_presence(steam::presence_asked(std::env::var("VOX_STEAM_PRESENCE").ok().as_deref()));
     let mut app = vox_client::app(start, root.join("assets").to_string_lossy().into_owned());
+    #[cfg(not(target_arch = "wasm32"))]
+    steam::add_presence(&mut app, presence);
     // the Send a report screen's work in the game's folder (applog::support_report)
     #[cfg(not(target_arch = "wasm32"))]
     app.add_systems(bevy::prelude::Update, applog::support_report);
@@ -211,6 +225,17 @@ fn load_graphics() -> vox_settings::Graphics {
         vox_world::note!("[settings] {p}");
     }
     settings.graphics
+}
+
+/// `settings.toml`'s `[display]` (window mode, frame limit, brightness), from the player's folder.
+/// What is wrong with it is noted in the log; the rest still applies.
+#[cfg(not(target_arch = "wasm32"))]
+fn load_display() -> vox_settings::Display {
+    let (display, problems) = vox_settings::Display::load(&vox_world::files::user_dir());
+    for p in problems {
+        vox_world::note!("[settings] {p}");
+    }
+    display
 }
 
 /// The far overrides to start with: the file's first, then the flags' and environment's, so that

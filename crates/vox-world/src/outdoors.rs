@@ -330,6 +330,9 @@ pub struct Outdoors {
     /// the true altitude this frame (km): in a world with a planet below, from how far you have
     /// fallen; on a planet's tile, the height over sea level; none otherwise
     altitude_km: Option<f32>,
+    /// the player's brightness in stops (`[display] brightness`, -2 to 2), taken off the sky's EV100:
+    /// a positive value is brighter, since a higher EV100 is a darker frame
+    pub brightness: f32,
 }
 
 impl Default for Outdoors {
@@ -365,6 +368,7 @@ impl Default for Outdoors {
             on_tile: false,
             map_made: None,
             altitude_km: None,
+            brightness: 0.0,
         }
     }
 }
@@ -1591,7 +1595,7 @@ pub fn update(
     }
     // the exposure and the grade follow the sky as it is now (biome included). A camera without the
     // grade (the browser and mobile levels) keeps none, so it pays nothing new for it.
-    let ev100 = exposure_ev100(&look);
+    let ev100 = exposure_ev100(&look) - out.brightness;
     let grade = grade_for(look.style);
     for (mut exposure, colour) in &mut graded {
         if exposure.ev100 != ev100 {

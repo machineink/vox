@@ -12,6 +12,13 @@ name: vox-avatar
 # attests all of them (GitHub build provenance), and publishes the release
 # (tools/release/publish.sh). How to check a download: docs/help/verify-downloads.md.
 #
+# The downloads job puts the avatar's files on R2 for the launcher (the /dl/avatar/ paths of
+# docs/design/launcher-v2.md): each platform's files by hash (the same /dl/o/ objects as the game),
+# a manifest per platform, then the signed index /dl/avatar/index.json. It needs the bucket in
+# VOX_DL_BUCKET and the "downloads" environment's keys, the same as steam.yml's downloads job
+# (deploy/steam/README.md, Launcher downloads). The "downloads" environment admits avatar-v* tags
+# as well as v* ones, or this job cannot start. It doesn't touch the release or Steam.
+#
 # Steam: the avatar is no longer uploaded from here. It is a free tool inside the Vox Steam app: the
 # Windows and Linux depots carry it (steam.yml fetches the release named in deploy/steam/avatar-release.txt).
 # The separate avatar Steam app and its STEAM_AVATAR_* variables are retired (deploy/steam/README.md).
@@ -164,3 +171,59 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: bash tools/release/publish.sh "$TAG" vox-avatar out/*
+
+  downloads:
+    # the launcher's avatar files on R2, next to the release: a failure here costs neither
+    needs: [windows, linux]
+    if: vars.VOX_DL_BUCKET != '' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/avatar-v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: downloads
+    # its own queue, apart from the game's: each run reads the avatar's index and writes a new one
+    concurrency:
+      # a run waiting behind another is replaced by a newer tag's, as steam.yml's is
+      group: dl-avatar-index
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    steps:
+      # dl_publish.py and vox-dist come from the checkout; the builds come from the artifacts
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vox-avatar-windows
+          path: stage/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: vox-avatar-linux
+      - name: Unpack the downloads
+        run: |
+          tar -C stage -xf vox-avatar-linux.tar
+          test -x stage/linux/vox-avatar && test -f stage/windows/vox-avatar.exe
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build vox-dist
+        run: cargo build --release --locked -p vox-dist
+      - name: Publish to R2
+        env:
+          TAG: ${{ github.ref_name }}
+          DL_BUCKET: ${{ vars.VOX_DL_BUCKET }}
+          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
+          PUBKEY: ${{ vars.VOX_RELEASE_PUBKEY }}
+          VOX_RELEASE_KEY: ${{ secrets.VOX_RELEASE_KEY }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_DL_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_DL_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          # newer aws CLI builds add checksums R2 may not accept; only when an API needs them
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+        run: |
+          [[ "$TAG" =~ ^avatar-v[A-Za-z0-9._-]{1,63}$ ]] || { echo "odd tag: $TAG"; exit 1; }
+          # the public key is checked against the index on every run; without it nothing is published
+          [ -n "$PUBKEY" ] || { echo "the repository has no VOX_RELEASE_PUBKEY variable"; exit 1; }
+          [ -n "$VOX_RELEASE_KEY" ] || { echo "the downloads environment has no VOX_RELEASE_KEY secret"; exit 1; }
+          # the avatar speaks no world protocol (protocol 0); its index is avatar/index.json
+          python3 tools/release/dl_publish.py --product avatar --tag "$TAG" --protocol 0 \
+            --dest "s3://$DL_BUCKET" --vox-dist target/release/vox-dist --key "$PUBKEY" \
+            --platform linux-x64=stage/linux:vox-avatar \
+            --platform windows-x64=stage/windows:vox-avatar.exe
+
