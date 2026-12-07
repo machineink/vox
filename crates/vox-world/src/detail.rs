@@ -1,5 +1,6 @@
 //! How much a device draws and keeps: one profile each for the desktop app, a browser on a
-//! computer, and a phone or tablet (docs/design/chunk-streaming.md, *Budgets*).
+//! computer, and a phone or tablet (docs/design/chunk-streaming.md, *Budgets*), and one for a
+//! desktop with cores and bandwidth to spare (`high`), which is only ever asked for by name.
 //!
 //! The desktop picks its own; in the browser the page says which (`Start::detail`), since only
 //! the page can tell a phone from a laptop. Any of the far-field numbers, and the block texture
@@ -23,6 +24,9 @@ pub enum Profile {
     Browser,
     /// a browser on a phone or tablet: little memory, a small screen, a battery
     Mobile,
+    /// the desktop app on a machine with many cores, a discrete GPU and a fast link: farther full
+    /// detail and far field, bigger budgets. Never picked on its own (`--detail high`)
+    High,
 }
 
 /// The setting names [`Detail::with_overrides`] accepts (`--far-<key>`, `VOX_FAR_<KEY>`).
@@ -39,6 +43,7 @@ impl Profile {
             "desktop" => Some(Profile::Desktop),
             "browser" => Some(Profile::Browser),
             "mobile" => Some(Profile::Mobile),
+            "high" => Some(Profile::High),
             _ => None,
         }
     }
@@ -67,6 +72,29 @@ impl Profile {
                 far_depth: 9,
                 far_kbps: 2000,
                 far_mb: 64,
+                far_ambient: 0.5,
+                texture_px: 512,
+                water: 2,
+            },
+            // measured on a Ryzen 7 9800X3D and an RTX 5080 (docs/design/load-performance.md): the
+            // meshing runs on the async compute threads, so the frame's share stays small; 192 m of
+            // full detail is 3.4 times the chunks of 128 m, and the far field reaches 1.5 km. A world
+            // grants at most its own radius (vox-server's `--view-radius`, 128 m by default)
+            Profile::High => Detail {
+                profile: self,
+                view_m: 192.0,
+                lod_rings: 3,
+                echo_m: 64.0,
+                mesh_budget_ms: 6,
+                far: true,
+                march: false,
+                march_m: 1536.0,
+                march_steps: 160,
+                footprint_px: 1.0,
+                tree_mb: 96,
+                far_depth: 9,
+                far_kbps: 8000,
+                far_mb: 256,
                 far_ambient: 0.5,
                 texture_px: 512,
                 water: 2,
@@ -339,15 +367,25 @@ mod tests {
         assert_eq!(Profile::parse(" Mobile "), Some(Profile::Mobile));
         assert_eq!(Profile::parse("browser"), Some(Profile::Browser));
         assert_eq!(Profile::parse("toaster"), None);
-        let [d, b, m] = [Profile::Desktop, Profile::Browser, Profile::Mobile].map(Profile::detail);
-        for (big, small) in [(d, b), (b, m)] {
-            assert!(big.view_m >= small.view_m && big.echo_m >= small.echo_m && big.mesh_budget_ms >= small.mesh_budget_ms);
+        assert_eq!(Profile::parse("HIGH"), Some(Profile::High));
+        let [h, d, b, m] = [Profile::High, Profile::Desktop, Profile::Browser, Profile::Mobile].map(Profile::detail);
+        // (the high profile's main-thread budget is smaller: its meshing is on other threads)
+        assert!(h.view_m > d.view_m && h.far_kbps > d.far_kbps && h.far_mb > d.far_mb && h.march_m > d.march_m);
+        for (big, small) in [(h, d), (d, b), (b, m)] {
+            assert!(big.view_m >= small.view_m && big.echo_m >= small.echo_m);
+            assert!(big.mesh_budget_ms >= small.mesh_budget_ms || big.profile == Profile::High);
             assert!(big.lod_rings >= small.lod_rings);
             assert!(big.march_m >= small.march_m && big.march_steps >= small.march_steps);
             assert!(big.tree_mb >= small.tree_mb && big.far_depth >= small.far_depth);
             assert!(big.far_kbps >= small.far_kbps && big.far_mb >= small.far_mb);
         }
         assert_eq!(Detail::default().profile, Profile::native());
+        assert_ne!(Profile::native(), Profile::High, "only ever asked for by name");
+        let (h, problems) = Profile::High.detail().with_overrides(&[]);
+        assert!(problems.is_empty());
+        assert_eq!(h.view_m, 192.0, "inside the clamps");
+        assert_eq!(h.far_kbps, 8000);
+        assert_eq!(h.far_mb, 256);
         assert_eq!(Detail::default(), Profile::native().detail());
     }
 
@@ -400,7 +438,7 @@ mod tests {
         for name in vox_settings::DETAILS {
             assert!(Profile::parse(name).is_some(), "{name}");
         }
-        for name in ["desktop", "browser", "mobile"] {
+        for name in ["desktop", "browser", "mobile", "high"] {
             assert!(vox_settings::DETAILS.contains(&name), "{name}");
         }
     }

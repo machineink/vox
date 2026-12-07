@@ -994,7 +994,7 @@ mod tests {
         let slab_id = (1..=pal.defs.len() as u16).find(|&id| pal.shape(id) == Some(&slab)).expect("a bottom slab in the palette");
         assert_ne!(slab_id, 1);
         let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
-        w.remap = vec![0, slab_id];
+        w.remap = std::sync::Arc::new(vec![0, slab_id]);
         w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
         w.view.confirmed.set([3, 0, 3], 1);
         assert_eq!(block_boxes(&w, Some(&pal))([3, 0, 3]), Some(slab.boxes()));
@@ -1007,7 +1007,7 @@ mod tests {
         let fence = pal.id("planks_fence").expect("a planks fence in the palette");
         let post = pal.shape(fence).expect("a fence has a shape").boxes();
         let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
-        w.remap = vec![0, fence];
+        w.remap = std::sync::Arc::new(vec![0, fence]);
         w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
         // two fences side by side along x: the first has rails toward the second
         w.view.confirmed.set([3, 0, 3], 1);

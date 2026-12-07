@@ -269,7 +269,8 @@ pub fn app(start: Start, assets: String) -> App {
             })
             // no asset has a .meta file: looking for one would cost a request per asset in the
             // browser (each a 404 in the console)
-            .set(AssetPlugin { file_path: assets, meta_check: bevy::asset::AssetMetaCheck::Never, ..default() }),
+            .set(AssetPlugin { file_path: assets, meta_check: bevy::asset::AssetMetaCheck::Never, ..default() })
+            .set(TaskPluginThreads::plugin()),
     )
     .add_plugins((
         MaterialPlugin::<blocks::BlockMaterial>::default(),
@@ -322,6 +323,7 @@ pub fn app(start: Start, assets: String) -> App {
     .init_resource::<vox_world::entities::WorldEntities>()
     .init_resource::<world::FarDraw>()
     .init_resource::<world::FarStats>()
+    .init_resource::<world::MeshBudget>()
     .add_systems(Startup, (blocks::setup, setup, spawn_fps.run_if(playing)))
     // the block packs for this device replace the fallback arrays once they are read (P2.9)
     .add_systems(Update, (materials::swap_packs, vox_world::signed_packs::drive_packs, vox_world::ui_fonts::swap_faces))
@@ -1548,6 +1550,23 @@ mod tests {
         assert_eq!(world::WorldClient::default().with_start_token(s.token.clone()).token.as_deref(), Some("page-token"));
         let s: Start = serde_json::from_str(r#"{"url":"ws://x/ws"}"#).unwrap();
         assert_eq!(world::WorldClient::default().with_start_token(s.from_token().token).token, None);
+    }
+}
+
+/// Bevy's threads for this game. The chunk and far-ring meshes are made on the async compute
+/// threads (`vox_world::client`'s jobs), which Bevy caps at four and a quarter of the cores: on a
+/// many-core desktop half the cores go to them, at most twelve, so a world loads as fast as the
+/// machine allows. The file and network work (the IO threads) is light here, so it keeps two, and
+/// the systems keep the rest (6 of 16 threads). The browser has one thread whatever this says.
+struct TaskPluginThreads;
+
+impl TaskPluginThreads {
+    fn plugin() -> bevy::app::TaskPoolPlugin {
+        let mut options = bevy::app::TaskPoolOptions::default();
+        options.async_compute.percent = 0.5;
+        options.async_compute.max_threads = 12;
+        options.io.max_threads = 2;
+        bevy::app::TaskPoolPlugin { task_pool_options: options }
     }
 }
 

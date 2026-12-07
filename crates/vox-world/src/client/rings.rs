@@ -16,6 +16,44 @@ use vox_core::octree::{self, MAX_DEPTH, TILE_BLOCKS, TileKey};
 use vox_core::world::Cell;
 
 use super::far::FarStore;
+use vox_core::octree::Tile;
+
+/// Where [`fill`] reads far tiles from: the store itself, or the tiles a ring chunk overlaps taken
+/// away from it ([`TileSet`]) so the chunk can be filled and meshed on another thread.
+pub trait TileSource {
+    /// The tile held at `key`, if any.
+    fn tile(&self, key: TileKey) -> Option<&Tile>;
+}
+
+impl TileSource for FarStore {
+    fn tile(&self, key: TileKey) -> Option<&Tile> {
+        self.get(key)
+    }
+}
+
+/// The held tiles one ring chunk overlaps ([`TileSet::for_ring`]), shared with the store.
+#[derive(Clone, Default)]
+pub struct TileSet(Vec<(TileKey, std::sync::Arc<Tile>)>);
+
+impl TileSet {
+    /// The tiles of `store` that ring chunk `key` overlaps.
+    pub fn for_ring(key: RingKey, store: &FarStore) -> TileSet {
+        let mut out = Vec::new();
+        any_tile(key.origin64(), i64::from(RingKey::span(key.level)), |k| {
+            if let Some(t) = store.tile_arc(k) {
+                out.push((k, t));
+            }
+            false
+        });
+        TileSet(out)
+    }
+}
+
+impl TileSource for TileSet {
+    fn tile(&self, key: TileKey) -> Option<&Tile> {
+        self.0.iter().find(|(k, _)| *k == key).map(|(_, t)| &**t)
+    }
+}
 
 /// The coarsest level drawn. Level 8 cells are 256 blocks a side; past it every level is 8.
 pub const MAX_LEVEL: u8 = 8;
@@ -213,7 +251,7 @@ pub fn fill(
     radius_chunks: u16,
     rings: u8,
     max_far_depth: u8,
-    store: &FarStore,
+    store: &impl TileSource,
 ) -> RingGrid {
     let mut grid = RingGrid { cells: vec![0; GRID_SIDE * GRID_SIDE * GRID_SIDE], drawn: 0, mood: Vec::new() };
     let level = key.level;
@@ -231,7 +269,7 @@ pub fn fill(
     let lo: Cell = o.map(|v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
     let hi: Cell = std::array::from_fn(|a| (o[a] + s).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
     any_tile(o, s, |k| {
-        let Some(tile) = store.get(k) else { return false };
+        let Some(tile) = store.tile(k) else { return false };
         let depth = cell_depth.min(max_far_depth).min(tile.depth_limit());
         tile.visit_region(depth, lo, hi, |at, size, block| {
             let at = at.map(i64::from);
@@ -267,7 +305,7 @@ pub fn fill(
 /// (8 × 8 blocks) that overlaps the chunk raises the columns of the ring cells it covers to its level.
 /// A ring cell is `2^level` blocks a side, so a level-1 patch covers 4 × 4 columns and a level-8 patch
 /// is a corner of one column. Empty when no entry touches the chunk.
-fn mood_columns(key: RingKey, store: &FarStore) -> Vec<u8> {
+fn mood_columns(key: RingKey, store: &impl TileSource) -> Vec<u8> {
     let o = key.origin64();
     let s = i64::from(RingKey::span(key.level));
     let c = 1i64 << key.level;
@@ -275,7 +313,7 @@ fn mood_columns(key: RingKey, store: &FarStore) -> Vec<u8> {
     let per_side = i64::from(octree::PATCHES_PER_SIDE);
     let mut out: Vec<u8> = Vec::new();
     any_tile(o, s, |k| {
-        let Some(tile) = store.get(k) else { return false };
+        let Some(tile) = store.tile(k) else { return false };
         let t0 = octree::tile_origin(k).map(i64::from);
         for (patch, level) in tile.mood().iter() {
             let p = i64::from(patch);

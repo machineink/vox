@@ -42,7 +42,26 @@ pub const SLOW_BUILD: Duration = Duration::from_millis(8);
 /// Builds running off the world thread at once, in the whole process (see [`BuildSlot`]). A planet
 /// tile's far tiles past its own bounds are built that way. The cap is process-wide because
 /// `vox-host` runs many worlds in one process, and each build is seconds of CPU.
-pub const BUILDS_AT_ONCE: usize = 2;
+///
+/// At most [`builds_at_once`]: half the machine's threads, two to eight (two on a small container, as
+/// before; eight on a 16-thread desktop, where a planet's far field was waiting on two), or
+/// `VOX_FAR_BUILDS` (1 to 64) when set.
+pub fn builds_at_once() -> usize {
+    static AT_ONCE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *AT_ONCE.get_or_init(|| {
+        let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
+        let set = std::env::var("VOX_FAR_BUILDS").ok().and_then(|v| v.trim().parse::<usize>().ok());
+        builds_for(threads, set)
+    })
+}
+
+/// [`builds_at_once`] for a machine of `threads`, with `set` from the environment if any.
+fn builds_for(threads: usize, set: Option<usize>) -> usize {
+    match set {
+        Some(n) => n.clamp(1, 64),
+        None => (threads / 2).clamp(2, 8),
+    }
+}
 /// Tree-held tiles at most on a planet world (`world.rs`, `far_held_cap`): the tiles that overlap the
 /// world's own bounds, built from its chunks and edited in place. The tiles past the bounds are held as
 /// their encodings instead (see [`MAX_REMOTE_BYTES`]). This one is hard: the farthest tree-held tile is
@@ -60,16 +79,16 @@ pub const FAILED_RETRY_SECS: f64 = 60.0;
 /// Builds running in the process now (see [`BuildSlot`]).
 static BUILDS_RUNNING: AtomicUsize = AtomicUsize::new(0);
 
-/// A place among the process's builds (at most [`BUILDS_AT_ONCE`]). It is given back when dropped,
+/// A place among the process's builds (at most [`builds_at_once`]). It is given back when dropped,
 /// so a build holds it until its thread ends, a panic included.
 pub struct BuildSlot(());
 
 impl BuildSlot {
-    /// A slot, or None when [`BUILDS_AT_ONCE`] builds are already running.
+    /// A slot, or None when [`builds_at_once`] builds are already running.
     pub fn take() -> Option<BuildSlot> {
         let mut running = BUILDS_RUNNING.load(Ordering::Acquire);
         loop {
-            if running >= BUILDS_AT_ONCE {
+            if running >= builds_at_once() {
                 return None;
             }
             match BUILDS_RUNNING.compare_exchange_weak(running, running + 1, Ordering::AcqRel, Ordering::Acquire) {
@@ -1726,8 +1745,18 @@ mod tests {
     }
 
     #[test]
+    fn builds_at_once_follow_the_machine() {
+        assert_eq!(builds_for(1, None), 2, "a small container keeps two");
+        assert_eq!(builds_for(4, None), 2);
+        assert_eq!(builds_for(16, None), 8);
+        assert_eq!(builds_for(128, None), 8);
+        assert_eq!(builds_for(16, Some(3)), 3, "the environment wins");
+        assert_eq!(builds_for(16, Some(0)), 1);
+    }
+
+    #[test]
     fn at_most_builds_at_once_run_in_the_process() {
-        let held: Vec<BuildSlot> = (0..BUILDS_AT_ONCE).map(|_| BuildSlot::take().expect("a slot")).collect();
+        let held: Vec<BuildSlot> = (0..builds_at_once()).map(|_| BuildSlot::take().expect("a slot")).collect();
         assert!(BuildSlot::take().is_none(), "one more than the cap");
         drop(held);
         assert!(BuildSlot::take().is_some(), "given back when the builds end");

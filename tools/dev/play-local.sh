@@ -6,7 +6,9 @@
 # rights). Never run a directory-backed world with it; the world refuses that combination.
 # This script serves no site, so the /edit page is not started here.
 # Worlds are saved in local-worlds/ (their *.db files, and Home's tiles in local-worlds/atlas-home/).
-# Usage: tools/dev/play-local.sh [client args...]   e.g. --name Sam --model models/dog.glb
+# Local worlds grant views of up to 256 m (--view-radius); the client asks for what its profile draws:
+# 128 m on the desktop profile, 192 m with --detail high (a machine with cores and a GPU to spare).
+# Usage: tools/dev/play-local.sh [client args...]   e.g. --name Sam --model models/dog.glb --detail high
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -22,7 +24,7 @@ mkdir -p local-worlds
 # every world's id has its old port as an alias (/w/7780/ws is Limbo, /w/7781/ws is Home)
 ./target/release/vox-host --listen "127.0.0.1:$port" --data local-worlds \
   --world limbo@7780 --world home@7781 --world islands@7782 --world sea@7783 --world orbit@7784 \
-  --limbo :7780 --editors-all &
+  --limbo :7780 --editors-all --view-radius 256 &
 pid=$!
 trap 'kill -INT "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || true' EXIT
 sleep 1

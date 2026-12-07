@@ -48,38 +48,25 @@ impl View {
     /// y, z, x order (the same as asking [`View::get`] for each, much faster: each chunk is
     /// looked up once, and pending edits are laid on top at the end).
     pub fn copy_region(&self, lo: Cell, size: i32, out: &mut Vec<u16>) {
-        let n = size.max(0) as usize;
-        out.clear();
-        out.resize(n * n * n, 0);
-        let hi = [lo[0] + size, lo[1] + size, lo[2] + size];
-        let k_lo = ChunkKey::of(lo);
-        let k_hi = ChunkKey::of([hi[0] - 1, hi[1] - 1, hi[2] - 1]);
-        for ky in k_lo.0[1]..=k_hi.0[1] {
-            for kz in k_lo.0[2]..=k_hi.0[2] {
-                for kx in k_lo.0[0]..=k_hi.0[0] {
-                    let k = ChunkKey([kx, ky, kz]);
-                    let Some(ch) = self.confirmed.chunk(k) else { continue };
-                    let o = k.origin();
-                    let a = [lo[0].max(o[0]), lo[1].max(o[1]), lo[2].max(o[2])];
-                    let b = [hi[0].min(o[0] + crate::world::CHUNK), hi[1].min(o[1] + crate::world::CHUNK), hi[2].min(o[2] + crate::world::CHUNK)];
-                    for y in a[1]..b[1] {
-                        for z in a[2]..b[2] {
-                            let row = ((y - lo[1]) as usize * n + (z - lo[2]) as usize) * n;
-                            for x in a[0]..b[0] {
-                                out[row + (x - lo[0]) as usize] = ch.get([x, y, z]);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        // your own edits, oldest first, so the newest wins as in `get`
-        for p in &self.pending {
-            let c = p.cell;
-            if (0..3).all(|i| c[i] >= lo[i] && c[i] < hi[i]) {
-                out[((c[1] - lo[1]) as usize * n + (c[2] - lo[2]) as usize) * n + (c[0] - lo[0]) as usize] = p.block;
-            }
-        }
+        let size = [size; 3];
+        let chunks = chunk_keys(lo, size).filter_map(|k| self.confirmed.chunk(k).map(|c| (k, c)));
+        copy_box(lo, size, chunks, self.pending.iter().map(|p| (p.cell, p.block)), out);
+    }
+
+    /// What [`View::copy_region`] reads for the box from `lo`, `size` blocks along x, y and z,
+    /// taken away from the view so it can be read elsewhere (a mesh worker): the confirmed chunks
+    /// the box touches, cloned (a uniform chunk is a few bytes, a packed one its words), and your
+    /// own edits inside it. [`Region::copy_into`] then gives what `copy_region` gives.
+    pub fn region(&self, lo: Cell, size: [i32; 3]) -> Region {
+        let chunks = chunk_keys(lo, size).filter_map(|k| self.confirmed.chunk(k).map(|c| (k, c.clone()))).collect();
+        let hi = [0, 1, 2].map(|i| lo[i].saturating_add(size[i].max(0)));
+        let pending = self
+            .pending
+            .iter()
+            .filter(|p| (0..3).all(|i| p.cell[i] >= lo[i] && p.cell[i] < hi[i]))
+            .map(|p| (p.cell, p.block))
+            .collect();
+        Region { lo, size, chunks, pending }
     }
 
     /// Make an edit locally: checked like the server would, shown at once. Returns the id
@@ -154,6 +141,83 @@ impl View {
     pub fn pending(&self) -> usize {
         self.pending.len()
     }
+
+    /// The cells in chunk `k` where your own edits show a block other than the confirmed one:
+    /// [`View::state`] reads 0 there.
+    pub fn pending_changes_in(&self, k: ChunkKey) -> Vec<Cell> {
+        self.pending
+            .iter()
+            .filter(|p| ChunkKey::of(p.cell) == k && self.get(p.cell) != self.confirmed.get(p.cell))
+            .map(|p| p.cell)
+            .fold(Vec::new(), |mut out, c| {
+                if !out.contains(&c) {
+                    out.push(c);
+                }
+                out
+            })
+    }
+}
+
+/// A box of blocks as a [`View`] saw it, owned (see [`View::region`]).
+#[derive(Clone, Debug, Default)]
+pub struct Region {
+    lo: Cell,
+    size: [i32; 3],
+    chunks: Vec<(ChunkKey, Chunk)>,
+    pending: Vec<(Cell, u16)>,
+}
+
+impl Region {
+    /// The box's lowest cell.
+    pub fn lo(&self) -> Cell {
+        self.lo
+    }
+
+    /// The box's size in blocks along x, y and z.
+    pub fn size(&self) -> [i32; 3] {
+        self.size
+    }
+
+    /// Every block of the box in y, z, x order, as [`View::copy_region`] gives them.
+    pub fn copy_into(&self, out: &mut Vec<u16>) {
+        copy_box(self.lo, self.size, self.chunks.iter().map(|(k, c)| (*k, c)), self.pending.iter().copied(), out);
+    }
+}
+
+/// The chunk keys a box from `lo`, `size` blocks along each axis, touches.
+fn chunk_keys(lo: Cell, size: [i32; 3]) -> impl Iterator<Item = ChunkKey> {
+    let hi = [0, 1, 2].map(|i| lo[i].saturating_add(size[i].max(1)) - 1);
+    let (a, b) = (ChunkKey::of(lo), ChunkKey::of(hi));
+    (a.0[1]..=b.0[1]).flat_map(move |y| (a.0[2]..=b.0[2]).flat_map(move |z| (a.0[0]..=b.0[0]).map(move |x| ChunkKey([x, y, z]))))
+}
+
+/// The box from `lo`, `size` blocks along x, y and z, into `out` in y, z, x order: each chunk's
+/// blocks where it overlaps the box (air elsewhere), then the pending edits in order, so the
+/// newest wins as in [`View::get`].
+fn copy_box<'a>(lo: Cell, size: [i32; 3], chunks: impl IntoIterator<Item = (ChunkKey, &'a Chunk)>, pending: impl IntoIterator<Item = (Cell, u16)>, out: &mut Vec<u16>) {
+    let [nx, ny, nz] = size.map(|s| s.max(0) as usize);
+    out.clear();
+    out.resize(nx * ny * nz, 0);
+    let hi = [0, 1, 2].map(|i| lo[i] + size[i].max(0));
+    for (k, ch) in chunks {
+        let o = k.origin();
+        let a = [0, 1, 2].map(|i| lo[i].max(o[i]));
+        let b = [0, 1, 2].map(|i| hi[i].min(o[i] + crate::world::CHUNK));
+        for y in a[1]..b[1] {
+            for z in a[2]..b[2] {
+                let row = ((y - lo[1]) as usize * nz + (z - lo[2]) as usize) * nx;
+                for x in a[0]..b[0] {
+                    out[row + (x - lo[0]) as usize] = ch.get([x, y, z]);
+                }
+            }
+        }
+    }
+    // your own edits, oldest first, so the newest wins as in `get`
+    for (c, block) in pending {
+        if (0..3).all(|i| c[i] >= lo[i] && c[i] < hi[i]) {
+            out[((c[1] - lo[1]) as usize * nz + (c[2] - lo[2]) as usize) * nx + (c[0] - lo[0]) as usize] = block;
+        }
+    }
 }
 
 #[cfg(test)]
@@ -190,6 +254,25 @@ mod tests {
             }
         }
         assert_eq!(out[((1 + 0) * 34 + (32 + 1)) * 34 + (31 + 1)], 5, "the newest pending edit wins");
+
+        // a region taken away gives the same blocks, for a box that is not a cube too
+        let (lo, size) = ([-1, -17, -1], [34, 72, 34]);
+        let mut taken = Vec::new();
+        v.region(lo, size).copy_into(&mut taken);
+        let mut i = 0;
+        for y in 0..size[1] {
+            for z in 0..size[2] {
+                for x in 0..size[0] {
+                    let c = [lo[0] + x, lo[1] + y, lo[2] + z];
+                    assert_eq!(taken[i], v.get(c), "{c:?}");
+                    i += 1;
+                }
+            }
+        }
+        let changed = v.pending_changes_in(ChunkKey([0, 0, 1]));
+        assert_eq!(changed.is_empty(), v.get([31, 0, 32]) == v.confirmed.get([31, 0, 32]));
+        assert!(changed.iter().all(|c| *c == [31, 0, 32]), "once each: {changed:?}");
+        assert!(v.pending_changes_in(ChunkKey([5, 5, 5])).is_empty());
     }
     use crate::world::Bounds;
 

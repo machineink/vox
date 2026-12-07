@@ -1,6 +1,6 @@
 //! Run a world: `vox-server [--listen 127.0.0.1:7780] [--db world.db] [--name limbo]
 //! [--seed data/worlds/limbo | data/levels/limbo.json] [--blocks data/blocks.json] [--max-players 100] [--max-watchers 200] [--trust-moves]
-//! [--voice-radius <blocks, default 64, which is 16 m>]
+//! [--voice-radius <blocks, default 64, which is 16 m>] [--view-radius <metres, 16 to 512, default 128>] [--view-rings <0 to 8, default 3>]
 //! [--directory-key <hex or file> [--guests]] [--directory-url http://127.0.0.1:7700]
 //! [--support-bundle <out.zip>: a bundle of the crash records beside the database and this command line, secrets removed; the world stays closed]
 //! [--snapshots <dir> | --no-snapshots] [--snapshot-every <seconds>] [--oxen [<binary>]]

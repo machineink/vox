@@ -6,12 +6,15 @@
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+use std::time::Duration;
 
 use bevy::{platform::time::Instant, prelude::*};
 use vox_core::ChunkKey;
 use vox_core::octree::TileKey;
 use vox_core::world::Cell;
 
+use super::jobs::{MeshBudget, Work};
 use super::{ChunkMesh, WorldClient};
 use super::rings::{self, GRID_SIDE, RingGrid, RingKey};
 use crate::blocks::{Blocks, MeshPart, MeshTables, Meshes, PartMaterials, Palette, insert_part, mesh_cells_with_tables};
@@ -271,26 +274,56 @@ fn part_host(commands: &mut Commands, ring: Entity, single: bool) -> Entity {
     if single { ring } else { commands.spawn(ChildOf(ring)).id() }
 }
 
-/// Meshes one ring chunk's grid. Spawned the way `spawn_chunk` spawns a chunk's meshes, under a
-/// [`FarRing`] (the ring itself when it has one part, see [`ring_parts`]). `None` when the ring
-/// draws nothing (the caller removes the old one).
-fn spawn_ring(
+/// Everything one ring chunk's mesh is made from, taken from the client so it can be filled and
+/// meshed away from the frame ([`ring_job`]).
+struct RingJob {
     key: RingKey,
-    grid: &RingGrid,
-    w: &WorldClient,
-    tables: &MeshTables,
-    blocks: &Blocks,
-    meshes: &mut Assets<Mesh>,
-    commands: &mut Commands,
-) -> Option<Spawned> {
+    centre: Cell,
+    view_centre: [i32; 3],
+    radius: u16,
+    rings: u8,
+    far_depth: u8,
+    tiles: rings::TileSet,
+    remap: Arc<Vec<u16>>,
+    missing: u16,
+    tables: Arc<MeshTables>,
+    /// the fingerprint of the ring's mesh on screen, if it has one: the same cells need no mesh
+    shown: Option<u64>,
+}
+
+/// What a ring job made.
+enum RingMade {
+    /// the ring draws nothing here
+    Empty,
+    /// the same cells as the mesh on screen
+    Same,
+    /// a mesh, and the fingerprint of the cells it was made from
+    Mesh(u64, Meshes),
+}
+
+/// Fills a ring chunk from its tiles and meshes it (pure: any thread).
+fn ring_job(job: &RingJob) -> RingMade {
+    let grid = rings::fill(job.key, job.centre, job.view_centre, job.radius, job.rings, job.far_depth, &job.tiles);
     if grid.drawn == 0 {
-        return None;
+        return RingMade::Empty;
     }
+    let hash = cells_hash(&grid);
+    if job.shown == Some(hash) {
+        return RingMade::Same;
+    }
+    let key = job.key;
     // server ids to this app's ids, for the cells and for the neighbours the mesher looks at
-    let local = |id: u16| w.local(id);
-    let cells = cells_for(key, grid, local);
-    let get = |p: IVec3| grid_block(grid, key, p, local);
-    let Meshes { opaque, glass, water, flame } = mesh_cells_with_tables(cells, get, |p| u16::from(mood_at(grid, key, p)), tables, true);
+    let local = |id: u16| if id == 0 { 0 } else { job.remap.get(id as usize).copied().unwrap_or(job.missing) };
+    let cells = cells_for(key, &grid, local);
+    let get = |p: IVec3| grid_block(&grid, key, p, local);
+    RingMade::Mesh(hash, mesh_cells_with_tables(cells, get, |p| u16::from(mood_at(&grid, key, p)), &job.tables, true))
+}
+
+/// Puts one ring chunk's mesh on screen, the way `chunks::spawn_meshes` puts a chunk's, under a
+/// [`FarRing`] (the ring itself when it has one part, see [`ring_parts`]). `None` when the ring
+/// draws nothing at its level (the caller removes the old one).
+fn spawn_ring(key: RingKey, made: Meshes, blocks: &Blocks, meshes: &mut Assets<Mesh>, commands: &mut Commands) -> Option<Spawned> {
+    let Meshes { opaque, glass, water, flame } = made;
     let want = ring_parts(key.level, opaque.faces() > 0, glass.faces() > 0, flame.faces() > 0, water.faces() > 0);
     // nothing wanted (a coarse ring whose only faces were glass or flame): no entity at all
     if !(want.opaque || want.glass || want.flame || want.water) {
@@ -348,8 +381,14 @@ pub struct FarState {
     hashes: BTreeMap<RingKey, u64>,
     /// ring chunks to mesh, nearest first; rebuilt by each replan
     backlog: VecDeque<RingKey>,
+    /// the rings planned by the last replan: a job's mesh for one no longer planned is dropped
+    planned: BTreeSet<RingKey>,
+    /// the ring jobs running; a newer job for a ring replaces (and cancels) an older one
+    running: BTreeMap<RingKey, Work<RingMade>>,
+    /// finished jobs not yet put on screen (the frame's budget ran out), oldest first
+    done: VecDeque<(RingKey, RingMade)>,
     /// the mesh tables of each level's scaled palette, built once
-    tables: HashMap<u8, MeshTables>,
+    tables: HashMap<u8, Arc<MeshTables>>,
     /// the `Blocks::generation` the tables and meshes were made from
     generation: Option<u32>,
 }
@@ -382,6 +421,9 @@ impl FarState {
         }
         self.hashes.clear();
         self.backlog.clear();
+        self.planned.clear();
+        self.running.clear();
+        self.done.clear();
         self.plan = ReplanState::default();
     }
 }
@@ -392,7 +434,8 @@ fn publish(stats: Option<&mut FarStats>, st: &FarState, meshed: usize, started: 
             rings: st.entities.len(),
             parts: st.entities.values().map(|s| s.parts).sum(),
             entities: st.entities.values().map(|s| s.entities).sum(),
-            backlog: st.backlog.len(),
+            // the rings waiting and the rings being made: the work still to do
+            backlog: st.backlog.len() + st.running.len() + st.done.len(),
             known_empty: st.plan.known_empty.len(),
             stale: st.plan.stale.len(),
             meshed_last_frame: meshed,
@@ -411,6 +454,9 @@ pub fn far_rings(
     detail: Option<Res<Detail>>,
     draw: Option<Res<FarDraw>>,
     mut stats: Option<ResMut<FarStats>>,
+    frame: Option<Res<bevy::diagnostic::FrameCount>>,
+    shared: Option<ResMut<MeshBudget>>,
+    mut own: Local<MeshBudget>,
     w: Res<WorldClient>,
     blocks: Res<Blocks>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -453,7 +499,8 @@ pub fn far_rings(
             &changed,
             |k| rings::touches_boundary(k, old_centre, centre, radius, rings_n),
             lost,
-            |k| st.entities.contains_key(&k),
+            // a ring being made counts as meshed: queuing it again would only cancel its job
+            |k| st.entities.contains_key(&k) || st.running.contains_key(&k) || st.done.iter().any(|(d, _)| *d == k),
         );
         // rings no longer planned go, with their fingerprints
         let planned: BTreeSet<RingKey> = plan.iter().copied().collect();
@@ -463,44 +510,88 @@ pub fn far_rings(
         }
         st.plan = ReplanState { inputs: Some(inputs), stale: next.stale, known_empty: next.known_empty };
         st.backlog = next.queue.into();
+        st.planned = planned;
         st.centre = centre;
         st.version = version;
     }
 
-    let budget = u128::from(d.mesh_budget_ms);
+    let mut budget = shared;
+    let budget: &mut MeshBudget = match budget.as_deref_mut() {
+        Some(b) => b,
+        None => &mut own,
+    };
+    let left = budget.left(frame.map(|f| f.0), Duration::from_millis(u64::from(d.mesh_budget_ms)));
+    // finished rings on screen, oldest first (at least one a frame)
+    let finished: Vec<(RingKey, RingMade)> = st.running.iter_mut().filter_map(|(k, job)| job.poll().map(|m| (*k, m))).collect();
+    for (k, made) in finished {
+        st.running.remove(&k);
+        st.done.push_back((k, made));
+    }
     let mut meshed = 0;
-    let mut done = 0;
-    while let Some(&k) = st.backlog.front() {
-        if done > 0 && started.elapsed().as_millis() >= budget {
-            break;
-        }
-        done += 1;
-        st.backlog.pop_front();
-        let grid = rings::fill(k, centre, view.centre.0, view.radius, view.rings, d.far_depth, &w.far);
-        st.plan.stale.remove(&k);
-        if grid.drawn == 0 {
-            st.plan.known_empty.insert(k);
-            st.despawn(k, &mut commands);
+    let mut shown = 0;
+    while shown == 0 || started.elapsed() < left {
+        let Some((k, made)) = st.done.pop_front() else { break };
+        shown += 1;
+        if !st.planned.contains(&k) {
             continue;
         }
-        st.plan.known_empty.remove(&k);
-        let hash = cells_hash(&grid);
-        if st.entities.contains_key(&k) && st.hashes.get(&k) == Some(&hash) {
-            // the same cells as its mesh: keep the mesh, and spawn nothing
-            continue;
-        }
-        let sp = st.tables.entry(k.level).or_insert_with(|| MeshTables::for_rings(&scaled_palette(pal, k.level), &blocks.rects, &blocks.materials));
-        match spawn_ring(k, &grid, &w, sp, &blocks, &mut meshes, &mut commands) {
-            Some(s) => {
-                meshed += 1;
-                if let Some(old) = st.entities.insert(k, s) {
-                    commands.entity(old.root).try_despawn();
-                }
-                st.hashes.insert(k, hash);
+        match made {
+            RingMade::Empty => {
+                st.plan.known_empty.insert(k);
+                st.despawn(k, &mut commands);
             }
-            None => st.despawn(k, &mut commands),
+            RingMade::Same => {
+                st.plan.known_empty.remove(&k);
+                // the mesh it matched went while the job ran: make it again
+                if !st.entities.contains_key(&k) {
+                    st.backlog.push_back(k);
+                }
+            }
+            RingMade::Mesh(hash, m) => {
+                st.plan.known_empty.remove(&k);
+                match spawn_ring(k, m, &blocks, &mut meshes, &mut commands) {
+                    Some(s) => {
+                        meshed += 1;
+                        if let Some(old) = st.entities.insert(k, s) {
+                            commands.entity(old.root).try_despawn();
+                        }
+                        st.hashes.insert(k, hash);
+                    }
+                    None => st.despawn(k, &mut commands),
+                }
+            }
         }
     }
+    // jobs for the rings waiting, nearest first
+    let most = super::jobs::most_running();
+    let mut begun = 0;
+    while st.running.len() < most && (begun == 0 || started.elapsed() < left) {
+        let Some(k) = st.backlog.pop_front() else { break };
+        begun += 1;
+        st.plan.stale.remove(&k);
+        st.done.retain(|(d, _)| *d != k);
+        let tables = st
+            .tables
+            .entry(k.level)
+            .or_insert_with(|| Arc::new(MeshTables::for_rings(&scaled_palette(pal, k.level), &blocks.rects, &blocks.materials)))
+            .clone();
+        let shown = if st.entities.contains_key(&k) { st.hashes.get(&k).copied() } else { None };
+        let job = RingJob {
+            key: k,
+            centre,
+            view_centre: view.centre.0,
+            radius: view.radius,
+            rings: view.rings,
+            far_depth: d.far_depth,
+            tiles: rings::TileSet::for_ring(k, &w.far),
+            remap: w.remap.clone(),
+            missing: w.missing,
+            tables,
+            shown,
+        };
+        st.running.insert(k, Work::start(move || ring_job(&job)));
+    }
+    budget.spend(started.elapsed());
     publish(stats.as_deref_mut(), st, meshed, started);
 }
 
@@ -612,7 +703,7 @@ mod tests {
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let mut commands = Commands::new(&mut queue, &world);
         st.follow_generation(0, &mut commands);
-        st.tables.insert(1, MeshTables::for_rings(&pal, &HashMap::new(), &crate::materials::MaterialIndex::empty()));
+        st.tables.insert(1, Arc::new(MeshTables::for_rings(&pal, &HashMap::new(), &crate::materials::MaterialIndex::empty())));
         st.hashes.insert(ring(0), 7);
         st.plan.inputs = Some(inputs());
         st.follow_generation(0, &mut commands);

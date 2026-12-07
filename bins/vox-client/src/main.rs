@@ -4,7 +4,8 @@
 //! and what you look like. Without one, `--model models/dog.glb --name Sam` joins a world
 //! that lets guests in. `--world` defaults to the Void at vox.fail (`--world
 //! ws://127.0.0.1:7780/ws` for one on this machine). `--detail browser` or `--detail mobile`
-//! draws and keeps as little as a browser or a phone would (`vox_world::detail`), to try them.
+//! draws and keeps as little as a browser or a phone would (`vox_world::detail`), to try them;
+//! `--detail high` draws farther (192 m of full detail) on a machine with cores and a GPU to spare.
 //! `--quality <low|medium|high|auto>` sets the draw level; `auto` steps down by itself while the
 //! frame rate stays low, and never up. `--bevel on` draws the characters bevelled (the block
 //! rig's bevels, `vox_world::bevel`); off by default, and `--bevel off` says so outright.

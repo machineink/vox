@@ -1,10 +1,62 @@
 //! Meshing the world's chunks and putting them on screen.
+//!
+//! A chunk's mesh is made by a job ([`ChunkJob`], [`mesh_chunk`]) from a copy of what it reads (its
+//! blocks and the blocks round it, its states, its light and its neighbours'), so on the desktop
+//! it is made on the async compute threads and the frame only copies and uploads; the browser makes
+//! it in place, within the frame's budget ([`super::jobs`]).
 
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
 
+use super::jobs::{MeshBudget, Work};
 use super::*;
-use crate::blocks::{MeshPart, PartMaterials, insert_part};
+use crate::blocks::{MeshPart, MeshTables, Meshes, PartMaterials, insert_part};
+use vox_core::light::ChunkLight;
+use vox_core::predict::Region;
+use vox_core::state::ChunkStates;
+
+/// A chunk's six neighbours, as offsets in chunks; [`on_side`] and [`side_light_differs`] number
+/// the sides in this order.
+pub(crate) const SIDES: [[i32; 3]; 6] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
+/// The axis of side `side` and whether it is the high end.
+fn side_axis(side: usize) -> (usize, bool) {
+    let d = SIDES[side];
+    let axis = (0..3).find(|&a| d[a] != 0).unwrap_or(0);
+    (axis, d[axis] > 0)
+}
+
+/// Whether `cell` lies in its chunk's layer against side `side` (the cells a neighbour's faces on
+/// that side look into).
+pub(crate) fn on_side(cell: [i32; 3], side: usize) -> bool {
+    let (axis, high) = side_axis(side);
+    let l = cell[axis].rem_euclid(vox_core::CHUNK);
+    if high { l == vox_core::CHUNK - 1 } else { l == 0 }
+}
+
+/// Whether two lights of one chunk differ anywhere in its layer against side `side`.
+pub(crate) fn side_light_differs(a: &ChunkLight, b: &ChunkLight, side: usize) -> bool {
+    if a.is_uniform() && b.is_uniform() {
+        return a.get(0) != b.get(0);
+    }
+    let (axis, high) = side_axis(side);
+    let n = vox_core::CHUNK;
+    let layer = if high { n - 1 } else { 0 };
+    // the layer's two other axes
+    let (p, q) = ((axis + 1) % 3, (axis + 2) % 3);
+    (0..n).any(|u| {
+        (0..n).any(|v| {
+            let mut c = [0; 3];
+            c[axis] = layer;
+            c[p] = u;
+            c[q] = v;
+            let i = vox_core::light::cell_index(c);
+            a.get(i) != b.get(i)
+        })
+    })
+}
 
 /// The order the chunks waiting for a remesh are done in: nearest the camera first, ties by key.
 /// `WorldClient::dirty` stays the source of truth (other code inserts into it); this only keeps
@@ -12,8 +64,9 @@ use crate::blocks::{MeshPart, PartMaterials, insert_part};
 /// rebuilds the heap once (O(n)) instead of sorting every frame.
 #[derive(Default)]
 pub struct RemeshQueue {
-    /// the camera chunk the heap was ordered for; `None` before the first sync and after a reset
-    camera: Option<ChunkKey>,
+    /// the camera chunk and heading ([`heading_of`]) the heap was ordered for; `None` before the
+    /// first sync and after a reset
+    camera: Option<(ChunkKey, Option<u8>)>,
     /// a min-heap by distance (`Reverse`), then by key
     heap: BinaryHeap<Reverse<(i64, ChunkKey)>>,
     /// the keys in `heap`. Always a subset of `dirty`: `pop` takes a key off here, and the
@@ -22,26 +75,30 @@ pub struct RemeshQueue {
     /// keys `sync` has looked at (the tests count them: nothing is looked at when nothing changed)
     #[cfg_attr(not(test), allow(dead_code))]
     scanned: usize,
+    /// the mesh jobs running, by chunk; a newer job for a chunk replaces (and cancels) an older one
+    running: HashMap<ChunkKey, Work<Option<Meshes>>>,
+    /// finished jobs not yet put on screen (the frame's budget ran out), oldest first
+    done: VecDeque<(ChunkKey, Option<Meshes>)>,
 }
 
 impl RemeshQueue {
     /// Bring the queue in line with `dirty` as seen from `camera`. The queue never holds a key
     /// that `dirty` lacks, so with the same camera chunk a `dirty` of the same size is the same
     /// set, and nothing is scanned.
-    pub fn sync(&mut self, dirty: &HashSet<ChunkKey>, camera: ChunkKey) {
-        if self.camera != Some(camera) {
-            self.camera = Some(camera);
+    pub fn sync(&mut self, dirty: &HashSet<ChunkKey>, camera: ChunkKey, heading: Option<u8>) {
+        if self.camera != Some((camera, heading)) {
+            self.camera = Some((camera, heading));
             self.count(dirty.len());
             self.queued = dirty.iter().copied().collect();
             self.heap = BinaryHeap::from(
-                dirty.iter().map(|&k| Reverse((dist2(k, camera), k))).collect::<Vec<_>>(),
+                dirty.iter().map(|&k| Reverse((priority(k, camera, heading), k))).collect::<Vec<_>>(),
             );
         } else if dirty.len() != self.queued.len() {
             self.count(dirty.len());
             for &k in dirty {
                 if !self.queued.contains(&k) {
                     self.queued.insert(k);
-                    self.heap.push(Reverse((dist2(k, camera), k)));
+                    self.heap.push(Reverse((priority(k, camera, heading), k)));
                 }
             }
         }
@@ -59,17 +116,94 @@ impl RemeshQueue {
         None
     }
 
-    /// Forget the order. Call whenever `dirty` is cleared: keys may come back in its place, so
-    /// the next sync must start again from `dirty`.
+    /// Forget the order, and every job. Call whenever `dirty` is cleared: keys may come back in its
+    /// place, so the next sync must start again from `dirty`, and a job's mesh is of the old world.
     pub fn reset(&mut self) {
         self.camera = None;
         self.heap.clear();
         self.queued.clear();
+        self.cancel();
+    }
+
+    /// Drops every job, running or finished, and returns their chunks (a caller that keeps the
+    /// world puts them back in `dirty`, so they are meshed again).
+    pub fn cancel(&mut self) -> Vec<ChunkKey> {
+        let mut keys: Vec<ChunkKey> = self.running.drain().map(|(k, _)| k).collect();
+        keys.extend(self.done.drain(..).map(|(k, _)| k));
+        keys
+    }
+
+    /// Whether a mesh of chunk `k` is being made, or made and not yet on screen.
+    pub fn running(&self, k: ChunkKey) -> bool {
+        self.running.contains_key(&k) || self.done.iter().any(|(d, _)| *d == k)
+    }
+
+    /// No job running and none waiting to go on screen.
+    pub fn idle(&self) -> bool {
+        self.running.is_empty() && self.done.is_empty()
+    }
+
+    /// Drops any job for `k` (its chunk is gone, or a newer job takes its place).
+    pub fn forget(&mut self, k: ChunkKey) {
+        self.running.remove(&k);
+        self.done.retain(|(d, _)| *d != k);
+    }
+
+    /// A job for `k`, in place of any older one.
+    pub fn start(&mut self, k: ChunkKey, work: Work<Option<Meshes>>) {
+        self.forget(k);
+        self.running.insert(k, work);
+    }
+
+    /// Moves the jobs that have finished to `done`.
+    pub fn collect(&mut self) {
+        let finished: Vec<(ChunkKey, Option<Meshes>)> = self.running.iter_mut().filter_map(|(k, w)| w.poll().map(|m| (*k, m))).collect();
+        for (k, m) in finished {
+            self.running.remove(&k);
+            self.done.push_back((k, m));
+        }
+    }
+
+    /// The oldest finished job, taken.
+    pub fn next_done(&mut self) -> Option<(ChunkKey, Option<Meshes>)> {
+        self.done.pop_front()
+    }
+
+    /// How many jobs are running.
+    pub fn running_count(&self) -> usize {
+        self.running.len()
+    }
+
+    /// How many meshes are being made or waiting to go on screen.
+    pub fn pending(&self) -> usize {
+        self.running.len() + self.done.len()
     }
 
     fn count(&mut self, n: usize) {
         self.scanned += n;
     }
+}
+
+/// The camera's heading as one of eight sectors (0 is looking along -z, then a turn to the left
+/// each 45 degrees, as `camera::facing` turns), or `None` for a yaw that is not a number. The
+/// queue is ordered again only when the sector changes, so turning does not reorder it every frame.
+pub(crate) fn heading_of(yaw: f32) -> Option<u8> {
+    yaw.is_finite().then(|| (yaw / std::f32::consts::FRAC_PI_4).round().rem_euclid(8.0) as u8)
+}
+
+/// The order a chunk is meshed in, smallest first: its squared distance in chunks, and for a chunk
+/// behind the heading four times that (as if twice as far), so what you look at fills in first.
+/// The chunks within two of yours are never put back: you stand on them, whichever way you look.
+fn priority(k: ChunkKey, camera: ChunkKey, heading: Option<u8>) -> i64 {
+    let d2 = dist2(k, camera);
+    let Some(h) = heading else { return d2 };
+    if d2 <= 4 {
+        return d2;
+    }
+    let a = f32::from(h) * std::f32::consts::FRAC_PI_4;
+    let (fx, fz) = (-a.sin(), -a.cos());
+    let (dx, dz) = ((i64::from(k.0[0]) - i64::from(camera.0[0])) as f32, (i64::from(k.0[2]) - i64::from(camera.0[2])) as f32);
+    if dx * fx + dz * fz < 0.0 { d2.saturating_mul(4) } else { d2 }
 }
 
 /// The squared distance in chunks; `i64` so far-off chunks cannot overflow.
@@ -104,7 +238,7 @@ mod tests {
     fn chunks_nearest_first() {
         let mut dirty = set(&[[5, 0, 0], [1, 0, 0], [0, 3, 0]]);
         let mut q = RemeshQueue::default();
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         assert_eq!(drain(&mut q, &mut dirty), vec![[1, 0, 0], [0, 3, 0], [5, 0, 0]]);
     }
 
@@ -113,7 +247,7 @@ mod tests {
         // four chunks at the same distance: the order is by key, whatever the set's own order
         let mut dirty = set(&[[0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 0, -1]]);
         let mut q = RemeshQueue::default();
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         assert_eq!(drain(&mut q, &mut dirty), vec![[-1, 0, 0], [0, 0, -1], [0, 0, 1], [1, 0, 0]]);
     }
 
@@ -121,7 +255,7 @@ mod tests {
     fn chunks_removed_keys_are_skipped() {
         let mut dirty = set(&[[1, 0, 0], [2, 0, 0]]);
         let mut q = RemeshQueue::default();
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         dirty.remove(&ChunkKey([1, 0, 0]));
         assert_eq!(q.pop(&dirty), Some(ChunkKey([2, 0, 0])));
         dirty.remove(&ChunkKey([2, 0, 0]));
@@ -132,8 +266,8 @@ mod tests {
     fn chunks_camera_move_reorders() {
         let mut dirty = set(&[[0, 0, 0], [10, 0, 0]]);
         let mut q = RemeshQueue::default();
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
-        q.sync(&dirty, ChunkKey([10, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
+        q.sync(&dirty, ChunkKey([10, 0, 0]), None);
         assert_eq!(drain(&mut q, &mut dirty), vec![[10, 0, 0], [0, 0, 0]]);
     }
 
@@ -141,24 +275,40 @@ mod tests {
     fn chunks_inserted_later_are_queued() {
         let mut dirty = set(&[[3, 0, 0]]);
         let mut q = RemeshQueue::default();
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         dirty.insert(ChunkKey([1, 0, 0]));
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         assert_eq!(drain(&mut q, &mut dirty), vec![[1, 0, 0], [3, 0, 0]]);
+    }
+
+    #[test]
+    fn chunks_ahead_come_before_chunks_as_far_behind() {
+        // looking along -z (heading 0): ten chunks ahead before ten behind, and before seven behind;
+        // the chunk next to you first whichever way it lies
+        let mut dirty = set(&[[0, 0, 10], [0, 0, -10], [0, 0, 7], [0, 0, 1]]);
+        let mut q = RemeshQueue::default();
+        q.sync(&dirty, ChunkKey([0, 0, 0]), Some(0));
+        assert_eq!(drain(&mut q, &mut dirty), vec![[0, 0, 1], [0, 0, -10], [0, 0, 7], [0, 0, 10]]);
+        // a quarter turn left looks along -x: the order follows it
+        let mut dirty = set(&[[10, 0, 0], [-10, 0, 0]]);
+        q.sync(&dirty, ChunkKey([0, 0, 0]), heading_of(std::f32::consts::FRAC_PI_2));
+        assert_eq!(drain(&mut q, &mut dirty), vec![[-10, 0, 0], [10, 0, 0]]);
+        assert_eq!(heading_of(f32::NAN), None);
+        assert_eq!(heading_of(-std::f32::consts::FRAC_PI_4), Some(7));
     }
 
     #[test]
     fn chunks_no_scan_when_nothing_changed() {
         let mut dirty = set(&[[1, 0, 0], [2, 0, 0], [3, 0, 0]]);
         let mut q = RemeshQueue::default();
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         let scanned = q.scanned;
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         assert_eq!(q.scanned, scanned, "same camera and size: no look at the keys");
         // taking one out (as remesh does) keeps the queue and `dirty` the same size
         let k = q.pop(&dirty).unwrap();
         dirty.remove(&k);
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         assert_eq!(q.scanned, scanned, "a chunk meshed: still no scan");
     }
 
@@ -166,21 +316,29 @@ mod tests {
     fn chunks_reset_starts_again_from_dirty() {
         let mut dirty = set(&[[1, 0, 0]]);
         let mut q = RemeshQueue::default();
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         // a reset clears `dirty`; a new key takes its place, so the sizes match by chance
         q.reset();
         dirty.clear();
         dirty.insert(ChunkKey([2, 0, 0]));
-        q.sync(&dirty, ChunkKey([0, 0, 0]));
+        q.sync(&dirty, ChunkKey([0, 0, 0]), None);
         assert_eq!(drain(&mut q, &mut dirty), vec![[2, 0, 0]]);
     }
 }
 
-/// Rebuild the meshes of chunks that changed, nearest to you first, within the device's
-/// per-frame budget ([`crate::detail::Detail::mesh_budget_ms`]): a world arriving all at once
-/// fills in over a few frames instead of stopping the game. (At least one chunk always goes.)
+/// Rebuild the meshes of chunks that changed, nearest to you first. The frame takes away the meshes
+/// of chunks dropped past the view, puts finished meshes on screen, and starts jobs for the chunks
+/// waiting, within the main thread's share of the frame ([`crate::detail::Detail::mesh_budget_ms`],
+/// shared with the far rings through [`MeshBudget`]): a world arriving all at once fills in over a
+/// few frames instead of stopping the game. (At least one mesh goes on screen, and one job starts,
+/// each frame.) On the desktop the jobs run on the async compute threads, as many at once as
+/// [`super::jobs::most_running`] says; in the browser each runs in place.
+#[allow(clippy::too_many_arguments)]
 pub fn remesh(
     detail: Option<Res<crate::detail::Detail>>,
+    frame: Option<Res<bevy::diagnostic::FrameCount>>,
+    shared: Option<ResMut<MeshBudget>>,
+    mut own: Local<MeshBudget>,
     mut w: ResMut<WorldClient>,
     blocks: Res<crate::blocks::Blocks>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -188,63 +346,103 @@ pub fn remesh(
     mut commands: Commands,
     mut backlog: Local<(usize, f64, f64, u32)>,
 ) {
-    // the backlog is read once a second (the performance record): keep it true when idle too
-    let waiting = u32::try_from(w.dirty.len()).unwrap_or(u32::MAX);
+    // the backlog is read once a second (the performance record): keep it true when idle too. It
+    // counts the chunks waiting and the meshes being made
+    let waiting = u32::try_from(w.dirty.len() + w.remesh.pending()).unwrap_or(u32::MAX);
     if w.stats.mesh_backlog != waiting {
         w.stats.mesh_backlog = waiting;
     }
-    if !w.ready || w.dirty.is_empty() {
+    if !w.ready || (w.dirty.is_empty() && w.dropped.is_empty() && w.remesh.idle()) {
         return;
     }
     // The world's blocks carry light (`ATTRIBUTE_BLOCK_LIGHT`), so the shader reads it:
     // `BlockExt::params.w` is the switch (docs/design/light.md 2.7). It is set here, in the game's
     // own meshing system, rather than where the material is made, because the avatar shares that
-    // material and passes no light: for it the switch stays 0 and the look is unchanged.
-    if let Some(mut m) = block_mats.get_mut(&blocks.world_solid)
-        && m.extension.params.w != 1.0
+    // material and passes no light: for it the switch stays 0 and the look is unchanged. (Read
+    // first: taking it mutably marks the material changed every frame.)
+    if block_mats.get(&blocks.world_solid).is_some_and(|m| m.extension.params.w != 1.0)
+        && let Some(mut m) = block_mats.get_mut(&blocks.world_solid)
     {
         m.extension.params.w = 1.0;
     }
-    let Some(tables) = blocks.tables.as_ref() else { return };
+    let Some(tables) = blocks.tables.clone() else { return };
+    let mut budget = shared;
+    let budget: &mut MeshBudget = match budget.as_deref_mut() {
+        Some(b) => b,
+        None => &mut own,
+    };
+    let started = Instant::now();
+    let total = Duration::from_millis(u64::from(crate::detail::Detail::of(detail.as_deref()).mesh_budget_ms));
+    let left = budget.left(frame.map(|f| f.0), total);
     // a plain borrow, so the queue and `dirty` can be used at once
     let w = &mut *w;
-    let here = ChunkKey::of(w.body.pos.map(|v| v.floor() as i32));
-    w.remesh.sync(&w.dirty, here);
     if backlog.0 == 0 {
-        *backlog = (w.dirty.len(), w.now(), 0.0, 0);
+        *backlog = (w.dirty.len().max(1), w.now(), 0.0, 0);
     }
-    let budget = u128::from(crate::detail::Detail::of(detail.as_deref()).mesh_budget_ms);
-    let started = Instant::now();
-    let mut grid = Vec::new();
-    let mut done = 0;
-    loop {
-        if done > 0 && started.elapsed().as_millis() >= budget {
-            break;
+
+    // the chunks dropped past the view: their meshes go now (unless the chunk came back since)
+    for k in std::mem::take(&mut w.dropped) {
+        if w.view.confirmed.chunk(k).is_some() {
+            continue;
         }
-        let Some(k) = w.remesh.pop(&w.dirty) else { break };
+        w.remesh.forget(k);
         w.dirty.remove(&k);
-        done += 1;
         if let Some(e) = w.meshes.remove(&k) {
             commands.entity(e).try_despawn();
         }
-        // (a chunk the server hasn't got may still hold your own pending blocks)
-        if w.view.confirmed.chunk(k).is_none() && w.view.pending() == 0 {
-            continue;
-        }
-        if let Some(e) = spawn_chunk(w, k, tables, &blocks, &mut meshes, &mut commands, &mut grid) {
-            w.meshes.insert(k, e);
+    }
+
+    // finished meshes on screen, oldest first
+    w.remesh.collect();
+    let mut shown = 0;
+    while shown == 0 || started.elapsed() < left {
+        let Some((k, made)) = w.remesh.next_done() else { break };
+        shown += 1;
+        let old = match made {
+            Some(m) => {
+                let e = spawn_meshes(k, m, &blocks, &mut meshes, &mut commands);
+                w.meshes.insert(k, e)
+            }
+            None => w.meshes.remove(&k),
+        };
+        if let Some(e) = old {
+            commands.entity(e).try_despawn();
         }
     }
-    backlog.2 += started.elapsed().as_secs_f64();
+
+    // jobs for the chunks waiting, nearest first
+    let here = ChunkKey::of(w.body.pos.map(|v| v.floor() as i32));
+    w.remesh.sync(&w.dirty, here, heading_of(w.cam_yaw));
+    let most = super::jobs::most_running();
+    let mut begun = 0;
+    while w.remesh.running_count() < most && (begun == 0 || started.elapsed() < left) {
+        let Some(k) = w.remesh.pop(&w.dirty) else { break };
+        w.dirty.remove(&k);
+        // (a chunk the server hasn't got may still hold your own pending blocks)
+        if w.view.confirmed.chunk(k).is_none() && w.view.pending() == 0 {
+            w.remesh.forget(k);
+            if let Some(e) = w.meshes.remove(&k) {
+                commands.entity(e).try_despawn();
+            }
+            continue;
+        }
+        begun += 1;
+        let job = w.chunk_job(k, tables.clone());
+        w.remesh.start(k, Work::start(move || mesh_chunk(&job)));
+    }
+
+    let spent = started.elapsed();
+    budget.spend(spent);
+    backlog.2 += spent.as_secs_f64();
     // the session record reads these (`LinkStats`): this pass's time, and what still waits
-    w.stats.mesh_ms += started.elapsed().as_secs_f32() * 1000.0;
-    w.stats.mesh_backlog = w.dirty.len() as u32;
+    w.stats.mesh_ms += spent.as_secs_f32() * 1000.0;
+    w.stats.mesh_backlog = u32::try_from(w.dirty.len() + w.remesh.pending()).unwrap_or(u32::MAX);
     backlog.3 += 1;
-    if w.dirty.is_empty() {
+    if w.dirty.is_empty() && w.remesh.idle() {
         let (count, since, work, frames) = std::mem::take(&mut *backlog);
         if count > 16 {
             crate::note!(
-                "[world] meshed {count} chunks: {:.0} ms of work over {frames} frames ({:.0} ms)",
+                "[world] meshed {count} chunks: {:.0} ms of the frame's time over {frames} frames ({:.0} ms)",
                 work * 1000.0,
                 (w.now() - since) * 1000.0
             );
@@ -325,105 +523,161 @@ fn river_flow(planet: Option<(&vox_core::planet::Planet, [i32; 2])>) -> impl Fn(
     }
 }
 
-pub(super) fn spawn_chunk(
-    w: &WorldClient,
-    k: ChunkKey,
-    tables: &crate::blocks::MeshTables,
-    blocks: &crate::blocks::Blocks,
-    meshes: &mut Assets<Mesh>,
-    commands: &mut Commands,
-    grid: &mut Vec<u16>,
-) -> Option<Entity> {
-    let o = IVec3::from(k.origin());
+/// How far below a chunk its mesh reads: a water face's depth looks down
+/// [`crate::blocks::MAX_DEPTH`] blocks.
+const BELOW: i32 = crate::blocks::MAX_DEPTH;
+/// How far above a chunk its mesh reads: a top face's shelter test looks up
+/// [`crate::blocks::SHELTER_UP`] blocks.
+const ABOVE: i32 = crate::blocks::SHELTER_UP;
+
+/// Everything one chunk's mesh is made from, copied out of the world so the mesh can be made away
+/// from it ([`mesh_chunk`]). Taking one costs the clones of the chunks it touches (a uniform chunk
+/// is a few bytes) and of a few shared pointers.
+pub(crate) struct ChunkJob {
+    key: ChunkKey,
+    /// the chunk, a block all round it, [`BELOW`] blocks under it and [`ABOVE`] over it, as you see
+    /// them (your own edits on top)
+    region: Region,
+    remap: Arc<Vec<u16>>,
+    missing: u16,
+    states: Option<ChunkStates>,
+    /// cells of the chunk where your own edits show another block: their states read 0, as
+    /// `View::state` says
+    stale_states: Vec<[i32; 3]>,
+    /// the light of the chunk and of its six neighbours, those this client holds (the rest are
+    /// open): a face reads the cell in front of it, which on the chunk's edge is the neighbour's
+    lights: Vec<(ChunkKey, Arc<ChunkLight>)>,
+    planet: Option<(Arc<vox_core::planet::Planet>, [i32; 2])>,
+    tables: Arc<MeshTables>,
+}
+
+impl WorldClient {
+    /// The job that meshes chunk `k` as the world stands now.
+    pub(crate) fn chunk_job(&self, k: ChunkKey, tables: Arc<MeshTables>) -> ChunkJob {
+        let n = vox_core::CHUNK;
+        let o = k.origin();
+        let region = self.view.region([o[0] - 1, o[1] - BELOW, o[2] - 1], [n + 2, n + BELOW + ABOVE, n + 2]);
+        let states = self.view.confirmed.states(k).cloned();
+        let stale_states = if states.is_some() { self.view.pending_changes_in(k) } else { Vec::new() };
+        let lights = std::iter::once(k)
+            .chain(SIDES.iter().map(|d| ChunkKey([0, 1, 2].map(|i| k.0[i].saturating_add(d[i])))))
+            .filter_map(|c| self.light.get(&c).map(|l| (c, l.clone())))
+            .collect();
+        let planet = match self.biomes.source.as_ref() {
+            Some(vox_core::biome::Source::Planet { planet, origin, .. }) => Some((planet.clone(), *origin)),
+            _ => None,
+        };
+        ChunkJob { key: k, region, remap: self.remap.clone(), missing: self.missing, states, stale_states, lights, planet, tables }
+    }
+}
+
+/// A chunk's mesh, from its job: `None` when it has no face at all (no blocks, or only blocks no
+/// face of which can be seen: buried rock, which is most of a view). Pure, so it runs on any thread.
+pub(crate) fn mesh_chunk(job: &ChunkJob) -> Option<Meshes> {
     let n = vox_core::CHUNK;
-    // the chunk and a block all round it, copied out once (chunk by chunk, not block by
-    // block): the mesher looks at each block's neighbours many times over
-    let side = (n + 2) as usize;
-    let at = |l: IVec3| (l.y as usize * side + l.z as usize) * side + l.x as usize;
-    w.view.copy_region((o - 1).to_array(), n + 2, grid);
-    // one pass over the padded grid remaps every block and notes whether the chunk has any;
-    // the cells are then read from the grid as the mesher asks, with no list of them
+    let k = job.key;
+    let o = IVec3::from(k.origin());
+    let tables = &*job.tables;
+    let lo = IVec3::from(job.region.lo());
+    let size = IVec3::from(job.region.size());
+    let mut grid = Vec::new();
+    job.region.copy_into(&mut grid);
+    // the server's ids to this app's, once for every cell
+    for b in grid.iter_mut() {
+        if *b != 0 {
+            *b = job.remap.get(*b as usize).copied().unwrap_or(job.missing);
+        }
+    }
+    let grid = &grid[..];
+    // every block the mesher reads lies in the region (see BELOW and ABOVE); past it is air
+    let get = move |p: IVec3| {
+        let l = p - lo;
+        if l.cmpge(IVec3::ZERO).all() && l.cmplt(size).all() { grid[((l.y * size.z + l.z) * size.x + l.x) as usize] } else { 0 }
+    };
+    let get = &get;
+    // Any blocks at all, and whether every one of them, and every block next to the chunk's sides,
+    // hides the faces it touches (`MeshTables::seals`): then no face can be seen, and the mesher's
+    // pass over every cell is skipped. A third of the cost of meshing the chunk, at most.
     let mut any = false;
+    let mut sealed = true;
     for y in -1..=n {
         for z in -1..=n {
             for x in -1..=n {
-                let i = at(IVec3::new(x, y, z) + 1);
-                let b = w.local(grid[i]);
-                grid[i] = b;
-                any |= b != 0 && (0..n).contains(&x) && (0..n).contains(&y) && (0..n).contains(&z);
+                let inside = [x, y, z].iter().filter(|v| (0..n).contains(*v)).count();
+                // an edge or corner of the padding: no face looks into it
+                if inside < 2 {
+                    continue;
+                }
+                let b = get(o + IVec3::new(x, y, z));
+                any |= inside == 3 && b != 0;
+                sealed &= tables.seals(b);
             }
         }
     }
-    if !any {
+    if !any || sealed {
         return None;
     }
-    let grid: &[u16] = &grid[..];
-    let get = |p: IVec3| {
-        let l = p - o + 1;
-        if l.cmpge(IVec3::ZERO).all() && l.cmplt(IVec3::splat(n + 2)).all() {
-            grid[at(l)]
-        } else {
-            w.local(w.view.get(p.to_array()))
-        }
-    };
-    // the chunk's own blocks, y then z then x: the interior of the padded grid, air skipped
+    // the chunk's own blocks, y then z then x, air skipped
     let cells = (0..n)
-        .flat_map(move |y| (0..n).flat_map(move |z| (0..n).map(move |x| IVec3::new(x, y, z))))
-        .filter_map(move |l| match grid[at(l + 1)] {
+        .flat_map(move |y| (0..n).flat_map(move |z| (0..n).map(move |x| o + IVec3::new(x, y, z))))
+        .filter_map(move |p| match get(p) {
             0 => None,
-            b => Some((o + l, b)),
+            b => Some((p, b)),
         });
-    // the mood: char, snow and wet from the confirmed states (a chunk with none reads no state at all)
-    let has_states = w.view.confirmed.states(k).is_some();
-    // mesh_cells asks for each face of a cell in turn, so the last cell's answer is kept (two
-    // state lookups a call otherwise)
+    // the mood: char, snow, wet and charged from the chunk's states. Only the chunk's own cells
+    // need them: of a neighbour's cell the mesher reads only the light (see `mood` below)
     let last_mood = std::cell::Cell::new((IVec3::splat(i32::MIN), 0u8));
     let mood_bits = |p: IVec3| {
-        if !has_states {
+        let Some(st) = &job.states else { return 0 };
+        let c = p.to_array();
+        if ChunkKey::of(c) != k {
             return 0;
         }
+        // mesh_cells asks for each face of a cell in turn, so the last cell's answer is kept
         let (last, m) = last_mood.get();
         if last == p {
             return m;
         }
-        let c = p.to_array();
-        use vox_core::state::Kind;
-        let m = state_mood(
-            w.view.state(c, Kind::Char),
-            w.view.state(c, Kind::Snow),
-            w.view.state(c, Kind::Wet),
-            w.view.state(c, Kind::Charged),
-        );
+        let m = if job.stale_states.contains(&c) {
+            0
+        } else {
+            use vox_core::state::Kind;
+            let i = vox_core::light::cell_index(c);
+            state_mood(st.get(i, Kind::Char), st.get(i, Kind::Snow), st.get(i, Kind::Wet), st.get(i, Kind::Charged))
+        };
         last_mood.set((p, m));
         m
     };
-    // the chunk's light, one byte a cell (sky high nibble, block low): zero until the client keeps
-    // the chunk's light (docs/design/light.md 2.7): a chunk this client has no light for is open,
-    // which is what the server serves until its pass lands and what it sends nothing for
-    let chunk_light = w.light_of(k).cloned();
-    let light_at = |p: IVec3| match &chunk_light {
-        Some(l) => {
-            let (sky, block) = l.get(vox_core::light::cell_index([p.x, p.y, p.z]));
-            sky << 4 | block
+    // a cell's light, one byte (sky high nibble, block low), from the light of the chunk it is in;
+    // a chunk this client has no light for is open, which is what the server serves until its pass
+    // lands and what it sends nothing for (docs/design/light.md 2.7)
+    let light_at = |p: IVec3| {
+        let c = p.to_array();
+        let ck = ChunkKey::of(c);
+        match job.lights.iter().find(|(lk, _)| *lk == ck) {
+            Some((_, l)) => {
+                let (sky, block) = l.get(vox_core::light::cell_index(c));
+                sky << 4 | block
+            }
+            None => 15 << 4,
         }
-        None => 15 << 4,
     };
     // the mesher's mood is the low byte and the light the high byte (`blocks::mesh_cells`)
     let mood = |p: IVec3| u16::from(mood_bits(p)) | u16::from(light_at(p)) << 8;
-    // a planet's river flow comes from the planet and the tile's origin in its blocks
-    let planet = match w.biomes.source.as_ref() {
-        Some(vox_core::biome::Source::Planet { planet, origin, .. }) => Some((planet.as_ref(), *origin)),
-        _ => None,
-    };
-    let flow_hint = river_flow(planet);
-    let crate::blocks::Meshes { opaque, glass, water, flame } = crate::blocks::mesh_cells_with_flow(cells, get, mood, &flow_hint, tables, true);
+    let flow_hint = river_flow(job.planet.as_ref().map(|(p, origin)| (&**p, *origin)));
+    let m = crate::blocks::mesh_cells_with_flow(cells, get, mood, &flow_hint, tables, true);
+    if m.opaque.faces() + m.glass.faces() + m.water.faces() + m.flame.faces() == 0 {
+        return None;
+    }
+    Some(m)
+}
+
+/// Puts a chunk's mesh on screen: a [`ChunkMesh`] entity with a child for each part that has
+/// faces. Returns the entity.
+pub(super) fn spawn_meshes(k: ChunkKey, m: Meshes, blocks: &crate::blocks::Blocks, meshes: &mut Assets<Mesh>, commands: &mut Commands) -> Entity {
+    let Meshes { opaque, glass, water, flame } = m;
     let e = commands
-        .spawn((
-            ChunkMesh,
-            Transform::default(),
-            Visibility::default(),
-            Name::new(format!("chunk {:?}", k.0)),
-        ))
+        .spawn((ChunkMesh, Transform::default(), Visibility::default(), Name::new(format!("chunk {:?}", k.0))))
         .id();
     // (the parts' data lives only on the GPU, so their bounds are taken from the data: `insert_part`)
     let mats = PartMaterials::of(blocks);
@@ -441,7 +695,7 @@ pub(super) fn spawn_chunk(
             insert_part(&mut c.spawn_empty(), &mats, meshes, MeshPart::Water, water);
         }
     });
-    Some(e)
+    e
 }
 
 #[cfg(test)]
@@ -565,5 +819,190 @@ mod river_tests {
         let (dx, dz) = dry.expect("the planet has dry land");
         assert_eq!(river_flow(Some((&planet, [dx, dz])))(IVec3::ZERO), [0.0; 2]);
         assert_eq!(river_flow(None)(IVec3::ZERO), [0.0; 2]);
+    }
+}
+
+#[cfg(test)]
+mod job_tests {
+    use super::*;
+    use crate::blocks::{MeshData, mesh_cells_with_flow};
+    use crate::materials::MaterialIndex;
+
+    /// The tables of the test palette, with a rectangle for every face name so every face is drawn.
+    fn tables_for(pal: &crate::blocks::Palette) -> MeshTables {
+        let mut rects = HashMap::new();
+        for d in &pal.defs {
+            for name in [d.top.as_str(), d.side(), d.bottom()].into_iter().chain(d.side_covered.as_deref()) {
+                rects.insert(name.to_string(), [0.0, 0.0, 1.0, 1.0]);
+            }
+        }
+        MeshTables::new(pal, &rects, &MaterialIndex::empty())
+    }
+
+    /// The server id of the first name containing `part`.
+    fn sid(w: &WorldClient, part: &str) -> u16 {
+        w.names.iter().position(|n| n.contains(part)).map(|i| i as u16 + 1).unwrap_or_else(|| panic!("no block like {part}"))
+    }
+
+    /// What the mesher makes reading the world directly, as the frame used to: every block, state
+    /// and light from the client itself, the light of each cell from the chunk it is in.
+    fn reference(w: &WorldClient, k: ChunkKey, tables: &MeshTables) -> Meshes {
+        let n = vox_core::CHUNK;
+        let o = IVec3::from(k.origin());
+        let get = |p: IVec3| w.local(w.view.get(p.to_array()));
+        let cells: Vec<(IVec3, u16)> = (0..n)
+            .flat_map(|y| (0..n).flat_map(move |z| (0..n).map(move |x| o + IVec3::new(x, y, z))))
+            .filter_map(|p| match get(p) {
+                0 => None,
+                b => Some((p, b)),
+            })
+            .collect();
+        let mood = |p: IVec3| {
+            let c = p.to_array();
+            use vox_core::state::Kind;
+            let bits = if ChunkKey::of(c) == k {
+                state_mood(w.view.state(c, Kind::Char), w.view.state(c, Kind::Snow), w.view.state(c, Kind::Wet), w.view.state(c, Kind::Charged))
+            } else {
+                0
+            };
+            let (sky, block) = w.light_at(c);
+            u16::from(bits) | u16::from(sky << 4 | block) << 8
+        };
+        mesh_cells_with_flow(cells, get, mood, |_| [0.0; 2], tables, true)
+    }
+
+    fn same(a: &MeshData, b: &MeshData, what: &str) {
+        assert_eq!(a.pos, b.pos, "{what}: positions");
+        assert_eq!(a.idx, b.idx, "{what}: indices");
+        assert_eq!(a.col, b.col, "{what}: colours");
+        assert_eq!(a.slot, b.slot, "{what}: slots");
+        assert_eq!(a.mood, b.mood, "{what}: moods");
+        assert_eq!(a.light, b.light, "{what}: light");
+        assert_eq!(a.local, b.local, "{what}: places");
+    }
+
+    /// A client whose world is rough ground with water, glass, shaped blocks and a cave round
+    /// chunk [0, 0, 0], with light for the chunk and one neighbour and a pending edit.
+    fn rough_world() -> (WorldClient, crate::blocks::Palette) {
+        let (mut w, pal) = WorldClient::merged_for_test();
+        let bounds = vox_core::Bounds { lo: [-1024, -1024, -1024], hi: [1024, 1024, 1024] };
+        let mut world = vox_core::World::new(bounds, w.names.len() as u16);
+        let ids = ["stone", "dirt", "grass", "glass", "water_8", "water_3", "_slab", "_stairs", "_fence", "leaves"].map(|p| sid(&w, p));
+        let mut s = 0x9e37_79b9u32;
+        let mut rand = move || {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            s
+        };
+        for x in -40..72 {
+            for z in -40..72 {
+                let h = 10 + ((x as f32 * 0.21).sin() * 6.0 + (z as f32 * 0.13).cos() * 7.0) as i32;
+                for y in -40..h.min(80) {
+                    // a cave, open to the sky through a shaft
+                    if (8..20).contains(&x) && (8..20).contains(&z) && (0..6).contains(&y) || ((12..15).contains(&x) && (12..15).contains(&z) && y >= 0) {
+                        continue;
+                    }
+                    let b = if y == h - 1 { ids[2] } else if y > h - 4 { ids[1] } else { ids[0] };
+                    world.set([x, y, z], b);
+                }
+                // something on top now and then
+                let r = rand();
+                if r % 7 == 0 {
+                    world.set([x, h, z], ids[3 + (r as usize / 7) % 7]);
+                }
+            }
+        }
+        w.view = vox_core::predict::View::new(world);
+        let mut l = ChunkLight::uniform(15, 0);
+        for i in 0..2000u16 {
+            l.set(i * 13 % 32768, (i % 16) as u8, (i % 7) as u8);
+        }
+        w.chunk_light(ChunkKey([0, 0, 0]), l.clone());
+        w.chunk_light(ChunkKey([1, 0, 0]), l);
+        w.view.edit([5, 30, 5], ids[0]).expect("an edit in the air above");
+        (w, pal)
+    }
+
+    #[test]
+    fn a_job_meshes_what_reading_the_world_directly_meshes() {
+        let (w, pal) = rough_world();
+        let tables = Arc::new(tables_for(&pal));
+        for k in [[0, 0, 0], [1, 0, 0], [0, -1, 0], [-1, 0, 1], [1, 1, 1]].map(ChunkKey) {
+            let made = mesh_chunk(&w.chunk_job(k, tables.clone()));
+            let want = reference(&w, k, &tables);
+            let faces = want.opaque.faces() + want.glass.faces() + want.water.faces() + want.flame.faces();
+            match made {
+                None => assert_eq!(faces, 0, "{k:?}: no mesh, so no faces"),
+                Some(m) => {
+                    assert!(faces > 0, "{k:?}");
+                    same(&m.opaque, &want.opaque, "opaque");
+                    same(&m.glass, &want.glass, "glass");
+                    same(&m.water, &want.water, "water");
+                    same(&m.flame, &want.flame, "flame");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn buried_rock_is_not_meshed_and_neither_is_air() {
+        let (mut w, pal) = WorldClient::merged_for_test();
+        let tables = Arc::new(tables_for(&pal));
+        let bounds = vox_core::Bounds { lo: [-1024, -1024, -1024], hi: [1024, 1024, 1024] };
+        let mut world = vox_core::World::new(bounds, w.names.len() as u16);
+        let stone = sid(&w, "stone");
+        for x in -1..=1 {
+            for y in -1..=1 {
+                for z in -1..=1 {
+                    world.put_chunk(ChunkKey([x, y, z]), vox_core::world::Chunk::filled(stone));
+                }
+            }
+        }
+        w.view = vox_core::predict::View::new(world);
+        assert!(mesh_chunk(&w.chunk_job(ChunkKey([0, 0, 0]), tables.clone())).is_none(), "sealed all round");
+        assert!(mesh_chunk(&w.chunk_job(ChunkKey([5, 5, 5]), tables.clone())).is_none(), "air");
+        // one hole next to a side: the chunk has faces there
+        w.view.confirmed.set([32, 4, 4], 0);
+        let m = mesh_chunk(&w.chunk_job(ChunkKey([0, 0, 0]), tables.clone())).expect("a face toward the hole");
+        assert_eq!(m.opaque.faces(), 1);
+        // and the chunk at the edge of what is held faces the air past it
+        assert!(mesh_chunk(&w.chunk_job(ChunkKey([1, 0, 0]), tables)).is_some());
+    }
+
+    #[test]
+    fn sides_and_their_light() {
+        assert!(on_side([31, 5, 5], 0) && on_side([0, 5, 5], 1) && on_side([5, 31, 5], 2) && on_side([5, 0, 5], 3));
+        assert!(on_side([5, 5, 31], 4) && on_side([5, 5, -32], 5) && on_side([-1, 0, 0], 0));
+        assert!(!on_side([30, 5, 5], 0) && !on_side([31, 5, 5], 1));
+        let open = ChunkLight::uniform(15, 0);
+        assert!(!side_light_differs(&open, &ChunkLight::uniform(15, 0), 0));
+        assert!(side_light_differs(&open, &ChunkLight::uniform(0, 0), 3));
+        let mut lit = ChunkLight::uniform(15, 0);
+        lit.set(vox_core::light::cell_index([31, 7, 9]), 3, 3);
+        assert!(side_light_differs(&open, &lit, 0), "the +x layer");
+        for side in 1..6 {
+            assert!(!side_light_differs(&open, &lit, side), "side {side}");
+        }
+    }
+
+    #[test]
+    fn light_remeshes_only_chunks_with_faces_and_the_neighbours_it_touches() {
+        let mut w = WorldClient::new(None, "test".into());
+        let k = ChunkKey([0, 0, 0]);
+        let east = ChunkKey([1, 0, 0]);
+        let west = ChunkKey([-1, 0, 0]);
+        // no mesh anywhere: buried rock gains nothing from light
+        w.chunk_light(k, ChunkLight::uniform(0, 0));
+        assert!(w.dirty.is_empty());
+        // meshes with faces: the chunk, and the neighbour whose side now reads other light
+        w.meshes.insert(k, Entity::PLACEHOLDER);
+        w.meshes.insert(east, Entity::PLACEHOLDER);
+        w.meshes.insert(west, Entity::PLACEHOLDER);
+        let mut l = ChunkLight::uniform(0, 0);
+        l.set(vox_core::light::cell_index([31, 1, 1]), 9, 0);
+        w.chunk_light(k, l);
+        assert!(w.dirty.contains(&k) && w.dirty.contains(&east));
+        assert!(!w.dirty.contains(&west), "the -x side is as dark as before");
     }
 }

@@ -23,7 +23,8 @@ const LOG_CAP: usize = 4096;
 
 /// One far tile as held.
 struct Held {
-    tile: Tile,
+    /// (shared with the ring jobs that read it: `rings::TileSet`)
+    tile: std::sync::Arc<Tile>,
     /// the depth the tile's bytes wrote
     depth: u8,
     /// the memory estimate this tile counts for in the budget
@@ -98,7 +99,7 @@ impl FarStore {
         }
         self.clock += 1;
         let occupied = occupied_range(&tile);
-        let held = Held { depth: tile.depth_limit(), tile, size, occupied, used: self.clock };
+        let held = Held { depth: tile.depth_limit(), tile: std::sync::Arc::new(tile), size, occupied, used: self.clock };
         if let Some(old) = self.tiles.insert(key, held) {
             self.total -= old.size;
         }
@@ -124,12 +125,17 @@ impl FarStore {
 
     /// Every held tile: its key, the tile, and the depth its bytes wrote.
     pub fn tiles(&self) -> impl Iterator<Item = (TileKey, &Tile, u8)> + '_ {
-        self.tiles.iter().map(|(k, h)| (*k, &h.tile, h.depth))
+        self.tiles.iter().map(|(k, h)| (*k, &*h.tile, h.depth))
     }
 
     /// The tile held at `key`, if any.
     pub fn get(&self, key: TileKey) -> Option<&Tile> {
-        self.tiles.get(&key).map(|h| &h.tile)
+        self.tiles.get(&key).map(|h| &*h.tile)
+    }
+
+    /// The tile held at `key`, shared (a ring job keeps it while the store may drop it).
+    pub fn tile_arc(&self, key: TileKey) -> Option<std::sync::Arc<Tile>> {
+        self.tiles.get(&key).map(|h| h.tile.clone())
     }
 
     /// The lowest and highest block y the tile at `key` holds, as `[lo, hi)` in blocks, or `None`
