@@ -1218,6 +1218,8 @@ pub(crate) async fn report(State(d): State<Directory>, h: HeaderMap, Json(r): Js
     }
     let finished = raids(&tx, &r.world, &wname, &here)?;
     tx.commit().map_err(oops)?;
+    // only a kept report says who is there (presence.rs); it expires on its own
+    d.note_presence(&r.world, &here, t as u64);
     let mut out = json!({ "players": here.len(), "earned": earned_total, "raids_finished": finished });
     if let Some(why) = packs_refused {
         out["packs_refused"] = json!(why);

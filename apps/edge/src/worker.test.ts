@@ -580,6 +580,16 @@ describe("GET /api/worlds", () => {
     expect(seen).toEqual(["/api/me", "/api/me", "/api/me", "/api/me"]);
   });
 
+  test("a bearer credential (the launcher's device) sends /api/me to the directory, not the signed-out copy", async () => {
+    const { seen } = directory();
+    const e: Env = { ...env, CACHE: new FakeCache() };
+    await worker.fetch(get("/api/worlds"), e);
+    seen.length = 0;
+    const r = await worker.fetch(get("/api/me", { authorization: "Bearer vl1_" + "0".repeat(64) }), e);
+    expect(await r.text()).toBe("server 200");
+    expect(seen).toEqual(["/api/me"]);
+  });
+
   test("other cookies, even ones whose name starts with vox_session, don't count as the session", async () => {
     const { seen } = directory();
     const e: Env = { ...env, CACHE: new FakeCache() };
