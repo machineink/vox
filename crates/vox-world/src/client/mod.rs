@@ -96,11 +96,6 @@ const POSE_EVERY: f64 = 1.0 / proto::POSE_HZ as f64;
 /// The blocks on the bar when a world doesn't say otherwise.
 const HOTBAR: [&str; 9] = ["grass", "dirt", "stone", "cobblestone", "bricks", "planks", "glass", "water_8", "lamp"];
 
-enum Incoming {
-    Status(String),
-    Data(Vec<u8>),
-}
-
 /// What a load of packs is for (content-packs.md, steps 8 and 10).
 enum Then {
     /// the world's own `Packs`: build its blocks, then take in the chunks held back
@@ -126,55 +121,6 @@ struct ActivePacks {
     names: Vec<String>,
 }
 
-/// The link to the world server: vox-link's thread on the desktop, the page's WebSocket in
-/// the browser (`web_link`). Either way the app queues bytes out and drains [`Incoming`].
-#[cfg(not(target_arch = "wasm32"))]
-struct Link(vox_link::Link<()>);
-
-#[cfg(target_arch = "wasm32")]
-struct Link {
-    out: mpsc::Sender<Vec<u8>>,
-    inbox: Mutex<mpsc::Receiver<Incoming>>,
-    stop: Arc<AtomicBool>,
-}
-
-#[cfg(target_arch = "wasm32")]
-impl Drop for Link {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
-}
-
-impl Link {
-    fn send(&self, bytes: Vec<u8>) {
-        #[cfg(not(target_arch = "wasm32"))]
-        self.0.send(bytes);
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = self.out.send(bytes);
-        }
-    }
-
-    fn drain(&self) -> Vec<Incoming> {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            self.0
-                .drain()
-                .into_iter()
-                .filter_map(|e| match e {
-                    vox_link::Event::Status(s) => Some(Incoming::Status(s)),
-                    vox_link::Event::Data(b, _) => Some(Incoming::Data(b)),
-                    vox_link::Event::Text(_) | vox_link::Event::App(()) => None,
-                })
-                .collect()
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            self.inbox.lock().unwrap_or_else(|e| e.into_inner()).try_iter().collect()
-        }
-    }
-}
-
 /// The first wait before a redial after a lost link, in seconds; each next one in a row is twice
 /// as long (1, 2, 4, 8, 16).
 const REDIAL_FIRST_S: f64 = 1.0;
@@ -197,29 +143,6 @@ const RESPAWN_ASK_S: f64 = 3.0;
 /// world, too many witnesses, a sign-in refusal, and the refusals of joining or watching.
 pub fn bye_is_final(why: &str) -> bool {
     !(why == "say hello first" || why == "the world is closing")
-}
-
-/// Opens a link to the world server at `url`, desktop or browser.
-fn open_link(url: String) -> Link {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        Link(vox_link::spawn("world link", link::WorldDial { url }))
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let (out_tx, out_rx) = mpsc::channel::<Vec<u8>>();
-        let (in_tx, in_rx) = mpsc::channel();
-        let stop = Arc::new(AtomicBool::new(false));
-        web_link::open(url, out_rx, in_tx, stop.clone());
-        Link { out: out_tx, inbox: Mutex::new(in_rx), stop }
-    }
-}
-
-/// What may go out on a new link before its Hello. The server takes a Hello (or a Watch) first and
-/// answers anything else with "say hello first" and a Bye. The one View a client sends on
-/// connecting goes out raw, ahead of the Hello (`receive`).
-fn allowed_before_hello(m: &ToServer) -> bool {
-    matches!(m, ToServer::Hello { .. } | ToServer::Watch { .. })
 }
 
 /// How far ahead (seconds) of a crossing the prepared view looks: where you will be by then.
