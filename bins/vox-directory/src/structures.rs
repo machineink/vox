@@ -205,6 +205,7 @@ pub(crate) struct NewVersion {
 pub(crate) async fn version(State(d): State<Directory>, h: HeaderMap, Json(v): Json<NewVersion>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (me, _) = d.who(&h)?;
+    crate::email::require(&d, me)?;
     let version = check_version(&v.version)?;
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
@@ -266,6 +267,7 @@ pub(crate) struct Public {
 pub(crate) async fn public(State(d): State<Directory>, h: HeaderMap, Json(p): Json<Public>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (me, _) = d.who(&h)?;
+    crate::email::require(&d, me)?;
     let right = p.right.as_deref().map(parse_right).transpose()?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let (mut e, _, _) = allowed(&db, p.id, Some(me), Right::Use)?;

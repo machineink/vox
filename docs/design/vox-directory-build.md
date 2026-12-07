@@ -75,7 +75,7 @@ Tick a task in the pull request that finishes it.
   request and sends nothing. The mailer is the operators' (`--mail-webhook <url>` with
   `VOX_MAIL_TOKEN`, https or loopback http; `--mail-log` for local play; neither: 503). With the
   setting `require_verified_email` on (off by default), playing (launch tokens), inviting
-  (friends, crews) and publishing (structures, packs) need a verified address. `GET /api/email`,
+  (friends, crews) and publishing (structures: make, copy, version, public; packs) need a verified address; asking is the same for every address (the code goes out in the background), and a code, not the ADR's link, is the proof. `GET /api/email`,
   `POST /api/email`, `POST /api/email/verify`; the home page has the form. *Still the owner's:*
   the transactional email service with an EU data processing agreement (ADR 0011), and taking
   an address from Google or Apple when they vouch for it (B3). Check: `cargo test -p vox-directory

@@ -28,6 +28,17 @@ impl Mailer for Capture {
 }
 
 impl Capture {
+    /// The mail goes out in the background: wait for the `n`th to arrive.
+    async fn wait(&self, n: usize) {
+        for _ in 0..200 {
+            if self.count() >= n {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("mail {n} never went out");
+    }
+
     fn last_code(&self) -> String {
         let text = self.0.lock().unwrap().last().unwrap().1.clone();
         text.split("code is ").nth(1).unwrap()[..6].to_string()
@@ -99,6 +110,7 @@ async fn a_code_by_email_verifies_the_address() {
     assert_eq!(get(&c, &base, "/api/email").await.1, json!({"address": null, "verified": false, "waiting_for_code": null}));
     let (st, v) = post(&c, &base, "/api/email", json!({"address": " Sam@Example.COM "})).await;
     assert_eq!((st, &v["sent"]), (200, &json!(true)), "{v}");
+    mail.wait(1).await;
     assert_eq!(mail.count(), 1);
     assert_eq!(mail.0.lock().unwrap()[0].0, "sam@example.com");
     // waiting, not verified; the code isn't shown
@@ -126,16 +138,31 @@ async fn one_address_one_account_and_asking_tells_nobody_whose_it_is() {
     let sam = signup(&base, "Sam").await;
     let kim = signup(&base, "Kim").await;
     post(&sam, &base, "/api/email", json!({"address": "sam@example.com"})).await;
+    mail.wait(1).await;
     let code = mail.last_code();
     assert_eq!(post(&sam, &base, "/api/email/verify", json!({"code": code})).await.0, 200);
     // Kim asks for Sam's address: the same answer, and nothing is sent
     let before = mail.count();
     let (st, v) = post(&kim, &base, "/api/email", json!({"address": "sam@example.com"})).await;
     assert_eq!((st, &v["sent"]), (200, &json!(true)));
+    let after_taken = get(&kim, &base, "/api/email").await.1;
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert_eq!(mail.count(), before, "nothing went to the address's owner");
-    assert_eq!(post(&kim, &base, "/api/email/verify", json!({"code": "123456"})).await.0, 400, "and there's no code to give");
-    // Kim may verify another address, and a pending request for an address that someone else verified meanwhile can't be completed
+    // what Kim sees afterwards is what she'd see for a free address: a code is waiting
+    let sue = signup(&base, "Sue").await;
+    post(&sue, &base, "/api/email", json!({"address": "sue@example.com"})).await;
+    let after_free = get(&sue, &base, "/api/email").await.1;
+    assert_eq!(after_taken["verified"], after_free["verified"]);
+    assert_eq!(after_taken["address"], after_free["address"]);
+    assert_eq!(after_taken["waiting_for_code"], json!("sam@example.com"));
+    assert_eq!(after_free["waiting_for_code"], json!("sue@example.com"));
+    // and no code works (any guess is just a wrong code; five end it)
+    for _ in 0..3 {
+        assert_eq!(post(&kim, &base, "/api/email/verify", json!({"code": "123456"})).await.0, 400);
+    }
+    // Kim may verify another address
     post(&kim, &base, "/api/email", json!({"address": "kim@example.com"})).await;
+    mail.wait(before + 2).await;
     let c2 = mail.last_code();
     assert_eq!(post(&kim, &base, "/api/email/verify", json!({"code": c2})).await.0, 200);
 }
@@ -146,6 +173,7 @@ async fn guessing_and_asking_are_limited() {
     let (_d, base) = serve(Some(mail.clone())).await;
     let c = signup(&base, "Sam").await;
     post(&c, &base, "/api/email", json!({"address": "sam@example.com"})).await;
+    mail.wait(1).await;
     let right = mail.last_code();
     // five wrong codes drop the pending address: even the right one then fails, and a new request is needed
     let wrong = if right == "111111" { "222222" } else { "111111" };
@@ -169,8 +197,10 @@ async fn a_new_request_replaces_the_pending_code() {
     let (_d, base) = serve(Some(mail.clone())).await;
     let c = signup(&base, "Sam").await;
     post(&c, &base, "/api/email", json!({"address": "one@example.com"})).await;
+    mail.wait(1).await;
     let first = mail.last_code();
     post(&c, &base, "/api/email", json!({"address": "two@example.com"})).await;
+    mail.wait(2).await;
     let second = mail.last_code();
     if first != second {
         assert_eq!(post(&c, &base, "/api/email/verify", json!({"code": first})).await.0, 400, "the old code is dead");
@@ -201,6 +231,7 @@ async fn playing_inviting_and_publishing_need_an_address_when_the_setting_says_s
     // signing in and the email routes themselves are never behind it
     assert_eq!(get(&sam, &base, "/api/me").await.0, 200);
     post(&sam, &base, "/api/email", json!({"address": "sam@example.com"})).await;
+    mail.wait(1).await;
     assert_eq!(post(&sam, &base, "/api/email/verify", json!({"code": mail.last_code()})).await.0, 200);
     // verified: through
     assert_eq!(post(&sam, &base, "/api/token", json!({})).await.0, 200);
@@ -210,7 +241,8 @@ async fn playing_inviting_and_publishing_need_an_address_when_the_setting_says_s
 
 #[tokio::test]
 async fn the_webhook_mailer_posts_json_with_the_bearer_and_hides_its_errors() {
-    let seen: Arc<Mutex<Vec<(Option<String>, Value)>>> = Arc::default();
+    type Seen = Vec<(Option<String>, Value)>;
+    let seen: Arc<Mutex<Seen>> = Arc::default();
     let sink = seen.clone();
     let app = axum::Router::new().route(
         "/send",

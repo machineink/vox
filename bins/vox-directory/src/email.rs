@@ -4,16 +4,24 @@
 //! - **One address per account**, and a verified address belongs to one account (a unique index
 //!   over verified addresses). Asking to verify an address another account holds looks the same as
 //!   any other request and sends nothing, so asking tells nobody whose address it is.
-//! - **A code, not a link:** six digits, kept only as a SHA-256 (with the address and the account
+//! - **A code, not a link** (the ADR says a one-time link; a code works the same on a phone and
+//!   needs no page of ours to land on): six digits, kept only as a SHA-256 (with the address and the account
 //!   mixed in), good for 15 minutes and five wrong tries, one pending address per account (a new
-//!   request replaces it), and at most five requests an hour per account and per address.
+//!   request replaces it), and at most five requests an hour per account and per address. That is
+//!   about 25 guesses an hour at one in a million, and it also means anyone can keep a known
+//!   address from being verified by asking five times an hour: an accepted cost.
+//! - **Asking is the same for every address.** The code is sent in the background and the answer,
+//!   what `GET /api/email` shows afterwards and the way a wrong code fails are identical whether the
+//!   address is free or another account's.
 //! - **The mailer is the operators'** ([`Mailer`]): nothing is sent and the call answers 503 until
 //!   one is set. `--mail-webhook <url>` posts `{to, subject, text}` as JSON with the bearer
 //!   `VOX_MAIL_TOKEN` (https only, or http to loopback) to whatever service sends the mail;
 //!   `--mail-log` only logs the message (the code with it) for local play. Errors never repeat the
 //!   webhook's address or answer.
 //! - **Playing, inviting and publishing** need a verified address while the site setting
-//!   `require_verified_email` is on ([`require`]; off by default).
+//!   `require_verified_email` is on ([`require`]; off by default): launch tokens (so turning it on
+//!   takes up to a day to reach tokens already issued), friend and crew invites, and making,
+//!   copying, versioning and opening structures or uploading packs.
 //!
 //! API (JSON, signed in): `GET /api/email` (what is held, without the code), `POST /api/email
 //! {address}` (sends a code), `POST /api/email/verify {code}`.
@@ -105,7 +113,9 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
          CREATE TABLE IF NOT EXISTS email_codes (
              account INTEGER PRIMARY KEY, address TEXT NOT NULL, hash TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE IF NOT EXISTS email_asks (account INTEGER NOT NULL, address TEXT NOT NULL, at INTEGER NOT NULL);
-         CREATE INDEX IF NOT EXISTS email_asks_at ON email_asks (at);",
+         CREATE INDEX IF NOT EXISTS email_asks_at ON email_asks (at);
+         CREATE INDEX IF NOT EXISTS email_asks_account ON email_asks (account, at);
+         CREATE INDEX IF NOT EXISTS email_asks_address ON email_asks (address, at);",
     )
     .map_err(err)
 }
@@ -200,22 +210,27 @@ pub(super) async fn ask(State(d): State<Directory>, h: HeaderMap, Json(b): Json<
             .optional()
             .map_err(oops)?
             .is_some();
-        if !taken {
-            db.execute(
-                "INSERT INTO email_codes (account, address, hash, expires, tries) VALUES (?1, ?2, ?3, ?4, 0)
-                 ON CONFLICT (account) DO UPDATE SET address = excluded.address, hash = excluded.hash, expires = excluded.expires, tries = 0",
-                params![me as i64, address, digest(me, &address, &code), (now() + LIFETIME) as i64],
-            )
-            .map_err(oops)?;
-        }
+        // A taken address is recorded just the same, with a hash nobody can match, so what the account
+        // sees afterwards (`GET /api/email`) and what a code does are the same either way.
+        let hash = if taken { digest(me, &address, &format!("taken:{}", new_code())) } else { digest(me, &address, &code) };
+        db.execute(
+            "INSERT INTO email_codes (account, address, hash, expires, tries) VALUES (?1, ?2, ?3, ?4, 0)
+             ON CONFLICT (account) DO UPDATE SET address = excluded.address, hash = excluded.hash, expires = excluded.expires, tries = 0",
+            params![me as i64, address, hash, (now() + LIFETIME) as i64],
+        )
+        .map_err(oops)?;
         !taken
     };
     if send {
+        // Sent in the background and always answered the same, so how long the mail service takes, or
+        // whether it fails, can't tell a free address from a taken one. A failure is logged; the
+        // person asks again.
         let text = format!("Your Vox code is {code}. It works for 15 minutes. If you didn't ask for it, ignore this message.");
-        mailer.send(&address, "Your Vox code", &text).await.map_err(|why| {
-            tracing::warn!("vox-directory: couldn't send a code: {why}");
-            ApiError(StatusCode::BAD_GATEWAY, "couldn't send the email: try again later".into())
-        })?;
+        tokio::spawn(async move {
+            if let Err(why) = mailer.send(&address, "Your Vox code", &text).await {
+                tracing::warn!("vox-directory: couldn't send a code: {why}");
+            }
+        });
     }
     Ok(Json(json!({ "sent": true })))
 }
@@ -269,7 +284,7 @@ mod tests {
         assert_eq!(clean("a+tag@sub.example.co").unwrap(), "a+tag@sub.example.co");
         for bad in [
             "", "plain", "@example.com", "a@", "a@b", "a@@example.com", "a b@example.com", "a@exa mple.com", "a@example..com", ".a@example.com", "a.@example.com",
-            "a..b@example.com", "a@-example.com", "a@example-.com", "<a@example.com>", "a,b@example.com", "\"a\"@example.com", "a@example.com\n", "a@exa\u{7}mple.com",
+            "a..b@example.com", "a@-example.com", "a@example-.com", "<a@example.com>", "a,b@example.com", "\"a\"@example.com", "a@exa\u{7}mple.com", "a@exa\nmple.com",
         ] {
             assert!(clean(bad).is_err(), "{bad:?}");
         }
