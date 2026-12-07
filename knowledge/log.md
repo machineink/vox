@@ -1,4 +1,5 @@
 ## 2026-12-07
+* **Update** [2026-12-07T02:42:28Z]: Updated concept `status/current-state.md`. — release 0.5.3
 * **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/support-bundles.md`. — links
 * **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/playtest-2026-12-06-plan.md`. — links
 * **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/reconnect-and-hello-rules.md`. — links
