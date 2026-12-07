@@ -18,6 +18,7 @@ import {
   withInput,
   type LoadedSettings,
   type PackInfo,
+  type People,
   type Profiles as Book,
 } from "./api";
 import type { AccountHandle } from "./Account";
@@ -45,12 +46,15 @@ interface Props {
   onPacks: (packs: PackInfo[]) => void;
   onBook: (book: Book) => void;
   account: AccountHandle;
+  /** The friends read (App's), for the Account section's presence switch. */
+  friends: People | null;
+  onReloadFriends: () => Promise<void>;
   launcher: LauncherPanel;
   section: Section;
   onSection: (section: Section) => void;
 }
 
-export function Settings({ book, active, running, onError, packs, protocol, onPacks, onBook, account, launcher, section, onSection }: Props) {
+export function Settings({ book, active, running, onError, packs, protocol, onPacks, onBook, account, friends, onReloadFriends, launcher, section, onSection }: Props) {
   // The profile the player picked here; until one is picked, the selected profile's.
   const [picked, setPicked] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
@@ -182,7 +186,17 @@ export function Settings({ book, active, running, onError, packs, protocol, onPa
         </>
       );
     }
-    if (section === "account") return <AccountSection account={account} />;
+    if (section === "account") {
+      return (
+        <AccountSection
+          active={active}
+          account={account}
+          friends={friends}
+          onReloadFriends={onReloadFriends}
+          onError={onError}
+        />
+      );
+    }
     if (section === "avatar") return <AvatarSection active={active} onError={onError} />;
     if (section === "launcher") return <LauncherSection launcher={launcher} />;
 

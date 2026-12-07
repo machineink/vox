@@ -45,6 +45,11 @@
     "allow-support-open-folder",
     "allow-support-dismiss",
     "allow-support-send",
-    "allow-dismiss-not-moved"
+    "allow-dismiss-not-moved",
+    "allow-account-profile",
+    "allow-account-devices",
+    "allow-people",
+    "allow-social-action",
+    "allow-open-site"
   ]
 }

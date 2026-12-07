@@ -9,18 +9,22 @@ import { Alert, Flex, Box, Stack } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
   checkUpdate,
+  friendsInWorld,
   installUpdate,
   launcherInfo,
   listPacks,
   listProfiles,
+  people,
   selectProfile,
   type LauncherInfo,
   type PackInfo,
+  type People,
   type Profiles as Book,
   type UpdateInfo,
 } from "./api";
 import { AccountControl, useAccount } from "./Account";
 import { AvatarPage } from "./AvatarPage";
+import { Friends } from "./Friends";
 import { Rail, type View } from "./Rail";
 import { Settings } from "./Settings";
 import type { Section } from "./settings/SettingsNav";
@@ -41,6 +45,25 @@ export function App() {
   const [view, setView] = useState<View>("vox");
   // The Settings page's section lives here so the Installations tab can open Graphics & detail.
   const [settingsSection, setSettingsSection] = useState<Section>("graphics");
+  // The friends, requests, crews and presence switch: read here, for the Friends page, the rail's
+  // count and Settings · Account. Only read while signed in (the device credential is the account's).
+  const [friends, setFriends] = useState<People | null>(null);
+  const reloadFriends = useCallback(
+    () =>
+      people()
+        .then(setFriends)
+        .catch((e: unknown) => setError(String(e))),
+    [],
+  );
+  const signedIn = account.signedIn;
+  useEffect(() => {
+    if (signedIn) void reloadFriends();
+    else setFriends(null);
+  }, [signedIn, reloadFriends]);
+  // The Friends page is read again each time it is shown, so a friend who came online shows.
+  useEffect(() => {
+    if (view === "friends" && signedIn) void reloadFriends();
+  }, [view, signedIn, reloadFriends]);
 
   useEffect(() => {
     launcherInfo().then(setInfo).catch((e: unknown) => setError(String(e)));
@@ -90,7 +113,12 @@ export function App() {
         The rail's account control stays mounted on every page: a sign-in in progress would be lost
         if it unmounted. The Settings page's Account section reads the same handle.
       */}
-      <Rail view={view} onView={setView} account={<AccountControl account={account} />} />
+      <Rail
+        view={view}
+        onView={setView}
+        inWorld={friends ? friendsInWorld(friends.friends) : null}
+        account={<AccountControl account={account} />}
+      />
 
       <Box style={{ flex: 1, minWidth: 0, overflowY: "auto" }}>
         {/* No page padding here: the Vox page's hero runs edge to edge; the Settings page pads itself. */}
@@ -123,6 +151,18 @@ export function App() {
             <AvatarPage active={view === "avatar"} onError={setError} />
           </Box>
 
+          <Box style={{ display: view === "friends" ? undefined : "none" }}>
+            <Friends
+              people={friends}
+              signedIn={signedIn}
+              book={book}
+              onBook={setBook}
+              onView={setView}
+              onReload={reloadFriends}
+              onError={setError}
+            />
+          </Box>
+
           <Box style={{ display: view === "settings" ? undefined : "none" }}>
             <Settings
               book={book}
@@ -134,6 +174,8 @@ export function App() {
               onPacks={setPacks}
               onBook={setBook}
               account={account}
+              friends={friends}
+              onReloadFriends={reloadFriends}
               launcher={{ info, update, checked, busy, onCheck: check, onInstall: install }}
               section={settingsSection}
               onSection={setSettingsSection}

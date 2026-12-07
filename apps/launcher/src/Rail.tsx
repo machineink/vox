@@ -1,21 +1,24 @@
 // The left rail: the games (Vox, Vox Avatar), the launcher's pages (Friends, Settings, What's new)
-// and the signed-in account at the bottom. Vox, Vox Avatar and Settings are built; Friends and What's
-// new stay listed, disabled, so the rail has its place (launcher-v2.md, L5).
+// and the signed-in account at the bottom. Vox, Vox Avatar, Friends and Settings are built; What's
+// new stays listed, disabled, so the rail has its place (launcher-v2.md).
 
-import { Box, Flex, NavLink, Text } from "@mantine/core";
+import { Badge, Box, Flex, NavLink, Text } from "@mantine/core";
 import type { ReactNode } from "react";
+import { inWorldChip } from "./api";
 
 /** The pages the rail can show. */
-export type View = "vox" | "avatar" | "settings";
+export type View = "vox" | "avatar" | "friends" | "settings";
 
 interface Props {
   view: View;
   onView: (view: View) => void;
+  /** Friends who are in a world (the chip); null while they are not read. */
+  inWorld: number | null;
   /** The account control, shown at the bottom of the rail. */
   account: ReactNode;
 }
 
-export function Rail({ view, onView, account }: Props) {
+export function Rail({ view, onView, inWorld, account }: Props) {
   return (
     <Flex direction="column" w={232} miw={232} bg="dark.8" style={{ borderRight: "1px solid var(--mantine-color-dark-9)" }}>
       <Text ff="heading" fz={26} lh={1} px="md" pt="lg" pb="md" style={{ letterSpacing: 1 }}>
@@ -52,7 +55,22 @@ export function Rail({ view, onView, account }: Props) {
       <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="md" pt="md" pb={6} style={{ letterSpacing: 1.5 }}>
         Launcher
       </Text>
-      <NavLink label="Friends" disabled mx="xs" style={{ borderRadius: 8 }} />
+      <NavLink
+        component="button"
+        type="button"
+        active={view === "friends"}
+        onClick={() => onView("friends")}
+        label="Friends"
+        rightSection={
+          inWorld ? (
+            <Badge color="green" variant="light" size="sm">
+              {inWorldChip(inWorld)}
+            </Badge>
+          ) : undefined
+        }
+        mx="xs"
+        style={{ borderRadius: 8 }}
+      />
       <NavLink
         component="button"
         type="button"

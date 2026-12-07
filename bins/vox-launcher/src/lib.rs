@@ -605,6 +605,139 @@ async fn sign_out(app: AppHandle) -> Result<(), String> {
     result.map_err(|e| fail(&app, "sign-out", e))
 }
 
+/// One account route with the device credential (launcher-v2.md, "Signing in from the launcher"):
+/// the directory answers the launcher's credential only on its allow-list, so these are the only
+/// account reads and changes the launcher makes. A refused credential is signed out here and the
+/// window is told, as after a sign-out elsewhere.
+async fn directory_call(
+    app: AppHandle,
+    path: &'static str,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    let root = data_dir(&app)?;
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let api = account::Api::new(&dl::base_url()).map_err(account::LaunchError::Failed)?;
+        account::call(&account::OsKeychain, &api, &root, path, body.as_ref())
+    })
+    .await
+    .map_err(|e| fail(&app, "account", e))?;
+    match result {
+        Ok(answer) => Ok(answer),
+        Err(account::LaunchError::SignedOut) => {
+            let _ = handle.emit("signed-out", ());
+            Err(account::SIGNED_OUT.to_string())
+        }
+        Err(e) => Err(fail(&app, "account", e.message())),
+    }
+}
+
+/// The account's character and name (`GET /api/me`).
+#[tauri::command]
+async fn account_profile(app: AppHandle) -> Result<serde_json::Value, String> {
+    directory_call(app, "/api/me", None).await
+}
+
+/// The account's launchers, newest first (`GET /api/launcher/devices`).
+#[tauri::command]
+async fn account_devices(app: AppHandle) -> Result<serde_json::Value, String> {
+    directory_call(app, "/api/launcher/devices", None).await
+}
+
+/// Friends, requests, crews and the presence switch (`GET /api/people`). The worlds' addresses are
+/// made absolute here, since a profile keeps only a ws:// or wss:// address.
+#[tauri::command]
+async fn people(app: AppHandle) -> Result<serde_json::Value, String> {
+    let mut answer = directory_call(app, "/api/people", None).await?;
+    resolve_worlds(&dl::base_url(), &mut answer);
+    Ok(answer)
+}
+
+/// A world's address as a ws:// or wss:// URL. The directory names a world by its path on its own
+/// site (`/w/7781/ws`), so it is joined to `base` first; an absolute address is kept, with http(s)
+/// turned into ws(s). `None` when it is not a URL at all.
+fn world_address(base: &str, url: &str) -> Option<String> {
+    let mut joined = url::Url::parse(base).ok()?.join(url).ok()?;
+    let scheme = match joined.scheme() {
+        "http" => "ws",
+        "https" => "wss",
+        "ws" | "wss" => return Some(joined.to_string()),
+        _ => return None,
+    };
+    joined.set_scheme(scheme).ok()?;
+    Some(joined.to_string())
+}
+
+/// Rewrites the `url` of each friend's `where` and each crew's raid in the directory's answer with
+/// `world_address`. A world with no usable address keeps no `url`, so no Join is offered for it.
+fn resolve_worlds(base: &str, people: &mut serde_json::Value) {
+    let fix = |slot: Option<&mut serde_json::Value>| {
+        let Some(slot) = slot else { return };
+        let resolved = slot
+            .as_str()
+            .and_then(|u| world_address(base, u))
+            .map_or(serde_json::Value::Null, serde_json::Value::String);
+        *slot = resolved;
+    };
+    if let Some(friends) = people.get_mut("friends").and_then(|f| f.as_array_mut()) {
+        for friend in friends {
+            if let Some(where_) = friend.get_mut("where").filter(|w| w.is_object()) {
+                fix(where_.get_mut("url"));
+            }
+        }
+    }
+    if let Some(crews) = people.get_mut("crews").and_then(|c| c.as_array_mut()) {
+        for crew in crews {
+            if let Some(raid) = crew.get_mut("raid").filter(|r| r.is_object()) {
+                fix(raid.get_mut("url"));
+            }
+        }
+    }
+}
+
+/// The directory route each friends, crew and presence action posts to. The page names an action,
+/// never a path, so the window cannot reach a route that is not on this list.
+fn social_path(action: &str) -> Option<&'static str> {
+    Some(match action {
+        "befriend" => "/api/friends",
+        "answer_friend" => "/api/friends/answer",
+        "unfriend" => "/api/friends/remove",
+        "new_crew" => "/api/crews",
+        "invite" => "/api/crews/invite",
+        "answer_invite" => "/api/crews/answer",
+        "leave_crew" => "/api/crews/leave",
+        "presence" => "/api/privacy",
+        _ => return None,
+    })
+}
+
+/// Posts one friends, crew or presence action with the page's JSON body.
+#[tauri::command]
+async fn social_action(
+    app: AppHandle,
+    action: String,
+    body: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let path = social_path(&action).ok_or_else(|| "that is not a friends action".to_string())?;
+    directory_call(app, path, Some(body)).await
+}
+
+/// Opens one of the site's pages in the system browser. The launcher does not change names,
+/// passwords or devices itself (those stay on the site, cookie only), so the page links there.
+#[tauri::command]
+fn open_site(app: AppHandle, page: String) -> Result<(), String> {
+    let path = match page.as_str() {
+        "account" => "/",
+        "friends" => "/friends",
+        _ => return Err("that is not a page the launcher opens".to_string()),
+    };
+    use tauri_plugin_opener::OpenerExt;
+    let url = format!("{}{path}", dl::base_url().trim_end_matches('/'));
+    app.opener()
+        .open_url(&url, None::<&str>)
+        .map_err(|e| fail(&app, "open", e))
+}
+
 /// Brings the window forward, for a `vox://` link or a second start.
 fn focus_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -1097,7 +1230,12 @@ pub fn run() {
             account_state,
             sign_in,
             cancel_sign_in,
-            sign_out
+            sign_out,
+            account_profile,
+            account_devices,
+            people,
+            social_action,
+            open_site
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Vox launcher");
@@ -1203,6 +1341,11 @@ mod tests {
             "allow-support-dismiss",
             "allow-support-send",
             "allow-dismiss-not-moved",
+            "allow-account-profile",
+            "allow-account-devices",
+            "allow-people",
+            "allow-social-action",
+            "allow-open-site",
         ];
         want.sort_unstable();
         assert_eq!(got, want);
@@ -1288,6 +1431,55 @@ mod tests {
                 "capability entry {perm} names no build.rs command"
             );
         }
+    }
+
+    #[test]
+    fn a_directory_world_path_becomes_a_ws_address_on_its_site() {
+        // The directory sends a world as its path on the site (deploy/vox-directory.service).
+        assert_eq!(
+            world_address("https://vox.fail", "/w/7781/ws").as_deref(),
+            Some("wss://vox.fail/w/7781/ws")
+        );
+        // An absolute address is kept, http(s) becoming ws(s); a local server stays local.
+        assert_eq!(
+            world_address("https://vox.fail", "wss://vox.fail/w/home/ws").as_deref(),
+            Some("wss://vox.fail/w/home/ws")
+        );
+        assert_eq!(
+            world_address("http://127.0.0.1:7700", "/w/1/ws").as_deref(),
+            Some("ws://127.0.0.1:7700/w/1/ws")
+        );
+        assert_eq!(world_address("https://vox.fail", "http://[bad"), None);
+        assert_eq!(world_address("https://vox.fail", "ftp://vox.fail/x"), None);
+    }
+
+    #[test]
+    fn the_people_answer_gets_its_world_addresses_resolved() {
+        let mut people = serde_json::json!({
+            "friends": [
+                {"name": "Ada", "where": {"name": "Home", "url": "/w/7781/ws"}},
+                {"name": "Theo", "where": {"name": "a dungeon", "url": null}},
+                {"name": "Mo", "where": null}
+            ],
+            "crews": [{"id": 1, "raid": {"world_name": "Crypt", "url": "/w/9/ws"}}]
+        });
+        resolve_worlds("https://vox.fail", &mut people);
+        assert_eq!(people["friends"][0]["where"]["url"], "wss://vox.fail/w/7781/ws");
+        assert!(people["friends"][1]["where"]["url"].is_null());
+        assert!(people["friends"][2]["where"].is_null());
+        assert_eq!(people["crews"][0]["raid"]["url"], "wss://vox.fail/w/9/ws");
+    }
+
+    #[test]
+    fn the_friends_actions_reach_only_their_routes() {
+        assert_eq!(social_path("befriend"), Some("/api/friends"));
+        assert_eq!(social_path("answer_friend"), Some("/api/friends/answer"));
+        assert_eq!(social_path("leave_crew"), Some("/api/crews/leave"));
+        assert_eq!(social_path("presence"), Some("/api/privacy"));
+        // A route the device credential is not allowed on, and an empty name, are refused here.
+        assert_eq!(social_path("/api/launcher/signout"), None);
+        assert_eq!(social_path("password"), None);
+        assert_eq!(social_path(""), None);
     }
 
     #[test]

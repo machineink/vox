@@ -858,3 +858,175 @@ export function avatarChecklist(s: AvatarSettings): AvatarCheck[] {
     },
   ];
 }
+
+// ---- Account and Friends (launcher-v2.md, "Signing in from the launcher"; mocks 5 and 6) ----
+// These routes take the launcher's device credential, which only Rust holds. The directory answers
+// them only on its allow-list; name, password and device sign-out stay on the site (openSite).
+
+/** The account as the directory's /api/me shows it: the name and the character. */
+export interface AccountProfile {
+  name: string | null;
+  character: { model: string; wear: unknown } | null;
+}
+
+export function accountProfile(): Promise<AccountProfile> {
+  return invoke<AccountProfile>("account_profile");
+}
+
+/** One launcher signed in to the account, newest first (`used` is the unix time it last ran). */
+export interface AccountDevice {
+  id: number;
+  name: string;
+  created: number;
+  used: number;
+}
+
+export function accountDevices(): Promise<AccountDevice[]> {
+  return invoke<AccountDevice[]>("account_devices");
+}
+
+/** Where a friend is. `url` is null for a dungeon: that is private to its party, so no Join. */
+export interface FriendWhere {
+  name: string;
+  url: string | null;
+}
+
+export interface Friend {
+  name: string;
+  model: string | null;
+  where: FriendWhere | null;
+}
+
+export interface CrewMember {
+  name: string;
+  leads: boolean;
+}
+
+export interface CrewRaid {
+  world_name: string | null;
+  url: string | null;
+  state: string;
+  together: number;
+  needed: number;
+}
+
+export interface Crew {
+  id: number;
+  kind: string;
+  name: string;
+  you_lead: boolean;
+  members: CrewMember[];
+  invited: string[];
+  raid: CrewRaid | null;
+  max: number;
+}
+
+export interface CrewInvite {
+  crew: number;
+  kind: string;
+  name: string;
+  by: string;
+}
+
+/** What GET /api/people answers: the friends, the requests, the crews and the presence switch. */
+export interface People {
+  friends: Friend[];
+  asking: string[];
+  asked: string[];
+  crews: Crew[];
+  invites: CrewInvite[];
+  presence: boolean;
+}
+
+export function people(): Promise<People> {
+  return invoke<People>("people");
+}
+
+/** The actions the launcher may post (Rust's social_path). The body is the directory's own JSON. */
+export type SocialAction =
+  | "befriend"
+  | "answer_friend"
+  | "unfriend"
+  | "new_crew"
+  | "invite"
+  | "answer_invite"
+  | "leave_crew"
+  | "presence";
+
+export function socialAction(action: SocialAction, body: Record<string, unknown>): Promise<unknown> {
+  return invoke("social_action", { action, body });
+}
+
+/** The site's pages the launcher opens: the account page (names, passwords, devices) and Friends. */
+export type SitePage = "account" | "friends";
+
+export function openSite(page: SitePage): Promise<void> {
+  return invoke<void>("open_site", { page });
+}
+
+/** A friend's place in words: "In Home", or "Not in a world". */
+export function friendWhere(friend: Friend): string {
+  return friend.where ? `In ${friend.where.name}` : "Not in a world";
+}
+
+/** Join is offered only for a listed world (a dungeon has no address). */
+export function canJoin(friend: Friend): boolean {
+  return friend.where !== null && friend.where.url !== null;
+}
+
+/** How many friends are in a world, for the Friends tab and the rail's chip. */
+export function friendsInWorld(list: Friend[]): number {
+  return list.filter((f) => f.where !== null).length;
+}
+
+/** The profile Join saves: the friend's world (an address Rust has made ws:// or wss://) becomes its
+ * start world. Null when there is no profile or the friend's world is not listed. */
+export function joinProfile<P extends { world: string | null }>(profile: P | null, friend: Friend): P | null {
+  const url = friend.where?.url;
+  if (!profile || !url) return null;
+  return { ...profile, world: url };
+}
+
+/** A crew's raid in words, or null when it has none. `state` is the directory's: on, over or won. */
+export function raidLine(raid: CrewRaid | null): string | null {
+  if (!raid) return null;
+  const world = raid.world_name ?? "a world";
+  if (raid.state === "won") return `Raid won in ${world}`;
+  if (raid.state === "over") return `Raid over in ${world}`;
+  return `Raid in ${world}: ${raid.together} of ${raid.needed} together`;
+}
+
+/** The crew invites still waiting, in words; null when there are none. */
+export function invitedLine(invited: string[]): string | null {
+  return invited.length === 0 ? null : `Invited: ${invited.join(", ")}`;
+}
+
+/** The rail's chip: "3 in a world". */
+export function inWorldChip(count: number): string {
+  return `${count} in a world`;
+}
+
+/** The wardrobe's count, whatever shape the directory sent it in. */
+export function wearCount(wear: unknown): number {
+  if (Array.isArray(wear)) return wear.length;
+  if (wear && typeof wear === "object") return Object.keys(wear).length;
+  return 0;
+}
+
+/** A device's last use in words, for a time in unix seconds: "Now", "3 days ago". */
+export function usedAgo(used: number, nowSeconds: number): string {
+  const s = Math.max(0, nowSeconds - used);
+  if (s < 60) return "Now";
+  const units: [number, string][] = [
+    [86400, "day"],
+    [3600, "hour"],
+    [60, "minute"],
+  ];
+  for (const [size, word] of units) {
+    if (s >= size) {
+      const n = Math.floor(s / size);
+      return `${n} ${word}${n === 1 ? "" : "s"} ago`;
+    }
+  }
+  return "Now";
+}

@@ -43,6 +43,11 @@ fn main() {
             "support_dismiss",
             "support_send",
             "dismiss_not_moved",
+            "account_profile",
+            "account_devices",
+            "people",
+            "social_action",
+            "open_site",
         ]),
     ))
     .expect("tauri build script failed");
