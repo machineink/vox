@@ -314,4 +314,24 @@ None open: decisions 5 to 10 answered them (2026-12-06). The spike's findings (L
 
 ## Findings (L2a, L2f)
 
-Not yet run.
+Run by the lead on 2026-12-07 (CachyOS host, Xvfb), with the released `launcher-v0.1.0` AppImage
+(SHA-256 checked) and the Steam Linux Runtime 3.0 (sniper, platform 3.0.20261110.268881, SHA-256
+checked). `tools/dev/appimage_smoke.sh` repeats both runs.
+
+- **Inside sniper, as released: fails.** `libwebkit2gtk-4.1.so.0: undefined symbol:
+  FT_Get_Color_Glyph_Paint`. The AppImage bundles webkit2gtk but not FreeType, and sniper's FreeType
+  (2.10.4) is older than webkit needs. **With a newer `libfreetype.so.6` in the bundle it starts and
+  draws** ([picture](launcher-v2/findings/sniper-v0.1.0-with-freetype.png); `appimage_smoke.sh --add-libs
+  <dir> --sniper <runtime>` exits 0). So the AppImage (`launcher.yml`) and the Linux depot
+  (`stage_depot.sh`, the `vox-launcher.sh` wrapper) bundle FreeType, and the launcher sets
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1` for itself on Linux in Steam mode.
+- **Read-only root, no webkit, GTK or libsoup on the host: works.** With `/` read-only and the host's
+  webkit2gtk-4.1, javascriptcoregtk-4.1, gtk-3, gdk-3 and soup-3 libraries masked, the AppImage's own
+  copies are used and the page draws ([picture](launcher-v2/findings/readonly-root-no-webkit-v0.1.0.png);
+  `appimage_smoke.sh <AppImage>` exits 0). dconf warns that `/run/user` is read-only; harmless.
+- Under Xvfb (no DRI3) both runs need `WEBKIT_DISABLE_DMABUF_RENDERER=1`, and on a host with a Wayland
+  session `GDK_BACKEND=x11` with `WAYLAND_DISPLAY` unset; the smoke script sets them.
+- **For the owner's Deck checks** (not testable here): the Steam overlay on a game the launcher starts;
+  Game Mode (gamescope); Steam's on-screen keyboard (`steam://open/keyboard`) and the launcher's own
+  fallback keyboard; SteamOS's Mesa and EGL against the bundled libraries; the Linux depot started
+  from Steam's beta branch.
