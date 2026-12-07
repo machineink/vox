@@ -50,6 +50,7 @@
     "allow-account-devices",
     "allow-people",
     "allow-social-action",
-    "allow-open-site"
+    "allow-open-site",
+    "allow-open-steam-keyboard"
   ]
 }

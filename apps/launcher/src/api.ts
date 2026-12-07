@@ -12,6 +12,8 @@ export interface LauncherInfo {
   data_dir: string;
   /** false until the build has a real updater key (the placeholder turns updates off). */
   updates: boolean;
+  /** Started beside a steam.json: the depot's game and avatar, no downloads or updates. */
+  steam_mode: boolean;
 }
 
 /** An update the update server offers. */
@@ -22,6 +24,11 @@ export interface UpdateInfo {
 
 export function launcherInfo(): Promise<LauncherInfo> {
   return invoke<LauncherInfo>("launcher_info");
+}
+
+/** Asks Steam for its on-screen keyboard (steam://open/keyboard). Rust opens the link. */
+export function openSteamKeyboard(): Promise<void> {
+  return invoke<void>("open_steam_keyboard");
 }
 
 /** The offered update, or null when the launcher is current (or updates are off). */

@@ -48,6 +48,7 @@ fn main() {
             "people",
             "social_action",
             "open_site",
+            "open_steam_keyboard",
         ]),
     ))
     .expect("tauri build script failed");

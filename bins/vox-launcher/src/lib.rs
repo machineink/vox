@@ -838,6 +838,19 @@ fn open_site(app: AppHandle, page: String) -> Result<(), String> {
         .map_err(|e| fail(&app, "open", e))
 }
 
+/// The address that asks Steam for its on-screen keyboard (Game Mode, a focused text field).
+const STEAM_KEYBOARD: &str = "steam://open/keyboard";
+
+/// Asks Steam to open its on-screen keyboard. The page has no opener permission, so the link is
+/// opened here, and only this fixed address can be.
+#[tauri::command]
+fn open_steam_keyboard(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(STEAM_KEYBOARD, None::<&str>)
+        .map_err(|e| fail(&app, "keyboard", e))
+}
+
 /// Brings the window forward, for a `vox://` link or a second start.
 fn focus_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
@@ -1337,7 +1350,8 @@ pub fn run() {
             account_devices,
             people,
             social_action,
-            open_site
+            open_site,
+            open_steam_keyboard
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Vox launcher");
@@ -1448,6 +1462,7 @@ mod tests {
             "allow-people",
             "allow-social-action",
             "allow-open-site",
+            "allow-open-steam-keyboard",
         ];
         want.sort_unstable();
         assert_eq!(got, want);
