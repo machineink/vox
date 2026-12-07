@@ -68,8 +68,18 @@ Tick a task in the pull request that finishes it.
     operators register `vox-fail` with the redirect `https://vox.fail/signed-in`.
   - [ ] **B1c.** `--public-url` and the issuer become https://vox.directory, released together
     with the apps that name the issuer.
-- [ ] **B2. Verified email** on every account: a code by email, `email_verified_at`, one
-  address per account.
+- [x] **B2. Verified email** on every account: a code by email, `email_verified_at`, one address
+  per account. Built: `bins/vox-directory/src/email.rs`. A six-digit code (hashed, 15 minutes, five
+  wrong tries, five asks an hour per account and per address) verifies an address; a verified
+  address belongs to one account (unique index) and asking for another's address looks like any
+  request and sends nothing. The mailer is the operators' (`--mail-webhook <url>` with
+  `VOX_MAIL_TOKEN`, https or loopback http; `--mail-log` for local play; neither: 503). With the
+  setting `require_verified_email` on (off by default), playing (launch tokens), inviting
+  (friends, crews) and publishing (structures, packs) need a verified address. `GET /api/email`,
+  `POST /api/email`, `POST /api/email/verify`; the home page has the form. *Still the owner's:*
+  the transactional email service with an EU data processing agreement (ADR 0011), and taking
+  an address from Google or Apple when they vouch for it (B3). Check: `cargo test -p vox-directory
+  --test email`, `bun test` in `apps/site`.
 - [ ] **B3. Google, Apple and passkey sign-in**, linked to one account as identities; password
   sign-in retired with the vox.fail data wipe.
 - [ ] **B4. Names with tags** (`Sam#0420`, four digits that grow) and the rename cooldown (7, 14,

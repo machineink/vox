@@ -33,6 +33,7 @@
 mod alpha;
 pub mod gate;
 mod site;
+pub mod email;
 pub mod names;
 pub mod workspaces;
 mod util;
@@ -244,6 +245,8 @@ struct Inner {
     publishers: std::sync::OnceLock<Vec<u8>>,
     /// the release tag this deployment runs, shown by `GET /api/version`
     release: Option<String>,
+    /// how mail goes out (`set_mailer`); unset: the email routes answer 503
+    mailer: std::sync::OnceLock<Arc<dyn email::Mailer>>,
     /// the least age to make an account, by country (`data/consent_ages.json`, B6)
     ages: gate::Ages,
     /// the OAuth authorization server's settings (`set_oauth`); unset: its routes answer 404

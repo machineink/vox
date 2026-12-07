@@ -21,6 +21,8 @@ export interface Me {
   age_gate?: boolean;
   /** The account's tag, shown as Name#0420 (ADR 0011). */
   tag?: string;
+  /** The account holds a verified email (B2). */
+  email_verified?: boolean;
   linked?: Site[];
   /** Unix seconds: when the name may next change (capitals-only changes are always allowed). */
   rename_after?: number | null;

@@ -106,6 +106,7 @@ pub(crate) struct Make {
 pub(crate) async fn make(State(d): State<Directory>, h: HeaderMap, Json(m): Json<Make>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (me, _) = d.who(&h)?;
+    crate::email::require(&d, me)?;
     let (name, version) = (check_name(&m.name)?, check_version(&m.version)?);
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
@@ -285,6 +286,7 @@ pub(crate) struct Copy {
 pub(crate) async fn copy(State(d): State<Directory>, h: HeaderMap, Json(c): Json<Copy>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (me, _) = d.who(&h)?;
+    crate::email::require(&d, me)?;
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
     let (_, original, version) = allowed(&tx, c.id, Some(me), Right::Copy)?;

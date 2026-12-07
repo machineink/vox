@@ -7,6 +7,7 @@ import { useApi } from "../../api/hooks";
 import type { Catalogue, Me, Token, Wallet } from "../../api/types";
 import { Devices } from "./Devices";
 import { DownloadButtons } from "./Downloads";
+import { EmailForm } from "./EmailForm";
 import { NameChange } from "./NameChange";
 import { PasswordChange } from "./PasswordChange";
 import { SITES } from "./SignIn";
@@ -37,6 +38,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
       </Group>
 
       <NameChange me={me} onChanged={onChanged} />
+      <EmailForm onVerified={onChanged} />
       <PasswordChange />
 
       <Stack gap="xs">

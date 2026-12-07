@@ -163,6 +163,7 @@ pub(super) async fn me(State(d): State<Directory>, h: HeaderMap) -> Json<Value> 
                 "rename_after": d.rename_after(id),
                 "alpha_gate": d.setting_bool("alpha_gate"),
                 "age_gate": d.setting_bool("age_gate"),
+                "email_verified": email::verified(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
                 "tag": crate::names::tag_of(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
                 "site_roles": site::roles(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
             }))
@@ -348,6 +349,8 @@ pub(super) async fn token(State(d): State<Directory>, h: HeaderMap) -> Res<Json<
 /// A launch token for `id` as `name`, with its character: what `POST /api/token` answers, and
 /// what a Steam ticket is exchanged for (`tickets.rs`), so both give the same thing.
 pub(super) fn launch_token(d: &Directory, id: u64, name: String) -> Res<Json<Value>> {
+    // playing needs a verified email while the site says so (B2)
+    crate::email::require(d, id)?;
     let character = d.character(id).ok_or_else(|| bad("make your character first"))?;
     let t = now();
     let claims = Claims { account: id, name: name.clone(), character: character.clone(), issued: t, expires: t + auth::LIFETIME };

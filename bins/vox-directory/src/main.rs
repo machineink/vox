@@ -31,6 +31,10 @@
 //! Site roles (B8): `--site-admin <name>` (repeat it) makes that account a site admin at each start
 //! (an unknown name is logged and skipped); admins settle the rest at `/admin`.
 //!
+//! Verified email (B2): `--mail-webhook <url>` (https, or http on loopback) posts each message as
+//! JSON to a service that sends it, with `VOX_MAIL_TOKEN` as its bearer; `--mail-log` only logs
+//! them, codes included, for local play. With neither, adding an email answers 503.
+//!
 //! Signing in with Steam needs only `--steam` (and `--public-url`, where Steam sends people
 //! back); with `VOX_STEAM_KEY` (a Steam Web API key) in the environment, new accounts take
 //! their Steam name. Discord needs `VOX_DISCORD_CLIENT_ID` and `VOX_DISCORD_CLIENT_SECRET`
@@ -212,6 +216,15 @@ async fn main() {
         dir.load_publishers(bytes, Some(official)).unwrap_or_else(|e| refuse(&e));
     }
     dir.set_packs_dir(packs_dir);
+    // mail (B2): a webhook the operators run, or (local play) the log; neither: the email routes answer 503
+    if let Some(url) = arg("--mail-webhook") {
+        match vox_directory::email::WebhookMailer::new(&url, env("VOX_MAIL_TOKEN")) {
+            Ok(m) => dir.set_mailer(std::sync::Arc::new(m)),
+            Err(e) => refuse(&format!("--mail-webhook: {e}")),
+        }
+    } else if args.iter().any(|a| a == "--mail-log") {
+        dir.set_mailer(std::sync::Arc::new(vox_directory::email::LogMailer));
+    }
     for name in all("--site-admin") {
         match dir.add_site_admin(&name) {
             Ok(s) => eprintln!("vox-directory: {s}"),

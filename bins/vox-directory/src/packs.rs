@@ -225,6 +225,7 @@ pub(crate) async fn upload(State(d): State<Directory>, req: Request) -> Res<Json
         return Err(no(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the zip as application/zip"));
     }
     let (me, _) = d.who(&h)?;
+    crate::email::require(&d, me)?;
     let dir = d.packs_dir()?;
     let _slot = Slot::take(&dir, me)?;
     let body = axum::body::to_bytes(req.into_body(), vox_format::pack::ZIP_MAX)

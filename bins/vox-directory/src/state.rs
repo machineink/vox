@@ -156,6 +156,7 @@ impl Directory {
         // URNs for accounts (ADR 0010) and the OAuth server's codes and refresh tokens (ADR 0015)
         // every account's tag (ADR 0011, B4)
         crate::names::migrate(&db)?;
+        crate::email::migrate(&db)?;
         crate::urn::migrate(&db)?;
         // and for the worlds this directory lists (ADR 0010)
         for w in &cfg.worlds {
@@ -208,6 +209,7 @@ impl Directory {
                 publishers: std::sync::OnceLock::new(),
                 release: cfg.release,
                 ages: crate::gate::Ages::load(&cfg_data),
+                mailer: std::sync::OnceLock::new(),
                 oauth: std::sync::OnceLock::new(),
                 witness_tiles: Mutex::new(Vec::new()),
                 presence: Mutex::new(HashMap::new()),
@@ -382,6 +384,8 @@ impl Directory {
             .route("/api/alpha/revoke", post(alpha::revoke))
             .route("/api/alpha/hold", post(alpha::hold))
             .route("/api/age/hold", post(gate::hold))
+            .route("/api/email", get(email::show).post(email::ask))
+            .route("/api/email/verify", post(email::verify))
             .route("/urn/{urn}", get(urn::resolve))
             .route("/api/workspaces", get(workspaces::mine).post(workspaces::create))
             .route("/api/workspaces/{urn}", get(workspaces::show))

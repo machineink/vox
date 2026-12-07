@@ -147,6 +147,7 @@ pub(crate) struct Name {
 pub(crate) async fn befriend(State(d): State<Directory>, h: HeaderMap, Json(n): Json<Name>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (id, _) = d.who_allowed(&h)?;
+    crate::email::require(&d, id)?;
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
     let (other, oname) = named(&tx, &n.name)?;
@@ -272,6 +273,7 @@ pub(crate) struct Invite {
 pub(crate) async fn invite(State(d): State<Directory>, h: HeaderMap, Json(i): Json<Invite>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (id, _) = d.who_allowed(&h)?;
+    crate::email::require(&d, id)?;
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
     let (kind, _, leader, n) = crew_of(&tx, i.crew, id)?;
