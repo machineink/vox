@@ -138,7 +138,6 @@ impl WorldClient {
         self.deferred.clear();
         self.ready = false;
         self.link = None;
-        self.greeted = false;
         self.session.link_dropped();
         if self.travel.is_none() {
             self.travel = self.back.take();
@@ -442,7 +441,7 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
             w.far.clear();
         }
         // the one View that goes out ahead of Hello: raw, as `send` holds everything but
-        // Hello back until it is greeted (the server takes one View before its Hello)
+        // Hello back until Hello has gone (the server takes one View before its Hello)
         if let Some(v) = w.stream()
             && let Some(l) = &w.link
         {
@@ -451,7 +450,7 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
     }
     if s == "Connected" && w.watch {
         w.send(&ToServer::Watch { protocol: PROTOCOL });
-        w.greeted = true;
+        w.session.greet();
     } else if s == "Connected" {
         // say hello with what you look like
         let hello = proto::Hello {
@@ -471,12 +470,11 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
             None => None,
         };
         w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
-        w.greeted = true;
+        w.session.greet();
         w.stat_event("hello", "");
     } else {
         // the link is not up for us (connecting, dropped, reconnecting): nothing but
         // Hello goes out on it until it says Connected again
-        w.greeted = false;
         w.session.link_dropped();
         // the data held while the packs loaded came from the socket that is gone; the new
         // socket's data comes after its Connected, and the world sends its packs again
@@ -1095,7 +1093,7 @@ pub fn receive(
     // (Not while watching: a watcher may send nothing after its Watch.)
     if w.ready
         && !w.watch
-        && w.greeted
+        && w.session.greeted()
         && w.link.is_some()
         && let Some(v) = w.stream()
     {

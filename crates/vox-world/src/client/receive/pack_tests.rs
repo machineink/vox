@@ -194,16 +194,16 @@ fn nothing_but_hello_goes_out_on_a_new_link_until_it_is_greeted() {
     let pose = ToServer::Pose { at: [0.0; 3], blob: Vec::new() };
     let view = ToServer::View(vox_core::wire::View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
     let hello = ToServer::Hello { protocol: vox_core::wire::PROTOCOL, name: "me".into(), avatar: Vec::new(), token: None };
-    assert!(!w.greeted && !w.may_send(&pose) && !w.may_send(&view) && !w.may_send(&ToServer::Respawn));
+    assert!(!w.session.greeted() && !w.may_send(&pose) && !w.may_send(&view) && !w.may_send(&ToServer::Respawn));
     assert!(w.may_send(&hello) && w.may_send(&ToServer::Watch { protocol: vox_core::wire::PROTOCOL }));
-    w.greeted = true;
+    w.session.greet();
     assert!(w.may_send(&pose) && w.may_send(&view));
-    // a new link (a connect, or a trip through a portal) starts not greeted again
+    // a new link (a connect, or a trip through a portal) starts without Hello again
     w.connect();
-    assert!(!w.greeted && !w.may_send(&pose));
-    w.greeted = true;
+    assert!(!w.session.greeted() && !w.may_send(&pose));
+    w.session.greet();
     w.travel("ws://b.test/w/2/ws", Arrival { pos: [0.0; 3], yaw: 0.0, cam_yaw: 0.0, zoom: 1.0, move_yaw: None, vy: 0.0 });
-    assert!(!w.greeted && !w.may_send(&pose), "a trip through a portal waits for the new world's hello");
+    assert!(!w.session.greeted() && !w.may_send(&pose), "a trip through a portal waits for the new world's hello");
 }
 
 #[test]
@@ -240,11 +240,11 @@ fn a_reconnect_says_hello_while_the_packs_load() {
     r.w.hold(std::iter::once(Incoming::Data(vec![1, 2, 3])));
     let av = crate::LocalAvatar::default();
     on_status(&mut r.w, &av, "Reconnecting".into());
-    assert!(r.w.deferred.is_empty() && !r.w.greeted, "the data held was the dead socket's");
+    assert!(r.w.deferred.is_empty() && !r.w.session.greeted(), "the data held was the dead socket's");
     assert!(r.w.packs_wait(), "the load goes on");
     assert!(r.w.sent.lock().unwrap_or_else(|e| e.into_inner()).is_empty(), "nothing goes out on a dead socket");
     on_status(&mut r.w, &av, "Connected".into());
-    assert!(r.w.greeted && r.w.packs_wait(), "the hello goes out while the packs load");
+    assert!(r.w.session.greeted() && r.w.packs_wait(), "the hello goes out while the packs load");
     let sent = r.w.sent.lock().unwrap_or_else(|e| e.into_inner()).clone();
     assert!(sent.iter().any(|b| matches!(wire::decode::<ToServer>(b), Ok(ToServer::Hello { .. }))), "no hello among {} sends", sent.len());
 }

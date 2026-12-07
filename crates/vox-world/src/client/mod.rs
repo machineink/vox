@@ -461,10 +461,6 @@ pub struct WorldClient {
     /// (set in `apply_settings`); the server's move check reads the same settings
     pub falling: Falling,
     pub ready: bool,
-    /// the new link's Hello (or Watch) is sent: until then only [`allowed_before_hello`] goes out
-    /// on it. A held crossing keeps `ready` while the link connects, so this is what holds back
-    /// the frame's Poses and Views.
-    greeted: bool,
     /// (tests) what `send` took in, in order, whether or not a link was open to take it
     #[cfg(test)]
     sent: std::sync::Mutex<Vec<Vec<u8>>>,
@@ -711,7 +707,6 @@ impl Default for WorldClient {
             missing: 1,
             block_size: vox_core::BLOCK_M,
             ready: false,
-            greeted: false,
             session: Session::new(),
             #[cfg(test)]
             sent: std::sync::Mutex::new(Vec::new()),
@@ -952,7 +947,7 @@ impl WorldClient {
     fn apply(&mut self, a: Act) {
         if a.drop_link {
             self.link = None;
-            self.greeted = false;
+            self.session.link_dropped();
         }
         if a.reset_packs {
             self.pack_reset();
@@ -991,10 +986,10 @@ impl WorldClient {
         }
     }
 
-    /// Whether `m` may go out on the link now: anything once it is greeted, else only what
-    /// [`allowed_before_hello`] lets through.
+    /// Whether `m` may go out on the link now: anything once Hello (or Watch) has gone, else only
+    /// what [`allowed_before_hello`] lets through.
     fn may_send(&self, m: &ToServer) -> bool {
-        self.greeted || allowed_before_hello(m)
+        self.session.greeted() || allowed_before_hello(m)
     }
 
     /// Sends one packet of your voice to the world (the caller checks [`Self::voice_ready`]).
@@ -1257,7 +1252,6 @@ impl WorldClient {
         self.back = None;
         self.pack_reset();
         self.link = None;
-        self.greeted = false;
         self.session.restart();
         self.status.clear();
         // nothing goes out until the new world has said hello (a pose first would be refused); a
@@ -1664,7 +1658,6 @@ impl WorldClient {
         self.url = Some(back);
         self.pack_reset();
         self.link = None;
-        self.greeted = false;
         self.session.restart();
         self.status.clear();
         self.ready = false;
@@ -2136,7 +2129,6 @@ impl WorldClient {
     fn connect(&mut self) {
         let Some(url) = self.url.clone() else { return };
         self.link = Some(open_link(url));
-        self.greeted = false;
         // a connect supersedes a redial that was waiting
         self.session.dialling();
         self.status = "Connecting".into();

@@ -31,6 +31,10 @@ pub fn bye_is_final(why: &str) -> bool {
 /// The connection's timers and counts. Its fields are private: the rules below are the only
 /// writers, and `WorldClient` reads them through the accessors.
 pub(super) struct Session {
+    /// the new link's Hello (or Watch) is sent: until then only `allowed_before_hello` goes out
+    /// on it (`WorldClient::may_send`). A held crossing keeps `ready` while the link connects, so
+    /// this is what holds back the frame's Poses and Views. Set by `greet`, after the send.
+    greeted: bool,
     /// when the next redial is due (on the caller's clock), after a retryable Bye or a link that
     /// closed; `None` when none is pending
     redial_at: Option<f64>,
@@ -67,8 +71,8 @@ pub(super) struct Facts {
     pub cant_reach: bool,
 }
 
-/// What the caller does after a rule. `drop_link` also clears `greeted`, since a link that is gone
-/// has not said Hello.
+/// What the caller does after a rule. `drop_link` is carried out with `link_dropped`, which also
+/// clears `greeted`: a link that is gone has not said Hello.
 #[derive(Default, Debug, PartialEq, Eq)]
 pub(super) struct Act {
     pub drop_link: bool,
@@ -105,6 +109,7 @@ pub(super) struct Dial {
 impl Session {
     pub(super) fn new() -> Self {
         Self {
+            greeted: false,
             redial_at: None,
             redials: 0,
             connected_at: None,
@@ -116,6 +121,16 @@ impl Session {
 
     pub(super) fn redials(&self) -> u32 {
         self.redials
+    }
+
+    /// Whether the link's Hello (or Watch) has gone out, so that anything may be sent on it.
+    pub(super) fn greeted(&self) -> bool {
+        self.greeted
+    }
+
+    /// The Hello (or Watch) has just gone out on the link.
+    pub(super) fn greet(&mut self) {
+        self.greeted = true;
     }
 
     #[cfg(test)]
@@ -135,17 +150,21 @@ impl Session {
 
     /// A connect supersedes a redial that was waiting, and starts a fresh wait for Ready (none yet).
     pub(super) fn dialling(&mut self) {
+        self.greeted = false;
         self.connected_at = None;
         self.redial_at = None;
     }
 
     /// A new trip or a travel check starts the link afresh. The redial count keeps going.
     pub(super) fn restart(&mut self) {
+        self.greeted = false;
         self.connected_at = None;
     }
 
-    /// The link went down by a refusal (`refuse_world`): no wait for Ready any more.
+    /// The link is gone (dropped, closed, or refused): it has not said Hello, and there is no wait
+    /// for Ready any more.
     pub(super) fn link_dropped(&mut self) {
+        self.greeted = false;
         self.connected_at = None;
     }
 
@@ -610,5 +629,25 @@ mod tests {
             })
         );
         assert_eq!((s.redial_at(), s.redials()), (None, 0));
+    }
+
+    #[test]
+    fn a_fresh_session_is_not_greeted() {
+        assert!(!Session::new().greeted());
+    }
+
+    #[test]
+    fn greeting_is_cleared_by_a_dial_a_restart_or_a_dropped_link() {
+        for clear in [
+            Session::dialling as fn(&mut Session),
+            Session::restart,
+            Session::link_dropped,
+        ] {
+            let mut s = Session::new();
+            s.greet();
+            assert!(s.greeted());
+            clear(&mut s);
+            assert!(!s.greeted(), "each of the three clears it");
+        }
     }
 }

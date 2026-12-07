@@ -96,7 +96,7 @@ fn a_retryable_bye_drops_the_link_and_schedules_a_redial() {
     assert!(w.link.is_some());
     let before = w.now();
     w.on_bye("say hello first".into());
-    assert!(w.link.is_none() && !w.ready && !w.greeted);
+    assert!(w.link.is_none() && !w.ready && !w.session.greeted());
     let at = w.session.redial_at().expect("a redial is due");
     assert!((before + REDIAL_FIRST_S..=w.now() + REDIAL_FIRST_S).contains(&at), "{at}");
     assert_eq!(w.status, "Reconnecting");
@@ -222,7 +222,7 @@ fn a_connected_world_that_never_says_ready_is_joined_again_after_30_s() {
     tick(&mut w, t0, t0 + NO_READY_S - 1.0);
     assert!(w.link.is_some(), "not yet: 29 s");
     tick(&mut w, t0 + NO_READY_S - 1.0, t0 + NO_READY_S + 1.0);
-    assert!(w.link.is_none() && w.session.connected_at().is_none() && !w.greeted);
+    assert!(w.link.is_none() && w.session.connected_at().is_none() && !w.session.greeted());
     assert!(w.session.redial_at().is_some(), "a redial is scheduled");
     assert_eq!(w.session.redials(), 1);
     assert_eq!(w.status, "Reconnecting");
@@ -287,7 +287,7 @@ fn a_closed_link_redials_once_and_a_second_closed_changes_nothing() {
     let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
     w.connect();
     receive::on_status(&mut w, &crate::LocalAvatar::default(), "Closed".into());
-    assert!(w.link.is_none() && !w.ready && !w.greeted);
+    assert!(w.link.is_none() && !w.ready && !w.session.greeted());
     assert!(w.session.redial_at().is_some());
     assert_eq!(w.status, "Reconnecting");
     let at = w.session.redial_at();
