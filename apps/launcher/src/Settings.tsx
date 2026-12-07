@@ -27,6 +27,7 @@ import { Graphics } from "./settings/Graphics";
 import { Controls } from "./settings/Controls";
 import { Voice } from "./settings/Voice";
 import { AccountSection } from "./settings/AccountSection";
+import { AvatarSection } from "./settings/AvatarSection";
 import { LauncherSection, type LauncherPanel } from "./settings/LauncherSection";
 import { GAME_SECTIONS, SettingsNav, type Section } from "./settings/SettingsNav";
 import { Head } from "./settings/parts";
@@ -182,6 +183,7 @@ export function Settings({ book, active, running, onError, packs, protocol, onPa
       );
     }
     if (section === "account") return <AccountSection account={account} />;
+    if (section === "avatar") return <AvatarSection active={active} onError={onError} />;
     if (section === "launcher") return <LauncherSection launcher={launcher} />;
 
     // The game's sections: one profile's files, with one Save and Revert for all three.

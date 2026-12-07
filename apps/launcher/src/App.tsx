@@ -2,7 +2,8 @@
 // the page on the right. The Vox page (VoxPage.tsx) has Play (Play.tsx), Installations
 // (Profiles.tsx) and Packs (Packs.tsx). The Settings page (Settings.tsx) has a column of sections:
 // the game's graphics, controls and voice, the packs, the account and the launcher's updates and
-// storage (settings/). Both pages stay mounted, so a game that runs keeps its output.
+// storage (settings/). The Vox Avatar page (AvatarPage.tsx) is the avatar's own. The pages stay
+// mounted, so a game that runs keeps its output.
 
 import { Alert, Flex, Box, Stack } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
@@ -19,6 +20,7 @@ import {
   type UpdateInfo,
 } from "./api";
 import { AccountControl, useAccount } from "./Account";
+import { AvatarPage } from "./AvatarPage";
 import { Rail, type View } from "./Rail";
 import { Settings } from "./Settings";
 import type { Section } from "./settings/SettingsNav";
@@ -115,6 +117,10 @@ export function App() {
               onError={setError}
               onGraphics={openGraphics}
             />
+          </Box>
+
+          <Box style={{ display: view === "avatar" ? undefined : "none" }}>
+            <AvatarPage active={view === "avatar"} onError={setError} />
           </Box>
 
           <Box style={{ display: view === "settings" ? undefined : "none" }}>
