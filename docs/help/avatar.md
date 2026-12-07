@@ -23,5 +23,8 @@ folder:
 - macOS: `~/Library/Application Support/Vox/Avatar`
 - Linux: `$XDG_DATA_HOME/vox/Avatar`, or `~/.local/share/vox/Avatar`
 
+This move does not run when the [launcher](launcher.md) starts Vox Avatar outside Steam. Then it starts
+from default settings.
+
 A portable copy keeps them next to the program. The old name's `BLOCK_AVATAR_*` variables still work; the
 new ones start with `VOX_AVATAR_`.

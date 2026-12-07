@@ -14,7 +14,7 @@
 //! friends list itself is `steam_display`, which this client does not set. The mapping from the
 //! world's name is plain Rust; the Steam calls are behind the `steam` feature. Presence is off unless
 //! the player turns it on: `VOX_STEAM_PRESENCE=on` (`presence_asked`). Nothing sets it yet: the
-//! launcher is meant to, from its presence switch, once that switch is built. `start_presence` and
+//! launcher's presence switch (friends, in the directory) does not reach this variable. `start_presence` and
 //! `add_presence` do the Steam calls only when it is on.
 
 use std::time::Duration;
