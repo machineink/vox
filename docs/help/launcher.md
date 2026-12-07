@@ -128,6 +128,8 @@ Under **Packs** (on the Vox page, or in Settings), **Add a pack** opens a file d
 most 16 MiB. The launcher checks the pack before it unpacks it, and refuses anything else. A resource
 pack can replace block tiles, ambience sounds and fonts. It cannot contain shaders.
 
+The packs that come with the game are shown first. They are always on and cannot be removed.
+
 **Remove** deletes a pack and takes it out of every installation. Close the game first. A pack that
 may not work with the current version is still shown, with a note, and is not blocked. The game
 leaves such a pack out and writes a note to `vox.log`.

@@ -1,4 +1,5 @@
 ## 2026-12-07
+* **Update** [2026-12-07T20:55:43Z]: Updated concept `decisions/launcher-v2.md`. — launcher v2 final review: presence env gap, default packs (#146), PRs #144-#146
 * **Update** [2026-12-07T19:25:25Z]: Updated concept `decisions/signed-release-downloads.md`. — avatar's own Steam app retired; pointer to launcher-v2
 * **Update** [2026-12-07T19:08:54Z]: Updated concept `decisions/avatar-and-game-shared-code.md`. — Avatar Steam app retired (launcher v2)
 * **Update** [2026-12-07T19:08:49Z]: Updated concept `decisions/desktop-launcher.md`. — Steam row and description updated for launcher v2

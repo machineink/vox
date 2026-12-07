@@ -75,9 +75,10 @@ world can also require content packs that add blocks, props and scripts, and the
 what you lack before you join ([help: scripting](docs/help/scripting.md)). Editors write and
 keep scripts, and place triggers, in the editor's Scripts panel.
 
-**A launcher for the desktop game.** The Vox launcher installs and updates the desktop game outside
-Steam, signs you in through your browser, keeps profiles (channel, world, settings, resource packs)
-and starts the game ([help: the launcher](docs/help/launcher.md)).
+**A launcher for the desktop games.** The Vox launcher installs, updates and starts Vox and Vox Avatar,
+signs you in through your browser, keeps installations (channel, start world, packs; graphics, controls
+and voice are shared settings) and has a Friends page. On Steam it is the launch entry
+([help: the launcher](docs/help/launcher.md)).
 
 **Reports after a crash.** If the game stops, the launcher offers to save or send a support bundle, and
 the desktop game's pause menu has **Send a report**. You see what is in the bundle first, and nothing is sent
@@ -186,7 +187,7 @@ If a port is taken by a leftover server, `pkill vox-server`.
 | `bins/vox-directory` | Accounts, characters, the economy, and what the web pages ask for |
 | `bins/vox-relay` | Passes network shows along for the avatar app |
 | `bins/vox-props` | Builds the accepted props from their recipes |
-| `bins/vox-launcher`, `apps/launcher` | The desktop launcher (Tauri; its own Cargo workspace) and its page: installs and updates the game, signs in, keeps profiles |
+| `bins/vox-launcher`, `apps/launcher` | The desktop launcher (Tauri; its own Cargo workspace) and its page: installs and updates Vox and Vox Avatar, signs in, keeps installations, shows friends |
 | `crates/vox-dist`, `crates/vox-settings` | The launcher's downloads and installs, with no game engine; the player's settings files |
 | `crates/vox-support` | Support bundles: the crash record, the scrubber and the capped zip, with no game engine |
 | `bins/vox-pack` | Builds, signs and checks signed packs; prints the upload commands (it never uploads) |

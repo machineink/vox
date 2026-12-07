@@ -3,7 +3,7 @@ type: Decision
 title: "Launcher v2: one front door for Vox and Vox Avatar, shared settings, one Steam app"
 description: "The launcher became the front door for Vox and Vox Avatar: a rail of games, installations without graphics, one Settings page, the avatar from its own signed index, Friends with presence off by default, Steam mode and the SteamOS AppImage; built 2026-12-07 with known gaps."
 tags: [decision, launcher, vox-avatar, steam, steamos, settings]
-generated: { by: agent/vox-writer, at: "2026-12-07T19:08:43Z" }
+generated: { by: agent/cli, at: "2026-12-07T20:56:00Z" }
 status: stable
 ---
 
@@ -20,11 +20,11 @@ status: stable
 9. **Testing:** the lead tests locally (read-only-root container without webkit, the Steam Linux Runtime); the owner runs the Deck and beta-branch checks.
 10. **Done:** merged to main with green CI; no tag without the owner.
 
-## As built (2026-12-07, PRs #133 #134 #136 #138 #139 #141 #142 #143)
+## As built (2026-12-07, PRs #133 #134 #136 #138 #139 #141 #142 #143 #144 #145 #146)
 
 - All of L1 to L6 of docs/design/launcher-v2.md: the rail and pages, installations, one Settings page (Display card included), the avatar as a product (`vox-dist` per-product base path, `avatar.yml` publishes, allow-listed `avatar_settings.txt` editing), the directory taking the device credential on an allow-list, `POST /api/password`, presence and `POST /api/privacy`, Steam mode (`steam.json`, depot layout, `vox-launcher.sh`), controller navigation, the SteamOS AppImage self-install, `tools/dev/appimage_smoke.sh`.
-- **Differs from the plan:** Steam ticket sign-in is behind the `steam` feature and not shipped (the browser signs in); sniper has a FreeType too old for webkit2gtk, so the AppImage and the Linux depot bundle one; the `[display]` settings apply to the desktop client only; no Worlds tab, no per-product news, "What's new" is disabled.
-- **Known gaps:** an avatar the launcher starts outside Steam mode does not run the one-time move from an old Block Avatar folder (the launcher sets `VOX_AVATAR_HOME`, and the move runs only on the `VOX_HOME` path); the owner's Deck checks (overlay, Game Mode, on-screen keyboard, SteamOS Mesa, the beta branch) are not done; the AppImage runtime may strip `--appimage-extract-and-run`, so only `APPIMAGE_EXTRACT_AND_RUN` is detected; Windows needs WebView2 and it is not a Steam redistributable.
+- **Differs from the plan:** Steam ticket sign-in is behind the `steam` feature and not shipped (the browser signs in); sniper has a FreeType too old for webkit2gtk, so the AppImage and the Linux depot bundle one; the `[display]` settings apply to the desktop client only; the game's default packs (#146) are listed first, always on and not removable; the character is edited on vox.fail and only shown in the launcher; no Worlds tab, no per-product news, "What's new" is disabled.
+- **Known gaps:** an avatar the launcher starts outside Steam mode does not run the one-time move from an old Block Avatar folder (the launcher sets `VOX_AVATAR_HOME`, and the move runs only on the `VOX_HOME` path); the owner's Deck checks (overlay, Game Mode, on-screen keyboard, SteamOS Mesa, the beta branch) are not done; rich presence cannot be turned on from the launcher (the client's Steam presence needs `VOX_STEAM_PRESENCE=on`, and the launcher does not set it); the avatar started inside the Steam Linux Runtime is a further Deck check; the AppImage runtime may strip `--appimage-extract-and-run`, so only `APPIMAGE_EXTRACT_AND_RUN` is detected; Windows needs WebView2 and it is not a Steam redistributable.
 
 ## Where
 

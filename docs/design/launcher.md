@@ -316,7 +316,7 @@ Launcher v2 calls a profile an **installation** on the page and takes graphics o
   Play and the log tail use the selected profile.
 - Checked on load and on save, in Rust (`bins/vox-launcher/src/profiles.rs`): `id` and `channel` are
   1 to 32 of `a-z`, `0-9` and `-`; `name` is 1 to 40 printable characters; `world` is a `ws://` or
-  `wss://` URL of at most 256 bytes without spaces; `detail` is `desktop`, `browser` or `mobile`;
+  `wss://` URL of at most 256 bytes without spaces; `detail` is `desktop`, `browser`, `mobile` or `high`;
   `far` keys, when an older file has them, are the client's override keys
   (`vox_world::detail::OVERRIDE_KEYS`) with values of 1 to 16 of `0-9` and `.`; `game_dir` is an absolute path with no `..`, outside the launcher's data
   folder, an existing folder or one that can be made; `packs` are installed hashes, each once.
