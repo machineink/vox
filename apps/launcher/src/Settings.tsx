@@ -209,7 +209,7 @@ export function Settings({ book, active, running, onError, packs, protocol, onPa
         {running && <Text size="sm">The game is running. Close it to save changes: it saves these files itself.</Text>}
 
         {section === "graphics" && (
-          <Graphics draft={draft} loaded={loaded.settings} folder={loaded.folder} own={own} edit={edit} />
+          <Graphics draft={draft} loaded={loaded.settings} folder={loaded.folder} edit={edit} />
         )}
         {section === "controls" && (
           <Controls draft={draft} folder={loaded.folder} edit={edit} capturing={capturing} onCapturing={setCapturing} />

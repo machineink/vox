@@ -8,7 +8,6 @@ import {
   FAR_KEYS,
   settingsFarValueOk,
   type GameSettings,
-  type Profile,
 } from "../api";
 import { farListed, farSet, farShown, FAR_CONTROLS, type Draft } from "./draft";
 import { Card, Head, Row, SliderValue } from "./parts";
@@ -18,12 +17,10 @@ interface Props {
   /** The settings as the files had them when read: the intro switch goes back to that. */
   loaded: GameSettings;
   folder: string;
-  /** The selected profile, whose own options win when the game starts from here. */
-  own: Profile | null;
   edit: (change: (d: Draft) => Draft) => void;
 }
 
-export function Graphics({ draft, loaded, folder, own, edit }: Props) {
+export function Graphics({ draft, loaded, folder, edit }: Props) {
   const s = draft.settings;
   const detail = s.graphics.detail;
   const shown = (key: string) => farShown(draft.far, key, detail);
@@ -37,13 +34,6 @@ export function Graphics({ draft, loaded, folder, own, edit }: Props) {
         title="Graphics & detail"
         sub={`Saved to settings.toml in ${folder}. The game reads it at start.`}
       />
-      {own && (
-        <Text size="sm" c="dimmed">
-          A profile's own options win when you start the game from here: its detail, its far settings (key by key) and
-          Play the intro turned off. This file fills in what the profile leaves out ({own.name}: detail{" "}
-          {own.detail ?? "automatic"}, {Object.keys(own.far).length} far settings, intro {own.intro ? "on" : "off"}).
-        </Text>
-      )}
 
       <SimpleGrid cols={2} spacing="md" verticalSpacing="md">
         <Stack gap="md">
