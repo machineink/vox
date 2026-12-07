@@ -113,6 +113,9 @@ impl Cimd {
 
     /// Does a document read lately list a redirect URI on `origin`? (`on_origin` says whether a
     /// redirect URI is.) A browser app of that origin may then read the token endpoint's answers.
+    /// Anyone can get an origin in here for five minutes by naming a document; that grants only
+    /// reading an answer the caller already needs a code and its PKCE verifier for, sent without
+    /// credentials.
     pub fn knows_redirect_origin(&self, origin: &str, on_origin: fn(&str, &str) -> bool) -> bool {
         let cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         cache.values().any(|(at, a)| at.elapsed() < KEEP && a.as_ref().is_ok_and(|d| d.redirect_uris.iter().any(|r| on_origin(r, origin))))
@@ -236,12 +239,18 @@ impl Cimd {
         }
         for ip in ips {
             let loopback = is_loopback(*ip);
-            if loopback && !(self.allow_loopback && scheme == "http") || !loopback && forbidden(*ip) {
+            if loopback && !(self.allow_loopback && scheme == "http") || !loopback && forbidden(*ip) || scheme == "http" && !loopback {
                 return Err("the app's address isn't one a client's metadata is fetched from".into());
             }
         }
         Ok(ips.iter().map(|ip| SocketAddr::new(*ip, port)).collect())
     }
+}
+
+/// Characters with no look of their own that can reorder or hide the text around them (bidi
+/// controls, zero-width marks, the byte-order mark): a name made with them could pass for another.
+fn unseen(c: char) -> bool {
+    matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}')
 }
 
 /// Checks a fetched document for the client at `id`. Err: what is wrong, in our words.
@@ -270,14 +279,14 @@ pub fn parse(id: &str, body: &[u8], allowed_scopes: &[String]) -> Result<ClientD
     };
     let Ok(grants) = strings("grant_types") else { return bad("grant_types isn't a list of text") };
     if grants.is_some_and(|g| !g.iter().any(|x| x == "authorization_code") || !g.iter().all(|x| x == "authorization_code" || x == "refresh_token")) {
-        return bad("grant_types is authorization_code, and refresh_token");
+        return bad("grant_types may only be authorization_code and refresh_token");
     }
     let Ok(responses) = strings("response_types") else { return bad("response_types isn't a list of text") };
     if responses.is_some_and(|r| r != ["code"]) {
         return bad("response_types is code");
     }
     let name = doc.get("client_name").and_then(Value::as_str).map(str::trim).unwrap_or_default();
-    if name.is_empty() || name.chars().count() > NAME_MOST || name.chars().any(char::is_control) {
+    if name.is_empty() || name.chars().count() > NAME_MOST || name.chars().any(|c| c.is_control() || unseen(c)) {
         return bad("it needs a client_name of up to 100 characters");
     }
     let Ok(Some(redirect_uris)) = strings("redirect_uris") else { return bad("it needs redirect_uris, a list of text") };
@@ -338,6 +347,7 @@ mod tests {
             ("a token response type", doc(r#","response_types":["token"]"#)),
             ("no name", doc("").replace("\"client_name\":\"Notes\",", "")),
             ("a name with a control character", doc("").replace("Notes", "No\\u0007tes")),
+            ("a name that reorders its text", doc("").replace("Notes", "No\\u202Etes")),
             ("an http redirect", doc("").replace("https://app.example/cb", "http://app.example/cb")),
             ("a javascript redirect", doc("").replace("https://app.example/cb", "javascript:alert(1)")),
             ("no redirects", doc("").replace("[\"https://app.example/cb\"]", "[]")),
@@ -401,6 +411,7 @@ mod tests {
         assert!(local.check_addrs(&["127.0.0.1".parse().unwrap()], "http", 80).is_ok());
         assert!(local.check_addrs(&["127.0.0.1".parse().unwrap()], "https", 443).is_err());
         assert!(local.check_addrs(&["10.0.0.1".parse().unwrap()], "http", 80).is_err());
+        assert!(local.check_addrs(&["8.8.8.8".parse().unwrap()], "http", 80).is_err(), "plain http only ever to loopback");
     }
 
     #[test]

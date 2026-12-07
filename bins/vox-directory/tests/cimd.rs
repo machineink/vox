@@ -72,18 +72,28 @@ async fn serve(cimd: bool) -> (Directory, String) {
 /// A third-party app's metadata server; its document at `/client.json` says `scope`. Returns the
 /// client id (the document's address).
 async fn app_server(scope: &str, redirect: &str) -> String {
+    app_server_counted(scope, &[redirect], Default::default()).await
+}
+
+/// As [`app_server`], counting every request the metadata server gets.
+async fn app_server_counted(scope: &str, redirects: &[&str], hits: std::sync::Arc<std::sync::atomic::AtomicUsize>) -> String {
     let (listener, base) = bind().await;
     let id = format!("{base}/client.json");
     let doc = json!({
         "client_id": id, "client_name": "Notes", "client_uri": "https://app.example.test/",
-        "redirect_uris": [redirect], "scope": scope, "token_endpoint_auth_method": "none",
+        "redirect_uris": redirects, "scope": scope, "token_endpoint_auth_method": "none",
         "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"],
     })
     .to_string();
     // a second document that names someone else's id
-    let liar = json!({"client_id": "https://evil.example/client.json", "client_name": "Notes", "redirect_uris": [redirect]}).to_string();
+    let liar = json!({"client_id": "https://evil.example/client.json", "client_name": "Notes", "redirect_uris": redirects}).to_string();
+    let counted = hits.clone();
     let app = Router::new()
-        .route("/client.json", get(move || { let d = doc.clone(); async move { ([(header::CONTENT_TYPE, "application/json")], d) } }))
+        .route("/client.json", get(move || {
+            let d = doc.clone();
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async move { ([(header::CONTENT_TYPE, "application/json")], d) }
+        }))
         .route("/liar.json", get(move || { let d = liar.clone(); async move { ([(header::CONTENT_TYPE, "application/json")], d) } }));
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     id
@@ -343,9 +353,12 @@ async fn cimd_the_token_endpoint_fetches_nothing_and_checks_the_code_owner() {
     // another app can't trade it
     let (st, v) = token(&base, &[("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", REDIRECT), ("client_id", &other), ("code_verifier", VERIFIER)]).await;
     assert_eq!(st, 400, "{v}");
-    // a URL that was never an app gets nothing, and isn't fetched (it would answer)
-    let (st, v) = token(&base, &[("grant_type", "authorization_code"), ("code", "x"), ("client_id", "https://10.0.0.1/x"), ("code_verifier", VERIFIER)]).await;
+    // a URL that was never an app gets nothing, and the token endpoint never fetches its document
+    let hits: std::sync::Arc<std::sync::atomic::AtomicUsize> = Default::default();
+    let unread = app_server_counted("vox:profile", &[REDIRECT], hits.clone()).await;
+    let (st, v) = token(&base, &[("grant_type", "authorization_code"), ("code", "x"), ("client_id", &unread), ("code_verifier", VERIFIER)]).await;
     assert_eq!(st, 400, "{v}");
+    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0, "the token endpoint fetched a document");
 }
 
 #[tokio::test]
@@ -375,4 +388,27 @@ async fn cimd_a_browser_app_may_read_the_token_answers_once_its_document_is_read
         .await
         .unwrap();
     assert!(r.headers().get("access-control-allow-origin").is_none());
+}
+
+#[tokio::test]
+async fn cimd_consent_is_tied_to_where_the_app_sends_you() {
+    let (_d, base) = serve(true).await;
+    // the document lists two places; the person allowed the first
+    let elsewhere = "https://elsewhere.example.test/cb";
+    let id = app_server_counted("vox:profile", &[REDIRECT, elsewhere], Default::default()).await;
+    let c = signed_in(&base, "Zed").await;
+    let q = query(&id, &[]);
+    consent(&c, &base, &q, true).await;
+    let (_, location, back, _) = authorize(&c, &base, &q).await;
+    assert!(location.starts_with(REDIRECT) && back.contains_key("code"), "{location}");
+    // the same app asking to send the person elsewhere: asked again, and the page says where
+    let moved = query(&id, &[("redirect_uri", elsewhere)]);
+    let (_, location, _, _) = authorize(&c, &base, &moved).await;
+    assert!(location.starts_with("/consent?"), "{location}");
+    let (_, info) = consent_info(&c, &base, &moved).await;
+    assert_eq!(info["sends_to"], "https://elsewhere.example.test");
+    // allowing the new place does not keep the old (the allowing is for one place at a time)
+    consent(&c, &base, &moved, true).await;
+    let (_, location, _, _) = authorize(&c, &base, &q).await;
+    assert!(location.starts_with("/consent?"), "{location}");
 }

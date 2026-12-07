@@ -302,7 +302,7 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
              scope TEXT NOT NULL, resource TEXT NOT NULL, started INTEGER NOT NULL, expires INTEGER NOT NULL,
              used INTEGER NOT NULL DEFAULT 0);
          CREATE TABLE IF NOT EXISTS oauth_consents (
-             account INTEGER NOT NULL, client TEXT NOT NULL, scope TEXT NOT NULL, granted INTEGER NOT NULL,
+             account INTEGER NOT NULL, client TEXT NOT NULL, scope TEXT NOT NULL, sends_to TEXT NOT NULL, granted INTEGER NOT NULL,
              PRIMARY KEY (account, client));
          CREATE INDEX IF NOT EXISTS oauth_refresh_family ON oauth_refresh (family);
          CREATE INDEX IF NOT EXISTS oauth_refresh_expires ON oauth_refresh (expires);",
@@ -615,36 +615,44 @@ fn issue_code(d: &Directory, o: &OAuth, account: u64, r: &Request) -> Result<Str
     back_url(&r.redirect, r.state.as_deref(), &o.issuer, &[("code", &code)]).ok_or(("server_error", "the redirect URI"))
 }
 
-/// Has `account` allowed this third-party app every scope asked for?
+/// Where a request sends the person, as the consent page says it (an origin, or `scheme:` for a
+/// private-use scheme). What was allowed is tied to it: an app that moves its redirect asks again.
+fn sends_to(redirect: &str) -> String {
+    url::Url::parse(redirect).map(|u| if u.has_host() { u.origin().ascii_serialization() } else { format!("{}:", u.scheme()) }).unwrap_or_default()
+}
+
+/// Has `account` allowed this third-party app every scope asked for, sending to where it sends now?
 fn consented(d: &Directory, account: u64, r: &Request) -> bool {
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-    let granted: Option<String> = db
-        .query_row("SELECT scope FROM oauth_consents WHERE account = ?1 AND client = ?2", params![account as i64, r.party.id], |row| row.get(0))
+    let granted: Option<(String, String)> = db
+        .query_row("SELECT scope, sends_to FROM oauth_consents WHERE account = ?1 AND client = ?2", params![account as i64, r.party.id], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()
         .ok()
         .flatten();
-    granted.is_some_and(|g| r.scope.iter().all(|s| g.split(' ').any(|x| x == s)))
+    granted.is_some_and(|(g, to)| to == sends_to(&r.redirect) && r.scope.iter().all(|s| g.split(' ').any(|x| x == s)))
 }
 
-/// Remembers that `account` allowed the app these scopes, with what it allowed before.
+/// Remembers that `account` allowed the app these scopes, sending to where this request sends. What
+/// was allowed before is kept only if it was for the same place.
 fn consent_to(d: &Directory, account: u64, r: &Request) -> bool {
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-    let before: String = db
-        .query_row("SELECT scope FROM oauth_consents WHERE account = ?1 AND client = ?2", params![account as i64, r.party.id], |row| row.get(0))
+    let to = sends_to(&r.redirect);
+    let before: Option<(String, String)> = db
+        .query_row("SELECT scope, sends_to FROM oauth_consents WHERE account = ?1 AND client = ?2", params![account as i64, r.party.id], |row| Ok((row.get(0)?, row.get(1)?)))
         .optional()
         .ok()
-        .flatten()
-        .unwrap_or_default();
-    let mut all: Vec<&str> = before.split(' ').filter(|s| !s.is_empty()).collect();
+        .flatten();
+    let kept = before.filter(|(_, was)| *was == to).map(|(scope, _)| scope).unwrap_or_default();
+    let mut all: Vec<&str> = kept.split(' ').filter(|s| !s.is_empty()).collect();
     for s in &r.scope {
         if !all.contains(&s.as_str()) {
             all.push(s);
         }
     }
     db.execute(
-        "INSERT INTO oauth_consents (account, client, scope, granted) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (account, client) DO UPDATE SET scope = excluded.scope, granted = excluded.granted",
-        params![account as i64, r.party.id, all.join(" "), now() as i64],
+        "INSERT INTO oauth_consents (account, client, scope, sends_to, granted) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (account, client) DO UPDATE SET scope = excluded.scope, sends_to = excluded.sends_to, granted = excluded.granted",
+        params![account as i64, r.party.id, all.join(" "), to, now() as i64],
     )
     .is_ok()
 }
@@ -694,14 +702,13 @@ pub(super) async fn consent_info(State(d): State<Directory>, ConnectInfo(addr): 
     if !req.party.third_party {
         return Err(bad("this app doesn't need your say-so"));
     }
-    let sends_to = url::Url::parse(&req.redirect).map(|u| if u.has_host() { u.origin().ascii_serialization() } else { format!("{}:", u.scheme()) }).unwrap_or_default();
     let host = url::Url::parse(&req.party.id).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
     Ok(Json(json!({
         "client_id": req.party.id,
         "name": req.party.name,
         "host": host,
         "client_uri": req.party.uri,
-        "sends_to": sends_to,
+        "sends_to": sends_to(&req.redirect),
         "scopes": req.scope,
     })))
 }
