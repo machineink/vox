@@ -42,7 +42,7 @@ function Tools({ canChange }: { canChange: boolean }) {
       {settings.error && <Problem error={settings.error} />}
       <Stack gap="sm" mb="xl">
         {settings.data?.settings.map((s) => (
-          <SettingRow key={s.key} s={s} disabled={!canChange} onSet={(value) => run(() => api("/api/admin/settings", "PUT", { key: s.key, value }))} />
+          <SettingRow key={`${s.key}:${String(s.value)}`} s={s} disabled={!canChange} onSet={(value) => run(() => api("/api/admin/settings", "PUT", { key: s.key, value }))} />
         ))}
       </Stack>
 

@@ -86,6 +86,17 @@ pub(crate) fn audit(db: &Connection, actor: Option<u64>, action: &str, target: &
     Ok(())
 }
 
+/// Runs `work` as one transaction: all of it or none, and never a transaction left open on the
+/// shared connection (a failed COMMIT is rolled back too).
+fn atomically<T>(db: &Connection, work: impl FnOnce() -> Res<T>) -> Res<T> {
+    db.execute_batch("BEGIN IMMEDIATE").map_err(oops)?;
+    let done = work().and_then(|v| db.execute_batch("COMMIT").map(|_| v).map_err(oops));
+    if done.is_err() {
+        let _ = db.execute_batch("ROLLBACK");
+    }
+    done
+}
+
 fn find(key: &str) -> Option<&'static (&'static str, &'static str, Kind)> {
     SETTINGS.iter().find(|s| s.0 == key)
 }
@@ -104,11 +115,15 @@ impl Directory {
     pub fn add_site_admin(&self, name: &str) -> Result<String, String> {
         let db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
         let (id, name) = crate::people::named(&db, name).map_err(|e| e.1)?;
-        let added = db.execute("INSERT OR IGNORE INTO site_roles (account, role) VALUES (?1, 'site_admin')", params![id as i64]).map_err(|e| e.to_string())?;
-        if added > 0 {
-            let urn = crate::urn::user(&db, id).ok_or("couldn't name the account")?;
-            audit(&db, None, "role.grant", &urn, "site_admin").map_err(|e| e.1)?;
-        }
+        atomically(&db, || {
+            let added = db.execute("INSERT OR IGNORE INTO site_roles (account, role) VALUES (?1, 'site_admin')", params![id as i64]).map_err(oops)?;
+            if added > 0 {
+                let urn = crate::urn::user(&db, id).ok_or_else(|| oops(()))?;
+                audit(&db, None, "role.grant", &urn, "site_admin")?;
+            }
+            Ok(())
+        })
+        .map_err(|e| e.1)?;
         Ok(format!("{name} administers the site"))
     }
 
@@ -131,7 +146,9 @@ impl Directory {
         }
     }
 
-    /// The signed-in account's site roles, or 403 unless it holds one of `any`.
+    /// The signed-in account's site roles, or 403 unless it holds one of `any`. (Checked on its own
+    /// hold of the lock: an admin revoked in the instant before their own request runs may finish
+    /// that one request, as with any session check.)
     fn site_may(&self, h: &HeaderMap, any: &[&str]) -> Res<(u64, Vec<String>)> {
         let (account, _) = self.who(h)?;
         let db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -176,18 +193,10 @@ pub(super) async fn set_setting(State(d): State<Directory>, h: HeaderMap, Json(b
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let before = current(&db, key, *kind);
     // the change and its record stand or fall together
-    db.execute_batch("BEGIN IMMEDIATE").map_err(oops)?;
-    let done = db
-        .execute("INSERT INTO site_settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value", params![key, stored])
-        .map_err(oops)
-        .and_then(|_| audit(&db, Some(admin), "setting.set", key, &format!("{before} -> {stored}")));
-    match done {
-        Ok(()) => db.execute_batch("COMMIT").map_err(oops)?,
-        Err(e) => {
-            let _ = db.execute_batch("ROLLBACK");
-            return Err(e);
-        }
-    }
+    atomically(&db, || {
+        db.execute("INSERT INTO site_settings (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value", params![key, stored]).map_err(oops)?;
+        audit(&db, Some(admin), "setting.set", key, &format!("{before} -> {stored}"))
+    })?;
     Ok(Json(json!({ "key": key, "value": current(&db, key, *kind) })))
 }
 
@@ -252,21 +261,15 @@ pub(super) async fn set_role(State(d): State<Directory>, h: HeaderMap, Json(b): 
         }
     }
     let urn = crate::urn::user(&db, target).ok_or_else(|| oops(()))?;
-    db.execute_batch("BEGIN IMMEDIATE").map_err(oops)?;
-    let done = if b.grant {
-        db.execute("INSERT OR IGNORE INTO site_roles (account, role) VALUES (?1, ?2)", params![target as i64, b.role])
-    } else {
-        db.execute("DELETE FROM site_roles WHERE account = ?1 AND role = ?2", params![target as i64, b.role])
-    }
-    .map_err(oops)
-    .and_then(|changed| if changed > 0 { audit(&db, Some(admin), if b.grant { "role.grant" } else { "role.revoke" }, &urn, &b.role) } else { Ok(()) });
-    match done {
-        Ok(()) => db.execute_batch("COMMIT").map_err(oops)?,
-        Err(e) => {
-            let _ = db.execute_batch("ROLLBACK");
-            return Err(e);
+    atomically(&db, || {
+        let changed = if b.grant {
+            db.execute("INSERT OR IGNORE INTO site_roles (account, role) VALUES (?1, ?2)", params![target as i64, b.role])
+        } else {
+            db.execute("DELETE FROM site_roles WHERE account = ?1 AND role = ?2", params![target as i64, b.role])
         }
-    }
+        .map_err(oops)?;
+        if changed > 0 { audit(&db, Some(admin), if b.grant { "role.grant" } else { "role.revoke" }, &urn, &b.role) } else { Ok(()) }
+    })?;
     Ok(Json(json!({ "account": urn, "role": b.role, "granted": b.grant })))
 }
 
