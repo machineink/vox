@@ -155,6 +155,10 @@ impl Directory {
         }
         // URNs for accounts (ADR 0010) and the OAuth server's codes and refresh tokens (ADR 0015)
         crate::urn::migrate(&db)?;
+        // and for the worlds this directory lists (ADR 0010)
+        for w in &cfg.worlds {
+            crate::urn::of(&db, "world", &w.id).ok_or("couldn't give a world its URN")?;
+        }
         crate::oauth::migrate(&db)?;
         // site roles, settings and the audit log (B8)
         crate::site::migrate(&db)?;
@@ -364,6 +368,7 @@ impl Directory {
             .route("/api/alpha/codes", get(alpha::mine).post(alpha::issue))
             .route("/api/alpha/revoke", post(alpha::revoke))
             .route("/api/alpha/hold", post(alpha::hold))
+            .route("/urn/{urn}", get(urn::resolve))
             .route("/api/me/apps", get(oauth::my_apps))
             .route("/api/me/apps/sign-out", post(oauth::sign_out_app))
             .route_service("/oauth", ServeFile::new(web.join("oauth.html")))
