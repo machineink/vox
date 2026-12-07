@@ -297,8 +297,8 @@ enum RingMade {
     Empty,
     /// the same cells as the mesh on screen
     Same,
-    /// a mesh, and the fingerprint of the cells it was made from
-    Mesh(u64, Meshes),
+    /// a mesh, and the fingerprint of the cells it was made from (boxed: the other two are a word)
+    Mesh(u64, Box<Meshes>),
 }
 
 /// Fills a ring chunk from its tiles and meshes it (pure: any thread).
@@ -316,7 +316,7 @@ fn ring_job(job: &RingJob) -> RingMade {
     let local = |id: u16| if id == 0 { 0 } else { job.remap.get(id as usize).copied().unwrap_or(job.missing) };
     let cells = cells_for(key, &grid, local);
     let get = |p: IVec3| grid_block(&grid, key, p, local);
-    RingMade::Mesh(hash, mesh_cells_with_tables(cells, get, |p| u16::from(mood_at(&grid, key, p)), &job.tables, true))
+    RingMade::Mesh(hash, Box::new(mesh_cells_with_tables(cells, get, |p| u16::from(mood_at(&grid, key, p)), &job.tables, true)))
 }
 
 /// Puts one ring chunk's mesh on screen, the way `chunks::spawn_meshes` puts a chunk's, under a
@@ -549,7 +549,7 @@ pub fn far_rings(
             }
             RingMade::Mesh(hash, m) => {
                 st.plan.known_empty.remove(&k);
-                match spawn_ring(k, m, &blocks, &mut meshes, &mut commands) {
+                match spawn_ring(k, *m, &blocks, &mut meshes, &mut commands) {
                     Some(s) => {
                         meshed += 1;
                         if let Some(old) = st.entities.insert(k, s) {
