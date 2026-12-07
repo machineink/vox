@@ -178,6 +178,11 @@ impl Link {
 const REDIAL_FIRST_S: f64 = 1.0;
 /// Redials in a row (none of them yet at a Ready) before the client says why and stays.
 const REDIAL_MOST: u32 = 5;
+/// How long a connected client waits for the world's Ready before it joins again (vox-hdn.5). The
+/// world sends Ready after the join's chunks; a slow link can take a while, so this is generous.
+const NO_READY_S: f64 = 30.0;
+/// A pause between two checks longer than this restarts the wait for Ready.
+const NO_READY_GAP_S: f64 = 5.0;
 
 /// Whether a world's Bye reason means the far end is done with us, so that trying again won't
 /// help. The two retryable reasons are the server's: "say hello first" (`vox-server`'s
@@ -507,6 +512,12 @@ pub struct WorldClient {
     redial_at: Option<f64>,
     /// redials in a row since the last Ready (see [`REDIAL_MOST`])
     redials: u32,
+    /// when the link said Connected and no Ready has come since (in [`WorldClient::now`]'s seconds);
+    /// `None` while the link is down or once the world said Ready (see [`NO_READY_S`])
+    connected_at: Option<f64>,
+    /// when `no_ready_check` last ran: a long gap (a hidden browser tab, a stall) restarts the wait,
+    /// since the Ready may be sitting unread in the link's queue
+    no_ready_seen: f64,
     pub status: String,
     pub you: Option<u32>,
     pub world: String,
@@ -767,6 +778,8 @@ impl Default for WorldClient {
             greeted: false,
             redial_at: None,
             redials: 0,
+            connected_at: None,
+            no_ready_seen: 0.0,
             #[cfg(test)]
             sent: std::sync::Mutex::new(Vec::new()),
             dirty: HashSet::new(),
@@ -939,6 +952,7 @@ impl WorldClient {
         }
         self.link = None;
         self.greeted = false;
+        self.connected_at = None;
         self.ready = false;
         // what that socket said and the load it started are of no use to the next one
         self.pack_reset();
@@ -958,6 +972,7 @@ impl WorldClient {
         }
         self.link = None;
         self.greeted = false;
+        self.connected_at = None;
         if !self.crossing_scene() {
             self.ready = false;
         }
@@ -989,6 +1004,44 @@ impl WorldClient {
     /// The world said Ready: the link works, so the next lost link starts its redials afresh.
     pub(super) fn came_up(&mut self) {
         self.redials = 0;
+        self.connected_at = None;
+    }
+
+    /// A connected link that has had no Ready for [`NO_READY_S`] (and no pack load running, which
+    /// has its own time) is dropped and joined again, through the same redial cap as a lost link.
+    /// Its input is off until Ready (`controls`), so it would otherwise stay frozen. A crossing is
+    /// `travel_check`'s: it turns the trip back.
+    pub(super) fn no_ready_check(&mut self, now: f64) {
+        let gap = now - self.no_ready_seen;
+        self.no_ready_seen = now;
+        let Some(mut t) = self.connected_at else { return };
+        if gap > NO_READY_GAP_S {
+            t = now;
+            self.connected_at = Some(now);
+        }
+        if self.link.is_none() || self.ready || now - t <= NO_READY_S || self.pack_job.is_some() {
+            return;
+        }
+        if self.travel.is_some() {
+            return;
+        }
+        self.link = None;
+        self.greeted = false;
+        self.connected_at = None;
+        self.pack_reset();
+        // welcomed after a portal but never ready: go back the way a refused world does
+        // (`refuse_world`), so `travel_check` turns the trip round instead of losing the way back
+        if let Some(back) = self.back.take() {
+            crate::note!("[world] no Ready from {} in {NO_READY_S} s: going back", self.world);
+            self.travel = Some(back);
+            self.status = "Can't reach the world: no answer".into();
+            return;
+        }
+        crate::note!("[world] no Ready from {} in {NO_READY_S} s: joining again", self.world);
+        self.schedule_redial("no answer");
+        if self.redial_at.is_some() {
+            self.notice("The world did not answer: joining again");
+        }
     }
 
     /// Uses the prop you aim at (`ToServer::Use`, scripting.md): the world checks it is within reach
@@ -1251,6 +1304,7 @@ impl WorldClient {
         self.pack_reset();
         self.link = None;
         self.greeted = false;
+        self.connected_at = None;
         self.status.clear();
         // nothing goes out until the new world has said hello (a pose first would be refused); a
         // crossing that holds ground keeps you moving while the link connects
@@ -1651,6 +1705,7 @@ impl WorldClient {
         self.pack_reset();
         self.link = None;
         self.greeted = false;
+        self.connected_at = None;
         self.status.clear();
         self.ready = false;
         self.arrival = Some(a);
@@ -2087,6 +2142,7 @@ impl WorldClient {
         let Some(url) = self.url.clone() else { return };
         self.link = Some(open_link(url));
         self.greeted = false;
+        self.connected_at = None;
         // a connect supersedes a redial that was waiting
         self.redial_at = None;
         self.status = "Connecting".into();
@@ -2523,6 +2579,75 @@ mod tests {
         w.on_bye("you joined again from another place".into());
         w.respawn();
         assert!(w.status.is_empty() && w.link.is_none());
+    }
+
+    #[test]
+    fn a_connected_world_that_never_says_ready_is_joined_again_after_30_s() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+        let t0 = w.connected_at.expect("Connected starts the wait");
+        tick(&mut w, t0, t0 + NO_READY_S - 1.0);
+        assert!(w.link.is_some(), "not yet: 29 s");
+        tick(&mut w, t0 + NO_READY_S - 1.0, t0 + NO_READY_S + 1.0);
+        assert!(w.link.is_none() && w.connected_at.is_none() && !w.greeted);
+        assert!(w.redial_at.is_some(), "a redial is scheduled");
+        assert_eq!(w.redials, 1);
+        assert_eq!(w.status, "Reconnecting");
+    }
+
+    #[test]
+    fn no_ready_wait_is_not_run_while_a_pack_load_or_a_crossing_holds_the_link() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+        let t0 = w.connected_at.unwrap();
+        w.start_pack_job(Vec::new(), Then::Base);
+        tick(&mut w, t0, t0 + NO_READY_S + 1.0);
+        assert!(w.link.is_some() && w.redial_at.is_none() && w.connected_at.is_some(), "a load has its own time");
+        w.pack_job = None;
+        w.travel = Some(("ws://127.0.0.1:8/".into(), t0, [0.0; 3]));
+        tick(&mut w, t0 + NO_READY_S + 1.0, t0 + 2.0 * NO_READY_S + 2.0);
+        assert!(w.link.is_some() && w.redial_at.is_none(), "a crossing is travel_check's");
+    }
+
+    /// Runs the check once a second from `from` to `to`, as the frame loop does.
+    fn tick(w: &mut WorldClient, from: f64, to: f64) {
+        let mut t = from;
+        while t <= to {
+            w.no_ready_check(t);
+            t += 1.0;
+        }
+    }
+
+    #[test]
+    fn a_long_pause_restarts_the_wait_and_a_welcomed_portal_trip_goes_back() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+        let t0 = w.connected_at.unwrap();
+        w.no_ready_check(t0);
+        // a hidden tab: no pass for 40 s; the Ready may be waiting unread, so the wait starts again
+        w.no_ready_check(t0 + 40.0);
+        assert!(w.link.is_some() && w.connected_at == Some(t0 + 40.0));
+        // welcomed after a portal (the way back kept in `back`) and never ready: turn round
+        w.back = Some(("ws://127.0.0.1:8/".into(), t0, [0.0; 3]));
+        tick(&mut w, t0 + 41.0, t0 + 72.0);
+        assert!(w.link.is_none() && w.travel.is_some() && w.back.is_none());
+        assert!(w.status.starts_with("Can't reach") && w.redial_at.is_none(), "{}", w.status);
+    }
+
+    #[test]
+    fn ready_before_30_s_clears_the_wait() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.connect();
+        receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+        let t0 = w.connected_at.unwrap();
+        w.came_up();
+        assert!(w.connected_at.is_none());
+        w.ready = true;
+        w.no_ready_check(t0 + NO_READY_S + 1.0);
+        assert!(w.link.is_some() && w.redial_at.is_none(), "no change at 31 s");
     }
 
     #[test]

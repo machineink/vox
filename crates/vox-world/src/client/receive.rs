@@ -139,6 +139,7 @@ impl WorldClient {
         self.ready = false;
         self.link = None;
         self.greeted = false;
+        self.connected_at = None;
         if self.travel.is_none() {
             self.travel = self.back.take();
         }
@@ -417,6 +418,8 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
         return;
     }
     if s == "Connected" {
+        // the wait for the world's Ready starts now (`no_ready_check`)
+        w.connected_at = Some(w.now());
         w.granted_radius = None;
         w.granted_rings = None;
         // the rights are the last connection's until the server says them again
@@ -462,6 +465,7 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
         // the link is not up for us (connecting, dropped, reconnecting): nothing but
         // Hello goes out on it until it says Connected again
         w.greeted = false;
+        w.connected_at = None;
         // the data held while the packs loaded came from the socket that is gone; the new
         // socket's data comes after its Connected, and the world sends its packs again
         w.deferred.clear();
@@ -524,6 +528,10 @@ pub fn receive(
     // the far store keeps what is nearest the player when it runs out of room
     let here = vox_core::octree::tile_of(w.body.pos.map(|v| v.floor() as i32));
     w.far.set_centre(here);
+    // a connected link whose world never said Ready is joined again (vox-hdn.5); before the packs
+    // and the palette below, so a world that never got them is covered too
+    let at = w.now();
+    w.no_ready_check(at);
     // packs being fetched: take in what has come, and build the blocks when all are here
     if w.pack_job.is_some() {
         let a = &mut block_assets;
