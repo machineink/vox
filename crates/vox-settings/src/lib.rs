@@ -199,7 +199,9 @@ impl Settings {
 
     /// Write `settings.toml` into `dir`. The file's tables this version does not know (a newer
     /// launcher's `[display]`, say) are copied over from the file as it is now, so an older writer
-    /// does not drop them. A file that is not TOML, or cannot be read, is replaced as before.
+    /// does not drop them. The `[graphics]` table is replaced whole, so a key inside it this version
+    /// does not know (a newer `[graphics]` key) is lost; comments and the order of the tables are not
+    /// kept either. A file that is not TOML, or cannot be read, is replaced as before.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         let mut table: toml::Table = read_capped(dir, SETTINGS_FILE).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
         // our own text is always TOML; it holds only `[graphics]`, which replaces the file's

@@ -1,6 +1,7 @@
 // The Settings page (mocks 3, 4 and 6): a second column of sections, and one section at a time.
-// The game's sections (settings/Graphics.tsx, Controls.tsx, Voice.tsx) edit the files the game keeps
-// in a profile's game folder: graphics (settings.toml), controls (controls.json) and voice
+// The section is the app's (App.tsx), so Installations can open Graphics & detail directly. The
+// game's sections (settings/Graphics.tsx, Controls.tsx, Voice.tsx) edit the files the game keeps
+// in an installation's game folder: graphics (settings.toml), controls (controls.json) and voice
 // (voice.json). Rust checks every field again, refuses a save while the game runs, and the page
 // shows its reason. The game saves these files too, so the page reads them again when the page is
 // shown and when the game stops, and a save sends only the sections that were edited.
@@ -9,6 +10,7 @@ import { Alert, Box, Button, Flex, Group, Paper, Select, Stack, Text } from "@ma
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   changedSections,
+  GAME_SETTINGS_SAVED,
   getGameSettings,
   inputForKeyCode,
   saveGameSettings,
@@ -43,10 +45,11 @@ interface Props {
   onBook: (book: Book) => void;
   account: AccountHandle;
   launcher: LauncherPanel;
+  section: Section;
+  onSection: (section: Section) => void;
 }
 
-export function Settings({ book, active, running, onError, packs, protocol, onPacks, onBook, account, launcher }: Props) {
-  const [section, setSection] = useState<Section>("graphics");
+export function Settings({ book, active, running, onError, packs, protocol, onPacks, onBook, account, launcher, section, onSection }: Props) {
   // The profile the player picked here; until one is picked, the selected profile's.
   const [picked, setPicked] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
@@ -126,10 +129,13 @@ export function Settings({ book, active, running, onError, packs, protocol, onPa
   const edit = useCallback((change: (d: Draft) => Draft) => setDraft((d) => d && change(d)), []);
 
   // Switching section ends a binding too, so its next key press is not bound invisibly.
-  const pickSection = useCallback((next: Section) => {
-    setCapturing(null);
-    setSection(next);
-  }, []);
+  const pickSection = useCallback(
+    (next: Section) => {
+      setCapturing(null);
+      onSection(next);
+    },
+    [onSection],
+  );
 
   const changes = draft && loaded ? changedSections(settingsOf(draft), loaded.settings) : {};
   const changed = Object.keys(changes).length > 0;
@@ -149,6 +155,7 @@ export function Settings({ book, active, running, onError, packs, protocol, onPa
       shown.current = next;
       setLoaded(next);
       setDraft(draftOf(next.settings));
+      window.dispatchEvent(new Event(GAME_SETTINGS_SAVED));
     } catch (e) {
       onError(String(e));
     } finally {
@@ -169,7 +176,7 @@ export function Settings({ book, active, running, onError, packs, protocol, onPa
     if (section === "packs") {
       return (
         <>
-          <Head title="Packs" sub="Resource packs for the selected profile. Which packs a profile uses is set in Installations." />
+          <Head title="Packs" sub="Every installed resource pack. Which packs an installation turns on, and in what order, is set in Installations." />
           <Packs packs={packs} protocol={protocol} running={running} onPacks={onPacks} onBook={onBook} onError={onError} />
         </>
       );
@@ -189,7 +196,7 @@ export function Settings({ book, active, running, onError, packs, protocol, onPa
       <>
         <Group justify="flex-end">
           <Select
-            aria-label="Profile whose settings to edit"
+            aria-label="Installation whose settings to edit"
             value={id}
             data={book.profiles.map((k) => ({ value: k.id, label: k.name }))}
             allowDeselect={false}

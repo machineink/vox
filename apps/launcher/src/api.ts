@@ -330,25 +330,32 @@ export const FAR_KEYS = [
   "water",
 ];
 
-/** One profile, as profiles.json keeps it (bins/vox-launcher/src/profiles.rs). */
+/**
+ * One installation (a profile), as Rust sends it (bins/vox-launcher/src/profiles.rs). The graphics
+ * are not here: they are in the game folder's settings.toml (Settings · Graphics & detail). An older
+ * file's graphics fields are sent only while their move is pending, so they are optional here.
+ */
 export interface Profile {
   /** Empty for a profile that is not saved yet: Rust makes the id. */
   id: string;
   name: string;
   channel: string;
   world: string | null;
-  detail: string | null;
-  far: Record<string, string>;
-  intro: boolean;
   game_dir: string | null;
   /** Installed pack hashes, in order. */
   packs: string[];
+  /** Legacy, present only while a graphics move is pending; the page never edits these. */
+  detail?: string | null;
+  far?: Record<string, string>;
+  intro?: boolean;
 }
 
 export interface Profiles {
   schema: number;
   selected: string;
   profiles: Profile[];
+  /** Names of installations whose graphics the move did not take; left out when there are none. */
+  not_moved?: string[];
 }
 
 /** An installed resource pack. */
@@ -363,6 +370,11 @@ export interface PackInfo {
 
 export function listProfiles(): Promise<Profiles> {
   return invoke<Profiles>("list_profiles");
+}
+
+/** Clears the note that lists installations whose graphics were not moved. */
+export function dismissNotMoved(): Promise<Profiles> {
+  return invoke<Profiles>("dismiss_not_moved");
 }
 
 /** Adds a profile (empty id) or replaces one. Rejects with the reason if a check fails. */
@@ -399,9 +411,6 @@ export function newProfile(): Profile {
     name: "New profile",
     channel: "stable",
     world: null,
-    detail: null,
-    far: {},
-    intro: true,
     game_dir: null,
     packs: [],
   };
@@ -512,6 +521,12 @@ export function changedSections(now: GameSettings, before: GameSettings): Settin
 export function saveGameSettings(profileId: string, changes: SettingsChanges): Promise<LoadedSettings> {
   return invoke<LoadedSettings>("save_game_settings", { profileId, changes });
 }
+
+/**
+ * Sent on the window after the Settings page saves the game's files. The Play bar keeps its own
+ * copy of the detail, so it listens for this and reads the file again.
+ */
+export const GAME_SETTINGS_SAVED = "vox-game-settings-saved";
 
 /** The actions controls.json names (vox-world's Action::ALL), in the order the game lists them. */
 export const ACTIONS = [

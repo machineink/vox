@@ -1,4 +1,4 @@
-// The Play panel: pick a profile, install or update its channel's version, start the game with
+// The Play panel: pick an installation, install or update its channel's version, start the game with
 // the profile's options, and read what it prints. All network work and the game process are in
 // Rust; this only calls the commands in api.ts and listens to their events.
 
@@ -264,7 +264,7 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
           </Text>
         ))}
         {!signedIn && (
-          <Text size="sm">You are not signed in. Sign in above to play as your character; without it you can join guest worlds only.</Text>
+          <Text size="sm">You are not signed in. Sign in with the account at the bottom of the rail to play as your character; without it you can join guest worlds only.</Text>
         )}
         {state?.error && state.version && <Text size="sm" c="ember">{state.error}</Text>}
         {support && <SupportBanner pending={support} onDone={() => setSupport(null)} onError={setError} />}

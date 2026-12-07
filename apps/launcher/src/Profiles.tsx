@@ -1,16 +1,14 @@
-// The Profiles tab: edit a profile (name, channel, world, detail, far settings, intro, game
-// folder, and the resource packs it turns on, in order) and save it. Rust checks every field again
-// and builds the game's flags from the saved profile; a refusal comes back as the error shown here.
+// The Installations tab: edit an installation (its name, channel, world, game folder, and the
+// resource packs it turns on, in order) and save it. An installation is a saved profile. Its
+// graphics (detail, far settings, the intro) are not here: they are the game folder's settings.toml,
+// edited under Settings · Graphics & detail, and the line above the form links there. Rust checks
+// every field again; a refusal comes back as the error shown here.
 
-import { ActionIcon, Button, Checkbox, Group, NativeSelect, Paper, Select, Stack, Switch, Text, TextInput, Title } from "@mantine/core";
+import { ActionIcon, Anchor, Button, Checkbox, Group, NativeSelect, Paper, Select, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
 import {
   CHANNELS,
-  DETAILS,
-  FAR_KEYS,
   deleteProfile,
-  farFromRows,
-  farValueOk,
   moveItem,
   newProfile,
   packNote,
@@ -27,27 +25,19 @@ interface Props {
   running: boolean;
   onBook: (book: Book) => void;
   onError: (message: string | null) => void;
+  /** Opens Settings · Graphics & detail. */
+  onGraphics: () => void;
 }
 
-/** The editor's copy of a profile: far settings as rows, so a half-typed row can exist. */
-interface Draft {
-  profile: Profile;
-  far: [string, string][];
-}
-
-function draftOf(profile: Profile): Draft {
-  return { profile, far: Object.entries(profile.far) };
-}
-
-export function Profiles({ book, packs, protocol, running, onBook, onError }: Props) {
-  // "" is a profile that is not saved yet.
+export function Profiles({ book, packs, protocol, running, onBook, onError, onGraphics }: Props) {
+  // "" is an installation that is not saved yet.
   const [editing, setEditing] = useState(book.selected);
-  const [draft, setDraft] = useState<Draft>(() => draftOf(book.profiles.find((p) => p.id === book.selected) ?? newProfile()));
+  const [draft, setDraft] = useState<Profile>(() => book.profiles.find((p) => p.id === book.selected) ?? newProfile());
   const [busy, setBusy] = useState(false);
 
-  // Follows the saved profile when the one being edited changes on disk (a save, a delete, a removed
-  // pack) or another one is picked here, but not when only the list around it changes (picking a
-  // profile on the Play tab must not throw away a half-made edit).
+  // Follows the saved installation when the one being edited changes on disk (a save, a delete, a removed
+  // pack) or another one is picked here, but not when only the list around it changes (picking an
+  // installation on the Play tab must not throw away a half-made edit).
   const synced = useRef<string>("");
   useEffect(() => {
     const saved = book.profiles.find((p) => p.id === editing);
@@ -55,14 +45,13 @@ export function Profiles({ book, packs, protocol, running, onBook, onError }: Pr
       const key = `${editing}:${JSON.stringify(saved)}`;
       if (key !== synced.current) {
         synced.current = key;
-        setDraft(draftOf(saved));
+        setDraft(saved);
       }
     } else if (editing !== "") setEditing(book.selected);
   }, [book, editing]);
 
-  const p = draft.profile;
-  const set = (change: Partial<Profile>) => setDraft((d) => ({ ...d, profile: { ...d.profile, ...change } }));
-  const farBad = draft.far.some(([, value]) => !farValueOk(value));
+  const p = draft;
+  const set = (change: Partial<Profile>) => setDraft((d) => ({ ...d, ...change }));
 
   async function run(task: () => Promise<Book>, after?: (next: Book) => void) {
     setBusy(true);
@@ -80,9 +69,9 @@ export function Profiles({ book, packs, protocol, running, onBook, onError }: Pr
 
   const save = () =>
     run(
-      () => saveProfile({ ...p, far: farFromRows(draft.far) }),
+      () => saveProfile(p),
       (next) => {
-        // A new profile is the last in the list; keep editing it under its new id.
+        // A new installation is the last in the list; keep editing it under its new id.
         if (p.id === "") setEditing(next.profiles[next.profiles.length - 1]?.id ?? next.selected);
       },
     );
@@ -102,13 +91,13 @@ export function Profiles({ book, packs, protocol, running, onBook, onError }: Pr
       <Stack>
         <Group justify="space-between">
           <Title order={2} size="h4">
-            Profiles
+            Installations
           </Title>
           <Group>
             <Select
-              aria-label="Profile to edit"
+              aria-label="Installation to edit"
               value={editing === "" ? null : editing}
-              placeholder="New profile"
+              placeholder="New installation"
               data={book.profiles.map((k) => ({ value: k.id, label: k.name }))}
               allowDeselect={false}
               onChange={(id) => id && setEditing(id)}
@@ -118,13 +107,21 @@ export function Profiles({ book, packs, protocol, running, onBook, onError }: Pr
               variant="default"
               onClick={() => {
                 setEditing("");
-                setDraft(draftOf(newProfile()));
+                setDraft(newProfile());
               }}
             >
               New
             </Button>
           </Group>
         </Group>
+
+        <Text size="sm">
+          Graphics are in{" "}
+          <Anchor component="button" type="button" size="sm" onClick={onGraphics}>
+            Settings · Graphics & detail
+          </Anchor>
+          .
+        </Text>
 
         <TextInput label="Name" value={p.name} maxLength={40} onChange={(e) => set({ name: e.currentTarget.value })} />
         <NativeSelect label="Channel" value={p.channel} data={CHANNELS.includes(p.channel) ? CHANNELS : [...CHANNELS, p.channel]} onChange={(e) => set({ channel: e.currentTarget.value })} />
@@ -135,52 +132,6 @@ export function Profiles({ book, packs, protocol, running, onBook, onError }: Pr
           maxLength={256}
           onChange={(e) => set({ world: e.currentTarget.value.trim() || null })}
         />
-        <Select
-          label="Detail"
-          placeholder="Automatic"
-          clearable
-          value={p.detail}
-          data={DETAILS}
-          onChange={(value) => set({ detail: value })}
-        />
-
-        <Stack gap="xs">
-          <Text size="sm" fw={500}>
-            Far settings
-          </Text>
-          {draft.far.map(([key, value], i) => (
-            <Group key={i} wrap="nowrap" align="flex-start">
-              <NativeSelect
-                aria-label="Setting"
-                value={key}
-                data={FAR_KEYS}
-                onChange={(e) => {
-                  const next = e.currentTarget.value;
-                  setDraft((d) => ({ ...d, far: d.far.map((row, j) => (j === i ? [next, row[1]] : row)) }));
-                }}
-              />
-              <TextInput
-                aria-label="Value"
-                value={value}
-                error={farValueOk(value) ? undefined : "Digits and dots"}
-                onChange={(e) => {
-                  const next = e.currentTarget.value;
-                  setDraft((d) => ({ ...d, far: d.far.map((row, j) => (j === i ? [row[0], next] : row)) }));
-                }}
-              />
-              <Button variant="default" onClick={() => setDraft((d) => ({ ...d, far: d.far.filter((_, j) => j !== i) }))}>
-                Remove
-              </Button>
-            </Group>
-          ))}
-          <div>
-            <Button variant="default" onClick={() => setDraft((d) => ({ ...d, far: [...d.far, [FAR_KEYS[0] ?? "far", "0"]] }))}>
-              Add a setting
-            </Button>
-          </div>
-        </Stack>
-
-        <Switch label="Play the intro" checked={p.intro} onChange={(e) => set({ intro: e.currentTarget.checked })} />
         <TextInput
           label="Game folder"
           description="An absolute path. Empty uses your own Vox folder."
@@ -236,7 +187,7 @@ export function Profiles({ book, packs, protocol, running, onBook, onError }: Pr
         </Stack>
 
         <Group>
-          <Button onClick={save} loading={busy} disabled={busy || farBad || p.name.trim() === ""}>
+          <Button onClick={save} loading={busy} disabled={busy || p.name.trim() === ""}>
             Save
           </Button>
           <Button variant="default" onClick={remove} disabled={busy || p.id === "" || book.profiles.length < 2}>

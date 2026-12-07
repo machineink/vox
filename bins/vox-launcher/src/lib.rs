@@ -725,6 +725,14 @@ fn select_profile(
     profiles::select(&root, &id, &|m| log_line(&app, m))
 }
 
+/// Clears the note that lists the installations whose graphics were not moved.
+#[tauri::command]
+fn dismiss_not_moved(app: AppHandle, launcher: tauri::State<Launcher>) -> Result<profiles::Profiles, String> {
+    let root = data_dir(&app)?;
+    let _store = store_lock(&launcher);
+    profiles::dismiss_not_moved(&root, &|m| log_line(&app, m))
+}
+
 /// The folder the game keeps its settings in for a profile: its game folder, else the player's
 /// folder (the rule `start_channel` uses for `VOX_HOME`).
 fn settings_folder(app: &AppHandle, launcher: &Launcher, profile_id: &str) -> Result<PathBuf, String> {
@@ -901,6 +909,7 @@ pub fn run() {
             save_profile,
             delete_profile,
             select_profile,
+            dismiss_not_moved,
             get_game_settings,
             save_game_settings,
             list_packs,
@@ -997,6 +1006,13 @@ mod tests {
             "allow-sign-in",
             "allow-cancel-sign-in",
             "allow-sign-out",
+            "allow-support-pending",
+            "allow-support-preview",
+            "allow-support-save",
+            "allow-support-open-folder",
+            "allow-support-dismiss",
+            "allow-support-send",
+            "allow-dismiss-not-moved",
         ];
         want.sort_unstable();
         assert_eq!(got, want);

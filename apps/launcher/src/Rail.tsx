@@ -25,7 +25,10 @@ export function Rail({ view, onView, account }: Props) {
       <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="md" pt="sm" pb={6} style={{ letterSpacing: 1.5 }}>
         Games
       </Text>
+      {/* Buttons, so the keyboard reaches them (a NavLink without an href is not focusable). */}
       <NavLink
+        component="button"
+        type="button"
         active={view === "vox"}
         onClick={() => onView("vox")}
         label="Vox"
@@ -41,6 +44,8 @@ export function Rail({ view, onView, account }: Props) {
       </Text>
       <NavLink label="Friends" disabled mx="xs" style={{ borderRadius: 8 }} />
       <NavLink
+        component="button"
+        type="button"
         active={view === "settings"}
         onClick={() => onView("settings")}
         label="Settings"

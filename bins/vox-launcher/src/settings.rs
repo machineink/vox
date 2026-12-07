@@ -241,8 +241,9 @@ pub fn save(dir: &Path, incoming: Changes) -> Result<Loaded, String> {
 /// holds afterwards, and writes nothing when that is what it already holds. A file that does not
 /// read cleanly is an error, so the move waits instead of overwriting what it cannot read. Any problem
 /// `Settings::load` reports counts. Keys and tables this version does not know are not problems, and
-/// the rewrite below keeps only `[graphics]`, so they are lost when the file is written (until L1e).
-/// The caller (`profiles::migrate`) then leaves the profiles unmoved until the player fixes the file.
+/// the rewrite (`Settings::save`) replaces the file's `[graphics]` table, so a key inside it that this
+/// version does not know is lost; other tables are kept. The caller (`profiles::migrate`) then leaves
+/// the profiles unmoved until the player fixes the file.
 pub fn fill_graphics(dir: &Path, own: &Graphics) -> Result<Graphics, String> {
     let (settings, problems) = Settings::load(dir);
     if !problems.is_empty() {
@@ -259,9 +260,7 @@ pub fn fill_graphics(dir: &Path, own: &Graphics) -> Result<Graphics, String> {
         merged.far.entry(key.clone()).or_insert_with(|| value.clone());
     }
     if merged != settings.graphics {
-        // `Settings` holds only the [graphics] table, so this rewrite keeps only that: any other table
-        // or key the file has is lost here until L1e reads the file, changes only the graphics and
-        // writes it back.
+        // `Settings::save` copies the file's other tables over; only `[graphics]` is replaced.
         Settings { graphics: merged.clone() }.save(dir).map_err(|e| format!("could not write {SETTINGS_FILE}: {e}"))?;
     }
     Ok(merged)

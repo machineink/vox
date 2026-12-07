@@ -142,7 +142,7 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 size="xs"
                 aria-label="Textures"
                 value={shown("tex")}
-                data={["256", "512", "1024"].map((t) => ({ value: t, label: t }))}
+                data={["128", "256", "512", "1024"].map((t) => ({ value: t, label: t }))}
                 onChange={(v) => setFar("tex", v)}
               />
             </Row>

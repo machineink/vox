@@ -1,6 +1,6 @@
 // The Packs tab: add a resource pack from a zip, see what is installed, and remove packs. The file
 // dialog is opened by Rust (add_pack); the zip is checked and unpacked there. Which packs a
-// profile uses is set in the profile editor (Profiles.tsx).
+// installation uses is set on the Installations tab (Profiles.tsx).
 
 import { Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
@@ -60,7 +60,7 @@ export function Packs({ packs, protocol, running, onPacks, onBook, onError }: Pr
         </Group>
         <Text size="sm" c="dimmed">
           A resource pack is a zip that replaces block tiles, ambience sounds or fonts. The launcher checks it before it
-          unpacks it, and refuses anything else. Turn a pack on for a profile in Profiles.
+          unpacks it, and refuses anything else. Turn a pack on for an installation in Installations.
         </Text>
         {packs.length === 0 && <Text size="sm">No packs are installed.</Text>}
         {packs.map((pack) => {

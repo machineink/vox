@@ -92,7 +92,8 @@ pub struct Profiles {
     pub selected: String,
     pub profiles: Vec<Profile>,
     /// Installations whose graphics the move did not put into their folder's `settings.toml`,
-    /// because that folder already had other values: they share those settings now.
+    /// because that folder already had other values: they share those settings now. The page shows
+    /// the names until the player dismisses the note ([`dismiss_not_moved`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_moved: Vec<String>,
 }
@@ -362,11 +363,11 @@ fn backup_name(root: &Path) -> PathBuf {
 /// The order is the safety: every folder's settings are written first, then the old file is kept (as
 /// `profiles.json.v1`, or the next free `profiles.json.v1-<n>`), then the new file replaces it. A
 /// crash before the last step only repeats the move (the same values then count as held). A folder
-/// whose `settings.toml` does not read cleanly stops the move before anything is replaced. A rewrite of
-/// that file keeps only `[graphics]` (see `settings::fill_graphics`): other keys and tables in it are
-/// lost until L1e. Until the move finishes, the
-/// profiles keep their graphics fields, and the game (which reads only its `settings.toml`) does not
-/// get them.
+/// whose `settings.toml` does not read cleanly stops the move before anything is replaced, unless no
+/// profile sets graphics for it: such a folder is not read at all. The rewrite of that file (see
+/// `settings::fill_graphics`) replaces its `[graphics]` table, so a key inside that table this version
+/// does not know is lost; other tables are kept. Until the move finishes, the profiles keep their
+/// graphics fields, and the game (which reads only its `settings.toml`) does not get them.
 pub fn migrate(root: &Path, player: &Path, book: &Profiles, log: &dyn Fn(&str)) -> Result<Profiles, String> {
     let mut folders: Vec<PathBuf> = Vec::new();
     for p in &book.profiles {
@@ -377,10 +378,16 @@ pub fn migrate(root: &Path, player: &Path, book: &Profiles, log: &dyn Fn(&str)) 
     }
     let mut not_moved = Vec::new();
     for folder in &folders {
-        let users: Vec<&Profile> = book.profiles.iter().filter(|p| home_for(p, player) == *folder).collect();
-        let chosen = users.iter().copied().find(|p| p.id == book.selected).unwrap_or(users[0]);
+        // the profiles of this folder that set graphics; a folder none of them uses is not read
+        let givers: Vec<&Profile> = book
+            .profiles
+            .iter()
+            .filter(|p| home_for(p, player) == *folder && has_graphics(p))
+            .collect();
+        let Some(&first) = givers.first() else { continue };
+        let chosen = givers.iter().copied().find(|p| p.id == book.selected).unwrap_or(first);
         let merged = settings::fill_graphics(folder, &graphics_of(chosen))?;
-        not_moved.extend(users.iter().filter(|p| has_graphics(p) && !held(&graphics_of(p), &merged)).map(|p| p.name.clone()));
+        not_moved.extend(givers.iter().filter(|p| !held(&graphics_of(p), &merged)).map(|p| p.name.clone()));
     }
     let backup = backup_name(root);
     fs::copy(root.join(FILE), &backup)
@@ -554,6 +561,19 @@ fn select_in(root: &Path, player: Option<&Path>, id: &str, log: &dyn Fn(&str)) -
         return Err("that profile does not exist".to_string());
     }
     book.selected = id.to_string();
+    write(root, &book)?;
+    Ok(book)
+}
+
+/// Clears the note that lists installations whose graphics were not moved, once the player has seen it.
+pub fn dismiss_not_moved(root: &Path, log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    dismiss_not_moved_in(root, player_now().as_deref(), log)
+}
+
+/// [`dismiss_not_moved`] with the player's folder given.
+fn dismiss_not_moved_in(root: &Path, player: Option<&Path>, log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    let mut book = load_in(root, player, log);
+    book.not_moved.clear();
     write(root, &book)?;
     Ok(book)
 }
@@ -959,6 +979,25 @@ mod tests {
         assert_eq!((fresh.detail.as_deref(), fresh.far.len(), fresh.intro), (None, 0, true));
         assert!(!needs_move(&book));
         assert_eq!(load(&root, &log), book);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_not_moved_note_stays_until_it_is_dismissed() {
+        let root = scratch("not-moved");
+        let log = |_: &str| {};
+        let mut book = Profiles::default_book();
+        book.not_moved = vec!["Main".into()];
+        write(&root, &book).unwrap();
+        assert_eq!(load_in(&root, None, &log).not_moved, ["Main"]);
+        // a save does not clear it
+        let kept = upsert_in(&root, None, base(), &log).unwrap();
+        assert_eq!(kept.not_moved, ["Main"]);
+        let cleared = dismiss_not_moved_in(&root, None, &log).unwrap();
+        assert!(cleared.not_moved.is_empty());
+        assert_eq!(load_in(&root, None, &log), cleared);
+        // the page gets no list at all once it is empty
+        assert!(!serde_json::to_string(&cleared).unwrap().contains("not_moved"));
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -8,6 +8,7 @@ import { Box, Button, Group, Select, Text } from "@mantine/core";
 import { useEffect, useState } from "react";
 import {
   DETAILS,
+  GAME_SETTINGS_SAVED,
   getGameSettings,
   saveGameSettings,
   selectedProfile,
@@ -67,8 +68,16 @@ export function PlayBar({ book, state, button, running, installing, locked, onSe
   const profile = selectedProfile(book);
   const profileId = profile?.id ?? null;
   const [detail, setDetail] = useState<string | null>(null);
+  // Counts the Settings page's saves: the page is mounted beside this bar, so its save is the signal.
+  const [saves, setSaves] = useState(0);
+  useEffect(() => {
+    const onSaved = () => setSaves((n) => n + 1);
+    window.addEventListener(GAME_SETTINGS_SAVED, onSaved);
+    return () => window.removeEventListener(GAME_SETTINGS_SAVED, onSaved);
+  }, []);
 
-  // Read the detail when the profile changes, and again when the game stops (it may have saved the file).
+  // Read the detail when the profile changes, when the game stops (it may have saved the file), and
+  // when the Settings page saves the files.
   useEffect(() => {
     if (profileId === null) return;
     let live = true;
@@ -82,7 +91,7 @@ export function PlayBar({ book, state, button, running, installing, locked, onSe
     return () => {
       live = false;
     };
-  }, [profileId, running, onError]);
+  }, [profileId, running, saves, onError]);
 
   async function chooseDetail(value: string | null) {
     if (profileId === null) return;

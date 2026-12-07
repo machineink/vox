@@ -75,6 +75,7 @@ export function Controls({ draft, folder, edit, capturing, onCapturing }: Props)
                       <Button
                         size="compact-xs"
                         variant={capturing === action ? "filled" : "default"}
+                        aria-label={capturing === action ? `Press a key for ${action}, or click to cancel` : `Change ${action}`}
                         onClick={() => onCapturing(capturing === action ? null : action)}
                       >
                         {capturing === action ? "Press a key (click to cancel)" : "Change"}

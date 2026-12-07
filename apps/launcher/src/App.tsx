@@ -21,6 +21,7 @@ import {
 import { AccountControl, useAccount } from "./Account";
 import { Rail, type View } from "./Rail";
 import { Settings } from "./Settings";
+import type { Section } from "./settings/SettingsNav";
 import { VoxPage } from "./VoxPage";
 
 export function App() {
@@ -36,6 +37,8 @@ export function App() {
   const [protocol, setProtocol] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
   const [view, setView] = useState<View>("vox");
+  // The Settings page's section lives here so the Installations tab can open Graphics & detail.
+  const [settingsSection, setSettingsSection] = useState<Section>("graphics");
 
   useEffect(() => {
     launcherInfo().then(setInfo).catch((e: unknown) => setError(String(e)));
@@ -51,6 +54,11 @@ export function App() {
     selectProfile(id)
       .then(setBook)
       .catch((e: unknown) => setError(String(e)));
+  }, []);
+
+  const openGraphics = useCallback(() => {
+    setSettingsSection("graphics");
+    setView("settings");
   }, []);
 
   async function run(task: () => Promise<void>) {
@@ -105,6 +113,7 @@ export function App() {
               onBook={setBook}
               onPacks={setPacks}
               onError={setError}
+              onGraphics={openGraphics}
             />
           </Box>
 
@@ -120,6 +129,8 @@ export function App() {
               onBook={setBook}
               account={account}
               launcher={{ info, update, checked, busy, onCheck: check, onInstall: install }}
+              section={settingsSection}
+              onSection={setSettingsSection}
             />
           </Box>
         </Stack>

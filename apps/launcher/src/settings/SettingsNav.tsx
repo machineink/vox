@@ -56,8 +56,11 @@ function Item({
   onSection: (section: Section) => void;
   label: string;
 }) {
+  // A button, so the keyboard reaches it (a NavLink without an href is not focusable).
   return (
     <NavLink
+      component="button"
+      type="button"
       active={current === section}
       onClick={() => onSection(section)}
       label={label}
