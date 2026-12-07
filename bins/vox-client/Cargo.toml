@@ -51,3 +51,6 @@ js-sys.workspace = true
 # ReadableStream and its reader: a pack file is read in pieces, with a byte cap (packs in lib.rs)
 web-sys = { workspace = true, features = ["Window", "Response", "Request", "RequestInit", "Headers", "ReadableStream", "ReadableStreamDefaultReader"] }
 getrandom = { workspace = true, features = ["wasm_js"] }
+
+[lints]
+workspace = true

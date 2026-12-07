@@ -40,3 +40,6 @@ vox-props = { path = "../vox-props" }
 # the end-to-end voice test plays a real recording through the server
 vox-voice.workspace = true
 tokio-tungstenite.workspace = true
+
+[lints]
+workspace = true

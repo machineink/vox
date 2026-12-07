@@ -23,3 +23,6 @@ png.workspace = true
 [[example]]
 name = "planet_golden_wasm"
 crate-type = ["cdylib"]
+
+[lints]
+workspace = true

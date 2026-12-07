@@ -10,6 +10,15 @@ resolver = "3"
 version = "0.5.3"
 edition = "2024"
 
+# Lints every member opts into (`[lints] workspace = true`; vox-6iq.1.5, G2). Only lints the tree
+# already passes; the server crates also deny unwrap and stray prints at their roots.
+[workspace.lints.rust]
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+
 # Every shared dependency once: members write `name.workspace = true` (adding features if they
 # need more), so the crates can't drift apart.
 [workspace.dependencies]

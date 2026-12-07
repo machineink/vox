@@ -19,6 +19,9 @@
 //! change blocks inside one) and the portals they opened (kept as portal entities, which new
 //! arrivals get with the rest).
 
+// No unwrap and no bare prints outside tests: errors are handled, and logs go through tracing (G2).
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr))]
+
 mod agents;
 mod air;
 mod connection;

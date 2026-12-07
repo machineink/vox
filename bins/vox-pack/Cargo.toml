@@ -8,3 +8,6 @@ description = "Builds, lists and verifies signed packs (docs/design/signed-packs
 vox-core.workspace = true
 blake3.workspace = true
 getrandom.workspace = true
+
+[lints]
+workspace = true

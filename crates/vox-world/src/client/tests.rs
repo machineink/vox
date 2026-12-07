@@ -613,8 +613,7 @@ fn live_change_without_voice_radius_keeps_it_and_the_camera() {
 
 #[test]
 fn walking_200_m_keeps_the_chunks_held_bounded() {
-    let mut w = WorldClient::default();
-    w.stream_radius = 4;
+    let mut w = WorldClient { stream_radius: 4, ..WorldClient::default() };
     // a line of chunks with blocks in them, 100 chunks (800 m) long
     let mut c = vox_core::world::Chunk::default();
     c.set([0, 0, 0], 1);
@@ -646,8 +645,7 @@ fn walking_200_m_keeps_the_chunks_held_bounded() {
 
 #[test]
 fn a_world_that_grants_less_is_asked_for_no_more() {
-    let mut w = WorldClient::default();
-    w.stream_radius = 16;
+    let mut w = WorldClient { stream_radius: 16, ..WorldClient::default() };
     w.grant(&serde_json::json!({ "view_radius": 4 }));
     assert_eq!(w.view_now().radius, 4);
     w.grant(&serde_json::json!({ "view_radius": 1000 }));
@@ -689,8 +687,7 @@ fn a_devices_view_in_metres_is_chunks() {
     assert_eq!(stream_radius(128.0), 16);
     assert_eq!(stream_radius(64.0), 8);
     assert_eq!(stream_radius(0.0), 1);
-    let mut w = WorldClient::default();
-    w.watch = true;
+    let w = WorldClient { watch: true, ..WorldClient::default() };
     assert_eq!(w.view_now().radius, WATCH_RADIUS);
 }
 

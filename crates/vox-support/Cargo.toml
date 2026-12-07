@@ -23,3 +23,6 @@ libc.workspace = true
 # the scrubber's tests sign real tokens and tickets with vox-core's auth
 [dev-dependencies]
 vox-core.workspace = true
+
+[lints]
+workspace = true

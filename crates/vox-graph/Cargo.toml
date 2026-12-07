@@ -9,3 +9,6 @@ vox-art = { path = "../vox-art" }
 vox-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[lints]
+workspace = true

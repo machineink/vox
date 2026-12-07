@@ -22,6 +22,9 @@
 //!
 //! Phases 1, 3 and 4 of `docs/design/world-network.md`.
 
+// No unwrap and no bare prints outside tests: errors are handled, and logs go through tracing (G2).
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr))]
+
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
