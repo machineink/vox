@@ -13,7 +13,7 @@ if (!root) throw new Error("the launcher page has no #root");
 
 createRoot(root).render(
   <StrictMode>
-    <MantineProvider theme={theme} forceColorScheme="light">
+    <MantineProvider theme={theme} forceColorScheme="dark">
       <App />
     </MantineProvider>
   </StrictMode>,

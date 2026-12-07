@@ -4,13 +4,26 @@
 //   bun run build            once
 //   bun run build --watch    again on every change
 
-import { rm } from "node:fs/promises";
+import { copyFile, mkdir, rm } from "node:fs/promises";
 import { watch as watchDir } from "node:fs";
 import path from "node:path";
 
 const root = import.meta.dir;
 const out = path.join(root, "dist");
 const entry = path.join(root, "src/index.html");
+
+// The fonts are the repository's (assets/fonts). src/fonts.css names them as /fonts/<file>, which
+// Bun leaves alone (external), so they are copied here, with their OFL licences, into dist/fonts/.
+// The Tauri page's CSP has no font-src, so the fonts are files, not data: URLs (Bun would inline
+// small ones as data: URLs if it bundled them).
+const fontsSource = path.join(root, "../../assets/fonts");
+const fonts = [
+  "BarlowSemiCondensed-SemiBold.ttf",
+  "BarlowSemiCondensed-Bold.ttf",
+  "BebasNeue-Regular.ttf",
+  "BarlowSemiCondensed-OFL.txt",
+  "BebasNeue-OFL.txt",
+];
 
 async function build() {
   const started = performance.now();
@@ -22,10 +35,15 @@ async function build() {
     sourcemap: "linked",
     naming: { entry: "[name].[ext]", chunk: "chunks/[name]-[hash].[ext]", asset: "static/[name]-[hash].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    external: ["/fonts/*"],
   });
   if (!result.success) {
     for (const log of result.logs) console.error(log);
     return false;
+  }
+  await mkdir(path.join(out, "fonts"), { recursive: true });
+  for (const name of fonts) {
+    await copyFile(path.join(fontsSource, name), path.join(out, "fonts", name));
   }
   console.log(`built the launcher page into dist/ in ${Math.round(performance.now() - started)} ms`);
   return true;
