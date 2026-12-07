@@ -42,7 +42,10 @@ Tick a task in the pull request that finishes it.
   integration test.
 - [ ] **A8. Conformance.** Run the OpenID Foundation's OAuth 2 conformance tests that apply, and
   the same scripted suite against Cloudflare's workers-oauth-provider as an oracle. Check: a
-  report in `docs/design/`.
+  report in `docs/design/`. Partly done: [oauth-conformance-2026-12-07.md](oauth-conformance-2026-12-07.md)
+  lists every case our own scripted suite runs (all pass; it found and fixed the missing
+  `Cache-Control: no-store` on token answers); the hosted OIDF suite and the oracle need a
+  reachable server and a Workers runtime and are not run.
 - [x] **A9. Consent and apps page** (`/me/apps`): what each app may do, and signing it out
   (revoking its families). Needed before any third-party client. Built: `/apps` on the site,
   `GET /api/me/apps` and `POST /api/me/apps/sign-out` (its refresh tokens, unspent codes and, for

@@ -987,6 +987,10 @@ pub(super) async fn token(State(d): State<Directory>, ConnectInfo(addr): Connect
             Err(e) => e.into_response(),
         }
     };
+    // RFC 6749 section 5.1: token answers (and their errors) are never cached
+    let mut answer = answer;
+    answer.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    answer.headers_mut().insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
     with_cors(o, &h, answer)
 }
 
