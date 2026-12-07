@@ -125,7 +125,7 @@ is a visual-test reference, refreshed with `tools/test/visual_test.py --update`.
 
 ## Where it stands
 
-The latest version is 0.5.3 ([release notes](docs/releases/0.5.3.md)), which ends the "say hello first" loop after portal trips and respawns and puts a performance record in support reports; 0.5.2 ([release notes](docs/releases/0.5.2.md)) fixes joining the planet on a slow connection; 0.5.1 ([release notes](docs/releases/0.5.1.md)), which brings 0.5.0's way down from orbit and yard spawn to vox.fail; 0.5.0 ([release notes](docs/releases/0.5.0.md)) is the feature release; 0.4.1 ([release notes](docs/releases/0.4.1.md)), 0.4.2 ([release notes](docs/releases/0.4.2.md)) and 0.4.3 ([release notes](docs/releases/0.4.3.md)) fix 0.4.0's first days on vox.fail; 0.4.0 ([release notes](docs/releases/0.4.0.md)) brought the photo-textured
+The latest version is 0.5.4 ([release notes](docs/releases/0.5.4.md)), a structural release (the world server split into modules, logs through tracing, CI file and lint rules); 0.5.3 ([release notes](docs/releases/0.5.3.md)) ends the "say hello first" loop after portal trips and respawns and puts a performance record in support reports; 0.5.2 ([release notes](docs/releases/0.5.2.md)) fixes joining the planet on a slow connection; 0.5.1 ([release notes](docs/releases/0.5.1.md)), which brings 0.5.0's way down from orbit and yard spawn to vox.fail; 0.5.0 ([release notes](docs/releases/0.5.0.md)) is the feature release; 0.4.1 ([release notes](docs/releases/0.4.1.md)), 0.4.2 ([release notes](docs/releases/0.4.2.md)) and 0.4.3 ([release notes](docs/releases/0.4.3.md)) fix 0.4.0's first days on vox.fail; 0.4.0 ([release notes](docs/releases/0.4.0.md)) brought the photo-textured
 blocks with circuits, the planet Home and Limbo, the launcher, scripting, content packs and support bundles. Earlier:
 [0.3.0](docs/releases/0.3.0.md), [0.2.1](docs/releases/0.2.1.md) and [0.2.0](docs/releases/0.2.0.md); each lists what changes for
 players, server runners and developers. Tagging a version builds the desktop game for Windows and Linux and deploys vox.fail.
@@ -232,7 +232,7 @@ contributors and AI agents, and where the project's long-term notes are kept, is
   by doorways, the far view, kinds of land, props, the editor, controls, hosting.
 - [docs/decisions](docs/decisions/README.md): decisions that are hard to undo, and why they were
   made.
-- [docs/releases](docs/releases): release notes, latest [0.5.3](docs/releases/0.5.3.md), then [0.5.2](docs/releases/0.5.2.md), [0.5.1](docs/releases/0.5.1.md), [0.5.0](docs/releases/0.5.0.md), [0.4.3](docs/releases/0.4.3.md), [0.4.2](docs/releases/0.4.2.md), [0.4.1](docs/releases/0.4.1.md), [0.4.0](docs/releases/0.4.0.md), [0.3.0](docs/releases/0.3.0.md), [0.2.1](docs/releases/0.2.1.md) and [0.2.0](docs/releases/0.2.0.md).
+- [docs/releases](docs/releases): release notes, latest [0.5.4](docs/releases/0.5.4.md), then [0.5.3](docs/releases/0.5.3.md), [0.5.2](docs/releases/0.5.2.md), [0.5.1](docs/releases/0.5.1.md), [0.5.0](docs/releases/0.5.0.md), [0.4.3](docs/releases/0.4.3.md), [0.4.2](docs/releases/0.4.2.md), [0.4.1](docs/releases/0.4.1.md), [0.4.0](docs/releases/0.4.0.md), [0.3.0](docs/releases/0.3.0.md), [0.2.1](docs/releases/0.2.1.md) and [0.2.0](docs/releases/0.2.0.md).
 - [AGENTS.md](AGENTS.md): for contributors and AI agents: layout, commands, conventions.
 
 ## Sources
