@@ -108,6 +108,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust_targets }}
+      # rust-toolchain.toml pins the version cargo uses, so the targets go on that toolchain too
+      - name: Add the targets to the pinned toolchain
+        if: matrix.rust_targets != ''
+        env:
+          TARGETS: ${{ matrix.rust_targets }}
+        run: rustup target add ${TARGETS//,/ }
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: bins/vox-launcher
