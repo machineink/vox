@@ -5,8 +5,9 @@
 //! Rust only, so the page never reaches the network itself. The downloads are in `dl`, the game
 //! process in `game`, the sign-in, the keychain and `vox://` links in `account`, the profiles
 //! that decide how the game starts in `profiles`, the game's own settings files in `settings`, the
-//! avatar's settings file in `avatar_settings`, and the resource packs in `packs` (the file dialog that adds one is opened from Rust here, so the
-//! page needs no dialog permission).
+//! avatar's settings file in `avatar_settings`, the resource packs in `packs` (the file dialog that
+//! adds one is opened from Rust here, so the page needs no dialog permission), and the AppImage's
+//! install on this computer in `selfinstall`.
 
 pub mod account;
 pub mod avatar_settings;
@@ -15,6 +16,7 @@ pub mod game;
 pub mod packs;
 pub mod products;
 pub mod profiles;
+pub mod selfinstall;
 pub mod settings;
 pub mod steam_mode;
 
@@ -838,6 +840,52 @@ fn open_site(app: AppHandle, page: String) -> Result<(), String> {
         .map_err(|e| fail(&app, "open", e))
 }
 
+/// Whether this copy is an AppImage that can install itself, and whether it is installed.
+#[tauri::command]
+fn self_install_state(app: AppHandle) -> Result<selfinstall::State, String> {
+    // Not an AppImage: nothing to show. Checked before HOME is read, which is usually unset on Windows.
+    let Some(source) = selfinstall::appimage_source() else {
+        return Ok(selfinstall::State::unavailable());
+    };
+    let home = selfinstall::home_dir().map_err(|e| fail(&app, "install state", e))?;
+    let data = data_dir(&app)?;
+    Ok(selfinstall::state(&home, &data, Some(&source)))
+}
+
+/// Copies this AppImage into the home and writes its desktop entry and icon. A different file
+/// already at the install path is replaced only when the page asks with `replace`.
+#[tauri::command]
+async fn install_self(app: AppHandle, replace: bool) -> Result<selfinstall::Outcome, String> {
+    let source = selfinstall::appimage_source()
+        .ok_or_else(|| "this launcher is not an AppImage".to_string())?;
+    let home = selfinstall::home_dir().map_err(|e| fail(&app, "install", e))?;
+    let data = data_dir(&app)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        selfinstall::install(&home, &data, &source, replace, &selfinstall::register_scheme)
+    })
+    .await
+    .map_err(|e| fail(&app, "install", e))?;
+    let outcome = result.map_err(|e| fail(&app, "install", e))?;
+    log_line(
+        &app,
+        match outcome {
+            selfinstall::Outcome::Installed => "installed on this computer",
+            selfinstall::Outcome::Exists => "a different launcher is at the install path; kept",
+        },
+    );
+    Ok(outcome)
+}
+
+/// Deletes what the install recorded, and nothing else.
+#[tauri::command]
+fn remove_self_install(app: AppHandle) -> Result<(), String> {
+    let home = selfinstall::home_dir().map_err(|e| fail(&app, "remove", e))?;
+    let data = data_dir(&app)?;
+    selfinstall::remove(&home, &data).map_err(|e| fail(&app, "remove", e))?;
+    log_line(&app, "removed from this computer");
+    Ok(())
+}
+
 /// The address that asks Steam for its on-screen keyboard (Game Mode, a focused text field).
 const STEAM_KEYBOARD: &str = "steam://open/keyboard";
 
@@ -1351,7 +1399,10 @@ pub fn run() {
             people,
             social_action,
             open_site,
-            open_steam_keyboard
+            open_steam_keyboard,
+            self_install_state,
+            install_self,
+            remove_self_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Vox launcher");
@@ -1463,6 +1514,9 @@ mod tests {
             "allow-social-action",
             "allow-open-site",
             "allow-open-steam-keyboard",
+            "allow-self-install-state",
+            "allow-install-self",
+            "allow-remove-self-install",
         ];
         want.sort_unstable();
         assert_eq!(got, want);

@@ -51,6 +51,9 @@
     "allow-people",
     "allow-social-action",
     "allow-open-site",
-    "allow-open-steam-keyboard"
+    "allow-open-steam-keyboard",
+    "allow-self-install-state",
+    "allow-install-self",
+    "allow-remove-self-install"
   ]
 }

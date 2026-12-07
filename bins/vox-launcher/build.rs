@@ -49,6 +49,9 @@ fn main() {
             "social_action",
             "open_site",
             "open_steam_keyboard",
+            "self_install_state",
+            "install_self",
+            "remove_self_install",
         ]),
     ))
     .expect("tauri build script failed");

@@ -41,6 +41,31 @@ export function installUpdate(): Promise<void> {
   return invoke<void>("install_update");
 }
 
+/** Whether this copy is an AppImage that can install itself, and whether it is installed (Linux). */
+export interface SelfInstall {
+  available: boolean;
+  installed: boolean;
+  /** Where the copy is installed: a file in the home's Applications folder. */
+  image: string;
+}
+
+/** "exists": a different file is at the install path and nothing was written; ask, then replace. */
+export type SelfInstallOutcome = "installed" | "exists";
+
+export function selfInstallState(): Promise<SelfInstall> {
+  return invoke<SelfInstall>("self_install_state");
+}
+
+/** Copies this AppImage into the home. `replace` is set only after the player agreed to replace. */
+export function installSelf(replace: boolean): Promise<SelfInstallOutcome> {
+  return invoke<SelfInstallOutcome>("install_self", { replace });
+}
+
+/** Deletes what the install wrote, and nothing else. */
+export function removeSelfInstall(): Promise<void> {
+  return invoke<void>("remove_self_install");
+}
+
 /** The line shown after a check. Pure: it makes no calls. */
 export function describeUpdate(update: UpdateInfo | null): string {
   if (!update) return "The launcher is up to date.";
