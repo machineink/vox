@@ -104,6 +104,15 @@ pub fn command(
     cmd
 }
 
+/// The command that starts Vox Avatar, run from its version folder `cwd`. `home` is
+/// `VOX_AVATAR_HOME`, the folder `avatar_settings::folder` names, so the avatar keeps its settings
+/// and log there and never in the version folder, which an update replaces wholesale.
+pub fn avatar_command(program: &Path, cwd: &Path, home: &Path) -> Command {
+    let mut cmd = Command::new(program);
+    cmd.current_dir(cwd).env("VOX_AVATAR_HOME", home);
+    cmd
+}
+
 /// One line the game printed, as sent to the page (`game-line`).
 #[derive(Clone, Serialize, Debug, PartialEq, Eq)]
 pub struct Line {
@@ -500,6 +509,21 @@ mod tests {
             with.get_envs()
                 .any(|(k, v)| k == "VOX_TOKEN" && v == Some("code".as_ref()))
         );
+    }
+
+    #[test]
+    fn the_avatar_command_runs_from_its_version_folder_and_keeps_its_files_out_of_it() {
+        let cwd = Path::new("/d/avatar/versions/1.2.0");
+        let home = Path::new("/home/a/vox/Avatar");
+        let cmd = avatar_command(&cwd.join("vox_avatar"), cwd, home);
+        assert_eq!(cmd.get_program(), cwd.join("vox_avatar").as_os_str());
+        assert_eq!(cmd.get_args().count(), 0);
+        assert_eq!(cmd.get_current_dir(), Some(cwd));
+        let env: Vec<_> = cmd.get_envs().collect();
+        let get = |k: &str| env.iter().find(|(n, _)| *n == k).and_then(|(_, v)| *v);
+        assert_eq!(get("VOX_AVATAR_HOME"), Some(home.as_os_str()));
+        assert_eq!(get("VOX_TOKEN"), None);
+        assert!(!home.starts_with(cwd), "the avatar's folder must not be the version folder");
     }
 
     #[test]
