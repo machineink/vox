@@ -1,0 +1,260 @@
+# Design: the launcher, second version (two games, every setting)
+
+- **Status:** proposed, 2026-12-06. Nothing here is built.
+- **Builds on:** [launcher.md](launcher.md) (the launcher as built: Tauri, the signed index, sign-in
+  with device credentials, profiles, settings files, packs), [ADR 0007](../decisions/0007-launcher-updates-and-links.md),
+  [deploy/steam/README.md](../../deploy/steam/README.md) (the Steam depots), the avatar manual
+  ([docs/avatar/manual.md](../avatar/manual.md)).
+- **Mocks:** [launcher-v2/mocks.png](launcher-v2/mocks.png), seven static screens (HTML rendered to PNG;
+  not built). Names, friends and devices in them are made up.
+- **When L2 lands,** launcher.md's "Steam builds don't use it" (What it is for) and its "Steam: left
+  out for now" row (Settled) are rewritten to point here.
+
+## What changes
+
+The launcher becomes the one front door for everything we ship, laid out like a modern game
+launcher:
+
+- a left rail listing the **games**, **Vox** and **Vox Avatar**, then Friends, Settings and What's new,
+  with the signed-in account at the bottom;
+- each game has a page with tabs, a large picture, a news panel and a bottom bar with pickers and one
+  big **Play** (or **Launch**) button;
+- **one Settings page** holds every setting: Vox's graphics, detail, controls, voice and packs; Vox
+  Avatar's character, lip sync and stream settings; the account, Steam and privacy; the launcher's own
+  updates and storage;
+- a **Friends** page: friends, requests, crews, which world each friend is in, and Join.
+
+## Owner decisions (2026-12-06)
+
+| # | Question | Answer |
+| --- | --- | --- |
+| 1 | Who uses the launcher? | Everyone, Steam players included |
+| 2 | Settings shared, or per installation? | Shared: one set of settings for everything. An installation keeps only its version (channel), start world and packs |
+| 3 | Does the launcher install and update Vox Avatar? | Yes, from a signed index of its own; the first release is `avatar-v0.1.0` |
+| 4 | Look | Dark, the site's gate blue as the one accent, Barlow and Bebas as the fonts |
+
+## Signing in from the launcher (needed by Friends and Account)
+
+Today the launcher holds a **device credential** (`Authorization: Bearer vl1_...`), and the directory
+accepts it only on `/api/launcher/token` and `/api/launcher/signout` (`bins/vox-directory/src/launcher.rs`).
+Every account route the new pages use reads the browser's `vox_session` cookie (`Directory::account`,
+`state.rs`). So:
+
+- **New:** the directory accepts the device credential, as well as the cookie, on an allow-list of
+  routes that cannot take over the account: `GET /api/me`, `PUT /api/character`, `GET /api/people`,
+  `/api/friends*`, `/api/crews*`, `GET /api/launcher/devices` and `POST /api/privacy` (below). Every
+  other route still needs the cookie. A bearer header is never sent by a browser on its own, so this
+  adds no cross-site request path.
+- **Kept on the site (cookie only):** setting or changing the password, changing the name, and signing
+  out other devices (`POST /api/launcher/revoke`). With the device credential these would let a stolen
+  credential take the account over: set a password on an account that has none, then sign in on the
+  web, or sign the owner's other devices out. The launcher opens these pages in the system browser.
+  Today a stolen credential gives launch tokens only; with this list it also reads the friends list and
+  changes the character, and removing the device on the site still ends it at once.
+- **New (on the site):** `POST /api/password` sets a password (an account made through Steam or Discord
+  has none) or changes it (the current one is required when one is set). Same hashing and limits as
+  sign-up. Cookie only.
+- **New (Steam mode):** `POST /api/launcher/steam` trades a Steam Web API ticket for a device credential,
+  the way `/api/steam/ticket` trades it for a launch token today (`tickets.rs`), so a Steam player is
+  signed in without the browser.
+- Linking Steam or Discord stays on the site (`/auth/steam`, `/auth/discord`); the launcher opens it in
+  the system browser.
+
+## Steam (decision 1)
+
+**What Steam's review allows.** Steamworks' review rules (Review Process, "At Least One Build
+Configured") say: "your app should include all required content downloaded through Steam. Your app
+cannot download additional content that is required to launch outside of Steam." and "a third-party
+installer shouldn't open in place of your game." So on Steam the launcher may not download the game
+before it can start.
+
+**The plan, on Steam:**
+
+- The depot holds the launcher and, in a `game/` folder, the client of the same `v*` tag (as the depot
+  holds it today). The Steam launch option names the launcher instead of `vox-client`
+  (deploy/steam/README.md, step 3, changes). A small `steam.json` beside the launcher, written by the
+  workflow, names the product (`vox` or `vox-avatar`) and its Steam app id.
+- Started with `steam.json` present, the launcher is in **Steam mode**: it starts `game/<entry>` from
+  the depot, downloads no game version and does not update itself (Steam does both), offers no channel
+  (beta testers use Steam's `beta` branch), and writes nothing into the depot (its data folder is the
+  usual one). Steam checks the depot's files; the signed index is not used in Steam mode.
+- The launcher links the Steamworks SDK (the `steamworks` crate, behind a `steam` feature as in
+  `vox-client`; the `steam_api` libraries go into the depot) and trades a Web API ticket for a device
+  credential (above). The directory today accepts tickets for one app id (`VOX_STEAM_APP_ID`); it takes
+  a list instead (`VOX_STEAM_APP_IDS`), so the Vox Avatar app's launcher can sign in too. The launcher
+  sends its app id (from `steam.json`) with the ticket; the directory checks it is in the list, then
+  checks the ticket against that app id as today.
+- **Packs** are content, not what's needed to start, so they still download from vox.fail.
+- Vox Avatar is its own Steam app (`.github/workflows/avatar.yml`, Windows depot under Proton). Its depot
+  gets the launcher too; each launcher shows the other game as a store link.
+
+**Unknowns, settled by a spike (L2a) before anything else in L2:**
+
+- **Linux:** the Linux depot runs in the Steam Linux Runtime 3.0 (sniper), and Tauri needs webkit2gtk,
+  which sniper may not carry. Options: bundle it (the AppImage does: 86 MB, against 8.6 MB for the
+  `.deb`), or another runtime choice.
+- **Proton and the Deck:** the Avatar depot is Windows-only, so its launcher's WebView2 would run under
+  Proton. Untested.
+- **The overlay:** Steamworks says it "automatically hooks into any game launched from Steam" and loads
+  in `SteamAPI_Init` before the renderer. Whether it hooks a game the launcher starts is not documented;
+  if not, the client calls `SteamAPI_Init` itself before its window (it already links the SDK).
+- **Controller navigation:** the Deck's review expects the launcher to work with a controller. The
+  launcher's pages need focus order and gamepad input (the Web Gamepad API in the webview).
+- **Size:** the launcher's installers are 4.6 MB (Windows), 8.6 MB (`.deb`) and 13 MB (macOS app) for
+  `launcher-v0.1.0`; the Linux depot's share depends on the webkit answer.
+
+If the spike finds Steam mode unworkable on a platform, that platform's depot keeps starting the client
+directly (as today), and the launcher runs there only outside Steam. The owner decides with the spike's
+results.
+
+Outside Steam nothing changes: the launcher installs and updates the games from `/dl/` and itself from
+`/dl/launcher/latest.json`.
+
+## Installations (decision 2)
+
+Today a profile holds a channel, a world, a detail, far overrides, the intro switch, a game folder and
+packs, and its `detail`, `far` and `intro` become flags that win over `settings.toml` (launcher.md,
+"Profiles"). So:
+
+- A profile is called an **installation** on the page. `profiles.json` stays schema 1: `Profile` reads
+  `detail`, `far` and `intro` as optional (`#[serde(default)]`, `profiles.rs`), so an older launcher still
+  reads the new file.
+- **The move, once:** for each folder the profiles use (the player's Vox folder, and each `game_dir`),
+  the launcher writes the values of the profile selected among those using that folder into that
+  folder's `settings.toml`, key by key, only where the file has none. Then it writes `profiles.json`
+  without the three fields, after keeping the old file as `profiles.json.v1`. `settings.toml` is written
+  first, so a crash between the two only repeats the move. Profiles whose values were not taken are
+  listed once on the page ("these installations had their own graphics settings; they now share
+  these").
+- The launcher stops passing `--detail`, `--far-*` and `--no-intro`; the client keeps the flags (scripts
+  and tests use them).
+- **The one exception to "shared":** an installation with its own `game_dir` is a separate Vox folder
+  (as `VOX_HOME` makes it), so it has its own settings files. The Settings page edits the selected
+  installation's folder and says which one.
+- `vox-settings` keeps tables it does not know when it rewrites `settings.toml` (today `to_toml` writes
+  only `[graphics]`), so the new `[display]` survives an older writer from this version on. A launcher
+  or client older than that would still drop it.
+
+## Vox Avatar as a product (decision 3)
+
+- **A second signed index:** `/dl/avatar/index.json` and `.sig`, schema 1 like the game's, with
+  manifests at `/dl/avatar/v/<id>/<platform>.json` and objects in the same `/dl/o/<sha256>`. Old
+  launchers never read it, so no schema bump and no transition. (A schema 2 index holding both products
+  was considered; it needs two indexes published side by side until old launchers update, and buys
+  nothing.)
+- `vox-dist` takes the index's base path per product. The avatar's `protocol` is `0` (it speaks no world
+  protocol) and the launcher skips the protocol check for it. Its versions live under the launcher's
+  data folder in `avatar/versions/<id>/` with `avatar/manifests/`, so its `v0.1.0` never meets the
+  game's `versions/v0.1.0/`.
+- `avatar.yml` publishes like `steam.yml`: objects and manifests first, then the signed index, in the
+  `downloads` environment with `VOX_RELEASE_KEY`, under its own concurrency group (`dl-avatar-index`).
+  The channel rules (no move back without `--allow-older-channel`, pre-releases move only `beta`) apply.
+- The launcher keeps the avatar's channel in `products.json` in its data folder (`{"vox-avatar":
+  {"channel": "stable"}}`).
+- `news.json` per product (a few lines from the release notes), signed with its index.
+
+**The avatar's settings in the launcher (mock 7):**
+
+- The file is `avatar_settings.txt` in the avatar's folder: `VOX_AVATAR_HOME` if set, else `Avatar/`
+  in the Vox folder (`bins/vox-avatar/src/app/applog.rs`). A portable copy that keeps its files beside
+  the program is not edited by the launcher.
+- The launcher edits an **allow-list** of keys, each with its own check: `model` (a model the avatar
+  lists), `background`, `framing`, `lip_mode` (their names), `gate_db` (−70 to −20), `reactions`,
+  `bop`, `auto_talk`, `body_language`, `hud`, `webcam` (booleans), `sleep_after` (0 to 600), `mic`
+  (printable, at most 128 characters), `twitch_channel`, `kick_channel` (the services' name rules).
+  Every other line, `youtube_key` and other secrets included, is kept as it is and never sent to the
+  page. A write keeps the file's other lines and order, strips control characters from values (as the avatar's own
+  `save_keys` does) and from keys too, and goes through `vox_settings::write_atomic`.
+- Editing is refused while the avatar runs: one the launcher started, or any answer on
+  `127.0.0.1:7777` (the control page). The control page is how to change settings then.
+- The Launch page's checklist (mock 2) is **from the settings file, before launch**: mic set, vowels
+  calibrated (`vowels=` present), background and framing, Twitch channel set. The real go-live check
+  stays in the app (manual, "Go-live check").
+
+## The pages (mocks 1 to 7)
+
+- **Vox · Play (1):** tabs Play, Installations, Packs, Worlds, Patch notes. Pickers: installation, start
+  world (the directory's `/api/worlds`), and the detail preset (a shortcut to the setting).
+- **Vox Avatar · Play (2):** tabs Play, Characters, Stream setup, Patch notes. Launch starts `vox-avatar`;
+  its control page is at `127.0.0.1:7777` as today.
+- **Settings · Graphics (3):** the existing graphics settings and a Display card (window mode, frame limit,
+  brightness), new client work (L4).
+- **Settings · Controls (4):** the existing controls editor, grouped by Moving, Building and Talking.
+- **Friends (5):** friends, requests and crews, with each friend's world and Join (L5).
+- **Settings · Account (6):** character, signed-in devices, the presence switch; name, password,
+  signing out other devices and linked sign-ins open the site in the browser; and in Steam mode "Sign in with Steam". Showing your world in Steam
+  (rich presence) is L6. The overlay's settings are Steam's own and are not in the launcher.
+- **Settings · Vox Avatar (7):** the allow-listed keys above.
+
+Fonts: the launcher loads nothing from the network (`theme.ts`), so `BarlowSemiCondensed-*.ttf` and
+`BebasNeue-Regular.ttf` (OFL, in `assets/fonts/`) are copied into the launcher's bundle by
+`apps/launcher/build.ts`, with their licence files. The theme goes from today's light "pale stone" to dark.
+
+## Presence (L5)
+
+- The directory keeps, in memory, each account's last world from the worlds' minute reports
+  (`POST /api/world/report`, whose `players` list each `account`), with the time. It expires after two
+  report intervals (two minutes): a player who left shows as not in a world.
+- Shown only to friends (`friends()` in `people.rs` decides) and only when the player allows it: a
+  stored `presence` column on the account, switched in Settings · Account (`POST /api/privacy`). The
+  directory enforces it; the page only displays.
+- A planet tile (`atlas-home-i-j`) shows as its planet's name (`planet_of`). A dungeon instance shows as
+  "in a dungeon" with no Join, since it is private to a party.
+- `GET /api/people` gains `where: {name, url}` per friend who is in a world. Join starts Vox with that
+  world as the start world; joining the friend's exact place would need a ticket and is not planned.
+- Presence comes only from worlds, so a friend in the launcher or in Vox Avatar shows as not in a world.
+
+## Phases and beads
+
+Each bead is one `vox-writer` run on a few named files, ending with a command that prints pass or fail,
+and is reviewed by `vox-reviewer` (AGENTS.md). Screens are checked by the owner against the mocks.
+
+**L1 · The new shell (existing features only)**
+- L1a Fonts in the bundle and the dark theme (`build.ts`, `theme.ts`). `cd apps/launcher && bun run build && bun test`.
+- L1b The rail and the Vox game page, Play wired as today (`App.tsx`, new `Rail.tsx`, `VoxPage.tsx`). `bun test`.
+- L1c Settings as one page with sections, from today's Settings, Packs and Account tabs. `bun test`.
+- L1d The installations move (`profiles.rs`, `settings.rs`) with tests for each case above. `cd bins/vox-launcher && cargo test profiles`.
+- L1e `vox-settings` keeps unknown tables. `cargo test -p vox-settings`.
+
+**L2 · Steam mode**
+- L2a The spike (lead, with the owner on a Deck): webkit in the runtime, WebView2 under Proton, the overlay, controller input. Output: a findings section in this note and the owner's go or no-go per platform.
+- L2b `POST /api/launcher/steam` and `VOX_STEAM_APP_IDS`, the app id sent with the ticket (`tickets.rs`, `launcher.rs`). `cargo test -p vox-directory steam`.
+- L2c Steam mode in the launcher (`steam.json`, start from `game/`, no downloads), behind the `steam` feature. `cargo test` in `bins/vox-launcher`.
+- L2d The depot layout and launch option in `steam.yml`, `stage.sh`, the README. `tools/ci/steam_dry_run.sh`.
+- L2e Controller navigation in the launcher's pages. `bun test`.
+
+**L3 · Vox Avatar as a product**
+- L3a `vox-dist`: a product's base path, protocol 0, per-product folders. `cargo test -p vox-dist`.
+- L3b `avatar.yml` publishes manifests and the signed `/dl/avatar/index.json`. `actionlint` and a dry run.
+- L3c The launcher installs, updates and starts the avatar (`products.json`). `cargo test` in `bins/vox-launcher`.
+- L3d The avatar settings reader and writer with the allow-list. `cargo test avatar_settings`.
+- L3e The avatar's page and its Settings section. `bun test`.
+
+**L4 · Display settings**
+- L4a `[display]` in `vox-settings`. `cargo test -p vox-settings`.
+- L4b The client applies window mode, frame limit and brightness. `cargo test -p vox-client display`; `cargo check -p vox-client --target wasm32-unknown-unknown --lib` (the browser ignores window mode).
+- L4c The Display card. `bun test`.
+
+**L5 · Account and friends**
+- L5a The device credential on the allow-listed routes (`state.rs`, `launcher.rs`). `cargo test -p vox-directory launcher`.
+- L5b `POST /api/password` (cookie only) and the site's password form. `cargo test -p vox-directory password`.
+- L5c Presence and `POST /api/privacy`. `cargo test -p vox-directory presence`.
+- L5d The Account section and the Friends page. `bun test`.
+
+**L6 · Steam extras (optional)**
+- L6a Rich presence from the client (the world's name). `cargo test -p vox-client steam`.
+
+## Not in this design
+
+Watching a friend's stream, messages between players, blocking players, Steam friends lists in the
+launcher, achievements, Authenticode and Apple signing (still known gaps), and the content-pack registry
+(launcher.md, phase 6).
+
+## Open questions for the owner
+
+1. **Two Steam apps.** With Vox and Vox Avatar as separate Steam apps, a player who owns both has two
+   launchers, one per app, each showing the other game as a store link. Acceptable, or should Vox Avatar
+   become a free tool inside the Vox app?
+2. **Presence by default:** recommended off until the player turns it on (privacy first); the mocks show
+   it on.
+3. **After the spike (L2a):** go or no-go for Steam mode per platform.
