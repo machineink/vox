@@ -2,16 +2,23 @@
 //! `POST /api/launcher/code` for a one-time code, which is sent to the launcher's loopback
 //! listener. The launcher trades the code and its PKCE verifier at `POST /api/launcher/session`
 //! for a device credential (`vl1_...`), and before each start trades that at `POST
-//! /api/launcher/token` for a launch token, the same answer as `POST /api/token`.
+//! /api/launcher/token` for a launch token, the same answer as `POST /api/token`. A Steam player gets
+//! a device credential from a Steam ticket at `POST /api/launcher/steam` (`tickets::sign_in`), with
+//! no browser.
 //!
 //! PKCE is why a code caught on its way to 127.0.0.1 is no use alone: the directory keeps only the
 //! challenge (the SHA-256 of the verifier, base64url), and only the launcher holds the verifier.
 //! As with sessions, only SHA-256 hashes of codes and credentials are stored, so a copy of the
 //! database can't sign anyone in. A code is used once and lasts five minutes. A credential lasts
 //! until its player revokes it or it goes unused for 180 days.
+//!
+//! A credential also reads the routes on the allow-list (`Directory::who_allowed`: the account, the
+//! friends and crews, the character, the devices, the presence switch). Routes that can take over the account (the
+//! password, the name, revoking a device) still take the session cookie only.
 
 #[allow(unused_imports)]
 use super::*;
+use crate::tickets::sign_in;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 
 /// How long a one-time code lasts, s.
@@ -29,6 +36,9 @@ const PREFIX: &str = "vl1_";
 const REQUESTS_PER_ADDRESS: u32 = 30;
 /// How often expired codes and long-idle devices are pruned, s.
 const PRUNE_EVERY: u64 = 600;
+/// A device's last use is written at most this often, s: a page that polls the friends list
+/// doesn't write on every poll, and a device used at all stays in the list.
+const TOUCH_EVERY: u64 = 3600;
 
 fn signed_out() -> ApiError {
     ApiError(StatusCode::UNAUTHORIZED, "this launcher is signed out".into())
@@ -57,6 +67,39 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// The launcher's name for itself: control characters out, then 1 to 64 characters left.
+fn device_name(raw: &str) -> Res<String> {
+    let device: String = raw.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
+    if !(1..=64).contains(&device.chars().count()) {
+        return Err(bad("the device needs a name of 1 to 64 characters"));
+    }
+    Ok(device)
+}
+
+/// Makes a device credential for `account`, named `device`, and returns it. At most
+/// `DEVICES_PER_ACCOUNT` devices may be in use. Both sign-in routes use it; the Steam one runs it
+/// inside the transaction that uses its ticket.
+pub(crate) fn add_device(db: &Connection, account: u64, device: &str) -> Res<String> {
+    let n: i64 = db
+        .query_row(
+            "SELECT COUNT(*) FROM launcher_devices WHERE account = ?1 AND used >= ?2",
+            params![account as i64, idle_since()],
+            |r| r.get(0),
+        )
+        .unwrap_or(DEVICES_PER_ACCOUNT);
+    if n >= DEVICES_PER_ACCOUNT {
+        return Err(ApiError(StatusCode::CONFLICT, "too many devices; remove one on your account page".into()));
+    }
+    let credential = format!("{PREFIX}{}", random_hex(32));
+    let t = now() as i64;
+    db.execute(
+        "INSERT INTO launcher_devices (hash, account, name, created, used) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![sha(&credential), account as i64, device, t, t],
+    )
+    .map_err(|_| couldnt_save())?;
+    Ok(credential)
+}
+
 fn account_name(db: &Connection, account: i64) -> Option<String> {
     db.query_row("SELECT name FROM accounts WHERE id = ?1", params![account], |r| r.get(0)).optional().ok().flatten()
 }
@@ -75,6 +118,41 @@ fn idle_since() -> i64 {
 }
 
 impl Directory {
+    /// The account an allow-listed route is for: its session cookie, or else the device credential
+    /// (`Authorization: Bearer vl1_...`). Only the allow-listed routes call this, and the rest read
+    /// the cookie through `account`, so a stolen credential can't set a password, change the name or
+    /// sign devices out (launcher-v2.md, "Signing in from the launcher"). A bearer header is never
+    /// sent by a browser on its own, so this adds no cross-site request path.
+    pub(crate) fn who_allowed(&self, h: &HeaderMap) -> Res<(u64, String)> {
+        self.account_or_device(h).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))
+    }
+
+    /// The account on an allow-listed route, if any (`who_allowed` without the 401).
+    pub(crate) fn account_or_device(&self, h: &HeaderMap) -> Option<(u64, String)> {
+        self.account(h).or_else(|| self.device_account(h))
+    }
+
+    /// The account a device credential belongs to, while the device is in use.
+    fn device_account(&self, h: &HeaderMap) -> Option<(u64, String)> {
+        let hash = credential(h)?;
+        let db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        let (device, account): (i64, i64) = db
+            .query_row(
+                "SELECT id, account FROM launcher_devices WHERE hash = ?1 AND used >= ?2",
+                params![hash, idle_since()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten()?;
+        let t = now();
+        let _ = db.execute(
+            "UPDATE launcher_devices SET used = ?1 WHERE id = ?2 AND used < ?3",
+            params![t as i64, device, t.saturating_sub(TOUCH_EVERY) as i64],
+        );
+        Some((account as u64, account_name(&db, account)?))
+    }
+
     /// Starts the prune timer: once at once, then every `PRUNE_EVERY`. `main` calls it once after
     /// opening the database; the tests don't, so nothing runs behind their backs.
     pub fn start_pruning(&self) {
@@ -108,10 +186,7 @@ pub(super) async fn issue_code(State(d): State<Directory>, h: HeaderMap, Json(r)
     if r.challenge.len() != 43 || !r.challenge.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
         return Err(bad("the challenge is 43 letters, digits, - or _"));
     }
-    let device: String = r.device.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
-    if !(1..=64).contains(&device.chars().count()) {
-        return Err(bad("the device needs a name of 1 to 64 characters"));
-    }
+    let device = device_name(&r.device)?;
     let code = random_hex(32);
     let expires = now() + CODE_LIFETIME;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -172,20 +247,31 @@ pub(super) async fn exchange(
     if !same(computed.as_bytes(), challenge.as_bytes()) {
         return Err(bad("that sign-in doesn't match; try again from the launcher"));
     }
-    let n: i64 = db
-        .query_row("SELECT COUNT(*) FROM launcher_devices WHERE account = ?1 AND used >= ?2", params![account, idle_since()], |r| r.get(0))
-        .unwrap_or(DEVICES_PER_ACCOUNT);
-    if n >= DEVICES_PER_ACCOUNT {
-        return Err(ApiError(StatusCode::CONFLICT, "too many devices; remove one on your account page".into()));
-    }
     let name = account_name(&db, account).ok_or_else(couldnt_save)?;
-    let credential = format!("{PREFIX}{}", random_hex(32));
-    let t = now() as i64;
-    db.execute(
-        "INSERT INTO launcher_devices (hash, account, name, created, used) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![sha(&credential), account, device, t, t],
-    )
-    .map_err(|_| couldnt_save())?;
+    let credential = add_device(&db, account as u64, &device)?;
+    Ok(Json(json!({ "credential": credential, "name": name })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct SteamSignIn {
+    ticket: String,
+    /// the Steam app the ticket is for (the launcher's `steam.json`); must be in `VOX_STEAM_APP_IDS`
+    app: u32,
+    device: String,
+}
+
+/// `POST /api/launcher/steam` with `{"ticket": "<hex>", "app": <id>, "device": "<name>"}`: a Steam
+/// ticket traded for a device credential, so a Steam player is signed in without the browser. The
+/// answer is the one `POST /api/launcher/session` gives. The name is checked before Steam is asked.
+pub(super) async fn steam_sign_in(
+    State(d): State<Directory>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Json(r): Json<SteamSignIn>,
+) -> Res<Json<Value>> {
+    let device = device_name(&r.device)?;
+    let (_, name, credential) = sign_in(&d, addr, &h, &r.ticket, r.app, Some(&device)).await?;
+    let credential = credential.ok_or_else(couldnt_save)?;
     Ok(Json(json!({ "credential": credential, "name": name })))
 }
 
@@ -221,7 +307,7 @@ pub(super) async fn credential_token(State(d): State<Directory>, ConnectInfo(add
 
 /// `GET /api/launcher/devices`: the account's launchers, newest first.
 pub(super) async fn devices(State(d): State<Directory>, h: HeaderMap) -> Res<Json<Value>> {
-    let (account, _) = d.account(&h).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
+    let (account, _) = d.who_allowed(&h)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut q = db
         .prepare("SELECT id, name, created, used FROM launcher_devices WHERE account = ?1 AND used >= ?2 ORDER BY created DESC, id DESC")

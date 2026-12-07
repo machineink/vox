@@ -8,6 +8,7 @@ import type { Catalogue, Me, Token, Wallet } from "../../api/types";
 import { Devices } from "./Devices";
 import { DownloadButtons } from "./Downloads";
 import { NameChange } from "./NameChange";
+import { PasswordChange } from "./PasswordChange";
 import { SITES } from "./SignIn";
 
 export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () => void; onChanged: () => void }) {
@@ -35,6 +36,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
       </Group>
 
       <NameChange me={me} onChanged={onChanged} />
+      <PasswordChange />
 
       <Stack gap="xs">
         <Button component="a" href="/play" size="lg">

@@ -355,3 +355,116 @@ async fn an_account_with_no_character_gets_no_launch_token() {
     assert_eq!(st, 400, "{v}");
     assert_eq!(v["error"], "make your character first");
 }
+
+/// The device credential's requests: `GET` and `PUT` with `Authorization: Bearer`, no cookie.
+async fn bearer_get(base: &str, cred: &str, path: &str) -> (u16, Value) {
+    let r = reqwest::Client::new().get(format!("{base}{path}")).header("authorization", format!("Bearer {cred}")).send().await.unwrap();
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+async fn bearer_post(base: &str, cred: &str, path: &str, body: Value) -> (u16, Value) {
+    let r = reqwest::Client::new()
+        .post(format!("{base}{path}"))
+        .header("authorization", format!("Bearer {cred}"))
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn launcher_credential_reads_the_allowed_routes() {
+    let (_d, base) = serve().await;
+    let c = client();
+    signed_up_with_character(&base, &c, "alice").await;
+    let bob = client();
+    signed_up_with_character(&base, &bob, "bob").await;
+    let cred = signed_in_launcher(&base, &c, VERIFIER).await;
+    // the account, with its character
+    let (st, v) = bearer_get(&base, &cred, "/api/me").await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["name"], "alice");
+    assert!(v["character"].is_object());
+    // the people list, and a friend request and a group made by the credential
+    let (st, v) = bearer_get(&base, &cred, "/api/people").await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["friends"], json!([]));
+    assert_eq!(bearer_post(&base, &cred, "/api/friends", json!({"name": "bob"})).await.0, 200);
+    let (_, v) = bearer_get(&base, &cred, "/api/people").await;
+    assert_eq!(v["asked"], json!(["bob"]));
+    assert_eq!(bearer_post(&base, &cred, "/api/crews", json!({"kind": "group", "name": "Blue Crew"})).await.0, 200);
+    // the character, changed with the credential and read back with the cookie
+    let cat: Value = c.get(format!("{base}/api/catalogue")).send().await.unwrap().json().await.unwrap();
+    let model = cat["characters"][5]["model"].as_str().unwrap().to_string();
+    let r = reqwest::Client::new()
+        .put(format!("{base}/api/character"))
+        .header("authorization", format!("Bearer {cred}"))
+        .json(&json!({"model": model, "wear": []}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let me: Value = c.get(format!("{base}/api/me")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(me["character"]["model"], model);
+    // the devices list
+    let (st, v) = bearer_get(&base, &cred, "/api/launcher/devices").await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v.as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn launcher_credential_is_refused_on_the_cookie_only_routes() {
+    let (_d, base) = serve().await;
+    let c = client();
+    signed_up_with_character(&base, &c, "alice").await;
+    let cred = signed_in_launcher(&base, &c, VERIFIER).await;
+    let list: Value = c.get(format!("{base}/api/launcher/devices")).send().await.unwrap().json().await.unwrap();
+    let id = list[0]["id"].as_i64().unwrap();
+    // the name, the launch token, and revoking a device take the session cookie only
+    assert_eq!(bearer_post(&base, &cred, "/api/name", json!({"name": "mallory"})).await.0, 401);
+    assert_eq!(bearer_post(&base, &cred, "/api/token", json!({})).await.0, 401);
+    assert_eq!(bearer_post(&base, &cred, "/api/launcher/revoke", json!({"id": id})).await.0, 401);
+    // nothing changed: the name is alice's and the device is still listed
+    let me: Value = c.get(format!("{base}/api/me")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(me["name"], "alice");
+    let list: Value = c.get(format!("{base}/api/launcher/devices")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    // and the cookie-less, credential-less `me` answers signed out
+    let r = reqwest::Client::new().get(format!("{base}/api/me")).send().await.unwrap();
+    assert_eq!(r.json::<Value>().await.unwrap()["name"], Value::Null);
+}
+
+#[tokio::test]
+async fn launcher_credential_ends_when_its_device_is_revoked() {
+    let (_d, base) = serve().await;
+    let c = client();
+    signed_up_with_character(&base, &c, "alice").await;
+    let cred = signed_in_launcher(&base, &c, VERIFIER).await;
+    assert_eq!(bearer_get(&base, &cred, "/api/people").await.0, 200);
+    let list: Value = c.get(format!("{base}/api/launcher/devices")).send().await.unwrap().json().await.unwrap();
+    let id = list[0]["id"].as_i64().unwrap();
+    assert_eq!(post(&c, format!("{base}/api/launcher/revoke"), json!({"id": id})).await, (200, json!({"ok": true})));
+    assert_eq!(bearer_get(&base, &cred, "/api/people").await.0, 401);
+    assert_eq!(bearer_get(&base, &cred, "/api/launcher/devices").await.0, 401);
+    assert_eq!(bearer_post(&base, &cred, "/api/friends", json!({"name": "bob"})).await.0, 401);
+}
+
+#[tokio::test]
+async fn launcher_credential_with_the_wrong_shape_is_refused() {
+    let (_d, base) = serve().await;
+    let c = client();
+    signed_up_with_character(&base, &c, "alice").await;
+    let cred = signed_in_launcher(&base, &c, VERIFIER).await;
+    // the session cookie's value is not a credential, and neither is a credential's hash or a
+    // credential with another prefix
+    let hex = cred.strip_prefix("vl1_").unwrap();
+    for bad in [hex.to_string(), format!("vl2_{hex}"), format!("vl1_{}", &hex[..63]), "vl1_zz".to_string()] {
+        assert_eq!(bearer_get(&base, &bad, "/api/people").await.0, 401, "{bad}");
+    }
+    // a token from the launch flow is not a device credential either
+    let (st, v) = trade(&base, &cred).await;
+    assert_eq!(st, 200, "{v}");
+    let token = v["token"].as_str().unwrap().to_string();
+    assert_eq!(bearer_get(&base, &token, "/api/people").await.0, 401);
+}

@@ -132,10 +132,15 @@ async fn main() {
             discord: env("VOX_DISCORD_CLIENT_ID")
                 .zip(env("VOX_DISCORD_CLIENT_SECRET"))
                 .map(|(client_id, client_secret)| Discord { client_id, client_secret }),
-            // sign-in from the game: the publisher's Web API key (not VOX_STEAM_KEY) and the app's id
+            // sign-in from the game and the launcher: the publisher's Web API key (not VOX_STEAM_KEY)
+            // and the apps' ids. VOX_STEAM_APP_ID (one id) still works when the list is unset.
             steam_tickets: env("VOX_STEAM_PUBLISHER_KEY")
-                .zip(env("VOX_STEAM_APP_ID").and_then(|a| a.parse::<u32>().ok()))
-                .map(|(key, app_id)| SteamTickets { app_id, verifier: std::sync::Arc::new(SteamWebApi::new(key)) }),
+                .zip(
+                    env("VOX_STEAM_APP_IDS")
+                        .or_else(|| env("VOX_STEAM_APP_ID"))
+                        .and_then(|list| SteamTickets::parse_app_ids(&list)),
+                )
+                .map(|(key, app_ids)| SteamTickets { app_ids, verifier: std::sync::Arc::new(SteamWebApi::new(key)) }),
             sites: Default::default(),
         },
         world_secret: env("VOX_WORLD_SECRET"),

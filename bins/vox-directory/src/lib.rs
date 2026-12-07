@@ -68,6 +68,7 @@ mod editors;
 pub mod people;
 mod rename;
 mod launcher;
+mod presence;
 pub mod oauth;
 mod urn;
 pub use oauth::{OAuthClient, OAuthKey};
@@ -239,6 +240,8 @@ struct Inner {
     oauth: std::sync::OnceLock<oauth::OAuth>,
     /// the tiles the operators let witnesses into (`--witness-tile`), set at start (`witness.rs`)
     witness_tiles: Mutex<Vec<String>>,
+    /// each account's last world from the worlds' reports, for friends to see (`presence.rs`)
+    presence: Mutex<HashMap<u64, presence::Seen>>,
     /// where content packs are kept (`set_packs_dir`); unset: the pack routes answer 503
     packs_dir: std::sync::OnceLock<PathBuf>,
     /// held while a pack is unpacked, since `unpack` wants its folder to itself

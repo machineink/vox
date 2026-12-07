@@ -1,5 +1,5 @@
 //! The account pages' API: signing up, in and out, who you are, the catalogue, your character,
-//! changing your name, launch tokens, the worlds, the public key; and the headers every answer gets.
+//! changing your name, setting or changing your password, launch tokens, the worlds, the public key; and the headers every answer gets.
 
 #[allow(unused_imports)]
 use super::*;
@@ -132,7 +132,7 @@ pub(super) async fn signout(State(d): State<Directory>, h: HeaderMap) -> Respons
 
 pub(super) async fn me(State(d): State<Directory>, h: HeaderMap) -> Json<Value> {
     let offered = d.0.social.offered();
-    match d.account(&h) {
+    match d.account_or_device(&h) {
         Some((id, name)) => {
             Json(json!({
                 "name": name,
@@ -221,13 +221,81 @@ pub(super) async fn rename(
     Ok(Json(json!({ "name": name, "rename_after": d.rename_after(id) })))
 }
 
+#[derive(Deserialize)]
+pub(super) struct PasswordChange {
+    /// The password now. Needed when the account has one; an account made through Steam or Discord has none.
+    #[serde(default)]
+    current: Option<String>,
+    password: String,
+}
+
+/// Sets the signed-in account's password, or changes it: `POST /api/password`. Cookie only: a device
+/// credential can't reach it (launcher.rs), so a stolen one can't set a password and sign in on the
+/// web. An account that has a password must give the current one, checked with the same hash and
+/// the same tries limit as sign-in. The new hash is written only while the stored one is still the
+/// one checked, so two changes at once can't both win (docs/design/launcher-v2.md, "Signing in from
+/// the launcher"). A change also signs out the account's other browser sessions; this one stays.
+pub(super) async fn set_password(
+    State(d): State<Directory>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    h: HeaderMap,
+    Json(p): Json<PasswordChange>,
+) -> Res<Json<Value>> {
+    json_only(&h)?;
+    let (id, _) = d.account(&h).ok_or(ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
+    // account() found this cookie, so it is there; its hash keeps this session when the others go
+    let token = cookie(&h, COOKIE).ok_or(ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
+    if d.tried(&d.visitor(addr, &h)) || d.tried(&format!("password:{id}")) {
+        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "too many tries: wait a few minutes".into()));
+    }
+    if !(8..=128).contains(&p.password.chars().count()) {
+        return Err(bad("passwords are 8 to 128 characters"));
+    }
+    let busy = || ApiError(StatusCode::SERVICE_UNAVAILABLE, "busy: try again in a moment".into());
+    let fail = || ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into());
+    let stored: String = {
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        db.query_row("SELECT pass FROM accounts WHERE id = ?1", params![id as i64], |r| r.get(0)).map_err(|_| fail())?
+    };
+    if !stored.is_empty() {
+        let Some(current) = p.current.clone() else {
+            return Err(bad("enter your current password"));
+        };
+        let check = stored.clone();
+        let ok = d
+            .hash_work(move || PasswordHash::new(&check).is_ok_and(|x| Argon2::default().verify_password(current.as_bytes(), &x).is_ok()))
+            .await
+            .ok_or_else(busy)?;
+        if !ok {
+            return Err(ApiError(StatusCode::UNAUTHORIZED, "your current password is wrong".into()));
+        }
+    }
+    let pass = p.password.clone();
+    let hash = d
+        .hash_work(move || Argon2::default().hash_password(pass.as_bytes(), &salt()).map(|h| h.to_string()))
+        .await
+        .ok_or_else(busy)?
+        .map_err(|_| fail())?;
+    // One transaction: a change that lands also signs out the account's other sessions (a stolen
+    // cookie stops working), and a change that loses the race signs nobody out.
+    let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    let tx = db.transaction().map_err(|_| fail())?;
+    let n = tx.execute("UPDATE accounts SET pass = ?1 WHERE id = ?2 AND pass = ?3", params![hash, id as i64, stored]).map_err(|_| fail())?;
+    if n == 0 {
+        return Err(ApiError(StatusCode::CONFLICT, "your password changed meanwhile: try again".into()));
+    }
+    tx.execute("DELETE FROM sessions WHERE account = ?1 AND hash != ?2", params![id as i64, sha(&token)]).map_err(|_| fail())?;
+    tx.commit().map_err(|_| fail())?;
+    Ok(Json(json!({})))
+}
+
 pub(super) async fn catalogue(State(d): State<Directory>) -> Json<Value> {
     Json(json!({ "characters": d.0.catalogue.characters, "wardrobe": d.0.catalogue.wardrobe }))
 }
 
 pub(super) async fn set_character(State(d): State<Directory>, h: HeaderMap, Json(c): Json<Character>) -> Res<Json<Value>> {
     json_only(&h)?;
-    let (id, _) = d.account(&h).ok_or(ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
+    let (id, _) = d.who_allowed(&h)?;
     let c = d.0.catalogue.check(&c).map_err(bad)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     db.execute(

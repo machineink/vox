@@ -5,7 +5,8 @@
 //! [`TicketVerifier`]), and that SteamID finds your account, or makes one, the way the site's
 //! Steam sign-in does. The answer is the same launch token `POST /api/token` gives. Each ticket
 //! works once: its hash is kept for a day, and a replay gets 409. Off unless the publisher's key
-//! and the app id are set (`VOX_STEAM_PUBLISHER_KEY`, `VOX_STEAM_APP_ID`).
+//! and the app ids are set (`VOX_STEAM_PUBLISHER_KEY`, `VOX_STEAM_APP_IDS`, a list). The launcher
+//! trades a ticket for a device credential instead, at `POST /api/launcher/steam` (`launcher.rs`).
 
 #[allow(unused_imports)]
 use super::*;
@@ -61,13 +62,22 @@ pub trait TicketVerifier: Send + Sync {
 /// Steam tickets from the game: the publisher's app and the verifier that asks Steam about them.
 #[derive(Clone)]
 pub struct SteamTickets {
-    pub app_id: u32,
+    /// the apps tickets may be for (`VOX_STEAM_APP_IDS`); the game's own tickets are for the first
+    pub app_ids: Vec<u32>,
     pub verifier: Arc<dyn TicketVerifier>,
+}
+
+impl SteamTickets {
+    /// `VOX_STEAM_APP_IDS`: app numbers separated by commas. None unless every entry is a number,
+    /// so a typo turns sign-in off rather than widening it.
+    pub fn parse_app_ids(list: &str) -> Option<Vec<u32>> {
+        list.split(',').map(|a| a.trim().parse::<u32>().ok()).collect()
+    }
 }
 
 impl fmt::Debug for SteamTickets {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("SteamTickets").field("app_id", &self.app_id).finish_non_exhaustive()
+        f.debug_struct("SteamTickets").field("app_ids", &self.app_ids).finish_non_exhaustive()
     }
 }
 
@@ -167,19 +177,43 @@ pub(super) struct TicketIn {
     ticket: String,
 }
 
+/// The answer when Steam tickets aren't set up (`VOX_STEAM_PUBLISHER_KEY`, `VOX_STEAM_APP_IDS`).
+pub(crate) fn not_set_up() -> ApiError {
+    ApiError(StatusCode::SERVICE_UNAVAILABLE, "signing in with a Steam ticket isn't set up here".into())
+}
+
 /// `POST /api/steam/ticket` with `{"ticket": "<hex>"}`: the launch token for the account linked
-/// to that Steam player (made the first time, as on the site).
+/// to that Steam player (made the first time, as on the site). The game names no app, so its
+/// tickets are for the first app listed in `VOX_STEAM_APP_IDS`.
 pub(super) async fn steam_ticket(
     State(d): State<Directory>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     h: HeaderMap,
     Json(t): Json<TicketIn>,
 ) -> Res<Json<Value>> {
+    let app = d.0.social.steam_tickets.as_ref().and_then(|c| c.app_ids.first().copied()).ok_or_else(not_set_up)?;
+    let (account, name, _) = sign_in(&d, addr, &h, &t.ticket, app, None).await?;
+    launch_token(&d, account, name)
+}
+
+/// Signs in the Steam player behind a ticket for `app`, which must be listed in `VOX_STEAM_APP_IDS`:
+/// the ticket is checked with Steam and used once, and the account it links to is made the first
+/// time, as the site's Steam sign-in does. With `device` (the launcher's name for itself), the
+/// answer also carries a new device credential, made in the same transaction. The answer is the
+/// account, its name and the credential if one was made.
+pub(crate) async fn sign_in(
+    d: &Directory,
+    addr: SocketAddr,
+    h: &HeaderMap,
+    ticket: &str,
+    app: u32,
+    device: Option<&str>,
+) -> Res<(u64, String, Option<String>)> {
     let Some(cfg) = d.0.social.steam_tickets.clone() else {
-        return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE, "signing in with a Steam ticket isn't set up here".into()));
+        return Err(not_set_up());
     };
-    json_only(&h)?;
-    let who = format!("ticket:{}", d.visitor(addr, &h));
+    json_only(h)?;
+    let who = format!("ticket:{}", d.visitor(addr, h));
     // only failures count (as a limit should): a visitor over the limit waits
     if d.over_tries(&who) {
         return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "too many tries: wait a few minutes".into()));
@@ -190,10 +224,14 @@ pub(super) async fn steam_ticket(
     };
     // hex has no case: the same ticket in upper case is the same ticket, so it is hashed and
     // sent to Steam in lower case
-    let ticket = t.ticket.to_ascii_lowercase();
-    let ticket = ticket.as_str();
+    let lower = ticket.to_ascii_lowercase();
+    let ticket = lower.as_str();
     if ticket.is_empty() || ticket.len() > MAX_TICKET || ticket.len() % 2 == 1 || !ticket.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(refuse(StatusCode::BAD_REQUEST, "a Steam ticket is an even number of hex digits, at most 2048"));
+    }
+    // only the listed apps: Steam is never asked about an app the directory doesn't name
+    if !cfg.app_ids.contains(&app) {
+        return Err(refuse(StatusCode::BAD_REQUEST, "that Steam app isn't set up for sign-in here"));
     }
     let hash = sha(ticket);
     let cut = now().saturating_sub(REMEMBER) as i64;
@@ -206,8 +244,8 @@ pub(super) async fn steam_ticket(
     if seen {
         return Err(refuse(StatusCode::CONFLICT, "that ticket was already used"));
     }
-    let verified = match cfg.verifier.verify(cfg.app_id, ticket).await {
-        Ok(v) if v.app_id == cfg.app_id => v,
+    let verified = match cfg.verifier.verify(app, ticket).await {
+        Ok(v) if v.app_id == app => v,
         // Steam couldn't be asked: the ticket is not refused, so it is not counted against the address
         Err(TicketError::Unavailable) => {
             return Err(ApiError(StatusCode::SERVICE_UNAVAILABLE, "Steam couldn't be asked: try again in a moment".into()));
@@ -221,7 +259,7 @@ pub(super) async fn steam_ticket(
     }
     let steam_name = d.steam_name(&verified.steam_id).await;
     let busy = || ApiError(StatusCode::SERVICE_UNAVAILABLE, "busy: try again in a moment".into());
-    let (account, name) = {
+    let (account, name, credential) = {
         // one transaction: the ticket is recorded only with the account it signs in
         let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(tx) = db.transaction() else { return Err(busy()) };
@@ -242,10 +280,15 @@ pub(super) async fn steam_ticket(
             return Err(busy());
         };
         let name: String = tx.query_row("SELECT name FROM accounts WHERE id = ?1", params![account as i64], |r| r.get(0)).map_err(|_| busy())?;
+        // the device is made in this transaction too: a device refused for the limit leaves the ticket unused
+        let credential = match device {
+            Some(label) => Some(crate::launcher::add_device(&tx, account, label)?),
+            None => None,
+        };
         tx.commit().map_err(|_| busy())?;
-        (account, name)
+        (account, name, credential)
     };
-    launch_token(&d, account, name)
+    Ok((account, name, credential))
 }
 
 #[cfg(test)]

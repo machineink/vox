@@ -1,24 +1,24 @@
 ---
 type: Status
 title: Current State of main (as of 2026-12-06)
-description: "A dated snapshot of main (2026-12-06, release 0.5.2): maturity, metrics, what ships, what is unverified and what waits on the owner."
+description: "A dated snapshot of main (2026-12-07, release 0.5.3): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/cli, at: "2026-12-06T22:06:10Z" }
+generated: { by: agent/mcp, at: "2026-12-07T02:42:28Z" }
 status: stable
 stale_after: 2026-12-26
 ---
 
-# Current State of `main` (2026-12-06, release 0.5.2)
+# Current State of `main` (2026-12-07, release 0.5.3)
 
-**Scope**: `main` at the 0.5.2 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`; `launcher-v0.1.0` is published.
+**Scope**: `main` at the 0.5.3 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`; `launcher-v0.1.0` is published.
 
 ## Maturity
-Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.2`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
+Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.3`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
 
-## Metrics (2026-12-06)
+## Metrics (2026-12-07)
 | Measure | Value |
 | --- | --- |
-| Tests | `cargo test --workspace` 3,671 pass, 0 fail (the 0.5.0 candidate, before the agents merge); CI green on `main` at v0.5.2 (run 47701978504 on a4b95aa4, the tagged commit); `vox-launcher` 108; site 288, edge 99, launcher page 43 |
+| Tests | `cargo test --workspace` 4,002 pass, 0 fail (the G1 branch, PR #132, 2026-12-06); `vox-launcher` 108; the edge's support tests 36; at v0.5.2: site 288, edge 99, launcher page 43 |
 | Protocol | 18 (0.5.0 appends Ghost, Health, CopyDone, Elsewhere, Agents, Copy, Paste); neighbour link 3 |
 | Container | `standard-1` (4 GiB) |
 | Official pack | `vox` version 5, id `cfd1cf89…` |
@@ -33,7 +33,11 @@ Health and damage (the Dark Sea), water that flows and is drawn by depth, proced
 ## What 0.5.1 and 0.5.2 add
 0.5.1: the light (sky and block light per cell; lamps light their rooms, sealed places are dark), and saved worlds take their level's later settings and portals (`level_hash`), so orbit's way down and Limbo's yard spawn reached vox.fail. 0.5.2: a join sends the nearest 400 chunks and streams the rest, so joining the planet on a slow link no longer loops on Reconnecting. The witness's production run (W6) passed on 0.5.2: orbit-fall, portal-loop and smoke against vox.fail as `witness-runner`. Notes: `docs/releases/0.5.1.md`, `docs/releases/0.5.2.md`.
 
+## What 0.5.3 adds
+The 2026-12-06 playtest's first goal (G1, epic `vox-hdn`, PR #132): the client's reconnect and Hello rules end the "say hello first" loop after portal trips and respawns (`decisions/reconnect-and-hello-rules`), a world that never says Ready is rejoined or left, refused moves are explained, the server logs why a socket ended without a Hello, and support bundles carry `perf.json`, an hour of the game's performance and session record (`decisions/support-bundles`). Every pull request builds a Windows client zip. Also: vox.directory session clients (ADR 0019), signing-key rotation and the Apps page. The plan for what follows is `decisions/playtest-2026-12-06-plan` (goals G2 to G6). Notes: `docs/releases/0.5.3.md`.
+
 ## Unverified
+- The second portal return with signed packs loading is covered by unit tests only; it was not reproduced locally.
 - No backup of the planet tile's database was found in R2 `vox-data`: planet edits may not survive a restart.
 - A planet tile's memory is not bounded; the larger container is the stopgap.
 - Texture memory and frame time measured on one integrated GPU only.

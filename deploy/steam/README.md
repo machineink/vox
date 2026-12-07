@@ -25,7 +25,7 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
    does not run until `STEAM_APP_ID` is set ([GitHub](#github), step 3).
 9. **The directory's Steam sign-in (can wait).** On the server, in the directory's environment
    (as for `VOX_STEAM_KEY`), set `VOX_STEAM_PUBLISHER_KEY` (a publisher Web API key) and
-   `VOX_STEAM_APP_ID` (the same app id). Without them the directory checks no Steam tickets.
+   `VOX_STEAM_APP_IDS` (a comma-separated list of the Steam app ids tickets may be for; the first is this game's; `VOX_STEAM_APP_ID` with one id still works). Without them the directory checks no Steam tickets.
    Players still sign in with launch codes.
 10. **The macOS secrets (only for a Mac build).** See [macOS](#macos).
 11. **A dry run, on your machine.** `tools/ci/steam_dry_run.sh` prints the upload script for three
