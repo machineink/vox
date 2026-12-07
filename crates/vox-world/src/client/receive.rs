@@ -951,11 +951,7 @@ pub fn receive(
                     }
                     ToClient::Correct { at } => {
                         // the server says we can't have got here: back to where it last saw us
-                        if at.iter().all(|v| v.is_finite()) {
-                            w.body.pos = at;
-                            w.vy = 0.0;
-                            w.goal = None;
-                        }
+                        w.corrected(at, now);
                     }
                     ToClient::Voice { player, packet } => w.push_voice(player, packet),
                     // a box fill's answer (protocol 14): the editor (edit mode only) keeps it as an

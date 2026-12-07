@@ -183,6 +183,10 @@ const REDIAL_MOST: u32 = 5;
 const NO_READY_S: f64 = 30.0;
 /// A pause between two checks longer than this restarts the wait for Ready.
 const NO_READY_GAP_S: f64 = 5.0;
+/// The least time between two "moved back" notices (`corrected`). Each correction is still logged.
+const CORRECT_NOTE_EVERY_S: f64 = 5.0;
+/// How long after asking to respawn a correction is taken as the respawn, not a refused move.
+const RESPAWN_ASK_S: f64 = 3.0;
 
 /// Whether a world's Bye reason means the far end is done with us, so that trying again won't
 /// help. The two retryable reasons are the server's: "say hello first" (`vox-server`'s
@@ -669,6 +673,10 @@ pub struct WorldClient {
     pub edits: u64,
     pub refused: u64,
     notice: Option<(String, f64)>,
+    /// when the last "moved back" notice was shown (`corrected`), on [`WorldClient::now`]'s clock
+    corrected_note_at: f64,
+    /// when this client last asked to respawn (`respawn`), for `corrected`
+    respawn_asked_at: f64,
     /// a scripted walk (automation): stick direction until a time, and a jump to make
     auto: Option<(Vec2, f64)>,
     auto_jump: bool,
@@ -856,6 +864,8 @@ impl Default for WorldClient {
             edits: 0,
             refused: 0,
             notice: None,
+            corrected_note_at: f64::NEG_INFINITY,
+            respawn_asked_at: f64::NEG_INFINITY,
             auto: None,
             auto_jump: false,
             portals: Vec::new(),
@@ -938,6 +948,7 @@ impl WorldClient {
             self.status.clear();
             return;
         }
+        self.respawn_asked_at = self.now();
         self.send(&ToServer::Respawn);
     }
 
@@ -1124,6 +1135,30 @@ impl WorldClient {
     pub fn notice(&mut self, s: impl Into<String>) {
         let at = self.now();
         self.notice = Some((s.into(), at));
+    }
+
+    /// The server puts you at `at` (blocks, feet): `ToClient::Correct`. Mostly a refused move
+    /// (the move check), but the same message also carries a death or a respawn in a world with
+    /// no Limbo, and a script's teleport; it has no reason in it (protocol 18). Every one is
+    /// logged. The player is told "moved back" at most once every [`CORRECT_NOTE_EVERY_S`], and
+    /// not when they have just died or asked to respawn (the health and the ask say why).
+    pub(super) fn corrected(&mut self, at: [f32; 3], now: f64) {
+        // a place that is not a number would put the body nowhere: keep where you are
+        if !at.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let from = self.body.pos;
+        let d = from.iter().zip(at.iter()).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt();
+        self.body.pos = at;
+        self.vy = 0.0;
+        self.goal = None;
+        crate::note!("[world] moved {d:.1} blocks by the server");
+        let dead = matches!(self.health, Some((0, _)));
+        let asked = now - self.respawn_asked_at < RESPAWN_ASK_S;
+        if !dead && !asked && now - self.corrected_note_at >= CORRECT_NOTE_EVERY_S {
+            self.corrected_note_at = now;
+            self.notice("Moved back: the world did not accept that move");
+        }
     }
 
     /// This app's palette id for a server block id.
@@ -2547,6 +2582,58 @@ mod tests {
         w.on_bye("you joined again from another place".into());
         assert!(w.link.is_none() && w.redial_at.is_none() && w.redials == 0);
         assert_eq!(w.status, "you joined again from another place");
+    }
+
+    #[test]
+    fn a_correction_moves_the_body_and_notices_once_every_five_seconds() {
+        let mut w = WorldClient::new(None, "test".into());
+        w.body.pos = [10.0, 2.0, 10.0];
+        w.vy = -3.0;
+        w.goal = Some(Vec3::new(11.0, 2.0, 11.0));
+        w.corrected([4.0, 2.0, 4.0], 100.0);
+        assert_eq!(w.body.pos, [4.0, 2.0, 4.0]);
+        assert_eq!((w.vy, w.goal), (0.0, None));
+        let (text, _) = w.notice.take().expect("the first correction is noticed");
+        assert_eq!(text, "Moved back: the world did not accept that move");
+
+        // a second one within 5 s still moves the body, but the player is not told again
+        w.corrected([3.0, 2.0, 4.0], 102.0);
+        assert_eq!(w.body.pos, [3.0, 2.0, 4.0]);
+        assert!(w.notice.is_none(), "no second notice within 5 s");
+        w.corrected([2.0, 2.0, 4.0], 104.9);
+        assert!(w.notice.is_none(), "still within 5 s of the last notice");
+
+        // 5 s after the last notice, the next correction is noticed again
+        w.corrected([1.0, 2.0, 4.0], 105.0);
+        assert_eq!(w.body.pos, [1.0, 2.0, 4.0]);
+        assert!(w.notice.is_some(), "noticed again after 5 s");
+    }
+
+    #[test]
+    fn a_death_or_an_asked_respawn_is_not_called_a_refused_move() {
+        let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+        w.health = Some((0, 20));
+        w.corrected([1.0, 2.0, 3.0], 100.0);
+        assert_eq!(w.body.pos, [1.0, 2.0, 3.0]);
+        assert!(w.notice.is_none(), "a death moves you without a 'moved back'");
+        w.health = Some((20, 20));
+        w.respawn_asked_at = 200.0;
+        w.corrected([4.0, 2.0, 3.0], 201.0);
+        assert!(w.notice.is_none(), "the respawn you asked for");
+        w.corrected([5.0, 2.0, 3.0], 210.0);
+        assert!(w.notice.is_some(), "later, a correction is a refused move again");
+    }
+
+    #[test]
+    fn a_correction_to_a_place_that_is_not_a_number_changes_nothing() {
+        let mut w = WorldClient::new(None, "test".into());
+        w.body.pos = [1.0, 2.0, 3.0];
+        w.vy = -1.0;
+        w.corrected([f32::NAN, 2.0, 3.0], 50.0);
+        w.corrected([1.0, f32::INFINITY, 3.0], 50.0);
+        assert_eq!(w.body.pos, [1.0, 2.0, 3.0]);
+        assert_eq!(w.vy, -1.0);
+        assert!(w.notice.is_none(), "no notice for a refused place");
     }
 
     #[test]
