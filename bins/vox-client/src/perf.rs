@@ -9,25 +9,51 @@ use bevy::{
     prelude::*,
     render::renderer::RenderAdapterInfo,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::app::AppExit;
+#[cfg(not(target_arch = "wasm32"))]
+use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::OnceLock;
 use vox_support::perf::{EventKind, Extra, Frames, Machine, Record};
 use vox_support::scrub::Homes;
 use vox_world::client::{LinkStats, WorldClient};
+#[cfg(not(target_arch = "wasm32"))]
+use vox_support::bundle::PERF;
 
 /// How often a second of the record is folded: the record's unit.
 const SECOND: f64 = 1.0;
+/// How often the record is written to `perf.json`: a minute, so a crash leaves a record at most a
+/// minute old. The record is also written on exit.
+#[cfg(not(target_arch = "wasm32"))]
+const SAVE_EVERY: f64 = 60.0;
 
 /// The render passes whose GPU times the frame log reads (`measure` in lib.rs). Their sum is the
 /// GPU time the record keeps: an approximation, since the passes are not all the frame.
 const RENDER_SPANS: [&str; 3] = ["main_opaque_pass_3d", "far_march_pass", "main_transparent_pass_3d"];
 
 /// Adds the session record to the app. It is a resource ([`PerfRecord`]) that the sampler fills each
-/// frame; nothing reads it yet (the support bundle takes it in a later step).
+/// frame. Native, once [`set_folder`] has named the Vox folder, the record is also written to
+/// `perf.json` once a minute and on exit; a support bundle reads that file (`bundle::read_perf`).
 pub struct PerfPlugin;
 
 impl Plugin for PerfPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(PerfRecord::new(homes())).add_systems(Update, (sample, machine));
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_systems(Update, save_every_minute).add_systems(Last, save_on_exit);
     }
+}
+
+/// The Vox folder the record is written to. The binary's log sets it (`applog::init`) to the folder
+/// the log is in, which knows `--data-dir`. Unset, no `perf.json` is written.
+#[cfg(not(target_arch = "wasm32"))]
+static FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+/// Names the Vox folder the record is written to. Set once, before the app runs.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_folder(dir: PathBuf) {
+    let _ = FOLDER.set(dir);
 }
 
 /// The record and the state the sampler keeps between frames.
@@ -39,11 +65,62 @@ pub struct PerfRecord {
     last_second: f64,
     /// what the record scrubs its text with: the home and Vox folders, and the temp folder
     homes: Homes,
+    /// whether a write of `perf.json` has failed; the failure is logged once
+    #[cfg(not(target_arch = "wasm32"))]
+    save_failed: bool,
 }
 
 impl PerfRecord {
     fn new(homes: Homes) -> PerfRecord {
-        PerfRecord { record: Record::new(), frames: Frames::default(), last_second: 0.0, homes }
+        PerfRecord {
+            record: Record::new(),
+            frames: Frames::default(),
+            last_second: 0.0,
+            homes,
+            #[cfg(not(target_arch = "wasm32"))]
+            save_failed: false,
+        }
+    }
+
+    /// Writes the record to `dir/perf.json`. The text goes to `perf.json.part` first and is then
+    /// renamed over `perf.json`, so a write cut short leaves the last whole record, never half of one.
+    /// A failure is logged once: a folder that cannot be written would otherwise log every minute.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn save(&mut self, dir: &Path) {
+        let part = dir.join(format!("{PERF}.part"));
+        let path = dir.join(PERF);
+        let json = self.record.to_json();
+        let written = std::fs::write(&part, json.as_bytes()).and_then(|()| std::fs::rename(&part, &path));
+        let Err(e) = written else { return };
+        if !self.save_failed {
+            self.save_failed = true;
+            vox_world::note!("[perf] could not write perf.json: {e}");
+        }
+    }
+}
+
+/// Writes the record once every [`SAVE_EVERY`] seconds of the app's run.
+#[cfg(not(target_arch = "wasm32"))]
+fn save_every_minute(time: Res<Time<Real>>, mut perf: ResMut<PerfRecord>, mut last: Local<f64>) {
+    let now = time.elapsed_secs_f64();
+    if now - *last < SAVE_EVERY {
+        return;
+    }
+    *last = now;
+    if let Some(dir) = FOLDER.get() {
+        perf.save(dir);
+    }
+}
+
+/// Writes the record when the app is exiting. It runs in `Last`, the schedule after `Update` where the
+/// exit is asked for, so the write is in the same frame as the request.
+#[cfg(not(target_arch = "wasm32"))]
+fn save_on_exit(mut exits: MessageReader<AppExit>, mut perf: ResMut<PerfRecord>) {
+    if exits.read().next().is_none() {
+        return;
+    }
+    if let Some(dir) = FOLDER.get() {
+        perf.save(dir);
     }
 }
 
@@ -204,6 +281,21 @@ mod tests {
         assert_eq!(stats.mesh_backlog, 7, "the backlog is a level and stays");
         // the next second has nothing in it but the backlog
         assert_eq!(take_extra(&mut stats, None), Extra { mesh_backlog: 7, ..Extra::default() });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_record_is_written_whole_to_perf_json_and_reads_back() {
+        let dir = std::env::temp_dir().join(format!("vox-perf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut perf = PerfRecord::new(Homes::default());
+        perf.record.push_event(1.0, EventKind::Connected, "connected", &Homes::default());
+        perf.save(&dir);
+        let text = std::fs::read_to_string(dir.join("perf.json")).unwrap();
+        assert_eq!(Record::from_json(&text).unwrap().events[0].text, "connected");
+        assert!(!dir.join("perf.json.part").exists(), "the part file is renamed over perf.json");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

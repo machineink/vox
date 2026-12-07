@@ -293,6 +293,8 @@ pub fn support_bundle(home: &Path) -> Result<Vec<u8>, String> {
         log: log_end(&home.join("vox.log")),
         log_prev: log_end(&home.join("vox.prev.log")),
         homes: scrub::Homes::from_env(home, &std::env::temp_dir()),
+        // the game's session record, written to its folder by the game (vox-client perf.rs)
+        perf: bundle::read_perf(home),
     };
     bundle::build(&input).map_err(|e| format!("could not build the support bundle: {e}"))
 }
@@ -641,6 +643,11 @@ mod tests {
         assert_eq!(names[0], "manifest.json");
         assert!(names.contains(&"crash/1800000000.json"), "{names:?}");
         assert!(names.contains(&"log.txt"), "{names:?}");
+        assert!(!names.contains(&"perf.json"), "no session record yet, so none is listed");
+        // a session record in the folder ends up in the bundle preview
+        std::fs::write(home.join("perf.json"), r#"{"schema":1,"machine":null,"seconds":[],"events":[]}"#).unwrap();
+        let shown = vox_support::bundle::preview(&support_bundle(&home).unwrap()).unwrap();
+        assert!(shown.files.iter().any(|f| f.name == "perf.json"), "{:?}", shown.files);
         assert_eq!(support_path(&home, 5), home.join("support").join("vox-support-5.zip"));
         let _ = std::fs::remove_dir_all(&home);
     }

@@ -10,8 +10,8 @@ export const SUPPORT_UNPACKED_MAX = 8 * 1024 * 1024;
 /** The most entries a bundle may hold. */
 export const SUPPORT_ENTRIES_MAX = 16;
 
-/** The four fixed entry names, the manifest first (bundle.rs: MANIFEST, SUMMARY, LOG, LOG_PREV). */
-export const FIXED_NAMES = ["manifest.json", "summary.txt", "log.txt", "log.prev.txt"] as const;
+/** The fixed entry names, the manifest first (bundle.rs: MANIFEST, SUMMARY, LOG, LOG_PREV, PERF). */
+export const FIXED_NAMES = ["manifest.json", "summary.txt", "log.txt", "log.prev.txt", "perf.json"] as const;
 
 /** `crash/<digits>.json`, or with `-<digits>` after: a stem of at most 40 characters that starts with a digit. */
 const CRASH_NAME = /^crash\/[0-9][0-9-]{0,39}\.json$/;

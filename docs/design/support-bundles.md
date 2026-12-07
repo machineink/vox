@@ -104,6 +104,7 @@ One zip. The files are fixed; a bundle never holds anything else.
 | `summary.txt` | the same facts as plain text, for a person | 8 KiB |
 | `crash/<n>.json` | one record per crash since the last send (panic, signal or device loss) | 64 KiB each, last 3 |
 | `log.txt`, `log.prev.txt` | the end of `vox.log` and `vox.prev.log`, scrubbed | 256 KiB each (the launcher already reads 256 KiB, `game.rs:25`) |
+| `perf.json` | the performance and session record (`vox_support::perf`), from `perf.json` in the player's folder; client and launcher bundles only | 256 KiB (`PERF_CAP`), left out whole if over |
 | `frames.json` | the last 60 s of frame times, as percentiles per second | 8 KiB |
 | `settings.json` | an allow-listed view of `settings.toml`, `controls.json` and `voice.json` | 32 KiB |
 
@@ -148,7 +149,7 @@ reports it, the mesh time and backlog, and the chunks, bytes and light updates t
 event holds a time, a kind (connect, travel, correction and the like) and text of at most 120
 characters, scrubbed before it is kept. The machine part (adapter, backend, profile and the settings
 the caller names) is written as given, so the caller allow-lists it. The module reads no clock:
-the caller passes the time. A bundle does not write `perf.json` yet.
+the caller passes the time. The client writes it to `perf.json` in the player's folder every minute and on exit (`bins/vox-client/src/perf.rs`), and a bundle takes that file (`bundle::read_perf`); the edge accepts the name (`apps/edge/src/support.ts`).
 
 **Never included:**
 

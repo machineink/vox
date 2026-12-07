@@ -240,6 +240,8 @@ pub fn bundle_bytes(dir: &Path, protocol: u32, args: &[String]) -> Result<Vec<u8
         log: None,
         log_prev: None,
         homes: Homes::from_env(dir, &std::env::temp_dir()),
+        // a server keeps no session record (its performance numbers are the client's)
+        perf: None,
     };
     let flags = flags_text(args, &Homes::from_env(dir, &std::env::temp_dir()));
     bundle::build_with_flags(&input, &flags).map_err(|e: io::Error| e.to_string())

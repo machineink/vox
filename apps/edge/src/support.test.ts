@@ -330,6 +330,15 @@ describe("POST /api/support: the contents", () => {
 });
 
 describe("checkZip: the central directory and the contents", () => {
+  test("a bundle carrying the session record (perf.json) is taken", async () => {
+    const z = makeZip([
+      { name: "manifest.json", data: enc("{}") },
+      { name: "log.txt", data: enc("a log line") },
+      { name: "perf.json", data: enc('{"schema":1,"machine":null,"seconds":[],"events":[]}') },
+    ]);
+    expect((await checkZip(z)).ok).toBe(true);
+  });
+
   test("a zip whose end record counts fewer entries than its directory holds is refused", async () => {
     const z = withEnd(withEnd(good(), 8, 3), 10, 3);
     const c = await checkZip(z);
@@ -483,7 +492,7 @@ describe("the directory's support routes are never answered from outside", () =>
 });
 
 describe("the names and caps are the ones crates/vox-support/src/bundle.rs holds", () => {
-  test("the four fixed names, the caps and the entry count match the Rust constants", async () => {
+  test("the fixed names, the caps and the entry count match the Rust constants", async () => {
     const rust = await Bun.file(new URL("../../../crates/vox-support/src/bundle.rs", import.meta.url)).text();
     const consts = new Map<string, string | number>();
     for (const m of rust.matchAll(/^pub const (\w+): (?:&str|usize|u64) = ([^;]+);/gm)) {
@@ -491,7 +500,7 @@ describe("the names and caps are the ones crates/vox-support/src/bundle.rs holds
       if (expr.startsWith('"')) consts.set(m[1]!, expr.slice(1, -1));
       else consts.set(m[1]!, expr.split("*").map((x) => Number(x.trim())).reduce((a, b) => a * b, 1));
     }
-    expect([consts.get("MANIFEST"), consts.get("SUMMARY"), consts.get("LOG"), consts.get("LOG_PREV")]).toEqual([...FIXED_NAMES]);
+    expect([consts.get("MANIFEST"), consts.get("SUMMARY"), consts.get("LOG"), consts.get("LOG_PREV"), consts.get("PERF")]).toEqual([...FIXED_NAMES]);
     expect(consts.get("MAX_FILE")).toBe(SUPPORT_MAX);
     expect(consts.get("MAX_UNPACKED")).toBe(SUPPORT_UNPACKED_MAX);
     expect(consts.get("MAX_ENTRIES")).toBe(SUPPORT_ENTRIES_MAX);
