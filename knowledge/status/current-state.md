@@ -1,19 +1,19 @@
 ---
 type: Status
 title: Current State of main (as of 2026-12-06)
-description: "A dated snapshot of main (2026-12-07, release 0.5.3): maturity, metrics, what ships, what is unverified and what waits on the owner."
+description: "A dated snapshot of main (2026-12-07, release 0.5.4): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/mcp, at: "2026-12-07T02:42:28Z" }
+generated: { by: agent/mcp, at: "2026-12-07T21:26:50Z" }
 status: stable
 stale_after: 2026-12-26
 ---
 
-# Current State of `main` (2026-12-07, release 0.5.3)
+# Current State of `main` (2026-12-07, release 0.5.4)
 
-**Scope**: `main` at the 0.5.3 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`; `launcher-v0.1.0` is published.
+**Scope**: `main` at the 0.5.4 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`; `launcher-v0.1.0` is published.
 
 ## Maturity
-Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.3`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
+Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.4`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
 
 ## Metrics (2026-12-07)
 | Measure | Value |
@@ -35,6 +35,9 @@ Health and damage (the Dark Sea), water that flows and is drawn by depth, proced
 
 ## What 0.5.3 adds
 The 2026-12-06 playtest's first goal (G1, epic `vox-hdn`, PR #132): the client's reconnect and Hello rules end the "say hello first" loop after portal trips and respawns (`decisions/reconnect-and-hello-rules`), a world that never says Ready is rejoined or left, refused moves are explained, the server logs why a socket ended without a Hello, and support bundles carry `perf.json`, an hour of the game's performance and session record (`decisions/support-bundles`). Every pull request builds a Windows client zip. Also: vox.directory session clients (ADR 0019), signing-key rotation and the Apps page. The plan for what follows is `decisions/playtest-2026-12-06-plan` (goals G2 to G6). Notes: `docs/releases/0.5.3.md`.
+
+## What 0.5.4 adds
+Structure only (G2, epic `vox-wn9`): `world.rs` split from 17,731 to 446 lines into `world/*.rs`, the client's connection rules in a pure `client/session.rs`, the servers' logs through `tracing`, `[workspace.lints]`, a 1,200-line file ratchet in CI and a pinned toolchain (`decisions/modularization-rules`). Notes: `docs/releases/0.5.4.md`.
 
 ## Unverified
 - The second portal return with signed packs loading is covered by unit tests only; it was not reproduced locally.

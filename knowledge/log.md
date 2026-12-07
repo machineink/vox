@@ -1,4 +1,6 @@
 ## 2026-12-07
+* **Update** [2026-12-07T21:26:50Z]: Updated concept `status/current-state.md`. — release 0.5.4
+* **Creation** [2026-12-07T21:26:50Z]: Documented concept `decisions/modularization-rules.md` (Decision: Modularization Rules and the G2 Split (0.5.4)). — G2 decisions
 * **Update** [2026-12-07T02:42:28Z]: Updated concept `status/current-state.md`. — release 0.5.3
 * **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/support-bundles.md`. — links
 * **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/playtest-2026-12-06-plan.md`. — links
