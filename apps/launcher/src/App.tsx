@@ -1,7 +1,8 @@
 // The launcher's one window: a left rail (Rail.tsx) with the games and the launcher's pages, and
 // the page on the right. The Vox page (VoxPage.tsx) has Play (Play.tsx), Installations
-// (Profiles.tsx) and Packs (Packs.tsx). The Settings page holds the launcher's own updates and the
-// game's files (Settings.tsx). Both pages stay mounted, so a game that runs keeps its output.
+// (Profiles.tsx) and Packs (Packs.tsx). The Settings page is one page of sections: the launcher's
+// updates, the account, the resource packs (Packs.tsx) and the game's files (Settings.tsx). Both
+// pages stay mounted, so a game that runs keeps its output.
 
 import { Alert, Button, Flex, Box, Paper, Stack, Text, Title } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
@@ -20,6 +21,7 @@ import {
 } from "./api";
 import { Account, type AccountStatus } from "./Account";
 import { Rail, type View } from "./Rail";
+import { Packs } from "./Packs";
 import { Settings } from "./Settings";
 import { VoxPage } from "./VoxPage";
 
@@ -76,11 +78,12 @@ export function App() {
 
   return (
     <Flex h="100vh" wrap="nowrap" align="stretch" style={{ overflow: "hidden" }}>
-      <Rail
-        view={view}
-        onView={setView}
-        account={<Account onStatus={setAccount} onError={accountError} />}
-      />
+      {/*
+        The one Account in the window. It stays mounted in the rail on every page: a sign-in
+        in progress would be lost if it unmounted, and two copies would show different states.
+        The Settings page shows its status from `account` and points here.
+      */}
+      <Rail view={view} onView={setView} account={<Account onStatus={setAccount} onError={accountError} />} />
 
       <Box style={{ flex: 1, minWidth: 0, overflowY: "auto" }}>
         <Stack gap="lg" p="xl">
@@ -141,6 +144,33 @@ export function App() {
                   {checked && <Text size="sm">{describeUpdate(update)}</Text>}
                 </Stack>
               </Paper>
+
+              <Paper>
+                <Stack>
+                  <Title order={2} size="h4">
+                    Account
+                  </Title>
+                  <Text size="sm">
+                    {account.signingIn
+                      ? "Signing in… finish in your browser."
+                      : account.signedIn
+                        ? "You are signed in."
+                        : "You are signed out."}
+                  </Text>
+                  <Text size="sm" c="dimmed">
+                    Sign in and out with the account control at the bottom of the rail.
+                  </Text>
+                </Stack>
+              </Paper>
+
+              <Packs
+                packs={packs}
+                protocol={protocol}
+                running={running}
+                onPacks={setPacks}
+                onBook={setBook}
+                onError={setError}
+              />
 
               {book && <Settings book={book} active={view === "settings"} running={running} onError={setError} />}
             </Stack>

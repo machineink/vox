@@ -1,8 +1,8 @@
-// The Settings tab: the files the game keeps in a profile's game folder. Graphics (settings.toml),
-// controls (controls.json: which inputs do what) and voice (voice.json). Rust checks every field
-// again, refuses a save while the game runs, and the page shows its reason. The game saves these files
-// too, so the page reads them again when the tab is shown and when the game stops, and a save sends only
-// the sections that were edited.
+// The game's section of the Settings page: the files the game keeps in a profile's game folder.
+// Graphics (settings.toml), controls (controls.json: which inputs do what) and voice (voice.json).
+// Rust checks every field again, refuses a save while the game runs, and the page shows its
+// reason. The game saves these files too, so the page reads them again when the page is shown and
+// when the game stops, and a save sends only the sections that were edited.
 
 import { Alert, Button, Group, NativeSelect, NumberInput, Paper, Select, Stack, Switch, Table, Text, TextInput, Title } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -28,7 +28,7 @@ import {
 
 interface Props {
   book: Book;
-  /** Whether the Settings tab is the one shown. */
+  /** Whether the Settings page is the one shown. */
   active: boolean;
   running: boolean;
   onError: (message: string | null) => void;
@@ -98,7 +98,7 @@ export function Settings({ book, active, running, onError }: Props) {
     [onError],
   );
 
-  // Read when the tab is shown, and again when the game stops (it may have saved the files) or the
+  // Read when the page is shown, and again when the game stops (it may have saved the files) or the
   // profile or its game folder changes (the files are somewhere else then). Not while the game
   // runs, unless there is nothing to show yet.
   const folder = own?.game_dir ?? null;
@@ -165,7 +165,7 @@ export function Settings({ book, active, running, onError }: Props) {
       <Stack>
         <Group justify="space-between">
           <Title order={2} size="h4">
-            Settings
+            Game settings
           </Title>
           <Select
             aria-label="Profile whose settings to edit"
