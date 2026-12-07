@@ -7,8 +7,10 @@
 //!   secrets: every client is public and proves itself with its verifier. Redirect URIs match
 //!   exactly, as registered.
 //! - **Clients are registered by the operators** (`--oauth-clients <file>`): first-party apps,
-//!   which are allowed without a consent screen. Client ID Metadata Documents for third-party
-//!   clients come later, with the consent screen.
+//!   which are allowed without a consent screen. Third-party apps are named by a Client ID Metadata
+//!   Document (an https client id, fetched with SSRF guards: `cimd`) when the operators allow them
+//!   (`--oauth-cimd-scope`), and each person allows an app on the site's consent page before its
+//!   first code (`GET`/`POST /api/oauth/consent`).
 //! - **One resource per token** (RFC 8707): the token's `aud` is the one API it is for, from the
 //!   operators' list (`--oauth-resource`), so a token for one service is refused by another.
 //! - **Access tokens** are JWTs (RFC 9068, `typ: at+jwt`), signed with Ed25519 (`EdDSA`), ten
@@ -31,6 +33,7 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::cimd::{Cimd, ClientDocument};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ed25519_dalek::Signer;
 
@@ -119,6 +122,8 @@ pub(super) struct OAuth {
     resources: Vec<String>,
     /// The signing keys with their `kid`s: the first signs, all are published.
     keys: Vec<(String, SigningKey)>,
+    /// Third-party apps named by a Client ID Metadata Document (A10), when the operators allow them.
+    cimd: std::sync::OnceLock<Cimd>,
 }
 
 impl OAuth {
@@ -126,17 +131,32 @@ impl OAuth {
         self.clients.iter().find(|c| c.client_id == id)
     }
 
+    /// A registered app, or (when third-party apps are on) an app named by a document's URL. The
+    /// second is only a name to match a code or refresh token against: the document itself is read
+    /// at authorize, never at the token endpoint, so that endpoint fetches nothing.
+    fn token_client(&self, id: &str) -> Option<OAuthClient> {
+        if let Some(c) = self.client(id) {
+            return Some(c.clone());
+        }
+        (self.cimd.get().is_some() && Cimd::is_document_id(id))
+            .then(|| OAuthClient { client_id: id.to_string(), name: String::new(), redirect_uris: vec![], scopes: vec![], session: false })
+    }
+
     /// The origin (`https://app.example`) a browser app calls from, when it is one of a client's
     /// redirect URIs' origins: such an app may read the token endpoint's answers.
     fn allowed_origin(&self, origin: &str) -> bool {
-        self.clients.iter().flat_map(|c| &c.redirect_uris).any(|r| {
-            url::Url::parse(r).is_ok_and(|u| matches!(u.scheme(), "https" | "http") && u.origin().ascii_serialization() == origin)
-        })
+        self.clients.iter().flat_map(|c| &c.redirect_uris).any(|r| redirect_origin_is(r, origin))
+            || self.cimd.get().is_some_and(|c| c.knows_redirect_origin(origin, redirect_origin_is))
     }
 }
 
+/// Is `r` an http(s) redirect URI on `origin`?
+fn redirect_origin_is(r: &str, origin: &str) -> bool {
+    url::Url::parse(r).is_ok_and(|u| matches!(u.scheme(), "https" | "http") && u.origin().ascii_serialization() == origin)
+}
+
 /// Is `s` an http(s) URL without a fragment, and https unless it is a loopback address?
-fn web_url(s: &str) -> bool {
+pub(crate) fn web_url(s: &str) -> bool {
     let Ok(u) = url::Url::parse(s) else { return false };
     let loopback = matches!(u.host_str(), Some("127.0.0.1" | "[::1]" | "localhost"));
     u.fragment().is_none() && u.username().is_empty() && u.password().is_none() && (u.scheme() == "https" || (u.scheme() == "http" && loopback))
@@ -144,7 +164,7 @@ fn web_url(s: &str) -> bool {
 
 /// Can `s` be a redirect URI? A web URL (above), or a native app's private-use scheme named
 /// after a domain it owns (RFC 8252 section 7.1: `app.vox.pet:/callback`).
-fn redirect_ok(s: &str) -> bool {
+pub(crate) fn redirect_ok(s: &str) -> bool {
     if web_url(s) {
         return true;
     }
@@ -228,7 +248,19 @@ impl Directory {
             }
             signing.push((kid, key));
         }
-        let _ = self.0.oauth.set(OAuth { issuer, clients, resources, keys: signing });
+        let _ = self.0.oauth.set(OAuth { issuer, clients, resources, keys: signing, cimd: std::sync::OnceLock::new() });
+        Ok(())
+    }
+
+    /// Lets third-party apps sign in by Client ID Metadata Document (A10), asking for at most
+    /// `scopes`; each signs in only with the person's consent. Needs `set_oauth` first. Off until
+    /// called, and a second call changes nothing. `allow_loopback` is for local play and tests.
+    pub fn set_oauth_cimd(&self, scopes: Vec<String>, allow_loopback: bool) -> Result<(), String> {
+        let o = self.oauth().ok_or("turn the OAuth server on first")?;
+        if scopes.is_empty() || !scopes.iter().all(|s| scope_ok(s)) {
+            return Err("name the scopes third-party apps may ask for".into());
+        }
+        let _ = o.cimd.set(Cimd::new(scopes, allow_loopback));
         Ok(())
     }
 
@@ -269,6 +301,9 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
              hash TEXT PRIMARY KEY, family TEXT NOT NULL, client TEXT NOT NULL, account INTEGER NOT NULL,
              scope TEXT NOT NULL, resource TEXT NOT NULL, started INTEGER NOT NULL, expires INTEGER NOT NULL,
              used INTEGER NOT NULL DEFAULT 0);
+         CREATE TABLE IF NOT EXISTS oauth_consents (
+             account INTEGER NOT NULL, client TEXT NOT NULL, scope TEXT NOT NULL, granted INTEGER NOT NULL,
+             PRIMARY KEY (account, client));
          CREATE INDEX IF NOT EXISTS oauth_refresh_family ON oauth_refresh (family);
          CREATE INDEX IF NOT EXISTS oauth_refresh_expires ON oauth_refresh (expires);",
     )
@@ -342,6 +377,9 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 pub(super) async fn metadata(State(d): State<Directory>) -> Response {
     let Some(o) = d.oauth() else { return not_on() };
     let mut scopes: Vec<&str> = o.clients.iter().filter(|c| !c.session).flat_map(|c| c.scopes.iter().map(String::as_str)).collect();
+    if let Some(c) = o.cimd.get() {
+        scopes.extend(c.allowed_scopes().iter().map(String::as_str));
+    }
     scopes.sort_unstable();
     scopes.dedup();
     let i = &o.issuer;
@@ -359,7 +397,7 @@ pub(super) async fn metadata(State(d): State<Directory>) -> Response {
         "revocation_endpoint_auth_methods_supported": ["none"],
         "scopes_supported": scopes,
         "authorization_response_iss_parameter_supported": true,
-        "client_id_metadata_document_supported": false,
+        "client_id_metadata_document_supported": o.cimd.get().is_some(),
     }))
     .into_response()
 }
@@ -382,10 +420,10 @@ fn refuse_here(description: &str) -> Response {
         .into_response()
 }
 
-/// Sends the browser back to the app at `redirect` with `extra` added to its query, and `state`
-/// and `iss` (RFC 9207).
-fn back_to(redirect: &str, state: Option<&str>, issuer: &str, extra: &[(&str, &str)]) -> Response {
-    let Ok(mut u) = url::Url::parse(redirect) else { return refuse_here("the redirect URI") };
+/// The URL that sends the browser back to the app at `redirect` with `extra` added to its query,
+/// and `state` and `iss` (RFC 9207).
+fn back_url(redirect: &str, state: Option<&str>, issuer: &str, extra: &[(&str, &str)]) -> Option<String> {
+    let mut u = url::Url::parse(redirect).ok()?;
     {
         let mut q = u.query_pairs_mut();
         for (k, v) in extra {
@@ -396,72 +434,171 @@ fn back_to(redirect: &str, state: Option<&str>, issuer: &str, extra: &[(&str, &s
         }
         q.append_pair("iss", issuer);
     }
-    let Ok(location) = HeaderValue::from_str(u.as_str()) else { return refuse_here("the redirect URI") };
-    (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response()
+    HeaderValue::from_str(u.as_str()).ok()?;
+    Some(u.into())
 }
 
-/// `GET /auth/oauth/authorize`: a signed-in browser gets a one-minute code sent to the app.
-pub(super) async fn authorize(State(d): State<Directory>, h: HeaderMap, RawQuery(raw): RawQuery) -> Response {
-    let Some(o) = d.oauth() else { return not_on() };
-    let raw = raw.unwrap_or_default();
-    let Some(q) = pairs_but(&raw, &["resource"]) else { return refuse_here("a parameter comes twice") };
+/// Sends the browser back to the app: [`back_url`] as a redirect.
+fn back_to(redirect: &str, state: Option<&str>, issuer: &str, extra: &[(&str, &str)]) -> Response {
+    let Some(to) = back_url(redirect, state, issuer, extra).and_then(|u| HeaderValue::from_str(&u).ok()) else {
+        return refuse_here("the redirect URI");
+    };
+    (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response()
+}
+
+/// An app as the authorize step sees it: registered by the operators, or a third party named by a
+/// metadata document.
+struct Party {
+    id: String,
+    name: String,
+    redirect_uris: Vec<String>,
+    scopes: Vec<String>,
+    session: bool,
+    /// from a document: it signs in only with the person's consent
+    third_party: bool,
+    uri: Option<String>,
+}
+
+impl Party {
+    fn registered(c: &OAuthClient) -> Party {
+        Party {
+            id: c.client_id.clone(),
+            name: c.name.clone(),
+            redirect_uris: c.redirect_uris.clone(),
+            scopes: c.scopes.clone(),
+            session: c.session,
+            third_party: false,
+            uri: None,
+        }
+    }
+
+    fn document(c: &ClientDocument) -> Party {
+        Party {
+            id: c.client_id.clone(),
+            name: c.name.clone(),
+            redirect_uris: c.redirect_uris.clone(),
+            scopes: c.scopes.clone(),
+            session: false,
+            third_party: true,
+            uri: c.client_uri.clone(),
+        }
+    }
+}
+
+/// An authorize request that checked out.
+struct Request {
+    party: Party,
+    redirect: String,
+    state: Option<String>,
+    challenge: String,
+    scope: Vec<String>,
+    resource: String,
+}
+
+/// Why an authorize request can't go on: shown here when the app or its redirect can't be
+/// trusted, else sent back to the app.
+enum Refusal {
+    Here(String),
+    Back { error: &'static str, description: &'static str, redirect: String, state: Option<String> },
+}
+
+impl Refusal {
+    fn answer(self, o: &OAuth) -> Response {
+        match self {
+            Refusal::Here(why) => refuse_here(&why),
+            Refusal::Back { error, description, redirect, state } => {
+                back_to(&redirect, state.as_deref(), &o.issuer, &[("error", error), ("error_description", description)])
+            }
+        }
+    }
+
+    /// For the consent page's calls: what to tell the person.
+    fn said(&self) -> String {
+        match self {
+            Refusal::Here(why) => format!("This sign-in link is broken: {why}"),
+            Refusal::Back { description, .. } => format!("This sign-in link is broken: {description}"),
+        }
+    }
+}
+
+/// Third-party documents fetched per address in `WINDOW`.
+const DOCUMENT_REQUESTS_PER_ADDRESS: u32 = 30;
+
+/// Checks everything in an authorize query but who is signed in: the app (registered, or read
+/// from its metadata document), its redirect, the PKCE challenge, scope and resource.
+async fn check_request(d: &Directory, o: &OAuth, visitor: &str, raw: &str) -> Result<Request, Refusal> {
+    let Some(q) = pairs_but(raw, &["resource"]) else { return Err(Refusal::Here("a parameter comes twice".into())) };
     let get = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
-    let Some(client) = get("client_id").and_then(|id| o.client(id)) else { return refuse_here("this app isn't known here") };
-    let Some(redirect) = get("redirect_uri").filter(|r| client.redirect_uris.iter().any(|x| x == r)) else {
-        return refuse_here("the app's redirect URI isn't one it registered");
+    let id = get("client_id").ok_or_else(|| Refusal::Here("this app isn't known here".into()))?;
+    let party = if let Some(c) = o.client(id) {
+        Party::registered(c)
+    } else if let Some(cimd) = o.cimd.get().filter(|_| Cimd::is_document_id(id)) {
+        if d.tried_up_to(&format!("ocimd:{visitor}"), DOCUMENT_REQUESTS_PER_ADDRESS) {
+            return Err(Refusal::Here("too many sign-ins from this address: wait a few minutes".into()));
+        }
+        let doc = cimd.resolve(id).await.map_err(Refusal::Here)?;
+        Party::document(&doc)
+    } else {
+        return Err(Refusal::Here("this app isn't known here".into()));
+    };
+    let Some(redirect) = get("redirect_uri").filter(|r| party.redirect_uris.iter().any(|x| x == r)) else {
+        return Err(Refusal::Here("the app's redirect URI isn't one it registered".into()));
     };
     // from here on, problems go back to the app
     let state = get("state");
+    let back = |error: &'static str, description: &'static str, state: Option<&str>| Refusal::Back {
+        error,
+        description,
+        redirect: redirect.to_string(),
+        state: state.map(String::from),
+    };
     if state.is_some_and(|s| s.len() > STATE_MOST) {
-        return back_to(redirect, None, &o.issuer, &[("error", "invalid_request"), ("error_description", "state is too long")]);
+        return Err(back("invalid_request", "state is too long", None));
     }
-    let fail = |error: &str, description: &str| back_to(redirect, state, &o.issuer, &[("error", error), ("error_description", description)]);
     if get("response_type") != Some("code") {
-        return fail("unsupported_response_type", "only response_type=code");
+        return Err(back("unsupported_response_type", "only response_type=code", state));
     }
     if get("code_challenge_method") != Some("S256") {
-        return fail("invalid_request", "PKCE with code_challenge_method=S256 is required");
+        return Err(back("invalid_request", "PKCE with code_challenge_method=S256 is required", state));
     }
     let challenge = get("code_challenge").unwrap_or_default();
     if challenge.len() != 43 || !challenge.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        return fail("invalid_request", "code_challenge is 43 base64url characters");
+        return Err(back("invalid_request", "code_challenge is 43 base64url characters", state));
     }
-    let scope: Vec<&str> = match get("scope") {
-        None => client.scopes.iter().map(String::as_str).collect(),
+    let scope: Vec<String> = match get("scope") {
+        None => party.scopes.clone(),
         Some(s) => {
             let mut seen = std::collections::HashSet::new();
             let wanted: Vec<&str> = s.split(' ').filter(|t| !t.is_empty() && seen.insert(*t)).collect();
-            if wanted.is_empty() || !wanted.iter().all(|w| client.scopes.iter().any(|c| c == w)) {
-                return fail("invalid_scope", "this app may not ask for that");
+            if wanted.is_empty() || !wanted.iter().all(|w| party.scopes.iter().any(|c| c == w)) {
+                return Err(back("invalid_scope", "this app may not ask for that", state));
             }
-            wanted
+            wanted.into_iter().map(String::from).collect()
         }
     };
-    let resource = if client.session {
+    let resource = if party.session {
         // a site signing in for a session: no tokens, so no API to name
-        if count(&raw, "resource") != 0 {
-            return fail("invalid_target", "this app signs in for a session and names no resource");
+        if count(raw, "resource") != 0 {
+            return Err(back("invalid_target", "this app signs in for a session and names no resource", state));
         }
-        SESSION_RESOURCE
+        SESSION_RESOURCE.to_string()
     } else {
-        if count(&raw, "resource") != 1 {
-            return fail("invalid_target", "name exactly one resource");
+        if count(raw, "resource") != 1 {
+            return Err(back("invalid_target", "name exactly one resource", state));
         }
         match get("resource").filter(|r| o.resources.iter().any(|x| x == r)) {
-            Some(r) => r,
-            None => return fail("invalid_target", "tokens aren't issued for that resource"),
+            Some(r) => r.to_string(),
+            None => return Err(back("invalid_target", "tokens aren't issued for that resource", state)),
         }
     };
-    let Some((account, _)) = d.account(&h) else {
-        if get("prompt") == Some("none") {
-            return fail("login_required", "sign in first");
-        }
-        // the site's page signs the browser in and comes back here with the same query
-        let Ok(to) = HeaderValue::from_str(&format!("/oauth?{raw}")) else { return refuse_here("the query") };
-        return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
-    };
+    Ok(Request { redirect: redirect.to_string(), state: state.map(String::from), challenge: challenge.to_string(), scope, resource, party })
+}
+
+/// Saves a one-minute code for `account` and the URL that sends it to the app. Err: the error
+/// and its description, to send back to the app.
+fn issue_code(d: &Directory, o: &OAuth, account: u64, r: &Request) -> Result<String, (&'static str, &'static str)> {
     if d.tried_up_to(&format!("ocode:{account}"), CODES_PER_ACCOUNT) {
-        return fail("temporarily_unavailable", "too many sign-ins: wait a few minutes");
+        return Err(("temporarily_unavailable", "too many sign-ins: wait a few minutes"));
     }
     let code = random_hex(32);
     let saved = {
@@ -469,13 +606,137 @@ pub(super) async fn authorize(State(d): State<Directory>, h: HeaderMap, RawQuery
         db.execute(
             "INSERT INTO oauth_codes (hash, client, account, redirect, challenge, scope, resource, expires)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![sha(&code), client.client_id, account as i64, redirect, challenge, scope.join(" "), resource, (now() + CODE_LIFETIME) as i64],
+            params![sha(&code), r.party.id, account as i64, r.redirect, r.challenge, r.scope.join(" "), r.resource, (now() + CODE_LIFETIME) as i64],
         )
     };
     if saved.is_err() {
-        return fail("server_error", "couldn't save the sign-in");
+        return Err(("server_error", "couldn't save the sign-in"));
     }
-    back_to(redirect, state, &o.issuer, &[("code", &code)])
+    back_url(&r.redirect, r.state.as_deref(), &o.issuer, &[("code", &code)]).ok_or(("server_error", "the redirect URI"))
+}
+
+/// Has `account` allowed this third-party app every scope asked for?
+fn consented(d: &Directory, account: u64, r: &Request) -> bool {
+    let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    let granted: Option<String> = db
+        .query_row("SELECT scope FROM oauth_consents WHERE account = ?1 AND client = ?2", params![account as i64, r.party.id], |row| row.get(0))
+        .optional()
+        .ok()
+        .flatten();
+    granted.is_some_and(|g| r.scope.iter().all(|s| g.split(' ').any(|x| x == s)))
+}
+
+/// Remembers that `account` allowed the app these scopes, with what it allowed before.
+fn consent_to(d: &Directory, account: u64, r: &Request) -> bool {
+    let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    let before: String = db
+        .query_row("SELECT scope FROM oauth_consents WHERE account = ?1 AND client = ?2", params![account as i64, r.party.id], |row| row.get(0))
+        .optional()
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let mut all: Vec<&str> = before.split(' ').filter(|s| !s.is_empty()).collect();
+    for s in &r.scope {
+        if !all.contains(&s.as_str()) {
+            all.push(s);
+        }
+    }
+    db.execute(
+        "INSERT INTO oauth_consents (account, client, scope, granted) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (account, client) DO UPDATE SET scope = excluded.scope, granted = excluded.granted",
+        params![account as i64, r.party.id, all.join(" "), now() as i64],
+    )
+    .is_ok()
+}
+
+/// `GET /auth/oauth/authorize`: a signed-in browser gets a one-minute code sent to the app. A
+/// third-party app's first sign-in goes to the consent page first.
+pub(super) async fn authorize(State(d): State<Directory>, ConnectInfo(addr): ConnectInfo<SocketAddr>, h: HeaderMap, RawQuery(raw): RawQuery) -> Response {
+    let Some(o) = d.oauth() else { return not_on() };
+    let raw = raw.unwrap_or_default();
+    let req = match check_request(&d, o, &d.visitor(addr, &h), &raw).await {
+        Ok(r) => r,
+        Err(why) => return why.answer(o),
+    };
+    let fail = |error: &str, description: &str| back_to(&req.redirect, req.state.as_deref(), &o.issuer, &[("error", error), ("error_description", description)]);
+    let prompt_none = pairs_but(&raw, &["resource"]).is_some_and(|q| q.get("prompt").map(String::as_str) == Some("none"));
+    let Some((account, _)) = d.account(&h) else {
+        if prompt_none {
+            return fail("login_required", "sign in first");
+        }
+        // the site's page signs the browser in and comes back here with the same query
+        let Ok(to) = HeaderValue::from_str(&format!("/oauth?{raw}")) else { return refuse_here("the query") };
+        return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
+    };
+    if req.party.third_party && !consented(&d, account, &req) {
+        if prompt_none {
+            return fail("consent_required", "the person hasn't allowed this app yet");
+        }
+        // the site's page asks, and its answer comes from /api/oauth/consent
+        let Ok(to) = HeaderValue::from_str(&format!("/consent?{raw}")) else { return refuse_here("the query") };
+        return (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response();
+    }
+    match issue_code(&d, o, account, &req) {
+        Ok(url) => match HeaderValue::from_str(&url) {
+            Ok(to) => (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response(),
+            Err(_) => refuse_here("the redirect URI"),
+        },
+        Err((error, description)) => fail(error, description),
+    }
+}
+
+/// `GET /api/oauth/consent?<the authorize query>`: what the consent page shows about a
+/// third-party app: who it is, where it sends the person, and what it asks to do.
+pub(super) async fn consent_info(State(d): State<Directory>, ConnectInfo(addr): ConnectInfo<SocketAddr>, h: HeaderMap, RawQuery(raw): RawQuery) -> Res<Json<Value>> {
+    let Some(o) = d.oauth() else { return Err(ApiError(StatusCode::NOT_FOUND, "OAuth isn't offered here".into())) };
+    d.who(&h)?;
+    let req = check_request(&d, o, &d.visitor(addr, &h), &raw.unwrap_or_default()).await.map_err(|why| bad(why.said()))?;
+    if !req.party.third_party {
+        return Err(bad("this app doesn't need your say-so"));
+    }
+    let sends_to = url::Url::parse(&req.redirect).map(|u| if u.has_host() { u.origin().ascii_serialization() } else { format!("{}:", u.scheme()) }).unwrap_or_default();
+    let host = url::Url::parse(&req.party.id).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
+    Ok(Json(json!({
+        "client_id": req.party.id,
+        "name": req.party.name,
+        "host": host,
+        "client_uri": req.party.uri,
+        "sends_to": sends_to,
+        "scopes": req.scope,
+    })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct ConsentAnswer {
+    /// the authorize query the page was opened with
+    query: String,
+    allow: bool,
+}
+
+/// `POST /api/oauth/consent`: the person's answer. Allowed: the app's scopes are remembered and
+/// the answer is the URL that sends the browser back to the app with its code. Denied: the URL
+/// that sends it back with `access_denied`. The query is checked again, as the app sent it.
+pub(super) async fn consent_answer(State(d): State<Directory>, ConnectInfo(addr): ConnectInfo<SocketAddr>, h: HeaderMap, Json(b): Json<ConsentAnswer>) -> Res<Json<Value>> {
+    let Some(o) = d.oauth() else { return Err(ApiError(StatusCode::NOT_FOUND, "OAuth isn't offered here".into())) };
+    json_only(&h)?;
+    let (account, _) = d.who(&h)?;
+    let req = check_request(&d, o, &d.visitor(addr, &h), &b.query).await.map_err(|why| bad(why.said()))?;
+    if !req.party.third_party {
+        return Err(bad("this app doesn't need your say-so"));
+    }
+    let to = if !b.allow {
+        back_url(&req.redirect, req.state.as_deref(), &o.issuer, &[("error", "access_denied"), ("error_description", "the person said no")])
+    } else {
+        if !consent_to(&d, account, &req) {
+            return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into()));
+        }
+        match issue_code(&d, o, account, &req) {
+            Ok(url) => Some(url),
+            Err((_, description)) => return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, description.into())),
+        }
+    };
+    let to = to.ok_or_else(|| bad("the redirect URI can't be used"))?;
+    Ok(Json(json!({ "redirect": to })))
 }
 
 /// The CORS headers a browser app's call gets, when it calls from one of the registered origins.
@@ -641,23 +902,30 @@ pub(super) async fn session(State(d): State<Directory>, ConnectInfo(addr): Conne
     }
 }
 
+/// One app's row for the apps page: its client id, its scopes, and when.
+type AppRow = (String, String, i64);
+
 /// `GET /api/me/apps`: the apps signed in as this account (A9): each app holding a live refresh
-/// token, what it may do, and since when. Apps no longer registered are listed by their id, so
-/// they can still be signed out.
+/// token, what it may do, and since when. Third-party apps the person allowed are listed too, by the
+/// name their document gave. Apps no longer registered are listed by their id, so they can still
+/// be signed out.
 pub(super) async fn my_apps(State(d): State<Directory>, h: HeaderMap) -> Res<Json<Value>> {
     let (account, _) = d.who(&h)?;
-    let rows: Vec<(String, String, i64)> = {
+    let fail = |_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into());
+    let (rows, allowed): (Vec<AppRow>, Vec<AppRow>) = {
         let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
         let mut st = db
             .prepare("SELECT client, scope, started FROM oauth_refresh WHERE account = ?1 AND used = 0 AND expires > ?2")
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into()))?;
-        st.query_map(params![account as i64, now() as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-            .and_then(|rows| rows.collect())
-            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into()))?
+            .map_err(fail)?;
+        let rows = st.query_map(params![account as i64, now() as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).and_then(|rows| rows.collect()).map_err(fail)?;
+        // third-party apps the person allowed: listed even with no live sign-in, so the allowing can be taken back
+        let mut st = db.prepare("SELECT client, scope, granted FROM oauth_consents WHERE account = ?1").map_err(fail)?;
+        let allowed = st.query_map(params![account as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).and_then(|rows| rows.collect()).map_err(fail)?;
+        (rows, allowed)
     };
     // one entry per app: every scope any of its sign-ins holds, and the earliest start
     let mut apps: std::collections::BTreeMap<String, (std::collections::BTreeSet<String>, i64)> = Default::default();
-    for (client, scope, started) in rows {
+    for (client, scope, started) in rows.into_iter().chain(allowed) {
         let e = apps.entry(client).or_insert_with(|| (Default::default(), started));
         e.0.extend(scope.split(' ').filter(|s| !s.is_empty()).map(String::from));
         e.1 = e.1.min(started);
@@ -666,7 +934,9 @@ pub(super) async fn my_apps(State(d): State<Directory>, h: HeaderMap) -> Res<Jso
     let list: Vec<Value> = apps
         .into_iter()
         .map(|(id, (scopes, since))| {
-            let name = o.and_then(|o| o.client(&id)).map_or(id.as_str(), |c| c.name.as_str());
+            let name = o
+                .and_then(|o| o.client(&id).map(|c| c.name.clone()).or_else(|| o.cimd.get().and_then(|c| c.name_if_cached(&id))))
+                .unwrap_or_else(|| id.clone());
             json!({ "client_id": id, "name": name, "scopes": scopes, "since": since })
         })
         .collect();
@@ -678,8 +948,8 @@ pub(super) struct SignOutApp {
     client_id: String,
 }
 
-/// `POST /api/me/apps/sign-out`: signs an app out of this account: its refresh tokens and unspent
-/// codes go. Its access tokens still pass until they expire (at most ten minutes).
+/// `POST /api/me/apps/sign-out`: signs an app out of this account: its refresh tokens, unspent
+/// codes and (for a third-party app) the person's consent go. Its access tokens still pass until they expire (at most ten minutes).
 pub(super) async fn sign_out_app(State(d): State<Directory>, h: HeaderMap, Json(b): Json<SignOutApp>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (account, _) = d.who(&h)?;
@@ -689,7 +959,9 @@ pub(super) async fn sign_out_app(State(d): State<Directory>, h: HeaderMap, Json(
         .execute("DELETE FROM oauth_refresh WHERE account = ?1 AND client = ?2", params![account as i64, b.client_id])
         .map_err(fail)?;
     db.execute("UPDATE oauth_codes SET used = 1 WHERE account = ?1 AND client = ?2", params![account as i64, b.client_id]).map_err(fail)?;
-    Ok(Json(json!({ "signed_out": gone > 0 })))
+    // a third-party app asks again next time
+    let allowed = db.execute("DELETE FROM oauth_consents WHERE account = ?1 AND client = ?2", params![account as i64, b.client_id]).map_err(fail)?;
+    Ok(Json(json!({ "signed_out": gone + allowed > 0 })))
 }
 
 /// Forget every refresh token of `family`: a spent code or refresh token came back.
@@ -719,8 +991,9 @@ type RefreshRow = (String, String, i64, String, String, i64, i64, i64);
 fn grant(d: &Directory, o: &OAuth, f: &HashMap<String, String>) -> Result<Value, OErr> {
     let get = |k: &str| f.get(k).map(String::as_str).filter(|v| !v.is_empty());
     let client = get("client_id")
-        .and_then(|id| o.client(id))
+        .and_then(|id| o.token_client(id))
         .ok_or_else(|| oerr(StatusCode::UNAUTHORIZED, "invalid_client", "this app isn't known here"))?;
+    let client = &client;
     if client.session {
         return Err(oerr(StatusCode::BAD_REQUEST, "unauthorized_client", "this app signs in for a session, not for tokens"));
     }
@@ -794,7 +1067,7 @@ pub(super) async fn revoke(State(d): State<Directory>, ConnectInfo(addr): Connec
     } else {
         match form(&h, &body) {
             Err(e) => e.into_response(),
-            Ok(f) => match f.get("client_id").and_then(|id| o.client(id)) {
+            Ok(f) => match f.get("client_id").and_then(|id| o.token_client(id)) {
                 None => oerr(StatusCode::UNAUTHORIZED, "invalid_client", "this app isn't known here").into_response(),
                 Some(client) => {
                     if let Some(token) = f.get("token").filter(|t| t.starts_with(REFRESH_PREFIX)) {
