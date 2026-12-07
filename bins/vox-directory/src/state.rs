@@ -154,6 +154,8 @@ impl Directory {
             db.execute_batch("ALTER TABLE accounts ADD COLUMN renamed INTEGER").map_err(|e| e.to_string())?;
         }
         // URNs for accounts (ADR 0010) and the OAuth server's codes and refresh tokens (ADR 0015)
+        // every account's tag (ADR 0011, B4)
+        crate::names::migrate(&db)?;
         crate::urn::migrate(&db)?;
         // and for the worlds this directory lists (ADR 0010)
         for w in &cfg.worlds {

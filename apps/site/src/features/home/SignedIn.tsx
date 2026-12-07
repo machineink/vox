@@ -30,6 +30,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
         <div>
           <Title order={2} fz="xl">
             {me.name}
+            {me.tag && <Text span c="moon.5" fz="sm">#{me.tag}</Text>}
           </Title>
           {c && <Text c="moon.5">as {c.name}</Text>}
         </div>

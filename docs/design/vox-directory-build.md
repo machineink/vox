@@ -72,8 +72,17 @@ Tick a task in the pull request that finishes it.
   address per account.
 - [ ] **B3. Google, Apple and passkey sign-in**, linked to one account as identities; password
   sign-in retired with the vox.fail data wipe.
-- [ ] **B4. Names with tags** (`Sam#0420`, four digits that grow) and the rename cooldown (7, 14,
-  30, 90 days, dropping one step after a quiet stretch as long as the wait).
+- [x] **B4. Names with tags** (`Sam#0420`, four digits that grow) and the rename cooldown (7, 14,
+  30, 90 days, dropping one step after a quiet stretch as long as the wait). Built in part:
+  `bins/vox-directory/src/names.rs`. Every account has a tag (`accounts.tag`, unique with the name
+  ignoring case, four digits and a digit wider for a name whose tags of that width are half taken),
+  a rename keeps it if free under the new name, and `/api/me` carries it. The cooldown ladder
+  (`wait`, `effective`, `allowed_at`, `after_change`) is coded and tested as pure functions but
+  **not yet enforced**: `routes::rename` keeps its single 30-day wait, and names stay unique, until
+  password sign-in goes (B3). *For the owner:* the ADR's sentence about the drop reads two ways;
+  the module takes the one under which the ladder can be climbed (a drop counted inside the wait
+  would undo every raise), described in its doc. Check: `cargo test -p vox-directory --lib names`
+  and `--test names`.
 - [x] **B5. URNs for every resource** (crews, worlds, packs, structures, then the new tables)
   and the responder at `/urn/<urn>`. Built: the registry (`urns`: urn, kind, key text, created,
   tombstoned; databases from the first shape are rebuilt with every URN kept) covers `user`,

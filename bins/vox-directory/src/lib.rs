@@ -33,6 +33,7 @@
 mod alpha;
 pub mod gate;
 mod site;
+pub mod names;
 pub mod workspaces;
 mod util;
 mod state;

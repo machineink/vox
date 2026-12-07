@@ -163,6 +163,7 @@ pub(super) async fn me(State(d): State<Directory>, h: HeaderMap) -> Json<Value> 
                 "rename_after": d.rename_after(id),
                 "alpha_gate": d.setting_bool("alpha_gate"),
                 "age_gate": d.setting_bool("age_gate"),
+                "tag": crate::names::tag_of(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
                 "site_roles": site::roles(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
             }))
         }
@@ -228,6 +229,8 @@ pub(super) async fn rename(
             Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => return Err(taken()),
             Err(_) => return Err(fail()),
         }
+        // the tag stays if it is free under the new name (ADR 0011)
+        crate::names::retag(&tx, id).ok_or_else(fail)?;
         // the personal workspace carries the account's name (ADR 0012)
         tx.execute(
             "UPDATE workspaces SET name = ?1 WHERE personal = 1 AND id IN (SELECT workspace FROM workspace_members WHERE account = ?2)",
