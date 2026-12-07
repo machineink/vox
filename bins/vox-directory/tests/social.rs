@@ -352,3 +352,46 @@ async fn discord_makes_a_new_account_only_with_a_held_old_enough_birth_month() {
     assert_eq!(via_discord(&old, &base, &sites, "abc").await, "/create");
     assert_eq!(me(&old, &base).await["linked"], json!(["discord"]));
 }
+
+/// Linking while signed in (B3.1): an identity that belongs to another account is refused, never
+/// merged, and the last way in can't be unlinked.
+#[tokio::test]
+async fn an_identity_of_another_account_is_refused_and_the_last_way_in_stays() {
+    let (_d, base, sites) = serve().await;
+    // A signs in with Discord (no password): that is their only way in
+    let a = browser();
+    assert_eq!(via_discord(&a, &base, &sites, "abc").await, "/create");
+    let a_name = me(&a, &base).await["name"].clone();
+    // B has a password and tries to link the same Discord: refused, and B is still B
+    let b = browser();
+    let r = b.post(format!("{base}/api/signup")).json(&json!({"name": "Bea Bee", "password": "correct horse"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(via_discord(&b, &base, &sites, "abc").await, "/?error=linked");
+    let m = me(&b, &base).await;
+    assert_eq!(m["name"], "Bea Bee", "the session wasn't swapped for A's");
+    assert_eq!(m["linked"], json!([]));
+    assert_eq!(me(&a, &base).await["name"], a_name);
+
+    // A's only method can't go; B (with a password) may link Steam, then drop it
+    let list: Value = a.get(format!("{base}/api/identities")).send().await.unwrap().json().await.unwrap();
+    assert_eq!((&list["password"], &list["may_unlink"]), (&json!(false), &json!(false)));
+    let r = a.post(format!("{base}/api/identities/unlink")).json(&json!({"site": "discord"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 409);
+    assert_eq!(via_steam(&b, &base, &sites, "76561190000000077", "good").await, "/create");
+    let r = b.post(format!("{base}/api/identities/unlink")).json(&json!({"site": "steam"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(me(&b, &base).await["linked"], json!([]));
+    // not linked, and not signed in
+    let r = b.post(format!("{base}/api/identities/unlink")).json(&json!({"site": "steam"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 404);
+    let r = browser().post(format!("{base}/api/identities/unlink")).json(&json!({"site": "steam"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+    // A links Steam as well, and may then let Discord go
+    assert_eq!(via_steam(&a, &base, &sites, "76561190000000078", "good").await, "/create");
+    let r = a.post(format!("{base}/api/identities/unlink")).json(&json!({"site": "discord"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(me(&a, &base).await["linked"], json!(["steam"]));
+    // and now Steam is the only one
+    let r = a.post(format!("{base}/api/identities/unlink")).json(&json!({"site": "steam"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 409);
+}

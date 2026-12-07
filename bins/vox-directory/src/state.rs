@@ -384,6 +384,8 @@ impl Directory {
             .route("/api/alpha/revoke", post(alpha::revoke))
             .route("/api/alpha/hold", post(alpha::hold))
             .route("/api/age/hold", post(gate::hold))
+            .route("/api/identities", get(identities::list))
+            .route("/api/identities/unlink", post(identities::unlink))
             .route("/api/email", get(email::show).post(email::ask))
             .route("/api/email/verify", post(email::verify))
             .route("/urn/{urn}", get(urn::resolve))

@@ -288,6 +288,8 @@ pub(crate) async fn sign_in(
             Err(crate::social::LinkError::Refused(crate::gate::Refused::Code)) => return Err(refuse(StatusCode::FORBIDDEN, "creating an account needs an alpha code")),
             Err(crate::social::LinkError::Refused(crate::gate::Refused::Age)) => return Err(refuse(StatusCode::FORBIDDEN, crate::gate::NO)),
             Err(crate::social::LinkError::Refused(crate::gate::Refused::Birth)) => return Err(refuse(StatusCode::BAD_REQUEST, "enter your birth month")),
+            // no session here, so nothing to be linked to another account
+            Err(crate::social::LinkError::Elsewhere) => return Err(busy()),
             Err(crate::social::LinkError::Busy) => return Err(busy()),
         };
         let name: String = tx.query_row("SELECT name FROM accounts WHERE id = ?1", params![account as i64], |r| r.get(0)).map_err(|_| busy())?;

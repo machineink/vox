@@ -297,6 +297,8 @@ pub(crate) enum LinkError {
     Busy,
     /// a new account the gates (age, alpha code) refuse
     Refused(crate::gate::Refused),
+    /// signed in already, and that identity belongs to another account: never merged
+    Elsewhere,
 }
 
 impl Directory {
@@ -312,6 +314,7 @@ impl Directory {
             let account = match self.link(&tx, site, subject, name, fallback, current, &entry) {
                 Ok(a) => a,
                 Err(LinkError::Refused(crate::gate::Refused::Code)) => return failed("alpha"),
+                Err(LinkError::Elsewhere) => return failed("linked"),
                 Err(LinkError::Refused(crate::gate::Refused::Birth)) => return failed("birth"),
                 Err(LinkError::Refused(crate::gate::Refused::Age)) => {
                     // the same word as for any refusal that isn't about a code: it says nothing about why
@@ -353,6 +356,8 @@ impl Directory {
             .optional()
             .unwrap_or(None);
         let account = match (known, current) {
+            // signed in as one account, and this identity is another's: refused, never merged
+            (Some(a), Some(c)) if a as u64 != c => return Err(LinkError::Elsewhere),
             (Some(a), _) => a as u64,
             // signed in already: add this site to your account
             (None, Some(a)) => a,

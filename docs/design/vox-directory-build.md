@@ -81,7 +81,14 @@ Tick a task in the pull request that finishes it.
   an address from Google or Apple when they vouch for it (B3). Check: `cargo test -p vox-directory
   --test email`, `bun test` in `apps/site`.
 - [ ] **B3. Google, Apple and passkey sign-in**, linked to one account as identities; password
-  sign-in retired with the vox.fail data wipe.
+  sign-in retired with the vox.fail data wipe. Built so far (B3.1, `identities.rs`): linking
+  while signed in refuses an identity that belongs to another account (never merged, the session
+  is kept), `GET /api/identities`, and `POST /api/identities/unlink`, which refuses the last way
+  in (an identity or a password) and is audited; the home page lists and unlinks. **Not built, the
+  owner's:** Google and Apple (OpenID Connect: their developer accounts and credentials, and a
+  dependency that verifies RS256 id tokens) and passkeys (WebAuthn: a dependency or a
+  hand-written verifier), and retiring passwords (the data wipe). Check: `cargo test -p
+  vox-directory --test social`.
 - [ ] **B4. Names with tags** (`Sam#0420`, four digits that grow) and the rename cooldown (7, 14,
   30, 90 days, dropping one step after a quiet stretch as long as the wait). Built in part:
   `bins/vox-directory/src/names.rs`. Every account has a tag (`accounts.tag`, unique with the name

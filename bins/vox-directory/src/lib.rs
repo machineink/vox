@@ -33,6 +33,7 @@
 mod alpha;
 pub mod gate;
 mod site;
+mod identities;
 pub mod email;
 pub mod names;
 pub mod workspaces;

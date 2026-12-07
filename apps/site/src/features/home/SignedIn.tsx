@@ -8,6 +8,7 @@ import type { Catalogue, Me, Token, Wallet } from "../../api/types";
 import { Devices } from "./Devices";
 import { DownloadButtons } from "./Downloads";
 import { EmailForm } from "./EmailForm";
+import { Identities } from "./Identities";
 import { NameChange } from "./NameChange";
 import { PasswordChange } from "./PasswordChange";
 import { SITES } from "./SignIn";
@@ -80,7 +81,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
       <Devices />
 
       <Group gap="md" justify="center" c="moon.5" fz="sm">
-        {linked.length > 0 && <span>You sign in with {linked.map((s) => SITES[s] ?? s).join(" and ")}.</span>}
+        {linked.length > 0 && <Identities onChanged={onChanged} />}
         {offered
           .filter((s) => !linked.includes(s))
           .map((s) => (

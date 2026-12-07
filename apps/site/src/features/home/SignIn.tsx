@@ -19,6 +19,7 @@ const FAILED: Record<string, string> = {
   busy: "Too many tries. Wait a few minutes, then try again.",
   alpha: "Creating an account needs an alpha code. Enter one and try again.",
   no: "You can't make an account here.",
+  linked: "That account is linked to another Vox account already, so it can't be added to this one.",
   birth: "Enter your birth month, then try again.",
 };
 
