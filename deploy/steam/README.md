@@ -323,7 +323,7 @@ Repository variables:
   published with it, and the new one, and publishes nothing without it.
 - `R2_ENDPOINT`: the R2 S3 endpoint for the account, passed to the aws CLI as `--endpoint-url`.
 
-Secrets, in the `downloads` environment (set it to admit `v*` and `avatar-v*` tags, as the `steam` one is):
+Secrets, in the `downloads` environment (set it to admit `v*`, `avatar-v*` and `launcher-v*` tags):
 
 - `VOX_RELEASE_KEY`: the release seed (64 hex digits). It signs `index.json` and is never printed.
 - `R2_DL_ACCESS_KEY_ID`, `R2_DL_SECRET_ACCESS_KEY`: an R2 API token with Object Read & Write on `vox-dl`
