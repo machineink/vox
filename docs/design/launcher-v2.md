@@ -212,10 +212,11 @@ packs, and its `detail`, `far` and `intro` become flags that win over `settings.
 **The avatar's settings in the launcher (mock 7):**
 
 - The file is `avatar_settings.txt` in the avatar's folder: `VOX_AVATAR_HOME` if set, else `Avatar/`
-  in the Vox folder (`bins/vox-avatar/src/app/applog.rs`). A portable copy that keeps its files beside
-  the program is not edited by the launcher.
+  in the Vox folder (`bins/vox-avatar/src/app/applog.rs`). The launcher starts the avatar with
+  `VOX_AVATAR_HOME` set to that folder, so its settings and log stay there and never in its version
+  folder. A portable copy that keeps its files beside the program is not edited by the launcher.
 - The launcher edits an **allow-list** of keys, each with its own check: `model` (a model the avatar
-  lists), `background`, `framing`, `lip_mode` (their names), `gate_db` (−70 to −20), `reactions`,
+  lists), `background`, `framing`, `lip_mode` (their names), `gate_db` (−80 to −10, the range the avatar's own control accepts), `reactions`,
   `bop`, `auto_talk`, `body_language`, `hud`, `webcam` (booleans), `sleep_after` (0 to 600), `mic`
   (printable, at most 128 characters), `twitch_channel`, `kick_channel` (the services' name rules).
   Every other line, `youtube_key` and other secrets included, is kept as it is and never sent to the
