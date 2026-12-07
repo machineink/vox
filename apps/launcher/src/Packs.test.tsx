@@ -37,12 +37,12 @@ describe("the Packs section", () => {
     const html = page([base, own]);
     expect(html).toContain("Cosy tiles");
     expect(html.match(/Remove/g)?.length).toBe(1);
-    expect(html).not.toContain("No packs are installed.");
+    expect(html).not.toContain("You have not added any packs.");
   });
 
   test("with no default packs it says they come with the game", () => {
     const html = page([]);
     expect(html).toContain("The default packs come with the game");
-    expect(html).toContain("No packs are installed.");
+    expect(html).toContain("You have not added any packs.");
   });
 });

@@ -1316,7 +1316,8 @@ fn default_packs(root: &Path, log: &dyn Fn(&str)) -> Vec<packs::PackInfo> {
 
 /// The folder of the version the selected installation's channel would start: the version it
 /// last started, if that still checks out (`dl::load_offline`), else the newest installed version
-/// (the last of `install::installed`, which sorts by id).
+/// (the last of `install::installed`, which sorts ids as text, so v0.10 sorts before v0.9; few versions
+/// are kept, so this is close enough for showing the default packs).
 fn installed_game_folder(root: &Path, log: &dyn Fn(&str)) -> Option<PathBuf> {
     let dirs = dl::Dirs::new(root.to_path_buf());
     let channel = profiles::load(root, log).selected()?.channel.clone();

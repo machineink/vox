@@ -67,7 +67,7 @@ export function Packs({ packs, protocol, running, onPacks, onBook, onError }: Pr
             The default packs come with the game; they show here once a version is installed.
           </Text>
         )}
-        {!packs.some((pack) => !pack.builtin) && <Text size="sm">No packs are installed.</Text>}
+        {!packs.some((pack) => !pack.builtin) && <Text size="sm">You have not added any packs.</Text>}
         {packs.map((pack) => {
           const note = packNote(pack, protocol);
           return (
