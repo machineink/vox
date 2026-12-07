@@ -24,7 +24,7 @@ const FAILED: Record<string, string> = {
 };
 
 /** Back from a site that didn't let you in: what to say (and tidy the address bar). */
-function siteError(): string | undefined {
+export function siteError(): string | undefined {
   const why = new URLSearchParams(location.search).get("error");
   if (!why) return undefined;
   history.replaceState(null, "", "/");

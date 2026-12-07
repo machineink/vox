@@ -371,6 +371,15 @@ async fn an_identity_of_another_account_is_refused_and_the_last_way_in_stays() {
     assert_eq!(m["name"], "Bea Bee", "the session wasn't swapped for A's");
     assert_eq!(m["linked"], json!([]));
     assert_eq!(me(&a, &base).await["name"], a_name);
+    // the same through Steam: A links Steam, B tries the same Steam id; and A signing in again with their own is fine
+    assert_eq!(via_steam(&a, &base, &sites, "76561190000000055", "good").await, "/create");
+    assert_eq!(via_steam(&b, &base, &sites, "76561190000000055", "good").await, "/?error=linked");
+    assert_eq!(me(&b, &base).await["name"], "Bea Bee");
+    assert_eq!(via_steam(&a, &base, &sites, "76561190000000055", "good").await, "/create", "their own again: kept");
+    assert_eq!(me(&a, &base).await["name"], a_name);
+    // (A now has Steam too, so Discord can go below, and Steam 77/78 below are B's and A's second)
+    let r = a.post(format!("{base}/api/identities/unlink")).json(&json!({"site": "steam"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
 
     // A's only method can't go; B (with a password) may link Steam, then drop it
     let list: Value = a.get(format!("{base}/api/identities")).send().await.unwrap().json().await.unwrap();

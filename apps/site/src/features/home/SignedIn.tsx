@@ -1,6 +1,6 @@
 // Signed in: who you are, the way in, and the desktop app.
 
-import { Anchor, Avatar, Button, CopyButton, Divider, Group, Stack, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Avatar, Button, CopyButton, Divider, Group, Stack, Text, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { api, findCast, messageOf, post } from "../../api/client";
 import { useApi } from "../../api/hooks";
@@ -11,7 +11,7 @@ import { EmailForm } from "./EmailForm";
 import { Identities } from "./Identities";
 import { NameChange } from "./NameChange";
 import { PasswordChange } from "./PasswordChange";
-import { SITES } from "./SignIn";
+import { SITES, siteError } from "./SignIn";
 
 export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () => void; onChanged: () => void }) {
   const cat = useApi<Catalogue>("/api/catalogue");
@@ -24,9 +24,16 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
   const c = findCast(cat.data, me.character?.model);
   const offered = me.sign_in_with ?? [];
   const linked = me.linked ?? [];
+  // back from a site that couldn't be linked (?error=linked): say so, once
+  const [fromSite] = useState(siteError);
 
   return (
     <Stack gap="lg">
+      {fromSite && (
+        <Alert color="ember" role="alert">
+          {fromSite}
+        </Alert>
+      )}
       <Group gap="md" wrap="nowrap">
         <Avatar src={c ? `/assets/${c.portrait}` : undefined} size={72} radius="md" bg="moon.1" alt="" />
         <div>
