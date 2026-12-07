@@ -1,14 +1,15 @@
 ---
 type: Decision
 title: "Signed release downloads: vox-client, vox-server, vox-avatar"
-description: "Every GitHub release file is packed reproducibly with a MANIFEST.sha256 inside, listed in a per-product SHA256SUMS signed keylessly with cosign, and given a GitHub build attestation; the avatar app ships as vox-avatar with its own Steam app."
+description: "Every GitHub release file is packed reproducibly with a MANIFEST.sha256 inside, listed in a per-product SHA256SUMS signed keylessly with cosign, and given a GitHub build attestation; the avatar app ships as vox-avatar (its own Steam app is retired: see decisions/launcher-v2)."
 tags: [decision, release, ci, signing, sigstore, steam]
-generated: { by: agent/mcp, at: "2026-12-01T04:41:16Z" }
+generated: { by: agent/cli, at: "2026-12-07T19:25:25Z" }
 status: stable
 ---
 
 ## Decision
 
+- **Retired:** the avatar's separate Steam app. See [Launcher v2](launcher-v2.md) (decisions/launcher-v2).
 - **Products:**
   - **vox-client** (the game): `steam.yml`, v* tags. Windows, Linux and macOS.
   - **vox-server** (self-hosting): new `servers.yml`, v* tags. Linux x64 and arm64.
@@ -18,7 +19,7 @@ status: stable
   - **vox-avatar** (the avatar app, crate `vox_avatar`): `avatar.yml` (was `windows.yml`), avatar-v* tags.
     - Windows: a zip and an NSIS installer.
     - Linux: a native build in the Steam Linux Runtime SDK.
-    - A separate Steam app with a Windows depot only (Proton on Linux and the Deck). It's skipped until `STEAM_AVATAR_APP_ID` is set.
+    - Retired (2026-12-07, see [Launcher v2](launcher-v2.md)): the avatar's own Steam app and `STEAM_AVATAR_APP_ID`. It is now part of the Vox Steam app's depots, and `avatar.yml` no longer uploads to Steam.
 - **Packing:** `tools/release/pack.py` (standard library only).
   - One top folder per archive, with a `MANIFEST.sha256` usable by `sha256sum -c`.
   - Sorted entries, fixed owners and modes, `SOURCE_DATE_EPOCH` set to the tagged commit's time, and gzip without a name or time. The same files give the same bytes; the binaries themselves aren't reproducible yet.
