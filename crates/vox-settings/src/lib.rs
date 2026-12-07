@@ -5,6 +5,8 @@
 //!
 //! - `settings.toml` ([`Settings`]): graphics, as defaults for what the client's flags set
 //!   (`--detail`, `--no-intro`, `--far-<key>`). Flags and environment variables win over it.
+//!   Its `[display]` table (window mode, frame limit, brightness) is read and written by
+//!   [`Display`], which keeps the file's other tables.
 //! - `controls.json` ([`Controls`]): key, mouse and gamepad bindings by name, and how the
 //!   controls feel. A mirror of what `vox-world`'s input code saves, with the same JSON shape.
 //! - `voice.json` ([`Voice`]): the voice chat settings.
@@ -47,6 +49,13 @@ pub const VOICE_PARTY: u8 = 1;
 
 /// The most a settings file may hold; a bigger one is not ours and keeps the defaults.
 const FILE_MAX: u64 = 1 << 20;
+
+/// The window modes `[display] window` takes.
+pub const WINDOW_MODES: [&str; 3] = ["windowed", "borderless", "fullscreen"];
+/// The frame limits `[display] fps` takes; 0 is no limit.
+pub const FPS_LIMITS: [u32; 4] = [30, 60, 144, 0];
+/// The brightness range in stops, either way: `[display] brightness` is -2 to 2.
+pub const BRIGHTNESS_STOPS: f64 = 2.0;
 
 /// `dir/name` as text, or an error for a missing, unreadable or too big file.
 fn read_capped(dir: &Path, name: &str) -> io::Result<String> {
@@ -204,7 +213,7 @@ impl Settings {
     /// kept either. A file that is not TOML, or cannot be read, is replaced as before.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         let mut table: toml::Table = read_capped(dir, SETTINGS_FILE).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
-        // our own text is always TOML; it holds only `[graphics]`, which replaces the file's
+        // our own text is always TOML; it holds only `[graphics]`, which replaces the file's table whole
         let mine: toml::Table = self.to_toml().parse().unwrap_or_default();
         for (name, value) in mine {
             table.insert(name, value);
@@ -222,6 +231,120 @@ fn far_text(v: &toml::Value) -> Option<String> {
         toml::Value::Float(f) if f.is_finite() => Some(f.to_string()),
         toml::Value::Boolean(b) => Some(b.to_string()),
         _ => None,
+    }
+}
+
+// ---- settings.toml [display]
+
+/// The `[display]` table: window mode, frame limit and brightness. Each is `None` when the file
+/// does not say (or says something wrong; see [`Display::parse`]). It is kept apart from
+/// [`Settings`] so that code building a `Settings` from its own fields does not have to know
+/// about it, and [`Display::save`] leaves the file's other tables as they are.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Display {
+    /// one of [`WINDOW_MODES`]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+    /// one of [`FPS_LIMITS`]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fps: Option<u32>,
+    /// in stops, from -[`BRIGHTNESS_STOPS`] to [`BRIGHTNESS_STOPS`]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brightness: Option<f64>,
+}
+
+/// The canonical name of a window mode, if `text` is one (trimmed and lower-cased first, as the
+/// client does).
+fn window_mode(text: &str) -> Option<&'static str> {
+    let name = text.trim().to_ascii_lowercase();
+    WINDOW_MODES.into_iter().find(|m| *m == name.as_str())
+}
+
+fn brightness_ok(b: f64) -> bool {
+    b.is_finite() && b.abs() <= BRIGHTNESS_STOPS
+}
+
+impl Display {
+    /// Display settings from TOML text, with what was wrong with it. Each field is read on its
+    /// own: a wrong one is dropped with a line saying so, and the others are kept. Other tables
+    /// are ignored.
+    pub fn parse(text: &str) -> (Display, Vec<String>) {
+        let table = match text.parse::<toml::Table>() {
+            Ok(t) => t,
+            Err(e) => return (Display::default(), vec![format!("{SETTINGS_FILE} is not valid TOML ({}); no display settings", e.message())]),
+        };
+        let mut problems = Vec::new();
+        let mut d = Display::default();
+        match table.get("display") {
+            None => {}
+            Some(toml::Value::Table(t)) => {
+                match t.get("window") {
+                    None => {}
+                    Some(toml::Value::String(s)) => match window_mode(s) {
+                        Some(w) => d.window = Some(w.to_string()),
+                        None => problems.push(format!("display.window {s:?} is not one of {}; ignored", WINDOW_MODES.join(", "))),
+                    },
+                    Some(_) => problems.push("display.window is not text; ignored".into()),
+                }
+                match t.get("fps") {
+                    None => {}
+                    Some(toml::Value::Integer(i)) => match u32::try_from(*i).ok().filter(|f| FPS_LIMITS.contains(f)) {
+                        Some(f) => d.fps = Some(f),
+                        None => problems.push(format!("display.fps {i} is not 30, 60, 144 or 0; ignored")),
+                    },
+                    Some(_) => problems.push("display.fps is not a whole number; ignored".into()),
+                }
+                let brightness = match t.get("brightness") {
+                    None => None,
+                    Some(toml::Value::Integer(i)) => Some(*i as f64),
+                    Some(toml::Value::Float(f)) => Some(*f),
+                    Some(_) => {
+                        problems.push("display.brightness is not a number; ignored".into());
+                        None
+                    }
+                };
+                if let Some(b) = brightness {
+                    if brightness_ok(b) {
+                        d.brightness = Some(b);
+                    } else {
+                        problems.push(format!("display.brightness {b} is not between -{BRIGHTNESS_STOPS} and {BRIGHTNESS_STOPS} stops; ignored"));
+                    }
+                }
+            }
+            Some(_) => problems.push("display is not a table; ignored".into()),
+        }
+        (d, problems)
+    }
+
+    /// These settings with anything the client would refuse left out. Writes go through this, so
+    /// a file the launcher writes is one the client reads without a word.
+    pub fn checked(self) -> Display {
+        Display {
+            window: self.window.and_then(|w| window_mode(&w).map(str::to_string)),
+            fps: self.fps.filter(|f| FPS_LIMITS.contains(f)),
+            brightness: self.brightness.filter(|b| brightness_ok(*b)),
+        }
+    }
+
+    /// `settings.toml` in `dir`, its `[display]` table read with what was wrong with it. A missing
+    /// or unreadable file is the defaults, and nothing is reported for a missing one.
+    pub fn load(dir: &Path) -> (Display, Vec<String>) {
+        match read_capped(dir, SETTINGS_FILE) {
+            Ok(t) => Display::parse(&t),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (Display::default(), Vec::new()),
+            Err(e) => (Display::default(), vec![format!("can't read {SETTINGS_FILE}: {e}")]),
+        }
+    }
+
+    /// Write this `[display]` table into `settings.toml` in `dir`. The file's other tables (the
+    /// graphics, tables from newer versions) are kept; a file that is not TOML is replaced, as
+    /// [`Settings::save`] does.
+    pub fn save(&self, dir: &Path) -> io::Result<()> {
+        let mut table: toml::Table = read_capped(dir, SETTINGS_FILE).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
+        let mine = toml::Value::try_from(self.clone().checked()).map_err(io::Error::other)?;
+        table.insert("display".into(), mine);
+        let text = toml::to_string(&table).map_err(io::Error::other)?;
+        write_atomic(dir, SETTINGS_FILE, &text)
     }
 }
 
@@ -475,6 +598,68 @@ mod tests {
         assert_eq!(problems.len(), 1);
         assert_eq!(Controls::load(&dir), Controls::default());
         assert_eq!(Voice::load(&dir), Voice::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn display_is_read_and_checked_field_by_field() {
+        let (d, problems) = Display::parse("[display]\nwindow = \" Fullscreen \"\nfps = 144\nbrightness = -0.5\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(d, Display { window: Some("fullscreen".into()), fps: Some(144), brightness: Some(-0.5) });
+        let (d, problems) = Display::parse("[display]\nfps = 0\nbrightness = -2\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(d, Display { window: None, fps: Some(0), brightness: Some(-2.0) });
+    }
+
+    #[test]
+    fn bad_display_fields_drop_alone_and_are_reported() {
+        let text = "[display]\nwindow = \"retro\"\nfps = 120\nbrightness = 2.5\n[graphics]\ndetail = \"mobile\"\n";
+        let (d, problems) = Display::parse(text);
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert_eq!(d, Display::default());
+        // the wrong kinds of value, and a value that is not finite
+        let (d, problems) = Display::parse("[display]\nwindow = 1\nfps = 60.0\nbrightness = \"bright\"\n");
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert_eq!(d, Display::default());
+        let (d, problems) = Display::parse("[display]\nfps = -30\nbrightness = nan\nwindow = \"borderless\"\n");
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert_eq!(d.window.as_deref(), Some("borderless"));
+        assert_eq!((d.fps, d.brightness), (None, None));
+        let (d, problems) = Display::parse("display = 3\n");
+        assert_eq!(d, Display::default());
+        assert_eq!(problems.len(), 1);
+        let (d, problems) = Display::parse("display = [");
+        assert_eq!(d, Display::default());
+        assert_eq!(problems.len(), 1);
+    }
+
+    #[test]
+    fn display_save_keeps_the_other_tables() {
+        let dir = temp("display-keeps");
+        std::fs::write(dir.join(SETTINGS_FILE), "[graphics]\ndetail = \"mobile\"\n[audio]\nvolume = 3\n[display]\nwindow = \"windowed\"\n").unwrap();
+        let want = Display { window: Some("fullscreen".into()), fps: Some(144), brightness: Some(0.5) };
+        want.save(&dir).unwrap();
+        let back: toml::Table = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap().parse().unwrap();
+        assert_eq!(back["graphics"]["detail"].as_str(), Some("mobile"));
+        assert_eq!(back["audio"]["volume"].as_integer(), Some(3));
+        assert_eq!(Display::load(&dir), (want.clone(), Vec::new()));
+        // the graphics writer keeps the display table too
+        let (mut s, _) = Settings::load(&dir);
+        s.graphics.intro = Some(false);
+        s.save(&dir).unwrap();
+        assert_eq!(Display::load(&dir).0, want);
+        assert_eq!(Settings::load(&dir).0.graphics.intro, Some(false));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn display_save_leaves_out_what_the_client_would_refuse() {
+        let dir = temp("display-checked");
+        let bad = Display { window: Some("retro".into()), fps: Some(120), brightness: Some(9.0) };
+        bad.save(&dir).unwrap();
+        assert_eq!(Display::load(&dir), (Display::default(), Vec::new()));
+        Display::default().save(&dir).unwrap();
+        assert_eq!(Display::load(&dir).0, Display::default());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
