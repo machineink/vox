@@ -113,7 +113,9 @@ jobs:
         if: matrix.rust_targets != ''
         env:
           TARGETS: ${{ matrix.rust_targets }}
-        run: rustup target add ${TARGETS//,/ }
+        run: |
+          IFS=, read -ra targets <<< "$TARGETS"
+          rustup target add "${targets[@]}"
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: bins/vox-launcher
