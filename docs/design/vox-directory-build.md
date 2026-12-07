@@ -74,8 +74,17 @@ Tick a task in the pull request that finishes it.
   sign-in retired with the vox.fail data wipe.
 - [ ] **B4. Names with tags** (`Sam#0420`, four digits that grow) and the rename cooldown (7, 14,
   30, 90 days, dropping one step after a quiet stretch as long as the wait).
-- [ ] **B5. URNs for every resource** (crews, worlds, packs, structures, then the new tables)
-  and the responder at `/urn/<urn>`.
+- [x] **B5. URNs for every resource** (crews, worlds, packs, structures, then the new tables)
+  and the responder at `/urn/<urn>`. Built: the registry (`urns`: urn, kind, key text, created,
+  tombstoned; databases from the first shape are rebuilt with every URN kept) covers `user`,
+  `crew`, `structure`, `pack` and the listed `world`s: each is named in the transaction that makes
+  it (and the ones that existed when the database opens get theirs), a delete tombstones the URN
+  and releases its key so a reused row id is a new resource with a new URN. `GET /urn/<urn>`
+  answers for whoever may see the resource (a person: themself and friends; a crew: its members;
+  a structure: whoever may use it; a pack: once approved, or its uploader and the moderators; a
+  listed world: everyone), a browser going to the page when it has one, and the same 404 for
+  unknown, gone or hidden. Later tables (workspaces, listings, releases...) join with theirs.
+  Check: `cargo test -p vox-directory --test urn` and `--lib urn`.
 - [ ] **B6. Age gate** (birth month, 13+ to sign up) and the consent age per EU country.
 - [ ] **B7. Alpha codes**: staff and workspace owners issue them, invite links can carry one,
   per-account quotas.

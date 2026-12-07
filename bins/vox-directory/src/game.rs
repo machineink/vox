@@ -163,7 +163,7 @@ impl Directory {
         self.listed(id).or_else(|| self.planet_of(id)).ok_or_else(|| bad("there's no such world"))
     }
 
-    fn listed(&self, id: &str) -> Option<&crate::WorldInfo> {
+    pub(crate) fn listed(&self, id: &str) -> Option<&crate::WorldInfo> {
         self.0.worlds.iter().find(|w| w.id == id)
     }
 
@@ -213,8 +213,9 @@ impl Directory {
         }
     }
 
-    /// Give a new account its first authority.
+    /// Give a new account its URN (ADR 0010: from the moment it is made) and its first authority.
     pub(crate) fn welcome(&self, db: &Connection, account: u64) {
+        let _ = crate::urn::user(db, account);
         let _ = mint(db, account, AUTH, WELCOME, "welcome to Vox");
     }
 }

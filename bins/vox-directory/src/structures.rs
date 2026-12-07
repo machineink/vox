@@ -87,7 +87,7 @@ fn load(db: &Connection, id: i64) -> Res<(Entitlements, String, String)> {
 }
 
 /// The structure, if `account` may do at least `need` with it: 404 if not (or there's none).
-fn allowed(db: &Connection, id: i64, account: Option<u64>, need: Right) -> Res<(Entitlements, String, String)> {
+pub(crate) fn allowed(db: &Connection, id: i64, account: Option<u64>, need: Right) -> Res<(Entitlements, String, String)> {
     let (e, name, version) = load(db, id)?;
     if e.allows(account, need) { Ok((e, name, version)) } else { Err(missing()) }
 }
@@ -119,6 +119,7 @@ pub(crate) async fn make(State(d): State<Directory>, h: HeaderMap, Json(m): Json
     )
     .map_err(oops)?;
     let id = tx.last_insert_rowid();
+    crate::urn::of(&tx, "structure", &id.to_string()).ok_or_else(|| oops(()))?;
     tx.execute("INSERT INTO structure_versions (structure, version, author, at) VALUES (?1, ?2, ?3, ?4)", params![id, version, me as i64, t]).map_err(oops)?;
     tx.commit().map_err(oops)?;
     Ok(Json(json!({ "id": id, "name": name, "version": version })))
@@ -301,6 +302,7 @@ pub(crate) async fn copy(State(d): State<Directory>, h: HeaderMap, Json(c): Json
     )
     .map_err(oops)?;
     let id = tx.last_insert_rowid();
+    crate::urn::of(&tx, "structure", &id.to_string()).ok_or_else(|| oops(()))?;
     tx.execute("INSERT INTO structure_versions (structure, version, author, at) VALUES (?1, ?2, ?3, ?4)", params![id, version, me as i64, t]).map_err(oops)?;
     tx.commit().map_err(oops)?;
     Ok(Json(json!({ "id": id, "name": name, "version": version, "derived_from": c.id })))
@@ -325,6 +327,7 @@ pub(crate) async fn delete(State(d): State<Directory>, h: HeaderMap, Json(x): Js
     tx.execute("DELETE FROM structure_versions WHERE structure = ?1", params![x.id]).map_err(oops)?;
     tx.execute("UPDATE structures SET derived_from = NULL WHERE derived_from = ?1", params![x.id]).map_err(oops)?;
     tx.execute("DELETE FROM structures WHERE id = ?1", params![x.id]).map_err(oops)?;
+    crate::urn::tombstone(&tx, "structure", &x.id.to_string());
     tx.commit().map_err(oops)?;
     Ok(Json(json!({ "deleted": x.id })))
 }

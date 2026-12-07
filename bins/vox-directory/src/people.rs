@@ -38,7 +38,7 @@ pub(crate) fn named(db: &Connection, name: &str) -> Res<(u64, String)> {
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("nobody here goes by {}", name.trim())))
 }
 
-fn friends(db: &Connection, a: u64, b: u64) -> bool {
+pub(crate) fn friends(db: &Connection, a: u64, b: u64) -> bool {
     db.query_row("SELECT 1 FROM friends WHERE a = ?1 AND b = ?2", params![a as i64, b as i64], |_| Ok(())).optional().ok().flatten().is_some()
 }
 
@@ -242,6 +242,7 @@ pub(crate) async fn new_crew(State(d): State<Directory>, h: HeaderMap, Json(c): 
     let t = now() as i64;
     tx.execute("INSERT INTO crews (kind, name, leader, created) VALUES (?1, ?2, ?3, ?4)", params![c.kind, name, id as i64, t]).map_err(oops)?;
     let crew = tx.last_insert_rowid();
+    crate::urn::of(&tx, "crew", &crew.to_string()).ok_or_else(|| oops(()))?;
     tx.execute("INSERT INTO crew_members (crew, account, joined) VALUES (?1, ?2, ?3)", params![crew, id as i64, t]).map_err(oops)?;
     tx.commit().map_err(oops)?;
     Ok(Json(json!({ "id": crew, "kind": c.kind, "name": name })))
@@ -342,6 +343,7 @@ pub(crate) async fn leave(State(d): State<Directory>, h: HeaderMap, Json(l): Jso
         // the last one out: it ends, and plots shared with it go back to their owners alone
         tx.execute("DELETE FROM crew_invites WHERE crew = ?1", params![l.crew]).map_err(oops)?;
         tx.execute("DELETE FROM crews WHERE id = ?1", params![l.crew]).map_err(oops)?;
+        crate::urn::tombstone(&tx, "crew", &l.crew.to_string());
         if kind == "group" {
             tx.execute("UPDATE plots SET grp = NULL WHERE grp = ?1", params![l.crew]).map_err(oops)?;
             tx.execute("UPDATE items SET detail = json_set(detail, '$.shared_with', json('null')) WHERE kind = 'deed' AND json_extract(detail, '$.shared_with.id') = ?1", params![l.crew])
