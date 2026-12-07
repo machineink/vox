@@ -108,6 +108,18 @@ case "$platform" in
 # deploy/steam/stage_depot.sh.
 set -euo pipefail
 here="$(dirname "$(readlink -f "$0")")"
+# These settings are for the launcher alone. Before they are made, each variable's original value
+# is saved in VOX_ORIG_<NAME> (or "__vox_unset__" when it had none), and the launcher gives the
+# game and Vox Avatar that environment back: they are built against the Steam runtime's own
+# libraries, not the AppImage's. bins/vox-launcher/src/steam_mode.rs (WRAPPER_VARS) names the same
+# variables, and a test there keeps the two lists equal.
+save_originals() {
+  local name
+  for name in "$@"; do
+    if [ -n "${!name+x}" ]; then export "VOX_ORIG_$name=${!name}"; else export "VOX_ORIG_$name=__vox_unset__"; fi
+  done
+}
+save_originals LD_LIBRARY_PATH XDG_DATA_DIRS GSETTINGS_SCHEMA_DIR GI_TYPELIB_PATH GIO_MODULE_DIR GTK_EXE_PREFIX GTK_DATA_PREFIX GTK_THEME GTK_PATH GTK_IM_MODULE_FILE GDK_PIXBUF_MODULE_FILE WEBKIT_DISABLE_DMABUF_RENDERER
 export LD_LIBRARY_PATH="$here/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export XDG_DATA_DIRS="$here/share:/usr/share${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
 export GSETTINGS_SCHEMA_DIR="$here/share/glib-2.0/schemas"

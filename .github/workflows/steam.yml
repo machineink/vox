@@ -340,7 +340,9 @@ jobs:
             bundle_dir: bins/vox-launcher/target/release/bundle
             rust_targets: ""
           - platform: linux
-            # Ubuntu 22.04, as launcher.yml's AppImage: it runs on older systems and under the Steam runtime
+            # Ubuntu 22.04 (glibc 2.35), as launcher.yml's AppImage. Under the Steam runtime (sniper, glibc
+            # 2.31) it runs because pressure-vessel uses the host's glibc when that is newer; a host with
+            # an older glibc than 2.35 would not start it.
             os: ubuntu-22.04
             bundles: appimage
             target_args: ""
@@ -531,10 +533,12 @@ jobs:
             --pattern "vox-avatar-$V-windows-x64.zip" --pattern "vox-avatar-$V-linux-x64.tar.gz"
           cd avatar-dl
           # the certificate names the repository this workflow runs in, which is the one the release is in
+          # and the tag it was signed for must be this release's, not any avatar-v tag
           repo_re="$(printf '%s' "$GH_REPO" | sed 's/\./\\./g')"
+          tag_re="$(printf '%s' "$tag" | sed 's/\./\\./g')"
           cosign verify-blob "vox-avatar-$V-SHA256SUMS.txt" \
             --bundle "vox-avatar-$V-SHA256SUMS.txt.sigstore.json" \
-            --certificate-identity-regexp '^https://github\.com/'"$repo_re"'/\.github/workflows/avatar\.yml@refs/tags/avatar-v' \
+            --certificate-identity-regexp '^https://github\.com/'"$repo_re"'/\.github/workflows/avatar\.yml@refs/tags/'"$tag_re"'$' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
           # both archives must be listed: --ignore-missing alone passes when one of them is not
           for f in "vox-avatar-$V-windows-x64.zip" "vox-avatar-$V-linux-x64.tar.gz"; do

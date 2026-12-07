@@ -1,8 +1,9 @@
 // Controller navigation for the launcher's page (launcher-v2.md, L2e). The Web Gamepad API gives the
 // pad's state each frame; the d-pad and the left stick move focus to the nearest focusable thing in
 // that direction, A presses it, B goes back, LB and RB switch tabs, Start opens Settings and Y opens
-// the launcher's keyboard for a text field. A text field the pad moves to asks Steam for its keyboard
-// in Steam mode; elsewhere (or with Y) the launcher's own keyboard (OnScreenKeyboard in App.tsx) opens.
+// the launcher's keyboard for a text field. A on a text field asks Steam for its keyboard under Steam;
+// elsewhere (or with Y) the launcher's own keyboard (OnScreenKeyboard in App.tsx) opens. Moving the
+// focus over a text field opens nothing: a keyboard takes the focus, so it would trap the pad.
 // The logic is plain functions and a class, so bun test drives it with a fake pad; the React hook at
 // the bottom only starts the loop.
 
@@ -102,7 +103,7 @@ export interface NavActions<E> {
   /** Sends a key to a combobox. */
   key(el: E, key: "ArrowUp" | "ArrowDown" | "Enter" | "Escape"): void;
   isTextField(el: E): boolean;
-  /** A text field got the pad's focus (or A). */
+  /** A on a text field (the focus passing over one does not call this). */
   textField(el: E): void;
   /** Y on a text field: open the launcher's own keyboard for it. */
   keyboard(el: E): void;
@@ -223,7 +224,6 @@ export class PadNav<E> {
   private focusEl(el: E): void {
     const a = this.actions();
     a.focus(el);
-    if (a.isTextField(el)) a.textField(el);
   }
 
   private activate(): void {

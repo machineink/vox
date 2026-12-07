@@ -26,6 +26,8 @@ interface Props {
   onError: (message: string | null) => void;
   /** Opens Settings · Graphics & detail. */
   onGraphics: () => void;
+  /** Steam mode: no channel is offered. */
+  steamMode?: boolean;
 }
 
 export function VoxPage({
@@ -42,6 +44,7 @@ export function VoxPage({
   onPacks,
   onError,
   onGraphics,
+  steamMode = false,
 }: Props) {
   const [tab, setTab] = useState<string | null>("play");
   const notMoved = book?.not_moved ?? [];
@@ -93,7 +96,7 @@ export function VoxPage({
         </Tabs.Panel>
         <Tabs.Panel value="installations" p="xl">
           {book && (
-            <Profiles book={book} packs={packs} protocol={protocol} running={running} onBook={onBook} onError={onError} onGraphics={onGraphics} />
+            <Profiles book={book} packs={packs} protocol={protocol} running={running} onBook={onBook} onError={onError} onGraphics={onGraphics} steamMode={steamMode} />
           )}
         </Tabs.Panel>
         <Tabs.Panel value="packs" p="xl">

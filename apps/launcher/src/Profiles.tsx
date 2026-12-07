@@ -27,9 +27,11 @@ interface Props {
   onError: (message: string | null) => void;
   /** Opens Settings · Graphics & detail. */
   onGraphics: () => void;
+  /** Steam mode: Steam holds the version, so an installation has no channel to pick. */
+  steamMode?: boolean;
 }
 
-export function Profiles({ book, packs, protocol, running, onBook, onError, onGraphics }: Props) {
+export function Profiles({ book, packs, protocol, running, onBook, onError, onGraphics, steamMode = false }: Props) {
   // "" is an installation that is not saved yet.
   const [editing, setEditing] = useState(book.selected);
   const [draft, setDraft] = useState<Profile>(() => book.profiles.find((p) => p.id === book.selected) ?? newProfile());
@@ -124,7 +126,9 @@ export function Profiles({ book, packs, protocol, running, onBook, onError, onGr
         </Text>
 
         <TextInput label="Name" value={p.name} maxLength={40} onChange={(e) => set({ name: e.currentTarget.value })} />
-        <NativeSelect label="Channel" value={p.channel} data={CHANNELS.includes(p.channel) ? CHANNELS : [...CHANNELS, p.channel]} onChange={(e) => set({ channel: e.currentTarget.value })} />
+        {!steamMode && (
+          <NativeSelect label="Channel" value={p.channel} data={CHANNELS.includes(p.channel) ? CHANNELS : [...CHANNELS, p.channel]} onChange={(e) => set({ channel: e.currentTarget.value })} />
+        )}
         <TextInput
           label="World"
           description="A ws:// or wss:// address. Empty uses the game's own default. When you are signed in, the game sends your launch token to this world, so use only worlds you trust, and wss:// where you can."

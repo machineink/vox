@@ -11,6 +11,7 @@ import {
   checkUpdate,
   friendsInWorld,
   installUpdate,
+  asksSteamKeyboard,
   launcherInfo,
   listPacks,
   listProfiles,
@@ -80,6 +81,7 @@ export function App() {
     el?.focus({ preventScroll: true });
   };
   const steamMode = info?.steam_mode ?? false;
+  const steamKeyboard = asksSteamKeyboard(info);
   const signedIn = account.signedIn;
   useEffect(() => {
     if (signedIn) void reloadFriends();
@@ -150,11 +152,12 @@ export function App() {
     choosing: openChooser,
     key: pressKey,
     isTextField,
-    // In Steam mode Steam's keyboard opens; if the link cannot be opened, or outside Steam, the
-    // launcher's own keyboard does. Y opens the launcher's keyboard any time.
+    // A on a text field: under Steam (Steam mode, or Game Mode) Steam's keyboard opens; if the link
+    // cannot be opened, or outside Steam, the launcher's own keyboard does. Y opens the launcher's
+    // keyboard any time.
     textField: (el) => {
       if (!isTextField(el)) return;
-      if (!steamMode) openKeyboard(el);
+      if (!steamKeyboard) openKeyboard(el);
       else void openSteamKeyboard().catch(() => openKeyboard(el));
     },
     keyboard: (el) => {
@@ -217,6 +220,7 @@ export function App() {
               onPacks={setPacks}
               onError={setError}
               onGraphics={openGraphics}
+              steamMode={steamMode}
             />
           </Box>
 

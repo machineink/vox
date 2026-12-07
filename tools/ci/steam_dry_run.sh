@@ -86,10 +86,16 @@ check_layout "$tmp/depots/linux" vox-launcher vox-launcher.sh lib/libfreetype.so
 check_layout "$tmp/depots/macos" "Vox Launcher.app/Contents/MacOS/vox-launcher" "Vox Launcher.app/Contents/MacOS/steam.json" "Vox Launcher.app/Contents/MacOS/game/Vox.app/Contents/MacOS/vox-client"
 [ ! -e "$tmp/depots/macos/Vox Launcher.app/Contents/MacOS/avatar" ] || fail "the macos depot has an avatar/ folder"
 [ -x "$tmp/depots/linux/vox-launcher.sh" ] || fail "vox-launcher.sh is not executable"
-# the wrapper's two settings (deploy/steam/stage_depot.sh): the library path and the WebKit renderer
+# the wrapper's two main settings (deploy/steam/stage_depot.sh): the library path and the WebKit renderer
 grep -qF 'export LD_LIBRARY_PATH="$here/lib' "$tmp/depots/linux/vox-launcher.sh" || fail "vox-launcher.sh does not set LD_LIBRARY_PATH to lib/"
 grep -qxF 'export WEBKIT_DISABLE_DMABUF_RENDERER=1' "$tmp/depots/linux/vox-launcher.sh" || fail "vox-launcher.sh does not set WEBKIT_DISABLE_DMABUF_RENDERER=1"
 [ -x "$tmp/depots/linux/vox-launcher" ] || fail "the Linux launcher is not executable"
+# the wrapper saves the original values before it sets its own (the launcher gives them back to
+# game/ and avatar/): run it with a stand-in launcher that prints what it sees
+printf '#!/bin/sh\nprintf "%%s\\n" "$LD_LIBRARY_PATH" "$VOX_ORIG_LD_LIBRARY_PATH" "$VOX_ORIG_GTK_THEME"\n' > "$tmp/depots/linux/vox-launcher"
+seen=$(env -u GTK_THEME LD_LIBRARY_PATH=/orig bash "$tmp/depots/linux/vox-launcher.sh") || fail "vox-launcher.sh did not run"
+want=$(printf '%s\n%s\n%s' "$tmp/depots/linux/lib:/orig" /orig __vox_unset__)
+[ "$seen" = "$want" ] || fail "vox-launcher.sh does not save the original environment: got '$seen'"
 
 expect_json() { # the depot's steam.json, and the values it must hold (python parses, no shell quoting)
   python3 - "$1" "$2" "$3" "$4" <<'PY' || fail "steam.json at $1 is not as expected"

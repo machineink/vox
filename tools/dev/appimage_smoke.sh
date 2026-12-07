@@ -8,14 +8,15 @@
 #   --add-libs DIR  copies DIR's *.so files into the extracted usr/lib first, as a bundle would hold
 #                   them (the spike needed a newer libfreetype.so.6 for the released AppImage).
 #   --sniper DIR    runs inside DIR/run (SteamLinuxRuntime_sniper) instead of bwrap.
-# Work files go under $TMPDIR (default $HOME/.cache/voxtmp), never /tmp. The screenshot is kept at
-# $TMPDIR/appimage-smoke-last.png. Exit 0 on success, 1 on a failed check, 2 on bad use.
+# Work files go under $TMPDIR (default $HOME/.cache/voxtmp); a $TMPDIR under /tmp or /var/tmp is
+# ignored, so nothing is ever written there. The screenshot is kept in that folder as
+# appimage-smoke-last.png. Exit 0 on success, 1 on a failed check, 2 on bad use.
 # Xvfb itself keeps its socket under /tmp/.X11-unix; that is the X server's own, not ours.
 
 set -euo pipefail
 
 usage() {
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -49,7 +50,10 @@ if [ -z "$sniper" ]; then
   command -v bwrap >/dev/null || die "missing bwrap"
 fi
 
-base="${TMPDIR:-$HOME/.cache/voxtmp}"
+base="${TMPDIR:-}"
+case "$base" in
+  ""|/tmp|/tmp/*|/var/tmp|/var/tmp/*) base="$HOME/.cache/voxtmp" ;;
+esac
 mkdir -p "$base"
 work="$(mktemp -d "$base/appimage-smoke.XXXXXX")"
 root="$work/squashfs-root"

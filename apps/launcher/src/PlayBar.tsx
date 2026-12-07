@@ -15,6 +15,7 @@ import {
   type PlayButton,
   type Profiles as Book,
   type VersionsState,
+  upToDateNote,
 } from "./api";
 
 /** The line under PLAY: what pressing it does, in a few words. Pure: it makes no calls. */
@@ -25,7 +26,7 @@ export function playStatus(state: VersionsState | null, running: boolean, button
   if (button.action === "install" && state.version) {
     return `${button.label === "Update" ? "Update to" : "Install"} ${state.version.id}`;
   }
-  if (button.action === "play") return "Up to date";
+  if (button.action === "play") return upToDateNote(state);
   return button.note ?? button.label;
 }
 

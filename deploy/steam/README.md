@@ -86,12 +86,22 @@ macOS:    Vox Launcher.app; game/ and steam.json in its Contents/MacOS (no avata
   The launcher reads it strictly (`bins/vox-launcher/src/steam_mode.rs`). Its Steam mode starts the
   game from the depot, downloads nothing, and does not update itself.
 - `vox-launcher.sh` (Linux) sets the environment the AppImage's own runner and GTK hook set, with the depot's
-  `lib/` and `share/`, and `WEBKIT_DISABLE_DMABUF_RENDERER=1`, then starts `vox-launcher`.
+  `lib/` and `share/`, and `WEBKIT_DISABLE_DMABUF_RENDERER=1`, then starts `vox-launcher`. It first saves each
+  original value in `VOX_ORIG_<NAME>` (or `__vox_unset__`), and the launcher gives `game/` and `avatar/` that
+  environment back, so the game and Vox Avatar load the Steam runtime's libraries, not the launcher's.
 - The launcher is built as `launcher.yml` builds it (Ubuntu 22.04 for Linux; the AppImage's files
   are extracted, FreeType 2.13.3 included), with the updater's artifacts off, so no signing key is
   needed. The macOS app is not signed here. The launcher is built without the `steam` feature, so
   Steam mode signs in with the browser (see [Steam sign-in in the client](#steam-sign-in-in-the-client)
-  for what the client does with the feature).
+  for what the client does with the feature). Building with it needs `libsteam_api.so` or `steam_api64.dll`
+  staged beside the launcher; that is not done yet, and CI only checks that the feature compiles
+  (`cargo check --features steam`). The Linux launcher is built on Ubuntu 22.04 (glibc 2.35). It runs under
+  the Steam Linux Runtime (glibc 2.31) because pressure-vessel uses the host's glibc when that is newer; a
+  host with an older glibc than 2.35 would not start it.
+- The Windows depot ships the bare `vox-launcher.exe`. It needs the Microsoft Edge WebView2 runtime, which
+  Windows 11 and current Windows 10 have; Tauri's installer would fetch it, the bare program does not. A
+  machine without it cannot open the launcher, and there is no other way to start the game (decision 7).
+  Adding WebView2 as a Steam redistributable is not done yet.
 - The avatar is the release named in `deploy/steam/avatar-release.txt` (`avatar-v<version>`). The upload
   job downloads its Windows and Linux archives, checks `SHA256SUMS` with cosign and then sha256, and
   stages each archive's top folder as `avatar/`. Until that release is published, the upload fails at

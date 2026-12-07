@@ -1,6 +1,8 @@
 # Design: the launcher, second version (two games, every setting)
 
-- **Status:** proposed, 2026-12-06. Nothing here is built.
+- **Status:** proposed, 2026-12-06. L2 (Steam mode, the SteamOS AppImage and the one Steam app) is
+  built in PR #143, with what it leaves out listed under "Steam" and "Findings". Where this note
+  says nothing about another phase being built, treat it as not built.
 - **Builds on:** [launcher.md](launcher.md) (the launcher as built: Tauri, the signed index, sign-in
   with device credentials, profiles, settings files, packs), [ADR 0007](../decisions/0007-launcher-updates-and-links.md),
   [deploy/steam/README.md](../../deploy/steam/README.md) (the Steam depots), the avatar manual
@@ -83,14 +85,28 @@ before it can start.
 - Started with `steam.json` present, the launcher is in **Steam mode**: it starts `game/<entry>` from
   the depot, downloads no game version and does not update itself (Steam does both), offers no channel
   (beta testers use Steam's `beta` branch), and writes nothing into the depot (its data folder is the
-  usual one). Steam checks the depot's files; the signed index is not used in Steam mode.
-- The launcher links the Steamworks SDK (the `steamworks` crate, behind a `steam` feature as in
-  `vox-client`; the `steam_api` libraries go into the depot) and trades a Web API ticket for a device
-  credential (above). The directory today accepts tickets for one app id (`VOX_STEAM_APP_ID`); it takes
+  usual one). Steam checks the depot's files; the signed index is not used in Steam mode. The page asks
+  the launcher for each product's state (`versions_state`, `avatar_state`) and in Steam mode gets the
+  depot's answer with no network: Play (or Launch) is there when the entry exists, the "channel" is
+  `steam`, and the page hides the channel picker, the install and update buttons and the launcher's
+  own update check.
+- The launcher can link the Steamworks SDK (the `steamworks` crate, behind a `steam` feature as in
+  `vox-client`; the `steam_api` libraries would go into the depot) and trade a Web API ticket for a
+  device credential (above). **Not yet shipped:** `steam.yml` builds the launcher without the feature
+  and stages no `steam_api` library, so a Steam player signs in through the browser for now; CI checks
+  that the feature compiles (`cargo check --features steam`). Turning it on is the owner's call. The directory today accepts tickets for one app id (`VOX_STEAM_APP_ID`); it takes
   a list instead (`VOX_STEAM_APP_IDS`), so a test app or a later second app can sign in too. The launcher
   sends its app id (from `steam.json`) with the ticket; the directory checks it is in the list, then
   checks the ticket against that app id as today.
 - **Packs** are content, not what's needed to start, so they still download from vox.fail.
+- **The game's environment on Linux.** The depot's `vox-launcher.sh` sets the AppImage's library path
+  and GTK variables for the launcher. It first saves each original in `VOX_ORIG_<NAME>` (or a marker
+  when there was none), and in Steam mode the launcher gives `game/` and `avatar/` that environment
+  back, so they load the Steam runtime's libraries and not the launcher's.
+- **Windows needs WebView2.** The depot ships the bare `vox-launcher.exe`; Tauri's installer would
+  bootstrap the Edge WebView2 runtime, the bare program does not. Windows 11 and current Windows 10
+  have it. A machine without it cannot open the launcher and has no other way to start the game
+  (decision 7). Adding it as a Steam redistributable is not done.
 - **One Steam app (decision 5).** Vox Avatar is a free tool inside the Vox app. Each platform's depot
   holds the launcher, `game/` (Vox) and `avatar/` (Vox Avatar): Windows and Linux both, since the avatar
   has a native Linux build (`avatar.yml`, built in the Steam Linux Runtime 3.0 SDK as the game is). macOS
@@ -138,31 +154,38 @@ SteamOS outside Steam:
   their libraries are inside it (Tauri's AppImage bundling, built on Ubuntu 22.04 by `launcher.yml`). It
   needs FUSE to mount itself, which SteamOS has. An AppImage cannot fall back on its own when FUSE is
   missing (it fails before our code runs), so the install instructions name `--appimage-extract-and-run`
-  for that case; when the launcher was started with that flag, the desktop entry's `Exec=` carries it too.
-- **Installs itself into the home** on its first start, after asking: the AppImage copies itself to
-  `~/Applications/vox-launcher.AppImage` (the AppImage convention; an existing file there is replaced
-  only after asking), and it writes a desktop entry
+  for that case; when the launcher was started with that flag (or with the runtime's
+  `APPIMAGE_EXTRACT_AND_RUN` variable set), the desktop entry's `Exec=` carries the flag too. Whether the
+  runtime hands the flag on to the launcher is unverified here; the variable form is the fallback.
+- **Installs itself into the home** when the player asks, in Settings · Launcher ("On this computer"); it
+  does not offer it on first start. The AppImage copies itself to
+  `~/Applications/vox-launcher.AppImage` (the AppImage convention; a file there that is not this
+  launcher's own recorded install is replaced only after asking), and it writes a desktop entry
   (`~/.local/share/applications/fail.vox.launcher.desktop`, with `MimeType=x-scheme-handler/vox`), an
   icon (`~/.local/share/icons/hicolor/256x256/apps/fail.vox.launcher.png`), and registers `vox://` with
   `xdg-mime` for the user (which writes `~/.config/mimeapps.list`). Nothing outside the home is written.
   The `Exec=` path is quoted. The launcher records the files it wrote (`install.json` in its data
   folder), and "Remove from this computer" in Settings · Launcher deletes only those, by their recorded
-  paths. `xdg-mime` and `xdg-open` are run with the AppImage's own `LD_LIBRARY_PATH` cleared, so they use
-  the system's libraries.
+  paths, and takes our entry out of `mimeapps.list` (the whole line when it is ours alone, and the entry
+  alone from a KDE-style list with others). `xdg-mime` and `xdg-open` are run with the AppImage's own
+  `LD_LIBRARY_PATH` cleared (and, in the Steam depot, with the wrapper's settings put back), so they use
+  the system's libraries; every browser and `steam://` link opens through `xdg-open` that way.
 - **Game Mode.** Settings · Launcher has "Add to Steam" instructions (Steam's own "Add a non-Steam game",
   pointing at the installed AppImage); writing Steam's `shortcuts.vdf` ourselves is not done (Steam
   rewrites it while running). In Game Mode the launcher is driven by the controller (L2e), and text
-  fields open Steam's on-screen keyboard: Steam shows it for a focused text field when the launcher asks
-  (`steam://open/keyboard`; unverified until the Deck test), and the launcher keeps a fallback on-screen
-  keyboard of its own for when that link is not handled.
+  fields open Steam's on-screen keyboard when the pad presses A on one and Steam started the launcher
+  (Steam mode, or `SteamGameId` in the environment, which Steam sets for a non-Steam shortcut too; the
+  launcher asks with `steam://open/keyboard`; unverified until the Deck test). Moving the focus over a
+  field opens nothing. Y opens the launcher's own on-screen keyboard, which is also the fallback when the
+  link is not handled and the keyboard outside Steam.
 - **Games and updates.** Outside Steam it installs and updates Vox and Vox Avatar from `/dl/` as on any
   Linux, and updates itself through the Tauri updater (the AppImage is one of the updater files today).
   On Linux the launcher installs the avatar's native Linux build from `/dl/avatar/` (L3a and L3b list
   `linux-x64` as well as `windows-x64`).
-- **Tested locally (L2f):** the AppImage on a container with a read-only root and no webkit, GTK or
-  desktop packages (under Xvfb), started, signed in as a guest, the self-install checked (only the home
-  changed), and the gamepad navigation driven by a scripted Web Gamepad input. This proves only that it
-  starts with no system packages. The Deck's own failure modes stay for the owner's check and the
+- **Tested locally (L2f):** `tools/dev/appimage_smoke.sh` starts the AppImage on a read-only root with
+  the host's webkit, GTK and soup libraries masked (under Xvfb) and checks that a window named "Vox"
+  draws and the screenshot is not uniform. This proves only that it starts with no system packages. The
+  self-install and the gamepad navigation are covered by `cargo test` and `bun test`, not by this script. The Deck's own failure modes stay for the owner's check and the
   findings: SteamOS's Mesa and EGL against the bundled libraries (the `WEBKIT_DISABLE_DMABUF_RENDERER`
   kind of problem), gamescope in Game Mode, and the on-screen keyboard.
 

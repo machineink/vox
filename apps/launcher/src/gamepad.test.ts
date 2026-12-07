@@ -292,7 +292,7 @@ describe("isTextInput", () => {
 });
 
 describe("PadNav text fields", () => {
-  test("a text field the pad moves to gets the hand-off", () => {
+  test("a text field the pad only moves over opens no keyboard", () => {
     const page = fakePage(grid);
     page.nav.step(NONE, 0);
     page.nav.step(pad([PAD.right]), 10); // a
@@ -300,7 +300,7 @@ describe("PadNav text fields", () => {
     page.nav.step(pad([PAD.down]), 30); // a -> c, not a field
     page.nav.step(NONE, 40);
     page.nav.step(pad([PAD.right]), 50); // c -> d, a text field
-    expect(page.calls).toEqual(["focus a", "focus c", "focus d", "text d"]);
+    expect(page.calls).toEqual(["focus a", "focus c", "focus d"]);
   });
 
   test("Y on a text field opens the launcher's keyboard for it; Y elsewhere does nothing", () => {
@@ -319,7 +319,7 @@ describe("PadNav text fields", () => {
     expect(page.calls.at(-1)).toBe("keyboard d");
   });
 
-  test("A on a text field asks again", () => {
+  test("A on a text field asks for the keyboard", () => {
     const page = fakePage(grid);
     page.nav.step(NONE, 0);
     page.nav.step(pad([PAD.right]), 10); // a

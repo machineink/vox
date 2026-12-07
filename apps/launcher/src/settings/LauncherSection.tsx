@@ -78,6 +78,11 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
     <Stack gap="md">
       <Head title="Updates & storage" sub={info ? `Launcher ${info.version} · ${info.platform}` : "Reading the launcher."} />
       <Card title="Launcher updates">
+        {info?.steam_mode ? (
+          <Text size="sm" pt="xs">
+            Steam updates the launcher.
+          </Text>
+        ) : (
         <Stack gap="sm" pt="xs">
           <Flex gap="sm" wrap="wrap">
             <Button onClick={onCheck} disabled={!info?.updates || busy} loading={busy}>
@@ -96,6 +101,7 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
           )}
           {checked && <Text size="sm">{describeUpdate(update)}</Text>}
         </Stack>
+        )}
       </Card>
       {self?.available && (
         <Card title="On this computer">

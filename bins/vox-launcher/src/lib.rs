@@ -49,6 +49,9 @@ pub struct LauncherInfo {
     pub updates: bool,
     /// Started beside a `steam.json`: the depot's game and avatar, no downloads and no updates.
     pub steam_mode: bool,
+    /// Started by Steam (it sets `SteamGameId` for what it launches, a non-Steam shortcut in Game
+    /// Mode included): the page may ask Steam for its on-screen keyboard.
+    pub steam_launched: bool,
 }
 
 #[derive(Serialize)]
@@ -136,6 +139,7 @@ fn launcher_info(app: AppHandle) -> Result<LauncherInfo, String> {
         data_dir: data_dir.to_string_lossy().into_owned(),
         updates: updates_enabled(&app),
         steam_mode: steam_mode::managed(),
+        steam_launched: std::env::var_os("SteamGameId").is_some_and(|v| !v.is_empty()),
     })
 }
 
@@ -229,6 +233,10 @@ fn this_platform() -> Result<Platform, String> {
 /// what is installed.
 #[tauri::command]
 async fn versions_state(app: AppHandle, channel: String) -> Result<dl::VersionsState, String> {
+    // Steam mode answers from the depot: no index, no network, no channel.
+    if let Some(folder) = steam_mode::here() {
+        return Ok(steam_mode::game_state(&folder?));
+    }
     dl::valid_channel(&channel)?;
     let platform = this_platform()?;
     let dirs = dl::Dirs::new(data_dir(&app)?);
@@ -377,7 +385,9 @@ fn start_steam_game(
     std::fs::create_dir_all(&home).map_err(|e| format!("could not make the game folder: {e}"))?;
     let args = profiles::game_args(&profile, &packs::packs_dir(root));
     let token = token()?;
-    let command = game::command(&start.program, &start.cwd, &home, token.as_deref(), &args);
+    let mut command = game::command(&start.program, &start.cwd, &home, token.as_deref(), &args);
+    // the game is built against the Steam runtime, not the launcher's libraries
+    steam_mode::restore_env(&mut command);
     launcher.game.start(command, sink)?;
     log("started the game from Steam's folder");
     Ok(None)
@@ -399,6 +409,8 @@ fn start_steam_avatar(
     let start = steam_mode::start_for(&folder.dir, entry, "avatar")?;
     let mut cmd = std::process::Command::new(&start.program);
     cmd.current_dir(&start.cwd);
+    // Vox Avatar is built against the Steam runtime too (`start_steam_game`)
+    steam_mode::restore_env(&mut cmd);
     launcher.avatar.start(cmd, avatar_sink(handle))?;
     log_line(handle, "started Vox Avatar from Steam's folder");
     Ok(None)
@@ -544,6 +556,10 @@ fn install_lock(launcher: &Launcher) -> Result<std::sync::MutexGuard<'_, ()>, St
 #[tauri::command]
 async fn avatar_state(app: AppHandle) -> Result<dl::VersionsState, String> {
     let platform = avatar_platform()?;
+    // Steam mode answers from the depot, as `versions_state` does.
+    if let Some(folder) = steam_mode::here() {
+        return Ok(steam_mode::avatar_state(&folder?));
+    }
     let (dirs, channel) = avatar_dirs(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let config = dl::config();
@@ -661,13 +677,7 @@ async fn sign_in(app: AppHandle) -> Result<account::AccountState, String> {
         let name = match steam {
             Some(done) => done?,
             None => {
-                let open = |url: &str| {
-                    use tauri_plugin_opener::OpenerExt;
-                    handle
-                        .opener()
-                        .open_url(url, None::<&str>)
-                        .map_err(|e| e.to_string())
-                };
+                let open = |url: &str| open_link(&handle, url);
                 let pending = handle.state::<account::Account>();
                 account::sign_in_waiting(&pending, &account::OsKeychain, &api, &root, &open)?
             }
@@ -833,11 +843,8 @@ fn open_site(app: AppHandle, page: String) -> Result<(), String> {
         "friends" => "/friends",
         _ => return Err("that is not a page the launcher opens".to_string()),
     };
-    use tauri_plugin_opener::OpenerExt;
     let url = format!("{}{path}", dl::base_url().trim_end_matches('/'));
-    app.opener()
-        .open_url(&url, None::<&str>)
-        .map_err(|e| fail(&app, "open", e))
+    open_link(&app, &url).map_err(|e| fail(&app, "open", e))
 }
 
 /// Whether this copy is an AppImage that can install itself, and whether it is installed.
@@ -860,8 +867,16 @@ async fn install_self(app: AppHandle, replace: bool) -> Result<selfinstall::Outc
         .ok_or_else(|| "this launcher is not an AppImage".to_string())?;
     let home = selfinstall::home_dir().map_err(|e| fail(&app, "install", e))?;
     let data = data_dir(&app)?;
+    let extracting = selfinstall::started_extracting();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        selfinstall::install(&home, &data, &source, replace, &selfinstall::register_scheme)
+        selfinstall::install(
+            &home,
+            &data,
+            &source,
+            replace,
+            extracting,
+            &selfinstall::register_scheme,
+        )
     })
     .await
     .map_err(|e| fail(&app, "install", e))?;
@@ -886,6 +901,34 @@ fn remove_self_install(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Opens a link in the system browser (or hands it to Steam). On Linux, in an AppImage or the
+/// Steam depot's wrapper, `xdg-open` runs with the launcher's own library path taken out, so the
+/// system's browser loads the system's libraries (`selfinstall::open_command`); elsewhere, or when
+/// `xdg-open` cannot start, the opener plugin does it.
+fn open_link(app: &AppHandle, url: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let env: Vec<_> = std::env::vars_os().collect();
+        if let Some(mut cmd) = selfinstall::open_command(url, &env)
+            && let Ok(mut child) = cmd
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+        {
+            // reaped on its own thread, so no zombie is left behind
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return Ok(());
+        }
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 /// The address that asks Steam for its on-screen keyboard (Game Mode, a focused text field).
 const STEAM_KEYBOARD: &str = "steam://open/keyboard";
 
@@ -893,10 +936,7 @@ const STEAM_KEYBOARD: &str = "steam://open/keyboard";
 /// opened here, and only this fixed address can be.
 #[tauri::command]
 fn open_steam_keyboard(app: AppHandle) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
-    app.opener()
-        .open_url(STEAM_KEYBOARD, None::<&str>)
-        .map_err(|e| fail(&app, "keyboard", e))
+    open_link(&app, STEAM_KEYBOARD).map_err(|e| fail(&app, "keyboard", e))
 }
 
 /// Brings the window forward, for a `vox://` link or a second start.
@@ -938,7 +978,6 @@ fn report_url_with_support(base: &str, id: &str) -> String {
 /// page passes the one a send got), the form opens with that bundle on it.
 #[tauri::command]
 fn open_report(app: AppHandle, support: Option<String>) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
     let base = dl::base_url();
     let url = match support.as_deref() {
         None => report_url(&base),
@@ -947,7 +986,7 @@ fn open_report(app: AppHandle, support: Option<String>) -> Result<(), String> {
             None => return Err(fail(&app, "report", "not a support id")),
         },
     };
-    app.opener().open_url(url, None::<&str>).map_err(|e| fail(&app, "report", e))
+    open_link(&app, &url).map_err(|e| fail(&app, "report", e))
 }
 
 /// The folder the selected profile's game uses: where its `vox.log` and its crash records are.

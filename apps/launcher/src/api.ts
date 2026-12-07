@@ -14,6 +14,8 @@ export interface LauncherInfo {
   updates: boolean;
   /** Started beside a steam.json: the depot's game and avatar, no downloads or updates. */
   steam_mode: boolean;
+  /** Started by Steam (SteamGameId is in the environment): Game Mode, where Steam's keyboard may open. */
+  steam_launched: boolean;
 }
 
 /** An update the update server offers. */
@@ -24,6 +26,15 @@ export interface UpdateInfo {
 
 export function launcherInfo(): Promise<LauncherInfo> {
   return invoke<LauncherInfo>("launcher_info");
+}
+
+/**
+ * Whether a text field the pad pressed A on asks Steam for its keyboard: in Steam mode, or when Steam
+ * started the launcher (the AppImage added to Game Mode as a non-Steam game). Else the launcher's own
+ * keyboard opens. Pure: it makes no calls.
+ */
+export function asksSteamKeyboard(info: LauncherInfo | null): boolean {
+  return info !== null && (info.steam_mode || info.steam_launched);
 }
 
 /** Asks Steam for its on-screen keyboard (steam://open/keyboard). Rust opens the link. */
@@ -86,6 +97,25 @@ export interface VersionsState {
   error: string | null;
   /** vox.fail could not be reached, and `version` is the one last started on this channel. */
   offline: boolean;
+}
+
+/** The channel name versions_state and avatar_state carry in Steam mode (steam_mode.rs, CHANNEL). */
+export const STEAM_CHANNEL = "steam";
+
+/** True when the state came from the Steam depot: no channel, nothing to install, Steam updates it. */
+export function isSteamState(state: VersionsState | null): boolean {
+  return state?.channel === STEAM_CHANNEL;
+}
+
+/** The version as the page shows it: "stable · v0.5.0" on a channel, "Steam" for the depot's build. */
+export function versionLabel(state: VersionsState): string {
+  if (isSteamState(state)) return "Steam";
+  return state.version ? `${state.channel} · ${state.version.id}` : state.channel;
+}
+
+/** The line under PLAY or LAUNCH when the version is up to date. */
+export function upToDateNote(state: VersionsState): string {
+  return isSteamState(state) ? "Steam keeps it up to date" : "Up to date";
 }
 
 /** The `install-progress` event: bytes of the files checked or fetched so far. */
@@ -353,7 +383,7 @@ export function avatarStatus(
   if (button.action === "install" && state.version) {
     return `${button.label === "Update" ? "Update to" : "Install"} ${state.version.id}`;
   }
-  if (button.action === "play") return "Up to date";
+  if (button.action === "play") return upToDateNote(state);
   return button.note ?? button.label;
 }
 

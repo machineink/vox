@@ -10,13 +10,16 @@
 //! starts nothing. Falling back to a download would break Steam's rule that required content comes
 //! through Steam, and starting the game without the launcher is not allowed (decision 7).
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 #[cfg(feature = "steam")]
 use std::sync::{Mutex, TryLockError};
 
 use serde::Deserialize;
 
 use crate::account::{Api, Keychain};
+use crate::dl::{VersionInfo, VersionsState};
 
 /// The file beside the launcher's program that turns Steam mode on.
 pub const FILE: &str = "steam.json";
@@ -30,6 +33,32 @@ pub const STEAM_LAUNCHER: &str = "Steam updates the launcher in Steam mode";
 /// WebKit's DMA-BUF renderer is turned off for Steam mode on Linux: the spike (L2a) rendered
 /// only with it set.
 const WEBKIT_VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
+
+/// The variables the Linux depot's `vox-launcher.sh` sets for the launcher's own libraries (the
+/// AppImage's runner and GTK hook, and WebKit's renderer). The wrapper saves each one's original in
+/// `VOX_ORIG_<NAME>` (`ORIG_PREFIX`), or `UNSET` when there was none, so the game and Vox Avatar
+/// can be given the environment Steam gave the launcher. A test keeps this list and the wrapper's
+/// (deploy/steam/stage_depot.sh) the same.
+pub const WRAPPER_VARS: [&str; 12] = [
+    "LD_LIBRARY_PATH",
+    "XDG_DATA_DIRS",
+    "GSETTINGS_SCHEMA_DIR",
+    "GI_TYPELIB_PATH",
+    "GIO_MODULE_DIR",
+    "GTK_EXE_PREFIX",
+    "GTK_DATA_PREFIX",
+    "GTK_THEME",
+    "GTK_PATH",
+    "GTK_IM_MODULE_FILE",
+    "GDK_PIXBUF_MODULE_FILE",
+    WEBKIT_VAR,
+];
+
+/// The front of the variable that holds a wrapper variable's original value.
+pub const ORIG_PREFIX: &str = "VOX_ORIG_";
+
+/// What `VOX_ORIG_<NAME>` holds when `<NAME>` was not set before the wrapper.
+pub const UNSET: &str = "__vox_unset__";
 
 /// What `steam.json` says: the Steam app and the two entries, as relative paths inside the depot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,9 +175,87 @@ pub fn prepare_env() {
         if webkit_off_needed(managed(), std::env::var_os(WEBKIT_VAR).is_some()) {
             // SAFETY: `run` calls this before the launcher starts any thread, so nothing else
             // reads or writes the environment at the same time.
-            unsafe { std::env::set_var(WEBKIT_VAR, "1") };
+            unsafe {
+                std::env::set_var(WEBKIT_VAR, "1");
+                // so the game and Vox Avatar do not get it (`restore_with`)
+                let key = format!("{ORIG_PREFIX}{WEBKIT_VAR}");
+                if std::env::var_os(&key).is_none() {
+                    std::env::set_var(key, UNSET);
+                }
+            }
         }
     }
+}
+
+/// Puts the environment Steam gave the launcher back on a command: each variable the wrapper set
+/// takes its saved original again (or is removed if it had none), and the `VOX_ORIG_` copies are
+/// not passed on. Without the wrapper (no `VOX_ORIG_` variable) nothing changes. `env` is the
+/// launcher's environment. The game and Vox Avatar are built against the Steam runtime's
+/// libraries, not the launcher's.
+pub fn restore_with(cmd: &mut Command, env: &[(OsString, OsString)]) {
+    for name in WRAPPER_VARS {
+        let key = format!("{ORIG_PREFIX}{name}");
+        let Some((_, saved)) = env.iter().find(|(k, _)| k == OsStr::new(&key)) else {
+            continue;
+        };
+        if saved == OsStr::new(UNSET) {
+            cmd.env_remove(name);
+        } else {
+            cmd.env(name, saved);
+        }
+        cmd.env_remove(&key);
+    }
+}
+
+/// `restore_with` for the running launcher's environment; used for the game and Vox Avatar in
+/// Steam mode.
+pub fn restore_env(cmd: &mut Command) {
+    let env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    restore_with(cmd, &env);
+}
+
+/// What the page shows for the game in Steam mode: no channel, no index and no network. Play is
+/// there when the depot's program is, and the version is Steam's.
+pub fn game_state(folder: &Folder) -> VersionsState {
+    state_for(&folder.dir, Some(&folder.steam.game), "game")
+}
+
+/// What the page shows for Vox Avatar in Steam mode, as `game_state` does for the game. A depot
+/// with no `avatar/` has none to offer.
+pub fn avatar_state(folder: &Folder) -> VersionsState {
+    state_for(&folder.dir, folder.steam.avatar.as_deref(), "avatar")
+}
+
+/// The channel name Steam mode's answers carry: Steam holds the version, so there is no channel.
+const CHANNEL: &str = "steam";
+
+fn state_for(dir: &Path, entry: Option<&str>, folder: &str) -> VersionsState {
+    let mut state = VersionsState {
+        channel: CHANNEL.to_string(),
+        version: None,
+        installed: Vec::new(),
+        current_installed: false,
+        server_protocol: None,
+        compatible: None,
+        error: None,
+        offline: false,
+    };
+    let there = match entry {
+        Some(entry) => start_for(dir, entry, folder).map(|_| ()),
+        None => Err(format!("the {folder} program is not in this build")),
+    };
+    match there {
+        Ok(()) => {
+            state.current_installed = true;
+            // the depot carries no version number of its own: Steam's build is the version
+            state.version = Some(VersionInfo {
+                id: "Steam".to_string(),
+                protocol: None,
+            });
+        }
+        Err(e) => state.error = Some(e),
+    }
+    state
 }
 
 /// Whether the WebKit setting is to be set: in Steam mode, and not already set by the player.
@@ -353,5 +460,124 @@ mod tests {
         let _ = load_in(&dir.0);
         let after: Vec<_> = std::fs::read_dir(&dir.0).expect("list").map(|e| e.expect("entry").file_name()).collect();
         assert_eq!(before, after);
+    }
+
+    /// A depot with the game (and, when asked, the avatar) in place, and its `steam.json` read.
+    fn depot(name: &str, avatar: bool) -> (Dir, Folder) {
+        let dir = Dir::new(name);
+        std::fs::create_dir_all(dir.0.join("game")).expect("make game");
+        std::fs::write(dir.0.join("game/vox-client"), b"").expect("write game");
+        if avatar {
+            std::fs::create_dir_all(dir.0.join("avatar")).expect("make avatar");
+            std::fs::write(dir.0.join("avatar/vox-avatar"), b"").expect("write avatar");
+        }
+        std::fs::write(dir.0.join(FILE), GOOD).expect("write steam.json");
+        let folder = load_in(&dir.0).expect("readable").expect("present");
+        (dir, folder)
+    }
+
+    #[test]
+    fn the_game_can_be_played_in_steam_mode_with_no_channel_and_no_install() {
+        let (_dir, folder) = depot("game-state", true);
+        let state = game_state(&folder);
+        assert_eq!(state.channel, "steam");
+        assert!(state.current_installed, "Play is there when the depot's program is");
+        assert_eq!(state.version.as_ref().map(|v| v.id.as_str()), Some("Steam"));
+        assert!(state.installed.is_empty());
+        assert_eq!((state.server_protocol, state.compatible, state.error, state.offline), (None, None, None, false));
+    }
+
+    #[test]
+    fn a_depot_without_the_games_program_says_so_and_offers_no_play() {
+        let (dir, folder) = depot("game-missing", true);
+        std::fs::remove_file(dir.0.join("game/vox-client")).expect("remove");
+        let state = game_state(&folder);
+        assert!(!state.current_installed);
+        assert!(state.version.is_none());
+        assert!(state.error.is_some());
+    }
+
+    #[test]
+    fn the_avatar_can_be_launched_in_steam_mode_when_the_depot_has_it() {
+        let (_dir, folder) = depot("avatar-state", true);
+        let state = avatar_state(&folder);
+        assert_eq!(state.channel, "steam");
+        assert!(state.current_installed);
+        assert_eq!(state.version.as_ref().map(|v| v.id.as_str()), Some("Steam"));
+        assert_eq!(state.error, None);
+        // a depot with no avatar/ folder, or a steam.json that names none, has none to offer
+        let (_dir, mut folder) = depot("avatar-none", false);
+        assert!(!avatar_state(&folder).current_installed);
+        folder.steam.avatar = None;
+        let state = avatar_state(&folder);
+        assert!(!state.current_installed && state.version.is_none() && state.error.is_some());
+    }
+
+    fn env(pairs: &[(&str, &str)]) -> Vec<(OsString, OsString)> {
+        pairs.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))).collect()
+    }
+
+    fn change(cmd: &Command, name: &str) -> Option<Option<OsString>> {
+        cmd.get_envs().find(|(k, _)| *k == OsStr::new(name)).map(|(_, v)| v.map(OsString::from))
+    }
+
+    #[test]
+    fn the_game_gets_the_environment_steam_gave_the_launcher() {
+        let mut cmd = Command::new("game");
+        restore_with(
+            &mut cmd,
+            &env(&[
+                ("LD_LIBRARY_PATH", "/depot/lib:/steam/runtime"),
+                ("VOX_ORIG_LD_LIBRARY_PATH", "/steam/runtime"),
+                ("GTK_THEME", "Adwaita:light"),
+                ("VOX_ORIG_GTK_THEME", UNSET),
+                ("VOX_ORIG_WEBKIT_DISABLE_DMABUF_RENDERER", UNSET),
+                ("HOME", "/home/p"),
+            ]),
+        );
+        assert_eq!(change(&cmd, "LD_LIBRARY_PATH"), Some(Some(OsString::from("/steam/runtime"))), "the original is put back");
+        assert_eq!(change(&cmd, "GTK_THEME"), Some(None), "a variable that was not set is removed");
+        assert_eq!(change(&cmd, "WEBKIT_DISABLE_DMABUF_RENDERER"), Some(None));
+        assert_eq!(change(&cmd, "VOX_ORIG_GTK_THEME"), Some(None), "the saved copies are not passed on");
+        assert_eq!(change(&cmd, "VOX_ORIG_LD_LIBRARY_PATH"), Some(None));
+        assert_eq!(change(&cmd, "HOME"), None, "other variables are not touched");
+        assert_eq!(change(&cmd, "XDG_DATA_DIRS"), None, "a variable with no saved original is left as it is");
+    }
+
+    #[test]
+    fn without_the_wrapper_the_environment_is_left_alone() {
+        let mut cmd = Command::new("game");
+        restore_with(&mut cmd, &env(&[("LD_LIBRARY_PATH", "/lib"), ("HOME", "/home/p")]));
+        assert_eq!(cmd.get_envs().count(), 0);
+    }
+
+    #[test]
+    fn the_wrapper_saves_what_the_launcher_restores() {
+        // deploy/steam/stage_depot.sh writes vox-launcher.sh: every variable it exports must be one
+        // it saves, and every saved one must be one `restore_with` puts back
+        let script = include_str!("../../../deploy/steam/stage_depot.sh");
+        let wrapper = script.split("<<'WRAP'").nth(1).and_then(|w| w.split("\nWRAP\n").next()).expect("the wrapper");
+        let exported: Vec<&str> = wrapper
+            .lines()
+            .filter_map(|l| l.strip_prefix("export "))
+            .filter_map(|l| l.split('=').next())
+            .collect();
+        let saved: Vec<&str> = wrapper
+            .lines()
+            .find_map(|l| l.strip_prefix("save_originals "))
+            .expect("the wrapper's save line")
+            .split_whitespace()
+            .collect();
+        for name in &exported {
+            assert!(saved.contains(name), "the wrapper sets {name} without saving its original");
+            assert!(WRAPPER_VARS.contains(name), "restore_with does not know {name}");
+        }
+        let mut both: Vec<&str> = saved.clone();
+        both.sort_unstable();
+        let mut known: Vec<&str> = WRAPPER_VARS.to_vec();
+        known.sort_unstable();
+        assert_eq!(both, known, "the wrapper's saved list and WRAPPER_VARS differ");
+        let line_of = |prefix: &str| wrapper.lines().position(|l| l.starts_with(prefix)).expect(prefix);
+        assert!(line_of("save_originals ") < line_of("export "), "originals are saved before the first export");
     }
 }
