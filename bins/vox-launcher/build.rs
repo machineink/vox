@@ -26,6 +26,9 @@ fn main() {
             "save_game_settings",
             "get_avatar_settings",
             "save_avatar_settings",
+            "avatar_state",
+            "install_avatar",
+            "start_avatar",
             "list_packs",
             "add_pack",
             "remove_pack",
@@ -40,6 +43,11 @@ fn main() {
             "support_dismiss",
             "support_send",
             "dismiss_not_moved",
+            "account_profile",
+            "account_devices",
+            "people",
+            "social_action",
+            "open_site",
         ]),
     ))
     .expect("tauri build script failed");

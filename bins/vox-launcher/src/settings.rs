@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use vox_settings::{
-    CONTROLS_FILE, Controls, Graphics, SETTINGS_FILE, Settings, VOICE_FILE, VOICE_NEARBY, VOICE_PARTY, Voice,
+    BRIGHTNESS_STOPS, CONTROLS_FILE, Controls, Display, FPS_LIMITS, Graphics, SETTINGS_FILE, Settings, VOICE_FILE,
+    VOICE_NEARBY, VOICE_PARTY, Voice, WINDOW_MODES,
 };
 
 use crate::profiles::{self, Profiles};
@@ -62,6 +63,18 @@ pub struct GraphicsForm {
     pub far: BTreeMap<String, String>,
 }
 
+/// The `[display]` table as the page edits it (`vox_settings::Display`). `None` is "the game
+/// decides": the field is left out of the file.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct DisplayForm {
+    #[serde(default)]
+    pub window: Option<String>,
+    #[serde(default)]
+    pub fps: Option<u32>,
+    #[serde(default)]
+    pub brightness: Option<f64>,
+}
+
 /// Everything the page edits.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct GameSettings {
@@ -71,6 +84,8 @@ pub struct GameSettings {
     pub controls: Controls,
     #[serde(default)]
     pub voice: Voice,
+    #[serde(default)]
+    pub display: DisplayForm,
 }
 
 /// The sections of `GameSettings` the player edited; the others are left alone.
@@ -82,6 +97,8 @@ pub struct Changes {
     pub controls: Option<Controls>,
     #[serde(default)]
     pub voice: Option<Voice>,
+    #[serde(default)]
+    pub display: Option<DisplayForm>,
 }
 
 /// What `get_game_settings` and `save_game_settings` answer: the folder read, the settings, and
@@ -177,6 +194,27 @@ fn device_name(name: Option<String>) -> Result<Option<String>, String> {
     Ok(Some(clean).filter(|s| !s.is_empty()))
 }
 
+/// The display fields the client takes (`vox_settings::Display`'s rules). Refused whole, like the
+/// others, so a bad value is never written.
+fn check_display(d: &DisplayForm) -> Result<Display, String> {
+    if let Some(w) = &d.window
+        && !WINDOW_MODES.contains(&w.as_str())
+    {
+        return Err(format!("{w:?} is not a window mode"));
+    }
+    if let Some(f) = d.fps
+        && !FPS_LIMITS.contains(&f)
+    {
+        return Err(format!("{f} is not a frame limit"));
+    }
+    if let Some(b) = d.brightness
+        && !(b.is_finite() && b.abs() <= BRIGHTNESS_STOPS)
+    {
+        return Err(format!("the brightness must be from -{BRIGHTNESS_STOPS} to {BRIGHTNESS_STOPS} stops"));
+    }
+    Ok(Display { window: d.window.clone(), fps: d.fps, brightness: d.brightness })
+}
+
 fn check_voice(v: Voice) -> Result<Voice, String> {
     if !v.in_gain.is_finite() || !(0.0..=4.0).contains(&v.in_gain) {
         return Err("the microphone gain must be from 0 to 4".to_string());
@@ -196,10 +234,21 @@ pub fn load(dir: &Path) -> Loaded {
     let (settings, mut problems) = Settings::load(dir);
     let (controls, dropped) = known_controls(Controls::load(dir));
     problems.extend(dropped);
+    let (display, display_problems) = Display::load(dir);
+    // A file that is not TOML, or cannot be read, was reported by `Settings::load` already, and it
+    // has no display fields to report; field problems are the only ones added here.
+    if !problems.iter().any(|p| p.contains(SETTINGS_FILE)) {
+        problems.extend(display_problems);
+    }
     let g = settings.graphics;
     Loaded {
         folder: dir.to_string_lossy().into_owned(),
-        settings: GameSettings { graphics: GraphicsForm { detail: g.detail, intro: g.intro, far: g.far }, controls, voice: Voice::load(dir) },
+        settings: GameSettings {
+            graphics: GraphicsForm { detail: g.detail, intro: g.intro, far: g.far },
+            controls,
+            voice: Voice::load(dir),
+            display: DisplayForm { window: display.window, fps: display.fps, brightness: display.brightness },
+        },
         problems,
     }
 }
@@ -217,6 +266,7 @@ pub fn save(dir: &Path, incoming: Changes) -> Result<Loaded, String> {
         None => None,
     };
     let voice = incoming.voice.map(check_voice).transpose()?;
+    let display = incoming.display.as_ref().map(check_display).transpose()?;
     if let Some(graphics) = graphics {
         let settings = Settings { graphics };
         if settings != Settings::load(dir).0 {
@@ -232,6 +282,11 @@ pub fn save(dir: &Path, incoming: Changes) -> Result<Loaded, String> {
         && voice != Voice::load(dir)
     {
         voice.save(dir).map_err(|e| format!("could not write {VOICE_FILE}: {e}"))?;
+    }
+    if let Some(display) = display
+        && display != Display::load(dir).0
+    {
+        display.save(dir).map_err(|e| format!("could not write {SETTINGS_FILE}: {e}"))?;
     }
     Ok(load(dir))
 }
@@ -274,7 +329,8 @@ mod tests {
     impl Changes {
         /// Every section, as a page that edited all of them would send.
         pub fn all(s: GameSettings) -> Changes {
-            Changes { graphics: Some(s.graphics), controls: Some(s.controls), voice: Some(s.voice) }
+            let display = Some(DisplayForm { window: s.display.window, fps: s.display.fps, brightness: s.display.brightness });
+            Changes { graphics: Some(s.graphics), controls: Some(s.controls), voice: Some(s.voice), display }
         }
     }
 
@@ -447,6 +503,30 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("controls.json")).unwrap(), controls);
         assert_eq!(std::fs::read(dir.join("voice.json")).unwrap(), voice);
         assert!(dir.join("settings.toml").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn display_is_saved_beside_the_graphics_and_refused_when_wrong() {
+        let dir = scratch("display");
+        std::fs::write(dir.join("settings.toml"), "[graphics]\ndetail = \"mobile\"\n[future]\nkeep = 1\n").unwrap();
+        let display = DisplayForm { window: Some("fullscreen".into()), fps: Some(144), brightness: Some(-0.5) };
+        let saved = save(&dir, Changes { display: Some(display.clone()), ..Default::default() }).unwrap();
+        assert_eq!(saved.settings.display, display);
+        assert_eq!(saved.settings.graphics.detail.as_deref(), Some("mobile"), "the graphics table is kept");
+        let text = std::fs::read_to_string(dir.join("settings.toml")).unwrap();
+        assert!(text.contains("[future]"), "a table this version does not know is kept");
+        // a bad value refuses the save, and the file is left as it was
+        let bad = [
+            DisplayForm { window: Some("Fullscreen ".into()), ..Default::default() },
+            DisplayForm { fps: Some(90), ..Default::default() },
+            DisplayForm { brightness: Some(2.5), ..Default::default() },
+            DisplayForm { brightness: Some(f64::NAN), ..Default::default() },
+        ];
+        for d in bad {
+            assert!(save(&dir, Changes { display: Some(d.clone()), ..Default::default() }).is_err(), "{d:?} was accepted");
+        }
+        assert_eq!(std::fs::read_to_string(dir.join("settings.toml")).unwrap(), text);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

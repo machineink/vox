@@ -18,6 +18,7 @@ import {
   withInput,
   type LoadedSettings,
   type PackInfo,
+  type People,
   type Profiles as Book,
 } from "./api";
 import type { AccountHandle } from "./Account";
@@ -27,6 +28,7 @@ import { Graphics } from "./settings/Graphics";
 import { Controls } from "./settings/Controls";
 import { Voice } from "./settings/Voice";
 import { AccountSection } from "./settings/AccountSection";
+import { AvatarSection } from "./settings/AvatarSection";
 import { LauncherSection, type LauncherPanel } from "./settings/LauncherSection";
 import { GAME_SECTIONS, SettingsNav, type Section } from "./settings/SettingsNav";
 import { Head } from "./settings/parts";
@@ -44,12 +46,15 @@ interface Props {
   onPacks: (packs: PackInfo[]) => void;
   onBook: (book: Book) => void;
   account: AccountHandle;
+  /** The friends read (App's), for the Account section's presence switch. */
+  friends: People | null;
+  onReloadFriends: () => Promise<void>;
   launcher: LauncherPanel;
   section: Section;
   onSection: (section: Section) => void;
 }
 
-export function Settings({ book, active, running, onError, packs, protocol, onPacks, onBook, account, launcher, section, onSection }: Props) {
+export function Settings({ book, active, running, onError, packs, protocol, onPacks, onBook, account, friends, onReloadFriends, launcher, section, onSection }: Props) {
   // The profile the player picked here; until one is picked, the selected profile's.
   const [picked, setPicked] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<LoadedSettings | null>(null);
@@ -181,7 +186,18 @@ export function Settings({ book, active, running, onError, packs, protocol, onPa
         </>
       );
     }
-    if (section === "account") return <AccountSection account={account} />;
+    if (section === "account") {
+      return (
+        <AccountSection
+          active={active}
+          account={account}
+          friends={friends}
+          onReloadFriends={onReloadFriends}
+          onError={onError}
+        />
+      );
+    }
+    if (section === "avatar") return <AvatarSection active={active} onError={onError} />;
     if (section === "launcher") return <LauncherSection launcher={launcher} />;
 
     // The game's sections: one profile's files, with one Save and Revert for all three.
