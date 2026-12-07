@@ -49,7 +49,7 @@ fn names(db: &Connection, sql: &str, id: u64) -> Res<Vec<String>> {
 }
 
 pub(crate) async fn people(State(d): State<Directory>, h: HeaderMap) -> Res<Json<Value>> {
-    let (id, _) = d.who(&h)?;
+    let (id, _) = d.who_allowed(&h)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let friends: Vec<Value> = {
         let mut st = db
@@ -135,7 +135,7 @@ pub(crate) struct Name {
 
 pub(crate) async fn befriend(State(d): State<Directory>, h: HeaderMap, Json(n): Json<Name>) -> Res<Json<Value>> {
     json_only(&h)?;
-    let (id, _) = d.who(&h)?;
+    let (id, _) = d.who_allowed(&h)?;
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
     let (other, oname) = named(&tx, &n.name)?;
@@ -177,7 +177,7 @@ pub(crate) struct Answer {
 
 pub(crate) async fn answer_friend(State(d): State<Directory>, h: HeaderMap, Json(a): Json<Answer>) -> Res<Json<Value>> {
     json_only(&h)?;
-    let (id, _) = d.who(&h)?;
+    let (id, _) = d.who_allowed(&h)?;
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
     let (other, oname) = named(&tx, &a.name)?;
@@ -196,7 +196,7 @@ pub(crate) async fn answer_friend(State(d): State<Directory>, h: HeaderMap, Json
 
 pub(crate) async fn unfriend(State(d): State<Directory>, h: HeaderMap, Json(n): Json<Name>) -> Res<Json<Value>> {
     json_only(&h)?;
-    let (id, _) = d.who(&h)?;
+    let (id, _) = d.who_allowed(&h)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let (other, oname) = named(&db, &n.name)?;
     db.execute(
@@ -217,7 +217,7 @@ pub(crate) struct NewCrew {
 
 pub(crate) async fn new_crew(State(d): State<Directory>, h: HeaderMap, Json(c): Json<NewCrew>) -> Res<Json<Value>> {
     json_only(&h)?;
-    let (id, _) = d.who(&h)?;
+    let (id, _) = d.who_allowed(&h)?;
     if c.kind != "group" && c.kind != "party" {
         return Err(bad("a group or a party"));
     }
@@ -259,7 +259,7 @@ pub(crate) struct Invite {
 
 pub(crate) async fn invite(State(d): State<Directory>, h: HeaderMap, Json(i): Json<Invite>) -> Res<Json<Value>> {
     json_only(&h)?;
-    let (id, _) = d.who(&h)?;
+    let (id, _) = d.who_allowed(&h)?;
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
     let (kind, _, leader, n) = crew_of(&tx, i.crew, id)?;
@@ -296,7 +296,7 @@ pub(crate) struct CrewAnswer {
 
 pub(crate) async fn answer_invite(State(d): State<Directory>, h: HeaderMap, Json(a): Json<CrewAnswer>) -> Res<Json<Value>> {
     json_only(&h)?;
-    let (id, _) = d.who(&h)?;
+    let (id, _) = d.who_allowed(&h)?;
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
     let gone = tx.execute("DELETE FROM crew_invites WHERE crew = ?1 AND account = ?2", params![a.crew, id as i64]).map_err(oops)?;
@@ -322,7 +322,7 @@ pub(crate) struct Leave {
 
 pub(crate) async fn leave(State(d): State<Directory>, h: HeaderMap, Json(l): Json<Leave>) -> Res<Json<Value>> {
     json_only(&h)?;
-    let (id, _) = d.who(&h)?;
+    let (id, _) = d.who_allowed(&h)?;
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
     let (kind, _, leader, n) = crew_of(&tx, l.crew, id)?;

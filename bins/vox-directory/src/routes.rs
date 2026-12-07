@@ -132,7 +132,7 @@ pub(super) async fn signout(State(d): State<Directory>, h: HeaderMap) -> Respons
 
 pub(super) async fn me(State(d): State<Directory>, h: HeaderMap) -> Json<Value> {
     let offered = d.0.social.offered();
-    match d.account(&h) {
+    match d.account_or_device(&h) {
         Some((id, name)) => {
             Json(json!({
                 "name": name,
@@ -227,7 +227,7 @@ pub(super) async fn catalogue(State(d): State<Directory>) -> Json<Value> {
 
 pub(super) async fn set_character(State(d): State<Directory>, h: HeaderMap, Json(c): Json<Character>) -> Res<Json<Value>> {
     json_only(&h)?;
-    let (id, _) = d.account(&h).ok_or(ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
+    let (id, _) = d.who_allowed(&h)?;
     let c = d.0.catalogue.check(&c).map_err(bad)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     db.execute(

@@ -9,6 +9,10 @@
 //! As with sessions, only SHA-256 hashes of codes and credentials are stored, so a copy of the
 //! database can't sign anyone in. A code is used once and lasts five minutes. A credential lasts
 //! until its player revokes it or it goes unused for 180 days.
+//!
+//! A credential also reads the routes on the allow-list (`Directory::who_allowed`: the account, the
+//! friends and crews, the character, the devices). Routes that can take over the account (the
+//! password, the name, revoking a device) still take the session cookie only.
 
 #[allow(unused_imports)]
 use super::*;
@@ -29,6 +33,9 @@ const PREFIX: &str = "vl1_";
 const REQUESTS_PER_ADDRESS: u32 = 30;
 /// How often expired codes and long-idle devices are pruned, s.
 const PRUNE_EVERY: u64 = 600;
+/// A device's last use is written at most this often, s: a page that polls the friends list
+/// doesn't write on every poll, and a device used at all stays in the list.
+const TOUCH_EVERY: u64 = 3600;
 
 fn signed_out() -> ApiError {
     ApiError(StatusCode::UNAUTHORIZED, "this launcher is signed out".into())
@@ -75,6 +82,41 @@ fn idle_since() -> i64 {
 }
 
 impl Directory {
+    /// The account an allow-listed route is for: its session cookie, or else the device credential
+    /// (`Authorization: Bearer vl1_...`). Only the allow-listed routes call this, and the rest read
+    /// the cookie through `account`, so a stolen credential can't set a password, change the name or
+    /// sign devices out (launcher-v2.md, "Signing in from the launcher"). A bearer header is never
+    /// sent by a browser on its own, so this adds no cross-site request path.
+    pub(crate) fn who_allowed(&self, h: &HeaderMap) -> Res<(u64, String)> {
+        self.account_or_device(h).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))
+    }
+
+    /// The account on an allow-listed route, if any (`who_allowed` without the 401).
+    pub(crate) fn account_or_device(&self, h: &HeaderMap) -> Option<(u64, String)> {
+        self.account(h).or_else(|| self.device_account(h))
+    }
+
+    /// The account a device credential belongs to, while the device is in use.
+    fn device_account(&self, h: &HeaderMap) -> Option<(u64, String)> {
+        let hash = credential(h)?;
+        let db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        let (device, account): (i64, i64) = db
+            .query_row(
+                "SELECT id, account FROM launcher_devices WHERE hash = ?1 AND used >= ?2",
+                params![hash, idle_since()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .ok()
+            .flatten()?;
+        let t = now();
+        let _ = db.execute(
+            "UPDATE launcher_devices SET used = ?1 WHERE id = ?2 AND used < ?3",
+            params![t as i64, device, t.saturating_sub(TOUCH_EVERY) as i64],
+        );
+        Some((account as u64, account_name(&db, account)?))
+    }
+
     /// Starts the prune timer: once at once, then every `PRUNE_EVERY`. `main` calls it once after
     /// opening the database; the tests don't, so nothing runs behind their backs.
     pub fn start_pruning(&self) {
@@ -221,7 +263,7 @@ pub(super) async fn credential_token(State(d): State<Directory>, ConnectInfo(add
 
 /// `GET /api/launcher/devices`: the account's launchers, newest first.
 pub(super) async fn devices(State(d): State<Directory>, h: HeaderMap) -> Res<Json<Value>> {
-    let (account, _) = d.account(&h).ok_or_else(|| ApiError(StatusCode::UNAUTHORIZED, "sign in first".into()))?;
+    let (account, _) = d.who_allowed(&h)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut q = db
         .prepare("SELECT id, name, created, used FROM launcher_devices WHERE account = ?1 AND used >= ?2 ORDER BY created DESC, id DESC")
