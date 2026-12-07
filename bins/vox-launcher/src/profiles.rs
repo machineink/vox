@@ -1,12 +1,13 @@
 //! Profiles: named sets of options for starting the game, kept in `profiles.json` in the
 //! launcher's data folder.
 //!
-//! A profile names a channel and the options the client already takes as flags (`--world`,
-//! `--detail`, `--far-<key>`, `--no-intro`, `--pack`), a game folder (`VOX_HOME`) and the resource
-//! packs to enable, in order. Everything is checked on load and on save, and the arguments are
-//! built here from those checked values only: no text from the page reaches the command line
-//! otherwise. A file that fails the checks is renamed to `profiles.json.bad` and replaced by one
-//! default profile, so a bad file never stops the launcher.
+//! A profile names a channel and the world to start (`--world`), a game folder (`VOX_HOME`) and
+//! the resource packs to enable, in order. The graphics options (detail, far settings, the intro)
+//! are not in a profile any more: they live in the game folder's `settings.toml`, and [`migrate`]
+//! moved the ones an older `profiles.json` held. Everything is checked on load and on save, and the
+//! arguments are built here from those checked values only: no text from the page reaches the
+//! command line otherwise. A file that fails the checks is renamed to `profiles.json.bad` and
+//! replaced by one default profile, so a bad file never stops the launcher.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -16,7 +17,9 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::packs;
+use vox_settings::Graphics;
+
+use crate::{packs, settings};
 
 const FILE: &str = "profiles.json";
 const FILE_MAX: u64 = 1024 * 1024;
@@ -49,6 +52,10 @@ fn yes() -> bool {
     true
 }
 
+fn is_true(on: &bool) -> bool {
+    *on
+}
+
 /// One profile, as the page edits it and the file keeps it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
@@ -58,13 +65,17 @@ pub struct Profile {
     pub channel: String,
     #[serde(default)]
     pub world: Option<String>,
-    #[serde(default)]
+    /// Legacy: an older file's detail, read so [`migrate`] can move it. Written only while a move
+    /// is pending (see [`write`]); the move clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// Far-field overrides, `key` to `value`.
-    #[serde(default)]
+    /// Legacy: an older file's far-field overrides, `key` to `value`. Written only while a move is
+    /// pending, like `detail`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub far: BTreeMap<String, String>,
-    /// false starts the client with `--no-intro`.
-    #[serde(default = "yes")]
+    /// Legacy: an older file's intro switch (false meant `--no-intro`). Written only while a move is
+    /// pending, and only as `false`, like `detail`.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub intro: bool,
     /// The folder the game uses as `VOX_HOME`; None is the player's own folder.
     #[serde(default)]
@@ -80,6 +91,10 @@ pub struct Profiles {
     pub schema: u32,
     pub selected: String,
     pub profiles: Vec<Profile>,
+    /// Installations whose graphics the move did not put into their folder's `settings.toml`,
+    /// because that folder already had other values: they share those settings now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_moved: Vec<String>,
 }
 
 impl Profile {
@@ -105,6 +120,7 @@ impl Profiles {
             schema: 1,
             selected: "default".to_string(),
             profiles: vec![Profile::default_profile()],
+            not_moved: Vec::new(),
         }
     }
 
@@ -248,22 +264,14 @@ pub fn validate(book: &Profiles, ctx: &Ctx) -> Result<(), String> {
     Ok(())
 }
 
-/// The arguments for `vox-client`, in a fixed order: `--world`, `--detail`, `--far-<key>` (by
-/// key), `--no-intro`, then `--pack <dir>` for each enabled pack. Call it with a validated
-/// profile; the values are then free of anything a command line could take for a flag.
+/// The arguments for `vox-client`, in a fixed order: `--world`, then `--pack <dir>` for each
+/// enabled pack. The graphics options are not flags here: the game reads its `settings.toml`, so
+/// the detail, far settings and intro a profile still holds are left out on purpose. Call it with a
+/// validated profile; the values are then free of anything a command line could take for a flag.
 pub fn game_args(p: &Profile, packs_dir: &Path) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
     if let Some(world) = &p.world {
         args.extend(["--world".into(), world.into()]);
-    }
-    if let Some(detail) = &p.detail {
-        args.extend(["--detail".into(), detail.into()]);
-    }
-    for (key, value) in &p.far {
-        args.extend([format!("--far-{key}").into(), value.into()]);
-    }
-    if !p.intro {
-        args.push("--no-intro".into());
     }
     for hash in &p.packs {
         args.extend(["--pack".into(), packs_dir.join(hash).into_os_string()]);
@@ -305,11 +313,122 @@ fn read_book(root: &Path, installed: &[String]) -> Result<Option<Profiles>, Stri
     Ok(Some(book))
 }
 
+/// The graphics a profile sets, in the form `settings.toml` keeps them. Intro is only moved as
+/// `false`: a file without the key plays the intro, so `true` has nothing to carry.
+fn graphics_of(p: &Profile) -> Graphics {
+    Graphics { detail: p.detail.clone(), intro: (!p.intro).then_some(false), far: p.far.clone() }
+}
+
+/// Whether the profile sets a graphics option the move has to carry.
+fn has_graphics(p: &Profile) -> bool {
+    graphics_of(p) != Graphics::default()
+}
+
+/// Whether `book` still holds graphics options, as an older launcher wrote them.
+pub fn needs_move(book: &Profiles) -> bool {
+    book.profiles.iter().any(has_graphics)
+}
+
+/// Whether every value in `own` is what `merged` (a folder's graphics after the move) holds.
+fn held(own: &Graphics, merged: &Graphics) -> bool {
+    own.detail.as_ref().is_none_or(|d| merged.detail.as_ref() == Some(d))
+        && own.intro.is_none_or(|i| merged.intro == Some(i))
+        && own.far.iter().all(|(key, value)| merged.far.get(key) == Some(value))
+}
+
+/// The name the old file is kept under: `profiles.json.v1`, or the first free `profiles.json.v1-<n>`,
+/// so an earlier backup is never overwritten.
+fn backup_name(root: &Path) -> PathBuf {
+    let first = root.join(format!("{FILE}.v1"));
+    if !first.exists() {
+        return first;
+    }
+    let mut n = 2;
+    loop {
+        let next = root.join(format!("{FILE}.v1-{n}"));
+        if !next.exists() {
+            return next;
+        }
+        n += 1;
+    }
+}
+
+/// Moves the graphics options out of `book` into the game folders' `settings.toml`, once.
+///
+/// Each folder the profiles use (the player's folder, and each `game_dir`) takes the values of the
+/// profile selected among its users, or the first of them when the selected one is not among them.
+/// Each key is written only where the folder's file has none; a value the file already holds stays.
+/// A profile with a graphics option the folder does not hold afterwards is listed in `not_moved`.
+/// The order is the safety: every folder's settings are written first, then the old file is kept (as
+/// `profiles.json.v1`, or the next free `profiles.json.v1-<n>`), then the new file replaces it. A
+/// crash before the last step only repeats the move (the same values then count as held). A folder
+/// whose `settings.toml` does not read cleanly stops the move before anything is replaced. A rewrite of
+/// that file keeps only `[graphics]` (see `settings::fill_graphics`): other keys and tables in it are
+/// lost until L1e. Until the move finishes, the
+/// profiles keep their graphics fields, and the game (which reads only its `settings.toml`) does not
+/// get them.
+pub fn migrate(root: &Path, player: &Path, book: &Profiles, log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for p in &book.profiles {
+        let folder = home_for(p, player);
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    let mut not_moved = Vec::new();
+    for folder in &folders {
+        let users: Vec<&Profile> = book.profiles.iter().filter(|p| home_for(p, player) == *folder).collect();
+        let chosen = users.iter().copied().find(|p| p.id == book.selected).unwrap_or(users[0]);
+        let merged = settings::fill_graphics(folder, &graphics_of(chosen))?;
+        not_moved.extend(users.iter().filter(|p| has_graphics(p) && !held(&graphics_of(p), &merged)).map(|p| p.name.clone()));
+    }
+    let backup = backup_name(root);
+    fs::copy(root.join(FILE), &backup)
+        .map_err(|e| format!("could not keep the old profiles.json as {}: {e}", backup.display()))?;
+    let mut moved = book.clone();
+    for p in &mut moved.profiles {
+        p.detail = None;
+        p.far.clear();
+        p.intro = true;
+    }
+    moved.not_moved = not_moved;
+    write(root, &moved)?;
+    log(&format!("moved the installations' graphics settings into their game folders' settings.toml; the old profiles.json is kept as {}", backup.display()));
+    if !moved.not_moved.is_empty() {
+        log(&format!("these installations had their own graphics settings and now share their folder's: {}", moved.not_moved.join(", ")));
+    }
+    Ok(moved)
+}
+
 /// The profiles. No file is the default; a bad file is renamed to `profiles.json.bad` (an older
-/// `.bad` is replaced) and the default is written in its place. `log` gets one line for that.
+/// `.bad` is replaced) and the default is written in its place. `log` gets one line for that. A
+/// file with graphics options in it is moved (see [`migrate`]) when the player's folder is known.
 pub fn load(root: &Path, log: &dyn Fn(&str)) -> Profiles {
+    load_in(root, player_now().as_deref(), log)
+}
+
+/// The player's folder, when it is known.
+fn player_now() -> Option<PathBuf> {
+    crate::game::player_dir().ok()
+}
+
+/// [`load`] with the player's folder given (`None` when it is not known: the move waits).
+fn load_in(root: &Path, player: Option<&Path>, log: &dyn Fn(&str)) -> Profiles {
     let installed = packs::installed(root);
     match read_book(root, &installed) {
+        Ok(Some(book)) if needs_move(&book) => match player {
+            Some(player) => match migrate(root, player, &book, log) {
+                Ok(moved) => moved,
+                Err(why) => {
+                    log(&format!("installations not moved yet: {why}"));
+                    book
+                }
+            },
+            None => {
+                log("installations not moved yet: the player's folder is not known");
+                book
+            }
+        },
         Ok(Some(book)) => book,
         Ok(None) => Profiles::default_book(),
         Err(why) => {
@@ -330,7 +449,9 @@ pub fn load(root: &Path, log: &dyn Fn(&str)) -> Profiles {
     }
 }
 
-/// Checks `book` and writes it: to a temporary file, then renamed over `profiles.json`.
+/// Checks `book` and writes it: to a temporary file, then renamed over `profiles.json`. A profile's
+/// graphics fields are written only while they hold a value (see [`Profile`]), so a save made while a
+/// move is pending keeps them, and a finished move leaves none in the file.
 pub fn write(root: &Path, book: &Profiles) -> Result<(), String> {
     let installed = packs::installed(root);
     validate(book, &ctx_for(root, &installed))?;
@@ -368,14 +489,32 @@ fn new_id(name: &str, taken: &[Profile]) -> String {
 
 /// Adds the profile, or replaces the one with its id. An empty id makes a new profile. Returns
 /// the file as saved. A new profile does not change the selection.
-pub fn upsert(root: &Path, mut profile: Profile, log: &dyn Fn(&str)) -> Result<Profiles, String> {
-    let mut book = load(root, log);
+pub fn upsert(root: &Path, profile: Profile, log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    upsert_in(root, player_now().as_deref(), profile, log)
+}
+
+/// [`upsert`] with the player's folder given.
+fn upsert_in(root: &Path, player: Option<&Path>, mut profile: Profile, log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    let mut book = load_in(root, player, log);
     if profile.id.is_empty() {
         profile.id = new_id(&profile.name, &book.profiles);
     }
     match book.profiles.iter_mut().find(|p| p.id == profile.id) {
-        Some(slot) => *slot = profile,
-        None => book.profiles.push(profile),
+        Some(slot) => {
+            // the graphics a pending move still holds are the file's, not the page's to change
+            profile.detail = slot.detail.clone();
+            profile.far = slot.far.clone();
+            profile.intro = slot.intro;
+            *slot = profile;
+        }
+        None => {
+            // a new profile has no file graphics to carry, so it never holds the page's legacy values:
+            // they would be written, and the next load would move them again
+            profile.detail = None;
+            profile.far.clear();
+            profile.intro = true;
+            book.profiles.push(profile);
+        }
     }
     write(root, &book)?;
     Ok(book)
@@ -383,7 +522,12 @@ pub fn upsert(root: &Path, mut profile: Profile, log: &dyn Fn(&str)) -> Result<P
 
 /// Deletes a profile; never the last one. If it was selected, the first one left is.
 pub fn delete(root: &Path, id: &str, log: &dyn Fn(&str)) -> Result<Profiles, String> {
-    let mut book = load(root, log);
+    delete_in(root, player_now().as_deref(), id, log)
+}
+
+/// [`delete`] with the player's folder given.
+fn delete_in(root: &Path, player: Option<&Path>, id: &str, log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    let mut book = load_in(root, player, log);
     if !book.profiles.iter().any(|p| p.id == id) {
         return Err("that profile does not exist".to_string());
     }
@@ -400,7 +544,12 @@ pub fn delete(root: &Path, id: &str, log: &dyn Fn(&str)) -> Result<Profiles, Str
 
 /// Makes `id` the profile Play uses.
 pub fn select(root: &Path, id: &str, log: &dyn Fn(&str)) -> Result<Profiles, String> {
-    let mut book = load(root, log);
+    select_in(root, player_now().as_deref(), id, log)
+}
+
+/// [`select`] with the player's folder given.
+fn select_in(root: &Path, player: Option<&Path>, id: &str, log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    let mut book = load_in(root, player, log);
     if !book.profiles.iter().any(|p| p.id == id) {
         return Err("that profile does not exist".to_string());
     }
@@ -411,9 +560,14 @@ pub fn select(root: &Path, id: &str, log: &dyn Fn(&str)) -> Result<Profiles, Str
 
 /// Removes an installed pack and drops it from every profile.
 pub fn remove_pack(root: &Path, hash: &str, log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    remove_pack_in(root, player_now().as_deref(), hash, log)
+}
+
+/// [`remove_pack`] with the player's folder given.
+fn remove_pack_in(root: &Path, player: Option<&Path>, hash: &str, log: &dyn Fn(&str)) -> Result<Profiles, String> {
     packs::remove(root, hash)?;
     // `load` already leaves out a pack that is gone; writing keeps that
-    let mut book = load(root, log);
+    let mut book = load_in(root, player, log);
     for p in &mut book.profiles {
         p.packs.retain(|h| h != hash);
     }
@@ -426,6 +580,7 @@ mod tests {
     use super::*;
     use crate::packs::tests::{resource_zip, scratch};
     use std::cell::RefCell;
+    use vox_settings::Settings;
 
     fn ctx<'a>(data: &'a Path, installed: &'a [String]) -> Ctx<'a> {
         Ctx { data_dir: data, installed }
@@ -544,25 +699,231 @@ mod tests {
         let mut p = base();
         assert!(game_args(&p, Path::new("/d/packs")).is_empty());
         p.world = Some("ws://127.0.0.1:7780/ws".into());
+        p.packs = vec!["aa".into(), "bb".into()];
+        // graphics are not flags any more: a profile that still holds them passes none
         p.detail = Some("browser".into());
         p.far.insert("march".into(), "0".into());
-        p.far.insert("far".into(), "1".into());
         p.intro = false;
-        p.packs = vec!["aa".into(), "bb".into()];
         let got: Vec<String> = game_args(&p, Path::new("/d/packs"))
             .into_iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         assert_eq!(
             got,
-            [
-                "--world", "ws://127.0.0.1:7780/ws", "--detail", "browser", "--far-far", "1",
-                "--far-march", "0", "--no-intro", "--pack", "/d/packs/aa", "--pack", "/d/packs/bb",
-            ]
+            ["--world", "ws://127.0.0.1:7780/ws", "--pack", "/d/packs/aa", "--pack", "/d/packs/bb"]
         );
         assert_eq!(home_for(&p, Path::new("/player")), PathBuf::from("/player"));
         p.game_dir = Some("/games/vox".into());
         assert_eq!(home_for(&p, Path::new("/player")), PathBuf::from("/games/vox"));
+        // a trailing slash is the same folder: the move groups folders by path, which compares parts
+        p.game_dir = Some("/games/vox/".into());
+        assert_eq!(home_for(&p, Path::new("/player")), PathBuf::from("/games/vox"));
+    }
+
+    /// A data folder and a player folder, both new, for the move tests. The game folders the tests
+    /// name sit beside them, outside the data folder.
+    fn move_dirs(tag: &str) -> (PathBuf, PathBuf) {
+        let base = packs::tests::scratch(&format!("move-{tag}"));
+        let (root, player) = (base.join("data"), base.join("player"));
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&player).unwrap();
+        (root, player)
+    }
+
+    /// Writes `profiles.json` in the shape the launcher wrote before the move (the graphics fields
+    /// in every profile) and returns its bytes.
+    fn old_file(root: &Path, selected: &str, profiles: serde_json::Value) -> Vec<u8> {
+        let text = serde_json::json!({"schema": 1, "selected": selected, "profiles": profiles}).to_string();
+        fs::write(root.join(FILE), &text).unwrap();
+        text.into_bytes()
+    }
+
+    /// One profile in the old shape.
+    fn old_profile(id: &str, detail: Option<&str>, far: &[(&str, &str)], intro: bool, game_dir: Option<&str>) -> serde_json::Value {
+        let far: serde_json::Map<String, serde_json::Value> = far.iter().map(|(k, v)| (k.to_string(), serde_json::json!(v))).collect();
+        serde_json::json!({
+            "id": id, "name": id, "channel": "stable", "world": null,
+            "detail": detail, "far": far, "intro": intro, "game_dir": game_dir, "packs": [],
+        })
+    }
+
+    #[test]
+    fn the_move_writes_the_selected_profiles_graphics_into_each_folder() {
+        let (root, player) = move_dirs("basic");
+        let games = player.parent().unwrap().join("games").join("vox");
+        let games_text = games.to_string_lossy().into_owned();
+        let old = old_file(&root, "main", serde_json::json!([
+            old_profile("main", Some("mobile"), &[("march", "0"), ("view_m", "96")], false, None),
+            old_profile("own", Some("browser"), &[], true, Some(games_text.as_str())),
+        ]));
+        let log = |_: &str| {};
+        let book = load_in(&root, Some(&player), &log);
+        // the player's folder takes main's graphics: detail, far keys and the intro switch
+        let main = Settings::load(&player).0.graphics;
+        assert_eq!(main.detail.as_deref(), Some("mobile"));
+        assert_eq!(main.far.get("march").map(String::as_str), Some("0"));
+        assert_eq!(main.far.get("view_m").map(String::as_str), Some("96"));
+        assert_eq!(main.intro, Some(false));
+        // the game folder takes its own profile's, and nothing it does not set
+        let own = Settings::load(&games).0.graphics;
+        assert_eq!(own.detail.as_deref(), Some("browser"));
+        assert_eq!((own.intro, own.far.len()), (None, 0));
+        assert!(book.not_moved.is_empty());
+        // the old file is kept byte for byte, and the new one has none of the three fields
+        assert_eq!(fs::read(root.join("profiles.json.v1")).unwrap(), old);
+        let text = fs::read_to_string(root.join(FILE)).unwrap();
+        assert!(!text.contains("\"detail\"") && !text.contains("\"far\"") && !text.contains("\"intro\""), "{text}");
+        assert!(book.profiles.iter().all(|p| p.detail.is_none() && p.far.is_empty() && p.intro));
+        // and the file reads back to the same book
+        assert_eq!(load_in(&root, Some(&player), &log), book);
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn a_value_the_folder_already_has_is_kept_and_the_profile_is_listed() {
+        let (root, player) = move_dirs("kept");
+        fs::write(player.join("settings.toml"), "[graphics]\ndetail = \"desktop\"\n[graphics.far]\nmarch = \"0\"\n").unwrap();
+        old_file(&root, "main", serde_json::json!([
+            old_profile("main", Some("mobile"), &[("march", "1"), ("view_m", "96")], true, None),
+        ]));
+        let log = |_: &str| {};
+        let book = load_in(&root, Some(&player), &log);
+        // key by key: the file's detail and march stay, the key it lacks is added
+        let got = Settings::load(&player).0.graphics;
+        assert_eq!(got.detail.as_deref(), Some("desktop"));
+        assert_eq!(got.far.get("march").map(String::as_str), Some("0"));
+        assert_eq!(got.far.get("view_m").map(String::as_str), Some("96"));
+        // main's values are not all there, so it is listed; the move still finishes
+        assert_eq!(book.not_moved, ["main"]);
+        assert!(root.join("profiles.json.v1").exists());
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn the_selected_profile_of_a_folder_gives_its_values() {
+        let (root, player) = move_dirs("selected");
+        let games = player.parent().unwrap().join("games").join("vox");
+        let games_text = games.to_string_lossy().into_owned();
+        old_file(&root, "b", serde_json::json!([
+            old_profile("a", Some("mobile"), &[], true, None),
+            old_profile("b", Some("browser"), &[], true, None),
+        ]));
+        let log = |_: &str| {};
+        let book = load_in(&root, Some(&player), &log);
+        assert_eq!(Settings::load(&player).0.graphics.detail.as_deref(), Some("browser"));
+        assert_eq!(book.not_moved, ["a"]);
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+
+        // when the selected profile does not use the folder, the first of its users gives the values
+        let (root, player) = move_dirs("first");
+        old_file(&root, "a", serde_json::json!([
+            old_profile("a", None, &[], true, None),
+            old_profile("b", Some("browser"), &[], true, Some(games_text.as_str())),
+            old_profile("c", Some("desktop"), &[], true, Some(games_text.as_str())),
+        ]));
+        let book = load_in(&root, Some(&player), &log);
+        assert_eq!(Settings::load(&games).0.graphics.detail.as_deref(), Some("browser"));
+        assert_eq!(book.not_moved, ["c"]);
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn a_folder_that_does_not_read_stops_the_move_and_nothing_is_replaced() {
+        let (root, player) = move_dirs("unread");
+        // a settings file that cannot be read (here, a folder with its name)
+        fs::create_dir(player.join("settings.toml")).unwrap();
+        let old = old_file(&root, "main", serde_json::json!([
+            old_profile("main", Some("mobile"), &[], true, None),
+        ]));
+        let notes = RefCell::new(Vec::new());
+        let log = |m: &str| notes.borrow_mut().push(m.to_string());
+        let book = load_in(&root, Some(&player), &log);
+        assert_eq!(fs::read(root.join(FILE)).unwrap(), old, "profiles.json is left as it was");
+        assert!(!root.join("profiles.json.v1").exists());
+        assert_eq!(book.selected().unwrap().detail.as_deref(), Some("mobile"), "the book is read as it is");
+        assert!(notes.borrow().iter().any(|m| m.contains("not moved yet")), "{:?}", notes.borrow());
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn a_pending_move_keeps_its_graphics_through_a_save() {
+        let (root, player) = move_dirs("pending");
+        let games = player.parent().unwrap().join("games").join("vox");
+        let games_text = games.to_string_lossy().into_owned();
+        // a settings file that cannot be read: the move waits
+        fs::create_dir(player.join("settings.toml")).unwrap();
+        old_file(&root, "main", serde_json::json!([
+            old_profile("main", Some("mobile"), &[("march", "0")], false, None),
+            old_profile("other", None, &[], true, Some(games_text.as_str())),
+        ]));
+        let log = |_: &str| {};
+        // the page selects another profile and saves main from its own copy, which has no graphics
+        select_in(&root, Some(&player), "other", &log).unwrap();
+        let book = upsert_in(&root, Some(&player), base(), &log).unwrap();
+        let main = book.profiles.iter().find(|p| p.id == "main").unwrap();
+        assert_eq!((main.detail.as_deref(), main.intro), (Some("mobile"), false));
+        assert_eq!(main.far.get("march").map(String::as_str), Some("0"));
+        let text = fs::read_to_string(root.join(FILE)).unwrap();
+        assert!(text.contains("\"mobile\"") && text.contains("\"march\""), "{text}");
+        // once the folder reads, the move takes main's values, as they were
+        fs::remove_dir(player.join("settings.toml")).unwrap();
+        let book = load_in(&root, Some(&player), &log);
+        assert_eq!(Settings::load(&player).0.graphics.detail.as_deref(), Some("mobile"));
+        assert!(!needs_move(&book));
+        assert!(root.join("profiles.json.v1").exists());
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn an_older_backup_is_not_overwritten() {
+        let (root, player) = move_dirs("backup");
+        fs::write(root.join("profiles.json.v1"), b"the first backup").unwrap();
+        let old = old_file(&root, "main", serde_json::json!([
+            old_profile("main", Some("mobile"), &[], true, None),
+        ]));
+        let log = |_: &str| {};
+        load_in(&root, Some(&player), &log);
+        assert_eq!(fs::read(root.join("profiles.json.v1")).unwrap(), b"the first backup".to_vec());
+        assert_eq!(fs::read(root.join("profiles.json.v1-2")).unwrap(), old);
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn the_move_repeats_safely_after_a_crash_before_the_last_step() {
+        let (root, player) = move_dirs("crash");
+        let old = old_file(&root, "main", serde_json::json!([
+            old_profile("main", Some("mobile"), &[("march", "0")], false, None),
+            old_profile("other", Some("browser"), &[], true, None),
+        ]));
+        let log = |_: &str| {};
+        let first = load_in(&root, Some(&player), &log);
+        let settings = fs::read(player.join("settings.toml")).unwrap();
+        // the crash: the folder was written, and the old profiles.json is still there
+        fs::write(root.join(FILE), &old).unwrap();
+        let again = load_in(&root, Some(&player), &log);
+        assert_eq!(fs::read(player.join("settings.toml")).unwrap(), settings, "the same values, written once");
+        assert_eq!(again, first);
+        assert_eq!(again.not_moved, ["other"]);
+        let _ = fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn a_book_without_graphics_is_left_alone_and_both_shapes_read() {
+        let (root, player) = move_dirs("plain");
+        // the old shape with the defaults, as an older launcher wrote every profile
+        let old = old_file(&root, "main", serde_json::json!([old_profile("main", None, &[], true, None)]));
+        let log = |_: &str| {};
+        let book = load_in(&root, Some(&player), &log);
+        assert!(!needs_move(&book));
+        assert_eq!(book.selected().unwrap().id, "main");
+        assert!(!root.join("profiles.json.v1").exists());
+        assert!(!player.join("settings.toml").exists());
+        assert_eq!(fs::read(root.join(FILE)).unwrap(), old);
+        // the new shape, without the fields, reads with the defaults
+        let new: Profiles = serde_json::from_str(r#"{"schema":1,"selected":"default","profiles":[{"id":"default","name":"Default","channel":"stable"}]}"#).unwrap();
+        assert_eq!(new, Profiles::default_book());
+        assert!(!needs_move(&new));
+        let _ = fs::remove_dir_all(root.parent().unwrap());
     }
 
     #[test]
@@ -584,6 +945,24 @@ mod tests {
     }
 
     #[test]
+    fn a_new_profile_does_not_carry_the_page_graphics() {
+        let root = scratch("new-graphics");
+        let log = |_: &str| {};
+        let mut page = base();
+        page.id = String::new();
+        page.name = "Fresh".into();
+        page.detail = Some("mobile".into());
+        page.far.insert("march".into(), "0".into());
+        page.intro = false;
+        let book = upsert(&root, page, &log).unwrap();
+        let fresh = book.profiles.iter().find(|p| p.name == "Fresh").unwrap();
+        assert_eq!((fresh.detail.as_deref(), fresh.far.len(), fresh.intro), (None, 0, true));
+        assert!(!needs_move(&book));
+        assert_eq!(load(&root, &log), book);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn profiles_are_saved_selected_and_deleted() {
         let root = scratch("crud");
         let log = |_: &str| {};
@@ -597,8 +976,9 @@ mod tests {
         let book = upsert(&root, gaming, &log).unwrap();
         assert_eq!(book.profiles[2].id, "big-screen-2");
         // saving with an id replaces
+        // (the graphics fields are kept only while a move is pending: see `Profile`)
         let mut edited = book.profiles[1].clone();
-        edited.detail = Some("mobile".into());
+        edited.name = "Big Screen Edited".into();
         let book = upsert(&root, edited, &log).unwrap();
         assert_eq!(book.profiles.len(), 3);
         assert_eq!(load(&root, &log), book);
