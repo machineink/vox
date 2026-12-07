@@ -1,9 +1,9 @@
-// The Vox game's page: a large title over the game's panels. Play (Play.tsx) installs and starts
-// the game as it always has; Installations (Profiles.tsx) and Packs (Packs.tsx) are the same
-// panels as before. The tabs are kept mounted so the game's output and the install's progress
-// survive a change of tab.
+// The Vox game's page (mock 1): tabs across the top, then the page for the tab. Play (Play.tsx) is
+// the hero picture, the news panel and the bottom bar with PLAY; Installations (Profiles.tsx) and
+// Packs (Packs.tsx) are the same panels as before. Worlds comes in a later bead. The tabs are kept
+// mounted so the game's output and the install's progress survive a change of tab.
 
-import { Box, Tabs, Text, Title } from "@mantine/core";
+import { Tabs, Text } from "@mantine/core";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import type { PackInfo, Profiles as Book } from "./api";
 import { Packs } from "./Packs";
@@ -42,46 +42,44 @@ export function VoxPage({
   const [tab, setTab] = useState<string | null>("play");
 
   return (
-    <Box>
-      <Box
-        mb="lg"
-        p="xl"
-        style={{
-          borderRadius: 18,
-          background: "linear-gradient(180deg, rgba(20,23,34,0.05) 30%, rgba(20,23,34,0.92) 100%), #232838",
-        }}
-      >
-        <Title order={1} ff="heading" fz={64} lh={0.9} style={{ letterSpacing: 2 }}>
-          Vox
-        </Title>
-        <Text c="dimmed">Build together on a shared planet</Text>
-      </Box>
-
-      <Tabs value={tab} onChange={setTab} keepMounted>
-        <Tabs.List mb="md">
-          <Tabs.Tab value="play">Play</Tabs.Tab>
-          <Tabs.Tab value="installations">Installations</Tabs.Tab>
-          <Tabs.Tab value="packs">Packs</Tabs.Tab>
-        </Tabs.List>
-        {/* Kept mounted: the Play panel holds the game's output and the install's progress. */}
-        <Tabs.Panel value="play">
-          <Play
-            signedIn={signedIn}
-            locked={locked}
-            book={book}
-            packs={packs}
-            onSelect={onSelect}
-            onProtocol={onProtocol}
-            onRunning={onRunning}
-          />
-        </Tabs.Panel>
-        <Tabs.Panel value="installations">
-          {book && <Profiles book={book} packs={packs} protocol={protocol} running={running} onBook={onBook} onError={onError} />}
-        </Tabs.Panel>
-        <Tabs.Panel value="packs">
-          <Packs packs={packs} protocol={protocol} running={running} onPacks={onPacks} onBook={onBook} onError={onError} />
-        </Tabs.Panel>
-      </Tabs>
-    </Box>
+    <Tabs value={tab} onChange={setTab} keepMounted>
+      <Tabs.List px="xl" pt="xs">
+        <Tabs.Tab value="play" fz="sm" fw={700} tt="uppercase">
+          Play
+        </Tabs.Tab>
+        <Tabs.Tab value="installations" fz="sm" fw={700} tt="uppercase">
+          Installations
+        </Tabs.Tab>
+        <Tabs.Tab value="packs" fz="sm" fw={700} tt="uppercase">
+          Packs
+        </Tabs.Tab>
+        <Tabs.Tab value="patch-notes" fz="sm" fw={700} tt="uppercase">
+          Patch notes
+        </Tabs.Tab>
+      </Tabs.List>
+      {/* Kept mounted: the Play panel holds the game's output and the install's progress. */}
+      <Tabs.Panel value="play">
+        <Play
+          signedIn={signedIn}
+          locked={locked}
+          book={book}
+          packs={packs}
+          onSelect={onSelect}
+          onProtocol={onProtocol}
+          onRunning={onRunning}
+        />
+      </Tabs.Panel>
+      <Tabs.Panel value="installations" p="xl">
+        {book && <Profiles book={book} packs={packs} protocol={protocol} running={running} onBook={onBook} onError={onError} />}
+      </Tabs.Panel>
+      <Tabs.Panel value="packs" p="xl">
+        <Packs packs={packs} protocol={protocol} running={running} onPacks={onPacks} onBook={onBook} onError={onError} />
+      </Tabs.Panel>
+      <Tabs.Panel value="patch-notes" p="xl">
+        <Text size="sm" c="dimmed">
+          The release notes are not in the launcher yet.
+        </Text>
+      </Tabs.Panel>
+    </Tabs>
   );
 }

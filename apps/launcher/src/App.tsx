@@ -86,9 +86,10 @@ export function App() {
       <Rail view={view} onView={setView} account={<Account onStatus={setAccount} onError={accountError} />} />
 
       <Box style={{ flex: 1, minWidth: 0, overflowY: "auto" }}>
-        <Stack gap="lg" p="xl">
+        {/* No page padding here: the Vox page's hero runs edge to edge; the Settings page pads itself. */}
+        <Stack gap="lg">
           {error && (
-            <Alert color="ember" title="Something went wrong">
+            <Alert color="ember" title="Something went wrong" mx="xl" mt="xl">
               {error}
             </Alert>
           )}
@@ -110,7 +111,7 @@ export function App() {
             />
           </Box>
 
-          <Box style={{ display: view === "settings" ? undefined : "none" }}>
+          <Box p="xl" style={{ display: view === "settings" ? undefined : "none" }}>
             <Stack gap="lg">
               <Title order={1} ff="heading" fw={400}>
                 Settings

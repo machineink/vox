@@ -2,8 +2,9 @@
 // the profile's options, and read what it prints. All network work and the game process are in
 // Rust; this only calls the commands in api.ts and listens to their events.
 
-import { Alert, Button, Code, Group, Paper, Progress, ScrollArea, Select, Stack, Text, Title } from "@mantine/core";
+import { Alert, Box, Button, Code, Group, Progress, ScrollArea, Stack, Text, Title } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PlayBar } from "./PlayBar";
 import {
   crashHelpVisible,
   describeExit,
@@ -203,26 +204,56 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
     }
   }
 
-  return (
-    <Paper>
-      <Stack>
-        <Group justify="space-between">
-          <Title order={2} size="h4">
-            Play
-          </Title>
-          {book && (
-            <Select
-              aria-label="Profile"
-              value={book.selected}
-              onChange={(id) => id && onSelect(id)}
-              data={book.profiles.map((p) => ({ value: p.id, label: p.name }))}
-              allowDeselect={false}
-              disabled={running || installing !== null}
-              w={200}
-            />
-          )}
-        </Group>
+  // The news panel shows the installed version's id only; the notes are not read from the network yet.
+  const shownVersion = state?.current_installed ? (state.version?.id ?? null) : null;
+  const newsLine = !state
+    ? "Checking for the latest version…"
+    : shownVersion
+      ? "Patch notes are not in the launcher yet."
+      : "The version on this channel is not installed yet.";
 
+  return (
+    <Stack gap={0} h="calc(100vh - 46px)" mih={520} style={{ overflow: "hidden" }}>
+      <Box
+        style={{
+          position: "relative",
+          flex: 1,
+          minHeight: 0,
+          backgroundImage: "linear-gradient(180deg, rgba(20,23,34,0.05) 40%, rgba(20,23,34,0.92) 100%), url(/static/hero-vox.png)",
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+        }}
+      >
+        <Box
+          style={{
+            position: "absolute",
+            top: 22,
+            right: 26,
+            width: 300,
+            zIndex: 1,
+            background: "rgba(20,23,34,0.82)",
+            border: "1px solid var(--mantine-color-dark-4)",
+            borderRadius: 12,
+            padding: "14px 16px",
+            backdropFilter: "blur(6px)",
+          }}
+        >
+          <Text size="xs" fw={700} c="dimmed" tt="uppercase" mb={8} style={{ letterSpacing: 1.5 }}>
+            {shownVersion ? `What's new · ${shownVersion}` : "What's new"}
+          </Text>
+          <Text size="sm">{newsLine}</Text>
+        </Box>
+
+        <Box style={{ position: "absolute", left: 34, bottom: 22, zIndex: 1 }}>
+          <Title order={1} ff="heading" fz={64} lh={0.9} style={{ letterSpacing: 2, textShadow: "0 3px 18px rgba(0,0,0,0.5)" }}>
+            VOX
+          </Title>
+          <Text c="#c9d0de">Build together on a shared planet</Text>
+        </Box>
+      </Box>
+
+      {/* The game's messages and output sit between the hero and the bar; they scroll past 45% of the page. */}
+      <Stack gap="xs" px="xl" pt="sm" style={{ overflowY: "auto", maxHeight: "45%" }}>
         <Text size="sm" c="dimmed">
           {summary(state)}
         </Text>
@@ -241,25 +272,16 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
         {offline && <Alert color="ember" title={offline} />}
         {stopped && <Alert color="ember" title={stopped} />}
 
-        <Group>
-          <Button onClick={press} disabled={button.action === "none" || installing !== null || locked} loading={installing !== null}>
-            {button.label}
-          </Button>
-          <Button variant="default" onClick={showLog}>
-            Show vox.log
-          </Button>
-          {crashHelpVisible(exit, running) && (
-            <>
-              <Button variant="default" onClick={copyLog} disabled={logTail === null}>
-                Copy log
-              </Button>
-              <Button variant="default" onClick={report}>
-                Report this
-              </Button>
-            </>
-          )}
-          {running && <Text size="sm">The game is running.</Text>}
-        </Group>
+        {crashHelpVisible(exit, running) && (
+          <Group>
+            <Button variant="default" onClick={copyLog} disabled={logTail === null}>
+              Copy log
+            </Button>
+            <Button variant="default" onClick={report}>
+              Report this
+            </Button>
+          </Group>
+        )}
         {copied && <Text size="sm">{copied}</Text>}
 
         {installing && (
@@ -279,7 +301,20 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
           </ScrollArea>
         )}
       </Stack>
-    </Paper>
+
+      <PlayBar
+        book={book}
+        state={state}
+        button={button}
+        running={running}
+        installing={installing !== null}
+        locked={locked}
+        onSelect={onSelect}
+        onPress={() => void press()}
+        onShowLog={() => void showLog()}
+        onError={setError}
+      />
+    </Stack>
   );
 }
 

@@ -25,6 +25,10 @@ const fonts = [
   "BebasNeue-OFL.txt",
 ];
 
+// The Vox page's hero picture is the README's yard screenshot. It is copied, not bundled, so the
+// page names it as /static/hero-vox.png (the Tauri page's CSP allows images from 'self').
+const heroSource = path.join(root, "../../docs/screenshots/yard.png");
+
 async function build() {
   const started = performance.now();
   await rm(out, { recursive: true, force: true });
@@ -45,6 +49,8 @@ async function build() {
   for (const name of fonts) {
     await copyFile(path.join(fontsSource, name), path.join(out, "fonts", name));
   }
+  await mkdir(path.join(out, "static"), { recursive: true });
+  await copyFile(heroSource, path.join(out, "static/hero-vox.png"));
   console.log(`built the launcher page into dist/ in ${Math.round(performance.now() - started)} ms`);
   return true;
 }
