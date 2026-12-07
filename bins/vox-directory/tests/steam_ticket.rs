@@ -93,7 +93,7 @@ async fn serve(tag: &str, tickets: Option<Fake>) -> (String, PathBuf) {
             steam: false,
             steam_key: None,
             discord: None,
-            steam_tickets: tickets.map(|f| SteamTickets { app_id: APP, verifier: Arc::new(f) }),
+            steam_tickets: tickets.map(|f| SteamTickets { app_ids: vec![APP], verifier: Arc::new(f) }),
             sites: Default::default(),
         },
         world_secret: None,
@@ -265,4 +265,121 @@ async fn failures_are_rate_limited_per_address() {
     // over the limit now: even a good ticket waits
     let (status, body) = post_ticket(&base, "0a0b").await;
     assert_eq!(status, 429, "{body}");
+}
+
+/// `POST /api/launcher/steam`: a Steam ticket for an app, traded for a device credential.
+async fn launcher_steam(base: &str, ticket: &str, app: u32, device: &str) -> (u16, Value) {
+    let r = Client::new()
+        .post(format!("{base}/api/launcher/steam"))
+        .json(&json!({ "ticket": ticket, "app": app, "device": device }))
+        .send()
+        .await
+        .unwrap();
+    let status = r.status().as_u16();
+    (status, r.json::<Value>().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn steam_launcher_signs_in_with_a_device_credential() {
+    let (base, db) = serve("steamdev", Some(fake())).await;
+    let (status, body) = launcher_steam(&base, "0a0b", APP, "Deck").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["name"], "Steam player");
+    let credential = body["credential"].as_str().unwrap().to_string();
+    assert!(credential.starts_with("vl1_") && credential.len() == 4 + 64, "{credential}");
+
+    // the credential reads the allow-listed routes: the devices list shows the one it made
+    let c = Client::new();
+    let r = c.get(format!("{base}/api/launcher/devices")).bearer_auth(&credential).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let list: Value = r.json().await.unwrap();
+    assert_eq!(list[0]["name"], "Deck");
+    // and not the cookie-only routes: revoking a device is refused for the credential
+    let r = c.post(format!("{base}/api/launcher/revoke")).bearer_auth(&credential).json(&json!({ "id": 1 })).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+
+    // the device belongs to the account the ticket linked, and only its hash is stored
+    let sql = Connection::open(&db).unwrap();
+    let (account, name, hash): (i64, String, String) = sql
+        .query_row("SELECT account, name, hash FROM launcher_devices", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    assert_eq!(name, "Deck");
+    let linked: i64 = sql.query_row("SELECT account FROM identities WHERE subject = ?1", params![PLAYER], |r| r.get(0)).unwrap();
+    assert_eq!(account, linked);
+    assert!(!hash.contains(&credential));
+}
+
+#[tokio::test]
+async fn steam_launcher_shares_the_ticket_list_with_the_game() {
+    let (base, _db) = serve("steamshare", Some(fake())).await;
+    // the game's sign-in spends the ticket (no character yet, so 400 after the account is made)
+    let (status, body) = post_ticket(&base, "0a0b").await;
+    assert_eq!(status, 400, "{body}");
+    // the launcher can't use it again
+    let (status, body) = launcher_steam(&base, "0a0b", APP, "Deck").await;
+    assert_eq!(status, 409, "{body}");
+}
+
+#[tokio::test]
+async fn steam_launcher_checks_the_device_name_before_steam_is_asked() {
+    let (base, _db) = serve("steamname", Some(fake())).await;
+    for device in ["", "   ", &"x".repeat(65)] {
+        let (status, body) = launcher_steam(&base, "0a0b", APP, device).await;
+        assert_eq!(status, 400, "{device:?}: {body}");
+    }
+    // none of those spent the ticket
+    let (status, body) = launcher_steam(&base, "0a0b", APP, "Deck").await;
+    assert_eq!(status, 200, "{body}");
+}
+
+#[tokio::test]
+async fn steam_launcher_takes_only_the_listed_apps() {
+    let (base, db) = serve("steamapp", Some(fake())).await;
+    // the ticket is good for APP, but app 999 isn't listed: refused, and the ticket stays unused
+    let (status, body) = launcher_steam(&base, "0a0b", 999, "Deck").await;
+    assert_eq!(status, 400, "{body}");
+    assert_eq!(body["error"], "that Steam app isn't set up for sign-in here");
+    let sql = Connection::open(&db).unwrap();
+    let spent: i64 = sql.query_row("SELECT COUNT(*) FROM steam_tickets", [], |r| r.get(0)).unwrap();
+    assert_eq!(spent, 0);
+    // a listed app asks Steam, and a ticket Steam issues for another app is refused
+    let (status, body) = launcher_steam(&base, "0101", APP, "Deck").await;
+    assert_eq!(status, 401, "{body}");
+    assert_eq!(body["error"], "Steam didn't accept that ticket");
+}
+
+#[tokio::test]
+async fn steam_launcher_is_unavailable_without_steam_tickets() {
+    let (base, _db) = serve("steamoff", None).await;
+    let (status, body) = launcher_steam(&base, "0a0b", APP, "Deck").await;
+    assert_eq!(status, 503, "{body}");
+}
+
+#[tokio::test]
+async fn steam_launcher_keeps_the_device_limit() {
+    let mut f = fake();
+    // one player, twenty-one tickets: the twenty-first device is over the limit
+    for i in 0..21u32 {
+        f.answers.insert(format!("{:04x}", 0x7000 + i), issued(PLAYER, APP));
+    }
+    let (base, db) = serve("steamlimit", Some(f)).await;
+    for i in 0..20u32 {
+        let (status, body) = launcher_steam(&base, &format!("{:04x}", 0x7000 + i), APP, "Deck").await;
+        assert_eq!(status, 200, "device {i}: {body}");
+    }
+    let (status, body) = launcher_steam(&base, &format!("{:04x}", 0x7000 + 20), APP, "Deck").await;
+    assert_eq!(status, 409, "{body}");
+    // the refused device spent no ticket: the limit is the only thing that refused it
+    let sql = Connection::open(&db).unwrap();
+    let spent: i64 = sql.query_row("SELECT COUNT(*) FROM steam_tickets", [], |r| r.get(0)).unwrap();
+    assert_eq!(spent, 20);
+}
+
+#[test]
+fn steam_app_ids_are_a_list_of_numbers() {
+    assert_eq!(SteamTickets::parse_app_ids("480"), Some(vec![480]));
+    assert_eq!(SteamTickets::parse_app_ids(" 480, 4242 "), Some(vec![480, 4242]));
+    for bad in ["", "480,", "480,x", "4294967296", "-1"] {
+        assert_eq!(SteamTickets::parse_app_ids(bad), None, "{bad:?}");
+    }
 }

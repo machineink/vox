@@ -291,6 +291,7 @@ impl Directory {
             .route("/api/launcher/devices", get(launcher::devices))
             .route("/api/launcher/revoke", post(launcher::revoke))
             .route("/api/launcher/signout", post(launcher::sign_out))
+            .route("/api/launcher/steam", post(launcher::steam_sign_in))
             .route("/api/steam/ticket", post(tickets::steam_ticket))
             .route("/api/worlds", get(worlds))
             .route("/api/version", get(version))
