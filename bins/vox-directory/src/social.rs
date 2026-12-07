@@ -312,8 +312,10 @@ impl Directory {
             let account = match self.link(&tx, site, subject, name, fallback, current, &entry) {
                 Ok(a) => a,
                 Err(LinkError::Refused(crate::gate::Refused::Code)) => return failed("alpha"),
+                Err(LinkError::Refused(crate::gate::Refused::Birth)) => return failed("birth"),
                 Err(LinkError::Refused(crate::gate::Refused::Age)) => {
-                    let mut r = failed("age");
+                    // the same word as for any refusal that isn't about a code: it says nothing about why
+                    let mut r = failed("no");
                     r.headers_mut().append(header::SET_COOKIE, crate::gate::refusal_cookie(self));
                     return r;
                 }

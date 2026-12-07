@@ -75,11 +75,8 @@ pub(super) async fn signup(
     let entry = crate::gate::Entry::from_body(&d, &h, l.alpha.clone(), l.birth_month.clone());
     let made = {
         let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-        // a browser the age gate refused is refused again, whatever it answers now
-        if d.setting_bool_in(&db, "age_gate") && crate::gate::refused_before(&h) {
-            Err(ApiError(StatusCode::FORBIDDEN, crate::gate::NO.into()))
         // a held name looks taken, so nobody learns whose it is
-        } else if held_by_other(&db, &name, None) {
+        if held_by_other(&db, &name, None) {
             Err(ApiError(StatusCode::CONFLICT, "that name is taken".into()))
         } else {
             // the account and the gates' effects (an alpha code's use) stand or fall together
@@ -89,6 +86,7 @@ pub(super) async fn signup(
                     crate::gate::admit(&d, &db, &entry, id).map_err(|r| match r {
                         crate::gate::Refused::Code => ApiError(StatusCode::FORBIDDEN, "creating an account needs an alpha code".into()),
                         crate::gate::Refused::Age => ApiError(StatusCode::FORBIDDEN, crate::gate::NO.into()),
+                        crate::gate::Refused::Birth => bad("enter your birth month"),
                     })?;
                     d.welcome(&db, id);
                     Ok(id)

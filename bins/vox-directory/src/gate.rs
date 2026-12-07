@@ -2,7 +2,7 @@
 //!
 //! - **The age gate** (B6, site setting `age_gate`): a neutral question, birth month, asked of
 //!   everyone at sign-up. Under the least age is refused **without saying why** (one message for
-//!   every refusal), and a browser that was refused is remembered for a day so changing the answer
+//!   every refusal), and a browser that was refused is remembered for a day (in a cookie named `vox_gate`, which says nothing) so changing the answer
 //!   doesn't help. The least age is 13 and, per country, whatever `data/consent_ages.json` lists
 //!   (the EU's 13 to 16 are the owner's to fill in after a check); the country comes from
 //!   Cloudflare's `CF-IPCountry` when behind it. Only the birth *month* is kept, on the account.
@@ -18,9 +18,14 @@
 #[allow(unused_imports)]
 use super::*;
 
+/// The country standing for "behind the proxy, and it couldn't say": the strictest age applies.
+const UNKNOWN: &str = "??";
+
 /// What a new account brings with it.
 #[derive(Default, Clone)]
 pub(crate) struct Entry {
+    /// this browser was refused by the age gate lately
+    pub refused: bool,
     pub alpha: Option<String>,
     /// `YYYY-MM`
     pub birth_month: Option<String>,
@@ -32,11 +37,14 @@ pub(crate) struct Entry {
 pub(crate) enum Refused {
     /// the alpha gate is on and no good code came
     Code,
-    /// too young, or no birth month: said the same way every time
+    /// too young, or a browser refused lately: said the same way every time
     Age,
+    /// no birth month, or not one that can be read: asked for again, nothing remembered
+    Birth,
 }
 
-/// The least age by country (`data/consent_ages.json`).
+/// The least age by country (`data/consent_ages.json`). A country listed lower than the default
+/// is allowed (the table is the owner's); nothing goes below 13.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ages {
     default: u32,
@@ -66,6 +74,10 @@ impl Ages {
 
     /// The least age for someone in `country` (the default when unknown or not listed).
     pub fn least(&self, country: Option<&str>) -> u32 {
+        // a visitor whose country can't be told (behind the proxy, but no country: Tor, unknown) gets the strictest
+        if country == Some(UNKNOWN) {
+            return self.countries.values().copied().chain([self.default]).max().unwrap_or(self.default);
+        }
         country.and_then(|c| self.countries.get(c)).copied().unwrap_or(self.default)
     }
 }
@@ -107,19 +119,23 @@ pub(crate) fn country_of(d: &Directory, h: &HeaderMap) -> Option<String> {
     if !d.0.behind_proxy {
         return None;
     }
-    let c = h.get("cf-ipcountry")?.to_str().ok()?.trim().to_ascii_uppercase();
-    (c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase())).then_some(c)
+    let c = h.get("cf-ipcountry").and_then(|v| v.to_str().ok()).map(|v| v.trim().to_ascii_uppercase());
+    // Cloudflare says XX when it doesn't know and T1 for Tor
+    Some(match c {
+        Some(c) if c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase()) && c != "XX" => c,
+        _ => UNKNOWN.to_string(),
+    })
 }
 
 impl Entry {
     /// From a request that carries its answers in the body.
     pub(crate) fn from_body(d: &Directory, h: &HeaderMap, alpha: Option<String>, birth_month: Option<String>) -> Entry {
-        Entry { alpha, birth_month, country: country_of(d, h) }
+        Entry { refused: refused_before(h), alpha, birth_month, country: country_of(d, h) }
     }
 
     /// From the cookies a browser keeps across Steam's and Discord's round trip.
     pub(crate) fn from_cookies(d: &Directory, h: &HeaderMap) -> Entry {
-        Entry { alpha: crate::alpha::held(h), birth_month: held_birth(h), country: country_of(d, h) }
+        Entry { refused: refused_before(h), alpha: crate::alpha::held(h), birth_month: held_birth(h), country: country_of(d, h) }
     }
 }
 
@@ -127,11 +143,15 @@ impl Entry {
 /// Age first, so a refused age spends nothing; then the code.
 pub(crate) fn admit(d: &Directory, db: &Connection, e: &Entry, account: u64) -> Result<(), Refused> {
     if d.setting_bool_in(db, "age_gate") {
-        let birth = e.birth_month.as_deref().ok_or(Refused::Age)?;
+        // a browser refused before stays refused, whatever it answers now
+        if e.refused {
+            return Err(Refused::Age);
+        }
+        let birth = e.birth_month.as_deref().filter(|b| parse_month(b).is_some()).ok_or(Refused::Birth)?;
         if !old_enough(birth, d.0.ages.least(e.country.as_deref()), now()) {
             return Err(Refused::Age);
         }
-        db.execute("UPDATE accounts SET birth_month = ?1 WHERE id = ?2", params![birth, account as i64]).map_err(|_| Refused::Age)?;
+        db.execute("UPDATE accounts SET birth_month = ?1 WHERE id = ?2", params![birth, account as i64]).map_err(|_| Refused::Birth)?;
     }
     crate::alpha::admit(d, db, e.alpha.as_deref(), account).map_err(|_| Refused::Code)
 }
@@ -140,7 +160,8 @@ pub(crate) fn admit(d: &Directory, db: &Connection, e: &Entry, account: u64) -> 
 pub(crate) const NO: &str = "you can't make an account here";
 
 const BIRTH_COOKIE: &str = "vox_age";
-const REFUSED_COOKIE: &str = "vox_age_no";
+// a name that says nothing about why
+const REFUSED_COOKIE: &str = "vox_gate";
 
 fn cookie<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     let c = h.get(header::COOKIE)?.to_str().ok()?;
@@ -160,7 +181,7 @@ pub(crate) fn refused_before(h: &HeaderMap) -> bool {
 /// The `Set-Cookie` value that remembers a refusal for a day.
 pub(crate) fn refusal_cookie(d: &Directory) -> HeaderValue {
     let secure = if d.0.secure { "; Secure" } else { "" };
-    HeaderValue::from_str(&format!("{REFUSED_COOKIE}=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400{secure}")).unwrap_or_else(|_| HeaderValue::from_static("vox_age_no=1; Path=/"))
+    HeaderValue::from_str(&format!("{REFUSED_COOKIE}=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400{secure}")).unwrap_or_else(|_| HeaderValue::from_static("vox_gate=1; Path=/"))
 }
 
 /// The `Set-Cookie` values that clear what was held for a sign-in.
@@ -179,13 +200,20 @@ pub(super) struct HoldAge {
 /// `POST /api/age/hold {birth_month}`: for Steam and Discord sign-in, which leave the page and
 /// come back. Old enough: the month is kept for ten minutes in a cookie only the sign-in's return
 /// reads. Too young (or a browser refused before): the same refusal as everywhere, remembered.
-pub(super) async fn hold(State(d): State<Directory>, h: HeaderMap, Json(b): Json<HoldAge>) -> Res<Response> {
+pub(super) async fn hold(State(d): State<Directory>, ConnectInfo(addr): ConnectInfo<SocketAddr>, h: HeaderMap, Json(b): Json<HoldAge>) -> Res<Response> {
     json_only(&h)?;
+    // the cutoff can't be probed with a browser that ignores the cookie
+    if d.tried_up_to(&format!("age:{}", d.visitor(addr, &h)), 20) {
+        return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "too many tries: wait a few minutes".into()));
+    }
+    if parse_month(&b.birth_month).is_none() {
+        return Err(bad("enter your birth month"));
+    }
     let no = || {
         ([(header::SET_COOKIE, refusal_cookie(&d))], (StatusCode::FORBIDDEN, Json(json!({ "error": NO })))).into_response()
     };
     if refused_before(&h) || !d.setting_bool("age_gate") {
-        // with the gate off there is nothing to hold; answering yes keeps the page's flow simple
+        // with the gate off there is nothing to hold: the page goes on to sign in
         return Ok(if refused_before(&h) { no() } else { Json(json!({ "held": false })).into_response() });
     }
     let country = country_of(&d, &h);

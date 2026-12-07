@@ -18,7 +18,8 @@ const FAILED: Record<string, string> = {
   expired: "That sign-in took too long or started in another tab. Try again.",
   busy: "Too many tries. Wait a few minutes, then try again.",
   alpha: "Creating an account needs an alpha code. Enter one and try again.",
-  age: "You can't make an account here.",
+  no: "You can't make an account here.",
+  birth: "Enter your birth month, then try again.",
 };
 
 /** Back from a site that didn't let you in: what to say (and tidy the address bar). */
@@ -91,9 +92,13 @@ function SignInHere({ offered, alphaGate, ageGate, onDone }: { offered: Site[]; 
   // Steam and Discord leave the page and come back: the directory keeps a checked code for ten
   // minutes in a cookie that only their return reads
   async function viaSite(e: React.MouseEvent<HTMLAnchorElement>, site: string) {
-    if (!(alphaGate && alpha.trim()) && !(ageGate && birth)) return;
+    if (!(alphaGate && alpha.trim()) && !ageGate) return;
     e.preventDefault();
     setError(undefined);
+    if (ageGate && !/^\d{4}-\d{2}$/.test(birth)) {
+      setError("Enter your birth month first (it's asked when an account is made).");
+      return;
+    }
     try {
       if (alphaGate && alpha.trim()) await post("/api/alpha/hold", { code: alpha.trim() });
       if (ageGate && birth) await post("/api/age/hold", { birth_month: birth });
@@ -104,6 +109,10 @@ function SignInHere({ offered, alphaGate, ageGate, onDone }: { offered: Site[]; 
   }
 
   async function submit(v: { name: string; password: string }) {
+    if (mode === "up" && ageGate && !/^\d{4}-\d{2}$/.test(birth)) {
+      setError("Enter your birth month first.");
+      return;
+    }
     setBusy(true);
     setError(undefined);
     try {

@@ -136,21 +136,29 @@ async fn the_gate_refuses_the_young_without_saying_why_and_remembers_the_browser
     let me: Value = Client::new().get(format!("{base}/api/me")).send().await.unwrap().json().await.unwrap();
     assert_eq!(me["age_gate"], true);
 
-    // no answer, a bad one, and a young one are refused in one and the same way
+    // a missing or unreadable answer is asked for again and remembers nothing (an adult who forgot the field isn't locked out)
+    let c = browser();
+    for birth in [None, Some("2010-13")] {
+        let (st, _, cookies) = signup(&c, &base, "Forgot", birth, None).await;
+        assert_eq!(st, 400, "{birth:?}");
+        assert!(cookies.iter().all(|k| !k.starts_with("vox_gate=")));
+    }
+    assert_eq!(signup(&c, &base, "Forgot", Some(&born(30)), None).await.0, 200, "and the same browser may answer properly");
+    // too young, from several browsers, is refused in one and the same way, saying nothing of why
     let mut bodies = vec![];
-    for birth in [None, Some("2010-13"), Some(born(12).as_str())] {
-        let (st, v, _) = signup(&browser(), &base, "Kid", birth, None).await;
-        assert_eq!(st, 403, "{birth:?}");
+    for birth in [born(12), "2200-01".to_string()] {
+        let (st, v, _) = signup(&browser(), &base, "Kid", Some(&birth), None).await;
+        assert_eq!(st, 403, "{birth}");
         bodies.push(v.to_string());
     }
     assert!(bodies.iter().all(|b| *b == bodies[0]), "{bodies:?}");
-    assert!(!bodies[0].to_lowercase().contains("age") && !bodies[0].contains("13"), "it must not say why: {}", bodies[0]);
+    assert!(!bodies[0].to_lowercase().contains("age") && !bodies[0].contains("13") && !bodies[0].contains("old"), "it must not say why: {}", bodies[0]);
 
     // a refused browser is remembered: a different answer doesn't help it
     let kid = browser();
     let (st, _, cookies) = signup(&kid, &base, "Kid", Some(&born(12)), None).await;
     assert_eq!(st, 403);
-    assert!(cookies.iter().any(|c| c.starts_with("vox_age_no=")), "{cookies:?}");
+    assert!(cookies.iter().any(|c| c.starts_with("vox_gate=")), "{cookies:?}");
     assert_eq!(signup(&kid, &base, "Kid", Some(&born(30)), None).await.0, 403);
     // another browser that is old enough is welcome, and only the month is kept
     assert_eq!(signup(&browser(), &base, "Gran", Some(&born(40)), None).await.0, 200);
@@ -192,7 +200,7 @@ async fn steam_tickets_and_the_hold_cookie_carry_the_birth_month() {
         let base = base.clone();
         async move { Client::new().post(format!("{base}/api/steam/ticket")).json(&b).send().await.unwrap().status().as_u16() }
     };
-    assert_eq!(ticket(None).await, 403);
+    assert_eq!(ticket(None).await, 400, "asked for again");
     assert_eq!(ticket(Some(&born(9))).await, 403);
     // the refusals didn't use the ticket up; an old enough player makes the account (no character yet: 400)
     assert_eq!(ticket(Some(&born(25))).await, 400);
@@ -201,7 +209,7 @@ async fn steam_tickets_and_the_hold_cookie_carry_the_birth_month() {
     let b = browser();
     let r = b.post(format!("{base}/api/age/hold")).json(&json!({"birth_month": born(9)})).send().await.unwrap();
     assert_eq!(r.status().as_u16(), 403);
-    assert!(r.headers().get_all("set-cookie").iter().any(|c| c.to_str().unwrap().starts_with("vox_age_no=")));
+    assert!(r.headers().get_all("set-cookie").iter().any(|c| c.to_str().unwrap().starts_with("vox_gate=")));
     let r = b.post(format!("{base}/api/age/hold")).json(&json!({"birth_month": born(40)})).send().await.unwrap();
     assert_eq!(r.status().as_u16(), 403, "refused before, refused again");
     let ok = browser();

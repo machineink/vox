@@ -336,15 +336,15 @@ async fn discord_makes_a_new_account_only_with_a_held_old_enough_birth_month() {
     let r = admin.put(format!("{base}/api/admin/settings")).json(&json!({"key": "age_gate", "value": true})).send().await.unwrap();
     assert_eq!(r.status().as_u16(), 200);
 
-    // nothing held: refused, and no account
+    // nothing held: asked for again, and no account
     let b = browser();
-    assert_eq!(via_discord(&b, &base, &sites, "abc").await, "/?error=age");
+    assert_eq!(via_discord(&b, &base, &sites, "abc").await, "/?error=birth");
     assert_eq!(me(&b, &base).await["name"], Value::Null);
     // an answer that is too young is refused and remembered
     let young = browser();
     let r = young.post(format!("{base}/api/age/hold")).json(&json!({"birth_month": "2200-01"})).send().await.unwrap();
     assert_eq!(r.status().as_u16(), 403);
-    assert_eq!(via_discord(&young, &base, &sites, "abc").await, "/?error=age");
+    assert_eq!(via_discord(&young, &base, &sites, "abc").await, "/?error=no");
     // an old enough one is held, and the sign-in makes the account
     let old = browser();
     let r = old.post(format!("{base}/api/age/hold")).json(&json!({"birth_month": "1980-01"})).send().await.unwrap();
