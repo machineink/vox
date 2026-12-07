@@ -120,7 +120,7 @@ pub(super) fn build_far_column(job: FarJob, mut done: impl FnMut(TileKey, far::E
             for (shape, level) in job.places.iter().filter(|(s, _)| s.tile == neighbour) {
                 let at = [shape.at[0] + dx * TILE, shape.at[1], shape.at[2] + dz * TILE];
                 if let Err(err) = level.overlay(&mut scratch, &job.palette, at) {
-                    eprintln!("place {}: {err}", shape.name);
+                    tracing::info!("place {}: {err}", shape.name);
                 }
             }
         }

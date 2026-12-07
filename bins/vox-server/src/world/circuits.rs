@@ -46,7 +46,7 @@ pub(super) fn circuit_rules_for(cfg: &Config, merged: Option<&str>) -> Result<(c
         None => {
             let text = cfg.circuits_json.as_deref().unwrap_or(NO_CIRCUITS);
             circuit::Rules::from_json(text, &cfg.palette, &[]).unwrap_or_else(|why| {
-                eprintln!("{}: circuits: {why}; the world runs with no circuit parts", cfg.name);
+                tracing::warn!("{}: circuits: {why}; the world runs with no circuit parts", cfg.name);
                 circuit::Rules::from_json(NO_CIRCUITS, &[], &[]).expect("the empty circuits file reads")
             })
         }

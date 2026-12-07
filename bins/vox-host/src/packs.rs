@@ -105,7 +105,7 @@ async fn unpack(zip: Vec<u8>, dir: PathBuf, r: RequiredPack) -> Result<(), Strin
     .await
     .map_err(|e| fail(e.to_string()))?
     .map_err(fail)?;
-    eprintln!("vox-host: unpacked pack `{}` ({})", r.id, r.blake3);
+    tracing::info!("vox-host: unpacked pack `{}` ({})", r.id, r.blake3);
     Ok(())
 }
 

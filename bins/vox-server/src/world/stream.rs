@@ -61,7 +61,7 @@ impl WorldState {
         // would close the link. A blob that long (almost every cell a run of its own) is sent open.
         const HEADER: usize = 32;
         if data.len() + HEADER > wire::MAX_MESSAGE {
-            eprintln!("light for {}: chunk {key:?} is too big for one message ({} bytes); it is sent open", self.cfg.name, data.len());
+            tracing::warn!("light for {}: chunk {key:?} is too big for one message ({} bytes); it is sent open", self.cfg.name, data.len());
             return None;
         }
         Some(ToClient::ChunkLight { key, data })

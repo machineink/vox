@@ -163,7 +163,7 @@ pub(super) fn borrowed_chunk(cfg: &Config, neighbour_chunks: &HashMap<ChunkKey, 
             let z = i64::from(shape.at[2]) + dz * i64::from(TILE);
             let (Ok(x), Ok(z)) = (i32::try_from(x), i32::try_from(z)) else { continue };
             if let Err(err) = level.overlay(&mut w, &cfg.palette, [x, shape.at[1], z]) {
-                eprintln!("place {}: {err}", shape.name);
+                tracing::info!("place {}: {err}", shape.name);
             }
         }
         chunk = w.chunk(key)?.clone();

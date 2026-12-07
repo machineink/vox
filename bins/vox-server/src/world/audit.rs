@@ -7,7 +7,7 @@ use super::*;
 pub(super) fn audit(name: &str, account: Option<u64>, what: &str) {
     let who = account.map_or_else(|| "guest".to_string(), |a| a.to_string());
     let line = format!("witness {name} (account {who}): {what}");
-    eprintln!("{line}");
+    tracing::info!("{line}");
     keep_audit(line);
 }
 

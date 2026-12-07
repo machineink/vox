@@ -73,7 +73,7 @@ pub(super) fn seed_from_settings(settings: &str) -> Vec<Component> {
         }
         match vox_core::level::entities(&serde_json::json!({ "world": world }).to_string()) {
             Ok(list) => return list,
-            Err(why) => eprintln!("stored settings don't seed entities (without {drop:?}): {why}"),
+            Err(why) => tracing::info!("stored settings don't seed entities (without {drop:?}): {why}"),
         }
     }
     Vec::new()

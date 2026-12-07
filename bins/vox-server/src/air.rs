@@ -88,7 +88,7 @@ impl WorldState {
 
     fn refuse_air(&mut self, from: &str, why: &str) {
         if self.air.refused.insert(from.to_string()) {
-            eprintln!("{}: air from {from} refused: {why}", self.cfg.name);
+            tracing::warn!("{}: air from {from} refused: {why}", self.cfg.name);
         }
     }
 }

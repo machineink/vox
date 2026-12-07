@@ -127,7 +127,7 @@ pub(super) fn place_components(shape: &vox_core::planet::PlaceShape, level: &vox
             }
             Component::Settings(_) | Component::Spawn(_) => continue,
             other => {
-                eprintln!("place {}: a {} is left out (not moved onto a tile)", shape.name, other.name());
+                tracing::warn!("place {}: a {} is left out (not moved onto a tile)", shape.name, other.name());
                 continue;
             }
         };

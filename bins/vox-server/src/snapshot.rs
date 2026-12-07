@@ -166,14 +166,14 @@ impl WorldState {
                 return Err(e.to_string());
             }
         };
-        eprintln!("snapshot {}: {} regions ({} zones written)", m.id, m.regions.len(), zones.len());
+        tracing::info!("snapshot {}: {} regions ({} zones written)", m.id, m.regions.len(), zones.len());
         let (gone, blobs) = snaps.prune(now, self.cfg.keep_snapshots).map_err(|e| e.to_string())?;
         if gone > 0 {
-            eprintln!("dropped {gone} snapshots older than a week ({blobs} blobs)");
+            tracing::warn!("dropped {gone} snapshots older than a week ({blobs} blobs)");
         }
         if let SnapStore::Oxen(o) = &snaps.store {
             let commits = o.log().map(|l| l.len()).unwrap_or(0);
-            eprintln!("oxen history: {commits} commits");
+            tracing::info!("oxen history: {commits} commits");
         }
         // the edit log only needs to reach back to the oldest snapshot kept
         if let Some(oldest) = snaps.list().map_err(|e| e.to_string())?.first() {
@@ -218,7 +218,7 @@ impl WorldState {
         let mut world = World::new(self.cfg.bounds, kinds);
         let now_packs = self.packs.as_ref().and_then(|p| p.identity());
         if m.packs != now_packs {
-            eprintln!("snapshot {} was taken with other packs than this world requires now: cells of a pack that is not required draw as missing", m.id);
+            tracing::warn!("snapshot {} was taken with other packs than this world requires now: cells of a pack that is not required draw as missing", m.id);
         }
         // a planet's tile is made as open makes it (its ground and places); the snapshot's chunks go
         // over that, and the snapshot holds only the edited ones
@@ -230,7 +230,7 @@ impl WorldState {
         // A snapshot from before entities existed holds none, so the world's entities are kept.
         let has_entities = m.entities;
         if !has_entities {
-            eprintln!("snapshot {} predates entities: the world's current entities are kept", m.id);
+            tracing::info!("snapshot {} predates entities: the world's current entities are kept", m.id);
         }
         let mut ents: std::collections::BTreeMap<EntityId, (u64, Component)> = std::collections::BTreeMap::new();
         let mut snap_keys: Vec<ChunkKey> = Vec::new();
@@ -268,7 +268,7 @@ impl WorldState {
             for (_, c) in ents.values_mut() {
                 *c = vox_core::rescale::component(c, k);
             }
-            eprintln!("snapshot {} is from before quarter-metre blocks: converted", m.id);
+            tracing::info!("snapshot {} is from before quarter-metre blocks: converted", m.id);
         }
         // then the edits after the snapshot, up to the moment: blocks, and entities
         let mut replayed = 0;
@@ -383,7 +383,7 @@ impl WorldState {
             (None, true) => format!("restored snapshot {}", m.id),
             (None, false) => format!("restored snapshot {} (entities kept)", m.id),
         };
-        eprintln!("{what}");
+        tracing::info!("{what}");
         Ok(what)
     }
 }
@@ -452,7 +452,7 @@ impl WorldState {
         self.flush()?;
         self.snapshot()?;
         let what = format!("dropped pack `{id}`: {cells} cells in {chunks} chunks are air now");
-        eprintln!("{what}");
+        tracing::info!("{what}");
         Ok(what)
     }
 }

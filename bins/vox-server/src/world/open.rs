@@ -44,7 +44,7 @@ impl WorldState {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let converted = crate::rescale::migrate(&db, now)?;
         if let Some(what) = &converted {
-            eprintln!("{}: {what}", cfg.name);
+            tracing::info!("{}: {what}", cfg.name);
         }
         let meta = |k: &str| -> Option<String> {
             db.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get(0)).ok()
@@ -127,7 +127,7 @@ impl WorldState {
             // variant's slot is a copy named for the variant, which would count as a base of its own)
             let classes_json = far_classes_json(cfg.blocks_json.as_deref(), &active.merged.blocks_json);
             cfg.far_classes = vox_core::octree::Classes::from_palette(&active.merged.names, &classes_json).unwrap_or_else(|why| {
-                eprintln!("{}: the far field's block classes do not read ({why}): every block is solid there", cfg.name);
+                tracing::warn!("{}: the far field's block classes do not read ({why}): every block is solid there", cfg.name);
                 vox_core::octree::Classes::default()
             });
         }
@@ -171,12 +171,12 @@ impl WorldState {
                 // states sit on blocks: a row for a chunk with no blocks has nothing to sit on
                 // (its row stays; a later change to that chunk rewrites it)
                 if world.chunk(k).is_none() {
-                    eprintln!("{}: chunk {:?} has states but no blocks: left out", cfg.name, k.0);
+                    tracing::warn!("{}: chunk {:?} has states but no blocks: left out", cfg.name, k.0);
                     continue;
                 }
                 match ChunkStates::decode(&data) {
                     Ok(s) => world.put_states(k, s),
-                    Err(err) => eprintln!("{}: chunk {:?} has a bad state blob ({err}): left out", cfg.name, k.0),
+                    Err(err) => tracing::warn!("{}: chunk {:?} has a bad state blob ({err}): left out", cfg.name, k.0),
                 }
             }
         }
@@ -245,7 +245,7 @@ impl WorldState {
                                 // no id is left. The place is marked all the same: the agents put so
                                 // far are kept, and putting the whole place again at the next open
                                 // would double them. A missing agent is better than two of one.
-                                eprintln!("{}: no entity id is left for place {}'s agents: the rest are not put", cfg.name, shape.name);
+                                tracing::warn!("{}: no entity id is left for place {}'s agents: the rest are not put", cfg.name, shape.name);
                                 break;
                             }
                         }
@@ -290,14 +290,14 @@ impl WorldState {
                     // taken, or the next open would skip the whole Settings entity
                     let merged = Component::Settings(Settings { json });
                     if let Err(why) = merged.validate() {
-                        eprintln!("{}: the level's settings can't be taken ({why}): they are not taken", cfg.name);
+                        tracing::warn!("{}: the level's settings can't be taken ({why}): they are not taken", cfg.name);
                     } else {
                         let next = seq + 1;
                         if ents.put(next, now, "level".into(), None, id, merged).is_some() {
                             seq = next;
                             taken_keys = keys;
                         } else {
-                            eprintln!("{}: no entity id is left for the level's settings: they are not taken", cfg.name);
+                            tracing::warn!("{}: no entity id is left for the level's settings: they are not taken", cfg.name);
                         }
                     }
                 }
@@ -324,7 +324,7 @@ impl WorldState {
                         continue;
                     }
                     if let Err(why) = want.validate() {
-                        eprintln!("{}: the level's portal {} can't be taken ({why}): it is not taken", cfg.name, p.name);
+                        tracing::warn!("{}: the level's portal {} can't be taken ({why}): it is not taken", cfg.name, p.name);
                         continue;
                     }
                     let next = seq + 1;
@@ -332,11 +332,11 @@ impl WorldState {
                         seq = next;
                         taken_portals.push(p.name.clone());
                     } else {
-                        eprintln!("{}: no entity id is left for the level's portal {}: it is not taken", cfg.name, p.name);
+                        tracing::warn!("{}: no entity id is left for the level's portal {}: it is not taken", cfg.name, p.name);
                     }
                 }
                 if !taken_keys.is_empty() || !taken_portals.is_empty() {
-                    eprintln!("{}: the level changed: settings keys {taken_keys:?} and portals {taken_portals:?} taken", cfg.name);
+                    tracing::info!("{}: the level changed: settings keys {taken_keys:?} and portals {taken_portals:?} taken", cfg.name);
                 }
                 level_hash = Some(hash);
             }
@@ -413,7 +413,7 @@ impl WorldState {
             }
         };
         if build_palette.is_none() {
-            eprintln!("{}: Build is refused: vox-art does not take this world's block names (at most 255 blocks)", cfg.name);
+            tracing::warn!("{}: Build is refused: vox-art does not take this world's block names (at most 255 blocks)", cfg.name);
         }
         // the names by id (the merged palette, holes "", for a world with content packs) and their rules
         let names: &[String] = required.as_ref().map_or(&cfg.palette, |a| &a.merged.names);

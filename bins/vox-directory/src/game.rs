@@ -1185,7 +1185,7 @@ pub(crate) async fn report(State(d): State<Directory>, h: HeaderMap, Json(r): Js
             Ok(()) => {}
             // the gate's own answers (malformed, not allowed); a database fault still fails the report
             Err(ApiError(code, why)) if code == StatusCode::BAD_REQUEST || code == StatusCode::FORBIDDEN => {
-                eprintln!("vox-directory: {}'s pack list is refused: {why}", r.world);
+                tracing::warn!("vox-directory: {}'s pack list is refused: {why}", r.world);
                 packs_refused = Some(why);
             }
             Err(e) => return Err(e),
@@ -1631,7 +1631,7 @@ pub(crate) async fn travel(State(d): State<Directory>, h: HeaderMap, Json(t): Js
     // a witness's ticket is signed as one (`wt1.`): a world admits it as a witness. Log only
     // non-sensitive context (destination), never ticket or account-identifying fields.
     let signed = if witness {
-        eprintln!("vox-directory: witness ticket issued to {to_id}");
+        tracing::info!("vox-directory: witness ticket issued to {to_id}");
         vox_core::auth::sign_witness_ticket(&ticket, &d.0.key)
     } else {
         vox_core::auth::sign_ticket(&ticket, &d.0.key)

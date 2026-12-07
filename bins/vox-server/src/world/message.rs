@@ -178,7 +178,7 @@ impl WorldState {
                     return;
                 }
                 let c = Climate { ground: w.climate.ground, ..c.sane() };
-                eprintln!("{} changed the weather", p.name);
+                tracing::info!("{} changed the weather", p.name);
                 w.climate = c;
                 if let Ok(j) = serde_json::to_string(&c) {
                     let _ = self.db.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('climate', ?1)", [j]);

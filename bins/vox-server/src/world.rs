@@ -377,7 +377,7 @@ impl WorldState {
                     // a refund that could not be queued is tried once more, here
                     for (account, key) in std::mem::take(&mut self.refunds_due) {
                         if !self.ask_refund(account, key) {
-                            eprintln!("couldn't refund portal {key} to account {account}: the directory's queue is full twice");
+                            tracing::warn!("couldn't refund portal {key} to account {account}: the directory's queue is full twice");
                         }
                     }
                 }
@@ -437,7 +437,7 @@ impl WorldState {
                 }
                 Event::ColumnLit { pass, col, chunks, ok } => self.column_lit(pass, col, chunks, ok),
                 Event::FarBuilt { key, made: None } => {
-                    eprintln!("far tile {key:?}: its build panicked; it is not asked for again for a minute");
+                    tracing::warn!("far tile {key:?}: its build panicked; it is not asked for again for a minute");
                     let now = self.started.elapsed().as_secs_f64();
                     self.far.build_failed(key, now);
                 }
@@ -461,7 +461,7 @@ impl WorldState {
         self.save();
         // closing: always a snapshot of what was built
         if let Err(e) = self.snapshot() {
-            eprintln!("couldn't take a snapshot: {e}");
+            tracing::warn!("couldn't take a snapshot: {e}");
         }
     }
 
@@ -480,7 +480,7 @@ impl WorldState {
                 // for good (and a caller that checks the result drops the player), so the log
                 // says why
                 if !m.droppable() {
-                    eprintln!("a client fell behind: its queue of {} is full; a message of kind {kind} was lost", tx.max_capacity());
+                    tracing::warn!("a client fell behind: its queue of {} is full; a message of kind {kind} was lost", tx.max_capacity());
                 }
                 m.droppable()
             }
@@ -522,7 +522,7 @@ impl WorldState {
         self.reached = true;
         let mut c = name.chars();
         let name = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
-        eprintln!("{name} reached");
+        tracing::info!("{name} reached");
         self.broadcast(&ToClient::Notice { text: format!("{name}: reached") }, None);
         // a witness's account is not one of the goals' (witness.md section 3)
         let here: Vec<u64> = self.players.values().filter(|p| !p.witness).filter_map(|p| p.account).collect();
@@ -569,7 +569,7 @@ impl WorldState {
                 audit_flush(&mut p);
                 audit(&p.name, p.account, "left");
             } else {
-                eprintln!("{} left ({} here)", p.name, self.players_here());
+                tracing::info!("{} left ({} here)", p.name, self.players_here());
             }
             // a signed-in player's kept builds wait for their account: a reconnect can undo them
             if let Some(account) = p.account {

@@ -689,7 +689,7 @@ impl Server {
             _ => None,
         };
         if keyed && office.is_none() {
-            eprintln!("{}: a directory key but no directory address and world secret; Account triggers will not run", cfg.name);
+            tracing::warn!("{}: a directory key but no directory address and world secret; Account triggers will not run", cfg.name);
         }
         let (trip_tx, trip_rx) = mpsc::channel(TRIPS_QUEUED);
         let (goal_tx, goal_rx) = mpsc::channel(GOALS_QUEUED);
@@ -1287,7 +1287,7 @@ fn now_unix() -> u64 {
 async fn portal_office(tx: mpsc::Sender<Event>, mut asks: mpsc::Receiver<PortalAsk>, rules_now: Arc<Notify>, url: String, secret: String, world: String) {
     let http = match reqwest::Client::builder().timeout(Duration::from_secs(5)).build() {
         Ok(h) => h,
-        Err(e) => return eprintln!("no link to the directory for portals: {e}"),
+        Err(e) => return tracing::warn!("no link to the directory for portals: {e}"),
     };
     while let Some(mut ask) = asks.recv().await {
         let (http, tx, rules_now, url, secret, world) = (http.clone(), tx.clone(), rules_now.clone(), url.clone(), secret.clone(), world.clone());
@@ -1314,7 +1314,7 @@ async fn portal_office(tx: mpsc::Sender<Event>, mut asks: mpsc::Receiver<PortalA
                         (Some(status), r.json::<serde_json::Value>().await.unwrap_or(serde_json::Value::Null))
                     }
                     Err(e) => {
-                        eprintln!("can't reach the directory for a portal: {e}");
+                        tracing::warn!("can't reach the directory for a portal: {e}");
                         (None, serde_json::Value::Null)
                     }
                 };
@@ -1339,7 +1339,7 @@ async fn portal_office(tx: mpsc::Sender<Event>, mut asks: mpsc::Receiver<PortalA
                 }
                 None => {
                     if ask.call == PortalCall::Refund && !changed {
-                        eprintln!("the directory didn't refund portal {} to account {} ({status:?})", ask.body["key"], ask.account);
+                        tracing::info!("the directory didn't refund portal {} to account {} ({status:?})", ask.body["key"], ask.account);
                     }
                 }
             }

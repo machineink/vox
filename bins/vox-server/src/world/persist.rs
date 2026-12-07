@@ -25,12 +25,12 @@ impl WorldState {
 
     pub(crate) fn save(&mut self) {
         if let Err(e) = self.flush() {
-            eprintln!("couldn't save the world: {e}");
+            tracing::warn!("couldn't save the world: {e}");
         }
         if self.last_snapshot.elapsed() >= self.cfg.snapshot_every
             && let Err(e) = self.snapshot()
         {
-            eprintln!("couldn't take a snapshot: {e}");
+            tracing::warn!("couldn't take a snapshot: {e}");
         }
     }
 

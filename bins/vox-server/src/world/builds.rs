@@ -442,7 +442,7 @@ impl WorldState {
         }
         let (table, unturned) = self.turned_ids(&ids, turn, mirror);
         if unturned > 0 {
-            eprintln!("{}: a paste by {name} kept the id of {unturned} block(s) it could not turn", self.cfg.name);
+            tracing::info!("{}: a paste by {name} kept the id of {unturned} block(s) it could not turn", self.cfg.name);
         }
         // cells are walked in `clip_index` order (x, then z, then y), so each is read at its own index.
         // A cell in a plot the judged account does not build in is left out and counted, as `start_fill` does.

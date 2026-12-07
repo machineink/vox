@@ -160,11 +160,11 @@ impl Directory {
         crate::presence::migrate(&db)?;
         // places saved at half-metre blocks are doubled once (docs/design/block-scale.md)
         if crate::rescale::migrate(&db)? {
-            eprintln!("vox-directory: places converted to {} m blocks", vox_core::BLOCK_M);
+            tracing::info!("vox-directory: places converted to {} m blocks", vox_core::BLOCK_M);
         }
         // the Void became Limbo (ADR 0008, decision 13): its stored world ids follow it once
         if crate::rename::void_to_limbo(&db)? {
-            eprintln!("vox-directory: world ids renamed from void to limbo");
+            tracing::info!("vox-directory: world ids renamed from void to limbo");
         }
         let catalogue = Catalogue::load(&cfg.data);
         if catalogue.characters.is_empty() {

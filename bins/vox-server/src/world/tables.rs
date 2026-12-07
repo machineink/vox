@@ -70,7 +70,7 @@ pub(super) fn reaction_table_for(cfg: &Config, merged: Option<&str>, rules: &sim
         Ok(table) => Ok(table),
         Err(e) if merged.is_some() => Err(format!("{}: reactions: the packs' rows do not check: {e}", cfg.name)),
         Err(e) => {
-            eprintln!("{}: reactions: {e}; the world runs with no reactions", cfg.name);
+            tracing::warn!("{}: reactions: {e}; the world runs with no reactions", cfg.name);
             Ok(empty)
         }
     }

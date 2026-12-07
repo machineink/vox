@@ -5,6 +5,9 @@ edition.workspace = true
 description = "Many Vox worlds in one process, on one port, told apart by path (/w/<id>/ws)."
 
 [dependencies]
+# logging (G2, okf decisions/playtest-2026-12-06-plan): tracing events; main.rs installs the subscriber
+tracing.workspace = true
+tracing-subscriber.workspace = true
 vox-core.workspace = true
 vox-server.workspace = true
 # the operator's support bundle route and the panic hook (docs/design/support-bundles.md, S5)

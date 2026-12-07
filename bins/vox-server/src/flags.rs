@@ -63,7 +63,7 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
     cfg.directory_url = arg("--directory-url");
     cfg.world_secret = std::env::var("VOX_WORLD_SECRET").ok().filter(|s| !s.trim().is_empty());
     if cfg.directory_url.is_some() && cfg.world_secret.is_none() {
-        eprintln!("--directory-url without VOX_WORLD_SECRET: not reporting to the directory");
+        tracing::warn!("--directory-url without VOX_WORLD_SECRET: not reporting to the directory");
     }
     if let Some(n) = arg("--max-players").and_then(|v| v.parse().ok()) {
         cfg.max_players = n;

@@ -184,7 +184,7 @@ impl WorldState {
             audit(&name, account, &format!("joined at {}", at_text(from)));
         } else {
             self.broadcast(&ToClient::Joined { player: id, name: name.clone(), avatar: avatar.clone() }, None);
-            eprintln!("{name} joined ({} here)", self.players_here() + 1);
+            tracing::info!("{name} joined ({} here)", self.players_here() + 1);
         }
         let bucket = Bucket::new(self.cfg.edit_rate, self.cfg.edit_rate);
         // Where they start, as far as move checks go: a ticket's arrival point, or for someone

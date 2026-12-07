@@ -41,7 +41,7 @@ impl WorldState {
             match light::start(b, self.world.kinds, rules, pass, events, &self.cfg.name) {
                 Ok(tx) => self.light_cols.attach(tx, pass),
                 Err(e) => {
-                    eprintln!("light for {}: {e}; the world serves open light", self.cfg.name);
+                    tracing::info!("light for {}: {e}; the world serves open light", self.cfg.name);
                     self.light_cols.stop();
                     return 0;
                 }
@@ -50,7 +50,7 @@ impl WorldState {
         match self.light_cols.feed(&self.world, b, light::LIGHT_FEED_PER_TICK, light::LIGHT_KEYS_PER_TICK) {
             Ok(n) => n,
             Err(()) => {
-                eprintln!("light for {}: its thread stopped; the world serves open light", self.cfg.name);
+                tracing::info!("light for {}: its thread stopped; the world serves open light", self.cfg.name);
                 self.light_cols.stop();
                 0
             }
@@ -140,7 +140,7 @@ impl WorldState {
         }
         let wanted = self.light_cols.finish(col);
         if !ok {
-            eprintln!("light for {}: column {col:?} panicked; it serves open light", self.cfg.name);
+            tracing::info!("light for {}: column {col:?} panicked; it serves open light", self.cfg.name);
             self.light_cols.fail(col);
             return;
         }

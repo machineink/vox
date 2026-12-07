@@ -229,7 +229,7 @@ impl WorldState {
             }
         });
         if let Err(err) = spawned {
-            eprintln!("far tile {key:?}: couldn't start its build: {err}");
+            tracing::warn!("far tile {key:?}: couldn't start its build: {err}");
             for k in keys {
                 self.far.build_failed(k, now);
             }

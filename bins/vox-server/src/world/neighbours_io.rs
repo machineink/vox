@@ -85,18 +85,18 @@ impl WorldState {
     /// nothing. A new rectangle sends the edits in it that are already made, saved or not yet saved.
     pub(crate) fn want_in(&mut self, from: String, want: vox_core::neighbour::Want) {
         let Some(tile) = self.planet_tile().cloned() else {
-            return eprintln!("{}: a want from {from} dropped: this world is not a planet's tile", self.cfg.name);
+            return tracing::warn!("{}: a want from {from} dropped: this world is not a planet's tile", self.cfg.name);
         };
         let named = vox_core::terrain::EDGES.iter().any(|(_, d)| tile.next(*d).is_some_and(|n| n.id() == from && n.at == want.from));
         if !named {
-            return eprintln!("{}: a want from {from} dropped: it is not a neighbour's tile", self.cfg.name);
+            return tracing::warn!("{}: a want from {from} dropped: it is not a neighbour's tile", self.cfg.name);
         }
         if want.rect.is_none() {
             self.want_from.remove(&from);
             return;
         }
         let Some(rect) = wants::sane(&want, want.from, &tile) else {
-            return eprintln!("{}: a want from {from} dropped: its rectangle is not one this tile can send", self.cfg.name);
+            return tracing::warn!("{}: a want from {from} dropped: its rectangle is not one this tile can send", self.cfg.name);
         };
         if self.want_from.get(&from) == Some(&rect) {
             return;
@@ -105,7 +105,7 @@ impl WorldState {
         let mut keys: HashSet<ChunkKey> = match self.rect_rows(rect) {
             Ok(rows) => rows.into_iter().collect(),
             Err(err) => {
-                eprintln!("{}: couldn't read the chunks {from} asked for: {err}", self.cfg.name);
+                tracing::warn!("{}: couldn't read the chunks {from} asked for: {err}", self.cfg.name);
                 HashSet::new()
             }
         };
@@ -127,7 +127,7 @@ impl WorldState {
     /// A neighbour's link came up (neighbours.rs). If it is the tile across one of our edges, the
     /// edited chunks in the margin facing it go to it: the saved ones and any not saved yet.
     pub(crate) fn link_up(&mut self, id: String) {
-        eprintln!("{}: link up with {id}", self.cfg.name);
+        tracing::info!("{}: link up with {id}", self.cfg.name);
         // a new link starts from nothing: the neighbour holds none of this tile's players yet (ghosts.rs)
         self.exporter.forget_link(&id);
         // nothing is asked of it until `want_step` asks again on its next step. The edits kept from
@@ -146,7 +146,7 @@ impl WorldState {
         let mut keys: HashSet<ChunkKey> = self.dirty.iter().copied().collect();
         match self.margin_rows() {
             Ok(rows) => keys.extend(rows),
-            Err(err) => eprintln!("{}: couldn't read the margins to send to {id}: {err}", self.cfg.name),
+            Err(err) => tracing::warn!("{}: couldn't read the margins to send to {id}: {err}", self.cfg.name),
         }
         self.send_borders(keys, Some(&id));
     }
@@ -159,7 +159,7 @@ impl WorldState {
     /// (`want_step`). Anything else is dropped with a log, never a panic.
     pub(crate) fn border_in(&mut self, from: String, border: vox_core::neighbour::Border) {
         let Some(tile) = self.planet_tile().cloned() else {
-            return eprintln!("{}: a border from {from} dropped: this world is not a planet's tile", self.cfg.name);
+            return tracing::warn!("{}: a border from {from} dropped: this world is not a planet's tile", self.cfg.name);
         };
         // the directions from this tile to the sender (two when a planet is two tiles across)
         let sides: Vec<[i32; 2]> = vox_core::terrain::EDGES
@@ -168,7 +168,7 @@ impl WorldState {
             .filter(|d| tile.next(*d).is_some_and(|n| n.id() == from && n.at == border.from))
             .collect();
         if sides.is_empty() {
-            return eprintln!("{}: a border from {from} dropped: it is not a neighbour's tile", self.cfg.name);
+            return tracing::warn!("{}: a border from {from} dropped: it is not a neighbour's tile", self.cfg.name);
         }
         let c = i64::from(vox_core::world::CHUNK);
         let span = i64::from(tile.planet.as_ref().map_or(1, |p| p.size[0])) * c;
@@ -226,7 +226,7 @@ impl WorldState {
                     Ok(chunk) => chunk,
                     Err(err) => {
                         dropped += 1;
-                        eprintln!("{}: a chunk from {from} is garbled and was dropped: {err}", self.cfg.name);
+                        tracing::warn!("{}: a chunk from {from} is garbled and was dropped: {err}", self.cfg.name);
                         continue;
                     }
                 }
@@ -241,10 +241,10 @@ impl WorldState {
             changed.push(key);
         }
         if dropped > 0 {
-            eprintln!("{}: {dropped} chunk(s) from {from} were not in the margin facing this tile or in the rectangle it asked for, and were dropped", self.cfg.name);
+            tracing::warn!("{}: {dropped} chunk(s) from {from} were not in the margin facing this tile or in the rectangle it asked for, and were dropped", self.cfg.name);
         }
         if over_cap > 0 {
-            eprintln!("{}: {over_cap} chunk(s) from {from} dropped: {NEIGHBOUR_CHUNKS_MOST} neighbours' chunks are kept at most", self.cfg.name);
+            tracing::info!("{}: {over_cap} chunk(s) from {from} dropped: {NEIGHBOUR_CHUNKS_MOST} neighbours' chunks are kept at most", self.cfg.name);
         }
         // a view that was sent the old ground is sent the new one
         for k in changed {
@@ -369,12 +369,12 @@ impl WorldState {
                 Ok(Some(chunks)) => self.border_in(id, vox_core::neighbour::Border { from: n.at, chunks }),
                 Ok(None) => {
                     if self.offline_logged.insert(id.clone()) {
-                        eprintln!("{}: no database for {id} to read its edges from ({})", self.cfg.name, path.display());
+                        tracing::warn!("{}: no database for {id} to read its edges from ({})", self.cfg.name, path.display());
                     }
                 }
                 Err(err) => {
                     if self.offline_logged.insert(id.clone()) {
-                        eprintln!("{}: couldn't read {id}'s database for its edges: {err}", self.cfg.name);
+                        tracing::warn!("{}: couldn't read {id}'s database for its edges: {err}", self.cfg.name);
                     }
                 }
             }

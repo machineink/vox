@@ -104,7 +104,7 @@ fn steam_trouble(what: &str) {
     let mut last = STEAM_TROUBLE.lock().unwrap_or_else(|e| e.into_inner());
     if last.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
         *last = Some(Instant::now());
-        eprintln!("vox-directory: {what}");
+        tracing::info!("vox-directory: {what}");
     }
 }
 
@@ -135,7 +135,7 @@ impl TicketVerifier for SteamWebApi {
             };
             let out = answer(&body, app_id);
             if let (Err(_), Some(code)) = (&out, body["response"]["error"]["errorcode"].as_i64()) {
-                eprintln!("vox-directory: Steam refused a game ticket (error {code})");
+                tracing::warn!("vox-directory: Steam refused a game ticket (error {code})");
             }
             out
         })

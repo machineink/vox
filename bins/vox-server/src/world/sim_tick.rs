@@ -369,7 +369,7 @@ impl WorldState {
         // at most every 120 ticks (a minute): a full chunk would otherwise log every tick
         if refused > 0 && tick.saturating_sub(self.sim_logged_at) >= 120 {
             self.sim_logged_at = tick;
-            eprintln!("{}: fire: {refused} change(s) refused at tick {tick} (a full chunk, or a block that would not change)", self.cfg.name);
+            tracing::warn!("{}: fire: {refused} change(s) refused at tick {tick} (a full chunk, or a block that would not change)", self.cfg.name);
         }
         // as a build does (`build_step`): a chunk changed by more than BULK_CHUNK goes out whole,
         // with its states; the rest go out as Edits, in order
@@ -418,7 +418,7 @@ impl WorldState {
         self.wet_refused += refused;
         if refused > 0 && tick.saturating_sub(self.wet_logged_at) >= 120 {
             self.wet_logged_at = tick;
-            eprintln!("{}: wet: {refused} change(s) refused at tick {tick} (a full chunk)", self.cfg.name);
+            tracing::warn!("{}: wet: {refused} change(s) refused at tick {tick} (a full chunk)", self.cfg.name);
         }
     }
 
@@ -513,7 +513,7 @@ impl WorldState {
             self.circuit_refused += refused;
             if !self.circuit_noted {
                 self.circuit_noted = true;
-                eprintln!("{}: circuits: a charge was refused at tick {tick} (a full chunk); further refusals are not logged", self.cfg.name);
+                tracing::warn!("{}: circuits: a charge was refused at tick {tick} (a full chunk); further refusals are not logged", self.cfg.name);
             }
         }
         // A door is one grid: it is open while any sink in it is charged. Each grid is done once.
@@ -680,7 +680,7 @@ impl WorldState {
         }
         if refused > 0 && tick.saturating_sub(self.snow_logged_at) >= 120 {
             self.snow_logged_at = tick;
-            eprintln!("{}: snow: {refused} change(s) refused at tick {tick} (a full chunk)", self.cfg.name);
+            tracing::warn!("{}: snow: {refused} change(s) refused at tick {tick} (a full chunk)", self.cfg.name);
         }
     }
 

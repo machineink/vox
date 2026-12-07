@@ -47,7 +47,7 @@ pub(crate) fn tile_files(places: &[(&str, [i32; 2], &AgentFiles)], tile: [i32; 2
     match merged_sources(&here).and_then(AgentFiles::from_sources) {
         Ok(files) => files,
         Err(why) => {
-            eprintln!("{world}: the agent files of the places on this tile can't be used ({why}): the tile opens with no agent files");
+            tracing::warn!("{world}: the agent files of the places on this tile can't be used ({why}): the tile opens with no agent files");
             AgentFiles::default()
         }
     }

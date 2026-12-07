@@ -436,7 +436,7 @@ impl WorldState {
             }
         }
         let hash: String = script.iter().map(|b| format!("{b:02x}")).collect();
-        eprintln!("{}: trigger '{name}' (script {hash}) was switched off: {reason}", self.cfg.name);
+        tracing::info!("{}: trigger '{name}' (script {hash}) was switched off: {reason}", self.cfg.name);
     }
 
     /// The directory's answer on whether `account`, an owner of Account triggers, is still an
@@ -470,7 +470,7 @@ impl WorldState {
             }
         }
         for account in self.owners.newly_paused(now) {
-            eprintln!("{}: no answer on whether account {account} is an editor for ten minutes; its triggers wait until one comes", self.cfg.name);
+            tracing::warn!("{}: no answer on whether account {account} is an editor for ten minutes; its triggers wait until one comes", self.cfg.name);
         }
     }
 
@@ -488,19 +488,19 @@ impl WorldState {
             self.script_log_at = Instant::now();
             let dropped = self.script_index.take_dropped();
             if dropped > 0 {
-                eprintln!("{dropped} script event(s) refused by a cap in the last minute");
+                tracing::warn!("{dropped} script event(s) refused by a cap in the last minute");
             }
             let failed = std::mem::take(&mut self.script_failed_calls);
             if failed > 0 {
-                eprintln!("{failed} script call(s) failed in the last minute (each is kept as its trigger's last error)");
+                tracing::warn!("{failed} script call(s) failed in the last minute (each is kept as its trigger's last error)");
             }
             let unsaved = std::mem::take(&mut self.script_unsaved);
             if unsaved > 0 {
-                eprintln!("{unsaved} trigger state(s) not saved in the last minute: the state store refused them");
+                tracing::info!("{unsaved} trigger state(s) not saved in the last minute: the state store refused them");
             }
             let refused = std::mem::take(&mut self.pack_binds_refused);
             if refused > 0 {
-                eprintln!("{refused} pack trigger binding(s) refused in the last minute: a prop is not bound to its trigger (the cap is reached)");
+                tracing::warn!("{refused} pack trigger binding(s) refused in the last minute: a prop is not bound to its trigger (the cap is reached)");
             }
         }
     }
@@ -697,7 +697,7 @@ impl WorldState {
                 }
             }
             // `check_block_change` passed it, so this does not happen; the cell is left as it is
-            Err(why) => eprintln!("{}: a script's block at {cell:?} was refused after it was checked: {why:?}", self.cfg.name),
+            Err(why) => tracing::warn!("{}: a script's block at {cell:?} was refused after it was checked: {why:?}", self.cfg.name),
         }
     }
 
@@ -860,9 +860,9 @@ impl WorldState {
             rt.off.insert(pt);
         }
         if saved {
-            eprintln!("{}: pack trigger '{key}' was switched off: {reason}", self.cfg.name);
+            tracing::info!("{}: pack trigger '{key}' was switched off: {reason}", self.cfg.name);
         } else {
-            eprintln!("{}: pack trigger '{key}' was switched off for this run, but its state could not be saved: {reason}", self.cfg.name);
+            tracing::warn!("{}: pack trigger '{key}' was switched off for this run, but its state could not be saved: {reason}", self.cfg.name);
         }
     }
 
