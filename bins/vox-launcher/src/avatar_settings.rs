@@ -34,7 +34,8 @@ const TWITCH_MAX: usize = 25;
 /// How one allow-listed key is checked.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Check {
-    /// A model the avatar lists: `models/<name>.glb` or `<name>.glb`, as its own list reads them.
+    /// A model name: `models/<name>.glb` or `<name>.glb`, in the form the avatar's own list takes
+    /// (`find_models`). Only the name's form is checked; the file is not looked up.
     Model,
     /// One of these names, spelt as the avatar writes them.
     Name(&'static [&'static str]),
@@ -64,7 +65,9 @@ const KEYS: &[(&str, Check)] = &[
         "lip_mode",
         Check::Name(&["Visemes", "Detailed", "Flap", "Volume", "Chatter"]),
     ),
-    ("gate_db", Check::Number(-70.0, -20.0)),
+    // The avatar's own control clamps the gate to -80..-10 (controls/commands.rs), and a file it
+    // wrote must load and save here.
+    ("gate_db", Check::Number(-80.0, -10.0)),
     ("reactions", Check::Flag),
     ("bop", Check::Flag),
     ("auto_talk", Check::Flag),
@@ -249,16 +252,21 @@ fn view_of(found: bool, text: &str, running: bool) -> View {
 /// The folder for the avatar's files, by the avatar's own rule (`applog::choose_dir`):
 /// `VOX_AVATAR_HOME` (or the old `BLOCK_AVATAR_HOME`) is the folder; else `Avatar/` in the Vox
 /// folder, which is `VOX_HOME` or the player's folder. The program's own folder is never used, so
-/// a portable copy is not edited. Pure: `player` is asked only when the others are unset.
+/// a portable copy is not edited. A relative path is ignored, as `game::player_dir_from` does:
+/// the avatar would resolve it against its own working folder. Pure: `player` is asked only when
+/// the others are unset.
 pub fn folder_from(
     avatar_home: Option<PathBuf>,
     vox_home: Option<PathBuf>,
     player: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    if let Some(home) = avatar_home {
+    let absolute = |p: Option<PathBuf>| p.filter(|p| p.is_absolute());
+    if let Some(home) = absolute(avatar_home) {
         return Some(home);
     }
-    vox_home.or_else(player).map(|vox| vox.join("Avatar"))
+    absolute(vox_home)
+        .or_else(player)
+        .map(|vox| vox.join("Avatar"))
 }
 
 /// The avatar's folder in this environment.
@@ -386,10 +394,10 @@ mod tests {
         let twenty_five = "a".repeat(25);
         let twenty_six = "a".repeat(26);
         let cases: &[(&str, &str, bool)] = &[
-            ("gate_db", "-70", true),
-            ("gate_db", "-20", true),
-            ("gate_db", "-70.5", false),
-            ("gate_db", "-19.9", false),
+            ("gate_db", "-80", true),
+            ("gate_db", "-10", true),
+            ("gate_db", "-80.5", false),
+            ("gate_db", "-9.9", false),
             ("gate_db", "nan", false),
             ("sleep_after", "0", true),
             ("sleep_after", "600", true),
@@ -494,5 +502,15 @@ mod tests {
             Some(player.join("Avatar"))
         );
         assert_eq!(folder_from(None, None, || None), None);
+        // a relative path is ignored, as in game::player_dir_from
+        assert_eq!(
+            folder_from(Some(PathBuf::from("rel")), Some(vox.clone()), || None),
+            Some(vox.join("Avatar"))
+        );
+        assert_eq!(
+            folder_from(None, Some(PathBuf::from("rel")), || Some(player.clone())),
+            Some(player.join("Avatar"))
+        );
+        assert_eq!(folder_from(Some(PathBuf::from("rel")), None, || None), None);
     }
 }

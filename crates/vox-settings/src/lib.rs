@@ -212,6 +212,8 @@ impl Settings {
     pub fn save(&self, dir: &Path) -> io::Result<()> {
         let mut table: toml::Table = read_capped(dir, SETTINGS_FILE).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
         // our own text is always TOML; it holds only `[graphics]`, which replaces the file's
+        // table whole: a key a newer version adds inside `[graphics]` is not kept. Only tables this
+        // version does not write are kept, which is what the design asks.
         let mine: toml::Table = self.to_toml().parse().unwrap_or_default();
         for (name, value) in mine {
             table.insert(name, value);

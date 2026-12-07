@@ -14,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::Signer;
 use vox_dist::{
-    Index, Manifest, Platform, PlatformRef, SigningKey, VERSIONS_MAX, Version, sha256_hex,
+    Index, Manifest, Platform, PlatformRef, Product, SigningKey, VERSIONS_MAX, Version, sha256_hex,
     valid_version_id, verifying_key_from_hex,
 };
 
@@ -22,10 +22,11 @@ const USAGE: &str = "usage:
   vox-dist keygen                         new seed and public key (run on Linux or macOS)
   vox-dist public                         public key of VOX_RELEASE_KEY
   vox-dist sign <file> [--out <path>]     sign a file's bytes with VOX_RELEASE_KEY
-  vox-dist verify <index.json> <index.json.sig> --key <public hex>
+  vox-dist verify <index.json> <index.json.sig> --key <public hex> [--product game|avatar]
   vox-dist index --out <path> [--old <index.json>] --add <id> --protocol <n>
                  --platform <p>=<manifest.json>... [--channel <name>]...
-                 [--released <unix>] [--generated <unix>]";
+                 [--released <unix>] [--generated <unix>] [--product game|avatar]
+  (--product: which product's index; game when the flag is left out)";
 
 /// Exit 2 for a bad command line, exit 1 for a failure.
 enum CliError {
@@ -81,14 +82,15 @@ fn run(args: &[String]) -> Result<String, CliError> {
             Ok(String::new())
         }
         "verify" => {
-            let a = parse_args(rest, &["key"], 2)?;
+            let a = parse_args(rest, &["key", "product"], 2)?;
             let key = need(a.single("key")?, "--key <public hex>")?;
+            let product = product_of(&a)?;
             let index_path = &a.positional[0];
             let sig_file = &a.positional[1];
             let bytes = read_file(index_path)?;
             let sig = fs::read_to_string(sig_file)
                 .map_err(|e| CliError::Failed(format!("cannot read {sig_file}: {e}")))?;
-            let index = verify_index(&bytes, &sig, key).map_err(CliError::Failed)?;
+            let index = verify_index(product, &bytes, &sig, key).map_err(CliError::Failed)?;
             Ok(summary(&index))
         }
         "index" => {
@@ -103,9 +105,11 @@ fn run(args: &[String]) -> Result<String, CliError> {
                     "channel",
                     "released",
                     "generated",
+                    "product",
                 ],
                 0,
             )?;
+            let product = product_of(&a)?;
             let out = need(a.single("out")?, "--out <path>")?;
             let id = need(a.single("add")?, "--add <id>")?;
             let protocol: u32 =
@@ -139,8 +143,9 @@ fn run(args: &[String]) -> Result<String, CliError> {
                 released,
                 manifests,
             };
-            let (bytes, warnings) = build_index(old.as_deref(), &new, &channels, generated)
-                .map_err(CliError::Failed)?;
+            let (bytes, warnings) =
+                build_index(product, old.as_deref(), &new, &channels, generated)
+                    .map_err(CliError::Failed)?;
             for w in warnings {
                 eprintln!("vox-dist: {w}");
             }
@@ -149,6 +154,16 @@ fn run(args: &[String]) -> Result<String, CliError> {
         }
         "help" | "-h" | "--help" => Ok(format!("{USAGE}\n")),
         other => usage(format!("unknown command {other:?}")),
+    }
+}
+
+/// `--product game|avatar`: the product whose index a command reads or writes. The game is the
+/// default, so a command without the flag handles the launcher's own index.
+fn product_of(a: &Args) -> Result<Product, CliError> {
+    match a.single("product")? {
+        None | Some("game") => Ok(Product::Game),
+        Some("avatar") => Ok(Product::Avatar),
+        Some(other) => usage(format!("--product takes game or avatar, not {other:?}")),
     }
 }
 
@@ -300,10 +315,16 @@ fn sign_text(seed: &[u8; 32], bytes: &[u8]) -> String {
     format!("{}\n", hex(&sig))
 }
 
-/// Check the index's bytes against its signature text and the public key, then parse them.
-fn verify_index(index_bytes: &[u8], sig_text: &str, key_hex: &str) -> Result<Index, String> {
+/// Check the index's bytes against its signature text and the public key, then parse them as
+/// `product`'s index.
+fn verify_index(
+    product: Product,
+    index_bytes: &[u8],
+    sig_text: &str,
+    key_hex: &str,
+) -> Result<Index, String> {
     let key = verifying_key_from_hex(key_hex).map_err(|e| e.to_string())?;
-    Index::parse_verified(index_bytes, sig_text, &key).map_err(|e| e.to_string())
+    Index::parse_verified_for(index_bytes, sig_text, &key, product).map_err(|e| e.to_string())
 }
 
 fn summary(index: &Index) -> String {
@@ -327,10 +348,11 @@ struct NewVersion {
     manifests: Vec<(Platform, Vec<u8>)>,
 }
 
-/// Add `new` to the index `old` (or to an empty index) and point `channels` at it. Returns the
-/// index's JSON (not yet signed) and the warnings to show. The result is parsed again before
-/// it is returned, so an index this tool writes always passes the launcher's checks.
+/// Add `new` to the index `old` (or to an empty index) and point `channels` at it, for `product`.
+/// Returns the index's JSON (not yet signed) and the warnings to show. The result is parsed again
+/// before it is returned, so an index this tool writes always passes the launcher's checks.
 fn build_index(
+    product: Product,
     old: Option<&[u8]>,
     new: &NewVersion,
     channels: &[String],
@@ -350,6 +372,12 @@ fn build_index(
     // another version is refused here, not after it is in the index.
     let mut platforms = BTreeMap::new();
     for (platform, bytes) in &new.manifests {
+        if !product.platforms().contains(platform) {
+            return Err(format!(
+                "{} is not a platform {product:?} ships",
+                platform.as_str()
+            ));
+        }
         let pin = PlatformRef {
             sha256: sha256_hex(bytes),
             size: bytes.len() as u64,
@@ -365,7 +393,9 @@ fn build_index(
     }
 
     let mut index = match old {
-        Some(bytes) => Index::parse_unverified(bytes).map_err(|e| format!("--old: {e}"))?,
+        Some(bytes) => {
+            Index::parse_unverified_for(bytes, product).map_err(|e| format!("--old: {e}"))?
+        }
         None => Index {
             schema: 1,
             generated,
@@ -433,7 +463,7 @@ fn build_index(
     }
 
     let out = index.to_json();
-    Index::parse_unverified(&out)
+    Index::parse_unverified_for(&out, product)
         .map_err(|e| format!("the index written does not pass its own checks: {e}"))?;
     Ok((out, warnings))
 }
@@ -471,8 +501,14 @@ mod tests {
     #[test]
     fn sign_then_verify_round_trip() {
         let new = new_version("v0.3.0", 14, 1_795_700_000, &[Platform::LinuxX64]);
-        let (bytes, warnings) =
-            build_index(None, &new, &chans(&["stable"]), 1_795_700_000).unwrap();
+        let (bytes, warnings) = build_index(
+            Product::Game,
+            None,
+            &new,
+            &chans(&["stable"]),
+            1_795_700_000,
+        )
+        .unwrap();
         assert!(warnings.is_empty());
 
         let sig = sign_text(&SEED, &bytes);
@@ -484,15 +520,15 @@ mod tests {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         );
 
-        let index = verify_index(&bytes, &sig, &public_hex(&SEED)).unwrap();
+        let index = verify_index(Product::Game, &bytes, &sig, &public_hex(&SEED)).unwrap();
         assert_eq!(index.channel("stable").unwrap().id, "v0.3.0");
 
         // a changed byte fails the signature, and so does another key
         let text = String::from_utf8(bytes.clone()).unwrap();
         let changed = text.replacen("\"protocol\":14", "\"protocol\":15", 1);
         assert_ne!(changed, text);
-        assert!(verify_index(changed.as_bytes(), &sig, &public_hex(&SEED)).is_err());
-        assert!(verify_index(&bytes, &sig, &public_hex(&[8; 32])).is_err());
+        assert!(verify_index(Product::Game, changed.as_bytes(), &sig, &public_hex(&SEED)).is_err());
+        assert!(verify_index(Product::Game, &bytes, &sig, &public_hex(&[8; 32])).is_err());
     }
 
     #[test]
@@ -503,9 +539,10 @@ mod tests {
             100,
             &[Platform::LinuxX64, Platform::WindowsX64],
         );
-        let (bytes, _) = build_index(None, &new, &chans(&["stable", "beta"]), 100).unwrap();
+        let (bytes, _) =
+            build_index(Product::Game, None, &new, &chans(&["stable", "beta"]), 100).unwrap();
         let sig = sign_text(&SEED, &bytes);
-        let index = verify_index(&bytes, &sig, &public_hex(&SEED)).unwrap();
+        let index = verify_index(Product::Game, &bytes, &sig, &public_hex(&SEED)).unwrap();
         let v = index.version("v0.3.0").unwrap();
         assert_eq!(v.platforms.len(), 2);
         assert!(v.platform(Platform::LinuxX64).is_some());
@@ -516,9 +553,10 @@ mod tests {
     #[test]
     fn old_index_keeps_its_versions() {
         let first = new_version("v0.3.0", 14, 100, &[Platform::LinuxX64]);
-        let (old, _) = build_index(None, &first, &chans(&["stable"]), 100).unwrap();
+        let (old, _) = build_index(Product::Game, None, &first, &chans(&["stable"]), 100).unwrap();
         let second = new_version("v0.3.1", 14, 200, &[Platform::LinuxX64]);
-        let (bytes, warnings) = build_index(Some(&old), &second, &chans(&["beta"]), 200).unwrap();
+        let (bytes, warnings) =
+            build_index(Product::Game, Some(&old), &second, &chans(&["beta"]), 200).unwrap();
         assert!(warnings.is_empty());
 
         let index = Index::parse_unverified(&bytes).unwrap();
@@ -532,9 +570,10 @@ mod tests {
     #[test]
     fn readding_an_id_replaces_it() {
         let first = new_version("v0.3.0", 14, 100, &[Platform::LinuxX64]);
-        let (old, _) = build_index(None, &first, &chans(&["stable"]), 100).unwrap();
+        let (old, _) = build_index(Product::Game, None, &first, &chans(&["stable"]), 100).unwrap();
         let again = new_version("v0.3.0", 15, 300, &[Platform::WindowsX64]);
-        let (bytes, warnings) = build_index(Some(&old), &again, &chans(&["stable"]), 300).unwrap();
+        let (bytes, warnings) =
+            build_index(Product::Game, Some(&old), &again, &chans(&["stable"]), 300).unwrap();
         assert_eq!(warnings.len(), 1);
 
         let index = Index::parse_unverified(&bytes).unwrap();
@@ -554,14 +593,14 @@ mod tests {
             released: 1,
             manifests: vec![(Platform::LinuxX64, manifest("v0.3.0", Platform::LinuxX64))],
         };
-        let err = build_index(None, &new, &[], 1).unwrap_err();
+        let err = build_index(Product::Game, None, &new, &[], 1).unwrap_err();
         assert!(err.contains("is for v0.3.0"), "{err}");
     }
 
     #[test]
     fn bad_channel_name_is_refused() {
         let new = new_version("v0.3.0", 14, 1, &[Platform::LinuxX64]);
-        assert!(build_index(None, &new, &chans(&["Beta"]), 1).is_err());
+        assert!(build_index(Product::Game, None, &new, &chans(&["Beta"]), 1).is_err());
     }
 
     #[test]
@@ -616,7 +655,7 @@ mod tests {
         let old_bytes = old.to_json();
 
         let new = new_version("v9.9.9", 14, 1_000_000, &[Platform::LinuxX64]);
-        let (bytes, warnings) = build_index(Some(&old_bytes), &new, &[], 5).unwrap();
+        let (bytes, warnings) = build_index(Product::Game, Some(&old_bytes), &new, &[], 5).unwrap();
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("v0.0"), "{warnings:?}");
 
@@ -628,5 +667,47 @@ mod tests {
             "the channel's version is kept"
         );
         assert!(index.version("v9.9.9").is_some());
+    }
+
+    #[test]
+    fn avatar_index_takes_protocol_zero_and_its_own_platforms() {
+        let new = new_version("v0.1.0", 0, 100, &[Platform::WindowsX64]);
+        let (bytes, _) =
+            build_index(Product::Avatar, None, &new, &chans(&["stable"]), 100).unwrap();
+        let sig = sign_text(&SEED, &bytes);
+        let index = verify_index(Product::Avatar, &bytes, &sig, &public_hex(&SEED)).unwrap();
+        assert_eq!(index.channel("stable").unwrap().id, "v0.1.0");
+        // the game's checks refuse the avatar's protocol 0
+        assert!(verify_index(Product::Game, &bytes, &sig, &public_hex(&SEED)).is_err());
+    }
+
+    #[test]
+    fn avatar_index_refuses_a_game_protocol_and_a_macos_build() {
+        let game_protocol = new_version("v0.1.0", 14, 100, &[Platform::WindowsX64]);
+        assert!(build_index(Product::Avatar, None, &game_protocol, &[], 100).is_err());
+        let mac = new_version("v0.1.0", 0, 100, &[Platform::MacosUniversal]);
+        let err = build_index(Product::Avatar, None, &mac, &[], 100).unwrap_err();
+        assert!(err.contains("macos-universal"), "{err}");
+    }
+
+    #[test]
+    fn game_index_refuses_protocol_zero() {
+        let new = new_version("v0.3.0", 0, 100, &[Platform::LinuxX64]);
+        assert!(build_index(Product::Game, None, &new, &[], 100).is_err());
+    }
+
+    #[test]
+    fn product_flag_defaults_to_the_game_and_takes_avatar() {
+        let args =
+            |flags: &[&str]| -> Vec<String> { flags.iter().map(|s| s.to_string()).collect() };
+        let parsed = |flags: &[&str]| -> Result<Product, ()> {
+            let a = parse_args(&args(flags), &["product"], 0).map_err(|_| ())?;
+            product_of(&a).map_err(|_| ())
+        };
+        assert_eq!(parsed(&[]), Ok(Product::Game));
+        assert_eq!(parsed(&["--product", "game"]), Ok(Product::Game));
+        assert_eq!(parsed(&["--product", "avatar"]), Ok(Product::Avatar));
+        assert!(parsed(&["--product", "Avatar"]).is_err());
+        assert!(parsed(&["--product", "avatar", "--product", "game"]).is_err());
     }
 }
