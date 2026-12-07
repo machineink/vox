@@ -32,7 +32,7 @@ launcher:
 | 2 | Settings shared, or per installation? | Shared: one set of settings for everything. An installation keeps only its version (channel), start world and packs |
 | 3 | Does the launcher install and update Vox Avatar? | Yes, from a signed index of its own; the first release is `avatar-v0.1.0` |
 | 4 | Look | Dark, the site's gate blue as the one accent, Barlow and Bebas as the fonts |
-| 5 | Two Steam apps? | No: Vox Avatar becomes a free tool inside the Vox Steam app. One launcher on Steam; the avatar's Windows depot joins the Vox app, and the separate avatar Steam app is retired |
+| 5 | Two Steam apps? | No: Vox Avatar becomes a free tool inside the Vox Steam app. One launcher on Steam; the avatar joins the Vox app's Windows and Linux depots, and the separate avatar Steam app is retired |
 | 6 | Presence by default | Off until the player turns it on |
 | 7 | The launcher on Steam | Must run on Steam on every platform with a depot (Windows, Linux/SteamOS, macOS). There is no fallback that skips the launcher |
 | 8 | SteamOS outside Steam | The launcher's AppImage must install on SteamOS: it runs in Desktop Mode with no system packages on the read-only root, installs itself into the home (desktop entry, icon, `vox://`), works in Game Mode as a non-Steam game with a controller and the on-screen keyboard, installs and updates both games from `/dl/`, and updates itself |
@@ -99,8 +99,9 @@ before it can start.
 - **How the avatar gets into the depots.** The game and the avatar keep their own tags (`v*`,
   `avatar-v*`). `deploy/steam/avatar-release.txt` names the `avatar-v*` release the Steam app ships.
   `steam.yml` (on `v*`) downloads that release's `vox-avatar-<v>-windows-x64.zip` and
-  `-linux-x64.tar.gz` from GitHub, checks them against the release's signed `SHA256SUMS` (cosign, as
-  `docs/help/verify-downloads.md` describes), and stages them as `avatar/`. A new avatar release reaches
+  `-linux-x64.tar.gz` from GitHub (`<v>` keeps its leading `v`, as `avatar.yml` names them), checks them
+  against the release's signed `SHA256SUMS` (cosign, as `docs/help/verify-downloads.md` describes), and
+  stages each archive's top folder (`vox-avatar-<v>-<platform>/`, as `pack.py` packs it) as `avatar/`. A new avatar release reaches
   Steam with the next `v*` tag, or by bumping the file and re-running the Steam upload. `avatar.yml`
   stops uploading to its own Steam app; the `STEAM_AVATAR_*` variables and the avatar app in the Steam
   README are retired.
@@ -137,7 +138,7 @@ SteamOS outside Steam:
   their libraries are inside it (Tauri's AppImage bundling, built on Ubuntu 22.04 by `launcher.yml`). It
   needs FUSE to mount itself, which SteamOS has. An AppImage cannot fall back on its own when FUSE is
   missing (it fails before our code runs), so the install instructions name `--appimage-extract-and-run`
-  for that case, and the desktop entry the launcher writes uses the path of the installed file directly.
+  for that case; when the launcher was started with that flag, the desktop entry's `Exec=` carries it too.
 - **Installs itself into the home** on its first start, after asking: the AppImage copies itself to
   `~/Applications/vox-launcher.AppImage` (the AppImage convention; an existing file there is replaced
   only after asking), and it writes a desktop entry
@@ -281,7 +282,7 @@ and is reviewed by `vox-reviewer` (AGENTS.md). Screens are checked by the owner 
 - L2g One Steam app: `deploy/steam/avatar-release.txt`, `steam.yml` fetches and checks that avatar release and stages it as `avatar/` in the Windows and Linux depots, `avatar.yml` stops its own Steam upload, the README's app and depot list. `tools/ci/steam_dry_run.sh`; actionlint.
 
 **L3 · Vox Avatar as a product**
-- L3a `vox-dist`: a product's base path, protocol 0, per-product folders. `cargo test -p vox-dist`.
+- L3a `vox-dist`: a product's base path, protocol 0, per-product folders; the avatar's platforms are `windows-x64` and `linux-x64`. `cargo test -p vox-dist`.
 - L3b `avatar.yml` publishes manifests and the signed `/dl/avatar/index.json`. `actionlint` and a dry run.
 - L3c The launcher installs, updates and starts the avatar (`products.json`). `cargo test` in `bins/vox-launcher`.
 - L3d The avatar settings reader and writer with the allow-list. `cargo test avatar_settings`.
