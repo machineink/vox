@@ -92,7 +92,8 @@ pub struct Profiles {
     pub selected: String,
     pub profiles: Vec<Profile>,
     /// Installations whose graphics the move did not put into their folder's `settings.toml`,
-    /// because that folder already had other values: they share those settings now. The page shows
+    /// because that folder already holds other graphics (its own, or those of another installation
+    /// that uses it): they share those settings now. The page shows
     /// the names until the player dismisses the note ([`dismiss_not_moved`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_moved: Vec<String>,

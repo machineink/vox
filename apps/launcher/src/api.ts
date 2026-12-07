@@ -408,7 +408,7 @@ export function removePack(hash: string): Promise<Profiles> {
 export function newProfile(): Profile {
   return {
     id: "",
-    name: "New profile",
+    name: "New installation",
     channel: "stable",
     world: null,
     game_dir: null,

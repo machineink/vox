@@ -56,10 +56,11 @@ export function VoxPage({
   return (
     <>
       {notMoved.length > 0 && (
-        <Alert color="ember" title="Graphics not moved" withCloseButton closeButtonLabel="Dismiss this note" onClose={dismiss} mx="xl" mt="md">
+        <Alert color="gate" title="Graphics not moved" withCloseButton closeButtonLabel="Dismiss this note" onClose={dismiss} mx="xl" mt="md">
           <Text size="sm">
-            These installations had graphics of their own, but their game folder already had graphics, so they share that
-            folder's now: {notMoved.join(", ")}. Change them in Settings · Graphics & detail.
+            These installations had graphics of their own, but their game folder holds other graphics (its own, or those of
+            another installation that uses it), so they share that folder's now: {notMoved.join(", ")}. Change them in
+            Settings · Graphics & detail.
           </Text>
         </Alert>
       )}
