@@ -1,0 +1,66 @@
+// The left rail: the games (Vox, Vox Avatar), the launcher's pages (Friends, Settings, What's new)
+// and the signed-in account at the bottom. Only Vox and Settings are built so far; Vox Avatar,
+// Friends and What's new stay listed, disabled, so the rail has its place (launcher-v2.md, L3, L5).
+
+import { Box, Flex, NavLink, Text } from "@mantine/core";
+import type { ReactNode } from "react";
+
+/** The pages the rail can show. */
+export type View = "vox" | "settings";
+
+interface Props {
+  view: View;
+  onView: (view: View) => void;
+  /** The account control, shown at the bottom of the rail. */
+  account: ReactNode;
+}
+
+export function Rail({ view, onView, account }: Props) {
+  return (
+    <Flex direction="column" w={232} miw={232} bg="dark.8" style={{ borderRight: "1px solid var(--mantine-color-dark-9)" }}>
+      <Text ff="heading" fz={26} lh={1} px="md" pt="lg" pb="md" style={{ letterSpacing: 1 }}>
+        VOX
+      </Text>
+
+      <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="md" pt="sm" pb={6} style={{ letterSpacing: 1.5 }}>
+        Games
+      </Text>
+      <NavLink
+        active={view === "vox"}
+        onClick={() => onView("vox")}
+        label="Vox"
+        description="vox.fail"
+        leftSection={<GameTile letter="V" />}
+        mx="xs"
+        style={{ borderRadius: 10 }}
+      />
+      <NavLink label="Vox Avatar" description="for streaming" leftSection={<GameTile letter="A" />} disabled mx="xs" style={{ borderRadius: 10 }} />
+
+      <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="md" pt="md" pb={6} style={{ letterSpacing: 1.5 }}>
+        Launcher
+      </Text>
+      <NavLink label="Friends" disabled mx="xs" style={{ borderRadius: 8 }} />
+      <NavLink
+        active={view === "settings"}
+        onClick={() => onView("settings")}
+        label="Settings"
+        mx="xs"
+        style={{ borderRadius: 8 }}
+      />
+      <NavLink label="What's new" disabled mx="xs" style={{ borderRadius: 8 }} />
+
+      <Box mt="auto" p="md" style={{ borderTop: "1px solid var(--mantine-color-dark-4)" }}>
+        {account}
+      </Box>
+    </Flex>
+  );
+}
+
+/** A game's square mark until the games' pictures are in the bundle. */
+function GameTile({ letter }: { letter: string }) {
+  return (
+    <Box w={38} h={38} bg="gate.6" c="white" ff="heading" fz={22} style={{ borderRadius: 8, display: "grid", placeItems: "center" }}>
+      {letter}
+    </Box>
+  );
+}
