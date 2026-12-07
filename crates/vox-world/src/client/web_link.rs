@@ -62,17 +62,26 @@ fn connect(o: &mut Open) {
     let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
         if let Ok(buf) = e.data().dyn_into::<js_sys::ArrayBuffer>() {
             let b = js_sys::Uint8Array::new(&buf).to_vec();
-            if matches!(wire::decode::<ToClient>(&b), Ok(ToClient::Bye { .. })) {
+            let goodbye = matches!(wire::decode::<ToClient>(&b), Ok(ToClient::Bye { .. }));
+            if goodbye {
                 *bye.borrow_mut() = true;
             }
             let _ = inbox.send(Incoming::Data(b));
+            // as the desktop link (vox-link): a goodbye ends the link, and the app hears "Closed"
+            if goodbye {
+                let _ = inbox.send(Incoming::Status("Closed".into()));
+            }
         }
     });
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
     on_message.forget();
     let inbox = o.inbox.clone();
+    let bye = o.bye.clone();
     let on_close = Closure::<dyn FnMut(CloseEvent)>::new(move |_e: CloseEvent| {
-        let _ = inbox.send(Incoming::Status("Reconnecting".into()));
+        // after a goodbye the status is "Closed" (above) and nothing redials: say nothing more
+        if !*bye.borrow() {
+            let _ = inbox.send(Incoming::Status("Reconnecting".into()));
+        }
     });
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
     on_close.forget();

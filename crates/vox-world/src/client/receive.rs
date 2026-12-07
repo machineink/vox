@@ -106,7 +106,13 @@ impl WorldClient {
     /// Whether `m` waits for the packs: while they load, the link's data does, in order. Its
     /// statuses do not: a reconnect's "Connected" must say hello at once (`on_status`).
     pub(super) fn holds(&self, m: &Incoming) -> bool {
-        self.packs_wait() && matches!(m, Incoming::Data(_))
+        // "Closed" waits too: it follows the far end's Bye, which may be among the held Data, and
+        // must not overtake it (the Bye says whether to redial)
+        let held_kind = match m {
+            Incoming::Data(_) => true,
+            Incoming::Status(s) => s == "Closed",
+        };
+        held_kind && self.packs_wait()
     }
 
     /// Hold back what the link said while the packs load, in order. Past [`HELD_MAX`] bytes the
@@ -404,6 +410,12 @@ fn arrival_marks(s: &vox_core::state::ChunkStates, key: ChunkKey) -> (Vec<vox_co
 /// data held from that socket goes (the world sends its packs again on the new one). Kept out of
 /// `receive` so a test can run it without the frame's systems.
 pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String) {
+    // "Closed" is the end of a link after a goodbye: it is not a status to show, and the redial
+    // (or the reason) it leads to is set by `link_closed`
+    if s == "Closed" {
+        w.link_closed();
+        return;
+    }
     if s == "Connected" {
         w.granted_radius = None;
         w.granted_rings = None;
@@ -518,8 +530,17 @@ pub fn receive(
         w.pack_step(&mut crate::packs::Net, crate::packs::platform_store().as_mut(), &mut blocks, &mut a.images, &mut a.mats, &mut a.block_mats, &mut a.water_mats);
     }
     let Some(local) = blocks.palette.as_ref() else { return };
-    if w.link.is_none() && w.status.is_empty() {
-        w.connect();
+    // a link that is down: connect when a redial is due, or when nothing says why it is down (a
+    // final Bye's reason stays on screen until Respawn)
+    if w.link.is_none() {
+        let due = w.redial_at.is_some_and(|t| w.now() >= t);
+        if due {
+            crate::note!("[world] redialling {} (try {})", w.world, w.redials);
+            w.status.clear();
+        }
+        if due || w.status.is_empty() {
+            w.connect();
+        }
     }
     #[cfg(target_arch = "wasm32")]
     web_link::pump();
@@ -672,6 +693,7 @@ pub fn receive(
                         Err(e) => crate::note!("[world] bad chunk {key:?}: {e}"),
                     },
                     ToClient::Ready => {
+                        w.came_up();
                         // every entity has arrived (they come before Ready): the editor's page gets them all as
                         // its first Entities event, and hears of nothing before it
                         if let Some(st) = editing.as_mut() {
@@ -797,11 +819,9 @@ pub fn receive(
                         }
                         Err(e) => crate::note!("[world] bad weather: {e}"),
                     },
-                    ToClient::Bye { why } => {
-                        // refused on the far side of a portal: go back at once, not after a wait
-                        w.status = if w.travel.is_some() { format!("Can't reach the world: {why}") } else { why };
-                        w.ready = false;
-                    }
+                    // refused on the far side of a portal: go back at once, not after a wait; else
+                    // a final reason stays on screen and a retryable one redials (`on_bye`)
+                    ToClient::Bye { why } => w.on_bye(why),
                     // the signed packs' list stays until the new world's Welcome replaces it: a
                     // trip that fails and goes back to the old world is Welcomed again with it
                     ToClient::Travel { url, ticket, arrive, motion, frame, packs } => {
@@ -1371,6 +1391,24 @@ mod pack_tests {
         assert!(r.w.greeted && r.w.packs_wait(), "the hello goes out while the packs load");
         let sent = r.w.sent.lock().unwrap_or_else(|e| e.into_inner()).clone();
         assert!(sent.iter().any(|b| matches!(wire::decode::<ToServer>(b), Ok(ToServer::Hello { .. }))), "no hello among {} sends", sent.len());
+    }
+
+    #[test]
+    fn a_final_bye_held_behind_the_packs_is_not_overtaken_by_the_close() {
+        let (hash, _) = cave_stone();
+        let mut r = rig("final-bye", std::collections::HashMap::new());
+        join(&mut r, &hash);
+        assert!(r.w.packs_wait());
+        // the Bye is data and waits; the close after it waits too, so it cannot schedule a redial first
+        assert!(r.w.holds(&Incoming::Status("Closed".into())));
+        r.w.hold(std::iter::once(Incoming::Data(vec![9])));
+        // replayed in order, the Bye comes first: a final reason, no redial, and the dead socket's
+        // held data and load are let go
+        r.w.on_bye("you joined again from another place".into());
+        assert_eq!(r.w.status, "you joined again from another place");
+        assert!(r.w.redial_at.is_none() && r.w.deferred.is_empty() && !r.w.packs_wait());
+        r.w.link_closed();
+        assert!(r.w.redial_at.is_none(), "the close after a final Bye changes nothing");
     }
 
     #[test]

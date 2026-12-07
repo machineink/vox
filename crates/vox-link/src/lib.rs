@@ -4,7 +4,8 @@
 //! arrives, and reconnects with backoff (half a second, doubling to ten) when the connection
 //! drops. What differs between uses is a [`Dial`]: where to connect (the relay's host first
 //! registers its show), what to say when the far end refuses, whether a message means
-//! goodbye (don't reconnect), and whether messages queued while disconnected are stale.
+//! goodbye (don't reconnect), and whether messages queued while disconnected are stale. After
+//! a goodbye the thread ends, and the app is told `Closed` as its last status.
 //!
 //! Desktop only: in the browser the page's own WebSocket does this (vox-world's `web_link`).
 
@@ -194,6 +195,8 @@ fn run<T: Send + 'static>(mut dial: impl Dial<T>, out: mpsc::Receiver<Vec<u8>>, 
         }
         let _ = sock.close(None);
         if bye {
+            // the app must not wait on a link that will never come back: say so, then stop
+            let _ = inbox.send(Event::Status("Closed".into()));
             return; // the far end said why; trying again won't help
         }
         if !stop.load(Ordering::Relaxed) {
@@ -251,8 +254,13 @@ mod tests {
         });
         let link = spawn("test-link", To(format!("ws://{addr}/")));
         link.send(b"hello".to_vec());
-        wait_for(&link, |e| matches!(e, Event::Data(b, _) if b == b"hello"));
-        wait_for(&link, |e| matches!(e, Event::Data(b, _) if b == b"bye"));
+        // one wait: "Closed" comes last, so what it returns is everything up to the goodbye's end
+        let seen = wait_for(&link, |e| matches!(e, Event::Status(s) if s == "Closed"));
+        let at = |want: &dyn Fn(&Event<()>) -> bool| seen.iter().position(want).expect("it came");
+        let hello = at(&|e| matches!(e, Event::Data(b, _) if b == b"hello"));
+        let bye = at(&|e| matches!(e, Event::Data(b, _) if b == b"bye"));
+        assert!(hello < bye, "{seen:?}");
+        assert!(matches!(seen.last(), Some(Event::Status(s)) if s == "Closed"), "Closed is the last: {seen:?}");
         assert!(echo.join().unwrap(), "it didn't reconnect after goodbye");
     }
 
