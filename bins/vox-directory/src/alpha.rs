@@ -82,17 +82,17 @@ pub(crate) fn valid(db: &Connection, typed: &str) -> bool {
 pub(crate) fn spend(db: &Connection, typed: &str, account: u64) -> bool {
     let Some(code) = normal(typed) else { return false };
     let hash = sha(&code);
-    let spent = db
-        .execute("UPDATE alpha_codes SET uses_left = uses_left - 1 WHERE hash = ?1 AND uses_left > 0 AND expires > ?2", params![hash, now() as i64])
-        .unwrap_or(0);
-    if spent == 0 {
+    // a database error is "no": the account is not made, and nothing is spent in a rolled-back transaction
+    let spent = db.execute("UPDATE alpha_codes SET uses_left = uses_left - 1 WHERE hash = ?1 AND uses_left > 0 AND expires > ?2", params![hash, now() as i64]);
+    if spent != Ok(1) {
         return false;
     }
-    let _ = db.execute(
+    // the record of who used it is part of spending: without it the spend fails too
+    db.execute(
         "INSERT INTO alpha_redemptions (code, account, at) SELECT id, ?2, ?3 FROM alpha_codes WHERE hash = ?1",
         params![hash, account as i64, now() as i64],
-    );
-    true
+    )
+    .is_ok_and(|n| n == 1)
 }
 
 /// Is `account` the owner of a workspace? Workspaces arrive with B9; until then nobody is.
@@ -154,13 +154,17 @@ pub(super) async fn issue(State(d): State<Directory>, h: HeaderMap, Json(b): Jso
     }
     let code = new_code();
     let t = now();
-    db.execute(
-        "INSERT INTO alpha_codes (hash, issuer, uses_total, uses_left, expires, created) VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
-        params![sha(&normal(&code).unwrap_or_default()), account as i64, uses, (t + u64::from(days) * 86400) as i64, t as i64],
-    )
-    .map_err(oops)?;
-    let id = db.last_insert_rowid();
-    crate::site::audit(&db, Some(account), "alpha.issue", &format!("alpha:{id}"), &format!("{uses} uses, {days} days"))?;
+    // the code and its record stand or fall together
+    let id = crate::site::atomically(&db, || {
+        db.execute(
+            "INSERT INTO alpha_codes (hash, issuer, uses_total, uses_left, expires, created) VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
+            params![sha(&normal(&code).unwrap_or_default()), account as i64, uses, (t + u64::from(days) * 86400) as i64, t as i64],
+        )
+        .map_err(oops)?;
+        let id = db.last_insert_rowid();
+        crate::site::audit(&db, Some(account), "alpha.issue", &format!("alpha:{id}"), &format!("{uses} uses, {days} days"))?;
+        Ok(id)
+    })?;
     Ok(Json(json!({ "id": id, "code": code, "uses": uses, "expires": t + u64::from(days) * 86400 })))
 }
 
@@ -192,16 +196,18 @@ pub(super) async fn revoke(State(d): State<Directory>, h: HeaderMap, Json(b): Js
     let (account, _) = d.who(&h)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let staff = crate::site::has(&db, account, "site_admin") || crate::site::has(&db, account, "staff");
-    let changed = db
-        .execute(
-            "UPDATE alpha_codes SET uses_left = 0 WHERE id = ?1 AND uses_left > 0 AND (issuer = ?2 OR ?3)",
-            params![b.id, account as i64, staff],
-        )
-        .map_err(oops)?;
-    if changed == 0 {
-        return Err(ApiError(StatusCode::NOT_FOUND, "no such code of yours".into()));
-    }
-    crate::site::audit(&db, Some(account), "alpha.revoke", &format!("alpha:{}", b.id), "")?;
+    crate::site::atomically(&db, || {
+        let changed = db
+            .execute(
+                "UPDATE alpha_codes SET uses_left = 0 WHERE id = ?1 AND uses_left > 0 AND (issuer = ?2 OR ?3)",
+                params![b.id, account as i64, staff],
+            )
+            .map_err(oops)?;
+        if changed == 0 {
+            return Err(ApiError(StatusCode::NOT_FOUND, "no such code of yours".into()));
+        }
+        crate::site::audit(&db, Some(account), "alpha.revoke", &format!("alpha:{}", b.id), "")
+    })?;
     Ok(Json(json!({ "revoked": true })))
 }
 

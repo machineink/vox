@@ -323,6 +323,8 @@ impl Directory {
         let mut r = (StatusCode::SEE_OTHER, [(header::LOCATION, HeaderValue::from_static(next))]).into_response();
         let hs = r.headers_mut();
         hs.append(header::SET_COOKIE, HeaderValue::from_static("vox_auth=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0"));
+        // a held alpha code is for one sign-in: a later one from this browser asks again
+        hs.append(header::SET_COOKIE, HeaderValue::from_static("vox_alpha=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0"));
         if let Some(c) = session {
             hs.append(header::SET_COOKIE, c);
         }
