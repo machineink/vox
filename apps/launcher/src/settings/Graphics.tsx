@@ -1,0 +1,221 @@
+// Graphics & detail (mock 3): the preset card (detail, view distance, water, the intro) and the far
+// field card (rings, march, download, memory, textures). The values are in settings.toml's [graphics]
+// table; a value the controls cannot show stays in the list of other far settings (OtherFar below).
+
+import { Button, Group, NativeSelect, SegmentedControl, SimpleGrid, Stack, Switch, Text, TextInput } from "@mantine/core";
+import {
+  DETAILS,
+  FAR_KEYS,
+  settingsFarValueOk,
+  type GameSettings,
+  type Profile,
+} from "../api";
+import { farListed, farSet, farShown, FAR_CONTROLS, type Draft } from "./draft";
+import { Card, Head, Row, SliderValue } from "./parts";
+
+interface Props {
+  draft: Draft;
+  /** The settings as the files had them when read: the intro switch goes back to that. */
+  loaded: GameSettings;
+  folder: string;
+  /** The selected profile, whose own options win when the game starts from here. */
+  own: Profile | null;
+  edit: (change: (d: Draft) => Draft) => void;
+}
+
+export function Graphics({ draft, loaded, folder, own, edit }: Props) {
+  const s = draft.settings;
+  const detail = s.graphics.detail;
+  const shown = (key: string) => farShown(draft.far, key, detail);
+  const setFar = (key: string, value: string | undefined) => edit((d) => ({ ...d, far: farSet(d.far, key, value) }));
+  const setGraphics = (change: Partial<GameSettings["graphics"]>) =>
+    edit((d) => ({ ...d, settings: { ...d.settings, graphics: { ...d.settings.graphics, ...change } } }));
+
+  return (
+    <Stack gap="md">
+      <Head
+        title="Graphics & detail"
+        sub={`Saved to settings.toml in ${folder}. The game reads it at start.`}
+      />
+      {own && (
+        <Text size="sm" c="dimmed">
+          A profile's own options win when you start the game from here: its detail, its far settings (key by key) and
+          Play the intro turned off. This file fills in what the profile leaves out ({own.name}: detail{" "}
+          {own.detail ?? "automatic"}, {Object.keys(own.far).length} far settings, intro {own.intro ? "on" : "off"}).
+        </Text>
+      )}
+
+      <SimpleGrid cols={2} spacing="md" verticalSpacing="md">
+        <Stack gap="md">
+          <Card title="Preset">
+            <Row first label="Detail" hint="Sets everything below at once">
+              <SegmentedControl
+                size="xs"
+                aria-label="Detail"
+                value={detail ?? ""}
+                data={DETAILS.map((d) => ({ value: d, label: d.charAt(0).toUpperCase() + d.slice(1) }))}
+                onChange={(value) => setGraphics({ detail: value })}
+              />
+              {detail !== null && (
+                <Button size="xs" variant="default" onClick={() => setGraphics({ detail: null })}>
+                  Automatic
+                </Button>
+              )}
+            </Row>
+            {detail === null && (
+              <Text size="xs" c="dimmed" pb="sm">
+                Automatic: the game uses its native profile, Desktop on this computer.
+              </Text>
+            )}
+            <Row label="View distance" hint="How far full blocks are drawn">
+              <SliderValue
+                label="View distance"
+                w={150}
+                value={Number(shown("view_m"))}
+                min={16}
+                max={256}
+                step={1}
+                show={`${Math.round(Number(shown("view_m")))} m`}
+                onChange={(v) => setFar("view_m", String(v))}
+              />
+            </Row>
+            <Row label="Water" hint="Full: depth colour, waves and foam">
+              <SegmentedControl
+                size="xs"
+                aria-label="Water"
+                value={shown("water")}
+                data={[
+                  { value: "0", label: "Flat" },
+                  { value: "1", label: "Lite" },
+                  { value: "2", label: "Full" },
+                ]}
+                onChange={(v) => setFar("water", v)}
+              />
+            </Row>
+            <Row label="Studio intro" hint="The ink drop before the world">
+              <Switch
+                aria-label="Studio intro"
+                checked={s.graphics.intro !== false}
+                // On again goes back to what the file said unless it said off, so the file is not given a value it did not have.
+                onChange={(e) =>
+                  setGraphics({
+                    intro: e.currentTarget.checked ? (loaded.graphics.intro === false ? true : loaded.graphics.intro) : false,
+                  })
+                }
+              />
+            </Row>
+          </Card>
+        </Stack>
+
+        <Stack gap="md">
+          <Card title="Far field (advanced)">
+            <Row first label="Far rings" hint="Distant land as simplified tiles">
+              <Switch
+                aria-label="Far rings"
+                checked={shown("far") === "1"}
+                onChange={(e) => setFar("far", e.currentTarget.checked ? "1" : "0")}
+              />
+            </Row>
+            <Row label="Ray march" hint="Experimental; off on most GPUs">
+              <Switch
+                aria-label="Ray march"
+                checked={shown("march") === "1"}
+                onChange={(e) => setFar("march", e.currentTarget.checked ? "1" : "0")}
+              />
+            </Row>
+            <Row label="Far download">
+              <SliderValue
+                label="Far download"
+                w={150}
+                value={Number(shown("far_kbps"))}
+                min={16}
+                max={8000}
+                step={1}
+                show={`${Number(shown("far_kbps"))} kb/s`}
+                onChange={(v) => setFar("far_kbps", String(v))}
+              />
+            </Row>
+            <Row label="Far memory">
+              <SliderValue
+                label="Far memory"
+                w={150}
+                value={Number(shown("far_mb"))}
+                min={1}
+                max={256}
+                step={1}
+                show={`${Number(shown("far_mb"))} MB`}
+                onChange={(v) => setFar("far_mb", String(v))}
+              />
+            </Row>
+            <Row label="Textures">
+              <SegmentedControl
+                size="xs"
+                aria-label="Textures"
+                value={shown("tex")}
+                data={["256", "512", "1024"].map((t) => ({ value: t, label: t }))}
+                onChange={(v) => setFar("tex", v)}
+              />
+            </Row>
+            <Button variant="default" mt="sm" onClick={() => edit((d) => ({ ...d, far: [] }))}>
+              Reset to preset
+            </Button>
+          </Card>
+        </Stack>
+      </SimpleGrid>
+
+      <OtherFar draft={draft} edit={edit} />
+    </Stack>
+  );
+}
+
+/** The far settings the controls above do not show: any key, any value, as typed. */
+function OtherFar({ draft, edit }: { draft: Draft; edit: (change: (d: Draft) => Draft) => void }) {
+  const listed = draft.far.map((_, i) => i).filter((i) => farListed(draft.far, i));
+  // A new row is a key with no control, so it stays in this list until it is typed.
+  const freeKey = FAR_KEYS.find((k) => !FAR_CONTROLS.includes(k)) ?? FAR_KEYS[0] ?? "far";
+  const bad = listed.some((i) => !settingsFarValueOk(draft.far[i]?.[1] ?? ""));
+  return (
+    <Card
+      title="Other far settings"
+      aside={bad ? <Text size="xs" c="ember">A value needs fixing before Save</Text> : undefined}
+    >
+      <Stack gap="xs">
+        {listed.length === 0 && (
+          <Text size="sm" c="dimmed">
+            None. Settings the controls above do not show are kept here as typed.
+          </Text>
+        )}
+        {listed.map((i) => (
+          <Group key={i} wrap="nowrap" align="flex-start">
+            <NativeSelect
+              aria-label="Setting"
+              value={draft.far[i]?.[0] ?? ""}
+              data={FAR_KEYS}
+              onChange={(e) => {
+                const next = e.currentTarget.value;
+                edit((d) => ({ ...d, far: d.far.map((row, j) => (j === i ? [next, row[1]] : row)) }));
+              }}
+            />
+            <TextInput
+              aria-label="Value"
+              value={draft.far[i]?.[1] ?? ""}
+              error={settingsFarValueOk(draft.far[i]?.[1] ?? "") ? undefined : "1 to 16 letters, digits or dots"}
+              onChange={(e) => {
+                const next = e.currentTarget.value;
+                edit((d) => ({ ...d, far: d.far.map((row, j) => (j === i ? [row[0], next] : row)) }));
+              }}
+            />
+            <Button variant="default" onClick={() => edit((d) => ({ ...d, far: d.far.filter((_, j) => j !== i) }))}>
+              Remove
+            </Button>
+          </Group>
+        ))}
+        <div>
+          <Button variant="default" onClick={() => edit((d) => ({ ...d, far: [...d.far, [freeKey, "1"]] }))}>
+            Add a setting
+          </Button>
+        </div>
+      </Stack>
+    </Card>
+  );
+}

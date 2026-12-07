@@ -1,6 +1,8 @@
-// The account control in the header: Sign in, Signing in… with Cancel, or the name with Sign
-// out. The sign-in itself (the browser, the keychain, the vox:// link) is in Rust; this only
-// calls the commands in api.ts and listens for `signed-out`.
+// The account: one state for the whole window. App calls useAccount once; the rail's control
+// (AccountControl, at the bottom of the rail) and the Settings page's Account section both read
+// that one handle and sign in or out through it, so they never show different states. The sign-in
+// itself (the browser, the keychain, the vox:// link) is in Rust; this only calls the commands in
+// api.ts and listens for `signed-out`.
 
 import { Button, Group, Text } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,17 +17,18 @@ import {
   type AccountState,
 } from "./api";
 
-export interface AccountStatus {
+/** The account as the window sees it, and the calls that change it. */
+export interface AccountHandle {
+  state: AccountState | null;
   signedIn: boolean;
   signingIn: boolean;
+  start: () => Promise<void>;
+  cancel: () => Promise<void>;
+  leave: () => Promise<void>;
 }
 
-interface Props {
-  onStatus: (status: AccountStatus) => void;
-  onError: (message: string | null) => void;
-}
-
-export function Account({ onStatus, onError }: Props) {
+/** Owns the account state. Called once, in App; errors are shown through `onError`. */
+export function useAccount(onError: (message: string | null) => void): AccountHandle {
   const [state, setState] = useState<AccountState | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   // Set by Cancel, so a cancelled sign-in is not shown as an error.
@@ -52,11 +55,7 @@ export function Account({ onStatus, onError }: Props) {
     };
   }, [refresh, onError]);
 
-  useEffect(() => {
-    onStatus({ signedIn: state?.signed_in ?? false, signingIn });
-  }, [state, signingIn, onStatus]);
-
-  async function start() {
+  const start = useCallback(async () => {
     cancelled.current = false;
     onError(null);
     setSigningIn(true);
@@ -67,18 +66,18 @@ export function Account({ onStatus, onError }: Props) {
     } finally {
       setSigningIn(false);
     }
-  }
+  }, [onError]);
 
-  async function cancel() {
+  const cancel = useCallback(async () => {
     cancelled.current = true;
     try {
       await cancelSignIn();
     } catch (e) {
       onError(String(e));
     }
-  }
+  }, [onError]);
 
-  async function leave() {
+  const leave = useCallback(async () => {
     onError(null);
     leaving.current = true;
     try {
@@ -89,24 +88,29 @@ export function Account({ onStatus, onError }: Props) {
       leaving.current = false;
     }
     await refresh();
-  }
+  }, [onError, refresh]);
 
-  const view = accountView(state, signingIn);
+  return { state, signedIn: state?.signed_in ?? false, signingIn, start, cancel, leave };
+}
+
+/** The rail's account control: Sign in, Signing in… with Cancel, or the name with Sign out. */
+export function AccountControl({ account }: { account: AccountHandle }) {
+  const view = accountView(account.state, account.signingIn);
   return (
     <Group gap="sm">
-      {view === "signed-out" && <Button onClick={start}>Sign in</Button>}
+      {view === "signed-out" && <Button onClick={() => void account.start()}>Sign in</Button>}
       {view === "signing-in" && (
         <>
           <Text size="sm">Signing in… finish in your browser.</Text>
-          <Button variant="default" onClick={cancel}>
+          <Button variant="default" onClick={() => void account.cancel()}>
             Cancel
           </Button>
         </>
       )}
-      {view === "signed-in" && state && (
+      {view === "signed-in" && account.state && (
         <>
-          <Text size="sm">{accountName(state)}</Text>
-          <Button variant="default" onClick={leave}>
+          <Text size="sm">{accountName(account.state)}</Text>
+          <Button variant="default" onClick={() => void account.leave()}>
             Sign out
           </Button>
         </>

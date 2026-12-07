@@ -1,14 +1,13 @@
 // The launcher's one window: a left rail (Rail.tsx) with the games and the launcher's pages, and
 // the page on the right. The Vox page (VoxPage.tsx) has Play (Play.tsx), Installations
-// (Profiles.tsx) and Packs (Packs.tsx). The Settings page is one page of sections: the launcher's
-// updates, the account, the resource packs (Packs.tsx) and the game's files (Settings.tsx). Both
-// pages stay mounted, so a game that runs keeps its output.
+// (Profiles.tsx) and Packs (Packs.tsx). The Settings page (Settings.tsx) has a column of sections:
+// the game's graphics, controls and voice, the packs, the account and the launcher's updates and
+// storage (settings/). Both pages stay mounted, so a game that runs keeps its output.
 
-import { Alert, Button, Flex, Box, Paper, Stack, Text, Title } from "@mantine/core";
+import { Alert, Flex, Box, Stack } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
   checkUpdate,
-  describeUpdate,
   installUpdate,
   launcherInfo,
   listPacks,
@@ -19,9 +18,8 @@ import {
   type Profiles as Book,
   type UpdateInfo,
 } from "./api";
-import { Account, type AccountStatus } from "./Account";
+import { AccountControl, useAccount } from "./Account";
 import { Rail, type View } from "./Rail";
-import { Packs } from "./Packs";
 import { Settings } from "./Settings";
 import { VoxPage } from "./VoxPage";
 
@@ -31,8 +29,8 @@ export function App() {
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [account, setAccount] = useState<AccountStatus>({ signedIn: false, signingIn: false });
-  const accountError = useCallback((message: string | null) => setError(message), []);
+  // The account is read and changed here only; the rail and the Settings page get this handle.
+  const account = useAccount(setError);
   const [book, setBook] = useState<Book | null>(null);
   const [packs, setPacks] = useState<PackInfo[]>([]);
   const [protocol, setProtocol] = useState<number | null>(null);
@@ -79,11 +77,10 @@ export function App() {
   return (
     <Flex h="100vh" wrap="nowrap" align="stretch" style={{ overflow: "hidden" }}>
       {/*
-        The one Account in the window. It stays mounted in the rail on every page: a sign-in
-        in progress would be lost if it unmounted, and two copies would show different states.
-        The Settings page shows its status from `account` and points here.
+        The rail's account control stays mounted on every page: a sign-in in progress would be lost
+        if it unmounted. The Settings page's Account section reads the same handle.
       */}
-      <Rail view={view} onView={setView} account={<Account onStatus={setAccount} onError={accountError} />} />
+      <Rail view={view} onView={setView} account={<AccountControl account={account} />} />
 
       <Box style={{ flex: 1, minWidth: 0, overflowY: "auto" }}>
         {/* No page padding here: the Vox page's hero runs edge to edge; the Settings page pads itself. */}
@@ -111,70 +108,19 @@ export function App() {
             />
           </Box>
 
-          <Box p="xl" style={{ display: view === "settings" ? undefined : "none" }}>
-            <Stack gap="lg">
-              <Title order={1} ff="heading" fw={400}>
-                Settings
-              </Title>
-              {info && (
-                <Text c="dimmed" size="sm">
-                  Launcher {info.version} · {info.platform}
-                </Text>
-              )}
-
-              <Paper>
-                <Stack>
-                  <Title order={2} size="h4">
-                    Launcher updates
-                  </Title>
-                  <Flex gap="sm" wrap="wrap">
-                    <Button onClick={check} disabled={!info?.updates || busy} loading={busy}>
-                      Check for launcher updates
-                    </Button>
-                    {update && (
-                      <Button onClick={install} disabled={busy}>
-                        Install {update.version}
-                      </Button>
-                    )}
-                  </Flex>
-                  {info && !info.updates && (
-                    <Text size="sm" c="dimmed">
-                      updates are not set up in this build
-                    </Text>
-                  )}
-                  {checked && <Text size="sm">{describeUpdate(update)}</Text>}
-                </Stack>
-              </Paper>
-
-              <Paper>
-                <Stack>
-                  <Title order={2} size="h4">
-                    Account
-                  </Title>
-                  <Text size="sm">
-                    {account.signingIn
-                      ? "Signing in… finish in your browser."
-                      : account.signedIn
-                        ? "You are signed in."
-                        : "You are signed out."}
-                  </Text>
-                  <Text size="sm" c="dimmed">
-                    Sign in and out with the account control at the bottom of the rail.
-                  </Text>
-                </Stack>
-              </Paper>
-
-              <Packs
-                packs={packs}
-                protocol={protocol}
-                running={running}
-                onPacks={setPacks}
-                onBook={setBook}
-                onError={setError}
-              />
-
-              {book && <Settings book={book} active={view === "settings"} running={running} onError={setError} />}
-            </Stack>
+          <Box style={{ display: view === "settings" ? undefined : "none" }}>
+            <Settings
+              book={book}
+              active={view === "settings"}
+              running={running}
+              onError={setError}
+              packs={packs}
+              protocol={protocol}
+              onPacks={setPacks}
+              onBook={setBook}
+              account={account}
+              launcher={{ info, update, checked, busy, onCheck: check, onInstall: install }}
+            />
           </Box>
         </Stack>
       </Box>
