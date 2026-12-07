@@ -1,0 +1,4 @@
+# The avatar release the Steam depots ship (steam.yml, the upload job), as one tag: avatar-v<version>.
+# It must be a published avatar.yml release (its SHA256SUMS signed by cosign). Bump it to ship a new
+# avatar with the next Steam upload. Until avatar-v0.1.0 is published, the upload fails at the avatar.
+avatar-v0.1.0
