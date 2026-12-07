@@ -345,6 +345,25 @@ fn on_foot(closing: f32) -> f32 {
     if closing > STILL_BELOW { closing.max(WALK_SPEED) } else { 0.0 }
 }
 
+/// What the chunk pace counts a chunk not yet encoded as: a chunk of one block throughout encodes
+/// to a handful of bytes (two varints), anything else is guessed at 2 KB (`stream_chunks`).
+const UNIFORM_CHUNK_BYTES: usize = 8;
+const GUESSED_CHUNK_BYTES: usize = 2048;
+/// The most chunks one view is sent in one tick (ten ticks a second), and the slots of the
+/// connection's queue (`QUEUE`, 2,048) kept free of chunks for everything else. A view of mostly
+/// uniform chunks is cheap in bytes, so the byte budget alone would put thousands on the queue at
+/// once; this keeps a join to a few thousand chunks a second, which a client takes in over frames.
+const CHUNKS_PER_TICK: usize = 512;
+const QUEUE_KEEP: usize = 256;
+
+/// The bytes of a chunk, light or state message's blob (what the pace counts), 0 for any other.
+fn payload_len(m: &ToClient) -> usize {
+    match m {
+        ToClient::Chunk { data, .. } | ToClient::ChunkLight { data, .. } | ToClient::ChunkState { data, .. } => data.len(),
+        _ => 0,
+    }
+}
+
 /// How often a world starts a build (`ToServer::Build`): one per this long.
 const BUILD_EVERY: Duration = Duration::from_secs(10);
 /// The most chunks a streaming client is sent on joining, before `Ready`; the rest of its view
@@ -4844,35 +4863,55 @@ impl WorldState {
 
     /// The chunks part of [`WorldState::stream_step`].
     fn stream_chunks(&mut self, dt: f64) {
-        // a chunk's size as last encoded, or a guess for one not encoded yet
+        // a chunk's size as last encoded, or a guess for one not encoded yet: a chunk of one block
+        // throughout (buried rock, most of a view) is a few bytes, anything else is taken as 2 KB.
+        // What was really sent (the chunk, its light and its states) is charged after, so the pace
+        // follows the real bytes whatever the guess.
         let sizes: HashMap<ChunkKey, usize> = self.encoded.borrow().iter().map(|(k, (_, d))| (*k, d.len())).collect();
-        let size = |k: ChunkKey| sizes.get(&k).copied().unwrap_or(2048);
-        let mut out: Vec<(mpsc::Sender<Message>, u64, Vec<ChunkKey>)> = Vec::new();
+        let (world, borrowed) = (&self.world, &self.borrowed);
+        let size = |k: ChunkKey| {
+            sizes.get(&k).copied().unwrap_or_else(|| {
+                let c = world.chunk(k).or_else(|| borrowed.get(&k).and_then(Option::as_ref));
+                if c.is_some_and(|c| c.heap_bytes() == 0) { UNIFORM_CHUNK_BYTES } else { GUESSED_CHUNK_BYTES }
+            })
+        };
+        // a chunk is up to three messages (its blocks, light and states): never more than the
+        // connection's queue has room for, with room kept for edits, poses and voice
+        let most = |tx: &mpsc::Sender<Message>| (tx.capacity().saturating_sub(QUEUE_KEEP) / 3).min(CHUNKS_PER_TICK);
+        let mut out: Vec<(mpsc::Sender<Message>, u64, bool, Vec<(ChunkKey, usize)>)> = Vec::new();
         for (conn, p) in self.players.iter_mut() {
             if let Some(i) = p.interest.as_mut() {
-                let keys = i.take_paced(dt, size);
+                let keys = i.take_paced_most(dt, size, most(&p.tx));
                 if !keys.is_empty() {
-                    out.push((p.tx.clone(), *conn, keys));
+                    out.push((p.tx.clone(), *conn, false, keys.into_iter().map(|k| (k, size(k))).collect()));
                 }
             }
         }
         for (conn, i) in self.watcher_interest.iter_mut() {
-            let keys = i.take_paced(dt, size);
-            if let (false, Some(tx)) = (keys.is_empty(), self.watchers.get(conn)) {
-                out.push((tx.clone(), *conn, keys));
+            let Some(tx) = self.watchers.get(conn) else { continue };
+            let keys = i.take_paced_most(dt, size, most(tx));
+            if !keys.is_empty() {
+                out.push((tx.clone(), *conn, true, keys.into_iter().map(|k| (k, size(k))).collect()));
             }
         }
         let mut gone = Vec::new();
-        for (tx, conn, keys) in out {
-            for k in keys {
+        for (tx, conn, watcher, keys) in out {
+            // the bytes sent past what the pace was charged (or, negative, short of it)
+            let mut extra = 0i64;
+            for (k, charged) in keys {
                 let light = self.chunk_light_message(k);
                 let states = self.chunk_state_message(k);
-                if let Some(m) = self.chunk_message(k)
-                    && !Self::send_chunk(&tx, &m, light.as_ref(), states.as_ref())
-                {
+                let Some(m) = self.chunk_message(k) else { continue };
+                let sent = [Some(&m), light.as_ref(), states.as_ref()].into_iter().flatten().map(payload_len).sum::<usize>();
+                extra += sent as i64 - charged as i64;
+                if !Self::send_chunk(&tx, &m, light.as_ref(), states.as_ref()) {
                     gone.push(conn);
                     break;
                 }
+            }
+            let interest = if watcher { self.watcher_interest.get_mut(&conn) } else { self.players.get_mut(&conn).and_then(|p| p.interest.as_mut()) };
+            if let Some(i) = interest {
+                i.charge(extra as f64);
             }
         }
         for conn in gone {

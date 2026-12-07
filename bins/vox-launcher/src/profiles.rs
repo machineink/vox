@@ -27,7 +27,7 @@ const GAME_DIR_MAX: usize = 1024;
 const WORLD_MAX: usize = 256;
 
 /// The detail names `vox-client --detail` takes (`vox_world::detail::Profile::parse`).
-pub const DETAILS: [&str; 3] = ["desktop", "browser", "mobile"];
+pub const DETAILS: [&str; 4] = ["desktop", "browser", "mobile", "high"];
 /// The far-field settings `--far-<key>` takes (`vox_world::detail::OVERRIDE_KEYS`).
 pub const FAR_KEYS: [&str; 13] = [
     "far",

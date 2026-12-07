@@ -1268,7 +1268,7 @@ fn mesh_cells_roofs(
         b != 0 && !clear(b)
     };
     // a top is sheltered when a solid block is in the 24 blocks above it (6 m)
-    let sky = |p: IVec3| !(1..=24).any(|k| solid_at(p + IVec3::Y * k));
+    let sky = |p: IVec3| !(1..=SHELTER_UP).any(|k| solid_at(p + IVec3::Y * k));
     let mut m = Meshes::default();
     let s = tables.size;
     // a water cell's flow (section 8): a planet's river flow when it has one, else the way its
@@ -1651,7 +1651,10 @@ pub fn water_level(def: &BlockDef) -> u8 {
 }
 
 /// How many blocks of water a water vertex's depth counts straight down: 16, so 4 m at most.
-const MAX_DEPTH: i32 = 16;
+pub(crate) const MAX_DEPTH: i32 = 16;
+
+/// How many blocks above a top face its shelter test looks (`mesh_cells`' sky test): 24, 6 m.
+pub(crate) const SHELTER_UP: i32 = 24;
 
 /// The depth a ring's water vertex carries (docs/design/water.md section 8): the deepest a scan
 /// counts, 4 m. A ring has no neighbours to scan, so its water is flat and deep.
@@ -1722,6 +1725,16 @@ impl MeshTables {
         let levels = std::iter::once(0).chain(pal.defs.iter().map(water_level)).collect();
         let flowing = std::iter::once(false).chain(pal.defs.iter().map(|d| d.liquid && d.level.is_some())).collect();
         MeshTables { size: pal.size, flags: flags(pal), tiles: tiles(pal, rects, materials), shapes, connects, nbs, levels, flowing, water_scan: true }
+    }
+
+    /// Whether a block of `id` hides every face of each neighbour that touches it and draws no face
+    /// against a neighbour that does the same: a defined, opaque full cube (no glass, water or flame,
+    /// no shape, not a connecting block). A chunk of such blocks with such blocks all round it has no
+    /// face at all, so it need not be meshed. Ids the palette does not define say false (careful).
+    pub fn seals(&self, id: u16) -> bool {
+        let i = id as usize;
+        let f = self.flags.get(i).copied().unwrap_or(0);
+        f & DEF != 0 && f & CLEAR == 0 && self.shapes.get(i).is_some_and(Option::is_none) && self.connects.get(i).is_some_and(Option::is_none)
     }
 
     /// The tables for a far ring's palette (see [`MeshTables::water_scan`]): the same as
@@ -1887,7 +1900,7 @@ pub struct Blocks {
     pub arrays: Arrays,
     /// the [`MeshTables`] of `palette`, `rects` and `materials`, built with them (`rebuild`
     /// rebuilds them)
-    pub tables: Option<MeshTables>,
+    pub tables: Option<std::sync::Arc<MeshTables>>,
     pub solid: Handle<StandardMaterial>,
     pub glass: Handle<StandardMaterial>,
     /// the world's blocks: the same textures with parallax (crevices that look deep)
@@ -2024,7 +2037,7 @@ impl Blocks {
     ) -> Result<(), String> {
         let Built { palette, atlas } = build_world(merged, &sources, &self.materials)?;
         let (d, rects) = draw_with(&palette, atlas, &self.arrays, images, mats, block_mats, water_mats);
-        self.tables = Some(MeshTables::new(&palette, &rects, &self.materials));
+        self.tables = Some(std::sync::Arc::new(MeshTables::new(&palette, &rects, &self.materials)));
         self.status = format!("{} blocks", merged.names.iter().filter(|n| !n.is_empty()).count());
         self.palette = Some(palette);
         self.rects = rects;
@@ -2095,7 +2108,7 @@ pub fn setup(
         }
     };
     let flame = flame_mats.add(FlameMaterial { params: Vec4::new(3.2, 0.0, 0.0, 0.0) });
-    let tables = palette.as_ref().map(|p| MeshTables::new(p, &rects, &materials));
+    let tables = palette.as_ref().map(|p| std::sync::Arc::new(MeshTables::new(p, &rects, &materials)));
     commands.insert_resource(Blocks { palette, rects, materials, arrays, tables, solid, glass, world_solid, water, flame, status, sources, generation: 0 });
 }
 

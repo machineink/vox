@@ -576,6 +576,13 @@ pub fn receive(
         }
     }
     let now = w.now();
+    // a burst of chunks (a join, a fast walk) is taken in over several frames, not in one: what the
+    // frame's share (the device's meshing budget) has no time for waits, in order, for the next. As
+    // with the packs (`holds`), only the link's data and its "Closed" wait; its other statuses are
+    // taken at once (a reconnect's "Connected" must say hello, and a dropped link forgets the data)
+    let taken_in = Instant::now();
+    let share = std::time::Duration::from_millis(u64::from(d.mesh_budget_ms));
+    let (mut handled, mut deferring) = (0usize, false);
     for m in msgs {
         // the world's blocks are not known until its packs are here: nothing it said after
         // `Packs` is used before then (content-packs.md, g). Its statuses are not held: a
@@ -588,6 +595,16 @@ pub fn receive(
             }
             continue;
         }
+        let waits = match &m {
+            Incoming::Data(_) => true,
+            Incoming::Status(s) => s == "Closed",
+        };
+        if waits && (deferring || (handled > 0 && taken_in.elapsed() >= share)) {
+            deferring = true;
+            w.deferred.push(m);
+            continue;
+        }
+        handled += 1;
         match m {
             Incoming::Status(s) => on_status(&mut w, &av, s),
             Incoming::Data(b) => {
@@ -714,8 +731,14 @@ pub fn receive(
                             // theirs: back to open until the server sends the light for this version
                             w.chunk_replaced(key);
                             w.dirty.insert(key);
-                            for d in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]] {
-                                w.dirty.insert(ChunkKey([key.0[0] + d[0], key.0[1] + d[1], key.0[2] + d[2]]));
+                            // a neighbour's faces against this chunk may come or go. One whose mesh
+                            // had none has no block on that side that faced the gap (it would have
+                            // drawn a face there), so this chunk cannot change it: it is left
+                            for d in super::chunks::SIDES {
+                                let j = ChunkKey([0, 1, 2].map(|i| key.0[i].saturating_add(d[i])));
+                                if w.faces_or_job(j) {
+                                    w.dirty.insert(j);
+                                }
                             }
                         }
                         Err(e) => crate::note!("[world] bad chunk {key:?}: {e}"),

@@ -26,6 +26,7 @@ mod controls;
 mod far;
 mod far_rings;
 mod hud;
+mod jobs;
 mod link;
 mod receive;
 mod rings;
@@ -40,6 +41,7 @@ pub use controls::*;
 pub use far::FarStore;
 pub use far_rings::{FarDraw, FarRing, FarStats, far_rings, hide_far_chunks};
 pub use hud::*;
+pub use jobs::MeshBudget;
 pub use link::*;
 pub use receive::*;
 pub use rings::{GRID_SIDE, RingGrid, RingKey, dirty_rings, fill, level_at, plan};
@@ -552,7 +554,8 @@ pub struct WorldClient {
     pub view: View,
     /// the server's block names, and its ids mapped to this app's palette
     names: Vec<String>,
-    remap: Vec<u16>,
+    /// shared with the mesh jobs (`chunks::ChunkJob`), which map ids away from the world
+    remap: std::sync::Arc<Vec<u16>>,
     /// this app's palette id that draws where the server's id is in no required range (1, stone,
     /// until a world's merged palette has a missing block: `use_merged_names`)
     missing: u16,
@@ -573,7 +576,8 @@ pub struct WorldClient {
     /// with no entry reads **open** (sky 15, block 0), which is what the server serves while its
     /// pass has not landed, and what it sends nothing for (world.rs's `chunk_light_message`). An
     /// entry goes when its chunk goes.
-    light: HashMap<ChunkKey, vox_core::light::ChunkLight>,
+    /// (shared, so a mesh job takes a chunk's light without copying it)
+    light: HashMap<ChunkKey, std::sync::Arc<vox_core::light::ChunkLight>>,
     /// the load of packs in progress, if any
     pack_job: Option<PackJob>,
     /// the packs `Blocks` is built for (none: the base set)
@@ -586,7 +590,12 @@ pub struct WorldClient {
     /// the order `remesh` meshes `dirty` in (kept here, not in a system's `Local`, so a reset
     /// of `dirty` in `welcome` also resets it)
     remesh: chunks::RemeshQueue,
+    /// the mesh entity of each chunk that has faces (a chunk whose mesh came out with none has no
+    /// entry: see `faces_or_job`)
     meshes: HashMap<ChunkKey, Entity>,
+    /// chunks dropped past the view (`stream`) whose meshes `remesh` takes away first, ahead of
+    /// any meshing, rather than in the queue's nearest-first order (they are the farthest)
+    dropped: Vec<ChunkKey>,
     /// `world:` commands from the control page
     pub cmds: Vec<String>,
     hotbar: Vec<u16>,
@@ -805,7 +814,7 @@ impl Default for WorldClient {
             world: String::new(),
             view: View::default(),
             names: Vec::new(),
-            remap: Vec::new(),
+            remap: Default::default(),
             missing: 1,
             block_size: vox_core::BLOCK_M,
             ready: false,
@@ -823,6 +832,7 @@ impl Default for WorldClient {
             deferred: Vec::new(),
             remesh: chunks::RemeshQueue::default(),
             meshes: HashMap::new(),
+            dropped: Vec::new(),
             cmds: Vec::new(),
             hotbar: Vec::new(),
             slot: 0,
@@ -1134,7 +1144,7 @@ impl WorldClient {
     /// In a world with every chunk that has arrived drawn (nothing waiting to be meshed): what
     /// a screenshot waits for, as meshing a big world takes many frames on a slow renderer.
     pub fn settled(&self) -> bool {
-        self.ready && self.dirty.is_empty()
+        self.ready && self.dirty.is_empty() && self.remesh.idle()
     }
 
     /// New air (a keyframe from the server, or none in a new world). A step still running on
@@ -1481,7 +1491,7 @@ impl WorldClient {
         for k in &gone {
             self.light.remove(k);
         }
-        self.dirty.extend(gone);
+        self.dropped.extend(gone);
         Some(v)
     }
 
@@ -1584,7 +1594,12 @@ impl WorldClient {
             let table = (names != old_names).then(|| id_table(&old_names, &names, 1));
             rekey_into(&self.view.confirmed, s, table.as_deref(), &mut world);
             let by = Vec3::from(s.map(|v| (v * vox_core::CHUNK) as f32)) * self.block_size;
-            let moved: HashMap<ChunkKey, Entity> = self.meshes.drain().map(|(k, e)| (ChunkKey([0, 1, 2].map(|i| k.0[i].saturating_add(s[i]))), e)).collect();
+            // a mesh still being made was made from the old coordinates: it is made again, shifted
+            let running = self.remesh.cancel();
+            self.dirty.extend(running);
+            let shifted = |k: ChunkKey| ChunkKey([0, 1, 2].map(|i| k.0[i].saturating_add(s[i])));
+            self.dropped = self.dropped.drain(..).map(shifted).collect();
+            let moved: HashMap<ChunkKey, Entity> = self.meshes.drain().map(|(k, e)| (shifted(k), e)).collect();
             acts.extend(moved.values().map(|&e| MeshAct::Shift(e, by)));
             self.meshes = moved;
             let cells = s.map(|v| v.saturating_mul(vox_core::CHUNK));
@@ -1595,6 +1610,7 @@ impl WorldClient {
             acts.extend(self.meshes.drain().map(|(_, e)| MeshAct::Despawn(e)));
             self.lights.clear();
             self.dirty.clear();
+            self.dropped.clear();
         }
         self.remesh.reset();
         self.far.clear();
@@ -2008,7 +2024,7 @@ impl WorldClient {
     /// `block_ids()` and the map to this app's ids follow. Without it the Welcome's names stand.
     pub fn use_merged_names(&mut self, names: Vec<String>, local: &crate::blocks::Palette) {
         self.view.confirmed.kinds = u16::try_from(names.len()).unwrap_or(u16::MAX);
-        self.remap = remap_of(&names, local);
+        self.remap = std::sync::Arc::new(remap_of(&names, local));
         self.liquid = liquid_of(&names, local);
         self.water_level = water_level_of(&names, local);
         self.missing = local.missing().unwrap_or(1);
@@ -2115,13 +2131,37 @@ impl WorldClient {
 
     /// The light of a chunk, if this client has it (`None`: the chunk is open).
     pub fn light_of(&self, k: ChunkKey) -> Option<&vox_core::light::ChunkLight> {
-        self.light.get(&k)
+        self.light.get(&k).map(|l| &**l)
     }
 
-    /// Take a chunk's light from the server. The chunk is remeshed, as a state blob remeshes it.
+    /// Take a chunk's light from the server. A face reads the light of the cell in front of it, so
+    /// the chunk is remeshed when it has faces, and so is each neighbour with faces whose side
+    /// against this chunk now reads other light. A chunk with no faces (buried rock, most of a
+    /// view) is not: light cannot give it any.
     pub(crate) fn chunk_light(&mut self, k: ChunkKey, l: vox_core::light::ChunkLight) {
-        self.light.insert(k, l);
-        self.dirty.insert(k);
+        let old = self.light.insert(k, std::sync::Arc::new(l)).unwrap_or_else(|| std::sync::Arc::new(vox_core::light::ChunkLight::uniform(15, 0)));
+        if self.faces_or_job(k) {
+            self.dirty.insert(k);
+        }
+        let Some(new) = self.light.get(&k) else { return };
+        let changed: Vec<ChunkKey> = chunks::SIDES
+            .iter()
+            .enumerate()
+            .filter(|&(side, _)| chunks::side_light_differs(&old, new, side))
+            .map(|(_, d)| ChunkKey([0, 1, 2].map(|i| k.0[i].saturating_add(d[i]))))
+            .collect();
+        for j in changed {
+            if self.faces_or_job(j) {
+                self.dirty.insert(j);
+            }
+        }
+    }
+
+    /// Whether chunk `k`'s last mesh had faces, or a mesh of it is being made: what a change of
+    /// light (or a neighbour's arrival) can alter. A held chunk is always one of: waiting in
+    /// `dirty`, being made, meshed with faces (`meshes`), or meshed with none.
+    pub(crate) fn faces_or_job(&self, k: ChunkKey) -> bool {
+        self.meshes.contains_key(&k) || self.remesh.running(k)
     }
 
     /// Light changes from the server, once a fill settles. A change for a chunk this client does
@@ -2135,11 +2175,22 @@ impl WorldClient {
                 continue;
             }
             // a chunk with no light yet is open, so a change to it starts from open
-            let l = self.light.entry(k).or_insert_with(|| vox_core::light::ChunkLight::uniform(15, 0));
+            let l = std::sync::Arc::make_mut(self.light.entry(k).or_insert_with(|| std::sync::Arc::new(vox_core::light::ChunkLight::uniform(15, 0))));
             let i = vox_core::light::cell_index(ch.cell);
             if l.get(i) != (ch.sky, ch.block) {
                 l.set(i, ch.sky, ch.block);
-                self.dirty.insert(k);
+                // this chunk's faces, and a neighbour's on the side this cell lies against
+                let mut touched = vec![k];
+                for (side, d) in chunks::SIDES.iter().enumerate() {
+                    if chunks::on_side(ch.cell, side) {
+                        touched.push(ChunkKey([0, 1, 2].map(|a| k.0[a].saturating_add(d[a]))));
+                    }
+                }
+                for t in touched {
+                    if self.faces_or_job(t) {
+                        self.dirty.insert(t);
+                    }
+                }
             }
         }
         dropped
@@ -2249,7 +2300,7 @@ impl WorldClient {
     /// The server's block names (`palette`, id = index + 1) and what follows from them: its ids
     /// mapped to this app's palette, the block bar, the liquids.
     fn set_palette(&mut self, palette: Vec<String>, local: &crate::blocks::Palette) {
-        self.remap = remap_of(&palette, local);
+        self.remap = std::sync::Arc::new(remap_of(&palette, local));
         self.missing = local.missing().unwrap_or(1);
         self.names = palette;
         self.block_size = local.size;
@@ -2337,6 +2388,7 @@ impl WorldClient {
         self.ready = crossing == Some(true);
         if crossing.is_none() {
             self.dirty.clear();
+            self.dropped.clear();
             self.remesh.reset();
             self.lights.clear();
         }
@@ -2524,6 +2576,8 @@ mod tests {
     fn a_chunk_light_message_is_kept_and_remeshes_its_chunk() {
         let mut w = WorldClient::new(None, "test".into());
         let k = ChunkKey([0, 0, 0]);
+        // a chunk with faces (one with none is not remeshed: chunks.rs's job tests)
+        w.meshes.insert(k, Entity::PLACEHOLDER);
         let mut l = vox_core::light::ChunkLight::uniform(0, 0);
         l.set(vox_core::light::cell_index([1, 2, 3]), 9, 4);
         w.chunk_light(k, l);
@@ -2970,7 +3024,7 @@ mod tests {
     fn use_block_sends_the_server_id_in_reach_only() {
         let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
         w.names = vec!["planks_door_n_shut_l".into(), "stone".into()];
-        w.remap = vec![0, 1, 2];
+        w.remap = std::sync::Arc::new(vec![0, 1, 2]);
         w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
         w.view.confirmed.set([2, 0, 0], 2);
         w.view.confirmed.set([60, 0, 0], 1);
@@ -3004,7 +3058,7 @@ mod tests {
     fn commands_and_prediction() {
         let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
         w.names = vec!["grass".into(), "stone".into()];
-        w.remap = vec![0, 1, 3];
+        w.remap = std::sync::Arc::new(vec![0, 1, 3]);
         w.hotbar = vec![1, 2];
         w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
         w.view.confirmed.set([0, -1, 0], 1);
@@ -3138,7 +3192,7 @@ mod tests {
         assert!(most <= 2 * (4 + 2) + 1, "{most}");
         assert!(w.view.confirmed.chunk_count() <= 2 * (4 + 2) + 1, "{}", w.view.confirmed.chunk_count());
         assert!(w.view.confirmed.chunk(ChunkKey([0, 0, 0])).is_none(), "far behind: dropped");
-        assert!(w.dirty.contains(&ChunkKey([0, 0, 0])), "its mesh goes at the next remesh");
+        assert!(w.dropped.contains(&ChunkKey([0, 0, 0])), "its mesh goes at the next remesh");
     }
 
     #[test]

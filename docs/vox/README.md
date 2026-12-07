@@ -19,6 +19,11 @@ A Vox world is a shared block space that stays: what people build is kept.
 decides who hears each voice: players within that radius, and raid party members in the same
 world at any distance.
 
+**View distance:** `--view-radius <metres>` (16 to 512, default 128) and `--view-rings <0 to 8>` (default 3)
+are the most full detail and far rings the world sends a player; a client asks for what its device draws
+(`--detail high` asks for 192 m) and gets no more than this. Each metre costs the server work and memory per
+player, so keep the default on a public world. `tools/dev/play-local.sh` gives 256 m.
+
 **Fire and snow:** `--fire off|on` (default `on`) lets a placed `fire` block light the wood beside it and
 spread; `--fire-cap <1 to 4096>` (default 256) bounds how many burning cells spread in one tick; `--snow
 off|on` (default `on`) turns snow on or off, and `--wet off|on` (default `on`) turns wetness on or off: rain

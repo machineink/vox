@@ -24,6 +24,11 @@
 //!
 //! `--water off|on`, `--water-cap <1 to 16384>` and `--water-changes <64 to 8192>` (flowing water,
 //! docs/design/water.md, sections 4 and 6) are here too, so `vox-host` takes them for every world it runs.
+//!
+//! `--view-radius <metres>` (16 to 512; 128 by default) and `--view-rings <0 to 8>` (3 by default) are
+//! the most full detail and far rings a world grants a view: a client asks for what its device can draw
+//! (`--detail high` asks for 192 m) and gets no more than this. Each metre is the server's work and
+//! memory per player, so a public world keeps the default; local play can give more.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -44,6 +49,11 @@ const REACTION_CAP_MAX: usize = 65_536;
 const WATER_CAP_MAX: usize = 16_384;
 const WATER_CHANGES_MIN: usize = 64;
 const WATER_CHANGES_MAX: usize = 8_192;
+
+/// The range `--view-radius` takes, metres: two 8 m chunks at the least, and at the most what the
+/// wire lets a view ask for (`MAX_VIEW_RADIUS`, 64 chunks).
+const VIEW_RADIUS_MIN: f32 = 16.0;
+const VIEW_RADIUS_MAX: f32 = 512.0;
 
 /// Apply the shared flags in `args` to `cfg`. Call after `cfg.db` is set: the snapshots folder
 /// is named after it.
@@ -72,6 +82,22 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
             .ok()
             .filter(|r| r.is_finite() && *r > 0.0)
             .ok_or_else(|| format!("--voice-radius takes a number of blocks above zero, not {v:?}"))?;
+    }
+    // the most a view is granted: full detail in metres (as many chunks as the wire allows at most),
+    // and far rings
+    if let Some(v) = arg("--view-radius") {
+        cfg.view_radius_m = v
+            .parse::<f32>()
+            .ok()
+            .filter(|m| m.is_finite() && (VIEW_RADIUS_MIN..=VIEW_RADIUS_MAX).contains(m))
+            .ok_or_else(|| format!("--view-radius takes metres from {VIEW_RADIUS_MIN} to {VIEW_RADIUS_MAX}, not {v:?}"))?;
+    }
+    if let Some(v) = arg("--view-rings") {
+        cfg.view_rings = v
+            .parse::<u8>()
+            .ok()
+            .filter(|r| *r <= vox_core::wire::MAX_VIEW_RINGS)
+            .ok_or_else(|| format!("--view-rings takes 0 to {}, not {v:?}", vox_core::wire::MAX_VIEW_RINGS))?;
     }
     // test and automation worlds: positions as players report them, unchecked
     cfg.trust_moves = has("--trust-moves");
@@ -335,6 +361,18 @@ mod tests {
         assert_eq!(c.snapshots, None);
         let mut c = Config::new("a.db", vec![]);
         assert!(apply(&mut c, &args("x --directory-key abc")).is_err());
+    }
+
+    #[test]
+    fn view_flags() {
+        let mut c = Config::new("a.db", vec![]);
+        assert_eq!((c.view_radius_m, c.view_rings), (128.0, 3), "the defaults");
+        apply(&mut c, &args("x --view-radius 256 --view-rings 4")).unwrap();
+        assert_eq!((c.view_radius_m, c.view_rings), (256.0, 4));
+        assert_eq!(crate::interest::Limits::new(VIEW_RADIUS_MAX, 0).radius, vox_core::wire::MAX_VIEW_RADIUS, "the most is what the wire allows");
+        for bad in ["x --view-radius 8", "x --view-radius 600", "x --view-radius NaN", "x --view-rings 9", "x --view-rings -1"] {
+            assert!(apply(&mut c, &args(bad)).is_err(), "{bad} was accepted");
+        }
     }
 
     #[test]

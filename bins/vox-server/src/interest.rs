@@ -155,14 +155,23 @@ impl Interest {
         out
     }
 
-    /// The queued chunks to send now, `dt` seconds after the last call: nearest first, while the
-    /// budget lasts (`size` gives each one's bytes). At least one goes out whenever the budget
-    /// isn't in debt, so a chunk bigger than a second's budget still gets through.
+    /// [`Interest::take_paced_most`] with no cap on the count (the tests' shorthand).
+    #[cfg(test)]
     pub fn take_paced(&mut self, dt: f64, size: impl Fn(ChunkKey) -> usize) -> Vec<ChunkKey> {
+        self.take_paced_most(dt, size, usize::MAX)
+    }
+
+    /// The queued chunks to send now, `dt` seconds after the last call: nearest first, while the
+    /// budget lasts (`size` gives each one's bytes), and at most `most` of them: what the
+    /// connection's queue has room for, whatever the budget says (a budget of small chunks can be
+    /// thousands of them). At least one goes out whenever the budget isn't in debt and `most` allows,
+    /// so a chunk bigger than a second's budget still gets through. What was really sent is
+    /// charged after ([`Interest::charge`]).
+    pub fn take_paced_most(&mut self, dt: f64, size: impl Fn(ChunkKey) -> usize, most: usize) -> Vec<ChunkKey> {
         let per_second = self.view.budget_kbps as f64 * 1000.0 / 8.0 * CHUNK_SHARE;
         self.tokens = (self.tokens + per_second * dt.max(0.0)).min(per_second * BURST_SECONDS);
         let mut out = Vec::new();
-        while self.tokens > 0.0 {
+        while self.tokens > 0.0 && out.len() < most {
             let Some(k) = self.pending.pop_front() else { break };
             self.queued.remove(&k);
             self.tokens -= size(k) as f64;
@@ -170,6 +179,17 @@ impl Interest {
             out.push(k);
         }
         out
+    }
+
+    /// Counts `bytes` against the budget (negative gives them back): what was really sent past
+    /// what [`Interest::take_paced`] was told. Held to a second's budget each way, so a bad guess
+    /// can neither stall the view nor let it burst past a second's worth.
+    pub fn charge(&mut self, bytes: f64) {
+        if !bytes.is_finite() {
+            return;
+        }
+        let second = self.view.budget_kbps as f64 * 1000.0 / 8.0 * CHUNK_SHARE * BURST_SECONDS;
+        self.tokens = (self.tokens - bytes).clamp(-second, second);
     }
 
     /// Whether an edit to chunk `k` goes to this player: they hold it (in their view, or just
@@ -442,6 +462,28 @@ mod tests {
         let mut big = Interest::new(View { budget_kbps: 8, ..view([0, 0, 0], 4) }, LIMITS, bounds());
         big.queue(keys[..1].iter().copied());
         assert_eq!(big.take_paced(0.05, |_| 60_000).len(), 1);
+    }
+
+    #[test]
+    fn bytes_charged_after_sending_set_the_pace() {
+        // 80 kbps: 7,500 bytes a second for chunks
+        let mut i = Interest::new(View { budget_kbps: 80, ..view([0, 0, 0], 4) }, LIMITS, bounds());
+        let keys: Vec<ChunkKey> = (0..4).map(|x| ChunkKey([x, 0, 0])).collect();
+        i.queue(keys.iter().copied());
+        // at most what the queue has room for, whatever the budget
+        let mut j = Interest::new(View { budget_kbps: 80, ..view([0, 0, 0], 4) }, LIMITS, bounds());
+        j.queue(keys.iter().copied());
+        assert_eq!(j.take_paced_most(10.0, |_| 8, 3).len(), 3);
+        assert_eq!(j.take_paced_most(0.0, |_| 8, 3).len(), 1, "the rest next time");
+        // guessed tiny, so all four go at once; the real bytes then put the pace in debt
+        assert_eq!(i.take_paced(0.1, |_| 8).len(), 4);
+        i.charge(4.0 * 3000.0 - 32.0);
+        i.queue([ChunkKey([0, 0, 1])]);
+        assert!(i.take_paced(0.5, |_| 8).is_empty(), "paying for what was really sent");
+        // the debt is held to a second's budget, and a NaN is ignored
+        i.charge(1e12);
+        i.charge(f64::NAN);
+        assert_eq!(i.take_paced(1.01, |_| 8).len(), 1);
     }
 
     #[test]

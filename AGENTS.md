@@ -413,6 +413,9 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   rules that came with it, and its beads (`bd import docs/design/vox-directory-beads.jsonl`, epic `vox-vdir`).
 - [procgen.md](docs/design/procgen.md) (built, 0.5.0): landforms, caves, meandering rivers and lakes, ground cover and
   wildlife on the planet (version 3; tiles made before keep their ground).
+- [load-performance.md](docs/design/load-performance.md) (built): loading a world measured on a fast desktop and made
+  faster: mesh jobs off the main thread, sealed chunks skipped, server pacing by real bytes, the `high` detail
+  profile and `--view-radius`; what is still slow.
 
 Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0019; 0003 is accepted and built, 0004 and 0008 built:
 
@@ -443,9 +446,11 @@ From the code review; none are regressions, but know they exist before relying o
   a set order. Resources are built from the settings in `app/configure.rs`; `main()` is about
   60 lines. Check schedule changes with `tools/test/visual_test.py` (render references with the
   old build, `--update`, then compare the new one).
-- Remeshing copies voxels chunk by chunk and runs within a per-frame budget (8 ms desktop,
-  5 ms browser, 3 ms mobile), nearest first; the far rings take a second budget of the same size
-  (bead `vox-6iq.3.4`). World faces use a packed 20-byte vertex (`blocks::ATTRIBUTE_BLOCK_SLOT`, the material slot,
+- Meshing runs as jobs (`client::chunks::ChunkJob`, `client::jobs`) on the async compute threads on
+  the desktop and in place in the browser, nearest first and what the camera faces first; the frame
+  only copies and uploads, within one budget shared with the far rings (8 ms desktop, 5 ms browser,
+  3 ms mobile; `MeshBudget`). A chunk with no visible face (buried rock) gets no mesh
+  (docs/design/load-performance.md). World faces use a packed 20-byte vertex (`blocks::ATTRIBUTE_BLOCK_SLOT`, the material slot,
   and `ATTRIBUTE_BLOCK_FACE`, unpacked by `assets/shaders/block_vertex.wesl`); neighbouring
   solid faces with the same tile and even light are merged (`mesh_cells(.., merge: true)`), and
   `assets/shaders/block.wesl` repeats the tile across them, sampling every texture with the
