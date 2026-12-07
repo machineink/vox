@@ -193,7 +193,7 @@ describe("accountName", () => {
 });
 
 describe("profile helpers", () => {
-  const pack: PackInfo = { hash: "a", id: "cosy-tiles", version: "1", name: "Cosy", protocol_min: 14, protocol_max: 15 };
+  const pack: PackInfo = { hash: "a", id: "cosy-tiles", version: "1", name: "Cosy", protocol_min: 14, protocol_max: 15, builtin: false };
 
   test("a pack outside the protocol range gets a note, one inside or unknown does not", () => {
     expect(packNote(pack, 14)).toBeNull();

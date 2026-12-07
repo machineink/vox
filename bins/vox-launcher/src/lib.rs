@@ -1299,12 +1299,44 @@ async fn save_avatar_settings(
     .map_err(|e| fail(&app, "save avatar settings", e))?
 }
 
-/// The installed resource packs.
+/// The default packs the game ships with, for what the launcher starts. Steam mode: the depot's
+/// `game/` folder. Otherwise the folder of the version the selected installation would start. None
+/// installed (or no profile): no default packs, and the page says they come with the game.
+fn default_packs(root: &Path, log: &dyn Fn(&str)) -> Vec<packs::PackInfo> {
+    let game = match steam_mode::here() {
+        Some(Ok(folder)) => folder.dir.join("game"),
+        Some(Err(_)) => return Vec::new(),
+        None => match installed_game_folder(root, log) {
+            Some(folder) => folder,
+            None => return Vec::new(),
+        },
+    };
+    packs::builtin(&game, log)
+}
+
+/// The folder of the version the selected installation's channel would start: the version it
+/// last started, if that still checks out (`dl::load_offline`), else the newest installed version
+/// (the last of `install::installed`, which sorts by id).
+fn installed_game_folder(root: &Path, log: &dyn Fn(&str)) -> Option<PathBuf> {
+    let dirs = dl::Dirs::new(root.to_path_buf());
+    let channel = profiles::load(root, log).selected()?.channel.clone();
+    let versions = dirs.versions();
+    if let Some(platform) = Platform::current()
+        && let Ok((id, _)) = dl::load_offline(&dirs, &channel, platform)
+    {
+        return Some(versions.join(id));
+    }
+    install::installed(&versions).pop().map(|id| versions.join(id))
+}
+
+/// The default packs the game ships with, then the installed resource packs.
 #[tauri::command]
 fn list_packs(app: AppHandle, launcher: tauri::State<Launcher>) -> Result<Vec<packs::PackInfo>, String> {
     let root = data_dir(&app)?;
     let _store = store_lock(&launcher);
-    Ok(packs::list(&root))
+    let mut all = default_packs(&root, &|m| log_line(&app, m));
+    all.extend(packs::list(&root));
+    Ok(all)
 }
 
 /// Asks for a resource pack zip with the system's file dialog, checks it and installs it.
@@ -1344,6 +1376,12 @@ fn remove_pack(
     launcher: tauri::State<Launcher>,
     hash: String,
 ) -> Result<profiles::Profiles, String> {
+    let root = data_dir(&app)?;
+    // A default pack comes with the game: refused before anything else is checked.
+    {
+        let _store = store_lock(&launcher);
+        packs::check_not_builtin(&default_packs(&root, &|m| log_line(&app, m)), &hash)?;
+    }
     // The install lock is the one start_channel holds from its check until the start is recorded,
     // so the running check below cannot race a start.
     let _one_at_a_time = match launcher.install.try_lock() {
@@ -1356,7 +1394,6 @@ fn remove_pack(
     if launcher.game.is_running() {
         return Err("close the game before removing a pack".to_string());
     }
-    let root = data_dir(&app)?;
     let _store = store_lock(&launcher);
     let book = profiles::remove_pack(&root, &hash, &|m| log_line(&app, m))
         .map_err(|e| fail(&app, "remove pack", e))?;
@@ -1454,6 +1491,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn conf() -> serde_json::Value {
         serde_json::from_str(CONFIG).expect("tauri.conf.json parses")
@@ -1881,5 +1919,25 @@ mod tests {
         assert_eq!(scrub("a\u{7}b"), "a b");
         assert_eq!(scrub("GET /dl/x?token=abc failed"), "GET /dl/x failed");
         assert_eq!(scrub("what? nothing"), "what? nothing");
+    }
+
+    /// With no profile file and no version started, the default packs come from the newest version
+    /// that is installed (a folder with no `.ok` marker is not installed, so it is not counted).
+    #[test]
+    fn the_default_packs_come_from_the_newest_installed_version() {
+        let root = crate::packs::tests::scratch("default-folder");
+        let versions = root.join("versions");
+        for id in ["v0.5.2", "v0.5.3"] {
+            fs::create_dir_all(versions.join(id)).unwrap();
+            fs::write(versions.join(format!("{id}.ok")), b"").unwrap();
+        }
+        // half installed: no marker, so never chosen
+        fs::create_dir_all(versions.join("v0.9.0")).unwrap();
+        let folder = installed_game_folder(&root, &|_| {}).expect("a version is installed");
+        assert_eq!(folder, versions.join("v0.5.3"));
+        let _ = fs::remove_dir_all(&root);
+        let empty = crate::packs::tests::scratch("default-none");
+        assert!(installed_game_folder(&empty, &|_| {}).is_none());
+        let _ = fs::remove_dir_all(&empty);
     }
 }

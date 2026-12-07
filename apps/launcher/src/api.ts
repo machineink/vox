@@ -457,6 +457,8 @@ export interface PackInfo {
   name: string;
   protocol_min: number;
   protocol_max: number;
+  /** A default pack the game ships with: always on, listed first, and not removable. */
+  builtin: boolean;
 }
 
 export function listProfiles(): Promise<Profiles> {
