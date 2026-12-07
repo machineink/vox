@@ -262,9 +262,9 @@ fn a_final_bye_held_behind_the_packs_is_not_overtaken_by_the_close() {
     // held data and load are let go
     r.w.on_bye("you joined again from another place".into());
     assert_eq!(r.w.status, "you joined again from another place");
-    assert!(r.w.redial_at.is_none() && r.w.deferred.is_empty() && !r.w.packs_wait());
+    assert!(r.w.session.redial_at().is_none() && r.w.deferred.is_empty() && !r.w.packs_wait());
     r.w.link_closed();
-    assert!(r.w.redial_at.is_none(), "the close after a final Bye changes nothing");
+    assert!(r.w.session.redial_at().is_none(), "the close after a final Bye changes nothing");
 }
 
 #[test]

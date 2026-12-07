@@ -139,7 +139,7 @@ impl WorldClient {
         self.ready = false;
         self.link = None;
         self.greeted = false;
-        self.connected_at = None;
+        self.session.link_dropped();
         if self.travel.is_none() {
             self.travel = self.back.take();
         }
@@ -429,7 +429,8 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
     }
     if s == "Connected" {
         // the wait for the world's Ready starts now (`no_ready_check`)
-        w.connected_at = Some(w.now());
+        let now = w.now();
+        w.session.connected(now);
         w.granted_radius = None;
         w.granted_rings = None;
         // the rights are the last connection's until the server says them again
@@ -476,7 +477,7 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
         // the link is not up for us (connecting, dropped, reconnecting): nothing but
         // Hello goes out on it until it says Connected again
         w.greeted = false;
-        w.connected_at = None;
+        w.session.link_dropped();
         // the data held while the packs loaded came from the socket that is gone; the new
         // socket's data comes after its Connected, and the world sends its packs again
         w.deferred.clear();
@@ -552,12 +553,12 @@ pub fn receive(
     // a link that is down: connect when a redial is due, or when nothing says why it is down (a
     // final Bye's reason stays on screen until Respawn)
     if w.link.is_none() {
-        let due = w.redial_at.is_some_and(|t| w.now() >= t);
-        if due {
-            crate::note!("[world] redialling {} (try {})", w.world, w.redials);
+        let d = w.session.dial_due(w.now(), w.status.is_empty());
+        if d.due {
+            crate::note!("[world] redialling {} (try {})", w.world, w.session.redials());
             w.status.clear();
         }
-        if due || w.status.is_empty() {
+        if d.connect {
             w.connect();
         }
     }

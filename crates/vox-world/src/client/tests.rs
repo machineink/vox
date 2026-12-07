@@ -97,10 +97,10 @@ fn a_retryable_bye_drops_the_link_and_schedules_a_redial() {
     let before = w.now();
     w.on_bye("say hello first".into());
     assert!(w.link.is_none() && !w.ready && !w.greeted);
-    let at = w.redial_at.expect("a redial is due");
+    let at = w.session.redial_at().expect("a redial is due");
     assert!((before + REDIAL_FIRST_S..=w.now() + REDIAL_FIRST_S).contains(&at), "{at}");
     assert_eq!(w.status, "Reconnecting");
-    assert_eq!(w.redials, 1);
+    assert_eq!(w.session.redials(), 1);
 }
 
 #[test]
@@ -109,13 +109,13 @@ fn redials_double_and_the_sixth_in_a_row_says_why_and_stays() {
     for n in 0..REDIAL_MOST {
         let before = w.now();
         w.on_bye("the world is closing".into());
-        let wait = w.redial_at.expect("a redial") - before;
+        let wait = w.session.redial_at().expect("a redial") - before;
         let want = REDIAL_FIRST_S * f64::from(1u32 << n);
         assert!((wait - want).abs() < 0.5, "redial {n} waits {wait}, want {want}");
-        assert_eq!(w.redials, n + 1);
+        assert_eq!(w.session.redials(), n + 1);
     }
     w.on_bye("the world is closing".into());
-    assert!(w.redial_at.is_none(), "no redial after the last");
+    assert!(w.session.redial_at().is_none(), "no redial after the last");
     assert_eq!(w.status, "Lost the world: the world is closing");
     assert!(w.link.is_none());
 }
@@ -125,7 +125,7 @@ fn a_final_bye_says_why_and_does_not_redial() {
     let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
     w.connect();
     w.on_bye("you joined again from another place".into());
-    assert!(w.link.is_none() && w.redial_at.is_none() && w.redials == 0);
+    assert!(w.link.is_none() && w.session.redial_at().is_none() && w.session.redials() == 0);
     assert_eq!(w.status, "you joined again from another place");
 }
 
@@ -162,7 +162,7 @@ fn a_death_or_an_asked_respawn_is_not_called_a_refused_move() {
     assert_eq!(w.body.pos, [1.0, 2.0, 3.0]);
     assert!(w.notice.is_none(), "a death moves you without a 'moved back'");
     w.health = Some((20, 20));
-    w.respawn_asked_at = 200.0;
+    w.session.set_respawn_asked_at(200.0);
     w.corrected([4.0, 2.0, 3.0], 201.0);
     assert!(w.notice.is_none(), "the respawn you asked for");
     w.corrected([5.0, 2.0, 3.0], 210.0);
@@ -187,12 +187,12 @@ fn a_ready_world_starts_the_redials_afresh() {
     for _ in 0..3 {
         w.on_bye("say hello first".into());
     }
-    assert_eq!(w.redials, 3);
+    assert_eq!(w.session.redials(), 3);
     w.came_up();
-    assert_eq!(w.redials, 0);
+    assert_eq!(w.session.redials(), 0);
     let before = w.now();
     w.on_bye("say hello first".into());
-    let wait = w.redial_at.unwrap() - before;
+    let wait = w.session.redial_at().unwrap() - before;
     assert!((wait - REDIAL_FIRST_S).abs() < 0.5, "back to the first wait: {wait}");
 }
 
@@ -200,9 +200,9 @@ fn a_ready_world_starts_the_redials_afresh() {
 fn respawn_on_a_dead_link_rejoins_so_connect_runs() {
     let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
     w.on_bye("say hello first".into());
-    assert!(w.link.is_none() && w.redial_at.is_some());
+    assert!(w.link.is_none() && w.session.redial_at().is_some());
     w.respawn();
-    assert!(w.redial_at.is_none() && w.redials == 0);
+    assert!(w.session.redial_at().is_none() && w.session.redials() == 0);
     // the same condition `receive` connects on: no link, and no status to wait on
     assert!(w.link.is_none() && w.status.is_empty());
     assert!(w.url.is_some(), "the same world's url");
@@ -218,13 +218,13 @@ fn a_connected_world_that_never_says_ready_is_joined_again_after_30_s() {
     let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
     w.connect();
     receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
-    let t0 = w.connected_at.expect("Connected starts the wait");
+    let t0 = w.session.connected_at().expect("Connected starts the wait");
     tick(&mut w, t0, t0 + NO_READY_S - 1.0);
     assert!(w.link.is_some(), "not yet: 29 s");
     tick(&mut w, t0 + NO_READY_S - 1.0, t0 + NO_READY_S + 1.0);
-    assert!(w.link.is_none() && w.connected_at.is_none() && !w.greeted);
-    assert!(w.redial_at.is_some(), "a redial is scheduled");
-    assert_eq!(w.redials, 1);
+    assert!(w.link.is_none() && w.session.connected_at().is_none() && !w.greeted);
+    assert!(w.session.redial_at().is_some(), "a redial is scheduled");
+    assert_eq!(w.session.redials(), 1);
     assert_eq!(w.status, "Reconnecting");
 }
 
@@ -233,14 +233,14 @@ fn no_ready_wait_is_not_run_while_a_pack_load_or_a_crossing_holds_the_link() {
     let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
     w.connect();
     receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
-    let t0 = w.connected_at.unwrap();
+    let t0 = w.session.connected_at().unwrap();
     w.start_pack_job(Vec::new(), Then::Base);
     tick(&mut w, t0, t0 + NO_READY_S + 1.0);
-    assert!(w.link.is_some() && w.redial_at.is_none() && w.connected_at.is_some(), "a load has its own time");
+    assert!(w.link.is_some() && w.session.redial_at().is_none() && w.session.connected_at().is_some(), "a load has its own time");
     w.pack_job = None;
     w.travel = Some(("ws://127.0.0.1:8/".into(), t0, [0.0; 3]));
     tick(&mut w, t0 + NO_READY_S + 1.0, t0 + 2.0 * NO_READY_S + 2.0);
-    assert!(w.link.is_some() && w.redial_at.is_none(), "a crossing is travel_check's");
+    assert!(w.link.is_some() && w.session.redial_at().is_none(), "a crossing is travel_check's");
 }
 
 /// Runs the check once a second from `from` to `to`, as the frame loop does.
@@ -257,16 +257,16 @@ fn a_long_pause_restarts_the_wait_and_a_welcomed_portal_trip_goes_back() {
     let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
     w.connect();
     receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
-    let t0 = w.connected_at.unwrap();
+    let t0 = w.session.connected_at().unwrap();
     w.no_ready_check(t0);
     // a hidden tab: no pass for 40 s; the Ready may be waiting unread, so the wait starts again
     w.no_ready_check(t0 + 40.0);
-    assert!(w.link.is_some() && w.connected_at == Some(t0 + 40.0));
+    assert!(w.link.is_some() && w.session.connected_at() == Some(t0 + 40.0));
     // welcomed after a portal (the way back kept in `back`) and never ready: turn round
     w.back = Some(("ws://127.0.0.1:8/".into(), t0, [0.0; 3]));
     tick(&mut w, t0 + 41.0, t0 + 72.0);
     assert!(w.link.is_none() && w.travel.is_some() && w.back.is_none());
-    assert!(w.status.starts_with("Can't reach") && w.redial_at.is_none(), "{}", w.status);
+    assert!(w.status.starts_with("Can't reach") && w.session.redial_at().is_none(), "{}", w.status);
 }
 
 #[test]
@@ -274,12 +274,12 @@ fn ready_before_30_s_clears_the_wait() {
     let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
     w.connect();
     receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
-    let t0 = w.connected_at.unwrap();
+    let t0 = w.session.connected_at().unwrap();
     w.came_up();
-    assert!(w.connected_at.is_none());
+    assert!(w.session.connected_at().is_none());
     w.ready = true;
     w.no_ready_check(t0 + NO_READY_S + 1.0);
-    assert!(w.link.is_some() && w.redial_at.is_none(), "no change at 31 s");
+    assert!(w.link.is_some() && w.session.redial_at().is_none(), "no change at 31 s");
 }
 
 #[test]
@@ -288,11 +288,11 @@ fn a_closed_link_redials_once_and_a_second_closed_changes_nothing() {
     w.connect();
     receive::on_status(&mut w, &crate::LocalAvatar::default(), "Closed".into());
     assert!(w.link.is_none() && !w.ready && !w.greeted);
-    assert!(w.redial_at.is_some());
+    assert!(w.session.redial_at().is_some());
     assert_eq!(w.status, "Reconnecting");
-    let at = w.redial_at;
+    let at = w.session.redial_at();
     receive::on_status(&mut w, &crate::LocalAvatar::default(), "Closed".into());
-    assert_eq!((w.redial_at, w.redials, w.status.as_str()), (at, 1, "Reconnecting"));
+    assert_eq!((w.session.redial_at(), w.session.redials(), w.status.as_str()), (at, 1, "Reconnecting"));
 }
 
 #[test]
