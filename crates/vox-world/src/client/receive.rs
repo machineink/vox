@@ -411,6 +411,16 @@ fn arrival_marks(s: &vox_core::state::ChunkStates, key: ChunkKey) -> (Vec<vox_co
 /// data held from that socket goes (the world sends its packs again on the new one). Kept out of
 /// `receive` so a test can run it without the frame's systems.
 pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String) {
+    // the session record's events: the link's own statuses (the kinds are `perf::EventKind`'s)
+    let kind = match s.as_str() {
+        "Connected" => Some("connected"),
+        "Reconnecting" => Some("reconnecting"),
+        "Closed" => Some("closed"),
+        _ => None,
+    };
+    if let Some(k) = kind {
+        w.stat_event(k, s.clone());
+    }
     // "Closed" is the end of a link after a goodbye: it is not a status to show, and the redial
     // (or the reason) it leads to is set by `link_closed`
     if s == "Closed" {
@@ -461,6 +471,7 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
         };
         w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
         w.greeted = true;
+        w.stat_event("hello", "");
     } else {
         // the link is not up for us (connecting, dropped, reconnecting): nothing but
         // Hello goes out on it until it says Connected again
@@ -595,6 +606,8 @@ pub fn receive(
                     }
                     continue;
                 }
+                // (counted once, here: a batch held for the packs above was not taken in yet)
+                w.stats.bytes_in += b.len() as u64;
                 match msg {
                     // the packs are held to the rules here, so a Welcome with a list the client
                     // would refuse is dropped like any bad message; then they go to WorldPacks
@@ -622,6 +635,7 @@ pub fn receive(
                         }
                         // a crossing keeps its chunks and their meshes (moved through its frame
                         // when it came); anything else starts with none
+                        w.stat_event("welcome", world.clone());
                         let crossing = w.take_crossing();
                         if crossing.is_none() {
                             for (_, e) in w.meshes.drain() {
@@ -672,6 +686,11 @@ pub fn receive(
                             w.edges.push("down".into());
                         }
                         w.portals_gen = w.portals_gen.wrapping_add(1);
+                        // a Welcome that ends a trip (its travel was set by `travel`) is the arrival
+                        if w.travel.is_some() {
+                            let name = w.world.clone();
+                            w.stat_event("travel-end", name);
+                        }
                         w.back = w.travel.take();
                         // a join or rejoin has no arrival of its own: an old one's step must not run here
                         // (arrive() sets it again when there is one)
@@ -687,6 +706,7 @@ pub fn receive(
                     }
                     ToClient::Chunk { key, version, data } => match Chunk::decode(&data, version) {
                         Ok(c) => {
+                            w.stats.chunks_in += 1;
                             // note its lamps and fires
                             w.note_chunk_lights(key, &c);
                             w.view.chunk(key, c);
@@ -702,6 +722,7 @@ pub fn receive(
                     },
                     ToClient::Ready => {
                         w.came_up();
+                        w.stat_event("ready", "");
                         // every entity has arrived (they come before Ready): the editor's page gets them all as
                         // its first Entities event, and hears of nothing before it
                         if let Some(st) = editing.as_mut() {
@@ -1016,7 +1037,10 @@ pub fn receive(
                     // before anything is built; a bad one leaves the chunk as it was, as a bad state
                     // blob does, and is said once in a while rather than per message.
                     ToClient::ChunkLight { key, data } => match vox_core::light::ChunkLight::decode(&data) {
-                        Ok(l) => w.chunk_light(key, l),
+                        Ok(l) => {
+                            w.stats.light_in += 1;
+                            w.chunk_light(key, l)
+                        }
                         Err(e) => {
                             if now - *far_note_at >= 5.0 {
                                 *far_note_at = now;
@@ -1028,6 +1052,7 @@ pub fn receive(
                     // or a list past the cap is the server's doing, so none of it is applied.
                     ToClient::Light(changes) => {
                         if vox_core::wire::sane_light_changes(&changes) {
+                            w.stats.light_in += 1;
                             let dropped = w.light_changes(&changes);
                             if dropped > 0 && now - *far_note_at >= 5.0 {
                                 *far_note_at = now;

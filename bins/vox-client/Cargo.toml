@@ -21,6 +21,9 @@ vox-settings.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 bevy.workspace = true
+# the support record (applog.rs: the crash record, the run marker) and the session's performance record
+# (perf.rs); its zip (bundle) is native only inside vox-support, so this builds for wasm32 too
+vox-support.workspace = true
 
 # Steam sign-in (steam.rs): the directory's answer, over plain HTTP. Not in the browser build.
 # steamworks is the Steam SDK, used only with the `steam` feature (off by default; deploy/steam/README.md).
@@ -28,8 +31,6 @@ bevy.workspace = true
 ureq = "3"
 # `--pack <dir>`: reads and checks a resource pack's pack.json and folder (pack.rs)
 vox-dist = { path = "../../crates/vox-dist" }
-# the support bundle (applog.rs): the crash record, the run marker and the zip
-vox-support.workspace = true
 # decodes a pack's block tiles before the game takes them (main.rs `tile_decodes`)
 png.workspace = true
 steamworks = { version = "0.13", optional = true }

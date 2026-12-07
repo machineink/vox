@@ -501,6 +501,30 @@ pub fn stream_radius(metres: f32) -> u16 {
 /// width and a metre for a wide one, as the world's own limit on holding us (`HOLD_NEAR`).
 const WALKED_OFF: f32 = vox_core::in_blocks(3.0);
 
+/// The most session events kept between two drains (the desktop client's perf record takes them
+/// once a second). The oldest goes first, so a long gap loses events, not the newest.
+const STAT_EVENTS_MOST: usize = 64;
+
+/// What the link did since the desktop client last folded it into its performance record
+/// (`bins/vox-client/src/perf.rs`): bytes and messages in, mesh work, and the session's events.
+/// The counters are bumped by `receive` and `chunks::remesh`; the reader resets them each second.
+/// The avatar app never reads them: its events stop at the cap and the counters just add up.
+/// Event times are `WorldClient::now()`, which may differ slightly from the reader's own clock.
+#[derive(Default)]
+pub struct LinkStats {
+    /// the size of every data message the link took in
+    pub bytes_in: u64,
+    /// full chunks and light updates decoded this second
+    pub chunks_in: u32,
+    pub light_in: u32,
+    /// time spent meshing chunks this second, in milliseconds
+    pub mesh_ms: f32,
+    /// chunks still waiting to be meshed at the last remesh (kept, not reset: a backlog is a level)
+    pub mesh_backlog: u32,
+    /// session events as (seconds since the session started, kind, text), oldest first
+    pub events: Vec<(f64, &'static str, String)>,
+}
+
 #[derive(Resource)]
 pub struct WorldClient {
     /// the server, if this app is in a world
@@ -737,6 +761,8 @@ pub struct WorldClient {
     pub(crate) prepared: Option<Prepared>,
     /// set from a Travel to the world's Welcome when the scene on screen is kept through it
     crossing: Option<Crossing>,
+    /// what the link did this second, for the session record (see [`LinkStats`])
+    pub stats: LinkStats,
 }
 
 /// The editing rights the server gave this player (`ToClient::Rights`): whether they may edit any
@@ -888,6 +914,7 @@ impl Default for WorldClient {
             damage: false,
             prepared: None,
             crossing: None,
+            stats: LinkStats::default(),
         }
     }
 }
@@ -935,6 +962,17 @@ impl WorldClient {
         self.started.elapsed().as_secs_f64()
     }
 
+    /// Notes a session event for the performance record (`kind` is a kebab name of
+    /// `vox_support::perf::EventKind`). The text is kept as given; the record scrubs it when it
+    /// drains the event, so a path or a token never reaches a file.
+    pub(crate) fn stat_event(&mut self, kind: &'static str, text: impl Into<String>) {
+        let t = self.now();
+        if self.stats.events.len() >= STAT_EVENTS_MOST {
+            self.stats.events.remove(0);
+        }
+        self.stats.events.push((t, kind, text.into()));
+    }
+
     /// Asks the world to respawn you (ADR 0008): from Limbo once its wait has passed, or from any
     /// other world to Limbo. The world refuses one that comes too soon.
     pub fn respawn(&mut self) {
@@ -949,6 +987,7 @@ impl WorldClient {
             return;
         }
         self.respawn_asked_at = self.now();
+        self.stat_event("respawn", "");
         self.send(&ToServer::Respawn);
     }
 
@@ -956,6 +995,7 @@ impl WorldClient {
     /// trip back on "Can't reach"). Otherwise the link is gone: a final reason is shown and the
     /// client stays, and a retryable one schedules a redial ([`WorldClient::schedule_redial`]).
     pub(super) fn on_bye(&mut self, why: String) {
+        self.stat_event("bye", why.clone());
         if self.travel.is_some() {
             self.status = format!("Can't reach the world: {why}");
             self.ready = false;
@@ -1149,6 +1189,7 @@ impl WorldClient {
         }
         let from = self.body.pos;
         let d = from.iter().zip(at.iter()).map(|(a, b)| (a - b).powi(2)).sum::<f32>().sqrt();
+        self.stat_event("correction", format!("{d:.1} blocks"));
         self.body.pos = at;
         self.vy = 0.0;
         self.goal = None;
@@ -1334,6 +1375,7 @@ impl WorldClient {
         // the path only: the host is another server's, and stays out of the log
         let path = url.split_once("://").and_then(|(_, rest)| rest.split_once('/')).map_or(String::new(), |(_, p)| format!("/{p}"));
         crate::note!("[world] through a portal to {path}");
+        self.stat_event("travel-start", path.clone());
         self.url = Some(url);
         self.back = None;
         self.pack_reset();

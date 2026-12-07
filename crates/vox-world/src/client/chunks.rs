@@ -188,6 +188,11 @@ pub fn remesh(
     mut commands: Commands,
     mut backlog: Local<(usize, f64, f64, u32)>,
 ) {
+    // the backlog is read once a second (the performance record): keep it true when idle too
+    let waiting = u32::try_from(w.dirty.len()).unwrap_or(u32::MAX);
+    if w.stats.mesh_backlog != waiting {
+        w.stats.mesh_backlog = waiting;
+    }
     if !w.ready || w.dirty.is_empty() {
         return;
     }
@@ -231,6 +236,9 @@ pub fn remesh(
         }
     }
     backlog.2 += started.elapsed().as_secs_f64();
+    // the session record reads these (`LinkStats`): this pass's time, and what still waits
+    w.stats.mesh_ms += started.elapsed().as_secs_f32() * 1000.0;
+    w.stats.mesh_backlog = w.dirty.len() as u32;
     backlog.3 += 1;
     if w.dirty.is_empty() {
         let (count, since, work, frames) = std::mem::take(&mut *backlog);
