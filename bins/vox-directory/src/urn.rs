@@ -44,12 +44,12 @@ pub(crate) const KINDS: &[&str] = &["user", "workspace", "crew", "listing", "rel
 /// kept.
 pub(super) fn migrate(db: &Connection) -> Result<(), String> {
     let err = |e: rusqlite::Error| e.to_string();
-    let has = |table: &str, column: &str| -> bool {
-        db.query_row("SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2", params![table, column], |r| r.get::<_, i64>(0)).unwrap_or(0) > 0
+    let has = |table: &str, column: &str| -> Result<bool, String> {
+        db.query_row("SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2", params![table, column], |r| r.get::<_, i64>(0)).map(|n| n > 0).map_err(|e| e.to_string())
     };
-    if has("urns", "local") && !has("urns", "key") {
-        // the first shape: rebuild, keeping every URN
-        db.execute_batch(
+    if has("urns", "local")? && !has("urns", "key")? {
+        // the first shape: rebuild, keeping every URN (all of it or none: a failure rolls back)
+        let rebuilt = db.execute_batch(
             "BEGIN IMMEDIATE;
              CREATE TABLE urns_new (
                  urn TEXT PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, created INTEGER NOT NULL,
@@ -59,8 +59,11 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
              DROP TABLE urns;
              ALTER TABLE urns_new RENAME TO urns;
              COMMIT;",
-        )
-        .map_err(err)?;
+        );
+        if let Err(e) = rebuilt {
+            let _ = db.execute_batch("ROLLBACK");
+            return Err(e.to_string());
+        }
     }
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS urns (
@@ -70,14 +73,14 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
     .map_err(err)?;
     // every resource that exists now and has no URN (a table that isn't there has none to name)
     for (kind, table, column) in [("user", "accounts", "id"), ("crew", "crews", "id"), ("structure", "structures", "id"), ("pack", "packs", "blake3")] {
-        if !has(table, column) {
+        if !has(table, column)? {
             continue;
         }
         let missing: Vec<String> = {
             let mut q = db
                 .prepare(&format!("SELECT CAST({column} AS TEXT) FROM {table} WHERE CAST({column} AS TEXT) NOT IN (SELECT key FROM urns WHERE kind = ?1)"))
                 .map_err(err)?;
-            q.query_map(params![kind], |r| r.get(0)).map_err(err)?.filter_map(Result::ok).collect()
+            q.query_map(params![kind], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?
         };
         for key in missing {
             of(db, kind, &key).ok_or("couldn't give a resource its URN")?;
