@@ -1,6 +1,7 @@
 // The page an app's sign-in comes to when the browser isn't signed in (ADR 0015). Signed in, it
 // sends the browser straight back to the directory, which gives the app its code. Apps here are
-// Machine Ink's own, registered by the operators, so there is no consent step yet.
+// Machine Ink's own, registered by the operators, so no consent step; a third-party app's first
+// sign-in goes to /consent from the directory.
 
 import { Container, Loader, Paper, Text, Title } from "@mantine/core";
 import { useEffect, useState, type ReactNode } from "react";
