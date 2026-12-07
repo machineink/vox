@@ -1,7 +1,7 @@
 // Signing in to this site through the directory on another host (ADR 0009).
 
 import { expect, test } from "bun:test";
-import { finishSignIn, safeBack, startSignIn, throughFor, type Store, type Through } from "./through";
+import { directoryUrl, finishSignIn, safeBack, startSignIn, throughFor, type Store, type Through } from "./through";
 
 const T0 = 1_700_000_000_000;
 const SITE = "https://vox.fail";
@@ -104,4 +104,15 @@ test("an error the page doesn't know is said generally, whatever its name", asyn
 
 test("without storage there is no start", async () => {
   expect(await startSignIn(T, "/", undefined, T0)).toBeUndefined();
+});
+
+test("the directory's own pages are on its host when this site signs in through it", () => {
+  expect(directoryUrl([T], SITE, "/apps")).toBe("https://vox.directory/apps");
+  expect(directoryUrl([T], SITE, "/auth/steam")).toBe("https://vox.directory/auth/steam");
+  // on the directory itself, or with nothing listed (vox.fail while it is the directory): here
+  expect(directoryUrl([T], "https://vox.directory", "/apps")).toBe("/apps");
+  expect(directoryUrl([], SITE, "/apps")).toBe("/apps");
+  expect(directoryUrl(undefined, SITE, "/auth/discord")).toBe("/auth/discord");
+  // an odd entry is ignored
+  expect(directoryUrl([{ authorize: "javascript:alert(1)", client_id: "x", redirect_uri: "https://vox.fail/signed-in" }], SITE, "/apps")).toBe("/apps");
 });
