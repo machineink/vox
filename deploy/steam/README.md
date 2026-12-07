@@ -11,14 +11,17 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
 3. **Steamworks: launch options.** The launcher starts the game: Windows `vox-launcher.exe`, Linux
    `vox-launcher.sh`, macOS `Vox Launcher.app/Contents/MacOS/vox-launcher` (not checked, step 3). The launch options need no `vox://`
    entry. Steam's own launch does not pass a link, and the Steam depots register no scheme, so a
-   player's launch code reaches the client as `--token <code>` ([The vox:// link](#the-vox-link)).
+   player's launch code reaches the client through `VOX_TOKEN`, which the launcher sets when it starts the
+   game (`--token <code>` is for a client started by hand; [The vox:// link](#the-vox-link)).
 4. **Steamworks: runtime and redistributable.** Steam Linux Runtime 3.0 (sniper), and Visual C++
    Redist 2022 (steps 4 and 5).
 5. **Steamworks: the `beta` branch,** with a password (step 6). Publish last (step 7).
 6. **The build account.** Invite it with only Edit App Metadata and Publish App Changes To Steam,
    sign it in once with steamcmd, and encode its `config.vdf` ([A build account](#a-build-account)).
-7. **GitHub: the `steam` environment.** Its deployment tags allow `v*` and `avatar-v*`. Its secrets are
-   `STEAM_USERNAME` and `STEAM_CONFIG_VDF` ([GitHub](#github), step 1 and 2).
+7. **GitHub: the environments.** `steam` admits `v*` tags (the upload job runs on `v*` only). Its secrets
+   are `STEAM_USERNAME` and `STEAM_CONFIG_VDF` ([GitHub](#github), step 1 and 2). The `downloads`
+   environment, for the `/dl/` jobs of `steam.yml`, `avatar.yml` and `launcher.yml`, admits `v*`,
+   `avatar-v*` and `launcher-v*` tags ([Launcher downloads](#launcher-downloads-dl)).
 8. **GitHub: repository variables.** `STEAM_APP_ID`, `STEAM_DEPOT_WINDOWS` and
    `STEAM_DEPOT_LINUX`. Set `STEAM_DEPOT_MACOS` only once the macOS build works: until then the
    upload sends Windows and Linux. `STEAM_BRANCH` is optional (`beta` if unset). The launcher build
@@ -26,7 +29,7 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
 9. **The directory's Steam sign-in (can wait).** On the server, in the directory's environment
    (as for `VOX_STEAM_KEY`), set `VOX_STEAM_PUBLISHER_KEY` (a publisher Web API key) and
    `VOX_STEAM_APP_IDS` (a comma-separated list of the Steam app ids tickets may be for; the first is this game's; `VOX_STEAM_APP_ID` with one id still works). Without them the directory checks no Steam tickets.
-   Players still sign in with launch codes.
+   Until then players sign in through the launcher, which gives the game its launch code.
 10. **The macOS secrets (only for a Mac build).** See [macOS](#macos).
 11. **A dry run, on your machine.** `tools/ci/steam_dry_run.sh` prints the upload script for three
     fake depots, stages the client, and builds three depots from stand-ins (the launcher, the game and
@@ -36,7 +39,8 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
     three depots and uploads them to `beta`.
 13. **Check the build** in Steamworks (SteamPipe → Builds): it is on `beta`, with each depot.
 14. **Play it** from the `beta` branch on Windows, Linux, a Steam Deck and, if its depot is up, a
-    Mac. Check that a launch code works (the site's **Copy launch code**, then `--token`) and
+    Mac. Check that the launcher starts, that **Play** starts the game and, on the Vox Avatar page, the
+    avatar (not on a Mac), that signing in in the launcher (through the browser) gives you a signed-in game, and
     that `vox.log` is where [Sign-in from the game](#sign-in-from-the-game-and-where-the-client-writes)
     says.
 15. **Promote by hand.** Set the build live on `default` in Steamworks. No script does this.
@@ -223,7 +227,8 @@ steamcmd's own logs are kept as the `steam-build-logs` artifact when the upload 
 ### GitHub
 
 1. **The environment.** Settings → Environments → New environment **`steam`**. Under
-   Deployment branches and tags, allow only tags matching `v*`.
+   Deployment branches and tags, allow only tags matching `v*`. (The `downloads` environment is
+   separate and admits `v*`, `avatar-v*` and `launcher-v*`: [Launcher downloads](#launcher-downloads-dl).)
 2. **Its secrets:**
    - `STEAM_USERNAME`: the build account's name.
    - `STEAM_CONFIG_VDF`: the base64 text from step 4 above.
@@ -405,8 +410,9 @@ on every `avatar-v*` tag. The avatar's separate Steam app is retired: `avatar.ym
 to Steam, and the `STEAM_AVATAR_APP_ID`, `STEAM_AVATAR_DEPOT_WINDOWS` and `STEAM_AVATAR_BRANCH`
 variables are no longer read. Nothing else is needed on Steamworks for the avatar.
 
-To ship a new avatar, bump `deploy/steam/avatar-release.txt` to its `avatar-v<version>` tag and run
-the next Steam upload (a `v*` tag, or a manual run).
+To ship a new avatar, bump `deploy/steam/avatar-release.txt` to its `avatar-v<version>` tag. The new
+avatar reaches Steam with the next `v*` tag's upload. The upload job fails until the release that file
+names is published.
 
 Not checked:
 
@@ -468,8 +474,8 @@ Where the link reaches the client:
   `vox://` link only brings its window forward (`docs/design/launcher.md`, "Sign-in").
 - **Windows and Linux.** The Steam depots register nothing (`stage.sh` stages files only). The
   launcher's Windows setup.exe and its `.deb` register the scheme when they are installed. An
-  AppImage has no install step, so it registers nothing unless the player integrates it with their
-  desktop.
+  AppImage registers it when the player presses **Install on this computer** in Settings · Updates &
+  storage (`xdg-mime`, for the user only).
 - **macOS.** The Steam app does not declare the scheme, so macOS does not hand it a link. The
   launcher's app does, through `tauri-plugin-deep-link`, which the client never could (it reads
   only its command line). Not checked on a Mac.
@@ -478,10 +484,10 @@ Where the link reaches the client:
 - **Steam's launch.** The Steam build does not pass a link. `steam://run/<app id>` can carry
   launch arguments, which would be the way to do it, but nothing implements or checks that here.
 
-Until one of these works, a player copies the launch code from the site and gives it to the
-client as `--token <code>`: on a terminal, or in the Steam launch options (Properties → General →
-Launch Options). The client saves a code given as `--token`, so the player can clear the launch options
-afterwards; the saved code is used until it expires.
+When the launcher starts the game, it passes the launch code in `VOX_TOKEN` (with `VOX_TOKEN_NOSAVE=1`,
+so the client does not save it). Only for a client started by hand does a player copy the launch code from
+the site and give it as `--token <code>` on a terminal. The client saves a code given as `--token`; the
+saved code is used until it expires.
 
 ## Steam sign-in in the client
 
@@ -507,17 +513,19 @@ and goes on as a guest. The Steam workflow does not pass the feature yet.
 
 ## Not done yet
 
-- **Signing in from the game.** The directory checks a Steam ticket at
-  `POST /api/steam/ticket`, given `VOX_STEAM_PUBLISHER_KEY` (a publisher Web API key) and
-  `VOX_STEAM_APP_ID` (see [docs/vox/README.md](../../docs/vox/README.md)). The client can ask
-  for a ticket (see "Steam sign-in in the client"), but the shipped build does not enable it yet,
-  and the library is not staged. Until then a Steam player gets a launch code from the site and
-  gives it to the client as `--token <code>` in the game's launch options (Properties → General →
-  Launch Options). The client saves a `--token` code ([The vox:// link](#the-vox-link)). The token lasts a day,
-  and the client does not renew it during a session: a reconnect after that sends the same,
-  expired token.
-- **The Steam Deck.** Show Steam's on-screen keyboard where players type, check the HUD at
-  1280×800, then ask for the Deck compatibility review in Steamworks.
+- **Signing in with Steam.** The directory checks a Steam ticket at `POST /api/steam/ticket` (and
+  the launcher's `POST /api/launcher/steam`), given `VOX_STEAM_PUBLISHER_KEY` (a publisher Web API
+  key) and `VOX_STEAM_APP_IDS` (see [docs/vox/README.md](../../docs/vox/README.md)). The client and the
+  launcher can ask for a ticket, each behind its own `steam` feature, but the shipped builds do not
+  enable it and the library is not staged. Until then a Steam player signs in in the launcher through
+  the browser, and the launcher gives the game its launch code. A client started by hand takes
+  `--token <code>`. The token lasts a day, and the client does not renew it during a session: a
+  reconnect after that sends the same, expired token.
+- **The Steam Deck.** The launcher is driven by the controller and asks Steam for its on-screen keyboard
+  when Steam started it (`steam://open/keyboard`), with its own keyboard as the fallback. The owner's
+  checks are still to do: the overlay on a game the launcher starts, Game Mode, Steam's keyboard, the
+  launcher in the Steam Linux Runtime on the Deck, and the HUD at 1280×800; then ask for the Deck
+  compatibility review in Steamworks (docs/design/launcher-v2.md, "Known gaps").
 - **macOS.** Built and staged, but not run: see [macOS](#macos), including the log's location
   inside the bundle.
 - **Size.** The depots carry the files the client loads, not all of `assets/`: see "What the

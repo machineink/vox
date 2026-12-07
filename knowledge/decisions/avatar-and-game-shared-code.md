@@ -3,7 +3,7 @@ type: Decision
 title: "Decision: Vox Avatar and the Game Share One Codebase (Rename, Data Folder, Dedup)"
 description: "Block Avatar became Vox Avatar (crate vox_avatar), keeps its files in the shared Vox folder under Avatar/, and shares voice, rendering, wardrobe, clips, logging and bevel code with the game through vox-world, vox-core, vox-voice and vox-art."
 tags: [decision, vox-avatar, architecture, dedup, rename]
-generated: { by: agent/mcp, at: "2026-12-04T08:21:21Z" }
+generated: { by: agent/vox-writer, at: "2026-12-07T19:08:54Z" }
 status: stable
 ---
 
@@ -15,7 +15,7 @@ Epic `vox-9xt` (2026-12), one pull request from `refactor/vox-avatar`. The desig
 - The crate `block_avatar` is now `vox_avatar`, in `bins/vox-avatar/`. The installer is `bins/vox-avatar/installer/vox-avatar.nsi`.
 - The installer writes `Software\Vox Avatar` and `Uninstall\VoxAvatar`. It falls back to the old key's install folder and removes the old keys.
 - The environment variables are now `VOX_AVATAR_*`. The old `BLOCK_AVATAR_*` names are still read (`vox_world::files::env_var_renamed`).
-- Release tags keep the `avatar-v*` prefix. Steam app ids are unchanged.
+- Release tags keep the `avatar-v*` prefix. The avatar's separate Steam app was retired later: it is a tool inside the Vox Steam app (decisions/launcher-v2).
 
 ## Data folder
 - The avatar's files live in `<Vox>/Avatar`: `%APPDATA%\Vox\Avatar` on Windows and the matching folders elsewhere (`vox_world::appdir`). Its logs and settings therefore never collide with the game's.

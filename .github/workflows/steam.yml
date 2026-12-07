@@ -477,7 +477,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: steam
-    # the steam environment admits v* and avatar-v* tags, and this job runs on v* only, so a manual run from a branch builds and stops
+    # the steam environment admits v* tags (the avatar no longer uploads to Steam), and this job runs on v* only, so a manual run from a branch builds and stops
     if: vars.STEAM_APP_ID != '' && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4

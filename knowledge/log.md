@@ -1,4 +1,10 @@
 ## 2026-12-07
+* **Update** [2026-12-07T19:25:25Z]: Updated concept `decisions/signed-release-downloads.md`. — avatar's own Steam app retired; pointer to launcher-v2
+* **Update** [2026-12-07T19:08:54Z]: Updated concept `decisions/avatar-and-game-shared-code.md`. — Avatar Steam app retired (launcher v2)
+* **Update** [2026-12-07T19:08:49Z]: Updated concept `decisions/desktop-launcher.md`. — Steam row and description updated for launcher v2
+* **Relate** [2026-12-07T19:08:43Z]: Linked `decisions/launcher-v2.md` to `decisions/avatar-and-game-shared-code.md` (Vox Avatar's Avatar/ folder and its old Block Avatar move; the avatar's separate Steam app is retired here).
+* **Relate** [2026-12-07T19:08:43Z]: Linked `decisions/launcher-v2.md` to `decisions/desktop-launcher.md` (builds on the first launcher; the Steam row there is superseded).
+* **Creation** [2026-12-07T19:08:43Z]: Documented concept `decisions/launcher-v2.md` (Launcher v2: one front door for Vox and Vox Avatar, shared settings, one Steam app). — Launcher v2 built: decisions 1-10 and as built
 * **Update** [2026-12-07T02:42:28Z]: Updated concept `status/current-state.md`. — release 0.5.3
 * **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/support-bundles.md`. — links
 * **Update** [2026-12-07T01:46:58Z]: Updated concept `decisions/playtest-2026-12-06-plan.md`. — links
