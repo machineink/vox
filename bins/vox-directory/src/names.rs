@@ -127,7 +127,7 @@ fn draw(db: &Connection, name: &str, account: u64) -> Option<String> {
     while width <= WIDTH_MOST {
         let space = 10u64.pow(width);
         // mostly taken: don't draw at this width, the next one is wide open
-        if taken_at(db, name, width, account) * 10 >= space * WIDEN_AT {
+        if taken_at(db, name, width, account).saturating_mul(10) >= space * WIDEN_AT {
             width += 1;
             continue;
         }
@@ -150,14 +150,14 @@ pub(crate) fn assign(db: &Connection, account: u64) -> Option<String> {
     Some(tag)
 }
 
-/// After `account` took a new name: keeps its tag if that is free under the new name, else draws
-/// another. Returns the tag it has now.
-pub(crate) fn retag(db: &Connection, account: u64) -> Option<String> {
-    let (name, tag): (String, Option<String>) =
-        db.query_row("SELECT name, tag FROM accounts WHERE id = ?1", params![account as i64], |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
+/// The tag `account` has once it takes `name`: its own if that is free under `name`, else a new
+/// draw. Chosen before the name changes, so the two are written together and a clash on
+/// `(name, tag)` can't fail the rename.
+pub(crate) fn tag_for(db: &Connection, account: u64, name: &str) -> Option<String> {
+    let tag: Option<String> = db.query_row("SELECT tag FROM accounts WHERE id = ?1", params![account as i64], |r| r.get(0)).ok()?;
     match tag {
-        Some(t) if !is_taken(db, &name, &t, account) => Some(t),
-        _ => assign(db, account),
+        Some(t) if !is_taken(db, name, &t, account) => Some(t),
+        _ => draw(db, name, account),
     }
 }
 
@@ -266,11 +266,10 @@ mod tests {
         db.execute_batch("CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE, tag TEXT);").unwrap();
         db.execute_batch("INSERT INTO accounts (id, name, tag) VALUES (1, 'Sam', '0420'), (2, 'Pat', '0420')").unwrap();
         // Sam becomes Robin: nobody is Robin, so the tag stays
-        db.execute("UPDATE accounts SET name = 'Robin' WHERE id = 1", []).unwrap();
-        assert_eq!(retag(&db, 1).unwrap(), "0420");
+        assert_eq!(tag_for(&db, 1, "Robin").unwrap(), "0420");
+        db.execute("UPDATE accounts SET name = 'Robin', tag = '0420' WHERE id = 1", []).unwrap();
         // Pat becomes Robin too (any case): 0420 is taken under Robin, so another is drawn
-        db.execute("UPDATE accounts SET name = 'robin' WHERE id = 2", []).unwrap();
-        let pat = retag(&db, 2).unwrap();
+        let pat = tag_for(&db, 2, "robin").unwrap();
         assert_ne!(pat, "0420");
         assert_eq!(pat.len(), 4);
         assert!(!is_taken(&db, "Robin", &pat, 2));

@@ -224,13 +224,13 @@ pub(super) async fn rename(
                 return Err(taken());
             }
         }
-        match tx.execute("UPDATE accounts SET name = ?1 WHERE id = ?2", params![name, id as i64]) {
+        // the tag stays if it is free under the new name, else a new one is drawn (ADR 0011); written with the name
+        let tag = crate::names::tag_for(&tx, id, &name).ok_or_else(fail)?;
+        match tx.execute("UPDATE accounts SET name = ?1, tag = ?3 WHERE id = ?2", params![name, id as i64, tag]) {
             Ok(_) => {}
             Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => return Err(taken()),
             Err(_) => return Err(fail()),
         }
-        // the tag stays if it is free under the new name (ADR 0011)
-        crate::names::retag(&tx, id).ok_or_else(fail)?;
         // the personal workspace carries the account's name (ADR 0012)
         tx.execute(
             "UPDATE workspaces SET name = ?1 WHERE personal = 1 AND id IN (SELECT workspace FROM workspace_members WHERE account = ?2)",

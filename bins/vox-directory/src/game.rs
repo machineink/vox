@@ -217,7 +217,9 @@ impl Directory {
     /// (ADR 0012) and its first authority.
     pub(crate) fn welcome(&self, db: &Connection, account: u64) {
         let _ = crate::urn::user(db, account);
-        let _ = crate::names::assign(db, account);
+        if crate::names::assign(db, account).is_none() {
+            tracing::warn!("vox-directory: couldn't give account {account} a tag");
+        }
         // and its personal workspace (ADR 0012)
         if let Ok(name) = db.query_row("SELECT name FROM accounts WHERE id = ?1", params![account as i64], |r| r.get::<_, String>(0)) {
             let _ = crate::workspaces::personal(db, account, &name);

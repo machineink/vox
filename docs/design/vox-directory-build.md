@@ -72,7 +72,7 @@ Tick a task in the pull request that finishes it.
   address per account.
 - [ ] **B3. Google, Apple and passkey sign-in**, linked to one account as identities; password
   sign-in retired with the vox.fail data wipe.
-- [x] **B4. Names with tags** (`Sam#0420`, four digits that grow) and the rename cooldown (7, 14,
+- [ ] **B4. Names with tags** (`Sam#0420`, four digits that grow) and the rename cooldown (7, 14,
   30, 90 days, dropping one step after a quiet stretch as long as the wait). Built in part:
   `bins/vox-directory/src/names.rs`. Every account has a tag (`accounts.tag`, unique with the name
   ignoring case, four digits and a digit wider for a name whose tags of that width are half taken),
