@@ -92,7 +92,9 @@ Tick a task in the pull request that finishes it.
   Steam and Discord in the browser hold it with `POST /api/alpha/hold` in a ten-minute cookie);
   it is spent in the same transaction that makes the account. Codes are stored hashed, shown
   once, have uses and an expiry, and no URN. Staff and site admins issue without limit; the
-  workspace-owner quota (`alpha_quota_per_month`) is coded but waits for B9 (`workspace_owner`).
+  workspace-owner quota (`alpha_quota_per_month`) counts owners of workspaces that aren't their
+  personal one (B9). *Open policy:* anyone can make a workspace, so with the gate on every account
+  can issue up to the quota; the owner may want a stricter rule (say a workspace with two members).
   `POST/GET /api/alpha/codes`, `POST /api/alpha/revoke`; `/?alpha=<code>` fills the form; the
   `/admin` page issues. Off by default. Check: `cargo test -p vox-directory --test alpha`,
   `--test social`, `bun test` in `apps/site`.
@@ -112,7 +114,7 @@ Tick a task in the pull request that finishes it.
   owner. A workspace has a URN and the API names it by that; `GET/POST /api/workspaces`, `GET
   /api/workspaces/{urn}`, `POST .../members`, `POST .../members/remove`; member changes go to the
   audit log; the page is `/workspaces`. Alpha-code quotas (B7) count owners of workspaces that
-  are not their personal one. **Left (B9.3, the owner's go-ahead):** folding `world_owners`,
+  are not their personal one. **Known gaps:** a member is added without accepting (ADR 0012 lists invites under the admin; the invite-and-accept step comes with Phase C's invites), and the 20-workspaces cap counts such additions. **Left (B9.3, the owner's go-ahead):** folding `world_owners`,
   `world_editors` and structure grants into membership and shares, and sending every handler
   through `may()`. Check: `cargo test -p vox-directory --test workspaces`, `bun test` in
   `apps/site`.

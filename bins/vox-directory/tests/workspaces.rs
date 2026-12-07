@@ -105,7 +105,7 @@ async fn accounts_that_existed_get_theirs_when_the_database_opens() {
     Connection::open(&db).unwrap().execute("INSERT INTO accounts (name, pass, created) VALUES ('Old Hand', '', 0)", []).unwrap();
     let _base = serve(db.clone()).await;
     let sql = Connection::open(&db).unwrap();
-    let n: i64 = sql.query_row("SELECT COUNT(*) FROM workspaces w JOIN workspace_members m ON m.workspace = w.id WHERE w.personal = 1 AND w.name = 'Old Hand' AND m.roles LIKE '%owner%'", [], |r| r.get(0)).unwrap();
+    let n: i64 = sql.query_row("SELECT COUNT(*) FROM workspaces w JOIN workspace_members m ON m.workspace = w.id WHERE w.personal = 1 AND w.name = 'Old Hand' AND (',' || m.roles || ',') LIKE '%,owner,%'", [], |r| r.get(0)).unwrap();
     assert_eq!(n, 1);
     // once: opening again makes no second
     let _again = serve(db.clone()).await;
@@ -155,6 +155,7 @@ async fn admins_manage_members_but_do_not_release_and_do_not_touch_owners() {
     assert_eq!(stranger.set(&ws, "Ned", &["builder"]).await.0, 404);
     let ned = P::new(&base, "Ned").await;
     assert_eq!(stranger.set(&ws, "Ned", &["builder"]).await.0, 403, "an owner alone doesn't add a builder");
+    assert_eq!(stranger.set(&ws, "Ned", &[]).await.0, 403, "or a member with no role");
     assert_eq!(stranger.set(&ws, "Ned", &["owner"]).await.0, 200);
     assert_eq!(ned.post(&format!("/api/workspaces/{ws}/members/remove"), json!({"name": "Stan"})).await.0, 200, "an owner alone removes an owner alone");
     assert_eq!(ned.post(&format!("/api/workspaces/{ws}/members/remove"), json!({"name": "Beth"})).await.0, 403);

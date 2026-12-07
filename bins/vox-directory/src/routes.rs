@@ -213,6 +213,12 @@ pub(super) async fn rename(
             Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => return Err(taken()),
             Err(_) => return Err(fail()),
         }
+        // the personal workspace carries the account's name (ADR 0012)
+        tx.execute(
+            "UPDATE workspaces SET name = ?1 WHERE personal = 1 AND id IN (SELECT workspace FROM workspace_members WHERE account = ?2)",
+            params![name, id as i64],
+        )
+        .map_err(|_| fail())?;
         if !capitals_only {
             tx.execute("UPDATE accounts SET renamed = ?1 WHERE id = ?2", params![at as i64, id as i64]).map_err(|_| fail())?;
             tx.execute("DELETE FROM held_names WHERE until <= ?1", params![at as i64]).map_err(|_| fail())?;

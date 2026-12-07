@@ -56,13 +56,15 @@ function List() {
 function One({ urn }: { urn: string }) {
   const ws = useLoad<WorkspaceDetail>(() => api(`/api/workspaces/${urn}`), [urn]);
   const [error, setError] = useState<string>();
-  async function run(work: () => Promise<unknown>) {
+  async function run(work: () => Promise<unknown>): Promise<boolean> {
     setError(undefined);
     try {
       await work();
       void ws.reload();
+      return true;
     } catch (e) {
       setError(messageOf(e));
+      return false;
     }
   }
   if (ws.error) return <Problem error={ws.error} />;
@@ -98,7 +100,7 @@ function One({ urn }: { urn: string }) {
   );
 }
 
-function AddMember({ onAdd }: { onAdd: (name: string, roles: string[]) => Promise<void> }) {
+function AddMember({ onAdd }: { onAdd: (name: string, roles: string[]) => Promise<boolean> }) {
   const [name, setName] = useState("");
   const [roles, setRoles] = useState<string[]>([]);
   return (
@@ -112,7 +114,7 @@ function AddMember({ onAdd }: { onAdd: (name: string, roles: string[]) => Promis
         </Stack>
       </Checkbox.Group>
       <Group>
-        <Button disabled={!name.trim()} onClick={() => void onAdd(name.trim(), cleanRoles(roles)).then(() => setName(""))}>
+        <Button disabled={!name.trim()} onClick={() => void onAdd(name.trim(), cleanRoles(roles)).then((ok) => ok && setName(""))}>
           Save
         </Button>
       </Group>

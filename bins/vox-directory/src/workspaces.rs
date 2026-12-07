@@ -14,7 +14,7 @@
 //! - **Anyone in a workspace may play and see its internal content** ([`Action::Play`],
 //!   [`Action::ViewInternal`]) with no role at all.
 //! - A workspace has a URN (`urn:vox:workspace:...`, ADR 0010); the API names it by that, never
-//!   by its row id. Members change are written to the audit log (`site`).
+//!   by its row id. Member changes are written to the audit log (`site`).
 //!
 //! API (JSON, signed in): `GET /api/workspaces`, `POST /api/workspaces {name}`, `GET
 //! /api/workspaces/{urn}`, `POST /api/workspaces/{urn}/members {name, roles}` (adds, or replaces
@@ -266,7 +266,8 @@ pub(super) async fn set_member(State(d): State<Directory>, h: HeaderMap, Path(ur
     // managing members is the admin's; an owner who isn't an admin may only give or take the owner role
     let rest = |r: &[String]| -> Vec<String> { r.iter().filter(|x| *x != "owner").cloned().collect() };
     let rest_after: Vec<String> = roles.iter().filter(|r| **r != "owner").map(|r| r.to_string()).collect();
-    let only_owner_changes = rest(before.as_deref().unwrap_or(&[])) == rest_after;
+    // (adding someone with no role, or only owner, to nothing before is managing members too, unless owner is given)
+    let only_owner_changes = before.as_ref().map_or(roles.contains(&"owner"), |b| rest(b) == rest_after);
     if !may(&db, me, Action::ManageMembers, id) && !(may(&db, me, Action::GrantOwner, id) && only_owner_changes) {
         return Err(forbidden("only admins manage members (an owner gives and takes the owner role)"));
     }
@@ -298,7 +299,7 @@ pub(super) async fn set_member(State(d): State<Directory>, h: HeaderMap, Path(ur
 }
 
 fn owners(db: &Connection, id: i64) -> i64 {
-    db.query_row("SELECT COUNT(*) FROM workspace_members WHERE workspace = ?1 AND roles LIKE '%owner%'", params![id], |r| r.get(0)).unwrap_or(0)
+    db.query_row("SELECT COUNT(*) FROM workspace_members WHERE workspace = ?1 AND (',' || roles || ',') LIKE '%,owner,%'", params![id], |r| r.get(0)).unwrap_or(0)
 }
 
 #[derive(Deserialize)]
@@ -322,7 +323,7 @@ pub(super) async fn remove_member(State(d): State<Directory>, h: HeaderMap, Path
     let theirs = roles_of(&db, id, target).ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "they aren't a member".into()))?;
     let leaving = target == me;
     // removing is the admin's; an owner who isn't an admin may remove only another who holds nothing but owner
-    let owner_alone = theirs.iter().all(|r| r == "owner");
+    let owner_alone = !theirs.is_empty() && theirs.iter().all(|r| r == "owner");
     if !leaving && !may(&db, me, Action::ManageMembers, id) && !(may(&db, me, Action::GrantOwner, id) && owner_alone) {
         return Err(ApiError(StatusCode::FORBIDDEN, "only admins remove members".into()));
     }
