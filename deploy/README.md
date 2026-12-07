@@ -67,6 +67,16 @@ browser ──► Worker vox-edge (vox.fail/*, apps/edge)
      `curl https://vox.fail/.well-known/oauth-authorization-server` names the issuer
      `https://vox.fail`.
 
+### Third-party apps (Client ID Metadata Documents)
+
+Off by default. `--oauth-cimd-scope <scope>` (repeat it) or `VOX_OAUTH_CIMD_SCOPES` (spaces
+between) lets an app named by an https metadata document sign in, each person allowing it first
+on `/consent`; the scopes are the most any such app may ask for, whatever its document says. Leave
+them unset until the external security review of the OAuth server (A11) is done. The directory
+fetches each document itself, so the container must reach the public internet; it refuses
+addresses that are private, loopback or link-local after DNS. `--oauth-cimd-allow-loopback` is
+for local play only.
+
 ### Rotating the OAuth signing key
 
 Access tokens are signed with a key derived from the directory's own (`seed`) unless

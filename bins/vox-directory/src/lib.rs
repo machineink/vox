@@ -31,6 +31,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr))]
 
 mod site;
+pub mod cimd;
 mod util;
 mod state;
 mod routes;
