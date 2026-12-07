@@ -8,6 +8,14 @@
 //! The Steam SDK (the `steamworks` crate) is behind the `steam` cargo feature, off by default:
 //! only the Steam build enables it (deploy/steam/README.md). Without it, signing in says so
 //! plainly. Everything else here is plain Rust, tested with fakes and no Steam.
+//!
+//! Rich presence (bead L6a): while a player is in a world, their Steam friends get "In Vox: <world>"
+//! as the `status` rich presence key. Steam shows that text in a friend's game info; the line in the
+//! friends list itself is `steam_display`, which this client does not set. The mapping from the
+//! world's name is plain Rust; the Steam calls are behind the `steam` feature. Presence is off unless
+//! the player turns it on: `VOX_STEAM_PRESENCE=on` (`presence_asked`). Nothing sets it yet: the
+//! launcher's presence switch (friends, in the directory) does not reach this variable. `start_presence` and
+//! `add_presence` do the Steam calls only when it is on.
 
 use std::time::Duration;
 
@@ -114,6 +122,129 @@ pub fn sign_in_if_asked(args: &[String], directory_base: &str) -> Option<String>
     }
 }
 
+/// The rich presence key the status line is sent under (see the module doc). Steam also takes
+/// localisation tokens in `steam_display`; this client sends plain text in `status`, so it needs no
+/// partner-site strings.
+#[cfg(any(feature = "steam", test))]
+pub const STATUS_KEY: &str = "status";
+
+/// The text before the world's name in the status line.
+#[cfg(any(feature = "steam", test))]
+const STATUS_PREFIX: &str = "In Vox: ";
+
+/// The longest status line sent, in characters. This is our cap, not one checked against Steam's
+/// own limit, and it keeps the friends list readable.
+#[cfg(any(feature = "steam", test))]
+const STATUS_MAX: usize = 64;
+
+/// The status line for a player in `world`: the world's name as the server sends it in `ToClient::Welcome`. `None`
+/// when there is no name to show, which clears the status. The name comes over the network, so
+/// control characters go (a NUL would also make the Steam call panic) and the length is capped.
+#[cfg(any(feature = "steam", test))]
+pub fn status_line(world: &str) -> Option<String> {
+    let name: String = world.chars().filter(|c| !c.is_control()).collect();
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    Some(format!("{STATUS_PREFIX}{name}").chars().take(STATUS_MAX).collect())
+}
+
+/// Whether the status must be sent to Steam: it was never sent, or it is not what was last sent.
+/// `sent` is `None` before the first send, else the status that was sent (`None` = cleared).
+#[cfg(any(feature = "steam", test))]
+pub fn needs_send(sent: &Option<Option<String>>, now: &Option<String>) -> bool {
+    sent.as_ref() != Some(now)
+}
+
+/// Whether the player has turned Steam presence on: `VOX_STEAM_PRESENCE=on` (any case, spaces
+/// allowed). Any other value, or none, is off, so presence is off by default (decision 6).
+pub fn presence_asked(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim().eq_ignore_ascii_case("on"))
+}
+
+/// The Steam client for the status, started by `start_presence` before the app is built. Without
+/// the `steam` feature there is no Steam to tell, and this holds nothing.
+#[cfg(feature = "steam")]
+pub struct Presence(Option<steamworks::Client>);
+
+/// Without the `steam` feature there is no Steam to tell.
+#[cfg(not(feature = "steam"))]
+pub struct Presence;
+
+/// Starts the Steam client for the status when presence is `on` (the design's decision 6: off unless
+/// the player turns it on). `main` calls it after the sign-in, which starts Steam and stops it again,
+/// and before the app is built: Steam's library sets environment variables when it starts, and no
+/// other thread of the app is running yet. A Steam that can't be reached is noted and presence stays off.
+#[cfg(feature = "steam")]
+pub fn start_presence(on: bool) -> Presence {
+    if !on {
+        return Presence(None);
+    }
+    match sdk::status_client() {
+        Ok(client) => Presence(Some(client)),
+        Err(e) => {
+            vox_world::note!("[steam] no status in Steam: {e}");
+            Presence(None)
+        }
+    }
+}
+
+/// Without the `steam` feature there is no Steam to tell.
+#[cfg(not(feature = "steam"))]
+pub fn start_presence(_on: bool) -> Presence {
+    Presence
+}
+
+/// Adds the status to the client's app. Its one system runs every frame: it runs Steam's callbacks
+/// and sends the status when it changes.
+#[cfg(feature = "steam")]
+pub fn add_presence(app: &mut bevy::prelude::App, presence: Presence) {
+    if let Some(client) = presence.0 {
+        app.insert_resource(SteamStatus { client, sent: None }).add_systems(bevy::prelude::Update, push_status);
+    }
+}
+
+/// Without the `steam` feature there is no Steam to tell.
+#[cfg(not(feature = "steam"))]
+pub fn add_presence(_app: &mut bevy::prelude::App, _presence: Presence) {}
+
+/// The Steam client the status is set through, kept for the whole run (Steam shuts down when it drops).
+#[cfg(feature = "steam")]
+#[derive(bevy::prelude::Resource)]
+struct SteamStatus {
+    client: steamworks::Client,
+    /// what was last sent: `None` until the first send
+    sent: Option<Option<String>>,
+}
+
+/// Runs Steam's callbacks, then sends the status when the world or the connection changes, not every
+/// frame. Steam queues its callbacks until they are run (steamworks: "once per a frame"), so this runs
+/// every frame, not only when the status changes.
+#[cfg(feature = "steam")]
+fn push_status(mut status: bevy::prelude::ResMut<SteamStatus>, w: bevy::prelude::Res<vox_world::client::WorldClient>) {
+    status.client.run_callbacks();
+    // a world's name is only ours once its Welcome has come (`you` is set then), and only while the
+    // link is up: `ready` is cleared when the link closes, so a lost connection clears the status
+    let live = w.ready && w.you.is_some();
+    let now = if live { status_line(&w.world) } else { None };
+    if !needs_send(&status.sent, &now) {
+        return;
+    }
+    let friends = status.client.friends();
+    let ok = match &now {
+        Some(line) => friends.set_rich_presence(STATUS_KEY, Some(line)),
+        None => {
+            friends.clear_rich_presence();
+            true
+        }
+    };
+    if !ok {
+        vox_world::note!("[steam] Steam refused the status line");
+    }
+    status.sent = Some(now);
+}
+
 #[cfg(feature = "steam")]
 mod sdk {
     //! The real ticket source (feature `steam`): the Steam client, through the `steamworks`
@@ -189,6 +320,11 @@ mod sdk {
 
     pub fn source() -> Result<Box<dyn TicketSource>, String> {
         Ok(Box::new(SteamTicketSource { app_id: app_id()? }))
+    }
+
+    /// A Steam client for the rich presence, for the whole run (the same app id as the sign-in).
+    pub fn status_client() -> Result<steamworks::Client, String> {
+        steamworks::Client::init_app(app_id()?).map_err(|_| "Steam isn't running: start Steam, then start Vox again".to_string())
     }
 }
 
@@ -376,5 +512,65 @@ mod tests {
         let err = post_json(&url, &body).expect_err("nothing listens");
         assert!(err.starts_with("couldn't reach the directory"), "{err}");
         assert!(!err.contains("c0ffee00"), "{err}");
+    }
+
+    #[test]
+    fn presence_is_off_unless_turned_on() {
+        assert!(presence_asked(Some("on")));
+        assert!(presence_asked(Some(" ON ")));
+        assert!(!presence_asked(None));
+        assert!(!presence_asked(Some("")));
+        assert!(!presence_asked(Some("off")));
+        assert!(!presence_asked(Some("1")));
+        assert!(!presence_asked(Some("true")));
+    }
+
+    #[test]
+    fn the_status_line_names_the_world() {
+        assert_eq!(status_line("limbo").as_deref(), Some("In Vox: limbo"));
+        assert_eq!(status_line("  home  ").as_deref(), Some("In Vox: home"));
+        assert_eq!(STATUS_KEY, "status");
+    }
+
+    #[test]
+    fn no_name_means_no_status() {
+        assert_eq!(status_line(""), None);
+        assert_eq!(status_line("   "), None);
+        assert_eq!(status_line("\0\n\t"), None);
+    }
+
+    #[test]
+    fn control_characters_never_reach_steam() {
+        // a NUL would make the SDK's string call panic, and a line break would split the status
+        let line = status_line("li\0mbo\r\nx").expect("named");
+        assert_eq!(line, "In Vox: limbox");
+        assert!(!line.chars().any(|c| c.is_control()));
+    }
+
+    #[test]
+    fn a_long_name_is_capped_on_a_character_boundary() {
+        let long = "a".repeat(200);
+        let line = status_line(&long).expect("named");
+        assert_eq!(line.chars().count(), STATUS_MAX);
+        assert!(line.starts_with(STATUS_PREFIX));
+        // multi-byte names are cut by characters, not bytes
+        let accents = "\u{e9}".repeat(200);
+        let line = status_line(&accents).expect("named");
+        assert_eq!(line.chars().count(), STATUS_MAX);
+    }
+
+    #[test]
+    fn the_status_is_sent_once_and_again_on_change() {
+        let limbo = status_line("limbo");
+        // never sent: send (even a clear, the first time)
+        assert!(needs_send(&None, &limbo));
+        assert!(needs_send(&None, &None));
+        // the same as last time: nothing to send
+        assert!(!needs_send(&Some(limbo.clone()), &limbo));
+        assert!(!needs_send(&Some(None), &None));
+        // a new world, or leaving one: send
+        assert!(needs_send(&Some(limbo.clone()), &status_line("home")));
+        assert!(needs_send(&Some(limbo), &None));
+        assert!(needs_send(&Some(None), &status_line("home")));
     }
 }

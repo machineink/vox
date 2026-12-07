@@ -5,8 +5,9 @@
 //! Rust only, so the page never reaches the network itself. The downloads are in `dl`, the game
 //! process in `game`, the sign-in, the keychain and `vox://` links in `account`, the profiles
 //! that decide how the game starts in `profiles`, the game's own settings files in `settings`, the
-//! avatar's settings file in `avatar_settings`, and the resource packs in `packs` (the file dialog that adds one is opened from Rust here, so the
-//! page needs no dialog permission).
+//! avatar's settings file in `avatar_settings`, the resource packs in `packs` (the file dialog that
+//! adds one is opened from Rust here, so the page needs no dialog permission), and the AppImage's
+//! install on this computer in `selfinstall`.
 
 pub mod account;
 pub mod avatar_settings;
@@ -15,10 +16,12 @@ pub mod game;
 pub mod packs;
 pub mod products;
 pub mod profiles;
+pub mod selfinstall;
 pub mod settings;
+pub mod steam_mode;
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -44,6 +47,11 @@ pub struct LauncherInfo {
     pub platform: String,
     pub data_dir: String,
     pub updates: bool,
+    /// Started beside a `steam.json`: the depot's game and avatar, no downloads and no updates.
+    pub steam_mode: bool,
+    /// Started by Steam (it sets `SteamGameId` for what it launches, a non-Steam shortcut in Game
+    /// Mode included): the page may ask Steam for its on-screen keyboard.
+    pub steam_launched: bool,
 }
 
 #[derive(Serialize)]
@@ -130,11 +138,17 @@ fn launcher_info(app: AppHandle) -> Result<LauncherInfo, String> {
             .to_string(),
         data_dir: data_dir.to_string_lossy().into_owned(),
         updates: updates_enabled(&app),
+        steam_mode: steam_mode::managed(),
+        steam_launched: std::env::var_os("SteamGameId").is_some_and(|v| !v.is_empty()),
     })
 }
 
 #[tauri::command]
 async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
+    if steam_mode::managed() {
+        log_line(&app, "update check skipped: Steam updates the launcher");
+        return Ok(None);
+    }
     if !updates_enabled(&app) {
         log_line(&app, &format!("update check skipped: {UPDATES_OFF}"));
         return Ok(None);
@@ -165,6 +179,9 @@ async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
 
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
+    if steam_mode::managed() {
+        return Err(steam_mode::STEAM_LAUNCHER.to_string());
+    }
     if !updates_enabled(&app) {
         return Err(UPDATES_OFF.to_string());
     }
@@ -216,6 +233,10 @@ fn this_platform() -> Result<Platform, String> {
 /// what is installed.
 #[tauri::command]
 async fn versions_state(app: AppHandle, channel: String) -> Result<dl::VersionsState, String> {
+    // Steam mode answers from the depot: no index, no network, no channel.
+    if let Some(folder) = steam_mode::here() {
+        return Ok(steam_mode::game_state(&folder?));
+    }
     dl::valid_channel(&channel)?;
     let platform = this_platform()?;
     let dirs = dl::Dirs::new(data_dir(&app)?);
@@ -236,6 +257,9 @@ async fn versions_state(app: AppHandle, channel: String) -> Result<dl::VersionsS
 /// none while the game runs (an install replaces files it is using).
 #[tauri::command]
 async fn install_channel(app: AppHandle, channel: String) -> Result<(), String> {
+    if steam_mode::managed() {
+        return Err(steam_mode::STEAM_FILES.to_string());
+    }
     dl::valid_channel(&channel)?;
     let platform = this_platform()?;
     let dirs = dl::Dirs::new(data_dir(&app)?);
@@ -308,6 +332,12 @@ async fn start_game(app: AppHandle) -> Result<Option<String>, String> {
                 e.message()
             })
         };
+        // Steam mode starts the depot's game: no index, no download, no channel.
+        if let Some(folder) = steam_mode::here() {
+            return start_steam_game(&launcher, &root, &folder?, sink, &token, &|msg| {
+                log_line(&handle, msg)
+            });
+        }
         start_channel(&launcher, &dirs, platform, sink, &token, &|msg| {
             log_line(&handle, msg)
         })
@@ -320,6 +350,81 @@ async fn start_game(app: AppHandle) -> Result<Option<String>, String> {
             e
         } else {
             fail(&app, "start", e)
+        }
+    })
+}
+
+/// Steam mode's start (what `start_game` does in Steam mode): `game/<entry>` from the depot, with the
+/// selected installation's folder, options and launch token, as `start_channel` gives them. No index
+/// is read, no version is downloaded or recorded, and nothing is written into the launcher's folder.
+fn start_steam_game(
+    launcher: &Launcher,
+    root: &Path,
+    folder: &steam_mode::Folder,
+    sink: Arc<dyn Fn(game::Event) + Send + Sync>,
+    token: &dyn Fn() -> Result<Option<String>, String>,
+    log: &dyn Fn(&str),
+) -> Result<Option<String>, String> {
+    let _one_at_a_time = match launcher.install.try_lock() {
+        Ok(guard) => guard,
+        Err(TryLockError::Poisoned(p)) => p.into_inner(),
+        Err(TryLockError::WouldBlock) => return Err("an install is running".into()),
+    };
+    if launcher.game.is_running() {
+        return Err("the game is already running".to_string());
+    }
+    let profile = {
+        let _store = store_lock(launcher);
+        profiles::load(root, log)
+            .selected()
+            .cloned()
+            .ok_or_else(|| "no profile is selected".to_string())?
+    };
+    let start = steam_mode::start_for(&folder.dir, &folder.steam.game, "game")?;
+    let home = profiles::home_for(&profile, &game::player_dir()?);
+    std::fs::create_dir_all(&home).map_err(|e| format!("could not make the game folder: {e}"))?;
+    let args = profiles::game_args(&profile, &packs::packs_dir(root));
+    let token = token()?;
+    let mut command = game::command(&start.program, &start.cwd, &home, token.as_deref(), &args);
+    // the game is built against the Steam runtime, not the launcher's libraries
+    steam_mode::restore_env(&mut command);
+    launcher.game.start(command, sink)?;
+    log("started the game from Steam's folder");
+    Ok(None)
+}
+
+/// Steam mode's Vox Avatar start (what `start_avatar` does in Steam mode): `avatar/<entry>` from the
+/// depot, in its own folder. As in `start_avatar` there is no profile and no token; nothing is
+/// downloaded or recorded.
+fn start_steam_avatar(
+    launcher: &Launcher,
+    folder: &steam_mode::Folder,
+    handle: &AppHandle,
+) -> Result<Option<String>, String> {
+    let entry = folder
+        .steam
+        .avatar
+        .as_deref()
+        .ok_or("Vox Avatar is not in this build")?;
+    let start = steam_mode::start_for(&folder.dir, entry, "avatar")?;
+    let mut cmd = std::process::Command::new(&start.program);
+    cmd.current_dir(&start.cwd);
+    // Vox Avatar is built against the Steam runtime too (`start_steam_game`)
+    steam_mode::restore_env(&mut cmd);
+    launcher.avatar.start(cmd, avatar_sink(handle))?;
+    log_line(handle, "started Vox Avatar from Steam's folder");
+    Ok(None)
+}
+
+/// What happens when Vox Avatar exits, for both of its start paths: its exit code goes to the log.
+fn avatar_sink(handle: &AppHandle) -> Arc<dyn Fn(game::Event) + Send + Sync> {
+    let events = handle.clone();
+    Arc::new(move |event| {
+        if let game::Event::Exit(exit) = event {
+            match exit.code {
+                Some(code) => log_line(&events, &format!("Vox Avatar exited with code {code}")),
+                None => log_line(&events, "Vox Avatar was ended by a signal"),
+            }
         }
     })
 }
@@ -451,6 +556,10 @@ fn install_lock(launcher: &Launcher) -> Result<std::sync::MutexGuard<'_, ()>, St
 #[tauri::command]
 async fn avatar_state(app: AppHandle) -> Result<dl::VersionsState, String> {
     let platform = avatar_platform()?;
+    // Steam mode answers from the depot, as `versions_state` does.
+    if let Some(folder) = steam_mode::here() {
+        return Ok(steam_mode::avatar_state(&folder?));
+    }
     let (dirs, channel) = avatar_dirs(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let config = dl::config();
@@ -469,6 +578,9 @@ async fn avatar_state(app: AppHandle) -> Result<dl::VersionsState, String> {
 /// time, and none while the avatar runs, since an install replaces the files it is using.
 #[tauri::command]
 async fn install_avatar(app: AppHandle) -> Result<(), String> {
+    if steam_mode::managed() {
+        return Err(steam_mode::STEAM_FILES.to_string());
+    }
     let platform = avatar_platform()?;
     let (dirs, channel) = avatar_dirs(&app)?;
     let handle = app.clone();
@@ -515,27 +627,25 @@ async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
         if launcher.avatar.is_running() {
             return Err("Vox Avatar is already running".to_string());
         }
+        if let Some(folder) = steam_mode::here() {
+            return start_steam_avatar(&launcher, &folder?, &handle);
+        }
         let config = dl::config()?;
         let log = |m: &str| log_line(&handle, m);
         let (id, manifest, offline) = resolve_version(&config, &dirs, &channel, platform, &log)?;
         let program = install::entry_path(&dirs.versions(), &manifest)
             .map_err(|e| format!("the entry is refused: {e}"))?;
-        let mut cmd = std::process::Command::new(&program);
-        cmd.current_dir(dirs.versions().join(&id));
+        // The folder the avatar's settings page edits (`avatar_settings::folder`). It is made here
+        // so the avatar finds it on its first start; the version folder is never the avatar's.
+        let home = avatar_settings::folder()?;
+        std::fs::create_dir_all(&home)
+            .map_err(|e| format!("could not make the avatar's folder: {e}"))?;
+        let cmd = game::avatar_command(&program, &dirs.versions().join(&id), &home);
         // Recorded before the start, as for the game: the next install keeps this version.
         if let Err(e) = dl::record_started(&dirs, &channel, &id) {
             log(&format!("could not record the started version: {e}"));
         }
-        let events = handle.clone();
-        let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(move |event| {
-            if let game::Event::Exit(exit) = event {
-                match exit.code {
-                    Some(code) => log_line(&events, &format!("Vox Avatar exited with code {code}")),
-                    None => log_line(&events, "Vox Avatar was ended by a signal"),
-                }
-            }
-        });
-        launcher.avatar.start(cmd, sink)?;
+        launcher.avatar.start(cmd, avatar_sink(&handle))?;
         log(&format!("started Vox Avatar {id}"));
         Ok(offline.then_some(id))
     })
@@ -561,15 +671,21 @@ async fn sign_in(app: AppHandle) -> Result<account::AccountState, String> {
     let handle = app.clone();
     let name = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
         let api = account::Api::new(&dl::base_url())?;
-        let open = |url: &str| {
-            use tauri_plugin_opener::OpenerExt;
-            handle
-                .opener()
-                .open_url(url, None::<&str>)
-                .map_err(|e| e.to_string())
+        // Steam mode signs in with a Steam ticket when the `steam` feature is built; otherwise the
+        // browser does, as it does outside Steam mode.
+        // A steam.json that cannot be used is an error here too, not a fall back to the browser.
+        let steam = match steam_mode::here() {
+            Some(folder) => steam_mode::sign_in(&folder?, &account::OsKeychain, &api, &root),
+            None => None,
         };
-        let pending = handle.state::<account::Account>();
-        let name = account::sign_in_waiting(&pending, &account::OsKeychain, &api, &root, &open)?;
+        let name = match steam {
+            Some(done) => done?,
+            None => {
+                let open = |url: &str| open_link(&handle, url);
+                let pending = handle.state::<account::Account>();
+                account::sign_in_waiting(&pending, &account::OsKeychain, &api, &root, &open)?
+            }
+        };
         log_line(&handle, "signed in");
         Ok(name)
     })
@@ -731,11 +847,100 @@ fn open_site(app: AppHandle, page: String) -> Result<(), String> {
         "friends" => "/friends",
         _ => return Err("that is not a page the launcher opens".to_string()),
     };
-    use tauri_plugin_opener::OpenerExt;
     let url = format!("{}{path}", dl::base_url().trim_end_matches('/'));
+    open_link(&app, &url).map_err(|e| fail(&app, "open", e))
+}
+
+/// Whether this copy is an AppImage that can install itself, and whether it is installed.
+#[tauri::command]
+fn self_install_state(app: AppHandle) -> Result<selfinstall::State, String> {
+    // Not an AppImage: nothing to show. Checked before HOME is read, which is usually unset on Windows.
+    let Some(source) = selfinstall::appimage_source() else {
+        return Ok(selfinstall::State::unavailable());
+    };
+    let home = selfinstall::home_dir().map_err(|e| fail(&app, "install state", e))?;
+    let data = data_dir(&app)?;
+    Ok(selfinstall::state(&home, &data, Some(&source)))
+}
+
+/// Copies this AppImage into the home and writes its desktop entry and icon. A different file
+/// already at the install path is replaced only when the page asks with `replace`.
+#[tauri::command]
+async fn install_self(app: AppHandle, replace: bool) -> Result<selfinstall::Outcome, String> {
+    let source = selfinstall::appimage_source()
+        .ok_or_else(|| "this launcher is not an AppImage".to_string())?;
+    let home = selfinstall::home_dir().map_err(|e| fail(&app, "install", e))?;
+    let data = data_dir(&app)?;
+    let extracting = selfinstall::started_extracting();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        selfinstall::install(
+            &home,
+            &data,
+            &source,
+            replace,
+            extracting,
+            &selfinstall::register_scheme,
+        )
+    })
+    .await
+    .map_err(|e| fail(&app, "install", e))?;
+    let outcome = result.map_err(|e| fail(&app, "install", e))?;
+    log_line(
+        &app,
+        match outcome {
+            selfinstall::Outcome::Installed => "installed on this computer",
+            selfinstall::Outcome::Exists => "a different launcher is at the install path; kept",
+        },
+    );
+    Ok(outcome)
+}
+
+/// Deletes what the install recorded, and nothing else.
+#[tauri::command]
+fn remove_self_install(app: AppHandle) -> Result<(), String> {
+    let home = selfinstall::home_dir().map_err(|e| fail(&app, "remove", e))?;
+    let data = data_dir(&app)?;
+    selfinstall::remove(&home, &data).map_err(|e| fail(&app, "remove", e))?;
+    log_line(&app, "removed from this computer");
+    Ok(())
+}
+
+/// Opens a link in the system browser (or hands it to Steam). On Linux, in an AppImage or the
+/// Steam depot's wrapper, `xdg-open` runs with the launcher's own library path taken out, so the
+/// system's browser loads the system's libraries (`selfinstall::open_command`); elsewhere, or when
+/// `xdg-open` cannot start, the opener plugin does it.
+fn open_link(app: &AppHandle, url: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let env: Vec<_> = std::env::vars_os().collect();
+        if let Some(mut cmd) = selfinstall::open_command(url, &env)
+            && let Ok(mut child) = cmd
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+        {
+            // reaped on its own thread, so no zombie is left behind
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            return Ok(());
+        }
+    }
+    use tauri_plugin_opener::OpenerExt;
     app.opener()
-        .open_url(&url, None::<&str>)
-        .map_err(|e| fail(&app, "open", e))
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
+/// The address that asks Steam for its on-screen keyboard (Game Mode, a focused text field).
+const STEAM_KEYBOARD: &str = "steam://open/keyboard";
+
+/// Asks Steam to open its on-screen keyboard. The page has no opener permission, so the link is
+/// opened here, and only this fixed address can be.
+#[tauri::command]
+fn open_steam_keyboard(app: AppHandle) -> Result<(), String> {
+    open_link(&app, STEAM_KEYBOARD).map_err(|e| fail(&app, "keyboard", e))
 }
 
 /// Brings the window forward, for a `vox://` link or a second start.
@@ -777,7 +982,6 @@ fn report_url_with_support(base: &str, id: &str) -> String {
 /// page passes the one a send got), the form opens with that bundle on it.
 #[tauri::command]
 fn open_report(app: AppHandle, support: Option<String>) -> Result<(), String> {
-    use tauri_plugin_opener::OpenerExt;
     let base = dl::base_url();
     let url = match support.as_deref() {
         None => report_url(&base),
@@ -786,7 +990,7 @@ fn open_report(app: AppHandle, support: Option<String>) -> Result<(), String> {
             None => return Err(fail(&app, "report", "not a support id")),
         },
     };
-    app.opener().open_url(url, None::<&str>).map_err(|e| fail(&app, "report", e))
+    open_link(&app, &url).map_err(|e| fail(&app, "report", e))
 }
 
 /// The folder the selected profile's game uses: where its `vox.log` and its crash records are.
@@ -1095,12 +1299,45 @@ async fn save_avatar_settings(
     .map_err(|e| fail(&app, "save avatar settings", e))?
 }
 
-/// The installed resource packs.
+/// The default packs the game ships with, for what the launcher starts. Steam mode: the depot's
+/// `game/` folder. Otherwise the folder of the version the selected installation would start. None
+/// installed (or no profile): no default packs, and the page says they come with the game.
+fn default_packs(root: &Path, log: &dyn Fn(&str)) -> Vec<packs::PackInfo> {
+    let game = match steam_mode::here() {
+        Some(Ok(folder)) => folder.dir.join("game"),
+        Some(Err(_)) => return Vec::new(),
+        None => match installed_game_folder(root, log) {
+            Some(folder) => folder,
+            None => return Vec::new(),
+        },
+    };
+    packs::builtin(&game, log)
+}
+
+/// The folder of the version the selected installation's channel would start: the version it
+/// last started, if that still checks out (`dl::load_offline`), else the newest installed version
+/// (the last of `install::installed`, which sorts ids as text, so v0.10 sorts before v0.9; few versions
+/// are kept, so this is close enough for showing the default packs).
+fn installed_game_folder(root: &Path, log: &dyn Fn(&str)) -> Option<PathBuf> {
+    let dirs = dl::Dirs::new(root.to_path_buf());
+    let channel = profiles::load(root, log).selected()?.channel.clone();
+    let versions = dirs.versions();
+    if let Some(platform) = Platform::current()
+        && let Ok((id, _)) = dl::load_offline(&dirs, &channel, platform)
+    {
+        return Some(versions.join(id));
+    }
+    install::installed(&versions).pop().map(|id| versions.join(id))
+}
+
+/// The default packs the game ships with, then the installed resource packs.
 #[tauri::command]
 fn list_packs(app: AppHandle, launcher: tauri::State<Launcher>) -> Result<Vec<packs::PackInfo>, String> {
     let root = data_dir(&app)?;
     let _store = store_lock(&launcher);
-    Ok(packs::list(&root))
+    let mut all = default_packs(&root, &|m| log_line(&app, m));
+    all.extend(packs::list(&root));
+    Ok(all)
 }
 
 /// Asks for a resource pack zip with the system's file dialog, checks it and installs it.
@@ -1140,6 +1377,12 @@ fn remove_pack(
     launcher: tauri::State<Launcher>,
     hash: String,
 ) -> Result<profiles::Profiles, String> {
+    let root = data_dir(&app)?;
+    // A default pack comes with the game: refused before anything else is checked.
+    {
+        let _store = store_lock(&launcher);
+        packs::check_not_builtin(&default_packs(&root, &|m| log_line(&app, m)), &hash)?;
+    }
     // The install lock is the one start_channel holds from its check until the start is recorded,
     // so the running check below cannot race a start.
     let _one_at_a_time = match launcher.install.try_lock() {
@@ -1152,7 +1395,6 @@ fn remove_pack(
     if launcher.game.is_running() {
         return Err("close the game before removing a pack".to_string());
     }
-    let root = data_dir(&app)?;
     let _store = store_lock(&launcher);
     let book = profiles::remove_pack(&root, &hash, &|m| log_line(&app, m))
         .map_err(|e| fail(&app, "remove pack", e))?;
@@ -1166,6 +1408,8 @@ fn scrub_text(text: &str) -> String {
 }
 
 pub fn run() {
+    // First: the webview reads the environment when it starts, and no thread is running yet.
+    steam_mode::prepare_env();
     tauri::Builder::default()
         // First, so a second start hands its link to the running launcher and quits.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -1235,7 +1479,11 @@ pub fn run() {
             account_devices,
             people,
             social_action,
-            open_site
+            open_site,
+            open_steam_keyboard,
+            self_install_state,
+            install_self,
+            remove_self_install
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Vox launcher");
@@ -1244,6 +1492,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn conf() -> serde_json::Value {
         serde_json::from_str(CONFIG).expect("tauri.conf.json parses")
@@ -1334,18 +1583,16 @@ mod tests {
             "allow-sign-in",
             "allow-cancel-sign-in",
             "allow-sign-out",
-            "allow-support-pending",
-            "allow-support-preview",
-            "allow-support-save",
-            "allow-support-open-folder",
-            "allow-support-dismiss",
-            "allow-support-send",
             "allow-dismiss-not-moved",
             "allow-account-profile",
             "allow-account-devices",
             "allow-people",
             "allow-social-action",
             "allow-open-site",
+            "allow-open-steam-keyboard",
+            "allow-self-install-state",
+            "allow-install-self",
+            "allow-remove-self-install",
         ];
         want.sort_unstable();
         assert_eq!(got, want);
@@ -1498,6 +1745,63 @@ mod tests {
     }
 
     #[test]
+    fn a_steam_game_start_is_refused_before_any_token_or_index_is_read() {
+        let launcher = Launcher::default();
+        let _install = launcher.install.lock().unwrap_or_else(|e| e.into_inner());
+        let folder = steam_mode::Folder {
+            dir: PathBuf::new(),
+            steam: steam_mode::Steam {
+                app_id: 1,
+                game: "game/vox-client".into(),
+                avatar: None,
+            },
+        };
+        let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(|_| {});
+        let err = start_steam_game(
+            &launcher,
+            Path::new(""),
+            &folder,
+            sink,
+            &|| panic!("no token is asked while an install holds the lock"),
+            &|_| {},
+        )
+        .unwrap_err();
+        assert_eq!(err, "an install is running");
+        assert!(!launcher.game.is_running());
+    }
+
+    #[test]
+    fn a_steam_game_start_with_no_program_in_the_depot_is_refused_before_the_token() {
+        // The depot has no program at `game/vox-client`: the start stops there, before the token
+        // is asked, and nothing is recorded or downloaded.
+        let root = std::env::temp_dir().join(format!("vox-steam-start-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("make the test folder");
+        let folder = steam_mode::Folder {
+            dir: root.clone(),
+            steam: steam_mode::Steam {
+                app_id: 1,
+                game: "game/vox-client".into(),
+                avatar: None,
+            },
+        };
+        let launcher = Launcher::default();
+        let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(|_| {});
+        let err = start_steam_game(
+            &launcher,
+            &root,
+            &folder,
+            sink,
+            &|| panic!("no token is asked without a profile"),
+            &|_| {},
+        )
+        .unwrap_err();
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(err.starts_with("the game program is not in this install"), "{err}");
+        assert!(!launcher.game.is_running());
+    }
+
+    #[test]
     fn a_start_is_refused_while_an_install_holds_the_lock() {
         let launcher = Launcher::default();
         let _install = launcher.install.lock().unwrap_or_else(|e| e.into_inner());
@@ -1616,5 +1920,25 @@ mod tests {
         assert_eq!(scrub("a\u{7}b"), "a b");
         assert_eq!(scrub("GET /dl/x?token=abc failed"), "GET /dl/x failed");
         assert_eq!(scrub("what? nothing"), "what? nothing");
+    }
+
+    /// With no profile file and no version started, the default packs come from the newest version
+    /// that is installed (a folder with no `.ok` marker is not installed, so it is not counted).
+    #[test]
+    fn the_default_packs_come_from_the_newest_installed_version() {
+        let root = crate::packs::tests::scratch("default-folder");
+        let versions = root.join("versions");
+        for id in ["v0.5.2", "v0.5.3"] {
+            fs::create_dir_all(versions.join(id)).unwrap();
+            fs::write(versions.join(format!("{id}.ok")), b"").unwrap();
+        }
+        // half installed: no marker, so never chosen
+        fs::create_dir_all(versions.join("v0.9.0")).unwrap();
+        let folder = installed_game_folder(&root, &|_| {}).expect("a version is installed");
+        assert_eq!(folder, versions.join("v0.5.3"));
+        let _ = fs::remove_dir_all(&root);
+        let empty = crate::packs::tests::scratch("default-none");
+        assert!(installed_game_folder(&empty, &|_| {}).is_none());
+        let _ = fs::remove_dir_all(&empty);
     }
 }

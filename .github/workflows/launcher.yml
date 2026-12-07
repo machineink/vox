@@ -97,7 +97,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libdbus-1-dev patchelf
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libdbus-1-dev patchelf libfontconfig1 libharfbuzz0b
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
@@ -150,6 +150,32 @@ jobs:
             echo "APPLE_TEAM_ID=$APPLE_TEAM_ID"
           } >> "$GITHUB_ENV"
           echo "launcher: the app will be signed and notarised"
+      - name: Stage the AppImage's text libraries (Linux)
+        if: runner.os == 'Linux'
+        working-directory: bins/vox-launcher
+        env:
+          # FreeType 2.13 or later: webkit2gtk needs FT_Get_Color_Glyph_Paint, which Ubuntu 22.04's
+          # 2.11 lacks, and Steam Linux Runtime's sniper lacks too (docs/design/launcher-v2.md).
+          FREETYPE_VERSION: "2.13.3"
+          FREETYPE_SHA256: "0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289"
+        run: |
+          set -euo pipefail
+          # tauri.conf.json's bundle.linux.appimage.files copies these into usr/lib of the AppImage
+          mkdir -p bundle-libs "$RUNNER_TEMP/freetype"
+          curl -fsSL "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VERSION.tar.xz" -o "$RUNNER_TEMP/freetype.tar.xz"
+          echo "$FREETYPE_SHA256  $RUNNER_TEMP/freetype.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/freetype.tar.xz" -C "$RUNNER_TEMP/freetype" --strip-components=1
+          # harfbuzz is left out so the two do not need each other; the rest are the system's
+          (cd "$RUNNER_TEMP/freetype" && ./configure --without-harfbuzz --without-brotli --without-bzip2 --without-png >/dev/null && make -j"$(nproc)" >/dev/null)
+          cp -L "$RUNNER_TEMP/freetype/objs/.libs/libfreetype.so.6" bundle-libs/libfreetype.so.6
+          # awk, not head: head would close the pipe early and fail sed under pipefail on multiarch hosts
+          cp -L "$(ldconfig -p | sed -n 's/.*libfontconfig\.so\.1 (.*) => //p' | awk 'NR==1')" bundle-libs/libfontconfig.so.1
+          cp -L "$(ldconfig -p | sed -n 's/.*libharfbuzz\.so\.0 (.*) => //p' | awk 'NR==1')" bundle-libs/libharfbuzz.so.0
+          # into a file, not a pipe: grep -q would close the pipe early and fail nm under pipefail
+          nm -D --defined-only bundle-libs/libfreetype.so.6 > "$RUNNER_TEMP/freetype.syms"
+          grep -q ' FT_Get_Color_Glyph_Paint$' "$RUNNER_TEMP/freetype.syms" \
+            || { echo "the staged libfreetype has no FT_Get_Color_Glyph_Paint"; exit 1; }
+          ls -l bundle-libs
       - name: Build the installers
         working-directory: bins/vox-launcher
         env:

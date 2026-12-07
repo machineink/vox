@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { MantineProvider } from "@mantine/core";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Profile, Profiles as Book } from "./api";
+import type { PackInfo, Profile, Profiles as Book } from "./api";
 import { Profiles } from "./Profiles";
 import { theme } from "./theme";
 import { VoxPage } from "./VoxPage";
@@ -80,5 +80,16 @@ describe("the Vox page", () => {
 
   test("renders with no book yet", () => {
     expect(page(null)).toContain("Installations");
+  });
+});
+
+describe("the default packs on the Installations tab", () => {
+  test("a default pack is not offered as a toggle", () => {
+    const shipped: PackInfo = { hash: "a".repeat(64), id: "vox", version: "3", name: "Vox (default)", protocol_min: 0, protocol_max: 4294967295, builtin: true };
+    const html = renderToStaticMarkup(
+      wrap(<Profiles book={book} packs={[shipped]} protocol={null} running={false} onBook={noop} onError={noop} onGraphics={noop} />),
+    );
+    expect(html).not.toContain("Vox (default)");
+    expect(html).toContain("No packs are installed. Add one in Packs.");
   });
 });

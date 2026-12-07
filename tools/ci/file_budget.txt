@@ -1,7 +1,7 @@
 crates/vox-world/src/blocks.rs 3940
 bins/vox-server/src/signed_packs.rs 2968
 crates/vox-core/src/light.rs 2852
-crates/vox-world/src/outdoors.rs 2814
+crates/vox-world/src/outdoors.rs 2818
 crates/vox-core/src/tree64.rs 2603
 bins/vox-server/src/script_host.rs 2538
 crates/vox-world/src/client/mod.rs 2409
@@ -12,9 +12,9 @@ crates/vox-core/src/shape.rs 2201
 bins/vox-server/src/far.rs 2190
 crates/vox-core/src/edit.rs 2142
 crates/vox-core/src/weather.rs 2041
-bins/vox-client/src/lib.rs 2025
+bins/vox-client/src/lib.rs 2049
 crates/vox-core/src/signed_pack.rs 1984
-crates/vox-world/src/menu.rs 1900
+crates/vox-world/src/menu.rs 1901
 crates/vox-world/src/signed_packs.rs 1804
 crates/vox-core/src/trigger.rs 1794
 bins/vox-client/src/witness.rs 1789

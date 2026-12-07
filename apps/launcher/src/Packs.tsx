@@ -2,7 +2,7 @@
 // dialog is opened by Rust (add_pack); the zip is checked and unpacked there. Which packs a
 // installation uses is set on the Installations tab (Profiles.tsx).
 
-import { Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
+import { Badge, Button, Group, Paper, Stack, Text, Title } from "@mantine/core";
 import { useState } from "react";
 import { addPack, listPacks, packNote, removePack, type PackInfo, type Profiles } from "./api";
 
@@ -62,25 +62,36 @@ export function Packs({ packs, protocol, running, onPacks, onBook, onError }: Pr
           A resource pack is a zip that replaces block tiles, ambience sounds or fonts. The launcher checks it before it
           unpacks it, and refuses anything else. Turn a pack on for an installation in Installations.
         </Text>
-        {packs.length === 0 && <Text size="sm">No packs are installed.</Text>}
+        {!packs.some((pack) => pack.builtin) && (
+          <Text size="sm" c="dimmed">
+            The default packs come with the game; they show here once a version is installed.
+          </Text>
+        )}
+        {!packs.some((pack) => !pack.builtin) && <Text size="sm">You have not added any packs.</Text>}
         {packs.map((pack) => {
           const note = packNote(pack, protocol);
           return (
             <Group key={pack.hash} justify="space-between" wrap="nowrap">
               <div>
-                <Text fw={600}>{pack.name}</Text>
+                <Group gap="xs">
+                  <Text fw={600}>{pack.name}</Text>
+                  {pack.builtin && <Badge variant="light">Default</Badge>}
+                </Group>
                 <Text size="sm" c="dimmed">
                   {pack.id} {pack.version}
                 </Text>
+                {pack.builtin && <Text size="sm" c="dimmed">Comes with the game; always on.</Text>}
                 {note && (
                   <Text size="sm" c="ember">
                     {note}
                   </Text>
                 )}
               </div>
-              <Button variant="default" onClick={() => remove(pack)} disabled={busy || running}>
-                Remove
-              </Button>
+              {!pack.builtin && (
+                <Button variant="default" onClick={() => remove(pack)} disabled={busy || running}>
+                  Remove
+                </Button>
+              )}
             </Group>
           );
         })}

@@ -3,8 +3,13 @@
 platform, and a new signed index.json (docs/design/launcher.md, "Formats (as built)").
 
     dl_publish.py --tag vX --protocol N --dest <dest> --vox-dist <vox-dist> [--key <public hex>]
-                  [--released <unix>] [--allow-older-channel]
+                  [--released <unix>] [--allow-older-channel] [--product game|avatar]
                   --platform <p>=<folder>:<entry> [--platform ...]
+
+    --product avatar      Vox Avatar's downloads (launcher-v2.md, "Vox Avatar as a product"). The
+                          tag is avatar-vX and the version is vX (protocol 0). Its index and
+                          manifests go under avatar/ (avatar/index.json, avatar/v/vX/<platform>.json);
+                          the objects are the same /o/<sha256> files as the game's.
 
     --dest s3://<bucket>  R2 through the aws CLI: --endpoint-url $R2_ENDPOINT, credentials from
                           AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
@@ -19,8 +24,8 @@ platform, and a new signed index.json (docs/design/launcher.md, "Formats (as bui
                           warns. Without it, such a publish is refused before anything is uploaded.
     VOX_RELEASE_KEY       the seed that signs the index (vox-dist sign reads it; never printed).
 
-Channels: a tag with a dash (a pre-release, such as v0.4.0-rc1) moves only the beta channel; any
-other tag moves beta and stable. The new version is always listed.
+Channels: a version with a dash (a pre-release, such as v0.4.0-rc1) moves only the beta channel;
+any other version moves beta and stable. The new version is always listed.
 
 Order: the index already published is checked first; then the files, then the manifests, then
 index.json, then index.json.sig. Objects are named by their SHA-256 and never change; the index is
@@ -44,6 +49,7 @@ from pathlib import Path, PurePosixPath
 
 PACK = Path(__file__).resolve().parent / "pack.py"
 TAG_RE = re.compile(r"v[A-Za-z0-9._-]{1,63}")
+AVATAR_TAG_RE = re.compile(r"avatar-(v[A-Za-z0-9._-]{1,63})")
 PUBLIC_RE = re.compile(r"[0-9a-fA-F]{64}")
 PLATFORMS = ("windows-x64", "linux-x64", "macos-universal")
 IMMUTABLE = "public, max-age=31536000, immutable"
@@ -189,7 +195,8 @@ def build_manifest(tag, name, folder, entry, out):
     cmd = [sys.executable, str(PACK), "manifest", str(folder), str(out),
            "--version", tag, "--platform", name, "--entry", entry]
     if name == "windows-x64":
-        cmd += ["--exec", "vox-client.exe"]
+        # the entry is always a program in the manifest; marking it here names the product's own
+        cmd += ["--exec", entry]
     run(cmd, f"manifest for {name}")
     return json.loads(out.read_bytes())
 
@@ -238,10 +245,18 @@ def main():
     ap.add_argument("--key")
     ap.add_argument("--released", type=int, metavar="UNIX")
     ap.add_argument("--allow-older-channel", action="store_true")
+    ap.add_argument("--product", choices=("game", "avatar"), default="game")
     ap.add_argument("--platform", action="append", required=True, metavar="P=FOLDER:ENTRY")
     args = ap.parse_args()
 
-    if not TAG_RE.fullmatch(args.tag):
+    if args.product == "avatar":
+        match = AVATAR_TAG_RE.fullmatch(args.tag)
+        if match is None:
+            fail(f"tag {args.tag!r} is not avatar-v<version> (the avatar's tags)")
+        version = match.group(1)
+    else:
+        version = args.tag
+    if not TAG_RE.fullmatch(version):
         fail(f"tag {args.tag!r} doesn't match ^v[A-Za-z0-9._-]{{1,63}}$")
     if not 0 <= args.protocol < 1 << 32:
         fail("--protocol must be a whole number")
@@ -258,19 +273,25 @@ def main():
     names = [name for name, _, _ in platforms]
     if len(set(names)) != len(names):
         fail("a platform is given twice")
+    # refused before anything is uploaded: vox-dist would refuse it only at the index
+    if args.product == "avatar" and "macos-universal" in names:
+        fail("the avatar has no macOS build (its platforms are windows-x64 and linux-x64)")
     if "VOX_RELEASE_KEY" not in os.environ:
         fail("VOX_RELEASE_KEY is not set (the index is signed with it)")
     store = open_store(args.dest)
-    tag = args.tag
-    print(f"publish {tag} (protocol {args.protocol}) to {args.dest}: {', '.join(names)}")
+    tag = version
+    # the avatar's index and manifests sit under avatar/; its objects are the shared o/ files
+    base = "avatar/" if args.product == "avatar" else ""
+    extra = ["--product", "avatar"] if args.product == "avatar" else []
+    print(f"publish {tag} ({args.product}, protocol {args.protocol}) to {args.dest}: {', '.join(names)}")
 
     with tempfile.TemporaryDirectory(prefix="dl-publish-") as d:
         tmp = Path(d)
 
         # 0. the index already published, checked before anything is built on it or uploaded. A
         # refused channel move stops the run here, before any upload.
-        old_index = store.get("index.json")
-        old_sig = store.get("index.json.sig")
+        old_index = store.get(base + "index.json")
+        old_sig = store.get(base + "index.json.sig")
         old_path = None
         if old_index is not None or old_sig is not None:
             if key is None:
@@ -281,9 +302,9 @@ def main():
             old_sig_path = tmp / "old-index.json.sig"
             old_path.write_bytes(old_index)
             old_sig_path.write_bytes(old_sig)
-            run([str(vox_dist), "verify", str(old_path), str(old_sig_path), "--key", key],
-                "checking the current index.json", show=True)
-            print("index.json: checked")
+            run([str(vox_dist), "verify", str(old_path), str(old_sig_path), "--key", key, *extra],
+                f"checking the current {base}index.json", show=True)
+            print(f"{base}index.json: checked")
             check_channels(old_index, tag, released, args.allow_older_channel)
         else:
             print("no index.json yet: starting one")
@@ -316,7 +337,7 @@ def main():
         # c. the manifests. A published version never changes, so different bytes are refused.
         for name in names:
             out, _ = manifests[name]
-            key_name = f"v/{tag}/{name}.json"
+            key_name = f"{base}v/{tag}/{name}.json"
             data = out.read_bytes()
             current = store.get(key_name)
             if current is None:
@@ -336,24 +357,25 @@ def main():
         for name in names:
             cmd += ["--platform", f"{name}={manifests[name][0]}"]
         cmd += ["--channel", "beta"]
-        # a pre-release (a tag with a dash) moves only the beta channel
+        # a pre-release (a version with a dash) moves only the beta channel
         if "-" not in tag:
             cmd += ["--channel", "stable"]
+        cmd += extra
         run(cmd, "building the index", show=True)
         sig_out = tmp / "index.json.sig"
         run([str(vox_dist), "sign", str(index_out)], "signing the index")
         if key is not None:
-            run([str(vox_dist), "verify", str(index_out), str(sig_out), "--key", key],
+            run([str(vox_dist), "verify", str(index_out), str(sig_out), "--key", key, *extra],
                 "checking the new index", show=True)
-        print("index.json: built and signed")
+        print(f"{base}index.json: built and signed")
 
         # e. the index, then its signature. Between the two uploads a launcher can read the new
         # index with the old signature: the check fails there, and the launcher retries
         # (docs/design/launcher.md).
-        store.put("index.json", index_out, INDEX_CACHE, "application/json")
-        print("index.json: uploaded")
-        store.put("index.json.sig", sig_out, INDEX_CACHE, "text/plain")
-        print("index.json.sig: uploaded")
+        store.put(base + "index.json", index_out, INDEX_CACHE, "application/json")
+        print(f"{base}index.json: uploaded")
+        store.put(base + "index.json.sig", sig_out, INDEX_CACHE, "text/plain")
+        print(f"{base}index.json.sig: uploaded")
 
     print(f"publish {tag}: done")
 

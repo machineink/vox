@@ -39,17 +39,15 @@
     "allow-sign-in",
     "allow-cancel-sign-in",
     "allow-sign-out",
-    "allow-support-pending",
-    "allow-support-preview",
-    "allow-support-save",
-    "allow-support-open-folder",
-    "allow-support-dismiss",
-    "allow-support-send",
     "allow-dismiss-not-moved",
     "allow-account-profile",
     "allow-account-devices",
     "allow-people",
     "allow-social-action",
-    "allow-open-site"
+    "allow-open-site",
+    "allow-open-steam-keyboard",
+    "allow-self-install-state",
+    "allow-install-self",
+    "allow-remove-self-install"
   ]
 }

@@ -1,6 +1,6 @@
 # Design: the desktop launcher
 
-- **Status:** being built (phases 1 to 4 built, phase 4's workflow run for `launcher-v0.1.0`, published; phase 5's local pack install built; see the phase list), 2026-12-01
+- **Status:** being built (phases 1 to 4 built, phase 4's workflow run for `launcher-v0.1.0`, published; phase 5's local pack install built; see the phase list), 2026-12-01. Launcher v2 (built, 2026-12-07) changed the pages, the settings, the games and Steam: [launcher-v2.md](launcher-v2.md). Where this note and that one differ, that one is later.
 - **Decisions:** [ADR 0007](../decisions/0007-launcher-updates-and-links.md) (release key, `vox://`)
 - **Builds on:** [signed release downloads](../help/verify-downloads.md) (`tools/release/pack.py`),
   [cloudflare-hosting.md](cloudflare-hosting.md) (the edge Worker, R2), the launch code
@@ -9,13 +9,17 @@
 
 ## What it is for
 
-A small desktop app, like Minecraft's launcher, for players who don't get the game through Steam.
-It installs and updates `vox-client`, signs the player in, keeps profiles (version, world,
-settings, packs) and starts the game. Later it installs packs (mods) and fetches the ones a world
-requires.
+A small desktop app, like Minecraft's launcher. It installs and updates `vox-client`, signs the
+player in, keeps installations (the profiles below: version, world, packs), shows the player's
+settings in one Settings page and starts the game. Since launcher v2 it also installs, updates and
+starts Vox Avatar from its own signed index (`/dl/avatar/`), edits the avatar's settings file, and has a
+Friends page ([launcher-v2.md](launcher-v2.md), "Vox Avatar as a product"). Later it fetches the packs a
+world requires.
 
-Steam builds don't use it: Steam installs and updates the game itself. The client keeps working
-without the launcher (Steam, running from source, `--token`).
+Since launcher v2 ([launcher-v2.md](launcher-v2.md), "Steam"), Steam builds use it too: the Steam
+depot carries the launcher, the game and Vox Avatar, Steam starts the launcher, and the launcher runs
+in Steam mode (no downloads, no self-update). The client still runs without the launcher (running from
+source, `--token`).
 
 ## Settled
 
@@ -24,8 +28,9 @@ without the launcher (Steam, running from source, `--token`).
 | Workspace | Its own Cargo workspace; the root `exclude`s it, so `cargo test --workspace` and CI need no webkit |
 | Update trust | An Ed25519 release key signs the index; its public key is built into the launcher (ADR 0007) |
 | Hosting | R2 behind the edge Worker, under `/dl/` |
-| Steam | Left out for now (waiting on Steam); the Steam depots stay as they are |
+| Steam | The launcher is the Steam launch entry, in Steam mode ([launcher-v2.md](launcher-v2.md), "Steam") |
 | Packs in v1 | Resource packs and content packs a world requires |
+| Profiles, settings | Since v2 a profile is an **installation**; graphics, controls and voice are shared settings, not per profile ([launcher-v2.md](launcher-v2.md), "Installations") |
 | `vox://` | The launcher owns the scheme (ADR 0007) |
 
 ## Layout
@@ -86,6 +91,10 @@ versions/<id>.ok        written last, after every file is checked
 packs/<blake3>/         unpacked packs
 profiles.json, launcher.log
 ```
+
+Since launcher v2, Vox Avatar installs beside these under `avatar/` (`versions/<id>/` and `manifests/`),
+from `/dl/avatar/index.json`, and `products.json` keeps its channel ([launcher-v2.md](launcher-v2.md),
+"Vox Avatar as a product").
 
 - Objects are read-only (0o444 on unix, the read-only flag on Windows), so a file linked from one can't be changed in place; an object in another mode, from an older store, is copied instead of linked. On Windows a hard link shares the flag with its object, and deleting any link clears it for all, so an install locks again the objects it links, and clearing unused objects locks again those it keeps.
 
@@ -287,34 +296,37 @@ could (it reads only its command line; `deploy/steam/README.md`, "The vox:// lin
 
 ### Profiles (as built)
 
-`profiles.json` in the launcher's data folder:
+Launcher v2 calls a profile an **installation** on the page and takes graphics out of it
+([launcher-v2.md](launcher-v2.md), "Installations"). `profiles.json` in the launcher's data folder:
 
 ```json
 { "schema": 1, "selected": "main",
   "profiles": [ { "id": "main", "name": "Main", "channel": "stable",
-    "world": "wss://vox.fail/w/void/ws", "detail": "desktop", "far": { "march": "0" },
-    "intro": true, "game_dir": null, "packs": ["<blake3>"] } ] }
+    "world": "wss://vox.fail/w/void/ws", "game_dir": null, "packs": ["<blake3>"] } ] }
 ```
 
-- The launcher turns the selected profile into the flags `vox-client` already takes, in this order:
-  `--world <url>`, `--detail <name>`, `--far-<key> <value>` (by key), `--no-intro` when `intro` is
-  false, and `--pack <data>/packs/<blake3>` for each pack in order (`--pack` is new in the client,
-  desktop only; see Resource packs).
+- An older file may still hold `detail`, `far` and `intro`; the schema stays 1 and the fields are
+  optional. On first start the launcher moves them into `settings.toml` (only where the file has no
+  value) and rewrites `profiles.json` without them, keeping the old file as `profiles.json.v1`.
+- The launcher turns the selected profile into the flags `vox-client` takes, in this order:
+  `--world <url>`, then `--pack <data>/packs/<blake3>` for each pack in order (`--pack` is new in the
+  client, desktop only; see Resource packs). It passes no `--detail`, `--far-<key>` or `--no-intro`: the
+  client reads those from `settings.toml`.
   `VOX_HOME` is `game_dir` when it is set (the launcher makes the folder), else the player's folder.
   Play and the log tail use the selected profile.
 - Checked on load and on save, in Rust (`bins/vox-launcher/src/profiles.rs`): `id` and `channel` are
   1 to 32 of `a-z`, `0-9` and `-`; `name` is 1 to 40 printable characters; `world` is a `ws://` or
-  `wss://` URL of at most 256 bytes without spaces; `detail` is `desktop`, `browser` or `mobile`;
-  `far` keys are the client's override keys (`vox_world::detail::OVERRIDE_KEYS`) with values of 1 to
-  16 of `0-9` and `.`; `game_dir` is an absolute path with no `..`, outside the launcher's data
+  `wss://` URL of at most 256 bytes without spaces; `detail` is `desktop`, `browser`, `mobile` or `high`;
+  `far` keys, when an older file has them, are the client's override keys
+  (`vox_world::detail::OVERRIDE_KEYS`) with values of 1 to 16 of `0-9` and `.`; `game_dir` is an absolute path with no `..`, outside the launcher's data
   folder, an existing folder or one that can be made; `packs` are installed hashes, each once.
   At most 64 profiles. Arguments are built only from checked values.
 - A file that fails the checks is renamed to `profiles.json.bad` and replaced by one "Default"
   profile (stable channel, no options). A pack that is no longer installed (its folder removed by
   hand) is dropped from the profiles on load; it does not make the file bad. Writes go to a
   temporary file that is renamed into place.
-- The last profile cannot be deleted. The page has a profile picker beside Play, a Profiles tab to
-  edit one, and a Packs tab. The page calls `list_profiles`, `save_profile`, `delete_profile` and
+- The last profile cannot be deleted. The Vox page has an installation picker beside Play, an
+  Installations tab to edit one (name, channel, world, game folder, packs), and a Packs tab. The page calls `list_profiles`, `save_profile`, `delete_profile` and
   `select_profile`; none of them needs a plugin permission.
 
 ### Settings files (as built)
@@ -347,16 +359,18 @@ variable that is given wins.
 wins over it, so a profile can have its own folder and pack sets don't mix. The launcher does not
 pass it yet.
 
-### The launcher's settings tab (as built, 7c)
+### The launcher's settings tab (as built, 7c; one Settings page since v2)
 
-The Settings tab edits the three files in the folder a profile uses: its `game_dir`, else the
+Since launcher v2 the Settings page has the sections Graphics & detail (with a Display card),
+Controls, Voice & audio, Packs, Stream & OBS (Vox Avatar), Account, and Updates & storage
+([launcher-v2.md](launcher-v2.md), "As built"). The first three are described here as they were
+built in 7c. The page edits the three files in the folder a profile uses: its `game_dir`, else the
 player's folder (the rule Play uses for `VOX_HOME`). The page calls `get_game_settings(profile_id)` and
 `save_game_settings(profile_id, changes)` (`bins/vox-launcher/src/settings.rs`, through
 `vox-settings`); neither needs a plugin permission.
 
-- **Graphics:** the detail select, the intro switch and a table of the far keys. A profile's own
-  `detail`, far settings (key by key) and `intro: false` still win at start, because they become
-  flags and the client lets a flag win over `settings.toml`; the page says so beside the section.
+- **Graphics:** the detail select, the intro switch and a table of the far keys. They are shared by
+  every installation; a profile's own values were moved into `settings.toml` (see Profiles).
 - **Controls:** a table of the actions (`vox_world::input::Action::ALL`) with their keyboard and mouse
   inputs and their gamepad inputs. An input can be cleared. Add key waits for the next key press and
   names it from the DOM's `KeyboardEvent.code` (`KeyW` is `key:W`, `Escape` is `key:Esc`); a key the
@@ -387,6 +401,12 @@ player's folder (the rule Play uses for `VOX_HOME`). The page calls `get_game_se
 
 ### Later
 - Audio settings beyond voice, and passing `--data-dir` from the launcher.
+
+### Known gap (launcher v2)
+
+The launcher starts Vox Avatar with `VOX_AVATAR_HOME` set to the folder it edits, so the avatar's
+one-time move of an old Block Avatar folder (which runs only on its `VOX_HOME` path) does not run for an avatar the launcher starts outside Steam mode (in Steam mode it does not set the variable)
+([launcher-v2.md](launcher-v2.md), "Known gaps").
 
 ## Packs
 
@@ -520,3 +540,5 @@ for `launcher-v0.1.0`):
 5. **Resource packs:** (built: `--pack`, the pack format, local install and per-profile use; not built: the registry)
 6. **Content packs:** the palette design, `required_packs`, the registry and review.
 7. **Settings:** (built: `settings.toml`, `--data-dir`, bindings, voice and graphics in the launcher) the launcher does not pass `--data-dir` yet.
+8. **Launcher v2:** (built, 2026-12-07) the games' rail and pages, installations, one Settings page, Vox
+   Avatar as a product, Friends, Steam mode and the SteamOS AppImage: [launcher-v2.md](launcher-v2.md).

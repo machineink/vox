@@ -127,6 +127,10 @@ jobs:
         # build step above must run first.
         working-directory: bins/vox-launcher
         run: cargo test --locked
+      - name: "Launcher: the steam feature compiles"
+        # steam.yml builds the launcher without the feature, so this keeps its sdk module from rotting
+        working-directory: bins/vox-launcher
+        run: cargo check --locked --features steam
 
   docs:
     runs-on: ubuntu-24.04

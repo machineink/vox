@@ -1,9 +1,9 @@
 ---
 type: Decision
 title: "Desktop launcher: Tauri, own workspace, R2 updates under an Ed25519 release key, owns vox://"
-description: "A Tauri v2 launcher (outside Steam) installs, updates and starts vox-client from a signed, content-addressed index on R2, signs in with PKCE device credentials, keeps profiles and game settings, installs resource packs, owns vox://; built phases 1-7 (2026-12-02)."
+description: "A Tauri v2 launcher installs, updates and starts vox-client from a signed, content-addressed index on R2, signs in with PKCE device credentials, keeps profiles and game settings, installs resource packs, owns vox://; built phases 1-7 (2026-12-02); launcher v2 (2026-12-07) added Vox Avatar, Steam mode and shared settings (decisions/launcher-v2)."
 tags: [decision, launcher, tauri, updates, release, mods, vox-client]
-generated: { by: agent/mcp, at: "2026-12-02T02:05:23Z" }
+generated: { by: agent/vox-writer, at: "2026-12-07T19:08:49Z" }
 status: stable
 ---
 
@@ -12,7 +12,7 @@ status: stable
 - **Separate Cargo workspace** for `bins/vox-launcher` (Tauri v2); the root excludes it. Engine-free `crates/vox-dist` (index, manifests, object store, install, pack.json checks, CLI) stays in the main workspace.
 - **Update trust:** an Ed25519 release key signs `/dl/index.json`; public key built into the launcher (`VOX_RELEASE_PUBKEY` at build time); the launcher keeps a floor on `generated` against replayed indexes; channels never move backwards without `--allow-older-channel` (ADR 0007).
 - **Hosting:** R2 behind the edge Worker under `/dl/` (index, per-platform manifests, objects by SHA-256; `launcher/` for Tauri's updater).
-- **Steam:** the Steam build does not use the launcher.
+- **Steam:** the Steam build did not use the launcher. Launcher v2 reversed this: the launcher is the Steam launch entry, in Steam mode (see decisions/launcher-v2).
 - **vox://** belongs to the launcher; sign-in uses a loopback listener plus PKCE, and `vox://login/cb` only with the pending state; codes reach the client in `VOX_TOKEN` with `VOX_TOKEN_NOSAVE=1`. The site's open-in-app button is gone.
 
 ## As built (2026-12-02)
@@ -22,7 +22,7 @@ status: stable
 
 ## Where
 
-- docs/design/launcher.md, docs/decisions/0007-launcher-updates-and-links.md, docs/help/launcher.md
+- docs/design/launcher.md, docs/design/launcher-v2.md, docs/decisions/0007-launcher-updates-and-links.md, docs/help/launcher.md
 
 # Related Concepts
 - [Signed release downloads](signed-release-downloads.md): cosign signing kept beside the release key

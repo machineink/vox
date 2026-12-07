@@ -1,8 +1,17 @@
 # The Vox launcher
 
-The Vox launcher installs Vox outside Steam. It installs and updates the desktop game, signs you
-in, keeps profiles of how the game starts, and starts it. If you get Vox through Steam, you don't
-need the launcher: Steam installs and updates the game itself.
+The Vox launcher installs and updates Vox and Vox Avatar, signs you in, keeps your settings in one
+place, and starts both. If you get Vox through Steam, Steam starts the launcher for you: Steam
+installs and updates the launcher and both games, and the launcher only starts them
+([Steam](#on-steam)).
+
+## What is in it
+
+- **The rail on the left** lists the games, **Vox** and **Vox Avatar**, then **Friends** and
+  **Settings**. Your account is at the bottom: **Sign in**, or your name and **Sign out**. (**What's new**
+  is listed but does nothing yet.)
+- **Each game has a page** with a big button at the bottom: **Play** on the Vox page, **Launch** on the Vox Avatar page.
+- **Settings** is one page for everything: [Settings](#settings).
 
 ## Getting it
 
@@ -30,7 +39,7 @@ updated this way. A `.deb` has no update file, so install a newer `.deb` from th
 
 ## Signing in
 
-1. Press **Sign in**. Your browser opens the Vox sign-in page. Sign in there as you usually do
+1. Press **Sign in** at the bottom of the rail. Your browser opens the Vox sign-in page. Sign in there as you usually do
    ([Accounts](accounts.md)).
 2. The page asks whether to sign the launcher in on your computer, as your name. Press **Allow**.
    Only allow it if you just started signing in from the launcher on your own computer. Nothing
@@ -47,9 +56,10 @@ link other than the sign-in's only brings the launcher's window forward.
 
 ## Play and channels
 
-The main button in the Play panel says what it will do:
+On the **Vox** page the bar at the bottom has an **Installation** picker, a **Detail** picker and the main
+button. The button says what it will do:
 
-- **Install** or **Update** downloads the version on your profile's channel.
+- **Install** or **Update** downloads the version on your installation's channel.
 - **Play** starts the game. **Playing** shows while it runs.
 - If vox.fail can't be reached, Play stays on and says so before you press it. It starts the
   version you played last on that channel, as long as it is still installed and the record the
@@ -59,48 +69,130 @@ The main button in the Play panel says what it will do:
 - **Not ready** means the channel's version does not match the worlds yet, so it won't start.
 - **Not available** means the channel has no version.
 
-Each profile has a channel, **stable** or **beta**. Beta gets every release. Stable gets only
+Each installation has a channel, **stable** or **beta**. Beta gets every release. Stable gets only
 full releases, not pre-releases, whose version names have a dash, such as `v0.4.0-rc1`.
 
-The panel keeps the game's last 500 lines of output. **Show vox.log** shows the end of the game's
-log.
+**Show vox.log** shows the end of the game's log. The panel keeps the game's last 500 lines of output.
 
-## Profiles
+## Installations
 
-A profile is one set of options for Play. Pick it beside Play, and edit it under **Profiles**.
-**New** adds one, **Save** keeps your changes, and **Delete** removes it. The last profile cannot
-be deleted.
+An installation is one set of choices for starting Vox: a name, a channel, a world and some packs. Pick
+it beside Play and edit it on the Vox page, under **Installations**. **New** adds one, **Save** keeps
+your changes, and **Delete** removes it. The last one cannot be deleted.
 
-- **Name:** the name in the profile picker.
+- **Name:** the name in the picker.
 - **Channel:** stable or beta.
-- **World:** the `ws://` or `wss://` address to join. Empty uses the game's own default.
-- **Detail:** `desktop`, `browser` or `mobile`, which set how much the game draws and keeps.
-  Automatic leaves the choice to the game.
-- **Far settings:** each row overrides one of the far-field numbers the game takes (`--far-<key>`).
-  The value is digits and dots.
-- **Play the intro:** switch it off to start the game with `--no-intro`.
+- **World:** the `ws://` or `wss://` address to join. Empty uses the game's own default. When you are
+  signed in, the game sends your launch code to this world, so use only worlds you trust.
 - **Game folder:** where the game keeps its files, as an absolute path. Empty uses your own Vox
-  folder.
-- **Resource packs:** tick the packs this profile uses, and use ↑ and ↓ to set their order. The
+  folder. An installation with its own game folder has its own settings files too.
+- **Resource packs:** tick the packs this installation uses, and use ↑ and ↓ to set their order. The
   game reads the last pack first, so a later pack wins where two replace the same file.
+
+Graphics, controls and voice are not part of an installation. They are shared: change them once, in
+Settings. If an older launcher gave an installation its own graphics, the launcher copied them into the
+shared settings the first time it started, wherever the settings had no value. When a folder already
+had other graphics, the Vox page says once that those installations now share them.
+
+## Vox Avatar
+
+The **Vox Avatar** page installs, updates and starts [Vox Avatar](avatar.md), the app that moves a block
+character with your voice for streaming. Its button is **Launch**, and it installs and updates as Vox's
+Play button does. Vox Avatar has a Windows and a Linux build; on a Mac the page says there is no build.
+The avatar always follows the stable channel; there is no channel picker for it, and Vox's channel does
+not change it. The page lists what is set in the avatar before you launch: the
+microphone and its calibrated vowels, the picture (background and framing), your Twitch channel and the
+webcam output. Its settings are in
+[Settings](#settings), under Stream & OBS.
+
+## Settings
+
+Press **Settings** in the rail. The sections are:
+
+- **Vox:** **Graphics & detail** (the detail preset, view distance, water, the studio intro, a **Display**
+  card with window mode, frame limit and brightness, and the far-field settings), **Controls**, **Voice &
+  audio** and **Packs**. The display settings apply to the desktop game only, not to the browser.
+  Save and Revert are shared by these sections. They are refused while the game runs, because the game
+  writes the same files.
+- **Vox Avatar:** **Stream & OBS**: picture, microphone, behaviour and chat. It is refused while the
+  avatar runs; use the avatar's control page then. Lines the launcher does not edit, secret keys
+  included, are kept and never shown.
+- **You:** **Account**: your character, the devices you are signed in on, and a **Privacy** switch.
+  Changing your name or password, signing other devices out, and linking Steam or Discord open
+  vox.fail in your browser.
+- **Launcher:** **Updates & storage**: check for launcher updates, and see the launcher's data folder.
 
 ## Resource packs
 
-On the **Packs** tab, **Add a pack** opens a file dialog for a `.zip` of at most 16 MiB. The
-launcher checks the pack before it unpacks it, and refuses anything else. A resource pack can
-replace block tiles, ambience sounds and fonts. It cannot contain shaders.
+Under **Packs** (on the Vox page, or in Settings), **Add a pack** opens a file dialog for a `.zip` of at
+most 16 MiB. The launcher checks the pack before it unpacks it, and refuses anything else. A resource
+pack can replace block tiles, ambience sounds and fonts. It cannot contain shaders.
 
-**Remove** deletes a pack and takes it out of every profile. Close the game first. A pack that
+The packs that come with the game are shown first. They are always on and cannot be removed.
+
+**Remove** deletes a pack and takes it out of every installation. Close the game first. A pack that
 may not work with the current version is still shown, with a note, and is not blocked. The game
 leaves such a pack out and writes a note to `vox.log`.
+
+## Friends
+
+**Friends** has three tabs: **Friends**, **Requests** and **Crews**. You see each friend, which world
+they are in, and a **Join** button. **Join** makes that world your installation's start world and opens
+the Vox page; press **Play** to go.
+
+Friends see which world you are in only if you turn on **Friends see which world you are in** under
+Settings · Account. It is **off** until you do. A world's name comes from the worlds' own reports, so a
+friend who is in the launcher or in Vox Avatar shows as not in a world, and one in a dungeon shows as in a
+dungeon with no Join.
+
+## Controller and on-screen keyboard
+
+The launcher works with a controller. The d-pad or the left stick moves between buttons, **A** presses,
+**B** goes back, **LB** and **RB** switch tabs, **Start** opens Settings, and **Y** opens the launcher's
+own on-screen keyboard for a text field. **A** on a text field also opens the launcher's keyboard. When
+Steam started the launcher, **A** on a text field asks Steam for its keyboard first, and the launcher's
+own keyboard opens if Steam's can't.
+
+This has not been checked on a Steam Deck yet: Game Mode, Steam's keyboard and the launcher's own
+keyboard there are still to be tried.
+
+## On Steam
+
+When Steam starts the launcher it is in **Steam mode**:
+
+- Steam installs and updates the games and the launcher. The launcher downloads no game version and does
+  not update itself, so there are no channel, Install or Update buttons: Play starts the game from the
+  files Steam keeps, and says Steam keeps it up to date.
+- Packs are added from a file, as outside Steam.
+- Vox Avatar is part of the Steam app on Windows and Linux. There is no avatar build for a Mac.
+- You sign in through your browser, as above.
+
+## On SteamOS and the Steam Deck, without Steam's copy
+
+The Linux **AppImage** (`vox-launcher-<version>-linux-x64.AppImage`) runs on SteamOS in Desktop Mode
+without installing system packages.
+
+1. Open the AppImage in Desktop Mode. If it does not start because your system cannot mount it, run it
+   with `--appimage-extract-and-run`.
+2. Open **Settings**, **Updates & storage**, and press **Install on this computer**. It copies itself to
+   `~/Applications/vox-launcher.AppImage` and adds a menu entry and the `vox://` links, all inside your
+   home folder. **Remove from this computer** takes them away again.
+3. To use it in Game Mode, add it to Steam: in Steam, **Add a Non-Steam Game**, and choose the installed
+   file.
+
+In Game Mode you drive it with the controller (above); Game Mode has not been checked on a Steam Deck
+yet. It installs and updates Vox and Vox Avatar from
+vox.fail, and updates itself.
 
 ## Where its files are
 
 - **The launcher's folder** (its app data folder, named for the identifier `fail.vox.launcher`):
   `profiles.json`, `launcher.log`, the installed versions and the packs.
-- **The game's folder:** the profile's **Game folder**, or your own Vox folder when it is empty.
-  It holds `vox.log`, your key bindings and settings. [Troubleshooting](troubleshooting.md#where-is-the-log)
+- **The game's folder:** the installation's **Game folder**, or your own Vox folder when it is empty.
+  It holds `vox.log`, your key bindings and `settings.toml`. [Troubleshooting](troubleshooting.md#where-is-the-log)
   says where your Vox folder is on each system.
+- **Vox Avatar's folder:** where its settings file, `avatar_settings.txt`, is. [Vox Avatar](avatar.md)
+  says where.
 
 ## When something breaks
 

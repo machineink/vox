@@ -1,8 +1,18 @@
-// Updates & storage (mock 3's launcher page): the launcher's version, its updates and the folder the
-// launcher keeps its data in. Updates are checked and installed by the App (api.ts); this only shows them.
+// Updates & storage (mock 3's launcher page): the launcher's version, its updates, the folder the
+// launcher keeps its data in, and (on Linux, as an AppImage) installing it into the home. Updates are
+// checked and installed by the App (api.ts); this only shows them. The install is this section's own.
 
+import { useEffect, useState } from "react";
 import { Button, Flex, Stack, Text } from "@mantine/core";
-import { describeUpdate, type LauncherInfo, type UpdateInfo } from "../api";
+import {
+  describeUpdate,
+  installSelf,
+  removeSelfInstall,
+  selfInstallState,
+  type LauncherInfo,
+  type SelfInstall,
+  type UpdateInfo,
+} from "../api";
 import { Card, Head, Row } from "./parts";
 
 export interface LauncherPanel {
@@ -18,10 +28,61 @@ export interface LauncherPanel {
 
 export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
   const { info, update, checked, busy, onCheck, onInstall } = launcher;
+  const [self, setSelf] = useState<SelfInstall | null>(null);
+  // A different launcher is at the install path: the player is asked before it is replaced.
+  const [askReplace, setAskReplace] = useState(false);
+  const [selfBusy, setSelfBusy] = useState(false);
+  const [selfNote, setSelfNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    selfInstallState()
+      .then(setSelf)
+      .catch((e: unknown) => setSelfNote(String(e)));
+  }, []);
+
+  async function runSelf(replace: boolean) {
+    setSelfBusy(true);
+    setSelfNote(null);
+    try {
+      const outcome = await installSelf(replace);
+      if (outcome === "exists") {
+        setAskReplace(true);
+      } else {
+        setAskReplace(false);
+        setSelfNote("Installed. Vox links (vox://) open this launcher.");
+      }
+      setSelf(await selfInstallState());
+    } catch (e) {
+      setSelfNote(String(e));
+    } finally {
+      setSelfBusy(false);
+    }
+  }
+
+  async function remove() {
+    setSelfBusy(true);
+    setSelfNote(null);
+    try {
+      await removeSelfInstall();
+      setAskReplace(false);
+      setSelf(await selfInstallState());
+      setSelfNote("Removed from this computer. Your Vox folder is kept.");
+    } catch (e) {
+      setSelfNote(String(e));
+    } finally {
+      setSelfBusy(false);
+    }
+  }
+
   return (
     <Stack gap="md">
       <Head title="Updates & storage" sub={info ? `Launcher ${info.version} · ${info.platform}` : "Reading the launcher."} />
       <Card title="Launcher updates">
+        {info?.steam_mode ? (
+          <Text size="sm" pt="xs">
+            Steam updates the launcher.
+          </Text>
+        ) : (
         <Stack gap="sm" pt="xs">
           <Flex gap="sm" wrap="wrap">
             <Button onClick={onCheck} disabled={!info?.updates || busy} loading={busy}>
@@ -40,7 +101,44 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
           )}
           {checked && <Text size="sm">{describeUpdate(update)}</Text>}
         </Stack>
+        )}
       </Card>
+      {self?.available && (
+        <Card title="On this computer">
+          <Stack gap="sm" pt="xs">
+            <Text size="sm">
+              {self.installed
+                ? `Installed at ${self.image}.`
+                : `Copies this launcher to ${self.image}, with a menu entry and the vox:// links.`}
+            </Text>
+            <Flex gap="sm" wrap="wrap">
+              {/* Also when installed: this copy may be newer than the one there. A different file at the
+                  install path is asked about first (askReplace), never replaced silently. */}
+              <Button onClick={() => runSelf(false)} disabled={selfBusy || askReplace} loading={selfBusy}>
+                {self.installed ? "Update the copy there" : "Install on this computer"}
+              </Button>
+              {askReplace && (
+                <Button color="red" variant="light" onClick={() => runSelf(true)} disabled={selfBusy}>
+                  Replace the launcher there
+                </Button>
+              )}
+              {self.installed && (
+                <Button variant="light" onClick={remove} disabled={selfBusy} loading={selfBusy}>
+                  Remove from this computer
+                </Button>
+              )}
+            </Flex>
+            {askReplace && (
+              <Text size="sm">A different launcher is already at that place. Replace it?</Text>
+            )}
+            {selfNote && <Text size="sm">{selfNote}</Text>}
+            <Text size="sm" c="dimmed">
+              To start it in Game Mode, add it in Steam: Add a Non-Steam Game, and choose the installed file
+              above.
+            </Text>
+          </Stack>
+        </Card>
+      )}
       <Card title="Storage">
         <Row first label="Data folder" hint={info ? info.data_dir : "Reading the folder."} />
       </Card>

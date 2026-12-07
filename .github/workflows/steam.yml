@@ -11,6 +11,12 @@ name: Steam
 # assets the client loads listed in deploy/steam/client-assets.txt, on every platform. The macOS
 # depot is a universal Vox.app beside assets/ and data/ (deploy/steam/macos/make-app.sh).
 #
+# The depot the upload sends is not the build's folder: the launcher job builds Vox Launcher for each
+# platform (launcher.yml's way, updater artifacts off), the upload job fetches the avatar release named in
+# deploy/steam/avatar-release.txt (cosign, then sha256), and deploy/steam/stage_depot.sh puts the launcher
+# at the top, the client in game/, the avatar in avatar/, and steam.json beside the launcher. The launch
+# option names the launcher (deploy/steam/README.md, step 3).
+#
 # Every v* tag also attaches the builds to its GitHub release (the release job), whatever happens
 # with Steam: Actions artifacts expire, release files don't. Each is packed by
 # tools/release/pack.py (the same bytes for the same tag, a MANIFEST.sha256 inside), listed in a
@@ -18,14 +24,14 @@ name: Steam
 # docs/help/verify-downloads.md. servers.yml adds the servers to the same release, which is
 # published when both are on it. A manual run keeps the builds as artifacts only.
 #
-# The upload job runs only when the repository variable STEAM_APP_ID is set, so the builds can
-# run (and their artifacts be tried) before the Steamworks app exists. Before it uploads, it puts
+# The launcher build and the upload job run only when the repository variable STEAM_APP_ID is set, so
+# the three builds can run (and their artifacts be tried) before the Steamworks app exists. Before it uploads, it puts
 # the official signed packs (data/packs, served from vox.fail/packs) in each depot under
 # packs/<id>/: deploy/steam/fetch_packs.sh. The release files are the builds without them. The variables
 # (STEAM_APP_ID, STEAM_DEPOT_WINDOWS, STEAM_DEPOT_LINUX, optional STEAM_DEPOT_MACOS and
 # STEAM_BRANCH) are the repository's: a job's `if` can't see an environment's. The macOS depot is
 # uploaded only when STEAM_DEPOT_MACOS is set. The secrets (STEAM_USERNAME, STEAM_CONFIG_VDF) are
-# in the "steam" environment, limited to v* tags. The macOS signing secrets (MACOS_CERT_P12,
+# in the "steam" environment, limited to v* and avatar-v* tags (the upload job runs on v* only). The macOS signing secrets (MACOS_CERT_P12,
 # MACOS_CERT_PASSWORD, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD) are the repository's: the macOS
 # job signs and notarises only when all five are set (see make-app.sh).
 #
@@ -317,12 +323,161 @@ jobs:
           # the other's files are on it (tools/release/publish.sh). avatar.yml takes avatar-v*.
           bash tools/release/publish.sh "$TAG" "vox-client vox-server" out/*
 
+  launcher:
+    # the Vox Launcher for each Steam depot (docs/design/launcher-v2.md, "Steam (decision 1)"): built as
+    # launcher.yml builds it, with the updater's artifacts off (Steam updates the depot, not the launcher)
+    # and no release signing. Only the upload job uses it, so it runs only when STEAM_APP_ID is set, as
+    # upload does: a v* tag run without the Steam app would fail here for nothing.
+    if: vars.STEAM_APP_ID != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-latest
+            bundles: nsis
+            target_args: ""
+            bundle_dir: bins/vox-launcher/target/release/bundle
+            rust_targets: ""
+          - platform: linux
+            # Ubuntu 22.04 (glibc 2.35), as launcher.yml's AppImage. Under the Steam runtime (sniper, glibc
+            # 2.31) it runs because pressure-vessel uses the host's glibc when that is newer; a host with
+            # an older glibc than 2.35 would not start it.
+            os: ubuntu-22.04
+            bundles: appimage
+            target_args: ""
+            bundle_dir: bins/vox-launcher/target/release/bundle
+            rust_targets: ""
+          - platform: macos
+            os: macos-latest
+            bundles: app
+            target_args: "--target universal-apple-darwin"
+            bundle_dir: bins/vox-launcher/target/universal-apple-darwin/release/bundle
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: System packages (Tauri 2's Linux dependencies)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libdbus-1-dev patchelf libfontconfig1 libharfbuzz0b
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - name: Build the launcher's page
+        working-directory: apps/launcher
+        run: bun run build
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: bins/vox-launcher
+      - name: Stage the AppImage's text libraries (Linux)
+        if: runner.os == 'Linux'
+        working-directory: bins/vox-launcher
+        env:
+          # FreeType 2.13 or later: webkit2gtk needs FT_Get_Color_Glyph_Paint, which Ubuntu 22.04's 2.11
+          # lacks, and Steam Linux Runtime's sniper lacks too (docs/design/launcher-v2.md, Findings)
+          FREETYPE_VERSION: "2.13.3"
+          FREETYPE_SHA256: "0550350666d427c74daeb85d5ac7bb353acba5f76956395995311a9c6f063289"
+        run: |
+          set -euo pipefail
+          # tauri.conf.json's bundle.linux.appimage.files copies these into usr/lib of the AppImage
+          mkdir -p bundle-libs "$RUNNER_TEMP/freetype"
+          curl -fsSL "https://download.savannah.gnu.org/releases/freetype/freetype-$FREETYPE_VERSION.tar.xz" -o "$RUNNER_TEMP/freetype.tar.xz"
+          echo "$FREETYPE_SHA256  $RUNNER_TEMP/freetype.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/freetype.tar.xz" -C "$RUNNER_TEMP/freetype" --strip-components=1
+          (cd "$RUNNER_TEMP/freetype" && ./configure --without-harfbuzz --without-brotli --without-bzip2 --without-png >/dev/null && make -j"$(nproc)" >/dev/null)
+          cp -L "$RUNNER_TEMP/freetype/objs/.libs/libfreetype.so.6" bundle-libs/libfreetype.so.6
+          cp -L "$(ldconfig -p | sed -n 's/.*libfontconfig\.so\.1 (.*) => //p' | awk 'NR==1')" bundle-libs/libfontconfig.so.1
+          cp -L "$(ldconfig -p | sed -n 's/.*libharfbuzz\.so\.0 (.*) => //p' | awk 'NR==1')" bundle-libs/libharfbuzz.so.0
+          nm -D --defined-only bundle-libs/libfreetype.so.6 > "$RUNNER_TEMP/freetype.syms"
+          grep -q ' FT_Get_Color_Glyph_Paint$' "$RUNNER_TEMP/freetype.syms" \
+            || { echo "the staged libfreetype has no FT_Get_Color_Glyph_Paint"; exit 1; }
+      - name: Build the launcher
+        working-directory: bins/vox-launcher
+        env:
+          # built in: the launcher checks the game's index with this key (src/dl.rs)
+          VOX_RELEASE_PUBKEY: ${{ vars.VOX_RELEASE_PUBKEY }}
+          UPDATER_PUBKEY: ${{ vars.TAURI_UPDATER_PUBKEY }}
+          BUNDLES: ${{ matrix.bundles }}
+          TARGET_ARGS: ${{ matrix.target_args }}
+        run: |
+          [[ "$VOX_RELEASE_PUBKEY" =~ ^[0-9a-f]{64}$ ]] || { echo "the repository's VOX_RELEASE_PUBKEY variable is empty or not 64 hex digits"; exit 1; }
+          [[ "$UPDATER_PUBKEY" =~ ^[A-Za-z0-9+/=]+$ ]] || { echo "the repository's TAURI_UPDATER_PUBKEY variable is empty or not base64"; exit 1; }
+          # no updater artifacts, so no signing key is needed; the pubkey is what the app's updater plugin reads at start
+          printf '{"bundle":{"createUpdaterArtifacts":false},"plugins":{"updater":{"pubkey":"%s"}}}' "$UPDATER_PUBKEY" > "$RUNNER_TEMP/steam-launcher.json"
+          # TARGET_ARGS is unquoted on purpose: empty, or "--target universal-apple-darwin"
+          # shellcheck disable=SC2086
+          bunx @tauri-apps/cli@2 build --bundles "$BUNDLES" $TARGET_ARGS --config "$RUNNER_TEMP/steam-launcher.json"
+      - name: Stage the launcher for the depot
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          BUNDLE_DIR: ${{ matrix.bundle_dir }}
+        run: |
+          set -euo pipefail
+          out="$PWD/steam-launcher/$PLATFORM"
+          mkdir -p "$out"
+          case "$PLATFORM" in
+            windows)
+              # the program itself, beside the installer Tauri also made
+              cp bins/vox-launcher/target/release/vox-launcher.exe "$out/"
+              ;;
+            linux)
+              # the AppImage's own files: the program and the libraries it bundles (webkit2gtk and the
+              # FreeType above), extracted so the depot runs them as the AppImage does
+              mapfile -t images < <(find "$BUNDLE_DIR/appimage" -maxdepth 1 -type f -name '*.AppImage')
+              [ ${#images[@]} -eq 1 ] || { echo "expected one AppImage, found ${#images[@]}"; exit 1; }
+              image="$PWD/${images[0]}"
+              chmod +x "$image"
+              (cd "$RUNNER_TEMP" && rm -rf squashfs-root && "$image" --appimage-extract >/dev/null)
+              cp "$RUNNER_TEMP/squashfs-root/usr/bin/vox-launcher" "$out/"
+              cp -a "$RUNNER_TEMP/squashfs-root/usr/lib" "$out/lib"
+              cp -a "$RUNNER_TEMP/squashfs-root/usr/share" "$out/share"
+              test -f "$out/lib/libfreetype.so.6" || { echo "the AppImage has no libfreetype: the depot's launcher would not start under the Steam runtime"; exit 1; }
+              ;;
+            macos)
+              mapfile -t apps < <(find "$BUNDLE_DIR/macos" -maxdepth 1 -type d -name '*.app')
+              [ ${#apps[@]} -eq 1 ] || { echo "expected one .app, found ${#apps[@]}"; exit 1; }
+              cp -R "${apps[0]}" "$out/"
+              test -f "$out/$(basename "${apps[0]}")/Contents/MacOS/vox-launcher" || { echo "the app has no program"; exit 1; }
+              ;;
+          esac
+      # artifacts don't keep file modes, so the Linux and macOS folders go up as tars
+      - name: Keep the launcher (Windows)
+        if: matrix.platform == 'windows'
+        run: test -f steam-launcher/windows/vox-launcher.exe
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform == 'windows'
+        with:
+          name: vox-launcher-windows
+          path: steam-launcher/windows/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Pack the launcher (Linux and macOS)
+        if: matrix.platform != 'windows'
+        run: tar -C steam-launcher -cf "vox-launcher-${{ matrix.platform }}.tar" "${{ matrix.platform }}"
+      - uses: actions/upload-artifact@v4
+        if: matrix.platform != 'windows'
+        with:
+          name: vox-launcher-${{ matrix.platform }}
+          path: vox-launcher-${{ matrix.platform }}.tar
+          if-no-files-found: error
+          retention-days: 7
+
   upload:
-    needs: [windows, linux, macos]
+    needs: [windows, linux, macos, launcher]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: steam
-    # the steam environment only admits v* tags, so a manual run from a branch builds and stops
+    # the steam environment admits v* tags (the avatar no longer uploads to Steam), and this job runs on v* only, so a manual run from a branch builds and stops
     if: vars.STEAM_APP_ID != '' && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
@@ -344,6 +499,60 @@ jobs:
           tar -C steam -xf vox-client-macos.tar
           test -x steam/macos/Vox.app/Contents/MacOS/vox-client && test -f steam/macos/data/blocks.json
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: vox-launcher-windows
+          path: steam-launcher/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: vox-launcher-linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: vox-launcher-macos
+      - name: Unpack the launcher
+        run: |
+          tar -C steam-launcher -xf vox-launcher-linux.tar
+          tar -C steam-launcher -xf vox-launcher-macos.tar
+          test -f steam-launcher/windows/vox-launcher.exe && test -x steam-launcher/linux/vox-launcher && test -f steam-launcher/linux/lib/libfreetype.so.6 \
+            && test -f steam-launcher/linux/lib/libfontconfig.so.1 && test -f steam-launcher/linux/lib/libharfbuzz.so.0
+          test -d "steam-launcher/macos/Vox Launcher.app"
+      - uses: sigstore/cosign-installer@v3
+      - name: Fetch the avatar release (the Windows and Linux depots' avatar/)
+        # the avatar's release files, checked as docs/help/verify-downloads.md says: the signed SHA256SUMS first, then the files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          tag="$(grep -v '^#' deploy/steam/avatar-release.txt | sed 's/[[:space:]]*$//' | grep . | head -1)"
+          [[ "$tag" =~ ^avatar-v[0-9][A-Za-z0-9._-]*$ ]] || { echo "deploy/steam/avatar-release.txt has no avatar-v<version> line"; exit 1; }
+          V="${tag#avatar-}"
+          mkdir -p avatar-dl
+          gh release download "$tag" --dir avatar-dl \
+            --pattern "vox-avatar-$V-SHA256SUMS.txt" --pattern "vox-avatar-$V-SHA256SUMS.txt.sigstore.json" \
+            --pattern "vox-avatar-$V-windows-x64.zip" --pattern "vox-avatar-$V-linux-x64.tar.gz"
+          cd avatar-dl
+          # the certificate names the repository this workflow runs in, which is the one the release is in
+          # and the tag it was signed for must be this release's, not any avatar-v tag
+          repo_re="$(printf '%s' "$GH_REPO" | sed 's/\./\\./g')"
+          tag_re="$(printf '%s' "$tag" | sed 's/\./\\./g')"
+          cosign verify-blob "vox-avatar-$V-SHA256SUMS.txt" \
+            --bundle "vox-avatar-$V-SHA256SUMS.txt.sigstore.json" \
+            --certificate-identity-regexp '^https://github\.com/'"$repo_re"'/\.github/workflows/avatar\.yml@refs/tags/'"$tag_re"'$' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          # both archives must be listed: --ignore-missing alone passes when one of them is not
+          for f in "vox-avatar-$V-windows-x64.zip" "vox-avatar-$V-linux-x64.tar.gz"; do
+            awk -v f="$f" '{ n = $2; sub(/^\*/, "", n); if (n == f) found = 1 } END { exit !found }' "vox-avatar-$V-SHA256SUMS.txt" \
+              || { echo "$f is not listed in its SHA256SUMS"; exit 1; }
+          done
+          sha256sum -c --ignore-missing "vox-avatar-$V-SHA256SUMS.txt"
+          # each archive's top folder (pack.py's, named for the version with its leading v) is the avatar/ folder
+          mkdir -p ../avatar-stage/windows ../avatar-stage/linux win lin
+          unzip -q "vox-avatar-$V-windows-x64.zip" -d win
+          tar -xzf "vox-avatar-$V-linux-x64.tar.gz" -C lin
+          cp -a "win/vox-avatar-$V-windows-x64/." ../avatar-stage/windows/
+          cp -a "lin/vox-avatar-$V-linux-x64/." ../avatar-stage/linux/
+          test -f ../avatar-stage/windows/vox-avatar.exe && test -f ../avatar-stage/linux/vox-avatar
       - name: Build vox-pack (checks the official packs)
         run: cargo build --release --locked -p vox-pack
       - name: Fetch the official packs into the depots
@@ -356,6 +565,23 @@ jobs:
           # the macOS depot is uploaded only when its id is set (see Upload to Steam below)
           if [ -n "$DEPOT_MACOS" ]; then folders+=(steam/macos); fi
           deploy/steam/fetch_packs.sh "${folders[@]}"
+      - name: Stage the depots (launcher, game/, avatar/, steam.json)
+        # deploy/steam/stage_depot.sh: the depot folders the upload sends. The macOS depot has no avatar.
+        env:
+          APP: ${{ vars.STEAM_APP_ID }}
+          DEPOT_MACOS: ${{ vars.STEAM_DEPOT_MACOS }}
+        run: |
+          set -euo pipefail
+          deploy/steam/stage_depot.sh --platform windows --app "$APP" \
+            --launcher steam-launcher/windows/vox-launcher.exe --game steam/windows \
+            --avatar avatar-stage/windows --out depots/windows
+          deploy/steam/stage_depot.sh --platform linux --app "$APP" \
+            --launcher steam-launcher/linux --game steam/linux \
+            --avatar avatar-stage/linux --out depots/linux
+          if [ -n "$DEPOT_MACOS" ]; then
+            deploy/steam/stage_depot.sh --platform macos --app "$APP" \
+              --launcher "steam-launcher/macos/Vox Launcher.app" --game steam/macos --out depots/macos
+          fi
       - name: Install steamcmd
         run: |
           sudo apt-get update
@@ -390,7 +616,7 @@ jobs:
           # the macOS depot is optional: until STEAM_DEPOT_MACOS is set, Windows and Linux upload as before
           if [ -n "$DEPOT_MACOS" ]; then depots+=(--depot "$DEPOT_MACOS=macos"); fi
           deploy/steam/upload.sh --app "$APP" --branch "$BRANCH" \
-            --desc "$VERSION (${GITHUB_SHA::7})" --root steam --output "$RUNNER_TEMP/steam-output" \
+            --desc "$VERSION (${GITHUB_SHA::7})" --root depots --output "$RUNNER_TEMP/steam-output" \
             "${depots[@]}"
       - name: Keep steamcmd's build logs
         if: failure()

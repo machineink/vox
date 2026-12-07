@@ -20,6 +20,7 @@ import {
   openReport,
   percent,
   packNote,
+  isSteamState,
   playButton,
   selectedProfile,
   startGame,
@@ -205,10 +206,12 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
   }
 
   // The news panel shows the installed version's id only; the notes are not read from the network yet.
-  const shownVersion = state?.current_installed ? (state.version?.id ?? null) : null;
+  // In Steam mode the build is Steam's: no version number to show, and nothing "not installed".
+  const steam = isSteamState(state);
+  const shownVersion = !steam && state?.current_installed ? (state.version?.id ?? null) : null;
   const newsLine = !state
     ? "Checking for the latest version…"
-    : shownVersion
+    : shownVersion || steam
       ? "Patch notes are not in the launcher yet."
       : "The version on this channel is not installed yet.";
 
@@ -321,6 +324,7 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
 /** The state in a sentence: the version, whether it is here, and whether it matches the worlds. */
 function summary(state: VersionsState | null): string {
   if (!state) return "Checking for the latest version…";
+  if (isSteamState(state)) return state.version ? "Steam keeps the game up to date." : "The game is not in this install.";
   if (!state.version) return "No version to show.";
   if (state.offline) return `Offline. ${state.version.id} is installed and was played last.`;
   const here = state.current_installed ? "installed" : "not installed";
