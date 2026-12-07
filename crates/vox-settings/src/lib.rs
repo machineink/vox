@@ -197,9 +197,18 @@ impl Settings {
         }
     }
 
-    /// Write `settings.toml` into `dir`.
+    /// Write `settings.toml` into `dir`. The file's tables this version does not know (a newer
+    /// launcher's `[display]`, say) are copied over from the file as it is now, so an older writer
+    /// does not drop them. A file that is not TOML, or cannot be read, is replaced as before.
     pub fn save(&self, dir: &Path) -> io::Result<()> {
-        write_atomic(dir, SETTINGS_FILE, &self.to_toml())
+        let mut table: toml::Table = read_capped(dir, SETTINGS_FILE).ok().and_then(|t| t.parse().ok()).unwrap_or_default();
+        // our own text is always TOML; it holds only `[graphics]`, which replaces the file's
+        let mine: toml::Table = self.to_toml().parse().unwrap_or_default();
+        for (name, value) in mine {
+            table.insert(name, value);
+        }
+        let text = toml::to_string(&table).map_err(io::Error::other)?;
+        write_atomic(dir, SETTINGS_FILE, &text)
     }
 }
 
@@ -399,6 +408,40 @@ mod tests {
         // an empty set of settings is a file with an empty table, which reads back as the same
         Settings::default().save(&dir).unwrap();
         assert_eq!(Settings::load(&dir).0, Settings::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_keeps_tables_this_version_does_not_know() {
+        let dir = temp("keeps");
+        std::fs::write(dir.join(SETTINGS_FILE), "[display]\nwindow = \"fullscreen\"\nfps = 120\n[graphics]\ndetail = \"mobile\"\n[audio]\nvolume = 3\n").unwrap();
+        // what the launcher does: it reads the file, changes the graphics and writes it back
+        let (mut s, problems) = Settings::load(&dir);
+        assert!(problems.is_empty(), "{problems:?}");
+        s.graphics.intro = Some(false);
+        s.save(&dir).unwrap();
+        let back: toml::Table = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap().parse().unwrap();
+        assert_eq!(back["display"]["window"].as_str(), Some("fullscreen"));
+        assert_eq!(back["display"]["fps"].as_integer(), Some(120));
+        assert_eq!(back["audio"]["volume"].as_integer(), Some(3));
+        assert_eq!(back["graphics"]["detail"].as_str(), Some("mobile"));
+        assert_eq!(back["graphics"]["intro"].as_bool(), Some(false));
+        // a save with nothing changed keeps them too
+        let (s, _) = Settings::load(&dir);
+        s.save(&dir).unwrap();
+        assert_eq!(Settings::load(&dir).0, s);
+        assert!(std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap().contains("[display]"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_replaces_a_file_that_is_not_toml() {
+        let dir = temp("garbage");
+        std::fs::write(dir.join(SETTINGS_FILE), "graphics = [").unwrap();
+        let mut s = Settings::default();
+        s.graphics.detail = Some("browser".into());
+        s.save(&dir).unwrap();
+        assert_eq!(Settings::load(&dir).0, s);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
