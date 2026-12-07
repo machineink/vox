@@ -753,3 +753,70 @@ async fn sessions_and_tokens_stay_apart() {
     let (st, cookie, v) = trade(&browser(), &base, Some(SITE_ORIGIN), &as_site).await;
     assert_eq!((st, cookie.is_none(), v["error"].as_str()), (400, true, Some("invalid_grant")), "{v}");
 }
+
+#[tokio::test]
+async fn the_apps_page_lists_and_signs_out_apps() {
+    let (_d, base) = serve().await;
+    let c = signed_in(&base, "Sam Hill").await;
+    let apps = |c: reqwest::Client| {
+        let base = base.clone();
+        async move {
+            let r = c.get(format!("{base}/api/me/apps")).send().await.unwrap();
+            (r.status().as_u16(), r.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    assert_eq!(apps(c.clone()).await, (200, json!({ "apps": [] })));
+    // two sign-ins of the same app: one entry, every scope either holds
+    let mut refresh = vec![];
+    for scope in ["vox:profile", "vox:play"] {
+        let (_, _, back) = authorize(&c, &base, &query(&[("scope", scope)])).await;
+        let (st, v) = token(&base, &[
+            ("grant_type", "authorization_code"),
+            ("code", &back["code"]),
+            ("redirect_uri", REDIRECT),
+            ("client_id", CLIENT),
+            ("code_verifier", VERIFIER),
+        ])
+        .await;
+        assert_eq!(st, 200, "{v}");
+        refresh.push(v["refresh_token"].as_str().unwrap().to_string());
+    }
+    let (st, v) = apps(c.clone()).await;
+    assert_eq!(st, 200);
+    let list = v["apps"].as_array().unwrap();
+    assert_eq!(list.len(), 1, "{v}");
+    assert_eq!(list[0]["client_id"], CLIENT);
+    assert_eq!(list[0]["name"], "Test app");
+    assert_eq!(list[0]["scopes"], json!(["vox:play", "vox:profile"]));
+    assert!(list[0]["since"].as_i64().unwrap() > 1_700_000_000);
+    // someone else sees none of it, and nobody signed out sees anything
+    assert_eq!(apps(signed_in(&base, "Other One").await).await, (200, json!({ "apps": [] })));
+    assert_eq!(apps(browser()).await.0, 401);
+    // a code handed out but not yet traded goes too
+    let (_, _, pending) = authorize(&c, &base, &query(&[])).await;
+    // signing out takes JSON, from the account only
+    let out = local_base(&base).join("/api/me/apps/sign-out").unwrap();
+    let r = c.post(out.clone()).body(format!("{{\"client_id\":\"{CLIENT}\"}}")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 415);
+    let r = browser().post(out.clone()).json(&json!({ "client_id": CLIENT })).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 401);
+    let r = c.post(out.clone()).json(&json!({ "client_id": CLIENT })).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(r.json::<Value>().await.unwrap(), json!({ "signed_out": true }));
+    assert_eq!(apps(c.clone()).await, (200, json!({ "apps": [] })));
+    for rt in &refresh {
+        let (st, v) = token(&base, &[("grant_type", "refresh_token"), ("refresh_token", rt), ("client_id", CLIENT)]).await;
+        assert_eq!((st, v["error"].as_str()), (400, Some("invalid_grant")), "{v}");
+    }
+    let (st, v) = token(&base, &[
+        ("grant_type", "authorization_code"),
+        ("code", &pending["code"]),
+        ("redirect_uri", REDIRECT),
+        ("client_id", CLIENT),
+        ("code_verifier", VERIFIER),
+    ])
+    .await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("invalid_grant")), "{v}");
+    let r = c.post(out).json(&json!({ "client_id": CLIENT })).send().await.unwrap();
+    assert_eq!(r.json::<Value>().await.unwrap(), json!({ "signed_out": false }));
+}

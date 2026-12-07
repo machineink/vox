@@ -641,6 +641,57 @@ pub(super) async fn session(State(d): State<Directory>, ConnectInfo(addr): Conne
     }
 }
 
+/// `GET /api/me/apps`: the apps signed in as this account (A9): each app holding a live refresh
+/// token, what it may do, and since when. Apps no longer registered are listed by their id, so
+/// they can still be signed out.
+pub(super) async fn my_apps(State(d): State<Directory>, h: HeaderMap) -> Res<Json<Value>> {
+    let (account, _) = d.who(&h)?;
+    let rows: Vec<(String, String, i64)> = {
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = db
+            .prepare("SELECT client, scope, started FROM oauth_refresh WHERE account = ?1 AND used = 0 AND expires > ?2")
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into()))?;
+        st.query_map(params![account as i64, now() as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .and_then(|rows| rows.collect())
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into()))?
+    };
+    // one entry per app: every scope any of its sign-ins holds, and the earliest start
+    let mut apps: std::collections::BTreeMap<String, (std::collections::BTreeSet<String>, i64)> = Default::default();
+    for (client, scope, started) in rows {
+        let e = apps.entry(client).or_insert_with(|| (Default::default(), started));
+        e.0.extend(scope.split(' ').filter(|s| !s.is_empty()).map(String::from));
+        e.1 = e.1.min(started);
+    }
+    let o = d.oauth();
+    let list: Vec<Value> = apps
+        .into_iter()
+        .map(|(id, (scopes, since))| {
+            let name = o.and_then(|o| o.client(&id)).map_or(id.as_str(), |c| c.name.as_str());
+            json!({ "client_id": id, "name": name, "scopes": scopes, "since": since })
+        })
+        .collect();
+    Ok(Json(json!({ "apps": list })))
+}
+
+#[derive(Deserialize)]
+pub(super) struct SignOutApp {
+    client_id: String,
+}
+
+/// `POST /api/me/apps/sign-out`: signs an app out of this account: its refresh tokens and unspent
+/// codes go. Its access tokens still pass until they expire (at most ten minutes).
+pub(super) async fn sign_out_app(State(d): State<Directory>, h: HeaderMap, Json(b): Json<SignOutApp>) -> Res<Json<Value>> {
+    json_only(&h)?;
+    let (account, _) = d.who(&h)?;
+    let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    let fail = |_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into());
+    let gone = db
+        .execute("DELETE FROM oauth_refresh WHERE account = ?1 AND client = ?2", params![account as i64, b.client_id])
+        .map_err(fail)?;
+    db.execute("UPDATE oauth_codes SET used = 1 WHERE account = ?1 AND client = ?2", params![account as i64, b.client_id]).map_err(fail)?;
+    Ok(Json(json!({ "signed_out": gone > 0 })))
+}
+
 /// Forget every refresh token of `family`: a spent code or refresh token came back.
 fn revoke_family(db: &Connection, family: &str) {
     let _ = db.execute("DELETE FROM oauth_refresh WHERE family = ?1", params![family]);
