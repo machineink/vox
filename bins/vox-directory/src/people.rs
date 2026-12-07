@@ -51,16 +51,26 @@ fn names(db: &Connection, sql: &str, id: u64) -> Res<Vec<String>> {
 pub(crate) async fn people(State(d): State<Directory>, h: HeaderMap) -> Res<Json<Value>> {
     let (id, _) = d.who_allowed(&h)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    let at = now();
     let friends: Vec<Value> = {
         let mut st = db
             .prepare(
-                "SELECT a.name, c.model FROM friends f JOIN accounts a ON a.id = f.b LEFT JOIN characters c ON c.account = a.id
+                "SELECT a.id, a.name, c.model FROM friends f JOIN accounts a ON a.id = f.b LEFT JOIN characters c ON c.account = a.id
                  WHERE f.a = ?1 ORDER BY a.name COLLATE NOCASE",
             )
             .map_err(oops)?;
-        st.query_map(params![id as i64], |r| Ok(json!({ "name": r.get::<_, String>(0)?, "model": r.get::<_, Option<String>>(1)? })))
+        let rows: Vec<(i64, String, Option<String>)> = st
+            .query_map(params![id as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .map_err(oops)?
             .flatten()
+            .collect();
+        rows.into_iter()
+            .map(|(fid, name, model)| {
+                // a friend's world is shown only to a friend, so the friend must list this player too;
+                // the friend's presence switch is checked in `where_is`
+                let whereabouts = if friends(&db, fid as u64, id) { d.where_is(&db, fid as u64, at) } else { None };
+                json!({ "name": name, "model": model, "where": whereabouts })
+            })
             .collect()
     };
     let asking = names(&db, "SELECT a.name FROM friend_requests q JOIN accounts a ON a.id = q.src WHERE q.dst = ?1 ORDER BY q.at", id)?;
@@ -125,7 +135,8 @@ pub(crate) async fn people(State(d): State<Directory>, h: HeaderMap) -> Res<Json
         .flatten()
         .collect()
     };
-    Ok(Json(json!({ "friends": friends, "asking": asking, "asked": asked, "crews": out, "invites": invites })))
+    let presence = crate::presence::switched_on(&db, id);
+    Ok(Json(json!({ "friends": friends, "asking": asking, "asked": asked, "crews": out, "invites": invites, "presence": presence })))
 }
 
 #[derive(Deserialize)]

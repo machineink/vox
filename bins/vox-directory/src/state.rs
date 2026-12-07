@@ -156,6 +156,8 @@ impl Directory {
         // URNs for accounts (ADR 0010) and the OAuth server's codes and refresh tokens (ADR 0015)
         crate::urn::migrate(&db)?;
         crate::oauth::migrate(&db)?;
+        // accounts' presence switch (off for every account that exists now)
+        crate::presence::migrate(&db)?;
         // places saved at half-metre blocks are doubled once (docs/design/block-scale.md)
         if crate::rescale::migrate(&db)? {
             eprintln!("vox-directory: places converted to {} m blocks", vox_core::BLOCK_M);
@@ -188,6 +190,7 @@ impl Directory {
                 release: cfg.release,
                 oauth: std::sync::OnceLock::new(),
                 witness_tiles: Mutex::new(Vec::new()),
+                presence: Mutex::new(HashMap::new()),
                 packs_dir: std::sync::OnceLock::new(),
                 packs_busy: tokio::sync::Mutex::new(()),
                 sent: Mutex::new(reports::Limiter::default()),
@@ -327,6 +330,7 @@ impl Directory {
             .route("/api/world/pack/{blake3}", get(packs::world_zip))
             .route("/api/world/pack/{blake3}/{*path}", get(packs::world_file))
             .route("/api/people", get(people::people))
+            .route("/api/privacy", post(crate::presence::set_privacy))
             .route("/api/friends", post(people::befriend))
             .route("/api/friends/answer", post(people::answer_friend))
             .route("/api/friends/remove", post(people::unfriend))
