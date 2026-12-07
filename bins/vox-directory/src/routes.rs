@@ -141,6 +141,7 @@ pub(super) async fn me(State(d): State<Directory>, h: HeaderMap) -> Json<Value> 
                 "sign_in_with": offered,
                 "sign_in_through": d.sign_in_through(),
                 "rename_after": d.rename_after(id),
+                "site_roles": site::roles(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
             }))
         }
         None => Json(json!({ "name": null, "sign_in_with": offered, "sign_in_through": d.sign_in_through() })),

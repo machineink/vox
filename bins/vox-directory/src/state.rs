@@ -156,6 +156,8 @@ impl Directory {
         // URNs for accounts (ADR 0010) and the OAuth server's codes and refresh tokens (ADR 0015)
         crate::urn::migrate(&db)?;
         crate::oauth::migrate(&db)?;
+        // site roles, settings and the audit log (B8)
+        crate::site::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
         crate::presence::migrate(&db)?;
         // places saved at half-metre blocks are doubled once (docs/design/block-scale.md)
@@ -355,11 +357,15 @@ impl Directory {
             .route("/api/oauth/revoke", post(oauth::revoke).options(oauth::preflight))
             .route("/api/oauth/jwks", get(oauth::jwks))
             .route("/api/oauth/session", post(oauth::session))
+            .route("/api/admin/settings", get(site::settings).put(site::set_setting))
+            .route("/api/admin/audit", get(site::audit_log))
+            .route("/api/admin/roles", get(site::list_roles).post(site::set_role))
             .route("/api/me/apps", get(oauth::my_apps))
             .route("/api/me/apps/sign-out", post(oauth::sign_out_app))
             .route_service("/oauth", ServeFile::new(web.join("oauth.html")))
             .route_service("/signed-in", ServeFile::new(web.join("signed-in.html")))
             .route_service("/apps", ServeFile::new(web.join("apps.html")))
+            .route_service("/admin", ServeFile::new(web.join("admin.html")))
             .route("/auth/steam", get(social::steam_start))
             .route("/auth/steam/return", get(social::steam_return))
             .route("/auth/discord", get(social::discord_start))

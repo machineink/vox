@@ -28,6 +28,9 @@
 //! an account a witness (an unknown name is logged and skipped), and `--witness-tile <id>` (repeat it) lists an atlas tile witnesses may
 //! enter; the witnesses are cleared and set again at each start.
 //!
+//! Site roles (B8): `--site-admin <name>` (repeat it) makes that account a site admin at each start
+//! (an unknown name is logged and skipped); admins settle the rest at `/admin`.
+//!
 //! Signing in with Steam needs only `--steam` (and `--public-url`, where Steam sends people
 //! back); with `VOX_STEAM_KEY` (a Steam Web API key) in the environment, new accounts take
 //! their Steam name. Discord needs `VOX_DISCORD_CLIENT_ID` and `VOX_DISCORD_CLIENT_SECRET`
@@ -209,6 +212,12 @@ async fn main() {
         dir.load_publishers(bytes, Some(official)).unwrap_or_else(|e| refuse(&e));
     }
     dir.set_packs_dir(packs_dir);
+    for name in all("--site-admin") {
+        match dir.add_site_admin(&name) {
+            Ok(s) => eprintln!("vox-directory: {s}"),
+            Err(e) => eprintln!("vox-directory: --site-admin {name}: {e}"),
+        }
+    }
     for name in all("--pack-moderator") {
         match dir.add_pack_moderator(&name) {
             Ok(s) => eprintln!("vox-directory: {s}"),

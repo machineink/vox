@@ -79,8 +79,14 @@ Tick a task in the pull request that finishes it.
 - [ ] **B6. Age gate** (birth month, 13+ to sign up) and the consent age per EU country.
 - [ ] **B7. Alpha codes**: staff and workspace owners issue them, invite links can carry one,
   per-account quotas.
-- [ ] **B8. Site roles and settings** (`site_roles`, `site_settings`, `/admin`) and the audit
-  log.
+- [x] **B8. Site roles and settings** (`site_roles`, `site_settings`, `/admin`) and the audit
+  log. Built: `bins/vox-directory/src/site.rs` (roles `site_admin`, `staff`, `moderator`; a fixed
+  list of typed settings with defaults and bounds, read by features with `setting_bool` and
+  `setting_num`; an append-only `audit_log` written in the same transaction as the change);
+  `--site-admin <name>` makes the first admins; `GET/PUT /api/admin/settings`,
+  `GET /api/admin/audit`, `GET/POST /api/admin/roles`; `/api/me` lists `site_roles`; the page is
+  `/admin`. Staff read, site admins change, the last admin can't be removed. Check:
+  `cargo test -p vox-directory --test site`, `bun test` in `apps/site`.
 - [ ] **B9. Workspaces** with composable roles (owner, admin, content manager, builder) and
   `may()`.
 
