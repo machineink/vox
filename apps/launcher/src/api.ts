@@ -514,10 +514,28 @@ export interface VoiceSettings {
   channel: number;
 }
 
+/** settings.toml's [display] table. null is "the game decides": the key is left out of the file. */
+export interface DisplaySettings {
+  /** One of DISPLAY_WINDOWS. */
+  window: string | null;
+  /** One of DISPLAY_FPS; 0 is no limit. */
+  fps: number | null;
+  /** In stops, from -DISPLAY_BRIGHTNESS to DISPLAY_BRIGHTNESS. */
+  brightness: number | null;
+}
+
+/** The window modes `[display] window` takes (vox-settings' WINDOW_MODES). */
+export const DISPLAY_WINDOWS = ["windowed", "borderless", "fullscreen"];
+/** The frame limits `[display] fps` takes (vox-settings' FPS_LIMITS); 0 is no limit. */
+export const DISPLAY_FPS = [30, 60, 144, 0];
+/** The brightness range in stops, either way (vox-settings' BRIGHTNESS_STOPS). */
+export const DISPLAY_BRIGHTNESS = 2;
+
 export interface GameSettings {
   graphics: GraphicsSettings;
   controls: ControlsFile;
   voice: VoiceSettings;
+  display: DisplaySettings;
 }
 
 /** What get_game_settings and save_game_settings return. */
@@ -543,6 +561,7 @@ export function changedSections(now: GameSettings, before: GameSettings): Settin
   if (JSON.stringify(now.graphics) !== JSON.stringify(before.graphics)) changes.graphics = now.graphics;
   if (JSON.stringify(now.controls) !== JSON.stringify(before.controls)) changes.controls = now.controls;
   if (JSON.stringify(now.voice) !== JSON.stringify(before.voice)) changes.voice = now.voice;
+  if (JSON.stringify(now.display) !== JSON.stringify(before.display)) changes.display = now.display;
   return changes;
 }
 

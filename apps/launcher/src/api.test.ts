@@ -292,6 +292,7 @@ describe("changedSections", () => {
     graphics: { detail: null, intro: null, far: {} },
     controls: { version: 1, keyboard: {}, gamepad: {}, settings: { mouse_look: 0.005, stick_look: 2.6, invert_y: false, dead_zone: 0.2, nintendo_confirm: false } },
     voice: { enabled: true, device_in: null, device_out: null, in_gain: 1, out_gain: 1, ptt: false, channel: 0 },
+    display: { window: null, fps: null, brightness: null },
   };
 
   test("nothing edited is nothing to send", () => {
@@ -304,6 +305,12 @@ describe("changedSections", () => {
     expect(changedSections(now, base)).toEqual({ graphics: now.graphics });
     now.voice.ptt = true;
     expect(Object.keys(changedSections(now, base))).toEqual(["graphics", "voice"]);
+  });
+
+  test("the display table is sent when it is edited", () => {
+    const now = structuredClone(base);
+    now.display = { window: "fullscreen", fps: 0, brightness: -0.5 };
+    expect(changedSections(now, base)).toEqual({ display: now.display });
   });
 });
 

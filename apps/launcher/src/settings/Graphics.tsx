@@ -5,6 +5,9 @@
 import { Button, Group, NativeSelect, SegmentedControl, SimpleGrid, Stack, Switch, Text, TextInput } from "@mantine/core";
 import {
   DETAILS,
+  DISPLAY_BRIGHTNESS,
+  DISPLAY_FPS,
+  DISPLAY_WINDOWS,
   FAR_KEYS,
   settingsFarValueOk,
   type GameSettings,
@@ -27,6 +30,9 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
   const setFar = (key: string, value: string | undefined) => edit((d) => ({ ...d, far: farSet(d.far, key, value) }));
   const setGraphics = (change: Partial<GameSettings["graphics"]>) =>
     edit((d) => ({ ...d, settings: { ...d.settings, graphics: { ...d.settings.graphics, ...change } } }));
+  const display = s.display;
+  const setDisplay = (change: Partial<GameSettings["display"]>) =>
+    edit((d) => ({ ...d, settings: { ...d.settings, display: { ...d.settings.display, ...change } } }));
 
   return (
     <Stack gap="md">
@@ -94,6 +100,57 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 }
               />
             </Row>
+          </Card>
+
+          <Card title="Display">
+            <Row first label="Window">
+              <SegmentedControl
+                size="xs"
+                aria-label="Window"
+                value={display.window ?? ""}
+                data={DISPLAY_WINDOWS.map((w) => ({ value: w, label: w.charAt(0).toUpperCase() + w.slice(1) }))}
+                onChange={(value) => setDisplay({ window: value })}
+              />
+              {display.window !== null && (
+                <Button size="xs" variant="default" onClick={() => setDisplay({ window: null })}>
+                  Automatic
+                </Button>
+              )}
+            </Row>
+            <Row label="Frame limit">
+              <SegmentedControl
+                size="xs"
+                aria-label="Frame limit"
+                value={display.fps === null ? "" : String(display.fps)}
+                data={DISPLAY_FPS.map((f) => ({ value: String(f), label: f === 0 ? "Off" : String(f) }))}
+                onChange={(value) => setDisplay({ fps: Number(value) })}
+              />
+              {display.fps !== null && (
+                <Button size="xs" variant="default" onClick={() => setDisplay({ fps: null })}>
+                  Automatic
+                </Button>
+              )}
+            </Row>
+            <Row label="Brightness" hint="Exposure follows the sky; this nudges it">
+              <SliderValue
+                label="Brightness"
+                w={150}
+                value={display.brightness ?? 0}
+                min={-DISPLAY_BRIGHTNESS}
+                max={DISPLAY_BRIGHTNESS}
+                step={0.1}
+                show={display.brightness === null ? "Automatic" : `${display.brightness.toFixed(1)}`}
+                onChange={(v) => setDisplay({ brightness: Math.round(v * 10) / 10 })}
+              />
+              {display.brightness !== null && (
+                <Button size="xs" variant="default" onClick={() => setDisplay({ brightness: null })}>
+                  Automatic
+                </Button>
+              )}
+            </Row>
+            <Text size="xs" c="dimmed" pb="sm">
+              Automatic: the game decides. A value you set is saved in settings.toml's [display] table.
+            </Text>
           </Card>
         </Stack>
 
