@@ -63,6 +63,8 @@ jobs:
           for f in data/packs/*.signed; do
             cargo run -q --locked -p vox-pack -- verify --official "$f"
           done
+      - name: File-size budget (no file grows past 1,200 lines; listed ones only shrink)
+        run: bash tools/ci/file_budget.sh --self-test && bash tools/ci/file_budget.sh
       - name: Clippy script self-test
         run: bash tools/ci/clippy_new.sh --self-test
       - name: Clippy warnings on added lines
