@@ -31,6 +31,8 @@ use vox_world::wardrobe::{DEFAULT_FIT, Fit, Slot, hat_top, load_bare, load_fits,
 pub mod intro;
 /// The session's performance record (vox-hdn.8): each second's frame and link numbers, and events.
 pub mod perf;
+/// The display settings from `settings.toml` (window mode, frame limit, brightness), applied at start.
+pub mod display;
 
 /// The witness script (docs/design/witness.md section 5): its parser (text to steps, no engine) and
 /// the runner that takes the steps through the game (`witness_app`).
@@ -136,6 +138,11 @@ pub struct Start {
     /// out and uses the page's own origin, which is the directory
     #[serde(default)]
     pub directory: Option<String>,
+    /// the display settings (`settings.toml`'s `[display]`): window mode, frame limit, brightness
+    /// (`display.rs`). The desktop reads them from the player's folder; the browser keeps the
+    /// defaults, so it is not in the page's JSON
+    #[serde(skip)]
+    pub display: vox_settings::Display,
 }
 
 impl Start {
@@ -246,6 +253,16 @@ pub fn app(start: Start, assets: String) -> App {
     #[cfg(target_arch = "wasm32")]
     let steam_env = SteamEnv::default();
     let present_mode = if frame_log.is_some() { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync };
+    // the display settings (display.rs). The browser's window is the page's, so it keeps its own
+    // mode; a measurement run is not capped, or its frame times would be the cap's
+    #[cfg(not(target_arch = "wasm32"))]
+    let window_mode = display::window_mode(start.display.window.as_deref());
+    #[cfg(target_arch = "wasm32")]
+    let window_mode = bevy::window::WindowMode::Windowed;
+    let winit = if frame_log.is_some() { bevy::winit::WinitSettings::game() } else { display::winit_settings(start.display.fps) };
+    let brightness = display::brightness_stops(start.display.brightness);
+    let mut outdoors = outdoors::Outdoors::default();
+    outdoors.brightness = brightness;
     let mut app = App::new();
     // before AssetPlugin builds the default source; only with `--pack`, so a plain start is unchanged
     #[cfg(not(target_arch = "wasm32"))]
@@ -260,6 +277,7 @@ pub fn app(start: Start, assets: String) -> App {
                     title: "Vox".into(),
                     resolution: window,
                     present_mode,
+                    mode: window_mode,
                     canvas: start.canvas.clone(),
                     fit_canvas_to_parent: true,
                     prevent_default_event_handling: true,
@@ -293,6 +311,7 @@ pub fn app(start: Start, assets: String) -> App {
     // the session's performance record (perf.rs): a second at a time, and the link's events
     .add_plugins(perf::PerfPlugin)
     .insert_resource(ClearColor(Color::srgb(0.93, 0.94, 0.96)))
+    .insert_resource(winit)
     .insert_resource(steam_env)
     .insert_resource({
         let profile = start.detail.as_deref().and_then(vox_world::detail::Profile::parse).unwrap_or_else(vox_world::detail::Profile::native);
@@ -315,7 +334,7 @@ pub fn app(start: Start, assets: String) -> App {
     .insert_resource(Me { spawned: start.watch, ..default() })
     .insert_resource(start)
 
-    .init_resource::<outdoors::Outdoors>()
+    .insert_resource(outdoors)
     // the packs the world names, and the driver that fetches them (packs.rs, R4.5)
     .init_resource::<vox_world::signed_packs::WorldPacks>()
     .insert_non_send(pack_driver)
