@@ -1,4 +1,6 @@
 ## 2026-12-07
+* **Update** [2026-12-07T21:26:50Z]: Updated concept `status/current-state.md`. — release 0.5.4
+* **Creation** [2026-12-07T21:26:50Z]: Documented concept `decisions/modularization-rules.md` (Decision: Modularization Rules and the G2 Split (0.5.4)). — G2 decisions
 * **Update** [2026-12-07T20:55:43Z]: Updated concept `decisions/launcher-v2.md`. — launcher v2 final review: presence env gap, default packs (#146), PRs #144-#146
 * **Update** [2026-12-07T19:25:25Z]: Updated concept `decisions/signed-release-downloads.md`. — avatar's own Steam app retired; pointer to launcher-v2
 * **Update** [2026-12-07T19:08:54Z]: Updated concept `decisions/avatar-and-game-shared-code.md`. — Avatar Steam app retired (launcher v2)

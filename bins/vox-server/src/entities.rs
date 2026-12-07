@@ -97,9 +97,9 @@ impl Entities {
                     Ok(()) => {
                         out.map.insert(EntityId(id), (u64::try_from(seq).unwrap_or(0), c));
                     }
-                    Err(why) => eprintln!("entity {id} isn't valid, skipped: {why}"),
+                    Err(why) => tracing::info!("entity {id} isn't valid, skipped: {why}"),
                 },
-                Err(why) => eprintln!("entity {id} can't be read, skipped: {why}"),
+                Err(why) => tracing::warn!("entity {id} can't be read, skipped: {why}"),
             }
         }
         out.next = highest.saturating_add(1);
@@ -367,33 +367,33 @@ impl ScriptStore {
             let (hash, source) = match row {
                 Ok(r) => r,
                 Err(why) => {
-                    eprintln!("a script row doesn't read ({why}): skipped");
+                    tracing::info!("a script row doesn't read ({why}): skipped");
                     continue;
                 }
             };
             // the name is the hash of the source, so a source that doesn't match it is not the script
             // the name was given to
             let Ok(name) = <[u8; 16]>::try_from(hash.as_slice()) else {
-                eprintln!("a script's name is not 16 bytes: skipped");
+                tracing::warn!("a script's name is not 16 bytes: skipped");
                 continue;
             };
             if out.scripts.len() >= MAX_SCRIPTS {
-                eprintln!("the world has more than {MAX_SCRIPTS} scripts: the rest are left out");
+                tracing::info!("the world has more than {MAX_SCRIPTS} scripts: the rest are left out");
                 break;
             }
             if let Err(why) = vox_format::script::check(&source) {
-                eprintln!("a script isn't valid ({why}): skipped");
+                tracing::info!("a script isn't valid ({why}): skipped");
                 continue;
             }
             if vox_format::script::hash(&source).0 != name {
-                eprintln!("a script's source doesn't match its name: skipped");
+                tracing::info!("a script's source doesn't match its name: skipped");
                 continue;
             }
             match String::from_utf8(source) {
                 Ok(text) => {
                     out.scripts.insert(name, text);
                 }
-                Err(_) => eprintln!("a script isn't UTF-8: skipped"),
+                Err(_) => tracing::info!("a script isn't UTF-8: skipped"),
             }
         }
         let mut q = db.prepare("SELECT key, data, last_error, off FROM trigger_state").map_err(e)?;
@@ -406,16 +406,16 @@ impl ScriptStore {
             let (key, data, last_error, off) = match row {
                 Ok(r) => r,
                 Err(why) => {
-                    eprintln!("a trigger state can't be read ({why}): skipped");
+                    tracing::warn!("a trigger state can't be read ({why}): skipped");
                     continue;
                 }
             };
             if let Err(why) = check_state(&data, last_error.as_deref(), off.as_deref()) {
-                eprintln!("trigger state {key} isn't valid ({why}): skipped");
+                tracing::info!("trigger state {key} isn't valid ({why}): skipped");
                 continue;
             }
             if out.states.len() >= MAX_STATES {
-                eprintln!("the world has more than {MAX_STATES} trigger states: the rest are left out");
+                tracing::info!("the world has more than {MAX_STATES} trigger states: the rest are left out");
                 break;
             }
             out.states.insert(key, TriggerState { data, last_error, off });
@@ -654,7 +654,7 @@ pub(crate) struct Route {
 /// a doorway is judged as a level's is. A dropped one is named on stderr with its key and why.
 pub(crate) fn from_directory(v: &serde_json::Value) -> Option<(i64, Component, Route)> {
     let Some(key) = v.get("key").and_then(|k| k.as_i64()) else {
-        eprintln!("a directory portal has no key, dropped: {v}");
+        tracing::warn!("a directory portal has no key, dropped: {v}");
         return None;
     };
     let text = serde_json::json!({ "world": { "portals": [v] } }).to_string();
@@ -664,19 +664,19 @@ pub(crate) fn from_directory(v: &serde_json::Value) -> Option<(i64, Component, R
             _ => None,
         }),
         Err(why) => {
-            eprintln!("directory portal {key} dropped: {why}");
+            tracing::warn!("directory portal {key} dropped: {why}");
             return None;
         }
     };
     let Some(portal) = portal else {
-        eprintln!("directory portal {key} dropped: it needs a position, a level and an arrival");
+        tracing::warn!("directory portal {key} dropped: it needs a position, a level and an arrival");
         return None;
     };
     let to = match (v.get("pair").and_then(|p| p.as_i64()), v.get("to").and_then(|t| t.as_str())) {
         (Some(pair), _) => Dest::Pair { key: pair },
         (None, Some(world)) => Dest::World { world: world.to_string() },
         (None, None) => {
-            eprintln!("directory portal {key} dropped: it leads nowhere (no world or pair)");
+            tracing::warn!("directory portal {key} dropped: it leads nowhere (no world or pair)");
             return None;
         }
     };

@@ -75,7 +75,7 @@ pub(super) async fn witness_token(State(d): State<Directory>, ConnectInfo(addr):
     let t = now();
     let claims = Claims { account: id, name: name.clone(), character, issued: t, expires: t + auth::WITNESS_LIFETIME };
     let token = auth::sign_witness(&claims, &d.0.key);
-    eprintln!("vox-directory: witness token for {name} (account {id}), until {}", claims.expires);
+    tracing::info!("vox-directory: witness token for {name} (account {id}), until {}", claims.expires);
     Ok(Json(json!({
         "token": token,
         "expires": claims.expires,

@@ -229,7 +229,7 @@ fn to_server_name(msg: &ToServer) -> &'static str {
 /// A connection that ends before its hello: log why and when, and say so to the client unless the
 /// socket has already closed (there is nobody to tell).
 async fn no_hello(sink: &mut futures_util::stream::SplitSink<WebSocket, Message>, conn: u64, opened: Instant, why: NoHello) {
-    eprintln!("{}", why.line(conn, opened.elapsed().as_millis()));
+    tracing::info!("{}", why.line(conn, opened.elapsed().as_millis()));
     if why != NoHello::Closed {
         let bye = wire::encode(&ToClient::Bye { why: "say hello first".into() });
         let _ = sink.send(Message::Binary(bye.into())).await;
@@ -403,7 +403,7 @@ pub(super) async fn directory_link(
 ) {
     let http = match reqwest::Client::builder().timeout(Duration::from_secs(10)).build() {
         Ok(h) => h,
-        Err(e) => return eprintln!("no link to the directory: {e}"),
+        Err(e) => return tracing::warn!("no link to the directory: {e}"),
     };
     let mut next_report = Instant::now() + report_every;
     let mut next_rules = Instant::now();
@@ -430,11 +430,11 @@ pub(super) async fn directory_link(
                     }
                 }
                 Ok(r) if !said => {
-                    eprintln!("the directory said {} to this world ({world}): check --directory-url, --name and VOX_WORLD_SECRET", r.status());
+                    tracing::info!("the directory said {} to this world ({world}): check --directory-url, --name and VOX_WORLD_SECRET", r.status());
                     said = true;
                 }
                 Err(e) if !said => {
-                    eprintln!("can't reach the directory at {url}: {e}");
+                    tracing::warn!("can't reach the directory at {url}: {e}");
                     said = true;
                 }
                 _ => {}
@@ -464,7 +464,7 @@ pub(super) async fn directory_link(
 pub(super) async fn objective_reached(mut goals: mpsc::Receiver<Vec<u64>>, url: String, secret: String, world: String) {
     let http = match reqwest::Client::builder().timeout(Duration::from_secs(10)).build() {
         Ok(h) => h,
-        Err(e) => return eprintln!("no link to the directory for objectives: {e}"),
+        Err(e) => return tracing::warn!("no link to the directory for objectives: {e}"),
     };
     while let Some(players) = goals.recv().await {
         let body = serde_json::json!({ "world": world, "players": players });
@@ -483,7 +483,7 @@ pub(super) async fn objective_reached(mut goals: mpsc::Receiver<Vec<u64>>, url: 
 pub(super) async fn ticket_office(tx: mpsc::Sender<Event>, mut trips: mpsc::Receiver<Trip>, url: String, secret: String, world: String) {
     let http = match reqwest::Client::builder().timeout(Duration::from_secs(5)).build() {
         Ok(h) => h,
-        Err(e) => return eprintln!("no link to the directory for tickets: {e}"),
+        Err(e) => return tracing::warn!("no link to the directory for tickets: {e}"),
     };
     while let Some(trip) = trips.recv().await {
         let http = http.clone();
@@ -495,11 +495,11 @@ pub(super) async fn ticket_office(tx: mpsc::Sender<Event>, mut trips: mpsc::Rece
             let answer = match got {
                 Ok(r) if r.status().is_success() => r.json::<serde_json::Value>().await.ok(),
                 Ok(r) => {
-                    eprintln!("the directory gave no ticket to {} ({})", trip.to, r.status());
+                    tracing::warn!("the directory gave no ticket to {} ({})", trip.to, r.status());
                     None
                 }
                 Err(e) => {
-                    eprintln!("can't reach the directory for a ticket: {e}");
+                    tracing::warn!("can't reach the directory for a ticket: {e}");
                     None
                 }
             };
@@ -517,7 +517,7 @@ pub(super) async fn ticket_office(tx: mpsc::Sender<Event>, mut trips: mpsc::Rece
 pub(super) async fn editor_office(tx: mpsc::Sender<Event>, mut asks: mpsc::Receiver<Asking>, url: String, secret: String, world: String) {
     let http = match reqwest::Client::builder().timeout(Duration::from_secs(5)).build() {
         Ok(h) => h,
-        Err(e) => return eprintln!("no link to the directory for editors: {e}"),
+        Err(e) => return tracing::warn!("no link to the directory for editors: {e}"),
     };
     while let Some(ask) = asks.recv().await {
         let (http, tx, url, secret, world) = (http.clone(), tx.clone(), url.clone(), secret.clone(), world.clone());
@@ -535,11 +535,11 @@ async fn ask_editor(http: &reqwest::Client, url: &str, secret: &str, world: &str
     match got {
         Ok(r) if r.status().is_success() => r.json::<serde_json::Value>().await.ok().and_then(|v| v["editor"].as_bool()),
         Ok(r) => {
-            eprintln!("the directory gave no editor answer ({})", r.status());
+            tracing::warn!("the directory gave no editor answer ({})", r.status());
             None
         }
         Err(e) => {
-            eprintln!("can't reach the directory for an editor check: {e}");
+            tracing::warn!("can't reach the directory for an editor check: {e}");
             None
         }
     }
@@ -551,7 +551,7 @@ async fn ask_editor(http: &reqwest::Client, url: &str, secret: &str, world: &str
 pub(super) async fn owner_office(tx: mpsc::Sender<Event>, mut asks: mpsc::Receiver<Vec<u64>>, url: String, secret: String, world: String) {
     let http = match reqwest::Client::builder().timeout(Duration::from_secs(5)).build() {
         Ok(h) => h,
-        Err(e) => return eprintln!("no link to the directory for owner checks: {e}"),
+        Err(e) => return tracing::warn!("no link to the directory for owner checks: {e}"),
     };
     while let Some(owners) = asks.recv().await {
         for account in owners {

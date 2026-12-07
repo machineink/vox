@@ -627,7 +627,7 @@ impl WorldState {
             }
             Err(why) => {
                 if self.ghosts.first_refusal(&from) {
-                    eprintln!("{}: ghosts from {from} refused: {why}", self.cfg.name);
+                    tracing::warn!("{}: ghosts from {from} refused: {why}", self.cfg.name);
                 }
             }
         }

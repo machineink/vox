@@ -5,6 +5,9 @@ edition.workspace = true
 description = "Vox's directory: accounts, characters, sign-in tokens for world servers, and the web pages where people sign in, make a character and play."
 
 [dependencies]
+# logging (G2, okf decisions/playtest-2026-12-06-plan): tracing events; main.rs installs the subscriber
+tracing.workspace = true
+tracing-subscriber.workspace = true
 vox-core.workspace = true
 # the panic hook's crash records and --support-bundle (docs/design/support-bundles.md, S5)
 vox-support = { path = "../../crates/vox-support" }
@@ -31,3 +34,6 @@ vox-oauth = { path = "../../crates/vox-oauth" }
 reqwest = { workspace = true, features = ["cookies"] }
 # builds the packs the tests upload
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
+
+[lints]
+workspace = true

@@ -56,7 +56,7 @@ pub fn local_mouth(
 /// Send your pose 30 times a second: where you stand, which way you face, and the body.
 pub fn send_pose(mut w: ResMut<WorldClient>, tf: Query<&Transform>) {
     // (not before the link's Hello: the world refuses anything first, see `allowed_before_hello`)
-    if !w.ready || !w.greeted || w.link.is_none() || w.watch {
+    if !w.ready || !w.session.greeted() || w.link.is_none() || w.watch {
         return;
     }
     let now = w.now();

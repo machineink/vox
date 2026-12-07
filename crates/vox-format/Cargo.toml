@@ -25,3 +25,6 @@ zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2
 # rust backend), as png uses: zip's `deflate` would switch every flate2 in the build to zlib-rs,
 # which compresses to other bytes and so changes the props' PNG hashes.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[lints]
+workspace = true

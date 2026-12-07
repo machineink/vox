@@ -9,3 +9,6 @@ vox-art = { path = "../../crates/vox-art" }
 vox-format.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -22,6 +22,9 @@
 //!
 //! Phases 1, 3 and 4 of `docs/design/world-network.md`.
 
+// No unwrap and no bare prints outside tests: errors are handled, and logs go through tracing (G2).
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr))]
+
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -321,7 +324,7 @@ impl World {
         let server = tokio::task::spawn_blocking(move || Server::start(cfg)).await.map_err(|e| e.to_string())??;
         self.state.store(RUNNING, Ordering::Release);
         starting.1 = true;
-        eprintln!("vox-host: started {}", self.id);
+        tracing::info!("vox-host: started {}", self.id);
         *slot = Some((server.clone(), Instant::now()));
         Ok(server)
     }
@@ -349,7 +352,7 @@ impl World {
         // held while saving, so a connection arriving now waits and then starts it afresh
         self.state.store(STOPPED, Ordering::Release);
         server.shutdown().await;
-        eprintln!("vox-host: stopped {} ({})", self.id, if over { "its time is up" } else { "unused" });
+        tracing::info!("vox-host: stopped {} ({})", self.id, if over { "its time is up" } else { "unused" });
         true
     }
 
@@ -420,7 +423,7 @@ impl vox_server::doors::Ways for HostWays {
         }
         self.handle.spawn(async move {
             if let Err(e) = w.ensure().await {
-                eprintln!("vox-host: couldn't wake {}: {e}", w.id);
+                tracing::warn!("vox-host: couldn't wake {}: {e}", w.id);
             }
         });
     }
@@ -516,7 +519,7 @@ impl Host {
         for w in host.all().into_iter().filter(|w| w.keep) {
             // a world whose packs can't be had stays stopped, with its reason logged; the others start
             if let Err(e) = packs::ready(&w.cfg).await {
-                eprintln!("vox-host: \"{}\" not started: {e}", w.id);
+                tracing::warn!("vox-host: \"{}\" not started: {e}", w.id);
                 continue;
             }
             if let Err(e) = w.ensure().await {
@@ -608,7 +611,7 @@ impl Host {
         };
         // outside the lock: it's a file write
         if let Err(e) = atlas.record(&name) {
-            eprintln!("vox-host: couldn't list tile {name}: {e}");
+            tracing::warn!("vox-host: couldn't list tile {name}: {e}");
         }
         Some(w)
     }
@@ -658,7 +661,7 @@ async fn connect(State(host): State<Host>, Path(name): Path<String>, ws: WebSock
         // a stopped instance is gone, not asleep: it doesn't start again
         Err(_) if w.gone.load(Ordering::Acquire) => StatusCode::NOT_FOUND.into_response(),
         Err(e) => {
-            eprintln!("vox-host: can't start {}: {e}", w.id);
+            tracing::warn!("vox-host: can't start {}: {e}", w.id);
             (StatusCode::SERVICE_UNAVAILABLE, "that world can't be opened just now").into_response()
         }
     }
@@ -764,7 +767,7 @@ async fn make_instance(State(host): State<Host>, h: HeaderMap, Json(m): Json<Mak
         Err(e) => {
             // a broken folder looks like a missing dungeon to the directory, so say which here
             if path.is_dir() {
-                eprintln!("vox-host: dungeon {}: {e}", m.template);
+                tracing::info!("vox-host: dungeon {}: {e}", m.template);
             }
             return (StatusCode::NOT_FOUND, "no such dungeon").into_response();
         }
@@ -794,10 +797,10 @@ async fn make_instance(State(host): State<Host>, h: HeaderMap, Json(m): Json<Mak
         let mut ws = host.worlds.write().unwrap_or_else(|e| e.into_inner());
         ws.order.retain(|o| !Arc::ptr_eq(o, &w));
         ws.names.remove(&m.id);
-        eprintln!("vox-host: can't start instance {}: {e}", m.id);
+        tracing::warn!("vox-host: can't start instance {}: {e}", m.id);
         return (StatusCode::SERVICE_UNAVAILABLE, "that dungeon can't be opened just now").into_response();
     }
-    eprintln!("vox-host: made instance {} of {} for {} min", m.id, m.template, lasts.as_secs() / 60);
+    tracing::info!("vox-host: made instance {} of {} for {} min", m.id, m.template, lasts.as_secs() / 60);
     Json(serde_json::json!({ "id": m.id, "made": true })).into_response()
 }
 
@@ -820,7 +823,7 @@ async fn support_bundle(State(host): State<Host>, h: HeaderMap) -> Response {
         )
             .into_response(),
         Ok(Err(e)) => {
-            eprintln!("vox-host: the support bundle could not be made: {e}");
+            tracing::warn!("vox-host: the support bundle could not be made: {e}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),

@@ -1,0 +1,5 @@
+[toolchain]
+# The Rust the Dockerfile builds with (RUST_VERSION) and CI uses; bump them together (G2).
+channel = "1.100"
+components = ["clippy", "rustfmt"]
+targets = ["wasm32-unknown-unknown"]

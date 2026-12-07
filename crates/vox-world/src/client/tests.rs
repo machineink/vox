@@ -1,0 +1,902 @@
+use super::*;
+
+#[test]
+fn remap_palette_by_name() {
+    let local = crate::blocks::Palette::load(&crate::files::base().join("data/blocks.json")).expect("data/blocks.json");
+    // a Welcome palette in another order, with a name this app does not have
+    let names: Vec<String> = ["dirt", "no-such-block", "stone", "grass"].iter().map(|s| s.to_string()).collect();
+    let remap = remap_palette(&local, &names);
+    let stone = local.id("stone").unwrap();
+    assert_eq!(remap, vec![0, local.id("dirt").unwrap(), stone, stone, local.id("grass").unwrap()]);
+    // air stays air, whatever the palette says
+    assert_eq!(remap[0], 0);
+}
+
+/// A client with no light for a chunk reads it open, as the server serves it until its pass
+/// lands and as `chunk_light_message` relies on when it sends nothing (docs/design/light.md 2.7).
+#[test]
+fn a_chunk_with_no_light_reads_open() {
+    let w = WorldClient::new(None, "test".into());
+    assert_eq!(w.light_at([5, 7, 9]), (15, 0));
+    assert!(w.light_of(ChunkKey::of([5, 7, 9])).is_none());
+}
+
+#[test]
+fn a_chunk_light_message_is_kept_and_remeshes_its_chunk() {
+    let mut w = WorldClient::new(None, "test".into());
+    let k = ChunkKey([0, 0, 0]);
+    // a chunk with faces (one with none is not remeshed: chunks.rs's job tests)
+    w.meshes.insert(k, Entity::PLACEHOLDER);
+    let mut l = vox_core::light::ChunkLight::uniform(0, 0);
+    l.set(vox_core::light::cell_index([1, 2, 3]), 9, 4);
+    w.chunk_light(k, l);
+    assert_eq!(w.light_at([1, 2, 3]), (9, 4));
+    assert_eq!(w.light_at([0, 0, 0]), (0, 0), "the rest of a dark chunk stays dark");
+    assert!(w.dirty.contains(&k), "the chunk is remeshed");
+}
+
+#[test]
+fn new_blocks_put_a_chunk_back_to_open() {
+    let mut w = WorldClient::new(None, "test".into());
+    let k = ChunkKey([0, 0, 0]);
+    w.chunk_light(k, vox_core::light::ChunkLight::uniform(0, 0));
+    assert_eq!(w.light_at([1, 1, 1]), (0, 0));
+    // the server sends a chunk's light only when it is current for that version, so the light
+    // this client holds is not the new blocks' light
+    w.chunk_replaced(k);
+    assert_eq!(w.light_at([1, 1, 1]), (15, 0));
+}
+
+#[test]
+fn a_light_change_for_a_chunk_this_client_hasnt_is_dropped() {
+    let mut w = WorldClient::new(None, "test".into());
+    let change = vox_core::wire::LightChange { cell: [1, 2, 3], sky: 4, block: 5 };
+    assert_eq!(w.light_changes(&[change]), 1, "dropped: no such chunk here");
+    assert!(w.dirty.is_empty());
+    assert_eq!(w.light_at([1, 2, 3]), (15, 0));
+}
+
+#[test]
+fn respawn_limbo_wait_reads_its_settings_with_defaults() {
+    let limbo = serde_json::json!({ "limbo": true, "respawn": { "wait_s": 3, "auto_s": 30 } });
+    let w = LimboWait::from_settings(&limbo, 10.0).unwrap();
+    assert_eq!((w.since, w.wait_s, w.auto_s), (10.0, 3.0, 30.0));
+    let bare = LimboWait::from_settings(&serde_json::json!({ "limbo": true }), 0.0).unwrap();
+    assert_eq!((bare.wait_s, bare.auto_s), (5.0, 60.0), "missing: the defaults");
+    let bad = serde_json::json!({ "limbo": true, "respawn": { "wait_s": -1, "auto_s": "soon" } });
+    let bad = LimboWait::from_settings(&bad, 0.0).unwrap();
+    assert_eq!((bad.wait_s, bad.auto_s), (5.0, 60.0), "negative or not a number: the defaults");
+    assert!(LimboWait::from_settings(&serde_json::json!({ "limbo": "yes" }), 0.0).is_none(), "only true is a Limbo");
+    assert!(LimboWait::from_settings(&serde_json::json!({}), 0.0).is_none());
+}
+
+#[test]
+fn respawn_is_asked_after_the_wait_and_automatic_after_auto() {
+    let w = LimboWait { since: 10.0, wait_s: 5.0, auto_s: 60.0 };
+    assert!(!w.may_respawn(14.9), "too soon");
+    assert!(w.may_respawn(15.0));
+    assert_eq!(w.auto_left(20.0), 50.0);
+    assert_eq!(w.auto_left(100.0), 0.0, "never negative");
+}
+
+#[test]
+fn only_the_two_server_reasons_are_retryable() {
+    assert!(!bye_is_final("say hello first"));
+    assert!(!bye_is_final("the world is closing"));
+    assert!(bye_is_final("you joined again from another place"));
+    assert!(bye_is_final("this world speaks version 18"));
+    assert!(bye_is_final(""), "an empty reason is final: nothing says to try again");
+    assert!(bye_is_final("the world is closing soon"), "the match is exact");
+}
+
+#[test]
+fn a_retryable_bye_drops_the_link_and_schedules_a_redial() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.connect();
+    assert!(w.link.is_some());
+    let before = w.now();
+    w.on_bye("say hello first".into());
+    assert!(w.link.is_none() && !w.ready && !w.session.greeted());
+    let at = w.session.redial_at().expect("a redial is due");
+    assert!((before + REDIAL_FIRST_S..=w.now() + REDIAL_FIRST_S).contains(&at), "{at}");
+    assert_eq!(w.status, "Reconnecting");
+    assert_eq!(w.session.redials(), 1);
+}
+
+#[test]
+fn redials_double_and_the_sixth_in_a_row_says_why_and_stays() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    for n in 0..REDIAL_MOST {
+        let before = w.now();
+        w.on_bye("the world is closing".into());
+        let wait = w.session.redial_at().expect("a redial") - before;
+        let want = REDIAL_FIRST_S * f64::from(1u32 << n);
+        assert!((wait - want).abs() < 0.5, "redial {n} waits {wait}, want {want}");
+        assert_eq!(w.session.redials(), n + 1);
+    }
+    w.on_bye("the world is closing".into());
+    assert!(w.session.redial_at().is_none(), "no redial after the last");
+    assert_eq!(w.status, "Lost the world: the world is closing");
+    assert!(w.link.is_none());
+}
+
+#[test]
+fn a_final_bye_says_why_and_does_not_redial() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.connect();
+    w.on_bye("you joined again from another place".into());
+    assert!(w.link.is_none() && w.session.redial_at().is_none() && w.session.redials() == 0);
+    assert_eq!(w.status, "you joined again from another place");
+}
+
+#[test]
+fn a_correction_moves_the_body_and_notices_once_every_five_seconds() {
+    let mut w = WorldClient::new(None, "test".into());
+    w.body.pos = [10.0, 2.0, 10.0];
+    w.vy = -3.0;
+    w.goal = Some(Vec3::new(11.0, 2.0, 11.0));
+    w.corrected([4.0, 2.0, 4.0], 100.0);
+    assert_eq!(w.body.pos, [4.0, 2.0, 4.0]);
+    assert_eq!((w.vy, w.goal), (0.0, None));
+    let (text, _) = w.notice.take().expect("the first correction is noticed");
+    assert_eq!(text, "Moved back: the world did not accept that move");
+
+    // a second one within 5 s still moves the body, but the player is not told again
+    w.corrected([3.0, 2.0, 4.0], 102.0);
+    assert_eq!(w.body.pos, [3.0, 2.0, 4.0]);
+    assert!(w.notice.is_none(), "no second notice within 5 s");
+    w.corrected([2.0, 2.0, 4.0], 104.9);
+    assert!(w.notice.is_none(), "still within 5 s of the last notice");
+
+    // 5 s after the last notice, the next correction is noticed again
+    w.corrected([1.0, 2.0, 4.0], 105.0);
+    assert_eq!(w.body.pos, [1.0, 2.0, 4.0]);
+    assert!(w.notice.is_some(), "noticed again after 5 s");
+}
+
+#[test]
+fn a_death_or_an_asked_respawn_is_not_called_a_refused_move() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.health = Some((0, 20));
+    w.corrected([1.0, 2.0, 3.0], 100.0);
+    assert_eq!(w.body.pos, [1.0, 2.0, 3.0]);
+    assert!(w.notice.is_none(), "a death moves you without a 'moved back'");
+    w.health = Some((20, 20));
+    w.session.set_respawn_asked_at(200.0);
+    w.corrected([4.0, 2.0, 3.0], 201.0);
+    assert!(w.notice.is_none(), "the respawn you asked for");
+    w.corrected([5.0, 2.0, 3.0], 210.0);
+    assert!(w.notice.is_some(), "later, a correction is a refused move again");
+}
+
+#[test]
+fn a_correction_to_a_place_that_is_not_a_number_changes_nothing() {
+    let mut w = WorldClient::new(None, "test".into());
+    w.body.pos = [1.0, 2.0, 3.0];
+    w.vy = -1.0;
+    w.corrected([f32::NAN, 2.0, 3.0], 50.0);
+    w.corrected([1.0, f32::INFINITY, 3.0], 50.0);
+    assert_eq!(w.body.pos, [1.0, 2.0, 3.0]);
+    assert_eq!(w.vy, -1.0);
+    assert!(w.notice.is_none(), "no notice for a refused place");
+}
+
+#[test]
+fn a_ready_world_starts_the_redials_afresh() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    for _ in 0..3 {
+        w.on_bye("say hello first".into());
+    }
+    assert_eq!(w.session.redials(), 3);
+    w.came_up();
+    assert_eq!(w.session.redials(), 0);
+    let before = w.now();
+    w.on_bye("say hello first".into());
+    let wait = w.session.redial_at().unwrap() - before;
+    assert!((wait - REDIAL_FIRST_S).abs() < 0.5, "back to the first wait: {wait}");
+}
+
+#[test]
+fn respawn_on_a_dead_link_rejoins_so_connect_runs() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.on_bye("say hello first".into());
+    assert!(w.link.is_none() && w.session.redial_at().is_some());
+    w.respawn();
+    assert!(w.session.redial_at().is_none() && w.session.redials() == 0);
+    // the same condition `receive` connects on: no link, and no status to wait on
+    assert!(w.link.is_none() && w.status.is_empty());
+    assert!(w.url.is_some(), "the same world's url");
+    // and a final reason is cleared the same way
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.on_bye("you joined again from another place".into());
+    w.respawn();
+    assert!(w.status.is_empty() && w.link.is_none());
+}
+
+#[test]
+fn a_connected_world_that_never_says_ready_is_joined_again_after_30_s() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.connect();
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    let t0 = w.session.connected_at().expect("Connected starts the wait");
+    tick(&mut w, t0, t0 + NO_READY_S - 1.0);
+    assert!(w.link.is_some(), "not yet: 29 s");
+    tick(&mut w, t0 + NO_READY_S - 1.0, t0 + NO_READY_S + 1.0);
+    assert!(w.link.is_none() && w.session.connected_at().is_none() && !w.session.greeted());
+    assert!(w.session.redial_at().is_some(), "a redial is scheduled");
+    assert_eq!(w.session.redials(), 1);
+    assert_eq!(w.status, "Reconnecting");
+}
+
+#[test]
+fn no_ready_wait_is_not_run_while_a_pack_load_or_a_crossing_holds_the_link() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.connect();
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    let t0 = w.session.connected_at().unwrap();
+    w.start_pack_job(Vec::new(), Then::Base);
+    tick(&mut w, t0, t0 + NO_READY_S + 1.0);
+    assert!(w.link.is_some() && w.session.redial_at().is_none() && w.session.connected_at().is_some(), "a load has its own time");
+    w.pack_job = None;
+    w.travel = Some(("ws://127.0.0.1:8/".into(), t0, [0.0; 3]));
+    tick(&mut w, t0 + NO_READY_S + 1.0, t0 + 2.0 * NO_READY_S + 2.0);
+    assert!(w.link.is_some() && w.session.redial_at().is_none(), "a crossing is travel_check's");
+}
+
+/// Runs the check once a second from `from` to `to`, as the frame loop does.
+fn tick(w: &mut WorldClient, from: f64, to: f64) {
+    let mut t = from;
+    while t <= to {
+        w.no_ready_check(t);
+        t += 1.0;
+    }
+}
+
+#[test]
+fn a_long_pause_restarts_the_wait_and_a_welcomed_portal_trip_goes_back() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.connect();
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    let t0 = w.session.connected_at().unwrap();
+    w.no_ready_check(t0);
+    // a hidden tab: no pass for 40 s; the Ready may be waiting unread, so the wait starts again
+    w.no_ready_check(t0 + 40.0);
+    assert!(w.link.is_some() && w.session.connected_at() == Some(t0 + 40.0));
+    // welcomed after a portal (the way back kept in `back`) and never ready: turn round
+    w.back = Some(("ws://127.0.0.1:8/".into(), t0, [0.0; 3]));
+    tick(&mut w, t0 + 41.0, t0 + 72.0);
+    assert!(w.link.is_none() && w.travel.is_some() && w.back.is_none());
+    assert!(w.status.starts_with("Can't reach") && w.session.redial_at().is_none(), "{}", w.status);
+}
+
+#[test]
+fn ready_before_30_s_clears_the_wait() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.connect();
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    let t0 = w.session.connected_at().unwrap();
+    w.came_up();
+    assert!(w.session.connected_at().is_none());
+    w.ready = true;
+    w.no_ready_check(t0 + NO_READY_S + 1.0);
+    assert!(w.link.is_some() && w.session.redial_at().is_none(), "no change at 31 s");
+}
+
+#[test]
+fn a_closed_link_redials_once_and_a_second_closed_changes_nothing() {
+    let mut w = WorldClient::new(Some("ws://127.0.0.1:9/".into()), "me".into());
+    w.connect();
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Closed".into());
+    assert!(w.link.is_none() && !w.ready && !w.session.greeted());
+    assert!(w.session.redial_at().is_some());
+    assert_eq!(w.status, "Reconnecting");
+    let at = w.session.redial_at();
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Closed".into());
+    assert_eq!((w.session.redial_at(), w.session.redials(), w.status.as_str()), (at, 1, "Reconnecting"));
+}
+
+#[test]
+fn coming_out_of_a_doorway_faces_away_from_it() {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    let portals = crate::portals::parse(&serde_json::json!({ "portals": [
+        { "name": "north", "at": [0, 0, 0], "axis": "z", "size": [4, 6], "level": "yard", "arrive": [0, 0, 0] },
+        { "name": "east", "at": [20, 0, 0], "axis": "x", "size": [4, 6], "level": "sea", "arrive": [0, 0, 0] },
+    ]}));
+    let same = |a: f32, b: f32| ((a - b + PI).rem_euclid(2.0 * PI) - PI).abs() < 1e-4;
+    // out on the +z side of a doorway across z: facing +z, whichever way you looked
+    let y = away_from_doorway(&portals, Vec3::new(0.5, 0.0, 1.5), 0.3).unwrap();
+    assert!(same(y, PI), "{y}");
+    // out on the -z side: facing -z
+    assert!(same(away_from_doorway(&portals, Vec3::new(-1.0, 0.0, -0.8), 2.0).unwrap(), 0.0));
+    // a doorway across x, out on its +x side: facing +x (yaw -pi/2 with -Z forward)
+    assert!(same(away_from_doorway(&portals, Vec3::new(21.0, 0.0, 0.5), 0.0).unwrap(), -FRAC_PI_2));
+    // right on the sill: the side you were already looking to
+    assert!(same(away_from_doorway(&portals, Vec3::new(0.0, 0.0, 0.0), PI - 0.2).unwrap(), PI));
+    assert!(same(away_from_doorway(&portals, Vec3::new(0.0, 0.0, 0.0), 0.2).unwrap(), 0.0));
+    // nowhere near one, or beside its frame: as you were
+    assert_eq!(away_from_doorway(&portals, Vec3::new(10.0, 0.0, 10.0), 0.0), None);
+    assert_eq!(away_from_doorway(&portals, Vec3::new(5.0, 0.0, 1.0), 0.0), None, "beside the opening");
+}
+
+#[test]
+fn step_out_moves_a_player_behind_the_plane_to_the_side_they_face() {
+    use std::f32::consts::FRAC_PI_2;
+    // an east-west doorway at x = 0, 4 blocks wide; facing east (yaw -PI/2) is facing through it
+    let portals = crate::portals::parse(&serde_json::json!({ "portals": [
+        { "name": "east", "at": [0, 0, 0], "axis": "x", "size": [4, 6], "level": "islands", "arrive": [0, 0, 0] },
+    ]}));
+    let east = -FRAC_PI_2;
+    // 0.37 blocks behind the plane, facing through: out on the side you face, same height and place
+    let behind = Vec3::new(-0.37, 0.5, 0.5);
+    let p = step_out(&portals, behind, east).expect("behind the plane");
+    assert!((p.x - STEP).abs() < 1e-5, "{p}");
+    assert!((p.y - behind.y).abs() < 1e-6 && (p.z - behind.z).abs() < 1e-6, "{p}");
+    // a metre out on the side you face: already out, nothing to do
+    assert_eq!(step_out(&portals, Vec3::new(vox_core::in_blocks(1.0), 0.5, 0.5), east), None);
+    // facing along the plane (north): nothing to decide
+    assert_eq!(step_out(&portals, behind, 0.0), None);
+    // nowhere near the doorway: nothing
+    assert_eq!(step_out(&portals, Vec3::new(10.0, 0.0, 10.0), east), None);
+}
+
+#[test]
+fn step_out_after_arrival_moves_once_and_keeps_the_facing() {
+    use std::f32::consts::FRAC_PI_2;
+    let mut w = WorldClient {
+        portals: crate::portals::parse(&serde_json::json!({ "portals": [
+            { "name": "east", "at": [0, 0, 0], "axis": "x", "size": [4, 6], "level": "islands", "arrive": [0, 0, 0] },
+        ]})),
+        ..Default::default()
+    };
+    let east = -FRAC_PI_2;
+    w.body.pos = [-0.37, 0.5, 0.5];
+    w.cam_yaw = east;
+    w.yaw = 0.3;
+    w.move_yaw = Some(east);
+    w.arrived_at = Some([-0.37, 0.5, 0.5]);
+    w.step_out_after_arrival();
+    assert!((w.body.pos[0] - STEP).abs() < 1e-5, "{:?}", w.body.pos);
+    assert_eq!((w.body.pos[1], w.body.pos[2]), (0.5, 0.5));
+    assert_eq!((w.cam_yaw, w.yaw, w.move_yaw), (east, 0.3, Some(east)), "the facing is kept");
+    assert_eq!(w.arrived_at, None, "done once");
+    // a second call does nothing, even with the arrival set again
+    let after = w.body.pos;
+    w.step_out_after_arrival();
+    assert_eq!(w.body.pos, after);
+    // (a metre out, not the step's own edge: a body exactly at STEP can move by float noise)
+    let out = [vox_core::in_blocks(1.0), 0.5, 0.5];
+    w.body.pos = out;
+    w.arrived_at = Some(out);
+    w.step_out_after_arrival();
+    assert_eq!(w.body.pos, out, "already out: no step");
+}
+
+fn armed() -> BuildRepeat {
+    let mut r = BuildRepeat::default();
+    r.step((false, false), (false, false), 0.0, 0.0);
+    r
+}
+
+/// Voice compares where you stand with where others were seen: both must be in blocks
+/// (poses carry metres), and the listener faces where the camera faces.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn voice_positions_are_in_blocks_and_the_listener_follows_the_camera() {
+    let mut w = WorldClient::new(None, "Sam".into());
+    w.body.pos = [100.0, 0.0, 100.0];
+    w.cam_yaw = 1.25;
+    w.yaw = 3.0; // the character's own heading must not matter
+    let mut places = VecDeque::new();
+    // one block away from the listener: poses are in metres, so scale the listener's place
+    let m = vox_core::BLOCK_M;
+    places.push_back((1, Vec3::new(101.0 * m, 0.0, 100.0 * m), 0.0));
+    w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places, ghost: false, offset: Vec3::ZERO });
+    assert_eq!(w.place_of(7), Some([101.0, 0.0, 100.0]));
+    assert_eq!(w.place_of(8), None);
+    let (at, yaw) = w.listener();
+    assert_eq!(at, [100.0, 0.0, 100.0]);
+    assert_eq!(yaw, 1.25);
+}
+
+#[test]
+fn holding_break_repeats_while_the_aim_stays_put() {
+    let mut r = armed();
+    assert_eq!(r.step((true, false), (true, false), 1.0, 0.0), (true, false));
+    assert_eq!(r.step((true, false), (false, false), 1.1, 0.0), (false, false), "not before the first delay");
+    assert_eq!(r.step((true, false), (false, false), 1.31, 0.0), (true, false));
+    assert_eq!(r.step((true, false), (false, false), 1.54, 0.01), (true, false), "small wobbles are fine");
+}
+
+#[test]
+fn looking_round_while_holding_breaks_nothing_more() {
+    let mut r = armed();
+    assert_eq!(r.step((true, false), (true, false), 1.0, 0.0), (true, false));
+    r.step((true, false), (false, false), 1.1, 0.05);
+    r.step((true, false), (false, false), 1.2, 0.05);
+    for t in [1.4, 1.7, 2.0, 3.0] {
+        assert_eq!(r.step((true, false), (false, false), t, 0.0), (false, false), "swept away at {t}");
+    }
+    // a new press works again
+    r.step((false, false), (false, false), 3.1, 0.0);
+    assert_eq!(r.step((true, false), (true, false), 3.2, 0.3), (true, false));
+}
+
+#[test]
+fn a_button_held_on_arrival_does_nothing_until_let_go() {
+    let mut r = BuildRepeat::default();
+    assert_eq!(r.step((true, false), (true, false), 0.0, 0.0), (false, false));
+    assert_eq!(r.step((true, false), (false, false), 1.0, 0.0), (false, false));
+    r.step((false, false), (false, false), 1.1, 0.0);
+    assert_eq!(r.step((false, true), (false, true), 1.2, 0.0), (false, true));
+}
+
+#[test]
+fn urls() {
+    assert_eq!(ws_url("ws://h:7780"), "ws://h:7780/ws");
+    assert_eq!(ws_url("ws://h:7780/ws"), "ws://h:7780/ws");
+    assert_eq!(ws_url("http://h:7780/"), "ws://h:7780/ws");
+    assert_eq!(ws_url("https://w.example"), "wss://w.example/ws");
+    assert_eq!(ws_url("h:7780"), "ws://h:7780/ws");
+}
+
+#[test]
+fn facing_matches_the_stage_camera() {
+    // no turn, no tilt: looking down -z, like the stage camera at the character
+    let f = facing(0.0, 0.0);
+    assert!((f - Vec3::NEG_Z).length() < 1e-6);
+    // tilted down: looking down
+    assert!(facing(0.0, -0.5).y < 0.0);
+    // a quarter turn left
+    assert!((facing(std::f32::consts::FRAC_PI_2, 0.0) - Vec3::NEG_X).length() < 1e-6);
+}
+
+#[test]
+fn under_water_by_level_and_depth() {
+    let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
+    // id 2 is a level-3 cell; id 3 a source
+    w.water_level = vec![0, 0, 3, 8];
+    w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
+    w.view.confirmed.set([0, 0, 0], 2);
+    // its surface is 0.88 * 3 / 8 = 0.33 of a block up
+    let below = w.depth_below_surface(Vec3::new(0.5, 0.2, 0.5)).expect("under the surface");
+    assert!((below - 0.13 * vox_core::BLOCK_M).abs() < 1e-5, "{below}");
+    assert_eq!(w.depth_below_surface(Vec3::new(0.5, 0.5, 0.5)), None, "above a level-3 surface");
+    assert_eq!(w.depth_below_surface(Vec3::new(0.5, 1.5, 0.5)), None, "in the air above");
+    assert_eq!(w.depth_below_surface(Vec3::new(0.5, -0.5, 0.5)), None, "in the cell below");
+    // water above the cell makes it full: its surface is the block's top
+    w.view.confirmed.set([0, 1, 0], 3);
+    let full = w.depth_below_surface(Vec3::new(0.5, 0.9, 0.5)).expect("under a full cell");
+    assert!((full - 0.1 * vox_core::BLOCK_M).abs() < 1e-5, "{full}");
+}
+
+#[test]
+fn use_block_sends_the_server_id_in_reach_only() {
+    let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
+    w.names = vec!["planks_door_n_shut_l".into(), "stone".into()];
+    w.remap = std::sync::Arc::new(vec![0, 1, 2]);
+    w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
+    w.view.confirmed.set([2, 0, 0], 2);
+    w.view.confirmed.set([60, 0, 0], 1);
+    assert_eq!(w.use_message([60, 0, 0]), None, "too far sends nothing");
+    assert_eq!(w.use_message([2, 0, 0]), Some(ToServer::UseBlock { id: 2, cell: [2, 0, 0] }), "the server's id");
+    assert_eq!(w.use_message([0, 5, 0]), None, "air is not used");
+}
+
+#[test]
+fn merged_names_with_a_hole_list_only_defined_ids() {
+    let (w, local) = WorldClient::merged_for_test();
+    let base = vox_core::palette_names_with(include_str!("../../../../data/blocks.json"), include_str!("../../../../data/shapes.json")).unwrap();
+    let n = base.len() as u16;
+    let ids: Vec<u16> = w.block_ids().collect();
+    assert_eq!(ids.len(), base.len() + 2, "the expanded base and the pack's two");
+    assert!(ids.contains(&1) && ids.contains(&n) && ids.contains(&2048) && ids.contains(&2049));
+    assert!(!ids.contains(&(n + 1)) && !ids.contains(&2047) && !ids.contains(&2050), "holes are not blocks");
+    assert_eq!(w.block_span(), 2302, "the span runs to the end of the pack's range");
+    assert_eq!(w.view.confirmed.kinds, 2302, "the world's kinds follow the merged names");
+    assert_eq!(w.block_name(2048), "cave-stone:rock");
+    // the map to this app's ids: a pack block to its own def, a hole and an id in no range
+    // to the missing block
+    let missing = local.missing().unwrap();
+    assert_eq!(w.local(2048), local.id("cave-stone:rock").unwrap());
+    assert_eq!(w.local(n + 1), missing);
+    assert_eq!(w.local(9999), missing);
+    assert_eq!(w.local(0), 0);
+}
+
+#[test]
+fn commands_and_prediction() {
+    let mut w = WorldClient::new(Some("ws://x".into()), "me".into());
+    w.names = vec!["grass".into(), "stone".into()];
+    w.remap = std::sync::Arc::new(vec![0, 1, 3]);
+    w.hotbar = vec![1, 2];
+    w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
+    w.view.confirmed.set([0, -1, 0], 1);
+    // place next to you, not in you
+    run_command(&mut w, "place:2:0:0:stone");
+    assert_eq!(w.view.get([2, 0, 0]), 2);
+    assert_eq!(w.local(w.view.get([2, 0, 0])), 3);
+    run_command(&mut w, "place:0:1:0:stone");
+    assert_eq!(w.view.get([0, 1, 0]), 0, "inside the player");
+    run_command(&mut w, "remove:0:-1:0");
+    assert_eq!(w.view.get([0, -1, 0]), 0);
+    assert_eq!(w.view.pending(), 2);
+    run_command(&mut w, "place:60:0:0:stone");
+    assert_eq!(w.view.pending(), 2, "out of reach");
+    run_command(&mut w, "slot:2");
+    assert_eq!(w.selected(), 2);
+    run_command(&mut w, "look:90:-30");
+    assert!((w.cam_yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+}
+
+fn settings_world() -> WorldClient {
+    let mut w = WorldClient::new(None, "me".into());
+    w.names = vec!["grass".into(), "dirt".into(), "stone".into()];
+    w
+}
+
+#[test]
+fn a_welcome_clears_the_hearts_and_damage_comes_from_the_settings() {
+    let pal = palette();
+    let mut w = settings_world();
+    w.health_said(9, 20);
+    assert_eq!(w.health, Some((9, 20)));
+    w.welcome(7, "b".into(), vec!["grass".into(), "dirt".into()], vox_core::BLOCK_M, vox_core::Bounds::default(), [0.5, 8.0, 0.5], &pal, None);
+    assert_eq!(w.health, None, "the last world's hearts are not this one's");
+    assert!(!w.damage, "no setting: damage off, as before");
+    w.apply_settings(&serde_json::json!({"damage": true}), true);
+    assert!(w.damage);
+    w.apply_settings(&serde_json::json!({"damage": "yes"}), false);
+    assert!(!w.damage, "only true turns damage on");
+}
+
+#[test]
+fn falling_comes_from_the_settings_on_join_and_live() {
+    let mut w = settings_world();
+    w.apply_settings(&serde_json::json!({}), true);
+    assert_eq!(w.falling, Falling::default());
+    assert!(w.apply_live_settings(serde_json::json!({"falling": {"terminal": 120.0}})));
+    assert_eq!(w.falling, Falling { gravity: 22.0, terminal: 120.0, max_fall: 130.0 });
+}
+
+#[test]
+fn settings_key_drops_only_the_keys_the_server_merges() {
+    let s = serde_json::json!({"floor": -3, "voice_radius": 20.0, "portals": [], "sky": "dusk"});
+    assert_eq!(settings_key(&s), serde_json::json!({"floor": -3, "sky": "dusk"}));
+}
+
+#[test]
+fn unchanged_settings_after_welcome_are_not_applied_again() {
+    let mut w = settings_world();
+    // what Welcome gives: the merged copy, with voice_radius and portals
+    let welcome = serde_json::json!({"floor": -3, "hotbar": ["stone"], "voice_radius": 20.0, "portals": []});
+    w.apply_settings(&welcome, true);
+    w.settings_seen = Some(settings_key(&welcome));
+    // the Settings entity itself has the same json, without the merged keys
+    let entity = serde_json::json!({"floor": -3, "hotbar": ["stone"]});
+    assert!(!w.apply_live_settings(entity), "identical: skipped");
+    assert!(w.settings.is_none(), "nothing handed to the outdoors system");
+}
+
+#[test]
+fn changed_hotbar_is_applied_and_slot_stays_in_range() {
+    let mut w = settings_world();
+    w.hotbar = vec![1, 2, 3, 1, 2, 3];
+    w.slot = 5;
+    assert!(w.apply_live_settings(serde_json::json!({"hotbar": ["stone"]})));
+    assert_eq!(w.hotbar(), &[3]);
+    assert_eq!(w.slot, 0);
+
+    w.hotbar = vec![1, 2, 3];
+    w.slot = 2;
+    assert!(w.apply_live_settings(serde_json::json!({"hotbar": ["grass", "dirt"]})));
+    assert_eq!(w.hotbar(), &[1, 2]);
+    assert_eq!(w.slot, 1);
+}
+
+#[test]
+fn live_change_without_voice_radius_keeps_it_and_the_camera() {
+    let mut w = settings_world();
+    w.voice_radius = 20.0;
+    w.cam_yaw = 1.0;
+    w.cam_pitch = -0.3;
+    w.zoom = 13.0;
+    assert!(w.apply_live_settings(serde_json::json!({"floor": 0, "camera": {"yaw": 90.0, "zoom": 30.0}})));
+    assert_eq!(w.floor, Some(0), "applied");
+    assert_eq!(w.voice_radius, 20.0, "not in the change, so unchanged");
+    assert_eq!(w.cam_yaw, 1.0);
+    assert_eq!(w.cam_pitch, -0.3);
+    assert_eq!(w.zoom, 13.0);
+
+    assert!(w.apply_live_settings(serde_json::json!({"voice_radius": 8.0})));
+    assert_eq!(w.voice_radius, 8.0);
+}
+
+#[test]
+fn walking_200_m_keeps_the_chunks_held_bounded() {
+    let mut w = WorldClient { stream_radius: 4, ..WorldClient::default() };
+    // a line of chunks with blocks in them, 100 chunks (800 m) long
+    let mut c = vox_core::world::Chunk::default();
+    c.set([0, 0, 0], 1);
+    for x in -10..90 {
+        w.view.confirmed.put_chunk(ChunkKey([x, 0, 0]), c.clone());
+    }
+    assert!(w.stream().is_some(), "the first view goes out");
+    assert!(w.stream().is_none(), "the same chunk: nothing to send");
+    // a metre at a time, east, 200 m
+    let mut sent = 0;
+    let mut most = 0;
+    for step in 0..=200 {
+        w.body.pos = [vox_core::in_blocks(step as f32), 0.0, 0.0];
+        if let Some(v) = w.stream() {
+            sent += 1;
+            assert_eq!(v.centre, ChunkKey::of(w.body.pos.map(|p| p.floor() as i32)));
+            assert_eq!(v.radius, 4);
+        }
+        most = most.max(w.view.confirmed.chunk_count());
+    }
+    // 200 m is 800 blocks, 25 chunks: a view each
+    assert_eq!(sent, 25);
+    // at most the radius and two more each way along the line
+    assert!(most <= 2 * (4 + 2) + 1, "{most}");
+    assert!(w.view.confirmed.chunk_count() <= 2 * (4 + 2) + 1, "{}", w.view.confirmed.chunk_count());
+    assert!(w.view.confirmed.chunk(ChunkKey([0, 0, 0])).is_none(), "far behind: dropped");
+    assert!(w.dropped.contains(&ChunkKey([0, 0, 0])), "its mesh goes at the next remesh");
+}
+
+#[test]
+fn a_world_that_grants_less_is_asked_for_no_more() {
+    let mut w = WorldClient { stream_radius: 16, ..WorldClient::default() };
+    w.grant(&serde_json::json!({ "view_radius": 4 }));
+    assert_eq!(w.view_now().radius, 4);
+    w.grant(&serde_json::json!({ "view_radius": 1000 }));
+    assert_eq!(w.view_now().radius, 16, "never more than the device asks");
+    w.grant(&serde_json::json!({}));
+    assert_eq!(w.view_now().radius, 16, "a world that says nothing");
+}
+
+#[test]
+fn a_world_that_grants_fewer_rings_is_asked_for_no_more() {
+    let mut w = WorldClient { far_rings: 3, ..Default::default() };
+    assert_eq!(w.view_now().rings, 3);
+    w.grant(&serde_json::json!({ "view_rings": 1 }));
+    assert_eq!(w.granted_rings(), Some(1));
+    assert_eq!(w.view_now().rings, 1, "the grant is the most asked");
+    w.far_rings = 0;
+    assert_eq!(w.view_now().rings, 0, "a device with no far field asks for none");
+    w.far_rings = 3;
+    w.grant(&serde_json::json!({ "view_rings": 99 }));
+    assert_eq!(w.granted_rings(), Some(vox_core::wire::MAX_VIEW_RINGS), "clamped to what any world allows");
+    assert_eq!(w.view_now().rings, 3, "never more than the device asks");
+    w.grant(&serde_json::json!({}));
+    assert_eq!(w.granted_rings(), None, "a world that says nothing");
+    assert_eq!(w.view_now().rings, 3);
+}
+
+#[test]
+fn the_starting_client_decides_the_token() {
+    let kept = WorldClient { token: Some("from the environment".into()), ..Default::default() };
+    assert_eq!(kept.with_token(None).token.as_deref(), Some("from the environment"), "with_token keeps it");
+    let cleared = WorldClient { token: Some("expired".into()), ..Default::default() };
+    assert_eq!(cleared.with_start_token(None).token, None, "None means no token");
+    let set = WorldClient::default().with_start_token(Some("new".into()));
+    assert_eq!(set.token.as_deref(), Some("new"));
+}
+
+#[test]
+fn a_devices_view_in_metres_is_chunks() {
+    assert_eq!(stream_radius(128.0), 16);
+    assert_eq!(stream_radius(64.0), 8);
+    assert_eq!(stream_radius(0.0), 1);
+    let w = WorldClient { watch: true, ..WorldClient::default() };
+    assert_eq!(w.view_now().radius, WATCH_RADIUS);
+}
+
+#[test]
+fn judge_as_is_the_editor_with_no_plots_until_the_server_speaks() {
+    use vox_core::edit::{PlotArea, Role};
+    let mut w = WorldClient::default();
+    assert_eq!(w.judge_as(), (Role::Editor, Some(ME), Vec::<PlotArea>::new()));
+    // a builder's rights: one plot of theirs, one that is not, and no edit of any box
+    w.rights = Some(Rights {
+        editor: false,
+        plots: vec![
+            vox_core::wire::PlotRect { x0: 0, z0: 0, x1: 10, z1: 10, mine: true },
+            vox_core::wire::PlotRect { x0: 10, z0: 0, x1: 20, z1: 10, mine: false },
+        ],
+    });
+    let (role, account, plots) = w.judge_as();
+    assert_eq!(role, Role::Builder);
+    assert_eq!(account, Some(ME));
+    assert_eq!(
+        plots,
+        vec![
+            PlotArea { x0: 0, z0: 0, x1: 10, z1: 10, builders: vec![ME] },
+            PlotArea { x0: 10, z0: 0, x1: 20, z1: 10, builders: vec![] },
+        ]
+    );
+    w.rights = Some(Rights { editor: true, plots: vec![] });
+    assert_eq!(w.judge_as().0, Role::Editor);
+}
+
+#[test]
+fn view_from_moves_the_centre_off_the_body_while_set() {
+    let mut w = WorldClient::default();
+    w.body.pos = [0.5, 0.0, 0.5];
+    assert_eq!(w.view_now().centre, ChunkKey::of([0, 0, 0]));
+    // the editor view's focus, 200 blocks away on x: the centre is that chunk
+    w.view_from = Some([200.5, 40.0, -70.5]);
+    assert_eq!(w.view_now().centre, ChunkKey::of([200, 40, -71]));
+    assert_eq!(w.view_now().radius, w.stream_radius, "the radius is the same as on the body");
+    // cleared (play mode): the body's chunk again
+    w.view_from = None;
+    assert_eq!(w.view_now().centre, ChunkKey::of([0, 0, 0]));
+}
+
+#[test]
+fn view_from_loses_to_an_arrival() {
+    let mut w = WorldClient { view_from: Some([200.5, 0.0, 0.5]), ..Default::default() };
+    let a = w.arrival([10.5, 0.0, 10.5], 0.0);
+    w.arrival = Some(a);
+    assert_eq!(w.view_now().centre, ChunkKey::of([10, 0, 10]), "the arrival is where the world puts us");
+    w.arrival = None;
+    assert_eq!(w.view_now().centre, ChunkKey::of([200, 0, 0]), "after it, the view's focus again");
+}
+
+fn palette() -> crate::blocks::Palette {
+    crate::blocks::Palette::load(&crate::files::base().join("data/blocks.json")).expect("data/blocks.json")
+}
+
+/// A client in a world of two blocks with one solid chunk at `key`.
+fn crossing_client(key: ChunkKey) -> WorldClient {
+    let mut w = WorldClient::new(Some("ws://h:7780/w/a/ws".into()), "me".into());
+    w.names = vec!["grass".into(), "dirt".into()];
+    w.view = View::new(vox_core::World::new(vox_core::Bounds::default(), 2));
+    let mut c = Chunk::default();
+    c.set([1, 2, 3], 1);
+    w.view.confirmed.put_chunk(key, c);
+    w.ready = true;
+    w
+}
+
+#[test]
+fn only_a_frame_that_moves_by_whole_chunks_carries_chunks() {
+    use vox_core::travel::Frame;
+    // an atlas edge: a tile over
+    assert_eq!(chunk_shift(&Frame::moved([-1024.0, 0.0, 0.0])), Some([-32, 0, 0]));
+    assert_eq!(chunk_shift(&Frame::moved([0.0, 0.0, 1024.0])), Some([0, 0, 32]));
+    assert_eq!(chunk_shift(&Frame::SAME), Some([0, 0, 0]));
+    // the way down from orbit: 40060 is not a multiple of 32
+    assert_eq!(chunk_shift(&Frame::moved([0.0, -40060.0, 0.0])), None);
+    // turned, or not a number
+    assert_eq!(chunk_shift(&Frame { offset: [64.0, 0.0, 0.0], turn: 0.5 }), None);
+    assert_eq!(chunk_shift(&Frame::moved([f32::NAN, 0.0, 0.0])), None);
+}
+
+#[test]
+fn rekeying_moves_a_chunk_and_its_states_by_the_shift_and_looks_ids_up() {
+    let mut old = vox_core::World::new(vox_core::Bounds::default(), 2);
+    let mut c = Chunk::default();
+    c.set([1, 2, 3], 1);
+    old.put_chunk(ChunkKey([30, 1, -4]), c);
+    let mut st = vox_core::state::ChunkStates::new();
+    st.set(7, vox_core::state::Kind::Char, 9).unwrap();
+    old.put_states(ChunkKey([30, 1, -4]), st.clone());
+    let mut out = vox_core::World::new(vox_core::Bounds::default(), 2);
+    rekey_into(&old, [-32, 0, 1], None, &mut out);
+    assert!(out.chunk(ChunkKey([30, 1, -4])).is_none());
+    assert_eq!(out.chunk(ChunkKey([-2, 1, -3])).map(|c| c.get([1, 2, 3])), Some(1));
+    assert_eq!(out.states(ChunkKey([-2, 1, -3])), Some(&st));
+    // the other world names its blocks in another order: grass is 2 there; a block it lacks is the fallback
+    let table = id_table(&["grass".to_string(), "ice".to_string()], &["dirt".to_string(), "grass".to_string()], 1);
+    assert_eq!(table, vec![0, 2, 1]);
+    let mut named = vox_core::World::new(vox_core::Bounds::default(), 2);
+    rekey_into(&old, [0; 3], Some(&table), &mut named);
+    assert_eq!(named.get([30 * 32 + 1, 32 + 2, -4 * 32 + 3]), 2);
+}
+
+#[test]
+fn the_prepared_view_is_centred_where_the_crossing_puts_you() {
+    use vox_core::travel::Frame;
+    // standing at x = 1000, walking east at 10 blocks a second; the next tile is 1024 over
+    let v = prepared_view([1000.0, 5.0, 0.0], [10.0, 0.0, 0.0], &Frame::moved([-1024.0, 0.0, 0.0]), 8, 3, 500);
+    // 3 s on is x = 1030, which is x = 6 there
+    assert_eq!(v.centre, ChunkKey::of([6, 5, 0]));
+    assert_eq!((v.radius, v.rings, v.budget_kbps), (8, 3, 500));
+    // a request over what any world allows is brought down
+    let big = prepared_view([0.0; 3], [0.0; 3], &Frame::SAME, 1000, 100, 0);
+    assert_eq!((big.radius, big.rings), (vox_core::wire::MAX_VIEW_RADIUS, vox_core::wire::MAX_VIEW_RINGS));
+}
+
+#[test]
+fn a_prepared_world_expires_after_its_time_without_a_crossing() {
+    assert!(!prepared_expired(10.0, 10.0 + PREPARED_FOR));
+    assert!(prepared_expired(10.0, 10.1 + PREPARED_FOR));
+}
+
+#[test]
+fn a_welcome_after_an_aligned_crossing_keeps_the_carried_chunks_and_the_body() {
+    use vox_core::travel::{Frame, Motion};
+    let pal = palette();
+    let mut w = crossing_client(ChunkKey([30, 0, 0]));
+    w.meshes.insert(ChunkKey([30, 0, 0]), Entity::PLACEHOLDER);
+    w.lights.insert([30 * 32 + 1, 2, 3], LightKind::Lamp);
+    // across the east edge: the tile you came from is 1024 blocks west there
+    let acts = w.travelled(&pal, "/w/b/ws", None, [-50.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
+    assert_eq!(acts, vec![MeshAct::Shift(Entity::PLACEHOLDER, Vec3::new(-1024.0 * w.block_size(), 0.0, 0.0))]);
+    assert_eq!(w.url.as_deref(), Some("ws://h:7780/w/b/ws"));
+    assert!(w.view.confirmed.chunk(ChunkKey([30, 0, 0])).is_none());
+    assert!(w.view.confirmed.chunk(ChunkKey([-2, 0, 0])).is_some(), "the same ground, re-keyed");
+    assert!(w.meshes.contains_key(&ChunkKey([-2, 0, 0])) && !w.meshes.contains_key(&ChunkKey([30, 0, 0])));
+    assert_eq!(w.lights.get(&[-63, 2, 3]), Some(&LightKind::Lamp));
+    assert!(w.ready, "ground to walk on: no loading pause");
+    assert_eq!(w.body.pos, [-50.0, 5.0, 2.0]);
+    // the walk goes on while the link connects
+    w.body.pos = [-49.0, 5.0, 2.0];
+    let held = w.take_crossing();
+    assert_eq!(held, Some(true));
+    w.welcome(7, "b".into(), vec!["grass".into(), "dirt".into()], vox_core::BLOCK_M, vox_core::Bounds::default(), [0.5, 8.0, 0.5], &pal, held);
+    assert!(w.view.confirmed.chunk(ChunkKey([-2, 0, 0])).is_some(), "the welcome does not start the view over");
+    assert_eq!(w.body.pos, [-49.0, 5.0, 2.0], "nor put the body at the spawn");
+    assert!(w.ready);
+    assert!(w.meshes.contains_key(&ChunkKey([-2, 0, 0])));
+}
+
+#[test]
+fn a_welcome_with_other_block_names_translates_the_carried_chunks() {
+    use vox_core::travel::{Frame, Motion};
+    let pal = palette();
+    let mut w = crossing_client(ChunkKey([0, 0, 0]));
+    w.travelled(&pal, "/w/b/ws", None, [1.0, 5.0, 1.0], Motion::default(), Frame::SAME, Vec::new());
+    let held = w.take_crossing();
+    w.welcome(7, "b".into(), vec!["dirt".into(), "grass".into()], vox_core::BLOCK_M, vox_core::Bounds::default(), [0.5, 8.0, 0.5], &pal, held);
+    assert_eq!(w.view.get([1, 2, 3]), 2, "grass is the second block there");
+}
+
+#[test]
+fn a_prepared_world_is_laid_in_over_the_carried_ground_with_its_palette() {
+    use vox_core::travel::{Frame, Motion};
+    let pal = palette();
+    // an atlas edge: the tile you stand on is carried a tile west; the next tile is the prepared one
+    let mut w = crossing_client(ChunkKey([30, 0, 0]));
+    let mut next = vox_core::World::new(vox_core::Bounds::default(), 2);
+    let mut c = Chunk::default();
+    c.set([1, 2, 3], 1);
+    next.put_chunk(ChunkKey([5, 0, 0]), c);
+    w.prepared = Some(Prepared {
+        url: "ws://h:7780/w/b/ws".into(),
+        frame: Frame::moved([-1024.0, 0.0, 0.0]),
+        link: open_link("ws://127.0.0.1:9/w/b/ws".into()),
+        world: next,
+        // in the prepared world's names, dirt is 1 and grass 2: the carried grass (1 here) must become 2
+        names: vec!["dirt".into(), "grass".into()],
+        settings: serde_json::Value::Null,
+        far: FarStore::default(),
+        chunks: 1,
+        since: 0.0,
+        welcomed: true,
+    });
+    w.travelled(&pal, "/w/b/ws", None, [-50.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
+    assert!(w.prepared.is_none(), "the prepared world is taken by the crossing");
+    assert_eq!(w.names, vec!["dirt".to_string(), "grass".to_string()]);
+    assert!(w.view.confirmed.chunk(ChunkKey([30, 0, 0])).is_none());
+    // the carried chunk, re-keyed from 30 to -2, with its grass translated
+    assert_eq!(w.view.confirmed.get([-2 * 32 + 1, 2, 3]), 2);
+    // the prepared chunk, laid in at 5 with its own dirt
+    assert_eq!(w.view.confirmed.get([5 * 32 + 1, 2, 3]), 1);
+}
+
+#[test]
+fn a_crossing_with_no_ground_waits_as_before_and_an_unaligned_one_keeps_nothing() {
+    use vox_core::travel::{Frame, Motion};
+    let pal = palette();
+    // aligned, but nothing under the arrival point: the scene is kept, the body waits
+    let mut w = crossing_client(ChunkKey([30, 0, 0]));
+    w.travelled(&pal, "/w/b/ws", None, [500.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
+    assert!(!w.ready);
+    assert_eq!(w.take_crossing(), Some(false));
+    // the way down: not a whole number of chunks, and nothing prepared: the old way
+    let mut w = crossing_client(ChunkKey([30, 0, 0]));
+    let acts = w.travelled(&pal, "/w/b/ws", None, [0.0, 5.0, 0.0], Motion::default(), Frame::moved([0.0, -40060.0, 0.0]), Vec::new());
+    assert!(acts.is_empty() && w.take_crossing().is_none() && !w.ready);
+    assert!(w.view.confirmed.chunk(ChunkKey([30, 0, 0])).is_some());
+}

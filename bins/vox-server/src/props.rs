@@ -138,7 +138,7 @@ impl PropLibrary {
         let mut lib = PropLibrary::default();
         match read_capped(&dir.join("catalogue.json"), MAX_CATALOGUE) {
             Ok(bytes) => lib.read_catalogue(dir, &bytes, None),
-            Err(e) => eprintln!("props: no props accepted: {e}"),
+            Err(e) => tracing::warn!("props: no props accepted: {e}"),
         }
         lib
     }
@@ -155,7 +155,7 @@ impl PropLibrary {
         }
         match read_capped(&path, MAX_CATALOGUE) {
             Ok(bytes) => self.read_catalogue(&dir, &bytes, Some(pack)),
-            Err(e) => eprintln!("props: pack {pack}: no props accepted: {e}"),
+            Err(e) => tracing::warn!("props: pack {pack}: no props accepted: {e}"),
         }
     }
 
@@ -167,7 +167,7 @@ impl PropLibrary {
         let catalogue = match Catalogue::decode(bytes) {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("props: no props accepted ({prefix}): {e}");
+                tracing::warn!("props: no props accepted ({prefix}): {e}");
                 return;
             }
         };
@@ -190,7 +190,7 @@ impl PropLibrary {
                         }
                     }
                 }
-                Err(e) => eprintln!("props: {prefix}{id} left out: {e}"),
+                Err(e) => tracing::info!("props: {prefix}{id} left out: {e}"),
             }
         }
     }

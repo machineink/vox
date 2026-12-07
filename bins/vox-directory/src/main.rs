@@ -57,8 +57,16 @@ use std::path::PathBuf;
 
 use vox_directory::{Config, Directory, Discord, Reports, SteamTickets, SteamWebApi, Social, WorldInfo, load_or_make_key};
 
+/// The servers' log (G2): tracing events to stderr, one line each with the time and level, at
+/// `info` unless `RUST_LOG` says otherwise. The container's log and `vox-supervise` read stderr.
+fn init_logging() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let _ = tracing_subscriber::fmt().with_env_filter(filter).with_target(false).with_writer(std::io::stderr).try_init();
+}
+
 #[tokio::main]
 async fn main() {
+    init_logging();
     let args: Vec<String> = std::env::args().collect();
     let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
     let all = |k: &str| -> Vec<String> { args.windows(2).filter(|w| w[0] == k).map(|w| w[1].clone()).collect() };

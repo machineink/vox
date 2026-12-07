@@ -27,6 +27,9 @@
 //! The API speaks JSON. Writes need `Content-Type: application/json`, which a form on another
 //! site can't send without asking first, and the session cookie is `SameSite=Lax`.
 
+// No unwrap and no bare prints outside tests: errors are handled, and logs go through tracing (G2).
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::print_stdout, clippy::print_stderr))]
+
 mod util;
 mod state;
 mod routes;

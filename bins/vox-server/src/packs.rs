@@ -329,7 +329,7 @@ pub(crate) fn resolve(
                 if scripts.len() < MAX_SCRIPT_PACKS {
                     scripts.push(Arc::new(load_scripts(&folder, &r.id)?));
                 } else {
-                    eprintln!("pack `{}` is not bound: a world binds scripts from at most {MAX_SCRIPT_PACKS} packs", r.id);
+                    tracing::warn!("pack `{}` is not bound: a world binds scripts from at most {MAX_SCRIPT_PACKS} packs", r.id);
                 }
             }
             match entries.iter_mut().find(|e| e.id == r.id) {
@@ -427,7 +427,7 @@ fn load_scripts(folder: &Path, id: &str) -> Result<PackScripts, String> {
             verdicts.insert(t.script.clone(), verdict);
         }
         if let Err(why) = &verdicts[&t.script] {
-            eprintln!("pack {id}: trigger {} is switched off: {why}", t.name);
+            tracing::info!("pack {id}: trigger {} is switched off: {why}", t.name);
             off.insert(t.name.clone(), why.clone());
         }
     }

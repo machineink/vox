@@ -90,28 +90,28 @@ pub(crate) fn load(db: &Connection) -> Result<BTreeMap<EntityId, SavedAgent>, St
         let (entity, def, brains, at, mind) = match row {
             Ok(r) => r,
             Err(why) => {
-                eprintln!("an agent's state can't be read ({why}): skipped");
+                tracing::warn!("an agent's state can't be read ({why}): skipped");
                 continue;
             }
         };
         let Ok(id) = u32::try_from(entity) else {
-            eprintln!("agent state {entity} has no such entity: skipped");
+            tracing::warn!("agent state {entity} has no such entity: skipped");
             continue;
         };
         let (Some(def), Some(brains), Some(at), Some(mind)) = (def, brains, at, mind) else {
-            eprintln!("agent state {id} is too long: skipped");
+            tracing::warn!("agent state {id} is too long: skipped");
             continue;
         };
         if def.len() > MAX_NAME_BYTES || brains.len() > MAX_NAME_BYTES || at.len() > MAX_AT_BYTES || mind.len() > vox_core::brain::MAX_MIND_BYTES {
-            eprintln!("agent state {id} is too long: skipped");
+            tracing::warn!("agent state {id} is too long: skipped");
             continue;
         }
         let Some(at) = position(&at) else {
-            eprintln!("agent state {id} has no position: skipped");
+            tracing::warn!("agent state {id} has no position: skipped");
             continue;
         };
         if out.len() >= MAX_ROWS {
-            eprintln!("the world has more than {MAX_ROWS} agent states: the rest are left out");
+            tracing::info!("the world has more than {MAX_ROWS} agent states: the rest are left out");
             break;
         }
         out.insert(EntityId(id), SavedAgent { def, brains, at, mind });
@@ -176,7 +176,7 @@ impl Agents {
             let at = at_text(live.mover.at());
             let mut mind = live.mind.to_json();
             if let Err(why) = Mind::from_json(&mind, now) {
-                eprintln!("agent {}: its mind can't be kept ({why}): it is saved without one", id.0);
+                tracing::warn!("agent {}: its mind can't be kept ({why}): it is saved without one", id.0);
                 mind.clear();
             }
             let hash = row_hash(&[&live.def, &self.brains, &at, &mind]);

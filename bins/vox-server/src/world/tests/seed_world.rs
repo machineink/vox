@@ -1,0 +1,71 @@
+use crate::world::*;
+use vox_format::level::Level;
+
+const BLOCKS: &str = include_str!("../../../../../data/blocks.json");
+const YARD: &str = include_str!("../../../../../data/levels/yard.json");
+
+/// A fresh world at a temp database, seeded as `seed` says.
+fn open_seeded(name: &str, seed: impl FnOnce(&mut Config)) -> WorldState {
+    let dir = std::env::temp_dir().join(format!("vox-seed-world-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join(format!("{name}.db"));
+    let _ = std::fs::remove_file(&p);
+    let palette = vox_core::palette_names(BLOCKS).unwrap();
+    let mut c = Config::new(p.to_str().unwrap(), palette);
+    c.name = "seeded".into();
+    seed(&mut c);
+    WorldState::open(c).unwrap()
+}
+
+fn portals(s: &WorldState) -> usize {
+    s.entities.map.values().filter(|(_, c)| matches!(c, Component::Portal(_))).count()
+}
+
+#[test]
+fn seed_world_fills_and_sets_entities() {
+    let palette = vox_core::palette_names(BLOCKS).unwrap();
+    // the yard places a villager: the folder is read with the agent files beside the JSON
+    let levels = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/levels");
+    let folder = Level::from_json_with_agents(YARD, &palette, &levels.join("yard.scripts"), &levels.join("yard.agents")).unwrap();
+    let json = open_seeded("json", |c| c.seed = Some(YARD.into()));
+    let from_folder = open_seeded("folder", |c| c.seed_world = Some(std::sync::Arc::new(folder)));
+
+    assert!(json.world.count() > 0, "the yard has blocks");
+    assert_eq!(from_folder.world.count(), json.world.count());
+    assert_eq!(from_folder.cfg.bounds, json.cfg.bounds);
+    assert_eq!(from_folder.settings, json.settings);
+    assert!(portals(&json) > 0, "the yard has portals");
+    assert_eq!(portals(&from_folder), portals(&json));
+}
+
+const ALTAR_LEVEL: &str = r#"{"name": "altar level", "world": {"triggers": [{"name": "altar",
+        "script": "altar", "fn": "on_enter", "watch": {"box": {"from": [-6, 0, -22], "to": [6, 6, -10]}},
+        "on": ["enter"], "params": {"message": "The altar hums."}}]}, "boxes": []}"#;
+const ALTAR_SRC: &str = "function on_enter(who)\n\treturn who\nend\n";
+
+#[test]
+fn persist_a_level_seeds_its_scripts_and_triggers() {
+    let dir = std::env::temp_dir().join(format!("vox-seed-scripts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("altar.luau"), ALTAR_SRC).unwrap();
+    let palette = vox_core::palette_names(BLOCKS).unwrap();
+    let level = std::sync::Arc::new(Level::from_json_in(ALTAR_LEVEL, &palette, &dir).unwrap());
+    let name = vox_format::script::hash(ALTAR_SRC.as_bytes()).0;
+    let db = dir.join("seeded-scripts.db");
+    let _ = std::fs::remove_file(&db);
+    let open = |level: &std::sync::Arc<Level>| {
+        let mut c = Config::new(db.to_str().unwrap(), palette.clone());
+        c.name = "seeded".into();
+        c.seed_world = Some(level.clone());
+        WorldState::open(c).unwrap()
+    };
+    let mut s = open(&level);
+    assert_eq!(s.scripts.script(&name), Some(ALTAR_SRC), "the level's script is held");
+    assert!(s.entities.map.values().any(|(_, c)| matches!(c, Component::Trigger(_))), "the level's trigger is an entity");
+    s.flush().unwrap();
+    drop(s);
+    // after a reopen the script is read back from the table, and not seeded again
+    let s = open(&level);
+    assert_eq!(s.scripts.script(&name), Some(ALTAR_SRC), "the script did not survive the reopen");
+    assert_eq!(s.scripts.held(), vec![name]);
+}

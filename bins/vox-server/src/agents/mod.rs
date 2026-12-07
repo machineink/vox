@@ -668,7 +668,7 @@ fn restored(
             }
             *mind = m;
         }
-        Err(why) => eprintln!("agent {}: its saved mind isn't valid ({why}): it starts fresh", id.0),
+        Err(why) => tracing::info!("agent {}: its saved mind isn't valid ({why}): it starts fresh", id.0),
     }
     // a body walks a little past its goal, which is clamped to the leash
     let reach = leash + in_blocks(1.0);

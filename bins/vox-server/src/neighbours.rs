@@ -119,7 +119,7 @@ pub(crate) fn split_border(from: [i32; 2], chunks: Vec<BorderChunk>) -> Vec<Bord
     for c in chunks {
         let size = c.data.len() + CHUNK_OVERHEAD;
         if size > BORDER_BYTES {
-            eprintln!("a chunk of {} bytes is too big for a border and was left out", c.data.len());
+            tracing::warn!("a chunk of {} bytes is too big for a border and was left out", c.data.len());
             continue;
         }
         if !cur.is_empty() && (cur.len() >= neighbour::MAX_BORDER_CHUNKS || bytes + size > BORDER_BYTES) {
@@ -366,7 +366,7 @@ impl Links {
             if let Some((_, old)) = q.items.pop_front() {
                 q.bytes -= old;
             }
-            eprintln!("{}: the border queue to {to} is full; dropped its oldest", self.world);
+            tracing::warn!("{}: the border queue to {to} is full; dropped its oldest", self.world);
         }
         q.bytes += size;
         q.items.push_back((b, size));
@@ -422,7 +422,7 @@ impl Links {
             // one line a window, as the borders' budget logs
             if l.voice_dropped.is_none_or(|t| t.elapsed() >= BORDER_WINDOW) {
                 l.voice_dropped = Some(Instant::now());
-                eprintln!("{}: the voice lane to {to} is full; dropped its oldest packet", self.world);
+                tracing::warn!("{}: the voice lane to {to} is full; dropped its oldest packet", self.world);
             }
         }
         l.voice.push_back(v);
@@ -504,7 +504,7 @@ impl Links {
             Ok(()) => true,
             Err(first) => {
                 if first {
-                    eprintln!("{}: {from} sent more than {} MiB of ghosts, voice, wants and air in {}s; the rest are dropped until the window passes", self.world, LOSSY_IN_BYTES >> 20, BORDER_WINDOW.as_secs());
+                    tracing::warn!("{}: {from} sent more than {} MiB of ghosts, voice, wants and air in {}s; the rest are dropped until the window passes", self.world, LOSSY_IN_BYTES >> 20, BORDER_WINDOW.as_secs());
                 }
                 false
             }
@@ -529,7 +529,7 @@ impl Links {
             Ok(()) => true,
             Err(first) => {
                 if first {
-                    eprintln!("{}: {from} sent more than {} MiB of borders in {}s; the rest are dropped until the window passes", self.world, BORDER_IN_BYTES >> 20, BORDER_WINDOW.as_secs());
+                    tracing::warn!("{}: {from} sent more than {} MiB of borders in {}s; the rest are dropped until the window passes", self.world, BORDER_IN_BYTES >> 20, BORDER_WINDOW.as_secs());
                 }
                 false
             }
@@ -632,7 +632,7 @@ fn binary(m: &Answer) -> Message {
 /// far end, so a full queue drops the message (with a log).
 fn tell(me: &str, world: &mpsc::Sender<crate::Event>, ev: crate::Event) {
     if let Err(mpsc::error::TrySendError::Full(_)) = world.try_send(ev) {
-        eprintln!("{me}: the world's queue is full; dropped a message from a neighbour");
+        tracing::warn!("{me}: the world's queue is full; dropped a message from a neighbour");
     }
 }
 
@@ -674,7 +674,7 @@ pub(crate) async fn listen(links: Arc<Links>, world: mpsc::Sender<crate::Event>,
     let me = links.world.clone();
     let refuse = async |sink: &mut futures_util::stream::SplitSink<WebSocket, Message>, from: &str, why: String| {
         if !from.is_empty() {
-            eprintln!("{me}: refused a link from {from}: {why}");
+            tracing::warn!("{me}: refused a link from {from}: {why}");
         }
         let _ = sink.send(binary(&Answer::Bye { why })).await;
         let _ = sink.close().await;
@@ -734,7 +734,7 @@ pub(crate) async fn listen(links: Arc<Links>, world: mpsc::Sender<crate::Event>,
         links.down(&from, n);
         return;
     }
-    eprintln!("{me}: linked with {from}");
+    tracing::info!("{me}: linked with {from}");
     tell(&me, &world, crate::Event::LinkUp { id: from.clone() });
     let mut heard = Instant::now();
     loop {
@@ -806,7 +806,7 @@ pub(crate) async fn listen(links: Arc<Links>, world: mpsc::Sender<crate::Event>,
     if links.down(&from, n) {
         tell(&me, &world, crate::Event::LinkDown { id: from.clone() });
     }
-    eprintln!("{me}: link with {from} down");
+    tracing::info!("{me}: link with {from} down");
     let _ = sink.close().await;
 }
 
@@ -883,7 +883,7 @@ impl Dialler {
                         }
                         (Answer::Linked, Phase::Proved) => {
                             let Some(n) = links.up(id) else { return Some("no longer a neighbour".into()) };
-                            eprintln!("{me}: linked with {id}");
+                            tracing::info!("{me}: linked with {id}");
                             tell(me, world, crate::Event::LinkUp { id: id.to_string() });
                             self.phase = Phase::Linked(n);
                             self.pinged = Instant::now();
@@ -948,7 +948,7 @@ impl Dialler {
             if links.down(id, n) {
                 tell(&links.world, world, crate::Event::LinkDown { id: id.to_string() });
             }
-            eprintln!("{}: link with {id} down", links.world);
+            tracing::info!("{}: link with {id} down", links.world);
         }
         self.phase = Phase::Away;
     }
@@ -982,7 +982,7 @@ pub(crate) async fn keep_links(links: Arc<Links>, plan: watch::Receiver<Vec<Targ
     let Some(secret) = links.secret.clone() else { return };
     let http = match reqwest::Client::builder().timeout(Duration::from_secs(2)).build() {
         Ok(h) => h,
-        Err(e) => return eprintln!("{}: no links to neighbours: {e}", links.world),
+        Err(e) => return tracing::warn!("{}: no links to neighbours: {e}", links.world),
     };
     let lookups: Arc<Mutex<HashMap<String, Lookup>>> = Arc::default();
     let mut dialling: HashMap<String, Dialler> = HashMap::new();
@@ -1058,7 +1058,7 @@ pub(crate) async fn keep_links(links: Arc<Links>, plan: watch::Receiver<Vec<Targ
                 let times = refusals.entry(id.clone()).and_modify(|n| *n = n.saturating_add(1)).or_insert(1);
                 let (wait, say) = refusal_wait(*times);
                 if say {
-                    eprintln!("{}: link to {id} refused: {why} (trying again in {} s)", links.world, wait.as_secs());
+                    tracing::warn!("{}: link to {id} refused: {why} (trying again in {} s)", links.world, wait.as_secs());
                 }
                 dropped.push((id.clone(), wait));
             }

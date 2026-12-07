@@ -1141,7 +1141,7 @@ pub fn publisher_list(
             Ok(l) => {
                 let _ = trust.accept_newer(l);
             }
-            Err(e) => eprintln!("the cached publisher list is refused ({e})"),
+            Err(e) => tracing::warn!("the cached publisher list is refused ({e})"),
         }
     }
     if let Some(base) = dir_url {
@@ -1149,22 +1149,22 @@ pub fn publisher_list(
         // a little past the list cap, so an oversized body is read far enough for `verify_list` to
         // see it and refuse it, rather than being cut to a size that might pass
         match fetcher.get(&url, MAX_LIST_BYTES as u64 + 64) {
-            Err(e) => eprintln!("the publisher list can't be fetched ({e}); using the cached one"),
+            Err(e) => tracing::warn!("the publisher list can't be fetched ({e}); using the cached one"),
             Ok(bytes) => match verify_list(&bytes, official) {
-                Err(e) => eprintln!("the publisher list from {url} is refused ({e}); using the cached one"),
+                Err(e) => tracing::warn!("the publisher list from {url} is refused ({e}); using the cached one"),
                 Ok(l) => match trust.accept_newer(l) {
                     Ok(()) => {
                         if let Err(e) = write_atomic(cache, &bytes) {
-                            eprintln!("the publisher list can't be cached ({e})");
+                            tracing::warn!("the publisher list can't be cached ({e})");
                         }
                     }
-                    Err(e) => eprintln!("{e}; using the cached one"),
+                    Err(e) => tracing::info!("{e}; using the cached one"),
                 },
             },
         }
     }
     if trust.list.is_some() && !trust.fresh(now, LIST_MAX_AGE) {
-        eprintln!("the publisher list is more than 30 days old; only the official key is trusted");
+        tracing::info!("the publisher list is more than 30 days old; only the official key is trusted");
         trust.list = None;
     }
     trust
@@ -1190,7 +1190,7 @@ fn open_here(
         if explicit {
             return Err(format!("{world}: the world names packs, but no official key is set to check them with"));
         }
-        eprintln!("{world}: no official key is set; the default packs vox and vox-textures are not loaded");
+        tracing::warn!("{world}: no official key is set; the default packs vox and vox-textures are not loaded");
         return Ok(Vec::new());
     };
     let refs = signed_pack::refs_from_settings(settings, official)?;
@@ -1198,7 +1198,7 @@ fn open_here(
         if explicit {
             return Err(format!("{world}: the world names packs, but it has no pack folder"));
         }
-        eprintln!("{world}: no pack folder; the default packs vox and vox-textures are not loaded");
+        tracing::warn!("{world}: no pack folder; the default packs vox and vox-textures are not loaded");
         return Ok(Vec::new());
     };
     let mut store = PackStore::open(dir)?;
@@ -1207,7 +1207,7 @@ fn open_here(
     let trust = match unix_now() {
         Some(now) => publisher_list(directory, &DirectoryFetcher, &dir.join(PUBLISHERS), official, now),
         None => {
-            eprintln!("{world}: the clock reads before 1970, so the publisher list is not used; only the official key is trusted");
+            tracing::warn!("{world}: the clock reads before 1970, so the publisher list is not used; only the official key is trusted");
             Trust {
                 official: *official,
                 list: None,
@@ -1222,10 +1222,10 @@ fn open_here(
     for r in &refs {
         if revoked(&r.publisher) {
             if explicit {
-                eprintln!("{world}: pack {} is signed by a revoked key; the world does not open", r.name);
+                tracing::warn!("{world}: pack {} is signed by a revoked key; the world does not open", r.name);
                 return Err(format!("{world}: pack {} does not open: its publisher's key is revoked", r.name));
             }
-            eprintln!("{world}: default pack {} is not loaded (its publisher's key is revoked); the world uses its built-in data", r.name);
+            tracing::warn!("{world}: default pack {} is not loaded (its publisher's key is revoked); the world uses its built-in data", r.name);
             continue;
         }
         let got = if explicit {
@@ -1236,7 +1236,7 @@ fn open_here(
             match store.load(r, &trust) {
                 Ok(got) => got,
                 Err(e) => {
-                    eprintln!("{world}: default pack {} is not loaded ({e}); the world uses its built-in data", r.name);
+                    tracing::warn!("{world}: default pack {} is not loaded ({e}); the world uses its built-in data", r.name);
                     continue;
                 }
             }
@@ -1247,7 +1247,7 @@ fn open_here(
                 if explicit {
                     return Err(format!("{world}: pack {} does not open: {e}", r.name));
                 }
-                eprintln!("{world}: default pack {} is not loaded ({e}); the world uses its built-in data", r.name);
+                tracing::warn!("{world}: default pack {} is not loaded ({e}); the world uses its built-in data", r.name);
                 continue;
             }
         };
@@ -1270,7 +1270,7 @@ fn open_here(
         }
         // the defaults are used together or not at all: a default that needs one that did not
         // load leaves the world on its built-in data, rather than stopping it
-        eprintln!("{world}: default packs are not loaded ({e}); the world uses its built-in data");
+        tracing::warn!("{world}: default packs are not loaded ({e}); the world uses its built-in data");
         return Ok(Vec::new());
     }
     // the list is what a Welcome will carry: one that fails the checks a received list gets is a
@@ -1278,7 +1278,7 @@ fn open_here(
     let uses: Vec<PackUse> = resolved.iter().map(to_use).collect();
     signed_pack::check_uses(&uses).map_err(|e| format!("{world}: the packs do not check: {e}"))?;
     let names: Vec<String> = resolved.iter().map(|p| format!("{} {}", p.name, p.version)).collect();
-    eprintln!("{world}: packs {}", if names.is_empty() { "none".into() } else { names.join(", ") });
+    tracing::info!("{world}: packs {}", if names.is_empty() { "none".into() } else { names.join(", ") });
     Ok(resolved)
 }
 

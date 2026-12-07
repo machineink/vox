@@ -413,11 +413,11 @@ pub(crate) async fn report(
     }
     match file(&d.0.http, &to, &issue).await {
         Ok((number, url)) => {
-            eprintln!("vox-directory: report filed as issue #{number}");
+            tracing::info!("vox-directory: report filed as issue #{number}");
             Ok(Json(json!({ "number": number, "url": url })).into_response())
         }
         Err(e) => {
-            eprintln!("vox-directory: couldn't file a report: {e}");
+            tracing::warn!("vox-directory: couldn't file a report: {e}");
             Err(ApiError(StatusCode::BAD_GATEWAY, "couldn't send it to GitHub just now: try again later".into()))
         }
     }

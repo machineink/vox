@@ -41,3 +41,6 @@ web-sys = { workspace = true, features = ["WebSocket", "BinaryType", "MessageEve
 [dev-dependencies]
 # Same naga as Bevy (30.0.2 in Cargo.lock): the test parses and validates far_march.wgsl.
 naga = { version = "30", default-features = false, features = ["wgsl-in"] }
+
+[lints]
+workspace = true

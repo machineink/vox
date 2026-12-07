@@ -456,11 +456,11 @@ pub(crate) async fn ensure_unpacked(d: &Directory, hash: &str) -> Res<PathBuf> {
         .await
         .map_err(oops)?
         .map_err(|e| {
-            eprintln!("vox-directory: pack {hash} can't be unpacked from its blob: {e}");
+            tracing::warn!("vox-directory: pack {hash} can't be unpacked from its blob: {e}");
             oops(e)
         })?;
     if got != hash {
-        eprintln!("vox-directory: pack {hash}'s blob unpacks to {got}");
+        tracing::info!("vox-directory: pack {hash}'s blob unpacks to {got}");
         return Err(oops(()));
     }
     Ok(path)

@@ -15,3 +15,6 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "syn
 futures-util.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
 tokio-tungstenite.workspace = true
+
+[lints]
+workspace = true

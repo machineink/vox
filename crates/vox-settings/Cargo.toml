@@ -8,3 +8,6 @@ description = "The player's settings files, shared by the desktop client and the
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+
+[lints]
+workspace = true

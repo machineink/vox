@@ -114,6 +114,88 @@ impl vox_link::Dial<()> for WorldDial {
     }
 }
 
+
+// The link itself (moved from client/mod.rs, G2 C0): what comes in, the desktop's and the
+// browser's link, opening one, and what may go out before the Hello.
+
+/// What the link brings in: its status, or a message.
+pub(super) enum Incoming {
+    Status(String),
+    Data(Vec<u8>),
+}
+
+/// The link to the world server: vox-link's thread on the desktop, the page's WebSocket in
+/// the browser (`web_link`). Either way the app queues bytes out and drains [`Incoming`].
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) struct Link(vox_link::Link<()>);
+
+#[cfg(target_arch = "wasm32")]
+pub(super) struct Link {
+    out: mpsc::Sender<Vec<u8>>,
+    inbox: Mutex<mpsc::Receiver<Incoming>>,
+    stop: Arc<AtomicBool>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Link {
+    pub(super) fn send(&self, bytes: Vec<u8>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        self.0.send(bytes);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = self.out.send(bytes);
+        }
+    }
+
+    pub(super) fn drain(&self) -> Vec<Incoming> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.0
+                .drain()
+                .into_iter()
+                .filter_map(|e| match e {
+                    vox_link::Event::Status(s) => Some(Incoming::Status(s)),
+                    vox_link::Event::Data(b, _) => Some(Incoming::Data(b)),
+                    vox_link::Event::Text(_) | vox_link::Event::App(()) => None,
+                })
+                .collect()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.inbox.lock().unwrap_or_else(|e| e.into_inner()).try_iter().collect()
+        }
+    }
+}
+
+/// Opens a link to the world server at `url`, desktop or browser.
+pub(super) fn open_link(url: String) -> Link {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Link(vox_link::spawn("world link", link::WorldDial { url }))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let (out_tx, out_rx) = mpsc::channel::<Vec<u8>>();
+        let (in_tx, in_rx) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        web_link::open(url, out_rx, in_tx, stop.clone());
+        Link { out: out_tx, inbox: Mutex::new(in_rx), stop }
+    }
+}
+
+/// What may go out on a new link before its Hello. The server takes a Hello (or a Watch) first and
+/// answers anything else with "say hello first" and a Bye. The one View a client sends on
+/// connecting goes out raw, ahead of the Hello (`receive`).
+pub(super) fn allowed_before_hello(m: &ToServer) -> bool {
+    matches!(m, ToServer::Hello { .. } | ToServer::Watch { .. })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

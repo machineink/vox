@@ -131,7 +131,7 @@ impl AgentWorld {
                 Ok(t) => {
                     costs.insert(id.clone(), t);
                 }
-                Err(e) => eprintln!("{name}: agent profile {id:?}: no cost table ({e}); every block costs 1"),
+                Err(e) => tracing::warn!("{name}: agent profile {id:?}: no cost table ({e}); every block costs 1"),
             }
         }
         // FNV-1a of the name: a seed that stays put across restarts
