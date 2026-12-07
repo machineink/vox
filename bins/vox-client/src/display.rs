@@ -3,8 +3,9 @@
 //! maps the file's words to Bevy's settings. The mapping is pure, so its tests run without a
 //! window or a GPU.
 //!
-//! The browser ignores the window mode (the page owns its canvas); the frame limit and brightness
-//! apply in both.
+//! The desktop client applies all three. The browser keeps the defaults for now: it does not read
+//! `settings.toml`, so none of the three apply there. A measurement run or a picture
+//! (`VOX_SCREENSHOT`) keeps the defaults too (`lib.rs`).
 
 use std::time::Duration;
 

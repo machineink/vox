@@ -161,10 +161,13 @@ fn main() {
         display,
     }
     .from_token();
-    let mut app = vox_client::app(start, root.join("assets").to_string_lossy().into_owned());
-    // Steam's rich presence (steam.rs): only when the player turned it on (off by default)
+    // Steam's rich presence (steam.rs): only when the player turned it on (off by default). Started
+    // here, after the sign-in and before the app is built, for the reasons in `start_presence`
     #[cfg(not(target_arch = "wasm32"))]
-    steam::add_presence(&mut app, steam::presence_asked(std::env::var("VOX_STEAM_PRESENCE").ok().as_deref()));
+    let presence = steam::start_presence(steam::presence_asked(std::env::var("VOX_STEAM_PRESENCE").ok().as_deref()));
+    let mut app = vox_client::app(start, root.join("assets").to_string_lossy().into_owned());
+    #[cfg(not(target_arch = "wasm32"))]
+    steam::add_presence(&mut app, presence);
     // the Send a report screen's work in the game's folder (applog::support_report)
     #[cfg(not(target_arch = "wasm32"))]
     app.add_systems(bevy::prelude::Update, applog::support_report);

@@ -16,7 +16,8 @@ name: vox-avatar
 # docs/design/launcher-v2.md): each platform's files by hash (the same /dl/o/ objects as the game),
 # a manifest per platform, then the signed index /dl/avatar/index.json. It needs the bucket in
 # VOX_DL_BUCKET and the "downloads" environment's keys, the same as steam.yml's downloads job
-# (deploy/steam/README.md, Launcher downloads). It doesn't touch the release or Steam.
+# (deploy/steam/README.md, Launcher downloads). The "downloads" environment admits avatar-v* tags
+# as well as v* ones, or this job cannot start. It doesn't touch the release or Steam.
 #
 # Steam: vox-avatar is its own Steam app, with one depot, the Windows build (Proton runs it on
 # Linux and the Steam Deck). The upload job runs only when the repository variable

@@ -253,14 +253,20 @@ pub fn app(start: Start, assets: String) -> App {
     #[cfg(target_arch = "wasm32")]
     let steam_env = SteamEnv::default();
     let present_mode = if frame_log.is_some() { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync };
-    // the display settings (display.rs). The browser's window is the page's, so it keeps its own
-    // mode; a measurement run is not capped, or its frame times would be the cap's
-    #[cfg(not(target_arch = "wasm32"))]
-    let window_mode = display::window_mode(start.display.window.as_deref());
-    #[cfg(target_arch = "wasm32")]
-    let window_mode = bevy::window::WindowMode::Windowed;
-    let winit = if frame_log.is_some() { bevy::winit::WinitSettings::game() } else { display::winit_settings(start.display.fps) };
-    let brightness = display::brightness_stops(start.display.brightness);
+    // the display settings (display.rs). A measurement run or a picture (`VOX_SCREENSHOT`) keeps the
+    // defaults: its frame times and pictures are compared with others', so the player's window mode,
+    // frame limit and brightness do not apply to it. The browser's settings are the defaults too
+    // (`Start::display` is not in the page's JSON, so it is always the default there).
+    let plain_run = frame_log.is_some() || std::env::var_os("VOX_SCREENSHOT").is_some();
+    let (window_mode, winit, brightness) = if plain_run {
+        (bevy::window::WindowMode::Windowed, bevy::winit::WinitSettings::game(), 0.0)
+    } else {
+        (
+            display::window_mode(start.display.window.as_deref()),
+            display::winit_settings(start.display.fps),
+            display::brightness_stops(start.display.brightness),
+        )
+    };
     let mut outdoors = outdoors::Outdoors::default();
     outdoors.brightness = brightness;
     let mut app = App::new();
@@ -333,7 +339,6 @@ pub fn app(start: Start, assets: String) -> App {
     // watching: nobody to spawn
     .insert_resource(Me { spawned: start.watch, ..default() })
     .insert_resource(start)
-
     .insert_resource(outdoors)
     // the packs the world names, and the driver that fetches them (packs.rs, R4.5)
     .init_resource::<vox_world::signed_packs::WorldPacks>()
