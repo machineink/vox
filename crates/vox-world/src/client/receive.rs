@@ -624,6 +624,7 @@ pub fn receive(
                 }
                 // (counted once, here: a batch held for the packs above was not taken in yet)
                 w.stats.bytes_in += b.len() as u64;
+                w.stats.total.bytes_in += b.len() as u64;
                 match msg {
                     // the packs are held to the rules here, so a Welcome with a list the client
                     // would refuse is dropped like any bad message; then they go to WorldPacks
@@ -723,6 +724,7 @@ pub fn receive(
                     ToClient::Chunk { key, version, data } => match Chunk::decode(&data, version) {
                         Ok(c) => {
                             w.stats.chunks_in += 1;
+                            w.stats.total.chunks_in += 1;
                             // note its lamps and fires
                             w.note_chunk_lights(key, &c);
                             w.view.chunk(key, c);
@@ -1061,6 +1063,7 @@ pub fn receive(
                     ToClient::ChunkLight { key, data } => match vox_core::light::ChunkLight::decode(&data) {
                         Ok(l) => {
                             w.stats.light_in += 1;
+                            w.stats.total.light_in += 1;
                             w.chunk_light(key, l)
                         }
                         Err(e) => {
@@ -1075,6 +1078,7 @@ pub fn receive(
                     ToClient::Light(changes) => {
                         if vox_core::wire::sane_light_changes(&changes) {
                             w.stats.light_in += 1;
+                            w.stats.total.light_in += 1;
                             let dropped = w.light_changes(&changes);
                             if dropped > 0 && now - *far_note_at >= 5.0 {
                                 *far_note_at = now;

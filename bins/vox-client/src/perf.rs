@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn folding_takes_the_counters_and_keeps_the_backlog() {
-        let mut stats = LinkStats { bytes_in: 900, chunks_in: 3, light_in: 2, mesh_ms: 4.5, mesh_backlog: 7, events: Vec::new() };
+        let mut stats = LinkStats { bytes_in: 900, chunks_in: 3, light_in: 2, mesh_ms: 4.5, mesh_backlog: 7, events: Vec::new(), total: Default::default() };
         let extra = take_extra(&mut stats, Some(1.25));
         assert_eq!(
             extra,

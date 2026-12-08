@@ -1624,7 +1624,7 @@ mod measure {
     use vox_world::{client as world, far_tree::FarTreeData};
 
     /// The CSV's header; [`csv_row`] writes its columns in this order.
-    pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb";
+    pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb,mesh_ms,mesh_backlog,chunks_in,bytes_in,light_in";
 
     /// Frames over these, in ms: 60 and 30 frames a second.
     const OVER_60FPS_MS: f64 = 16.7;
@@ -1700,6 +1700,54 @@ mod measure {
         pub far_build_ms: f64,
         /// resident memory, kB (Linux; 0 elsewhere)
         pub rss_kb: u64,
+        /// the link's work this frame (see `LinkSeen`): mesh time in ms, the chunks still waiting
+        /// to be meshed, the chunks and light updates taken in, and the bytes taken in
+        pub mesh_ms: f64,
+        pub mesh_backlog: usize,
+        pub chunks_in: usize,
+        pub bytes_in: u64,
+        pub light_in: usize,
+    }
+
+    /// When the world was first ready and first settled, in seconds from the app's start; None
+    /// if it never was.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct Times {
+        pub ready_s: Option<f64>,
+        pub settled_s: Option<f64>,
+    }
+
+    /// The link's totals as the last frame saw them (`LinkStats::total`, never reset), so each
+    /// frame's share is a plain difference; perf.rs's once-a-second reset can't race it.
+    #[derive(Default)]
+    struct LinkSeen {
+        total: world::LinkTotals,
+    }
+
+    /// One frame's share of the link's work, as the row takes it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct LinkFrame {
+        bytes_in: u64,
+        chunks_in: usize,
+        light_in: usize,
+        mesh_ms: f64,
+        mesh_backlog: usize,
+    }
+
+    impl LinkSeen {
+        /// This frame's link work: the totals' increase since the last frame.
+        fn step(&mut self, s: &world::LinkStats) -> LinkFrame {
+            let (now, was) = (s.total, self.total);
+            self.total = now;
+            LinkFrame {
+                bytes_in: now.bytes_in.saturating_sub(was.bytes_in),
+                chunks_in: usize::try_from(now.chunks_in.saturating_sub(was.chunks_in)).unwrap_or(usize::MAX),
+                light_in: usize::try_from(now.light_in.saturating_sub(was.light_in)).unwrap_or(usize::MAX),
+                mesh_ms: (now.mesh_ms - was.mesh_ms).max(0.0),
+                // the backlog is a level, not a count, so it is read as it is
+                mesh_backlog: s.mesh_backlog as usize,
+            }
+        }
     }
 
     /// A number for the CSV: three decimals, or an empty cell when it is not a number.
@@ -1723,6 +1771,11 @@ mod measure {
             r.far_words.to_string(),
             cell(r.far_build_ms),
             r.rss_kb.to_string(),
+            cell(r.mesh_ms),
+            r.mesh_backlog.to_string(),
+            r.chunks_in.to_string(),
+            r.bytes_in.to_string(),
+            r.light_in.to_string(),
         ]
         .join(",")
     }
@@ -1770,33 +1823,42 @@ mod measure {
         if v.is_finite() { format!("{v:.3}") } else { "n/a".into() }
     }
 
+    fn shown_opt(v: Option<f64>) -> String {
+        v.map_or_else(|| "n/a".into(), shown)
+    }
+
     /// The one line the log shows for a run.
-    pub fn headline(config: &Config, rows: &[Row]) -> String {
+    pub fn headline(config: &Config, rows: &[Row], times: &Times) -> String {
         let frame: Vec<f64> = rows.iter().map(|r| r.frame_ms).collect();
         let far: Vec<f64> = rows.iter().map(|r| r.gpu_far_march_ms).collect();
         format!(
-            "[measure] label={} frames={} median={} p95={} max={} gpu_far_march_median={}",
+            "[measure] label={} frames={} median={} p95={} max={} gpu_far_march_median={} settled_s={}",
             config.label,
             rows.len(),
             shown(median(&frame)),
             shown(percentile(&frame, 95.0)),
             shown(max(&frame)),
             shown(median(&far)),
+            shown_opt(times.settled_s),
         )
     }
 
-    /// The summary file's text: frame time and each GPU pass, with the far field's build time.
-    pub fn summary(config: &Config, rows: &[Row]) -> String {
+    /// The summary file's text: frame time and each GPU pass, with the far field's build time, the
+    /// load times (when the world was ready and settled), and the link's mesh work and bytes.
+    pub fn summary(config: &Config, rows: &[Row], times: &Times) -> String {
         let column = |f: fn(&Row) -> f64| -> Vec<f64> { rows.iter().map(f).collect() };
         let mut out = String::new();
         let _ = writeln!(out, "label: {}", config.label);
         let _ = writeln!(out, "frames: {}", rows.len());
+        let _ = writeln!(out, "ready_s: {}", shown_opt(times.ready_s));
+        let _ = writeln!(out, "settled_s: {}", shown_opt(times.settled_s));
         let series = [
             ("frame_ms", column(|r| r.frame_ms)),
             ("gpu_main_opaque_ms", column(|r| r.gpu_main_opaque_ms)),
             ("gpu_far_march_ms", column(|r| r.gpu_far_march_ms)),
             ("gpu_main_transparent_ms", column(|r| r.gpu_main_transparent_ms)),
             ("far_ms", column(|r| r.far_ms)),
+            ("mesh_ms", column(|r| r.mesh_ms)),
         ];
         for (name, values) in &series {
             let _ = writeln!(
@@ -1812,6 +1874,11 @@ mod measure {
         let _ = writeln!(out, "frames over {OVER_30FPS_MS} ms: {}", count_over(frame, OVER_30FPS_MS));
         let _ = writeln!(out, "far build_ms max: {}", shown(max(&column(|r| r.far_build_ms))));
         let _ = writeln!(out, "rss_kb max: {}", rows.iter().map(|r| r.rss_kb).max().unwrap_or(0));
+        let _ = writeln!(out, "mesh_backlog max: {}", rows.iter().map(|r| r.mesh_backlog).max().unwrap_or(0));
+        // the link's bytes over the recorded seconds (the rows' frame times add up to them)
+        let seconds = rows.iter().map(|r| r.frame_ms).sum::<f64>() / 1000.0;
+        let kb: f64 = rows.iter().map(|r| r.bytes_in as f64).sum::<f64>() / 1024.0;
+        let _ = writeln!(out, "kb_in_per_s: {}", if seconds > 0.0 { shown(kb / seconds) } else { "n/a".into() });
         out
     }
 
@@ -1825,11 +1892,15 @@ mod measure {
         /// the next walk step (real seconds) and the x it teleports to, in blocks
         walk: Option<(f64, f32)>,
         done: bool,
+        /// the link's counters as the last frame saw them (see `LinkSeen`)
+        seen: LinkSeen,
+        /// when the world was first ready and first settled
+        pub times: Times,
     }
 
     impl FrameLog {
         pub fn new(config: Config) -> FrameLog {
-            FrameLog { config, rows: Vec::new(), started: None, walk: None, done: false }
+            FrameLog { config, rows: Vec::new(), started: None, walk: None, done: false, seen: LinkSeen::default(), times: Times::default() }
         }
     }
 
@@ -1873,6 +1944,15 @@ mod measure {
             return;
         }
         let now = time.elapsed_secs_f64();
+        // each time is taken on the first frame it is true, warm-up or not
+        if log.times.ready_s.is_none() && w.ready {
+            log.times.ready_s = Some(now);
+        }
+        if log.times.settled_s.is_none() && w.settled() {
+            log.times.settled_s = Some(now);
+        }
+        // read every frame, not only the recorded ones, so each row is one frame's increase
+        let link = log.seen.step(&w.stats);
         let started = match log.started {
             Some(t) => t,
             None => {
@@ -1917,6 +1997,11 @@ mod measure {
             far_words: tree.words.len(),
             far_build_ms: f64::from(tree.build_ms),
             rss_kb: resident_kb(),
+            mesh_ms: link.mesh_ms,
+            mesh_backlog: link.mesh_backlog,
+            chunks_in: link.chunks_in,
+            bytes_in: link.bytes_in,
+            light_in: link.light_in,
         };
         log.rows.push(row);
         if log.rows.len() < log.config.frames {
@@ -1931,7 +2016,7 @@ mod measure {
             csv.push('\n');
         }
         let summary_path = PathBuf::from(format!("{}.summary.txt", log.config.path.display()));
-        let text = summary(&log.config, &log.rows);
+        let text = summary(&log.config, &log.rows, &log.times);
         match std::fs::write(&log.config.path, csv) {
             Ok(()) => vox_world::note!("[measure] wrote {}", log.config.path.display()),
             Err(e) => vox_world::note!("[measure] could not write {}: {e}", log.config.path.display()),
@@ -1940,7 +2025,7 @@ mod measure {
             Ok(()) => vox_world::note!("[measure] wrote {}", summary_path.display()),
             Err(e) => vox_world::note!("[measure] could not write {}: {e}", summary_path.display()),
         }
-        vox_world::note!("{}", headline(&log.config, &log.rows));
+        vox_world::note!("{}", headline(&log.config, &log.rows, &log.times));
         exit.write(AppExit::Success);
     }
 
@@ -2002,7 +2087,7 @@ mod measure {
             };
             let line = csv_row(&row);
             assert_eq!(line.split(',').count(), CSV_HEADER.split(',').count());
-            assert_eq!(line, "3,16.500,0.250,,,0.000,0,0,0,0,42,0.000,1000");
+            assert_eq!(line, "3,16.500,0.250,,,0.000,0,0,0,0,42,0.000,1000,0.000,0,0,0,0");
         }
 
         #[test]
@@ -2020,11 +2105,16 @@ mod measure {
                     ..Row::default()
                 })
                 .collect();
+            let times = Times { ready_s: Some(1.25), settled_s: Some(2.5) };
             assert_eq!(
-                headline(&config, &rows),
-                "[measure] label=void frames=3 median=20.000 p95=40.000 max=40.000 gpu_far_march_median=1.000"
+                headline(&config, &rows, &times),
+                "[measure] label=void frames=3 median=20.000 p95=40.000 max=40.000 gpu_far_march_median=1.000 settled_s=2.500"
             );
-            let text = summary(&config, &rows);
+            let text = summary(&config, &rows, &times);
+            assert!(text.contains("ready_s: 1.250\n"), "{text}");
+            assert!(text.contains("settled_s: 2.500\n"), "{text}");
+            assert!(text.contains("mesh_backlog max: 0\n"), "{text}");
+            assert!(text.contains("kb_in_per_s: 0.000\n"), "{text}");
             assert!(text.contains("frames over 16.7 ms: 2\n"), "{text}");
             assert!(text.contains("frames over 33.3 ms: 1\n"), "{text}");
             assert!(text.contains("gpu_far_march_ms: median 1.000 p95 1.000 max 1.000\n"), "{text}");
@@ -2037,6 +2127,22 @@ mod measure {
             assert_eq!(parse_walk("0:2"), None);
             assert_eq!(parse_walk("1"), None);
             assert_eq!(parse_walk("1:-3"), None);
+        }
+
+        #[test]
+        fn link_step_reads_each_frames_increase() {
+            let mut seen = LinkSeen::default();
+            let total = world::LinkTotals { bytes_in: 900, chunks_in: 3, light_in: 2, mesh_ms: 4.5 };
+            let mut stats = world::LinkStats { mesh_backlog: 7, total, ..Default::default() };
+            let first = seen.step(&stats);
+            assert_eq!((first.bytes_in, first.chunks_in, first.light_in, first.mesh_ms, first.mesh_backlog), (900, 3, 2, 4.5, 7));
+            let again = seen.step(&stats);
+            assert_eq!((again.bytes_in, again.chunks_in, again.light_in, again.mesh_ms), (0, 0, 0, 0.0));
+            assert_eq!(again.mesh_backlog, 7, "the backlog is a level and stays");
+            // perf.rs zeroes the per-second counters; the totals go on, so nothing is lost or counted twice
+            stats.bytes_in = 0;
+            stats.total.bytes_in += 50;
+            assert_eq!(seen.step(&stats).bytes_in, 50);
         }
 
         #[test]

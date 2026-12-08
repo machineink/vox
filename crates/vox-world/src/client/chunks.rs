@@ -436,6 +436,7 @@ pub fn remesh(
     backlog.2 += spent.as_secs_f64();
     // the session record reads these (`LinkStats`): this pass's time, and what still waits
     w.stats.mesh_ms += spent.as_secs_f32() * 1000.0;
+    w.stats.total.mesh_ms += spent.as_secs_f64() * 1000.0;
     w.stats.mesh_backlog = u32::try_from(w.dirty.len() + w.remesh.pending()).unwrap_or(u32::MAX);
     backlog.3 += 1;
     if w.dirty.is_empty() && w.remesh.idle() {

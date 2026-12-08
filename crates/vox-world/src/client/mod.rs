@@ -413,6 +413,15 @@ const WALKED_OFF: f32 = vox_core::in_blocks(3.0);
 /// once a second). The oldest goes first, so a long gap loses events, not the newest.
 const STAT_EVENTS_MOST: usize = 64;
 
+/// What the link and the mesher did since the client started (see [`LinkStats::total`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LinkTotals {
+    pub bytes_in: u64,
+    pub chunks_in: u64,
+    pub light_in: u64,
+    pub mesh_ms: f64,
+}
+
 /// What the link did since the desktop client last folded it into its performance record
 /// (`bins/vox-client/src/perf.rs`): bytes and messages in, mesh work, and the session's events.
 /// The counters are bumped by `receive` and `chunks::remesh`; the reader resets them each second.
@@ -429,6 +438,9 @@ pub struct LinkStats {
     pub mesh_ms: f32,
     /// chunks still waiting to be meshed at the last remesh (kept, not reset: a backlog is a level)
     pub mesh_backlog: u32,
+    /// the same counts since the client started, never reset: for readers that take their own
+    /// differences (measurement mode), so the once-a-second reset above can't race them
+    pub total: LinkTotals,
     /// session events as (seconds since the session started, kind, text), oldest first
     pub events: Vec<(f64, &'static str, String)>,
 }
