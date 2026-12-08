@@ -227,7 +227,10 @@ pub fn controls(
     let view_on = editor_view.as_ref().is_some_and(|v| v.active);
     // a right or middle press that moved is an orbit or a pan, not a click (see EditorView)
     let view_dragged = editor_view.as_ref().is_some_and(|v| v.dragged_this_press);
-    let fly_speed = if edit { crate::editor::camera::EDIT_FLY } else { FLY };
+    // the walk's numbers (`feel`): the editor keeps its own flight speed
+    let tune = feel::tuning();
+    let fly_speed = if edit { crate::editor::camera::EDIT_FLY } else { tune.fly };
+    let up_speed = if edit { fly_speed } else { tune.fly_up };
     // with an editor tool that takes the click (Select picks, Portal places a doorway: see
     // Tool::consumes_click) a click neither breaks a block nor walks to the point
     // in play mode (the editor's view let go) the clicks are the player's own again
@@ -423,14 +426,15 @@ pub fn controls(
     let pick = pick && !wheel_open;
     // ---- where to walk
     let stick = stick.clamp_length_max(1.0);
-    // "forward" is up the screen: the camera's direction on the ground; through a cut to a
-    // fixed camera it stays as it was until you let go
+    // "forward" is up the screen: the camera's direction on the ground. In a Diablo camera it
+    // turns with the camera while a key is held. Through a cut to a fixed camera it stays as it
+    // was until you let go (`move_yaw`, set by `arrive`)
     let screen_yaw = {
         let d = w.cam_dir;
         if d.x.abs() + d.z.abs() > 1e-3 { (-d.x).atan2(-d.z) } else { w.cam_yaw }
     };
     let basis = if stick.length() > 0.1 {
-        *w.move_yaw.get_or_insert(screen_yaw)
+        if diablo { w.move_yaw.unwrap_or(screen_yaw) } else { *w.move_yaw.get_or_insert(screen_yaw) }
     } else {
         w.move_yaw = None;
         screen_yaw
@@ -477,11 +481,15 @@ pub fn controls(
     }
     // the biome you're in: slower on sand, snow and mud; lighter in space (vox_core::biome::rules)
     let rules = w.biome_rules();
-    let speed = if w.fly { fly_speed } else { (if run { RUN } else { WALK }) * rules.speed } / size;
+    let speed = if w.fly { fly_speed } else { (if run { tune.run } else { tune.walk }) * feel::biome_speed(rules.speed) } / size;
     // in steps of at most 50 ms, so a slow frame (or a slow machine) still moves in real time
     let frame = real.delta_secs().min(0.25);
     // (none while the editor's view is on: the body stands still)
     let steps = if view_on { 0 } else { (frame / 0.05).ceil().max(1.0) as usize };
+    // the editor's view holds the body still: it starts again from rest, not at its old speed
+    if view_on {
+        w.move_v = [0.0; 2];
+    }
     let dt = frame / steps.max(1) as f32;
     let mut jump = jump;
     let before = w.body.pos;
@@ -506,13 +514,27 @@ pub fn controls(
     let sinks = |c: [i32; 3]| w.water_level(w.view.get(c)) >= SINK_LEVEL;
     let in_water = sinks([feet[0], feet[1] + 1, feet[2]]) || sinks(feet);
     let falling = if in_water { water_falling(w.falling) } else { w.falling };
+    // the walk's own horizontal velocity eases toward what the keys ask (`feel::approach`): quick
+    // to start and quicker to stop, and slower in the air. Flying takes the ask at once. The push
+    // from others is added on top and is not eased.
+    let want = {
+        let v = dir * speed * slow;
+        Vec2::new(v.x, v.z)
+    };
+    let mut walk_v = Vec2::from_array(w.move_v);
     for _ in 0..steps {
-        let mut vel = dir * speed * slow + Vec3::new(push[0], 0.0, push[1]);
         if w.fly {
-            vel.y = (up as i32 - down as i32) as f32 * fly_speed / size;
+            walk_v = want;
+        } else {
+            let air = if w.grounded { 1.0 } else { feel::AIR_FACTOR };
+            walk_v = feel::approach(walk_v, want, tune.accel * air / size, tune.decel * air / size, dt);
+        }
+        let mut vel = Vec3::new(walk_v.x + push[0], 0.0, walk_v.y + push[1]);
+        if w.fly {
+            vel.y = (up as i32 - down as i32) as f32 * up_speed / size;
         } else {
             if w.grounded && std::mem::take(&mut jump) {
-                w.vy = (2.0 * w.falling.gravity * JUMP_HEIGHT).sqrt() / size;
+                w.vy = (2.0 * w.falling.gravity * tune.jump).sqrt() / size;
             }
             // a jump leaves the ground as fast anywhere, so where gravity is light it goes higher
             w.vy = fall_step(w.vy, falling, rules.gravity, dt, size);
@@ -535,6 +557,7 @@ pub fn controls(
             contact.ground || (w.vy <= 0.0 && wr.body.on_ground_shaped(walk_boxes(&wr.body, block_boxes(wr, pal), occupancy, trunks)))
         };
     }
+    w.move_v = walk_v.to_array();
     // how fast we really moved, for a crossing to carry on
     if frame > 0.0 {
         let v = [0, 1, 2].map(|i| (w.body.pos[i] - before[i]) / frame);
@@ -556,6 +579,7 @@ pub fn controls(
     if !view_on && w.body.pos[1] < w.view.confirmed.bounds.lo[1] as f32 - vox_core::in_blocks(10.0) {
         w.body.pos = w.spawn;
         w.vy = 0.0;
+        w.move_v = [0.0; 2];
         w.notice("Back to the start");
     }
     // ---- face where you walk; walk while moving
@@ -567,7 +591,7 @@ pub fn controls(
         let goal = dir.x.atan2(dir.z);
         let mut d = goal - w.yaw;
         d = (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
-        w.yaw += d * (1.0 - (-frame * 12.0).exp());
+        w.yaw += d * (1.0 - (-frame * tune.turn).exp());
     }
     let walk = moving && !w.fly && av.can_walk;
     if walk != w.moving {

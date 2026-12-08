@@ -23,6 +23,7 @@ mod camera;
 mod chunks;
 mod commands;
 mod controls;
+pub(crate) mod feel;
 mod far;
 mod far_rings;
 mod hud;
@@ -87,12 +88,9 @@ const EYES: f32 = vox_core::body::EYES;
 /// The player's box, in blocks.
 const HALF_WIDTH: f32 = vox_core::body::PLAYER_HALF;
 const HEIGHT: f32 = vox_core::body::PLAYER_HEIGHT;
-/// Speeds in metres per second.
-const WALK: f32 = 3.2;
-const RUN: f32 = 6.0;
+/// The editor's flight speed, metres a second (`editor::camera::EDIT_FLY`). The player's own
+/// walk and flight are in `feel`; the editor keeps this one, which its move-check test bounds.
 pub(crate) const FLY: f32 = 7.0;
-/// A jump clears a block and a bit.
-const JUMP_HEIGHT: f32 = 0.7;
 /// Camera distance behind the head, metres.
 const CAM_DIST: f32 = 3.4;
 const POSE_EVERY: f64 = 1.0 / proto::POSE_HZ as f64;
@@ -548,6 +546,9 @@ pub struct WorldClient {
     vy: f32,
     /// how fast you moved last frame, blocks a second (sent with a crossing)
     velocity: [f32; 3],
+    /// the walk's horizontal velocity, blocks a second, eased toward the keys (`feel::approach`);
+    /// zero on arrival, respawn and reset, like `vy`
+    move_v: [f32; 2],
     /// chunks of full detail round you to ask the world for (from the device's profile)
     pub stream_radius: u16,
     /// the chunk the last view was centred on (None: none sent on this connection yet)
@@ -746,6 +747,7 @@ impl Default for WorldClient {
             spawn: [0.5, 0.0, 0.5],
             vy: 0.0,
             velocity: [0.0; 3],
+            move_v: [0.0; 2],
             door_states: HashMap::new(),
             light: HashMap::new(),
             stream_radius: stream_radius(crate::detail::Detail::default().view_m),
@@ -1042,6 +1044,7 @@ impl WorldClient {
         self.stat_event("correction", format!("{d:.1} blocks"));
         self.body.pos = at;
         self.vy = 0.0;
+        self.move_v = [0.0; 2];
         self.goal = None;
         crate::note!("[world] moved {d:.1} blocks by the server");
         let dead = matches!(self.health, Some((0, _)));
@@ -1176,6 +1179,7 @@ impl WorldClient {
     pub fn arrive(&mut self, a: Arrival) {
         self.body.pos = a.pos;
         self.vy = if a.vy.is_finite() { a.vy } else { 0.0 };
+        self.move_v = [0.0; 2];
         self.yaw = a.yaw;
         self.cam_yaw = a.cam_yaw;
         self.zoom = a.zoom;
@@ -1360,6 +1364,7 @@ impl WorldClient {
         if to.iter().all(|v| v.is_finite()) {
             self.body.pos = to;
             self.vy = self.vy.max(0.0);
+            self.move_v = [0.0; 2];
         }
     }
 
@@ -1506,6 +1511,7 @@ impl WorldClient {
     fn arrive_held(&mut self, a: Arrival) {
         self.body.pos = a.pos;
         self.vy = if a.vy.is_finite() { a.vy } else { 0.0 };
+        self.move_v = [0.0; 2];
         self.yaw = a.yaw;
         self.cam_yaw = a.cam_yaw;
         self.zoom = a.zoom;
@@ -2241,6 +2247,7 @@ impl WorldClient {
             self.yaw = std::f32::consts::PI;
             self.cam_yaw = 0.0;
             self.vy = 0.0;
+            self.move_v = [0.0; 2];
         }
         self.ready = crossing == Some(true);
         if crossing.is_none() {

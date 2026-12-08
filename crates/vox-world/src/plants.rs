@@ -339,9 +339,8 @@ pub fn mesh(plant: &Plant, size: f32) -> (Option<Mesh>, Option<Mesh>) {
 /// A variant's meshes: its ordinary voxels, and the ones that glow.
 type Meshes = (Option<Handle<Mesh>>, Option<Handle<Mesh>>);
 
-/// Crown cells slow you to this share of your speed, and cover cells to the next (`Body::slow`).
-const CROWN_SLOW: f32 = 0.45;
-const COVER_SLOW: f32 = 0.7;
+// the crown and cover slow factors (`Body::slow`) are the walk's tunables in `client::feel`
+use crate::client::feel::{COVER_SLOW, CROWN_SLOW};
 
 /// The block cells of the plants on screen (`docs/design/block-state.md`, section 1). Trunks
 /// block like props; crowns and cover only slow you. Only plants drawn at plant size have cells:
