@@ -1,0 +1,14 @@
+# A ruin in planet tile atlas-home-37-153 (docs/design/planet-settlements.md, "As seen").
+# Run it by day:
+#   VOX_TIME=12 tools/dev/witness.sh --start atlas-home-37-153 tools/witness/settle-ruin.witness <out-dir>
+# Positions from `cargo run -q -p vox-core --example settlement_find` (tile-local blocks; the tile runs
+# from -512 to 512). The stand is about 80 blocks off the site and 30 above its pad, looking at it.
+until ready 90
+expect not travelling
+expect status In
+wait 3
+land -165 40 -120
+wait 10
+look 0 -10
+wait 2
+shot ruin

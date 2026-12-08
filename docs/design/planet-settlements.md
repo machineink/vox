@@ -292,3 +292,24 @@ The opus gate agreed with all three recommended answers. The goal proceeds with 
    then never regenerates the building. Revisit if storms burn too many. *Owner may veto.*
 3. **Who may break them?** The same rules as the ground. They are scenery you can build on and
    mine, not property. *Owner may veto.*
+
+## As seen (D4)
+
+The real client, run with `tools/dev/witness.sh --start <tile>` and the scripts in `tools/witness/`
+(`settle-*.witness`), on the sites `cargo run -q -p vox-core --example settlement_find` lists for the
+tiles near the landing tile (seed 7, `settlement_permille` 1000). Coordinates are tile-local blocks.
+
+- **Farmstead house**, tile `atlas-home-37-151`, house centre at local x 103 z 395 (pad 26), seen up
+  close from the south: [farmstead.png](../screenshots/settlements/farmstead.png). A planks wall with
+  three windows on a cobblestone foundation.
+- **Its well**, from above the house, looking north: [farmstead-well.png](../screenshots/settlements/farmstead-well.png).
+  The cobblestone ring stands on its levelled pad among grass (the house is behind the camera).
+- **Ruin**, tile `atlas-home-37-153`, local x -165 z -172 (pad 18), in the desert:
+  [ruin.png](../screenshots/settlements/ruin.png). Sandstone-brick walls broken to uneven heights over
+  a cobblestone foundation, on a pad cut into the dunes.
+- **Cabin**, tile `atlas-home-36-151`: not shown. Its site is in a dense forest and the trees hide it
+  from the views tried; the next pass of this section should find a clearer cabin.
+
+Seen and noted for tuning: the pads read as flat terraces with a step down at their edge where the
+ground falls away (the blend is 12 blocks), which looks right in the desert and a little stark on
+grass.
