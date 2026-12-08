@@ -37,6 +37,7 @@ mod identities;
 pub mod email;
 pub mod names;
 pub mod workspaces;
+pub mod cimd;
 mod util;
 mod state;
 mod routes;

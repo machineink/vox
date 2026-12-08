@@ -42,15 +42,29 @@ Tick a task in the pull request that finishes it.
   integration test.
 - [ ] **A8. Conformance.** Run the OpenID Foundation's OAuth 2 conformance tests that apply, and
   the same scripted suite against Cloudflare's workers-oauth-provider as an oracle. Check: a
-  report in `docs/design/`.
-- [ ] **A9. Consent and apps page** (`/me/apps`): what each app may do, and signing it out
-  (revoking its families). Needed before any third-party client. Check: site and integration
-  tests. The apps page is built: `/apps` on the site, `GET /api/me/apps` and
-  `POST /api/me/apps/sign-out` (its refresh tokens and unspent codes go). Left: the consent
-  step at authorize, which only third-party clients need, so it comes with A10.
-- [ ] **A10. Client ID Metadata Documents** for third-party and MCP clients: fetched with SSRF
-  guards (https only, no private addresses, size and time caps), cached, shown on the consent
-  page. Check: integration tests with a local metadata server.
+  report in `docs/design/`. Partly done: [oauth-conformance-2026-12-07.md](oauth-conformance-2026-12-07.md)
+  lists every case our own scripted suite runs (all pass; it found and fixed the missing
+  `Cache-Control: no-store` on token answers); the hosted OIDF suite and the oracle need a
+  reachable server and a Workers runtime and are not run.
+- [x] **A9. Consent and apps page** (`/me/apps`): what each app may do, and signing it out
+  (revoking its families). Needed before any third-party client. Built: `/apps` on the site,
+  `GET /api/me/apps` and `POST /api/me/apps/sign-out` (its refresh tokens, unspent codes and, for
+  a third-party app, the person's consent go); and the consent step: a third-party app's first
+  sign-in goes from `/auth/oauth/authorize` to the site's `/consent`, which reads
+  `GET /api/oauth/consent?<the authorize query>` (who is asking, from which host, for what) and
+  answers `POST /api/oauth/consent {query, allow}` with the address to send the browser to (the
+  app with its code, or `access_denied`). What was allowed is remembered per account and app
+  (`oauth_consents`) and listed on `/apps`. Check: `cargo test -p vox-directory --test cimd`,
+  `bun test` in `apps/site`.
+- [x] **A10. Client ID Metadata Documents** for third-party and MCP clients: an https client id is
+  fetched (`bins/vox-directory/src/cimd.rs`) with the SSRF guards of `vox_core::netguard` (every
+  resolved address public, the request sent to those addresses only, no redirect followed, 5 KiB,
+  5 s, no secrets in the document), cached, and shown on the consent page. Off until the
+  operators name the scopes third parties may ask for (`--oauth-cimd-scope`,
+  `VOX_OAUTH_CIMD_SCOPES`); the metadata then says `client_id_metadata_document_supported`. The
+  token endpoint fetches nothing. Check: `cargo test -p vox-directory --lib cimd` and
+  `--test cimd`. A third-party app is still an open door until A11, the external review: leave
+  the scopes unset in production until it is done.
 - [ ] **A11. External security review** of A1 to A10. A release gate for third-party clients.
 
 ## Phase B: foundations (ADR 0009, 0011, 0012)

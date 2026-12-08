@@ -10,6 +10,7 @@ import { DownloadButtons } from "./Downloads";
 import { EmailForm } from "./EmailForm";
 import { Identities } from "./Identities";
 import { NameChange } from "./NameChange";
+import { directoryUrl } from "../oauth/through";
 import { PasswordChange } from "./PasswordChange";
 import { SITES, siteError } from "./SignIn";
 
@@ -65,7 +66,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
         <Anchor href="/inventory">{authority !== undefined ? `${authority} authority, inventory` : "Inventory"}</Anchor>
         <Anchor href="/friends">Friends and raids</Anchor>
         <Anchor href="/workspaces">Workspaces</Anchor>
-        <Anchor href="/apps">Apps signed in</Anchor>
+        <Anchor href={directoryUrl(me.sign_in_through, location.origin, "/apps")}>Apps signed in</Anchor>
       </Group>
 
       <Divider />
@@ -92,7 +93,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
         {offered
           .filter((s) => !linked.includes(s))
           .map((s) => (
-            <Anchor key={s} href={`/auth/${s}`} fz="sm">
+            <Anchor key={s} href={directoryUrl(me.sign_in_through, location.origin, `/auth/${s}`)} fz="sm">
               Link your {SITES[s] ?? s} account
             </Anchor>
           ))}

@@ -313,6 +313,23 @@ async fn code_for_tokens() {
 }
 
 #[tokio::test]
+async fn token_answers_are_never_cached() {
+    // RFC 6749 section 5.1, on a success and on an error
+    let (_d, base) = serve().await;
+    let c = signed_in(&base, "Cal").await;
+    let (_, _, back) = authorize(&c, &base, &query(&[])).await;
+    for form in [
+        vec![("grant_type", "authorization_code"), ("code", back["code"].as_str()), ("redirect_uri", REDIRECT), ("client_id", CLIENT), ("code_verifier", VERIFIER)],
+        vec![("grant_type", "authorization_code"), ("code", "nope"), ("client_id", CLIENT)],
+        vec![("grant_type", "password")],
+    ] {
+        let r = reqwest::Client::new().post(format!("{base}/api/oauth/token")).form(&form).send().await.unwrap();
+        assert_eq!(r.headers()["cache-control"], "no-store", "{form:?}");
+        assert_eq!(r.headers()["pragma"], "no-cache");
+    }
+}
+
+#[tokio::test]
 async fn native_apps_and_no_scope() {
     let (_d, base) = serve().await;
     let c = signed_in(&base, "Kim").await;

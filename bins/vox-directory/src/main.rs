@@ -57,7 +57,11 @@
 //! spaces), so a host can keep the apps it serves out of its args files. Access tokens are signed
 //! with a key derived from the directory's own; `--oauth-keys <file>` or `VOX_OAUTH_KEYS` lists
 //! others (`seed` for that derived one, or 64 hex digits each): the first signs, all are
-//! published, which is how the key is rotated (deploy/README.md).
+//! published, which is how the key is rotated (deploy/README.md). Third-party apps (an MCP client,
+//! say) sign in by Client ID Metadata Document, each with the person's consent, once the operators
+//! name the scopes they may ask for: `--oauth-cimd-scope <scope>` (repeat it) or
+//! `VOX_OAUTH_CIMD_SCOPES` (spaces between); `--oauth-cimd-allow-loopback` lets documents on
+//! loopback http through, for local play only.
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -282,6 +286,15 @@ async fn main() {
         };
         let count = clients.len();
         dir.set_oauth_keys(&issuer, clients, resources, &keys).unwrap_or_else(|e| refuse(&format!("{from}: {e}")));
+        // third-party apps by Client ID Metadata Document (A10): off unless scopes are named
+        let mut cimd_scopes = all("--oauth-cimd-scope");
+        if cimd_scopes.is_empty() {
+            cimd_scopes = env("VOX_OAUTH_CIMD_SCOPES").map(|v| v.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
+        }
+        if !cimd_scopes.is_empty() {
+            dir.set_oauth_cimd(cimd_scopes, args.iter().any(|a| a == "--oauth-cimd-allow-loopback")).unwrap_or_else(|e| refuse(&format!("--oauth-cimd-scope: {e}")));
+            eprintln!("OAuth: third-party apps may sign in by metadata document, with the person's consent");
+        }
         eprintln!("OAuth: tokens issued as {issuer}, for {count} app(s)");
     }
     // expired launcher codes and long-idle launcher devices are pruned on a timer, not per request
