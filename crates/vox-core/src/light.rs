@@ -252,11 +252,18 @@ impl ChunkLight {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Relit {
     changed: BTreeSet<ChunkKey>,
+    /// the chunks an edit moved: a subset of `changed`. Lets a caller send an edit's chunks without
+    /// waiting for a whole relight's (`Relights` in vox-server).
+    edited: BTreeSet<ChunkKey>,
 }
 
 impl Relit {
     pub fn is_empty(&self) -> bool {
         self.changed.is_empty()
+    }
+    /// The chunks an edit moved (a subset of [`Relit::iter`]).
+    pub fn edited(&self) -> impl Iterator<Item = ChunkKey> + '_ {
+        self.edited.iter().copied()
     }
     pub fn len(&self) -> usize {
         self.changed.len()
@@ -1080,9 +1087,11 @@ pub const LIGHT_QUEUE_MOST: usize = 4_096;
 /// over the next ticks (design 2.4). A fill that does not finish in a call keeps its frontier in the
 /// [`Budget`] and resumes in the next call, so the work is spread over as many calls as it needs.
 ///
-/// Order: the whole-chunk relights first, then the edits oldest first. A whole relight reads the
-/// world as it is when it runs, so it covers every queued edit in its chunk; those edits then run on
-/// top of it. Nothing is dropped but two things: an edit past the cap (its chunk and the six round it
+/// Order: an edit goes first, oldest first, unless a whole-chunk relight waits within one chunk of it in
+/// x and z (at any height). Then the whole relights go first, as they always did. The reason is what an
+/// edit reads: the light beside it as it stands. A whole relight writes only its own chunk, so an edit
+/// that settled against a neighbour still owed a whole relight would be left stale there. An item in
+/// progress is never interrupted. Nothing is dropped but two things: an edit past the cap (its chunk and the six round it
 /// are relit whole instead), and a whole relight of a chunk that is not in `chunks`, which is not
 /// loaded and so has nothing to relight here. The queue does not keep that request, so whatever loads
 /// a chunk must light it.
@@ -1110,6 +1119,37 @@ impl LightQueue {
     /// True when no work waits and none is half done. A queue that is empty costs nothing to step.
     pub fn is_empty(&self) -> bool {
         self.current.is_none() && self.edits.is_empty() && self.whole.is_empty()
+    }
+
+    /// True while a single-cell edit waits or is in progress.
+    pub fn has_edit(&self) -> bool {
+        !self.edits.is_empty() || matches!(self.current, Some(Current::Edit(_)))
+    }
+
+    /// The chunk of each edit that waits or is in progress.
+    pub fn edit_chunks(&self) -> impl Iterator<Item = ChunkKey> + '_ {
+        let current = match &self.current {
+            Some(Current::Edit(at)) => Some(ChunkKey::of(*at)),
+            _ => None,
+        };
+        self.edits.iter().map(|at| ChunkKey::of(*at)).chain(current)
+    }
+
+    /// True while a whole relight of `key` waits or is in progress.
+    pub fn owes_whole(&self, key: ChunkKey) -> bool {
+        self.whole.contains(&key) || matches!(&self.current, Some(Current::Chunk(cr)) if cr.key == key)
+    }
+
+    /// True when a whole relight waits for a chunk within one chunk of `k` in x and z, at any height.
+    /// That is the neighbourhood an edit's light can reach and read (light is at most 15, less than a
+    /// chunk), so the edit must wait for those relights (see the order note on [`LightQueue`]).
+    fn owed_near(&self, k: ChunkKey) -> bool {
+        let [x, _, z] = k.0;
+        (x.saturating_sub(1)..=x.saturating_add(1)).any(|wx| {
+            self.whole
+                .range(ChunkKey([wx, i32::MIN, i32::MIN])..=ChunkKey([wx, i32::MAX, i32::MAX]))
+                .any(|w| (i64::from(w.0[2]) - i64::from(z)).abs() <= 1)
+        })
     }
 
     /// Queues the relight of an edited cell (the world already holds the new block).
@@ -1170,17 +1210,25 @@ impl LightQueue {
                 if self.budget.left == 0 {
                     break;
                 }
-                let next = match self.whole.pop_first() {
-                    Some(k) => {
-                        // a chunk that is not loaded has nothing to relight
-                        if listed.binary_search(&k).is_err() {
-                            continue;
-                        }
-                        Current::Chunk(ChunkRelight::new(k, world.bounds))
+                let front = self.edits.front().copied();
+                let next = match front {
+                    Some(at) if !self.owed_near(ChunkKey::of(at)) => {
+                        self.edits.pop_front();
+                        Current::Edit(at)
                     }
-                    None => match self.edits.pop_front() {
-                        Some(at) => Current::Edit(at),
-                        None => break,
+                    _ => match self.whole.pop_first() {
+                        Some(k) => {
+                            // a chunk that is not loaded has nothing to relight
+                            if listed.binary_search(&k).is_err() {
+                                continue;
+                            }
+                            Current::Chunk(ChunkRelight::new(k, world.bounds))
+                        }
+                        // no whole relight waits at all, so an edit goes even if one was near
+                        None => match self.edits.pop_front() {
+                            Some(at) => Current::Edit(at),
+                            None => break,
+                        },
                     },
                 };
                 // an item costs at least one cell, so a long run of cheap items still ends
@@ -1194,6 +1242,7 @@ impl LightQueue {
                         _ => listed.as_slice(),
                     };
                     let r = edit_sorted(world, solid, emit, *at, keys, out, &mut self.budget);
+                    relit.edited.extend(r.changed.iter().copied());
                     relit.changed.extend(r.changed);
                     !self.budget.is_pending()
                 }
@@ -2680,6 +2729,50 @@ mod queue_tests {
         assert!(q.whole.contains(&ChunkKey([0, 0, 0])), "the dropped edits' chunk is relit whole");
         let spent = drain(&mut q, &w, &keys, &mut out);
         assert!(spent.iter().all(|&s| s <= LIGHT_CELLS_PER_TICK));
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn an_edit_goes_ahead_of_a_backlog_in_another_column() {
+        // nine chunks along x, two deep and two across: 36 chunks of floor
+        let b = Bounds { lo: [0; 3], hi: [CHUNK * 9, 64, 64] };
+        let keys = chunks(b);
+        let mut w = floor_world(b);
+        let mut out = full(&w, &keys);
+        let mut q = LightQueue::default();
+        let at = [10, 40, 10];
+        // the backlog: every chunk at least two chunks away in x, so no light from the edit reaches it
+        for k in keys.iter().filter(|k| k.0[0] >= 2) {
+            q.push_chunk(*k);
+        }
+        w.set(at, STONE);
+        q.push_edit(at);
+        let relit = q.step(&w, &solid, &emit, &keys, &mut out);
+        assert!(relit.edited().any(|k| k == ChunkKey::of(at)), "the edit is relit in the first call, ahead of the backlog");
+        assert!(!q.has_edit(), "the edit is done");
+        assert!(!q.is_empty(), "the backlog is still queued");
+        drain(&mut q, &w, &keys, &mut out);
+        same(&out, &full(&w, &keys), &keys);
+    }
+
+    #[test]
+    fn an_edit_waits_for_a_whole_relight_beside_it() {
+        let b = Bounds { lo: [0; 3], hi: [CHUNK * 9, 64, 64] };
+        let keys = chunks(b);
+        let mut w = floor_world(b);
+        let mut out = full(&w, &keys);
+        let mut q = LightQueue::default();
+        let at = [10, 40, 10];
+        // the backlog holds the edit's own column and the chunks beside it in x: the edit must wait
+        for k in keys.iter().filter(|k| k.0[0] <= 1) {
+            q.push_chunk(*k);
+        }
+        w.set(at, STONE);
+        q.push_edit(at);
+        let relit = q.step(&w, &solid, &emit, &keys, &mut out);
+        assert!(!relit.edited().any(|k| k == ChunkKey::of(at)), "the whole relight beside it goes first");
+        assert!(q.has_edit(), "the edit is still waiting");
+        drain(&mut q, &w, &keys, &mut out);
         same(&out, &full(&w, &keys), &keys);
     }
 

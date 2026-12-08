@@ -13,7 +13,7 @@
 
 use crate::Event;
 use crate::interest::KEEP_BEYOND;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, mpsc};
 use vox_core::light::{ChunkLight, LightMap, LightQueue, light_column};
 use vox_core::octree::Classes;
@@ -38,6 +38,13 @@ pub(crate) const LIGHT_COLUMNS_MOST: usize = 2048;
 /// wait their turn; light is never on the path of an edit (light.md 2.4), so a chunk that goes out
 /// a tick or two late costs nothing but a moment of stale light.
 pub(crate) const LIGHT_SENDS_PER_TICK: usize = 16;
+
+/// Chunks an edit's light may send in one call of `WorldState::light_send_step`, on top of
+/// `LIGHT_SENDS_PER_TICK` (the tick calls it twice, so 32 a tick, as the fills' 16 are 32).
+/// A player edits a few blocks a second, so an edit's chunks are few, and sending them ahead of a fill's
+/// backlog is what keeps the shadow of a block a player removed in step with the block. The cap keeps a
+/// script that spams edits from making one tick's send unbounded, as the fills' cap does for a fill.
+pub(crate) const EDIT_SENDS_PER_TICK: usize = 16;
 
 /// Chunk keys the world looks up each tick while it copies a column's chunks (`Columns::feed`). A
 /// lookup is a fraction of a copy, so this is more than `LIGHT_FEED_PER_TICK`: a planet column is 9 x
@@ -81,12 +88,21 @@ impl Rules {
 #[derive(Default)]
 pub(crate) struct Relights {
     queue: LightQueue,
-    /// the chunks whose light the queue has been asked to move, or has moved, since the queue last
-    /// emptied. When it empties each one is marked lit at the version it has then (`WorldState::light_of`).
+    /// the chunks whose version the queue owes a mark: every chunk it was asked to move, or has moved,
+    /// since it last emptied. Each is marked lit at the version it has then (`WorldState::light_of`) when
+    /// it settles: at once for an edit's chunk (`edit_owed`), else when the queue empties.
     owed: BTreeSet<ChunkKey>,
     /// the chunks whose light a pass actually changed since the queue last emptied (a subset of `owed`).
-    /// Returned to the world when the queue empties, so the players holding them are sent the new light.
+    /// Returned to the world, so the players holding them are sent the new light.
     moved: BTreeSet<ChunkKey>,
+    /// the part of `owed` an edit asked for: its own chunk and the chunks its light moved. Settled as soon
+    /// as no edit is pending and no whole relight still owes the chunk (`drain`).
+    edit_owed: BTreeSet<ChunkKey>,
+    /// the part of `moved` an edit moved (a subset of `edit_owed`). Sent as soon as it settles.
+    edit_moved: BTreeSet<ChunkKey>,
+    /// the edits' chunks that have settled and wait to be sent, ahead of the fills' chunks in
+    /// `WorldState::light_sends`. At most `EDIT_SENDS_PER_TICK` go out a call (`light_send_step`).
+    pub(crate) edit_sends: VecDeque<ChunkKey>,
     /// the palette's solid and glow tables, built on the first drain that has work: the block file is
     /// read once, not every tick
     rules: Option<Rules>,
@@ -98,10 +114,13 @@ pub(crate) struct Relights {
 }
 
 impl Relights {
-    /// A block changed at `c`; the world already holds the new block.
+    /// A block changed at `c`; the world already holds the new block. Its chunk is owed a mark even if no
+    /// light moves, so the chunk's new version is served.
     pub(crate) fn push_edit(&mut self, c: Cell) {
         self.edit_entries += 1;
-        self.owed.insert(ChunkKey::of(c));
+        let k = ChunkKey::of(c);
+        self.owed.insert(k);
+        self.edit_owed.insert(k);
         self.queue.push_edit(c);
     }
 
@@ -117,24 +136,32 @@ impl Relights {
         self.queue.is_empty()
     }
 
+    /// Marks `k` lit at the version the world holds now (`light_of`). A chunk the world does not hold has
+    /// no version, so nothing is marked and its light stays unserved.
+    fn mark(world: &World, versions: &mut HashMap<ChunkKey, u32>, k: ChunkKey) {
+        if let Some(c) = world.chunk(k) {
+            versions.insert(k, c.version);
+        }
+    }
+
     /// One tick's drain: spends at most `LIGHT_CELLS_PER_TICK` cells on the queue, writing into `out`.
-    /// When the queue has emptied, each chunk it owed is marked lit at its current version in `versions`,
-    /// which is what makes its light served (`WorldState::light_at`). A chunk the queue has not
-    /// emptied for keeps its old mark, so it reads as the pass left it until the queue is done.
     ///
-    /// Returns the chunks whose light moved, but only on the tick the queue empties: a chunk's light is
-    /// served only once its version is marked (`light_of`), so there is nothing to send before that. A
-    /// tick that leaves work behind returns nothing. Each chunk is in the list once however often the
-    /// fill moved it.
+    /// Returns `(edits, rest)`: the chunks an edit moved, and the other chunks whose light moved, each
+    /// ready to send. An edit's chunks come out as soon as no edit is pending and no whole relight
+    /// still owes them: a whole relight writes only its own chunk, so such a chunk's light is final now,
+    /// and the player who made the edit need not wait for a fill's backlog to see the shadow. The rest
+    /// come out only when the queue has emptied, as before. A chunk is marked lit (`versions`) when it
+    /// settles, which is what makes its light served (`WorldState::light_at`). Each chunk is in one of
+    /// the lists once however often it moved.
     pub(crate) fn drain(
         &mut self,
         world: &World,
         rules_in: &RulesIn,
         out: &mut LightMap,
         versions: &mut HashMap<ChunkKey, u32>,
-    ) -> Vec<ChunkKey> {
+    ) -> (Vec<ChunkKey>, Vec<ChunkKey>) {
         if self.queue.is_empty() {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let rules = self
             .rules
@@ -145,15 +172,38 @@ impl Relights {
         let relit = self.queue.step(world, &|id: u16| rules.solid(id), &|id: u16| rules.emit(id), &keys, out);
         self.owed.extend(relit.iter());
         self.moved.extend(relit.iter());
-        if !self.queue.is_empty() {
-            return Vec::new();
-        }
-        for k in std::mem::take(&mut self.owed) {
-            if let Some(c) = world.chunk(k) {
-                versions.insert(k, c.version);
+        self.edit_owed.extend(relit.edited());
+        self.edit_moved.extend(relit.edited());
+
+        // An edit's chunk settles now when no whole relight still owes it and no edit that is still waiting
+        // or in progress is within a chunk of it in x and z. Only those can change its light (light is at
+        // most 15, less than a chunk, and a column's sky runs within its own column). A whole relight writes
+        // only its own chunk, so such a chunk's light is final now. The rest waits for the queue to empty.
+        let mut edits = Vec::new();
+        if !self.edit_owed.is_empty() {
+            let cols: HashSet<(i32, i32)> = self.queue.edit_chunks().map(|k| (k.0[0], k.0[2])).collect();
+            let near = |k: ChunkKey| {
+                let [x, _, z] = k.0;
+                (x.saturating_sub(1)..=x.saturating_add(1)).any(|cx| (z.saturating_sub(1)..=z.saturating_add(1)).any(|cz| cols.contains(&(cx, cz))))
+            };
+            let settled: Vec<ChunkKey> = self.edit_owed.iter().copied().filter(|k| !self.queue.owes_whole(*k) && !near(*k)).collect();
+            for k in settled {
+                self.edit_owed.remove(&k);
+                self.owed.remove(&k);
+                Self::mark(world, versions, k);
+                if self.edit_moved.remove(&k) {
+                    self.moved.remove(&k);
+                    edits.push(k);
+                }
             }
         }
-        std::mem::take(&mut self.moved).into_iter().collect()
+        if !self.queue.is_empty() {
+            return (edits, Vec::new());
+        }
+        for k in std::mem::take(&mut self.owed) {
+            Self::mark(world, versions, k);
+        }
+        (edits, std::mem::take(&mut self.moved).into_iter().collect())
     }
 }
 

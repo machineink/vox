@@ -298,3 +298,69 @@ fn a_fill_that_moves_several_chunks_sends_each_once_and_only_to_its_holders() {
         same_as_server(&s, *k, &light.expect("the chunk's light"));
     }
 }
+
+/// A player's edit is sent ahead of a fill's backlog (bead vox-0br.3). A fill's relights queue 100
+/// chunks, which are not yet lit. A player's block edit near a lamp is relit ahead of them, and its chunk
+/// is the first light sent to its holder, while the backlog still waits. A chunk that the backlog still
+/// owes waits for the queue to empty before its light goes out, and is sent then, once.
+#[test]
+fn an_edit_is_sent_ahead_of_a_fills_backlog() {
+    let mut s = open("edit-ahead");
+    let mut rx = join(&mut s, 1);
+    sealed_room(&mut s);
+    let stone = id(&s, "stone");
+    let lamp = id(&s, "lamp");
+    let room = ChunkKey::of([2, 3, 2]);
+    // 100 stone chunks in a patch 12 wide and 9 deep, four or more chunks from the room (the world's
+    // bounds are 1,024 blocks across, so the patch must fit inside them): the fill's backlog
+    let far = vox_core::world::CHUNK;
+    let cell_of = |i: i32| [(4 + i % 12) * far + 2, 1, (i / 12) * far + 2];
+    let backlog: Vec<ChunkKey> = (0..100)
+        .map(|i: i32| {
+            s.world.set(cell_of(i), stone);
+            ChunkKey::of(cell_of(i))
+        })
+        .collect();
+    let held: Vec<ChunkKey> = std::iter::once(room).chain(backlog.iter().copied()).collect();
+    s.players.get_mut(&1).unwrap().interest = Some(view_holding(&s, &held));
+    drain(&mut rx);
+    for k in &backlog {
+        s.light_queue_chunk(*k);
+    }
+    // the edit near the lamp, and a second edit inside the backlog's last chunk, which the queue has
+    // not reached yet
+    s.message(1, ToServer::Edit { id: 9, cell: [2, 3, 2], block: lamp });
+    let last = [cell_of(99)[0], 3, cell_of(99)[2]];
+    assert_eq!(ChunkKey::of(last), backlog[99], "the last edit is in the backlog's last chunk");
+    s.world.set(last, lamp);
+    s.light_queue_edit(last);
+    assert!(!s.relights.is_empty(), "the backlog and the edits are queued");
+    let mut a = Vec::new();
+    s.light_drain();
+    s.light_send_step();
+    let first = drain(&mut rx);
+    let first_keys = light_keys(&first);
+    a.extend(first);
+    assert_eq!(first_keys.first(), Some(&room), "the edit's chunk is the first light sent: {first_keys:?}");
+    assert!(!s.relights.is_empty(), "the backlog is still queued when the edit's light goes out");
+    assert!(!first_keys.contains(&ChunkKey::of(last)), "a chunk the backlog still owes waits");
+    // the rest of the queue, and the sends, until nothing is left
+    for _ in 0..100_000 {
+        s.light_drain();
+        s.light_send_step();
+        a.extend(drain(&mut rx));
+        if s.relights.is_empty() && s.light_sends.is_empty() && s.relights.edit_sends.is_empty() {
+            break;
+        }
+    }
+    assert!(s.relights.is_empty(), "the backlog's light settled");
+    let all = light_keys(&a);
+    assert_eq!(all.iter().filter(|k| **k == room).count(), 1, "the edit's chunk is sent once: {all:?}");
+    assert_eq!(all.iter().filter(|k| **k == ChunkKey::of(last)).count(), 1, "the chunk the backlog owed is sent once: {all:?}");
+    // what each chunk was last sent is the server's light, so nothing went out before it was final
+    let sent = |key: ChunkKey| {
+        a.iter().rev().find_map(|m| if let ToClient::ChunkLight { key: k, data } = m { (*k == key).then(|| vox_core::light::ChunkLight::decode(data).unwrap()) } else { None })
+    };
+    same_as_server(&s, room, &sent(room).expect("the room's light was sent"));
+    same_as_server(&s, ChunkKey::of(last), &sent(ChunkKey::of(last)).expect("the chunk's light was sent"));
+}
