@@ -71,7 +71,7 @@ Two products share one Cargo workspace:
 | `tools/ci/` | | `clippy_new.sh <base-ref>`: clippy on the lines a branch adds, read from cargo's JSON (the pull request gate's `rust` job); `--self-test` checks its parsers on canned text, no cargo. |
 | `tools/test/` | | `visual_test.py`, `web_e2e.py`, `editor_e2e.py`, `eval_voice.py`. |
 | `tools/review/` | | Avatar review: `render_sheet.mjs` (the close-up sheet, three.js), `ingame.py` (the in-game sheet, the app's snapshot mode), `avatar_pr.py` (check an avatar, write or check its pull request). See `docs/avatar/avatar-workflow.md`. |
-| `docs/` | | `help/` (player help, also shown on the site), `vox/` (worlds), `avatar/` (the avatar manual), `design/` (design documents), `decisions/` (architecture decision records, numbered), `releases/` (release notes, one file per version). |
+| `docs/` | | `playtest/checklist.md` (what to try after each release since the 2026-12-06 playtest, with the witness scripts that cover it), `help/` (player help, also shown on the site), `vox/` (worlds), `avatar/` (the avatar manual), `design/` (design documents), `decisions/` (architecture decision records, numbered), `releases/` (release notes, one file per version). |
 | `docs/dev/` | | `profiling.md`: the opt-in profiling builds (Tracy for `vox-client --features tracy`, tokio-console for the servers with `--features console`); neither is in a release. |
 | `.pi/agents/` | | Project subagents: `vox-writer` (haiku) and `vox-reviewer` (sonnet). See [Models and subagents](#models-and-subagents). |
 | `.pi/prompts/`, `.agents/skills/` | | Pi commands (`/new-avatar`, `/review-avatar`) and skills (`new-avatar`, `okf-memory`). |
@@ -424,8 +424,9 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [load-performance.md](docs/design/load-performance.md) (built): loading a world measured on a fast desktop and made
   faster: mesh jobs off the main thread, sealed chunks skipped, server pacing by real bytes, the `high` detail
   profile and `--view-radius`; what is still slow.
+- [one-world.md](docs/design/one-world.md) (proposed, ADR 0020, nothing built): one connected world: areas as a graph with host-free addresses, portal kinds (linked, one-way, edge, fall, instanced, summoned), instancing as a policy on a template, seamlessness in three steps, and the first slice (the owner's choice: orbital drop anywhere recommended, socket promotion next).
 
-Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0019; 0003 is accepted and built, 0004 and 0008 built:
+Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0020; 0003 is accepted and built, 0004 and 0008 built; 0020 one connected world, proposed:
 
 Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0017; 0003 is accepted and built, 0004 and 0008 built; 0009-0017 are the proposed vox.directory platform: accounts, URNs, workspaces, entitlements, ratings, OAuth, hosting, creating with your own AI:
 simulation in the octree, BSN scenes, Lua triggers, seamless transitions, traversing servers,

@@ -1,0 +1,81 @@
+# Playtest checklist: 0.5.3 to 0.5.7
+
+What to try after the 2026-12-06 playtest's fixes, one release at a time. Each item says what you
+should see. The **Covered by** lines name a witness script that checks it on a local server:
+`tools/dev/witness.sh [--directory] [--start <tile>] tools/witness/<script> <out-dir>`.
+
+Play the latest release from the launcher, or the Windows zip of a pull request (its checks, under
+**PR Windows client**). If something is wrong, press **Esc → Report → Send a report**. The report
+carries `perf.json`, the game's record of the last hour.
+
+## 0.5.3: never stuck
+
+- [ ] **Go through a portal and back twice** (orbit's "home" doorway to the yard, the yard's
+  "station" doorway to orbit, and again). No "say hello first" and no reconnect loop. Each trip ends
+  "In" the world, and you can move.
+  - Covered by: `portal-return.witness` (with `--directory`). Locally the worlds load no signed
+    packs, so vox.fail is the real test of this one.
+- [ ] **Respawn**, from the menu and from Limbo. You come back and can move. If the connection
+  dropped, Respawn rejoins.
+- [ ] **A dropped connection** (turn the network off for a few seconds, then on). The game says
+  "Reconnecting" and comes back by itself. A final reason (joined elsewhere, full) stays on screen.
+- [ ] **Too fast for the server** (fly fast at a wall, or over a lag spike). "Moved back: the world
+  did not accept that move" shows at most once every 5 seconds, and not when you die or respawn.
+
+## 0.5.4: nothing changes
+
+- [ ] Play as before. 0.5.4 only reorganised the code. Anything that changed is a bug.
+  - Covered by: `smoke.witness`.
+
+## 0.5.5: loading
+
+- [ ] **Fly away fast from the yard** (faster than a run). The ground fills in ahead of you sooner,
+  with fewer gaps than before.
+- [ ] **Break a block of a house wall.** Its shadow follows at once, not a few beats later.
+- [ ] **Trees.**
+  - Walking away, a tree fades from its near look to its far one instead of popping.
+  - Trees reach farther (96 m) and fade out at the edge.
+  - Grass and flowers fade before their reach.
+- [ ] **F3** shows the performance overlay: frame times, GPU time, meshing, what is arriving, the
+  connection. Press F3 again to hide it.
+- [ ] **On your machine** (9800X3D, RTX 5080), run `tools/dev/perf_bench.sh` from the repository on
+  Windows (Git Bash) or WSL with a GPU, and send the two summaries. They are the "after" numbers
+  0.5.5's notes could not measure there.
+
+## 0.5.6: movement
+
+- [ ] **Walk and run.**
+  - Faster: walk 4.5 m/s, run 7.5 m/s.
+  - You speed up and stop with grip, not like skating.
+  - Turning is quick, and the overhead camera steers you while you walk.
+- [ ] **Your character** walks and runs at the pace you move, falls when you fall (through the top of
+  a jump), and stops striding against a wall. Flying low animates.
+- [ ] **Grass and flowers** barely slow you. Tree crowns slow you some.
+- [ ] **Drop from orbit.** The sun's hour on landing is the hour you left; there is no jump. Crossing
+  a tile edge never jumps either.
+  - Covered by: `orbit-fall.witness`, `edge-cross.witness`.
+
+## 0.5.7: buildings
+
+- [ ] **Walk or fly onto a tile no one has visited.** You find farmsteads (a house and a well),
+  cabins and ruins on level ground. The houses are planks in forests, stone in the mountains and
+  sandstone in the desert. You can walk in through a door 2 m high.
+  - Covered by: `settle-farmstead.witness` (tile `atlas-home-37-151`) and `settle-ruin.witness`
+    (`atlas-home-37-153`). Pictures are in `docs/screenshots/settlements/`.
+- [ ] **Tiles visited before** are unchanged: no building appears on top of what anyone built.
+- [ ] **Trees and grass** don't grow inside a house or on its pad.
+- [ ] **The yard's door** is taller than you (2 m). On vox.fail it is unchanged if someone built over
+  that spot.
+  - Covered by: `yard-door.witness`.
+
+## After the checklist
+
+The next build slice of the connected world (ADR 0020, `docs/design/one-world.md`) waits for your
+choice. The recommended order:
+
+1. Measure a crossing.
+2. Orbital drop anywhere.
+3. Keep the connection across a crossing.
+4. A personal instanced space.
+
+[docs/design/one-world.md](../design/one-world.md), section h, has the options.
