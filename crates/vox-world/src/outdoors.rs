@@ -545,6 +545,27 @@ fn sample_planet_sky(
     s
 }
 
+/// The hour and the sun from a planet's clock (ADR 0008; docs/design/planet.md "The clock"), or None
+/// for a world with its own time or an hour set by hand. On a planet's tile it is the planet's
+/// clock at the player's column (`origin` plus the body's x); a world hanging over a planet (orbit's
+/// `planet_below`) takes the clock over the tile it hangs above, read at that tile's west corner, so
+/// the fall down lands within minutes of the hour it left (at most 7 on a 200-tile planet, across
+/// the tile) rather than at orbit's own fixed hour (the 2026-12-06 playtest).
+pub fn planet_clock(source: Option<&Source>, below: Option<&PlanetBelow>, hand_time: bool, body_x: f32, body_z: f32, unix_s: f64) -> Option<(f32, Vec3)> {
+    if hand_time {
+        return None;
+    }
+    let (planet, x, z) = match (source, below) {
+        (Some(Source::Planet { planet, origin, .. }), _) => (planet, origin[0].saturating_add(body_x.floor() as i32), origin[1].saturating_add(body_z.floor() as i32)),
+        (_, Some(b)) => (&b.planet, b.over[0], b.over[1]),
+        _ => return None,
+    };
+    let t = planet_time(&planet.params, unix_s);
+    let hour = planet_hour(planet, x, t);
+    let lat = planet.latitude_mdeg(z) as f32 / 1000.0;
+    Some((hour, planet_sun(&planet.params, lat, hour, t)))
+}
+
 /// The local solar hour (0..24, noon 12) at map column `x` at planet time `t`. The planet's day
 /// sets the time of day, and the hour grows eastwards, a whole day round the map (`planet::sky`).
 pub fn planet_hour(planet: &Planet, x: i32, t: f64) -> f32 {
@@ -1531,17 +1552,7 @@ pub fn update(
     // a planet's tile: its clock sets the hour and the sun, from wall time, the place's longitude
     // and latitude and the season (ADR 0008; docs/design/planet.md "The clock"). It overwrites
     // the settings' time above, so that is ignored there. `world:time` by hand overrides it.
-    let clock = match &w.biomes.source {
-        Some(Source::Planet { planet, origin, .. }) if !out.hand_time => {
-            let t = planet_time(&planet.params, wall_unix_s());
-            let x = origin[0].saturating_add(w.body.pos[0].floor() as i32);
-            let z = origin[1].saturating_add(w.body.pos[2].floor() as i32);
-            let hour = planet_hour(planet, x, t);
-            let lat = planet.latitude_mdeg(z) as f32 / 1000.0;
-            Some((hour, planet_sun(&planet.params, lat, hour, t)))
-        }
-        _ => None,
-    };
+    let clock = planet_clock(w.biomes.source.as_ref(), out.below.as_ref(), out.hand_time, w.body.pos[0], w.body.pos[2], wall_unix_s());
     // a planet's tile: the planet's sky over the player (its cloud, storms and blizzards), sampled
     // at most twice a second; off a planet's tile there is none
     let planet_sky = match &w.biomes.source {
@@ -2283,6 +2294,26 @@ mod tests {
         let winter = planet_sun(&p, 60.0, 12.0, year * 0.75);
         assert!(summer.y > winter.y + 0.5, "summer {summer:?} winter {winter:?}");
         assert!((noon.length() - 1.0).abs() < 1e-3 && (summer.length() - 1.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_world_over_a_planet_and_the_tile_below_share_the_hour() {
+        let p = std::sync::Arc::new(Planet::new(7, [200, 200], Params::default()).unwrap());
+        let over = [39 * TILE, 154 * TILE];
+        let sky: std::sync::Arc<dyn vox_core::planet::PlanetWeather> = std::sync::Arc::new(vox_core::planet::Formula { planet: p.clone() });
+        let tile = Source::Planet { planet: p.clone(), origin: over, sky: sky.clone() };
+        let below = PlanetBelow { planet: p.clone(), sky, over };
+        let t = 1_800_000_000.0;
+        // orbit over the tile and a player at the tile's west edge: the same hour and sun
+        let up = planet_clock(None, Some(&below), false, 30.0, -12.0, t).expect("orbit keeps the planet's clock");
+        let down = planet_clock(Some(&tile), None, false, 0.0, 0.0, t).expect("the tile's clock");
+        assert!((up.0 - down.0).abs() < 1e-4 && (up.1 - down.1).length() < 1e-4, "{up:?} {down:?}");
+        // across the tile it is minutes, not hours, later: a tile is a 200th of the day
+        let east = planet_clock(Some(&tile), None, false, (TILE - 1) as f32, 0.0, t).unwrap();
+        assert!((east.0 - down.0).rem_euclid(24.0) < 24.0 / 200.0 + 1e-3, "{} {}", east.0, down.0);
+        // an hour set by hand, or a world with its own time, has no planet clock
+        assert!(planet_clock(None, Some(&below), true, 0.0, 0.0, t).is_none());
+        assert!(planet_clock(None, None, false, 0.0, 0.0, t).is_none());
     }
 
     #[test]
