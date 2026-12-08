@@ -1,19 +1,19 @@
 ---
 type: Status
 title: Current State of main (as of 2026-12-06)
-description: "A dated snapshot of main (2026-12-08, release 0.5.6): maturity, metrics, what ships, what is unverified and what waits on the owner."
+description: "A dated snapshot of main (2026-12-08, release 0.5.7): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/mcp, at: "2026-12-08T04:45:46Z" }
+generated: { by: agent/mcp, at: "2026-12-08T08:01:14Z" }
 status: stable
 stale_after: 2026-12-26
 ---
 
-# Current State of `main` (2026-12-08, release 0.5.6)
+# Current State of `main` (2026-12-08, release 0.5.7)
 
-**Scope**: `main` at the 0.5.6 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`, `v0.5.5`, `v0.5.6`; `launcher-v0.1.0` is published.
+**Scope**: `main` at the 0.5.7 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`, `v0.5.5`, `v0.5.6`, `v0.5.7`; `launcher-v0.1.0` is published.
 
 ## Maturity
-Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.6`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
+Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.7`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
 
 ## Metrics (2026-12-07)
 | Measure | Value |
@@ -44,6 +44,9 @@ Loading (G3, epic `vox-0br`, `decisions/loading-g3`): the view leads a flight, a
 
 ## What 0.5.6 adds
 Feel (G4, epic `vox-2xn`, `decisions/movement-feel-g4`): faster movement with grip, quicker turns, the camera steering, milder slowdowns, a walk/run/fall clip at the pace you move, one planet clock from orbit down. Notes: `docs/releases/0.5.6.md`.
+
+## What 0.5.7 adds
+Settlements (G5, epic `vox-2gt`, `decisions/planet-settlements-g5`): farmsteads, cabins and ruins generated on level pads across the planet's new tiles (tiles made before are skipped), and the yard's door raised to 2 m. Notes: `docs/releases/0.5.7.md`.
 
 ## Unverified
 - The second portal return with signed packs loading is covered by unit tests only; it was not reproduced locally.

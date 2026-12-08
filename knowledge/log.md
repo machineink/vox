@@ -1,4 +1,6 @@
 ## 2026-12-08
+* **Update** [2026-12-08T08:01:14Z]: Updated concept `status/current-state.md`. — release 0.5.7
+* **Creation** [2026-12-08T08:01:14Z]: Documented concept `decisions/planet-settlements-g5.md` (Decision: Generated Settlements on the Planet, v1 (0.5.7, G5)). — G5 decisions
 * **Update** [2026-12-08T04:45:46Z]: Updated concept `status/current-state.md`. — release 0.5.6
 * **Creation** [2026-12-08T04:45:46Z]: Documented concept `decisions/movement-feel-g4.md` (Decision: Movement Feel, Gait and One Planet Clock (0.5.6, G4)). — G4 decisions
 * **Update** [2026-12-08T02:56:33Z]: Updated concept `status/current-state.md`. — release 0.5.5
