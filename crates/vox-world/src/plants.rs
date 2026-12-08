@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy::{
     asset::RenderAssetUsages,
+    camera::visibility::VisibilityRange,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
@@ -32,15 +33,22 @@ use vox_core::world::Cell;
 
 use crate::client::WorldClient;
 
-/// Plants nearer than this are drawn at plant size, m.
+/// Plants nearer than this are drawn at plant size, m. The two sizes crossfade over `FADE_M`
+/// either side of it, so neither pops (see [`range_of`]).
 const NEAR_M: f32 = 18.0;
-/// No plants beyond this, m (less in the browser, which has less to spare).
+/// Half the width of that crossfade, m.
+const FADE_M: f32 = 2.0;
+/// Far plants fade out over this many metres before `FAR_M`, m.
+const FAR_FADE_M: f32 = 8.0;
+/// No plants beyond this, m (less in the browser, which has less to spare). Desktop reaches
+/// 96 m: at 64 m trees popped in, half the 128 m view (the 2026-12-06 playtest). Meshes are
+/// cached per species, variant and look, so the wider reach costs few builds.
 #[cfg(not(target_arch = "wasm32"))]
-const FAR_M: f32 = 64.0;
+const FAR_M: f32 = 96.0;
 #[cfg(target_arch = "wasm32")]
 const FAR_M: f32 = 40.0;
 /// New meshes built per frame, at most.
-const BUILD_PER_FRAME: usize = 2;
+const BUILD_PER_FRAME: usize = 4;
 /// Root checks per frame, at most (each scans a column of loaded blocks).
 const ROOTS_PER_FRAME: usize = 120;
 /// Shown plants whose ground is looked at again per frame, in turn: a plant whose block is dug
@@ -57,6 +65,81 @@ const OFFSETS_MAX: usize = 256;
 enum Lod {
     Near,
     Far,
+}
+
+/// The visibility range of one size's mesh. Each size's end margin is the next size's start
+/// margin, so the two crossfade (Bevy's `VisibilityRange` docs). Bevy needs it on each mesh
+/// entity, not on the plant's root, so it goes on the children.
+fn range_of(lod: Lod) -> VisibilityRange {
+    match lod {
+        Lod::Near => VisibilityRange { start_margin: 0.0..0.0, end_margin: (NEAR_M - FADE_M)..(NEAR_M + FADE_M), use_aabb: false },
+        Lod::Far => VisibilityRange {
+            start_margin: (NEAR_M - FADE_M)..(NEAR_M + FADE_M),
+            end_margin: (FAR_M - FAR_FADE_M)..FAR_M,
+            use_aabb: false,
+        },
+    }
+}
+
+/// Whether a plant at a distance in `[d_min, d_max]` (m, see [`cell_band`]) can be seen at the
+/// size `lod`: near while it is inside the near size's fade out, far from the far size's fade in.
+/// Both hold inside the margin, so both are held there and one fades into the other.
+fn lod_wanted(lod: Lod, d_min: f32, _d_max: f32) -> bool {
+    match lod {
+        Lod::Near => d_min < NEAR_M + FADE_M,
+        // the far size is always held: the cells are counted across the ground, but Bevy's range is
+        // the 3D distance, so a plant seen from well above is far even when its cell is near, and must
+        // have a far size to show. Far meshes are shared by species, variant and look, so it is cheap
+        Lod::Far => true,
+    }
+}
+
+/// The distances, m, a plant in cell `c` can be at from the camera's cell `centre`. A cell is
+/// counted from the centre cell, but the camera and the plant each sit anywhere in their own
+/// cell, so the true distance can differ by a cell's diagonal either way.
+fn cell_band(c: [i32; 2], centre: [i32; 2], cell_m: f32) -> (f32, f32) {
+    let d = (((c[0] - centre[0]).pow(2) + (c[1] - centre[1]).pow(2)) as f32).sqrt() * cell_m;
+    let slack = cell_m * std::f32::consts::SQRT_2;
+    ((d - slack).max(0.0), d + slack)
+}
+
+/// A cell's shown plant: the root and look it was drawn with, and the entity of each size.
+/// Both sizes are held while the plant is in the margin between them.
+#[derive(Clone, Copy)]
+struct Shown {
+    root: [i32; 3],
+    look: Look,
+    near: Option<Entity>,
+    far: Option<Entity>,
+}
+
+impl Shown {
+    fn slot(&mut self, lod: Lod) -> &mut Option<Entity> {
+        match lod {
+            Lod::Near => &mut self.near,
+            Lod::Far => &mut self.far,
+        }
+    }
+
+    fn entities(&self) -> impl Iterator<Item = Entity> {
+        self.near.into_iter().chain(self.far)
+    }
+}
+
+/// Despawns the size of cell `c`'s plant that its distance no longer wants (`lod_wanted`), and
+/// the cell's record once neither size is left. Its plant cells go with the near size.
+fn drop_unwanted(shown: &mut HashMap<[i32; 2], Shown>, c: [i32; 2], band: (f32, f32), commands: &mut Commands, plant_cells: &mut PlantCells) {
+    let Some(s) = shown.get_mut(&c) else { return };
+    if let Some(e) = s.near.take_if(|_| !lod_wanted(Lod::Near, band.0, band.1)) {
+        commands.entity(e).try_despawn();
+        plant_cells.forget(c);
+    }
+    if let Some(e) = s.far.take_if(|_| !lod_wanted(Lod::Far, band.0, band.1)) {
+        commands.entity(e).try_despawn();
+    }
+    if s.near.is_none() && s.far.is_none() {
+        shown.remove(&c);
+    }
 }
 
 /// One plant's colours (linear), by material.
@@ -376,9 +459,8 @@ pub struct Plants {
     glow: Option<Handle<StandardMaterial>>,
     /// (species, variant, lod, look) -> its meshes (solid, glowing), built once
     meshes: HashMap<(u8, u64, Lod, Look), Meshes>,
-    /// cell -> the plant shown there: its entity, its lod, the column and height it roots at,
-    /// and the look it was drawn with
-    shown: HashMap<[i32; 2], (Entity, Lod, [i32; 3], Look)>,
+    /// cell -> the plant shown there ([`Shown`])
+    shown: HashMap<[i32; 2], Shown>,
     /// shown cells still to be looked at again this round ([`RECHECKS_PER_FRAME`])
     recheck: Vec<[i32; 2]>,
     /// cells looked at and found empty (no plant, or nothing to root on), and when
@@ -430,8 +512,10 @@ pub fn update(
     // a new world: clear everything (the meshes are per species, so they stay)
     let here = (w.active() && w.ready).then(|| w.world.clone());
     if plants.world != here || plants.biomes.as_ref() != Some(&w.biomes) {
-        for (_, (e, _, _, _)) in plants.shown.drain() {
-            commands.entity(e).try_despawn();
+        for (_, s) in plants.shown.drain() {
+            for e in s.entities() {
+                commands.entity(e).try_despawn();
+            }
         }
         *plant_cells = PlantCells::default();
         plants.empty.clear();
@@ -452,7 +536,10 @@ pub fn update(
     let me = cam.translation / size;
     let cell_m = biome::CELL as f32 * size;
     let centre = [(me.x / biome::CELL as f32).floor() as i32, (me.z / biome::CELL as f32).floor() as i32];
-    let reach = (FAR_M / cell_m).ceil() as i32;
+    // a cell is in reach while the nearest a plant in it can be is within FAR_M, so one that
+    // leaves the set is already out of its fade (`cell_band`)
+    let slack = cell_m * std::f32::consts::SQRT_2;
+    let reach = ((FAR_M + slack) / cell_m).ceil() as i32;
     let solid = plants.solid.get_or_insert_with(|| mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, reflectance: 0.2, ..default() })).clone();
     let glow = plants
         .glow
@@ -464,22 +551,29 @@ pub fn update(
         let mut cells = Vec::new();
         for i in -reach..=reach {
             for j in -reach..=reach {
-                if (i * i + j * j) as f32 * cell_m * cell_m <= FAR_M * FAR_M {
-                    cells.push([centre[0] + i, centre[1] + j]);
+                let c = [centre[0] + i, centre[1] + j];
+                if cell_band(c, centre, cell_m).0 <= FAR_M {
+                    cells.push(c);
                 }
             }
         }
         cells.sort_by_key(|c| (c[0] - centre[0]).pow(2) + (c[1] - centre[1]).pow(2));
         // drop plants out of range
         let keep: HashSet<[i32; 2]> = cells.iter().copied().collect();
-        plants.shown.retain(|c, (e, _, _, _)| {
+        plants.shown.retain(|c, s| {
             let k = keep.contains(c);
             if !k {
-                commands.entity(*e).try_despawn();
+                for e in s.entities() {
+                    commands.entity(e).try_despawn();
+                }
                 plant_cells.forget(*c);
             }
             k
         });
+        // a size the camera has moved out of the margin for goes now, while the rest stay
+        for c in &cells {
+            drop_unwanted(&mut plants.shown, *c, cell_band(*c, centre, cell_m), &mut commands, &mut plant_cells);
+        }
         plants.empty.retain(|c, _| keep.contains(c));
         plants.todo = cells;
     }
@@ -490,12 +584,14 @@ pub fn update(
     }
     for _ in 0..RECHECKS_PER_FRAME {
         let Some(c) = plants.recheck.pop() else { break };
-        let Some(&(e, _, at, look)) = plants.shown.get(&c) else { continue };
-        let moved = placed_at(&w, &src, seed, c).map(|p| p.root) != Some(at);
+        let Some(s) = plants.shown.get(&c).copied() else { continue };
+        let moved = placed_at(&w, &src, seed, c).map(|p| p.root) != Some(s.root);
         // a plant whose ground was burnt or snowed over is drawn again: the normal path builds it
         // with its new look (it is not "empty", as it is still the same plant)
-        if moved || look_at(&w, at) != look {
-            commands.entity(e).try_despawn();
+        if moved || look_at(&w, s.root) != s.look {
+            for e in s.entities() {
+                commands.entity(e).try_despawn();
+            }
             plants.shown.remove(&c);
             plant_cells.forget(c);
             if moved {
@@ -512,9 +608,12 @@ pub fn update(
         if looked >= ROOTS_PER_FRAME || built >= BUILD_PER_FRAME || cells >= CELLS_PER_FRAME {
             break;
         }
-        let d = ((c[0] - centre[0]).pow(2) + (c[1] - centre[1]).pow(2)) as f32 * cell_m * cell_m;
-        let lod = if d.sqrt() < NEAR_M { Lod::Near } else { Lod::Far };
-        if plants.shown.get(c).is_some_and(|(_, l, _, _)| *l == lod) {
+        let band = cell_band(*c, centre, cell_m);
+        let (want_near, want_far) = (lod_wanted(Lod::Near, band.0, band.1), lod_wanted(Lod::Far, band.0, band.1));
+        let held = plants.shown.get(c).copied();
+        let (has_near, has_far) = held.map_or((false, false), |s| (s.near.is_some(), s.far.is_some()));
+        // nothing to show or add for this cell (the other size is dropped by `drop_unwanted`)
+        if (!want_near || has_near) && (!want_far || has_far) {
             continue;
         }
         // an empty cell is looked at again now and then (its chunk may have arrived since)
@@ -536,49 +635,65 @@ pub fn update(
             continue;
         };
         let look = look_at(&w, p.root);
-        let key = (p.species as u8, p.variant, lod, look);
-        let (ms, mg) = plants
-            .meshes
-            .entry(key)
-            .or_insert_with(|| {
-                let grown = look.apply(&shared::grow(&p));
-                let m = match lod {
-                    Lod::Near => mesh(&grown, VOXEL_M),
-                    Lod::Far => mesh(&coarse(&grown, (BLOCK_M / VOXEL_M).round() as i32), BLOCK_M),
-                };
-                built += 1;
-                (m.0.map(|m| meshes.add(m)), m.1.map(|m| meshes.add(m)))
-            })
-            .clone();
+        // a plant that is not the one held here (its ground changed) is replaced whole
+        let mut s = match held {
+            Some(s) if s.root == p.root && s.look == look => s,
+            Some(old) => {
+                for e in old.entities() {
+                    commands.entity(e).try_despawn();
+                }
+                plant_cells.forget(*c);
+                Shown { root: p.root, look, near: None, far: None }
+            }
+            None => Shown { root: p.root, look, near: None, far: None },
+        };
         // turned by the seed, so a stand of one variant doesn't all face the same way
         let [x, y, z] = p.root;
         let at = Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5) * size;
         let turn = p.turn as f32;
-        let e = commands
-            .spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn * std::f32::consts::FRAC_PI_2)), Visibility::Visible, Name::new("plant")))
-            .with_children(|p| {
-                if let Some(m) = ms {
-                    p.spawn((Mesh3d(m), MeshMaterial3d(solid.clone()), crate::NoBevel));
-                }
-                if let Some(m) = mg {
-                    p.spawn((Mesh3d(m), MeshMaterial3d(glow.clone()), crate::NoBevel));
-                }
-            })
-            .id();
-        // only a plant drawn at plant size has cells to walk against; the one it replaces (if
-        // any) gives up its cells whatever its size was
-        plant_cells.forget(*c);
-        if lod == Lod::Near {
-            let offs = offsets_of(&mut plants.offsets, &p);
-            // a burnt plant holds its trunk only: its crown and cover are gone (`charred`)
-            let trunk: Vec<(Cell, Part)> = if look == Look::Charred { offs.iter().copied().filter(|(_, part)| *part == Part::Trunk).collect() } else { Vec::new() };
-            let offs: &[(Cell, Part)] = if look == Look::Charred { &trunk } else { offs };
-            cells += offs.len();
-            plant_cells.show(*c, p.root, offs);
+        for lod in [Lod::Near, Lod::Far] {
+            if !lod_wanted(lod, band.0, band.1) || s.slot(lod).is_some() {
+                continue;
+            }
+            let key = (p.species as u8, p.variant, lod, look);
+            let (ms, mg) = plants
+                .meshes
+                .entry(key)
+                .or_insert_with(|| {
+                    let grown = look.apply(&shared::grow(&p));
+                    let m = match lod {
+                        Lod::Near => mesh(&grown, VOXEL_M),
+                        Lod::Far => mesh(&coarse(&grown, (BLOCK_M / VOXEL_M).round() as i32), BLOCK_M),
+                    };
+                    built += 1;
+                    (m.0.map(|m| meshes.add(m)), m.1.map(|m| meshes.add(m)))
+                })
+                .clone();
+            let range = range_of(lod);
+            let e = commands
+                .spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn * std::f32::consts::FRAC_PI_2)), Visibility::Visible, Name::new("plant")))
+                .with_children(|parent| {
+                    if let Some(m) = ms {
+                        parent.spawn((Mesh3d(m), MeshMaterial3d(solid.clone()), crate::NoBevel, range.clone()));
+                    }
+                    if let Some(m) = mg {
+                        parent.spawn((Mesh3d(m), MeshMaterial3d(glow.clone()), crate::NoBevel, range));
+                    }
+                })
+                .id();
+            if lod == Lod::Near {
+                // only a plant drawn at plant size has cells to walk against
+                plant_cells.forget(*c);
+                let offs = offsets_of(&mut plants.offsets, &p);
+                // a burnt plant holds its trunk only: its crown and cover are gone (`charred`)
+                let trunk: Vec<(Cell, Part)> = if look == Look::Charred { offs.iter().copied().filter(|(_, part)| *part == Part::Trunk).collect() } else { Vec::new() };
+                let offs: &[(Cell, Part)] = if look == Look::Charred { &trunk } else { offs };
+                cells += offs.len();
+                plant_cells.show(*c, p.root, offs);
+            }
+            *s.slot(lod) = Some(e);
         }
-        if let Some((old, _, _, _)) = plants.shown.insert(*c, (e, lod, p.root, look)) {
-            commands.entity(old).try_despawn();
-        }
+        plants.shown.insert(*c, s);
     }
     plants.todo = todo;
 }
@@ -680,6 +795,43 @@ mod tests {
             let _ = offsets_of(&mut cache, &p);
             assert!(cache.len() <= OFFSETS_MAX + 1, "{}", cache.len());
         }
+    }
+
+    /// Each size's margins are in order, and the near size's end margin is the far size's start
+    /// margin, so the two crossfade (`VisibilityRange`'s docs). Far plants are gone by `FAR_M`.
+    #[test]
+    fn the_lod_ranges_crossfade() {
+        for lod in [Lod::Near, Lod::Far] {
+            let r = range_of(lod);
+            assert!(r.start_margin.start <= r.start_margin.end, "{lod:?}");
+            assert!(r.start_margin.end <= r.end_margin.start, "{lod:?}");
+            assert!(r.end_margin.start <= r.end_margin.end, "{lod:?}");
+        }
+        assert_eq!(range_of(Lod::Near).end_margin, range_of(Lod::Far).start_margin);
+        assert!(range_of(Lod::Far).end_margin.end <= FAR_M);
+    }
+
+    /// Inside the margin both sizes are wanted, outside it one; the margin's edges belong to the
+    /// size that is still faded in or not yet out.
+    #[test]
+    fn a_distance_wants_the_sizes_its_margin_shows() {
+        // the near size inside its fade out, and the far size always (a plant seen from above is far)
+        assert!(lod_wanted(Lod::Near, 5.0, 5.0) && lod_wanted(Lod::Far, 5.0, 5.0));
+        assert!(lod_wanted(Lod::Near, NEAR_M, NEAR_M) && lod_wanted(Lod::Far, NEAR_M, NEAR_M));
+        assert!(!lod_wanted(Lod::Near, FAR_M, FAR_M) && lod_wanted(Lod::Far, FAR_M, FAR_M));
+        assert!(lod_wanted(Lod::Near, NEAR_M + FADE_M - 0.1, NEAR_M + FADE_M - 0.1));
+        assert!(!lod_wanted(Lod::Near, NEAR_M + FADE_M, NEAR_M + FADE_M));
+    }
+
+    /// A cell's band spans its diagonal either side of its count: the camera's own cell can hold
+    /// a plant at no distance at all.
+    #[test]
+    fn a_cell_band_spans_a_cell_diagonal() {
+        let cell_m = 4.0;
+        let (lo, hi) = cell_band([3, 0], [0, 0], cell_m);
+        assert!((lo - (12.0 - cell_m * std::f32::consts::SQRT_2)).abs() < 1e-4);
+        assert!((hi - (12.0 + cell_m * std::f32::consts::SQRT_2)).abs() < 1e-4);
+        assert_eq!(cell_band([0, 0], [0, 0], cell_m).0, 0.0);
     }
 
     #[test]
