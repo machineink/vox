@@ -30,6 +30,7 @@ mod jobs;
 mod link;
 mod receive;
 mod rings;
+mod stats;
 mod session;
 #[cfg(target_arch = "wasm32")]
 mod web_link;
@@ -45,6 +46,7 @@ pub use hud::*;
 pub use jobs::MeshBudget;
 pub use link::*;
 pub use receive::*;
+pub use stats::{LinkStats, LinkTotals};
 pub use rings::{GRID_SIDE, RingGrid, RingKey, dirty_rings, fill, level_at, plan};
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -417,42 +419,6 @@ pub fn stream_radius(metres: f32) -> u16 {
 /// Farther than this (blocks) from a waking doorway's sill, we've walked off: 3 m, or half its
 /// width and a metre for a wide one, as the world's own limit on holding us (`HOLD_NEAR`).
 const WALKED_OFF: f32 = vox_core::in_blocks(3.0);
-
-/// The most session events kept between two drains (the desktop client's perf record takes them
-/// once a second). The oldest goes first, so a long gap loses events, not the newest.
-const STAT_EVENTS_MOST: usize = 64;
-
-/// What the link and the mesher did since the client started (see [`LinkStats::total`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LinkTotals {
-    pub bytes_in: u64,
-    pub chunks_in: u64,
-    pub light_in: u64,
-    pub mesh_ms: f64,
-}
-
-/// What the link did since the desktop client last folded it into its performance record
-/// (`bins/vox-client/src/perf.rs`): bytes and messages in, mesh work, and the session's events.
-/// The counters are bumped by `receive` and `chunks::remesh`; the reader resets them each second.
-/// The avatar app never reads them: its events stop at the cap and the counters just add up.
-/// Event times are `WorldClient::now()`, which may differ slightly from the reader's own clock.
-#[derive(Default)]
-pub struct LinkStats {
-    /// the size of every data message the link took in
-    pub bytes_in: u64,
-    /// full chunks and light updates decoded this second
-    pub chunks_in: u32,
-    pub light_in: u32,
-    /// time spent meshing chunks this second, in milliseconds
-    pub mesh_ms: f32,
-    /// chunks still waiting to be meshed at the last remesh (kept, not reset: a backlog is a level)
-    pub mesh_backlog: u32,
-    /// the same counts since the client started, never reset: for readers that take their own
-    /// differences (measurement mode), so the once-a-second reset above can't race them
-    pub total: LinkTotals,
-    /// session events as (seconds since the session started, kind, text), oldest first
-    pub events: Vec<(f64, &'static str, String)>,
-}
 
 #[derive(Resource)]
 pub struct WorldClient {
@@ -874,17 +840,6 @@ impl WorldClient {
 
     pub fn now(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
-    }
-
-    /// Notes a session event for the performance record (`kind` is a kebab name of
-    /// `vox_support::perf::EventKind`). The text is kept as given; the record scrubs it when it
-    /// drains the event, so a path or a token never reaches a file.
-    pub(crate) fn stat_event(&mut self, kind: &'static str, text: impl Into<String>) {
-        let t = self.now();
-        if self.stats.events.len() >= STAT_EVENTS_MOST {
-            self.stats.events.remove(0);
-        }
-        self.stats.events.push((t, kind, text.into()));
     }
 
     /// Asks the world to respawn you (ADR 0008): from Limbo once its wait has passed, or from any
