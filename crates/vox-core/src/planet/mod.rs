@@ -43,6 +43,7 @@ mod map;
 mod noise3;
 #[cfg_attr(not(test), allow(dead_code))] // used by the river bead (pgn.8)
 mod river;
+pub mod settlements;
 mod sky;
 
 pub use chunk::Detail;
@@ -57,6 +58,8 @@ const MAX_FOOTPRINT: i64 = 4096;
 const MAX_BLEND: i32 = 1024;
 /// Most legacy tiles a planet may list (see [`Params::legacy`]).
 const MAX_LEGACY: usize = 256;
+/// Most tiles a planet may list as having no settlements (see [`Params::settlement_skip`]).
+const MAX_SETTLEMENT_SKIP: usize = 256;
 
 /// Pins what a seed and parameters make (see the module doc). Raise it when the output changes.
 pub const VERSION: u32 = 3;
@@ -119,6 +122,15 @@ pub struct Params {
     pub legacy: Vec<[i32; 2]>,
     /// Blocks outside a legacy tile over which the new ground fades in. Range 0..=1024.
     pub legacy_blend: i32,
+    /// Settlements' density, in thousandths: 1000 gives the densities of
+    /// `docs/design/planet-settlements.md` section 1; 0 plans no settlements at all (the switch).
+    /// Range 0..=1000.
+    pub settlement_permille: u16,
+    /// Tiles `[i, j]` that get no settlements. The host sets this at run time from the tiles made
+    /// before settlements existed (`set_settlement_skip`), since a building must not be cut at a
+    /// stored chunk. At most 256 entries: a longer list turns `settlement_permille` to 0 (see
+    /// [`Params::sane`]).
+    pub settlement_skip: Vec<[i32; 2]>,
 }
 
 impl Default for Params {
@@ -146,6 +158,9 @@ impl Default for Params {
             wildlife_permille: 1000,
             legacy: Vec::new(),
             legacy_blend: 512,
+            // off until the switch is turned on in `data/worlds/home/planet.ron` (settlements D3c)
+            settlement_permille: 0,
+            settlement_skip: Vec::new(),
         }
     }
 }
@@ -153,6 +168,9 @@ impl Default for Params {
 impl Params {
     /// These parameters with every field clamped to its range (see the field docs).
     pub fn sane(self) -> Params {
+        // a list too long to keep whole would leave some tiles without a skip, which could cut a
+        // building at an edited chunk: so no list that long, and no settlements (see `set_settlement_skip`)
+        let skip_too_long = self.settlement_skip.len() > MAX_SETTLEMENT_SKIP;
         Params {
             land_permille: self.land_permille.min(1000),
             plates: self.plates.clamp(1, 200),
@@ -176,6 +194,8 @@ impl Params {
             wildlife_permille: self.wildlife_permille.min(1000),
             legacy: self.legacy.into_iter().take(MAX_LEGACY).collect(),
             legacy_blend: self.legacy_blend.clamp(0, MAX_BLEND),
+            settlement_permille: if skip_too_long { 0 } else { self.settlement_permille.min(1000) },
+            settlement_skip: self.settlement_skip.into_iter().take(MAX_SETTLEMENT_SKIP).collect(),
         }
     }
 }
@@ -330,6 +350,9 @@ impl Planet {
         params
             .legacy
             .retain(|t| (0..size[0]).contains(&t[0]) && (0..size[1]).contains(&t[1]));
+        params
+            .settlement_skip
+            .retain(|t| (0..size[0]).contains(&t[0]) && (0..size[1]).contains(&t[1]));
         let params = params.sane();
         let mut planet = Planet {
             seed,
@@ -414,6 +437,25 @@ impl Planet {
     /// The places the ground is shaped by, in the order they were set.
     pub fn places(&self) -> &[PlaceShape] {
         &self.places
+    }
+
+    /// Sets the tiles with no settlements, as the host finds them at run time (section 5 of
+    /// `docs/design/planet-settlements.md`). Tiles off the map are dropped, as `new` drops them from
+    /// `legacy`. A list over 256 cannot be kept whole, so this planet makes no settlements at all
+    /// (`settlement_permille` 0) and the error says so.
+    pub fn set_settlement_skip(&mut self, mut tiles: Vec<[i32; 2]>) -> Result<(), String> {
+        let (w, h) = (self.size[0], self.size[1]);
+        tiles.retain(|t| (0..w).contains(&t[0]) && (0..h).contains(&t[1]));
+        if tiles.len() > MAX_SETTLEMENT_SKIP {
+            let n = tiles.len();
+            self.params.settlement_permille = 0;
+            self.params.settlement_skip = Vec::new();
+            return Err(format!(
+                "{n} tiles without settlements: at most {MAX_SETTLEMENT_SKIP}; this planet makes none"
+            ));
+        }
+        self.params.settlement_skip = tiles;
+        Ok(())
     }
 
     /// The map's width in blocks (`W`): it wraps at this.
@@ -973,8 +1015,12 @@ mod tests {
             wildlife_permille: u16::MAX,
             legacy: (0..257).map(|i| [i, 0]).collect(),
             legacy_blend: i32::MAX,
+            settlement_permille: u16::MAX,
+            settlement_skip: (0..3).map(|i| [i, 0]).collect(),
         };
         let s = huge.sane();
+        assert_eq!(s.settlement_permille, 1000);
+        assert_eq!(s.settlement_skip.len(), 3);
         assert_eq!(s.land_permille, 1000);
         assert_eq!(s.plates, 200);
         assert_eq!(s.mountain_m, 9000);

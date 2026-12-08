@@ -225,6 +225,56 @@ pub fn list_tiles(path: &std::path::Path) -> Result<Vec<String>, String> {
     Ok(ids)
 }
 
+/// The tiles of a planet that keep no settlements (`docs/design/planet-settlements.md`, section 5):
+/// the tiles made before settlements existed, which must not get a building cut at a stored chunk.
+/// The table `settlement_skip` in the tile list is filled once, from the table `tiles`, the first
+/// time it is made; later starts only read it, so a tile made after that is not skipped. A list
+/// that can't be read is an error, and the caller turns settlements off rather than guess.
+pub fn load_settlement_skip(path: &std::path::Path) -> Result<Vec<[i32; 2]>, String> {
+    let mut db = rusqlite::Connection::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // the same table `Atlas::record` makes, so a fresh list is one this build can fill
+    db.execute("CREATE TABLE IF NOT EXISTS tiles (id TEXT PRIMARY KEY, made INTEGER NOT NULL)", []).map_err(|e| e.to_string())?;
+    let existed: bool = db
+        .query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settlement_skip')", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if !existed {
+        let tx = db.transaction().map_err(|e| e.to_string())?;
+        tx.execute("CREATE TABLE settlement_skip (i INTEGER, j INTEGER, PRIMARY KEY (i, j))", []).map_err(|e| e.to_string())?;
+        let ids = {
+            let mut stmt = tx.prepare("SELECT id FROM tiles").map_err(|e| e.to_string())?;
+            stmt.query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| e.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|e| e.to_string())?
+        };
+        for id in ids {
+            match tile_of_id(&id) {
+                Some([i, j]) => {
+                    tx.execute("INSERT OR IGNORE INTO settlement_skip (i, j) VALUES (?1, ?2)", rusqlite::params![i, j]).map_err(|e| e.to_string())?;
+                }
+                None => tracing::warn!("vox-host: {}: the tile {id} has no tile index; it keeps no settlement skip", path.display()),
+            }
+        }
+        tx.commit().map_err(|e| e.to_string())?;
+    }
+    let mut stmt = db.prepare("SELECT i, j FROM settlement_skip ORDER BY i, j").map_err(|e| e.to_string())?;
+    let tiles = stmt
+        .query_map([], |r| Ok([r.get::<_, i32>(0)?, r.get::<_, i32>(1)?]))
+        .map_err(|e| e.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| e.to_string())?;
+    Ok(tiles)
+}
+
+/// The tile index an id names: `atlas-<name>-<i>-<j>` (`vox_core::terrain::tile_id`). The name may
+/// hold dashes; the last two parts are the indices.
+fn tile_of_id(id: &str) -> Option<[i32; 2]> {
+    let mut parts = id.rsplitn(3, '-');
+    let j = parts.next()?.parse().ok()?;
+    let i = parts.next()?.parse().ok()?;
+    Some([i, j])
+}
+
 /// Making instances of dungeons.
 pub struct Instances {
     /// what an instance's world is configured from (the shared flags: sign-in, the directory);
@@ -866,6 +916,56 @@ fn same(a: &str, b: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first start copies the tiles made so far into `settlement_skip`; a tile made after that
+    /// is not added, on this start or the next (planet-settlements.md, section 5).
+    #[test]
+    fn settlement_skip_copies_the_made_tiles_once() {
+        let dir = std::env::temp_dir().join(format!("vox-host-skip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("atlas-home.db");
+        let made = |id: &str| {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute("CREATE TABLE IF NOT EXISTS tiles (id TEXT PRIMARY KEY, made INTEGER NOT NULL)", []).unwrap();
+            db.execute("INSERT OR IGNORE INTO tiles (id, made) VALUES (?1, 0)", [id]).unwrap();
+        };
+        made("atlas-home-0-0");
+        made("atlas-home-3-1");
+        assert_eq!(load_settlement_skip(&path).unwrap(), vec![[0, 0], [3, 1]]);
+        made("atlas-home-2-2");
+        assert_eq!(load_settlement_skip(&path).unwrap(), vec![[0, 0], [3, 1]]);
+        assert_eq!(load_settlement_skip(&path).unwrap(), vec![[0, 0], [3, 1]]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A list that doesn't exist yet gets an empty skip list, and a tile made after that is not
+    /// copied in. A file that isn't a database is an error (the caller then keeps settlements off).
+    #[test]
+    fn settlement_skip_of_a_fresh_or_broken_list() {
+        let dir = std::env::temp_dir().join(format!("vox-host-skip-fresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("atlas-home.db");
+        assert!(load_settlement_skip(&path).unwrap().is_empty());
+        {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            db.execute("INSERT INTO tiles (id, made) VALUES ('atlas-home-1-1', 0)", []).unwrap();
+        }
+        assert!(load_settlement_skip(&path).unwrap().is_empty());
+        let broken = dir.join("atlas-broken.db");
+        std::fs::write(&broken, "not a database").unwrap();
+        assert!(load_settlement_skip(&broken).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn tile_ids_give_their_indices() {
+        assert_eq!(tile_of_id("atlas-home-3-1"), Some([3, 1]));
+        assert_eq!(tile_of_id("atlas-my-world-12-0"), Some([12, 0]));
+        assert_eq!(tile_of_id("atlas-home-x-1"), None);
+        assert_eq!(tile_of_id("atlas-home"), None);
+    }
 
     #[test]
     fn ids() {
