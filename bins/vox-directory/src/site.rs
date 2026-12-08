@@ -60,6 +60,18 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// What every new account gets, in the transaction that makes it: its URN (ADR 0010, from the
+/// moment it is made), its tag (ADR 0011) and its personal workspace (ADR 0012).
+pub(crate) fn new_account(db: &Connection, account: u64) {
+    let _ = crate::urn::user(db, account);
+    if crate::names::assign(db, account).is_none() {
+        tracing::warn!("vox-directory: couldn't give account {account} a tag");
+    }
+    if let Ok(name) = db.query_row("SELECT name FROM accounts WHERE id = ?1", params![account as i64], |r| r.get::<_, String>(0)) {
+        let _ = crate::workspaces::personal(db, account, &name);
+    }
+}
+
 /// The roles `account` holds.
 pub(crate) fn roles(db: &Connection, account: u64) -> Vec<String> {
     let Ok(mut st) = db.prepare("SELECT role FROM site_roles WHERE account = ?1 ORDER BY role") else { return vec![] };
@@ -88,7 +100,7 @@ pub(crate) fn audit(db: &Connection, actor: Option<u64>, action: &str, target: &
 
 /// Runs `work` as one transaction: all of it or none, and never a transaction left open on the
 /// shared connection (a failed COMMIT is rolled back too).
-fn atomically<T>(db: &Connection, work: impl FnOnce() -> Res<T>) -> Res<T> {
+pub(crate) fn atomically<T>(db: &Connection, work: impl FnOnce() -> Res<T>) -> Res<T> {
     db.execute_batch("BEGIN IMMEDIATE").map_err(oops)?;
     let done = work().and_then(|v| db.execute_batch("COMMIT").map(|_| v).map_err(oops));
     if done.is_err() {
@@ -135,6 +147,14 @@ impl Directory {
 
     pub(crate) fn setting_bool_in(&self, db: &Connection, key: &str) -> bool {
         matches!(find(key), Some((_, _, k @ Kind::Bool(_))) if current(db, key, *k) == json!(true))
+    }
+
+    /// [`Directory::setting_num`] for a caller that already holds the database.
+    pub(crate) fn setting_num_in(&self, db: &Connection, key: &str) -> u32 {
+        match find(key) {
+            Some((_, _, k @ Kind::Num(..))) => current(db, key, *k).as_u64().unwrap_or(0) as u32,
+            _ => 0,
+        }
     }
 
     /// A numeric setting (its default when nobody changed it). An unknown key is 0.

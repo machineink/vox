@@ -154,12 +154,29 @@ impl Directory {
             db.execute_batch("ALTER TABLE accounts ADD COLUMN renamed INTEGER").map_err(|e| e.to_string())?;
         }
         // URNs for accounts (ADR 0010) and the OAuth server's codes and refresh tokens (ADR 0015)
+        // every account's tag (ADR 0011, B4)
+        crate::names::migrate(&db)?;
+        crate::email::migrate(&db)?;
         crate::urn::migrate(&db)?;
+        // and for the worlds this directory lists (ADR 0010)
+        for w in &cfg.worlds {
+            crate::urn::of(&db, "world", &w.id).ok_or("couldn't give a world its URN")?;
+        }
+        // workspaces (ADR 0012) and every account's personal one
+        crate::workspaces::migrate(&db)?;
         crate::oauth::migrate(&db)?;
         // site roles, settings and the audit log (B8)
         crate::site::migrate(&db)?;
+        crate::alpha::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
         crate::presence::migrate(&db)?;
+        // the birth month an account gave at sign-up, when the age gate was on (B6)
+        let has_birth: i64 = db
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('accounts') WHERE name = 'birth_month'", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        if has_birth == 0 {
+            db.execute_batch("ALTER TABLE accounts ADD COLUMN birth_month TEXT").map_err(|e| e.to_string())?;
+        }
         // places saved at half-metre blocks are doubled once (docs/design/block-scale.md)
         if crate::rescale::migrate(&db)? {
             tracing::info!("vox-directory: places converted to {} m blocks", vox_core::BLOCK_M);
@@ -168,6 +185,7 @@ impl Directory {
         if crate::rename::void_to_limbo(&db)? {
             tracing::info!("vox-directory: world ids renamed from void to limbo");
         }
+        let cfg_data = cfg.data.clone();
         let catalogue = Catalogue::load(&cfg.data);
         if catalogue.characters.is_empty() {
             return Err(format!("no characters in {}/characters.json (tools/assets/build_catalogue.py makes it)", cfg.data.display()));
@@ -190,6 +208,8 @@ impl Directory {
                 reports: cfg.reports.filter(|r| !r.token.trim().is_empty()),
                 publishers: std::sync::OnceLock::new(),
                 release: cfg.release,
+                ages: crate::gate::Ages::load(&cfg_data),
+                mailer: std::sync::OnceLock::new(),
                 oauth: std::sync::OnceLock::new(),
                 witness_tiles: Mutex::new(Vec::new()),
                 presence: Mutex::new(HashMap::new()),
@@ -362,6 +382,19 @@ impl Directory {
             .route("/api/admin/settings", get(site::settings).put(site::set_setting))
             .route("/api/admin/audit", get(site::audit_log))
             .route("/api/admin/roles", get(site::list_roles).post(site::set_role))
+            .route("/api/alpha/codes", get(alpha::mine).post(alpha::issue))
+            .route("/api/alpha/revoke", post(alpha::revoke))
+            .route("/api/alpha/hold", post(alpha::hold))
+            .route("/api/age/hold", post(gate::hold))
+            .route("/api/identities", get(identities::list))
+            .route("/api/identities/unlink", post(identities::unlink))
+            .route("/api/email", get(email::show).post(email::ask))
+            .route("/api/email/verify", post(email::verify))
+            .route("/urn/{urn}", get(urn::resolve))
+            .route("/api/workspaces", get(workspaces::mine).post(workspaces::create))
+            .route("/api/workspaces/{urn}", get(workspaces::show))
+            .route("/api/workspaces/{urn}/members", post(workspaces::set_member))
+            .route("/api/workspaces/{urn}/members/remove", post(workspaces::remove_member))
             .route("/api/oauth/consent", get(oauth::consent_info).post(oauth::consent_answer))
             .route("/api/me/apps", get(oauth::my_apps))
             .route("/api/me/apps/sign-out", post(oauth::sign_out_app))
@@ -369,6 +402,7 @@ impl Directory {
             .route_service("/signed-in", ServeFile::new(web.join("signed-in.html")))
             .route_service("/apps", ServeFile::new(web.join("apps.html")))
             .route_service("/admin", ServeFile::new(web.join("admin.html")))
+            .route_service("/workspaces", ServeFile::new(web.join("workspaces.html")))
             .route_service("/consent", ServeFile::new(web.join("consent.html")))
             .route("/auth/steam", get(social::steam_start))
             .route("/auth/steam/return", get(social::steam_return))

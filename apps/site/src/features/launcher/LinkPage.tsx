@@ -64,7 +64,7 @@ export function LinkPage() {
         <Text c="moon.5" mb="md">
           Sign in here, then the launcher asks you to allow it.
         </Text>
-        <SignIn offered={me.data?.sign_in_with ?? []} through={me.data?.sign_in_through} onDone={() => {
+        <SignIn offered={me.data?.sign_in_with ?? []} through={me.data?.sign_in_through} alphaGate={me.data?.alpha_gate} ageGate={me.data?.age_gate} onDone={() => {
             // signed in on this page: the remembered link is not needed for a return trip
             forgetLink();
             void me.reload();
