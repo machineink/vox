@@ -81,25 +81,44 @@ impl WorldState {
     /// would also need a second copy of every held chunk's light, which `vox_core::light` does not give us
     /// (its fill reports only the chunks it moved). Do not change this to batches without measuring.
     /// Settling, not each tick, is the send point: a chunk's light is served only once its version is
-    /// marked, and that happens when the queue empties.
+    /// marked. That happens when the queue empties, or for an edit's chunk as soon as no whole relight owes
+    /// it and no edit near it waits (`Relights::drain`), so an edit's shadow is not held by a fill's backlog.
     pub(crate) fn light_drain(&mut self) {
         if self.relights.is_empty() {
             return;
         }
-        let moved = self.relights.drain(&self.world, &self.light_rules, &mut self.light, &mut self.light_versions);
-        self.light_sends.extend(moved);
+        let (edits, rest) = self.relights.drain(&self.world, &self.light_rules, &mut self.light, &mut self.light_versions);
+        // An edit's chunks wait in their own queue, ahead of the fills' (`light_send_step`), so a fill's
+        // backlog does not hold a player's shadow back. A chunk the fill had queued is taken out of
+        // that queue: it goes out once, with the edit's light.
+        if !edits.is_empty() {
+            let by_edit: std::collections::HashSet<ChunkKey> = edits.iter().copied().collect();
+            self.light_sends.retain(|k| !by_edit.contains(k));
+            for k in edits {
+                if !self.relights.edit_sends.contains(&k) {
+                    self.relights.edit_sends.push_back(k);
+                }
+            }
+        }
+        // a chunk still waiting with an edit's light goes out once, from that queue
+        self.light_sends.extend(rest.into_iter().filter(|k| !self.relights.edit_sends.contains(k)));
     }
 
-    /// The chunks waiting to have their light sent, at most `LIGHT_SENDS_PER_TICK` a tick. A settled
-    /// fill can move hundreds of chunks and each send encodes 32k cells once and the message again
-    /// per holder, so sending them all at once would be unbounded work on the world thread — the
-    /// shape of the two outages of 2026-12-04. Stale light draws fine, so the queue is simply paced.
+    /// The chunks waiting to have their light sent. An edit's chunks go first, at most
+    /// `EDIT_SENDS_PER_TICK` a call on top of the rest, so a player's shadow follows the edit within a
+    /// tick even while a fill's backlog waits (`light_drain`). The fills' chunks go at most
+    /// `LIGHT_SENDS_PER_TICK` a tick: a settled fill can move hundreds of chunks and each send encodes
+    /// 32k cells once and the message again per holder, so sending them all at once would be unbounded
+    /// work on the world thread — the shape of the two outages of 2026-12-04. Stale light draws fine, so
+    /// the queue is simply paced.
     pub(crate) fn light_send_step(&mut self) {
-        if self.light_sends.is_empty() {
+        if self.relights.edit_sends.is_empty() && self.light_sends.is_empty() {
             return;
         }
+        let n_edit = self.relights.edit_sends.len().min(light::EDIT_SENDS_PER_TICK);
+        let mut batch: Vec<ChunkKey> = self.relights.edit_sends.drain(..n_edit).collect();
         let n = self.light_sends.len().min(light::LIGHT_SENDS_PER_TICK);
-        let batch: Vec<ChunkKey> = self.light_sends.drain(..n).collect();
+        batch.extend(self.light_sends.drain(..n));
         self.broadcast_light(&batch);
     }
 

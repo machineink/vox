@@ -301,6 +301,8 @@ impl Directory {
     pub fn router(&self) -> Router {
         let (web, assets, data) = &*self.1;
         Router::new()
+            // liveness only: a check that the process answers, with no session and no data
+            .route("/healthz", get(healthz))
             .route("/api/me", get(me))
             .route("/api/name", post(rename))
             .route("/api/password", post(set_password))
@@ -512,6 +514,12 @@ impl Directory {
         let secure = if self.0.secure { "; Secure" } else { "" };
         HeaderValue::from_str(&format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION}{secure}")).expect("cookie")
     }
+}
+
+/// GET /healthz: `200 ok` while the process answers. It reads no state, so a database that is busy
+/// or locked does not make the process look down.
+pub(super) async fn healthz() -> &'static str {
+    "ok"
 }
 
 /// GET /api/signed-packs/publishers: the signed list as it was loaded. A short cache, so a changed list

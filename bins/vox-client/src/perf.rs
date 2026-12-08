@@ -15,7 +15,7 @@ use bevy::app::AppExit;
 use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::OnceLock;
-use vox_support::perf::{EventKind, Extra, Frames, Machine, Record};
+use vox_support::perf::{EventKind, Extra, Frames, Machine, Record, Second};
 use vox_support::scrub::Homes;
 use vox_world::client::{LinkStats, WorldClient};
 #[cfg(not(target_arch = "wasm32"))]
@@ -80,6 +80,12 @@ impl PerfRecord {
             #[cfg(not(target_arch = "wasm32"))]
             save_failed: false,
         }
+    }
+
+    /// The last whole second folded, if any has been. The F3 overlay (`overlay.rs`) shows it, so
+    /// the numbers on screen are the ones the record keeps.
+    pub fn last(&self) -> Option<&Second> {
+        self.record.seconds.back()
     }
 
     /// Writes the record to `dir/perf.json`. The text goes to `perf.json.part` first and is then
@@ -271,7 +277,7 @@ mod tests {
 
     #[test]
     fn folding_takes_the_counters_and_keeps_the_backlog() {
-        let mut stats = LinkStats { bytes_in: 900, chunks_in: 3, light_in: 2, mesh_ms: 4.5, mesh_backlog: 7, events: Vec::new() };
+        let mut stats = LinkStats { bytes_in: 900, chunks_in: 3, light_in: 2, mesh_ms: 4.5, mesh_backlog: 7, events: Vec::new(), total: Default::default() };
         let extra = take_extra(&mut stats, Some(1.25));
         assert_eq!(
             extra,

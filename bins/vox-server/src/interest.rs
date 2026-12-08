@@ -291,6 +291,16 @@ impl Interest {
         !self.pending.is_empty()
     }
 
+    /// How many chunks wait to be sent (the stats; `take_first` and `take_paced` take them).
+    pub fn pending_len(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// How many chunks the player holds (the stats).
+    pub fn sent_len(&self) -> usize {
+        self.sent.len()
+    }
+
     /// A chunk sent outside the queue (a whole chunk after a big build): held now.
     pub fn mark_sent(&mut self, k: ChunkKey) {
         if self.queued.remove(&k) {

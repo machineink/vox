@@ -542,8 +542,10 @@ impl Host {
             r = r.route("/api/host/instance", post(make_instance));
         }
         if self.support.is_some() {
-            r = r.route("/api/host/support-bundle", get(support_bundle));
+            r = r.route("/api/host/support-bundle", get(support_bundle)).route("/api/host/stats", get(host_stats));
         }
+        // liveness for the front end and the operator; it says nothing about the worlds
+        r = r.route("/healthz", get(healthz));
         r.with_state(self.clone())
     }
 
@@ -828,6 +830,31 @@ async fn support_bundle(State(host): State<Host>, h: HeaderMap) -> Response {
         }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// The running worlds' stats (`Server::stats`), as `{"worlds": [...]}`, guarded by the world secret like
+/// the support bundle. A world that has just started may not be listed yet: its stats come at its first
+/// tick. Nothing names a player; see `vox_server::Stats`.
+async fn host_stats(State(host): State<Host>, h: HeaderMap) -> Response {
+    let Some(sup) = host.support.clone() else { return StatusCode::NOT_FOUND.into_response() };
+    let given = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    if !given.is_some_and(|g| same(g.trim(), &sup.secret)) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut worlds = Vec::new();
+    for w in host.all() {
+        if let Some(s) = w.running().await
+            && let Some(st) = s.stats()
+        {
+            worlds.push(st.to_json());
+        }
+    }
+    Json(serde_json::json!({ "worlds": worlds })).into_response()
+}
+
+/// Liveness: `200 ok` while the process answers. A load balancer or the operator's check reads this.
+async fn healthz() -> &'static str {
+    "ok"
 }
 
 /// Compare two secrets in time that doesn't depend on where they differ.

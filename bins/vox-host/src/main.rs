@@ -46,7 +46,9 @@
 //!
 //! `--support-bundle <out.zip>` writes a support bundle of the data folder's crash records and this
 //! command line, secrets removed, and stops (the worlds stay closed). With `VOX_WORLD_SECRET` set,
-//! `GET /api/host/support-bundle` (with `Authorization: Bearer <secret>`) returns the same bundle.
+//! `GET /api/host/support-bundle` (with `Authorization: Bearer <secret>`) returns the same bundle,
+//! and `GET /api/host/stats` each running world's streaming and light queues (no names). `GET /healthz`
+//! answers `ok` with no secret.
 //!
 //! Ctrl-C (or SIGTERM) saves every world and stops.
 
@@ -61,7 +63,18 @@ use vox_host::{Atlas, Host, Instances, Options, Seed, Spec, hosted_config, read_
 /// `info` unless `RUST_LOG` says otherwise. The container's log and `vox-supervise` read stderr.
 fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    let _ = tracing_subscriber::fmt().with_env_filter(filter).with_target(false).with_writer(std::io::stderr).try_init();
+    // `--features console` (docs/dev/profiling.md) adds tokio-console's layer. The filter goes on the
+    // fmt layer only: a global filter would drop the tokio task events the console reads.
+    #[cfg(feature = "console")]
+    {
+        use tracing_subscriber::{Layer, layer::SubscriberExt, util::SubscriberInitExt};
+        let fmt = tracing_subscriber::fmt::layer().with_target(false).with_writer(std::io::stderr).with_filter(filter);
+        let _ = tracing_subscriber::registry().with(console_subscriber::spawn()).with(fmt).try_init();
+    }
+    #[cfg(not(feature = "console"))]
+    {
+        let _ = tracing_subscriber::fmt().with_env_filter(filter).with_target(false).with_writer(std::io::stderr).try_init();
+    }
 }
 
 #[tokio::main]

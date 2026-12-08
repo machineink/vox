@@ -75,6 +75,9 @@ mod far_send;
 mod lighting;
 mod neighbours_io;
 mod crossing;
+mod stats;
+pub use self::stats::{LightStats, PlayerStats, Stats};
+use self::stats::Publish;
 
 /// Drop a removed content pack's range from a world (closed): its cells become air for good
 /// (`--drop-pack`, docs/design/content-packs.md, d). The work is `WorldState::drop_pack`.
@@ -117,7 +120,10 @@ impl WorldState {
             .collect()
     }
 
-    pub(super) fn run(mut self, mut rx: mpsc::Receiver<Event>) {
+    /// The run loop. `published` is where the stats go every ten seconds for readers on other threads
+    /// (`Server::stats`).
+    pub(super) fn run(mut self, mut rx: mpsc::Receiver<Event>, published: Arc<Mutex<Option<Stats>>>) {
+        let mut publish = Publish::new(published);
         while let Some(ev) = rx.blocking_recv() {
             match ev {
                 Event::Join { conn, tx, protocol, name, avatar, account, arrive, view, witness } => {
@@ -143,6 +149,7 @@ impl WorldState {
                 Event::Watch { conn, tx, protocol, view } => self.watch(conn, tx, protocol, view),
                 Event::Leave { conn } => self.leave(conn),
                 Event::Tick => {
+                    let tick_at = Instant::now();
                     self.send_border_edits();
                     self.export_air();
                     self.export_ghosts();
@@ -191,6 +198,9 @@ impl WorldState {
                             tracing::warn!("couldn't refund portal {key} to account {account}: the directory's queue is full twice");
                         }
                     }
+                    // the tick's time up to here: the stats are made at its end, so this is the work above
+                    let sim_ms = tick_at.elapsed().as_secs_f32() * 1000.0;
+                    publish.step(Instant::now(), || self.stats(sim_ms));
                 }
                 Event::Status(reply) => {
                     let players = self.player_names();

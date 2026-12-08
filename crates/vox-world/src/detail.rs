@@ -70,7 +70,10 @@ impl Profile {
                 footprint_px: 1.0,
                 tree_mb: 64,
                 far_depth: 9,
-                far_kbps: 2000,
+                // 4000 kbps: the far field's share. The view asks for four times this (receive.rs),
+                // 16 Mb/s, for chunks and far tiles together. Raised from 2000 so the chunks ahead of a
+                // fast flight arrive sooner (docs/design/load-performance.md, what is still slow)
+                far_kbps: 4000,
                 far_mb: 64,
                 far_ambient: 0.5,
                 texture_px: 512,
@@ -398,7 +401,7 @@ mod tests {
         assert_eq!(d.footprint_px, 1.0);
         assert_eq!(d.tree_mb, 64);
         assert_eq!(d.far_depth, 9);
-        assert_eq!(d.far_kbps, 2000);
+        assert_eq!(d.far_kbps, 4000);
         assert_eq!(d.far_mb, 64);
 
         let b = Profile::Browser.detail();

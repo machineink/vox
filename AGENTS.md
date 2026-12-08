@@ -72,6 +72,7 @@ Two products share one Cargo workspace:
 | `tools/test/` | | `visual_test.py`, `web_e2e.py`, `editor_e2e.py`, `eval_voice.py`. |
 | `tools/review/` | | Avatar review: `render_sheet.mjs` (the close-up sheet, three.js), `ingame.py` (the in-game sheet, the app's snapshot mode), `avatar_pr.py` (check an avatar, write or check its pull request). See `docs/avatar/avatar-workflow.md`. |
 | `docs/` | | `help/` (player help, also shown on the site), `vox/` (worlds), `avatar/` (the avatar manual), `design/` (design documents), `decisions/` (architecture decision records, numbered), `releases/` (release notes, one file per version). |
+| `docs/dev/` | | `profiling.md`: the opt-in profiling builds (Tracy for `vox-client --features tracy`, tokio-console for the servers with `--features console`); neither is in a release. |
 | `.pi/agents/` | | Project subagents: `vox-writer` (haiku) and `vox-reviewer` (sonnet). See [Models and subagents](#models-and-subagents). |
 | `.pi/prompts/`, `.agents/skills/` | | Pi commands (`/new-avatar`, `/review-avatar`) and skills (`new-avatar`, `okf-memory`). |
 | `.beads/` | | The beads task database (`bd`). Never edit by hand. |

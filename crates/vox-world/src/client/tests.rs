@@ -742,6 +742,87 @@ fn view_from_loses_to_an_arrival() {
     assert_eq!(w.view_now().centre, ChunkKey::of([200, 0, 0]), "after it, the view's focus again");
 }
 
+#[test]
+fn standing_still_the_view_is_the_body_chunk() {
+    let mut w = WorldClient::default();
+    w.body.pos = [40.5, 0.0, -3.5];
+    assert_eq!(w.view_now().centre, ChunkKey::of([40, 0, -4]));
+    // falling or jumping does not lead the view: only the horizontal velocity does
+    w.velocity = [0.0, 5.0, 0.0];
+    assert_eq!(w.view_now().centre, ChunkKey::of([40, 0, -4]));
+}
+
+#[test]
+fn walking_at_16_m_a_second_leads_the_view_two_chunks_east() {
+    let mut w = WorldClient { ready: true, ..WorldClient::default() };
+    w.body.pos = [0.5, 0.0, 0.5];
+    w.velocity = [64.0, 0.0, 0.0]; // blocks a second: 16 m/s
+    assert_eq!(w.view_now().centre, ChunkKey::of([64, 0, 0]), "one second ahead is 64 blocks, 2 chunks");
+    // faster than the cap: still 64 blocks
+    w.velocity = [200.0, 0.0, 0.0];
+    let p = w.led(w.body.pos);
+    assert!((p[0] - 64.5).abs() < 1e-3 && p[2] == 0.5, "{p:?}");
+    assert_eq!(w.view_now().centre, ChunkKey::of([64, 0, 0]));
+}
+
+#[test]
+fn a_walk_does_not_lead_and_a_flight_at_8_m_a_second_leads_by_32_blocks() {
+    let mut w = WorldClient { ready: true, ..WorldClient::default() };
+    w.body.pos = [28.5, 0.0, 0.5];
+    // 6 m/s, a run: no lead, so stepping about at a chunk's edge sends no Views
+    w.velocity = [24.0, 0.0, 0.0];
+    assert_eq!(w.led(w.body.pos), w.body.pos);
+    // 8 m/s, flying: 32 blocks ahead, from chunk 0 to chunk 1
+    w.velocity = [32.0, 0.0, 0.0];
+    let p = w.led(w.body.pos);
+    assert!((p[0] - 60.5).abs() < 1e-4 && p[2] == 0.5, "{p:?}");
+    assert_eq!(w.view_now().centre, ChunkKey::of([60, 0, 0]));
+    // a velocity left over from before a menu or a join does not lead
+    w.ready = false;
+    assert_eq!(w.view_now().centre, ChunkKey::of([28, 0, 0]));
+}
+
+#[test]
+fn an_arrival_an_editor_focus_or_watching_is_not_led() {
+    let mut w = WorldClient { ready: true, ..WorldClient::default() };
+    w.body.pos = [0.5, 0.0, 0.5];
+    w.velocity = [64.0, 0.0, 0.0];
+    assert_eq!(w.view_now().centre, ChunkKey::of([64, 0, 0]));
+    w.watch = true;
+    assert_eq!(w.view_now().centre, ChunkKey::of([0, 0, 0]), "a watcher's view is the body's");
+    w.watch = false;
+    w.view_from = Some([200.5, 0.0, 0.5]);
+    assert_eq!(w.view_now().centre, ChunkKey::of([200, 0, 0]), "the editor's focus, not led");
+    w.view_from = None;
+    let a = w.arrival([10.5, 0.0, 10.5], 0.0);
+    w.arrival = Some(a);
+    assert_eq!(w.view_now().centre, ChunkKey::of([10, 0, 10]), "an arrival wins over the lead");
+}
+
+#[test]
+fn a_new_view_goes_out_when_the_led_centre_moves_and_the_body_chunks_stay_kept() {
+    let mut w = WorldClient { stream_radius: 4, ready: true, ..Default::default() };
+    w.body.pos = [0.5, 0.0, 0.5];
+    assert!(w.stream().is_some(), "the first view");
+    assert!(w.stream().is_none(), "standing: the same chunk");
+    // chunks put in after that first view, so none is dropped before the lead moves
+    let mut c = vox_core::world::Chunk::default();
+    c.set([0, 0, 0], 1);
+    for x in -10..90 {
+        w.view.confirmed.put_chunk(ChunkKey([x, 0, 0]), c.clone());
+    }
+    // the led centre moves two chunks east: a new view
+    w.velocity = [64.0, 0.0, 0.0];
+    let v = w.stream().expect("the led centre moved");
+    assert_eq!(v.centre, ChunkKey::of([64, 0, 0]));
+    // kept: the body's chunk, and everything within radius + 2 of the led centre (chunk 2)
+    assert!(w.view.confirmed.chunk(ChunkKey([0, 0, 0])).is_some(), "the body's own chunk");
+    assert!(w.view.confirmed.chunk(ChunkKey([-4, 0, 0])).is_some(), "6 chunks behind the led centre");
+    assert!(w.view.confirmed.chunk(ChunkKey([-5, 0, 0])).is_none(), "7 behind: dropped");
+    assert!(w.view.confirmed.chunk(ChunkKey([8, 0, 0])).is_some(), "6 ahead of it: kept");
+    assert!(w.view.confirmed.chunk(ChunkKey([9, 0, 0])).is_none(), "7 ahead: dropped");
+}
+
 fn palette() -> crate::blocks::Palette {
     crate::blocks::Palette::load(&crate::files::base().join("data/blocks.json")).expect("data/blocks.json")
 }

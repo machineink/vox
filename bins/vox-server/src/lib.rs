@@ -670,6 +670,8 @@ pub struct Server {
     links: Arc<neighbours::Links>,
     /// the task that keeps the links (`neighbours::keep_links`), if this world links; `shutdown` waits for it
     keeper: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
+    /// the world's stats, published by its thread every ten seconds (`Server::stats`)
+    stats: Arc<Mutex<Option<Stats>>>,
 }
 
 impl Server {
@@ -734,9 +736,11 @@ impl Server {
         }
         let (tx, rx) = mpsc::channel(4096);
         state.far_events = Some(tx.clone());
+        let stats = Arc::new(Mutex::new(None));
+        let run_stats = stats.clone();
         let thread = std::thread::Builder::new()
             .name(thread_name)
-            .spawn(move || state.run(rx))
+            .spawn(move || state.run(rx, run_stats))
             .map_err(|e| e.to_string())?;
         let ticker = tx.clone();
         tokio::spawn(async move {
@@ -758,7 +762,7 @@ impl Server {
             tokio::spawn(connection::owner_office(tx.clone(), owner_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(ticket_office(tx.clone(), trip_rx, url, secret, world));
         }
-        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links, keeper: Arc::new(Mutex::new(keeper)) })
+        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links, keeper: Arc::new(Mutex::new(keeper)), stats })
     }
 
     pub fn router(&self) -> Router {
@@ -815,6 +819,12 @@ impl Server {
     /// queues its own in a later step.
     pub fn send_ghosts(&self, to: &str, g: vox_core::neighbour::Ghosts) -> bool {
         self.links.put_ghosts(to, g)
+    }
+
+    /// The world's latest stats (published about every ten seconds). None until the first one, which
+    /// comes at the world's first tick. Read on any thread; it does not wait for the world.
+    pub fn stats(&self) -> Option<Stats> {
+        self.stats.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub async fn status(&self) -> Option<Status> {
@@ -1351,34 +1361,4 @@ async fn portal_office(tx: mpsc::Sender<Event>, mut asks: mpsc::Receiver<PortalA
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `editors_all` (every account an editor) is for local play only: a world with a directory
-    /// URL or a directory key refuses to start with it, as flags.rs does.
-    #[test]
-    fn editors_all_is_refused_with_a_directory() {
-        let mut c = Config::new(":memory:", vec![]);
-        c.editors_all = true;
-        c.directory_url = Some("http://127.0.0.1:7700".into());
-        assert_eq!(Server::start(c).err().as_deref(), Some("editors_all is for local play and tests; not with a directory"));
-        let mut c = Config::new(":memory:", vec![]);
-        c.editors_all = true;
-        c.directory = Some(vox_core::auth::key_from_seed([9; 32]).verifying_key());
-        assert!(Server::start(c).is_err());
-    }
-
-    /// `witnesses` (named guests as witnesses) is for local play too: a world with a directory
-    /// URL or key refuses to start with it, as `editors_all` is.
-    #[test]
-    fn admit_witnesses_is_refused_with_a_directory() {
-        let mut c = Config::new(":memory:", vec![]);
-        c.witnesses = vec!["Sam".into()];
-        c.directory_url = Some("http://127.0.0.1:7700".into());
-        assert_eq!(Server::start(c).err().as_deref(), Some("witnesses is for local play and tests; not with a directory"));
-        let mut c = Config::new(":memory:", vec![]);
-        c.witnesses = vec!["Sam".into()];
-        c.directory = Some(vox_core::auth::key_from_seed([9; 32]).verifying_key());
-        assert!(Server::start(c).is_err());
-    }
-}
+mod tests;

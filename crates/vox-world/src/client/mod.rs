@@ -30,6 +30,7 @@ mod jobs;
 mod link;
 mod receive;
 mod rings;
+mod stats;
 mod session;
 #[cfg(target_arch = "wasm32")]
 mod web_link;
@@ -45,6 +46,7 @@ pub use hud::*;
 pub use jobs::MeshBudget;
 pub use link::*;
 pub use receive::*;
+pub use stats::{LinkStats, LinkTotals};
 pub use rings::{GRID_SIDE, RingGrid, RingKey, dirty_rings, fill, level_at, plan};
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -200,6 +202,15 @@ pub(crate) fn prepared_view(at: [f32; 3], velocity: [f32; 3], frame: &vox_core::
     let there = frame.point(ahead);
     vox_core::wire::View { centre: ChunkKey::of(there.map(|v| v.floor() as i32)), radius, rings, budget_kbps }.sane()
 }
+
+/// How far ahead (seconds) of you the view looks while you walk or fly: the chunks in the way are
+/// asked for first, and the server sends the nearest first (interest.rs sorts by the view's centre).
+const VIEW_LEAD_S: f32 = 1.0;
+/// The most the view's centre leads the body, in chunks. Two chunks is the server's and the client's
+/// `KEEP_BEYOND`, so the body's own chunks stay inside what is kept past the radius.
+const VIEW_LEAD_MOST: f32 = 2.0;
+/// The least horizontal speed, in blocks a second, that leads the view: faster than a run (6 m/s).
+const VIEW_LEAD_FROM: f32 = vox_core::in_blocks(6.5);
 
 /// Whether a world prepared at `since` has waited past its time.
 fn prepared_expired(since: f64, now: f64) -> bool {
@@ -408,30 +419,6 @@ pub fn stream_radius(metres: f32) -> u16 {
 /// Farther than this (blocks) from a waking doorway's sill, we've walked off: 3 m, or half its
 /// width and a metre for a wide one, as the world's own limit on holding us (`HOLD_NEAR`).
 const WALKED_OFF: f32 = vox_core::in_blocks(3.0);
-
-/// The most session events kept between two drains (the desktop client's perf record takes them
-/// once a second). The oldest goes first, so a long gap loses events, not the newest.
-const STAT_EVENTS_MOST: usize = 64;
-
-/// What the link did since the desktop client last folded it into its performance record
-/// (`bins/vox-client/src/perf.rs`): bytes and messages in, mesh work, and the session's events.
-/// The counters are bumped by `receive` and `chunks::remesh`; the reader resets them each second.
-/// The avatar app never reads them: its events stop at the cap and the counters just add up.
-/// Event times are `WorldClient::now()`, which may differ slightly from the reader's own clock.
-#[derive(Default)]
-pub struct LinkStats {
-    /// the size of every data message the link took in
-    pub bytes_in: u64,
-    /// full chunks and light updates decoded this second
-    pub chunks_in: u32,
-    pub light_in: u32,
-    /// time spent meshing chunks this second, in milliseconds
-    pub mesh_ms: f32,
-    /// chunks still waiting to be meshed at the last remesh (kept, not reset: a backlog is a level)
-    pub mesh_backlog: u32,
-    /// session events as (seconds since the session started, kind, text), oldest first
-    pub events: Vec<(f64, &'static str, String)>,
-}
 
 #[derive(Resource)]
 pub struct WorldClient {
@@ -855,17 +842,6 @@ impl WorldClient {
         self.started.elapsed().as_secs_f64()
     }
 
-    /// Notes a session event for the performance record (`kind` is a kebab name of
-    /// `vox_support::perf::EventKind`). The text is kept as given; the record scrubs it when it
-    /// drains the event, so a path or a token never reaches a file.
-    pub(crate) fn stat_event(&mut self, kind: &'static str, text: impl Into<String>) {
-        let t = self.now();
-        if self.stats.events.len() >= STAT_EVENTS_MOST {
-            self.stats.events.remove(0);
-        }
-        self.stats.events.push((t, kind, text.into()));
-    }
-
     /// Asks the world to respawn you (ADR 0008): from Limbo once its wait has passed, or from any
     /// other world to Limbo. The world refuses one that comes too soon.
     pub fn respawn(&mut self) {
@@ -1281,12 +1257,35 @@ impl WorldClient {
     /// The view to send: centred on where you are (or are about to arrive), the radius the device
     /// asks for, a small one when only watching.
     pub fn view_now(&self) -> vox_core::wire::View {
-        // an arrival still wins: its place is where the world will put us, before the view moves
-        let at = self.arrival.as_ref().map_or_else(|| self.view_from.unwrap_or(self.body.pos), |a| a.pos);
+        // an arrival still wins: its place is where the world will put us, before the view moves;
+        // the editor's focus and a watcher's view are not led (only the body moves on its own)
+        let (at, led) = match (&self.arrival, self.view_from) {
+            (Some(a), _) => (a.pos, false),
+            (None, Some(f)) => (f, false),
+            (None, None) => (self.body.pos, !self.watch),
+        };
+        let at = if led { self.led(at) } else { at };
         let asked = if self.watch { WATCH_RADIUS } else { self.stream_radius };
         let radius = self.granted_radius.map_or(asked, |g| asked.min(g.max(1)));
         let rings = self.granted_rings.map_or(self.far_rings, |g| self.far_rings.min(g));
         vox_core::wire::View { centre: ChunkKey::of(at.map(|v| v.floor() as i32)), radius, rings, budget_kbps: self.far_budget_kbps }
+    }
+
+    /// `at` moved ahead by the body's horizontal velocity for [`VIEW_LEAD_S`], at most
+    /// [`VIEW_LEAD_MOST`] chunks. Standing still it is `at` itself.
+    fn led(&self, at: [f32; 3]) -> [f32; 3] {
+        // a velocity is only current while the controls run (not before the world is ready, in a
+        // menu, or watching); and a walk does not lead, so stepping about at a chunk's edge does not
+        // flip the centre to and fro and send a View each time
+        let [vx, _, vz] = self.velocity;
+        let speed = (vx * vx + vz * vz).sqrt();
+        if !self.ready || speed < VIEW_LEAD_FROM {
+            return at;
+        }
+        let lead = speed * VIEW_LEAD_S;
+        let most = VIEW_LEAD_MOST * vox_core::world::CHUNK as f32;
+        let scale = if lead > most { most / lead } else { VIEW_LEAD_S };
+        [at[0] + vx * scale, at[1], at[2] + vz * scale]
     }
 
     /// A new connection: the next view goes out before the hello, and the world there says what
