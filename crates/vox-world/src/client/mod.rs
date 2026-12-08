@@ -201,6 +201,15 @@ pub(crate) fn prepared_view(at: [f32; 3], velocity: [f32; 3], frame: &vox_core::
     vox_core::wire::View { centre: ChunkKey::of(there.map(|v| v.floor() as i32)), radius, rings, budget_kbps }.sane()
 }
 
+/// How far ahead (seconds) of you the view looks while you walk or fly: the chunks in the way are
+/// asked for first, and the server sends the nearest first (interest.rs sorts by the view's centre).
+const VIEW_LEAD_S: f32 = 1.0;
+/// The most the view's centre leads the body, in chunks. Two chunks is the server's and the client's
+/// `KEEP_BEYOND`, so the body's own chunks stay inside what is kept past the radius.
+const VIEW_LEAD_MOST: f32 = 2.0;
+/// The least horizontal speed, in blocks a second, that leads the view: faster than a run (6 m/s).
+const VIEW_LEAD_FROM: f32 = vox_core::in_blocks(6.5);
+
 /// Whether a world prepared at `since` has waited past its time.
 fn prepared_expired(since: f64, now: f64) -> bool {
     now - since > PREPARED_FOR
@@ -1293,12 +1302,35 @@ impl WorldClient {
     /// The view to send: centred on where you are (or are about to arrive), the radius the device
     /// asks for, a small one when only watching.
     pub fn view_now(&self) -> vox_core::wire::View {
-        // an arrival still wins: its place is where the world will put us, before the view moves
-        let at = self.arrival.as_ref().map_or_else(|| self.view_from.unwrap_or(self.body.pos), |a| a.pos);
+        // an arrival still wins: its place is where the world will put us, before the view moves;
+        // the editor's focus and a watcher's view are not led (only the body moves on its own)
+        let (at, led) = match (&self.arrival, self.view_from) {
+            (Some(a), _) => (a.pos, false),
+            (None, Some(f)) => (f, false),
+            (None, None) => (self.body.pos, !self.watch),
+        };
+        let at = if led { self.led(at) } else { at };
         let asked = if self.watch { WATCH_RADIUS } else { self.stream_radius };
         let radius = self.granted_radius.map_or(asked, |g| asked.min(g.max(1)));
         let rings = self.granted_rings.map_or(self.far_rings, |g| self.far_rings.min(g));
         vox_core::wire::View { centre: ChunkKey::of(at.map(|v| v.floor() as i32)), radius, rings, budget_kbps: self.far_budget_kbps }
+    }
+
+    /// `at` moved ahead by the body's horizontal velocity for [`VIEW_LEAD_S`], at most
+    /// [`VIEW_LEAD_MOST`] chunks. Standing still it is `at` itself.
+    fn led(&self, at: [f32; 3]) -> [f32; 3] {
+        // a velocity is only current while the controls run (not before the world is ready, in a
+        // menu, or watching); and a walk does not lead, so stepping about at a chunk's edge does not
+        // flip the centre to and fro and send a View each time
+        let [vx, _, vz] = self.velocity;
+        let speed = (vx * vx + vz * vz).sqrt();
+        if !self.ready || speed < VIEW_LEAD_FROM {
+            return at;
+        }
+        let lead = speed * VIEW_LEAD_S;
+        let most = VIEW_LEAD_MOST * vox_core::world::CHUNK as f32;
+        let scale = if lead > most { most / lead } else { VIEW_LEAD_S };
+        [at[0] + vx * scale, at[1], at[2] + vz * scale]
     }
 
     /// A new connection: the next view goes out before the hello, and the world there says what
