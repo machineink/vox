@@ -21,7 +21,6 @@ bins/vox-client/src/witness.rs 1789
 crates/vox-core/src/octree.rs 1781
 crates/vox-world/src/materials.rs 1770
 bins/vox-directory/src/game.rs 1757
-crates/vox-format/src/level.rs 1665
 crates/vox-world/src/props.rs 1660
 bins/vox-pack/src/main.rs 1538
 crates/vox-world/src/editor/undo.rs 1455

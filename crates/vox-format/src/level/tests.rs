@@ -1,0 +1,600 @@
+use super::*;
+use vox_core::{entity::Spawn, palette_names};
+
+/// `data/` at the repository root.
+fn data_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data")
+}
+
+fn palette() -> Vec<String> {
+    palette_names(&fs::read_to_string(data_dir().join("blocks.json")).unwrap()).unwrap()
+}
+
+/// A folder under the temp dir, removed when dropped.
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(name: &str) -> TempDir {
+        let p = std::env::temp_dir().join(format!("vox-level-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        TempDir(p)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn level_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect();
+    entries.sort();
+    for p in entries {
+        // a level's own folders (`<stem>.scripts/`, `<stem>.agents/`) hold no levels
+        if p.is_dir() && !p.extension().is_some_and(|e| e == "scripts" || e == "agents") {
+            level_files(&p, out);
+        } else if p.extension().is_some_and(|e| e == "json") {
+            out.push(p);
+        }
+    }
+}
+
+/// The same blocks, cell by cell, and the same chunks (versions aside).
+fn same_blocks(a: &World, b: &World) {
+    assert_eq!(a.bounds, b.bounds);
+    assert_eq!(a.keys(), b.keys(), "chunks differ");
+    assert_eq!(a.count(), b.count());
+    for k in a.keys() {
+        let (Some(ca), Some(cb)) = (a.chunk(k), b.chunk(k)) else {
+            panic!("chunk {k:?} is missing");
+        };
+        let o = k.origin();
+        for y in 0..CHUNK {
+            for z in 0..CHUNK {
+                for x in 0..CHUNK {
+                    let c = [o[0] + x, o[1] + y, o[2] + z];
+                    assert_eq!(ca.get(c), cb.get(c), "block at {c:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn every_data_level_is_the_same_as_a_folder() {
+    let pal = palette();
+    let mut files = Vec::new();
+    level_files(&data_dir().join("levels"), &mut files);
+    assert!(files.len() >= 5, "found {} levels", files.len());
+    for path in files {
+        let text = fs::read_to_string(&path).unwrap();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let started = std::time::Instant::now();
+        // a level's triggers name scripts in its `<stem>.scripts/` folder and its placed agents
+        // are defined in `<stem>.agents/` (as vox-convert reads them)
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let scripts = path.with_file_name(format!("{stem}.scripts"));
+        let agents = path.with_file_name(format!("{stem}.agents"));
+        let level = Level::from_json_with_agents(&text, &pal, &scripts, &agents).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let dir = TempDir::new(&name);
+        level.write_dir(&dir.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let back = Level::read_dir(&dir.0).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(back.file, level.file, "{name}: world.ron");
+        // zones list their chunks in the order they were written (sorted), which a read
+        // doesn't keep, so compare them in key order
+        let by_key = |zs: &[Zone]| -> Vec<Zone> {
+            zs.iter()
+                .map(|z| {
+                    let mut z = z.clone();
+                    z.chunks.sort_by_key(|(k, _, _)| *k);
+                    z
+                })
+                .collect()
+        };
+        assert_eq!(by_key(&back.zones), by_key(&level.zones), "{name}: zones");
+
+        let mut direct = World::new(level.bounds().unwrap_or_default(), pal.len() as u16);
+        json_level::fill(&mut direct, &text, &pal).unwrap();
+        let mut from_dir = World::new(level.bounds().unwrap_or_default(), pal.len() as u16);
+        back.fill(&mut from_dir, &pal).unwrap();
+        same_blocks(&direct, &from_dir);
+
+        // a trigger's script is the hash of its file, which `from_json_in` took the same way
+        let resolve = |stem: &str| -> Result<[u8; 16], String> {
+            let src = fs::read(scripts.join(format!("{stem}.luau"))).map_err(|e| e.to_string())?;
+            Ok(script::hash(&src).0)
+        };
+        assert_eq!(back.components(), json_level::entities_with(&text, &resolve).unwrap(), "{name}: components");
+        // a converted level is not a planet, so its folder says nothing of one
+        assert!(back.params.is_none() && back.file.generator.is_none() && back.file.places.is_empty(), "{name}: planet keys");
+        assert_eq!(back.file.name, serde_json::from_str::<Value>(&text).unwrap()["name"].as_str().unwrap_or(""));
+        println!("{name}: {} zones, {} blocks, round trip {:?}", back.zones.len(), from_dir.count(), started.elapsed());
+    }
+}
+
+#[test]
+fn a_block_the_palette_lacks_is_named() {
+    let pal = palette();
+    let text = r#"{"name": "crafted", "boxes": [{ "block": "stone", "from": [0, 0, 0], "to": [2, 2, 2] }]}"#;
+    let level = Level::from_json(text, &pal).unwrap();
+    let dir = TempDir::new("missing-name");
+    level.write_dir(&dir.0).unwrap();
+    // the same folder, with its palette's "stone" renamed to a block this build doesn't have
+    let ron_path = dir.0.join(WORLD_FILE);
+    let ron = fs::read_to_string(&ron_path).unwrap();
+    assert_eq!(ron.matches("\"stone\"").count(), 1);
+    fs::write(&ron_path, ron.replace("\"stone\"", "\"lava\"")).unwrap();
+
+    let back = Level::read_dir(&dir.0).unwrap();
+    let mut world = World::new(Bounds::default(), pal.len() as u16);
+    let err = back.fill(&mut world, &pal).unwrap_err();
+    assert!(err.0.contains("lava"), "{err}");
+    assert_eq!(world.count(), 0, "nothing is set when a name is missing");
+}
+
+#[test]
+fn a_zone_file_with_the_wrong_name_is_refused() {
+    let pal = palette();
+    let text = r#"{"boxes": [{ "block": "stone", "from": [0, 0, 0], "to": [2, 2, 2] }]}"#;
+    let level = Level::from_json(text, &pal).unwrap();
+    assert_eq!(level.zones.len(), 1);
+    let dir = TempDir::new("wrong-zone-name");
+    level.write_dir(&dir.0).unwrap();
+    let zones = dir.0.join(ZONES_DIR);
+    fs::rename(zones.join("0_0.blocks"), zones.join("3_3.blocks")).unwrap();
+    let err = Level::read_dir(&dir.0).unwrap_err();
+    assert!(err.0.contains("3_3.blocks"), "{err}");
+}
+
+#[test]
+fn writing_again_removes_zones_the_level_no_longer_has() {
+    let pal = palette();
+    let with = Level::from_json(r#"{"boxes": [{ "block": "stone", "from": [0, 0, 0], "to": [2, 2, 2] }]}"#, &pal).unwrap();
+    let without = Level::from_json(r#"{"boxes": []}"#, &pal).unwrap();
+    let dir = TempDir::new("stale");
+    with.write_dir(&dir.0).unwrap();
+    without.write_dir(&dir.0).unwrap();
+    assert_eq!(Level::read_dir(&dir.0).unwrap(), without);
+}
+
+#[test]
+fn a_chunk_key_too_big_for_its_origin_is_skipped_not_a_panic() {
+    // the largest x the zone format's key allows, and a y whose origin is past i32
+    let pal = palette();
+    let mut chunk = Chunk::default();
+    chunk.set([0, 0, 0], 1);
+    let key = ChunkKey([1_600_000_000, i32::MAX / 2, 0]);
+    let zone = Zone::from_chunks(ZoneKey { x: 100_000_000, z: 0 }, 0, [(key, &chunk)]);
+    let level = Level {
+        file: WorldFile {
+            name: "crafted".into(),
+            about: String::new(),
+            bounds: None,
+            palette: vec!["stone".into()],
+            settings: Value::Null,
+            entities: Vec::new(),
+            generator: None,
+            places: Vec::new(),
+        },
+        zones: vec![zone],
+        params: None,
+        scripts: BTreeMap::new(),
+        agents: AgentFiles::default(),
+    };
+    let dir = TempDir::new("crafted-chunk");
+    level.write_dir(&dir.0).unwrap();
+    assert!(dir.0.join(ZONES_DIR).join("100000000_0.blocks").is_file());
+
+    let back = Level::read_dir(&dir.0).unwrap();
+    let mut world = World::new(Bounds::default(), pal.len() as u16);
+    assert_eq!(back.fill(&mut world, &pal).unwrap(), 0);
+    assert_eq!(world.count(), 0);
+}
+
+#[test]
+fn an_entity_with_a_non_finite_position_is_refused() {
+    let dir = TempDir::new("nan-entity");
+    let level = Level {
+        file: WorldFile {
+            name: "nan".into(),
+            about: String::new(),
+            bounds: None,
+            palette: Vec::new(),
+            settings: Value::Null,
+            entities: vec![Component::Spawn(Spawn {
+                at: [f32::NAN, 0.0, 0.0],
+                yaw: 0.0,
+            })],
+            generator: None,
+            places: Vec::new(),
+        },
+        zones: Vec::new(),
+        params: None,
+        scripts: BTreeMap::new(),
+        agents: AgentFiles::default(),
+    };
+    level.write_dir(&dir.0).unwrap();
+    let err = Level::read_dir(&dir.0).unwrap_err();
+    assert!(err.0.contains("entity 0"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_world_ron_that_is_a_symlink_is_refused() {
+    let real = TempDir::new("symlink-target");
+    let level = Level::from_json(r#"{"name": "real", "boxes": []}"#, &palette()).unwrap();
+    level.write_dir(&real.0).unwrap();
+    let dir = TempDir::new("symlink-folder");
+    fs::create_dir_all(&dir.0).unwrap();
+    std::os::unix::fs::symlink(real.0.join(WORLD_FILE), dir.0.join(WORLD_FILE)).unwrap();
+    let err = Level::read_dir(&dir.0).unwrap_err();
+    assert!(err.0.contains("regular file"), "{err}");
+}
+
+#[test]
+fn a_json_level_written_and_read_back_is_equal() {
+    // a box across four zones and several chunks in each, so the order of the chunks matters
+    let text = r#"{"name": "round trip", "about": "four zones", "world": {"sky": "void"},
+            "boxes": [{ "block": "stone", "from": [-40, 0, -40], "to": [40, 6, 40] }]}"#;
+    let level = Level::from_json(text, &palette()).unwrap();
+    assert!(level.zones.len() > 1, "found {} zones", level.zones.len());
+    let dir = TempDir::new("round-trip");
+    level.write_dir(&dir.0).unwrap();
+    assert_eq!(Level::read_dir(&dir.0).unwrap(), level);
+}
+
+/// `data/worlds/`, where the committed world folders are (`home` and the places it uses).
+fn worlds_dir() -> PathBuf {
+    data_dir().join("worlds")
+}
+
+#[test]
+fn home_is_a_planet_with_the_yard_as_its_first_place() {
+    let home = Level::read_dir(&worlds_dir().join("home")).unwrap();
+    assert_eq!(home.file.name, "Home");
+    assert_eq!(
+        home.file.generator,
+        Some(Generator::Planet { seed: 7, size: [200, 200], version: 3 })
+    );
+    // the landing tile was made before version 3, so it is the whole legacy list (see planet.ron);
+    // settlements are on (0.5.7, docs/design/planet-settlements.md)
+    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, ..Params::default() }));
+    assert_eq!(home.file.palette, palette());
+    assert!(home.zones.is_empty(), "the planet makes the ground; home has no blocks of its own");
+    // the yard, then the Crypt's gate; both name their height, so doorways elsewhere can name
+    // arrival points in the landing tile's blocks (it is the natural ground there, below)
+    assert_eq!(home.file.places.len(), 2);
+    let yard = &home.file.places[0];
+    assert_eq!((yard.name.as_str(), yard.world.as_str()), ("yard", "yard"));
+    assert_eq!((yard.at, yard.y, yard.floor), ([0, 0], Some(21), -1));
+    assert_eq!(home.file.places[1].name, "crypt-gate");
+}
+
+#[test]
+fn home_makes_its_planet_with_the_yard_on_the_ground() {
+    let worlds = worlds_dir();
+    let home = Level::read_dir(&worlds.join("home")).unwrap();
+    let (planet, places) = home.planet(&worlds).unwrap();
+    assert_eq!(planet.size, [200, 200]);
+    assert_eq!(planet.places().len(), 2);
+    let shape = &planet.places()[0];
+    let (_, yard) = &places[0];
+    assert_eq!(shape.name, "yard");
+
+    // the footprint covers every chunk of the yard's blocks (footprints are whole chunks)
+    let mut blocks = 0;
+    for zone in &yard.zones {
+        for (k, chunk) in zone.decode_chunks().unwrap() {
+            if chunk.is_empty() {
+                continue;
+            }
+            blocks += 1;
+            let o = k.origin();
+            for a in 0..2 {
+                let axis = [0, 2][a];
+                assert!(
+                    shape.lo[a] <= o[axis] && o[axis] + CHUNK <= shape.hi[a],
+                    "chunk {o:?} outside the footprint {:?}..{:?}",
+                    shape.lo,
+                    shape.hi
+                );
+            }
+        }
+    }
+    assert!(blocks > 0, "the yard has no blocks");
+
+    // the floor sits on the natural ground at the origin, and the planet's ground there is
+    // the floor, so the yard stands on the ground it was set into
+    let origin_x = i32::try_from(i64::from(shape.tile[0]) * 1024 + i64::from(shape.at[0])).unwrap();
+    let origin_z = i32::try_from(i64::from(shape.tile[1]) * 1024 + i64::from(shape.at[2])).unwrap();
+    let ground = planet.natural_column(origin_x, origin_z).height;
+    assert_eq!(shape.at[1] + shape.floor, ground);
+    assert_eq!(planet.column(origin_x, origin_z).height, ground);
+}
+
+#[test]
+fn orbit_hangs_over_the_planet_home_and_the_yards_tile() {
+    let home = Level::read_dir(&worlds_dir().join("home")).unwrap();
+    let orbit = Level::read_dir(&worlds_dir().join("orbit")).unwrap();
+    let Some(Generator::Planet { seed, size, version }) = home.file.generator else { panic!("home has no planet") };
+    let yard = home.file.places.iter().find(|p| p.name == "yard").expect("home has a yard");
+    let below = &orbit.file.settings["planet_below"];
+    assert_eq!(below["seed"], seed);
+    assert_eq!(below["size"], serde_json::json!(size));
+    assert_eq!(below["version"], version);
+    assert_eq!(below["over"], serde_json::json!(yard.tile));
+    // orbit gives its numbers as home's (the generator's defaults and the legacy list), so the
+    // client's planet is home's planet over the legacy tiles too
+    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, ..Params::default() }));
+    // the map seen from orbit is the ground's (`column`), which settlements don't change, so
+    // orbit leaves them out: its numbers are home's but for the settlement switch
+    let below_params: Params = serde_json::from_value(below["params"].clone()).unwrap();
+    let home_ground = home.params.map(|p| Params { settlement_permille: 0, settlement_skip: Vec::new(), ..p });
+    assert_eq!(Some(below_params), home_ground);
+}
+
+/// Reads a copy of `home`'s `world.ron` in a folder of its own, with `from` replaced by `to`.
+fn home_copy_with(dir: &TempDir, from: &str, to: &str) -> Result<Level, Error> {
+    let ron = fs::read_to_string(worlds_dir().join("home").join(WORLD_FILE)).unwrap();
+    assert!(ron.contains(from), "home's world.ron has no {from}");
+    fs::create_dir_all(&dir.0).unwrap();
+    fs::write(dir.0.join(WORLD_FILE), ron.replace(from, to)).unwrap();
+    Level::read_dir(&dir.0)
+}
+
+#[test]
+fn a_place_outside_the_worlds_folder_is_refused() {
+    let dir = TempDir::new("place-escape");
+    let err = home_copy_with(&dir, "world: \"yard\"", "world: \"../x\"").unwrap_err();
+    assert!(err.0.contains("../x"), "{err}");
+}
+
+#[test]
+fn a_planet_of_another_version_is_refused() {
+    let dir = TempDir::new("planet-version");
+    let (now, next) = (vox_core::planet::VERSION, vox_core::planet::VERSION + 1);
+    let level = home_copy_with(&dir, &format!("version: {now}"), &format!("version: {next}")).unwrap();
+    let err = level.planet(&worlds_dir()).unwrap_err();
+    assert!(err.0.contains(&format!("planet version {next}")), "{err}");
+}
+
+/// A level with one trigger that names the script `altar`, as scripting.md's example has it.
+const ALTAR_LEVEL: &str = r#"{"name": "altar level", "world": {"triggers": [{"name": "altar",
+        "script": "altar", "fn": "on_enter", "watch": {"box": {"from": [-6, 0, -22], "to": [6, 6, -10]}},
+        "on": ["enter"], "params": {"message": "The altar hums."}}]}, "boxes": []}"#;
+const ALTAR_SRC: &str = "function on_enter(who)\n\treturn who\nend\n";
+
+/// The folder `altar.scripts/` beside the level `altar-level.json`, with `altar.luau` in it.
+fn altar_scripts(dir: &TempDir) -> PathBuf {
+    let scripts = dir.0.join("altar-level.scripts");
+    fs::create_dir_all(&scripts).unwrap();
+    fs::write(scripts.join("altar.luau"), ALTAR_SRC).unwrap();
+    scripts
+}
+
+#[test]
+fn a_level_with_a_script_round_trips_through_its_folder() {
+    let pal = palette();
+    let dir = TempDir::new("level-script-round-trip");
+    let level = Level::from_json_in(ALTAR_LEVEL, &pal, &altar_scripts(&dir)).unwrap();
+    let hash = script::hash(ALTAR_SRC.as_bytes());
+    assert_eq!(level.scripts.len(), 1);
+    assert_eq!(level.scripts.get(&hash).map(String::as_str), Some(ALTAR_SRC));
+    assert!(level.file.entities.iter().any(|c| matches!(c, Component::Trigger(t) if t.script == hash.0)));
+
+    let out = TempDir::new("level-script-round-trip-out");
+    level.write_dir(&out.0).unwrap();
+    assert!(out.0.join(SCRIPTS_DIR).join(format!("{}.luau", hash.hex())).is_file());
+    assert_eq!(Level::read_dir(&out.0).unwrap(), level);
+}
+
+#[test]
+fn writing_a_level_clears_stray_files_from_its_scripts_folder() {
+    let dir = TempDir::new("level-script-stray");
+    let level = Level::from_json_in(ALTAR_LEVEL, &palette(), &altar_scripts(&dir)).unwrap();
+    let out = TempDir::new("level-script-stray-out");
+    let scripts = out.0.join(SCRIPTS_DIR);
+    fs::create_dir_all(scripts.join("backup.d")).unwrap();
+    fs::write(scripts.join(".DS_Store"), "x").unwrap();
+    level.write_dir(&out.0).unwrap();
+    assert!(!scripts.join(".DS_Store").exists());
+    assert!(!scripts.join("backup.d").exists());
+    assert_eq!(Level::read_dir(&out.0).unwrap(), level);
+}
+
+#[test]
+fn a_level_with_a_missing_script_names_it() {
+    let dir = TempDir::new("level-script-missing");
+    fs::create_dir_all(&dir.0).unwrap();
+    let err = Level::from_json_in(ALTAR_LEVEL, &palette(), &dir.0).unwrap_err();
+    assert!(err.0.contains("altar"), "{err}");
+}
+
+#[test]
+fn a_tampered_script_is_refused_on_read() {
+    let dir = TempDir::new("level-script-tampered");
+    let level = Level::from_json_in(ALTAR_LEVEL, &palette(), &altar_scripts(&dir)).unwrap();
+    let out = TempDir::new("level-script-tampered-out");
+    level.write_dir(&out.0).unwrap();
+    let hex = script::hash(ALTAR_SRC.as_bytes()).hex();
+    let path = out.0.join(SCRIPTS_DIR).join(format!("{hex}.luau"));
+
+    // other source under the same name: the hash no longer matches
+    fs::write(&path, "function on_enter(who)\n\treturn 'changed'\nend\n").unwrap();
+    let err = Level::read_dir(&out.0).unwrap_err();
+    assert!(err.0.contains(&hex), "{err}");
+
+    // a control character is refused by the script check, before the hash
+    fs::write(&path, "bad\0").unwrap();
+    let err = Level::read_dir(&out.0).unwrap_err();
+    assert!(err.0.contains("control"), "{err}");
+
+    // a script no trigger names is refused, even a good one
+    fs::write(&path, ALTAR_SRC).unwrap();
+    let stray = "0".repeat(32);
+    fs::write(out.0.join(SCRIPTS_DIR).join(format!("{stray}.luau")), ALTAR_SRC).unwrap();
+    let err = Level::read_dir(&out.0).unwrap_err();
+    assert!(err.0.contains(&stray), "{err}");
+}
+
+#[test]
+fn a_level_without_triggers_has_no_scripts() {
+    let text = r#"{"name": "plain", "boxes": [{ "block": "stone", "from": [0, 0, 0], "to": [2, 2, 2] }]}"#;
+    // no scripts folder is read when no trigger names one
+    let none = TempDir::new("level-no-scripts");
+    let level = Level::from_json_in(text, &palette(), &none.0).unwrap();
+    assert!(level.scripts.is_empty());
+    let dir = TempDir::new("level-no-triggers-out");
+    level.write_dir(&dir.0).unwrap();
+    assert!(!dir.0.join(SCRIPTS_DIR).exists());
+    assert_eq!(Level::read_dir(&dir.0).unwrap(), level);
+    assert_eq!(level, Level::from_json(text, &palette()).unwrap());
+}
+
+/// A guard's tree, as brain.rs's tests have it: the id is the first `"guard"`, the node is another.
+const GUARD_FILE: &str = r#"{ "brain": "guard", "version": 1,
+      "root": { "selector": [
+        { "guard": { "player_near": 6, "blackboard": ["hostile", "==", true] },
+          "do": { "sequence": [ { "say": "halt" }, { "follow": "nearest_player", "distance": 2 } ] } },
+        { "sequence": [ { "time_of_day": [20, 6] }, { "move_to": "@post" }, { "wait": 30 } ] },
+        { "patrol": "market_round" } ] } }"#;
+
+/// A def for one guard, with its brain and profile named.
+const AGENT_DEFS: &str = r#"{ "version": 1, "agents": [
+        { "id": "guard", "name": "Guard", "look": { "character": "guard" },
+          "profile": "walker", "brain": "guard", "speed": 2.0 } ] }"#;
+
+/// The walker profile of ai-navigation.md, section 3.
+const WALKER_FILE: &str = r#"{ "profile": "walker", "version": 1,
+      "half_width_m": 0.3, "height_m": 1.8, "step_m": 0.525, "drop_m": 3.0,
+      "swims": false, "opens_doors": true,
+      "flags": { "flame": "never", "liquid": "never", "burning": "never", "slow": 2.0 },
+      "tags": { "burnable": 1.2 },
+      "blocks": { "cobblestone": 0.6, "mud": 4.0, "acme-castle:carpet": 0.8 },
+      "search": { "radius_m": 64, "max_nodes": 8192, "heuristic_weight": 1.2 },
+      "smooth": true }"#;
+
+/// The three files of one guard, by their paths in a folder.
+fn guard_sources() -> BTreeMap<String, String> {
+    [
+        ("agents/defs.json", AGENT_DEFS),
+        ("agents/brains/guard.json", GUARD_FILE),
+        ("agents/profiles/walker.json", WALKER_FILE),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_string(), v.to_string()))
+    .collect()
+}
+
+/// A level with no blocks, written to `dir`, then `files` (path in the folder, text) added.
+fn folder_with(dir: &TempDir, files: &[(String, String)]) {
+    Level::from_json(r#"{"name": "agents", "boxes": []}"#, &palette())
+        .unwrap()
+        .write_dir(&dir.0)
+        .unwrap();
+    for (path, text) in files {
+        let p = dir.0.join(path);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+}
+
+#[test]
+fn a_folder_of_agents_reads_and_round_trips() {
+    let agents = AgentFiles::from_sources(guard_sources()).unwrap();
+    assert_eq!(agents.defs.defs["guard"].profile, "walker");
+    assert_eq!(agents.defs.defs["guard"].brain, BrainRef::Tree("guard".into()));
+    assert_eq!(agents.brains.get("guard").map(|t| t.id.as_str()), Some("guard"));
+    assert_eq!(agents.profiles["walker"].id, "walker");
+
+    let mut level = Level::from_json(r#"{"name": "agents", "boxes": []}"#, &palette()).unwrap();
+    level.agents = agents.clone();
+    let dir = TempDir::new("agents-round-trip");
+    level.write_dir(&dir.0).unwrap();
+    for (path, text) in guard_sources() {
+        assert_eq!(fs::read_to_string(dir.0.join(path)).unwrap(), text);
+    }
+    let back = Level::read_dir(&dir.0).unwrap();
+    assert_eq!(back.agents, agents);
+    assert_eq!(back, level);
+}
+
+#[test]
+fn a_def_naming_a_missing_brain_is_refused() {
+    let mut sources = guard_sources();
+    sources.remove("agents/brains/guard.json");
+    let err = AgentFiles::from_sources(sources).unwrap_err();
+    assert!(err.contains("agents/defs.json") && err.contains("brain \"guard\""), "{err}");
+}
+
+#[test]
+fn a_65th_brain_file_is_refused_before_it_is_read() {
+    let dir = TempDir::new("agents-65-brains");
+    let files: Vec<(String, String)> = (0..65)
+        .map(|i| (format!("agents/brains/b{i}.json"), GUARD_FILE.replacen("\"guard\"", &format!("\"b{i}\""), 1)))
+        .collect();
+    folder_with(&dir, &files);
+    // a file that could not be read as text: the count is refused before any file is read
+    fs::write(dir.0.join("agents/brains/b0.json"), [0xff, 0xfe]).unwrap();
+    let err = Level::read_dir(&dir.0).unwrap_err();
+    assert!(err.0.contains("agents/brains") && err.0.contains("64"), "{err}");
+}
+
+#[test]
+fn a_brain_file_named_for_another_id_is_refused() {
+    let dir = TempDir::new("agents-brain-name");
+    folder_with(&dir, &[("agents/brains/other.json".to_string(), GUARD_FILE.to_string())]);
+    let err = Level::read_dir(&dir.0).unwrap_err();
+    assert!(err.0.contains("agents/brains/other.json"), "{err}");
+}
+
+#[test]
+fn a_stray_file_in_brains_is_refused() {
+    let dir = TempDir::new("agents-stray");
+    folder_with(&dir, &[("agents/brains/notes.txt".to_string(), "x".to_string())]);
+    let err = Level::read_dir(&dir.0).unwrap_err();
+    assert!(err.0.contains("notes.txt"), "{err}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_agents_folder_is_neither_read_nor_written_through() {
+    let elsewhere = TempDir::new("agents-elsewhere");
+    fs::create_dir_all(&elsewhere.0).unwrap();
+    fs::write(elsewhere.0.join("keep.txt"), "mine").unwrap();
+    let dir = TempDir::new("agents-link");
+    folder_with(&dir, &[]);
+    std::os::unix::fs::symlink(&elsewhere.0, dir.0.join("agents")).unwrap();
+    assert!(Level::read_dir(&dir.0).is_err());
+    let mut level = Level::from_json(r#"{"name": "agents", "boxes": []}"#, &palette()).unwrap();
+    level.agents = AgentFiles::from_sources(guard_sources()).unwrap();
+    assert!(level.write_dir(&dir.0).is_err());
+    level.agents = AgentFiles::default();
+    assert!(level.write_dir(&dir.0).is_err());
+    // nothing was written into, or removed from, the folder the link points at
+    assert_eq!(fs::read_to_string(elsewhere.0.join("keep.txt")).unwrap(), "mine");
+    assert!(!elsewhere.0.join("defs.json").exists());
+}
+
+#[test]
+fn a_def_naming_a_missing_profile_is_refused() {
+    let mut sources = guard_sources();
+    sources.remove("agents/profiles/walker.json");
+    let err = AgentFiles::from_sources(sources).unwrap_err();
+    assert!(err.contains("agents/defs.json") && err.contains("walker"), "{err}");
+}
+
+#[test]
+fn writing_again_removes_agent_files_the_level_no_longer_has() {
+    let mut level = Level::from_json(r#"{"name": "agents", "boxes": []}"#, &palette()).unwrap();
+    level.agents = AgentFiles::from_sources(guard_sources()).unwrap();
+    let dir = TempDir::new("agents-stale");
+    level.write_dir(&dir.0).unwrap();
+    level.agents = AgentFiles::default();
+    level.write_dir(&dir.0).unwrap();
+    assert!(!dir.0.join("agents/defs.json").exists());
+    assert!(!dir.0.join("agents/brains/guard.json").exists());
+    assert!(!dir.0.join("agents/profiles/walker.json").exists());
+    assert_eq!(Level::read_dir(&dir.0).unwrap().agents, AgentFiles::default());
+}
