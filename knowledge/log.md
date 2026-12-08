@@ -1,4 +1,6 @@
 ## 2026-12-08
+* **Update** [2026-12-08T04:45:46Z]: Updated concept `status/current-state.md`. — release 0.5.6
+* **Creation** [2026-12-08T04:45:46Z]: Documented concept `decisions/movement-feel-g4.md` (Decision: Movement Feel, Gait and One Planet Clock (0.5.6, G4)). — G4 decisions
 * **Update** [2026-12-08T02:56:33Z]: Updated concept `status/current-state.md`. — release 0.5.5
 * **Creation** [2026-12-08T02:56:33Z]: Documented concept `decisions/loading-g3.md` (Decision: Loading Work in 0.5.5 (G3) and How It Is Measured). — G3 decisions
 
