@@ -213,10 +213,9 @@ impl Directory {
         }
     }
 
-    /// Give a new account what every account has (`site::new_account`) and its first authority.
+    /// Give a new account its first authority (and what every account has, `site::new_account`).
     pub(crate) fn welcome(&self, db: &Connection, account: u64) {
-        crate::site::new_account(db, account);
-        let _ = mint(db, account, AUTH, WELCOME, "welcome to Vox");
+        crate::site::new_account(db, account); let _ = mint(db, account, AUTH, WELCOME, "welcome to Vox");
     }
 }
 
