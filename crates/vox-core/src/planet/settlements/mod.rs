@@ -1,8 +1,8 @@
 //! Settlements on the planet: farmsteads (a house and a well), cabins and ruins, planned for each
 //! tile from hashes and the ground's heights (`docs/design/planet-settlements.md`, sections 1, 2,
 //! 4 and 5). This file is the plan only: where each site stands, its footprint, its pad level,
-//! its door side and its seed. The recipes that build its blocks come later (D3b), and the chunk
-//! pass that levels the pad and stamps the building comes after that (D3c).
+//! its door side and its seed. The recipes that build its blocks are in `recipes.rs` (D3b), and
+//! the chunk pass that levels the pad and stamps the building comes after that (D3c).
 //!
 //! Everything is a pure function of the seed, the tile and the planet's numbers. Integers only, so
 //! every machine, and wasm, plans the same sites. The switch is `Params::settlement_permille`: 0
@@ -16,6 +16,10 @@ use std::rc::Rc;
 use super::{Params, PlaceShape, Planet};
 use crate::biome::{self, BiomeId};
 use crate::terrain::{SEA, TILE, mix};
+
+mod recipes;
+
+pub use recipes::build;
 
 /// Every site's pad and blend lie at least this many blocks inside its tile, so a site belongs
 /// to one tile and no chunk needs its neighbour's plan.
