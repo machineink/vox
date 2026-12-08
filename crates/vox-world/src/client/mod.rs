@@ -23,7 +23,7 @@ mod camera;
 mod chunks;
 mod commands;
 mod controls;
-pub(crate) mod feel;
+pub mod feel;
 mod far;
 mod far_rings;
 mod hud;

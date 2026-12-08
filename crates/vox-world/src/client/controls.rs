@@ -593,10 +593,27 @@ pub fn controls(
         d = (d + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
         w.yaw += d * (1.0 - (-frame * tune.turn).exp());
     }
-    let walk = moving && !w.fly && av.can_walk;
-    if walk != w.moving {
-        w.moving = walk;
-        av.walking = walk;
+    // the clip follows the speed the body really made this frame (`w.velocity` is blocks a
+    // second), not the keys: a flyer low and level walks too, and a wall stops the stride
+    let ground = Vec2::new(w.velocity[0], w.velocity[2]).length() * size;
+    let (mut gait, mut rate) = feel::gait(ground, w.grounded, w.velocity[1] * size, w.fly);
+    // a fall lasts until the ground: at a jump's top the body is slow for a moment, and the clip
+    // must not drop to a stand and back
+    if av.gait == feel::Gait::Fall && !w.grounded && !w.fly {
+        (gait, rate) = (feel::Gait::Fall, 1.0);
+    }
+    // `walking` keeps its old meaning (keys held, on foot): the avatar app reads it to loop its walk
+    let walking = moving && !w.fly && av.can_walk;
+    if walking != w.moving {
+        w.moving = walking;
+        av.walking = walking;
+    }
+    // the gait changes rarely; the rate follows the speed, so it is only written when it moved
+    if av.gait != gait {
+        av.gait = gait;
+    }
+    if (av.gait_rate - rate).abs() > 1e-3 {
+        av.gait_rate = rate;
     }
     if let Some(e) = w.walker {
         if let Ok(mut t) = walkers.get_mut(e) {

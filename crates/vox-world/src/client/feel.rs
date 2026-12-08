@@ -127,6 +127,51 @@ pub fn approach(v: Vec2, target: Vec2, accel: f32, decel: f32, dt: f32) -> Vec2 
     if len <= max { target } else { v + d * (max / len) }
 }
 
+/// Which clip the character plays: chosen from how the body really moves (see [`gait`]), so the
+/// legs match the walk and not the keys.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Gait {
+    #[default]
+    Idle,
+    Walk,
+    Run,
+    /// in the air and rising or falling fast: the Fall clip, or the Jump clip if a model has no
+    /// Fall
+    Fall,
+}
+
+/// Below this ground speed, m/s, the character stands.
+pub const IDLE_BELOW: f32 = 0.3;
+/// Vertical speed, m/s, past which an airborne body is falling or jumping and not just stepping
+/// off a ledge.
+pub const FALL_ABOVE: f32 = 2.0;
+
+/// The gait for a body that moves `ground_speed_mps` sideways, is `grounded` or not, moves
+/// `vertical_mps` up (+) or down (-), and is `flying` or not. Returns the gait and the playback
+/// rate of its clip (1 is the clip's own pace). Pure: the caller measures the speeds.
+///
+/// A walker in the air and not flying is falling when it moves up or down over
+/// [`FALL_ABOVE`]. A flyer climbing or diving keeps the standing pose, as before; a flyer that
+/// is level (or low) animates by its ground speed like a walker.
+pub fn gait(ground_speed_mps: f32, grounded: bool, vertical_mps: f32, flying: bool) -> (Gait, f32) {
+    let fast_vertical = vertical_mps.abs() > FALL_ABOVE;
+    if !flying && !grounded && fast_vertical {
+        return (Gait::Fall, 1.0);
+    }
+    if flying && fast_vertical {
+        return (Gait::Idle, 1.0);
+    }
+    // a speed that is not a number stands still, so a bad measurement cannot start a stride
+    let speed = if ground_speed_mps.is_finite() { ground_speed_mps.max(0.0) } else { 0.0 };
+    if speed < IDLE_BELOW {
+        (Gait::Idle, 1.0)
+    } else if speed < (WALK + RUN) / 2.0 {
+        (Gait::Walk, (speed / WALK).clamp(0.6, 1.6))
+    } else {
+        (Gait::Run, (speed / RUN).clamp(0.7, 1.5))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,5 +270,58 @@ mod tests {
         assert_eq!(biome_speed(0.2), BIOME_SPEED_FLOOR);
         assert_eq!(biome_speed(0.75), BIOME_SPEED_FLOOR);
         assert_eq!(biome_speed(1.0), 1.0);
+    }
+
+    #[test]
+    fn standing_still_is_idle_at_normal_pace() {
+        assert_eq!(gait(0.0, true, 0.0, false), (Gait::Idle, 1.0));
+        assert_eq!(gait(0.2, true, 0.0, false), (Gait::Idle, 1.0), "under 0.3 m/s stands");
+        assert_eq!(gait(f32::NAN, true, 0.0, false), (Gait::Idle, 1.0), "a bad speed stands");
+    }
+
+    #[test]
+    fn a_slow_walk_plays_walk_at_its_own_pace() {
+        assert_eq!(gait(WALK, true, 0.0, false), (Gait::Walk, 1.0));
+        // a crawl is slowed to the clip's floor, not stretched further
+        assert_eq!(gait(1.0, true, 0.0, false), (Gait::Walk, 0.6));
+        // the rate follows the measured speed
+        let (g, rate) = gait(3.6, true, 0.0, false);
+        assert_eq!(g, Gait::Walk);
+        assert!((rate - 0.8).abs() < 1e-5, "rate {rate}");
+    }
+
+    #[test]
+    fn running_starts_halfway_between_walk_and_run() {
+        let half = (WALK + RUN) / 2.0;
+        assert_eq!(gait(half - 0.01, true, 0.0, false).0, Gait::Walk);
+        assert_eq!(gait(half, true, 0.0, false).0, Gait::Run);
+        let (g, rate) = gait(RUN, true, 0.0, false);
+        assert_eq!((g, rate), (Gait::Run, 1.0));
+        assert_eq!(gait(20.0, true, 0.0, false), (Gait::Run, 1.5), "the run's rate is capped");
+    }
+
+    #[test]
+    fn a_body_in_the_air_and_falling_or_rising_fast_plays_fall() {
+        assert_eq!(gait(0.0, false, -5.0, false), (Gait::Fall, 1.0));
+        assert_eq!(gait(3.0, false, 3.0, false), (Gait::Fall, 1.0), "a jump keeps its fall whatever the speed");
+        // over the ground and not moving up or down fast: the ground rule
+        assert_eq!(gait(WALK, false, 1.0, false).0, Gait::Walk, "a step off a ledge is not a fall");
+        // on the ground a vertical speed is not a fall
+        assert_eq!(gait(0.0, true, -5.0, false), (Gait::Idle, 1.0));
+    }
+
+    #[test]
+    fn a_flyer_low_and_level_animates_by_ground_speed() {
+        assert_eq!(gait(WALK, false, 0.5, true), (Gait::Walk, 1.0));
+        assert_eq!(gait(0.0, false, 0.0, true), (Gait::Idle, 1.0));
+        assert_eq!(gait(FLY, false, 0.0, true).0, Gait::Run, "flying fast and level runs");
+    }
+
+    #[test]
+    fn a_flyer_climbing_or_diving_stands() {
+        assert_eq!(gait(RUN, false, 6.0, true), (Gait::Idle, 1.0));
+        assert_eq!(gait(RUN, false, -6.0, true), (Gait::Idle, 1.0));
+        // flying is never a fall, however fast it drops
+        assert_ne!(gait(0.0, false, -8.0, true).0, Gait::Fall);
     }
 }
