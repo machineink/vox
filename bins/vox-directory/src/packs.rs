@@ -203,7 +203,7 @@ fn register(d: &Directory, me: u64, hash: &str, meta: &Meta, zip: &[u8]) -> Res<
             params![hash, meta.id, meta.version, me as i64, zip.len() as i64, now() as i64],
         )
         .map_err(oops)?;
-        crate::urn::of(tx, "pack", &hash).ok_or_else(|| oops(()))?;
+        crate::urn::of(&tx, "pack", hash).ok_or_else(|| oops(()))?;
     }
     // also for a pack sent again: the same hash unpacks to the same files, so the blob that is there stays
     tx.execute("INSERT OR IGNORE INTO pack_blobs (blake3, zip) VALUES (?1, ?2)", params![hash, zip]).map_err(oops)?;
