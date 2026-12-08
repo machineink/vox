@@ -249,6 +249,13 @@ place (`open_helpers.rs:31`, `procgen.md:310`), so list the yard's stored chunks
 Check the other place, the crypt gate, the same way. This is a separate step and
 does not block D3.
 
+**Measured (2026-12-08).** The doorway was 4 blocks wide and 6 high (1.5 m) against a 7.2-block
+(1.8 m) player: [before](../screenshots/settlements/yard-door-before.png), from 5 blocks out, the
+opening ends well below eye level. It is now 8 high (2 m), with the planks behind it raised to match
+and 4 blocks of wall left above: [after](../screenshots/settlements/yard-door-after.png)
+(`tools/witness/yard-door.witness`). On vox.fail the yard's tile has stored chunks; where a player
+edited the door's chunk, the stored chunk wins and the old door stays until that chunk is rebuilt.
+
 ## 7. Relation to other work
 
 `planet-graph.md` plans groups, roles, a vocabulary file and Claude's refinement. This note is its
