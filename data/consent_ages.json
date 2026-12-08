@@ -1,0 +1,5 @@
+{
+  "note": "The least age, in whole years, at which someone may make an account (ADR 0011, B6). `default` applies everywhere a country isn't listed. In the EU the age for consent-based processing is 13 to 16 by country (GDPR Article 8). Those entries are NOT filled in: the owner checks them before the EU opens, then lists each country by its two-letter code, e.g. \"countries\": {\"XX\": 16}. Read at start by vox-directory.",
+  "default": 13,
+  "countries": {}
+}

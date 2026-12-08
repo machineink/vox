@@ -1,4 +1,5 @@
 ## 2026-12-07
+* **Creation** [2026-12-07T23:59:16Z]: Documented concept `decisions/vox-directory-build-choices-2026-12-07.md` (vox.directory build: the choices made while building A9-A10 and B2-B9). — Recorded by the lead after the 2026-12-07 build run
 * **Update** [2026-12-07T21:26:50Z]: Updated concept `status/current-state.md`. — release 0.5.4
 * **Creation** [2026-12-07T21:26:50Z]: Documented concept `decisions/modularization-rules.md` (Decision: Modularization Rules and the G2 Split (0.5.4)). — G2 decisions
 * **Update** [2026-12-07T20:55:43Z]: Updated concept `decisions/launcher-v2.md`. — launcher v2 final review: presence env gap, default packs (#146), PRs #144-#146

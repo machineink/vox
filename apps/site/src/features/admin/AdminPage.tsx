@@ -67,6 +67,9 @@ function Tools({ canChange }: { canChange: boolean }) {
       </Table>
       {canChange && <GrantRole onGrant={(name, role) => run(() => post("/api/admin/roles", { name, role, grant: true }))} />}
 
+      <Title order={3} fz="md" mt="xl" mb="xs">Alpha codes</Title>
+      <AlphaCodes />
+
       <Title order={3} fz="md" mt="xl" mb="xs">Audit log</Title>
       {audit.error && <Problem error={audit.error} />}
       <Table fz="sm">
@@ -83,6 +86,67 @@ function Tools({ canChange }: { canChange: boolean }) {
         </Table.Tbody>
       </Table>
     </Frame>
+  );
+}
+
+interface IssuedCode {
+  id: number;
+  uses: number;
+  left: number;
+  expires: number;
+}
+
+/** Issue alpha codes (B7) and see the ones you issued. A code's text is shown once, here, and never again. */
+function AlphaCodes() {
+  const mine = useLoad<{ codes: IssuedCode[] }>(() => api("/api/alpha/codes"), []);
+  const [uses, setUses] = useState("1");
+  const [days, setDays] = useState("14");
+  const [shown, setShown] = useState<string>();
+  const [error, setError] = useState<string>();
+  async function issue() {
+    setError(undefined);
+    try {
+      const r = await post<{ code: string }>("/api/alpha/codes", { uses: Number(uses), days: Number(days) });
+      setShown(r.code);
+      void mine.reload();
+    } catch (e) {
+      setError(messageOf(e));
+    }
+  }
+  return (
+    <Stack gap="xs">
+      <Group align="flex-end" gap="xs">
+        <TextInput label="Uses" w={80} value={uses} onChange={(e) => setUses(e.currentTarget.value)} />
+        <TextInput label="Days" w={80} value={days} onChange={(e) => setDays(e.currentTarget.value)} />
+        <Button onClick={() => void issue()}>Make a code</Button>
+      </Group>
+      {shown && (
+        <Alert color="moon" role="status">
+          New code (shown once): <b>{shown}</b>
+        </Alert>
+      )}
+      {error && <Alert color="ember" role="alert">{error}</Alert>}
+      {mine.data && mine.data.codes.length > 0 && (
+        <Table fz="sm">
+          <Table.Tbody>
+            {mine.data.codes.map((c) => (
+              <Table.Tr key={c.id}>
+                <Table.Td>#{c.id}</Table.Td>
+                <Table.Td>{c.left} of {c.uses} left</Table.Td>
+                <Table.Td>until {when(c.expires)}</Table.Td>
+                <Table.Td>
+                  {c.left > 0 && (
+                    <Button size="xs" variant="default" onClick={() => void post("/api/alpha/revoke", { id: c.id }).then(() => mine.reload()).catch((e) => setError(messageOf(e)))}>
+                      End
+                    </Button>
+                  )}
+                </Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      )}
+    </Stack>
   );
 }
 

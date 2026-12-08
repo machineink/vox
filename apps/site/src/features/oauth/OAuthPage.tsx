@@ -47,7 +47,7 @@ export function OAuthPage() {
       <Text c="moon.5" mb="md">
         Sign in with your Vox account, then you go straight back to the app.
       </Text>
-      <SignIn offered={me.data.sign_in_with ?? []} onDone={() => void me.reload()} />
+      <SignIn offered={me.data.sign_in_with ?? []} alphaGate={me.data.alpha_gate} ageGate={me.data.age_gate} onDone={() => void me.reload()} />
     </Frame>
   );
 }

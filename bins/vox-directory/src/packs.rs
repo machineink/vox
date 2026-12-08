@@ -203,6 +203,7 @@ fn register(d: &Directory, me: u64, hash: &str, meta: &Meta, zip: &[u8]) -> Res<
             params![hash, meta.id, meta.version, me as i64, zip.len() as i64, now() as i64],
         )
         .map_err(oops)?;
+        crate::urn::of(&tx, "pack", hash).ok_or_else(|| oops(()))?;
     }
     // also for a pack sent again: the same hash unpacks to the same files, so the blob that is there stays
     tx.execute("INSERT OR IGNORE INTO pack_blobs (blake3, zip) VALUES (?1, ?2)", params![hash, zip]).map_err(oops)?;
@@ -224,6 +225,7 @@ pub(crate) async fn upload(State(d): State<Directory>, req: Request) -> Res<Json
         return Err(no(StatusCode::UNSUPPORTED_MEDIA_TYPE, "send the zip as application/zip"));
     }
     let (me, _) = d.who(&h)?;
+    crate::email::require(&d, me)?;
     let dir = d.packs_dir()?;
     let _slot = Slot::take(&dir, me)?;
     let body = axum::body::to_bytes(req.into_body(), vox_format::pack::ZIP_MAX)

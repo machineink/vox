@@ -44,6 +44,12 @@ pub(super) fn json_only(h: &HeaderMap) -> Res<()> {
 pub(super) struct Login {
     name: String,
     password: String,
+    /// an alpha code, asked for only while the site's `alpha_gate` is on (B7)
+    #[serde(default)]
+    alpha: Option<String>,
+    /// `YYYY-MM`, asked for only while the site's `age_gate` is on (B6)
+    #[serde(default)]
+    birth_month: Option<String>,
 }
 
 pub(super) async fn signup(
@@ -66,20 +72,34 @@ pub(super) async fn signup(
         .await
         .ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "busy: try again in a moment".into()))?
         .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into()))?;
-    let id = {
+    let entry = crate::gate::Entry::from_body(&d, &h, l.alpha.clone(), l.birth_month.clone());
+    let made = {
         let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
         // a held name looks taken, so nobody learns whose it is
         if held_by_other(&db, &name, None) {
-            return Err(ApiError(StatusCode::CONFLICT, "that name is taken".into()));
+            Err(ApiError(StatusCode::CONFLICT, "that name is taken".into()))
+        } else {
+            // the account and the gates' effects (an alpha code's use) stand or fall together
+            crate::site::atomically(&db, || match db.execute("INSERT INTO accounts (name, pass, created) VALUES (?1, ?2, ?3)", params![name, hash, now() as i64]) {
+                Ok(_) => {
+                    let id = db.last_insert_rowid() as u64;
+                    crate::gate::admit(&d, &db, &entry, id).map_err(|r| match r {
+                        crate::gate::Refused::Code => ApiError(StatusCode::FORBIDDEN, "creating an account needs an alpha code".into()),
+                        crate::gate::Refused::Age => ApiError(StatusCode::FORBIDDEN, crate::gate::NO.into()),
+                        crate::gate::Refused::Birth => bad("enter your birth month"),
+                    })?;
+                    d.welcome(&db, id);
+                    Ok(id)
+                }
+                Err(_) => Err(ApiError(StatusCode::CONFLICT, "that name is taken".into())),
+            })
         }
-        match db.execute("INSERT INTO accounts (name, pass, created) VALUES (?1, ?2, ?3)", params![name, hash, now() as i64]) {
-            Ok(_) => {
-                let id = db.last_insert_rowid() as u64;
-                d.welcome(&db, id);
-                id
-            }
-            Err(_) => return Err(ApiError(StatusCode::CONFLICT, "that name is taken".into())),
-        }
+    };
+    let id = match made {
+        Ok(id) => id,
+        // the age refusal is remembered, and says nothing about why
+        Err(e) if e.1 == crate::gate::NO => return Ok(([(header::SET_COOKIE, crate::gate::refusal_cookie(&d))], e).into_response()),
+        Err(e) => return Err(e),
     };
     Ok(([(header::SET_COOKIE, d.session(id))], Json(json!({ "name": name }))).into_response())
 }
@@ -141,10 +161,14 @@ pub(super) async fn me(State(d): State<Directory>, h: HeaderMap) -> Json<Value> 
                 "sign_in_with": offered,
                 "sign_in_through": d.sign_in_through(),
                 "rename_after": d.rename_after(id),
+                "alpha_gate": d.setting_bool("alpha_gate"),
+                "age_gate": d.setting_bool("age_gate"),
+                "email_verified": email::verified(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
+                "tag": crate::names::tag_of(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
                 "site_roles": site::roles(&d.0.db.lock().unwrap_or_else(|e| e.into_inner()), id),
             }))
         }
-        None => Json(json!({ "name": null, "sign_in_with": offered, "sign_in_through": d.sign_in_through() })),
+        None => Json(json!({ "name": null, "sign_in_with": offered, "sign_in_through": d.sign_in_through(), "alpha_gate": d.setting_bool("alpha_gate"), "age_gate": d.setting_bool("age_gate") })),
     }
 }
 
@@ -201,11 +225,19 @@ pub(super) async fn rename(
                 return Err(taken());
             }
         }
-        match tx.execute("UPDATE accounts SET name = ?1 WHERE id = ?2", params![name, id as i64]) {
+        // the tag stays if it is free under the new name, else a new one is drawn (ADR 0011); written with the name
+        let tag = crate::names::tag_for(&tx, id, &name).ok_or_else(fail)?;
+        match tx.execute("UPDATE accounts SET name = ?1, tag = ?3 WHERE id = ?2", params![name, id as i64, tag]) {
             Ok(_) => {}
             Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => return Err(taken()),
             Err(_) => return Err(fail()),
         }
+        // the personal workspace carries the account's name (ADR 0012)
+        tx.execute(
+            "UPDATE workspaces SET name = ?1 WHERE personal = 1 AND id IN (SELECT workspace FROM workspace_members WHERE account = ?2)",
+            params![name, id as i64],
+        )
+        .map_err(|_| fail())?;
         if !capitals_only {
             tx.execute("UPDATE accounts SET renamed = ?1 WHERE id = ?2", params![at as i64, id as i64]).map_err(|_| fail())?;
             tx.execute("DELETE FROM held_names WHERE until <= ?1", params![at as i64]).map_err(|_| fail())?;
@@ -317,6 +349,8 @@ pub(super) async fn token(State(d): State<Directory>, h: HeaderMap) -> Res<Json<
 /// A launch token for `id` as `name`, with its character: what `POST /api/token` answers, and
 /// what a Steam ticket is exchanged for (`tickets.rs`), so both give the same thing.
 pub(super) fn launch_token(d: &Directory, id: u64, name: String) -> Res<Json<Value>> {
+    // playing needs a verified email while the site says so (B2)
+    crate::email::require(d, id)?;
     let character = d.character(id).ok_or_else(|| bad("make your character first"))?;
     let t = now();
     let claims = Claims { account: id, name: name.clone(), character: character.clone(), issued: t, expires: t + auth::LIFETIME };

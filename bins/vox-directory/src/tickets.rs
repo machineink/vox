@@ -175,6 +175,12 @@ pub(crate) fn answer(body: &Value, app_id: u32) -> Result<Verified, TicketError>
 #[derive(Deserialize)]
 pub(super) struct TicketIn {
     ticket: String,
+    /// an alpha code, asked for only while the site's `alpha_gate` is on and the account is new
+    #[serde(default)]
+    alpha: Option<String>,
+    /// `YYYY-MM`, asked for only while the site's `age_gate` is on and the account is new
+    #[serde(default)]
+    birth_month: Option<String>,
 }
 
 /// The answer when Steam tickets aren't set up (`VOX_STEAM_PUBLISHER_KEY`, `VOX_STEAM_APP_IDS`).
@@ -192,7 +198,7 @@ pub(super) async fn steam_ticket(
     Json(t): Json<TicketIn>,
 ) -> Res<Json<Value>> {
     let app = d.0.social.steam_tickets.as_ref().and_then(|c| c.app_ids.first().copied()).ok_or_else(not_set_up)?;
-    let (account, name, _) = sign_in(&d, addr, &h, &t.ticket, app, None).await?;
+    let (account, name, _) = sign_in(&d, addr, &h, &t.ticket, app, None, crate::gate::Entry::from_body(&d, &h, t.alpha.clone(), t.birth_month.clone())).await?;
     launch_token(&d, account, name)
 }
 
@@ -208,6 +214,7 @@ pub(crate) async fn sign_in(
     ticket: &str,
     app: u32,
     device: Option<&str>,
+    entry: crate::gate::Entry,
 ) -> Res<(u64, String, Option<String>)> {
     let Some(cfg) = d.0.social.steam_tickets.clone() else {
         return Err(not_set_up());
@@ -276,8 +283,14 @@ pub(crate) async fn sign_in(
             }
             Err(_) => return Err(busy()),
         }
-        let Some(account) = d.link(&tx, "steam", &verified.steam_id, &steam_name, "Steam player", None) else {
-            return Err(busy());
+        let account = match d.link(&tx, "steam", &verified.steam_id, &steam_name, "Steam player", None, &entry) {
+            Ok(a) => a,
+            Err(crate::social::LinkError::Refused(crate::gate::Refused::Code)) => return Err(refuse(StatusCode::FORBIDDEN, "creating an account needs an alpha code")),
+            Err(crate::social::LinkError::Refused(crate::gate::Refused::Age)) => return Err(refuse(StatusCode::FORBIDDEN, crate::gate::NO)),
+            Err(crate::social::LinkError::Refused(crate::gate::Refused::Birth)) => return Err(refuse(StatusCode::BAD_REQUEST, "enter your birth month")),
+            // no session here, so nothing to be linked to another account
+            Err(crate::social::LinkError::Elsewhere) => return Err(busy()),
+            Err(crate::social::LinkError::Busy) => return Err(busy()),
         };
         let name: String = tx.query_row("SELECT name FROM accounts WHERE id = ?1", params![account as i64], |r| r.get(0)).map_err(|_| busy())?;
         // the device is made in this transaction too: a device refused for the limit leaves the ticket unused

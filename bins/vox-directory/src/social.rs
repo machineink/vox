@@ -291,14 +291,39 @@ pub fn name_from(raw: &str, fallback: &str) -> String {
     check_name(&n).unwrap_or_else(|_| fallback.to_string())
 }
 
+/// Why a sign-in through a site couldn't make or find its account.
+pub(crate) enum LinkError {
+    /// the database is busy
+    Busy,
+    /// a new account the gates (age, alpha code) refuse
+    Refused(crate::gate::Refused),
+    /// signed in already, and that identity belongs to another account: never merged
+    Elsewhere,
+}
+
 impl Directory {
     /// `site` vouches that this browser is its user `subject` (who goes by `name` there).
     fn signed_in_with(&self, h: &HeaderMap, site: &str, subject: &str, name: &str, fallback: &str) -> Response {
+        // a code and a birth month held across the round trip (`/api/alpha/hold`, `/api/age/hold`),
+        // used only if the account is new
+        let entry = crate::gate::Entry::from_cookies(self, h);
         let current = self.account(h).map(|(id, _)| id);
         let account = {
             let mut db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
             let Ok(tx) = db.transaction() else { return failed("busy") };
-            let Some(account) = self.link(&tx, site, subject, name, fallback, current) else { return failed("busy") };
+            let account = match self.link(&tx, site, subject, name, fallback, current, &entry) {
+                Ok(a) => a,
+                Err(LinkError::Refused(crate::gate::Refused::Code)) => return failed("alpha"),
+                Err(LinkError::Elsewhere) => return failed("linked"),
+                Err(LinkError::Refused(crate::gate::Refused::Birth)) => return failed("birth"),
+                Err(LinkError::Refused(crate::gate::Refused::Age)) => {
+                    // the same word as for any refusal that isn't about a code: it says nothing about why
+                    let mut r = failed("no");
+                    r.headers_mut().append(header::SET_COOKIE, crate::gate::refusal_cookie(self));
+                    return r;
+                }
+                Err(LinkError::Busy) => return failed("busy"),
+            };
             if tx.commit().is_err() {
                 return failed("busy");
             }
@@ -309,6 +334,10 @@ impl Directory {
         let mut r = (StatusCode::SEE_OTHER, [(header::LOCATION, HeaderValue::from_static(next))]).into_response();
         let hs = r.headers_mut();
         hs.append(header::SET_COOKIE, HeaderValue::from_static("vox_auth=; Path=/auth; HttpOnly; SameSite=Lax; Max-Age=0"));
+        // a held alpha code is for one sign-in: a later one from this browser asks again
+        for c in crate::gate::clear_held() {
+            hs.append(header::SET_COOKIE, c);
+        }
         if let Some(c) = session {
             hs.append(header::SET_COOKIE, c);
         }
@@ -320,12 +349,15 @@ impl Directory {
     /// is already linked to; else `current` (signed in here already: the site is added to yours);
     /// else a new account named after `name` there (the nearest free name, or `fallback`). `None`
     /// when the database is busy. The caller commits.
-    pub(crate) fn link(&self, tx: &Connection, site: &str, subject: &str, name: &str, fallback: &str, current: Option<u64>) -> Option<u64> {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn link(&self, tx: &Connection, site: &str, subject: &str, name: &str, fallback: &str, current: Option<u64>, entry: &crate::gate::Entry) -> Result<u64, LinkError> {
         let known: Option<i64> = tx
             .query_row("SELECT account FROM identities WHERE site = ?1 AND subject = ?2", params![site, subject], |r| r.get(0))
             .optional()
             .unwrap_or(None);
         let account = match (known, current) {
+            // signed in as one account, and this identity is another's: refused, never merged
+            (Some(a), Some(c)) if a as u64 != c => return Err(LinkError::Elsewhere),
             (Some(a), _) => a as u64,
             // signed in already: add this site to your account
             (None, Some(a)) => a,
@@ -350,15 +382,17 @@ impl Directory {
                         break;
                     }
                 }
-                let a = made?;
+                let a = made.ok_or(LinkError::Busy)?;
+                // a new account needs a code while the gate is on; the caller's transaction rolls the account back
+                crate::gate::admit(self, tx, entry, a).map_err(LinkError::Refused)?;
                 self.welcome(tx, a);
                 a
             }
         };
         if known.is_none() && tx.execute("INSERT INTO identities (site, subject, account, created) VALUES (?1, ?2, ?3, ?4)", params![site, subject, account as i64, now() as i64]).is_err() {
-            return None;
+            return Err(LinkError::Busy);
         }
-        Some(account)
+        Ok(account)
     }
 
     /// A SteamID's Steam name, when `VOX_STEAM_KEY` is set and Steam answers; else "".

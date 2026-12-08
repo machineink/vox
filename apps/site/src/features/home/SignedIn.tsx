@@ -1,16 +1,18 @@
 // Signed in: who you are, the way in, and the desktop app.
 
-import { Anchor, Avatar, Button, CopyButton, Divider, Group, Stack, Text, Title } from "@mantine/core";
+import { Alert, Anchor, Avatar, Button, CopyButton, Divider, Group, Stack, Text, Title } from "@mantine/core";
 import { useEffect, useState } from "react";
 import { api, findCast, messageOf, post } from "../../api/client";
 import { useApi } from "../../api/hooks";
 import type { Catalogue, Me, Token, Wallet } from "../../api/types";
 import { Devices } from "./Devices";
 import { DownloadButtons } from "./Downloads";
+import { EmailForm } from "./EmailForm";
+import { Identities } from "./Identities";
 import { NameChange } from "./NameChange";
 import { directoryUrl } from "../oauth/through";
 import { PasswordChange } from "./PasswordChange";
-import { SITES } from "./SignIn";
+import { SITES, siteError } from "./SignIn";
 
 export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () => void; onChanged: () => void }) {
   const cat = useApi<Catalogue>("/api/catalogue");
@@ -23,20 +25,29 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
   const c = findCast(cat.data, me.character?.model);
   const offered = me.sign_in_with ?? [];
   const linked = me.linked ?? [];
+  // back from a site that couldn't be linked (?error=linked): say so, once
+  const [fromSite] = useState(siteError);
 
   return (
     <Stack gap="lg">
+      {fromSite && (
+        <Alert color="ember" role="alert">
+          {fromSite}
+        </Alert>
+      )}
       <Group gap="md" wrap="nowrap">
         <Avatar src={c ? `/assets/${c.portrait}` : undefined} size={72} radius="md" bg="moon.1" alt="" />
         <div>
           <Title order={2} fz="xl">
             {me.name}
+            {me.tag && <Text span c="moon.5" fz="sm">#{me.tag}</Text>}
           </Title>
           {c && <Text c="moon.5">as {c.name}</Text>}
         </div>
       </Group>
 
       <NameChange me={me} onChanged={onChanged} />
+      <EmailForm onVerified={onChanged} />
       <PasswordChange />
 
       <Stack gap="xs">
@@ -54,6 +65,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
       <Group justify="center" gap="xl">
         <Anchor href="/inventory">{authority !== undefined ? `${authority} authority, inventory` : "Inventory"}</Anchor>
         <Anchor href="/friends">Friends and raids</Anchor>
+        <Anchor href="/workspaces">Workspaces</Anchor>
         <Anchor href={directoryUrl(me.sign_in_through, location.origin, "/apps")}>Apps signed in</Anchor>
       </Group>
 
@@ -77,7 +89,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
       <Devices />
 
       <Group gap="md" justify="center" c="moon.5" fz="sm">
-        {linked.length > 0 && <span>You sign in with {linked.map((s) => SITES[s] ?? s).join(" and ")}.</span>}
+        {linked.length > 0 && <Identities onChanged={onChanged} />}
         {offered
           .filter((s) => !linked.includes(s))
           .map((s) => (
