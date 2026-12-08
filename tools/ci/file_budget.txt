@@ -24,7 +24,6 @@ bins/vox-directory/src/game.rs 1757
 crates/vox-format/src/level.rs 1665
 crates/vox-world/src/props.rs 1660
 bins/vox-pack/src/main.rs 1538
-crates/vox-core/src/planet/chunk.rs 1483
 crates/vox-world/src/editor/undo.rs 1455
 crates/vox-world/src/editor/mod.rs 1451
 crates/vox-core/src/planet/ground.rs 1397

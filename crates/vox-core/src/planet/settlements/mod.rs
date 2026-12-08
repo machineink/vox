@@ -18,6 +18,8 @@ use crate::biome::{self, BiomeId};
 use crate::terrain::{SEA, TILE, mix};
 
 mod recipes;
+// the chunk pass: the pads and the buildings (D3c), read by `chunk.rs`
+pub(super) mod write;
 
 pub use recipes::build;
 

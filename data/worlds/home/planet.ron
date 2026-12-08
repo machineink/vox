@@ -16,5 +16,8 @@
     tilt_deg: 23,
     lat_span_deg: 140,
     ice_rows: 3,
+    // the settlements (docs/design/planet-settlements.md, sections 1 and 8, D3c) at the design's
+    // density. The tiles made before them are listed when the host starts (settlement_skip), not here.
+    settlement_permille: 1000,
     legacy: [(39, 154)],
 )
