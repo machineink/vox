@@ -1,0 +1,16 @@
+# The yard's doorway, measured against the player (docs/design/planet-settlements.md, section 6).
+# Starts on the planet's landing tile, which is the yard (data/worlds/home/world.ron, place "yard" at 0,0),
+# walks to 5 blocks outside the house's front wall and looks at the door: the `air` box in
+# data/levels/yard.json from [-2,0,-28] to [1,5,-27] (inclusive). The shot is named `yard-door`.
+# Run with: tools/dev/witness.sh --start home tools/witness/yard-door.witness <out-dir>
+until ready 60
+expect not travelling
+expect status In
+# z -22 is 5 blocks in front of the wall (its front face is z -27); yaw 0 looks along -z, at the house
+land -1 22 -22
+wait 3
+look 0 -4
+wait 2
+shot yard-door
+expect not travelling
+expect status In

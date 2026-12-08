@@ -362,6 +362,7 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   checked, reviewed recipes stored once per planet; the generator stays generic, the words are data.
   Weather: the local simulation runs only on tiles with players (Live / Coarse / Stopped), each tile
   under a regime the vocabulary picks for its area; sites read the formula's climate.
+- [planet-settlements.md](docs/design/planet-settlements.md) (proposed, nothing built): a farm or hamlet on most land tiles, villages every few tiles, cabins and ruins, generated from the seed (plan, pad, recipes, stamped in the chunk pass), skipped on tiles with stored edits; the first step of planet-graph.md without a vocabulary or Claude.
 - [vehicles.md](docs/design/vehicles.md) (proposed, ADR 0006): vehicles simulated by their driver.
 - [modularization.md](docs/design/modularization.md) (built, G2): the file and lint rules (a 1,200-line ratchet in CI, tests beside modules, verbatim moves, `tracing` in the servers, `[workspace.lints]`, a pinned toolchain); `world.rs` split into `world/*.rs`; the client's pure `client/session.rs`.
 - [voice-crate.md](docs/design/voice-crate.md) (built): one voice crate: `avatar-voice` rolled into `vox-voice`

@@ -360,6 +360,14 @@ impl Source {
         })
     }
 
+    /// Whether world column `(x, z)` lies in a site's pad or blend on a planet: the ground there is
+    /// levelled for a house, so no plant or ground cover grows there (`plants::place_cell`,
+    /// `cover::cover_in_cell`). False for every other source, and for a planet with no settlements.
+    pub fn in_settlement(&self, x: i32, z: i32) -> bool {
+        let Source::Planet { planet, origin, .. } = self else { return false };
+        crate::planet::settlements::in_settlement(planet, origin[0].saturating_add(x), origin[1].saturating_add(z))
+    }
+
     /// The generated ground's height at world column `(x, z)`, where there is a map.
     pub fn height(&self, x: i32, z: i32) -> Option<i32> {
         match self {
@@ -833,6 +841,35 @@ mod tests {
         assert_eq!(src.at(TILE, TILE, 0), table().id("meadow").unwrap());
         // a map without a planet has no places
         assert!(!Source::One(0).in_place(TILE, TILE));
+    }
+
+    #[test]
+    fn a_settlement_is_in_settlement_and_nothing_far_is() {
+        use crate::planet::settlements::{self, plan};
+        use crate::planet::{Formula, Params, PlanetWeather};
+        let source = |permille: u16| {
+            let planet = Arc::new(Planet::new(7, [200, 200], Params { settlement_permille: permille, ..Params::default() }).unwrap());
+            let sky: Arc<dyn PlanetWeather> = Arc::new(Formula { planet: planet.clone() });
+            Source::Planet { planet, origin: [0, 0], sky }
+        };
+        // not a planet: never
+        assert!(!Source::One(0).in_settlement(TILE, TILE));
+        assert!(!Source::Map { seed: 7, origin: [0, 0] }.in_settlement(TILE, TILE));
+        // a planet with no settlements: never, even where a planet with them has one
+        let on = source(1000);
+        let Source::Planet { planet, .. } = &on else { unreachable!() };
+        let tiles: Vec<[i32; 2]> = (0..20).flat_map(|b| (0..20).map(move |a| [5 + 10 * a, 10 + 9 * b])).collect();
+        let (t, site) = tiles
+            .iter()
+            .find_map(|&t| plan(planet, t).first().cloned().map(|s| (t, s)))
+            .expect("a tile with a site");
+        let centre = [(site.min[0] + site.max[0]) / 2, (site.min[1] + site.max[1]) / 2];
+        assert!(on.in_settlement(centre[0], centre[1]), "the site's centre");
+        assert!(!source(0).in_settlement(centre[0], centre[1]));
+        // a column a metre or so inside a tile's corner is in the margin no site reaches
+        let corner = [t[0] * TILE - TILE / 2 + 1, t[1] * TILE - TILE / 2 + 1];
+        assert!(!on.in_settlement(corner[0], corner[1]), "the margin at the corner of {t:?}");
+        assert!(!settlements::in_settlement(planet, corner[0], corner[1]));
     }
 
     #[test]

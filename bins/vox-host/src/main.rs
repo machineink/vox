@@ -196,7 +196,21 @@ async fn main() {
         {
             // the planet's ground and places come from its folder (`Level::planet`); its tiles
             // are made from them, and its id and port lead to the landing tile
-            let (planet, placed) = level.planet(&game.join("worlds")).unwrap_or_else(|e| panic!("vox-host: the planet \"{id}\" doesn't make: {e}"));
+            let (mut planet, placed) = level.planet(&game.join("worlds")).unwrap_or_else(|e| panic!("vox-host: the planet \"{id}\" doesn't make: {e}"));
+            // the tiles made before settlements existed keep none (planet-settlements.md, section 5);
+            // set before the planet is shared. The skip list does not change the map. If it can't
+            // be read, settlements are off for this planet: a building must never be cut at a stored chunk.
+            match vox_host::load_settlement_skip(&data_dir.join(format!("atlas-{id}.db"))) {
+                Ok(tiles) => {
+                    if let Err(e) = planet.set_settlement_skip(tiles) {
+                        tracing::warn!("vox-host: the planet \"{id}\": {e}; it makes no settlements");
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("vox-host: the planet \"{id}\": its tile list doesn't read ({e}); it makes no settlements");
+                    planet.params.settlement_permille = 0;
+                }
+            }
             let planet = Arc::new(planet);
             // `planet.places()` and `placed` are in the same order: `Level::planet` sets them in turn
             let places: Vec<(vox_core::planet::PlaceShape, Arc<vox_format::level::Level>)> =
