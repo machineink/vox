@@ -1,19 +1,19 @@
 ---
 type: Status
 title: Current State of main (as of 2026-12-06)
-description: "A dated snapshot of main (2026-12-07, release 0.5.4): maturity, metrics, what ships, what is unverified and what waits on the owner."
+description: "A dated snapshot of main (2026-12-08, release 0.5.5): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/mcp, at: "2026-12-07T21:26:50Z" }
+generated: { by: agent/mcp, at: "2026-12-08T02:56:33Z" }
 status: stable
 stale_after: 2026-12-26
 ---
 
-# Current State of `main` (2026-12-07, release 0.5.4)
+# Current State of `main` (2026-12-08, release 0.5.5)
 
-**Scope**: `main` at the 0.5.4 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`; `launcher-v0.1.0` is published.
+**Scope**: `main` at the 0.5.5 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`, `v0.5.5`; `launcher-v0.1.0` is published.
 
 ## Maturity
-Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.4`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
+Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.5`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
 
 ## Metrics (2026-12-07)
 | Measure | Value |
@@ -38,6 +38,9 @@ The 2026-12-06 playtest's first goal (G1, epic `vox-hdn`, PR #132): the client's
 
 ## What 0.5.4 adds
 Structure only (G2, epic `vox-wn9`): `world.rs` split from 17,731 to 446 lines into `world/*.rs`, the client's connection rules in a pure `client/session.rs`, the servers' logs through `tracing`, `[workspace.lints]`, a 1,200-line file ratchet in CI and a pinned toolchain (`decisions/modularization-rules`). Notes: `docs/releases/0.5.4.md`.
+
+## What 0.5.5 adds
+Loading (G3, epic `vox-0br`, `decisions/loading-g3`): the view leads a flight, an edit's light is relit and sent first, plants crossfade and reach 96 m on the desktop, an F3 overlay, server stream stats and `/healthz`, opt-in Tracy and tokio-console, `tools/dev/perf_bench.sh`. Notes: `docs/releases/0.5.5.md`.
 
 ## Unverified
 - The second portal return with signed packs loading is covered by unit tests only; it was not reproduced locally.
