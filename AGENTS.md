@@ -424,8 +424,9 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [load-performance.md](docs/design/load-performance.md) (built): loading a world measured on a fast desktop and made
   faster: mesh jobs off the main thread, sealed chunks skipped, server pacing by real bytes, the `high` detail
   profile and `--view-radius`; what is still slow.
+- [one-world.md](docs/design/one-world.md) (proposed, ADR 0020, nothing built): one connected world: areas as a graph with host-free addresses, portal kinds (linked, one-way, edge, fall, instanced, summoned), instancing as a policy on a template, seamlessness in three steps, and the first slice (the owner's choice: orbital drop anywhere recommended, socket promotion next).
 
-Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0019; 0003 is accepted and built, 0004 and 0008 built:
+Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0020; 0003 is accepted and built, 0004 and 0008 built; 0020 one connected world, proposed:
 
 Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0017; 0003 is accepted and built, 0004 and 0008 built; 0009-0017 are the proposed vox.directory platform: accounts, URNs, workspaces, entitlements, ratings, OAuth, hosting, creating with your own AI:
 simulation in the octree, BSN scenes, Lua triggers, seamless transitions, traversing servers,
