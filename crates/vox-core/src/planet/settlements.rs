@@ -10,7 +10,10 @@
 //! `Params::settlement_skip` or `Params::legacy` plans nothing, because a building cut at a
 //! stored chunk would not match its ground (section 5).
 
-use super::{Planet, PlaceShape};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use super::{Params, PlaceShape, Planet};
 use crate::biome::{self, BiomeId};
 use crate::terrain::{SEA, TILE, mix};
 
@@ -358,10 +361,123 @@ pub fn plan(planet: &Planet, tile: [i32; 2]) -> Vec<Site> {
     out
 }
 
+/// How many recent plans a thread keeps. The plants and the ground cover of one chunk ask about a
+/// few tiles again and again, so a few plans cover them.
+const RECENT: usize = 8;
+
+/// What a cached plan is kept under: the planet's identity and the tile.
+type Key = ((u64, [i32; 2], u64), [i32; 2]);
+
+thread_local! {
+    /// The last plans made on this thread, newest last. Thread-local, so it needs no lock and no
+    /// clock, and it is wasm-safe (wasm runs one thread).
+    static RECENT_PLANS: RefCell<Vec<(Key, Rc<Vec<Site>>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The identity a plan is cached under: the planet's seed and size, and a hash of every number and
+/// place its plan reads (the terrain's numbers, the settlement switch and skip list, the legacy
+/// tiles and the places). The destructuring below names every field, so a field added to `Params`
+/// or `PlaceShape` does not build until it is hashed here.
+fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
+    let Params {
+        land_permille,
+        plates,
+        mountain_m,
+        continent_m,
+        ocean_m,
+        erosion_passes,
+        river_cells,
+        tilt_deg,
+        lat_span_deg,
+        ice_rows,
+        day_s,
+        year_days,
+        epoch,
+        systems,
+        system_days,
+        storm_permille,
+        landform_permille,
+        cave_permille,
+        lake_permille,
+        wildlife_permille,
+        legacy,
+        legacy_blend,
+        settlement_permille,
+        settlement_skip,
+    } = &planet.params;
+    let mut h = mix(planet.seed ^ 0x5E77_71E5);
+    let mut put = |v: u64| h = mix(h ^ v);
+    for v in [
+        u64::from(*land_permille),
+        u64::from(*plates),
+        u64::from(*mountain_m),
+        u64::from(*continent_m),
+        u64::from(*ocean_m),
+        u64::from(*erosion_passes),
+        u64::from(*river_cells),
+        u64::from(*tilt_deg),
+        u64::from(*lat_span_deg),
+        u64::from(*ice_rows),
+        u64::from(*day_s),
+        u64::from(*year_days),
+        *epoch,
+        u64::from(*systems),
+        u64::from(*system_days),
+        u64::from(*storm_permille),
+        u64::from(*landform_permille),
+        u64::from(*cave_permille),
+        u64::from(*lake_permille),
+        u64::from(*wildlife_permille),
+        *legacy_blend as u64,
+        u64::from(*settlement_permille),
+    ] {
+        put(v);
+    }
+    // a list's length first, so two lists cannot run together into one another
+    for list in [legacy, settlement_skip] {
+        put(list.len() as u64);
+        for t in list {
+            put(t[0] as u64);
+            put(t[1] as u64);
+        }
+    }
+    put(planet.places().len() as u64);
+    for p in planet.places() {
+        let PlaceShape { name, tile, at, lo, hi, floor, blend, biome } = p;
+        put(name.len() as u64);
+        for b in name.bytes().chain(biome.bytes()) {
+            put(u64::from(b));
+        }
+        for v in [tile[0], tile[1], at[0], at[1], at[2], lo[0], lo[1], hi[0], hi[1], *floor, *blend] {
+            put(v as u64);
+        }
+    }
+    (planet.seed, planet.size, h)
+}
+
+/// [`plan`], kept: the last [`RECENT`] plans on this thread come back without planning again. Keyed
+/// by the planet's identity and the tile, so another planet, or this one with other numbers or
+/// places, never gets a plan it did not make. `plan` itself stays pure.
+pub fn plan_cached(planet: &Planet, tile: [i32; 2]) -> Rc<Vec<Site>> {
+    let key = (identity(planet), tile);
+    RECENT_PLANS.with(|recent| {
+        let mut recent = recent.borrow_mut();
+        if let Some((_, sites)) = recent.iter().find(|(k, _)| *k == key) {
+            return sites.clone();
+        }
+        let sites = Rc::new(plan(planet, tile));
+        if recent.len() == RECENT {
+            recent.remove(0);
+        }
+        recent.push((key, sites.clone()));
+        sites
+    })
+}
+
 /// Whether map column `(x, z)` lies in a site's pad and its blend: the place a site's ground is
-/// changed. A caller that places plants or ground cover asks this (`Source::in_settlement` in D3d).
-/// It plans the column's tile, so it costs one [`plan`]; a caller that asks many columns of one
-/// tile should keep the plan instead.
+/// changed. A caller that places plants or ground cover asks this (`Source::in_settlement`). It
+/// reads the column's tile's plan through [`plan_cached`], so a column costs a lookup once its
+/// tile is planned.
 pub fn in_settlement(planet: &Planet, x: i32, z: i32) -> bool {
     let (u, v) = (planet.u_of(x), planet.v_of(z));
     let t = i64::from(TILE);
@@ -370,7 +486,7 @@ pub fn in_settlement(planet: &Planet, x: i32, z: i32) -> bool {
     let tile = [(u / t) as i32, (v / t) as i32];
     let (mx, mz) = ((u - i64::from(TILE / 2)) as i32, (v - i64::from(TILE / 2)) as i32);
     let r = APRON + BLEND;
-    plan(planet, tile).iter().any(|s| {
+    plan_cached(planet, tile).iter().any(|s| {
         (s.min[0] - r..s.max[0] + r).contains(&mx) && (s.min[1] - r..s.max[1] + r).contains(&mz)
     })
 }
@@ -643,6 +759,40 @@ mod tests {
         let short = Params { settlement_permille: 2000, settlement_skip: vec![[1, 2]], ..Params::default() }.sane();
         assert_eq!(short.settlement_permille, 1000);
         assert_eq!(short.settlement_skip, vec![[1, 2]]);
+    }
+
+    #[test]
+    fn the_cache_gives_the_plan_and_keys_on_the_planet() {
+        let planet = home(1000);
+        let tiles = sample_tiles();
+        for &t in tiles.iter().take(60) {
+            assert_eq!(*plan_cached(&planet, t), plan(&planet, t), "tile {t:?}");
+            assert_eq!(*plan_cached(&planet, t), plan(&planet, t), "tile {t:?} again");
+        }
+        let t = tiles.iter().copied().find(|&t| !plan(&planet, t).is_empty()).expect("a tile with sites");
+        // the same seed and size with no settlements is not given this planet's plan
+        assert!(plan_cached(&home(0), t).is_empty());
+        assert!(!plan_cached(&planet, t).is_empty());
+        // nor is this planet with a place set over its first site
+        let s = plan(&planet, t)[0].clone();
+        let (cx, cz) = ((s.min[0] + s.max[0]) / 2, (s.min[1] + s.max[1]) / 2);
+        let mut placed = planet.clone();
+        let lo = [cx - t[0] * TILE - 100, cz - t[1] * TILE - 100];
+        placed
+            .set_places(vec![PlaceShape {
+                name: "over".into(),
+                tile: t,
+                at: [0, 0, 0],
+                lo,
+                hi: [lo[0] + 200, lo[1] + 200],
+                floor: 0,
+                blend: 0,
+                biome: "meadow".into(),
+            }])
+            .unwrap();
+        assert_eq!(*plan_cached(&placed, t), plan(&placed, t));
+        assert_ne!(plan(&placed, t), plan(&planet, t), "the place must change the plan");
+        assert_eq!(*plan_cached(&planet, t), plan(&planet, t), "the first planet's plan is still its own");
     }
 
     /// How long a plan takes: printed, not asserted (the budget is 1 to 2 ms a tile).

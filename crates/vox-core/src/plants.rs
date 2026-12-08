@@ -77,8 +77,9 @@ pub fn place_cell(src: &biome::Lookup, seed: u64, cell: [i32; 2], root: &impl Fn
     let rooted = biome::plant_boosted(seed, cell_biome, cx, cz, biome::bank_boost(src, mx, mz))?;
     let sp = species(&rooted.species)?;
     let (x, z) = (bx.checked_add(rooted.at[0])?, bz.checked_add(rooted.at[1])?);
-    // a planet's place is floored by hand (a yard): its biome's trees don't grow in it
-    if src.source.as_ref().is_some_and(|s| s.in_place(x, z)) {
+    // a planet's place is floored by hand (a yard): its biome's trees don't grow in it; nor in a
+    // settlement's pad, which is levelled for its house (planet-settlements.md, section 4)
+    if src.source.as_ref().is_some_and(|s| s.in_place(x, z) || s.in_settlement(x, z)) {
         return None;
     }
     // none in the water: the bank test looks at the middle column only, so the root is checked too
@@ -689,5 +690,44 @@ mod tests {
         }
         assert!(cliffs > 0, "no cliff cell on this planet");
         assert!(agreed > 0, "no land tree on this planet");
+    }
+
+    /// No root in a settlement's pad and blend, over the cells round the sites of a sample of tiles.
+    /// The same planet with no settlements does root trees there, so the check is what keeps them out.
+    #[test]
+    fn no_root_lands_in_a_settlement() {
+        use crate::planet::{Formula, Params, Planet, PlanetWeather, settlements};
+        use std::sync::Arc;
+        let source = |permille: u16| {
+            let planet = Arc::new(Planet::new(7, [200, 200], Params { settlement_permille: permille, ..Params::default() }).unwrap());
+            let sky: Arc<dyn PlanetWeather> = Arc::new(Formula { planet: planet.clone() });
+            let lookup = biome::Lookup { source: Some(biome::Source::Planet { planet: planet.clone(), origin: [0, 0], sky }), paint: Vec::new() };
+            (planet, lookup)
+        };
+        let (on_planet, on) = source(1000);
+        let (_, off) = source(0);
+        let tiles: Vec<[i32; 2]> = (0..20).flat_map(|b| (0..20).map(move |a| [5 + 10 * a, 10 + 9 * b])).collect();
+        let sites: Vec<_> = tiles.iter().flat_map(|&t| settlements::plan(&on_planet, t)).take(40).collect();
+        assert!(!sites.is_empty(), "no sites in the sample");
+        let reach = settlements::APRON + settlements::BLEND;
+        let (mut cells, mut inside_without, mut inside_with) = (0, 0, 0);
+        for s in &sites {
+            let (pmin, pmax) = ([s.min[0] - reach, s.min[1] - reach], [s.max[0] + reach, s.max[1] + reach]);
+            let inside = |p: &Placed| (pmin[0]..pmax[0]).contains(&p.root[0]) && (pmin[1]..pmax[1]).contains(&p.root[2]);
+            for cx in pmin[0].div_euclid(biome::CELL)..=pmax[0].div_euclid(biome::CELL) {
+                for cz in pmin[1].div_euclid(biome::CELL)..=pmax[1].div_euclid(biome::CELL) {
+                    cells += 1;
+                    if place_cell(&off, 7, [cx, cz], &flat).is_some_and(|p| inside(&p)) {
+                        inside_without += 1;
+                    }
+                    if place_cell(&on, 7, [cx, cz], &flat).is_some_and(|p| inside(&p)) {
+                        inside_with += 1;
+                    }
+                }
+            }
+        }
+        assert!(cells > 0);
+        assert!(inside_without > 0, "no root in any site's pad even without settlements: the test sees nothing");
+        assert_eq!(inside_with, 0, "a root in a settlement");
     }
 }

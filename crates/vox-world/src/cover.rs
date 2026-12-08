@@ -112,7 +112,7 @@ fn fits(shown: usize, found: usize) -> bool {
 /// (`vox_art::grow::place`), each plant rooted where `root` says. `root(x, z, biome)` is the
 /// block above the natural ground of column `(x, z)` for `biome`, or `None` where there is no
 /// such ground, no loaded column, or water over it (the caller decides; cover never grows in
-/// water). Nothing is placed in a planet's places or in fresh water (`biome::in_fresh_water`).
+/// water). Nothing is placed in a planet's places, in a settlement's pad, or in fresh water (`biome::in_fresh_water`).
 ///
 /// Deterministic: the same seed, cell and ground give the same plants in the same order.
 pub fn cover_in_cell(src: &biome::Lookup, seed: u64, cell: [i32; 2], root: &impl Fn(i32, i32, biome::BiomeId) -> Option<i32>) -> Vec<Placed> {
@@ -137,7 +137,7 @@ pub fn cover_in_cell(src: &biome::Lookup, seed: u64, cell: [i32; 2], root: &impl
             // metres from the cell's corner, in blocks; `x_m` is never negative
             let x = bx.saturating_add((x_m / BLOCK_M) as i32);
             let z = bz.saturating_add((z_m / BLOCK_M) as i32);
-            if src.source.as_ref().is_some_and(|s| s.in_place(x, z)) || biome::in_fresh_water(src, x, z) {
+            if src.source.as_ref().is_some_and(|s| s.in_place(x, z) || s.in_settlement(x, z)) || biome::in_fresh_water(src, x, z) {
                 continue;
             }
             let column = src.at(x, z, src.height(x, z).unwrap_or(terrain::SEA));
