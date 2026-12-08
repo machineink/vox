@@ -42,6 +42,8 @@ libc.workspace = true
 [features]
 # The Steam build: signs in with the Steam client's ticket. Needs Steam's API library beside the program.
 steam = ["dep:steamworks"]
+# Tracy profiler: Bevy's spans and frames go to a Tracy app on this machine (docs/dev/profiling.md). Off in release.
+tracy = ["bevy/trace_tracy"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["webgpu"] }

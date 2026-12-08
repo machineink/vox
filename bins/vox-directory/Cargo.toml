@@ -27,6 +27,11 @@ ed25519-dalek = "2"
 # parses redirect URIs and form bodies for the OAuth server
 url = "2"
 reqwest.workspace = true
+# tokio-console: the live view of tasks (docs/dev/profiling.md). Off in release; needs --cfg tokio_unstable.
+console-subscriber = { version = "0.4", optional = true }
+
+[features]
+console = ["dep:console-subscriber"]
 
 [dev-dependencies]
 # checks the access tokens the way an API would (task A5)

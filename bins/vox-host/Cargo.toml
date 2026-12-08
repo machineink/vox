@@ -20,6 +20,11 @@ serde.workspace = true
 serde_json.workspace = true
 rusqlite.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+# tokio-console: the live view of tasks (docs/dev/profiling.md). Off in release; needs --cfg tokio_unstable.
+console-subscriber = { version = "0.4", optional = true }
+
+[features]
+console = ["dep:console-subscriber"]
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true

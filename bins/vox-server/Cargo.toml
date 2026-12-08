@@ -29,10 +29,15 @@ serde_json.workspace = true
 # the blocking client adds no crates the lock lacks
 reqwest = { workspace = true, features = ["blocking"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+# tokio-console: the live view of tasks (docs/dev/profiling.md). Off in release; needs --cfg tokio_unstable.
+console-subscriber = { version = "0.4", optional = true }
 
 # the script budgets read the world thread's CPU clock (scripting.rs, cpu_now)
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[features]
+console = ["dep:console-subscriber"]
 
 [dev-dependencies]
 # the pack script test builds source/packs/crate-counter's prop (pack_script.rs)
