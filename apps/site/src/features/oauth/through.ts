@@ -56,6 +56,17 @@ export function throughFor(list: unknown, origin: string): Through | undefined {
 /** The issuer an authorize endpoint belongs to: the endpoint without its fixed path. */
 export const issuerOf = (t: Through) => t.authorize.slice(0, -AUTHORIZE_PATH.length);
 
+/**
+ * Where a page of the directory's own (`/apps`, `/auth/steam`) is, for the page at `origin`: on the
+ * directory's host when this site signs in through it (the directory's cookie is the one that
+ * counts there, and Steam and Discord come back to it), else on this site. `path` is a fixed path
+ * of ours, never one taken from the address.
+ */
+export function directoryUrl(list: unknown, origin: string, path: `/${string}`): string {
+  const t = throughFor(list, origin);
+  return t ? `${issuerOf(t)}${path}` : path;
+}
+
 const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 function random(n: number): string {

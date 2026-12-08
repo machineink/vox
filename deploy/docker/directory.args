@@ -12,6 +12,10 @@
 --behind-proxy
 --public-url
 https://vox.fail
+# B1c, moving the issuer (deploy/README.md, "Moving the issuer to vox.directory"): in one release
+# that carries nothing else, the two lines above become
+#   --public-url
+#   https://vox.directory
 --steam
 --world
 limbo=Limbo=/w/7780/ws

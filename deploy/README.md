@@ -67,6 +67,35 @@ browser ──► Worker vox-edge (vox.fail/*, apps/edge)
      `curl https://vox.fail/.well-known/oauth-authorization-server` names the issuer
      `https://vox.fail`.
 
+### Moving the issuer to vox.directory (B1c)
+
+Until this is done vox.fail is the issuer and nothing below applies. The directory's own address
+(`--public-url`) is also the OAuth issuer, Steam's realm and Discord's redirect, so they move
+together, in **one release that carries nothing else** (`deploy/docker/directory.args` holds the
+line, commented, until then). Needs first: the Worker answering on vox.directory and its zone set
+up (B1a; the owner's answer on which Cloudflare account holds the zone is bead `vox-vdir.3`).
+
+1. **Register the site.** `VOX_OAUTH_CLIENTS` gains
+   `{"client_id": "vox-fail", "name": "Vox", "redirect_uris": ["https://vox.fail/signed-in"],
+   "scopes": [], "session": true}`, beside the apps already registered (the list is a secret and
+   stays out of the repository).
+2. **Discord.** Add the redirect `https://vox.directory/auth/discord/return` in the developer
+   portal (keep the old one until the release is checked). Steam's realm follows `--public-url`.
+   `VOX_DISCORD_CLIENT_ID`, `VOX_DISCORD_CLIENT_SECRET` and `VOX_STEAM_KEY` must be set on the
+   Worker (`vox-vdir.14`), or those sign-ins stay off.
+3. **Secrets.** `deploy/cloudflare-setup.sh` sets them, on the owner's computer, with his approval.
+4. **The release.** In `deploy/docker/directory.args`, `--public-url` becomes
+   `https://vox.directory` (replace the `https://vox.fail` line, as its comment says), then the
+   owner pushes the tag. Tell every app that names the issuer, so it switches in the same window.
+5. **Check.** `curl https://vox.directory/.well-known/oauth-authorization-server` says
+   `"issuer": "https://vox.directory"`; signing in on vox.fail goes to vox.directory and back;
+   the home page's "Apps signed in" and "Link your Steam account" go to vox.directory.
+
+Everyone's sessions end once (the cookie is for the new host), and every app signs in again. To
+go back, restore the old `--public-url` and release again: the registered clients stay valid.
+Do not set `--oauth-issuer` alone: Steam and Discord return to `--public-url`, so a sign-in
+started on vox.directory would come back to vox.fail without its cookie.
+
 ### Third-party apps (Client ID Metadata Documents)
 
 Off by default. `--oauth-cimd-scope <scope>` (repeat it) or `VOX_OAUTH_CIMD_SCOPES` (spaces
