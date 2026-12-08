@@ -942,6 +942,12 @@ impl FarInterest {
         i
     }
 
+    /// How many wanted tiles are still owed at `now_secs`: the ones `take_paced` would send or build
+    /// (the same test as `due`, which the tests use). For the stats.
+    pub fn pending_len(&self, now_secs: f64, held: &FarField) -> usize {
+        self.wanted.iter().filter(|w| self.needs(w.key, w.depth, now_secs, held)).count()
+    }
+
     /// A new view (the player moved, or changed radius or rings). The tiles wanted are worked
     /// out again. Tiles sent past the rings and two tiles more are forgotten, so a later view
     /// sends them again. Returns whether the layout changed (a budget change alone does not).

@@ -46,7 +46,9 @@
 //!
 //! `--support-bundle <out.zip>` writes a support bundle of the data folder's crash records and this
 //! command line, secrets removed, and stops (the worlds stay closed). With `VOX_WORLD_SECRET` set,
-//! `GET /api/host/support-bundle` (with `Authorization: Bearer <secret>`) returns the same bundle.
+//! `GET /api/host/support-bundle` (with `Authorization: Bearer <secret>`) returns the same bundle,
+//! and `GET /api/host/stats` each running world's streaming and light queues (no names). `GET /healthz`
+//! answers `ok` with no secret.
 //!
 //! Ctrl-C (or SIGTERM) saves every world and stops.
 

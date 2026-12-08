@@ -670,6 +670,8 @@ pub struct Server {
     links: Arc<neighbours::Links>,
     /// the task that keeps the links (`neighbours::keep_links`), if this world links; `shutdown` waits for it
     keeper: Arc<Mutex<Option<tokio::task::JoinHandle<()>>>>,
+    /// the world's stats, published by its thread every ten seconds (`Server::stats`)
+    stats: Arc<Mutex<Option<Stats>>>,
 }
 
 impl Server {
@@ -734,9 +736,11 @@ impl Server {
         }
         let (tx, rx) = mpsc::channel(4096);
         state.far_events = Some(tx.clone());
+        let stats = Arc::new(Mutex::new(None));
+        let run_stats = stats.clone();
         let thread = std::thread::Builder::new()
             .name(thread_name)
-            .spawn(move || state.run(rx))
+            .spawn(move || state.run(rx, run_stats))
             .map_err(|e| e.to_string())?;
         let ticker = tx.clone();
         tokio::spawn(async move {
@@ -758,7 +762,7 @@ impl Server {
             tokio::spawn(connection::owner_office(tx.clone(), owner_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(ticket_office(tx.clone(), trip_rx, url, secret, world));
         }
-        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links, keeper: Arc::new(Mutex::new(keeper)) })
+        Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links, keeper: Arc::new(Mutex::new(keeper)), stats })
     }
 
     pub fn router(&self) -> Router {
@@ -815,6 +819,12 @@ impl Server {
     /// queues its own in a later step.
     pub fn send_ghosts(&self, to: &str, g: vox_core::neighbour::Ghosts) -> bool {
         self.links.put_ghosts(to, g)
+    }
+
+    /// The world's latest stats (published about every ten seconds). None until the first one, which
+    /// comes at the world's first tick. Read on any thread; it does not wait for the world.
+    pub fn stats(&self) -> Option<Stats> {
+        self.stats.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub async fn status(&self) -> Option<Status> {

@@ -136,6 +136,13 @@ impl Relights {
         self.queue.is_empty()
     }
 
+    /// What the queue owes, for the stats: the edits waiting or in progress, and the chunks owed a whole
+    /// relight that no edit is waiting on. A chunk owed both an edit and a whole relight is counted once,
+    /// as an edit's, so the second figure can be low.
+    pub(crate) fn waiting(&self) -> (usize, usize) {
+        (self.queue.edit_chunks().count(), self.owed.difference(&self.edit_owed).count())
+    }
+
     /// Marks `k` lit at the version the world holds now (`light_of`). A chunk the world does not hold has
     /// no version, so nothing is marked and its light stays unserved.
     fn mark(world: &World, versions: &mut HashMap<ChunkKey, u32>, k: ChunkKey) {

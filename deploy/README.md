@@ -403,7 +403,9 @@ the container image in `docker/`, or the Helm chart in `helm/` for Kubernetes (s
 server's database (`/var/lib/vox/crash/`). `sudo -u vox /opt/vox/bin/vox-host --data /var/lib/vox --support-bundle /tmp/host.zip`
 (the same flags as the service) writes a zip of those records, the command line with secrets
 removed, and no player data; with `VOX_WORLD_SECRET` set, the running host also serves it at
-`/api/host/support-bundle` (not through the public address).
+`/api/host/support-bundle` (not through the public address). With the same secret,
+`/api/host/stats` shows each running world's players' streaming and light queues (no names), and
+`/healthz` answers `ok`; the edge Worker serves neither publicly.
 
 **From the Void.** The Void is now Limbo (ADR 0008). Limbo starts new from its own level (`data/levels/limbo.json`): a world is seeded only once, so the Void's saved world would keep its pillars and doorways and none of Limbo's settings. The Void's copy in R2 (`void.db`) is left as a backup. The directory renames its stored world ids from `void` to `limbo` once, the first time it starts on this code (`bins/vox-directory/src/rename.rs`). Self-hosting is the same: a `void.db` stays put, and a `limbo.db` starts new.
 
