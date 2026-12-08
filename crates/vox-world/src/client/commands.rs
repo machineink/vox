@@ -21,6 +21,7 @@ pub(super) fn run_command(w: &mut WorldClient, cmd: &str) {
             if let (Some(x), Some(y), Some(z)) = (num(1), num(2), num(3)) {
                 w.body.pos = [x, y, z];
                 w.vy = 0.0;
+                w.move_v = [0.0; 2];
             }
         }
         "look" => {

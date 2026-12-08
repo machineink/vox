@@ -2553,7 +2553,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4173,7 +4173,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5143,7 +5143,7 @@ dependencies = [
  "png",
  "serde",
  "thiserror 2.0.21",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5184,7 +5184,7 @@ checksum = "f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e"
 dependencies = [
  "memoffset",
  "tempfile",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5271,7 +5271,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vox-art"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "blake3",
  "png",
@@ -5281,7 +5281,7 @@ dependencies = [
 
 [[package]]
 name = "vox-core"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -5294,7 +5294,7 @@ dependencies = [
 
 [[package]]
 name = "vox-dist"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "blake3",
  "ed25519-dalek",
@@ -5305,7 +5305,7 @@ dependencies = [
 
 [[package]]
 name = "vox-format"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "blake3",
  "flate2",
@@ -5351,7 +5351,7 @@ dependencies = [
 
 [[package]]
 name = "vox-settings"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -5360,7 +5360,7 @@ dependencies = [
 
 [[package]]
 name = "vox-support"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "flate2",
  "libc",
@@ -5663,7 +5663,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-quartz-core",
  "raw-window-handle",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
  "windows-version",
 ]
 
@@ -6416,7 +6416,7 @@ dependencies = [
  "memchr",
  "nix 0.32.0",
  "typed-path",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

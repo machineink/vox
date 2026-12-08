@@ -23,6 +23,7 @@ mod camera;
 mod chunks;
 mod commands;
 mod controls;
+pub mod feel;
 mod far;
 mod far_rings;
 mod hud;
@@ -31,6 +32,8 @@ mod link;
 mod receive;
 mod rings;
 mod stats;
+mod camera_modes;
+pub use camera_modes::{CamMode, Shot};
 mod session;
 #[cfg(target_arch = "wasm32")]
 mod web_link;
@@ -87,12 +90,9 @@ const EYES: f32 = vox_core::body::EYES;
 /// The player's box, in blocks.
 const HALF_WIDTH: f32 = vox_core::body::PLAYER_HALF;
 const HEIGHT: f32 = vox_core::body::PLAYER_HEIGHT;
-/// Speeds in metres per second.
-const WALK: f32 = 3.2;
-const RUN: f32 = 6.0;
+/// The editor's flight speed, metres a second (`editor::camera::EDIT_FLY`). The player's own
+/// walk and flight are in `feel`; the editor keeps this one, which its move-check test bounds.
 pub(crate) const FLY: f32 = 7.0;
-/// A jump clears a block and a bit.
-const JUMP_HEIGHT: f32 = 0.7;
 /// Camera distance behind the head, metres.
 const CAM_DIST: f32 = 3.4;
 const POSE_EVERY: f64 = 1.0 / proto::POSE_HZ as f64;
@@ -303,81 +303,6 @@ fn here_text(name: &str) -> String {
     format!("{name} is here")
 }
 
-/// How the camera follows you.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CamMode {
-    /// Through your own eyes, the mouse (or right stick) looks round; the default.
-    First,
-    /// Close behind your shoulder, the mouse looks round.
-    Behind,
-    /// From high up at an angle (like Diablo), zooming in and out; the mouse points at things.
-    Diablo,
-}
-
-impl CamMode {
-    /// The next view, round the three.
-    pub fn next(self) -> CamMode {
-        match self {
-            CamMode::First => CamMode::Behind,
-            CamMode::Behind => CamMode::Diablo,
-            CamMode::Diablo => CamMode::First,
-        }
-    }
-    pub fn label(self) -> &'static str {
-        match self {
-            CamMode::First => "View: first person",
-            CamMode::Behind => "View: behind",
-            CamMode::Diablo => "View: from above",
-        }
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            CamMode::First => "first",
-            CamMode::Behind => "behind",
-            CamMode::Diablo => "diablo",
-        }
-    }
-}
-
-/// A fixed camera for a place in the world: while you're in its zone the camera moves there
-/// and either looks at a point or follows you with its eyes.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Shot {
-    pub name: String,
-    /// the zone, in blocks (inclusive)
-    pub from: [f32; 3],
-    pub to: [f32; 3],
-    /// where the camera stands and what it looks at, m (no look: it watches you)
-    pub at: Vec3,
-    pub look: Option<Vec3>,
-}
-
-impl Shot {
-    fn from_json(v: &serde_json::Value) -> Option<Shot> {
-        let v3 = |k: &str| -> Option<[f32; 3]> {
-            let a = v.get(k)?.as_array()?;
-            Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32, a.get(2)?.as_f64()? as f32])
-        };
-        let zone = v.get("zone")?;
-        let z3 = |k: &str| -> Option<[f32; 3]> {
-            let a = zone.get(k)?.as_array()?;
-            Some([a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32, a.get(2)?.as_f64()? as f32])
-        };
-        let (a, b) = (z3("from")?, z3("to")?);
-        Some(Shot {
-            name: v.get("name").and_then(|n| n.as_str()).unwrap_or("shot").to_string(),
-            from: std::array::from_fn(|i| a[i].min(b[i])),
-            to: std::array::from_fn(|i| a[i].max(b[i]) + 1.0),
-            at: Vec3::from(v3("at")?),
-            look: v3("look").map(Vec3::from),
-        })
-    }
-
-    fn contains(&self, p: [f32; 3]) -> bool {
-        (0..3).all(|i| p[i] >= self.from[i] && p[i] < self.to[i])
-    }
-}
-
 /// What lights up near you.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LightKind {
@@ -548,6 +473,9 @@ pub struct WorldClient {
     vy: f32,
     /// how fast you moved last frame, blocks a second (sent with a crossing)
     velocity: [f32; 3],
+    /// the walk's horizontal velocity, blocks a second, eased toward the keys (`feel::approach`);
+    /// zero on arrival, respawn and reset, like `vy`
+    move_v: [f32; 2],
     /// chunks of full detail round you to ask the world for (from the device's profile)
     pub stream_radius: u16,
     /// the chunk the last view was centred on (None: none sent on this connection yet)
@@ -746,6 +674,7 @@ impl Default for WorldClient {
             spawn: [0.5, 0.0, 0.5],
             vy: 0.0,
             velocity: [0.0; 3],
+            move_v: [0.0; 2],
             door_states: HashMap::new(),
             light: HashMap::new(),
             stream_radius: stream_radius(crate::detail::Detail::default().view_m),
@@ -1042,6 +971,7 @@ impl WorldClient {
         self.stat_event("correction", format!("{d:.1} blocks"));
         self.body.pos = at;
         self.vy = 0.0;
+        self.move_v = [0.0; 2];
         self.goal = None;
         crate::note!("[world] moved {d:.1} blocks by the server");
         let dead = matches!(self.health, Some((0, _)));
@@ -1176,6 +1106,7 @@ impl WorldClient {
     pub fn arrive(&mut self, a: Arrival) {
         self.body.pos = a.pos;
         self.vy = if a.vy.is_finite() { a.vy } else { 0.0 };
+        self.move_v = [0.0; 2];
         self.yaw = a.yaw;
         self.cam_yaw = a.cam_yaw;
         self.zoom = a.zoom;
@@ -1360,6 +1291,7 @@ impl WorldClient {
         if to.iter().all(|v| v.is_finite()) {
             self.body.pos = to;
             self.vy = self.vy.max(0.0);
+            self.move_v = [0.0; 2];
         }
     }
 
@@ -1506,6 +1438,7 @@ impl WorldClient {
     fn arrive_held(&mut self, a: Arrival) {
         self.body.pos = a.pos;
         self.vy = if a.vy.is_finite() { a.vy } else { 0.0 };
+        self.move_v = [0.0; 2];
         self.yaw = a.yaw;
         self.cam_yaw = a.cam_yaw;
         self.zoom = a.zoom;
@@ -2241,6 +2174,7 @@ impl WorldClient {
             self.yaw = std::f32::consts::PI;
             self.cam_yaw = 0.0;
             self.vy = 0.0;
+            self.move_v = [0.0; 2];
         }
         self.ready = crossing == Some(true);
         if crossing.is_none() {

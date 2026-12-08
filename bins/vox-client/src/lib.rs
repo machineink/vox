@@ -192,12 +192,17 @@ struct Me {
     graph: Option<Handle<AnimationGraph>>,
     idle: Option<AnimationNodeIndex>,
     walk: Option<AnimationNodeIndex>,
+    run: Option<AnimationNodeIndex>,
+    /// the Fall clip, or the Jump clip when a model has no Fall
+    fall: Option<AnimationNodeIndex>,
+    /// the gait the character is in, and the clip playing for it (none while an emote plays)
+    gait: vox_world::Gait,
+    clip: Option<AnimationNodeIndex>,
     /// every clip of the character, by name, in its animation graph (the emotes play these)
     clips: std::collections::HashMap<String, AnimationNodeIndex>,
     /// the emote playing, if one is
     emoting: Option<AnimationNodeIndex>,
     player: Option<Entity>,
-    walking: bool,
     gltf: Option<Handle<Gltf>>,
     spawned: bool,
     dressed: bool,
@@ -679,6 +684,8 @@ fn load_me(
     let names: Vec<&str> = clips.iter().map(|c| c.name.as_str()).collect();
     me.idle = me.clips.get("Idle").copied();
     me.walk = me.clips.get("Walk").copied();
+    me.run = me.clips.get("Run").copied();
+    me.fall = me.clips.get("Fall").or_else(|| me.clips.get("Jump")).copied();
     me.graph = Some(graphs.add(graph));
     local.clips = names.iter().filter(|n| vox_world::emote::is_emote(n)).map(|n| n.to_string()).collect();
     let root = commands.spawn((WorldAssetRoot(scene), Transform::default(), Name::new("me"))).observe(on_ready).observe(vox_world::bevel::mark_bevellable).id();
@@ -718,6 +725,7 @@ fn on_ready(
             let mut t = AnimationTransitions::new();
             if let Some(idle) = me.idle {
                 t.play(&mut player, idle, Duration::ZERO).repeat();
+                me.clip = Some(idle);
             }
             commands.entity(e).insert((AnimationGraphHandle(graph.clone()), t));
             me.player = Some(e);
@@ -729,8 +737,22 @@ fn on_ready(
     local.ready = me.player.is_some();
 }
 
-/// Walk or stand, as the world says; play an emote once when the wheel asks, until it ends or
-/// you walk.
+impl Me {
+    /// The clip a gait plays. A model without it falls back: Run to Walk, Fall to Idle, and a
+    /// missing Walk to Idle.
+    fn clip_for(&self, gait: vox_world::Gait) -> Option<AnimationNodeIndex> {
+        use vox_world::Gait;
+        match gait {
+            Gait::Idle => self.idle,
+            Gait::Walk => self.walk.or(self.idle),
+            Gait::Run => self.run.or(self.walk).or(self.idle),
+            Gait::Fall => self.fall.or(self.idle),
+        }
+    }
+}
+
+/// Play the clip for the character's gait (standing, walking, running, falling), at the speed
+/// the world sets; play an emote once when the wheel asks, until it ends or you move.
 fn walk(
     mut me: ResMut<Me>,
     mut local: ResMut<LocalAvatar>,
@@ -745,21 +767,39 @@ fn walk(
             Some(c) => {
                 t.play(&mut p, c, Duration::from_millis(180));
                 me.emoting = Some(c);
+                // the gait's clip is not the one playing now; it comes back after the emote
+                me.clip = None;
             }
             None => vox_world::note!("[emote] this character has no clip named {name:?}"),
         }
         return;
     }
-    // an emote that has played out goes back to standing (or walking)
+    // an emote that has played out goes back to standing (or the gait's clip)
     let ended = me.emoting.is_some_and(|c| p.animation(c).is_none_or(|a| a.is_finished()));
-    if local.walking == me.walking && !ended {
-        return;
+    if local.gait != me.gait || ended {
+        me.emoting = None;
+        me.gait = local.gait;
+        // only a different clip is played: replaying the same one would restart it (Run and
+        // Walk are one clip where a model has no Run)
+        let clip = me.clip_for(me.gait);
+        if clip != me.clip {
+            if let Some(c) = clip {
+                t.play(&mut p, c, Duration::from_millis(180)).repeat();
+            }
+            me.clip = clip;
+        }
     }
-    me.emoting = None;
-    me.walking = local.walking;
-    let clip = if me.walking { me.walk } else { me.idle };
-    if let Some(c) = clip {
-        t.play(&mut p, c, Duration::from_millis(180)).repeat();
+    // the world's speed for the clip's pace; before it has set one, the clip's own pace
+    let rate = if local.gait_rate > 0.0 { local.gait_rate } else { 1.0 };
+    // a clip standing in for a missing one plays at its own pace: Idle for a missing Walk at 1, and
+    // Walk for a missing Run at the walk's pace for that speed (the run's rate is speed / RUN)
+    let rate = match local.gait {
+        vox_world::Gait::Run if me.run.is_none() && me.clip == me.walk => (rate * vox_world::client::feel::RUN / vox_world::client::feel::WALK).clamp(0.6, 1.6),
+        vox_world::Gait::Walk | vox_world::Gait::Run if me.clip == me.idle => 1.0,
+        _ => rate,
+    };
+    if let Some(a) = me.clip.and_then(|c| p.animation_mut(c)) {
+        a.set_speed(rate);
     }
 }
 

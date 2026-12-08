@@ -72,6 +72,9 @@ pub mod wildlife;
 
 use bevy::{gltf::Gltf, prelude::*};
 
+/// The character's gait (which clip plays), chosen by `client::feel::gait`.
+pub use client::feel::Gait;
+
 /// Log a line (the host app can route these to its own log with [`files::set_logger`]).
 #[macro_export]
 macro_rules! note {
@@ -153,8 +156,13 @@ pub struct LocalAvatar {
     pub ready: bool,
     /// it has a Walk clip
     pub can_walk: bool,
-    /// set by the world: walking (play Walk) or standing
+    /// set by the world: walking (gait Walk or Run, and the character has a Walk clip) or
+    /// standing; the host app's own readers still use this
     pub walking: bool,
+    /// set by the world from the speed the body really makes (`feel::gait`): which clip plays
+    pub gait: Gait,
+    /// the playback speed for the gait's clip (1 is the clip's own pace); 0 until the world sets it
+    pub gait_rate: f32,
     /// set by the emote wheel: play this clip once (the host takes it); walking stops it
     pub emote: Option<String>,
     /// the character's clips by name, as the host has them: the Emotes screen offers these
