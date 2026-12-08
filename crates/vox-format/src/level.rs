@@ -1325,8 +1325,9 @@ mod tests {
             home.file.generator,
             Some(Generator::Planet { seed: 7, size: [200, 200], version: 3 })
         );
-        // the landing tile was made before version 3, so it is the whole legacy list (see planet.ron)
-        assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], ..Params::default() }));
+        // the landing tile was made before version 3, so it is the whole legacy list (see planet.ron);
+        // settlements are on (0.5.7, docs/design/planet-settlements.md)
+        assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, ..Params::default() }));
         assert_eq!(home.file.palette, palette());
         assert!(home.zones.is_empty(), "the planet makes the ground; home has no blocks of its own");
         // the yard, then the Crypt's gate; both name their height, so doorways elsewhere can name
@@ -1393,9 +1394,12 @@ mod tests {
         assert_eq!(below["over"], serde_json::json!(yard.tile));
         // orbit gives its numbers as home's (the generator's defaults and the legacy list), so the
         // client's planet is home's planet over the legacy tiles too
-        assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], ..Params::default() }));
+        assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, ..Params::default() }));
+        // the map seen from orbit is the ground's (`column`), which settlements don't change, so
+        // orbit leaves them out: its numbers are home's but for the settlement switch
         let below_params: Params = serde_json::from_value(below["params"].clone()).unwrap();
-        assert_eq!(Some(below_params), home.params);
+        let home_ground = home.params.map(|p| Params { settlement_permille: 0, settlement_skip: Vec::new(), ..p });
+        assert_eq!(Some(below_params), home_ground);
     }
 
     /// Reads a copy of `home`'s `world.ron` in a folder of its own, with `from` replaced by `to`.
