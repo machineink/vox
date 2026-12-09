@@ -21,12 +21,12 @@ Tick a task in the pull request that finishes it.
 - [x] **A3. The site's sign-in page for apps** (`/oauth`), kept across Steam and Discord sign-in,
   and the edge Worker passing the metadata path on. `apps/site/src/features/oauth/`,
   `apps/edge/src/worker.ts`. Check: `bun test` in `apps/site` and `apps/edge`.
-- [ ] **A4. Deploy it.** The clients file and the resource on vox.fail (and vox.directory once its
+- [x] **A4. Deploy it.** The clients file and the resource on vox.fail (and vox.directory once its
   domain is up): `deploy/` args and secrets, the container's start. Check: `curl
   https://vox.fail/.well-known/oauth-authorization-server` answers the issuer.
   Wired: the directory reads `VOX_OAUTH_CLIENTS` and `VOX_OAUTH_RESOURCES` when the flags are
   absent, and the Worker, `cloudflare-setup.sh`, `directory.env` and the Helm chart pass them as
-  secrets. Left: the operator sets the two secrets, and the next release deploys it.
+  secrets. Live on vox.fail since release 0.5.2 (issuer `https://vox.fail` until B1c).
 - [x] **A5. A token checker for resource servers.** A small crate (`crates/vox-oauth`, no
   engine) that checks an access token against the JWKS: `alg` EdDSA only, `typ` at+jwt, `iss`,
   `aud`, `exp` with a minute's leeway, the scope. Check: its tests, with tokens from the
@@ -170,9 +170,76 @@ Tick a task in the pull request that finishes it.
   through `may()`. Check: `cargo test -p vox-directory --test workspaces`, `bun test` in
   `apps/site`.
 
-## Phase C onwards
+## Phase C: invites, catalogue, sessions, and the MCP server
 
-Invites (link and QR, landing page, straight into a live world), the catalogue and releases
-(listings, ratings, the content review agent), entitlement plumbing, sessions (launch and join
-private copies), and the vox MCP server with creation tools: each becomes its own list here when
-phase B is under way. The order and contents are the ADRs'.
+The decisions are ADRs 0009, 0012, 0013, 0014, 0015 (section 6) and 0017. Build in this order:
+the data first (C1, C2, C3), then what people press (C4, C5), then the agents' doors (C6, C7).
+Every new resource gets a URN in the transaction that makes it (B5), every change of rights goes to
+the audit log (B8), and every check goes through `may()` (B9), which grows entitlements (C1) and
+ratings (C2) here. Each task is one pull request with `cargo test -p vox-directory --test <its
+file>` and, where it has a page, `bun test` in `apps/site`.
+
+- [ ] **C1. Entitlements** (ADR 0013). `bins/vox-directory/src/entitlements.rs`: `entitlements`
+  (holder: account or workspace URN, grant such as `world.launch`, optional scope URN, source
+  `free`/`admin`/`promo`, starts, ends) and the free defaults as data: while the site setting
+  `free_content` is on (default on), every account holds launch and join on every live listing.
+  `may()` asks `holds(db, account, grant, scope)` for launch and join from the first day. Reserve
+  `products` (empty) and the fork grant `world.fork`; nothing sells. Admin grants and revokes
+  (`/api/admin/entitlements`), audited. Check: `--test entitlements` (a free default, an admin
+  grant with an end, a revoked one, the setting off refusing).
+- [ ] **C2. Listings and ratings** (ADR 0012, 0014). `listings` (URN, workspace, kind `world`,
+  `pack` or `structure`, title, summary, visibility `internal`/`private`/`public`, rating
+  `everyone`/`13_plus`/`16_plus`/`18_plus`, descriptors, featured, shares for `private`).
+  Content managers make and change them; the rating comes from a questionnaire (the answers are
+  kept, the rating derived). `may(view)` hides a listing above the viewer's age (from
+  `birth_month`, B6; signed out sees `everyone` only) and 18+ from everyone until age
+  verification exists (locked, not deleted). `GET /api/listings` (browse, by kind, featured
+  first), `GET/POST /api/workspaces/{urn}/listings`. Check: `--test listings` (each visibility,
+  each rating against each age, 18+ locked, a builder refused).
+- [ ] **C3. Releases** (ADR 0012, 0013). `releases` (URN, listing, number, the content's hash: a
+  world snapshot from `vox-format`, a signed pack's hash or a structure version; rating and
+  descriptors as released, state `draft`/`in_review`/`live`/`held`/`withdrawn`, by whom, when;
+  reserved `forked_from` and `fork_policy`). A content manager releases alone; a release is
+  immutable once live; a world's rating is at least its packs' highest. Until the review agent
+  (C6) exists, `in_review` goes live at once unless the setting `hold_releases` is on, then to the
+  moderators' queue. Check: `--test releases` (numbering, immutability, the rating floor, the
+  hold setting, a non-content-manager refused).
+- [ ] **C4. Sessions: launch and join** (ADR 0013). `world_sessions` generalises `instances`:
+  launching a live world release makes a private copy on vox-host (the raid instance path:
+  `POST /api/host/instance` from the release's snapshot), with visibility `crew`, `friends` or
+  `invite`, a capacity, an owner, and an end when empty. `POST /api/sessions` (launch: `may`
+  launch, `sessions.concurrent`), `POST /api/sessions/{urn}/join` (visibility, capacity, `may`
+  join, then the single-use ticket worlds already take), `GET /api/sessions` (mine and my
+  friends'). Raid parties' dungeons move onto it with their portals unchanged. Check: `--test
+  sessions` and the existing raid tests.
+- [ ] **C5. Invites: link, QR, landing, straight into a live world** (ADR 0009, 0012).
+  `invites` (token stored hashed, kind `workspace`, `crew` or `session`, target URN, inviter,
+  uses, expiry, an optional alpha code from the inviter's quota, B7). `POST /api/invites`,
+  `GET /api/invites/{token}` (what the landing page shows: who, to what, nothing private),
+  `POST /api/invites/{token}/accept`. A workspace member is added by accepting, closing B9's gap;
+  a crew invite replaces `crew_invites`' direct path; a session invite accepts and joins in one
+  step (C4's ticket). Pages: `/i/<token>` (sign in or sign up with the carried code, then accept)
+  and a QR beside each invite link (a small QR encoder in `apps/site`, chosen in its pull
+  request). Rate-limited per account; revocable; audited. Check: `--test invites`, `bun test`.
+- [ ] **C6. The content review agent's queue** (ADR 0014). The directory side only: `reviews`
+  (release or pack, checklist version, findings with confidence and evidence, route
+  `clean`/`flagged`/`failed`), an agent role that reads `in_review` items and writes findings
+  through the same checked API, and the moderators' queue page (`/review`, from the mock-ups)
+  where a moderator decides, with reasons, and each decision is kept as a test case for the
+  checklist. The agent itself (the model provider, its EU data processing agreement, the
+  checklists' text) is the owner's. Check: `--test reviews`, `bun test`.
+- [ ] **C7. The vox MCP server** (ADR 0015 section 6, ADR 0017). A resource server, not part of
+  the directory: `bins/vox-mcp` (Streamable HTTP), checking tokens with `vox-oauth` and
+  introspection (A7), publishing RFC 9728 metadata, answering scope challenges, never passing
+  tokens on. Its resource URL joins `VOX_OAUTH_RESOURCES`. In steps:
+  - [ ] **C7a.** Read tools: who am I, my workspaces, browse listings, my sessions.
+  - [ ] **C7b.** Creation tools for builders (ADR 0017): a working copy from a template release,
+    structures from recipes (`vox-graph`, `vox-art`), props, Luau triggers, a pack, a preview
+    render; scopes `vox:content.write` and `vox:content.release`, per workspace, with `may()`.
+    AI-made content carries the `ai_assisted` descriptor and its tool provenance.
+  - [ ] **C7c.** The preview as an MCP App, then listing as a Claude connector and a ChatGPT app.
+  Third-party clients wait for A11. Check: its own tests, and an MCP client signing in against a
+  local directory.
+
+Not in phase C: forking (`world.fork`), payments and stores, linking an AI provider (ADR 0017
+step 2), community moderators, Postgres (ADR 0016).
