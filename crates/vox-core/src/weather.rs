@@ -4,6 +4,16 @@
 //! holding temperature, water vapour, cloud and fog water, rain, and wind in three directions.
 //! Each step:
 //!
+//! 0. **Convection.** The grid is 50 m of air, and a thermal climbs hundreds of metres and a
+//!    cumulus starts a kilometre up, so convection is worked out past the grid's top: the
+//!    warmest quarter of the air by the ground is lifted through the air above (mixed by the sun
+//!    up to 1.5 km by day, then the standard atmosphere, drier aloft), dry until it saturates
+//!    (the cloud's base) and then moist, mixing in the air round it, until it is no lighter
+//!    ([`sounding`], [`Convection`]). That gives how fast the thermals rise, the cumulus's cover,
+//!    and a shower from a deep one. The cloud's shade drifts over the ground on the wind and
+//!    takes the sun off it; showers fall in at the top of the grid under the shade; thermals
+//!    lift the air over the warmest sunlit ground (in step 3). Nothing of it is stored: it is
+//!    worked out from the air each step, so keyframes carry none of it.
 //! 1. **Forcing.** The wind is pulled towards the world's prevailing wind (slower near the
 //!    ground: a log profile) with gusts from moving noise. The ground warms or cools the air
 //!    just above it (the sun by day, losing heat at night, warmer and cooler patches), and wet
@@ -12,6 +22,7 @@
 //! 2. **Advection.** Everything is carried along by the wind (semi-Lagrangian, so any time step
 //!    is stable); rain also falls through the air at its own speed.
 //! 3. **Buoyancy.** Air warmer (or moister) than its layer rises; cloud and rain weigh it down.
+//!    Rising air cools as it expands (the dry lapse rate) and sinking air warms.
 //! 4. **Projection.** The wind is made divergence-free (air can't pile up), by solving for the
 //!    pressure that pushes it apart: this is what turns rising warm air into a circulation.
 //! 5. **Moisture.** Vapour past saturation (Tetens' formula) condenses into cloud or fog,
@@ -200,6 +211,180 @@ const CATCH_UP_MAX: f64 = 7.0 * 86_400.0;
 /// on any grid: a week on a full 32 × 32 grid would be about a million reads otherwise, on every open.
 const CATCH_UP_SAMPLES: usize = 4;
 
+/// Dry air cools this fast as it rises, K/m (g / cp).
+const DRY_LAPSE: f32 = G / CP;
+/// The air above the grid cools this fast with height (the standard atmosphere), K/m: the same
+/// lapse `Weather::climate_air` gives the grid's own layers.
+const ENV_LAPSE: f32 = 0.0065;
+/// By day the sun stirs the lowest air into a mixed layer up to this deep, m: in it the air cools
+/// as fast as a rising parcel does (it is mixed by them), so the thermals rise through it freely.
+/// At night, or with little heating, it is this shallow.
+const MIXED_DEEP: f32 = 1500.0;
+const MIXED_SHALLOW: f32 = 100.0;
+/// Above the mixed layer the air is drier than near the ground: this share of the climate's
+/// humidity, except in rain and storms (a climate over saturation), when it is this wet.
+const ALOFT_RH: f32 = 0.6;
+const ALOFT_RH_WET: f32 = 0.9;
+/// Above this the air above the grid stops cooling (the tropopause), m above the ground.
+const TROPOPAUSE: f32 = 11_000.0;
+/// A rising parcel is followed this high at most, m above the ground, in steps of this many metres.
+const SOUNDING_TOP: f32 = 14_000.0;
+const SOUNDING_STEP: f32 = 100.0;
+/// A rising cloud mixes in this share of the air round it a metre: it is what keeps a fair-weather
+/// cumulus small and makes a tower need moist air to grow.
+const ENTRAIN: f32 = 0.6e-3;
+/// Showers fall from cumulus deeper than the first of these (m), at full strength (mm/h, in air
+/// holding 10 g/kg of vapour) from the second.
+const SHOWER_DEPTH: [f32; 2] = [2500.0, 8000.0];
+const SHOWER_MAX: f32 = 30.0;
+/// Air near the ground must be at least this much warmer than the air round it (K) for thermals
+/// to rise off it: below that a morning's mist or a fog stays lying where it is.
+const MIN_EXCESS: f32 = 0.5;
+/// The fastest a thermal rises, m/s.
+const UPDRAFT_MAX: f32 = 5.0;
+/// Shade from a cumulus takes this share of the sun's warmth off the ground under it.
+const SHADE_SUN: f32 = 0.75;
+
+/// Convection over a grid: how the sun-warmed air near the ground rises past the top of the grid
+/// (50 m of air, where a thermal climbs hundreds of metres and a cumulus starts a kilometre up).
+/// Worked out every step from the warmest air near the ground, lifted through the air above the
+/// grid (see [`Weather::convection`]); nothing of it is stored in a keyframe.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+pub struct Convection {
+    /// how much warmer the rising air is than the air round it near the ground, K (0 when none rises)
+    pub excess: f32,
+    /// how high the thermals reach, m above the ground: the cloud's base, or where they stop
+    pub thermals: f32,
+    /// the cumulus's base and top, m above the ground; both 0 when no cloud forms
+    pub base: f32,
+    pub top: f32,
+    /// the share of the sky the cumulus covers, 0-1
+    pub cover: f32,
+    /// rain falling under the cumulus, mm/h (0 for a cloud too shallow to rain)
+    pub shower: f32,
+    /// how fast the thermals rise, m/s
+    pub updraft: f32,
+}
+
+fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = ((x - lo) / (hi - lo)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The depth of the mixed layer (m) under a sun this high (0-1) over ground that warms the air by
+/// up to `heating` K.
+pub fn mixed_depth(sun: f32, heating: f32) -> f32 {
+    let f = if sun.is_finite() && heating.is_finite() { (sun * heating / 2.0).clamp(0.0, 1.0) } else { 0.0 };
+    MIXED_SHALLOW + (MIXED_DEEP - MIXED_SHALLOW) * f
+}
+
+/// Lifts a parcel of air (°C and kg/kg, `h0` m above the ground) through still air whose
+/// temperature is `env_t` (°C) at the ground at relative humidity `env_rh`, under sea-level
+/// pressure `p0` (hPa) over ground `ground` m high. That air is mixed `mixed` m deep (it cools as
+/// a dry parcel does and holds the ground's vapour), then cools by [`ENV_LAPSE`] to the tropopause
+/// and is drier ([`ALOFT_RH`]).
+/// The parcel cools dry-adiabatically until it saturates (the cloud's base), then
+/// moist-adiabatically (its vapour condensing and warming it) while it mixes in the air round it
+/// ([`ENTRAIN`]); it stops where it is no lighter than that air. A parcel less than
+/// [`MIN_EXCESS`] warmer than the air round it does not rise at all.
+pub fn sounding(t0: f32, q0: f32, h0: f32, env_t: f32, env_rh: f32, mixed: f32, p0: f32, ground: f32) -> Convection {
+    let none = Convection::default();
+    if ![t0, q0, h0, env_t, env_rh, mixed, p0, ground].iter().all(|v| v.is_finite()) {
+        return none;
+    }
+    let mixed = mixed.clamp(0.0, TROPOPAUSE);
+    let env = |z: f32| {
+        let z = z.min(TROPOPAUSE);
+        env_t - DRY_LAPSE * z.min(mixed) - ENV_LAPSE * (z - mixed).max(0.0)
+    };
+    let pres = |z: f32| p0 * (-(ground + z) / 8400.0).exp();
+    let ground_q = env_rh.clamp(0.0, 1.0) * saturation(env_t, pres(0.0));
+    let aloft_rh = if env_rh > 1.0 { ALOFT_RH_WET } else { env_rh.clamp(0.0, 1.0) * ALOFT_RH };
+    // the mixed layer holds the ground's vapour (but no more than saturates it); above, drier air
+    let env_q = |z: f32| {
+        let qs = saturation(env(z), pres(z));
+        if z <= mixed { ground_q.min(qs) } else { aloft_rh * qs }
+    };
+    // virtual temperature, K: moist air is lighter
+    let tv = |t: f32, q: f32| (t + 273.15) * (1.0 + 0.61 * q);
+    let q0 = q0.max(0.0);
+    let excess = tv(t0, q0) - tv(env(h0), env_q(h0));
+    if !(excess >= MIN_EXCESS) {
+        return none;
+    }
+    let (mut tp, mut qp, mut z) = (t0, q0, h0);
+    let mut base: Option<f32> = None;
+    let mut top = h0;
+    while z < SOUNDING_TOP {
+        let z2 = z + SOUNDING_STEP;
+        let p = pres(z2);
+        tp -= DRY_LAPSE * SOUNDING_STEP;
+        let qs = saturation(tp, p);
+        if qp > qs {
+            // condensing: the vapour past saturation turns to cloud, warming the parcel
+            let tk = tp + 273.15;
+            let d = (qp - qs) / (1.0 + LV * LV * qs / (CP * RV * tk * tk));
+            qp -= d;
+            tp += LV / CP * d;
+            base.get_or_insert(z2);
+        }
+        let (te, qe) = (env(z2), env_q(z2));
+        if base.is_some() {
+            let mix = ENTRAIN * SOUNDING_STEP;
+            tp += mix * (te - tp);
+            qp += mix * (qe - qp);
+        }
+        if tv(tp, qp) <= tv(te, qe) {
+            break;
+        }
+        top = z2;
+        z = z2;
+    }
+    let Some(base) = base.filter(|b| top >= b + SOUNDING_STEP) else {
+        // dry thermals only: they stop at `top` (a cloud that cannot rise past its base is none)
+        let thermals = base.unwrap_or(top).min(top);
+        return Convection { excess, thermals, updraft: updraft(excess, t0, thermals, 0.0), ..none };
+    };
+    let depth = top - base;
+    let cover = (0.15 + 0.7 * smoothstep(0.0, 4000.0, depth)).min(0.85);
+    let shower = SHOWER_MAX * smoothstep(SHOWER_DEPTH[0], SHOWER_DEPTH[1], depth) * (q0 / 0.010).clamp(0.3, 1.5);
+    Convection { excess, thermals: base, base, top, cover, shower, updraft: updraft(excess, t0, base, depth) }
+}
+
+/// Cumulus shadows are about this wide, m, and change shape over about this many seconds.
+const CLOUD_SIZE: f32 = 500.0;
+const CLOUD_LIFE: f32 = 900.0;
+
+/// The pattern cumulus shade is cut from, at a place (m, drifted by the wind) and time (s): two
+/// octaves of smooth noise, about [`CLOUD_SIZE`] across. Not periodic within any world.
+fn cloud_noise(x: f32, t: f32, z: f32, seed: u32) -> f32 {
+    let (x, y, z) = (x / CLOUD_SIZE, t / CLOUD_LIFE, z / CLOUD_SIZE);
+    // the lattice repeats every 4096 cells, 2,000 km: far past any world
+    let a = value_noise_periodic(x, y, z, 4096, seed ^ 0xc0c0);
+    let b = value_noise_periodic(2.0 * x + 17.0, 2.0 * y, 2.0 * z - 31.0, 4096, seed ^ 0x5eed);
+    (a + 0.35 * b) / 1.35
+}
+
+/// The level of [`cloud_noise`] above which `cover` of the ground is in a cumulus's shade: its
+/// quantile, read off a fixed sample of the noise made once.
+fn shade_threshold(cover: f32) -> f32 {
+    static SAMPLE: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    let s = SAMPLE.get_or_init(|| {
+        let mut v: Vec<f32> = (0..64 * 64).map(|n| cloud_noise((n % 64) as f32 * 137.0, (n / 64) as f32 * 53.0, (n / 64) as f32 * 211.0 + (n % 7) as f32 * 61.0, 1)).collect();
+        v.sort_by(f32::total_cmp);
+        v
+    });
+    let at = ((1.0 - cover.clamp(0.0, 1.0)) * s.len() as f32) as usize;
+    s[at.min(s.len() - 1)]
+}
+
+/// How fast thermals rise, m/s: about the convective velocity of a mixed layer `height` m deep
+/// whose air starts `excess` K warm, faster under a deep cloud drawing air up into it.
+fn updraft(excess: f32, t0: f32, height: f32, depth: f32) -> f32 {
+    let w = 0.25 * (G * excess / (t0 + 273.15) * height).max(0.0).sqrt() * (1.0 + depth / 4000.0);
+    w.min(UPDRAFT_MAX)
+}
+
 /// The column a catch-up reads for coarse block `a` of `m` blocks over `n` columns: the block's middle.
 fn coarse_column(n: usize, m: usize, a: usize) -> usize {
     ((2 * a + 1) * n / (2 * m)).min(n - 1)
@@ -255,6 +440,12 @@ pub struct Air {
     pub visibility: f32,
     /// hPa
     pub pressure: f32,
+    /// the share of the sky the cumulus over the grid covers, 0-1 (see [`Convection`])
+    #[serde(default)]
+    pub cumulus: f32,
+    /// how much that cumulus shades the ground here, 0 (sun) to 1
+    #[serde(default)]
+    pub shade: f32,
 }
 
 /// The most columns a side a forced grid may have (64 × 64 in all). Each column's planet sky is
@@ -351,6 +542,11 @@ pub struct Weather {
     /// the air coming in through each side (0 east, 1 west, 2 south, 3 north, as `terrain::EDGES`),
     /// as the neighbour sent it and the weather time it arrived; `advect` uses it while it is fresh
     inflow: [Option<(Strip, f64)>; 4],
+    /// the convection over the grid now, worked out each step from the air (see [`Convection`])
+    pub convection: Convection,
+    /// per column, how much a cumulus shades it, 0 (sun) to 1 (under the cloud); worked out with
+    /// `convection`, drifting on the wind
+    shade: Vec<f32>,
     seed: u32,
 }
 
@@ -393,6 +589,8 @@ impl Weather {
             col_ground: Vec::new(),
             col_at: f64::NEG_INFINITY,
             inflow: Default::default(),
+            convection: Convection::default(),
+            shade: vec![0.0; n[0] * n[2]],
             seed,
         };
         w.reset_air();
@@ -689,6 +887,8 @@ impl Weather {
             snow: self.snow.get(column).copied().unwrap_or(0.0),
             visibility: visibility(lwc, rh),
             pressure: pr,
+            cumulus: self.convection.cover,
+            shade: self.shade.get(column).copied().unwrap_or(0.0),
         }
     }
 
@@ -721,6 +921,7 @@ impl Weather {
 
     fn substep(&mut self, dt: f32) {
         self.refresh_columns_if_due();
+        self.update_convection();
         self.force(dt);
         self.advect(dt);
         self.buoyancy(dt);
@@ -865,7 +1066,9 @@ impl Weather {
                     if j == 0 {
                         // the ground: warmer and cooler patches that stay put
                         let patch = noise(i as f32 * 0.25, 0.5, k as f32 * 0.25, (self.nx / 4).max(1) as i32, self.seed ^ 0x51ed);
-                        let ground_t = c.temperature + c.heating * (0.3 + 0.7 * self.sun) + patch * (0.6 + 0.4 * c.heating.abs());
+                        // a cumulus's shade takes most of the sun off the ground under it
+                        let sun = self.sun * (1.0 - SHADE_SUN * self.shade.get(k * self.nx + i).copied().unwrap_or(0.0));
+                        let ground_t = c.temperature + c.heating * (0.3 + 0.7 * sun) + patch * (0.6 + 0.4 * c.heating.abs());
                         self.t[ci] += (ground_t - self.t[ci]) * relax_ground;
                         let qs = saturation(ground_t, self.pressure(i, k, 0));
                         let target = c.wetness * qs;
@@ -926,7 +1129,8 @@ impl Weather {
                     out[5][c] = self.sample_field(&self.qc, bx, by, bz);
                     // rain also falls
                     let ry = j as f32 - (self.w[c] - RAIN_FALL) * dt / self.cell[1];
-                    out[6][c] = if ry > (ny - 1) as f32 { 0.0 } else { self.sample_field(&self.qr, bx, ry, bz) };
+                    // from above the grid falls only a cumulus's shower
+                    out[6][c] = if ry > (ny - 1) as f32 { self.rain_in(i, k) } else { self.sample_field(&self.qr, bx, ry, bz) };
                 }
             }
         }
@@ -971,7 +1175,105 @@ impl Weather {
         }
     }
 
+    /// Works out the convection over the grid (step 0, before the forcing reads the shade): the
+    /// warmest quarter of the air next to the ground is lifted through the air above the grid
+    /// ([`sounding`]), as the first thermals rise off the warmest ground. Then the cumulus's shade
+    /// is laid over the columns: smooth noise about a cloud's size, drifting on the wind aloft and
+    /// slowly changing shape, cut so that `cover` of the columns are under it.
+    fn update_convection(&mut self) {
+        let (nx, nz) = (self.nx, self.nz);
+        let mut warm: Vec<(f32, usize, usize)> = Vec::with_capacity(nx * nz);
+        for k in 0..nz {
+            for i in 0..nx {
+                let c = self.idx(i, 0, k);
+                warm.push((self.t[c] - self.climate_air(i, k, 0).0, i, k));
+            }
+        }
+        // warmest first; ties by position, so the pick never depends on the sort
+        warm.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+        let take = (warm.len() / 4).max(1);
+        let (mut t0, mut q0, mut et, mut eh, mut ep, mut eg) = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        for &(_, i, k) in &warm[..take] {
+            let c = self.idx(i, 0, k);
+            let cl = self.climate_of(i, k);
+            t0 += self.t[c];
+            q0 += self.q[c];
+            et += cl.temperature;
+            eh += cl.humidity;
+            ep += cl.pressure;
+            eg += self.ground_of(i, k);
+        }
+        let n = take as f32;
+        let heating = (0..nz).flat_map(|k| (0..nx).map(move |i| (i, k))).map(|(i, k)| self.climate_of(i, k).heating).sum::<f32>() / (nx * nz) as f32;
+        let mixed = mixed_depth(self.sun, heating);
+        self.convection = sounding(t0 / n, q0 / n, self.height(0), et / n, eh / n, mixed, ep / n, eg / n);
+
+        let cover = self.convection.cover;
+        if self.shade.len() != nx * nz {
+            self.shade = vec![0.0; nx * nz];
+        }
+        if cover <= 0.0 {
+            self.shade.iter_mut().for_each(|s| *s = 0.0);
+            return;
+        }
+        // the shade drifts with the wind; the grid is smaller than one cloud, so it is often all in
+        // the sun or all in the shade, and `cover` of the time under a cloud
+        let [wu, wv] = self.gust_wind();
+        let t = self.time as f32;
+        let (ox, oz) = (self.origin[0] + self.forcing.as_ref().map_or(0.0, |f| f.corner[0] as f32 * BLOCK_M), self.origin[1] + self.forcing.as_ref().map_or(0.0, |f| f.corner[1] as f32 * BLOCK_M));
+        let th = shade_threshold(cover);
+        for k in 0..nz {
+            for i in 0..nx {
+                let x = ox + (i as f32 + 0.5) * self.cell[0] - wu * t;
+                let z = oz + (k as f32 + 0.5) * self.cell[2] - wv * t;
+                let v = cloud_noise(x, t, z, self.seed);
+                self.shade[k * nx + i] = smoothstep(th - 0.03, th + 0.03, v);
+            }
+        }
+    }
+
+    /// The rain falling into the top of a column from a deep cumulus above the grid, kg/kg: the
+    /// water that, falling out of the grid's bottom, rains `shower` mm/h (as `advect` measures it),
+    /// under the cloud's shade only. It falls through the grid's air from there (evaporating in dry
+    /// air, which cools it and so stills the thermals under the shower) and reaches the ground as
+    /// `rain`.
+    fn rain_in(&self, i: usize, k: usize) -> f32 {
+        let shower = self.convection.shower;
+        if !(shower > 0.0) {
+            return 0.0;
+        }
+        shower / (RAIN_FALL * RHO * 3600.0 * CLOUD_ABOVE) * self.shade.get(k * self.nx + i).copied().unwrap_or(0.0)
+    }
+
+    /// The convection now (see [`Convection`]).
+    pub fn convection(&self) -> Convection {
+        self.convection
+    }
+
+    /// How much a cumulus shades the ground at a world position (m), 0 (sun) to 1.
+    pub fn shade_at(&self, p: [f32; 3]) -> f32 {
+        let [x, _, z] = self.to_cells(p);
+        let (i, k) = self.nearest_column(x, z);
+        self.shade.get(k * self.nx + i).copied().unwrap_or(0.0)
+    }
+
     fn buoyancy(&mut self, dt: f32) {
+        // thermals: over ground warmer than the layer's mean, in the sun, the air is drawn up
+        // towards the convection's updraft (the projection then brings the air round down)
+        let updraft = self.convection.updraft;
+        let mut lift = vec![0.0f32; self.nx * self.nz];
+        if updraft > 0.0 {
+            let n = (self.nx * self.nz) as f32;
+            let mean = (0..self.nz).flat_map(|k| (0..self.nx).map(move |i| (i, k))).map(|(i, k)| self.t[self.idx(i, 0, k)]).sum::<f32>() / n;
+            for k in 0..self.nz {
+                for i in 0..self.nx {
+                    let col = k * self.nx + i;
+                    let warm = ((self.t[self.idx(i, 0, k)] - mean) / 0.5).clamp(0.0, 1.0);
+                    lift[col] = updraft * warm * (1.0 - self.shade.get(col).copied().unwrap_or(0.0));
+                }
+            }
+        }
+        let relax_lift = (dt / 5.0).min(1.0);
         for j in 0..self.ny {
             let (mut tm, mut qm, mut n) = (0.0, 0.0, 0.0);
             for k in 0..self.nz {
@@ -988,6 +1290,13 @@ impl Weather {
                     let c = self.idx(i, j, k);
                     let b = G * ((self.t[c] - tm) / (tm + 273.15) + 0.61 * (self.q[c] - qm) - self.qc[c] - self.qr[c]);
                     self.w[c] += b * dt;
+                    // a thermal is strongest mid-way up the grid (the ground and the top are walls)
+                    let want = lift[k * self.nx + i] * (std::f32::consts::PI * (j as f32 + 0.5) / self.ny as f32).sin();
+                    if want > self.w[c] {
+                        self.w[c] += (want - self.w[c]) * relax_lift;
+                    }
+                    // rising air cools as it expands, sinking air warms
+                    self.t[c] -= DRY_LAPSE * self.w[c] * dt;
                     // nothing comes up through the ground or goes out of the top
                     if j == 0 && self.w[c] < 0.0 {
                         self.w[c] = 0.0;
@@ -1190,6 +1499,8 @@ impl Weather {
         }
         w.time = k.time;
         w.sun = k.sun;
+        // the convection is not sent: it is worked out from the air, as each step does
+        w.update_convection();
         Ok(w)
     }
 }
@@ -1339,37 +1650,40 @@ mod tests {
 
     #[test]
     fn a_plain_weather_steps_as_before() {
-        // the numbers were recorded before the planet forcing was added: a weather with no
-        // forcing (every hand-built world) must not move by a bit
+        // a weather with no forcing (every hand-built world) must not move by a bit when the planet's
+        // forcing changes. Recorded again when convection came in (rising air cooling as it rises, the
+        // cumulus's shade and showers: the rain preset now has showers in it too)
         let mut w = small(Climate::preset("mist", 0.0).unwrap());
         w.step(60.0);
-        assert_eq!(w.summary(), [10.881727, 0.96924156, 0.0, 1.6142757, 0.0]);
+        assert_eq!(w.summary(), [10.881004, 0.96930254, 0.0, 1.6142951, 0.0]);
         assert_eq!(
             w.air([3.0, 4.0, -5.0]),
             Air {
-                temperature: 11.04037,
-                humidity: 0.9658744,
-                dew_point: 10.518593,
-                wind: [0.72100705, 0.0015884262, -0.7002744],
+                temperature: 11.040296,
+                humidity: 0.9658795,
+                dew_point: 10.518599,
+                wind: [0.72009766, 0.0011118152, -0.69870025],
                 cloud: 0.0,
                 rain: 0.0,
-                puddles: 0.416026,
+                puddles: 0.41602632,
                 snow: 0.0,
-                visibility: 7906.7783,
+                visibility: 7906.066,
                 pressure: 1012.6986,
+                cumulus: 0.0,
+                shade: 0.0,
             }
         );
         let mut w = small(Climate::preset("rain", 0.0).unwrap());
         w.step(60.0);
-        assert_eq!(w.summary(), [13.620229, 1.0, 0.28636447, 5.399152, 2.7348623]);
+        assert_eq!(w.summary(), [13.618966, 1.0, 0.28683686, 5.3914456, 5.771781]);
         let mut w = small(Climate::preset("fog", 0.0).unwrap());
         w.step(60.0);
-        assert_eq!(w.summary(), [9.195748, 1.0, 0.17051528, 1.293193, 0.0]);
+        assert_eq!(w.summary(), [9.197184, 1.0, 0.17009422, 1.2918793, 0.0]);
         let mut w = Weather::new(Climate::default(), 1);
         w.sun = 0.9;
         w.step(120.0);
-        assert_eq!(w.summary(), [14.92388, 0.5967864, 0.0, 3.354306, 0.0]);
-        assert_eq!(w.air([10.0, 1.0, 20.0]).temperature, 15.692331);
+        assert_eq!(w.summary(), [14.9010725, 0.5977348, 0.0, 3.3419163, 0.0]);
+        assert_eq!(w.air([10.0, 1.0, 20.0]).temperature, 15.478663);
     }
 
     use std::sync::Arc;
@@ -2037,5 +2351,184 @@ mod catch_up_tests {
         w.catch_up(100.0, 100.0);
         w.catch_up(100.0, 50.0);
         assert!(w.snow.iter().all(|&s| s == 0.0));
+    }
+
+}
+
+#[cfg(test)]
+mod convection_tests {
+    use super::*;
+
+    fn small(c: Climate) -> Weather {
+        Weather::with_grid(c, 7, [16, 8, 16], [8.0, 5.0, 8.0], [-64.0, -64.0])
+    }
+
+    /// A climate `t` °C at relative humidity `rh`, otherwise the default.
+    fn humid(t: f32, rh: f32) -> Climate {
+        Climate { temperature: t, humidity: rh, ..Climate::default() }
+    }
+
+    /// A small grid under a high sun after ten minutes.
+    fn afternoon(c: Climate, sun: f32) -> Weather {
+        let mut w = small(c);
+        w.sun = sun;
+        w.step(600.0);
+        w
+    }
+
+    #[test]
+    fn a_parcel_no_warmer_than_the_air_round_it_does_not_rise() {
+        let q = 0.6 * saturation(15.0, 1013.0);
+        assert_eq!(sounding(15.0, q, 2.5, 15.0, 0.6, 1000.0, 1013.0, 0.0), Convection::default());
+        // just warmer, but not by MIN_EXCESS
+        assert_eq!(sounding(15.3, q, 2.5, 15.0, 0.6, 1000.0, 1013.0, 0.0), Convection::default());
+        for bad in [f32::NAN, f32::INFINITY] {
+            assert_eq!(sounding(bad, q, 2.5, 15.0, 0.6, 1000.0, 1013.0, 0.0), Convection::default());
+            assert_eq!(sounding(17.0, q, 2.5, 15.0, 0.6, bad, 1013.0, 0.0), Convection::default());
+        }
+    }
+
+    #[test]
+    fn dry_thermals_rise_through_the_mixed_layer_and_make_no_cloud() {
+        let q = 0.2 * saturation(15.0, 1013.0);
+        let c = sounding(17.0, q, 2.5, 15.0, 0.2, 1000.0, 1013.0, 0.0);
+        assert!(c.thermals > 1000.0, "{c:?}");
+        assert!(c.updraft > 0.5 && c.updraft <= UPDRAFT_MAX, "{c:?}");
+        assert_eq!((c.base, c.top, c.cover, c.shower), (0.0, 0.0, 0.0, 0.0), "{c:?}");
+    }
+
+    #[test]
+    fn a_moist_thermal_makes_a_cumulus_based_at_its_lifting_level() {
+        let q = 0.6 * saturation(15.0, 1013.0);
+        let c = sounding(17.0, q, 2.5, 15.0, 0.6, 1500.0, 1013.0, 0.0);
+        // the base is where the rising air reaches its dew point: about 125 m a degree of spread
+        let rh = q / saturation(17.0, 1013.0);
+        let lcl = 125.0 * (17.0 - dew_point(17.0, rh));
+        assert!((c.base - lcl).abs() < 250.0, "base {} lifting level {lcl}", c.base);
+        assert!(c.top > c.base && c.cover > 0.0 && c.cover <= 0.85, "{c:?}");
+        assert_eq!(c.thermals, c.base);
+        // a fair-weather cumulus is too shallow to rain
+        assert_eq!(c.shower, 0.0, "{c:?}");
+    }
+
+    #[test]
+    fn hot_humid_air_towers_into_showers_and_dry_air_aloft_holds_it_down() {
+        let q = 0.85 * saturation(30.0, 1013.0);
+        let deep = sounding(31.5, q, 2.5, 30.0, 0.85, 1500.0, 1013.0, 0.0);
+        assert!(deep.top - deep.base > SHOWER_DEPTH[0], "{deep:?}");
+        assert!(deep.shower > 0.0, "{deep:?}");
+        // the same air under a stormy climate's wetter air aloft grows deeper still
+        let wet = sounding(31.5, q, 2.5, 30.0, 1.1, 1500.0, 1013.0, 0.0);
+        assert!(wet.top > deep.top && wet.shower > deep.shower, "{wet:?} {deep:?}");
+    }
+
+    #[test]
+    fn the_mixed_layer_is_deep_by_day_and_shallow_at_night() {
+        assert_eq!(mixed_depth(0.0, 2.0), MIXED_SHALLOW);
+        assert_eq!(mixed_depth(1.0, 2.0), MIXED_DEEP);
+        assert!(mixed_depth(0.5, 2.0) > MIXED_SHALLOW && mixed_depth(0.5, 2.0) < MIXED_DEEP);
+        assert_eq!(mixed_depth(f32::NAN, 2.0), MIXED_SHALLOW);
+    }
+
+    /// What an hour of afternoon looks like under drifting cumulus, sampled every 30 s after ten
+    /// minutes: the share of the time the columns are shaded, and the ground air's temperature and
+    /// the rain in the sun (shade under 0.05) and in the shade (over 0.95), as (sum, samples).
+    struct Hour {
+        w: Weather,
+        shaded: f32,
+        sun_t: (f32, f32),
+        shade_t: (f32, f32),
+        sun_rain: (f32, f32),
+        shade_rain: (f32, f32),
+        /// whether some column was seen both in the sun and in the shade
+        moved: bool,
+    }
+
+    fn hour(c: Climate) -> Hour {
+        let mut w = afternoon(c, 0.9);
+        let (mut sun_t, mut shade_t, mut sun_rain, mut shade_rain) = ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0));
+        let mut seen = vec![(false, false); w.shade.len()];
+        let (mut sum, mut n) = (0.0, 0.0);
+        let add = |a: &mut (f32, f32), v: f32| *a = (a.0 + v, a.1 + 1.0);
+        for _ in 0..120 {
+            w.step(30.0);
+            for k in 0..w.nz {
+                for i in 0..w.nx {
+                    let col = k * w.nx + i;
+                    let (s, t, r) = (w.shade[col], w.t[w.idx(i, 0, k)], w.rain[col]);
+                    sum += s;
+                    n += 1.0;
+                    if s > 0.95 {
+                        add(&mut shade_t, t);
+                        add(&mut shade_rain, r);
+                        seen[col].0 = true;
+                    } else if s < 0.05 {
+                        add(&mut sun_t, t);
+                        add(&mut sun_rain, r);
+                        seen[col].1 = true;
+                    }
+                }
+            }
+        }
+        let moved = seen.iter().any(|&(a, b)| a && b);
+        Hour { w, shaded: sum / n, sun_t, shade_t, sun_rain, shade_rain, moved }
+    }
+
+    fn mean(a: (f32, f32)) -> f32 {
+        a.0 / a.1.max(1.0)
+    }
+
+    #[test]
+    fn a_sunny_humid_afternoon_grows_cumulus_whose_drifting_shade_cools_the_ground() {
+        let h = hour(humid(20.0, 0.75));
+        let c = h.w.convection();
+        assert!(c.cover > 0.2 && c.base > 300.0, "{c:?}");
+        // over the hour about `cover` of the ground was in the shade, and the shade moved on
+        assert!((h.shaded - c.cover).abs() < 0.2, "shade {} cover {}", h.shaded, c.cover);
+        assert!(h.moved, "the shade should drift over the ground");
+        // the ground's air is cooler in the shade
+        assert!(h.sun_t.1 > 0.0 && h.shade_t.1 > 0.0);
+        assert!(mean(h.shade_t) < mean(h.sun_t) - 0.2, "shade {} sun {}", mean(h.shade_t), mean(h.sun_t));
+        // the air reports it
+        let a = h.w.air([0.0, 2.0, 0.0]);
+        assert_eq!(a.cumulus, c.cover);
+        assert!((0.0..=1.0).contains(&a.shade));
+    }
+
+    #[test]
+    fn showers_fall_under_the_cloud_and_not_in_the_sun() {
+        let h = hour(humid(30.0, 0.85));
+        assert!(h.w.convection().shower > 0.0, "{:?}", h.w.convection());
+        let (under, sun) = (mean(h.shade_rain), mean(h.sun_rain));
+        assert!(under > 0.5 && sun < 0.25 * under, "under {under} sun {sun}");
+    }
+
+    #[test]
+    fn no_cumulus_at_night_or_in_mist_and_fog() {
+        assert_eq!(afternoon(humid(20.0, 0.75), 0.0).convection().cover, 0.0);
+        for name in ["mist", "fog", "luminous", "snow"] {
+            let w = afternoon(Climate::preset(name, 0.0).unwrap(), 0.9);
+            assert_eq!(w.convection(), Convection::default(), "{name}");
+            assert!(w.shade.iter().all(|&s| s == 0.0), "{name}");
+        }
+    }
+
+    #[test]
+    fn thermals_rise_over_warm_ground_in_the_sun() {
+        let w = afternoon(humid(15.0, 0.4), 0.9);
+        assert!(w.convection().updraft > 1.0, "{:?}", w.convection());
+        let up = w.w.iter().cloned().fold(0.0f32, f32::max);
+        assert!(up > 0.2, "strongest updraft {up}");
+        // with no sun to drive them, the air is far stiller
+        let still = afternoon(humid(15.0, 0.4), 0.0);
+        assert!(still.convection().updraft < w.convection().updraft);
+    }
+
+    #[test]
+    fn convection_is_worked_out_again_from_a_keyframe() {
+        let w = afternoon(humid(20.0, 0.75), 0.9);
+        let back = Weather::from_keyframe(&w.keyframe()).unwrap();
+        let (a, b) = (w.convection(), back.convection());
+        assert!((a.cover - b.cover).abs() < 0.05 && (a.base - b.base).abs() <= SOUNDING_STEP, "{a:?} {b:?}");
     }
 }
