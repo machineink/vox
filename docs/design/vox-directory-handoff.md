@@ -26,7 +26,7 @@ progress.
 | A7 | Built in [PR #161](https://github.com/machineink/vox/pull/161): `POST /api/oauth/introspect`, a secret per API (`VOX_OAUTH_INTROSPECT`), tokens carry `sid`. Off until an operator lists an API. |
 | A8 | Partly done: our scripted suite ([oauth-conformance-2026-12-07.md](oauth-conformance-2026-12-07.md)). The hosted OIDF suite needs a reachable server (`vox-vdir.12`). |
 | A11 | Not started: an external review, the owner's to arrange (`vox-vdir.13`). Third-party apps (A10's `VOX_OAUTH_CIMD_SCOPES`) stay off in production until it is done. |
-| B1a | Blocked on the owner: is vox.directory a zone in the same Cloudflare account as vox.fail? (`vox-vdir.3`, then `.4`, `.5`). |
+| B1a | Built: the Worker route and the setup script (`vox-vdir.4`, `.5`). Live after `cloudflare-setup.sh` and a release, with the CI token extended to vox.directory. |
 | B1b | Merged ([PR #129](https://github.com/machineink/vox/pull/129)); inert until B1c. |
 | B1c | The site links and the runbook are merged (`.6`, `.7`). The release is the owner's (`.8`), with the Discord and Steam secrets (`.14`). |
 | B2, B5-B8 | Merged. B2's mail provider (with an EU data processing agreement) and B6's EU consent ages are the owner's. |

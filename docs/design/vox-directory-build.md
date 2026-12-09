@@ -77,7 +77,11 @@ Tick a task in the pull request that finishes it.
 
 - [ ] **B1. vox.directory domain and edge**: the Worker answering on vox.directory, cookies
   scoped to it, vox.fail signing in through it. In three steps:
-  - [ ] **B1a.** The Worker answers on vox.directory too (route, DNS, setup script).
+  - [x] **B1a.** The Worker answers on vox.directory too (route, DNS, setup script). The owner
+    confirmed vox.directory is a zone in vox.fail's account. Built: the route in
+    `apps/edge/wrangler.jsonc`, the zone's settings and placeholder record in
+    `deploy/cloudflare-setup.sh`. Live after the setup script and the next release, once the CI
+    token has Workers Routes Write and Zone Read on vox.directory.
   - [ ] **B1b.** vox.fail signs in through the directory (ADR 0009): a first-party *session
     client* (`"session": true` in the clients list) authorizes with PKCE and no resource, and
     its return page trades the code at `POST /api/oauth/session` for a host-only `vox_session`

@@ -25,6 +25,8 @@
 set -euo pipefail
 
 ZONE_NAME=vox.fail
+# the directory's own name (B1a, ADR 0019): a zone in the same account, answered by the same Worker
+DIRECTORY_ZONE=vox.directory
 TUNNEL_NAME=vox # retired: deleted if it's still there
 WORKER=vox-edge
 BUCKET=vox-data
@@ -62,9 +64,9 @@ export CLOUDFLARE_ACCOUNT_ID="$ACCOUNT_ID"
 log "zone $ZONE_NAME"
 
 # ---- zone settings (deploy/README.md, "In the Cloudflare dashboard")
-setting() {
-  "$CF" zones settings edit "$1" --zone "$ZONE_NAME" --body "{\"value\":\"$2\"}" >/dev/null
-  log "setting $1 = $2"
+setting() { # name value [zone]
+  "$CF" zones settings edit "$1" --zone "${3:-$ZONE_NAME}" --body "{\"value\":\"$2\"}" >/dev/null
+  log "setting $1 = $2${3:+ on $3}"
 }
 setting always_use_https on
 setting websockets on
@@ -95,12 +97,12 @@ TUNNEL_ID="$("$CF" tunnels list --name "$TUNNEL_NAME" --is-deleted false | q 'ro
 
 # ---- DNS: vox.fail and www.vox.fail point nowhere, proxied: the Worker on vox.fail/* answers
 # everything, and the redirect rule answers www
-record() { # name -> "type content id" of its one record, "" for none, MANY for more
-  "$CF" dns records list --zone "$ZONE_NAME" --name-exact "$1" \
+record() { # name [zone] -> "type content id" of its one record, "" for none, MANY for more
+  "$CF" dns records list --zone "${2:-$ZONE_NAME}" --name-exact "$1" \
     | q '"" if not rows else (" ".join([rows[0]["type"], rows[0]["content"], rows[0]["id"]]) if len(rows) == 1 else "MANY")'
 }
-placeholder() { # name comment
-  "$CF" dns records create --zone "$ZONE_NAME" --body "{\"type\":\"AAAA\",\"name\":\"$1\",\"content\":\"100::\",\"proxied\":true,\"ttl\":1,\"comment\":\"$2\"}" >/dev/null
+placeholder() { # name comment [zone]
+  "$CF" dns records create --zone "${3:-$ZONE_NAME}" --body "{\"type\":\"AAAA\",\"name\":\"$1\",\"content\":\"100::\",\"proxied\":true,\"ttl\":1,\"comment\":\"$2\"}" >/dev/null
 }
 read -r type content id <<<"$(record "$ZONE_NAME")" || true
 if [ "${type:-}" = AAAA ] && [ "$content" = "100::" ]; then
@@ -125,6 +127,27 @@ if [ -z "${type:-}" ]; then
   log "www.$ZONE_NAME -> proxied placeholder (for the redirect)"
 else
   log "www.$ZONE_NAME has a record already ($type $content)"
+fi
+
+# ---- vox.directory (B1a): the same settings, and a proxied placeholder so the Worker's route on
+# vox.directory/* (apps/edge/wrangler.jsonc) answers. Nothing is served differently there until
+# B1c moves --public-url (deploy/README.md, "Moving the issuer to vox.directory").
+DIRECTORY_ACCOUNT="$("$CF" zones list --name "$DIRECTORY_ZONE" | q 'rows[0]["account"]["id"] if rows else ""')"
+if [ "$DIRECTORY_ACCOUNT" != "$ACCOUNT_ID" ]; then
+  log "$DIRECTORY_ZONE isn't a zone in $ZONE_NAME's account: add it there, then run this again"; exit 1
+fi
+setting always_use_https on "$DIRECTORY_ZONE"
+setting websockets on "$DIRECTORY_ZONE"
+setting rocket_loader off "$DIRECTORY_ZONE"
+setting email_obfuscation off "$DIRECTORY_ZONE"
+read -r type content id <<<"$(record "$DIRECTORY_ZONE" "$DIRECTORY_ZONE")" || true
+if [ "${type:-}" = AAAA ] && [ "$content" = "100::" ]; then
+  log "$DIRECTORY_ZONE already points at the Worker"
+elif [ -z "${type:-}" ]; then
+  placeholder "$DIRECTORY_ZONE" "For the vox-edge Worker, which answers vox.directory" "$DIRECTORY_ZONE"
+  log "$DIRECTORY_ZONE -> proxied placeholder (the Worker answers)"
+else
+  log "$DIRECTORY_ZONE has another record (${type} ${content}); not touching it"; exit 1
 fi
 
 # ---- R2: where Litestream streams the databases, the launcher's downloads (apps/edge serves them
