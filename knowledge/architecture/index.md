@@ -15,7 +15,7 @@
 * [World Wire Protocol (PROTOCOL = 18)](wire-protocol.md) - The message set between a world server and its players, how it is encoded, and what each protocol version added (12: streaming by view; 15: content packs; 17: triggers, Use, UseBlock, signed packs, Charged; 18: release 0.5.0's ghosts, health, copy and paste, and agents).
 * [Identity, Sessions and Signed Launch Tokens](identity-and-tokens.md) - How people sign in, how the directory proves who they are to world servers without a call-back, and what secrets exist.
 * [Authority, World Currencies, Feats, Plots, Portals and Raids](economy-and-social.md) - The player economy and social graph in the directory: the shared Authority currency, what it buys, world coins, the ledger, friends, groups and raid parties.
-* [Weather Simulation](weather-simulation.md) - A small server-side atmosphere model whose keyframes drive haze, fog, clouds, rain, wind and the water standing on the ground in every client.
+* [Weather Simulation](weather-simulation.md) - A small server-side atmosphere model, with convection worked out above its 50 m of air, whose keyframes drive haze, fog, clouds, cumulus, showers, wind and the water standing on the ground in every client.
 * [Worlds, Levels and Blocks](worlds-catalogue.md) - The level file format, the block palette, the three shipped worlds and how portals connect them.
 * [Asset Pipeline: MagicaVoxel to glTF](asset-pipeline.md) - How characters, props, sets, levels and textures are authored and generated, and which script rebuilds what.
 * [Deployment: vox.fail on Cloudflare Tunnel, and Windows Packaging](deployment.md) - How vox.fail is hosted (one Linux box, systemd, Cloudflare Tunnel with no open ports) and how Vox Avatar is packaged for Windows.
