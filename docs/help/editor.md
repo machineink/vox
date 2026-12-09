@@ -159,7 +159,9 @@ and say which one it is.
 
 ## Advanced
 
-Advanced is for the world's owner and its editors (the owner may add up to 32 editors). It adds:
+Advanced is for the world's owner and its editors. A world belongs to a workspace: on your own
+world that is just you; on a team's world, its builders edit, and its admins may share it with up
+to 32 other people as editors. It adds:
 
 - **Any destination** for a portal: a world, your other portal, a spot in this world ("here"),
   an address ("url"), or a dungeon ("dungeon").

@@ -177,9 +177,13 @@ Tick a task in the pull request that finishes it.
   owner. A workspace has a URN and the API names it by that; `GET/POST /api/workspaces`, `GET
   /api/workspaces/{urn}`, `POST .../members`, `POST .../members/remove`; member changes go to the
   audit log; the page is `/workspaces`. Alpha-code quotas (B7) count owners of workspaces that
-  are not their personal one. **Known gaps:** a member is added without accepting (ADR 0012 lists invites under the admin; the invite-and-accept step comes with Phase C's invites), and the 20-workspaces cap counts such additions. **Left (B9.3, the owner's go-ahead):** folding `world_owners`,
-  `world_editors` and structure grants into membership and shares, and sending every handler
-  through `may()`. Check: `cargo test -p vox-directory --test workspaces`, `bun test` in
+  are not their personal one. **Known gaps:** a member is added without accepting (ADR 0012 lists invites under the admin; the invite-and-accept step comes with Phase C's invites), and the 20-workspaces cap counts such additions. **B9.3 (worlds, the owner's go-ahead 2026-12-08):** a world
+  belongs to a workspace (`world_workspaces`, `bins/vox-directory/src/editors.rs`): its builders
+  edit, its admins share it (`world_shares`), its owners move it (`POST /api/worlds/workspace`)
+  and issue its currency, all through `may()`; `world_owners` and `world_editors` were folded in
+  once (an owner's world to their personal workspace, editors to shares; the old tables kept,
+  unread). Check: `cargo test -p vox-directory --test editors`. **Left (B9.3b):** structures'
+  owner to a workspace (their grants are per-account shares already). Check: `cargo test -p vox-directory --test workspaces`, `bun test` in
   `apps/site`.
 
 ## Phase C: invites, catalogue, sessions, and the MCP server

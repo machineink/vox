@@ -186,6 +186,11 @@ impl Directory {
         if crate::rename::void_to_limbo(&db)? {
             tracing::info!("vox-directory: world ids renamed from void to limbo");
         }
+        // worlds belong to workspaces (ADR 0012, B9.3): the old owners and editors folded in once
+        crate::editors::migrate(&db)?;
+        if crate::editors::fold(&db)? {
+            tracing::info!("vox-directory: world owners and editors folded into workspaces");
+        }
         let cfg_data = cfg.data.clone();
         let catalogue = Catalogue::load(&cfg.data);
         if catalogue.characters.is_empty() {
@@ -229,7 +234,8 @@ impl Directory {
         ))
     }
 
-    /// Make `name` the owner of world `world` (they can then issue its currency). Only listed
+    /// Put world `world` in `name`'s personal workspace, so they own it (they can then issue its
+    /// currency, share it, and move it to a team's workspace). Only listed
     /// worlds, so a world that is unlisted and owned (where the pack gate lets its owner require
     /// their own pending pack, `packs::gate`) can't be made here yet: that waits for unlisted
     /// owned worlds to exist.
@@ -237,11 +243,20 @@ impl Directory {
         let w = self.0.worlds.iter().find(|w| w.id == world).ok_or_else(|| format!("there's no world {world} (worlds: {})", self.world_ids()))?;
         let db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
         let (id, name) = people::named(&db, name).map_err(|e| e.1)?;
-        db.execute(
-            "INSERT INTO world_owners (world, account) VALUES (?1, ?2) ON CONFLICT(world) DO UPDATE SET account = ?2",
-            params![world, id as i64],
-        )
-        .map_err(|e| e.to_string())?;
+        // into their personal workspace (ADR 0012)
+        let personal: i64 = db
+            .query_row(
+                "SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace = w.id WHERE w.personal = 1 AND m.account = ?1",
+                params![id as i64],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        crate::site::atomically(&db, || {
+            crate::editors::put_in(&db, world, personal)?;
+            let urn = crate::urn::of(&db, "world", world).unwrap_or_default();
+            crate::site::audit(&db, None, "world.own", &urn, &crate::urn::user(&db, id).unwrap_or_default())
+        })
+        .map_err(|e| e.1)?;
         Ok(format!("{name} owns {}", w.name))
     }
 
@@ -372,6 +387,7 @@ impl Directory {
             .route("/api/world/portal/update", post(game::update_portal))
             .route("/api/world/portal/remove", post(game::remove_portal))
             .route("/api/worlds/editors", post(editors::change).get(editors::list))
+            .route("/api/worlds/workspace", post(editors::move_to))
             .route("/api/world/{id}/editor", get(editors::check))
             .route("/api/world/{id}/rules", get(game::rules))
             .route("/.well-known/oauth-authorization-server", get(oauth::metadata))

@@ -168,7 +168,7 @@ version goes to 2; version 1 blobs read as "no entities". The hash covers both.
 
 | | Basic | Advanced |
 | --- | --- | --- |
-| Who | the plot's builders (owner and its shared group) | the world's owner and its editors |
+| Who | the plot's builders (owner and its shared group) | the builders of the world's workspace and the accounts it is shared with |
 | Where | inside that plot (the whole footprint and the arrival point) | anywhere in the world |
 | Blocks | as today | as today, and not stopped by plots (`Why::Claimed` doesn't apply to owner/editors) |
 | Portals | place, move, turn, resize (2 to 4 m wide, 3 to 8 m tall: 8 to 16 × 12 to 32 blocks), remove; `World` or `Pair` destinations; cost and cap as today | any destination; no cost; no cap but the zone's |
@@ -176,9 +176,13 @@ version goes to 2; version 1 blobs read as "no entities". The hash covers both.
 | Props | catalogue props, and their own (entitlement `use`); 64 a plot | any prop they may use; states, variants, channels, `readable` text |
 | Graph nodes | no | add, edit, build |
 
-- **World editors**: a new directory table `world_editors(world, account)` with
-  `POST /api/worlds/editors` (owner only: grant, revoke) and the list included in
-  `/api/world/{id}/rules` (`owner`, `editors`), for showing who may edit.
+- **World editors**: a world belongs to a workspace (ADR 0012, B9.3: `world_workspaces`); its
+  builders edit, its admins share it with other accounts (`world_shares`, `POST
+  /api/worlds/editors`), its owners move it (`POST /api/worlds/workspace`) and issue its
+  currency. The rules (`/api/world/{id}/rules`) give `owner` (the account, when a personal
+  workspace holds it) and `editors` (everyone else who may edit). The old `world_owners` and
+  `world_editors` were folded in once: an owner's world went to their personal workspace, each
+  editor became a share.
 - **Advanced edits ask the directory every time**, as structure placement does:
   `GET /api/world/{id}/editor?account=` (world secret), cached 5 s, off the world thread; the
   edit waits for it. No answer means refused (`Unavailable`): advanced rights fail closed, and a
