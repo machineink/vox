@@ -222,7 +222,7 @@ file>` and, where it has a page, `bun test` in `apps/site`.
   members; `GET /api/me/entitlements[?grant=&scope=]` (what the account holds, and whether it
   holds one grant, for a page's Play button); `GET/POST /api/admin/entitlements` and
   `POST /api/admin/entitlements/revoke`. Grants have URNs and are revoked, never deleted.
-- [ ] **C2. Listings and ratings** (ADR 0012, 0014). `listings` (URN, workspace, kind `world`,
+- [x] **C2. Listings and ratings** (ADR 0012, 0014). `listings` (URN, workspace, kind `world`,
   `pack` or `structure`, title, summary, visibility `internal`/`private`/`public`, rating
   `everyone`/`13_plus`/`16_plus`/`18_plus`, descriptors, featured, shares for `private`).
   Content managers make and change them; the rating comes from a questionnaire (the answers are
@@ -230,7 +230,18 @@ file>` and, where it has a page, `bun test` in `apps/site`.
   `birth_month`, B6; signed out sees `everyone` only) and 18+ from everyone until age
   verification exists (locked, not deleted). `GET /api/listings` (browse, by kind, featured
   first), `GET/POST /api/workspaces/{urn}/listings`. Check: `--test listings` (each visibility,
-  each rating against each age, 18+ locked, a builder refused).
+  each rating against each age, 18+ locked, a builder refused). Built: `listings.rs`, tables
+  `listings` and `listing_shares` (holders are user or crew URNs). The questionnaire (`Answers`:
+  violence none/mild/realistic/graphic, scary none/mild/intense, crude humour, user chat,
+  user-made content, scripts, all required) gives the rating through `rate` (a first cut for the
+  owner to tune: realistic violence or intense scares 16+, graphic violence 18+, mild scares or
+  crude humour 13+; chat, user-made content and scripts are descriptors only), raised by an
+  optional `at_least`. An account with no birth month counts as 13 (the youngest who may sign
+  up). Members always see their workspace's listings, 18+ included (marked `locked`); browsing
+  shows public listings and private ones shared with you. Featuring is site curation (`POST
+  /api/admin/listings/feature`, site admins and staff), not a workspace's. Also `GET/POST
+  /api/listings/{urn}`, `POST /api/listings/{urn}/shares {name | crew, share}`, and the URN
+  card. No page yet.
 - [ ] **C3. Releases** (ADR 0012, 0013). `releases` (URN, listing, number, the content's hash: a
   world snapshot from `vox-format`, a signed pack's hash or a structure version; rating and
   descriptors as released, state `draft`/`in_review`/`live`/`held`/`withdrawn`, by whom, when;
