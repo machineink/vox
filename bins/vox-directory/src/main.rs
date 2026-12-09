@@ -315,8 +315,9 @@ async fn main() {
             None => env("VOX_OAUTH_INTROSPECT"),
         };
         if let Some(text) = introspect {
-            let apis = dir.set_oauth_introspect(&text).unwrap_or_else(|e| refuse(&format!("OAuth introspection: {e}")));
-            eprintln!("OAuth: {apis} API(s) may introspect tokens");
+            // nothing read from the secret's text is logged, not even how many entries it has
+            dir.set_oauth_introspect(&text).unwrap_or_else(|e| refuse(&format!("OAuth introspection: {e}")));
+            eprintln!("OAuth: the listed APIs may introspect tokens");
         }
         eprintln!("OAuth: tokens issued as {issuer}, for {count} app(s)");
     }
