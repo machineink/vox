@@ -169,6 +169,7 @@ impl Directory {
         crate::site::migrate(&db)?;
         crate::entitlements::migrate(&db)?;
         crate::listings::migrate(&db)?;
+        crate::releases::migrate(&db)?;
         crate::alpha::migrate(&db)?;
         crate::passkeys::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
@@ -437,6 +438,12 @@ impl Directory {
             .route("/api/listings/{urn}", get(listings::show).post(listings::change))
             .route("/api/listings/{urn}/shares", post(listings::share))
             .route("/api/admin/listings/feature", post(listings::feature))
+            .route("/api/listings/{urn}/releases", get(releases::of_listing).post(releases::create))
+            .route("/api/releases/{urn}", get(releases::show).post(releases::change))
+            .route("/api/releases/{urn}/submit", post(releases::submit))
+            .route("/api/releases/{urn}/withdraw", post(releases::withdraw))
+            .route("/api/admin/releases", get(releases::queue))
+            .route("/api/admin/releases/review", post(releases::review))
             .route("/api/oauth/consent", get(oauth::consent_info).post(oauth::consent_answer))
             .route("/api/me/apps", get(oauth::my_apps))
             .route("/api/me/apps/sign-out", post(oauth::sign_out_app))

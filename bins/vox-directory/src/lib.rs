@@ -35,6 +35,7 @@ pub mod gate;
 mod site;
 mod entitlements;
 mod listings;
+mod releases;
 mod identities;
 pub mod passkeys;
 pub mod email;

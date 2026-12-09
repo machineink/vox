@@ -242,14 +242,24 @@ file>` and, where it has a page, `bun test` in `apps/site`.
   /api/admin/listings/feature`, site admins and staff), not a workspace's. Also `GET/POST
   /api/listings/{urn}`, `POST /api/listings/{urn}/shares {name | crew, share}`, and the URN
   card. No page yet.
-- [ ] **C3. Releases** (ADR 0012, 0013). `releases` (URN, listing, number, the content's hash: a
+- [x] **C3. Releases** (ADR 0012, 0013). `releases` (URN, listing, number, the content's hash: a
   world snapshot from `vox-format`, a signed pack's hash or a structure version; rating and
   descriptors as released, state `draft`/`in_review`/`live`/`held`/`withdrawn`, by whom, when;
   reserved `forked_from` and `fork_policy`). A content manager releases alone; a release is
   immutable once live; a world's rating is at least its packs' highest. Until the review agent
   (C6) exists, `in_review` goes live at once unless the setting `hold_releases` is on, then to the
   moderators' queue. Check: `--test releases` (numbering, immutability, the rating floor, the
-  hold setting, a non-content-manager refused).
+  hold setting, a non-content-manager refused). Built: `releases.rs`. Content by kind: a world's
+  snapshot hash (32 hex digits) and the packs it names, an approved pack a workspace member
+  uploaded (64), or a version of one of the workspace's structures (32). Numbers are per listing
+  and never reused. Drafts change; anything submitted is frozen (also by a table trigger). Rated at
+  submit: the listing's rating raised to the highest live release of each named pack, with their
+  descriptors; a pack with no live release adds nothing. `hold_releases` (off) keeps submissions
+  `in_review` for site admins, staff and moderators: `GET /api/admin/releases[?state=held]`,
+  `POST /api/admin/releases/review {release, live}` (live, or held, a live one too). Content
+  managers withdraw. Others see live releases within their age, never 18+. Routes: `GET/POST
+  /api/listings/{urn}/releases`, `GET/POST /api/releases/{urn}`, `.../submit`, `.../withdraw`,
+  and the URN card.
 - [ ] **C4. Sessions: launch and join** (ADR 0013). `world_sessions` generalises `instances`:
   launching a live world release makes a private copy on vox-host (the raid instance path:
   `POST /api/host/instance` from the release's snapshot), with visibility `crew`, `friends` or
