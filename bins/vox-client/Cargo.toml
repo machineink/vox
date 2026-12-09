@@ -21,6 +21,8 @@ vox-settings.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 bevy.workspace = true
+# the performance overlay, F3 (lib.rs `app`)
+vox-hud.workspace = true
 # the support record (applog.rs: the crash record, the run marker) and the session's performance record
 # (perf.rs); its zip (bundle) is native only inside vox-support, so this builds for wasm32 too
 vox-support.workspace = true

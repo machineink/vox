@@ -8545,6 +8545,7 @@ dependencies = [
  "vox-art",
  "vox-core",
  "vox-dist",
+ "vox-hud",
  "vox-settings",
  "vox-support",
  "vox-world",
@@ -8663,6 +8664,13 @@ dependencies = [
  "vox-server",
  "vox-support",
  "zip",
+]
+
+[[package]]
+name = "vox-hud"
+version = "0.5.7"
+dependencies = [
+ "bevy",
 ]
 
 [[package]]

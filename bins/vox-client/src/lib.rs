@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use bevy::{
-    diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin},
+    diagnostic::FrameTimeDiagnosticsPlugin,
     core_pipeline::tonemapping::Tonemapping,
     gltf::Gltf,
     post_process::bloom::Bloom,
@@ -265,6 +265,8 @@ pub fn app(start: Start, assets: String) -> App {
     // frame limit and brightness do not apply to it. The browser's settings are the defaults too
     // (`Start::display` is not in the page's JSON, so it is always the default there).
     let plain_run = frame_log.is_some() || std::env::var_os("VOX_SCREENSHOT").is_some();
+    // the performance overlay is for players, and stays out of measurement runs and pictures
+    let perf_hud = !start.watch && !plain_run;
     let (window_mode, winit, brightness) = if plain_run {
         (bevy::window::WindowMode::Windowed, bevy::winit::WinitSettings::game(), 0.0)
     } else {
@@ -357,7 +359,7 @@ pub fn app(start: Start, assets: String) -> App {
     .init_resource::<world::FarDraw>()
     .init_resource::<world::FarStats>()
     .init_resource::<world::MeshBudget>()
-    .add_systems(Startup, (blocks::setup, setup, spawn_fps.run_if(playing)))
+    .add_systems(Startup, (blocks::setup, setup))
     // the block packs for this device replace the fallback arrays once they are read (P2.9)
     .add_systems(Update, (materials::swap_packs, vox_world::signed_packs::drive_packs, vox_world::ui_fonts::swap_faces))
     .add_systems(
@@ -367,7 +369,7 @@ pub fn app(start: Start, assets: String) -> App {
     .add_systems(Update, (world::camera, world::weather).after(world::controls))
     .add_systems(Update, (outdoors::update, outdoors::weather_look, outdoors::relief_to_blocks).chain().after(world::camera))
     .add_systems(Update, portals::update.after(world::camera).after(world::receive))
-    .add_systems(Update, (dress, pose::load_remotes, report, update_fps.run_if(playing), fit_ui_scale))
+    .add_systems(Update, (dress, pose::load_remotes, report, fit_ui_scale))
     .add_systems(
         PostUpdate,
         (world::send_pose, world::apply_others).chain().before(bevy::transform::TransformSystems::Propagate),
@@ -408,6 +410,13 @@ pub fn app(start: Start, assets: String) -> App {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
             .insert_resource(measure::FrameLog::new(config))
             .add_systems(Last, measure::record);
+    }
+    // the performance overlay (`vox-hud`), top right: compact at the start, F3 steps it to the full
+    // panel, then hidden, then back. GPU pass times need timestamp queries, so not in the browser.
+    if perf_hud {
+        app.add_plugins(vox_hud::PerfHudPlugin {
+            config: vox_hud::PerfHudConfig { mode: vox_hud::PerfHudMode::Compact, gpu_timings: !cfg!(target_arch = "wasm32"), ..default() },
+        });
     }
     app
 }
@@ -511,33 +520,6 @@ fn screenshot(
     }
 }
 
-/// Playing, not watching: the frame rate is for players.
-fn playing(start: Res<Start>) -> bool {
-    !start.watch
-}
-
-#[derive(Component)]
-struct FpsText;
-
-/// The frame rate, top right.
-fn spawn_fps(mut commands: Commands) {
-    commands.spawn((
-        Text::new("-- fps"),
-        TextFont { font_size: bevy::text::FontSize::Px(14.0), ..default() },
-        TextColor(Color::srgb(1.0, 0.55, 0.1)),
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Px(8.0),
-            right: Val::Px(8.0),
-            padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
-            border_radius: BorderRadius::all(Val::Px(6.0)),
-            ..default()
-        },
-        BackgroundColor(Color::srgba(0.05, 0.05, 0.08, 0.55)),
-        FpsText,
-    ));
-}
-
 /// Auto quality (`--quality auto`): counts the frames in windows of `AUTO_WINDOW_S` real seconds and
 /// steps `WorldRender.level` down one step when a window runs under `AUTO_MIN_FPS` (the rule is
 /// `vox_world::detail::auto_level`). It never raises the level. Shadows and volumetric fog read the
@@ -568,15 +550,6 @@ fn auto_quality(
         }
     }
     *window = (now, 0);
-}
-
-fn update_fps(diagnostics: Res<DiagnosticsStore>, mut q: Query<&mut Text, With<FpsText>>) {
-    let Some(fps) = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|d| d.smoothed()) else {
-        return;
-    };
-    for mut t in &mut q {
-        t.0 = format!("{fps:.0} fps");
-    }
 }
 
 /// Bloom that only emissive surfaces and the sun reach.
