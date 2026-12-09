@@ -1,16 +1,17 @@
 # vox.directory: handoff for the next harness
 
-Status: 2026-12-06. Where the vox.directory build stands, what is in flight, and the rules that
+Status: 2026-12-09. Where the vox.directory build stands, what is in flight, and the rules that
 came with it, so another agent harness can pick it up. The task list itself is
 [vox-directory-build.md](vox-directory-build.md); the beads for what is left are in
-[vox-directory-beads.jsonl](vox-directory-beads.jsonl) (epic `vox-vdir`).
+[vox-directory-beads.jsonl](vox-directory-beads.jsonl) (epics `vox-vdir` for phases A and B,
+`vox-vdc` for phase C).
 
 ## Load the plan
 
 ```bash
-bd import docs/design/vox-directory-beads.jsonl   # 23 beads: the epic vox-vdir and its children
+bd import docs/design/vox-directory-beads.jsonl   # the epics vox-vdir and vox-vdc and their children
 bd ready                                          # what can start now
-bd show vox-vdir.4                                # one bead: files, steps, acceptance command
+bd show vox-vdc.1                                 # one bead: files, steps, acceptance command
 ```
 
 The import is an upsert, so running it again updates the beads rather than adding copies. After
@@ -21,14 +22,18 @@ progress.
 
 | Task | State |
 | --- | --- |
-| A1-A3, A5, A6 | Merged: account URNs, the OAuth 2.1 server, the `/oauth` page, `crates/vox-oauth`, key rotation (`VOX_OAUTH_KEYS`). |
-| A4 | Live on vox.fail since release 0.5.2. Issuer `https://vox.fail`; one first-party app registered (its registration is a Worker secret, not in this repository). |
-| B1b | Merged in [PR #129](https://github.com/machineink/vox/pull/129): session clients, `POST /api/oauth/session`, `sign_in_through`, the "Sign in to Vox" button and `/signed-in` (ADR 0019). Inert until B1c. Bead `vox-vdir.1` (closed). |
-| A9 (apps page) | Built: `/apps`, `GET /api/me/apps`, `POST /api/me/apps/sign-out`, in the pull request from branch `claude/oauth-apps-page`. Bead `vox-vdir.2`. The consent step is `vox-vdir.11`. |
-| B1a | Blocked on the owner: is vox.directory a zone in the same Cloudflare account as vox.fail? (`vox-vdir.3`). |
-| B1c | Planned: `vox-vdir.6` (links on vox.fail), `.7` (config and runbook), `.8` (the release, owner-gated). |
-| A7, A8, A10, A11 | Planned: `vox-vdir.9`, `.12`, `.10`, `.13`. A7's endpoint protection needs the owner's yes. |
-| B2-B9 | One bead each (`vox-vdir.15` to `.22`); split them into writer beads before starting. |
+| A1-A6, A9, A10 | Merged. A4 is live on vox.fail since release 0.5.2 (issuer `https://vox.fail`; one first-party app registered as a Worker secret, not in this repository). |
+| A7 | Built in [PR #161](https://github.com/machineink/vox/pull/161): `POST /api/oauth/introspect`, a secret per API (`VOX_OAUTH_INTROSPECT`), tokens carry `sid`. Off until an operator lists an API. |
+| A8 | Partly done: our scripted suite ([oauth-conformance-2026-12-07.md](oauth-conformance-2026-12-07.md)). The hosted OIDF suite needs a reachable server (`vox-vdir.12`). |
+| A11 | Not started: an external review, the owner's to arrange (`vox-vdir.13`). Third-party apps (A10's `VOX_OAUTH_CIMD_SCOPES`) stay off in production until it is done. |
+| B1a | Blocked on the owner: is vox.directory a zone in the same Cloudflare account as vox.fail? (`vox-vdir.3`, then `.4`, `.5`). |
+| B1b | Merged ([PR #129](https://github.com/machineink/vox/pull/129)); inert until B1c. |
+| B1c | The site links and the runbook are merged (`.6`, `.7`). The release is the owner's (`.8`), with the Discord and Steam secrets (`.14`). |
+| B2, B5-B8 | Merged. B2's mail provider (with an EU data processing agreement) and B6's EU consent ages are the owner's. |
+| B3 | Identity linking and unlinking merged. Google, Apple and passkeys need the owner's credentials and a library choice (`vox-vdir.16`). |
+| B4 | Tags merged; the rename ladder is coded but not enforced until passwords go (`vox-vdir.17`). The owner should confirm the drop rule's reading. |
+| B9 | Merged; B9.3 (folding world owners, editors and structure grants into workspaces) waits for the owner's go-ahead (`vox-vdir.23`). |
+| Phase C | Planned in [vox-directory-build.md](vox-directory-build.md) (C1-C7) and as beads under `vox-vdc`. Nothing built. |
 
 ## How the issuer moves (B1)
 
@@ -67,7 +72,7 @@ vox.fail without its cookie.
 ## Checks
 
 ```bash
-cargo test -p vox-directory                     # 17 OAuth tests in tests/oauth.rs on the B1b branch
+cargo test -p vox-directory                     # every directory test; tests/oauth.rs has the OAuth server's
 cargo clippy -p vox-directory --all-targets     # CI runs clippy only on added lines (tools/ci/clippy_new.sh)
 cd apps/site && bun test && bun run typecheck && bun run build
 cd apps/edge && bun test && bun run typecheck

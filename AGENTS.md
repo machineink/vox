@@ -416,9 +416,9 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [water.md](docs/design/water.md) (built, 0.5.0): water simulated by the server (`flow`, `water_1` to `water_8`) and drawn
   with depth, foam and flow.
 - [vox-directory-build.md](docs/design/vox-directory-build.md) (being built): the vox.directory ADRs (0009-0017) as
-  tasks, token issuing first: URNs for accounts and the OAuth 2.1 authorization server (`oauth.rs`) are in.
+  tasks: phases A and B (the OAuth 2.1 server, accounts, workspaces) mostly built; phase C (entitlements, listings, releases, sessions, invites, the review queue, the vox MCP server) planned.
 - [vox-directory-handoff.md](docs/design/vox-directory-handoff.md): where the vox.directory build stands, the
-  rules that came with it, and its beads (`bd import docs/design/vox-directory-beads.jsonl`, epic `vox-vdir`).
+  rules that came with it, and its beads (`bd import docs/design/vox-directory-beads.jsonl`, epics `vox-vdir` and `vox-vdc`).
 - [procgen.md](docs/design/procgen.md) (built, 0.5.0): landforms, caves, meandering rivers and lakes, ground cover and
   wildlife on the planet (version 3; tiles made before keep their ground).
 - [load-performance.md](docs/design/load-performance.md) (built): loading a world measured on a fast desktop and made
