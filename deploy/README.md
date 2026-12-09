@@ -73,7 +73,9 @@ Until this is done vox.fail is the issuer and nothing below applies. The directo
 (`--public-url`) is also the OAuth issuer, Steam's realm and Discord's redirect, so they move
 together, in **one release that carries nothing else** (`deploy/docker/directory.args` holds the
 line, commented, until then). Needs first: the Worker answering on vox.directory and its zone set
-up (B1a; the owner's answer on which Cloudflare account holds the zone is bead `vox-vdir.3`).
+up (B1a): vox.directory is a zone in vox.fail's account, the Worker has a route on it
+(`apps/edge/wrangler.jsonc`), and `cloudflare-setup.sh` gives it vox.fail's zone settings and a
+proxied placeholder record. Until B1c, vox.directory serves exactly what vox.fail does.
 
 1. **Register the site.** `VOX_OAUTH_CLIENTS` gains
    `{"client_id": "vox-fail", "name": "Vox", "redirect_uris": ["https://vox.fail/signed-in"],
@@ -134,7 +136,8 @@ a code answers 503. Once:
    Workers paid plan; on the free plan mail goes only to verified addresses.
 2. An account API token with **Email Sending: Edit** and nothing else.
 3. `VOX_MAIL_TOKEN=<token> VOX_MAIL_CLOUDFLARE_ACCOUNT=<account id> VOX_MAIL_FROM=<address on that
-   domain> deploy/cloudflare-setup.sh`, then a release (or a restart where only the secrets changed).
+   domain> deploy/cloudflare-setup.sh`, then a release (or a restart where only the secrets changed);
+   or set the three in the `production` environment on GitHub, and the next release puts them on.
 
 The from address is one plain address (no display name); the account id is 32 hex digits; the
 directory refuses to start when either is wrong or the token is missing, and names which. A
@@ -166,7 +169,7 @@ in `bins/vox-directory/tests/oauth.rs`.
 4. **GitHub:** the `production` environment holds `CLOUDFLARE_API_TOKEN` and
    `CLOUDFLARE_ACCOUNT_ID`, and only `main` and `v*` tags may use it. The token, "vox-edge CI",
    has Workers Scripts, Workers Containers and Cloudchamber Write on the account, and Workers
-   Routes Write and Zone Read on vox.fail.
+   Routes Write and Zone Read on vox.fail and vox.directory (the Worker has a route on each).
 
 ### Releasing
 
@@ -184,18 +187,28 @@ before the tag), by hand or by an agent:
    - `okf validate knowledge --strict --drift` passes with no errors and no warnings.
 3. Before the deploy, the witness account `witness-runner` (named in `deploy/docker/directory.args`) must exist on
    production. It has existed since 2026-12-04; its password is the operator's and is not in the repository.
-4. Merge, then tag the merge commit.
+4. Bump the workspace version (`[workspace.package]` in `Cargo.toml`) in the same pull request,
+   and merge it.
 
 Release notes live in `docs/releases/<version>.md` (for 0.2.0, `docs/releases/0.2.0.md`).
 
-Push a version tag: `git tag v0.5.0 && git push origin v0.5.0`. `.github/workflows/release.yml`
-then:
+**Releases tag themselves** (`.github/workflows/tag.yml`): when CI passes on main and the
+workspace version has no tag yet, that commit is tagged `v<version>` and the release, Steam and
+server workflows start on the tag. Merges that leave the version alone ship nothing. Tagging by
+hand (`git tag v0.5.0 && git push origin v0.5.0`) still works, and tag.yml then finds the tag and
+does nothing. `.github/workflows/release.yml` then:
 
 1. builds the image once (`deploy/docker/Dockerfile`, which includes the browser client, and
    lists the release's desktop downloads on the site);
 2. takes the site, assets and data out of it for the Worker;
 3. pushes the image to Cloudflare's registry;
-4. deploys the Worker, its Durable Object and the container with `wrangler deploy`.
+4. puts the Worker's secrets that are set in the `production` environment (the sign-in sites',
+   the report token, the OAuth settings and the mail sender's: the names `cloudflare-setup.sh` takes from its
+   environment) on the Worker; one not set there is left as the Worker has it. So a secret is
+   changed by changing it in GitHub and releasing, with no run on anyone's computer. The keys
+   `cloudflare-setup.sh` makes once (`VOX_DIRECTORY_KEY`, `VOX_WORLD_SECRET`, Litestream's) are
+   never touched;
+5. deploys the Worker, its Durable Object and the container with `wrangler deploy`.
 
 The browser client takes a while to build, so a release goes live in about half an hour. A
 running container keeps its image until it next sleeps, so nobody playing is cut off; the next
