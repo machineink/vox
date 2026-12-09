@@ -167,18 +167,28 @@ before the tag), by hand or by an agent:
    - `okf validate knowledge --strict --drift` passes with no errors and no warnings.
 3. Before the deploy, the witness account `witness-runner` (named in `deploy/docker/directory.args`) must exist on
    production. It has existed since 2026-12-04; its password is the operator's and is not in the repository.
-4. Merge, then tag the merge commit.
+4. Bump the workspace version (`[workspace.package]` in `Cargo.toml`) in the same pull request,
+   and merge it.
 
 Release notes live in `docs/releases/<version>.md` (for 0.2.0, `docs/releases/0.2.0.md`).
 
-Push a version tag: `git tag v0.5.0 && git push origin v0.5.0`. `.github/workflows/release.yml`
-then:
+**Releases tag themselves** (`.github/workflows/tag.yml`): when CI passes on main and the
+workspace version has no tag yet, that commit is tagged `v<version>` and the release, Steam and
+server workflows start on the tag. Merges that leave the version alone ship nothing. Tagging by
+hand (`git tag v0.5.0 && git push origin v0.5.0`) still works, and tag.yml then finds the tag and
+does nothing. `.github/workflows/release.yml` then:
 
 1. builds the image once (`deploy/docker/Dockerfile`, which includes the browser client, and
    lists the release's desktop downloads on the site);
 2. takes the site, assets and data out of it for the Worker;
 3. pushes the image to Cloudflare's registry;
-4. deploys the Worker, its Durable Object and the container with `wrangler deploy`.
+4. puts the Worker's secrets that are set in the `production` environment (the sign-in sites',
+   the report token and the OAuth settings: the names `cloudflare-setup.sh` takes from its
+   environment) on the Worker; one not set there is left as the Worker has it. So a secret is
+   changed by changing it in GitHub and releasing, with no run on anyone's computer. The keys
+   `cloudflare-setup.sh` makes once (`VOX_DIRECTORY_KEY`, `VOX_WORLD_SECRET`, Litestream's) are
+   never touched;
+5. deploys the Worker, its Durable Object and the container with `wrangler deploy`.
 
 The browser client takes a while to build, so a release goes live in about half an hour. A
 running container keeps its image until it next sleeps, so nobody playing is cut off; the next

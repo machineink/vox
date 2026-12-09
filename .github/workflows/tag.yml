@@ -1,0 +1,58 @@
+name: Tag
+
+# Releases on their own (owner, 2026-12-08): when main's CI passes on a commit whose workspace
+# version (Cargo.toml) has no tag yet, this tags that commit v<version> and starts the release,
+# Steam and server workflows on the tag. So a release is a merged pull request that bumps the
+# version (with its notes, README and knowledge, deploy/README.md "Releasing"); other merges ship
+# nothing. A tag pushed with this workflow's token starts no workflow by itself, which is why the
+# three are dispatched by name.
+
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write # the tag
+  actions: write # starting the three workflows
+
+concurrency:
+  group: tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Tag the version if it is new, and start the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          version=$(python3 -I -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "odd version: $version"; exit 1; }
+          tag="v$version"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "$tag exists: nothing to release"
+            exit 0
+          fi
+          # only the newest commit of main releases: a CI run that finished late for an older
+          # commit leaves it to the newer one's
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "main has moved on ($head); its own CI run tags it"
+            exit 0
+          fi
+          git tag "$tag" "$SHA"
+          git push origin "refs/tags/$tag"
+          echo "tagged $SHA as $tag"
+          for w in release.yml steam.yml servers.yml; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/$w/dispatches" -f ref="$tag"
+            echo "started $w on $tag"
+          done
