@@ -170,6 +170,7 @@ impl Directory {
         crate::entitlements::migrate(&db)?;
         crate::listings::migrate(&db)?;
         crate::releases::migrate(&db)?;
+        crate::reviews::migrate(&db)?;
         crate::alpha::migrate(&db)?;
         crate::passkeys::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
@@ -444,6 +445,10 @@ impl Directory {
             .route("/api/releases/{urn}/withdraw", post(releases::withdraw))
             .route("/api/admin/releases", get(releases::queue))
             .route("/api/admin/releases/review", post(releases::review))
+            .route("/api/reviews/queue", get(reviews::queue))
+            .route("/api/reviews", post(reviews::file))
+            .route("/api/admin/review-cases", get(reviews::cases))
+            .route_service("/review", ServeFile::new(web.join("review.html")))
             .route("/api/oauth/consent", get(oauth::consent_info).post(oauth::consent_answer))
             .route("/api/me/apps", get(oauth::my_apps))
             .route("/api/me/apps/sign-out", post(oauth::sign_out_app))

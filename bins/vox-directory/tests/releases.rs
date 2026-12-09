@@ -241,22 +241,22 @@ async fn with_the_hold_setting_on_releases_wait_for_a_moderator() {
 
     // the queue is the moderators'
     assert_eq!(ann.get("/api/admin/releases").await.0, 403);
-    assert_eq!(ann.post("/api/admin/releases/review", json!({"release": urn, "live": true})).await.0, 403);
+    assert_eq!(ann.post("/api/admin/releases/review", json!({"release": urn, "live": true, "reason": "looks fine"})).await.0, 403);
     let (st, q) = ada.get("/api/admin/releases").await;
     assert_eq!(st, 200);
     assert_eq!(q["releases"][0]["urn"], urn.as_str());
 
-    let (_, v) = ada.post("/api/admin/releases/review", json!({"release": urn, "live": true})).await;
+    let (_, v) = ada.post("/api/admin/releases/review", json!({"release": urn, "live": true, "reason": "looks fine"})).await;
     assert_eq!(v["state"], "live");
     assert_eq!(out.numbers(&world).await, vec![1]);
     // a moderator may hold a live one; it is gone from view, not deleted
-    let (_, v) = ada.post("/api/admin/releases/review", json!({"release": urn, "live": false})).await;
+    let (_, v) = ada.post("/api/admin/releases/review", json!({"release": urn, "live": false, "reason": "needs a look"})).await;
     assert_eq!(v["state"], "held");
     assert!(out.numbers(&world).await.is_empty());
     assert_eq!(ada.get("/api/admin/releases?state=held").await.1["releases"][0]["urn"], urn.as_str());
     // a draft isn't the moderators' to decide
     let d2 = draft(&ann, &world, json!({"content": h32(2)})).await;
-    assert_eq!(ada.post("/api/admin/releases/review", json!({"release": d2["urn"], "live": true})).await.0, 409);
+    assert_eq!(ada.post("/api/admin/releases/review", json!({"release": d2["urn"], "live": true, "reason": "looks fine"})).await.0, 409);
 
     let c = Connection::open(&db).unwrap();
     let n: i64 = c.query_row("SELECT COUNT(*) FROM audit_log WHERE action LIKE 'release.%'", [], |r| r.get(0)).unwrap();

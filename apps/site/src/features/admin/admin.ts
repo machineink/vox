@@ -28,7 +28,7 @@ export interface AuditEntry {
 }
 
 /** The roles a site account may hold, in the order the page lists them. */
-export const ROLES = ["site_admin", "staff", "moderator"] as const;
+export const ROLES = ["site_admin", "staff", "moderator", "review_agent"] as const;
 
 /** Whether the roles /api/me lists let the page show the admin tools at all. */
 export const mayRead = (roles: string[] | undefined) => (roles ?? []).some((r) => r === "site_admin" || r === "staff");

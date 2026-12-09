@@ -314,6 +314,15 @@ pub(crate) fn seen_id(db: &Connection, id: i64, viewer: Option<u64>) -> Option<L
     load(db, id).filter(|l| visible(db, l, viewer)).map(|l| listed(&l))
 }
 
+/// What a listing claims, for the review agent: kind, title, summary, rating, descriptors and
+/// the questionnaire's answers it checks the content against.
+pub(crate) fn claims(db: &Connection, id: i64) -> Option<Value> {
+    let l = load(db, id)?;
+    let descriptors: Value = serde_json::from_str(&l.descriptors).unwrap_or(json!([]));
+    let answers: Value = serde_json::from_str(&l.answers).unwrap_or(Value::Null);
+    Some(json!({ "kind": l.kind, "title": l.title, "summary": l.summary, "rating": l.rating, "descriptors": descriptors, "answers": answers }))
+}
+
 /// A listing's small card for `/urn/<urn>`, for a viewer who may see it.
 pub(crate) fn card(db: &Connection, key: &str, viewer: Option<u64>) -> Option<Value> {
     let l = load(db, key.parse().ok()?)?;
