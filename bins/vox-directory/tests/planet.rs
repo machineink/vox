@@ -136,7 +136,7 @@ async fn planet_has_one_currency_under_its_listed_name() {
     // a tile's name is the planet's: the refusal names Home
     let (st, v) = bob.post("/api/feats/currency", json!({ "world": "atlas-home-2-2", "code": "HOM", "name": "Home Coin", "supply": 1000 })).await;
     assert_eq!(st, 403, "{v}");
-    assert!(v["error"].as_str().unwrap_or_default().contains("Home's owner"), "{v}");
+    assert!(v["error"].as_str().unwrap_or_default().contains("Home's workspace"), "{v}");
 
     // the owner issues it from one tile and may not issue a second from another
     let (st, v) = ann.post("/api/feats/currency", json!({ "world": "atlas-home-2-2", "code": "HOM", "name": "Home Coin", "supply": 1000 })).await;

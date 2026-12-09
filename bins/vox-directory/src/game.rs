@@ -405,15 +405,22 @@ pub(crate) async fn feats(State(d): State<Directory>, h: HeaderMap) -> Res<Json<
             "world": world, "world_name": d.world_name(&world), "at": [x, y, z], "seen": at, "in_your_plot": mine,
         }));
     }
-    let mut st = db.prepare("SELECT o.world, c.code FROM world_owners o LEFT JOIN currencies c ON c.world = o.world WHERE o.account = ?1").map_err(oops)?;
-    let owned: Vec<Value> = st
-        .query_map(params![id as i64], |r| {
-            let w: String = r.get(0)?;
-            Ok((w, r.get::<_, Option<String>>(1)?))
+    // the worlds in workspaces you are an owner of
+    let mut st = db
+        .prepare(
+            "SELECT ww.world, ww.workspace, c.code FROM world_workspaces ww
+             JOIN workspace_members m ON m.workspace = ww.workspace AND m.account = ?1
+             LEFT JOIN currencies c ON c.world = ww.world ORDER BY ww.world",
+        )
+        .map_err(oops)?;
+    let rows: Vec<(String, i64, Option<String>)> = st.query_map(params![id as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(oops)?.flatten().collect();
+    let owned: Vec<Value> = rows
+        .into_iter()
+        .filter(|(_, ws, _)| crate::workspaces::may(&db, id, crate::workspaces::Action::Billing, *ws))
+        .map(|(w, ws, code)| {
+            let workspace = crate::urn::of(&db, "workspace", &ws.to_string());
+            json!({ "world": w, "world_name": d.world_name(&w), "currency": code, "workspace": workspace })
         })
-        .map_err(oops)?
-        .flatten()
-        .map(|(w, code)| json!({ "world": w, "world_name": d.world_name(&w), "currency": code }))
         .collect();
     let worlds: Vec<Value> = d.0.worlds.iter().map(|w| json!({ "id": w.id, "name": w.name })).collect();
     Ok(Json(json!({
@@ -1069,9 +1076,9 @@ pub(crate) async fn issue_currency(State(d): State<Directory>, h: HeaderMap, Jso
     let key = d.rights_key(&i.world);
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
-    let owner: Option<i64> = tx.query_row("SELECT account FROM world_owners WHERE world = ?1", params![key], |r| r.get(0)).optional().map_err(oops)?;
-    if owner != Some(id as i64) {
-        return Err(no(StatusCode::FORBIDDEN, format!("only {wname}'s owner can issue its currency")));
+    // an owner of the world's workspace (ADR 0012: billing is the owner's)
+    if !crate::editors::may_world(&tx, id, crate::workspaces::Action::Billing, &key)? {
+        return Err(no(StatusCode::FORBIDDEN, format!("only an owner of {wname}'s workspace can issue its currency")));
     }
     let has: Option<String> = tx.query_row("SELECT code FROM currencies WHERE world = ?1", params![key], |r| r.get(0)).optional().map_err(oops)?;
     if let Some(c) = has {

@@ -283,14 +283,24 @@ async fn a_pending_pack_is_for_its_uploaders_own_private_world() {
     let (st, v) = world_report(&s.base, report(tile, json!([req(&p)]))).await;
     assert_eq!((st, kept(&v)), (200, (false, true)), "nobody owns it: {v}");
     let db = rusqlite::Connection::open(&s.db).unwrap();
-    db.execute("INSERT INTO world_owners (world, account) VALUES (?1, ?2)", rusqlite::params![tile, bob.id as i64]).unwrap();
+    // a world is owned by putting it in someone's personal workspace (ADR 0012)
+    let own = |account: u64| {
+        db.execute(
+            "INSERT INTO world_workspaces (world, workspace)
+                 SELECT ?1, w.id FROM workspaces w JOIN workspace_members m ON m.workspace = w.id WHERE w.personal = 1 AND m.account = ?2
+             ON CONFLICT(world) DO UPDATE SET workspace = excluded.workspace",
+            rusqlite::params![tile, account as i64],
+        )
+        .unwrap()
+    };
+    own(bob.id);
     let (_, v) = world_report(&s.base, report(tile, json!([req(&p)]))).await;
     assert!(!kept(&v).0, "Bob owns it, Ann made the pack: {v}");
-    db.execute("UPDATE world_owners SET account = ?2 WHERE world = ?1", rusqlite::params![tile, ann.id as i64]).unwrap();
+    own(ann.id);
     let (st, v) = world_report(&s.base, report(tile, json!([req(&p)]))).await;
     assert_eq!((st, kept(&v).0), (200, true), "her own private world: {v}");
     // once someone else may edit it, it isn't private
-    db.execute("INSERT INTO world_editors (world, account) VALUES (?1, ?2)", rusqlite::params![tile, bob.id as i64]).unwrap();
+    db.execute("INSERT INTO world_shares (world, account) VALUES (?1, ?2)", rusqlite::params![tile, bob.id as i64]).unwrap();
     let (_, v) = world_report(&s.base, report(tile, json!([req(&p)]))).await;
     assert!(!kept(&v).0, "{v}");
 }
