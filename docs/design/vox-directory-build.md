@@ -92,12 +92,14 @@ Tick a task in the pull request that finishes it.
   per account. Built: `bins/vox-directory/src/email.rs`. A six-digit code (hashed, 15 minutes, five
   wrong tries, five asks an hour per account and per address) verifies an address; a verified
   address belongs to one account (unique index) and asking for another's address looks like any
-  request and sends nothing. The mailer is the operators' (`--mail-webhook <url>` with
-  `VOX_MAIL_TOKEN`, https or loopback http; `--mail-log` for local play; neither: 503). With the
+  request and sends nothing. The mailer is Cloudflare Email Service (the owner's choice, 2026-12-08:
+  `--mail-cloudflare <account id>`, `VOX_MAIL_FROM`, `VOX_MAIL_TOKEN`; deploy/README.md, "Email"), or
+  the operators' own (`--mail-webhook <url>` with `VOX_MAIL_TOKEN`, https or loopback http);
+  `--mail-log` for local play; none: 503. With the
   setting `require_verified_email` on (off by default), playing (launch tokens), inviting
   (friends, crews) and publishing (structures: make, copy, version, public; packs) need a verified address; asking is the same for every address (the code goes out in the background), and a code, not the ADR's link, is the proof. `GET /api/email`,
   `POST /api/email`, `POST /api/email/verify`; the home page has the form. *Still the owner's:*
-  the transactional email service with an EU data processing agreement (ADR 0011), and taking
+  onboarding the sending domain in Email Sending and setting the three secrets, and taking
   an address from Google or Apple when they vouch for it (B3). Check: `cargo test -p vox-directory
   --test email`, `bun test` in `apps/site`.
 - [ ] **B3. Google, Apple and passkey sign-in**, linked to one account as identities; password

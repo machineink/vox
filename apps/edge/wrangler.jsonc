@@ -12,7 +12,8 @@
 // LITESTREAM_SECRET_ACCESS_KEY, and the apps signing in with vox.directory: VOX_OAUTH_CLIENTS and
 // VOX_OAUTH_RESOURCES (ADR 0015; secrets so that the apps registered stay out of the repository),
 // VOX_OAUTH_KEYS, the access tokens' signing keys while one is rotated, and VOX_OAUTH_INTROSPECT,
-// the APIs allowed to introspect tokens (deploy/README.md).
+// the APIs allowed to introspect tokens (deploy/README.md), and the verification mail's sender through
+// Cloudflare Email Service: VOX_MAIL_TOKEN, VOX_MAIL_CLOUDFLARE_ACCOUNT, VOX_MAIL_FROM (deploy/README.md).
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "vox-edge",

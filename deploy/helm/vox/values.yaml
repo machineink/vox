@@ -50,6 +50,12 @@ secrets:
   # the APIs that may introspect tokens (deploy/README.md): the JSON text of an object of resource
   # URL to the SHA-256 of its secret in hex; empty: introspection is off
   oauthIntrospect: ""
+  # the email verification codes' sender, Cloudflare Email Service (deploy/README.md, "Email"): the
+  # account id, an address on a domain onboarded in Email Sending, and an API token with Email
+  # Sending: Edit; empty: asking for a code answers 503
+  mailCloudflareAccount: ""
+  mailFrom: ""
+  mailToken: ""
 
 podSecurityContext:
   runAsNonRoot: true

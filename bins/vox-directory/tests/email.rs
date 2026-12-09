@@ -1,5 +1,5 @@
 //! Verified email (B2): a code by email, one address per account, the limits on asking and guessing,
-//! the webhook mailer, and the setting that makes playing, inviting and publishing need an address.
+//! the webhook and Cloudflare mailers, and the setting that makes playing, inviting and publishing need an address.
 
 use std::{
     path::PathBuf,
@@ -9,7 +9,7 @@ use std::{
 use reqwest::Client;
 use serde_json::{Value, json};
 use vox_core::auth;
-use vox_directory::email::{Mailer, WebhookMailer};
+use vox_directory::email::{CloudflareMailer, Mailer, WebhookMailer};
 use vox_directory::{Config, Directory};
 
 fn root() -> PathBuf {
@@ -266,4 +266,40 @@ async fn the_webhook_mailer_posts_json_with_the_bearer_and_hides_its_errors() {
     let dead = WebhookMailer::new("http://127.0.0.1:1/send", Some("s3cret".into())).unwrap();
     let e = dead.send("a@example.com", "Hi", "x").await.unwrap_err();
     assert!(!e.contains("127.0.0.1") && !e.contains("s3cret"), "{e}");
+}
+
+#[tokio::test]
+async fn the_cloudflare_mailer_sends_from_the_account_and_needs_success() {
+    type Seen = Vec<(String, Option<String>, Value)>;
+    let seen: Arc<Mutex<Seen>> = Arc::default();
+    let sink = seen.clone();
+    let account = "0123456789abcdef0123456789abcdef";
+    // the API answers success: false for the address "refused@example.com", as Cloudflare does for a send it won't make
+    let app = axum::Router::new().route(
+        "/client/v4/accounts/{account}/email/sending/send",
+        axum::routing::post(move |axum::extract::Path(acct): axum::extract::Path<String>, headers: axum::http::HeaderMap, axum::Json(b): axum::Json<Value>| {
+            let sink = sink.clone();
+            async move {
+                let ok = b["to"] != json!("refused@example.com");
+                sink.lock().unwrap().push((acct, headers.get("authorization").map(|v| v.to_str().unwrap().to_string()), b));
+                axum::Json(json!({"success": ok, "errors": [], "messages": [], "result": {}}))
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    let m = CloudflareMailer::at(&base, account, "noreply@vox.example", Some("cf-t0ken".into())).unwrap();
+    m.send("a@example.com", "Hi", "Your code is 123456").await.unwrap();
+    let got = seen.lock().unwrap()[0].clone();
+    assert_eq!(got.0, account);
+    assert_eq!(got.1.as_deref(), Some("Bearer cf-t0ken"));
+    assert_eq!(got.2, json!({"from": "noreply@vox.example", "to": "a@example.com", "subject": "Hi", "text": "Your code is 123456"}));
+    // a 200 that says success: false is a failure, and the error names neither token nor address
+    let e = m.send("refused@example.com", "Hi", "x").await.unwrap_err();
+    assert!(!e.contains("cf-t0ken") && !e.contains("refused@") && !e.contains("127.0.0.1"), "{e}");
+    // a bad account, a display-name sender or no token: refused before anything is sent
+    assert!(CloudflareMailer::at(&base, "not-an-account", "noreply@vox.example", Some("t".into())).is_err());
+    assert!(CloudflareMailer::at(&base, account, "Vox <noreply@vox.example>", Some("t".into())).is_err());
+    assert!(CloudflareMailer::at(&base, account, "noreply@vox.example", None).is_err());
 }
