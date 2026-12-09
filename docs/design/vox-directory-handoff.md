@@ -33,7 +33,7 @@ progress.
 | B3 | Identity linking and unlinking merged. Google, Apple and passkeys need the owner's credentials and a library choice (`vox-vdir.16`). |
 | B4 | Tags merged; the rename ladder is coded but not enforced until passwords go (`vox-vdir.17`). The owner should confirm the drop rule's reading. |
 | B9 | Merged; B9.3 (folding world owners, editors and structure grants into workspaces) waits for the owner's go-ahead (`vox-vdir.23`). |
-| Phase C | Planned in [vox-directory-build.md](vox-directory-build.md) (C1-C7) and as beads under `vox-vdc`. Nothing built. |
+| Phase C | Planned in [vox-directory-build.md](vox-directory-build.md) (C1-C7) and as beads under `vox-vdc`. C1 (entitlements) built; C2 (listings) next. |
 
 ## How the issuer moves (B1)
 
