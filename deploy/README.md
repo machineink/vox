@@ -125,6 +125,26 @@ or signing the app out ends it at once, not after its ten minutes). Off until li
 To change a secret, replace its hash and restart: the old secret stops at once. The check:
 `introspection_says_whether_a_token_is_live` in `bins/vox-directory/tests/oauth.rs`.
 
+### Email
+
+The directory sends the email verification codes (B2) through Cloudflare Email Service
+(`--mail-cloudflare <account id>` or `VOX_MAIL_CLOUDFLARE_ACCOUNT`). Until it is set, asking for
+a code answers 503. Once:
+
+1. In the dashboard, Email Service, Email Sending: onboard the sending domain (vox.directory; it
+   must use Cloudflare DNS) and let it add the SPF and DKIM records. The account needs the
+   Workers paid plan; on the free plan mail goes only to verified addresses.
+2. An account API token with **Email Sending: Edit** and nothing else.
+3. `VOX_MAIL_TOKEN=<token> VOX_MAIL_CLOUDFLARE_ACCOUNT=<account id> VOX_MAIL_FROM=<address on that
+   domain> deploy/cloudflare-setup.sh`, then a release (or a restart where only the secrets changed);
+   or set the three in the `production` environment on GitHub, and the next release puts them on.
+
+The from address is one plain address (no display name); the account id is 32 hex digits; the
+directory refuses to start when either is wrong or the token is missing, and names which. A
+self-hosted directory can send through its own service instead: `--mail-webhook <url>` posts
+`{to, subject, text}` with `VOX_MAIL_TOKEN` as its bearer, and wins when both are set.
+`--mail-log` writes the codes to the log, for local play only.
+
 ### Rotating the OAuth signing key
 
 Access tokens are signed with a key derived from the directory's own (`seed`) unless
@@ -183,7 +203,7 @@ does nothing. `.github/workflows/release.yml` then:
 2. takes the site, assets and data out of it for the Worker;
 3. pushes the image to Cloudflare's registry;
 4. puts the Worker's secrets that are set in the `production` environment (the sign-in sites',
-   the report token and the OAuth settings: the names `cloudflare-setup.sh` takes from its
+   the report token, the OAuth settings and the mail sender's: the names `cloudflare-setup.sh` takes from its
    environment) on the Worker; one not set there is left as the Worker has it. So a secret is
    changed by changing it in GitHub and releasing, with no run on anyone's computer. The keys
    `cloudflare-setup.sh` makes once (`VOX_DIRECTORY_KEY`, `VOX_WORLD_SECRET`, Litestream's) are

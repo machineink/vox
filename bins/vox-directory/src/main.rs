@@ -32,8 +32,11 @@
 //! (an unknown name is logged and skipped); admins settle the rest at `/admin`.
 //!
 //! Verified email (B2): `--mail-webhook <url>` (https, or http on loopback) posts each message as
-//! JSON to a service that sends it, with `VOX_MAIL_TOKEN` as its bearer; `--mail-log` only logs
-//! them, codes included, for local play. With neither, adding an email answers 503.
+//! JSON to a service that sends it, with `VOX_MAIL_TOKEN` as its bearer; `--mail-cloudflare
+//! <account id>` and `--mail-from <address>` (or `VOX_MAIL_CLOUDFLARE_ACCOUNT` and
+//! `VOX_MAIL_FROM`) send through Cloudflare Email Service with `VOX_MAIL_TOKEN` as the API token;
+//! `--mail-log` only logs them, codes included, for local play. With none, adding an email answers
+//! 503.
 //!
 //! Signing in with Steam needs only `--steam` (and `--public-url`, where Steam sends people
 //! back); with `VOX_STEAM_KEY` (a Steam Web API key) in the environment, new accounts take
@@ -234,11 +237,22 @@ async fn main() {
         dir.load_publishers(bytes, Some(official)).unwrap_or_else(|e| refuse(&e));
     }
     dir.set_packs_dir(packs_dir);
-    // mail (B2): a webhook the operators run, or (local play) the log; neither: the email routes answer 503
+    // mail (B2): a webhook the operators run, Cloudflare Email Service, or (local play) the log;
+    // none: the email routes answer 503
+    let cloudflare_mail = arg("--mail-cloudflare").or_else(|| env("VOX_MAIL_CLOUDFLARE_ACCOUNT"));
     if let Some(url) = arg("--mail-webhook") {
         match vox_directory::email::WebhookMailer::new(&url, env("VOX_MAIL_TOKEN")) {
             Ok(m) => dir.set_mailer(std::sync::Arc::new(m)),
             Err(e) => refuse(&format!("--mail-webhook: {e}")),
+        }
+    } else if let Some(account) = cloudflare_mail {
+        let from = arg("--mail-from").or_else(|| env("VOX_MAIL_FROM")).unwrap_or_else(|| refuse("Cloudflare mail needs --mail-from or VOX_MAIL_FROM"));
+        match vox_directory::email::CloudflareMailer::new(&account, &from, env("VOX_MAIL_TOKEN")) {
+            Ok(m) => {
+                dir.set_mailer(std::sync::Arc::new(m));
+                eprintln!("vox-directory: mail goes through Cloudflare Email Service");
+            }
+            Err(e) => refuse(&format!("Cloudflare mail: {e}")),
         }
     } else if args.iter().any(|a| a == "--mail-log") {
         dir.set_mailer(std::sync::Arc::new(vox_directory::email::LogMailer));

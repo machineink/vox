@@ -16,8 +16,11 @@
 //! - **The mailer is the operators'** ([`Mailer`]): nothing is sent and the call answers 503 until
 //!   one is set. `--mail-webhook <url>` posts `{to, subject, text}` as JSON with the bearer
 //!   `VOX_MAIL_TOKEN` (https only, or http to loopback) to whatever service sends the mail;
-//!   `--mail-log` only logs the message (the code with it) for local play. Errors never repeat the
-//!   webhook's address or answer.
+//!   `--mail-cloudflare <account id>` with `--mail-from <address>` sends through Cloudflare Email
+//!   Service's REST API (owner, 2026-12-08), `VOX_MAIL_TOKEN` being an API token with Email
+//!   Sending: Edit (the same three from `VOX_MAIL_CLOUDFLARE_ACCOUNT` and `VOX_MAIL_FROM` when the
+//!   flags are absent); `--mail-log` only logs the message (the code with it) for local play.
+//!   Errors never repeat the service's address, the token or its answer.
 //! - **Playing, inviting and publishing** need a verified address while the site setting
 //!   `require_verified_email` is on ([`require`]; off by default): launch tokens (so turning it on
 //!   takes up to a day to reach tokens already issued), friend and crew invites, and making,
@@ -90,6 +93,54 @@ impl Mailer for WebhookMailer {
             // reqwest's errors name the address: none is passed on
             let r = req.send().await.map_err(|_| "the mail service couldn't be reached".to_string())?;
             if r.status().is_success() { Ok(()) } else { Err(format!("the mail service answered {}", r.status().as_u16())) }
+        })
+    }
+}
+
+/// Sends through Cloudflare Email Service's REST API (`POST
+/// /client/v4/accounts/{account}/email/sending/send`). The sending domain must be onboarded to
+/// Email Sending in the same account; the Workers Free plan sends only to verified addresses.
+pub struct CloudflareMailer {
+    url: String,
+    from: String,
+    token: String,
+    http: reqwest::Client,
+}
+
+impl CloudflareMailer {
+    /// `account` is the Cloudflare account id (32 hex digits), `from` the sending address on an
+    /// onboarded domain, `token` an API token with Email Sending: Edit.
+    pub fn new(account: &str, from: &str, token: Option<String>) -> Result<CloudflareMailer, String> {
+        Self::at("https://api.cloudflare.com", account, from, token)
+    }
+
+    /// The same, against another API address (https, or http on loopback): for tests.
+    #[doc(hidden)]
+    pub fn at(base: &str, account: &str, from: &str, token: Option<String>) -> Result<CloudflareMailer, String> {
+        if account.len() != 32 || !account.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("the Cloudflare account id is 32 hex digits".into());
+        }
+        let from = from.trim();
+        let plain = from.len() <= 254 && !from.chars().any(|c| c.is_control() || c.is_whitespace() || c == '<' || c == '>');
+        if !plain || from.split('@').count() != 2 || from.starts_with('@') || !from.split('@').nth(1).is_some_and(|d| d.contains('.')) {
+            return Err("the sending address is one plain address, such as noreply@example.com".into());
+        }
+        let token = token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).ok_or("VOX_MAIL_TOKEN (an API token with Email Sending: Edit) isn't set")?;
+        // the same address rules as a webhook: https, or http on loopback
+        let probe = WebhookMailer::new(base, None).map_err(|_| "the API address is https (or http on loopback)".to_string())?;
+        Ok(CloudflareMailer { url: format!("{}/client/v4/accounts/{account}/email/sending/send", base.trim_end_matches('/')), from: from.to_string(), token, http: probe.http })
+    }
+}
+
+impl Mailer for CloudflareMailer {
+    fn send<'a>(&'a self, to: &'a str, subject: &'a str, text: &'a str) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>> {
+        Box::pin(async move {
+            let body = json!({ "from": self.from, "to": to, "subject": subject, "text": text });
+            // reqwest's errors name the address: none is passed on
+            let r = self.http.post(&self.url).bearer_auth(&self.token).json(&body).send().await.map_err(|_| "the mail service couldn't be reached".to_string())?;
+            let status = r.status().as_u16();
+            let ok = r.status().is_success() && r.json::<Value>().await.ok().is_some_and(|v| v["success"] == json!(true));
+            if ok { Ok(()) } else { Err(format!("the mail service answered {status}")) }
         })
     }
 }
@@ -300,6 +351,21 @@ mod tests {
         assert_ne!(digest(1, "a@x.com", "123456"), digest(2, "a@x.com", "123456"));
         assert_ne!(digest(1, "a@x.com", "123456"), digest(1, "b@x.com", "123456"));
         assert_ne!(digest(1, "a@x.com", "123456"), digest(1, "a@x.com", "123457"));
+    }
+
+    #[test]
+    fn cloudflare_settings_are_checked() {
+        let acct = "0123456789abcdef0123456789abcdef";
+        let t = || Some("token".to_string());
+        assert!(CloudflareMailer::new(acct, "noreply@vox.directory", t()).is_ok());
+        assert!(CloudflareMailer::at("http://127.0.0.1:9", acct, "noreply@vox.directory", t()).is_ok());
+        assert!(CloudflareMailer::new("abc", "noreply@vox.directory", t()).is_err());
+        assert!(CloudflareMailer::new(acct, "noreply@vox.directory", None).is_err());
+        assert!(CloudflareMailer::new(acct, "noreply@vox.directory", Some("  ".into())).is_err());
+        assert!(CloudflareMailer::at("http://10.0.0.1", acct, "noreply@vox.directory", t()).is_err());
+        for bad in ["", "nobody", "@vox.directory", "a@b@c.d", "Vox <noreply@vox.directory>", "a@nodot", "a@b.c\r\nBcc: x@y.z"] {
+            assert!(CloudflareMailer::new(acct, bad, t()).is_err(), "{bad}");
+        }
     }
 
     #[test]
