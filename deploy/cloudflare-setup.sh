@@ -21,6 +21,8 @@
 #                         sets the APIs that may introspect tokens, by their secrets' SHA-256 (deploy/README.md)
 #   VOX_MAIL_TOKEN=… VOX_MAIL_CLOUDFLARE_ACCOUNT=<account id> VOX_MAIL_FROM=verify@vox.directory deploy/cloudflare-setup.sh
 #                         sets the verification mail's sender, Cloudflare Email Service (deploy/README.md)
+#   VOX_PASSKEY_RP=vox.directory deploy/cloudflare-setup.sh
+#                         turns passkeys on for that relying party id, for good (deploy/README.md, "Passkeys")
 #
 # The Worker (apps/edge, vox-edge) must exist: secrets belong to it. Secrets go to Cloudflare from
 # a private temporary file, never a command line, and are never printed.
@@ -197,7 +199,7 @@ trap 'rm -rf "$TMP"' EXIT
 (umask 077
   has VOX_DIRECTORY_KEY || openssl rand -hex 32 | put VOX_DIRECTORY_KEY
   has VOX_WORLD_SECRET || openssl rand -hex 32 | put VOX_WORLD_SECRET
-  for s in VOX_DISCORD_CLIENT_ID VOX_DISCORD_CLIENT_SECRET VOX_STEAM_KEY VOX_GITHUB_TOKEN VOX_OAUTH_CLIENTS VOX_OAUTH_RESOURCES VOX_OAUTH_KEYS VOX_OAUTH_INTROSPECT VOX_MAIL_TOKEN VOX_MAIL_CLOUDFLARE_ACCOUNT VOX_MAIL_FROM; do
+  for s in VOX_DISCORD_CLIENT_ID VOX_DISCORD_CLIENT_SECRET VOX_STEAM_KEY VOX_GITHUB_TOKEN VOX_OAUTH_CLIENTS VOX_OAUTH_RESOURCES VOX_OAUTH_KEYS VOX_OAUTH_INTROSPECT VOX_MAIL_TOKEN VOX_MAIL_CLOUDFLARE_ACCOUNT VOX_MAIL_FROM VOX_PASSKEY_RP; do
     if [ -n "${!s:-}" ]; then printf '%s' "${!s}" | put "$s"; elif ! has "$s"; then log "$s isn't set: pass it in the environment to set it"; fi
   done
   # Litestream's R2 keys: a token that can read and write this bucket only. Its id is the S3

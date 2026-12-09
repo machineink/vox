@@ -38,6 +38,12 @@
 //! `--mail-log` only logs them, codes included, for local play. With none, adding an email answers
 //! 503.
 //!
+//! Passkeys (B3): `--passkey-rp <host>` (or `VOX_PASSKEY_RP`) turns them on, with that host as the
+//! relying party id: pages at `https://<host>` may use them, and so may `--public-url` when its host
+//! is the id or under it. An id that isn't a host name stops the directory starting. A passkey
+//! works only for the id it was made for: pick the id for good (vox.directory once sign-in moves
+//! there) before people make any.
+//!
 //! Signing in with Steam needs only `--steam` (and `--public-url`, where Steam sends people
 //! back); with `VOX_STEAM_KEY` (a Steam Web API key) in the environment, new accounts take
 //! their Steam name. Discord needs `VOX_DISCORD_CLIENT_ID` and `VOX_DISCORD_CLIENT_SECRET`
@@ -198,6 +204,7 @@ async fn main() {
         release,
     };
     let offered = cfg.social.offered();
+    let public_url = cfg.social.public_url.clone();
     // packs live beside the database unless told otherwise
     let packs_dir = arg("--packs-dir").map(PathBuf::from).unwrap_or_else(|| cfg.db.parent().unwrap_or(std::path::Path::new("")).join("packs"));
     let dir = Directory::open(cfg).unwrap_or_else(|e| panic!("{e}"));
@@ -256,6 +263,16 @@ async fn main() {
         }
     } else if args.iter().any(|a| a == "--mail-log") {
         dir.set_mailer(std::sync::Arc::new(vox_directory::email::LogMailer));
+    }
+    // passkeys (B3): the relying party id is for good, so it is named, never guessed from the URL
+    if let Some(rp) = arg("--passkey-rp").or_else(|| env("VOX_PASSKEY_RP")) {
+        match vox_directory::passkeys::Passkeys::new(&rp, &public_url) {
+            Ok(p) => {
+                dir.set_passkeys(p);
+                eprintln!("vox-directory: passkeys on, for {rp}");
+            }
+            Err(e) => refuse(&format!("--passkey-rp: {e}")),
+        }
     }
     for name in all("--site-admin") {
         match dir.add_site_admin(&name) {

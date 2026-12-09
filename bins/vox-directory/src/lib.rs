@@ -35,6 +35,7 @@ pub mod gate;
 mod site;
 mod entitlements;
 mod identities;
+pub mod passkeys;
 pub mod email;
 pub mod names;
 pub mod workspaces;
@@ -254,6 +255,8 @@ struct Inner {
     ages: gate::Ages,
     /// the OAuth authorization server's settings (`set_oauth`); unset: its routes answer 404
     oauth: std::sync::OnceLock<oauth::OAuth>,
+    /// passkeys' relying party and ceremonies (`set_passkeys`); unset: their routes answer 404
+    passkeys: std::sync::OnceLock<passkeys::Passkeys>,
     /// the tiles the operators let witnesses into (`--witness-tile`), set at start (`witness.rs`)
     witness_tiles: Mutex<Vec<String>>,
     /// each account's last world from the worlds' reports, for friends to see (`presence.rs`)

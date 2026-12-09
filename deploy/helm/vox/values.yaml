@@ -56,6 +56,9 @@ secrets:
   mailCloudflareAccount: ""
   mailFrom: ""
   mailToken: ""
+  # passkeys' relying party id (B3), a host that is the public address's host or above it, set once
+  # for good (a passkey works only for the id it was made for); empty: passkeys are off
+  passkeyRp: ""
 
 podSecurityContext:
   runAsNonRoot: true

@@ -10,6 +10,7 @@ import { DownloadButtons } from "./Downloads";
 import { EmailForm } from "./EmailForm";
 import { Identities } from "./Identities";
 import { NameChange } from "./NameChange";
+import { Passkeys } from "./Passkeys";
 import { directoryUrl } from "../oauth/through";
 import { PasswordChange } from "./PasswordChange";
 import { SITES, siteError } from "./SignIn";
@@ -88,10 +89,12 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
 
       <Devices />
 
+      {offered.includes("passkey") && <Passkeys />}
+
       <Group gap="md" justify="center" c="moon.5" fz="sm">
         {linked.length > 0 && <Identities onChanged={onChanged} />}
         {offered
-          .filter((s) => !linked.includes(s))
+          .filter((s) => SITES[s] && !linked.includes(s))
           .map((s) => (
             <Anchor key={s} href={directoryUrl(me.sign_in_through, location.origin, `/auth/${s}`)} fz="sm">
               Link your {SITES[s] ?? s} account

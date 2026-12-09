@@ -30,7 +30,7 @@ progress.
 | B1b | Merged ([PR #129](https://github.com/machineink/vox/pull/129)); inert until B1c. |
 | B1c | The site links and the runbook are merged (`.6`, `.7`). The release is the owner's (`.8`), with the Discord and Steam secrets (`.14`). |
 | B2, B5-B8 | Merged. B2's mail provider (with an EU data processing agreement) and B6's EU consent ages are the owner's. |
-| B3 | Identity linking and unlinking merged. Google, Apple and passkeys need the owner's credentials and a library choice (`vox-vdir.16`). |
+| B3 | Identity linking and unlinking merged; passkeys built with webauthn-rs (off until the owner sets the relying party id, `VOX_PASSKEY_RP`). Google and Apple need the owner's credentials (`vox-vdir.16`). |
 | B4 | Tags merged; the rename ladder is coded but not enforced until passwords go (`vox-vdir.17`). The owner should confirm the drop rule's reading. |
 | B9 | Merged. B9.3 for worlds built (owner's go-ahead 2026-12-08): worlds belong to workspaces, editors are shares. Left: B9.3b, structures' owner to a workspace (`vox-vdir.24`). |
 | Phase C | Planned in [vox-directory-build.md](vox-directory-build.md) (C1-C7) and as beads under `vox-vdc`. C1 (entitlements) built; C2 (listings) next. |

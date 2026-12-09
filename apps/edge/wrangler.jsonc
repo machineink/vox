@@ -13,7 +13,7 @@
 // VOX_OAUTH_RESOURCES (ADR 0015; secrets so that the apps registered stay out of the repository),
 // VOX_OAUTH_KEYS, the access tokens' signing keys while one is rotated, and VOX_OAUTH_INTROSPECT,
 // the APIs allowed to introspect tokens (deploy/README.md), and the verification mail's sender through
-// Cloudflare Email Service: VOX_MAIL_TOKEN, VOX_MAIL_CLOUDFLARE_ACCOUNT, VOX_MAIL_FROM (deploy/README.md).
+// Cloudflare Email Service: VOX_MAIL_TOKEN, VOX_MAIL_CLOUDFLARE_ACCOUNT, VOX_MAIL_FROM (deploy/README.md), and passkeys' relying party, VOX_PASSKEY_RP (deploy/README.md, "Passkeys").
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
   "name": "vox-edge",
