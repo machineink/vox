@@ -29,7 +29,8 @@ vox-link = { path = "crates/vox-link" }
 vox-format = { path = "crates/vox-format" }
 vox-settings = { path = "crates/vox-settings" }
 vox-support = { path = "crates/vox-support" }
-vox-hud = { path = "crates/vox-hud" }
+# the performance overlay (F3); pinned, it is a separate repository
+vox_hud = { git = "https://github.com/machineink/vox-hud", rev = "43088bd7ac0c00d712b9c1b43b020eb01f817642" }
 vox-server = { path = "bins/vox-server" }
 bevy = "0.20.1"
 serde = { version = "1.0.229", features = ["derive"] }
