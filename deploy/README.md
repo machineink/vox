@@ -73,7 +73,9 @@ Until this is done vox.fail is the issuer and nothing below applies. The directo
 (`--public-url`) is also the OAuth issuer, Steam's realm and Discord's redirect, so they move
 together, in **one release that carries nothing else** (`deploy/docker/directory.args` holds the
 line, commented, until then). Needs first: the Worker answering on vox.directory and its zone set
-up (B1a; the owner's answer on which Cloudflare account holds the zone is bead `vox-vdir.3`).
+up (B1a): vox.directory is a zone in vox.fail's account, the Worker has a route on it
+(`apps/edge/wrangler.jsonc`), and `cloudflare-setup.sh` gives it vox.fail's zone settings and a
+proxied placeholder record. Until B1c, vox.directory serves exactly what vox.fail does.
 
 1. **Register the site.** `VOX_OAUTH_CLIENTS` gains
    `{"client_id": "vox-fail", "name": "Vox", "redirect_uris": ["https://vox.fail/signed-in"],
@@ -147,7 +149,7 @@ in `bins/vox-directory/tests/oauth.rs`.
 4. **GitHub:** the `production` environment holds `CLOUDFLARE_API_TOKEN` and
    `CLOUDFLARE_ACCOUNT_ID`, and only `main` and `v*` tags may use it. The token, "vox-edge CI",
    has Workers Scripts, Workers Containers and Cloudchamber Write on the account, and Workers
-   Routes Write and Zone Read on vox.fail.
+   Routes Write and Zone Read on vox.fail and vox.directory (the Worker has a route on each).
 
 ### Releasing
 
