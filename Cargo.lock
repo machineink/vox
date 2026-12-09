@@ -8673,6 +8673,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vox-mcp"
+version = "0.5.7"
+dependencies = [
+ "axum 0.8.9",
+ "base64 0.22.1",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "vox-core",
+ "vox-directory",
+ "vox-oauth",
+]
+
+[[package]]
 name = "vox-oauth"
 version = "0.5.7"
 dependencies = [

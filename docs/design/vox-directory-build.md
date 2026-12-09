@@ -298,7 +298,19 @@ file>` and, where it has a page, `bun test` in `apps/site`.
   the directory: `bins/vox-mcp` (Streamable HTTP), checking tokens with `vox-oauth` and
   introspection (A7), publishing RFC 9728 metadata, answering scope challenges, never passing
   tokens on. Its resource URL joins `VOX_OAUTH_RESOURCES`. In steps:
-  - [ ] **C7a.** Read tools: who am I, my workspaces, browse listings, my sessions.
+  - [x] **C7a.** Read tools: who am I, my workspaces, browse listings, my sessions. Built:
+    `bins/vox-mcp` (Streamable HTTP, JSON answers, no sessions; MCP 2026-07-28 with
+    `server/discover`, and `initialize` for older clients), its RFC 9728 metadata at
+    `/.well-known/oauth-protected-resource[/mcp]`, 401 and 403 `insufficient_scope` challenges,
+    and three read-only tools: `whoami` (`vox:profile`), `my_workspaces`
+    (`vox:workspaces.read`) and `browse_listings` (`vox:listings.read`). It checks each token
+    with `vox-oauth` and reads through the directory's `POST /api/oauth/reads/{me,workspaces,listings}`
+    (`oauth/reads.rs`): its own introspection secret as the bearer and the person's token in the
+    form, so the token goes back only to its issuer, which checks its sign-in is live and its
+    scope before answering for that account (the same listings `GET /api/listings` shows them).
+    "My sessions" waits on C4. Not yet deployed: the container, the edge route and the secret
+    come with B1c. Check: `cargo test -p vox-mcp` (a client signing in against a local
+    directory) and `cargo test -p vox-directory --test oauth_reads`.
   - [ ] **C7b.** Creation tools for builders (ADR 0017): a working copy from a template release,
     structures from recipes (`vox-graph`, `vox-art`), props, Luau triggers, a pack, a preview
     render; scopes `vox:content.write` and `vox:content.release`, per workspace, with `may()`.
