@@ -192,6 +192,11 @@ impl Directory {
         if crate::editors::fold(&db)? {
             tracing::info!("vox-directory: world owners and editors folded into workspaces");
         }
+        // and so do structures (B9.3b): each to its owner's personal workspace, once
+        crate::structures::migrate(&db)?;
+        if crate::structures::fold(&db)? {
+            tracing::info!("vox-directory: structures folded into workspaces");
+        }
         let cfg_data = cfg.data.clone();
         let catalogue = Catalogue::load(&cfg.data);
         if catalogue.characters.is_empty() {
@@ -363,6 +368,7 @@ impl Directory {
             .route("/api/structures/public", post(structures::public))
             .route("/api/structures/copy", post(structures::copy))
             .route("/api/structures/delete", post(structures::delete))
+            .route("/api/structures/workspace", post(structures::move_to))
             .route("/api/world/structures/{id}", get(structures::check))
             // a pack is a zip of up to the pack rules' limit: the body limit is that, not the default
             .route("/api/packs", post(packs::upload).get(packs::mine).layer(DefaultBodyLimit::max(vox_format::pack::ZIP_MAX)))

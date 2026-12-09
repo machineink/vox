@@ -18,8 +18,12 @@ fn root() -> PathBuf {
 }
 
 async fn serve() -> String {
+    serve_at(":memory:".into()).await
+}
+
+async fn serve_at(db: PathBuf) -> String {
     let cfg = Config {
-        db: ":memory:".into(),
+        db,
         key: auth::key_from_seed([9; 32]),
         web: root().join("web"),
         assets: root().join("assets"),
@@ -195,4 +199,96 @@ async fn bad_input_and_who_may_ask() {
     assert_eq!(anon.get(&url).bearer_auth("wrong").send().await.unwrap().status().as_u16(), 401);
     assert_eq!(ann.c.get(&url).send().await.unwrap().status().as_u16(), 401);
     assert_eq!(anon.get(&url).bearer_auth(SECRET).send().await.unwrap().status().as_u16(), 200);
+}
+
+#[tokio::test]
+async fn a_team_workspace_owns_a_structure_and_its_roles_decide() {
+    let base = serve().await;
+    let (ann, bob, cy, dee, eve) =
+        (P::new(&base, "Ann").await, P::new(&base, "Bob").await, P::new(&base, "Cyrus").await, P::new(&base, "Dee").await, P::new(&base, "Eve").await);
+    // Ann's studio: Bob builds, Cyrus manages content, Dee is a member with no role, Eve is outside
+    let (st, v) = ann.post("/api/workspaces", json!({"name": "Studio"})).await;
+    assert_eq!(st, 200, "{v}");
+    let studio = v["urn"].as_str().unwrap().to_string();
+    for (who, roles) in [("Bob", json!(["builder"])), ("Cyrus", json!(["content_manager"])), ("Dee", json!([]))] {
+        assert_eq!(ann.post(&format!("/api/workspaces/{studio}/members"), json!({"name": who, "roles": roles})).await.0, 200);
+    }
+    // only someone who may upload there makes one in it: Bob may, Cyrus and Eve may not
+    assert_eq!(cy.post("/api/structures", json!({"name": "Gate", "version": V1, "workspace": studio})).await.0, 404);
+    assert_eq!(eve.post("/api/structures", json!({"name": "Gate", "version": V1, "workspace": studio})).await.0, 404);
+    let (st, v) = bob.post("/api/structures", json!({"name": "Gate", "version": V1, "workspace": studio})).await;
+    assert_eq!(st, 200, "{v}");
+    let id = v["id"].as_i64().unwrap();
+
+    // every member sees and places it; builders (and the maker of the workspace) edit; Eve has nothing
+    for (p, right) in [(&ann, "edit"), (&bob, "edit"), (&cy, "use"), (&dee, "use")] {
+        assert_eq!(ask(&base, id, Some(p.id), None).await.1["right"], right, "{}", p.name);
+        let listed = p.get("/api/structures").await.1;
+        assert_eq!(listed["structures"][0]["workspace"], studio.as_str(), "{}", p.name);
+    }
+    assert_eq!(ask(&base, id, Some(eve.id), None).await.0, 404);
+    assert_eq!(dee.post("/api/structures/version", json!({"id": id, "version": V2})).await.0, 404, "a member with no role doesn't edit");
+    assert_eq!(bob.post("/api/structures/version", json!({"id": id, "version": V2})).await.0, 200);
+
+    // shares are the admin's (Ann); opening it to everyone the content manager's; deleting the owner's
+    assert_eq!(bob.post("/api/structures/grant", json!({"id": id, "to": "Eve", "right": "use"})).await.0, 400);
+    assert_eq!(cy.post("/api/structures/grant", json!({"id": id, "to": "Eve", "right": "use"})).await.0, 400);
+    assert_eq!(ann.post("/api/structures/grant", json!({"id": id, "to": "Bob", "right": "use"})).await.0, 400, "Bob edits through the workspace already");
+    assert_eq!(ann.post("/api/structures/grant", json!({"id": id, "to": "Eve", "right": "copy"})).await.0, 200);
+    assert_eq!(ask(&base, id, Some(eve.id), None).await.1["right"], "copy");
+    assert!(eve.get("/api/structures").await.1["structures"][0].get("workspace").is_none(), "a share doesn't show the workspace");
+    assert_eq!(bob.post("/api/structures/public", json!({"id": id, "right": "use"})).await.0, 400);
+    assert_eq!(cy.post("/api/structures/public", json!({"id": id, "right": "use"})).await.0, 200);
+    assert_eq!(cy.post("/api/structures/public", json!({"id": id, "right": "edit"})).await.0, 400, "never open to edit");
+    let shown = cy.get(&format!("/api/structures/{id}")).await.1;
+    assert_eq!(shown["may"], json!({"share": false, "publish": true, "delete": false}));
+    assert!(shown.get("grants").is_none(), "only those who share see the shares");
+    assert_eq!(ann.get(&format!("/api/structures/{id}")).await.1["grants"].as_array().unwrap().len(), 1);
+    for p in [&bob, &cy, &dee] {
+        assert_eq!(p.post("/api/structures/delete", json!({"id": id})).await.0, 400, "{}", p.name);
+    }
+
+    // leaving the workspace takes its rights away at once
+    assert_eq!(ann.post(&format!("/api/workspaces/{studio}/members/remove"), json!({"name": "Bob"})).await.0, 200);
+    assert_eq!(bob.post("/api/structures/version", json!({"id": id, "version": V3})).await.0, 404);
+    assert_eq!(ask(&base, id, Some(bob.id), None).await.1["right"], "use", "the public's use is left");
+
+    // moving needs an owner of both: Ann moves it to her personal workspace, which Cyrus isn't in
+    let personal = ann.get("/api/workspaces").await.1["workspaces"][0]["urn"].as_str().unwrap().to_string();
+    assert_eq!(cy.post("/api/structures/workspace", json!({"id": id, "workspace": personal})).await.0, 403);
+    assert_eq!(ann.post("/api/structures/workspace", json!({"id": id, "workspace": "urn:vox:workspace:nope"})).await.0, 404);
+    assert_eq!(ann.post("/api/structures/workspace", json!({"id": id, "workspace": personal})).await.0, 200);
+    assert_eq!(ask(&base, id, Some(dee.id), None).await.1["right"], "use", "Dee keeps only the public's use");
+    assert_eq!(dee.get("/api/structures").await.1["structures"].as_array().unwrap().len(), 0, "and no longer lists it");
+    assert_eq!(ask(&base, id, Some(eve.id), None).await.1["right"], "copy", "the share went with it");
+    // and the owner deletes it
+    assert_eq!(ann.post("/api/structures/delete", json!({"id": id})).await.0, 200);
+    assert_eq!(ask(&base, id, Some(ann.id), None).await.0, 404);
+}
+
+#[tokio::test]
+async fn structures_from_before_workspaces_are_folded_in_once() {
+    let dir = std::env::temp_dir().join(format!("vox-directory-structures-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("directory.db");
+    let (ann_id, bob_id, id) = {
+        let base = serve_at(path.clone()).await;
+        let (ann, bob) = (P::new(&base, "Ann").await, P::new(&base, "Bob").await);
+        let id = ann.post("/api/structures", json!({"name": "House", "version": V1})).await.1["id"].as_i64().unwrap();
+        (ann.id, bob.id, id)
+    };
+    // as a directory from before workspaces had it: the structure has an owner and no workspace
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("DELETE FROM counters WHERE name = 'structures_in_workspaces'; DELETE FROM structure_workspaces;")
+        .unwrap();
+    let base = serve_at(path.clone()).await;
+    assert_eq!(ask(&base, id, Some(ann_id), None).await.1["right"], "edit", "its owner's personal workspace has it");
+    assert_eq!(ask(&base, id, Some(bob_id), None).await.0, 404);
+    // once: moved elsewhere by hand, it isn't put back on the next start
+    rusqlite::Connection::open(&path).unwrap().execute("DELETE FROM structure_workspaces", []).unwrap();
+    let base = serve_at(path).await;
+    assert_eq!(ask(&base, id, Some(ann_id), None).await.0, 404);
+    let _ = std::fs::remove_dir_all(&dir);
 }

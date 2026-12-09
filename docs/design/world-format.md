@@ -167,6 +167,9 @@ and entities but in the structure's own coordinates. A world holds **instances**
   snapshot (or an explicit "save") writes a new version and points that instance at it. Other
   instances of the old version, in this world or another, don't change: copying a house to a
   friend's world copies a pointer, not the blocks.
+- **Who may do what** (built, `bins/vox-directory/src/structures.rs`): a workspace owns each
+  structure, and its roles decide (ADR 0012); named accounts may be given use, copy or edit, and
+  a structure may be open to everyone to use or copy (`vox_core::entitle`).
 - **Where structures come from**: a plot's contents become its structure automatically (the
   plot is the natural boundary, and it already has an owner and builders); a player can also
   save a selection as a structure, and place one from their inventory.
