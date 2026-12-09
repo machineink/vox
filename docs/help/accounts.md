@@ -4,10 +4,22 @@ Open the vox.fail page and sign in. You can use any of these:
 
 - **Sign in with Steam** or **Sign in with Discord**, when the site shows them.
 - **New account** with a name and a password, or sign in with a name you already have.
+- **Sign in with a passkey**, when the site shows it and you added one (see below).
 
 The first time you sign in with Steam or Discord, the site makes an account named after you.
 If that name is taken, it picks the nearest free name. Once you are signed in, you can link
 your Steam account to the one you have.
+
+## Passkeys
+
+A passkey signs you in with your fingerprint, face or your device's screen lock, with no name or
+password to type. When the site offers passkeys, sign in, then under **Passkeys** on the start page
+give the device a name if you like and press **Add a passkey**. Your browser or phone asks to make
+one. Next time, press **Sign in with a passkey** on the start page.
+
+- You can have up to 16 passkeys, one per phone, computer or security key.
+- To take one off, press **Remove**, then **Remove it?**. You can't remove your only way to sign
+  in: add another passkey, link Steam or Discord, or set a password first.
 
 ## Change your name
 

@@ -1,5 +1,5 @@
-// Signing in or up: with Steam or Discord when the directory offers them, or a name and
-// password. When the directory is on another host (ADR 0009), one button that goes there.
+// Signing in or up: with Steam or Discord when the directory offers them, a passkey (sign-in
+// only: one is added once signed in), or a name and password. When the directory is on another host (ADR 0009), one button that goes there.
 
 import { Alert, Button, Divider, PasswordInput, SegmentedControl, Stack, TextInput } from "@mantine/core";
 import { useForm } from "@mantine/form";
@@ -7,6 +7,7 @@ import { useState } from "react";
 import { messageOf, post } from "../../api/client";
 import type { Site } from "../../api/types";
 import { startSignIn, throughFor } from "../oauth/through";
+import { passkeyMessage, passkeysWork, signInWithPasskey } from "./webauthn";
 
 export const SITES: Record<string, string> = { steam: "Steam", discord: "Discord" };
 
@@ -89,6 +90,20 @@ function SignInHere({ offered, alphaGate, ageGate, onDone }: { offered: Site[]; 
     },
   });
   const sites = offered.filter((s) => SITES[s]);
+  const passkey = offered.includes("passkey") && passkeysWork();
+
+  async function viaPasskey() {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await signInWithPasskey();
+      onDone();
+    } catch (err) {
+      setError(passkeyMessage(err) ?? messageOf(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   // Steam and Discord leave the page and come back: the directory keeps a checked code for ten
   // minutes in a cookie that only their return reads
@@ -159,9 +174,14 @@ function SignInHere({ offered, alphaGate, ageGate, onDone }: { offered: Site[]; 
           autoComplete="off"
         />
       )}
-      {sites.length > 0 && (
+      {(sites.length > 0 || passkey) && (
         <>
           <Stack gap="xs">
+            {passkey && (
+              <Button variant="default" size="md" fullWidth loading={busy} onClick={() => void viaPasskey()}>
+                Sign in with a passkey
+              </Button>
+            )}
             {sites.map((s) => (
               <Button key={s} component="a" href={`/auth/${s}`} onClick={(e: React.MouseEvent<HTMLAnchorElement>) => void viaSite(e, s)} variant="default" size="md" fullWidth>
                 Sign in with {SITES[s]}
@@ -192,7 +212,7 @@ function SignInHere({ offered, alphaGate, ageGate, onDone }: { offered: Site[]; 
             maxLength={20}
             required
             description={mode === "up" ? "It's what others see over your head." : undefined}
-            autoFocus={!sites.length}
+            autoFocus={!sites.length && !passkey}
             {...form.getInputProps("name")}
           />
           <PasswordInput

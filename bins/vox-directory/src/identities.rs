@@ -1,5 +1,5 @@
 //! The sign-in methods linked to an account (ADR 0011 item 1, B3.1): Steam and Discord today,
-//! Google, Apple and passkeys when they arrive, several to one account.
+//! passkeys (`passkeys`), Google and Apple when they arrive, several to one account.
 //!
 //! - **Linking happens while signed in** (`social::link`): a provider identity already linked to
 //!   *another* account is refused and never merged; the browser keeps its own session.
@@ -18,11 +18,11 @@ fn oops<E>(_: E) -> ApiError {
     ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into())
 }
 
-/// How many ways in an account has: its linked identities, and its password if it has one.
+/// How many ways in an account has: its linked identities, its passkeys, and its password if it has one.
 pub(crate) fn methods(db: &Connection, account: u64) -> i64 {
     let linked: i64 = db.query_row("SELECT COUNT(*) FROM identities WHERE account = ?1", params![account as i64], |r| r.get(0)).unwrap_or(0);
     let password: i64 = db.query_row("SELECT pass != '' FROM accounts WHERE id = ?1", params![account as i64], |r| r.get(0)).unwrap_or(0);
-    linked + password
+    linked + crate::passkeys::count(db, account) + password
 }
 
 /// `GET /api/identities`.

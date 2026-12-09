@@ -113,6 +113,7 @@ jobs:
           VOX_MAIL_TOKEN: ${{ secrets.VOX_MAIL_TOKEN }}
           VOX_MAIL_CLOUDFLARE_ACCOUNT: ${{ secrets.VOX_MAIL_CLOUDFLARE_ACCOUNT }}
           VOX_MAIL_FROM: ${{ secrets.VOX_MAIL_FROM }}
+          VOX_PASSKEY_RP: ${{ secrets.VOX_PASSKEY_RP }}
         run: |
           # names only are ever printed; the values go through a private file, removed after
           secrets="$(umask 077 && mktemp)"
@@ -121,7 +122,7 @@ jobs:
           import json, os, sys
           names = ["VOX_DISCORD_CLIENT_ID", "VOX_DISCORD_CLIENT_SECRET", "VOX_STEAM_KEY", "VOX_GITHUB_TOKEN",
                    "VOX_OAUTH_CLIENTS", "VOX_OAUTH_RESOURCES", "VOX_OAUTH_KEYS", "VOX_OAUTH_INTROSPECT",
-                   "VOX_MAIL_TOKEN", "VOX_MAIL_CLOUDFLARE_ACCOUNT", "VOX_MAIL_FROM"]
+                   "VOX_MAIL_TOKEN", "VOX_MAIL_CLOUDFLARE_ACCOUNT", "VOX_MAIL_FROM", "VOX_PASSKEY_RP"]
           given = {n: os.environ[n] for n in names if os.environ.get(n)}
           with open(sys.argv[1], "w") as f:
               json.dump(given, f)

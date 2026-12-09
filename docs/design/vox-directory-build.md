@@ -110,11 +110,19 @@ Tick a task in the pull request that finishes it.
   sign-in retired with the vox.fail data wipe. Built so far (B3.1, `identities.rs`): linking
   while signed in refuses an identity that belongs to another account (never merged, the session
   is kept), `GET /api/identities`, and `POST /api/identities/unlink`, which refuses the last way
-  in (an identity or a password) and is audited; the home page lists and unlinks. **Not built, the
-  owner's:** Google and Apple (OpenID Connect: their developer accounts and credentials, and a
-  dependency that verifies RS256 id tokens) and passkeys (WebAuthn: a dependency or a
-  hand-written verifier), and retiring passwords (the data wipe). Check: `cargo test -p
-  vox-directory --test social`.
+  in (an identity, a passkey or a password) and is audited; the home page lists and unlinks.
+  Passkeys built (B3.2, `passkeys.rs`, webauthn-rs 0.6, the owner's choice 2026-12-09): off
+  unless `--passkey-rp <host>` / `VOX_PASSKEY_RP`; added while signed in (at most 16, named,
+  audited; a credential registered to anyone is refused), signed in with no name (discoverable
+  credentials naming the account by a random handle, `passkey_users`; the handle and the
+  credential must lead to the same account; the counter must go up), the ceremony's state kept
+  server-side for five minutes and used once, removed unless it is the last way in. The home page
+  has "Sign in with a passkey" and a Passkeys list (`features/home/Passkeys.tsx`, `webauthn.ts`).
+  *Still the owner's:* the relying party id, set once for good (recommended vox.directory, when
+  sign-in moves there with B1c; deploy/README.md, "Passkeys"), Google and Apple (OpenID Connect:
+  their developer accounts and credentials, and a dependency that verifies RS256 id tokens), and
+  retiring passwords (the data wipe). Check: `cargo test -p vox-directory --test social --test
+  passkeys`, `bun test` in `apps/site`.
 - [ ] **B4. Names with tags** (`Sam#0420`, four digits that grow) and the rename cooldown (7, 14,
   30, 90 days, dropping one step after a quiet stretch as long as the wait). Built in part:
   `bins/vox-directory/src/names.rs`. Every account has a tag (`accounts.tag`, unique with the name

@@ -151,7 +151,7 @@ pub(super) async fn signout(State(d): State<Directory>, h: HeaderMap) -> Respons
 }
 
 pub(super) async fn me(State(d): State<Directory>, h: HeaderMap) -> Json<Value> {
-    let offered = d.0.social.offered();
+    let offered = d.offered();
     match d.account_or_device(&h) {
         Some((id, name)) => {
             Json(json!({
@@ -386,7 +386,7 @@ pub(super) async fn worlds(State(d): State<Directory>) -> Json<Value> {
     Json(json!({
         "worlds": worlds,
         "downloads": downloads,
-        "sign_in_with": d.0.social.offered(),
+        "sign_in_with": d.offered(),
         "sign_in_through": d.sign_in_through(),
     }))
 }

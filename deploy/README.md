@@ -145,6 +145,17 @@ self-hosted directory can send through its own service instead: `--mail-webhook 
 `{to, subject, text}` with `VOX_MAIL_TOKEN` as its bearer, and wins when both are set.
 `--mail-log` writes the codes to the log, for local play only.
 
+### Passkeys
+
+Passkeys (B3) are off until the directory has a relying party id: `--passkey-rp <host>` or
+`VOX_PASSKEY_RP`. Pages at `https://<host>` may use them, and so may `--public-url` when its host is
+the id or under it; an id that isn't a host name stops the directory starting. A passkey works only for the id it was made for, so changing the id later
+strands every passkey made before: set it once, to where sign-in will live for good (vox.directory,
+once sign-in moves there with B1c). Then `VOX_PASSKEY_RP=vox.directory deploy/cloudflare-setup.sh`, or
+the `production` environment on GitHub, and a release. Signed in, people add a passkey under
+Passkeys on the home page; signed out, "Sign in with a passkey" asks for no name. The check:
+`cargo test -p vox-directory --test passkeys`.
+
 ### Rotating the OAuth signing key
 
 Access tokens are signed with a key derived from the directory's own (`seed`) unless

@@ -169,6 +169,7 @@ impl Directory {
         crate::site::migrate(&db)?;
         crate::entitlements::migrate(&db)?;
         crate::alpha::migrate(&db)?;
+        crate::passkeys::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
         crate::presence::migrate(&db)?;
         // the birth month an account gave at sign-up, when the age gate was on (B6)
@@ -217,6 +218,7 @@ impl Directory {
                 ages: crate::gate::Ages::load(&cfg_data),
                 mailer: std::sync::OnceLock::new(),
                 oauth: std::sync::OnceLock::new(),
+                passkeys: std::sync::OnceLock::new(),
                 witness_tiles: Mutex::new(Vec::new()),
                 presence: Mutex::new(HashMap::new()),
                 packs_dir: std::sync::OnceLock::new(),
@@ -409,6 +411,13 @@ impl Directory {
             .route("/api/age/hold", post(gate::hold))
             .route("/api/identities", get(identities::list))
             .route("/api/identities/unlink", post(identities::unlink))
+            // a WebAuthn answer is a few kilobytes: the limit is well under the default
+            .route("/api/passkeys", get(passkeys::list))
+            .route("/api/passkeys/remove", post(passkeys::remove))
+            .route("/api/passkeys/register/start", post(passkeys::register_start))
+            .route("/api/passkeys/register/finish", post(passkeys::register_finish).layer(DefaultBodyLimit::max(64 * 1024)))
+            .route("/api/passkeys/signin/start", post(passkeys::signin_start))
+            .route("/api/passkeys/signin/finish", post(passkeys::signin_finish).layer(DefaultBodyLimit::max(64 * 1024)))
             .route("/api/email", get(email::show).post(email::ask))
             .route("/api/email/verify", post(email::verify))
             .route("/urn/{urn}", get(urn::resolve))

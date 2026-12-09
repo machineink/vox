@@ -28,6 +28,9 @@ ed25519-dalek = "2"
 url = "2"
 # checks access tokens for introspection (A7), and in the tests the way an API would (A5)
 vox-oauth = { path = "../../crates/vox-oauth" }
+# passkeys (ADR 0011, B3; the owner's choice, 2026-12-09): WebAuthn checked by Kanidm's audited library,
+# pure Rust crypto. conditional-ui: sign-in without a name (discoverable credentials)
+webauthn-rs = { version = "0.6.2", default-features = false, features = ["conditional-ui"] }
 reqwest.workspace = true
 # tokio-console: the live view of tasks (docs/dev/profiling.md). Off in release; needs --cfg tokio_unstable.
 console-subscriber = { version = "0.4", optional = true }
@@ -39,6 +42,8 @@ console = ["dep:console-subscriber"]
 reqwest = { workspace = true, features = ["cookies"] }
 # builds the packs the tests upload
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2"] }
+# the passkey tests' software authenticator signs with ES256 (the same crate webauthn-rs checks with)
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [lints]
 workspace = true
