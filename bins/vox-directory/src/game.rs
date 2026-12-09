@@ -405,22 +405,9 @@ pub(crate) async fn feats(State(d): State<Directory>, h: HeaderMap) -> Res<Json<
             "world": world, "world_name": d.world_name(&world), "at": [x, y, z], "seen": at, "in_your_plot": mine,
         }));
     }
-    // the worlds in workspaces you are an owner of
-    let mut st = db
-        .prepare(
-            "SELECT ww.world, ww.workspace, c.code FROM world_workspaces ww
-             JOIN workspace_members m ON m.workspace = ww.workspace AND m.account = ?1
-             LEFT JOIN currencies c ON c.world = ww.world ORDER BY ww.world",
-        )
-        .map_err(oops)?;
-    let rows: Vec<(String, i64, Option<String>)> = st.query_map(params![id as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(oops)?.flatten().collect();
-    let owned: Vec<Value> = rows
+    let owned: Vec<Value> = crate::editors::owned(&db, id)?
         .into_iter()
-        .filter(|(_, ws, _)| crate::workspaces::may(&db, id, crate::workspaces::Action::Billing, *ws))
-        .map(|(w, ws, code)| {
-            let workspace = crate::urn::of(&db, "workspace", &ws.to_string());
-            json!({ "world": w, "world_name": d.world_name(&w), "currency": code, "workspace": workspace })
-        })
+        .map(|(w, workspace, code)| json!({ "world": w, "world_name": d.world_name(&w), "currency": code, "workspace": workspace }))
         .collect();
     let worlds: Vec<Value> = d.0.worlds.iter().map(|w| json!({ "id": w.id, "name": w.name })).collect();
     Ok(Json(json!({

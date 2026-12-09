@@ -136,6 +136,27 @@ pub(crate) fn editor_ids(db: &Connection, world: &str) -> Res<Vec<u64>> {
     Ok(ids)
 }
 
+/// An owned world: its id, its workspace's URN, its currency's code.
+pub(crate) type Owned = (String, Option<String>, Option<String>);
+
+/// The worlds in workspaces `account` is an owner of: each world, its workspace's URN, and its
+/// currency's code if it has one (for `/api/feats`).
+pub(crate) fn owned(db: &Connection, account: u64) -> Res<Vec<Owned>> {
+    let mut st = db
+        .prepare(
+            "SELECT ww.world, ww.workspace, c.code FROM world_workspaces ww
+             JOIN workspace_members m ON m.workspace = ww.workspace AND m.account = ?1
+             LEFT JOIN currencies c ON c.world = ww.world ORDER BY ww.world",
+        )
+        .map_err(oops)?;
+    let rows: Vec<(String, i64, Option<String>)> = st.query_map(params![account as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(oops)?.flatten().collect();
+    Ok(rows
+        .into_iter()
+        .filter(|(_, ws, _)| may(db, account, Action::Billing, *ws))
+        .map(|(w, ws, code)| (w, crate::urn::of(db, "workspace", &ws.to_string()), code))
+        .collect())
+}
+
 /// Puts `world` in workspace `workspace` (the operators' `own_world`, and moving one).
 pub(crate) fn put_in(db: &Connection, world: &str, workspace: i64) -> Res<()> {
     db.execute(
