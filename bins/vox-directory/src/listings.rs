@@ -46,7 +46,7 @@ pub const VISIBILITIES: &[&str] = &["internal", "private", "public"];
 /// The ratings, lowest first: a rating's place here is its rank.
 pub const RATINGS: &[&str] = &["everyone", "13_plus", "16_plus", "18_plus"];
 /// The rank of `18_plus`, locked until age verification exists.
-const LOCKED: usize = 3;
+pub(crate) const LOCKED: usize = 3;
 /// The most listings one workspace may have.
 const MOST_EACH: i64 = 500;
 /// The most accounts and crews one listing may be shared with.
@@ -288,6 +288,30 @@ fn holder_name(db: &Connection, holder: &str) -> Option<String> {
         _ => return None,
     };
     db.query_row(sql, params![id], |r| r.get(0)).ok()
+}
+
+/// What releases (C3) need to know of a listing.
+pub(crate) struct Listed {
+    pub id: i64,
+    pub workspace: i64,
+    pub kind: String,
+    pub rank: usize,
+    pub descriptors: Vec<String>,
+}
+
+fn listed(l: &Row) -> Listed {
+    Listed { id: l.id, workspace: l.workspace, kind: l.kind.clone(), rank: l.rank, descriptors: serde_json::from_str(&l.descriptors).unwrap_or_default() }
+}
+
+/// The listing a URN names, if `viewer` may see it; otherwise the same 404 as one that isn't there.
+pub(crate) fn seen(db: &Connection, urn: &str, viewer: Option<u64>) -> Res<Listed> {
+    let l = by_urn(db, urn)?;
+    if visible(db, &l, viewer) { Ok(listed(&l)) } else { Err(missing()) }
+}
+
+/// The listing with row id `id`, if `viewer` may see it.
+pub(crate) fn seen_id(db: &Connection, id: i64, viewer: Option<u64>) -> Option<Listed> {
+    load(db, id).filter(|l| visible(db, l, viewer)).map(|l| listed(&l))
 }
 
 /// A listing's small card for `/urn/<urn>`, for a viewer who may see it.

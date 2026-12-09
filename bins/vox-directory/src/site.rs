@@ -36,6 +36,7 @@ pub const SETTINGS: &[(&str, &str, Kind)] = &[
     ("require_verified_email", "Playing, inviting and publishing need a verified email", Kind::Bool(false)),
     ("free_content", "Everyone may launch and join everything (alpha and beta)", Kind::Bool(true)),
     ("free_sessions", "Sessions one account may run at once while content is free", Kind::Num(1, 0, 20)),
+    ("hold_releases", "Releases wait for a moderator before they go live", Kind::Bool(false)),
 ];
 
 /// The roles a site account may hold.

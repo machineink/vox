@@ -33,7 +33,7 @@ progress.
 | B3 | Identity linking and unlinking merged; passkeys built with webauthn-rs (off until the owner sets the relying party id, `VOX_PASSKEY_RP`). Google and Apple need the owner's credentials (`vox-vdir.16`). |
 | B4 | Tags merged; the rename ladder is coded but not enforced until passwords go (`vox-vdir.17`). The owner should confirm the drop rule's reading. |
 | B9 | Merged. B9.3 (owner's go-ahead 2026-12-08): worlds belong to workspaces, editors are shares; B9.3b: structures belong to workspaces too, grants are shares. |
-| Phase C | Planned in [vox-directory-build.md](vox-directory-build.md) (C1-C7) and as beads under `vox-vdc`. C1 (entitlements) and C2 (listings and ratings) built; C3 (releases) next. |
+| Phase C | Planned in [vox-directory-build.md](vox-directory-build.md) (C1-C7) and as beads under `vox-vdc`. C1 (entitlements), C2 (listings and ratings) and C3 (releases) built; C4 (sessions) next. |
 
 ## How the issuer moves (B1)
 
