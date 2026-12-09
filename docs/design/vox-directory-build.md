@@ -185,14 +185,19 @@ the audit log (B8), and every check goes through `may()` (B9), which grows entit
 ratings (C2) here. Each task is one pull request with `cargo test -p vox-directory --test <its
 file>` and, where it has a page, `bun test` in `apps/site`.
 
-- [ ] **C1. Entitlements** (ADR 0013). `bins/vox-directory/src/entitlements.rs`: `entitlements`
+- [x] **C1. Entitlements** (ADR 0013). `bins/vox-directory/src/entitlements.rs`: `entitlements`
   (holder: account or workspace URN, grant such as `world.launch`, optional scope URN, source
   `free`/`admin`/`promo`, starts, ends) and the free defaults as data: while the site setting
   `free_content` is on (default on), every account holds launch and join on every live listing.
   `may()` asks `holds(db, account, grant, scope)` for launch and join from the first day. Reserve
   `products` (empty) and the fork grant `world.fork`; nothing sells. Admin grants and revokes
   (`/api/admin/entitlements`), audited. Check: `--test entitlements` (a free default, an admin
-  grant with an end, a revoked one, the setting off refusing).
+  grant with an end, a revoked one, the setting off refusing). Built: `entitlements.rs`; the
+  settings `free_content` (on) and `free_sessions` (1); `Directory::holds` and
+  `sessions_allowed`, which C4 calls on launch and join; a workspace's grants hold for its
+  members; `GET /api/me/entitlements[?grant=&scope=]` (what the account holds, and whether it
+  holds one grant, for a page's Play button); `GET/POST /api/admin/entitlements` and
+  `POST /api/admin/entitlements/revoke`. Grants have URNs and are revoked, never deleted.
 - [ ] **C2. Listings and ratings** (ADR 0012, 0014). `listings` (URN, workspace, kind `world`,
   `pack` or `structure`, title, summary, visibility `internal`/`private`/`public`, rating
   `everyone`/`13_plus`/`16_plus`/`18_plus`, descriptors, featured, shares for `private`).

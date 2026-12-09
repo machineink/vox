@@ -167,6 +167,7 @@ impl Directory {
         crate::oauth::migrate(&db)?;
         // site roles, settings and the audit log (B8)
         crate::site::migrate(&db)?;
+        crate::entitlements::migrate(&db)?;
         crate::alpha::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
         crate::presence::migrate(&db)?;
@@ -383,6 +384,9 @@ impl Directory {
             .route("/api/admin/settings", get(site::settings).put(site::set_setting))
             .route("/api/admin/audit", get(site::audit_log))
             .route("/api/admin/roles", get(site::list_roles).post(site::set_role))
+            .route("/api/admin/entitlements", get(entitlements::list).post(entitlements::give))
+            .route("/api/admin/entitlements/revoke", post(entitlements::revoke))
+            .route("/api/me/entitlements", get(entitlements::mine))
             .route("/api/alpha/codes", get(alpha::mine).post(alpha::issue))
             .route("/api/alpha/revoke", post(alpha::revoke))
             .route("/api/alpha/hold", post(alpha::hold))
