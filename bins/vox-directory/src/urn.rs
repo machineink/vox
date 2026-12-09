@@ -137,8 +137,8 @@ pub(super) fn account_of(db: &Connection, urn: &str) -> Option<u64> {
 /// A resource's small public card, and the page that shows it (when it has one), for `viewer`
 /// (None: signed out). None when the viewer may not see it. What may be seen is each module's own
 /// rule: a person to themselves and their friends, a crew to its members, a structure to whoever
-/// holds a right to use it, a pack once approved (or to its uploader and the moderators), a listed
-/// world to everyone.
+/// holds a right to use it, a pack once approved (or to its uploader and the moderators), a listing
+/// to whoever its visibility and rating let see it, a listed world to everyone.
 fn card(d: &Directory, db: &Connection, kind: &str, key: &str, urn: &str, viewer: Option<u64>) -> Option<(Value, Option<String>)> {
     let base = |extra: Value| {
         let mut v = json!({ "urn": urn, "type": kind });
@@ -175,6 +175,7 @@ fn card(d: &Directory, db: &Connection, kind: &str, key: &str, urn: &str, viewer
             let allowed = state == "approved" || viewer.is_some_and(|me| me as i64 == owner || crate::packs::is_moderator(db, me).unwrap_or(false));
             allowed.then(|| (base(json!({ "id": pack, "version": version })), None))
         }
+        "listing" => Some((base(crate::listings::card(db, key, viewer)?), None)),
         "world" => {
             let w = d.listed(key)?;
             Some((base(json!({ "id": w.id, "name": w.name })), Some(format!("/play?world={}", w.id))))

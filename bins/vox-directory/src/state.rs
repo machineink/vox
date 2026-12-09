@@ -168,6 +168,7 @@ impl Directory {
         // site roles, settings and the audit log (B8)
         crate::site::migrate(&db)?;
         crate::entitlements::migrate(&db)?;
+        crate::listings::migrate(&db)?;
         crate::alpha::migrate(&db)?;
         crate::passkeys::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
@@ -431,6 +432,11 @@ impl Directory {
             .route("/api/workspaces/{urn}", get(workspaces::show))
             .route("/api/workspaces/{urn}/members", post(workspaces::set_member))
             .route("/api/workspaces/{urn}/members/remove", post(workspaces::remove_member))
+            .route("/api/workspaces/{urn}/listings", get(listings::of_workspace).post(listings::create))
+            .route("/api/listings", get(listings::browse))
+            .route("/api/listings/{urn}", get(listings::show).post(listings::change))
+            .route("/api/listings/{urn}/shares", post(listings::share))
+            .route("/api/admin/listings/feature", post(listings::feature))
             .route("/api/oauth/consent", get(oauth::consent_info).post(oauth::consent_answer))
             .route("/api/me/apps", get(oauth::my_apps))
             .route("/api/me/apps/sign-out", post(oauth::sign_out_app))
