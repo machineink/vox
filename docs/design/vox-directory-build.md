@@ -190,8 +190,14 @@ Tick a task in the pull request that finishes it.
   edit, its admins share it (`world_shares`), its owners move it (`POST /api/worlds/workspace`)
   and issue its currency, all through `may()`; `world_owners` and `world_editors` were folded in
   once (an owner's world to their personal workspace, editors to shares; the old tables kept,
-  unread). Check: `cargo test -p vox-directory --test editors`. **Left (B9.3b):** structures'
-  owner to a workspace (their grants are per-account shares already). Check: `cargo test -p vox-directory --test workspaces`, `bun test` in
+  unread). Check: `cargo test -p vox-directory --test editors`. **B9.3b (structures):** a
+  structure belongs to a workspace (`structure_workspaces`, `structures.rs`): any member uses it,
+  its builders save versions, its admins share it with named accounts (the grants, as before), its
+  content managers open it to everyone (use or copy), its owners delete it and move it (`POST
+  /api/structures/workspace`, an owner of both, audited); it is made in the maker's personal
+  workspace or one named where they may upload, and a copy goes to the copier's personal one; the
+  old owners were folded in once (`structures.owner` stays, as who made it). Check: `cargo test
+  -p vox-directory --test structures`. Check: `cargo test -p vox-directory --test workspaces`, `bun test` in
   `apps/site`.
 
 ## Phase C: invites, catalogue, sessions, and the MCP server

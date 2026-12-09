@@ -166,8 +166,8 @@ fn card(d: &Directory, db: &Connection, kind: &str, key: &str, urn: &str, viewer
         }
         "structure" => {
             let id: i64 = key.parse().ok()?;
-            let (_, name, _) = crate::structures::allowed(db, id, viewer, vox_core::entitle::Right::Use).ok()?;
-            Some((base(json!({ "name": name })), None))
+            let held = crate::structures::allowed(db, id, viewer, vox_core::entitle::Right::Use).ok()?;
+            Some((base(json!({ "name": held.name })), None))
         }
         "pack" => {
             let (owner, state, pack, version): (i64, String, String, String) =
