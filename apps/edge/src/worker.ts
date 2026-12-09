@@ -562,7 +562,8 @@ async function askDirectory(req: Request, env: Env, path: string, body: unknown)
   if (cookie) headers.set("cookie", cookie);
   const ip = req.headers.get("cf-connecting-ip");
   if (ip) headers.set("cf-connecting-ip", ip);
-  const forward = new Request(new URL(path, "https://vox.fail").toString(), { method: "POST", headers, body: JSON.stringify(body) });
+  // addressed to the host the visitor used (vox.fail or vox.directory): the container is the same
+  const forward = new Request(new URL(path, new URL(req.url).origin).toString(), { method: "POST", headers, body: JSON.stringify(body) });
   try {
     return await env.SERVERS.get(env.SERVERS.idFromName("vox")).fetch(forward);
   } catch {

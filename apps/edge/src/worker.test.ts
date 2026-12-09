@@ -317,6 +317,19 @@ describe("the servers", () => {
     expect(seen).toEqual(["/.well-known/oauth-authorization-server"]);
   });
 
+  test("vox.directory is served the same as vox.fail: pages from the files, the API from the servers (B1a)", async () => {
+    const seen = servers(200);
+    const p = await worker.fetch(new Request("https://vox.directory/play", { headers: { accept: "text/html" } }), env);
+    expect(p.status).toBe(200);
+    expect(await p.text()).toBe("play page");
+    for (const path of ["/api/me", "/auth/discord", "/.well-known/oauth-authorization-server"]) {
+      const r = await worker.fetch(new Request(`https://vox.directory${path}`), env);
+      expect(r.status).toBe(200);
+      expect(await r.text()).toBe("server 200");
+    }
+    expect(seen).toEqual(["/api/me", "/auth/discord", "/.well-known/oauth-authorization-server"]);
+  });
+
   test("they're one Durable Object, told the visitor's address", async () => {
     servers(200);
     named.length = 0;

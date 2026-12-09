@@ -34,6 +34,8 @@ pub const SETTINGS: &[(&str, &str, Kind)] = &[
     ("invites_per_day", "Invites one account may send in a day", Kind::Num(20, 0, 1000)),
     ("age_gate", "Creating an account asks for a birth month", Kind::Bool(false)),
     ("require_verified_email", "Playing, inviting and publishing need a verified email", Kind::Bool(false)),
+    ("free_content", "Everyone may launch and join everything (alpha and beta)", Kind::Bool(true)),
+    ("free_sessions", "Sessions one account may run at once while content is free", Kind::Num(1, 0, 20)),
 ];
 
 /// The roles a site account may hold.
@@ -169,7 +171,7 @@ impl Directory {
     /// The signed-in account's site roles, or 403 unless it holds one of `any`. (Checked on its own
     /// hold of the lock: an admin revoked in the instant before their own request runs may finish
     /// that one request, as with any session check.)
-    fn site_may(&self, h: &HeaderMap, any: &[&str]) -> Res<(u64, Vec<String>)> {
+    pub(crate) fn site_may(&self, h: &HeaderMap, any: &[&str]) -> Res<(u64, Vec<String>)> {
         let (account, _) = self.who(h)?;
         let db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
         let mine = roles(&db, account);

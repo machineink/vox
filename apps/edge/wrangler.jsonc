@@ -20,7 +20,12 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "vox.fail/*", "zone_name": "vox.fail" }],
+  // vox.directory (B1a, ADR 0019) is the same Worker and container: nothing differs by host until
+  // B1c moves --public-url there (deploy/README.md, "Moving the issuer to vox.directory")
+  "routes": [
+    { "pattern": "vox.fail/*", "zone_name": "vox.fail" },
+    { "pattern": "vox.directory/*", "zone_name": "vox.directory" }
+  ],
   "assets": {
     "directory": "dist",
     "binding": "ASSETS",
