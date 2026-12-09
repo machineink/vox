@@ -47,6 +47,9 @@ secrets:
   # the access tokens' signing keys, only while rotating one (deploy/README.md): `seed` or 64 hex
   # digits each, separated by spaces, the first signing; empty: the key derived from the directory's
   oauthKeys: ""
+  # the APIs that may introspect tokens (deploy/README.md): the JSON text of an object of resource
+  # URL to the SHA-256 of its secret in hex; empty: introspection is off
+  oauthIntrospect: ""
 
 podSecurityContext:
   runAsNonRoot: true

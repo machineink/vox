@@ -38,8 +38,14 @@ Tick a task in the pull request that finishes it.
   the old key pass until it leaves the JWKS. Built: `VOX_OAUTH_KEYS` / `--oauth-keys` (`seed` or
   64 hex digits each, the first signs, at most 4), the runbook in `deploy/README.md`, and
   `keys_rotate_and_old_tokens_pass_until_their_key_leaves`.
-- [ ] **A7. Introspection (RFC 7662)** for resource servers that can't check JWTs. Check: an
-  integration test.
+- [x] **A7. Introspection (RFC 7662)** for resource servers that can't check JWTs. Check: an
+  integration test. Built (owner's choice: a secret per resource server): `POST
+  /api/oauth/introspect` (`oauth/introspect.rs`), the API's secret as a bearer token, its
+  SHA-256 listed per resource in `--oauth-introspect <file>` / `VOX_OAUTH_INTROSPECT`; a caller
+  learns only about tokens for its own resource. Access tokens now carry `sid` (their refresh
+  family), so a token is live only while its sign-in is: revoking or signing the app out ends it at
+  once. Named in the metadata only when on. Runbook: "Token introspection" in `deploy/README.md`;
+  tests `introspection_*` and `signing_an_app_out_ends_its_tokens_for_introspection`.
 - [ ] **A8. Conformance.** Run the OpenID Foundation's OAuth 2 conformance tests that apply, and
   the same scripted suite against Cloudflare's workers-oauth-provider as an oracle. Check: a
   report in `docs/design/`. Partly done: [oauth-conformance-2026-12-07.md](oauth-conformance-2026-12-07.md)

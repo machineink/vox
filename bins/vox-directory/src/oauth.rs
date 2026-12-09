@@ -37,6 +37,9 @@ use crate::cimd::{Cimd, ClientDocument};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ed25519_dalek::Signer;
 
+mod introspect;
+pub(super) use introspect::introspect;
+
 /// How long an authorization code lasts, s.
 const CODE_LIFETIME: u64 = 60;
 /// How long an access token lasts, s.
@@ -124,6 +127,8 @@ pub(super) struct OAuth {
     keys: Vec<(String, SigningKey)>,
     /// Third-party apps named by a Client ID Metadata Document (A10), when the operators allow them.
     cimd: std::sync::OnceLock<Cimd>,
+    /// The APIs that may introspect tokens (A7): each resource and its secret's SHA-256.
+    introspect: std::sync::OnceLock<Vec<(String, [u8; 32])>>,
 }
 
 impl OAuth {
@@ -248,7 +253,7 @@ impl Directory {
             }
             signing.push((kid, key));
         }
-        let _ = self.0.oauth.set(OAuth { issuer, clients, resources, keys: signing, cimd: std::sync::OnceLock::new() });
+        let _ = self.0.oauth.set(OAuth { issuer, clients, resources, keys: signing, cimd: Default::default(), introspect: Default::default() });
         Ok(())
     }
 
@@ -383,7 +388,7 @@ pub(super) async fn metadata(State(d): State<Directory>) -> Response {
     scopes.sort_unstable();
     scopes.dedup();
     let i = &o.issuer;
-    Json(json!({
+    let mut meta = json!({
         "issuer": i,
         "authorization_endpoint": format!("{i}/auth/oauth/authorize"),
         "token_endpoint": format!("{i}/api/oauth/token"),
@@ -398,8 +403,12 @@ pub(super) async fn metadata(State(d): State<Directory>) -> Response {
         "scopes_supported": scopes,
         "authorization_response_iss_parameter_supported": true,
         "client_id_metadata_document_supported": o.cimd.get().is_some(),
-    }))
-    .into_response()
+    });
+    // introspection (A7) is for the APIs the operators listed, so it is named only when on
+    if o.introspect.get().is_some() {
+        meta["introspection_endpoint"] = json!(format!("{i}/api/oauth/introspect"));
+    }
+    Json(meta).into_response()
 }
 
 /// `GET /api/oauth/jwks`: the key access tokens are signed with.
@@ -785,14 +794,15 @@ fn form(h: &HeaderMap, body: &[u8]) -> Result<HashMap<String, String>, OErr> {
     pairs(body).ok_or_else(|| oerr(StatusCode::BAD_REQUEST, "invalid_request", "a parameter comes twice"))
 }
 
-/// Signs an access token (RFC 9068) for `account` (by its URN).
-fn access_token(o: &OAuth, sub: &str, client: &str, scope: &str, resource: &str) -> String {
+/// Signs an access token (RFC 9068) for `account` (by its URN), in the sign-in `family` (`sid`,
+/// which introspection checks is still live; it is no credential: only a refresh token is).
+fn access_token(o: &OAuth, sub: &str, client: &str, scope: &str, resource: &str, family: &str) -> String {
     let t = now();
     let (kid, key) = &o.keys[0];
     let header = json!({ "alg": "EdDSA", "typ": "at+jwt", "kid": kid });
     let claims = json!({
         "iss": o.issuer, "sub": sub, "aud": resource, "client_id": client, "scope": scope,
-        "iat": t, "exp": t + ACCESS_LIFETIME, "jti": random_hex(16),
+        "iat": t, "exp": t + ACCESS_LIFETIME, "jti": random_hex(16), "sid": family,
     });
     let input = format!("{}.{}", B64.encode(header.to_string()), B64.encode(claims.to_string()));
     let sig = key.sign(input.as_bytes());
@@ -817,7 +827,7 @@ fn issue(o: &OAuth, db: &Connection, account: i64, client: &str, scope: &str, re
     )
     .map_err(|_| oerr(StatusCode::INTERNAL_SERVER_ERROR, "server_error", "couldn't save"))?;
     Ok(json!({
-        "access_token": access_token(o, &sub, client, scope, resource),
+        "access_token": access_token(o, &sub, client, scope, resource, family),
         "token_type": "Bearer",
         "expires_in": ACCESS_LIFETIME,
         "refresh_token": refresh,

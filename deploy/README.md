@@ -106,6 +106,23 @@ fetches each document itself, so the container must reach the public internet; i
 addresses that are private, loopback or link-local after DNS. `--oauth-cimd-allow-loopback` is
 for local play only.
 
+### Token introspection
+
+APIs that check access tokens themselves (`crates/vox-oauth`) need nothing here. One that can't,
+or that must know at once when a person signs an app out, asks `POST /api/oauth/introspect`
+(RFC 7662) with `token=<access token>` and its own secret as `Authorization: Bearer <secret>`.
+It learns only about tokens for its own resource; a token is live while its sign-in is (revoking
+or signing the app out ends it at once, not after its ten minutes). Off until listed:
+
+1. Make the API's secret: `openssl rand -hex 32` into a private file, given to that API only.
+2. Its SHA-256: `printf %s "$(cat api.secret)" | sha256sum | cut -c1-64`.
+3. `VOX_OAUTH_INTROSPECT='{"<resource URL>": "<that hash>"}'` (or `--oauth-introspect <file>`),
+   one entry per API, each resource one of `VOX_OAUTH_RESOURCES`, at most 16, every secret its
+   own; then `cloudflare-setup.sh` and a release (or a restart where only the secret changed).
+
+To change a secret, replace its hash and restart: the old secret stops at once. The check:
+`introspection_says_whether_a_token_is_live` in `bins/vox-directory/tests/oauth.rs`.
+
 ### Rotating the OAuth signing key
 
 Access tokens are signed with a key derived from the directory's own (`seed`) unless
