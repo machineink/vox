@@ -12,7 +12,10 @@ name: Release
 #
 # The deploy job uses the "production" environment (main and v* tags only), which holds
 # CLOUDFLARE_API_TOKEN ("vox-edge CI": Workers Scripts, Workers Containers and Cloudchamber Write
-# on the account; Workers Routes Write and Zone Read on vox.fail) and CLOUDFLARE_ACCOUNT_ID.
+# on the account; Workers Routes Write and Zone Read on vox.fail and vox.directory) and
+# CLOUDFLARE_ACCOUNT_ID. It may also hold the Worker's secrets (the ones cloudflare-setup.sh takes
+# from its environment): each one set there is put on the Worker before the deploy, and one not set
+# there is left as the Worker has it. tag.yml starts this workflow when a new version merges.
 
 on:
   push:
@@ -94,6 +97,35 @@ jobs:
           fi
           [[ "$ref" =~ ^registry\.cloudflare\.com/[A-Za-z0-9_./-]+@sha256:[0-9a-f]{64}$ ]] || { echo "no digest-pinned registry reference: '$ref'"; exit 1; }
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - name: Put the Worker's secrets from this environment
+        working-directory: apps/edge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          VOX_DISCORD_CLIENT_ID: ${{ secrets.VOX_DISCORD_CLIENT_ID }}
+          VOX_DISCORD_CLIENT_SECRET: ${{ secrets.VOX_DISCORD_CLIENT_SECRET }}
+          VOX_STEAM_KEY: ${{ secrets.VOX_STEAM_KEY }}
+          VOX_GITHUB_TOKEN: ${{ secrets.VOX_GITHUB_TOKEN }}
+          VOX_OAUTH_CLIENTS: ${{ secrets.VOX_OAUTH_CLIENTS }}
+          VOX_OAUTH_RESOURCES: ${{ secrets.VOX_OAUTH_RESOURCES }}
+          VOX_OAUTH_KEYS: ${{ secrets.VOX_OAUTH_KEYS }}
+          VOX_OAUTH_INTROSPECT: ${{ secrets.VOX_OAUTH_INTROSPECT }}
+        run: |
+          # names only are ever printed; the values go through a private file, removed after
+          secrets="$(umask 077 && mktemp)"
+          trap 'rm -f "$secrets"' EXIT
+          python3 -I - "$secrets" <<'EOF'
+          import json, os, sys
+          names = ["VOX_DISCORD_CLIENT_ID", "VOX_DISCORD_CLIENT_SECRET", "VOX_STEAM_KEY", "VOX_GITHUB_TOKEN",
+                   "VOX_OAUTH_CLIENTS", "VOX_OAUTH_RESOURCES", "VOX_OAUTH_KEYS", "VOX_OAUTH_INTROSPECT"]
+          given = {n: os.environ[n] for n in names if os.environ.get(n)}
+          with open(sys.argv[1], "w") as f:
+              json.dump(given, f)
+          print("secrets from the environment:", ", ".join(sorted(given)) or "none")
+          EOF
+          if [ "$(cat "$secrets")" != "{}" ]; then
+            bunx wrangler secret bulk "$secrets" >/dev/null
+          fi
       - name: Deploy the Worker, Durable Object and container
         working-directory: apps/edge
         env:
