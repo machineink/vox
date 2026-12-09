@@ -277,13 +277,23 @@ file>` and, where it has a page, `bun test` in `apps/site`.
   step (C4's ticket). Pages: `/i/<token>` (sign in or sign up with the carried code, then accept)
   and a QR beside each invite link (a small QR encoder in `apps/site`, chosen in its pull
   request). Rate-limited per account; revocable; audited. Check: `--test invites`, `bun test`.
-- [ ] **C6. The content review agent's queue** (ADR 0014). The directory side only: `reviews`
+- [x] **C6. The content review agent's queue** (ADR 0014). The directory side only: `reviews`
   (release or pack, checklist version, findings with confidence and evidence, route
   `clean`/`flagged`/`failed`), an agent role that reads `in_review` items and writes findings
   through the same checked API, and the moderators' queue page (`/review`, from the mock-ups)
   where a moderator decides, with reasons, and each decision is kept as a test case for the
   checklist. The agent itself (the model provider, its EU data processing agreement, the
-  checklists' text) is the owner's. Check: `--test reviews`, `bun test`.
+  checklists' text) is the owner's. Check: `--test reviews`, `bun test`. Built: `reviews.rs`, the
+  site role `review_agent` (granted at `/admin`), `GET /api/reviews/queue` (releases in review
+  with their listing's claims, and pending packs) and `POST /api/reviews {item, checklist, route,
+  findings}` (findings bounded: rule, says, confidence 0 to 1, evidence of kind position, asset,
+  script or screenshot). A clean release goes live, a failed one is held with the findings as its
+  reasons, a flagged one waits; for packs the review is kept and approval stays with the
+  moderators. Moderators now give a reason with every decision (`POST
+  /api/admin/releases/review {release, live, reason}`), kept with the agent's last review as a
+  case (`GET /api/admin/review-cases`, nobody named). Members of the workspace see the latest
+  review and decision on their releases. The page is `/review` (`features/review`); there were
+  no mock-ups in the repository, so it follows the admin page.
 - [ ] **C7. The vox MCP server** (ADR 0015 section 6, ADR 0017). A resource server, not part of
   the directory: `bins/vox-mcp` (Streamable HTTP), checking tokens with `vox-oauth` and
   introspection (A7), publishing RFC 9728 metadata, answering scope challenges, never passing

@@ -2,7 +2,8 @@
 //!
 //! - **Roles** are site-wide and separate from workspace roles: `site_admin` (edits settings and
 //!   roles), `staff` (reads the settings and the audit log; issues alpha codes without limit,
-//!   B7) and `moderator`. Operators make the first site admins with `--site-admin <name>`; a site
+//!   B7), `moderator` and `review_agent` (the content review agent's account, C6: it reads the
+//!   review queue and files findings, nothing else). Operators make the first site admins with `--site-admin <name>`; a site
 //!   admin grants and revokes the rest at `/admin`.
 //! - **Settings** are a fixed list with a type, a default and bounds ([`SETTINGS`]): nothing is
 //!   stored for a setting nobody changed, and an unknown key or a value of the wrong kind or
@@ -40,7 +41,7 @@ pub const SETTINGS: &[(&str, &str, Kind)] = &[
 ];
 
 /// The roles a site account may hold.
-pub const ROLES: &[&str] = &["site_admin", "staff", "moderator"];
+pub const ROLES: &[&str] = &["site_admin", "staff", "moderator", "review_agent"];
 
 fn oops<E>(_: E) -> ApiError {
     ApiError(StatusCode::INTERNAL_SERVER_ERROR, "try again".into())

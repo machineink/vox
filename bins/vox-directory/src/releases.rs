@@ -20,10 +20,13 @@
 //!   listing they may see, within their age, never 18+ (locked, as listings).
 //! - `forked_from` and `fork_policy` are reserved (ADR 0013): kept empty for now.
 //!
+//! Members, and moderators, also see the latest agent review and moderator decision on a release
+//! (the statement of reasons, `reviews`).
+//!
 //! API: `GET/POST /api/listings/{urn}/releases`, `GET/POST /api/releases/{urn}` (a draft's
 //! content), `POST /api/releases/{urn}/submit`, `POST /api/releases/{urn}/withdraw`, and for
 //! moderators `GET /api/admin/releases` (the queue) and `POST /api/admin/releases/review {release,
-//! live}`. Changes of state are audited.
+//! live, reason}`. Changes of state are audited.
 
 use axum::{
     Json,
@@ -154,6 +157,56 @@ fn view(db: &Connection, r: &Row) -> Value {
     })
 }
 
+/// A release with the latest review and decision on it: for its workspace's members (their
+/// statement of reasons) and the moderators.
+fn with_reasons(db: &Connection, r: &Row) -> Value {
+    let mut v = view(db, r);
+    if let (Some(m), Some(urn)) = (v.as_object_mut(), crate::urn::of(db, "release", &r.id.to_string())) {
+        let (review, decision) = crate::reviews::statement(db, &urn);
+        m.insert("review".into(), review);
+        m.insert("decision".into(), decision);
+    }
+    v
+}
+
+/// The row id of the release a URN names, if it is in review (for the review agent).
+pub(crate) fn in_review(db: &Connection, urn: &str) -> Res<i64> {
+    let r = by_urn(db, urn)?;
+    if r.state == "in_review" { Ok(r.id) } else { Err(conflict(&format!("that release is {}, not in review", r.state))) }
+}
+
+/// The review agent's route for a release in review: clean goes live, failed is held (back to the
+/// content manager with the findings as reasons), flagged waits for a moderator.
+pub(crate) fn routed(db: &Connection, id: i64, urn: &str, route: &str, agent: u64) -> Res<()> {
+    let to = match route {
+        "clean" => "live",
+        "failed" => "held",
+        _ => return Ok(()),
+    };
+    let n = db.execute("UPDATE releases SET state = ?2, decider = ?3, decided = ?4 WHERE id = ?1 AND state = 'in_review'", params![id, to, agent as i64, now() as i64]).map_err(oops)?;
+    if n == 0 {
+        return Err(conflict("it changed meanwhile: look again"));
+    }
+    crate::site::audit(db, Some(agent), &format!("release.{to}"), urn, &format!("review agent: {route}"))
+}
+
+/// What the review agent reads of the releases in review: each with its listing's kind, title,
+/// summary, rating and answers (the claimed rating it checks against), oldest first.
+pub(crate) fn to_review(db: &Connection) -> Res<Vec<Value>> {
+    let mut st = db.prepare(&format!("SELECT {COLUMNS} FROM releases WHERE state = 'in_review' ORDER BY created, id LIMIT 200")).map_err(oops)?;
+    let rows: Vec<Row> = st.query_map([], row).map_err(oops)?.collect::<Result<_, _>>().map_err(oops)?;
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let mut v = with_reasons(db, r);
+            if let Some(m) = v.as_object_mut() {
+                m.insert("listing_claims".into(), crate::listings::claims(db, r.listing).unwrap_or(Value::Null));
+            }
+            v
+        })
+        .collect())
+}
+
 /// A release's small card for `/urn/<urn>`, for a viewer who may see it.
 pub(crate) fn card(db: &Connection, key: &str, viewer: Option<u64>) -> Option<Value> {
     let r = load(db, key.parse().ok()?)?;
@@ -249,7 +302,8 @@ pub(super) async fn of_listing(State(d): State<Directory>, h: HeaderMap, Path(ur
     let l = crate::listings::seen(&db, &urn, viewer)?;
     let mut st = db.prepare(&format!("SELECT {COLUMNS} FROM releases WHERE listing = ?1 ORDER BY number DESC")).map_err(oops)?;
     let rows: Vec<Row> = st.query_map(params![l.id], row).map_err(oops)?.collect::<Result<_, _>>().map_err(oops)?;
-    let list: Vec<Value> = rows.iter().filter(|r| visible(&db, &l, r, viewer)).map(|r| view(&db, r)).collect();
+    let inside = member(&db, &l, viewer);
+    let list: Vec<Value> = rows.iter().filter(|r| visible(&db, &l, r, viewer)).map(|r| if inside { with_reasons(&db, r) } else { view(&db, r) }).collect();
     Ok(Json(json!({ "releases": list })))
 }
 
@@ -313,7 +367,7 @@ pub(super) async fn show(State(d): State<Directory>, h: HeaderMap, Path(urn): Pa
     if !visible(&db, &l, &r, viewer) {
         return Err(missing());
     }
-    Ok(Json(view(&db, &r)))
+    Ok(Json(if member(&db, &l, viewer) { with_reasons(&db, &r) } else { view(&db, &r) }))
 }
 
 /// The release a content manager is acting on, and its listing.
@@ -420,7 +474,7 @@ pub(super) async fn queue(State(d): State<Directory>, h: HeaderMap, Query(q): Qu
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let mut st = db.prepare(&format!("SELECT {COLUMNS} FROM releases WHERE state = ?1 ORDER BY created, id LIMIT 200")).map_err(oops)?;
     let rows: Vec<Row> = st.query_map(params![state], row).map_err(oops)?.collect::<Result<_, _>>().map_err(oops)?;
-    let list: Vec<Value> = rows.iter().map(|r| view(&db, r)).collect();
+    let list: Vec<Value> = rows.iter().map(|r| with_reasons(&db, r)).collect();
     Ok(Json(json!({ "releases": list })))
 }
 
@@ -429,13 +483,17 @@ pub(super) async fn queue(State(d): State<Directory>, h: HeaderMap, Query(q): Qu
 pub(super) struct Review {
     release: String,
     live: bool,
+    /// the statement of reasons the content manager reads (ADR 0014)
+    reason: String,
 }
 
-/// `POST /api/admin/releases/review {release, live}`: a moderator sends a release in review (or
-/// held) live, or holds it.
+/// `POST /api/admin/releases/review {release, live, reason}`: a moderator sends a release in
+/// review (or held) live, or holds it, and says why. The decision is kept, with the agent's
+/// findings it answered, as a test case for the checklist (`reviews`).
 pub(super) async fn review(State(d): State<Directory>, h: HeaderMap, Json(b): Json<Review>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (me, _) = d.site_may(&h, MODERATORS)?;
+    let reason = crate::reviews::check_reason(&b.reason)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let r = by_urn(&db, &b.release)?;
     let (to, from): (&str, &[&str]) = if b.live { ("live", &["in_review", "held"]) } else { ("held", &["in_review", "live"]) };
@@ -449,7 +507,8 @@ pub(super) async fn review(State(d): State<Directory>, h: HeaderMap, Json(b): Js
         if n == 0 {
             return Err(conflict("it changed meanwhile: look again"));
         }
-        crate::site::audit(&db, Some(me), &format!("release.{to}"), &b.release, "moderator")
+        crate::site::audit(&db, Some(me), &format!("release.{to}"), &b.release, "moderator")?;
+        crate::reviews::decided(&db, &b.release, to, &reason, me)
     })?;
     Ok(Json(view(&db, &load(&db, r.id).ok_or_else(|| oops(()))?)))
 }
