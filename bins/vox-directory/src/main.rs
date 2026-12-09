@@ -61,7 +61,10 @@
 //! say) sign in by Client ID Metadata Document, each with the person's consent, once the operators
 //! name the scopes they may ask for: `--oauth-cimd-scope <scope>` (repeat it) or
 //! `VOX_OAUTH_CIMD_SCOPES` (spaces between); `--oauth-cimd-allow-loopback` lets documents on
-//! loopback http through, for local play only.
+//! loopback http through, for local play only. APIs that want to know whether a token is still
+//! live (signed out, revoked) ask `/api/oauth/introspect` (RFC 7662), each with its own secret:
+//! `--oauth-introspect <file>` or `VOX_OAUTH_INTROSPECT` maps each resource URL to the SHA-256 of
+//! its secret in hex (deploy/README.md).
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -305,6 +308,15 @@ async fn main() {
         if !cimd_scopes.is_empty() {
             dir.set_oauth_cimd(cimd_scopes, args.iter().any(|a| a == "--oauth-cimd-allow-loopback")).unwrap_or_else(|e| refuse(&format!("--oauth-cimd-scope: {e}")));
             eprintln!("OAuth: third-party apps may sign in by metadata document, with the person's consent");
+        }
+        // token introspection (A7): off unless the APIs' secrets are listed
+        let introspect = match arg("--oauth-introspect") {
+            Some(path) => Some(std::fs::read_to_string(&path).unwrap_or_else(|e| refuse(&format!("--oauth-introspect {path}: {e}")))),
+            None => env("VOX_OAUTH_INTROSPECT"),
+        };
+        if let Some(text) = introspect {
+            let apis = dir.set_oauth_introspect(&text).unwrap_or_else(|e| refuse(&format!("OAuth introspection: {e}")));
+            eprintln!("OAuth: {apis} API(s) may introspect tokens");
         }
         eprintln!("OAuth: tokens issued as {issuer}, for {count} app(s)");
     }

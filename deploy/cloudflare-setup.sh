@@ -17,6 +17,8 @@
 #                         APIs their tokens may be for (ADR 0015); kept as secrets, out of the repository
 #   VOX_OAUTH_KEYS="seed <64 hex>" deploy/cloudflare-setup.sh
 #                         sets the access tokens' signing keys, for a rotation (deploy/README.md)
+#   VOX_OAUTH_INTROSPECT='{"https://api.example/v1": "<sha256 hex>"}' deploy/cloudflare-setup.sh
+#                         sets the APIs that may introspect tokens, by their secrets' SHA-256 (deploy/README.md)
 #
 # The Worker (apps/edge, vox-edge) must exist: secrets belong to it. Secrets go to Cloudflare from
 # a private temporary file, never a command line, and are never printed.
@@ -170,7 +172,7 @@ trap 'rm -rf "$TMP"' EXIT
 (umask 077
   has VOX_DIRECTORY_KEY || openssl rand -hex 32 | put VOX_DIRECTORY_KEY
   has VOX_WORLD_SECRET || openssl rand -hex 32 | put VOX_WORLD_SECRET
-  for s in VOX_DISCORD_CLIENT_ID VOX_DISCORD_CLIENT_SECRET VOX_STEAM_KEY VOX_GITHUB_TOKEN VOX_OAUTH_CLIENTS VOX_OAUTH_RESOURCES VOX_OAUTH_KEYS; do
+  for s in VOX_DISCORD_CLIENT_ID VOX_DISCORD_CLIENT_SECRET VOX_STEAM_KEY VOX_GITHUB_TOKEN VOX_OAUTH_CLIENTS VOX_OAUTH_RESOURCES VOX_OAUTH_KEYS VOX_OAUTH_INTROSPECT; do
     if [ -n "${!s:-}" ]; then printf '%s' "${!s}" | put "$s"; elif ! has "$s"; then log "$s isn't set: pass it in the environment to set it"; fi
   done
   # Litestream's R2 keys: a token that can read and write this bucket only. Its id is the S3

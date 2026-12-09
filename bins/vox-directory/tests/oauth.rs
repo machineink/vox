@@ -837,3 +837,147 @@ async fn the_apps_page_lists_and_signs_out_apps() {
     let r = c.post(out).json(&json!({ "client_id": CLIENT })).send().await.unwrap();
     assert_eq!(r.json::<Value>().await.unwrap(), json!({ "signed_out": false }));
 }
+
+// Token introspection (RFC 7662, task A7): each API asks with its own secret.
+
+const OTHER: &str = "https://other-api.example.test";
+const SECRET: &str = "introspect-secret-for-the-test-api";
+const OTHER_SECRET: &str = "introspect-secret-for-the-other-api";
+
+fn sha_hex(s: &str) -> String {
+    Sha256::digest(s.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A directory for two APIs, both allowed to introspect.
+async fn serve_introspect() -> (Directory, String) {
+    let d = Directory::open(config()).unwrap();
+    d.set_oauth(ISSUER, vec![test_app()], vec![RESOURCE.into(), OTHER.into()]).unwrap();
+    let list = json!({ RESOURCE: sha_hex(SECRET), OTHER: sha_hex(OTHER_SECRET) }).to_string();
+    assert_eq!(d.set_oauth_introspect(&list), Ok(2));
+    let base = listen(&d).await;
+    (d, base)
+}
+
+async fn introspect(base: &str, secret: Option<&str>, form: &[(&str, &str)]) -> (u16, Value) {
+    let endpoint = local_base(base).join("/api/oauth/introspect").unwrap();
+    let mut r = reqwest::Client::new().post(endpoint).form(form);
+    if let Some(s) = secret {
+        r = r.bearer_auth(s);
+    }
+    let r = r.send().await.unwrap();
+    assert_eq!(r.headers().get("cache-control").map(|v| v.to_str().unwrap()), Some("no-store"));
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn introspection_is_off_until_its_apis_are_listed() {
+    let (_d, base) = serve().await;
+    let meta: Value = reqwest::get(format!("{base}/.well-known/oauth-authorization-server")).await.unwrap().json().await.unwrap();
+    assert!(meta.get("introspection_endpoint").is_none(), "{meta}");
+    let r = reqwest::Client::new().post(format!("{base}/api/oauth/introspect")).bearer_auth(SECRET).form(&[("token", "x")]).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 404);
+    let (_d, base) = serve_introspect().await;
+    let meta: Value = reqwest::get(format!("{base}/.well-known/oauth-authorization-server")).await.unwrap().json().await.unwrap();
+    assert_eq!(meta["introspection_endpoint"], format!("{ISSUER}/api/oauth/introspect"));
+}
+
+#[test]
+fn introspection_lists_are_checked() {
+    let off = Directory::open(config()).unwrap();
+    assert!(off.set_oauth_introspect(&json!({ RESOURCE: sha_hex(SECRET) }).to_string()).is_err());
+    let d = Directory::open(config()).unwrap();
+    d.set_oauth(ISSUER, vec![test_app()], vec![RESOURCE.into(), OTHER.into()]).unwrap();
+    let h = sha_hex(SECRET);
+    for (bad, says) in [
+        ("[]".to_string(), "not an object"),
+        ("{}".to_string(), "name 1 to"),
+        (json!({ "https://unknown.example.test": h }).to_string(), "entry 1: not one of the resources"),
+        (json!({ RESOURCE: "abc" }).to_string(), "entry 1: the secret's SHA-256"),
+        (json!({ RESOURCE: format!("{}zz", &h[..62]) }).to_string(), "entry 1: the secret's SHA-256"),
+        (json!({ RESOURCE: h, OTHER: h }).to_string(), "entry 2: every API needs its own secret"),
+    ] {
+        let e = d.set_oauth_introspect(&bad).unwrap_err();
+        assert!(e.contains(says), "{bad}: {e}");
+        // a hash is never echoed back
+        assert!(!e.contains(&h), "{e}");
+    }
+}
+
+#[tokio::test]
+async fn introspection_says_whether_a_token_is_live() {
+    let (_d, base) = serve_introspect().await;
+    let t = signed_in_tokens(&base, "Ines").await;
+    let at = t["access_token"].as_str().unwrap();
+    let rt = t["refresh_token"].as_str().unwrap();
+    // the API it is for learns what it says
+    let (st, v) = introspect(&base, Some(SECRET), &[("token", at)]).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["active"], true);
+    assert_eq!(v["token_type"], "Bearer");
+    assert_eq!(v["client_id"], CLIENT);
+    assert_eq!(v["scope"], "vox:profile");
+    assert_eq!(v["aud"], RESOURCE);
+    assert_eq!(v["iss"], ISSUER);
+    assert!(v["sub"].as_str().unwrap().starts_with("urn:vox:user:"), "{v}");
+    assert!(v["exp"].as_u64().unwrap() > v["iat"].as_u64().unwrap());
+    assert!(v["jti"].is_string());
+    // another API learns nothing, the same as for a token that never was
+    assert_eq!(introspect(&base, Some(OTHER_SECRET), &[("token", at)]).await, (200, json!({ "active": false })));
+    assert_eq!(introspect(&base, Some(SECRET), &[("token", "not.a.token")]).await, (200, json!({ "active": false })));
+    // one signature character changed (well inside it, so not the padding bits)
+    let mut forged: Vec<char> = at.chars().collect();
+    let i = forged.len() - 10;
+    forged[i] = if forged[i] == 'A' { 'B' } else { 'A' };
+    let forged: String = forged.into_iter().collect();
+    assert_eq!(introspect(&base, Some(SECRET), &[("token", &forged)]).await, (200, json!({ "active": false })));
+    // without the API's secret, nothing
+    for secret in [None, Some("wrong"), Some(at)] {
+        let (st, v) = introspect(&base, secret, &[("token", at)]).await;
+        assert_eq!((st, v["error"].as_str()), (401, Some("invalid_client")), "{v}");
+    }
+    let (st, v) = introspect(&base, Some(SECRET), &[]).await;
+    assert_eq!((st, v["error"].as_str()), (400, Some("invalid_request")), "{v}");
+    // a refresh keeps the sign-in, so its earlier token stays live too
+    let (st, v) = token(&base, &[("grant_type", "refresh_token"), ("refresh_token", rt), ("client_id", CLIENT)]).await;
+    assert_eq!(st, 200, "{v}");
+    let at2 = v["access_token"].as_str().unwrap();
+    let rt2 = v["refresh_token"].as_str().unwrap();
+    assert_eq!(introspect(&base, Some(SECRET), &[("token", at)]).await.1["active"], true);
+    // a second sign-in of the same app lives on its own
+    let other = signed_in_tokens(&base, "Ines Two").await;
+    // revoking the refresh token ends that sign-in's tokens at once, and only those
+    let r = reqwest::Client::new().post(format!("{base}/api/oauth/revoke")).form(&[("token", rt2), ("client_id", CLIENT)]).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    for a in [at, at2] {
+        assert_eq!(introspect(&base, Some(SECRET), &[("token", a)]).await, (200, json!({ "active": false })));
+    }
+    assert_eq!(introspect(&base, Some(SECRET), &[("token", other["access_token"].as_str().unwrap())]).await.1["active"], true);
+}
+
+#[tokio::test]
+async fn signing_an_app_out_ends_its_tokens_for_introspection() {
+    let (_d, base) = serve_introspect().await;
+    let c = signed_in(&base, "Jo March").await;
+    let mut tokens = vec![];
+    for _ in 0..2 {
+        let (_, _, back) = authorize(&c, &base, &query(&[])).await;
+        let (st, v) = token(&base, &[
+            ("grant_type", "authorization_code"),
+            ("code", &back["code"]),
+            ("redirect_uri", REDIRECT),
+            ("client_id", CLIENT),
+            ("code_verifier", VERIFIER),
+        ])
+        .await;
+        assert_eq!(st, 200, "{v}");
+        tokens.push(v["access_token"].as_str().unwrap().to_string());
+    }
+    for a in &tokens {
+        assert_eq!(introspect(&base, Some(SECRET), &[("token", a)]).await.1["active"], true);
+    }
+    let r = c.post(format!("{base}/api/me/apps/sign-out")).json(&json!({ "client_id": CLIENT })).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    for a in &tokens {
+        assert_eq!(introspect(&base, Some(SECRET), &[("token", a)]).await, (200, json!({ "active": false })));
+    }
+}
