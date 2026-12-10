@@ -9,7 +9,7 @@ use bevy::{
 use vox_world::{client as world, far_tree::FarTreeData};
 
 /// The CSV's header; [`csv_row`] writes its columns in this order.
-pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb,mesh_ms,mesh_backlog,chunks_in,bytes_in,light_in,y_m,vy_mps,far_stale,ring_covered";
+pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb,mesh_ms,mesh_backlog,chunks_in,bytes_in,light_in,y_m,vy_mps,far_stale,ring_covered,far_planned,far_missing";
 
 /// Frames over these, in ms: 60 and 30 frames a second.
 const OVER_60FPS_MS: f64 = 16.7;
@@ -100,6 +100,10 @@ pub struct Row {
     /// until then (`WorldClient::ring_covered`): the handover's backlog
     pub far_stale: usize,
     pub ring_covered: usize,
+    /// ring chunks planned, and those with nothing on screen yet (`FarStats::planned`, `missing`):
+    /// where the ground is still missing
+    pub far_planned: usize,
+    pub far_missing: usize,
 }
 
 /// When the world was first ready and first settled, in seconds from the app's start; None
@@ -173,6 +177,8 @@ pub fn csv_row(r: &Row) -> String {
         cell(r.vy_mps),
         r.far_stale.to_string(),
         r.ring_covered.to_string(),
+        r.far_planned.to_string(),
+        r.far_missing.to_string(),
     ]
     .join(",")
 }
@@ -403,6 +409,8 @@ pub fn record(
         vy_mps: f64::from(w.velocity()[1] * vox_core::BLOCK_M),
         far_stale: stats.stale,
         ring_covered: w.ring_covered(),
+        far_planned: stats.planned,
+        far_missing: stats.missing,
     };
     log.rows.push(row);
     if log.rows.len() < log.config.frames {
@@ -488,7 +496,7 @@ mod tests {
         };
         let line = csv_row(&row);
         assert_eq!(line.split(',').count(), CSV_HEADER.split(',').count());
-        assert_eq!(line, "3,16.500,0.250,,,0.000,0,0,0,0,42,0.000,1000,0.000,0,0,0,0,0.000,0.000,0,0");
+        assert_eq!(line, "3,16.500,0.250,,,0.000,0,0,0,0,42,0.000,1000,0.000,0,0,0,0,0.000,0.000,0,0,0,0");
     }
 
     #[test]

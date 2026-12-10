@@ -1367,6 +1367,17 @@ pub fn tile_map_weight(agl_m: f32) -> f32 {
     smooth(TILE_MAP_GONE_M, TILE_MAP_FULL_M, agl_m)
 }
 
+/// [`tile_map_weight`], held up while the far rings have not drawn the ground yet: `missing` is
+/// the share of the planned ring chunks with nothing on screen (`FarStats`, 0-1). The map is the
+/// sky's, so it shows only where nothing else is drawn: until the rings are built it fills the
+/// holes they leave, and it goes when they are. A quarter of the rings missing keeps the map in
+/// full; none missing leaves the height's weight alone. (The fall used to lose the map at 200 m
+/// while the rings were still being built, so the ground popped in; vox-cb6.)
+pub fn tile_map_weight_with(agl_m: f32, missing: f32) -> f32 {
+    let hold = if missing.is_finite() { (missing * 4.0).clamp(0.0, 1.0) } else { 0.0 };
+    tile_map_weight(agl_m).max(hold)
+}
+
 /// The haze's visibility (m) when you are `agl_m` over the local ground: the same under
 /// [`TILE_MAP_GONE_M`], then growing with height, so the ground far below is seen through the air
 /// and not lost in a haze a few hundred metres deep. It follows the cap [`fog_visibility`] puts on
@@ -1418,6 +1429,8 @@ pub struct FrameExtras<'w> {
     entities: Option<Res<'w, WorldEntities>>,
     /// the app's own Detail; the avatar app has none, so the haze is not capped there
     detail: Option<Res<'w, Detail>>,
+    /// the far rings' progress: the planet's map stays below you until they are built
+    far_stats: Option<Res<'w, crate::client::FarStats>>,
 }
 
 /// How far a biome's air tint is pushed from white. It was 1.0 (the tint as `data/biomes.json`
@@ -1784,12 +1797,14 @@ pub fn update(
             // is only drawn while you are high enough (the material is not touched each frame
             // you walk on the ground)
             u.tile = Vec4::ZERO;
+            // the share of the far rings not drawn yet: none planned is none missing
+            let missing = extras.far_stats.as_deref().map_or(0.0, |f| if f.planned == 0 { 0.0 } else { f.missing as f32 / f.planned as f32 });
             match agl_m {
                 None => u.tile.x = 1.0,
-                Some(a) if tile_map_weight(a) > 0.0 => {
+                Some(a) if tile_map_weight_with(a, missing) > 0.0 => {
                     let km = vox_core::BLOCK_M / 1000.0;
                     u.map.w += w.body.pos[2] * km;
-                    u.tile = Vec4::new(tile_map_weight(a), w.body.pos[0] * km, 0.0, 0.0);
+                    u.tile = Vec4::new(tile_map_weight_with(a, missing), w.body.pos[0] * km, 0.0, 0.0);
                 }
                 Some(_) => {}
             }
