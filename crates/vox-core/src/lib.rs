@@ -58,6 +58,7 @@ pub mod signed_pack;
 pub mod plants;
 pub mod portal;
 pub mod predict;
+pub mod probes;
 pub mod reaction;
 pub mod ray;
 pub mod relief;
