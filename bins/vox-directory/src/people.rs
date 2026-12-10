@@ -243,10 +243,41 @@ pub(crate) async fn new_crew(State(d): State<Directory>, h: HeaderMap, Json(c): 
     let t = now() as i64;
     tx.execute("INSERT INTO crews (kind, name, leader, created) VALUES (?1, ?2, ?3, ?4)", params![c.kind, name, id as i64, t]).map_err(oops)?;
     let crew = tx.last_insert_rowid();
-    crate::urn::of(&tx, "crew", &crew.to_string()).ok_or_else(|| oops(()))?;
+    let urn = crate::urn::of(&tx, "crew", &crew.to_string()).ok_or_else(|| oops(()))?;
     tx.execute("INSERT INTO crew_members (crew, account, joined) VALUES (?1, ?2, ?3)", params![crew, id as i64, t]).map_err(oops)?;
     tx.commit().map_err(oops)?;
-    Ok(Json(json!({ "id": crew, "kind": c.kind, "name": name })))
+    Ok(Json(json!({ "id": crew, "urn": urn, "kind": c.kind, "name": name })))
+}
+
+/// Adds `account` to `crew`, as an accepted invite link does (C5): within the crew's size and the
+/// person's number of crews. False when they were in it already.
+pub(crate) fn join_crew(db: &Connection, crew: i64, account: u64) -> Res<bool> {
+    let already = db.query_row("SELECT 1 FROM crew_members WHERE crew = ?1 AND account = ?2", params![crew, account as i64], |_| Ok(())).optional().map_err(oops)?.is_some();
+    if already {
+        return Ok(false);
+    }
+    let kind: String = db.query_row("SELECT kind FROM crews WHERE id = ?1", params![crew], |r| r.get(0)).optional().map_err(oops)?.ok_or_else(|| bad("that group is gone"))?;
+    let max = if kind == "party" { PARTY_MAX } else { GROUP_MAX };
+    let n: i64 = db.query_row("SELECT COUNT(*) FROM crew_members WHERE crew = ?1", params![crew], |r| r.get(0)).map_err(oops)?;
+    if n >= max {
+        return Err(bad(format!("a {kind} holds {max}")));
+    }
+    let count: i64 = db.query_row("SELECT COUNT(*) FROM crew_members WHERE account = ?1", params![account as i64], |r| r.get(0)).map_err(oops)?;
+    if count >= CREWS_EACH {
+        return Err(bad(format!("{CREWS_EACH} groups and parties is the most")));
+    }
+    db.execute("INSERT INTO crew_members (crew, account, joined) VALUES (?1, ?2, ?3)", params![crew, account as i64, now() as i64]).map_err(oops)?;
+    Ok(true)
+}
+
+/// May `account` invite people to `crew` by link (C5)? A member; for a party, its leader, as for
+/// invites by name. The crew's kind and name.
+pub(crate) fn may_invite_crew(db: &Connection, crew: i64, account: u64) -> Res<(String, String)> {
+    let (kind, name, leader, _) = crew_of(db, crew, account)?;
+    if kind == "party" && leader != account as i64 {
+        return Err(ApiError(StatusCode::FORBIDDEN, "the party's leader invites".into()));
+    }
+    Ok((kind, name))
 }
 
 /// The crew `crew` (kind, leader, how many in it), if `account` is in it.

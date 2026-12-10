@@ -236,10 +236,28 @@ async fn sessions_of_a_pinned_release() {
     assert!(ann.sessions().await.is_empty());
     let (st, s2) = ann.post("/api/sessions", json!({"release": release, "visibility": "invite"})).await;
     assert_eq!(st, 200, "{s2}");
-    // an invite-only session is the launcher's alone until invites (C5)
+    // an invite-only session is the launcher's and whom they invite by link (C5)
     let s2 = s2["urn"].as_str().unwrap();
     assert_eq!(bob.post(&format!("/api/sessions/{s2}/join"), json!({})).await.0, 404);
     assert!(bob.sessions().await.is_empty());
+    assert_eq!(bob.post("/api/invites", json!({"kind": "session", "target": s2})).await.0, 404, "only its launcher invites");
+    let (st, inv) = ann.post("/api/invites", json!({"kind": "session", "target": s2, "uses": 1, "days": 30})).await;
+    assert_eq!(st, 200, "{inv}");
+    assert!(inv["expires"].as_i64().unwrap() <= now as i64 + 4 * 3600 + 5, "a session's link ends with it: {inv}");
+    let token = inv["link"].as_str().unwrap().trim_start_matches("/i/").to_string();
+    // signed out, the link names the world by its public listing's title
+    let look: Value = Client::new().get(format!("{base}/api/invites/{token}")).send().await.unwrap().json().await.unwrap();
+    assert_eq!((look["kind"].as_str(), look["name"].as_str(), look["inviter"].as_str()), (Some("session"), Some("Yard Games"), Some("Ann")));
+    // accepted: Bob is let in, with his ticket in the answer, and sees it listed
+    let (st, acc) = bob.post(&format!("/api/invites/{token}/accept"), json!({})).await;
+    assert_eq!(st, 200, "{acc}");
+    let world2 = acc["join"]["world"].as_str().unwrap().to_string();
+    assert_eq!(auth::verify_ticket(acc["join"]["ticket"].as_str().unwrap(), &key, &world2, now).unwrap().claims.account, bob.id);
+    assert_eq!(bob.sessions().await, [s2]);
+    assert_eq!(bob.post(&format!("/api/sessions/{s2}/join"), json!({})).await.0, 200);
+    // its one use is spent: Cyd isn't let in
+    assert_eq!(cyd.post(&format!("/api/invites/{token}/accept"), json!({})).await.0, 410);
+    assert_eq!(cyd.post(&format!("/api/sessions/{s2}/join"), json!({})).await.0, 404);
     let _ = std::fs::remove_file(db);
 }
 

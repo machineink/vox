@@ -297,6 +297,15 @@ file>` and, where it has a page, `bun test` in `apps/site`.
   step (C4's ticket). Pages: `/i/<token>` (sign in or sign up with the carried code, then accept)
   and a QR beside each invite link (a small QR encoder in `apps/site`, chosen in its pull
   request). Rate-limited per account; revocable; audited. Check: `--test invites`, `bun test`.
+  - [x] **C5a. The directory's API** (`invites.rs`): `POST /api/invites {kind, target, uses?,
+    days?, alpha?}` (the link once: `/i/<token>`, `?alpha=<code>` when it carries one; 1 to 100
+    uses, 1 to 30 days, a session's link ends with it; 50 open links each), `GET /api/invites`
+    (yours, without links), `POST /api/invites/revoke {id}` (spends its alpha code too),
+    `GET /api/invites/{token}` (signed out: kind, name, inviter, expiry; a session's world named
+    only by a public listing's title), `POST /api/invites/{token}/accept` (a use spent once per
+    person; the inviter's right checked again; a session's answer carries the ticket). Inviting a
+    crew by name stays beside it. Built: `--test invites`, `--test sessions`.
+  - [ ] **C5b. The pages**: `/i/<token>` and the QR beside each link in `apps/site`.
 - [x] **C6. The content review agent's queue** (ADR 0014). The directory side only: `reviews`
   (release or pack, checklist version, findings with confidence and evidence, route
   `clean`/`flagged`/`failed`), an agent role that reads `in_review` items and writes findings

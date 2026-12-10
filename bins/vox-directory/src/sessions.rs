@@ -10,8 +10,9 @@
 //!   release the person may see, `world.launch` held on its listing, fewer sessions running than
 //!   `sessions.concurrent` allows. The host makes the session (`POST /api/host/instance` with the
 //!   world and the root), which lasts [`SESSION_LENGTH`] at most and ends sooner when it has been
-//!   empty a while. Visibility: `invite` (the launcher alone until C5's invites), `friends` (theirs)
-//!   or `crew` (the members of one of their crews). The capacity is held by the host.
+//!   empty a while. Visibility: `invite` (the launcher and the people they invite by link, C5's
+//!   invites.rs), `friends` (theirs) or `crew` (the members of one of their crews); anyone invited
+//!   joins whatever the visibility. The capacity is held by the host.
 //! - **Joining** (`POST /api/sessions/{urn}/join`): the launcher, or someone the visibility lets in
 //!   who holds `world.join` and may still see the release, gets a ticket for it (at its spawn; a
 //!   session takes tickets only, never a sign-in token alone). A session the host let go is over.
@@ -65,7 +66,10 @@ pub(super) fn migrate(db: &Connection) -> Result<(), String> {
              id INTEGER PRIMARY KEY, world TEXT NOT NULL UNIQUE, source TEXT NOT NULL, release INTEGER NOT NULL,
              owner INTEGER NOT NULL, visibility TEXT NOT NULL, crew INTEGER, capacity INTEGER NOT NULL,
              created INTEGER NOT NULL, ends INTEGER NOT NULL, ended INTEGER);
-         CREATE INDEX IF NOT EXISTS world_sessions_owner ON world_sessions (owner, ends);",
+         CREATE INDEX IF NOT EXISTS world_sessions_owner ON world_sessions (owner, ends);
+         CREATE TABLE IF NOT EXISTS session_guests (
+             session INTEGER NOT NULL, account INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (session, account));
+         CREATE INDEX IF NOT EXISTS session_guests_account ON session_guests (account);",
     )
     .map_err(|e| e.to_string())
 }
@@ -186,9 +190,14 @@ fn in_crew(db: &Connection, crew: i64, account: u64) -> bool {
     db.query_row("SELECT 1 FROM crew_members WHERE crew = ?1 AND account = ?2", params![crew, account as i64], |_| Ok(())).optional().ok().flatten().is_some()
 }
 
-/// May `account` join `s`, as far as its visibility goes?
+fn guest(db: &Connection, session: i64, account: u64) -> bool {
+    db.query_row("SELECT 1 FROM session_guests WHERE session = ?1 AND account = ?2", params![session, account as i64], |_| Ok(())).optional().ok().flatten().is_some()
+}
+
+/// May `account` join `s`, as far as its visibility and their invites go?
 fn let_in(db: &Connection, s: &Row, account: u64) -> bool {
     account == s.owner
+        || guest(db, s.id, account)
         || match s.visibility.as_str() {
             "friends" => crate::people::friends(db, s.owner, account),
             "crew" => s.crew.is_some_and(|c| in_crew(db, c, account)),
@@ -289,13 +298,41 @@ pub(super) async fn launch(State(d): State<Directory>, h: HeaderMap, Json(b): Js
     Ok(Json(view(&db, &s, me)))
 }
 
+/// A live session of `me`'s by URN (an invite to it, C5): its row id.
+pub(crate) fn owned(db: &Connection, urn: &str, me: u64) -> Res<i64> {
+    let s = live(db, urn)?;
+    if s.owner != me {
+        return Err(missing());
+    }
+    Ok(s.id)
+}
+
+/// A live session's row id by URN, and its listing's row id (what an invite's preview names).
+pub(crate) fn live_target(db: &Connection, urn: &str) -> Res<(i64, i64)> {
+    let s = live(db, urn)?;
+    let listing: i64 = db.query_row("SELECT listing FROM releases WHERE id = ?1", params![s.release], |r| r.get(0)).map_err(oops)?;
+    Ok((s.id, listing))
+}
+
+/// Lets `account` into session `id` whatever its visibility (an accepted invite, C5).
+pub(crate) fn add_guest(db: &Connection, id: i64, account: u64) -> Res<()> {
+    db.execute("INSERT OR IGNORE INTO session_guests (session, account, at) VALUES (?1, ?2, ?3)", params![id, account as i64, now() as i64]).map_err(oops)?;
+    Ok(())
+}
+
 /// `POST /api/sessions/{urn}/join`: a ticket into a live session (see the module's notes).
 pub(super) async fn join(State(d): State<Directory>, h: HeaderMap, Path(urn): Path<String>) -> Res<Json<Value>> {
     let (me, name) = d.who(&h)?;
-    let (host, secret) = host(&d)?;
+    Ok(Json(ticket(&d, &urn, me, name).await?))
+}
+
+/// A ticket for `me` (called `name`) into the live session `urn`, if they may join it: the world,
+/// its address, the ticket and the packs it needs.
+pub(crate) async fn ticket(d: &Directory, urn: &str, me: u64, name: String) -> Res<Value> {
+    let (host, secret) = host(d)?;
     let (s, root) = {
         let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-        let s = live(&db, &urn)?;
+        let s = live(&db, urn)?;
         if !let_in(&db, &s, me) {
             return Err(missing());
         }
@@ -337,7 +374,7 @@ pub(super) async fn join(State(d): State<Directory>, h: HeaderMap, Path(urn): Pa
         motion: vox_core::travel::Motion { velocity: [0.0; 3], yaw: 0.0 },
     };
     let signed = vox_core::auth::sign_ticket(&ticket, &d.0.key);
-    Ok(Json(json!({ "world": s.world, "url": format!("/w/{}/ws", s.world), "ticket": signed, "packs": packs })))
+    Ok(json!({ "world": s.world, "url": format!("/w/{}/ws", s.world), "ticket": signed, "packs": packs }))
 }
 
 /// `GET /api/sessions`: the live sessions the person may join, theirs first.
@@ -349,6 +386,7 @@ pub(super) async fn list(State(d): State<Directory>, h: HeaderMap) -> Res<Json<V
             .prepare(&format!(
                 "SELECT {COLUMNS} FROM world_sessions s WHERE s.ended IS NULL AND s.ends > ?2 AND (
                      s.owner = ?1
+                     OR EXISTS (SELECT 1 FROM session_guests g WHERE g.session = s.id AND g.account = ?1)
                      OR (s.visibility = 'friends' AND EXISTS (SELECT 1 FROM friends f WHERE f.a = s.owner AND f.b = ?1))
                      OR (s.visibility = 'crew' AND EXISTS (SELECT 1 FROM crew_members m WHERE m.crew = s.crew AND m.account = ?1)))
                  ORDER BY (s.owner = ?1) DESC, s.created DESC LIMIT ?3"
