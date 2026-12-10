@@ -36,8 +36,8 @@ loading screen: the next world is prepared before you reach it.
 
 ![The pier's fires over the Dark Sea's swell](docs/screenshots/sea.png)
 
-**Worlds that feel alive.** The server runs the weather (fog, rain, wind) and sends it to
-every player. The sea rolls in swells under a gale, and natural ground dips a few centimetres
+**Worlds that feel alive.** The server runs the weather (fog, rain, wind, and cumulus that
+sunny ground builds into showers) and sends it to every player. The sea rolls in swells under a gale, and natural ground dips a few centimetres
 here and there. Home is a whole generated planet: continents, mountain ranges with arches, caves,
 rivers that wind to the sea and lakes, with fifteen kinds of land from meadow and jungle to desert, alpine snow, ice caps and deep ocean, each
 with its own ground, plants, ground cover, wildlife, air and sounds. Its weather has seasons, storms, blizzards and
@@ -58,7 +58,8 @@ you to Limbo.
 **Small blocks, long views.** A block is a quarter of a metre, so builds can have detail. Near
 you the world is drawn block by block, out to 128 m on the desktop and 64 m in the browser.
 Beyond that a simpler copy of the land carries on into the distance, drawn as rings of coarser
-mesh (or, as an option that is off by default, ray-marched).
+mesh (or, as an option that is off by default, ray-marched): out to 2 km on the desktop and 512 m
+in the browser, through clear air that fades only at the far edge.
 
 **Blocks with photo textures, and blocks that work.** There are 160 base blocks (plus hidden ones: sodden dirt and the eight levels of flowing water) in groups: natural, stone, wood, ores, sixteen colours of cloth, stucco and clay,
 glass, and working blocks. Their looks come from 148 CC0 photo materials with their own normals,

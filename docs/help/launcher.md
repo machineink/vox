@@ -109,9 +109,11 @@ webcam output. Its settings are in
 
 Press **Settings** in the rail. The sections are:
 
-- **Vox:** **Graphics & detail** (the detail preset, view distance, water, the studio intro, a **Display**
-  card with window mode, frame limit and brightness, and the far-field settings), **Controls**, **Voice &
-  audio** and **Packs**. The display settings apply to the desktop game only, not to the browser.
+- **Vox:** **Graphics & detail** (the detail preset, view distance, water, haze, the studio intro, a
+  **Display** card with window mode, frame limit and brightness, and the far-field settings),
+  **Controls**, **Voice & audio** and **Packs**. **Haze** is off by default: the air over the planet
+  is clear and only the far edge of the view fades. Turn it on for the older, hazier look. (The switch
+  is in launchers after 0.1.0.) The display settings apply to the desktop game only, not to the browser.
   Save and Revert are shared by these sections. They are refused while the game runs, because the game
   writes the same files.
 - **Vox Avatar:** **Stream & OBS**: picture, microphone, behaviour and chat. It is refused while the
