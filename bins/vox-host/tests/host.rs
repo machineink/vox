@@ -155,7 +155,7 @@ async fn instances_of_dungeons() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("crypt.json"), LEVEL).unwrap();
     let base = Config::new(":memory:", ["grass", "stone"].map(String::from).to_vec());
-    let instances = Instances { base, templates: dir.clone(), secret: "s3cret".into(), idle: Duration::from_secs(3), most: 2, players: 8 };
+    let instances = Instances { base, templates: dir.clone(), secret: "s3cret".into(), idle: Duration::from_secs(3), most: 2, players: 8, releases: None };
     let host = Host::start(vec![spec("void", None)], Options { idle: None, instances: Some(instances), ..Default::default() }).await.unwrap();
     let addr = serve(&host).await;
     let make = |id: &str, template: &str| serde_json::json!({ "id": id, "template": template, "minutes": 60 });

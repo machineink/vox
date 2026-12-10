@@ -268,6 +268,17 @@ file>` and, where it has a page, `bun test` in `apps/site`.
   join, then the single-use ticket worlds already take), `GET /api/sessions` (mine and my
   friends'). Raid parties' dungeons move onto it with their portals unchanged. Check: `--test
   sessions` and the existing raid tests.
+  - [x] **C4a. Pinned releases and sessions on vox-host** (owner, 2026-12-10: a release's snapshot
+    comes from the source world's store on the same host; R2 later). `vox-format`:
+    `Snapshots::with_root` and `copy_to`. `vox-server`: `Config::start_from`, a restore before
+    anyone is let in. `vox-host --releases <folder>`: `POST /api/host/release {world, root?}` copies
+    the world's snapshot into `<releases>/<world>/`, never pruned, and answers its root (the
+    release's content); `POST /api/host/instance {id, world, release, minutes, players?}` starts a
+    session configured as that world, in memory, restored from the pin (release.rs). Built:
+    `--test release`. Production runs `--no-snapshots` on a disk that is gone at each restart, so
+    pins there wait on R2.
+  - [ ] **C4b. Sessions in the directory**: `world_sessions`, launch, join, list; a world release
+    names its source world (B9.3's `world_workspaces`) and is pinned when made.
 - [ ] **C5. Invites: link, QR, landing, straight into a live world** (ADR 0009, 0012).
   `invites` (token stored hashed, kind `workspace`, `crew` or `session`, target URN, inviter,
   uses, expiry, an optional alpha code from the inviter's quota, B7). `POST /api/invites`,

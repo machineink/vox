@@ -20,6 +20,9 @@
 //! (`--instances` alone). An instance keeps nothing on disk and is gone once it has been empty
 //! for `--instance-idle <minutes>` (5) or its time is up. At most `--instances-most` (50) at
 //! once, `--instance-players` (8, a party) in each.
+//! `--releases <folder>` (with `--instances`): worlds' released snapshots are pinned there when the
+//! directory asks (`POST /api/host/release`), never pruned, and sessions start from them (an
+//! instance of the world in memory, capped at its `--max-players`). See release.rs.
 //!
 //! `--atlas <name>=<width>x<height>[@<seed>]` (repeatable): a big map of tiles, each tile a world
 //! 256 m across (`/w/atlas-<name>-<i>-<j>/ws`, `0-0` the north-west corner), made the first
@@ -272,6 +275,7 @@ async fn main() {
             idle: std::time::Duration::from_secs_f64(minutes("--instance-idle", 5.0) * 60.0),
             most: count("--instances-most", 50),
             players: count("--instance-players", 8),
+            releases: arg("--releases").map(PathBuf::from),
         }
     });
     let mut atlases = planets;
