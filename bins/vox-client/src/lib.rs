@@ -31,7 +31,7 @@ use vox_world::wardrobe::{DEFAULT_FIT, Fit, Slot, hat_top, load_bare, load_fits,
 pub mod intro;
 /// The session's performance record (vox-hdn.8): each second's frame and link numbers, and events.
 pub mod perf;
-/// The F3 performance overlay: the last second's numbers, shown as text under the frame rate.
+/// The game's rows in the F3 performance overlay (vox_hud): mesh work, what came in, the link, the far backlog.
 pub mod overlay;
 /// The display settings from `settings.toml` (window mode, frame limit, brightness), applied at start.
 pub mod display;
@@ -325,7 +325,7 @@ pub fn app(start: Start, assets: String) -> App {
     .add_plugins(vox_world::ghost::GhostPlugin)
     // the session's performance record (perf.rs): a second at a time, and the link's events
     .add_plugins(perf::PerfPlugin)
-    // F3 shows the last second's numbers (overlay.rs); off until it is pressed
+    // the game's rows in the F3 overlay (overlay.rs): mesh work, what came in, the link, the far backlog
     .add_plugins(overlay::OverlayPlugin)
     .insert_resource(ClearColor(Color::srgb(0.93, 0.94, 0.96)))
     .insert_resource(winit)
