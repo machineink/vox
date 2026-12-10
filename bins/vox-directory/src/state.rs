@@ -171,6 +171,7 @@ impl Directory {
         crate::listings::migrate(&db)?;
         crate::releases::migrate(&db)?;
         crate::sessions::migrate(&db)?;
+        crate::invites::migrate(&db)?;
         crate::reviews::migrate(&db)?;
         crate::alpha::migrate(&db)?;
         crate::passkeys::migrate(&db)?;
@@ -448,6 +449,10 @@ impl Directory {
             .route("/api/releases/{urn}/pin", post(sessions::pin))
             .route("/api/sessions", get(sessions::list).post(sessions::launch))
             .route("/api/sessions/{urn}/join", post(sessions::join))
+            .route("/api/invites", get(invites::mine).post(invites::make))
+            .route("/api/invites/revoke", post(invites::revoke))
+            .route("/api/invites/{token}", get(invites::look))
+            .route("/api/invites/{token}/accept", post(invites::accept))
             .route("/api/admin/releases", get(releases::queue))
             .route("/api/admin/releases/review", post(releases::review))
             .route("/api/reviews/queue", get(reviews::queue))

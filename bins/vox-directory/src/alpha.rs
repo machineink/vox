@@ -157,25 +157,28 @@ pub(super) async fn issue(State(d): State<Directory>, h: HeaderMap, Json(b): Jso
         return Err(bad(format!("1 to {USES_MOST} uses, lasting 1 to {DAYS_MOST} days")));
     }
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-    let quota = d.setting_num_in(&db, "alpha_quota_per_month");
-    // the check and the insert under one lock, so two requests can't both take the last of a quota
-    if !may_issue(&db, account, workspace_owner(&db, account), quota) {
+    let (id, code, expires) = crate::site::atomically(&db, || issue_code(d.setting_num_in(&db, "alpha_quota_per_month"), &db, account, uses, days))?;
+    Ok(Json(json!({ "id": id, "code": code, "uses": uses, "expires": expires })))
+}
+
+/// Issues a code for `account`, within their quota (`quota`, the setting): its id, its text (shown
+/// once) and when it runs out. Run it in a transaction: the check and the insert go together, so two
+/// requests can't both take the last of a quota. An invite with a code (C5) issues one this way.
+pub(crate) fn issue_code(quota: u32, db: &Connection, account: u64, uses: u32, days: u32) -> Res<(i64, String, u64)> {
+    if !may_issue(db, account, workspace_owner(db, account), quota) {
         return Err(ApiError(StatusCode::FORBIDDEN, "you can't issue alpha codes (or you've used this month's)".into()));
     }
     let code = new_code();
     let t = now();
-    // the code and its record stand or fall together
-    let id = crate::site::atomically(&db, || {
-        db.execute(
-            "INSERT INTO alpha_codes (hash, issuer, uses_total, uses_left, expires, created) VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
-            params![sha(&normal(&code).unwrap_or_default()), account as i64, uses, (t + u64::from(days) * 86400) as i64, t as i64],
-        )
-        .map_err(oops)?;
-        let id = db.last_insert_rowid();
-        crate::site::audit(&db, Some(account), "alpha.issue", &format!("alpha:{id}"), &format!("{uses} uses, {days} days"))?;
-        Ok(id)
-    })?;
-    Ok(Json(json!({ "id": id, "code": code, "uses": uses, "expires": t + u64::from(days) * 86400 })))
+    let expires = t + u64::from(days) * 86400;
+    db.execute(
+        "INSERT INTO alpha_codes (hash, issuer, uses_total, uses_left, expires, created) VALUES (?1, ?2, ?3, ?3, ?4, ?5)",
+        params![sha(&normal(&code).unwrap_or_default()), account as i64, uses, expires as i64, t as i64],
+    )
+    .map_err(oops)?;
+    let id = db.last_insert_rowid();
+    crate::site::audit(db, Some(account), "alpha.issue", &format!("alpha:{id}"), &format!("{uses} uses, {days} days"))?;
+    Ok((id, code, expires))
 }
 
 /// `GET /api/alpha/codes`: the codes you issued, without their text.
