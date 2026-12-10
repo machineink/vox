@@ -186,14 +186,14 @@ impl Directory {
         })
     }
 
-    /// A world of this directory, or one of its instances: who may report and ask for tickets.
+    /// A world of this directory, one of its instances or a session: who may report and ask for tickets.
     pub(crate) fn known_world(&self, id: &str) -> Res<()> {
         if self.0.worlds.iter().any(|w| w.id == id) || self.tile(id) {
             return Ok(());
         }
         let db = self.0.db.lock().unwrap_or_else(|e| e.into_inner());
         let found = db.query_row("SELECT 1 FROM instances WHERE id = ?1", params![id], |_| Ok(())).optional().map_err(oops)?;
-        found.ok_or_else(|| bad("there's no such world"))
+        if found.is_some() || crate::sessions::is_session(&db, id)? { Ok(()) } else { Err(bad("there's no such world")) }
     }
 
     /// Is `id` a tile of one of this directory's atlases (`atlas-earth-3-7`)?
