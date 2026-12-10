@@ -8548,6 +8548,7 @@ dependencies = [
  "vox-settings",
  "vox-support",
  "vox-world",
+ "vox_hud",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -8841,6 +8842,14 @@ dependencies = [
  "whisper-rs",
  "windows-sys 0.59.0",
  "winresource",
+]
+
+[[package]]
+name = "vox_hud"
+version = "0.1.0"
+source = "git+https://github.com/machineink/vox-hud?rev=43088bd7ac0c00d712b9c1b43b020eb01f817642#43088bd7ac0c00d712b9c1b43b020eb01f817642"
+dependencies = [
+ "bevy",
 ]
 
 [[package]]
