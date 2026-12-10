@@ -25,7 +25,8 @@
 //! `--water off|on`, `--water-cap <1 to 16384>` and `--water-changes <64 to 8192>` (flowing water,
 //! docs/design/water.md, sections 4 and 6) are here too, so `vox-host` takes them for every world it runs.
 //!
-//! `--view-radius <metres>` (16 to 512; 128 by default) and `--view-rings <0 to 8>` (3 by default) are
+//! `--view-radius <metres>` (16 to 512; 128 by default) and `--view-rings <0 to 8>` (4 by default: the far
+//! field to 2 km at 128 m; the fourth ring is most of the far tiles a planet tile builds) are
 //! the most full detail and far rings a world grants a view: a client asks for what its device can draw
 //! (`--detail high` asks for 192 m) and gets no more than this. Each metre is the server's work and
 //! memory per player, so a public world keeps the default; local play can give more.
@@ -366,9 +367,9 @@ mod tests {
     #[test]
     fn view_flags() {
         let mut c = Config::new("a.db", vec![]);
-        assert_eq!((c.view_radius_m, c.view_rings), (128.0, 3), "the defaults");
-        apply(&mut c, &args("x --view-radius 256 --view-rings 4")).unwrap();
-        assert_eq!((c.view_radius_m, c.view_rings), (256.0, 4));
+        assert_eq!((c.view_radius_m, c.view_rings), (128.0, 4), "the defaults");
+        apply(&mut c, &args("x --view-radius 256 --view-rings 5")).unwrap();
+        assert_eq!((c.view_radius_m, c.view_rings), (256.0, 5));
         assert_eq!(crate::interest::Limits::new(VIEW_RADIUS_MAX, 0).radius, vox_core::wire::MAX_VIEW_RADIUS, "the most is what the wire allows");
         for bad in ["x --view-radius 8", "x --view-radius 600", "x --view-radius NaN", "x --view-rings 9", "x --view-rings -1"] {
             assert!(apply(&mut c, &args(bad)).is_err(), "{bad} was accepted");

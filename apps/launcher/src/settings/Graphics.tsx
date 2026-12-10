@@ -88,6 +88,13 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 onChange={(v) => setFar("water", v)}
               />
             </Row>
+            <Row label="Haze" hint="Off: clear air, fog only at the far edge">
+              <Switch
+                aria-label="Haze"
+                checked={shown("haze") === "1"}
+                onChange={(e) => setFar("haze", e.currentTarget.checked ? "1" : "0")}
+              />
+            </Row>
             <Row label="Studio intro" hint="The ink drop before the world">
               <Switch
                 aria-label="Studio intro"

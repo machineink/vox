@@ -1384,6 +1384,32 @@ pub fn fog_visibility(vis: f32, view_m: f32, lod_rings: u8, far: bool) -> f32 {
     vis.min(reach)
 }
 
+/// How much farther the game sees through the planet's haze than the authored look says (520 m by
+/// day, 260 m at night, times the biome's factor). The authored haze was 68 per cent fog at 200 m;
+/// six times as far leaves the ground crisp to a few hundred metres, and the far field's reach
+/// (`fog_visibility`) still caps it. The avatar app keeps the authored haze.
+pub const EARTH_HAZE_THIN: f32 = 6.0;
+
+/// Where the clear air's fog starts, as a share of where it is full (`earth_falloff`). The last 40
+/// per cent of the view hides the far field's edge and its coarsest cells.
+pub const EDGE_START: f32 = 0.6;
+
+/// The planet's fog for visibility `vis` (metres). With `edge` (the game's default, `Detail::haze`
+/// off) the air is clear to `vis * EDGE_START` and the fog full at `vis`; a storm or a blizzard
+/// (`weather`, the share of sight they leave, 0-1) pulls the start in further, so bad weather still
+/// reads as murky air and not a clear room with a wall. Without `edge` it is the haze that
+/// thickens from the camera out (95 per cent at `vis`).
+pub fn earth_falloff(vis: f32, weather: f32, edge: bool) -> FogFalloff {
+    if !edge {
+        return FogFalloff::from_visibility(vis);
+    }
+    let end = if vis.is_finite() { vis.max(1.0) } else { 1.0e6 };
+    // (a NaN share clamps to NaN, so it is caught first)
+    let weather = if weather.is_finite() { weather.clamp(0.0, 1.0) } else { 1.0 };
+    let start = end * EDGE_START * weather;
+    FogFalloff::Linear { start, end }
+}
+
 /// The optional world resources [`update`] reads. Grouped here because a system takes at most
 /// sixteen parameters.
 #[derive(SystemParam)]
@@ -1818,16 +1844,21 @@ pub fn update(
         Style::Earth => look.light * (1.0 - look.night) * 0.4,
     };
     let air_vis = w.air().map_or(f32::INFINITY, |a| a.visibility);
-    let mut vis = if volumetric { look.visibility.max(220.0) } else { look.visibility.min(air_vis.max(25.0)) };
-    // a storm or a blizzard overhead cuts how far you see, before the detail's cap (which only ever
-    // makes the haze thicker)
-    if let Some(s) = planet_sky {
-        vis *= visibility_factor(s.here.storm, s.here.blizzard);
+    // the game's planet haze is thinned (the avatar app, with no Detail, keeps the authored one)
+    let detail = extras.detail.as_deref();
+    let base = if look.style == Style::Earth && detail.is_some() { look.visibility * EARTH_HAZE_THIN } else { look.visibility };
+    let mut vis = if volumetric { base.max(220.0) } else { base.min(air_vis.max(25.0)) };
+    // the app's own Detail (the avatar app has none: no cap there), from the view the world granted:
+    // fewer rings than the device asks for end the far field sooner
+    if let Some(d) = detail {
+        let view = w.view_now();
+        let view_m = f32::from(view.radius) * vox_core::world::CHUNK as f32 * vox_core::BLOCK_M;
+        vis = fog_visibility(vis, view_m, view.rings, d.far);
     }
-    // the app's own Detail (the avatar app has none: no cap there)
-    if let Some(d) = extras.detail.as_deref() {
-        vis = fog_visibility(vis, d.view_m, d.lod_rings, d.far);
-    }
+    // a storm or a blizzard overhead cuts how far you see, after the cap: the clear-air view is
+    // often the far field's whole reach, and a storm must still close in on it
+    let weather = planet_sky.map_or(1.0, |s| visibility_factor(s.here.storm, s.here.blizzard));
+    vis *= weather;
     // high over a planet's ground the air does not hide it (see `height_visibility`)
     if let Some(a) = agl_m {
         vis = height_visibility(vis, a);
@@ -1835,7 +1866,8 @@ pub fn update(
     // under water: the world's deep colour, thinning with the depth below the surface, and the
     // view shorter the deeper the eye is (docs/design/water.md section 8). The visibility only
     // ever lowers the fog's reach, so the detail's and the weather's caps still apply.
-    let h = if let Some(m) = w.depth_below_surface(cam_t.translation / w.block_size()) {
+    let under = w.depth_below_surface(cam_t.translation / w.block_size());
+    let h = if let Some(m) = under {
         vis = vis.min((22.0 - 1.75 * m).max(8.0));
         let deep = crate::blocks::water_colours(out.water.tint).1;
         let k_c = crate::blocks::water_numbers(out.water.opacity, 0).y;
@@ -1847,9 +1879,12 @@ pub fn update(
         color: Color::linear_rgb(h.x, h.y, h.z),
         directional_light_color: Color::linear_rgba(sun_haze.x, sun_haze.y, sun_haze.z, 0.5),
         directional_light_exponent: if look.style == Style::Earth { 24.0 } else { 6.0 },
-        // the other styles' fog closes in like a wall; earth's haze thickens gently with distance
+        // the other styles' fog closes in like a wall; earth's is clear air with fog at the far
+        // edge, or the haze that thickens gently with distance (`Detail::haze`, and always in the
+        // avatar app and under water)
         falloff: if look.style == Style::Earth {
-            FogFalloff::from_visibility(vis)
+            let edge = detail.is_some_and(|d| !d.haze) && under.is_none();
+            earth_falloff(vis, weather, edge)
         } else {
             FogFalloff::from_visibility_squared(vis)
         },

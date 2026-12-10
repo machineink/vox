@@ -360,7 +360,8 @@ impl Config {
             signed_packs_allow_loopback: false,
             ways: None,
             view_radius_m: 128.0,
-            view_rings: 3,
+            // four: the desktop profiles ask for four (2 km at 128 m); browsers ask for three
+            view_rings: 4,
             far_classes: vox_core::octree::Classes::all_solid(),
             far_cache: None,
             link_base: None,

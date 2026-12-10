@@ -405,6 +405,9 @@ pub fn remesh(
             }
             None => w.meshes.remove(&k),
         };
+        // the far rings hand this chunk over to its own mesh (`far_rings`); bounded by the chunks
+        // in view, and taken each frame
+        w.meshed_now.push(k);
         if let Some(e) = old {
             commands.entity(e).try_despawn();
         }
