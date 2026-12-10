@@ -1,4 +1,5 @@
 ## 2026-12-10
+* **Update** [2026-12-10T20:05:26Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — vox-cb6 built and measured: rings planned from the ground, the map held while rings are missing, twice the ring jobs.
 * **Update** [2026-12-10T12:20:44Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Link related concepts.
 * **Update** [2026-12-10T12:20:44Z]: Updated concept `decisions/clear-air-and-four-rings.md`. — Link related concepts.
 * **Update** [2026-12-10T12:20:35Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Correct bead ids; link related concepts.

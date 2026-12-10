@@ -531,6 +531,23 @@ fn the_haze_reaches_further_the_higher_you_are() {
 }
 
 #[test]
+fn the_map_stays_below_you_until_the_rings_are_built() {
+    // nothing missing: the height alone decides, as before
+    for a in [0.0, 150.0, 400.0, 800.0] {
+        assert_eq!(tile_map_weight_with(a, 0.0), tile_map_weight(a));
+    }
+    // on the ground with a quarter or more of the rings missing, the map fills their holes in full
+    assert_eq!(tile_map_weight_with(5.0, 0.25), 1.0);
+    assert_eq!(tile_map_weight_with(5.0, 1.0), 1.0);
+    // a few missing: some of it
+    assert!((tile_map_weight_with(5.0, 0.1) - 0.4).abs() < 1e-6);
+    // never less than the height's weight, and nonsense counts as none missing
+    assert_eq!(tile_map_weight_with(800.0, 0.05), 1.0);
+    assert_eq!(tile_map_weight_with(5.0, f32::NAN), tile_map_weight(5.0));
+    assert_eq!(tile_map_weight_with(5.0, -3.0), tile_map_weight(5.0));
+}
+
+#[test]
 fn a_tile_hangs_over_itself() {
     use serde_json::json;
     let below = vox_core::biome::planet_below(&json!({

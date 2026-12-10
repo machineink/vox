@@ -57,6 +57,12 @@ pub struct FarStats {
     pub stale: usize,
     /// ring meshes spawned this frame
     pub meshed_last_frame: usize,
+    /// ring chunks the last replan planned
+    pub planned: usize,
+    /// planned ring chunks with nothing on screen yet (no mesh, not known to be empty): where the
+    /// ground is still missing. The sky keeps the planet's map below you while it is
+    /// (`outdoors::tile_map_weight_with`)
+    pub missing: usize,
     /// the system's time this frame, ms
     pub ms_last_frame: f32,
 }
@@ -517,6 +523,10 @@ fn publish(stats: Option<&mut FarStats>, st: &FarState, meshed: usize, started: 
             known_empty: st.plan.known_empty.len(),
             stale: st.plan.stale.len(),
             meshed_last_frame: meshed,
+            planned: st.planned.len(),
+            // the three sets do not overlap: a ring on screen is not known empty, and a replan
+            // takes away the rings and known-empty entries no longer planned
+            missing: st.planned.len().saturating_sub(st.entities.len() + st.plan.known_empty.len()),
             ms_last_frame: started.elapsed().as_secs_f32() * 1000.0,
         };
     }
@@ -583,7 +593,9 @@ pub fn far_rings(
         let lost = !changes_complete(st.version, version);
         let changed: Vec<TileKey> = if lost { Vec::new() } else { w.far.changed_since(st.version) };
         let wr: &WorldClient = w;
-        let plan = rings::plan_with(centre, view.radius, view.rings, (b.lo[1], b.hi[1]), |k| wr.far.occupied_y(k), |c| full(wr, c));
+        // the heights to plan: the ground's own, so it is planned from however high (vox-cb6)
+        let window = rings::plan_window(centre[1], (b.lo[1], b.hi[1]), wr.far.occupied_range());
+        let plan = rings::plan_with(centre, view.radius, view.rings, window, |k| wr.far.occupied_y(k), |c| full(wr, c));
         let old_centre = st.centre;
         let (radius, rings_n) = (view.radius, view.rings);
         let next = next_queue(
@@ -671,13 +683,18 @@ pub fn far_rings(
                         st.hashes.insert(k, hash);
                         st.cover(k, chunks);
                     }
-                    None => st.despawn(k, &mut commands),
+                    // nothing it draws at its level (a coarse ring of glass or flame alone): as
+                    // empty as an empty ring, so it is not counted missing or made again
+                    None => {
+                        st.despawn(k, &mut commands);
+                        st.plan.known_empty.insert(k);
+                    }
                 }
             }
         }
     }
     // jobs for the rings waiting, nearest first
-    let most = super::jobs::most_running();
+    let most = ring_jobs_most();
     let mut begun = 0;
     while st.running.len() < most && (begun == 0 || started.elapsed() < left) {
         let Some(k) = st.backlog.pop_front() else { break };
@@ -710,6 +727,24 @@ pub fn far_rings(
     st.apply_cover(w);
     budget.spend(started.elapsed());
     publish(stats.as_deref_mut(), st, meshed, started);
+}
+
+/// How many ring jobs may run at once: twice the chunks' share on the desktop. A finished job is
+/// only collected once a frame, so at 30 fps each slot turns over at most 30 times a second; the
+/// orbit fall's capture (okf status/orbit-fall-capture-2026-12-09) showed about 20 rings shown a
+/// frame with the ring system using about 1 ms of its 8 ms, the pool's threads idle between
+/// collections, and some 9,000 rings missing at landing taking 30 s to fill. The pool runs the
+/// chunks' jobs first (`remesh` starts them earlier in the frame). In the browser jobs run in place
+/// within the frame's budget, so the number there is the chunks' own.
+fn ring_jobs_most() -> usize {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        super::jobs::most_running().saturating_mul(2)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        super::jobs::most_running()
+    }
 }
 
 /// Whether a chunk is inside the full-detail sphere round `centre`: at most `radius_chunks` chunks
