@@ -69,7 +69,7 @@ bottom of the screen shows the air where you stand.
 On the planet the air is clear in fine weather: you see the land out to the edge of the far view
 (about 2 km in the desktop game, 512 m in a browser), where it fades. Storms, blizzards and fog
 still close the view in. If you prefer a hazier look, turn on **Haze** in the launcher's Graphics
-settings (launchers after 0.1.0), or start the game with `--far-haze on`. On sunny days, warm ground sends air up that builds cumulus clouds about a kilometre
+settings (launcher 0.2.0 and later), or start the game with `--far-haze on`. On sunny days, warm ground sends air up that builds cumulus clouds about a kilometre
 up; their shadows drift with the wind, and the biggest bring showers.
 
 The weather commands below are typed into the Vox Avatar app's control page when it is

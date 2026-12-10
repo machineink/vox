@@ -3,14 +3,14 @@ type: Status
 title: Current State of main (as of 2026-12-06)
 description: "A dated snapshot of main (2026-12-10, release 0.6.0): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/claude, at: "2026-12-10T21:27:56Z" }
+generated: { by: agent/claude, at: "2026-12-10T21:31:12Z" }
 status: stable
 stale_after: 2026-12-26
 ---
 
 # Current State of `main` (2026-12-10, release 0.6.0)
 
-**Scope**: `main` at the 0.6.0 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`, `v0.5.5`, `v0.5.6`, `v0.5.7`, `v0.6.0`; `launcher-v0.1.0` is published.
+**Scope**: `main` at the 0.6.0 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`, `v0.5.5`, `v0.5.6`, `v0.5.7`, `v0.6.0`; `launcher-v0.1.0` is published, and `launcher-v0.2.0` (Launcher v2: the rail of games, one Settings page with Haze, Vox Avatar from its own index, Friends, controllers, the SteamOS AppImage) is released with 0.6.0.
 
 ## Maturity
 Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.7`, `v0.6.0`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.

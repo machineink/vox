@@ -27,7 +27,7 @@ covers the launcher's `vox-launcher-<version>-SHA256SUMS.txt` too), or with the 
 the file's name:
 
 ```bash
-gh attestation verify vox-launcher-v0.1.0-windows-x64-setup.exe -R machineink/vox
+gh attestation verify vox-launcher-v0.2.0-windows-x64-setup.exe -R machineink/vox
 ```
 
 The Windows installer is not signed with a Windows certificate yet, so SmartScreen may warn. See
@@ -112,8 +112,8 @@ Press **Settings** in the rail. The sections are:
 - **Vox:** **Graphics & detail** (the detail preset, view distance, water, haze, the studio intro, a
   **Display** card with window mode, frame limit and brightness, and the far-field settings),
   **Controls**, **Voice & audio** and **Packs**. **Haze** is off by default: the air over the planet
-  is clear and only the far edge of the view fades. Turn it on for the older, hazier look. (The switch
-  is in launchers after 0.1.0.) The display settings apply to the desktop game only, not to the browser.
+  is clear and only the far edge of the view fades. Turn it on for the older, hazier look (launcher
+  0.2.0 and later). The display settings apply to the desktop game only, not to the browser.
   Save and Revert are shared by these sections. They are refused while the game runs, because the game
   writes the same files.
 - **Vox Avatar:** **Stream & OBS**: picture, microphone, behaviour and chat. It is refused while the
