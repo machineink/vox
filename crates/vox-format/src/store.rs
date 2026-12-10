@@ -454,6 +454,40 @@ impl<S: BlobStore> Snapshots<S> {
         Ok(self.list()?.into_iter().rfind(|m| m.taken_at <= t))
     }
 
+    /// The newest snapshot whose root is `root` (equal roots, equal blocks and entities; scripts
+    /// and packs aside, which the root doesn't cover).
+    pub fn with_root(&self, root: &Hash) -> Result<Option<Manifest>, Error> {
+        Ok(self.list()?.into_iter().rfind(|m| m.root == *root))
+    }
+
+    /// Copies snapshot `m` into `to`: its region, zone and script blobs, then its manifest, last,
+    /// so a copy cut short names nothing. Every blob is read back from `to` and checked before the
+    /// manifest goes in. A world's release is pinned this way (C4): `to` is never pruned, while
+    /// this store keeps a week.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn copy_to<T: BlobStore>(&self, m: &Manifest, to: &Snapshots<T>) -> Result<(), Error> {
+        let copy = |key: String| -> Result<(), Error> {
+            if to.store.get(&key)?.is_none() {
+                let bytes = self.store.get(&key)?.ok_or_else(|| Error(format!("snapshot {}: {key} is missing", m.id)))?;
+                to.store.put(&key, &bytes)?;
+            }
+            Ok(())
+        };
+        if m.format >= MANIFEST_FORMAT {
+            m.regions.values().map(blob_key).try_for_each(&copy)?;
+        }
+        self.zone_hashes(m)?.values().map(blob_key).try_for_each(&copy)?;
+        m.scripts.iter().map(blob_key).try_for_each(&copy)?;
+        // read back through the checks a restore makes
+        to.zones(m)?;
+        for h in &m.scripts {
+            to.script(h)?;
+        }
+        let json = serde_json::to_vec_pretty(m).map_err(|e| Error(e.to_string()))?;
+        to.store.put(&format!("snapshots/{}.json", m.id), &json)?;
+        to.store.commit(m.taken_at, &format!("copied snapshot {}", m.id))
+    }
+
     /// A snapshot's zones, read and checked against their hashes.
     pub fn zones(&self, m: &Manifest) -> Result<Vec<Zone>, Error> {
         let hashes = self.zone_hashes(m)?;
@@ -576,6 +610,44 @@ mod tests {
         let s5 = snaps.take(Some(&s4), &[zone(&w, b)], 1000 + 101 * day, 30, 1).unwrap();
         assert_eq!(s5.regions.keys().collect::<Vec<_>>(), vec![&ra]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_snapshot_copied_by_its_root_outlives_the_pruning() {
+        let (dir, pins) = (temp("pin-from"), temp("pin-to"));
+        let snaps = Snapshots::new(DirStore::new(&dir));
+        let mut w = World::new(Bounds { lo: [-600, -64, -600], hi: [600, 128, 600] }, 5);
+        let a = ZoneKey { x: 0, z: 0 };
+        w.set([1, 1, 1], 2);
+        let src = b"on_touch(function() end)";
+        let script = snaps.put_script(src).unwrap();
+        let extra = Extra { packs: None, scripts: vec![script] };
+        let s1 = snaps.take_with(None, &[zone(&w, a)], 1000, 1, 1, &extra).unwrap();
+        w.set([1, 1, 1], 3);
+        let s2 = snaps.take(Some(&s1), &[zone(&w, a)], 2000, 2, 1).unwrap();
+        // found by its root; an unknown root finds nothing
+        assert_eq!(snaps.with_root(&s1.root).unwrap().unwrap().id, s1.id);
+        assert!(snaps.with_root(&Hash([9; 16])).unwrap().is_none());
+        // copied whole, twice is no harm
+        let to = Snapshots::new(DirStore::new(&pins));
+        snaps.copy_to(&s1, &to).unwrap();
+        snaps.copy_to(&s1, &to).unwrap();
+        assert_eq!(to.list().unwrap(), vec![s1.clone()]);
+        assert_eq!(to.script(&script).unwrap(), src);
+        // the source prunes it away; the copy still reads as it was
+        snaps.prune(2000 + 8 * 24 * 3600, KEEP_SECS).unwrap();
+        assert!(snaps.with_root(&s1.root).unwrap().is_none());
+        assert_eq!(rebuild(&to, &s1, w.bounds).get([1, 1, 1]), 2);
+        // a snapshot whose blobs are gone copies nothing, not even its manifest
+        let lost = Snapshots::new(DirStore::new(temp("pin-lost")));
+        for key in snaps.store.list("blobs/").unwrap() {
+            snaps.store.delete(&key).unwrap();
+        }
+        assert!(snaps.copy_to(&s2, &lost).is_err());
+        assert!(lost.list().unwrap().is_empty());
+        for d in [dir, pins, temp("pin-lost")] {
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 
     #[test]

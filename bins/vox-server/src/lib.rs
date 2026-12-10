@@ -311,6 +311,9 @@ pub struct Config {
     /// by. `vox-host` makes one for each planet atlas and sets it in the atlas's base config, so every
     /// tile of the planet reads the same sky. None: each tile makes its own from its planet (`world`).
     pub sky: Option<std::sync::Arc<dyn vox_core::planet::PlanetWeather>>,
+    /// restored on start, before anyone is let in: a session of a released world (vox-host) starts
+    /// from the release's snapshot, copied into its own `snapshots`. None: as it was saved.
+    pub start_from: Option<Restore>,
 }
 
 impl Config {
@@ -378,6 +381,7 @@ impl Config {
             places: Vec::new(),
             packs: None,
             sky: None,
+            start_from: None,
         }
     }
 }
@@ -716,6 +720,9 @@ impl Server {
         let linking = cfg.world_secret.is_some() && cfg.link_base.is_some();
         let links = Arc::new(neighbours::Links::new(cfg.name.clone(), cfg.world_secret.clone().filter(|_| linking)));
         let mut state = WorldState::open(cfg)?;
+        if let Some(which) = state.cfg.start_from.clone() {
+            state.restore(&which)?;
+        }
         // the link task and the world share one set of links (its outbox is what borders go through)
         state.links = links.clone();
         let plan = linking.then(|| {

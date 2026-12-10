@@ -19,6 +19,8 @@
 //! from the dungeon's level (a template), lives in memory only, and is thrown away once it has
 //! been empty for a while or its time is up. Who may enter is the directory's business: it
 //! gives tickets for an instance only to its party.
+//! With [`Instances::releases`], an instance may instead be a session of a released world,
+//! started from a snapshot the host pinned (release.rs).
 //!
 //! Phases 1, 3 and 4 of `docs/design/world-network.md`.
 
@@ -51,6 +53,7 @@ use vox_format::level::Level;
 use vox_server::{Config, FarCache, Server};
 
 mod packs;
+mod release;
 
 /// A world's seed, read from disk: a world folder (`data/worlds/<id>/`) or a JSON level file
 /// (`data/levels/<id>.json`). Where both exist the folder is preferred (ADR 0008 decision 12).
@@ -291,6 +294,9 @@ pub struct Instances {
     pub most: usize,
     /// players in one instance at most (a raid party's size)
     pub players: usize,
+    /// where worlds' released snapshots are pinned (`<releases>/<world>/`, never pruned), and
+    /// sessions of them started (release.rs). None: no releases here.
+    pub releases: Option<PathBuf>,
 }
 
 /// How often idle worlds are looked for.
@@ -553,6 +559,9 @@ impl Host {
         }
         let instances = options.instances.map(|mut i| {
             i.base.ways = Some(dyn_ways.clone());
+            if let Some(r) = &i.releases {
+                release::forget_all(r);
+            }
             Arc::new(i)
         });
         let host = Host { worlds: Arc::new(RwLock::new(worlds)), instances, atlases: Arc::new(atlases), support: None };
@@ -589,7 +598,7 @@ impl Host {
     pub fn router(&self) -> Router {
         let mut r = Router::new().route("/", get(list)).route("/w/{name}/", get(status)).route("/w/{name}/ws", get(connect)).route("/w/{name}/link", get(link));
         if self.instances.is_some() {
-            r = r.route("/api/host/instance", post(make_instance));
+            r = r.route("/api/host/instance", post(make_instance)).route("/api/host/release", post(release::pin));
         }
         if self.support.is_some() {
             r = r.route("/api/host/support-bundle", get(support_bundle)).route("/api/host/stats", get(host_stats));
@@ -690,6 +699,8 @@ async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instan
                 let mut ws = worlds.write().unwrap_or_else(|e| e.into_inner());
                 ws.order.retain(|o| !Arc::ptr_eq(o, &w));
                 ws.names.remove(&w.id);
+                drop(ws);
+                release::forget(&w.cfg);
             }
         }
     }
@@ -775,8 +786,19 @@ async fn list(State(host): State<Host>) -> Json<serde_json::Value> {
 struct Make {
     /// the instance's id (the directory makes it: `<template>-<random>`)
     id: String,
-    /// the dungeon it's a copy of
-    template: String,
+    /// the dungeon it's a copy of; or, for a session of a released world, `world` and `release`
+    #[serde(default)]
+    template: Option<String>,
+    /// a session's world (release.rs)
+    #[serde(default)]
+    world: Option<String>,
+    /// the root of the world's pinned snapshot a session starts from
+    #[serde(default)]
+    release: Option<String>,
+    /// a session's players at most (capped at its world's); a dungeon's are the host's
+    /// `--instance-players`
+    #[serde(default)]
+    players: Option<usize>,
     /// how long it may last
     minutes: u32,
     /// make it if it isn't there (false: only say whether it is; 410 if not)
@@ -797,7 +819,7 @@ async fn make_instance(State(host): State<Host>, h: HeaderMap, Json(m): Json<Mak
     if !given.is_some_and(|g| same(g.trim(), &inst.secret)) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if !valid_id(&m.id) || !valid_id(&m.template) {
+    if !valid_id(&m.id) || m.template.as_deref().is_some_and(|t| !valid_id(t)) {
         return (StatusCode::BAD_REQUEST, "bad name").into_response();
     }
     if let Some(w) = host.world(&m.id) {
@@ -810,50 +832,78 @@ async fn make_instance(State(host): State<Host>, h: HeaderMap, Json(m): Json<Mak
     if !m.make {
         return (StatusCode::GONE, "not here").into_response();
     }
+    let cfg = match (&m.template, &m.release, &inst.releases) {
+        (Some(template), None, _) => match dungeon(inst, &m.id, template) {
+            Ok(cfg) => cfg,
+            Err(r) => return *r,
+        },
+        (None, Some(release), Some(releases)) => match release::session_config(&host, releases, &m.id, m.world.as_deref(), release, m.players).await {
+            Ok(cfg) => cfg,
+            Err(r) => return *r,
+        },
+        (None, Some(_), None) => return (StatusCode::NOT_FOUND, "no releases here").into_response(),
+        _ => return (StatusCode::BAD_REQUEST, "a template or a release").into_response(),
+    };
+    let what = m.template.clone().or(m.world.clone()).unwrap_or_default();
+    let lasts = Duration::from_secs(u64::from(m.minutes) * 60).min(LONGEST_INSTANCE);
+    let w = Arc::new(World::new(m.id.clone(), vec![], false, Some(Instant::now() + lasts), cfg));
+    {
+        let mut ws = host.worlds.write().unwrap_or_else(|e| e.into_inner());
+        // asked twice at once: the first one made it
+        let refused = if ws.names.contains_key(&m.id) {
+            Some(Json(serde_json::json!({ "id": m.id, "made": false })).into_response())
+        } else if ws.order.iter().filter(|o| o.ends.is_some()).count() >= inst.most {
+            Some((StatusCode::SERVICE_UNAVAILABLE, "no room for another instance just now").into_response())
+        } else {
+            ws.names.insert(m.id.clone(), w.clone());
+            ws.order.push(w.clone());
+            None
+        };
+        if let Some(r) = refused {
+            drop(ws);
+            release::forget(&w.cfg);
+            return r;
+        }
+    }
+    if let Err(e) = w.ensure().await {
+        {
+            let mut ws = host.worlds.write().unwrap_or_else(|e| e.into_inner());
+            ws.order.retain(|o| !Arc::ptr_eq(o, &w));
+            ws.names.remove(&m.id);
+        }
+        release::forget(&w.cfg);
+        tracing::warn!("vox-host: can't start instance {}: {e}", m.id);
+        return (StatusCode::SERVICE_UNAVAILABLE, "that world can't be opened just now").into_response();
+    }
+    tracing::info!("vox-host: made instance {} of {what} for {} min", m.id, lasts.as_secs() / 60);
+    Json(serde_json::json!({ "id": m.id, "made": true })).into_response()
+}
+
+/// What a dungeon's instance starts from: the host's instance config and the dungeon's level, in
+/// memory. An error is the answer to give.
+fn dungeon(inst: &Instances, id: &str, template: &str) -> Result<Config, Box<Response>> {
     // a world folder first (ADR 0008 decision 12), else the JSON level; the template is a valid
-    // id (checked above), so neither path leaves the templates folder
-    let folder = inst.templates.join(&m.template);
-    let path = if folder.is_dir() { folder } else { inst.templates.join(format!("{}.json", m.template)) };
+    // id (checked by the caller), so neither path leaves the templates folder
+    let folder = inst.templates.join(template);
+    let path = if folder.is_dir() { folder } else { inst.templates.join(format!("{template}.json")) };
     let seed = match read_seed(&path) {
         Ok(s) => s,
         Err(e) => {
             // a broken folder looks like a missing dungeon to the directory, so say which here
             if path.is_dir() {
-                tracing::info!("vox-host: dungeon {}: {e}", m.template);
+                tracing::info!("vox-host: dungeon {template}: {e}");
             }
-            return (StatusCode::NOT_FOUND, "no such dungeon").into_response();
+            return Err(Box::new((StatusCode::NOT_FOUND, "no such dungeon").into_response()));
         }
     };
-    let lasts = Duration::from_secs(u64::from(m.minutes) * 60).min(LONGEST_INSTANCE);
     let mut cfg = inst.base.clone();
-    cfg.name = m.id.clone();
+    cfg.name = id.to_string();
     cfg.db = ":memory:".into();
     cfg.snapshots = None;
     seed.into_config(&mut cfg);
-    cfg.level = m.template.clone();
+    cfg.level = template.to_string();
     cfg.max_players = inst.players;
-    let w = Arc::new(World::new(m.id.clone(), vec![], false, Some(Instant::now() + lasts), cfg));
-    {
-        let mut ws = host.worlds.write().unwrap_or_else(|e| e.into_inner());
-        // asked twice at once: the first one made it
-        if ws.names.contains_key(&m.id) {
-            return Json(serde_json::json!({ "id": m.id, "made": false })).into_response();
-        }
-        if ws.order.iter().filter(|o| o.ends.is_some()).count() >= inst.most {
-            return (StatusCode::SERVICE_UNAVAILABLE, "no room for another instance just now").into_response();
-        }
-        ws.names.insert(m.id.clone(), w.clone());
-        ws.order.push(w.clone());
-    }
-    if let Err(e) = w.ensure().await {
-        let mut ws = host.worlds.write().unwrap_or_else(|e| e.into_inner());
-        ws.order.retain(|o| !Arc::ptr_eq(o, &w));
-        ws.names.remove(&m.id);
-        tracing::warn!("vox-host: can't start instance {}: {e}", m.id);
-        return (StatusCode::SERVICE_UNAVAILABLE, "that dungeon can't be opened just now").into_response();
-    }
-    tracing::info!("vox-host: made instance {} of {} for {} min", m.id, m.template, lasts.as_secs() / 60);
-    Json(serde_json::json!({ "id": m.id, "made": true })).into_response()
+    Ok(cfg)
 }
 
 /// The operator's support bundle (docs/design/support-bundles.md, step S5): the host's crash
@@ -1104,13 +1154,13 @@ mod tests {
         void.seed = Some(LEVEL.into());
         let spec = Spec { id: "void".into(), aliases: vec![], cfg: void, keep: true };
         let base = hosted_config(":memory:", palette, BLOCKS, &args, listen).unwrap();
-        let instances = Instances { base, templates: dir.clone(), secret: "s3cret".into(), idle: Duration::from_secs(60), most: 2, players: 8 };
+        let instances = Instances { base, templates: dir.clone(), secret: "s3cret".into(), idle: Duration::from_secs(60), most: 2, players: 8, releases: None };
         let host = Host::start(vec![spec], Options { idle: None, instances: Some(instances), ..Default::default() }).await.unwrap();
 
         let normal = host.world("void").expect("the void");
         assert_eq!((normal.cfg.max_players, normal.cfg.max_watchers), (24, 20));
         let headers = HeaderMap::from_iter([(header::AUTHORIZATION, "Bearer s3cret".parse().unwrap())]);
-        let made = Make { id: "crypt-a1".into(), template: "crypt".into(), minutes: 60, make: true };
+        let made = Make { id: "crypt-a1".into(), template: Some("crypt".into()), world: None, release: None, players: None, minutes: 60, make: true };
         let resp = make_instance(State(host.clone()), headers, Json(made)).await;
         assert_eq!(resp.status(), StatusCode::OK);
         let inst = host.world("crypt-a1").expect("the instance");
