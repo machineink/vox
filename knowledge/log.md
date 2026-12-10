@@ -1,3 +1,6 @@
+## 2026-12-09
+* **Update** [2026-12-09T21:21:33Z]: Updated concept `architecture/weather-simulation.md`. — Added thermal convection: a parcel sounding above the 50 m grid giving thermals, cumulus cover, drifting shade and showers; adiabatic cooling in the grid.
+
 ## 2026-12-08
 * **Update** [2026-12-08T08:01:14Z]: Updated concept `status/current-state.md`. — release 0.5.7
 * **Creation** [2026-12-08T08:01:14Z]: Documented concept `decisions/planet-settlements-g5.md` (Decision: Generated Settlements on the Planet, v1 (0.5.7, G5)). — G5 decisions

@@ -492,6 +492,13 @@ pub fn humidity_cover(humidity: f32) -> f32 {
     ((humidity - 0.4) * 1.6).clamp(0.05, 1.0)
 }
 
+/// The cover with the weather's cumulus added (both 0-1): the cumulus fills the clear part of
+/// the sky, so neither hides the other (`vox_core::weather::Convection::cover`).
+pub fn with_cumulus(cover: f32, cumulus: f32) -> f32 {
+    let (a, b) = (cover.clamp(0.0, 1.0), if cumulus.is_finite() { cumulus.clamp(0.0, 1.0) } else { 0.0 });
+    1.0 - (1.0 - a) * (1.0 - b)
+}
+
 /// A planet tile's cloud cover (0-1): the local grid's cover over the player and the planet's cloud
 /// there, half each; then the mean of that and the planet's cloud `UPWIND_M` upwind, since the sky
 /// shader has one cover value for the whole cloud layer. The weather coming shows before it reaches
@@ -1714,11 +1721,12 @@ pub fn update(
         if let Ok(mut t) = domes.get_mut(*dome) {
             t.translation = cam_t.translation;
         }
-        // clouds from the weather (unless set by hand): more as the air nears saturation, grey
-        // with rain; they drift on the wind
+        // clouds from the weather (unless set by hand): more as the air nears saturation and with
+        // the cumulus the sun's thermals build, grey with rain and showers; they drift on the wind
         let (cover, wind) = match w.weather.as_ref() {
             Some(wx) => {
                 let c = wx.climate;
+                let cu = wx.convection();
                 let cover = if out.clouds_set {
                     out.clouds
                 } else {
@@ -1727,13 +1735,13 @@ pub fn update(
                         // not the base climate) blended with the planet's sky
                         Some(s) => {
                             let rh = w.air().map_or(c.humidity, |a| a.humidity);
-                            planet_cover(humidity_cover(rh), s.here.cloud, s.cloud_upwind)
+                            planet_cover(with_cumulus(humidity_cover(rh), cu.cover), s.here.cloud, s.cloud_upwind)
                         }
-                        None => humidity_cover(c.humidity),
+                        None => with_cumulus(humidity_cover(c.humidity), cu.cover),
                     }
                 };
                 let wv = c.wind();
-                let grey = smooth(0.95, 1.15, c.humidity);
+                let grey = smooth(0.95, 1.15, c.humidity).max(smooth(0.0, 10.0, cu.shower));
                 (cover, Vec4::new(wv[0], wv[1], 0.0, grey))
             }
             None => (out.clouds, Vec4::ZERO),

@@ -387,6 +387,17 @@ fn planet_cover_blends_here_and_upwind() {
 }
 
 #[test]
+fn cumulus_fills_the_clear_sky() {
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+    assert!(near(with_cumulus(0.3, 0.0), 0.3));
+    assert!(near(with_cumulus(0.0, 0.4), 0.4));
+    assert!((with_cumulus(0.5, 0.5) - 0.75).abs() < 1e-6);
+    assert_eq!(with_cumulus(1.0, 0.6), 1.0);
+    assert!(near(with_cumulus(0.3, f32::NAN), 0.3));
+    assert_eq!(with_cumulus(2.0, 2.0), 1.0);
+}
+
+#[test]
 fn upwind_is_back_along_the_wind() {
     // still air: the column itself, and a NaN wind is still too
     assert_eq!(upwind_column(100, 100, [0.0, 0.0]), [100, 100]);
