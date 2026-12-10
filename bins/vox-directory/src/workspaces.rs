@@ -303,6 +303,35 @@ pub(super) async fn set_member(State(d): State<Directory>, h: HeaderMap, Path(ur
     Ok(Json(json!({ "name": b.name.trim(), "roles": roles })))
 }
 
+/// Adds `account` to workspace `id` with no role (they play and see what is internal), as an
+/// accepted invite does (C5). False when they were a member already. Refused for a personal
+/// workspace, and past either limit.
+pub(crate) fn join(db: &Connection, id: i64, account: u64) -> Res<bool> {
+    if roles_of(db, id, account).is_some() {
+        return Ok(false);
+    }
+    let personal: i64 = db.query_row("SELECT personal FROM workspaces WHERE id = ?1", params![id], |r| r.get(0)).map_err(|_| missing())?;
+    if personal == 1 {
+        return Err(bad("a personal workspace is its owner's alone"));
+    }
+    let n: i64 = db.query_row("SELECT COUNT(*) FROM workspace_members WHERE workspace = ?1", params![id], |r| r.get(0)).map_err(oops)?;
+    if n >= MEMBERS_MOST {
+        return Err(bad(format!("{MEMBERS_MOST} members is the most")));
+    }
+    let theirs: i64 = db.query_row("SELECT COUNT(*) FROM workspace_members WHERE account = ?1", params![account as i64], |r| r.get(0)).map_err(oops)?;
+    if theirs >= MOST_EACH {
+        return Err(bad("you are in as many workspaces as there can be"));
+    }
+    db.execute("INSERT INTO workspace_members (workspace, account, roles, joined) VALUES (?1, ?2, '', ?3)", params![id, account as i64, now() as i64])
+        .map_err(oops)?;
+    Ok(true)
+}
+
+/// A live workspace's row id by URN (for invites).
+pub(crate) fn id_of(db: &Connection, urn: &str) -> Res<i64> {
+    by_urn(db, urn)
+}
+
 fn owners(db: &Connection, id: i64) -> i64 {
     db.query_row("SELECT COUNT(*) FROM workspace_members WHERE workspace = ?1 AND (',' || roles || ',') LIKE '%,owner,%'", params![id], |r| r.get(0)).unwrap_or(0)
 }

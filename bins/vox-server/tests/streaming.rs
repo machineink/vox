@@ -126,7 +126,7 @@ async fn the_welcome_grants_the_radius_and_rings() {
     });
     let s: serde_json::Value = serde_json::from_str(&settings.expect("a welcome")).unwrap();
     assert_eq!(s["view_radius"], 4, "32 m is 4 chunks");
-    assert_eq!(s["view_rings"], 3, "the world's limit (Config.view_rings), not the 1 asked for");
+    assert_eq!(s["view_rings"], 4, "the world's limit (Config.view_rings), not the 1 asked for");
 }
 
 #[tokio::test(flavor = "multi_thread")]

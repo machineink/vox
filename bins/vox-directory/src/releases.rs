@@ -370,6 +370,40 @@ pub(super) async fn show(State(d): State<Directory>, h: HeaderMap, Path(urn): Pa
     Ok(Json(if member(&db, &l, viewer) { with_reasons(&db, &r) } else { view(&db, &r) }))
 }
 
+/// A world release `viewer` may launch or join (C4, sessions.rs): live, of a world listing, and one
+/// they may see (their age, never 18+ for others). Its row id, its listing's URN and its content.
+pub(crate) fn playable(db: &Connection, urn: &str, viewer: u64) -> Res<(i64, String, String)> {
+    let r = by_urn(db, urn)?;
+    let l = crate::listings::seen_id(db, r.listing, Some(viewer)).ok_or_else(missing)?;
+    if !visible(db, &l, &r, Some(viewer)) {
+        return Err(missing());
+    }
+    if l.kind != "world" || r.state != "live" {
+        return Err(conflict("only a live world release is played"));
+    }
+    let listing = crate::urn::of(db, "listing", &l.id.to_string()).ok_or_else(|| oops(()))?;
+    Ok((r.id, listing, r.content))
+}
+
+/// A world listing's draft a content manager is pinning a world's snapshot to (sessions.rs): its row
+/// id and its listing's workspace.
+pub(crate) fn world_draft(db: &Connection, urn: &str, me: u64) -> Res<(i64, i64)> {
+    let (r, l) = release_acting_on(db, urn, me)?;
+    if l.kind != "world" {
+        return Err(bad("only a world release is pinned to a world"));
+    }
+    if r.state != "draft" {
+        return Err(conflict("a submitted release does not change: make a new one"));
+    }
+    Ok((r.id, l.workspace))
+}
+
+/// Makes `content` (a pinned snapshot's root) a draft's content, unless it was submitted meanwhile.
+pub(crate) fn set_draft_content(db: &Connection, id: i64, content: &str) -> Res<()> {
+    let n = db.execute("UPDATE releases SET content = ?2 WHERE id = ?1 AND state = 'draft'", params![id, content]).map_err(oops)?;
+    if n == 0 { Err(conflict("a submitted release does not change: make a new one")) } else { Ok(()) }
+}
+
 /// The release a content manager is acting on, and its listing.
 fn release_acting_on(db: &Connection, urn: &str, me: u64) -> Res<(Row, Listed)> {
     let r = by_urn(db, urn)?;

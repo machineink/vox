@@ -8,6 +8,7 @@ import { Footer } from "../../components/Footer";
 import { LiveWorld } from "../../components/LiveWorld";
 import { Problem } from "../../components/Problem";
 import { pendingLink } from "../launcher/link";
+import { pendingInvite } from "../invite/invite";
 import { pendingAuthorize } from "../oauth/authorize";
 import { Downloads } from "./Downloads";
 import { Features } from "./Features";
@@ -20,7 +21,7 @@ export function HomePage() {
   const worlds = useApi<Worlds>("/api/worlds");
   // signed in: an app's sign-in that began on /oauth goes back to it (apps need no character);
   // otherwise no character yet means make one first (the create page comes back here); then a
-  // sign-in that began on /launcher goes back to it
+  // sign-in that began on /launcher, or on an invite link, goes back to it
   useEffect(() => {
     if (!me.data?.name) return;
     const app = pendingAuthorize();
@@ -32,7 +33,7 @@ export function HomePage() {
       location.href = "/create";
       return;
     }
-    const back = pendingLink();
+    const back = pendingLink() ?? pendingInvite();
     if (back) location.replace(back);
   }, [me.data]);
 

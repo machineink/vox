@@ -33,7 +33,7 @@ progress.
 | B3 | Identity linking and unlinking merged; passkeys built with webauthn-rs (off until the owner sets the relying party id, `VOX_PASSKEY_RP`). Google and Apple need the owner's credentials (`vox-vdir.16`). |
 | B4 | Tags merged; the rename ladder is coded but not enforced until passwords go (`vox-vdir.17`). The owner should confirm the drop rule's reading. |
 | B9 | Merged. B9.3 (owner's go-ahead 2026-12-08): worlds belong to workspaces, editors are shares; B9.3b: structures belong to workspaces too, grants are shares. |
-| Phase C | Planned in [vox-directory-build.md](vox-directory-build.md) (C1-C7) and as beads under `vox-vdc`. C1 (entitlements), C2 (listings and ratings), C3 (releases), C6 (the review queue, directory side) and C7a (the vox MCP server's read tools, `bins/vox-mcp`) built; C4 (sessions) waits on the owner's choice of where release snapshots live. |
+| Phase C | Planned in [vox-directory-build.md](vox-directory-build.md) (C1-C7) and as beads under `vox-vdc`. C1 (entitlements), C2 (listings and ratings), C3 (releases), C4a and C4b (sessions: releases pinned on vox-host, launched and joined through the directory), C5 (invite links: the directory's API, the `/i/<token>` page and QR codes), C6 (the review queue, directory side) and C7a (the vox MCP server's read tools, `bins/vox-mcp`) built; C4c (raids onto sessions) open. |
 
 ## How the issuer moves (B1)
 

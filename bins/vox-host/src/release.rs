@@ -10,7 +10,8 @@
 //!   configured as world `world` is (its palette, packs and bounds), kept in memory, and restored on
 //!   start from the pinned snapshot with root `release`. Its own snapshots (a restore needs a store)
 //!   go to `<releases>/.running/<id>.<n>/`, removed when it is gone, and all of them when the host
-//!   starts.
+//!   starts. Players come in with the directory's tickets only (`Config::tickets_only`): a sign-in
+//!   token is good on any world, and a session is private.
 //!
 //! Plain worlds only: not an atlas's tiles, and not instances. The source world's snapshots are read
 //! as plain files, also when they are an Oxen repository (whose working folder holds the same files).
@@ -122,6 +123,8 @@ pub(crate) async fn session_config(host: &Host, releases: &std::path::Path, id: 
     cfg.snapshots = Some(scratch);
     cfg.snapshot_oxen = None;
     cfg.start_from = Some(vox_server::Restore::Snapshot(snapshot));
+    // private: players come in with the directory's tickets only, not on a sign-in token alone
+    cfg.tickets_only = true;
     cfg.max_players = players.map_or(cfg.max_players, |p| p.clamp(1, cfg.max_players));
     Ok(cfg)
 }

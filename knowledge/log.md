@@ -1,4 +1,9 @@
 ## 2026-12-10
+* **Update** [2026-12-10T12:20:44Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Link related concepts.
+* **Update** [2026-12-10T12:20:44Z]: Updated concept `decisions/clear-air-and-four-rings.md`. — Link related concepts.
+* **Update** [2026-12-10T12:20:35Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Correct bead ids; link related concepts.
+* **Creation** [2026-12-10T12:20:17Z]: Documented concept `status/orbit-fall-capture-2026-12-09.md` (Orbit Fall Frame Log, 2026-12-09: Rings Missing Above 512 m, 11,500 Ring Entities). — Orbit-fall capture before and after the far-ring handover (beads vox-107, vox-108, vox-109).
+* **Creation** [2026-12-10T02:58:51Z]: Documented concept `decisions/clear-air-and-four-rings.md` (Clear Air Over the Planet, a Haze Setting, and Four Far Rings). — Playtest follow-up: haze setting, thinner haze, four rings (bead vox-106).
 * **Relate** [2026-12-10T02:13:26Z]: Linked `decisions/perf-overlay-vox-hud.md` to `status/current-state.md` (the release that shipped it).
 * **Relate** [2026-12-10T02:13:26Z]: Linked `status/current-state.md` to `decisions/perf-overlay-vox-hud.md` (0.6.0 ships the vox_hud performance overlay).
 * **Creation** [2026-12-10T02:13:19Z]: Documented concept `decisions/perf-overlay-vox-hud.md` (The performance overlay is vox_hud, a separate crate).

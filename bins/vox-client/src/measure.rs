@@ -9,7 +9,7 @@ use bevy::{
 use vox_world::{client as world, far_tree::FarTreeData};
 
 /// The CSV's header; [`csv_row`] writes its columns in this order.
-pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb,mesh_ms,mesh_backlog,chunks_in,bytes_in,light_in";
+pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb,mesh_ms,mesh_backlog,chunks_in,bytes_in,light_in,y_m,vy_mps,far_stale,ring_covered";
 
 /// Frames over these, in ms: 60 and 30 frames a second.
 const OVER_60FPS_MS: f64 = 16.7;
@@ -92,6 +92,14 @@ pub struct Row {
     pub chunks_in: usize,
     pub bytes_in: u64,
     pub light_in: usize,
+    /// the body's height (m) and vertical speed (m/s, negative falling): a fall's popping is read
+    /// against them
+    pub y_m: f64,
+    pub vy_mps: f64,
+    /// far rings waiting to be made again (`FarStats::stale`), and the chunks a ring stands in for
+    /// until then (`WorldClient::ring_covered`): the handover's backlog
+    pub far_stale: usize,
+    pub ring_covered: usize,
 }
 
 /// When the world was first ready and first settled, in seconds from the app's start; None
@@ -161,6 +169,10 @@ pub fn csv_row(r: &Row) -> String {
         r.chunks_in.to_string(),
         r.bytes_in.to_string(),
         r.light_in.to_string(),
+        cell(r.y_m),
+        cell(r.vy_mps),
+        r.far_stale.to_string(),
+        r.ring_covered.to_string(),
     ]
     .join(",")
 }
@@ -387,6 +399,10 @@ pub fn record(
         chunks_in: link.chunks_in,
         bytes_in: link.bytes_in,
         light_in: link.light_in,
+        y_m: f64::from(w.body.pos[1] * vox_core::BLOCK_M),
+        vy_mps: f64::from(w.velocity()[1] * vox_core::BLOCK_M),
+        far_stale: stats.stale,
+        ring_covered: w.ring_covered(),
     };
     log.rows.push(row);
     if log.rows.len() < log.config.frames {
@@ -472,7 +488,7 @@ mod tests {
         };
         let line = csv_row(&row);
         assert_eq!(line.split(',').count(), CSV_HEADER.split(',').count());
-        assert_eq!(line, "3,16.500,0.250,,,0.000,0,0,0,0,42,0.000,1000,0.000,0,0,0,0");
+        assert_eq!(line, "3,16.500,0.250,,,0.000,0,0,0,0,42,0.000,1000,0.000,0,0,0,0,0.000,0.000,0,0");
     }
 
     #[test]

@@ -279,7 +279,9 @@ fn part_host(commands: &mut Commands, ring: Entity, single: bool) -> Entity {
 struct RingJob {
     key: RingKey,
     centre: Cell,
-    view_centre: [i32; 3],
+    /// the chunks of a level-1 ring that are on screen in full detail when the job starts (see
+    /// [`rings::plan_with`]); the ring draws the others. Empty at coarser levels
+    full: Vec<[i64; 3]>,
     radius: u16,
     rings: u8,
     far_depth: u8,
@@ -297,13 +299,14 @@ enum RingMade {
     Empty,
     /// the same cells as the mesh on screen
     Same,
-    /// a mesh, and the fingerprint of the cells it was made from (boxed: the other two are a word)
-    Mesh(u64, Box<Meshes>),
+    /// a mesh, the fingerprint of the cells it was made from (boxed: the other two are a word), and
+    /// the chunks it stands in for (`RingGrid::chunks`)
+    Mesh(u64, Box<Meshes>, Vec<[i32; 3]>),
 }
 
 /// Fills a ring chunk from its tiles and meshes it (pure: any thread).
 fn ring_job(job: &RingJob) -> RingMade {
-    let grid = rings::fill(job.key, job.centre, job.view_centre, job.radius, job.rings, job.far_depth, &job.tiles);
+    let grid = rings::fill_with(job.key, job.centre, job.radius, job.rings, job.far_depth, &job.tiles, &|c| job.full.contains(&c));
     if grid.drawn == 0 {
         return RingMade::Empty;
     }
@@ -316,7 +319,8 @@ fn ring_job(job: &RingJob) -> RingMade {
     let local = |id: u16| if id == 0 { 0 } else { job.remap.get(id as usize).copied().unwrap_or(job.missing) };
     let cells = cells_for(key, &grid, local);
     let get = |p: IVec3| grid_block(&grid, key, p, local);
-    RingMade::Mesh(hash, Box::new(mesh_cells_with_tables(cells, get, |p| u16::from(mood_at(&grid, key, p)), &job.tables, true)))
+    let made = mesh_cells_with_tables(cells, get, |p| u16::from(mood_at(&grid, key, p)), &job.tables, true);
+    RingMade::Mesh(hash, Box::new(made), grid.chunks)
 }
 
 /// Puts one ring chunk's mesh on screen, the way `chunks::spawn_meshes` puts a chunk's, under a
@@ -391,6 +395,15 @@ pub struct FarState {
     tables: HashMap<u8, Arc<MeshTables>>,
     /// the `Blocks::generation` the tables and meshes were made from
     generation: Option<u32>,
+    /// the chunks each level-1 ring on screen stands in for (`RingGrid::chunks`)
+    covers: BTreeMap<RingKey, Vec<ChunkKey>>,
+    /// cover taken away and added since `apply_cover` last ran, applied to `WorldClient::ring_cover`
+    cover_out: Vec<ChunkKey>,
+    cover_in: Vec<ChunkKey>,
+    /// every cover was dropped (`reset`): the client's counts start again from nothing
+    cover_reset: bool,
+    /// the `WorldClient::chunk_frame` the covers are keyed in
+    frame: Option<u32>,
 }
 
 impl FarState {
@@ -409,9 +422,70 @@ impl FarState {
     /// Takes a ring's entity away (its mesh is out of date, or it is no longer drawn).
     fn despawn(&mut self, k: RingKey, commands: &mut Commands) {
         self.hashes.remove(&k);
+        self.uncover(k);
         if let Some(e) = self.entities.remove(&k) {
             commands.entity(e.root).try_despawn();
         }
+    }
+
+    /// Ring `k` no longer stands in for its chunks.
+    fn uncover(&mut self, k: RingKey) {
+        if let Some(old) = self.covers.remove(&k) {
+            self.cover_out.extend(old);
+        }
+    }
+
+    /// Ring `k`'s mesh on screen now stands in for `chunks` (and no longer for what it did).
+    fn cover(&mut self, k: RingKey, chunks: Vec<[i32; 3]>) {
+        self.uncover(k);
+        if !chunks.is_empty() {
+            let chunks: Vec<ChunkKey> = chunks.into_iter().map(ChunkKey).collect();
+            self.cover_in.extend(chunks.iter().copied());
+            self.covers.insert(k, chunks);
+        }
+    }
+
+    /// Drops every cover when the chunk keys changed frame (a crossing, a new world): their keys
+    /// name other chunks now, and a cover too few only shows a chunk mesh under its ring for a
+    /// moment, where a cover too many would hide ground. Called before this frame's covers change.
+    fn follow_frame(&mut self, w: &WorldClient) {
+        if self.frame != Some(w.chunk_frame) {
+            self.frame = Some(w.chunk_frame);
+            if !self.covers.is_empty() || !self.cover_in.is_empty() {
+                self.covers.clear();
+                self.cover_reset = true;
+            }
+        }
+    }
+
+    /// Brings the client's counts (`WorldClient::ring_cover`) up to this frame's covers.
+    fn apply_cover(&mut self, w: &mut WorldClient) {
+        if self.cover_reset {
+            self.cover_reset = false;
+            self.cover_out.clear();
+            self.cover_in.clear();
+            w.ring_cover.clear();
+            for k in self.covers.values().flatten() {
+                *w.ring_cover.entry(*k).or_insert(0) += 1;
+            }
+            w.ring_cover_version = w.ring_cover_version.wrapping_add(1);
+            return;
+        }
+        if self.cover_out.is_empty() && self.cover_in.is_empty() {
+            return;
+        }
+        for k in self.cover_out.drain(..) {
+            if let Some(n) = w.ring_cover.get_mut(&k) {
+                *n = n.saturating_sub(1);
+                if *n == 0 {
+                    w.ring_cover.remove(&k);
+                }
+            }
+        }
+        for k in self.cover_in.drain(..) {
+            *w.ring_cover.entry(k).or_insert(0) += 1;
+        }
+        w.ring_cover_version = w.ring_cover_version.wrapping_add(1);
     }
 
     /// Takes every ring away and forgets the plan (the rings are off, or the world is not ready).
@@ -425,6 +499,10 @@ impl FarState {
         self.running.clear();
         self.done.clear();
         self.plan = ReplanState::default();
+        if !self.covers.is_empty() || !self.cover_in.is_empty() {
+            self.covers.clear();
+            self.cover_reset = true;
+        }
     }
 }
 
@@ -457,7 +535,7 @@ pub fn far_rings(
     frame: Option<Res<bevy::diagnostic::FrameCount>>,
     shared: Option<ResMut<MeshBudget>>,
     mut own: Local<MeshBudget>,
-    w: Res<WorldClient>,
+    mut client: ResMut<WorldClient>,
     blocks: Res<Blocks>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
@@ -466,10 +544,15 @@ pub fn far_rings(
     let started = Instant::now();
     let d = Detail::of(detail.as_deref());
     let switched_off = draw.as_deref().is_some_and(|f| f.rings_off);
+    // the handover's bookkeeping is ours alone: other systems reading the client need not see a change
+    let w: &mut WorldClient = client.bypass_change_detection();
+    let meshed_now = std::mem::take(&mut w.meshed_now);
+    state.follow_frame(w);
     let pal = match blocks.palette.as_ref() {
         Some(pal) if w.ready && d.far && !switched_off => pal,
         _ => {
             state.reset(&mut commands);
+            state.apply_cover(w);
             publish(stats.as_deref_mut(), &state, 0, started);
             return;
         }
@@ -485,11 +568,22 @@ pub fn far_rings(
     let inputs = PlanInputs { chunk: view.centre.0, radius_chunks: view.radius, rings: view.rings, y: (b.lo[1], b.hi[1]) };
     let version = w.far.version();
     let far_changed = version != st.version;
+    let cam_chunk = view.centre.0.map(i64::from);
+    // a chunk is drawn in full detail when it is inside the sphere and its own mesh is on screen;
+    // until then the nearest ring draws its ground (the handover)
+    let full = |w: &WorldClient, c: [i64; 3]| {
+        rings::in_sphere(c, cam_chunk, view.radius)
+            && match (i32::try_from(c[0]), i32::try_from(c[1]), i32::try_from(c[2])) {
+                (Ok(x), Ok(y), Ok(z)) => w.chunk_shown(ChunkKey([x, y, z])),
+                _ => false,
+            }
+    };
 
     if needs_replan(st.plan.inputs, inputs, far_changed) {
         let lost = !changes_complete(st.version, version);
         let changed: Vec<TileKey> = if lost { Vec::new() } else { w.far.changed_since(st.version) };
-        let plan = rings::plan(centre, view.centre.0, view.radius, view.rings, (b.lo[1], b.hi[1]), |k| w.far.occupied_y(k));
+        let wr: &WorldClient = w;
+        let plan = rings::plan_with(centre, view.radius, view.rings, (b.lo[1], b.hi[1]), |k| wr.far.occupied_y(k), |c| full(wr, c));
         let old_centre = st.centre;
         let (radius, rings_n) = (view.radius, view.rings);
         let next = next_queue(
@@ -513,6 +607,25 @@ pub fn far_rings(
         st.planned = planned;
         st.centre = centre;
         st.version = version;
+    }
+
+    // the handover: a chunk inside the sphere whose mesh just went on screen is no longer the
+    // ring's to draw, so its level-1 ring is made again without it, ahead of the other work (it is
+    // near). Until the new ring mesh is up the chunk's own mesh stays hidden (`hide_far_chunks`),
+    // so the ground is never missing and never drawn twice.
+    for k in meshed_now {
+        if !rings::in_sphere(k.0.map(i64::from), cam_chunk, view.radius) {
+            continue;
+        }
+        let rk = RingKey::of_cell(1, k.origin());
+        if !st.planned.contains(&rk) || st.plan.known_empty.contains(&rk) {
+            continue;
+        }
+        // a ring with no mesh and no job is still in the backlog from its replan
+        let made = st.entities.contains_key(&rk) || st.running.contains_key(&rk) || st.done.iter().any(|(d, _)| *d == rk);
+        if made && st.plan.stale.insert(rk) {
+            st.backlog.push_front(rk);
+        }
     }
 
     let mut budget = shared;
@@ -547,7 +660,7 @@ pub fn far_rings(
                     st.backlog.push_back(k);
                 }
             }
-            RingMade::Mesh(hash, m) => {
+            RingMade::Mesh(hash, m, chunks) => {
                 st.plan.known_empty.remove(&k);
                 match spawn_ring(k, *m, &blocks, &mut meshes, &mut commands) {
                     Some(s) => {
@@ -556,6 +669,7 @@ pub fn far_rings(
                             commands.entity(old.root).try_despawn();
                         }
                         st.hashes.insert(k, hash);
+                        st.cover(k, chunks);
                     }
                     None => st.despawn(k, &mut commands),
                 }
@@ -576,10 +690,12 @@ pub fn far_rings(
             .or_insert_with(|| Arc::new(MeshTables::for_rings(&scaled_palette(pal, k.level), &blocks.rects, &blocks.materials)))
             .clone();
         let shown = if st.entities.contains_key(&k) { st.hashes.get(&k).copied() } else { None };
+        let full_now: Vec<[i64; 3]> =
+            if k.level == 1 { rings::level1_chunks(k).into_iter().filter(|c| full(w, *c)).collect() } else { Vec::new() };
         let job = RingJob {
             key: k,
             centre,
-            view_centre: view.centre.0,
+            full: full_now,
             radius: view.radius,
             rings: view.rings,
             far_depth: d.far_depth,
@@ -591,6 +707,7 @@ pub fn far_rings(
         };
         st.running.insert(k, Work::start(move || ring_job(&job)));
     }
+    st.apply_cover(w);
     budget.spend(started.elapsed());
     publish(stats.as_deref_mut(), st, meshed, started);
 }
@@ -610,21 +727,34 @@ fn chunk_visible(key: ChunkKey, centre: ChunkKey, radius_chunks: u16) -> bool {
 /// What the chunk-hide system last set, so it writes only what changed.
 #[derive(Default)]
 pub struct HideState {
-    /// the view and gate the last pass used: (centre, radius, rings, gate)
-    view: Option<(ChunkKey, u16, u8, bool)>,
+    /// the view, gate and cover the last pass used: (centre, radius, rings, gate, rings drawn, cover version)
+    view: Option<(ChunkKey, u16, u8, bool, bool, u64)>,
     /// each chunk mesh's entity and whether it was set hidden
     hidden: HashMap<Entity, bool>,
 }
 
-/// Hides the chunk meshes outside the full-detail sphere while the far field is drawn, by the
-/// rings or by the ray-march pass (which draws the same cells). Chunks are held out to two chunks
-/// past the radius, and the far field draws the cells beyond it, so without this those chunks are
-/// drawn twice. The gate is the far field being on, whichever draws it; it does not look at
-/// [`FarDraw::rings_off`], since the march switches the rings off and still needs the hide. When
-/// the gate is off, every chunk mesh is shown again. It walks the chunk meshes each frame, but
-/// writes only the visibility that changed.
+/// Whether a chunk's own mesh is hidden. With the rings drawing the far field (`rings_drawn`) it is
+/// hidden while a ring mesh on screen stands in for it (`covered`, see `far_rings`): a chunk inside
+/// the sphere shows once its ring was made again without it, and a chunk that has left the sphere
+/// stays on screen until a ring draws it, so the ground is never missing. The ray-march draws the
+/// cells outside the sphere with no meshes to go by, so then a chunk outside it is hidden. With
+/// the far field off (`gate` false) every chunk shows.
+fn chunk_hidden(gate: bool, rings_drawn: bool, covered: bool, inside: bool) -> bool {
+    if !gate {
+        return false;
+    }
+    if rings_drawn { covered } else { !inside }
+}
+
+/// Hides the chunk meshes the far field draws, by the rings or by the ray-march pass (which draws
+/// the same cells). Chunks are held out to two chunks past the radius, and the far field draws the
+/// cells beyond it, so without this those chunks are drawn twice. The rings hand a chunk over to
+/// its own mesh only when both are ready ([`chunk_hidden`]); the march goes by the sphere. When the
+/// far field is off, every chunk mesh is shown again. It walks the chunk meshes when the view, the
+/// cover or the meshes change, and writes only the visibility that changed.
 pub fn hide_far_chunks(
     detail: Option<Res<Detail>>,
+    draw: Option<Res<FarDraw>>,
     w: Res<WorldClient>,
     blocks: Res<Blocks>,
     mut state: Local<HideState>,
@@ -634,15 +764,16 @@ pub fn hide_far_chunks(
     let view = w.view_now();
     // the far field is on: the rings or the march draw the cells beyond the sphere
     let gate = w.ready && d.far && blocks.palette.is_some() && view.rings > 0;
+    let rings_drawn = !draw.as_deref().is_some_and(|f| f.rings_off);
     let st = &mut *state;
-    let key = (view.centre, view.radius, view.rings, gate);
-    // unchanged view, and every chunk mesh already known: nothing to write
+    let key = (view.centre, view.radius, view.rings, gate, rings_drawn, w.ring_cover_version);
+    // unchanged view and cover, and every chunk mesh already known: nothing to write
     if st.view == Some(key) && st.hidden.len() == w.meshes.len() && w.meshes.values().all(|e| st.hidden.contains_key(e)) {
         return;
     }
     let mut hidden = HashMap::with_capacity(w.meshes.len());
     for (k, &e) in w.meshes.iter() {
-        let hide = gate && !chunk_visible(*k, view.centre, view.radius);
+        let hide = chunk_hidden(gate, rings_drawn, w.ring_cover.contains_key(k), chunk_visible(*k, view.centre, view.radius));
         if st.hidden.get(&e) != Some(&hide) {
             // (an entity that is gone is skipped, and is retried next frame)
             let Ok(mut v) = vis.get_mut(e) else { continue };
@@ -671,12 +802,61 @@ mod tests {
 
     /// A grid with the given cells set (chunk-local coordinates, `0..32`), the rest air.
     fn grid_with(cells: &[([usize; 3], u16)]) -> RingGrid {
-        let mut g = RingGrid { cells: vec![0; GRID_SIDE * GRID_SIDE * GRID_SIDE], drawn: 0, mood: Vec::new() };
+        let mut g = RingGrid { cells: vec![0; GRID_SIDE * GRID_SIDE * GRID_SIDE], drawn: 0, mood: Vec::new(), chunks: Vec::new() };
         for &([x, y, z], id) in cells {
             g.cells[grid_index(x + 1, y + 1, z + 1)] = id;
             g.drawn += 1;
         }
         g
+    }
+
+    #[test]
+    fn a_chunk_mesh_shows_once_no_ring_stands_in_for_it() {
+        // far field off: everything shows
+        assert!(!chunk_hidden(false, true, true, false));
+        // rings: hidden exactly while covered, inside the sphere or out
+        assert!(chunk_hidden(true, true, true, true), "inside, the ring not yet made without it");
+        assert!(!chunk_hidden(true, true, false, true), "inside and handed over");
+        assert!(!chunk_hidden(true, true, false, false), "left the sphere, no ring draws it yet");
+        assert!(chunk_hidden(true, true, true, false), "outside, the ring draws it");
+        // the march: by the sphere, as before
+        assert!(chunk_hidden(true, false, false, false));
+        assert!(!chunk_hidden(true, false, true, true));
+    }
+
+    #[test]
+    fn covers_count_each_ring_and_drop_on_a_new_frame() {
+        let mut st = FarState::default();
+        let mut w = WorldClient::default();
+        // the first frame: nothing to drop, and the covers made after it stay
+        st.follow_frame(&w);
+        let (a, b) = (RingKey { level: 1, at: [0, 0, 0] }, RingKey { level: 1, at: [1, 0, 0] });
+        st.cover(a, vec![[0, 0, 0], [1, 0, 0]]);
+        st.cover(b, vec![[1, 0, 0]]);
+        st.apply_cover(&mut w);
+        assert_eq!(w.ring_cover.get(&ChunkKey([1, 0, 0])), Some(&2));
+        let v = w.ring_cover_version;
+        // remade without a chunk: its count goes down, and the version moves
+        st.cover(a, vec![[0, 0, 0]]);
+        st.apply_cover(&mut w);
+        assert_eq!(w.ring_cover.get(&ChunkKey([1, 0, 0])), Some(&1));
+        assert_ne!(w.ring_cover_version, v);
+        // nothing changed: the version stays
+        let v = w.ring_cover_version;
+        st.apply_cover(&mut w);
+        assert_eq!(w.ring_cover_version, v);
+        // an empty ring covers nothing; a despawn uncovers
+        st.cover(b, Vec::new());
+        st.apply_cover(&mut w);
+        assert!(!w.ring_cover.contains_key(&ChunkKey([1, 0, 0])));
+        // a crossing renames the chunks: every cover goes
+        st.cover(a, vec![[0, 0, 0]]);
+        st.apply_cover(&mut w);
+        assert!(!w.ring_cover.is_empty());
+        w.chunk_frame += 1;
+        st.follow_frame(&w);
+        st.apply_cover(&mut w);
+        assert!(w.ring_cover.is_empty() && st.covers.is_empty());
     }
 
     fn inputs() -> PlanInputs {

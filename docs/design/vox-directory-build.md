@@ -277,8 +277,17 @@ file>` and, where it has a page, `bun test` in `apps/site`.
     session configured as that world, in memory, restored from the pin (release.rs). Built:
     `--test release`. Production runs `--no-snapshots` on a disk that is gone at each restart, so
     pins there wait on R2.
-  - [ ] **C4b. Sessions in the directory**: `world_sessions`, launch, join, list; a world release
-    names its source world (B9.3's `world_workspaces`) and is pinned when made.
+  - [x] **C4b. Sessions in the directory** (`sessions.rs`). `POST /api/releases/{urn}/pin {world}`:
+    a content manager pins a world the listing's workspace owns (B9.3's `world_workspaces`) to a
+    world draft; the host's root becomes its content (`release_pins`). `POST /api/sessions {release,
+    visibility?, crew?, capacity?}` (live, visible, `world.launch`, under `sessions.concurrent`; the
+    host is asked to pin again, then makes it), `POST /api/sessions/{urn}/join` (owner, friends or
+    crew by visibility, `world.join`, the release still visible: a single-use ticket; a session the
+    host let go is over), `GET /api/sessions`. A session's world is a known world. vox-server's
+    `tickets_only` keeps a session to tickets, its players starting at the spawn. Built: `--test
+    sessions`.
+  - [ ] **C4c. Raid parties' dungeons onto sessions**, their portals unchanged (needs `game.rs` to
+    shrink first: it is at the file budget).
 - [ ] **C5. Invites: link, QR, landing, straight into a live world** (ADR 0009, 0012).
   `invites` (token stored hashed, kind `workspace`, `crew` or `session`, target URN, inviter,
   uses, expiry, an optional alpha code from the inviter's quota, B7). `POST /api/invites`,
@@ -288,6 +297,24 @@ file>` and, where it has a page, `bun test` in `apps/site`.
   step (C4's ticket). Pages: `/i/<token>` (sign in or sign up with the carried code, then accept)
   and a QR beside each invite link (a small QR encoder in `apps/site`, chosen in its pull
   request). Rate-limited per account; revocable; audited. Check: `--test invites`, `bun test`.
+  - [x] **C5a. The directory's API** (`invites.rs`): `POST /api/invites {kind, target, uses?,
+    days?, alpha?}` (the link once: `/i/<token>`, `?alpha=<code>` when it carries one; 1 to 100
+    uses, 1 to 30 days, a session's link ends with it; 50 open links each), `GET /api/invites`
+    (yours, without links), `POST /api/invites/revoke {id}` (spends its alpha code too),
+    `GET /api/invites/{token}` (signed out: kind, name, inviter, expiry; a session's world named
+    only by a public listing's title), `POST /api/invites/{token}/accept` (a use spent once per
+    person; the inviter's right checked again; a session's answer carries the ticket). Inviting a
+    crew by name stays beside it. Built: `--test invites`, `--test sessions`.
+  - [x] **C5b. The pages** (`apps/site`): `/i/<token>` (`features/invite`: who invites you to
+    what, sign in or up with the carried code, accept; a sign-in with Steam or Discord comes back
+    to it; a session's invite asks for a character first, then plays it), a link maker with its
+    QR code on a workspace's page (admins) and each crew's card (`components/InviteLink.tsx`), and
+    `/play?session=<urn>` (joined with a ticket asked for once the client has loaded). The QR
+    encoder is the site's own (`src/qr/qr.ts`: byte mode, level M, versions 1 to 10), every
+    version and mask read back by zxing-cpp when written. The edge Worker serves `/i/<token>` the
+    invite page. Built: `bun test` (site and edge). `/sessions` (`features/sessions`): the sessions
+    you may join (a session's title is its listing's), each of yours with its invite link, and the
+    world listings you may launch from their newest live release, invite-only or for friends.
 - [x] **C6. The content review agent's queue** (ADR 0014). The directory side only: `reviews`
   (release or pack, checklist version, findings with confidence and evidence, route
   `clean`/`flagged`/`failed`), an agent role that reads `in_review` items and writes findings

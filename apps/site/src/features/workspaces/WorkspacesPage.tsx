@@ -7,6 +7,7 @@ import { api, messageOf, post } from "../../api/client";
 import { useApi, useLoad } from "../../api/hooks";
 import type { Me } from "../../api/types";
 import { Problem } from "../../components/Problem";
+import { InviteLink } from "../../components/InviteLink";
 import { ROLES, ROLE_SAYS, canGiveOwner, canManage, cleanRoles, urnFromSearch, workspaceUrl, type WorkspaceDetail, type WorkspaceRow } from "./workspaces";
 
 export function WorkspacesPage() {
@@ -95,6 +96,13 @@ function One({ urn }: { urn: string }) {
         </Table.Tbody>
       </Table>
       {(manage || owner) && <AddMember onAdd={(name, roles) => run(() => post(`/api/workspaces/${urn}/members`, { name, roles }))} />}
+      {manage && (
+        <Stack gap={4}>
+          <Text fw={700} fz="sm">Invite by link</Text>
+          <Text fz="xs" c="moon.5">Whoever opens it joins with no role; give roles above.</Text>
+          <InviteLink kind="workspace" target={urn} what={w.name} />
+        </Stack>
+      )}
       {error && <Alert color="ember" role="alert">{error}</Alert>}
     </Stack>
   );

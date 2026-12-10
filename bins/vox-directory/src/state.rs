@@ -170,6 +170,8 @@ impl Directory {
         crate::entitlements::migrate(&db)?;
         crate::listings::migrate(&db)?;
         crate::releases::migrate(&db)?;
+        crate::sessions::migrate(&db)?;
+        crate::invites::migrate(&db)?;
         crate::reviews::migrate(&db)?;
         crate::alpha::migrate(&db)?;
         crate::passkeys::migrate(&db)?;
@@ -444,6 +446,15 @@ impl Directory {
             .route("/api/releases/{urn}", get(releases::show).post(releases::change))
             .route("/api/releases/{urn}/submit", post(releases::submit))
             .route("/api/releases/{urn}/withdraw", post(releases::withdraw))
+            .route("/api/releases/{urn}/pin", post(sessions::pin))
+            .route("/api/sessions", get(sessions::list).post(sessions::launch))
+            .route("/api/sessions/{urn}/join", post(sessions::join))
+            .route("/api/invites", get(invites::mine).post(invites::make))
+            .route("/api/invites/revoke", post(invites::revoke))
+            .route("/api/invites/{token}", get(invites::look))
+            .route("/api/invites/{token}/accept", post(invites::accept))
+            // an invite link (C5): the page reads the token from its path
+            .route_service("/i/{token}", ServeFile::new(web.join("invite.html")))
             .route("/api/admin/releases", get(releases::queue))
             .route("/api/admin/releases/review", post(releases::review))
             .route("/api/reviews/queue", get(reviews::queue))
@@ -458,6 +469,7 @@ impl Directory {
             .route_service("/apps", ServeFile::new(web.join("apps.html")))
             .route_service("/admin", ServeFile::new(web.join("admin.html")))
             .route_service("/workspaces", ServeFile::new(web.join("workspaces.html")))
+            .route_service("/sessions", ServeFile::new(web.join("sessions.html")))
             .route_service("/consent", ServeFile::new(web.join("consent.html")))
             .route("/auth/steam", get(social::steam_start))
             .route("/auth/steam/return", get(social::steam_return))

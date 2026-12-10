@@ -747,8 +747,10 @@ fn standing_still_the_view_is_the_body_chunk() {
     let mut w = WorldClient::default();
     w.body.pos = [40.5, 0.0, -3.5];
     assert_eq!(w.view_now().centre, ChunkKey::of([40, 0, -4]));
-    // falling or jumping does not lead the view: only the horizontal velocity does
+    // jumping or a slow drop does not lead the view
     w.velocity = [0.0, 5.0, 0.0];
+    assert_eq!(w.view_now().centre, ChunkKey::of([40, 0, -4]));
+    w.velocity = [0.0, -20.0, 0.0];
     assert_eq!(w.view_now().centre, ChunkKey::of([40, 0, -4]));
 }
 
@@ -760,7 +762,7 @@ fn walking_at_16_m_a_second_leads_the_view_two_chunks_east() {
     assert_eq!(w.view_now().centre, ChunkKey::of([64, 0, 0]), "one second ahead is 64 blocks, 2 chunks");
     // faster than the cap: still 64 blocks
     w.velocity = [200.0, 0.0, 0.0];
-    let p = w.led(w.body.pos);
+    let p = w.led(w.body.pos, 16);
     assert!((p[0] - 64.5).abs() < 1e-3 && p[2] == 0.5, "{p:?}");
     assert_eq!(w.view_now().centre, ChunkKey::of([64, 0, 0]));
 }
@@ -771,15 +773,41 @@ fn a_walk_does_not_lead_and_a_flight_at_8_m_a_second_leads_by_32_blocks() {
     w.body.pos = [28.5, 0.0, 0.5];
     // 6 m/s, a run: no lead, so stepping about at a chunk's edge sends no Views
     w.velocity = [24.0, 0.0, 0.0];
-    assert_eq!(w.led(w.body.pos), w.body.pos);
+    assert_eq!(w.led(w.body.pos, 16), w.body.pos);
     // 8 m/s, flying: 32 blocks ahead, from chunk 0 to chunk 1
     w.velocity = [32.0, 0.0, 0.0];
-    let p = w.led(w.body.pos);
+    let p = w.led(w.body.pos, 16);
     assert!((p[0] - 60.5).abs() < 1e-4 && p[2] == 0.5, "{p:?}");
     assert_eq!(w.view_now().centre, ChunkKey::of([60, 0, 0]));
     // a velocity left over from before a menu or a join does not lead
     w.ready = false;
     assert_eq!(w.view_now().centre, ChunkKey::of([28, 0, 0]));
+}
+
+#[test]
+fn a_fall_leads_the_view_down_by_up_to_a_quarter_of_its_radius() {
+    let mut w = WorldClient { ready: true, stream_radius: 16, ..WorldClient::default() };
+    w.body.pos = [0.5, 1000.5, 0.5];
+    // 10 m/s down: 40 blocks below
+    w.velocity = [0.0, -40.0, 0.0];
+    let p = w.led(w.body.pos, 16);
+    assert!((p[1] - 960.5).abs() < 1e-3 && p[0] == 0.5 && p[2] == 0.5, "{p:?}");
+    // terminal speed, 60 m/s: held to 4 chunks (128 blocks) at a radius of 16
+    w.velocity = [0.0, -240.0, 0.0];
+    assert_eq!(w.view_now().centre, ChunkKey::of([0, 872, 0]));
+    // a small radius still leads the horizontal cap's two chunks
+    let p = w.led(w.body.pos, 4);
+    assert!((p[1] - 936.5).abs() < 1e-3, "{p:?}");
+    // a fall and a flight together lead both ways
+    w.velocity = [64.0, -240.0, 0.0];
+    assert_eq!(w.view_now().centre, ChunkKey::of([64, 872, 0]));
+    // a NaN velocity leads nothing
+    w.velocity = [f32::NAN; 3];
+    assert_eq!(w.led(w.body.pos, 16), w.body.pos);
+    // nor does a fall before the world is ready
+    w.ready = false;
+    w.velocity = [0.0, -240.0, 0.0];
+    assert_eq!(w.led(w.body.pos, 16), w.body.pos);
 }
 
 #[test]

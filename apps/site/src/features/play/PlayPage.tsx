@@ -10,6 +10,13 @@ import { Problem } from "../../components/Problem";
 import { Wordmark } from "../../components/Wordmark";
 import { loadClient, webgpuProblem } from "../../game/wasm";
 import { setPageContext } from "../../report/context";
+import { sessionFromSearch } from "../invite/invite";
+
+/** A session's way in (`POST /api/sessions/{urn}/join`). */
+interface SessionJoin {
+  url: string;
+  ticket: string;
+}
 
 const STAGES = 5;
 // how long the client may take from starting to showing the world before we say it didn't
@@ -48,21 +55,25 @@ export function PlayPage() {
       if (!me.character) return void (location.href = "/create");
       step("Signing you in…");
       const t = await post<Token>("/api/token");
+      // a session (C4, C5: ?session=<urn>) is joined with a ticket, asked for once the client has
+      // loaded, since a ticket lasts a minute; any other world with the sign-in token
+      const session = sessionFromSearch(location.search);
       const want = new URLSearchParams(location.search).get("world");
-      const world = t.worlds.find((w) => w.name === want) ?? t.worlds[0];
+      const world = session ? { id: "", name: "the session", url: "" } : (t.worlds.find((w) => w.name === want) ?? t.worlds[0]);
       if (!world) throw new Error("there are no worlds to go to yet");
-      document.title = `${world.name} · Vox`;
-      setPageContext({ world: world.id ? `${world.name} (${world.id})` : world.name });
+      document.title = `${session ? "A session" : world.name} · Vox`;
+      setPageContext({ world: session ?? (world.id ? `${world.name} (${world.id})` : world.name) });
       // before megabytes of client: can this browser draw it at all?
       const why = await webgpuProblem();
       if (why) throw new Error(why);
       step("Loading the client…");
       const start = await loadClient();
       step(`Going to ${world.name}…`);
+      const way = session ? await post<SessionJoin>(`/api/sessions/${session}/join`) : { url: world.url, ticket: t.token };
       start({
         canvas: "#game",
-        url: worldUrl(world.url),
-        token: t.token,
+        url: worldUrl(way.url),
+        token: way.ticket,
         name: t.name,
         model: t.character.model,
         wear: t.character.wear,

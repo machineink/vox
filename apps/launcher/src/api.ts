@@ -419,6 +419,7 @@ export const FAR_KEYS = [
   "far_ambient",
   "tex",
   "water",
+  "haze",
 ];
 
 /**
