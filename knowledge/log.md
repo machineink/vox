@@ -1,3 +1,9 @@
+## 2026-12-10
+* **Relate** [2026-12-10T02:13:26Z]: Linked `decisions/perf-overlay-vox-hud.md` to `status/current-state.md` (the release that shipped it).
+* **Relate** [2026-12-10T02:13:26Z]: Linked `status/current-state.md` to `decisions/perf-overlay-vox-hud.md` (0.6.0 ships the vox_hud performance overlay).
+* **Creation** [2026-12-10T02:13:19Z]: Documented concept `decisions/perf-overlay-vox-hud.md` (The performance overlay is vox_hud, a separate crate).
+* **Update** [2026-12-10T02:13:19Z]: Updated concept `status/current-state.md`. — Release 0.6.0: vox.directory B/C pieces, convection, the vox_hud overlay, self-tagging releases
+
 ## 2026-12-09
 * **Update** [2026-12-09T21:21:33Z]: Updated concept `architecture/weather-simulation.md`. — Added thermal convection: a parcel sounding above the 50 m grid giving thermals, cumulus cover, drifting shade and showers; adiabatic cooling in the grid.
 

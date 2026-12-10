@@ -8521,7 +8521,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vox-art"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "png",
@@ -8531,7 +8531,7 @@ dependencies = [
 
 [[package]]
 name = "vox-client"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "bevy",
  "getrandom 0.3.4",
@@ -8556,7 +8556,7 @@ dependencies = [
 
 [[package]]
 name = "vox-convert"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "vox-core",
  "vox-format",
@@ -8564,7 +8564,7 @@ dependencies = [
 
 [[package]]
 name = "vox-core"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -8578,7 +8578,7 @@ dependencies = [
 
 [[package]]
 name = "vox-directory"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "argon2 0.5.3",
  "axum 0.8.9",
@@ -8607,7 +8607,7 @@ dependencies = [
 
 [[package]]
 name = "vox-dist"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "ed25519-dalek",
@@ -8618,7 +8618,7 @@ dependencies = [
 
 [[package]]
 name = "vox-format"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "flate2",
@@ -8635,7 +8635,7 @@ dependencies = [
 
 [[package]]
 name = "vox-graph"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -8645,7 +8645,7 @@ dependencies = [
 
 [[package]]
 name = "vox-host"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "axum 0.8.9",
  "console-subscriber",
@@ -8668,14 +8668,14 @@ dependencies = [
 
 [[package]]
 name = "vox-link"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "tungstenite 0.27.0",
 ]
 
 [[package]]
 name = "vox-mcp"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "axum 0.8.9",
  "base64 0.22.1",
@@ -8694,7 +8694,7 @@ dependencies = [
 
 [[package]]
 name = "vox-oauth"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -8704,7 +8704,7 @@ dependencies = [
 
 [[package]]
 name = "vox-pack"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "getrandom 0.3.4",
@@ -8713,7 +8713,7 @@ dependencies = [
 
 [[package]]
 name = "vox-props"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -8723,7 +8723,7 @@ dependencies = [
 
 [[package]]
 name = "vox-relay"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "axum 0.8.9",
  "futures-util",
@@ -8736,7 +8736,7 @@ dependencies = [
 
 [[package]]
 name = "vox-server"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "axum 0.8.9",
  "console-subscriber",
@@ -8764,7 +8764,7 @@ dependencies = [
 
 [[package]]
 name = "vox-settings"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -8773,7 +8773,7 @@ dependencies = [
 
 [[package]]
 name = "vox-support"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "flate2",
  "libc",
@@ -8786,11 +8786,11 @@ dependencies = [
 
 [[package]]
 name = "vox-voice"
-version = "0.5.7"
+version = "0.6.0"
 
 [[package]]
 name = "vox-world"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "bevy",
  "blake3",
@@ -8817,7 +8817,7 @@ dependencies = [
 
 [[package]]
 name = "vox_avatar"
-version = "0.5.7"
+version = "0.6.0"
 dependencies = [
  "ab_glyph",
  "bevy",
