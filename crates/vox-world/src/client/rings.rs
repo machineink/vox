@@ -4,8 +4,10 @@
 //! A ring of level `L` is made of cells `2^L` blocks a side, read from the octree at depth
 //! `10 - L` (level 1 is the finest, half a metre). A ring chunk is 32 × 32 × 32 of those cells,
 //! so it spans `32 << L` blocks a side. Full detail is the server's sphere of chunks round the
-//! camera (`radius_chunks`): a cell in a held chunk is never drawn by a ring. Level 1 draws the
-//! cells outside that sphere and within `2R`; levels 2 and up draw by distance alone. Near an
+//! camera (`radius_chunks`). Level 1 draws the cells within `2R` whose chunk is not drawn in full
+//! detail: outside that sphere, or (in the client, [`plan_with`] and [`fill_with`]) inside it and
+//! not yet meshed, so ground that has not arrived is drawn coarse rather than missing (the
+//! handover). Levels 2 and up draw by distance alone. Near an
 //! annulus edge two adjacent levels can both draw a location (each judges its own cell centre);
 //! the renderer sinks each coarser ring a little (`far_rings::ring_drop`) so they do not z-fight.
 //! This file is plain maths and data; the renderer turns a [`RingGrid`] into meshes.
@@ -144,10 +146,26 @@ pub fn plan(
     y_range_blocks: (i32, i32),
     tile_span: impl Fn(TileKey) -> Option<(i32, i32)>,
 ) -> Vec<RingKey> {
+    let cam_chunk = camera_chunk.map(i64::from);
+    plan_with(camera_cell, radius_chunks, rings, y_range_blocks, tile_span, |c| in_sphere(c, cam_chunk, radius_chunks))
+}
+
+/// [`plan`], with `full` saying which chunks are drawn in full detail (by chunk key) in place of
+/// the sphere: a level-1 ring chunk is kept when one of its chunks is not. The client passes "inside
+/// the sphere and meshed" (`far_rings`), so a chunk inside the sphere that has not arrived or not
+/// been meshed yet is still drawn by the ring and the ground has no hole. `full` must say false for
+/// every chunk outside the sphere: a ring draws level 1 no farther than `2R`.
+pub fn plan_with(
+    camera_cell: Cell,
+    radius_chunks: u16,
+    rings: u8,
+    y_range_blocks: (i32, i32),
+    tile_span: impl Fn(TileKey) -> Option<(i32, i32)>,
+    full: impl Fn([i64; 3]) -> bool,
+) -> Vec<RingKey> {
     let r_chunks = i64::from(radius_chunks);
     let r = r_chunks * i64::from(SIDE);
     let cam = camera_cell.map(i64::from);
-    let cam_chunk = camera_chunk.map(i64::from);
     let y_lo = i64::from(y_range_blocks.0).max(cam[1] - PLAN_Y_SPAN / 2);
     let y_hi = i64::from(y_range_blocks.1).min(cam[1] + PLAN_Y_SPAN / 2);
     if r == 0 || rings == 0 || y_lo >= y_hi {
@@ -200,7 +218,7 @@ pub fn plan(
                     if !occupied_here(o, s, &tile_span) {
                         continue;
                     }
-                    if level == 1 && !any_chunk_outside(o, cam_chunk, radius_chunks) {
+                    if level == 1 && !any_chunk_not_full(o, &full) {
                         continue;
                     }
                     // the chunk's centre, doubled, against the camera's
@@ -237,6 +255,12 @@ pub struct RingGrid {
     /// place in the chunk, not in the padded grid). Empty when no mood layer entry touches the chunk,
     /// so most chunks carry none. See [`mood_columns`].
     pub mood: Vec<u8>,
+    /// The chunks (in chunk keys) that hold at least one drawn cell, sorted, for a level-1 ring
+    /// only (empty at coarser levels): the chunks whose full-detail meshes this ring stands in for,
+    /// which `hide_far_chunks` keeps hidden while the ring is on screen. A level-1 ring chunk spans
+    /// 2 x 2 x 2 chunks, so this is at most eight. Coarser rings draw no held chunk while the
+    /// full-detail radius is 4 chunks or more (they start at `2R`, and chunks are held to `R + 2`).
+    pub chunks: Vec<[i32; 3]>,
 }
 
 /// The chunk's cells at `key`'s level, from the far tiles held, as the server's block ids. A
@@ -253,7 +277,22 @@ pub fn fill(
     max_far_depth: u8,
     store: &impl TileSource,
 ) -> RingGrid {
-    let mut grid = RingGrid { cells: vec![0; GRID_SIDE * GRID_SIDE * GRID_SIDE], drawn: 0, mood: Vec::new() };
+    let cam_chunk = camera_chunk.map(i64::from);
+    fill_with(key, camera_cell, radius_chunks, rings, max_far_depth, store, &|c| in_sphere(c, cam_chunk, radius_chunks))
+}
+
+/// [`fill`], with `full` saying which chunks are drawn in full detail in place of the sphere (see
+/// [`plan_with`]): level 1 draws the cells within `2R` whose chunk is not full.
+pub fn fill_with(
+    key: RingKey,
+    camera_cell: Cell,
+    radius_chunks: u16,
+    rings: u8,
+    max_far_depth: u8,
+    store: &impl TileSource,
+    full: &dyn Fn([i64; 3]) -> bool,
+) -> RingGrid {
+    let mut grid = RingGrid { cells: vec![0; GRID_SIDE * GRID_SIDE * GRID_SIDE], drawn: 0, mood: Vec::new(), chunks: Vec::new() };
     let level = key.level;
     if level == 0 || level > rings.min(MAX_LEVEL) {
         return grid;
@@ -264,7 +303,7 @@ pub fn fill(
     // the octree's depth for this level: 10 - L, so a node is one cell (size 2^L)
     let cell_depth = MAX_DEPTH + 1 - level;
     let camera = camera_cell.map(i64::from);
-    let cam_chunk = camera_chunk.map(i64::from);
+    let mut chunks: Vec<[i32; 3]> = Vec::new();
     // the chunk's own box, so a tile is walked only where the chunk is
     let lo: Cell = o.map(|v| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
     let hi: Cell = std::array::from_fn(|a| (o[a] + s).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
@@ -285,10 +324,16 @@ pub fn fill(
             for y in (from[1]..to[1]).step_by(step) {
                 for z in (from[2]..to[2]).step_by(step) {
                     for x in (from[0]..to[0]).step_by(step) {
-                        if drawn_by(level, [x, y, z], camera, cam_chunk, radius_chunks, rings) {
+                        if drawn_by_with(level, [x, y, z], camera, radius_chunks, rings, full) {
                             let i = [x - o[0], y - o[1], z - o[2]].map(|v| (v / c) as usize + 1);
                             grid.cells[(i[1] * GRID_SIDE + i[2]) * GRID_SIDE + i[0]] = block;
                             grid.drawn += 1;
+                            if level == 1 {
+                                let k = [x, y, z].map(|v| v.div_euclid(i64::from(SIDE)) as i32);
+                                if !chunks.contains(&k) {
+                                    chunks.push(k);
+                                }
+                            }
                         }
                     }
                 }
@@ -297,6 +342,8 @@ pub fn fill(
         false
     });
     grid.mood = mood_columns(key, store);
+    chunks.sort_unstable();
+    grid.chunks = chunks;
     grid
 }
 
@@ -384,8 +431,16 @@ pub fn touches_boundary(key: RingKey, old_camera: Cell, new_camera: Cell, radius
 /// cell) in the chunk `camera_chunk`. The distance is from the camera's cell centre to the cell's
 /// centre. Level 1 draws a cell that is outside the full-detail sphere (`radius_chunks` chunks
 /// round the camera) and within `2R`; the cells of a chunk inside the sphere are full detail.
-/// Levels 2 and up draw by distance (see [`level_at`]).
+/// Levels 2 and up draw by distance (see [`level_at`]). (The tests' form: the client fills with
+/// [`fill_with`].)
+#[cfg(test)]
 fn drawn_by(level: u8, cell: [i64; 3], camera: [i64; 3], camera_chunk: [i64; 3], radius_chunks: u16, rings: u8) -> bool {
+    drawn_by_with(level, cell, camera, radius_chunks, rings, &|c| in_sphere(c, camera_chunk, radius_chunks))
+}
+
+/// [`drawn_by`], with `full` in place of the sphere: level 1 draws a cell within `2R` whose chunk
+/// is not drawn in full detail.
+fn drawn_by_with(level: u8, cell: [i64; 3], camera: [i64; 3], radius_chunks: u16, rings: u8, full: &dyn Fn([i64; 3]) -> bool) -> bool {
     if level == 0 || level > rings {
         return false;
     }
@@ -399,7 +454,7 @@ fn drawn_by(level: u8, cell: [i64; 3], camera: [i64; 3], camera_chunk: [i64; 3],
     let r = f64::from(radius_chunks) * f64::from(SIDE);
     if level == 1 {
         let chunk = cell.map(|v| v.div_euclid(i64::from(SIDE)));
-        return d2 < 4.0 * r * r && outside_sphere(chunk, camera_chunk, radius_chunks);
+        return d2 < 4.0 * r * r && !full(chunk);
     }
     level_at(d2.sqrt(), r) == Some(level)
 }
@@ -419,21 +474,26 @@ fn dist2_chunks(a: [i64; 3], b: [i64; 3]) -> i64 {
     })
 }
 
-/// Whether a level-1 ring chunk at `o` covers at least one chunk outside the sphere. A level-1
-/// ring chunk spans 2 × 2 × 2 chunks, and only cells in an outside chunk are drawn.
-fn any_chunk_outside(o: [i64; 3], cam_chunk: [i64; 3], radius_chunks: u16) -> bool {
-    let base = o.map(|v| v.div_euclid(i64::from(SIDE)));
-    let per = i64::from(RingKey::span(1) / SIDE);
-    for dx in 0..per {
-        for dy in 0..per {
-            for dz in 0..per {
-                if outside_sphere([base[0] + dx, base[1] + dy, base[2] + dz], cam_chunk, radius_chunks) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
+/// Whether `chunk` is inside the full-detail sphere round `cam_chunk`: the default "drawn in full
+/// detail" of [`plan`] and [`fill`].
+pub fn in_sphere(chunk: [i64; 3], cam_chunk: [i64; 3], radius_chunks: u16) -> bool {
+    !outside_sphere(chunk, cam_chunk, radius_chunks)
+}
+
+/// The chunks (chunk keys) a level-1 ring chunk spans: 2 x 2 x 2.
+pub fn level1_chunks(key: RingKey) -> [[i64; 3]; 8] {
+    let base = key.origin64().map(|v| v.div_euclid(i64::from(SIDE)));
+    std::array::from_fn(|i| {
+        let i = i as i64;
+        [base[0] + (i & 1), base[1] + ((i >> 1) & 1), base[2] + ((i >> 2) & 1)]
+    })
+}
+
+/// Whether a level-1 ring chunk at `o` covers at least one chunk not drawn in full detail. A
+/// level-1 ring chunk spans 2 × 2 × 2 chunks, and only cells in such a chunk are drawn.
+fn any_chunk_not_full(o: [i64; 3], full: &impl Fn([i64; 3]) -> bool) -> bool {
+    let key = RingKey { level: 1, at: o.map(|v| v.div_euclid(i64::from(RingKey::span(1))) as i32) };
+    level1_chunks(key).iter().any(|c| !full(*c))
 }
 
 /// Whether the box `[o, o + s)` overlaps a tile whose blocks reach its height: the tile's occupied
@@ -760,6 +820,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_chunk_not_yet_shown_inside_the_sphere_is_drawn_by_the_ring_until_it_is() {
+        let store = floor_store();
+        let key = RingKey::of_cell(1, [0, 0, 0]);
+        let at = |g: &RingGrid, x: usize, y: usize, z: usize| g.cells[(y * GRID_SIDE + z) * GRID_SIDE + x];
+        // R = 32 blocks, camera in chunk (0, 0, 0): (1, 0, 0) is inside the sphere, (1, 0, 1) outside.
+        // Every chunk inside shown: the sphere's own rule, and only the outside chunks are drawn
+        let shown_all = |c: [i64; 3]| in_sphere(c, [0, 0, 0], 1);
+        let g = fill_with(key, [16, 16, 16], 1, 2, 9, &store, &shown_all);
+        assert_eq!(g.cells, fill(key, [16, 16, 16], [0, 0, 0], 1, 2, 9, &store).cells, "the same as the sphere");
+        // block (40, 0, 8) is in chunk (1, 0, 0), inside: not drawn
+        assert_eq!(at(&g, 21, 1, 5), 0);
+        assert!(!g.chunks.contains(&[1, 0, 0]));
+        assert!(g.chunks.contains(&[1, 0, 1]), "{:?}", g.chunks);
+        // chunk (1, 0, 0) not shown yet: the ring draws it, and says so
+        let waiting = |c: [i64; 3]| in_sphere(c, [0, 0, 0], 1) && c != [1, 0, 0];
+        let g = fill_with(key, [16, 16, 16], 1, 2, 9, &store, &waiting);
+        assert_eq!(at(&g, 21, 1, 5), STONE);
+        assert!(g.chunks.contains(&[1, 0, 0]));
+        assert!(g.chunks.windows(2).all(|p| p[0] < p[1]), "sorted, each once: {:?}", g.chunks);
+        // coarser rings record no chunks: they never draw a held one at these radii
+        let g2 = fill_with(RingKey::of_cell(2, [0, 0, 0]), [16, 16, 16], 1, 2, 9, &store, &waiting);
+        assert!(g2.chunks.is_empty());
+    }
+
+    #[test]
+    fn plan_keeps_a_ring_inside_the_sphere_while_one_of_its_chunks_is_not_shown() {
+        // radius 4 chunks: the level-1 ring chunk at the camera is wholly inside the sphere
+        let cam = [16, 16, 16];
+        let inner = RingKey::of_cell(1, [0, 0, 0]);
+        let shown_all = |c: [i64; 3]| in_sphere(c, [0, 0, 0], 4);
+        assert!(!plan_with(cam, 4, 2, (-512, 512), all_tiles, shown_all).contains(&inner));
+        let waiting = |c: [i64; 3]| in_sphere(c, [0, 0, 0], 4) && c != [1, 1, 1];
+        assert!(plan_with(cam, 4, 2, (-512, 512), all_tiles, waiting).contains(&inner));
+        // the eight chunks a level-1 ring chunk spans
+        let c = level1_chunks(RingKey { level: 1, at: [-1, 0, 2] });
+        assert_eq!(c[0], [-2, 0, 4]);
+        assert_eq!(c[7], [-1, 1, 5]);
+        assert_eq!(c.iter().collect::<std::collections::HashSet<_>>().len(), 8);
     }
 
     #[test]

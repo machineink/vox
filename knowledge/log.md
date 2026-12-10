@@ -1,3 +1,10 @@
+## 2026-12-10
+* **Update** [2026-12-10T12:20:44Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Link related concepts.
+* **Update** [2026-12-10T12:20:44Z]: Updated concept `decisions/clear-air-and-four-rings.md`. — Link related concepts.
+* **Update** [2026-12-10T12:20:35Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Correct bead ids; link related concepts.
+* **Creation** [2026-12-10T12:20:17Z]: Documented concept `status/orbit-fall-capture-2026-12-09.md` (Orbit Fall Frame Log, 2026-12-09: Rings Missing Above 512 m, 11,500 Ring Entities). — Orbit-fall capture before and after the far-ring handover (beads vox-107, vox-108, vox-109).
+* **Creation** [2026-12-10T02:58:51Z]: Documented concept `decisions/clear-air-and-four-rings.md` (Clear Air Over the Planet, a Haze Setting, and Four Far Rings). — Playtest follow-up: haze setting, thinner haze, four rings (bead vox-106).
+
 ## 2026-12-09
 * **Update** [2026-12-09T21:21:33Z]: Updated concept `architecture/weather-simulation.md`. — Added thermal convection: a parcel sounding above the 50 m grid giving thermals, cumulus cover, drifting shade and showers; adiabatic cooling in the grid.
 

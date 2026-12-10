@@ -210,7 +210,14 @@ const VIEW_LEAD_S: f32 = 1.0;
 /// `KEEP_BEYOND`, so the body's own chunks stay inside what is kept past the radius.
 const VIEW_LEAD_MOST: f32 = 2.0;
 /// The least horizontal speed, in blocks a second, that leads the view: faster than a run (6 m/s).
+/// A fall leads from the same speed downward, so a jump or a step off a ledge does not.
 const VIEW_LEAD_FROM: f32 = vox_core::in_blocks(6.5);
+/// The most a fall leads the view down, as a share of the view's radius (and never less than
+/// [`VIEW_LEAD_MOST`]): 4 chunks, 32 m, at the desktop's 16. A fall is up to 60 m/s
+/// (`moves::TERMINAL_FALL`), so the ground below needs more lead than a walk, and chunks above a
+/// falling body are air it has left. A quarter keeps the chunks round the body (three quarters of
+/// the radius) in full detail.
+const VIEW_LEAD_FALL_SHARE: f32 = 0.25;
 
 /// Whether a world prepared at `since` has waited past its time.
 fn prepared_expired(since: f64, now: f64) -> bool {
@@ -401,6 +408,17 @@ pub struct WorldClient {
     /// chunks dropped past the view (`stream`) whose meshes `remesh` takes away first, ahead of
     /// any meshing, rather than in the queue's nearest-first order (they are the farthest)
     dropped: Vec<ChunkKey>,
+    /// chunks whose mesh `remesh` put on screen (or found had no faces) since `far_rings` last
+    /// looked: a ring standing in for one of them is made again without it (the handover)
+    pub(crate) meshed_now: Vec<ChunkKey>,
+    /// how many level-1 ring meshes on screen draw each chunk's cells: `hide_far_chunks` hides a
+    /// chunk's own mesh while a ring stands in for it. Kept by `far_rings`
+    pub(crate) ring_cover: HashMap<ChunkKey, u16>,
+    /// bumped whenever `ring_cover` changes, so `hide_far_chunks` writes only on a change
+    pub(crate) ring_cover_version: u64,
+    /// bumped when the chunk keys change frame (a crossing, or a new world): `far_rings` drops
+    /// `ring_cover` then, since its keys are of the old frame
+    pub(crate) chunk_frame: u32,
     /// `world:` commands from the control page
     pub cmds: Vec<String>,
     hotbar: Vec<u16>,
@@ -633,6 +651,10 @@ impl Default for WorldClient {
             remesh: chunks::RemeshQueue::default(),
             meshes: HashMap::new(),
             dropped: Vec::new(),
+            meshed_now: Vec::new(),
+            ring_cover: HashMap::new(),
+            ring_cover_version: 0,
+            chunk_frame: 0,
             cmds: Vec::new(),
             hotbar: Vec::new(),
             slot: 0,
@@ -1195,28 +1217,40 @@ impl WorldClient {
             (None, Some(f)) => (f, false),
             (None, None) => (self.body.pos, !self.watch),
         };
-        let at = if led { self.led(at) } else { at };
         let asked = if self.watch { WATCH_RADIUS } else { self.stream_radius };
         let radius = self.granted_radius.map_or(asked, |g| asked.min(g.max(1)));
+        let at = if led { self.led(at, radius) } else { at };
         let rings = self.granted_rings.map_or(self.far_rings, |g| self.far_rings.min(g));
         vox_core::wire::View { centre: ChunkKey::of(at.map(|v| v.floor() as i32)), radius, rings, budget_kbps: self.far_budget_kbps }
     }
 
     /// `at` moved ahead by the body's horizontal velocity for [`VIEW_LEAD_S`], at most
-    /// [`VIEW_LEAD_MOST`] chunks. Standing still it is `at` itself.
-    fn led(&self, at: [f32; 3]) -> [f32; 3] {
+    /// [`VIEW_LEAD_MOST`] chunks, and down by a fall's for the same time, at most
+    /// [`VIEW_LEAD_FALL_SHARE`] of `radius` (chunks). Standing still it is `at` itself.
+    fn led(&self, at: [f32; 3], radius: u16) -> [f32; 3] {
         // a velocity is only current while the controls run (not before the world is ready, in a
         // menu, or watching); and a walk does not lead, so stepping about at a chunk's edge does not
         // flip the centre to and fro and send a View each time
-        let [vx, _, vz] = self.velocity;
-        let speed = (vx * vx + vz * vz).sqrt();
-        if !self.ready || speed < VIEW_LEAD_FROM {
+        if !self.ready {
             return at;
         }
-        let lead = speed * VIEW_LEAD_S;
-        let most = VIEW_LEAD_MOST * vox_core::world::CHUNK as f32;
-        let scale = if lead > most { most / lead } else { VIEW_LEAD_S };
-        [at[0] + vx * scale, at[1], at[2] + vz * scale]
+        let [vx, vy, vz] = self.velocity;
+        let chunk = vox_core::world::CHUNK as f32;
+        let mut out = at;
+        let speed = (vx * vx + vz * vz).sqrt();
+        if speed >= VIEW_LEAD_FROM {
+            let lead = speed * VIEW_LEAD_S;
+            let most = VIEW_LEAD_MOST * chunk;
+            let scale = if lead > most { most / lead } else { VIEW_LEAD_S };
+            out[0] += vx * scale;
+            out[2] += vz * scale;
+        }
+        // falling only (rising leads nothing: a climb's ground is behind it); a NaN fails the test
+        if -vy >= VIEW_LEAD_FROM {
+            let most = (f32::from(radius) * VIEW_LEAD_FALL_SHARE).max(VIEW_LEAD_MOST) * chunk;
+            out[1] -= (-vy * VIEW_LEAD_S).min(most);
+        }
+        out
     }
 
     /// A new connection: the next view goes out before the hello, and the world there says what
@@ -1405,6 +1439,8 @@ impl WorldClient {
             self.dropped.clear();
         }
         self.remesh.reset();
+        self.chunk_frame = self.chunk_frame.wrapping_add(1);
+        self.meshed_now.clear();
         self.far.clear();
         if let Some(p) = prepared {
             if names != old_names {
@@ -1956,6 +1992,26 @@ impl WorldClient {
         self.meshes.contains_key(&k) || self.remesh.running(k)
     }
 
+    /// The body's velocity, blocks a second, as the controls last set it (zero before the world is
+    /// ready). For the frame log.
+    pub fn velocity(&self) -> [f32; 3] {
+        self.velocity
+    }
+
+    /// How many chunks a far ring stands in for now (their own meshes hidden until the ring is made
+    /// again without them, `hide_far_chunks`). For the frame log.
+    pub fn ring_covered(&self) -> usize {
+        self.ring_cover.len()
+    }
+
+    /// Whether chunk `k` is on screen in full detail: held, and either meshed with faces or meshed
+    /// with none and not waiting for a mesh. A chunk not yet arrived, or arrived and not yet
+    /// meshed, is not, so the far rings keep drawing its ground (`far_rings`, the handover). A held
+    /// chunk being remeshed after an edit keeps its old mesh, so it still counts.
+    pub(crate) fn chunk_shown(&self, k: ChunkKey) -> bool {
+        self.view.confirmed.chunk(k).is_some() && (self.meshes.contains_key(&k) || !(self.dirty.contains(&k) || self.remesh.running(k)))
+    }
+
     /// Light changes from the server, once a fill settles. A change for a chunk this client does
     /// not hold is dropped; each chunk a change moves is remeshed.
     pub(crate) fn light_changes(&mut self, changes: &[vox_core::wire::LightChange]) -> usize {
@@ -2182,6 +2238,8 @@ impl WorldClient {
             self.dropped.clear();
             self.remesh.reset();
             self.lights.clear();
+            self.meshed_now.clear();
+            self.chunk_frame = self.chunk_frame.wrapping_add(1);
         }
     }
 }
