@@ -205,10 +205,17 @@ fn let_in(db: &Connection, s: &Row, account: u64) -> bool {
         }
 }
 
+/// A session as the API shows it, to someone who may join it (so may see its release's listing).
 fn view(db: &Connection, s: &Row, me: u64) -> Value {
     let owner: Option<String> = db.query_row("SELECT name FROM accounts WHERE id = ?1", params![s.owner as i64], |r| r.get(0)).optional().ok().flatten();
+    let title: Option<String> = db
+        .query_row("SELECT l.title FROM releases r JOIN listings l ON l.id = r.listing WHERE r.id = ?1", params![s.release], |r| r.get(0))
+        .optional()
+        .ok()
+        .flatten();
     json!({
         "urn": crate::urn::of(db, "session", &s.id.to_string()),
+        "title": title,
         "release": crate::urn::of(db, "release", &s.release.to_string()),
         "owner": owner,
         "mine": s.owner == me,

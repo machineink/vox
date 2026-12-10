@@ -53,6 +53,7 @@ src/
     help/                the help pages: docs/help/*.md, imported as text (pages.ts)
     play/                starts the WebAssembly client on a full-window canvas
     invite/              /i/<token>: an invite link (who, to what), sign in, accept, go there
+    sessions/            /sessions: sessions you may join, launching a world, inviting to yours
   styles/global.css      fonts and the Void backdrop
   theme.ts               Mantine theme: gate blue, ember for errors, moon greys, Atkinson
 public/                  copied into dist/ as is; public/pkg/ is the wasm client (ignored by git)
