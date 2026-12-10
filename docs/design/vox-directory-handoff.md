@@ -1,6 +1,6 @@
 # vox.directory: handoff for the next harness
 
-Status: 2026-12-06. Where the vox.directory build stands, what is in flight, and the rules that
+Status: 2026-12-08 (the first table is as of the 2026-12-06 handoff; **"Built since" below is current**). Where the vox.directory build stands, what is in flight, and the rules that
 came with it, so another agent harness can pick it up. The task list itself is
 [vox-directory-build.md](vox-directory-build.md); the beads for what is left are in
 [vox-directory-beads.jsonl](vox-directory-beads.jsonl) (epic `vox-vdir`).
@@ -29,6 +29,36 @@ progress.
 | B1c | Planned: `vox-vdir.6` (links on vox.fail), `.7` (config and runbook), `.8` (the release, owner-gated). |
 | A7, A8, A10, A11 | Planned: `vox-vdir.9`, `.12`, `.10`, `.13`. A7's endpoint protection needs the owner's yes. |
 | B2-B9 | One bead each (`vox-vdir.15` to `.22`); split them into writer beads before starting. |
+
+## Built since (2026-12-08), and what waits for the owner
+
+Merged to `main` (PRs #150, #151, #152, #155, #156). Every behaviour change is behind a site
+setting that is **off** until a site admin turns it on at `/admin`; see
+[vox-directory-build.md](vox-directory-build.md) for each task and
+`knowledge/decisions/vox-directory-build-choices-2026-12-07.md` for the judgement calls.
+
+| Done | Where |
+| --- | --- |
+| A9/A9b apps page, consent; A10 Client ID Metadata Documents (off until `--oauth-cimd-scope`); A8 report | `oauth.rs`, `cimd.rs`, `vox_core::netguard`, `oauth-conformance-2026-12-07.md` |
+| B1c prep: site links follow the issuer, runbook, `--public-url` change kept as a comment | `deploy/README.md`, `deploy/docker/directory.args` |
+| B8 site roles, settings, audit log, `/admin`; B7 alpha codes; B6 age gate; B2 verified email | `site.rs`, `alpha.rs`, `gate.rs`, `email.rs` |
+| B5 URNs for crews, structures, packs, worlds and `/urn/<urn>`; B9 workspaces and `may()` | `urn.rs`, `workspaces.rs` |
+| B4 tags; B3.1 identity linking rules | `names.rs`, `identities.rs` |
+
+**The owner's, in `bd` (epic `vox-vdir`):**
+
+- `vox-vdir.3` which Cloudflare account holds the vox.directory zone, then B1a (`.4`, `.5`) and the
+  B1c release itself (`.8`: pushing the tag), and the Worker's Discord and Steam secrets (`.14`).
+- `vox-vdir.9` A7 introspection (it adds a secret for each resource server) and `.13` A11, the
+  external security review. **Leave `--oauth-cimd-scope` unset in production until A11 is done.**
+- B3.2 Google and Apple, B3.3 passkeys (credentials and a dependency each), and retiring passwords
+  with the data wipe.
+- B4's rename ladder is coded (`names.rs`) but not enforced: confirm how the ADR's drop sentence is
+  meant (the module explains the reading it takes), then wire it into `routes::rename`.
+- B9.3: folding `world_owners`, `world_editors` and structure grants into workspaces.
+- B6: fill in `data/consent_ages.json` for the EU countries after a legal check.
+- B2: the transactional email service (EU DPA), then `--mail-webhook`; B7: decide whether anyone
+  who makes a workspace may issue alpha codes (today they may, up to the monthly quota).
 
 ## How the issuer moves (B1)
 
