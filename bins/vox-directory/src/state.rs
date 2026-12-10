@@ -469,6 +469,7 @@ impl Directory {
             .route_service("/apps", ServeFile::new(web.join("apps.html")))
             .route_service("/admin", ServeFile::new(web.join("admin.html")))
             .route_service("/workspaces", ServeFile::new(web.join("workspaces.html")))
+            .route_service("/sessions", ServeFile::new(web.join("sessions.html")))
             .route_service("/consent", ServeFile::new(web.join("consent.html")))
             .route("/auth/steam", get(social::steam_start))
             .route("/auth/steam/return", get(social::steam_return))

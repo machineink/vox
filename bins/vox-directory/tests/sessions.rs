@@ -192,7 +192,7 @@ async fn sessions_of_a_pinned_release() {
     let (st, s) = ann.post("/api/sessions", json!({"release": release, "visibility": "friends", "capacity": 4})).await;
     assert_eq!(st, 200, "{s}");
     let session = s["urn"].as_str().unwrap().to_string();
-    assert_eq!((s["mine"].as_bool(), s["capacity"].as_i64(), s["owner"].as_str()), (Some(true), Some(4), Some("Ann")));
+    assert_eq!((s["mine"].as_bool(), s["capacity"].as_i64(), s["owner"].as_str(), s["title"].as_str()), (Some(true), Some(4), Some("Ann"), Some("Yard Games")));
     let made = host.lock().unwrap().made.clone();
     assert_eq!(made.len(), 1);
     let world = made[0]["id"].as_str().unwrap().to_string();

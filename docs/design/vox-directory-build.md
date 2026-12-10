@@ -312,8 +312,9 @@ file>` and, where it has a page, `bun test` in `apps/site`.
     `/play?session=<urn>` (joined with a ticket asked for once the client has loaded). The QR
     encoder is the site's own (`src/qr/qr.ts`: byte mode, level M, versions 1 to 10), every
     version and mask read back by zxing-cpp when written. The edge Worker serves `/i/<token>` the
-    invite page. Built: `bun test` (site and edge). Not yet: a page listing your sessions to
-    launch and invite from (sessions have only the API).
+    invite page. Built: `bun test` (site and edge). `/sessions` (`features/sessions`): the sessions
+    you may join (a session's title is its listing's), each of yours with its invite link, and the
+    world listings you may launch from their newest live release, invite-only or for friends.
 - [x] **C6. The content review agent's queue** (ADR 0014). The directory side only: `reviews`
   (release or pack, checklist version, findings with confidence and evidence, route
   `clean`/`flagged`/`failed`), an agent role that reads `in_review` items and writes findings
