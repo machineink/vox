@@ -11,7 +11,7 @@ bins/vox-server/src/sim.rs 2213
 crates/vox-core/src/shape.rs 2201
 bins/vox-server/src/far.rs 2190
 crates/vox-core/src/edit.rs 2142
-crates/vox-core/src/weather.rs 2041
+crates/vox-core/src/weather.rs 1534
 bins/vox-client/src/lib.rs 2049
 crates/vox-core/src/signed_pack.rs 1984
 crates/vox-world/src/menu.rs 1901
