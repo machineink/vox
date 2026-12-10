@@ -227,6 +227,9 @@ pub struct Config {
     pub witnesses: Vec<String>,
     /// `--no-witness`: this world refuses witness tokens and tickets. Worlds take witnesses by default.
     pub no_witness: bool,
+    /// only tickets let players in (and witnesses): a private session (vox-host's releases), where a
+    /// sign-in token alone, good on any world, is not enough. False: tokens too.
+    pub tickets_only: bool,
     /// how many witnesses may be in the world at once (`--max-witnesses`); they are not counted
     /// in `max_players` (witness.md section 3)
     pub max_witnesses: usize,
@@ -348,6 +351,7 @@ impl Config {
             editors_all: false,
             witnesses: Vec::new(),
             no_witness: false,
+            tickets_only: false,
             max_witnesses: 4,
             witness_triggers: false,
             props: PathBuf::from("data/props"),
@@ -692,7 +696,7 @@ impl Server {
         // a directory key without an address and secret: no owner check can be made, so Account
         // triggers wait for ever (fail closed); say so once, as the answers never come
         let keyed = cfg.directory.is_some();
-        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, witnesses: cfg.witnesses.clone(), no_witness: cfg.no_witness, world: cfg.name.clone(), used: Mutex::new(HashMap::new()) });
+        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, witnesses: cfg.witnesses.clone(), no_witness: cfg.no_witness, tickets_only: cfg.tickets_only, world: cfg.name.clone(), used: Mutex::new(HashMap::new()) });
         let office = match (&cfg.directory_url, &cfg.world_secret) {
             (Some(u), Some(s)) => Some((u.trim_end_matches('/').to_string(), s.clone(), cfg.name.clone())),
             _ => None,

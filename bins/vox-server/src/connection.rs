@@ -36,6 +36,9 @@ pub(super) struct Gate {
     pub witnesses: Vec<String>,
     /// `--no-witness`: witness tokens and tickets are refused
     pub no_witness: bool,
+    /// a sign-in token or a guest's name is refused: only tickets (and witnesses) come in, at the
+    /// spawn (a session is joined, not walked into)
+    pub tickets_only: bool,
     pub world: String,
     /// ticket nonces seen, with when each ticket runs out (forgotten after that)
     pub used: Mutex<HashMap<u64, u64>>,
@@ -94,11 +97,14 @@ pub(super) fn admit(gate: &Gate, name: String, token: Option<&str>, now: u64) ->
         Some(t) if vox_core::auth::is_ticket(t) => {
             let t = vox_core::auth::verify_ticket(t, key, &gate.world, now)?;
             take_nonce(gate, &t, now)?;
-            Ok(Admitted { name: shown(&t.claims.name), account: Some(t.claims.account), arrive: Some(t.arrive), witness: false })
+            // a session is joined, never walked into: its players start at its spawn
+            let arrive = (!gate.tickets_only).then_some(t.arrive);
+            Ok(Admitted { name: shown(&t.claims.name), account: Some(t.claims.account), arrive, witness: false })
         }
         Some(t) if t.trim().starts_with("w1.") => {
             vox_core::auth::verify_witness(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, witness: true })
         }
+        _ if gate.tickets_only => Err("this world is joined through the directory".into()),
         Some(t) => vox_core::auth::verify(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, witness: false }),
         None if gate.guests => {
             let n = clean(&name, 24);
@@ -656,6 +662,7 @@ mod tests {
             guests,
             witnesses: witnesses.iter().map(|w| w.to_string()).collect(),
             no_witness,
+            tickets_only: false,
             world: WORLD.into(),
             used: Mutex::new(HashMap::new()),
         }
@@ -680,6 +687,19 @@ mod tests {
         assert_eq!(admit(&g, " Ann ".into(), None, NOW).unwrap().name, "Ann (guest)");
         // without a key, any name goes and nobody is a witness
         assert_eq!(admit(&gate(false, false, &[], false), "Ann".into(), None, NOW), Ok(Admitted { name: "Ann".into(), account: None, arrive: None, witness: false }));
+    }
+
+    #[test]
+    fn a_tickets_only_world_refuses_tokens_and_guests() {
+        let g = Gate { tickets_only: true, ..gate(true, true, &[], false) };
+        let v1 = vox_core::auth::sign(&claims(LIFETIME), &key());
+        assert!(admit(&g, "x".into(), Some(&v1), NOW).is_err());
+        assert!(admit(&g, "Ann".into(), None, NOW).is_err());
+        // a ticket from the directory, and a witness, still come in
+        let t1 = vox_core::auth::sign_ticket(&ticket(4), &key());
+        assert_eq!(admit(&g, "x".into(), Some(&t1), NOW).map(|a| (a.account, a.arrive)), Ok((Some(7), None)), "in at the spawn");
+        let w1 = vox_core::auth::sign_witness(&claims(WITNESS_LIFETIME), &key());
+        assert_eq!(admit(&g, "x".into(), Some(&w1), NOW), Ok(sam(true)));
     }
 
     #[test]
@@ -792,6 +812,7 @@ mod admit_tests {
             used: Mutex::new(HashMap::new()),
             witnesses: Vec::new(),
             no_witness: false,
+            tickets_only: false,
         };
         (gate, key)
     }

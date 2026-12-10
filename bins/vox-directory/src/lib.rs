@@ -36,6 +36,7 @@ mod site;
 mod entitlements;
 mod listings;
 mod releases;
+mod sessions;
 mod reviews;
 mod identities;
 pub mod passkeys;

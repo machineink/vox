@@ -277,8 +277,17 @@ file>` and, where it has a page, `bun test` in `apps/site`.
     session configured as that world, in memory, restored from the pin (release.rs). Built:
     `--test release`. Production runs `--no-snapshots` on a disk that is gone at each restart, so
     pins there wait on R2.
-  - [ ] **C4b. Sessions in the directory**: `world_sessions`, launch, join, list; a world release
-    names its source world (B9.3's `world_workspaces`) and is pinned when made.
+  - [x] **C4b. Sessions in the directory** (`sessions.rs`). `POST /api/releases/{urn}/pin {world}`:
+    a content manager pins a world the listing's workspace owns (B9.3's `world_workspaces`) to a
+    world draft; the host's root becomes its content (`release_pins`). `POST /api/sessions {release,
+    visibility?, crew?, capacity?}` (live, visible, `world.launch`, under `sessions.concurrent`; the
+    host is asked to pin again, then makes it), `POST /api/sessions/{urn}/join` (owner, friends or
+    crew by visibility, `world.join`, the release still visible: a single-use ticket; a session the
+    host let go is over), `GET /api/sessions`. A session's world is a known world. vox-server's
+    `tickets_only` keeps a session to tickets, its players starting at the spawn. Built: `--test
+    sessions`.
+  - [ ] **C4c. Raid parties' dungeons onto sessions**, their portals unchanged (needs `game.rs` to
+    shrink first: it is at the file budget).
 - [ ] **C5. Invites: link, QR, landing, straight into a live world** (ADR 0009, 0012).
   `invites` (token stored hashed, kind `workspace`, `crew` or `session`, target URN, inviter,
   uses, expiry, an optional alpha code from the inviter's quota, B7). `POST /api/invites`,
