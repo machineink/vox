@@ -305,7 +305,15 @@ file>` and, where it has a page, `bun test` in `apps/site`.
     only by a public listing's title), `POST /api/invites/{token}/accept` (a use spent once per
     person; the inviter's right checked again; a session's answer carries the ticket). Inviting a
     crew by name stays beside it. Built: `--test invites`, `--test sessions`.
-  - [ ] **C5b. The pages**: `/i/<token>` and the QR beside each link in `apps/site`.
+  - [x] **C5b. The pages** (`apps/site`): `/i/<token>` (`features/invite`: who invites you to
+    what, sign in or up with the carried code, accept; a sign-in with Steam or Discord comes back
+    to it; a session's invite asks for a character first, then plays it), a link maker with its
+    QR code on a workspace's page (admins) and each crew's card (`components/InviteLink.tsx`), and
+    `/play?session=<urn>` (joined with a ticket asked for once the client has loaded). The QR
+    encoder is the site's own (`src/qr/qr.ts`: byte mode, level M, versions 1 to 10), every
+    version and mask read back by zxing-cpp when written. The edge Worker serves `/i/<token>` the
+    invite page. Built: `bun test` (site and edge). Not yet: a page listing your sessions to
+    launch and invite from (sessions have only the API).
 - [x] **C6. The content review agent's queue** (ADR 0014). The directory side only: `reviews`
   (release or pack, checklist version, findings with confidence and evidence, route
   `clean`/`flagged`/`failed`), an agent role that reads `in_review` items and writes findings

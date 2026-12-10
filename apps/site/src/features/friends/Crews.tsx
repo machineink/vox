@@ -4,6 +4,7 @@ import { Alert, Badge, Button, Card, Group, Progress, Select, Stack, Text, Title
 import { useState } from "react";
 import type { Crew, Friend } from "../../api/types";
 import { ConfirmButton } from "../../components/ConfirmButton";
+import { InviteLink } from "../../components/InviteLink";
 
 type Act = <T>(path: string, body: unknown) => Promise<T | null>;
 const minutes = (s: number) => Math.max(0, Math.round(s / 60));
@@ -29,6 +30,7 @@ export function CrewCard({ c, friends, worlds, act }: { c: Crew; friends: Friend
         </Group>
         {c.kind === "party" && <RaidBox c={c} worlds={worlds} act={act} />}
         {(c.kind === "group" || c.you_lead) && <Invite c={c} friends={friends} act={act} />}
+        {(c.kind === "group" || c.you_lead) && c.urn && <InviteLink kind="crew" target={c.urn} what={c.name} />}
         <div>
           <ConfirmButton
             size="xs"
