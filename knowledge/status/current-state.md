@@ -3,7 +3,7 @@ type: Status
 title: Current State of main (as of 2026-12-06)
 description: "A dated snapshot of main (2026-12-10, release 0.6.0): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/cli, at: "2026-12-10T02:13:26Z" }
+generated: { by: agent/cli, at: "2026-12-10T18:35:30Z" }
 status: stable
 stale_after: 2026-12-26
 ---
@@ -49,10 +49,12 @@ Feel (G4, epic `vox-2xn`, `decisions/movement-feel-g4`): faster movement with gr
 Settlements (G5, epic `vox-2gt`, `decisions/planet-settlements-g5`): farmsteads, cabins and ruins generated on level pads across the planet's new tiles (tiles made before are skipped), and the yard's door raised to 2 m. Notes: `docs/releases/0.5.7.md`.
 
 ## What 0.6.0 adds
-vox.directory phase B and C pieces: passkeys (B3, webauthn-rs, off without `--passkey-rp`), worlds and structures in workspaces (B9.3, B9.3b, folded once from the old owner and editor tables), entitlements (C1, free while `free_content` is on), listings and ratings (C2), releases (C3, `hold_releases`), the content review queue and `/review` (C6), token introspection (A7) and `oauth/reads`, verification mail through Cloudflare Email Service, the `vox-mcp` read tools (C7a), pinned world releases and sessions from them on `vox-host` (C4a), and vox.directory served by the same Worker. Releases tag themselves (`tag.yml`) and the Worker's secrets come from the `production` environment. In the game: thermal convection (cumulus, drifting shade, showers; `architecture/weather-simulation`) and the `vox_hud` performance overlay on F3, which replaces 0.5.5's text overlay and the frame counter (`decisions/perf-overlay-vox-hud`). Design only: one connected world (ADR 0020, proposed). Notes: `docs/releases/0.6.0.md`.
+vox.directory phase B and C pieces: passkeys (B3, webauthn-rs, off without `--passkey-rp`), worlds and structures in workspaces (B9.3, B9.3b, folded once from the old owner and editor tables), entitlements (C1, free while `free_content` is on), listings and ratings (C2), releases (C3, `hold_releases`), the content review queue and `/review` (C6), token introspection (A7) and `oauth/reads`, verification mail through Cloudflare Email Service, the `vox-mcp` read tools (C7a), pinned world releases on `vox-host` (C4a) and sessions launched and joined from them through the directory (C4b) with a `/sessions` page, invite links to a workspace, crew or session with QR codes (C5, `/i/<token>`), and vox.directory served by the same Worker. Releases tag themselves (`tag.yml`) and the Worker's secrets come from the `production` environment. In the game: thermal convection (cumulus, drifting shade, showers; `architecture/weather-simulation`) and the `vox_hud` performance overlay on F3, which replaces 0.5.5's text overlay and the frame counter (`decisions/perf-overlay-vox-hud`). Clear air over the planet with a Haze setting, four far rings on the desktop (2 km, `--view-rings` 4 by default) and the far rings holding the ground during a fall until its chunks are meshed (`decisions/clear-air-and-four-rings`; known: vox-cb6, vox-9qu). Design only: one connected world (ADR 0020, proposed). Notes: `docs/releases/0.6.0.md`.
 
 ## Unverified
 - The `vox_hud` overlay in vox-client was checked by build and tests only, not on screen.
+- The clear air, the Haze switch and the falling handover were measured with the frame log, not looked at on screen.
+- Sessions on vox.fail wait on release pins kept in R2 (the container runs `--no-snapshots` on a disk that doesn't last).
 - The second portal return with signed packs loading is covered by unit tests only; it was not reproduced locally.
 - No backup of the planet tile's database was found in R2 `vox-data`: planet edits may not survive a restart.
 - A planet tile's memory is not bounded; the larger container is the stopgap.
@@ -63,3 +65,4 @@ Steamworks and signing items as in `status/roadmap`.
 
 # Related Concepts
 - [The performance overlay is vox_hud, a separate crate](../decisions/perf-overlay-vox-hud.md): 0.6.0 ships the vox_hud performance overlay
+- [Clear Air Over the Planet, a Haze Setting, and Four Far Rings](../decisions/clear-air-and-four-rings.md): 0.6.0 ships the clear air, the Haze setting and four far rings
