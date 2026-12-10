@@ -65,8 +65,8 @@ const SIDE: i32 = 32;
 pub const GRID_SIDE: usize = SIDE as usize + 2;
 /// The most ring chunks one [`plan`] returns.
 pub const MAX_PLAN: usize = 16384;
-/// The most blocks of height one [`plan`] looks at, centred on the camera: keeps the work the same
-/// in a tall world as in a short one.
+/// The most blocks of height one plan looks at ([`plan_window`]): keeps the work the same in a tall
+/// world as in a short one.
 const PLAN_Y_SPAN: i64 = 4096;
 /// Slack, in blocks, on the boundary test of [`touches_boundary`]: a ring chunk's cells can sit
 /// up to a chunk away from its box, so an edge that close still counts.
@@ -147,11 +147,39 @@ pub fn plan(
     tile_span: impl Fn(TileKey) -> Option<(i32, i32)>,
 ) -> Vec<RingKey> {
     let cam_chunk = camera_chunk.map(i64::from);
-    plan_with(camera_cell, radius_chunks, rings, y_range_blocks, tile_span, |c| in_sphere(c, cam_chunk, radius_chunks))
+    let window = plan_window(camera_cell[1], y_range_blocks, None);
+    plan_with(camera_cell, radius_chunks, rings, window, tile_span, |c| in_sphere(c, cam_chunk, radius_chunks))
+}
+
+/// The heights (`[lo, hi)`, blocks) a plan looks at: within the world's `y_range`, at most
+/// [`PLAN_Y_SPAN`] blocks. With the ground's own range (`ground`, the far tiles' occupied heights,
+/// `FarStore::occupied_range`) the window is that range, so the ground is planned however high the
+/// camera is: from a fall's 2 km the coarsest ring that reaches the ground draws it, where a
+/// window round the camera left the rings empty until 512 m (vox-cb6). A ground taller than the
+/// span gets the span nearest the camera. Without it, the span is centred on the camera.
+pub fn plan_window(camera_y: i32, y_range: (i32, i32), ground: Option<(i32, i32)>) -> (i32, i32) {
+    let (lo, hi) = (i64::from(y_range.0), i64::from(y_range.1));
+    let cam = i64::from(camera_y);
+    let (lo, hi) = match ground {
+        Some((g_lo, g_hi)) if g_lo < g_hi => {
+            let (g_lo, g_hi) = (i64::from(g_lo).max(lo), i64::from(g_hi).min(hi));
+            if g_hi - g_lo <= PLAN_Y_SPAN {
+                (g_lo, g_hi)
+            } else {
+                // the span's start, held so the span stays inside the ground's range
+                let start = (cam - PLAN_Y_SPAN / 2).clamp(g_lo, g_hi - PLAN_Y_SPAN);
+                (start, start + PLAN_Y_SPAN)
+            }
+        }
+        _ => (lo.max(cam - PLAN_Y_SPAN / 2), hi.min(cam + PLAN_Y_SPAN / 2)),
+    };
+    let fit = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+    (fit(lo), fit(hi))
 }
 
 /// [`plan`], with `full` saying which chunks are drawn in full detail (by chunk key) in place of
-/// the sphere: a level-1 ring chunk is kept when one of its chunks is not. The client passes "inside
+/// the sphere: a level-1 ring chunk is kept when one of its chunks is not. `window` is the heights
+/// to plan, as they are (see [`plan_window`]); `plan` cuts the world's range round the camera. The client passes "inside
 /// the sphere and meshed" (`far_rings`), so a chunk inside the sphere that has not arrived or not
 /// been meshed yet is still drawn by the ring and the ground has no hole. `full` must say false for
 /// every chunk outside the sphere: a ring draws level 1 no farther than `2R`.
@@ -159,15 +187,16 @@ pub fn plan_with(
     camera_cell: Cell,
     radius_chunks: u16,
     rings: u8,
-    y_range_blocks: (i32, i32),
+    window: (i32, i32),
     tile_span: impl Fn(TileKey) -> Option<(i32, i32)>,
     full: impl Fn([i64; 3]) -> bool,
 ) -> Vec<RingKey> {
     let r_chunks = i64::from(radius_chunks);
     let r = r_chunks * i64::from(SIDE);
     let cam = camera_cell.map(i64::from);
-    let y_lo = i64::from(y_range_blocks.0).max(cam[1] - PLAN_Y_SPAN / 2);
-    let y_hi = i64::from(y_range_blocks.1).min(cam[1] + PLAN_Y_SPAN / 2);
+    // (held to the span here too, so no caller can make the pass unbounded)
+    let y_lo = i64::from(window.0);
+    let y_hi = i64::from(window.1).min(y_lo.saturating_add(PLAN_Y_SPAN));
     if r == 0 || rings == 0 || y_lo >= y_hi {
         return Vec::new();
     }
@@ -615,6 +644,50 @@ mod tests {
         assert_eq!(keys.len(), MAX_PLAN);
         let dists: Vec<f64> = keys.iter().map(|k| centre_distance(*k, [0, 0, 0])).collect();
         assert!(dists.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    #[test]
+    fn the_window_is_the_ground_however_high_the_camera_is() {
+        let world = (-(1 << 20), 1 << 20);
+        // no ground known: 4096 blocks round the camera, as before
+        assert_eq!(plan_window(8000, world, None), (8000 - 2048, 8000 + 2048));
+        // the ground's range, whatever the camera's height (a fall's 2 km is 8000 blocks)
+        assert_eq!(plan_window(8000, world, Some((-200, 400))), (-200, 400));
+        assert_eq!(plan_window(0, world, Some((-200, 400))), (-200, 400));
+        // held to the world's range
+        assert_eq!(plan_window(0, (-64, 256), Some((-200, 400))), (-64, 256));
+        // a ground taller than the span: the span nearest the camera, inside the ground
+        assert_eq!(plan_window(100_000, world, Some((0, 10_000))), (10_000 - 4096, 10_000));
+        assert_eq!(plan_window(-100_000, world, Some((0, 10_000))), (0, 4096));
+        assert_eq!(plan_window(5000, world, Some((0, 10_000))), (5000 - 2048, 5000 + 2048));
+        // an empty or inverted range is treated as unknown
+        assert_eq!(plan_window(0, world, Some((5, 5))), (-2048, 2048));
+        // the far ends of i32 do not overflow
+        let (lo, hi) = plan_window(i32::MAX, (i32::MIN, i32::MAX), None);
+        assert!(lo <= hi);
+    }
+
+    #[test]
+    fn from_a_fall_s_height_the_coarse_ring_plans_the_ground_below() {
+        // the ground: the tiles at y 0 hold blocks between y 0 and 64; the camera 400 m (1,600
+        // blocks) and 2 km (8,000 blocks) above it
+        let ground = |k: TileKey| (k[1] == 0).then_some((0, 64));
+        for cam_y in [1600, 8000] {
+            let cam = [16, cam_y, 16];
+            let window = plan_window(cam_y, (-(1 << 20), 1 << 20), Some((0, 64)));
+            let keys = plan_with(cam, 16, 4, window, ground, |_| false);
+            assert!(!keys.is_empty(), "at {cam_y}: nothing planned");
+            assert!(keys.iter().all(|k| k.origin()[1] < 64 && k.origin()[1] + RingKey::span(k.level) > 0), "at {cam_y}: only the ground's heights");
+            // the camera's own window would have planned nothing this high
+            let old = plan_window(cam_y, (-(1 << 20), 1 << 20), None);
+            if cam_y > 2048 + 64 {
+                assert!(plan_with(cam, 16, 4, old, ground, |_| false).is_empty(), "at {cam_y}");
+            }
+        }
+        // from 2 km only the coarsest ring reaches the ground (16 x 32 x 2^4 = 8,192 blocks)
+        let window = plan_window(8000, (-(1 << 20), 1 << 20), Some((0, 64)));
+        let keys = plan_with([16, 8000, 16], 16, 4, window, ground, |_| false);
+        assert!(keys.iter().all(|k| k.level == 4), "{:?}", keys.iter().map(|k| k.level).collect::<std::collections::BTreeSet<_>>());
     }
 
     #[test]

@@ -3,6 +3,7 @@
 * **Update** [2026-12-10T21:27:56Z]: Updated concept `status/current-state.md`. — 0.6.0: rings planned from the ground (#188), the map held while rings are built; Haze switch with the launcher's next tag.
 * **Relate** [2026-12-10T18:35:30Z]: Linked `status/current-state.md` to `decisions/clear-air-and-four-rings.md` (0.6.0 ships the clear air, the Haze setting and four far rings).
 * **Update** [2026-12-10T18:35:27Z]: Updated concept `status/current-state.md`. — Release 0.6.0 brought up to #186: sessions (C4b), invites (C5), clear air and four rings
+* **Update** [2026-12-10T20:05:26Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — vox-cb6 built and measured: rings planned from the ground, the map held while rings are missing, twice the ring jobs.
 * **Update** [2026-12-10T12:20:44Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Link related concepts.
 * **Update** [2026-12-10T12:20:44Z]: Updated concept `decisions/clear-air-and-four-rings.md`. — Link related concepts.
 * **Update** [2026-12-10T12:20:35Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Correct bead ids; link related concepts.

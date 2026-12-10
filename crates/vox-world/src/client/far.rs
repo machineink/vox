@@ -146,6 +146,13 @@ impl FarStore {
         self.tiles.get(&key).and_then(|h| h.occupied)
     }
 
+    /// The lowest and highest block y of every held tile together (`[lo, hi)`, blocks), or `None`
+    /// with none held or none holding a block: the ground's heights, which the ring planner looks
+    /// at ([`super::rings::plan_window`]). A walk over the held tiles (a few hundred at most).
+    pub fn occupied_range(&self) -> Option<(i32, i32)> {
+        self.tiles.values().filter_map(|h| h.occupied).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
     /// The memory the held tiles count for, in the budget's estimate (not an exact size).
     pub fn bytes_held(&self) -> usize {
         self.total
