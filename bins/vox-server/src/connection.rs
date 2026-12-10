@@ -36,7 +36,8 @@ pub(super) struct Gate {
     pub witnesses: Vec<String>,
     /// `--no-witness`: witness tokens and tickets are refused
     pub no_witness: bool,
-    /// a sign-in token or a guest's name is refused: only tickets (and witnesses) come in
+    /// a sign-in token or a guest's name is refused: only tickets (and witnesses) come in, at the
+    /// spawn (a session is joined, not walked into)
     pub tickets_only: bool,
     pub world: String,
     /// ticket nonces seen, with when each ticket runs out (forgotten after that)
@@ -96,7 +97,9 @@ pub(super) fn admit(gate: &Gate, name: String, token: Option<&str>, now: u64) ->
         Some(t) if vox_core::auth::is_ticket(t) => {
             let t = vox_core::auth::verify_ticket(t, key, &gate.world, now)?;
             take_nonce(gate, &t, now)?;
-            Ok(Admitted { name: shown(&t.claims.name), account: Some(t.claims.account), arrive: Some(t.arrive), witness: false })
+            // a session is joined, never walked into: its players start at its spawn
+            let arrive = (!gate.tickets_only).then_some(t.arrive);
+            Ok(Admitted { name: shown(&t.claims.name), account: Some(t.claims.account), arrive, witness: false })
         }
         Some(t) if t.trim().starts_with("w1.") => {
             vox_core::auth::verify_witness(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, witness: true })
@@ -694,7 +697,7 @@ mod tests {
         assert!(admit(&g, "Ann".into(), None, NOW).is_err());
         // a ticket from the directory, and a witness, still come in
         let t1 = vox_core::auth::sign_ticket(&ticket(4), &key());
-        assert_eq!(admit(&g, "x".into(), Some(&t1), NOW).map(|a| a.account), Ok(Some(7)));
+        assert_eq!(admit(&g, "x".into(), Some(&t1), NOW).map(|a| (a.account, a.arrive)), Ok((Some(7), None)), "in at the spawn");
         let w1 = vox_core::auth::sign_witness(&claims(WITNESS_LIFETIME), &key());
         assert_eq!(admit(&g, "x".into(), Some(&w1), NOW), Ok(sam(true)));
     }
