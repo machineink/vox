@@ -217,12 +217,16 @@ the world sends. `--detail desktop|browser|mobile` picks a profile. These tune i
 | `--far-footprint_px <px>` | a march node stops refining under this many pixels | 1 / 1.5 / 2 |
 | `--far-tree_mb <mb>` | the march's tree buffer, at most 96 | 64 / 16 / 0 |
 | `--far-far_depth <1-9>` | finest far cell: 9 is 0.5 m, 6 is 4 m | 9 / 8 / 6 |
-| `--far-far_kbps <kbps>` | far tile budget | 2000 / 768 / 384 |
+| `--far-far_kbps <kbps>` | far tile budget | 4000 / 768 / 384 |
 | `--far-far_mb <mb>` | memory kept for far tiles | 64 / 16 / 8 |
 | `--far-far_ambient <0-4>` | scales the march's ambient light so far terrain matches the rings | 0.5 / 0.5 / 0.5 |
+| `--far-haze 0\|1` | the old haze over the planet, thickening from the camera out; off, the air is clear and fog closes in over the far field's last 40 per cent only | off / off / off |
 
-The fog ends where the last ring ends (`view_m` x 2^rings, 1024 m on the desktop), or at 1.5 times
-`view_m` with the far field off, so the haze stops where the drawn terrain stops.
+The fog ends where the last ring ends (`view_m` x 2^rings, as the world granted them: 2048 m on the
+desktop, which asks for four rings, 512 m in a browser, which asks for three), or at 1.5 times
+`view_m` with the far field off, so the haze stops where the drawn terrain stops. A world grants at
+most four rings unless its server says otherwise (`--view-rings`). Storms and blizzards shorten the
+view after that cap, and real fog in the air (the weather's visibility) still closes in.
 
 The march is off everywhere because the rings measured cheaper on an integrated GPU; the numbers,
 how to repeat them (`tools/dev/far_bench.sh`) and what is not yet measured are in

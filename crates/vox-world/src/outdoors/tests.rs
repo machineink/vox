@@ -301,6 +301,34 @@ fn fog_stops_where_the_far_field_ends() {
     assert_eq!(fog_visibility(100.0, 128.0, 3, false), 100.0);
     // a ring count past the shader's cap of 8 does not overflow
     assert_eq!(fog_visibility(f32::INFINITY, 16.0, 200, true), 16.0 * 256.0);
+    // desktop now: 128 m, 4 rings: 2048 m, which the thinned day haze (520 m x 6) reaches
+    assert_eq!(fog_visibility(520.0 * EARTH_HAZE_THIN, 128.0, 4, true), 2048.0);
+}
+
+#[test]
+fn clear_air_fogs_only_at_the_far_edge() {
+    // clear weather: no fog until 60 per cent of the way, full at the end
+    match earth_falloff(2048.0, 1.0, true) {
+        FogFalloff::Linear { start, end } => {
+            assert_eq!(end, 2048.0);
+            assert!((start - 2048.0 * EDGE_START).abs() < 1e-3);
+        }
+        f => panic!("{f:?}"),
+    }
+    // a blizzard (15 per cent of sight left) pulls the start nearly to the camera
+    match earth_falloff(300.0, 0.15, true) {
+        FogFalloff::Linear { start, end } => assert!(end == 300.0 && start < 30.0, "{start}"),
+        f => panic!("{f:?}"),
+    }
+    // the haze setting keeps the old exponential haze
+    assert!(matches!(earth_falloff(520.0, 1.0, false), FogFalloff::Exponential { .. }));
+    // nonsense never reaches the renderer as NaN or an inverted range
+    for (vis, weather) in [(f32::NAN, 1.0), (f32::INFINITY, 1.0), (0.0, 1.0), (100.0, f32::NAN), (100.0, 9.0)] {
+        match earth_falloff(vis, weather, true) {
+            FogFalloff::Linear { start, end } => assert!(start.is_finite() && end.is_finite() && start <= end, "{vis} {weather}"),
+            f => panic!("{f:?}"),
+        }
+    }
 }
 
 #[test]

@@ -30,16 +30,16 @@ export function refreshed(draft: Draft, before: GameSettings, next: GameSettings
 }
 
 /** The far settings the page has a control for. The other keys are listed as text. */
-export const FAR_CONTROLS = ["far", "view_m", "march", "far_kbps", "far_mb", "tex", "water"];
+export const FAR_CONTROLS = ["far", "view_m", "march", "far_kbps", "far_mb", "tex", "water", "haze"];
 
 /**
  * What each detail sets those far settings to when the file says nothing (vox-world's
  * `Profile::detail`, crates/vox-world/src/detail.rs). Automatic is the native profile, Desktop.
  */
 export const PRESET_FAR: Record<string, Record<string, string>> = {
-  desktop: { far: "1", march: "0", view_m: "128", far_kbps: "2000", far_mb: "64", tex: "512", water: "2" },
-  browser: { far: "1", march: "0", view_m: "64", far_kbps: "768", far_mb: "16", tex: "256", water: "1" },
-  mobile: { far: "1", march: "0", view_m: "32", far_kbps: "384", far_mb: "8", tex: "128", water: "0" },
+  desktop: { far: "1", march: "0", view_m: "128", far_kbps: "4000", far_mb: "64", tex: "512", water: "2", haze: "0" },
+  browser: { far: "1", march: "0", view_m: "64", far_kbps: "768", far_mb: "16", tex: "256", water: "1", haze: "0" },
+  mobile: { far: "1", march: "0", view_m: "32", far_kbps: "384", far_mb: "8", tex: "128", water: "0", haze: "0" },
 };
 
 /** The preset values for a detail; Automatic (null) shows Desktop's. */
@@ -55,7 +55,8 @@ export function presetFar(detail: string | null): Record<string, string> {
 function controlValue(key: string, value: string): string | null {
   switch (key) {
     case "far":
-    case "march": {
+    case "march":
+    case "haze": {
       const v = value.toLowerCase();
       if (["1", "true", "on"].includes(v)) return "1";
       if (["0", "false", "off"].includes(v)) return "0";

@@ -30,7 +30,7 @@ pub enum Profile {
 }
 
 /// The setting names [`Detail::with_overrides`] accepts (`--far-<key>`, `VOX_FAR_<KEY>`).
-pub const OVERRIDE_KEYS: [&str; 13] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex", "water"];
+pub const OVERRIDE_KEYS: [&str; 14] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex", "water", "haze"];
 
 /// The highest water level (`Detail::water`): 2 is full, 1 lite, 0 flat. Above it the water shader
 /// has no row of its table (docs/design/water.md section 9).
@@ -59,7 +59,8 @@ impl Profile {
             Profile::Desktop => Detail {
                 profile: self,
                 view_m: 128.0,
-                lod_rings: 3,
+                // four rings: the far field reaches 2 km (128 m x 2^4); a world grants four by default
+                lod_rings: 4,
                 echo_m: 64.0,
                 mesh_budget_ms: 8,
                 // off until the march beats the rings on the target GPUs (docs/design/far-bench-2026-11-28.md)
@@ -78,15 +79,17 @@ impl Profile {
                 far_ambient: 0.5,
                 texture_px: 512,
                 water: 2,
+                haze: false,
             },
             // measured on a Ryzen 7 9800X3D and an RTX 5080 (docs/design/load-performance.md): the
             // meshing runs on the async compute threads, so the frame's share stays small; 192 m of
-            // full detail is 3.4 times the chunks of 128 m, and the far field reaches 1.5 km. A world
-            // grants at most its own radius (vox-server's `--view-radius`, 128 m by default)
+            // full detail is 3.4 times the chunks of 128 m, and the march reaches 1.5 km (the rings 3 km,
+            // 192 m x 2^4). A world grants at most its own radius (vox-server's `--view-radius`, 128 m
+            // by default, so 2 km of rings)
             Profile::High => Detail {
                 profile: self,
                 view_m: 192.0,
-                lod_rings: 3,
+                lod_rings: 4,
                 echo_m: 64.0,
                 mesh_budget_ms: 6,
                 far: true,
@@ -101,6 +104,7 @@ impl Profile {
                 far_ambient: 0.5,
                 texture_px: 512,
                 water: 2,
+                haze: false,
             },
             Profile::Browser => Detail {
                 profile: self,
@@ -120,6 +124,7 @@ impl Profile {
                 far_ambient: 0.5,
                 texture_px: 256,
                 water: 1,
+                haze: false,
             },
             Profile::Mobile => Detail {
                 profile: self,
@@ -139,6 +144,7 @@ impl Profile {
                 far_ambient: 0.5,
                 texture_px: 128,
                 water: 0,
+                haze: false,
             },
         }
     }
@@ -191,6 +197,11 @@ pub struct Detail {
     /// browser 1, phone 0.
     /// Section 9 of water.md is the table; the level reaches the shader in `water_numbers.w`.
     pub water: u8,
+    /// the old haze over the planet's ground: fog that thickens from the camera out. Off (the
+    /// default) the air is clear and the fog only closes in over the far field's last stretch,
+    /// to hide where it ends (`outdoors::earth_falloff`). Weather, biomes and water still thin
+    /// the view either way.
+    pub haze: bool,
 }
 
 impl Default for Detail {
@@ -237,6 +248,7 @@ impl Detail {
                 "far_mb" => whole(value).map(|v| d.far_mb = v),
                 "far_ambient" => float(value).map(|v| d.far_ambient = v),
                 "water" => whole(value).map(|v| d.water = v),
+                "haze" => flag(value).map(|v| d.haze = v),
                 // clamped to a size a pack comes in, so a bad value never reaches the loader
                 "tex" => whole(value).map(|v| d.texture_px = clamp_px(v)),
                 _ => {
@@ -457,6 +469,10 @@ mod tests {
         assert!(!d.far);
         let (d, _) = Profile::Browser.detail().with_overrides(&ov(&["march=on"]));
         assert!(d.march);
+        // clear air by default; haze=on brings the old haze back
+        assert!(!Profile::Desktop.detail().haze);
+        let (d, problems) = Profile::Desktop.detail().with_overrides(&ov(&["haze=on"]));
+        assert!(problems.is_empty() && d.haze);
     }
 
     #[test]
@@ -483,7 +499,7 @@ mod tests {
 
         let (d, _) = Profile::Desktop.detail().with_overrides(&ov(&["march=1", "footprint_px=100", "march_m=1e9", "far_kbps=1", "far_mb=9999"]));
         assert_eq!(d.footprint_px, 8.0);
-        assert_eq!(d.march_m, 1024.0, "held to what the rings can supply: 128 m x 2^3");
+        assert_eq!(d.march_m, 2048.0, "held to what the rings can supply: 128 m x 2^4");
         assert_eq!(d.far_kbps, 16);
         assert_eq!(d.far_mb, 256);
 
