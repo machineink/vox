@@ -360,12 +360,18 @@ pub(super) struct Browse {
 /// changed. Public listings and the private ones shared with you, within your age.
 pub(super) async fn browse(State(d): State<Directory>, h: HeaderMap, Query(q): Query<Browse>) -> Res<Json<Value>> {
     let viewer = d.account(&h).map(|(id, _)| id);
-    let kind = q.kind.as_deref().map(|k| check_in(k, KINDS, "kind")).transpose()?;
-    let limit = q.limit.unwrap_or(50).clamp(1, PAGE_MOST);
-    let offset = q.offset.unwrap_or(0).min(100_000);
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-    let most = ceiling(&db, viewer, now()).min(LOCKED - 1) as i64;
-    let me_urn = viewer.and_then(|me| crate::urn::user(&db, me));
+    Ok(Json(json!({ "listings": browse_for(&db, viewer, q.kind.as_deref(), q.limit, q.offset)? })))
+}
+
+/// The listings `viewer` may see, featured first: for `/api/listings` and the vox MCP server's
+/// reads (`oauth/reads.rs`).
+pub(crate) fn browse_for(db: &Connection, viewer: Option<u64>, kind: Option<&str>, limit: Option<u32>, offset: Option<u32>) -> Res<Vec<Value>> {
+    let kind = kind.map(|k| check_in(k, KINDS, "kind")).transpose()?;
+    let limit = limit.unwrap_or(50).clamp(1, PAGE_MOST);
+    let offset = offset.unwrap_or(0).min(100_000);
+    let most = ceiling(db, viewer, now()).min(LOCKED - 1) as i64;
+    let me_urn = viewer.and_then(|me| crate::urn::user(db, me));
     let mut st = db
         .prepare(&format!(
             "SELECT {COLUMNS} FROM listings l WHERE (?1 IS NULL OR l.kind = ?1) AND l.rank <= ?2 AND (
@@ -381,8 +387,7 @@ pub(super) async fn browse(State(d): State<Directory>, h: HeaderMap, Query(q): Q
         .map_err(oops)?
         .collect::<Result<_, _>>()
         .map_err(oops)?;
-    let list: Vec<Value> = rows.iter().map(|l| public_view(&db, l)).collect();
-    Ok(Json(json!({ "listings": list })))
+    Ok(rows.iter().map(|l| public_view(db, l)).collect())
 }
 
 /// `GET /api/listings/{urn}`: one listing, for whoever may see it (members get the answers and

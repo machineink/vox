@@ -54,7 +54,7 @@ fn unhex32(s: &str) -> Option<[u8; 32]> {
 }
 
 /// The resource whose secret this is. Every entry is compared, whatever matches.
-fn caller<'a>(callers: &'a [(String, [u8; 32])], secret: &str) -> Option<&'a str> {
+pub(super) fn caller<'a>(callers: &'a [(String, [u8; 32])], secret: &str) -> Option<&'a str> {
     let presented: [u8; 32] = Sha256::digest(secret.as_bytes()).into();
     let mut found = None;
     for (resource, hash) in callers {
@@ -65,7 +65,7 @@ fn caller<'a>(callers: &'a [(String, [u8; 32])], secret: &str) -> Option<&'a str
     found
 }
 
-fn refuse_caller() -> Response {
+pub(super) fn refuse_caller() -> Response {
     (
         StatusCode::UNAUTHORIZED,
         [(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer")), (header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
@@ -74,7 +74,7 @@ fn refuse_caller() -> Response {
         .into_response()
 }
 
-fn answer(v: Value) -> Response {
+pub(super) fn answer(v: Value) -> Response {
     ([(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))], Json(v)).into_response()
 }
 
@@ -94,7 +94,7 @@ pub(crate) async fn introspect(State(d): State<Directory>, ConnectInfo(addr): Co
     let Some(token) = f.get("token").filter(|t| !t.is_empty()) else {
         return oerr(StatusCode::BAD_REQUEST, "invalid_request", "send the token").into_response();
     };
-    answer(live(&d, o, resource, token).unwrap_or_else(|| json!({ "active": false })))
+    answer(live(&d, o, resource, token).map(|l| l.said).unwrap_or_else(|| json!({ "active": false })))
 }
 
 /// The sign-in a token came from, read once its signature has been checked.
@@ -103,8 +103,15 @@ fn sid_of(token: &str) -> Option<String> {
     claims.get("sid")?.as_str().map(str::to_string)
 }
 
+/// A live token: what introspection says of it, and whose it is.
+pub(super) struct Live {
+    pub(super) said: Value,
+    pub(super) account: u64,
+    pub(super) scopes: Vec<String>,
+}
+
 /// What a live token says, or None.
-fn live(d: &Directory, o: &OAuth, resource: &str, token: &str) -> Option<Value> {
+pub(super) fn live(d: &Directory, o: &OAuth, resource: &str, token: &str) -> Option<Live> {
     let keys: Vec<Value> = o
         .keys
         .iter()
@@ -148,5 +155,5 @@ fn live(d: &Directory, o: &OAuth, resource: &str, token: &str) -> Option<Value> 
     if let Some(jti) = claims.jti {
         v["jti"] = json!(jti);
     }
-    Some(v)
+    Some(Live { said: v, account, scopes: claims.scopes })
 }

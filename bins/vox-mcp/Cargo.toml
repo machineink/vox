@@ -1,0 +1,29 @@
+[package]
+name = "vox-mcp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+axum.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+serde.workspace = true
+serde_json.workspace = true
+# reads for a person from the directory (C7a), and its JWKS
+reqwest.workspace = true
+# checks the access tokens the directory issues for this server (ADR 0015)
+vox-oauth = { path = "../../crates/vox-oauth" }
+url = "2"
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+# a browser that keeps its sign-in cookie
+reqwest = { workspace = true, features = ["cookies"] }
+# the tests sign in against a real directory on a local port
+vox-directory = { path = "../vox-directory" }
+vox-core.workspace = true
+base64 = "0.22"
+sha2 = "0.10"
+
+[lints]
+workspace = true

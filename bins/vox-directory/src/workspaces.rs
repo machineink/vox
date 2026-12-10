@@ -180,15 +180,20 @@ fn check_workspace_name(n: &str) -> Res<String> {
 pub(super) async fn mine(State(d): State<Directory>, h: HeaderMap) -> Res<Json<Value>> {
     let (me, _) = d.who(&h)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(Json(json!({ "workspaces": of_account(&db, me)? })))
+}
+
+/// The workspaces `account` is in, with its roles in each: for `/api/workspaces` and the vox MCP
+/// server's reads (`oauth/reads.rs`).
+pub(crate) fn of_account(db: &Connection, account: u64) -> Res<Vec<Value>> {
     let mut st = db
         .prepare("SELECT w.id, w.name, w.personal, m.roles FROM workspace_members m JOIN workspaces w ON w.id = m.workspace WHERE m.account = ?1 ORDER BY w.personal DESC, w.name")
         .map_err(oops)?;
-    let rows: Vec<(i64, String, i64, String)> = st.query_map(params![me as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(oops)?.collect::<Result<_, _>>().map_err(oops)?;
-    let list: Vec<Value> = rows
+    let rows: Vec<(i64, String, i64, String)> = st.query_map(params![account as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(oops)?.collect::<Result<_, _>>().map_err(oops)?;
+    Ok(rows
         .into_iter()
-        .map(|(id, name, personal, roles)| json!({ "urn": crate::urn::of(&db, "workspace", &id.to_string()), "name": name, "personal": personal == 1, "roles": split(&roles) }))
-        .collect();
-    Ok(Json(json!({ "workspaces": list })))
+        .map(|(id, name, personal, roles)| json!({ "urn": crate::urn::of(db, "workspace", &id.to_string()), "name": name, "personal": personal == 1, "roles": split(&roles) }))
+        .collect())
 }
 
 #[derive(Deserialize)]

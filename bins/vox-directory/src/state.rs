@@ -408,6 +408,7 @@ impl Directory {
             .route("/api/oauth/jwks", get(oauth::jwks))
             .route("/api/oauth/session", post(oauth::session))
             .route("/api/oauth/introspect", post(oauth::introspect))
+            .route("/api/oauth/reads/{read}", post(oauth::read))
             .route("/api/admin/settings", get(site::settings).put(site::set_setting))
             .route("/api/admin/audit", get(site::audit_log))
             .route("/api/admin/roles", get(site::list_roles).post(site::set_role))

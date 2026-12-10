@@ -38,7 +38,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
 use ed25519_dalek::Signer;
 
 mod introspect;
+mod reads;
 pub(super) use introspect::introspect;
+pub(super) use reads::read;
 
 /// How long an authorization code lasts, s.
 const CODE_LIFETIME: u64 = 60;
