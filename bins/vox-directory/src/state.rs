@@ -453,6 +453,8 @@ impl Directory {
             .route("/api/invites/revoke", post(invites::revoke))
             .route("/api/invites/{token}", get(invites::look))
             .route("/api/invites/{token}/accept", post(invites::accept))
+            // an invite link (C5): the page reads the token from its path
+            .route_service("/i/{token}", ServeFile::new(web.join("invite.html")))
             .route("/api/admin/releases", get(releases::queue))
             .route("/api/admin/releases/review", post(releases::review))
             .route("/api/reviews/queue", get(reviews::queue))

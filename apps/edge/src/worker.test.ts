@@ -69,6 +69,7 @@ function files(have: Record<string, string>, packs: Env["PACKS"] = packBucket({}
 const env = files({
   "/": "index",
   "/play": "play page",
+  "/invite": "invite page",
   "/assets/models/dog.glb": "dog",
   "/pkg/vox_client_bg.wasm.br": "wasm-br",
   "/pkg/vox_client_bg.wasm.gz": "wasm-gz",
@@ -94,6 +95,18 @@ describe("the site's files", () => {
       expect(r.headers.get("x-content-type-options")).toBe("nosniff");
       expect(r.headers.get("content-security-policy")).toContain("'wasm-unsafe-eval'");
     }
+    expect(seen).toEqual([]);
+  });
+
+  test("an invite link gets the invite page, never the servers; nothing deeper does", async () => {
+    const seen = servers(200);
+    for (const path of ["/i/0123456789abcdef0123456789abcdef", "/i/anything/"]) {
+      const r = await worker.fetch(page(path), env);
+      expect(r.status).toBe(200);
+      expect(await r.text()).toBe("invite page");
+      expect(r.headers.get("cache-control")).toBe("no-cache");
+    }
+    expect((await worker.fetch(page("/i/a/b"), env)).status).toBe(404);
     expect(seen).toEqual([]);
   });
 

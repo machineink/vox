@@ -159,6 +159,8 @@ export interface Raid {
 
 export interface Crew {
   id: number;
+  /** its URN, for invite links (C5) */
+  urn?: string;
   kind: "group" | "party";
   name: string;
   members: CrewMember[];

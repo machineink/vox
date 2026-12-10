@@ -402,6 +402,8 @@ async function pack(req: Request, env: Env, path: string): Promise<Response> {
 // never sent to the servers. A key must match one of these in full, so nothing else in the bucket
 // can be asked for.
 const DL_PATH = "/dl/";
+/** An invite link, `/i/<token>`: served the invite page. */
+const INVITE_PATH = /^\/i\/[^/]+\/?$/;
 const DL_KEYS: RegExp[] = [
   /^index\.json$/,
   /^index\.json\.sig$/,
@@ -694,6 +696,11 @@ export default {
       return withHeaders(res, siteHeaders(path, res.status));
     }
     if (path.startsWith("/pkg/")) return pkg(req, env, url);
+    // an invite link (vox.directory C5): the invite page, whatever the token (the page checks it)
+    if (INVITE_PATH.test(path)) {
+      const res = await env.ASSETS.fetch(new URL("/invite", url).toString());
+      return withHeaders(res, siteHeaders("/invite", res.status));
+    }
     const res = await env.ASSETS.fetch(req);
     return withHeaders(res, siteHeaders(path, res.status));
   },

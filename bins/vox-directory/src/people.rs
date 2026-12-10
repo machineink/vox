@@ -116,7 +116,7 @@ pub(crate) async fn people(State(d): State<Directory>, h: HeaderMap) -> Res<Json
             })
         });
         out.push(json!({
-            "id": cid, "kind": kind, "name": name, "you_lead": leader == id as i64,
+            "id": cid, "urn": crate::urn::of(&db, "crew", &cid.to_string()), "kind": kind, "name": name, "you_lead": leader == id as i64,
             "members": members, "invited": invited, "raid": raid,
             "max": if kind == "party" { PARTY_MAX } else { GROUP_MAX },
         }));
