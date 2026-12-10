@@ -36,8 +36,8 @@ loading screen: the next world is prepared before you reach it.
 
 ![The pier's fires over the Dark Sea's swell](docs/screenshots/sea.png)
 
-**Worlds that feel alive.** The server runs the weather (fog, rain, wind) and sends it to
-every player. The sea rolls in swells under a gale, and natural ground dips a few centimetres
+**Worlds that feel alive.** The server runs the weather (fog, rain, wind, and cumulus that
+sunny ground builds into showers) and sends it to every player. The sea rolls in swells under a gale, and natural ground dips a few centimetres
 here and there. Home is a whole generated planet: continents, mountain ranges with arches, caves,
 rivers that wind to the sea and lakes, with fifteen kinds of land from meadow and jungle to desert, alpine snow, ice caps and deep ocean, each
 with its own ground, plants, ground cover, wildlife, air and sounds. Its weather has seasons, storms, blizzards and
@@ -58,7 +58,8 @@ you to Limbo.
 **Small blocks, long views.** A block is a quarter of a metre, so builds can have detail. Near
 you the world is drawn block by block, out to 128 m on the desktop and 64 m in the browser.
 Beyond that a simpler copy of the land carries on into the distance, drawn as rings of coarser
-mesh (or, as an option that is off by default, ray-marched).
+mesh (or, as an option that is off by default, ray-marched): out to 2 km on the desktop and 512 m
+in the browser, through clear air that fades only at the far edge.
 
 **Blocks with photo textures, and blocks that work.** There are 160 base blocks (plus hidden ones: sodden dirt and the eight levels of flowing water) in groups: natural, stone, wood, ores, sixteen colours of cloth, stucco and clay,
 glass, and working blocks. Their looks come from 148 CC0 photo materials with their own normals,
@@ -126,7 +127,7 @@ is a visual-test reference, refreshed with `tools/test/visual_test.py --update`.
 
 ## Where it stands
 
-The latest version is 0.5.7 ([release notes](docs/releases/0.5.7.md)), buildings across the planet (farmsteads, cabins and ruins) and a taller yard door; 0.5.6 ([release notes](docs/releases/0.5.6.md)) is movement that feels right (faster, with grip, a walk and run at your pace, one clock from orbit down); 0.5.5 ([release notes](docs/releases/0.5.5.md)) is loading work (the view leads a flight, an edit's shadow at once, trees that fade, an F3 overlay, server stats); 0.5.4 ([release notes](docs/releases/0.5.4.md)) is a structural release (the world server split into modules, logs through tracing, CI file and lint rules); 0.5.3 ([release notes](docs/releases/0.5.3.md)) ends the "say hello first" loop after portal trips and respawns and puts a performance record in support reports; 0.5.2 ([release notes](docs/releases/0.5.2.md)) fixes joining the planet on a slow connection; 0.5.1 ([release notes](docs/releases/0.5.1.md)), which brings 0.5.0's way down from orbit and yard spawn to vox.fail; 0.5.0 ([release notes](docs/releases/0.5.0.md)) is the feature release; 0.4.1 ([release notes](docs/releases/0.4.1.md)), 0.4.2 ([release notes](docs/releases/0.4.2.md)) and 0.4.3 ([release notes](docs/releases/0.4.3.md)) fix 0.4.0's first days on vox.fail; 0.4.0 ([release notes](docs/releases/0.4.0.md)) brought the photo-textured
+The latest version is 0.6.0 ([release notes](docs/releases/0.6.0.md)): clear air and a 2 km view on the desktop, steadier ground when falling from orbit, cumulus and showers in the weather, a new F3 performance overlay, vox.directory's workspaces, passkeys, listings, releases, sessions, invite links and review queue, and releases that tag themselves; 0.5.7 ([release notes](docs/releases/0.5.7.md)) is buildings across the planet (farmsteads, cabins and ruins) and a taller yard door; 0.5.6 ([release notes](docs/releases/0.5.6.md)) is movement that feels right (faster, with grip, a walk and run at your pace, one clock from orbit down); 0.5.5 ([release notes](docs/releases/0.5.5.md)) is loading work (the view leads a flight, an edit's shadow at once, trees that fade, an F3 overlay, server stats); 0.5.4 ([release notes](docs/releases/0.5.4.md)) is a structural release (the world server split into modules, logs through tracing, CI file and lint rules); 0.5.3 ([release notes](docs/releases/0.5.3.md)) ends the "say hello first" loop after portal trips and respawns and puts a performance record in support reports; 0.5.2 ([release notes](docs/releases/0.5.2.md)) fixes joining the planet on a slow connection; 0.5.1 ([release notes](docs/releases/0.5.1.md)), which brings 0.5.0's way down from orbit and yard spawn to vox.fail; 0.5.0 ([release notes](docs/releases/0.5.0.md)) is the feature release; 0.4.1 ([release notes](docs/releases/0.4.1.md)), 0.4.2 ([release notes](docs/releases/0.4.2.md)) and 0.4.3 ([release notes](docs/releases/0.4.3.md)) fix 0.4.0's first days on vox.fail; 0.4.0 ([release notes](docs/releases/0.4.0.md)) brought the photo-textured
 blocks with circuits, the planet Home and Limbo, the launcher, scripting, content packs and support bundles. Earlier:
 [0.3.0](docs/releases/0.3.0.md), [0.2.1](docs/releases/0.2.1.md) and [0.2.0](docs/releases/0.2.0.md); each lists what changes for
 players, server runners and developers. Tagging a version builds the desktop game for Windows and Linux and deploys vox.fail.
@@ -233,7 +234,7 @@ contributors and AI agents, and where the project's long-term notes are kept, is
   by doorways, the far view, kinds of land, props, the editor, controls, hosting.
 - [docs/decisions](docs/decisions/README.md): decisions that are hard to undo, and why they were
   made.
-- [docs/releases](docs/releases): release notes, latest [0.5.7](docs/releases/0.5.7.md), then [0.5.6](docs/releases/0.5.6.md), [0.5.5](docs/releases/0.5.5.md), [0.5.4](docs/releases/0.5.4.md), [0.5.3](docs/releases/0.5.3.md), [0.5.2](docs/releases/0.5.2.md), [0.5.1](docs/releases/0.5.1.md), [0.5.0](docs/releases/0.5.0.md), [0.4.3](docs/releases/0.4.3.md), [0.4.2](docs/releases/0.4.2.md), [0.4.1](docs/releases/0.4.1.md), [0.4.0](docs/releases/0.4.0.md), [0.3.0](docs/releases/0.3.0.md), [0.2.1](docs/releases/0.2.1.md) and [0.2.0](docs/releases/0.2.0.md).
+- [docs/releases](docs/releases): release notes, latest [0.6.0](docs/releases/0.6.0.md), then [0.5.7](docs/releases/0.5.7.md), [0.5.6](docs/releases/0.5.6.md), [0.5.5](docs/releases/0.5.5.md), [0.5.4](docs/releases/0.5.4.md), [0.5.3](docs/releases/0.5.3.md), [0.5.2](docs/releases/0.5.2.md), [0.5.1](docs/releases/0.5.1.md), [0.5.0](docs/releases/0.5.0.md), [0.4.3](docs/releases/0.4.3.md), [0.4.2](docs/releases/0.4.2.md), [0.4.1](docs/releases/0.4.1.md), [0.4.0](docs/releases/0.4.0.md), [0.3.0](docs/releases/0.3.0.md), [0.2.1](docs/releases/0.2.1.md) and [0.2.0](docs/releases/0.2.0.md).
 - [AGENTS.md](AGENTS.md): for contributors and AI agents: layout, commands, conventions.
 
 ## Sources

@@ -73,6 +73,19 @@ On the **Friends and raids** page you can send and answer friend requests.
 - A **group** is up to 24 people who build together.
 - A **raid party** is up to 8 people who take on a raid together.
 
+## Invite links
+
+You can invite someone with a link instead of by name: to a group you're in or a raid party you
+lead (on the **Friends and raids** page), to a workspace you manage (on the **Workspaces** page), or to a
+session you started. Choose how many people may use it (1 to 100) and for how many days (1 to
+30), then press **Make an invite link**. The site shows the link and a QR code once: copy it or
+let someone scan it, because it can't be shown again.
+
+Opening an invite link shows who invites you, to what, and until when. Press **Accept**, or
+**Join them** for a session. If you aren't signed in, sign in or make an account first, and the
+site brings you back to the invite. Someone who joins a workspace this way has no role in it yet;
+its managers give roles.
+
 ## Inventory
 
 The **Inventory** page holds your coins, deeds, portal keys, banners, trophies and wardrobe

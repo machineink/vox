@@ -2,7 +2,7 @@
 # game's workspace (the root Cargo.toml excludes this folder).
 [package]
 name = "vox-launcher"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 description = "Vox Launcher: installs and starts the Vox desktop client, and updates itself. Tauri shell; the page is apps/launcher."

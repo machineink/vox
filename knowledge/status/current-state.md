@@ -1,19 +1,19 @@
 ---
 type: Status
 title: Current State of main (as of 2026-12-06)
-description: "A dated snapshot of main (2026-12-08, release 0.5.7): maturity, metrics, what ships, what is unverified and what waits on the owner."
+description: "A dated snapshot of main (2026-12-10, release 0.6.0): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/mcp, at: "2026-12-08T08:01:14Z" }
+generated: { by: agent/claude, at: "2026-12-10T21:31:12Z" }
 status: stable
 stale_after: 2026-12-26
 ---
 
-# Current State of `main` (2026-12-08, release 0.5.7)
+# Current State of `main` (2026-12-10, release 0.6.0)
 
-**Scope**: `main` at the 0.5.7 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`, `v0.5.5`, `v0.5.6`, `v0.5.7`; `launcher-v0.1.0` is published.
+**Scope**: `main` at the 0.6.0 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`, `v0.5.5`, `v0.5.6`, `v0.5.7`, `v0.6.0`; `launcher-v0.1.0` is published, and `launcher-v0.2.0` (Launcher v2: the rail of games, one Settings page with Haze, Vox Avatar from its own index, Friends, controllers, the SteamOS AppImage) is released with 0.6.0.
 
 ## Maturity
-Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.7`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
+Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.7`, `v0.6.0`. vox.fail runs on Cloudflare (Worker, one container behind a Durable Object, R2). The launcher ships on its own `launcher-v*` tag; its downloads and updates are served from R2 at `vox.fail/dl/`.
 
 ## Metrics (2026-12-07)
 | Measure | Value |
@@ -48,7 +48,13 @@ Feel (G4, epic `vox-2xn`, `decisions/movement-feel-g4`): faster movement with gr
 ## What 0.5.7 adds
 Settlements (G5, epic `vox-2gt`, `decisions/planet-settlements-g5`): farmsteads, cabins and ruins generated on level pads across the planet's new tiles (tiles made before are skipped), and the yard's door raised to 2 m. Notes: `docs/releases/0.5.7.md`.
 
+## What 0.6.0 adds
+vox.directory phase B and C pieces: passkeys (B3, webauthn-rs, off without `--passkey-rp`), worlds and structures in workspaces (B9.3, B9.3b, folded once from the old owner and editor tables), entitlements (C1, free while `free_content` is on), listings and ratings (C2), releases (C3, `hold_releases`), the content review queue and `/review` (C6), token introspection (A7) and `oauth/reads`, verification mail through Cloudflare Email Service, the `vox-mcp` read tools (C7a), pinned world releases on `vox-host` (C4a) and sessions launched and joined from them through the directory (C4b) with a `/sessions` page, invite links to a workspace, crew or session with QR codes (C5, `/i/<token>`), and vox.directory served by the same Worker. Releases tag themselves (`tag.yml`) and the Worker's secrets come from the `production` environment. In the game: thermal convection (cumulus, drifting shade, showers; `architecture/weather-simulation`) and the `vox_hud` performance overlay on F3, which replaces 0.5.5's text overlay and the frame counter (`decisions/perf-overlay-vox-hud`). Clear air over the planet with a Haze setting, four far rings on the desktop (2 km, `--view-rings` 4 by default) the far rings holding the ground during a fall until its chunks are meshed, planned over the ground's heights so the land shows from about 1,650 m, with the planet's map kept below you until they are built (`decisions/clear-air-and-four-rings`, `status/orbit-fall-capture-2026-12-09`; known: vox-9qu, the ring count; vox-7xh, full detail after a landing). Design only: one connected world (ADR 0020, proposed). Notes: `docs/releases/0.6.0.md`.
+
 ## Unverified
+- The `vox_hud` overlay in vox-client was checked by build and tests only, not on screen.
+- The clear air, the Haze switch, the falling handover and the map held below you were measured with the frame log, not looked at on screen. The launcher's Haze switch ships with the launcher's next tag (0.1.0 drops the key).
+- Sessions on vox.fail wait on release pins kept in R2 (the container runs `--no-snapshots` on a disk that doesn't last).
 - The second portal return with signed packs loading is covered by unit tests only; it was not reproduced locally.
 - No backup of the planet tile's database was found in R2 `vox-data`: planet edits may not survive a restart.
 - A planet tile's memory is not bounded; the larger container is the stopgap.
@@ -56,3 +62,7 @@ Settlements (G5, epic `vox-2gt`, `decisions/planet-settlements-g5`): farmsteads,
 
 ## Waiting on the owner
 Steamworks and signing items as in `status/roadmap`.
+
+# Related Concepts
+- [The performance overlay is vox_hud, a separate crate](../decisions/perf-overlay-vox-hud.md): 0.6.0 ships the vox_hud performance overlay
+- [Clear Air Over the Planet, a Haze Setting, and Four Far Rings](../decisions/clear-air-and-four-rings.md): 0.6.0 ships the clear air, the Haze setting and four far rings

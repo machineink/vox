@@ -1,10 +1,18 @@
 ## 2026-12-10
+* **Update** [2026-12-10T21:31:12Z]: Updated concept `status/current-state.md`. — 0.6.0 ships with launcher 0.2.0.
+* **Update** [2026-12-10T21:27:56Z]: Updated concept `status/current-state.md`. — 0.6.0: rings planned from the ground (#188), the map held while rings are built; Haze switch with the launcher's next tag.
+* **Relate** [2026-12-10T18:35:30Z]: Linked `status/current-state.md` to `decisions/clear-air-and-four-rings.md` (0.6.0 ships the clear air, the Haze setting and four far rings).
+* **Update** [2026-12-10T18:35:27Z]: Updated concept `status/current-state.md`. — Release 0.6.0 brought up to #186: sessions (C4b), invites (C5), clear air and four rings
 * **Update** [2026-12-10T20:05:26Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — vox-cb6 built and measured: rings planned from the ground, the map held while rings are missing, twice the ring jobs.
 * **Update** [2026-12-10T12:20:44Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Link related concepts.
 * **Update** [2026-12-10T12:20:44Z]: Updated concept `decisions/clear-air-and-four-rings.md`. — Link related concepts.
 * **Update** [2026-12-10T12:20:35Z]: Updated concept `status/orbit-fall-capture-2026-12-09.md`. — Correct bead ids; link related concepts.
 * **Creation** [2026-12-10T12:20:17Z]: Documented concept `status/orbit-fall-capture-2026-12-09.md` (Orbit Fall Frame Log, 2026-12-09: Rings Missing Above 512 m, 11,500 Ring Entities). — Orbit-fall capture before and after the far-ring handover (beads vox-107, vox-108, vox-109).
 * **Creation** [2026-12-10T02:58:51Z]: Documented concept `decisions/clear-air-and-four-rings.md` (Clear Air Over the Planet, a Haze Setting, and Four Far Rings). — Playtest follow-up: haze setting, thinner haze, four rings (bead vox-106).
+* **Relate** [2026-12-10T02:13:26Z]: Linked `decisions/perf-overlay-vox-hud.md` to `status/current-state.md` (the release that shipped it).
+* **Relate** [2026-12-10T02:13:26Z]: Linked `status/current-state.md` to `decisions/perf-overlay-vox-hud.md` (0.6.0 ships the vox_hud performance overlay).
+* **Creation** [2026-12-10T02:13:19Z]: Documented concept `decisions/perf-overlay-vox-hud.md` (The performance overlay is vox_hud, a separate crate).
+* **Update** [2026-12-10T02:13:19Z]: Updated concept `status/current-state.md`. — Release 0.6.0: vox.directory B/C pieces, convection, the vox_hud overlay, self-tagging releases
 
 ## 2026-12-09
 * **Update** [2026-12-09T21:21:33Z]: Updated concept `architecture/weather-simulation.md`. — Added thermal convection: a parcel sounding above the 50 m grid giving thermals, cumulus cover, drifting shade and showers; adiabatic cooling in the grid.
