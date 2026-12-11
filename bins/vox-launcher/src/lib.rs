@@ -178,6 +178,55 @@ async fn check_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
     }
 }
 
+/// The launcher's update is refused while a game it started runs: the restart (or, on Windows,
+/// the installer) ends this launcher, and the new one would not know the game is running, so it
+/// could install over the files the game is using.
+fn refuse_update_while_running(launcher: &Launcher) -> Result<(), String> {
+    if launcher.game.is_running() {
+        return Err("close the game before updating the launcher".to_string());
+    }
+    if launcher.avatar.is_running() {
+        return Err("close Vox Avatar before updating the launcher".to_string());
+    }
+    Ok(())
+}
+
+/// The `launcher-update-progress` event: bytes of the launcher's update downloaded so far, and the
+/// size if the server said it.
+#[derive(Clone, Serialize, Debug, PartialEq, Eq)]
+pub struct UpdateProgress {
+    pub downloaded: u64,
+    pub total: Option<u64>,
+}
+
+/// Counts the update's download and says when the page should hear of it: at most once per whole
+/// percent when the size is known, once per mebibyte when it is not, so a download in many small
+/// chunks does not flood the page with events.
+#[derive(Default)]
+struct UpdateMeter {
+    downloaded: u64,
+    /// The percent (size known) or mebibyte (size unknown) last reported.
+    last: Option<u64>,
+}
+
+impl UpdateMeter {
+    fn add(&mut self, chunk: usize, total: Option<u64>) -> Option<UpdateProgress> {
+        self.downloaded = self.downloaded.saturating_add(chunk as u64);
+        let step = match total {
+            Some(t) if t > 0 => self.downloaded.saturating_mul(100) / t,
+            _ => self.downloaded / (1024 * 1024),
+        };
+        if self.last == Some(step) {
+            return None;
+        }
+        self.last = Some(step);
+        Some(UpdateProgress {
+            downloaded: self.downloaded,
+            total,
+        })
+    }
+}
+
 #[tauri::command]
 async fn install_update(app: AppHandle) -> Result<(), String> {
     if steam_mode::managed() {
@@ -186,6 +235,7 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
     if !updates_enabled(&app) {
         return Err(UPDATES_OFF.to_string());
     }
+    refuse_update_while_running(&app.state::<Launcher>())?;
     // Check again here: the page may have been open for a while, and the install must use the
     // update the server offers now.
     let update = app
@@ -195,10 +245,27 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
         .await
         .map_err(|e| fail(&app, "install", e))?
         .ok_or_else(|| "no update is available".to_string())?;
+    log_line(&app, &format!("downloading launcher {}", update.version));
+    let mut meter = UpdateMeter::default();
+    let bytes = update
+        .download(
+            |chunk, total| {
+                if let Some(progress) = meter.add(chunk, total) {
+                    let _ = app.emit("launcher-update-progress", progress);
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| fail(&app, "install", e))?;
+    // The install lock is held from here to the restart, so neither game can start in between;
+    // the checks are made again, since one may have started during the download.
+    let launcher = app.state::<Launcher>();
+    let _no_starts = install_lock(&launcher)?;
+    refuse_update_while_running(&launcher)?;
     log_line(&app, &format!("installing launcher {}", update.version));
     update
-        .download_and_install(|_, _| {}, || {})
-        .await
+        .install(&bytes)
         .map_err(|e| fail(&app, "install", e))?;
     log_line(&app, "launcher update installed; restarting");
     // Restart into the new build. This does not return.
@@ -1908,6 +1975,39 @@ mod tests {
         assert!(err.contains("close the game"), "{err}");
         assert!(!dir.join("settings.toml").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_launcher_is_not_updated_while_a_game_runs() {
+        let launcher = Launcher::default();
+        assert!(refuse_update_while_running(&launcher).is_ok());
+        let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(|_| {});
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", "sleep 1"]);
+        launcher.avatar.start(cmd, sink.clone()).unwrap();
+        let err = refuse_update_while_running(&launcher).unwrap_err();
+        assert!(err.contains("Vox Avatar"), "{err}");
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", "sleep 1"]);
+        launcher.game.start(cmd, sink).unwrap();
+        let err = refuse_update_while_running(&launcher).unwrap_err();
+        assert!(err.contains("close the game"), "{err}");
+    }
+
+    #[test]
+    fn the_update_meter_reports_each_percent_once() {
+        let mut meter = UpdateMeter::default();
+        let first = meter.add(10, Some(1000)).expect("the first chunk is reported");
+        assert_eq!(first, UpdateProgress { downloaded: 10, total: Some(1000) });
+        // still 1%
+        assert!(meter.add(5, Some(1000)).is_none());
+        assert_eq!(meter.add(5, Some(1000)).map(|p| p.downloaded), Some(20));
+        assert_eq!(meter.add(980, Some(1000)).map(|p| p.downloaded), Some(1000));
+        // no size: once per mebibyte, and a zero size counts as none
+        let mut meter = UpdateMeter::default();
+        assert!(meter.add(1, None).is_some());
+        assert!(meter.add(1024 * 1024 - 2, Some(0)).is_none());
+        assert_eq!(meter.add(1, None).map(|p| p.downloaded), Some(1024 * 1024));
     }
 
     #[test]

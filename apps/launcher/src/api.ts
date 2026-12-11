@@ -47,9 +47,31 @@ export function checkUpdate(): Promise<UpdateInfo | null> {
   return invoke<UpdateInfo | null>("check_update");
 }
 
-/** Downloads and installs the update, then the launcher restarts. Rejects if that fails. */
+/**
+ * Downloads and installs the update, then the launcher restarts. Rejects if that fails, and while
+ * the game or Vox Avatar runs. Progress arrives as `launcher-update-progress`.
+ */
 export function installUpdate(): Promise<void> {
   return invoke<void>("install_update");
+}
+
+/** The `launcher-update-progress` event: bytes downloaded, and the size if the server said it. */
+export interface UpdateProgress {
+  downloaded: number;
+  total: number | null;
+}
+
+export function onLauncherUpdateProgress(handler: (p: UpdateProgress) => void): Promise<UnlistenFn> {
+  return listen<UpdateProgress>("launcher-update-progress", (e) => handler(e.payload));
+}
+
+/** The update button's label while it downloads: a percent, or megabytes with no size. Pure. */
+export function describeUpdateProgress(p: UpdateProgress): string {
+  if (p.total !== null && p.total > 0) {
+    const percent = Math.min(100, Math.floor((p.downloaded * 100) / p.total));
+    return `Downloading ${percent}%`;
+  }
+  return `Downloading ${(p.downloaded / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** Whether this copy is an AppImage that can install itself, and whether it is installed (Linux). */

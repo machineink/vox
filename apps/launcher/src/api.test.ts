@@ -9,6 +9,7 @@ import {
   accountView,
   describeExit,
   describeUpdate,
+  describeUpdateProgress,
   farFromRows,
   farValueOk,
   inputForKeyCode,
@@ -41,6 +42,18 @@ describe("describeUpdate", () => {
 
   test("does not depend on the release notes", () => {
     expect(describeUpdate({ version: "0.2.0", notes: "fixes" })).toBe("Launcher 0.2.0 is available.");
+  });
+});
+
+describe("describeUpdateProgress", () => {
+  test("shows a whole percent when the size is known", () => {
+    expect(describeUpdateProgress({ downloaded: 425, total: 1000 })).toBe("Downloading 42%");
+    expect(describeUpdateProgress({ downloaded: 2000, total: 1000 })).toBe("Downloading 100%");
+  });
+
+  test("shows megabytes when the size is not known", () => {
+    expect(describeUpdateProgress({ downloaded: 3 * 1024 * 1024, total: null })).toBe("Downloading 3.0 MB");
+    expect(describeUpdateProgress({ downloaded: 0, total: 0 })).toBe("Downloading 0.0 MB");
   });
 });
 

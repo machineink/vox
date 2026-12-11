@@ -33,8 +33,11 @@ gh attestation verify vox-launcher-v0.2.0-windows-x64-setup.exe -R machineink/vo
 The Windows installer is not signed with a Windows certificate yet, so SmartScreen may warn. See
 [Windows warnings](verify-downloads.md#windows-warnings).
 
-The launcher updates itself. **Check for launcher updates** looks for a new version, and
-**Install** with its number installs it. The Windows installer, the Mac app and the AppImage are
+The launcher updates itself. It looks for a new version each time it opens and, when there is one,
+shows it at the top of the page with an **Install** button; **Check for launcher updates** (in
+Settings, Updates & storage) looks again. **Install** with its number downloads it, showing how far
+it has got, installs it and restarts the launcher. Close the game and Vox Avatar first: the update
+waits until neither is running. The Windows installer, the Mac app and the AppImage are
 updated this way. A `.deb` has no update file, so install a newer `.deb` from the releases page.
 
 ## Signing in
