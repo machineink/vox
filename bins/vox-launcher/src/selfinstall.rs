@@ -187,8 +187,42 @@ pub fn open_command(url: &str, env: &[(std::ffi::OsString, std::ffi::OsString)])
     crate::steam_mode::restore_with(&mut cmd, env);
     if appimage {
         cmd.env_remove("LD_LIBRARY_PATH");
+        outside_appdir(&mut cmd, env);
     }
     Some(cmd)
+}
+
+/// Takes the AppImage's own folder out of every variable that points into it, so `xdg-open` and the
+/// browser it starts see the system as it is. The AppImage's runner and GTK hook point `PATH`,
+/// `XDG_DATA_DIRS`, `GTK_PATH`, `GIO_MODULE_DIR`, `GDK_PIXBUF_MODULE_FILE` and others at the
+/// mounted image: left in, `PATH` finds the image's own `xdg-open` (built for Ubuntu 22.04) before
+/// SteamOS's, and a browser started from it (Firefox's Flatpak, on SteamOS) is given GTK and
+/// pixbuf settings for files it cannot load. A list variable keeps its other entries (so
+/// `XDG_DATA_DIRS` keeps the Flatpak exports that name the default browser); one left empty is
+/// unset. `APPDIR` is where the runner mounted the image; without it (or with `/`) nothing changes.
+fn outside_appdir(cmd: &mut std::process::Command, env: &[(std::ffi::OsString, std::ffi::OsString)]) {
+    let Some(appdir) = env
+        .iter()
+        .find(|(k, _)| k == "APPDIR")
+        .and_then(|(_, v)| v.to_str())
+        .map(|v| v.trim_end_matches('/'))
+        .filter(|v| !v.is_empty())
+    else {
+        return;
+    };
+    let inside = |entry: &str| entry == appdir || entry.starts_with(&format!("{appdir}/"));
+    for (key, value) in env {
+        let Some(value) = value.to_str() else { continue };
+        if key == "APPDIR" || key == "LD_LIBRARY_PATH" || !value.split(':').any(inside) {
+            continue;
+        }
+        let kept: Vec<&str> = value.split(':').filter(|e| !e.is_empty() && !inside(e)).collect();
+        if kept.is_empty() {
+            cmd.env_remove(key);
+        } else {
+            cmd.env(key, kept.join(":"));
+        }
+    }
 }
 
 fn record_path(data: &Path) -> PathBuf {
@@ -743,6 +777,39 @@ mod tests {
         assert_eq!(get(&cmd, "LD_LIBRARY_PATH"), Some(Some(OsString::from("/sys"))));
         // neither: the opener plugin's business
         assert!(open_command("https://vox.fail/", &env(&[("LD_LIBRARY_PATH", "/x")])).is_none());
+    }
+
+    #[test]
+    fn links_open_without_the_appimages_own_folders() {
+        use std::ffi::OsString;
+        let env: Vec<(OsString, OsString)> = [
+            ("APPIMAGE", "/home/deck/Applications/vox-launcher.AppImage"),
+            ("APPDIR", "/tmp/.mount_voxAbc"),
+            ("PATH", "/tmp/.mount_voxAbc/usr/bin:/usr/bin:/bin"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_voxAbc/usr/share:/home/deck/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/share"),
+            ("GTK_PATH", "/tmp/.mount_voxAbc/usr/lib/gtk-3.0"),
+            ("GDK_PIXBUF_MODULE_FILE", "/tmp/.mount_voxAbc/usr/lib/gdk-pixbuf-2.0/loaders.cache"),
+            ("GIO_MODULE_DIR", "/tmp/.mount_voxAbcd/elsewhere"),
+            ("HOME", "/home/deck"),
+        ]
+        .iter()
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)))
+        .collect();
+        let cmd = open_command("https://vox.fail/launcher", &env).unwrap();
+        let get = |name: &str| -> Option<Option<OsString>> {
+            cmd.get_envs().find(|(k, _)| *k == name).map(|(_, v)| v.map(OsString::from))
+        };
+        assert_eq!(get("PATH"), Some(Some("/usr/bin:/bin".into())));
+        assert_eq!(
+            get("XDG_DATA_DIRS"),
+            Some(Some("/home/deck/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/share".into()))
+        );
+        assert_eq!(get("GTK_PATH"), Some(None));
+        assert_eq!(get("GDK_PIXBUF_MODULE_FILE"), Some(None));
+        // a folder that only starts with the same letters is not the image's
+        assert_eq!(get("GIO_MODULE_DIR"), None);
+        assert_eq!(get("HOME"), None);
+        assert_eq!(get("LD_LIBRARY_PATH"), Some(None));
     }
 
     #[test]

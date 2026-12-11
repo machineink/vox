@@ -32,6 +32,13 @@ function ownPlatform(): Platform | undefined {
   return detectPlatform(navigator.userAgent, navigator.platform ?? "");
 }
 
+/**
+ * A downloaded AppImage is not executable until it is marked so. On SteamOS (and most Linux desktops)
+ * that is a checkbox in the file's properties; without it, opening the file does nothing.
+ */
+export const APPIMAGE_RUN =
+  "Before opening it, mark it executable: right-click it, Properties, Permissions, Is executable (or chmod +x).";
+
 /** The buttons: the visitor's system first and filled, the others plain. */
 export function DownloadButtons({ size = "md" }: { size?: "xs" | "sm" | "md" }) {
   const own = ownPlatform();
@@ -46,7 +53,8 @@ export function DownloadButtons({ size = "md" }: { size?: "xs" | "sm" | "md" }) 
         ))}
       </Group>
       <Text c="moon.5" fz="xs">
-        {own ? `${PLATFORMS[own].file}. ` : ""}On Debian or Ubuntu, take the{" "}
+        {own ? `${PLATFORMS[own].file}. ` : ""}
+        {own === "linux" ? `${APPIMAGE_RUN} ` : ""}On Debian or Ubuntu, take the{" "}
         <Anchor href="/download/linux-deb" fz="xs">
           .deb package
         </Anchor>{" "}
