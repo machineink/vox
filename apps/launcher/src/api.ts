@@ -453,7 +453,7 @@ export function percent(done: number, total: number): number {
 /** The channels the index offers. */
 export const CHANNELS = ["stable", "beta"];
 /** The detail names the client's --detail takes. */
-export const DETAILS = ["desktop", "browser", "mobile", "high"];
+export const DETAILS = ["desktop", "browser", "mobile", "high", "deck"];
 /** The far-field settings the client's --far-<key> takes (vox-world's OVERRIDE_KEYS). */
 export const FAR_KEYS = [
   "far",

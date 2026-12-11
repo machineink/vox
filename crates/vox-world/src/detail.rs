@@ -1,6 +1,8 @@
 //! How much a device draws and keeps: one profile each for the desktop app, a browser on a
 //! computer, and a phone or tablet (docs/design/chunk-streaming.md, *Budgets*), and one for a
-//! desktop with cores and bandwidth to spare (`high`), which is only ever asked for by name.
+//! desktop with cores and bandwidth to spare (`high`), which is only ever asked for by name, and
+//! one for a handheld PC such as the Steam Deck (`deck`), which the desktop app picks by itself
+//! when Steam says it runs on one ([`Profile::pick`]).
 //!
 //! The desktop picks its own; in the browser the page says which (`Start::detail`), since only
 //! the page can tell a phone from a laptop. Any of the far-field numbers, and the block texture
@@ -27,6 +29,12 @@ pub enum Profile {
     /// the desktop app on a machine with many cores, a discrete GPU and a fast link: farther full
     /// detail and far field, bigger budgets. Never picked on its own (`--detail high`)
     High,
+    /// the desktop app on a handheld PC (the Steam Deck: four Zen 2 cores and a small RDNA 2 GPU
+    /// sharing about 15 W, a 1280x800 screen). Between the desktop and a browser: three rings
+    /// (1 km of far field), 96 m of full detail, a smaller main-thread mesh budget and 256 px
+    /// tiles, because there the frame is lost on the CPU (planning and spawning the far rings)
+    /// as much as on the GPU. Picked by itself when Steam sets `SteamDeck=1`, or `--detail deck`
+    Deck,
 }
 
 /// The setting names [`Detail::with_overrides`] accepts (`--far-<key>`, `VOX_FAR_<KEY>`).
@@ -44,6 +52,7 @@ impl Profile {
             "browser" => Some(Profile::Browser),
             "mobile" => Some(Profile::Mobile),
             "high" => Some(Profile::High),
+            "deck" => Some(Profile::Deck),
             _ => None,
         }
     }
@@ -52,6 +61,15 @@ impl Profile {
     /// browser in wasm.
     pub fn native() -> Profile {
         if cfg!(target_arch = "wasm32") { Profile::Browser } else { Profile::Desktop }
+    }
+
+    /// The profile a start runs with: the one named (`--detail`, the settings file, the page),
+    /// else the Deck's when Steam says this is a Steam Deck (`SteamDeck=1`), else
+    /// [`Profile::native`]. A name that is not a profile counts as none.
+    pub fn pick(named: Option<&str>, steam_deck: Option<&str>) -> Profile {
+        named.and_then(Profile::parse).unwrap_or_else(|| {
+            if !cfg!(target_arch = "wasm32") && is_steam_deck(steam_deck) { Profile::Deck } else { Profile::native() }
+        })
     }
 
     pub fn detail(self) -> Detail {
@@ -104,6 +122,30 @@ impl Profile {
                 far_ambient: 0.5,
                 texture_px: 512,
                 water: 2,
+                haze: false,
+            },
+            // a Steam Deck in orbit ran 10 to 20 fps on the desktop profile, with the GPU at 17 ms
+            // and frames of over half a second: the far rings' planning and spawning on four slow
+            // cores. One ring fewer is a quarter of the ring chunks (the outer ring is the biggest),
+            // and 96 m of full detail is under half the chunks of 128 m
+            Profile::Deck => Detail {
+                profile: self,
+                view_m: 96.0,
+                lod_rings: 3,
+                echo_m: 48.0,
+                mesh_budget_ms: 4,
+                far: true,
+                march: false,
+                march_m: 512.0,
+                march_steps: 96,
+                footprint_px: 1.5,
+                tree_mb: 32,
+                far_depth: 8,
+                far_kbps: 2000,
+                far_mb: 32,
+                far_ambient: 0.5,
+                texture_px: 256,
+                water: 1,
                 haze: false,
             },
             Profile::Browser => Detail {
@@ -308,6 +350,35 @@ impl Detail {
     }
 }
 
+/// Whether Steam says this is a Steam Deck: it sets `SteamDeck=1` there (also in desktop mode when
+/// started from Steam). The same test as `hud::deck_like`'s, without the window size: a small
+/// window on a desktop is not a slow machine.
+pub fn is_steam_deck(env_steam_deck: Option<&str>) -> bool {
+    env_steam_deck.map(str::trim) == Some("1")
+}
+
+/// The draw level a start runs at and whether auto quality is on, from `--quality` (`low`,
+/// `medium`, `high`, `auto`; `None` or empty when not given). Unset, the desktop app draws at
+/// High, a browser at Medium, and the Deck's profile at Medium with auto quality on, so it can
+/// still drop to Low (no shadows, HDR, bloom or multisampling) when Medium is too much. A value
+/// that is not one of those is returned as a problem, with the default.
+pub fn start_level(quality: Option<&str>, profile: Profile) -> (Level, bool, Option<String>) {
+    let (default, auto) = match profile {
+        Profile::Deck => (Level::Medium, true),
+        _ if cfg!(target_arch = "wasm32") => (Level::Medium, false),
+        _ => (Level::High, false),
+    };
+    let q = quality.map(|q| q.trim().to_ascii_lowercase());
+    match q.as_deref() {
+        None | Some("") => (default, auto, None),
+        Some("auto") => (default, true, None),
+        Some(q) => match Level::parse(q) {
+            Some(l) => (l, false, None),
+            None => (default, auto, Some(format!("{q:?} is not low, medium, high or auto; using the default"))),
+        },
+    }
+}
+
 /// A bool setting: 1, 0, true, false, on or off (any case).
 fn flag(value: &str) -> Result<bool, String> {
     match value.to_ascii_lowercase().as_str() {
@@ -373,6 +444,32 @@ mod tests {
         assert_eq!(auto_level(Level::High, 30.0, f32::NAN), None);
     }
 
+    #[test]
+    fn a_steam_deck_picks_the_deck_profile_unless_one_is_named() {
+        assert_eq!(Profile::pick(None, Some("1")), if cfg!(target_arch = "wasm32") { Profile::native() } else { Profile::Deck });
+        assert_eq!(Profile::pick(None, None), Profile::native());
+        assert_eq!(Profile::pick(None, Some("0")), Profile::native());
+        assert_eq!(Profile::pick(Some("desktop"), Some("1")), Profile::Desktop, "a name wins");
+        assert_eq!(Profile::pick(Some("toaster"), Some("1")), Profile::pick(None, Some("1")), "a bad name is none");
+        let (k, problems) = Profile::Deck.detail().with_overrides(&[]);
+        assert!(problems.is_empty());
+        assert_eq!((k.view_m, k.lod_rings, k.texture_px), (96.0, 3, 256), "inside the clamps");
+    }
+
+    #[test]
+    fn the_deck_starts_at_medium_with_auto_quality() {
+        assert_eq!(start_level(None, Profile::Deck), (Level::Medium, true, None));
+        assert_eq!(start_level(Some(" "), Profile::Deck), (Level::Medium, true, None));
+        assert_eq!(start_level(Some("high"), Profile::Deck), (Level::High, false, None), "a level said outright stays");
+        assert!(start_level(Some("Auto"), Profile::Desktop).1);
+        let (l, auto, problem) = start_level(Some("ultra"), Profile::Deck);
+        assert_eq!((l, auto), (Level::Medium, true));
+        assert!(problem.is_some());
+        if !cfg!(target_arch = "wasm32") {
+            assert_eq!(start_level(None, Profile::Desktop), (Level::High, false, None));
+        }
+    }
+
     fn ov(pairs: &[&str]) -> Vec<String> {
         pairs.iter().map(|p| p.to_string()).collect()
     }
@@ -383,12 +480,15 @@ mod tests {
         assert_eq!(Profile::parse("browser"), Some(Profile::Browser));
         assert_eq!(Profile::parse("toaster"), None);
         assert_eq!(Profile::parse("HIGH"), Some(Profile::High));
-        let [h, d, b, m] = [Profile::High, Profile::Desktop, Profile::Browser, Profile::Mobile].map(Profile::detail);
+        assert_eq!(Profile::parse("deck"), Some(Profile::Deck));
+        let [h, d, k, b, m] = [Profile::High, Profile::Desktop, Profile::Deck, Profile::Browser, Profile::Mobile].map(Profile::detail);
         // (the high profile's main-thread budget is smaller: its meshing is on other threads)
         assert!(h.view_m > d.view_m && h.far_kbps > d.far_kbps && h.far_mb > d.far_mb && h.march_m > d.march_m);
-        for (big, small) in [(h, d), (d, b), (b, m)] {
+        for (big, small) in [(h, d), (d, k), (k, b), (b, m)] {
             assert!(big.view_m >= small.view_m && big.echo_m >= small.echo_m);
-            assert!(big.mesh_budget_ms >= small.mesh_budget_ms || big.profile == Profile::High);
+            // (the Deck's is smaller than a browser's: a browser meshes on its one thread, the
+            // Deck on others, and it is the Deck's main thread that is short)
+            assert!(big.mesh_budget_ms >= small.mesh_budget_ms || matches!(big.profile, Profile::High | Profile::Deck));
             assert!(big.lod_rings >= small.lod_rings);
             assert!(big.march_m >= small.march_m && big.march_steps >= small.march_steps);
             assert!(big.tree_mb >= small.tree_mb && big.far_depth >= small.far_depth);
@@ -453,7 +553,7 @@ mod tests {
         for name in vox_settings::DETAILS {
             assert!(Profile::parse(name).is_some(), "{name}");
         }
-        for name in ["desktop", "browser", "mobile", "high"] {
+        for name in ["desktop", "browser", "mobile", "high", "deck"] {
             assert!(vox_settings::DETAILS.contains(&name), "{name}");
         }
     }

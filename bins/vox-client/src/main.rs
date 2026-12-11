@@ -6,6 +6,9 @@
 //! ws://127.0.0.1:7780/ws` for one on this machine). `--detail browser` or `--detail mobile`
 //! draws and keeps as little as a browser or a phone would (`vox_world::detail`), to try them;
 //! `--detail high` draws farther (192 m of full detail) on a machine with cores and a GPU to spare.
+//! On a Steam Deck (Steam sets `SteamDeck=1`) the client takes `--detail deck` by itself: three far
+//! rings, 96 m of full detail, no multisampling, and Medium quality with `auto` on; naming another
+//! `--detail` or `--quality` overrides it.
 //! `--quality <low|medium|high|auto>` sets the draw level; `auto` steps down by itself while the
 //! frame rate stays low, and never up. `--bevel on` draws the characters bevelled (the block
 //! rig's bevels, `vox_world::bevel`); off by default, and `--bevel off` says so outright.
@@ -27,7 +30,7 @@
 //! does, and the flag wins over the variable. A launcher profile uses it to keep its own folder.
 //!
 //! `settings.toml` in that folder (`vox_settings::Settings`) gives defaults for the graphics flags:
-//! `[graphics]` takes `detail` (`desktop`, `browser` or `mobile`), `intro` (`false` leaves the intro
+//! `[graphics]` takes `detail` (`desktop`, `browser`, `mobile`, `high` or `deck`), `intro` (`false` leaves the intro
 //! out) and a `[graphics.far]` table of the same keys as `--far-<key>`. A flag or environment
 //! variable that is given wins over the file; a value the file gets wrong is ignored and
 //! `vox.log` says so. The browser client has no such file.

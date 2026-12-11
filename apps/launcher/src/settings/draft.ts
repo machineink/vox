@@ -39,6 +39,7 @@ export const FAR_CONTROLS = ["far", "view_m", "march", "far_kbps", "far_mb", "te
 export const PRESET_FAR: Record<string, Record<string, string>> = {
   desktop: { far: "1", march: "0", view_m: "128", far_kbps: "4000", far_mb: "64", tex: "512", water: "2", haze: "0" },
   browser: { far: "1", march: "0", view_m: "64", far_kbps: "768", far_mb: "16", tex: "256", water: "1", haze: "0" },
+  deck: { far: "1", march: "0", view_m: "96", far_kbps: "2000", far_mb: "32", tex: "256", water: "1", haze: "0" },
   mobile: { far: "1", march: "0", view_m: "32", far_kbps: "384", far_mb: "8", tex: "128", water: "0", haze: "0" },
 };
 
