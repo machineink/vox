@@ -1,0 +1,103 @@
+// Where a hat, a face piece and a held thing sit on a character, as numbers with no three.js in
+// them, so the rules can be tested. They are the game's (data/head_fit.json, data/bare_heads.json)
+// and the site's turntable's (apps/site/src/features/character/preview.ts): the same values, so the
+// launcher shows what the game and the website show.
+
+import type { Slot } from "../api";
+
+/** One character's head, in its own units (data/head_fit.json). */
+export interface HeadFit {
+  top: number;
+  width: number;
+  front: number;
+  eye_y: number;
+  mouth_y: number;
+}
+
+/** What a character without an entry in the table gets. */
+export const DEFAULT_FIT: HeadFit = { top: 0.62, width: 0.7, front: 0.31, eye_y: 0.25, mouth_y: 0.07 };
+
+/** One worn thing: where it goes (`slot`), which it is (`id`) and its model's path. */
+export interface Worn {
+  slot: Slot;
+  id: string;
+  file: string;
+}
+
+/** The file name of a model path: `models/cat.glb` is `cat.glb`, the key of both tables. */
+export function fileOf(model: string): string {
+  return model.split("/").pop() ?? model;
+}
+
+/** The fit for a model, or the default; a table entry with a bad number is not used. */
+export function fitFor(fits: Record<string, HeadFit>, model: string): HeadFit {
+  const f = fits[fileOf(model)];
+  const ok = f && [f.top, f.width, f.front, f.eye_y, f.mouth_y].every((n) => Number.isFinite(n));
+  return ok ? f : DEFAULT_FIT;
+}
+
+/** How much a hat or a face piece grows or shrinks for this head: 0.85 to 1.35 times. */
+export function headScale(fit: HeadFit): number {
+  return Math.min(1.35, Math.max(0.85, fit.width / 0.62));
+}
+
+/**
+ * A character with its own cap has a bare head under it (`Head_bare`) that shows when a hat is
+ * worn; `bare` has the bare head's top for those. Returns that top, or undefined when the bare head
+ * stays hidden (no hat, or no bare top for this model).
+ */
+export function bareTop(bare: Record<string, number>, model: string, hasHat: boolean): number | undefined {
+  const top = bare[fileOf(model)];
+  return hasHat && typeof top === "number" && Number.isFinite(top) ? top : undefined;
+}
+
+/** A thing's place: its position in the part it is added to, and its scale. */
+export interface Place {
+  part: "head" | "hand";
+  position: [number, number, number];
+  scale: number;
+}
+
+/** The place for a worn thing; `bare` is `bareTop`'s answer for this character. */
+export function placeFor(item: Worn, fit: HeadFit, bare: number | undefined): Place {
+  const scale = headScale(fit);
+  switch (item.slot) {
+    case "hat":
+      // a hair's breadth into the head, so there is no gap
+      return { part: "head", position: [0, (bare ?? fit.top) - 0.01, 0], scale };
+    case "face": {
+      // a moustache sits over the mouth, a clown's nose between the eyes and the mouth
+      const y =
+        item.id === "moustache"
+          ? fit.mouth_y + 0.06
+          : item.id === "clown"
+            ? (fit.eye_y + fit.mouth_y) / 2
+            : fit.eye_y;
+      return { part: "head", position: [0, y, fit.front + 0.005], scale };
+    }
+    case "hand":
+      return { part: "hand", position: [0, -0.25, 0.05], scale: 1 };
+  }
+}
+
+/** The tables as the page reads them: only entries with numbers in them, so a bad file is no table. */
+export function cleanFits(raw: unknown): Record<string, HeadFit> {
+  const out: Record<string, HeadFit> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const f = v as Partial<HeadFit> | null;
+    if (f && [f.top, f.width, f.front, f.eye_y, f.mouth_y].every((n) => typeof n === "number" && Number.isFinite(n))) {
+      out[k] = f as HeadFit;
+    }
+  }
+  return out;
+}
+
+export function cleanBare(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+  }
+  return out;
+}

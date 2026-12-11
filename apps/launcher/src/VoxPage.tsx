@@ -1,5 +1,6 @@
 // The Vox game's page (mock 1): tabs across the top, then the page for the tab. Play (Play.tsx) is
-// the hero picture, the news panel and the bottom bar with PLAY; Installations (Profiles.tsx) and
+// the hero picture, the news panel and the bottom bar with PLAY; Character (Character.tsx) is the
+// character editor and its new-character wizard; Installations (Profiles.tsx) and
 // Packs (Packs.tsx) are the same panels as before. Worlds comes in a later bead, and Patch notes
 // when the launcher can read them (an empty tab said only that it could not). The tabs are kept
 // mounted so the game's output and the install's progress survive a change of tab. Above the tabs,
@@ -8,6 +9,7 @@
 import { Alert, Tabs, Text } from "@mantine/core";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { dismissNotMoved, type PackInfo, type Profiles as Book } from "./api";
+import { Character } from "./Character";
 import { Packs } from "./Packs";
 import { Play } from "./Play";
 import { Profiles } from "./Profiles";
@@ -76,6 +78,9 @@ export function VoxPage({
           <Tabs.Tab value="play" fz="sm" fw={700} tt="uppercase">
             Play
           </Tabs.Tab>
+          <Tabs.Tab value="character" fz="sm" fw={700} tt="uppercase">
+            Character
+          </Tabs.Tab>
           <Tabs.Tab value="installations" fz="sm" fw={700} tt="uppercase">
             Installations
           </Tabs.Tab>
@@ -95,6 +100,9 @@ export function VoxPage({
             onProtocol={onProtocol}
             onRunning={onRunning}
           />
+        </Tabs.Panel>
+        <Tabs.Panel value="character">
+          <Character signedIn={signedIn} locked={locked} onSignIn={onSignIn} active={tab === "character"} onError={onError} />
         </Tabs.Panel>
         <Tabs.Panel value="installations" p="xl">
           {book && (

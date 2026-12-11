@@ -11,6 +11,7 @@
 
 pub mod account;
 pub mod avatar_settings;
+pub mod character;
 pub mod credfile;
 pub mod dl;
 pub mod game;
@@ -846,6 +847,87 @@ async fn account_profile(app: AppHandle) -> Result<serde_json::Value, String> {
     directory_call(app, "/api/me", None).await
 }
 
+/// The catalogue the character editor picks from: the characters and the wardrobe
+/// (`GET /api/catalogue`).
+#[tauri::command]
+async fn account_catalogue(app: AppHandle) -> Result<serde_json::Value, String> {
+    directory_call(app, "/api/catalogue", None).await
+}
+
+/// Saves the account's character (`PUT /api/character`): `{ model, wear }`. The directory checks
+/// the model and one item per slot, and its words come back as the error.
+#[tauri::command]
+async fn account_set_character(
+    app: AppHandle,
+    character: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let root = data_dir(&app)?;
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let api = account::Api::new(&dl::base_url()).map_err(account::LaunchError::Failed)?;
+        account::call_put(&keychain(&root), &api, &root, "/api/character", &character)
+    })
+    .await
+    .map_err(|e| fail(&app, "account", e))?;
+    match result {
+        Ok(answer) => Ok(answer),
+        Err(account::LaunchError::SignedOut) => {
+            let _ = handle.emit("signed-out", ());
+            Err(account::SIGNED_OUT.to_string())
+        }
+        Err(e) => Err(fail(&app, "account", e.message())),
+    }
+}
+
+/// A catalogue portrait (`portraits/<name>.png`) as a `data:` URI, for the editor's grid. The
+/// page cannot load images from the site, so the launcher fetches them; the path is checked.
+#[tauri::command]
+async fn catalogue_portrait(app: AppHandle, path: String) -> Result<String, String> {
+    let url_path = character::portrait_url_path(&path).ok_or("not a catalogue portrait")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let api = account::Api::new(&dl::base_url())?;
+        let bytes = account::public_file(&api, &url_path, character::PORTRAIT_MAX)?;
+        character::data_uri(&bytes).ok_or_else(|| "the portrait is not a PNG".to_string())
+    })
+    .await
+    .map_err(|e| fail(&app, "account", e))?
+    .map_err(|e| fail(&app, "account", e))
+}
+
+/// The preview's session cache (`character::Cache`). Fetches happen outside its lock.
+fn preview_cache() -> &'static std::sync::Mutex<character::Cache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<character::Cache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(character::Cache::new(character::CACHE_MAX)))
+}
+
+/// A file for the editor's 3D preview, as bytes: a character's or a wardrobe item's GLB, or the
+/// fit tables (`character::preview_file` says which paths). Kept in memory for the session.
+#[tauri::command]
+async fn catalogue_file(app: AppHandle, path: String) -> Result<tauri::ipc::Response, String> {
+    let (url_path, cap, kind) = character::preview_file(&path).ok_or("not a catalogue file")?;
+    let held = preview_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&path);
+    if let Some(bytes) = held {
+        return Ok(tauri::ipc::Response::new(bytes.as_ref().clone()));
+    }
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let api = account::Api::new(&dl::base_url())?;
+        let bytes = account::public_file(&api, &url_path, cap)?;
+        if !character::preview_bytes_ok(kind, &bytes) {
+            return Err("the file is not what its name says".to_string());
+        }
+        Ok(bytes)
+    })
+    .await
+    .map_err(|e| fail(&app, "account", e))?
+    .map_err(|e| fail(&app, "account", e))?;
+    let shared = std::sync::Arc::new(bytes);
+    preview_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .put(&path, shared.clone());
+    Ok(tauri::ipc::Response::new(shared.as_ref().clone()))
+}
+
 /// The account's launchers, newest first (`GET /api/launcher/devices`).
 #[tauri::command]
 async fn account_devices(app: AppHandle) -> Result<serde_json::Value, String> {
@@ -1569,6 +1651,10 @@ pub fn run() {
             cancel_sign_in,
             sign_out,
             account_profile,
+            account_catalogue,
+            account_set_character,
+            catalogue_portrait,
+            catalogue_file,
             account_devices,
             people,
             social_action,
@@ -1679,6 +1765,10 @@ mod tests {
             "allow-sign-out",
             "allow-dismiss-not-moved",
             "allow-account-profile",
+            "allow-account-catalogue",
+            "allow-account-set-character",
+            "allow-catalogue-portrait",
+            "allow-catalogue-file",
             "allow-account-devices",
             "allow-people",
             "allow-social-action",

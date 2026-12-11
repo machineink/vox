@@ -332,6 +332,25 @@ and is reviewed by `vox-reviewer` (AGENTS.md). Screens are checked by the owner 
 
 What differs from the plan above:
 
+- **A Character tab on the Vox page** (`apps/launcher/src/Character.tsx`, logic in `cast.ts`). It reads
+  `GET /api/catalogue` and the account's character, and saves with `PUT /api/character` under the device
+  credential (the route was already on the allow-list); the directory is unchanged. With no character it
+  is a wizard (who, outfit when the character has outfits, wear, review); with one it is a single page, and
+  New character starts the wizard. A switch also sets Vox Avatar's `model=` through the avatar settings
+  allow-list (not while the avatar runs; the account save stands either way).
+  - **3D preview.** A three.js turntable (`apps/launcher/src/preview/`: `Preview.ts`, `Turntable.tsx`,
+    and `placement.ts` for where hats, faces and held things sit, the numbers of `data/head_fit.json` and
+    `data/bare_heads.json`, as the site's create page uses them) shows the pick with what it wears. three.js
+    is a dynamic import, so the launcher starts without it. The page may fetch nothing, so Rust fetches
+    every file (`catalogue_file`: `models/<name>.glb`, `props/<folder>/<name>.glb` for the wardrobe's five
+    folders, and the two fit tables; each path checked, each kind capped, GLBs and tables checked for what
+    they claim to be) and keeps them in memory for the session (`character::Cache`, 48 MB). The portrait
+    (`catalogue_portrait`: `portraits/<name>.png`, 256 KB, returned as a `data:` URI) stands in when WebGL
+    is missing or the character's model cannot be had; an item that cannot be had is left off.
+  - **CSP.** The one change: `blob:` in `connect-src`. three.js reads a GLB's embedded textures by fetching
+    a `blob:` URL it makes itself, and without it the model draws white. A `blob:` URL is a local object
+    of the page's own, so it opens no way to the network. Everything else (`img-src 'self' data:`,
+    `script-src 'self'`) is as before.
 - **Steam sign-in is behind the `steam` feature and is not shipped.** `bins/vox-launcher` has the feature
   (the `steamworks` crate); `steam.yml` builds the launcher without it and stages no `steam_api` library,
   so a Steam player signs in through the browser. CI checks only that `cargo check --features steam`

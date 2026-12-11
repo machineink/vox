@@ -1044,11 +1044,63 @@ export function avatarChecklist(s: AvatarSettings): AvatarCheck[] {
 /** The account as the directory's /api/me shows it: the name and the character. */
 export interface AccountProfile {
   name: string | null;
-  character: { model: string; wear: unknown } | null;
+  character: { model: string; wear: string[] } | null;
 }
 
 export function accountProfile(): Promise<AccountProfile> {
   return invoke<AccountProfile>("account_profile");
+}
+
+// ---- The character editor (Character.tsx) ----
+
+/** One character of the catalogue (`GET /api/catalogue`). `model` is what the account stores. */
+export interface CastMember {
+  model: string;
+  name: string;
+  group: string;
+  /** `portraits/<name>.png`; show it with `cataloguePortrait`. */
+  portrait: string;
+  about?: string;
+  /** One character in several outfits: its id, its name, and this outfit's name. */
+  family?: string;
+  family_name?: string;
+  outfit?: string;
+}
+
+export type Slot = "hat" | "face" | "hand";
+
+export interface WardrobeItem {
+  id: string;
+  slot: Slot;
+  label: string;
+  file: string;
+}
+
+export interface Catalogue {
+  characters: CastMember[];
+  wardrobe: WardrobeItem[];
+}
+
+export function accountCatalogue(): Promise<Catalogue> {
+  return invoke<Catalogue>("account_catalogue");
+}
+
+/** Saves the account's character; the directory refuses an unknown model or two items in a slot. */
+export function accountSetCharacter(character: { model: string; wear: string[] }): Promise<unknown> {
+  return invoke("account_set_character", { character });
+}
+
+/**
+ * A file for the 3D preview, as bytes: `models/<name>.glb`, `props/wardrobe/<name>.glb`,
+ * `data/head_fit.json` or `data/bare_heads.json`. Rust fetches it, checks it and keeps it for the session.
+ */
+export function catalogueFile(path: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("catalogue_file", { path });
+}
+
+/** A catalogue portrait as a `data:` URI (Rust fetches it; the page may not). */
+export function cataloguePortrait(path: string): Promise<string> {
+  return invoke<string>("catalogue_portrait", { path });
 }
 
 /** One launcher signed in to the account, newest first (`used` is the unix time it last ran). */
