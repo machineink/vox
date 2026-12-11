@@ -78,7 +78,7 @@ let the game pick for your computer. The button says what it will do:
   version you played last on that channel, or the one you installed for it and have not played yet,
   as long as it is still installed and the record the launcher kept for it is unchanged. The panel
   then says "Offline: starting <id>, the version installed here." Nothing else starts offline. A
-  version installed by launcher 0.2.0 or older needs the launcher opened once while vox.fail can be
+  version installed by launcher 0.2.1 or older needs the launcher opened once while vox.fail can be
   reached first.
 - **Not ready** means the channel's version does not match the worlds yet, so it won't start.
 - **Not available** means the channel has no version, or the launcher could not check. The reason is
