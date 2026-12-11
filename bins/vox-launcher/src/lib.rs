@@ -707,6 +707,33 @@ async fn sign_in(app: AppHandle) -> Result<account::AccountState, String> {
     })
 }
 
+/// Signs in with a code shown here and allowed on another device (a phone): for Game Mode, where no
+/// browser opens on this screen. The code and its QR code go to the page as the `pair-code` event;
+/// answers when the sign-in is done, cancelled or timed out, as `sign_in` does.
+#[tauri::command]
+async fn sign_in_with_code(app: AppHandle) -> Result<account::AccountState, String> {
+    let root = data_dir(&app)?;
+    let handle = app.clone();
+    let name = tauri::async_runtime::spawn_blocking(move || -> Result<String, String> {
+        let api = account::Api::new(&dl::base_url())?;
+        let pending = handle.state::<account::Account>();
+        let show = |shown: account::PairShown| {
+            let _ = handle.emit("pair-code", shown);
+        };
+        // ten minutes: as long as the directory keeps a pairing
+        let name = account::sign_in_with_code(&pending, &keychain(&root), &api, &root, &show, std::time::Duration::from_secs(600))?;
+        log_line(&handle, "signed in with a code");
+        Ok(name)
+    })
+    .await
+    .map_err(|e| fail(&app, "sign-in", e))?
+    .map_err(|e| fail(&app, "sign-in", e))?;
+    Ok(account::AccountState {
+        signed_in: true,
+        name: Some(name),
+    })
+}
+
 /// Ends the sign-in that is waiting, if any.
 #[tauri::command]
 fn cancel_sign_in(pending: tauri::State<account::Account>) {
@@ -1480,6 +1507,7 @@ pub fn run() {
             remove_pack,
             account_state,
             sign_in,
+            sign_in_with_code,
             cancel_sign_in,
             sign_out,
             account_profile,
@@ -1588,6 +1616,7 @@ mod tests {
             "allow-remove-pack",
             "allow-account-state",
             "allow-sign-in",
+            "allow-sign-in-with-code",
             "allow-cancel-sign-in",
             "allow-sign-out",
             "allow-dismiss-not-moved",

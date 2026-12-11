@@ -468,3 +468,76 @@ async fn launcher_credential_with_the_wrong_shape_is_refused() {
     let token = v["token"].as_str().unwrap().to_string();
     assert_eq!(bearer_get(&base, &token, "/api/people").await.0, 401);
 }
+
+/// The launcher's pairing start: it holds no cookies.
+async fn pair_start(base: &str, verifier: &str) -> Value {
+    let (st, v) = post(&reqwest::Client::new(), format!("{base}/api/launcher/pair"), json!({"challenge": challenge(verifier), "device": "Steam Deck"})).await;
+    assert_eq!(st, 200, "{v}");
+    v
+}
+
+async fn pair_poll(base: &str, pair: &str, verifier: &str) -> (u16, Value) {
+    post(&reqwest::Client::new(), format!("{base}/api/launcher/pair/poll"), json!({"pair": pair, "verifier": verifier})).await
+}
+
+#[tokio::test]
+async fn a_paired_launcher_waits_then_gets_a_credential_once() {
+    let (_d, base) = serve().await;
+    let v = pair_start(&base, VERIFIER).await;
+    let pair = v["pair"].as_str().unwrap().to_string();
+    let code = v["user_code"].as_str().unwrap().to_string();
+    assert_eq!(code.len(), 8);
+    assert_eq!(v["path"], format!("/pair?code={code}"));
+    assert!(v["expires"].as_u64().unwrap() > now());
+    // waiting
+    assert_eq!(pair_poll(&base, &pair, VERIFIER).await, (202, json!({"waiting": true})));
+    // a browser that isn't signed in can't look or answer
+    let anon = client();
+    assert_eq!(post(&anon, format!("{base}/api/launcher/pair/look"), json!({"user_code": code})).await.0, 401);
+    // the player, on their phone, sees the device by a code typed loosely, and allows it
+    let phone = client();
+    signed_up_with_character(&base, &phone, "alice").await;
+    let typed = format!("{}-{}", &code[..4], &code[4..]).to_lowercase();
+    let (st, v) = post(&phone, format!("{base}/api/launcher/pair/look"), json!({"user_code": typed})).await;
+    assert_eq!((st, v), (200, json!({"device": "Steam Deck"})));
+    let (st, v) = post(&phone, format!("{base}/api/launcher/pair/approve"), json!({"user_code": code, "allow": true})).await;
+    assert_eq!(st, 200, "{v}");
+    // another account can't take it over once answered
+    let bob = client();
+    signed_up_with_character(&base, &bob, "bob").await;
+    assert_eq!(post(&bob, format!("{base}/api/launcher/pair/approve"), json!({"user_code": code, "allow": true})).await.0, 400);
+    // the launcher's next poll is a credential for alice, which trades for a token
+    let (st, v) = pair_poll(&base, &pair, VERIFIER).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(v["name"], "alice");
+    let cred = v["credential"].as_str().unwrap().to_string();
+    let (st, v) = trade(&base, &cred).await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(auth::peek(v["token"].as_str().unwrap()).unwrap().name, "alice");
+    // once only
+    assert_eq!(pair_poll(&base, &pair, VERIFIER).await.0, 400);
+}
+
+#[tokio::test]
+async fn a_paired_sign_in_needs_the_verifier_and_can_be_refused() {
+    let (_d, base) = serve().await;
+    let phone = client();
+    signed_up_with_character(&base, &phone, "alice").await;
+    // allowed, but polled with another verifier: refused, and the pairing is spent
+    let v = pair_start(&base, VERIFIER).await;
+    let (pair, code) = (v["pair"].as_str().unwrap().to_string(), v["user_code"].as_str().unwrap().to_string());
+    post(&phone, format!("{base}/api/launcher/pair/approve"), json!({"user_code": code, "allow": true})).await;
+    let other = "another.verifier_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ~abc";
+    assert_eq!(pair_poll(&base, &pair, other).await.0, 400);
+    assert_eq!(pair_poll(&base, &pair, VERIFIER).await.0, 400);
+    // refused on the phone: the launcher's poll ends
+    let v = pair_start(&base, VERIFIER).await;
+    let (pair, code) = (v["pair"].as_str().unwrap().to_string(), v["user_code"].as_str().unwrap().to_string());
+    let (st, _) = post(&phone, format!("{base}/api/launcher/pair/approve"), json!({"user_code": code, "allow": false})).await;
+    assert_eq!(st, 200);
+    assert_eq!(pair_poll(&base, &pair, VERIFIER).await.0, 400);
+    // a made-up pair or code is nothing
+    assert_eq!(pair_poll(&base, "00", VERIFIER).await.0, 400);
+    assert_eq!(post(&phone, format!("{base}/api/launcher/pair/look"), json!({"user_code": "BCDFGHJK"})).await.0, 400);
+    assert_eq!(post(&phone, format!("{base}/api/launcher/pair/look"), json!({"user_code": "nope"})).await.0, 400);
+}

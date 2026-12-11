@@ -48,6 +48,8 @@ vox-format = { path = "../../crates/vox-format" }
 vox-settings = { path = "../../crates/vox-settings" }
 vox-support = { path = "../../crates/vox-support" }
 url = "2"
+# The QR code of the /pair page, for signing in with a code from a phone (account/pair.rs).
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
 
 [dev-dependencies]

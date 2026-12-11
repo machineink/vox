@@ -124,6 +124,9 @@ impl Directory {
              CREATE TABLE IF NOT EXISTS launcher_codes (
                  hash TEXT PRIMARY KEY, account INTEGER NOT NULL, challenge TEXT NOT NULL, device TEXT NOT NULL,
                  expires INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS launcher_pairings (
+                 hash TEXT PRIMARY KEY, user_code TEXT NOT NULL UNIQUE, challenge TEXT NOT NULL, device TEXT NOT NULL,
+                 expires INTEGER NOT NULL, account INTEGER);
              CREATE TABLE IF NOT EXISTS launcher_devices (
                  id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, account INTEGER NOT NULL, name TEXT NOT NULL,
                  created INTEGER NOT NULL, used INTEGER NOT NULL);",
@@ -347,6 +350,10 @@ impl Directory {
             .route("/api/launcher/devices", get(launcher::devices))
             .route("/api/launcher/revoke", post(launcher::revoke))
             .route("/api/launcher/signout", post(launcher::sign_out))
+            .route("/api/launcher/pair", post(pairing::start))
+            .route("/api/launcher/pair/look", post(pairing::look))
+            .route("/api/launcher/pair/approve", post(pairing::approve))
+            .route("/api/launcher/pair/poll", post(pairing::poll))
             .route("/api/launcher/steam", post(launcher::steam_sign_in))
             .route("/api/steam/ticket", post(tickets::steam_ticket))
             .route("/api/worlds", get(worlds))
@@ -483,6 +490,7 @@ impl Directory {
             .route_service("/friends", ServeFile::new(web.join("friends.html")))
             .route_service("/help", ServeFile::new(web.join("help.html")))
             .route_service("/launcher", ServeFile::new(web.join("launcher.html")))
+            .route_service("/pair", ServeFile::new(web.join("pair.html")))
             .nest_service("/assets", ServeDir::new(assets))
             .nest_service("/data", ServeDir::new(data))
             // the browser client is big: served pre-compressed when tools/dev/build_web.sh made the

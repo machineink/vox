@@ -37,6 +37,7 @@
     "allow-remove-pack",
     "allow-account-state",
     "allow-sign-in",
+    "allow-sign-in-with-code",
     "allow-cancel-sign-in",
     "allow-sign-out",
     "allow-dismiss-not-moved",

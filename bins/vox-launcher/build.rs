@@ -34,6 +34,7 @@ fn main() {
             "remove_pack",
             "account_state",
             "sign_in",
+            "sign_in_with_code",
             "cancel_sign_in",
             "sign_out",
             "dismiss_not_moved",
