@@ -17,6 +17,7 @@ import {
   INPUTS_MAX,
   moveItem,
   offlineNote,
+  startRefusal,
   newProfile,
   packNote,
   percent,
@@ -147,9 +148,26 @@ describe("describeExit", () => {
   });
 });
 
+describe("startRefusal", () => {
+  // The words are dl.rs's UPDATE_FIRST and NOT_READY, behind lib.rs's "start failed: ".
+  test("knows a start refused because the channel's version is not installed", () => {
+    expect(startRefusal("start failed: v0.7.0 is not installed: install the update first")).toBe("update");
+  });
+  test("knows a start refused because the worlds speak another protocol", () => {
+    expect(
+      startRefusal("start failed: v0.6.0 speaks protocol 18, the worlds speak 19: it does not match the worlds yet"),
+    ).toBe("not-ready");
+  });
+  test("leaves every other failure to be shown", () => {
+    expect(startRefusal("start failed: the entry is refused: not in the manifest")).toBeNull();
+    expect(startRefusal("start failed: the game is already running")).toBeNull();
+    expect(startRefusal(new Error("no profile is selected"))).toBeNull();
+  });
+});
+
 describe("offlineNote", () => {
   test("names the version started without the index", () => {
-    expect(offlineNote("v0.3.0")).toBe("Offline: starting v0.3.0, the version you played last.");
+    expect(offlineNote("v0.3.0")).toBe("Offline: starting v0.3.0, the version installed here.");
   });
   test("is nothing for a normal start", () => {
     expect(offlineNote(null)).toBeNull();

@@ -25,6 +25,8 @@ import {
   playButton,
   selectedProfile,
   startGame,
+  startRefusal,
+  UPDATE_NOTE,
   supportBannerText,
   supportDismiss,
   supportOpenFolder,
@@ -78,6 +80,8 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
   const [stopped, setStopped] = useState<string | null>(null);
   const [exit, setExit] = useState<GameExit | null>(null);
   const [offline, setOffline] = useState<string | null>(null);
+  // Said after a start was refused because the channel has a newer version: the button says Update.
+  const [updateNote, setUpdateNote] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const logBox = useRef<HTMLPreElement>(null);
   const [logTail, setLogTail] = useState<string | null>(null);
@@ -180,6 +184,7 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
 
   async function press() {
     setError(null);
+    setUpdateNote(null);
     if (button.action === "install") {
       setInstalling({ version: state?.version?.id ?? "", done_bytes: 0, total_bytes: 0 });
       try {
@@ -203,7 +208,14 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
         setOffline(offlineNote(await startGame()));
       } catch (e) {
         setRunning(false);
-        setError(String(e));
+        // The page was behind (a launcher left open over a release): the channel is asked about
+        // again, so the button says Update or Not ready, and that is not shown as an error.
+        const refusal = startRefusal(e);
+        if (refusal === null) setError(String(e));
+        else {
+          if (refusal === "update") setUpdateNote(UPDATE_NOTE);
+          await refresh(channel);
+        }
       }
     }
   }
@@ -306,6 +318,7 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
         )}
         {offline && <Alert color="ember" title={offline} />}
         {stopped && <Alert color="ember" title={stopped} />}
+        {updateNote && button.action === "install" && <Alert color="gate" title={updateNote} />}
 
         {crashHelpVisible(exit, running) && (
           <Group>

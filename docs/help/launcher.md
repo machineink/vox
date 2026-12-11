@@ -75,10 +75,11 @@ let the game pick for your computer. The button says what it will do:
   the page shows how far it is: the percentage and the megabytes done.
 - **Play** starts the game. **Playing** shows while it runs.
 - If vox.fail can't be reached, Play stays on and says so before you press it. It starts the
-  version you played last on that channel, as long as it is still installed and the record the
-  launcher kept for it is unchanged. The panel then says "Offline: starting <id>, the version you
-  played last." Nothing else starts offline. A version installed before this was added needs one
-  Play while vox.fail can be reached first.
+  version you played last on that channel, or the one you installed for it and have not played yet,
+  as long as it is still installed and the record the launcher kept for it is unchanged. The panel
+  then says "Offline: starting <id>, the version installed here." Nothing else starts offline. A
+  version installed by launcher 0.2.0 or older needs the launcher opened once while vox.fail can be
+  reached first.
 - **Not ready** means the channel's version does not match the worlds yet, so it won't start.
 - **Not available** means the channel has no version, or the launcher could not check. The reason is
   above the bar, with **Retry**. The launcher also checks again when you come back to its window.

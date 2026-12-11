@@ -102,6 +102,13 @@ impl Dirs {
         self.manifests().join(format!("last-{channel}.txt"))
     }
 
+    /// The version last installed for one channel (or seen installed while the index named it
+    /// that channel's), for an offline start of a version that was never started. `channel` is
+    /// checked by the callers (`valid_channel`).
+    fn installed_channel_file(&self, channel: &str) -> PathBuf {
+        self.manifests().join(format!("installed-{channel}.txt"))
+    }
+
     /// What the index pinned for a kept manifest when it was installed, so a start without the
     /// index can still check the manifest's bytes.
     fn pin_file(&self, id: &str) -> PathBuf {
@@ -132,8 +139,9 @@ pub struct VersionsState {
     pub server_protocol: Option<u32>,
     pub compatible: Option<bool>,
     pub error: Option<String>,
-    /// The index could not be read because of the network, and `version` is the one last started
-    /// from this channel, which can start without it (`load_offline`). Its protocol is unknown.
+    /// The index could not be read because of the network, and `version` is the one this channel
+    /// last started, or installed and never started, which can start without it (`load_offline`).
+    /// Its protocol is unknown.
     pub offline: bool,
 }
 
@@ -481,9 +489,10 @@ pub fn state(
     if let Err(failure) = &index
         && failure.offline
     {
-        // The network is down: Play is offered for the version last started here if it can
-        // start without the index, so the player sees that before pressing it. The worlds'
-        // protocol is not asked: that call would fail too, and slowly.
+        // The network is down: Play is offered for the version this channel last started (or
+        // installed and never started) if it can start without the index, so the player sees
+        // that before pressing it. The worlds' protocol is not asked: that call would fail too,
+        // and slowly.
         match load_offline(dirs, channel, platform) {
             Ok((id, _)) => {
                 state.current_installed = true;
@@ -508,6 +517,12 @@ pub fn state(
             // offered as Play.
             state.current_installed =
                 install::is_installed(&dirs.versions(), &id) && dirs.manifest_file(&id).is_file();
+            // The signed index has just named this installed version as the channel's, so that
+            // is recorded: an install made before the record was kept can then start offline
+            // without having been started once. A failure only costs that; it is not shown.
+            if state.current_installed {
+                let _ = record_installed(dirs, channel, &id);
+            }
             state.compatible = state.server_protocol.map(|p| p == protocol);
             state.version = Some(VersionInfo {
                 id,
@@ -562,6 +577,12 @@ pub fn install_version(
         .platform(platform)
         .ok_or_else(|| no_build(platform))?;
     write_pin(dirs, id, pin)?;
+    // Every channel the signed index points at this version may start it without the index
+    // later, started before or not. The version is installed whether or not the record is kept:
+    // a failure here costs only the offline start, and the next look at the index writes it.
+    for channel in index.channels.iter().filter(|(_, v)| v.as_str() == id).map(|(c, _)| c) {
+        let _ = record_installed(dirs, channel, id);
+    }
     Ok(tidy(dirs, &store, id).err())
 }
 
@@ -655,10 +676,34 @@ fn last_started_in(dirs: &Dirs, channel: &str) -> Option<String> {
     valid_version_id(id).then(|| id.to_string())
 }
 
-/// What to do when the index could not be read: the last version started from `channel` and its
-/// manifest if the failure was the network's and that version still checks out, else the
-/// failure's own message (with the reason an offline start was refused, if the network was to
-/// blame).
+/// Records that `id` is installed and is (or was, when the index was last read) the version of
+/// `channel`, so the channel can start it without the index even if it was never started
+/// (`load_offline`). Written at install and whenever the index names an installed version as the
+/// channel's; nothing is written when the record already says so.
+pub fn record_installed(dirs: &Dirs, channel: &str, id: &str) -> Result<(), String> {
+    if !valid_version_id(id) {
+        return Err("not a version id".to_string());
+    }
+    valid_channel(channel)?;
+    if last_installed_in(dirs, channel).as_deref() == Some(id) {
+        return Ok(());
+    }
+    fs::create_dir_all(dirs.manifests()).map_err(|e| e.to_string())?;
+    write_replacing(&dirs.installed_channel_file(channel), id.as_bytes()).map_err(|e| e.to_string())
+}
+
+/// The version last recorded as installed for `channel`, if one was and it is a valid id.
+fn last_installed_in(dirs: &Dirs, channel: &str) -> Option<String> {
+    valid_channel(channel).ok()?;
+    let text = fs::read_to_string(dirs.installed_channel_file(channel)).ok()?;
+    let id = text.trim();
+    valid_version_id(id).then(|| id.to_string())
+}
+
+/// What to do when the index could not be read: a version `channel` may start without it and its
+/// manifest (`load_offline`) if the failure was the network's and that version still checks out,
+/// else the failure's own message (with the reason an offline start was refused, if the network
+/// was to blame).
 pub fn offline_start(
     failure: Failure,
     dirs: &Dirs,
@@ -672,31 +717,53 @@ pub fn offline_start(
         .map_err(|why| format!("{} (no offline start: {why})", failure.message))
 }
 
-/// What an offline start needs: the id of the version `channel` last started and its manifest,
-/// read again and checked against the pin kept at install time. Only that one version qualifies,
-/// and only if it is still installed; there is no way to pick another. Fails with the reason.
+/// What an offline start needs: the id of a version `channel` may start without the index, and
+/// its manifest, read again and checked against the pin kept at install time. Two versions
+/// qualify, in this order: the one the channel last started, and the one last installed for the
+/// channel (which may never have been started: a player who installs and then loses the network
+/// can still play). Both were named for this channel by a signed index when they were recorded;
+/// there is no way to pick another. Either must still be installed, with its kept pin and a kept
+/// manifest that matches it. Fails with the reason, the first candidate's if both fail.
 pub fn load_offline(
     dirs: &Dirs,
     channel: &str,
     platform: Platform,
 ) -> Result<(String, Manifest), String> {
-    let id = last_started_in(dirs, channel)
-        .ok_or_else(|| format!("no version was started from the {channel} channel yet"))?;
-    if !install::is_installed(&dirs.versions(), &id) {
+    let mut candidates: Vec<String> = Vec::new();
+    for id in [last_started_in(dirs, channel), last_installed_in(dirs, channel)].into_iter().flatten() {
+        if !candidates.contains(&id) {
+            candidates.push(id);
+        }
+    }
+    let mut refusal = None;
+    for id in candidates {
+        match load_pinned(dirs, &id, platform) {
+            Ok(manifest) => return Ok((id, manifest)),
+            Err(why) => {
+                refusal.get_or_insert(why);
+            }
+        }
+    }
+    Err(refusal.unwrap_or_else(|| format!("no version from the {channel} channel is installed here")))
+}
+
+/// The kept manifest of installed version `id`, checked against the pin kept for it at install
+/// time (what the signed index said its manifest is). The check an offline start rests on.
+fn load_pinned(dirs: &Dirs, id: &str, platform: Platform) -> Result<Manifest, String> {
+    if !install::is_installed(&dirs.versions(), id) {
         return Err(format!("{id} is not installed"));
     }
-    let pin: PlatformRef = fs::read(dirs.pin_file(&id))
+    let pin: PlatformRef = fs::read(dirs.pin_file(id))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .ok_or_else(|| format!("{id} has no kept pin; start once online to record it"))?;
-    let bytes = fs::read(dirs.manifest_file(&id)).map_err(|_| format!("{id} is not installed"))?;
-    let manifest = Manifest::parse(&bytes, &pin, &id, platform)
-        .map_err(|e| format!("the kept manifest: {e}"))?;
-    Ok((id, manifest))
+    let bytes = fs::read(dirs.manifest_file(id)).map_err(|_| format!("{id} is not installed"))?;
+    Manifest::parse(&bytes, &pin, id, platform).map_err(|e| format!("the kept manifest: {e}"))
 }
 
-/// Removes every version but `new_id` and the last started one, the manifests of the removed
-/// ones, and the objects no kept manifest lists.
+/// Removes every version but `new_id`, the last started one and the ones a channel can start
+/// offline (its last started and its last installed), the manifests of the removed ones, and the
+/// objects no kept manifest lists.
 fn tidy(dirs: &Dirs, store: &Store, new_id: &str) -> Result<(), String> {
     let mut keep = vec![new_id.to_string()];
     if let Some(last) = last_started(dirs)
@@ -704,15 +771,22 @@ fn tidy(dirs: &Dirs, store: &Store, new_id: &str) -> Result<(), String> {
     {
         keep.push(last);
     }
-    // Each channel's last started version too, so an install on one channel does not remove
-    // the version another could start offline.
+    // Each channel's last started version too, and the one last installed for it, so an install
+    // on one channel does not remove the version another could start offline.
     if let Ok(entries) = fs::read_dir(dirs.manifests()) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let channel = name
-                .strip_prefix("last-")
-                .and_then(|n| n.strip_suffix(".txt"));
-            if let Some(id) = channel.and_then(|c| last_started_in(dirs, c))
+            let Some(name) = name.strip_suffix(".txt") else {
+                continue;
+            };
+            let id = if let Some(channel) = name.strip_prefix("last-") {
+                last_started_in(dirs, channel)
+            } else if let Some(channel) = name.strip_prefix("installed-") {
+                last_installed_in(dirs, channel)
+            } else {
+                None
+            };
+            if let Some(id) = id
                 && !keep.contains(&id)
             {
                 keep.push(id);
@@ -774,6 +848,47 @@ fn tidy(dirs: &Dirs, store: &Store, new_id: &str) -> Result<(), String> {
         .remove_unreferenced(&hashes)
         .map_err(|e| format!("removing unused files: {e}"))?;
     Ok(())
+}
+
+/// How a start is refused when the channel's version is not installed: the index moved on while
+/// the page still offered Play (a launcher left open over a release). The page knows these words
+/// (`UPDATE_FIRST` in api.ts): it checks the channel again, so its button becomes Update.
+pub const UPDATE_FIRST: &str = "install the update first";
+
+/// How a start is refused when the channel's version does not speak the worlds' protocol: the
+/// worlds were updated before the index, so there is nothing to install yet. The page knows these
+/// words too (`NOT_READY` in api.ts): it checks again, and its button becomes Not ready.
+pub const NOT_READY: &str = "does not match the worlds yet";
+
+/// The version of `channel` to start when the index was read, with its kept manifest checked
+/// against that index. Refused with `UPDATE_FIRST` when that version is not installed, and with
+/// `NOT_READY` when the product speaks a world protocol (Vox does; Vox Avatar speaks none) and
+/// the worlds speak another. A worlds' protocol that cannot be read does not stop play. Which of
+/// the two is checked first matters: a version that is not here cannot start whatever it speaks,
+/// and installing it is what the player can do.
+pub fn online_start(
+    dl: &Dl,
+    dirs: &Dirs,
+    index: &Index,
+    channel: &str,
+    platform: Platform,
+) -> Result<(String, Manifest), String> {
+    let version = channel_version(index, channel, platform)?;
+    let id = &version.id;
+    if !install::is_installed(&dirs.versions(), id) || !dirs.manifest_file(id).is_file() {
+        return Err(format!("{id} is not installed: {UPDATE_FIRST}"));
+    }
+    if dirs.product() == Product::Game
+        && let Ok(worlds) = dl.fetch_protocol()
+        && worlds != version.protocol
+    {
+        return Err(format!(
+            "{id} speaks protocol {}, the worlds speak {worlds}: it {NOT_READY}",
+            version.protocol
+        ));
+    }
+    let manifest = load_installed(dirs, index, id, platform)?;
+    Ok((id.clone(), manifest))
 }
 
 /// The kept manifest of an installed version, checked again against what the index pins. Fails
@@ -1425,10 +1540,187 @@ mod tests {
         // beta never started anything, and stable's last version is not beta's to start
         let err = load_offline(&dirs, "beta", Platform::LinuxX64).unwrap_err();
         assert!(err.contains("beta"), "{err}");
-        // a different last id on stable: that id is the one asked for, and it is not installed
+        // a different last id on stable, and no record of an install for stable: that id is the
+        // one asked for, and it is not installed
         record_started(&dirs, "stable", "v0.2.0").unwrap();
+        fs::remove_file(dirs.installed_channel_file("stable")).unwrap();
         let err = load_offline(&dirs, "stable", Platform::LinuxX64).unwrap_err();
         assert!(err.contains("v0.2.0 is not installed"), "{err}");
+    }
+
+    /// Installed from stable and never started: what a player has who installs, then loses the
+    /// network before the first Play.
+    fn installed_never_started() -> (Server, TempDir, Dirs) {
+        let server = Server::start(tree());
+        let tmp = TempDir::new();
+        let dirs = Dirs::new(tmp.0.clone());
+        install_stable(&dl_for(&server), &dirs).unwrap();
+        (server, tmp, dirs)
+    }
+
+    #[test]
+    fn an_installed_version_that_was_never_started_starts_offline() {
+        let (_server, _tmp, dirs) = installed_never_started();
+        assert_eq!(last_started_in(&dirs, "stable"), None);
+        assert_eq!(last_installed_in(&dirs, "stable").as_deref(), Some(ID));
+        let failure = dead_dl().fetch_index_or_offline(&dirs).err().unwrap();
+        assert!(failure.offline, "{}", failure.message);
+        let (id, manifest) = offline_start(failure, &dirs, "stable", Platform::LinuxX64).unwrap();
+        assert_eq!((id.as_str(), manifest.version.as_str()), (ID, ID));
+        // and the page offers it before Play is pressed
+        let offline = state(Ok(&dead_dl()), &dirs, "stable", Platform::LinuxX64);
+        assert!(offline.offline && offline.current_installed);
+        assert_eq!(offline.version.map(|v| v.id).as_deref(), Some(ID));
+        assert_eq!(offline.error, None);
+    }
+
+    #[test]
+    fn a_never_started_version_gets_no_pass_on_the_offline_checks() {
+        // The index's failure must be the network's: a refused signature starts nothing.
+        let (server, _tmp, dirs) = installed_never_started();
+        let other = hex(&signing_key().sign(b"something else").to_bytes());
+        server.set("/dl/index.json.sig", other.into_bytes());
+        let failure = dl_for(&server).fetch_index_or_offline(&dirs).err().unwrap();
+        assert!(!failure.offline);
+        assert!(offline_start(failure, &dirs, "stable", Platform::LinuxX64).is_err());
+
+        // The kept manifest must still match the pin the signed index gave at install.
+        let (_server, _tmp, dirs) = installed_never_started();
+        let mut bytes = fs::read(dirs.manifest_file(ID)).unwrap();
+        let last = bytes.len() - 2;
+        bytes[last] ^= 1;
+        fs::write(dirs.manifest_file(ID), bytes).unwrap();
+        let err = load_offline(&dirs, "stable", Platform::LinuxX64).unwrap_err();
+        assert!(err.contains("the kept manifest"), "{err}");
+
+        // No pin, no start.
+        let (_server, _tmp, dirs) = installed_never_started();
+        fs::remove_file(dirs.pin_file(ID)).unwrap();
+        let err = load_offline(&dirs, "stable", Platform::LinuxX64).unwrap_err();
+        assert!(err.contains("no kept pin"), "{err}");
+
+        // The version must still be installed.
+        let (_server, _tmp, dirs) = installed_never_started();
+        fs::remove_file(dirs.versions().join(format!("{ID}.ok"))).unwrap();
+        let err = load_offline(&dirs, "stable", Platform::LinuxX64).unwrap_err();
+        assert!(err.contains("is not installed"), "{err}");
+    }
+
+    #[test]
+    fn only_the_channel_the_index_named_may_start_a_never_started_version() {
+        let (_server, _tmp, dirs) = installed_never_started();
+        // the index's only channel is stable: beta has no record and starts nothing
+        assert_eq!(last_installed_in(&dirs, "beta"), None);
+        let err = load_offline(&dirs, "beta", Platform::LinuxX64).unwrap_err();
+        assert!(err.contains("no version from the beta channel"), "{err}");
+        // a record cannot be made for a bad channel or id, and a bad file is no record
+        assert!(record_installed(&dirs, "../x", ID).is_err());
+        assert!(record_installed(&dirs, "stable", "../x").is_err());
+        fs::write(dirs.installed_channel_file("stable"), b"../../etc").unwrap();
+        assert_eq!(last_installed_in(&dirs, "stable"), None);
+        assert!(load_offline(&dirs, "stable", Platform::LinuxX64).is_err());
+    }
+
+    #[test]
+    fn the_version_played_last_is_preferred_to_one_only_installed() {
+        let (_server, _tmp, dirs) = installed_from_stable();
+        // a newer version was recorded as installed for stable, but its files are not here
+        record_installed(&dirs, "stable", "v0.9.0").unwrap();
+        let (id, _) = load_offline(&dirs, "stable", Platform::LinuxX64).unwrap();
+        assert_eq!(id, ID);
+        // and when the version played last is gone, the installed one is tried
+        record_started(&dirs, "stable", "v0.2.0").unwrap();
+        record_installed(&dirs, "stable", ID).unwrap();
+        let (id, _) = load_offline(&dirs, "stable", Platform::LinuxX64).unwrap();
+        assert_eq!(id, ID);
+    }
+
+    #[test]
+    fn seeing_the_index_records_an_install_made_before_the_record_was_kept() {
+        let (server, _tmp, dirs) = installed_never_started();
+        // as an older launcher left it: installed, pinned, no record of the channel
+        fs::remove_file(dirs.installed_channel_file("stable")).unwrap();
+        assert!(load_offline(&dirs, "stable", Platform::LinuxX64).is_err());
+        let online = state(Ok(&dl_for(&server)), &dirs, "stable", Platform::LinuxX64);
+        assert!(online.current_installed && !online.offline);
+        assert_eq!(last_installed_in(&dirs, "stable").as_deref(), Some(ID));
+        assert!(load_offline(&dirs, "stable", Platform::LinuxX64).is_ok());
+        // a channel the index does not have records nothing
+        state(Ok(&dl_for(&server)), &dirs, "beta", Platform::LinuxX64);
+        assert_eq!(last_installed_in(&dirs, "beta"), None);
+    }
+
+    #[test]
+    fn tidying_keeps_a_version_a_channel_installed_and_never_started() {
+        let (_server, _tmp, dirs) = installed_from_stable();
+        // beta installed v0.2.0 (by hand here) and never started it
+        fs::create_dir_all(dirs.versions().join("v0.2.0")).unwrap();
+        fs::write(dirs.versions().join("v0.2.0.ok"), b"").unwrap();
+        record_installed(&dirs, "beta", "v0.2.0").unwrap();
+        let store = Store::open(dirs.root()).unwrap();
+        tidy(&dirs, &store, ID).unwrap();
+        assert!(install::is_installed(&dirs.versions(), "v0.2.0"));
+        assert!(install::is_installed(&dirs.versions(), ID));
+        assert_eq!(last_installed_in(&dirs, "beta").as_deref(), Some("v0.2.0"));
+    }
+
+    #[test]
+    fn an_online_start_takes_the_channels_installed_version() {
+        let (server, _tmp, dirs) = installed_never_started();
+        let dl = dl_for(&server);
+        let index = dl.fetch_index(&dirs).unwrap();
+        let (id, manifest) = online_start(&dl, &dirs, &index, "stable", Platform::LinuxX64).unwrap();
+        assert_eq!((id.as_str(), manifest.version.as_str()), (ID, ID));
+        // the worlds' protocol unknown (the directory is down) does not stop play
+        server.set("/api/version", b"not json".to_vec());
+        assert!(online_start(&dl, &dirs, &index, "stable", Platform::LinuxX64).is_ok());
+    }
+
+    #[test]
+    fn a_start_of_a_version_that_is_not_installed_asks_for_the_update() {
+        // The index names a version that is not here: nothing was installed at all...
+        let server = Server::start(tree());
+        let tmp = TempDir::new();
+        let dirs = Dirs::new(tmp.0.clone());
+        let dl = dl_for(&server);
+        let index = dl.fetch_index(&dirs).unwrap();
+        let err = online_start(&dl, &dirs, &index, "stable", Platform::LinuxX64).unwrap_err();
+        assert!(err.contains(UPDATE_FIRST), "{err}");
+        assert!(err.contains(ID), "{err}");
+        // ...or its files are here but its kept manifest is not (a half install).
+        install_stable(&dl, &dirs).unwrap();
+        fs::remove_file(dirs.manifest_file(ID)).unwrap();
+        let err = online_start(&dl, &dirs, &index, "stable", Platform::LinuxX64).unwrap_err();
+        assert!(err.contains(UPDATE_FIRST), "{err}");
+        // It is said before the protocols are compared: installing is what the player can do.
+        server.set("/api/version", br#"{"protocol":15,"current":"v0.4.0"}"#.to_vec());
+        let err = online_start(&dl, &dirs, &index, "stable", Platform::LinuxX64).unwrap_err();
+        assert!(err.contains(UPDATE_FIRST) && !err.contains(NOT_READY), "{err}");
+    }
+
+    #[test]
+    fn a_start_of_a_version_the_worlds_do_not_speak_is_not_ready() {
+        let (server, _tmp, dirs) = installed_never_started();
+        let dl = dl_for(&server);
+        let index = dl.fetch_index(&dirs).unwrap();
+        server.set("/api/version", br#"{"protocol":15,"current":"v0.4.0"}"#.to_vec());
+        let err = online_start(&dl, &dirs, &index, "stable", Platform::LinuxX64).unwrap_err();
+        assert!(err.contains(NOT_READY) && !err.contains(UPDATE_FIRST), "{err}");
+        assert!(err.contains("protocol 14") && err.contains("speak 15"), "{err}");
+    }
+
+    #[test]
+    fn a_tampered_manifest_is_still_refused_at_an_online_start() {
+        let (server, _tmp, dirs) = installed_never_started();
+        let dl = dl_for(&server);
+        let index = dl.fetch_index(&dirs).unwrap();
+        let mut bytes = fs::read(dirs.manifest_file(ID)).unwrap();
+        let last = bytes.len() - 2;
+        bytes[last] ^= 1;
+        fs::write(dirs.manifest_file(ID), bytes).unwrap();
+        let err = online_start(&dl, &dirs, &index, "stable", Platform::LinuxX64).unwrap_err();
+        assert!(err.contains("the kept manifest"), "{err}");
+        assert!(!err.contains(UPDATE_FIRST), "{err}");
     }
 
     #[test]
