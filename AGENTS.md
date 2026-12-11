@@ -18,6 +18,8 @@ Orientation for anyone (human or AI agent) working in this repository. Read this
 6. **Hard stops:** (the full list is the "Hard constraints" bullet under "Task tracking and agent memory") no secrets, `*.db` or `directory.key*` in git; no edits to generated assets
    (`assets/models`, `apps/site/public/pkg`, `apps/site/dist`); no commits or pushes unless asked;
    do not read `knowledge/` with file tools (use `okf_*`, see the end of this file).
+7. **Merging:** you may merge your own pull request once its checks are green, except the kinds
+   listed under [Merging pull requests](#merging-pull-requests); those wait for the owner.
 
 Quick commands: `cargo check --workspace` (types), `cargo test --workspace` (tests),
 `cd apps/site && bun run build` (pages), `tools/dev/check_links.sh` (markdown links), `bd ready` / `bd close <id> --reason "..."` (work).
@@ -494,6 +496,21 @@ From the code review; none are regressions, but know they exist before relying o
 - Do not commit `*.db`, `directory.key*`, or anything under `/etc/vox` equivalents. Secrets
   (`VOX_WORLD_SECRET`, `VOX_DISCORD_CLIENT_SECRET`, `VOX_STEAM_KEY`, `VOX_GITHUB_TOKEN`) live in environment files
   on the server, never in the repo.
+
+## Merging pull requests
+
+The owner's rule (2026-12-10) for agent sessions:
+
+- You may merge your own pull request when every check is green. Never merge while a check is
+  still running, and never with one failing.
+- **Do not merge** a pull request that changes any of these. Open it, mark it ready for review,
+  and stop; the owner reviews and merges it:
+  - sign-in, auth or OAuth (for example `vox-core::auth`, `vox-oauth`, `vox-directory`'s
+    accounts, passkeys and `oauth`, the launcher's `account`, `vox-mcp`'s `auth`);
+  - secrets or tokens (how they are made, stored, checked or passed);
+  - CI workflows (anything under `.github/`);
+  - release tooling (`tools/release/`) and release pull requests (a version bump, release notes).
+- Not sure whether a pull request is one of these? Treat it as one and leave it for the owner.
 
 ## Task tracking and agent memory
 
