@@ -30,6 +30,7 @@ use axum::Router;
 use axum::routing::get;
 
 mod auth;
+mod message;
 mod rpc;
 mod tools;
 

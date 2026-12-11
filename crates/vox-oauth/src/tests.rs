@@ -78,6 +78,64 @@ fn the_header_must_be_an_access_tokens() {
     assert_eq!(with(json!({"crit": ["exp"]})), Err(Refused::Header));
     assert_eq!(with(json!({"kid": "k2"})), Err(Refused::UnknownKey));
     assert_eq!(with(json!({"kid": null})), Err(Refused::UnknownKey));
+    // no alg, or one that isn't a string
+    assert_eq!(with(json!({"alg": null})), Err(Refused::Header));
+    assert_eq!(with(json!({"alg": ["EdDSA"]})), Err(Refused::Header));
+}
+
+#[test]
+fn header_members_that_are_not_ours_are_refused() {
+    let (k, set, c) = setup();
+    // each of these is signed by our own key, so only the header's shape refuses it: a key or a
+    // certificate of the sender's choosing, extensions, and anything else
+    let jwk = json!({"kty": "OKP", "crv": "Ed25519", "x": B64.encode(k.verifying_key().as_bytes())});
+    for (name, v) in [
+        ("jku", json!("https://evil.example/jwks.json")),
+        ("jwk", jwk),
+        ("x5u", json!("https://evil.example/cert.pem")),
+        ("x5c", json!(["MIIB"])),
+        ("x5t", json!("abc")),
+        ("x5t#S256", json!("abc")),
+        ("crit", json!(["exp"])),
+        ("cty", json!("JWT")),
+        ("zip", json!("DEF")),
+        ("b64", json!(false)),
+        ("Kid", json!("k1")),
+        ("anything", json!(null)),
+    ] {
+        let mut h = header();
+        h[name] = v;
+        assert_eq!(c.check(&set, &sign(&k, &h, &claims()), NOW, None), Err(Refused::Header), "{name}");
+        // and before the signature is looked at: the same header under another key's signature
+        assert_eq!(c.check(&set, &sign(&key(8), &h, &claims()), NOW, None), Err(Refused::Header), "{name}");
+    }
+    // a member named twice is refused, not read as whichever comes last
+    let twice = |header: &str| {
+        let input = format!("{}.{}", B64.encode(header), B64.encode(claims().to_string()));
+        c.check(&set, &format!("{input}.{}", B64.encode(k.sign(input.as_bytes()).to_bytes())), NOW, None)
+    };
+    assert_eq!(twice(r#"{"alg":"EdDSA","typ":"at+jwt","kid":"k2","kid":"k1"}"#), Err(Refused::Header));
+    assert_eq!(twice(r#"{"alg":"none","alg":"EdDSA","typ":"at+jwt","kid":"k1"}"#), Err(Refused::Header));
+    // a header that is JSON but not an object's members
+    assert_eq!(twice("7"), Err(Refused::Header));
+}
+
+#[test]
+fn kids_have_a_longest_length() {
+    let k = key(7);
+    let c = Checker::new(ISS, AUD);
+    let most = "k".repeat(KID_MOST);
+    let over = "k".repeat(KID_MOST + 1);
+    let set = Jwks::parse(&jwks(&[(&most, &k)])).unwrap();
+    let tok = |kid: &str| sign(&k, &json!({"alg": "EdDSA", "typ": "at+jwt", "kid": kid}), &claims());
+    assert!(c.check(&set, &tok(&most), NOW, None).is_ok());
+    // too long to be a key's name: the header's fault, not a key to go and fetch
+    assert_eq!(c.check(&set, &tok(&over), NOW, None), Err(Refused::Header));
+    // a JWKS naming a key that long is refused, whatever kind of key it is, without repeating it
+    let e = Jwks::parse(&jwks(&[("a", &k), (&over, &key(8))])).unwrap_err();
+    assert!(e.contains("longer than 64") && !e.contains(&over), "{e}");
+    let rsa = json!({"keys": [{"kty": "RSA", "kid": over, "n": "x", "e": "AQAB"}]});
+    assert!(Jwks::parse(&rsa.to_string()).is_err());
 }
 
 #[test]
