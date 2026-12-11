@@ -11,6 +11,7 @@
 
 pub mod account;
 pub mod avatar_settings;
+pub mod credfile;
 pub mod dl;
 pub mod game;
 pub mod packs;
@@ -224,6 +225,12 @@ fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map_err(|e| e.to_string())
 }
 
+/// Where the device credential is kept: the system keychain, and on Linux a file in the data folder
+/// when the keychain cannot be reached (SteamOS's Game Mode has no Secret Service; `credfile`).
+fn keychain(root: &std::path::Path) -> credfile::WithFile<account::OsKeychain> {
+    credfile::WithFile::new(account::OsKeychain, root)
+}
+
 fn this_platform() -> Result<Platform, String> {
     Platform::current().ok_or_else(|| "there is no game build for this system".to_string())
 }
@@ -324,7 +331,7 @@ async fn start_game(app: AppHandle) -> Result<Option<String>, String> {
         let token = || -> Result<Option<String>, String> {
             let api = account::Api::new(&dl::base_url())?;
             let log = |m: &str| log_line(&handle, m);
-            account::launch_token(&account::OsKeychain, &api, &root, &log).map_err(|e| {
+            account::launch_token(&keychain(&root), &api, &root, &log).map_err(|e| {
                 if e == account::LaunchError::SignedOut {
                     log_line(&handle, "the launch token was refused: signed out");
                     let _ = handle.emit("signed-out", ());
@@ -658,7 +665,7 @@ async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
 #[tauri::command]
 async fn account_state(app: AppHandle) -> Result<account::AccountState, String> {
     let root = data_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || account::state(&account::OsKeychain, &root))
+    tauri::async_runtime::spawn_blocking(move || account::state(&keychain(&root), &root))
         .await
         .map_err(|e| fail(&app, "account", e))
 }
@@ -675,7 +682,7 @@ async fn sign_in(app: AppHandle) -> Result<account::AccountState, String> {
         // browser does, as it does outside Steam mode.
         // A steam.json that cannot be used is an error here too, not a fall back to the browser.
         let steam = match steam_mode::here() {
-            Some(folder) => steam_mode::sign_in(&folder?, &account::OsKeychain, &api, &root),
+            Some(folder) => steam_mode::sign_in(&folder?, &keychain(&root), &api, &root),
             None => None,
         };
         let name = match steam {
@@ -683,7 +690,7 @@ async fn sign_in(app: AppHandle) -> Result<account::AccountState, String> {
             None => {
                 let open = |url: &str| open_link(&handle, url);
                 let pending = handle.state::<account::Account>();
-                account::sign_in_waiting(&pending, &account::OsKeychain, &api, &root, &open)?
+                account::sign_in_waiting(&pending, &keychain(&root), &api, &root, &open)?
             }
         };
         log_line(&handle, "signed in");
@@ -712,7 +719,7 @@ async fn sign_out(app: AppHandle) -> Result<(), String> {
     let root = data_dir(&app)?;
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         let api = account::Api::new(&dl::base_url())?;
-        account::sign_out(&account::OsKeychain, &api, &root)
+        account::sign_out(&keychain(&root), &api, &root)
     })
     .await
     .map_err(|e| fail(&app, "sign-out", e))?;
@@ -734,7 +741,7 @@ async fn directory_call(
     let handle = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let api = account::Api::new(&dl::base_url()).map_err(account::LaunchError::Failed)?;
-        account::call(&account::OsKeychain, &api, &root, path, body.as_ref())
+        account::call(&keychain(&root), &api, &root, path, body.as_ref())
     })
     .await
     .map_err(|e| fail(&app, "account", e))?;

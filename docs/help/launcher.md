@@ -47,7 +47,9 @@ updated this way. A `.deb` has no update file, so install a newer `.deb` from th
 3. The launcher shows your name. While it waits, it reads **Signing in…**; press **Cancel** to
    stop. The wait ends after five minutes.
 
-The launcher keeps the sign-in in your system's keychain, not in its files. Press **Sign out** to
+The launcher keeps the sign-in in your system's keychain. On Linux without a running keychain (such as
+SteamOS's Game Mode) it keeps it in a file only you can read instead
+([On SteamOS](#on-steamos-and-the-steam-deck-without-steams-copy)). Press **Sign out** to
 remove it from this computer. To remove a launcher from your account, open **Your launchers** on
 the home page and press **Remove**.
 
@@ -174,17 +176,30 @@ When Steam starts the launcher it is in **Steam mode**:
 The Linux **AppImage** (`vox-launcher-<version>-linux-x64.AppImage`) runs on SteamOS in Desktop Mode
 without installing system packages.
 
-1. Open the AppImage in Desktop Mode. If it does not start because your system cannot mount it, run it
-   with `--appimage-extract-and-run`.
-2. Open **Settings**, **Updates & storage**, and press **Install on this computer**. It copies itself to
+1. In Desktop Mode, download the AppImage. A downloaded file is not allowed to run until you say so:
+   in Dolphin, right-click it, **Properties**, **Permissions**, and tick **Is executable** (or run
+   `chmod +x vox-launcher-*.AppImage` in Konsole). No other app is needed.
+2. Open it. If it does not start because your system cannot mount it, run it with
+   `--appimage-extract-and-run`.
+3. Open **Settings**, **Updates & storage**, and press **Install on this computer**. It copies itself to
    `~/Applications/vox-launcher.AppImage` and adds a menu entry and the `vox://` links, all inside your
    home folder. **Remove from this computer** takes them away again.
-3. To use it in Game Mode, add it to Steam: in Steam, **Add a Non-Steam Game**, and choose the installed
+4. Sign in once, in Desktop Mode (see below for Firefox).
+5. To use it in Game Mode, add it to Steam: in Steam, **Add a Non-Steam Game**, and choose the installed
    file.
 
-In Game Mode you drive it with the controller (above); Game Mode has not been checked on a Steam Deck
-yet. It installs and updates Vox and Vox Avatar from
+In Game Mode you drive it with the controller (above). It installs and updates Vox and Vox Avatar from
 vox.fail, and updates itself.
+
+**Where the sign-in is kept on SteamOS.** Desktop Mode has KDE's wallet as the system keychain; Game
+Mode has none running. When the keychain cannot be reached, the launcher keeps the sign-in in a file
+only your user can read, `device-credential` in the launcher's folder, as Steam keeps its own. A
+later sign-in that reaches the keychain removes the file. **Sign out** removes it too.
+
+**Firefox.** Firefox asks before a website talks to programs on your own computer. After you press
+**Allow**, the sign-in page hands its code to the launcher on `127.0.0.1`; if Firefox shows a
+permission prompt for vox.fail, allow it. If the launcher still waits, send `launcher.log` with
+**Report / Suggest** and sign in with another browser meanwhile.
 
 ## Where its files are
 
