@@ -30,6 +30,9 @@ use sha2::{Digest, Sha256};
 
 use crate::dl;
 
+mod pair;
+pub use pair::{Shown as PairShown, sign_in_with_code};
+
 /// Where the credential is kept in the OS keychain.
 const SERVICE: &str = "fail.vox.launcher";
 const KEY: &str = "device";
@@ -1789,5 +1792,43 @@ mod tests {
             url.starts_with("https://vox.fail/launcher?port=4242&state=st&challenge=ch&device=Sam"),
             "{url}"
         );
+    }
+
+    #[test]
+    fn a_code_sign_in_shows_the_code_then_keeps_the_credential() {
+        let start = "{\"pair\":\"00112233445566778899aabbccddeeff\",\"user_code\":\"BCDFGHJK\",\"path\":\"/pair?code=BCDFGHJK\",\"expires\":0,\"interval\":2}";
+        let done = format!("{{\"credential\":\"{CRED}\",\"name\":\"Sam\"}}");
+        let server = Server::start(&[("/api/launcher/pair", 200, start), ("/api/launcher/pair/poll", 200, &done)]);
+        let api = Api::new(&server.base).unwrap();
+        let (keychain, dir, account) = (Memory::default(), TempDir::new(), Account::default());
+        let shown = Mutex::new(None);
+        let show = |s: PairShown| *lock(&shown) = Some(s);
+        let name = sign_in_with_code(&account, &keychain, &api, &dir.0, &show, Duration::from_secs(10)).unwrap();
+        assert_eq!(name, "Sam");
+        assert_eq!(keychain.get().unwrap().as_deref(), Some(CRED));
+        assert!(!account.is_pending());
+        let shown = lock(&shown).clone().unwrap();
+        assert_eq!(shown.code, "BCDF-GHJK");
+        assert_eq!(shown.url, format!("{}/pair?code=BCDFGHJK", server.base));
+        let requests = server.requests();
+        assert_eq!(requests[0].path, "/api/launcher/pair");
+        let sent: serde_json::Value = serde_json::from_str(&requests[0].body).unwrap();
+        assert_eq!(sent["challenge"].as_str().unwrap().len(), 43);
+        let poll: serde_json::Value = serde_json::from_str(&requests[1].body).unwrap();
+        assert_eq!(poll["pair"], "00112233445566778899aabbccddeeff");
+        // the verifier goes to the poll, and it matches the challenge the start sent
+        assert_eq!(challenge(poll["verifier"].as_str().unwrap()), sent["challenge"].as_str().unwrap());
+    }
+
+    #[test]
+    fn a_refused_code_sign_in_ends_with_the_directorys_words() {
+        let start = "{\"pair\":\"00112233445566778899aabbccddeeff\",\"user_code\":\"BCDFGHJK\",\"path\":\"/pair?code=BCDFGHJK\",\"expires\":0,\"interval\":2}";
+        let server = Server::start(&[("/api/launcher/pair", 200, start), ("/api/launcher/pair/poll", 400, "{\"error\":\"that code has run out or was refused\"}")]);
+        let api = Api::new(&server.base).unwrap();
+        let (keychain, dir, account) = (Memory::default(), TempDir::new(), Account::default());
+        let err = sign_in_with_code(&account, &keychain, &api, &dir.0, &|_| {}, Duration::from_secs(10)).unwrap_err();
+        assert!(err.contains("run out or was refused"), "{err}");
+        assert_eq!(keychain.get().unwrap(), None);
+        assert!(!account.is_pending());
     }
 }

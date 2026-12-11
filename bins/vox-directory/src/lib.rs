@@ -15,7 +15,9 @@
 //!   back here.
 //! - The desktop launcher's sign-in (`launcher`): a browser signs it in once, and it keeps a
 //!   device credential it trades for a launch token before each start. Devices are listed and
-//!   revoked under `/api/launcher/devices` and `/api/launcher/revoke`.
+//!   revoked under `/api/launcher/devices` and `/api/launcher/revoke`. A launcher with no browser
+//!   on its screen (SteamOS's Game Mode) signs in with a code allowed on a phone (`pairing`,
+//!   `/api/launcher/pair*` and the `/pair` page).
 //! - Content packs ([`packs`]): uploads checked by the pack rules, review by moderators, the gate
 //!   on which worlds may require which, and the packs in the travel answer and the world list.
 //! - Signing in from the game ([`tickets`]): `POST /api/steam/ticket` checks a Steam ticket with
@@ -86,6 +88,7 @@ mod editors;
 pub mod people;
 mod rename;
 mod launcher;
+mod pairing;
 mod presence;
 pub mod oauth;
 mod urn;

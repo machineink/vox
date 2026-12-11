@@ -47,6 +47,13 @@ updated this way. A `.deb` has no update file, so install a newer `.deb` from th
 3. The launcher shows your name. While it waits, it reads **Signing in…**; press **Cancel** to
    stop. The wait ends after five minutes.
 
+**Signing in with your phone.** Where no browser can open on the launcher's screen (SteamOS's Game
+Mode, a TV), press **Sign in with a phone** instead. The launcher shows a code such as `BCDF-GHJK` and a
+QR code. Scan it with your phone's camera, or open `vox.fail/pair` and type the code. Sign in there if
+you aren't already, check the device's name, and press **Allow**. The launcher signs itself in a few
+seconds later. Only allow a code that is on your own screen right now: if someone sent you a code or a
+link, press **Refuse**. A code lasts ten minutes.
+
 The launcher keeps the sign-in in your system's keychain. On Linux without a running keychain (such as
 SteamOS's Game Mode) it keeps it in a file only you can read instead
 ([On SteamOS](#on-steamos-and-the-steam-deck-without-steams-copy)). Press **Sign out** to
@@ -184,9 +191,10 @@ without installing system packages.
 3. Open **Settings**, **Updates & storage**, and press **Install on this computer**. It copies itself to
    `~/Applications/vox-launcher.AppImage` and adds a menu entry and the `vox://` links, all inside your
    home folder. **Remove from this computer** takes them away again.
-4. Sign in once, in Desktop Mode (see below for Firefox).
-5. To use it in Game Mode, add it to Steam: in Steam, **Add a Non-Steam Game**, and choose the installed
+4. To use it in Game Mode, add it to Steam: in Steam, **Add a Non-Steam Game**, and choose the installed
    file.
+5. Sign in, in either mode. In Game Mode, **Sign in with a phone** needs no browser on the Deck
+   ([Signing in](#signing-in)).
 
 In Game Mode you drive it with the controller (above). It installs and updates Vox and Vox Avatar from
 vox.fail, and updates itself.

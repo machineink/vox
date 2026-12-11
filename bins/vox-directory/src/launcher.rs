@@ -67,8 +67,17 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// Whether `verifier` is a PKCE verifier (43 to 128 of the unreserved characters) whose S256
+/// challenge is `challenge`. Shared by the browser's code and the paired sign-in (`pairing`).
+pub(crate) fn pkce_matches(verifier: &str, challenge: &str) -> bool {
+    let shaped = (43..=128).contains(&verifier.len())
+        && verifier.bytes().all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b));
+    let computed = B64.encode(Sha256::digest(verifier.as_bytes()).as_slice());
+    shaped && same(computed.as_bytes(), challenge.as_bytes())
+}
+
 /// The launcher's name for itself: control characters out, then 1 to 64 characters left.
-fn device_name(raw: &str) -> Res<String> {
+pub(crate) fn device_name(raw: &str) -> Res<String> {
     let device: String = raw.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string();
     if !(1..=64).contains(&device.chars().count()) {
         return Err(bad("the device needs a name of 1 to 64 characters"));
@@ -100,7 +109,7 @@ pub(crate) fn add_device(db: &Connection, account: u64, device: &str) -> Res<Str
     Ok(credential)
 }
 
-fn account_name(db: &Connection, account: i64) -> Option<String> {
+pub(crate) fn account_name(db: &Connection, account: i64) -> Option<String> {
     db.query_row("SELECT name FROM accounts WHERE id = ?1", params![account], |r| r.get(0)).optional().ok().flatten()
 }
 
@@ -164,6 +173,7 @@ impl Directory {
                 every.tick().await;
                 let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
                 prune(&db);
+                crate::pairing::prune(&db);
                 oauth::prune(&db);
             }
         });
@@ -243,8 +253,7 @@ pub(super) async fn exchange(
     if !(43..=128).contains(&v.len()) || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b)) {
         return Err(bad("the verifier is 43 to 128 letters, digits, . _ ~ or -"));
     }
-    let computed = B64.encode(Sha256::digest(v.as_bytes()).as_slice());
-    if !same(computed.as_bytes(), challenge.as_bytes()) {
+    if !pkce_matches(v, &challenge) {
         return Err(bad("that sign-in doesn't match; try again from the launcher"));
     }
     let name = account_name(&db, account).ok_or_else(couldnt_save)?;

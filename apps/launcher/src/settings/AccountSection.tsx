@@ -80,7 +80,12 @@ export function AccountSection({ active, account, friends, onReloadFriends, onEr
       {view === "signed-out" && (
         <Card title="You">
           <Row first label={name} hint={state}>
-            <Button onClick={() => void account.start()}>Sign in</Button>
+            <Group gap="xs">
+              <Button onClick={() => void account.start()}>Sign in</Button>
+              <Button variant="default" onClick={() => void account.startWithCode()}>
+                Sign in with a phone
+              </Button>
+            </Group>
           </Row>
         </Card>
       )}

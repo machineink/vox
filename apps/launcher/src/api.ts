@@ -295,6 +295,34 @@ export function signIn(): Promise<AccountState> {
   return invoke<AccountState>("sign_in");
 }
 
+/**
+ * Signs in with a code shown here and allowed on a phone (for Game Mode, where no browser opens on
+ * this screen). The code arrives as the `pair-code` event; resolves or rejects as signIn() does
+ * (ten minutes).
+ */
+export function signInWithCode(): Promise<AccountState> {
+  return invoke<AccountState>("sign_in_with_code");
+}
+
+/** The `pair-code` event: what to show while a code sign-in waits (account/pair.rs `Shown`). */
+export interface PairCode {
+  /** As the player types it: ABCD-EFGH. */
+  code: string;
+  /** The page that takes the code, with the code in it. */
+  url: string;
+  /** The QR code of `url`, an SVG document. */
+  qr_svg: string;
+}
+
+export function onPairCode(handler: (p: PairCode) => void): Promise<UnlistenFn> {
+  return listen<PairCode>("pair-code", (e) => handler(e.payload));
+}
+
+/** The QR code's SVG as an image address (the page's CSP allows data: images, not inline SVG markup). */
+export function qrImage(svg: string): string {
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
 /** Ends the sign-in that is waiting; the pending signIn() then rejects. */
 export function cancelSignIn(): Promise<void> {
   return invoke<void>("cancel_sign_in");
