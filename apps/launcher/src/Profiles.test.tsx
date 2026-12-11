@@ -51,6 +51,7 @@ describe("the Vox page", () => {
         <VoxPage
           signedIn={false}
           locked={false}
+          onSignIn={noop}
           book={b}
           packs={[]}
           protocol={null}

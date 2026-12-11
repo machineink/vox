@@ -2,9 +2,11 @@
 // settings file, and the bottom bar with LAUNCH. Install and start go through Rust (avatar_state,
 // install_avatar, start_avatar); the file is read here (get_avatar_settings) and shown, never
 // edited on this page (the Settings page's Stream & OBS section edits it). The page reads the
-// file again each time it is shown, so a change made on the Settings page shows here.
+// file again each time it is shown, so a change made on the Settings page shows here. Before the
+// avatar's first release its index is not on the server: the page then says "Not released yet", not
+// the server's answer. There is no Patch notes tab until the launcher can read the notes.
 
-import { Alert, Badge, Box, Button, Group, Paper, Progress, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Alert, Badge, Box, Button, Group, Paper, Progress, Stack, Text, Title } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
   AVATAR_CONTROL_ADDRESS,
@@ -13,7 +15,9 @@ import {
   avatarStatus,
   getAvatarSettings,
   installAvatar,
+  installStatus,
   isNoAvatarBuild,
+  isNotReleased,
   modelLabel,
   offlineNote,
   onAvatarInstallProgress,
@@ -34,7 +38,6 @@ interface Props {
 }
 
 export function AvatarPage({ active, onError }: Props) {
-  const [tab, setTab] = useState<string | null>("play");
   const [state, setState] = useState<VersionsState | null>(null);
   const [settings, setSettings] = useState<AvatarSettings | null>(null);
   const [installing, setInstalling] = useState<InstallProgress | null>(null);
@@ -88,9 +91,12 @@ export function AvatarPage({ active, onError }: Props) {
     };
   }, []);
 
+  const unreleased = !running && isNotReleased(state);
   const button: PlayButton = unavailable
     ? { label: "Not available", action: "none", note: "Vox Avatar has no build for this system." }
-    : playButton(state, running);
+    : unreleased
+      ? { label: "Not released yet", action: "none", note: "Vox Avatar has not been released yet." }
+      : playButton(state, running);
 
   async function press() {
     onError(null);
@@ -125,39 +131,23 @@ export function AvatarPage({ active, onError }: Props) {
   const lip = settings?.values.lip_mode ?? "Visemes";
 
   return (
-    <Stack gap={0} h="calc(100vh - 46px)" mih={520} style={{ overflow: "hidden" }}>
-      <Tabs value={tab} onChange={setTab} keepMounted>
-        <Tabs.List px="xl" pt="xs">
-          <Tabs.Tab value="play" fz="sm" fw={700} tt="uppercase">
-            Play
-          </Tabs.Tab>
-          <Tabs.Tab value="patch-notes" fz="sm" fw={700} tt="uppercase">
-            Patch notes
-          </Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="play">
-          <Box
-            style={{
-              position: "relative",
-              height: 230,
-              backgroundImage: "linear-gradient(180deg, rgba(20,23,34,0.05) 40%, rgba(20,23,34,0.92) 100%)",
-              backgroundColor: "#1d2233",
-            }}
-          >
-            <Box style={{ position: "absolute", left: 34, bottom: 22 }}>
-              <Title order={1} ff="heading" fz={48} lh={0.95} style={{ letterSpacing: 2, textShadow: "0 3px 18px rgba(0,0,0,0.5)" }}>
-                VOX AVATAR
-              </Title>
-              <Text c="#c9d0de">Block characters that talk when you talk · separate app, its own updates</Text>
-            </Box>
-          </Box>
-        </Tabs.Panel>
-        <Tabs.Panel value="patch-notes" p="xl">
-          <Text size="sm" c="dimmed">
-            The release notes are not in the launcher yet.
-          </Text>
-        </Tabs.Panel>
-      </Tabs>
+    <Stack gap={0} h="100vh" mih={520} style={{ overflow: "hidden" }}>
+      <Box
+        style={{
+          position: "relative",
+          flex: "none",
+          height: 230,
+          backgroundImage: "linear-gradient(180deg, rgba(20,23,34,0.05) 40%, rgba(20,23,34,0.92) 100%)",
+          backgroundColor: "#1d2233",
+        }}
+      >
+        <Box style={{ position: "absolute", left: 34, bottom: 22 }}>
+          <Title order={1} ff="heading" fz={48} lh={0.95} style={{ letterSpacing: 2, textShadow: "0 3px 18px rgba(0,0,0,0.5)" }}>
+            VOX AVATAR
+          </Title>
+          <Text c="#c9d0de">Block characters that talk when you talk · separate app, its own updates</Text>
+        </Box>
+      </Box>
 
       <Stack gap="xs" px="xl" pt="sm" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         <Paper p="md">
@@ -190,7 +180,14 @@ export function AvatarPage({ active, onError }: Props) {
           </Alert>
         )}
         {offline && <Alert color="ember" title={offline} />}
-        {installing && <Progress value={percent(installing.done_bytes, installing.total_bytes)} aria-label="Install progress" />}
+        {installing && (
+          <>
+            <Text size="sm" fw={600} aria-live="polite">
+              {installStatus(installing)}
+            </Text>
+            <Progress value={percent(installing.done_bytes, installing.total_bytes)} size="lg" aria-label="Install progress" />
+          </>
+        )}
       </Stack>
 
       <Group gap="xl" px="xl" py="md" wrap="nowrap" style={{ borderTop: "1px solid var(--mantine-color-dark-4)" }}>
@@ -199,7 +196,7 @@ export function AvatarPage({ active, onError }: Props) {
             Version
           </Text>
           <Text size="sm" fw={600}>
-            {unavailable ? "Not available" : state?.version ? versionLabel(state) : "Checking"}
+            {unavailable ? "Not available" : unreleased ? "Not released yet" : state?.version ? versionLabel(state) : "Checking"}
           </Text>
         </div>
         <div>
@@ -215,8 +212,8 @@ export function AvatarPage({ active, onError }: Props) {
         </Button>
         <Text size="sm" c="dimmed" style={{ flex: 1, minWidth: 0 }}>
           {avatarStatus(state, running, button, unavailable)}
-          {" · control page at "}
-          {AVATAR_CONTROL_ADDRESS}
+          {/* The control page is the running avatar's: an address to nothing helps no one before it is installed. */}
+          {(running || button.action === "play") && ` · control page at ${AVATAR_CONTROL_ADDRESS}`}
         </Text>
       </Group>
     </Stack>

@@ -6,7 +6,7 @@ import { Button, Group, NativeSelect, SegmentedControl, Stack, Switch, Table, Te
 import { useState, type ReactNode } from "react";
 import { ACTIONS, MOUSE_NAMES, PAD_NAMES, inputLabel, withInput, withoutInput } from "../api";
 import { withKeyboard, withPad, withoutAction, withoutAllActions, type Draft } from "./draft";
-import { Card, Head, Row, SliderValue } from "./parts";
+import { Card, Head, Row, SliderValue, useTwoColumns } from "./parts";
 
 /**
  * The filter's groups. The page's own grouping of the game's actions; an action in none of them
@@ -32,6 +32,8 @@ export function Controls({ draft, folder, edit, capturing, onCapturing }: Props)
   const [filter, setFilter] = useState("All");
   const actions = filter === "All" ? ACTIONS : ACTIONS.filter((a) => GROUPS[filter]?.includes(a));
   const feel = s.controls.settings;
+  // In a narrow window the bindings table needs the whole width; the feel card goes under it.
+  const twoColumns = useTwoColumns();
   const setFeel = (change: Partial<typeof feel>) =>
     edit((d) => ({ ...d, settings: { ...d.settings, controls: { ...d.settings.controls, settings: { ...feel, ...change } } } }));
 
@@ -41,7 +43,7 @@ export function Controls({ draft, folder, edit, capturing, onCapturing }: Props)
         title="Controls"
         sub={`Saved to controls.json in ${folder}. Click Change, then press a key. Add mouse buttons and gamepad buttons with the selects in each row.`}
       />
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.6fr) minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
+      <div style={{ display: "grid", gridTemplateColumns: twoColumns ? "minmax(0, 1.6fr) minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
         <Card
           title="Keyboard & mouse · Gamepad"
           aside={

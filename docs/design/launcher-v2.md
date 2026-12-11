@@ -349,11 +349,13 @@ What differs from the plan above:
   desktop client only. The browser does not read `settings.toml`, and a measurement run or a
   `VOX_SCREENSHOT` picture keeps the defaults (`bins/vox-client/src/display.rs`). Settings · Graphics
   has the Display card.
-- **Pages.** The Vox page has the tabs Play, Installations, Packs and Patch notes: the start world is a
+- **Pages.** The Vox page has the tabs Play, Installations and Packs: the start world is a
   field on the installation, there is no Worlds tab, and no world picker beside Play (the pickers are
-  Installation and Detail). The Vox Avatar page has Play and Patch notes; its settings are Settings ·
-  Stream & OBS, so there are no Characters or Stream setup tabs. Patch notes say the notes are not in the
-  launcher yet, and there is no per-product `news.json`. "What's new" in the rail is listed and disabled.
+  Installation and Detail; Detail shows the client's profiles as Low, Medium, High and Ultra). The Vox Avatar
+  page has no tabs; its settings are Settings · Stream & OBS, so there are no Characters or Stream setup tabs.
+  There is no per-product `news.json`, so the Patch notes tabs, the hero's "What's new" box and "What's new"
+  in the rail are left out until there are notes to show (they were placeholders until the 2026-12-10
+  usability review). Before Vox Avatar's first release its page says "Not released yet".
 - **Settings sections:** Vox (Graphics & detail, Controls, Voice & audio, Packs), Vox Avatar (Stream &
   OBS), You (Account) and Launcher (Updates & storage). Account opens vox.fail in the browser for the name,
   password, signed-in devices and linked sign-ins; the presence switch is in it too. The character is edited on vox.fail; the launcher shows it

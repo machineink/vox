@@ -2,7 +2,17 @@
 // rows (mock 3, 4 and 6), and a row with a label, a hint and its control.
 
 import { Group, Paper, Slider, Stack, Text, Title, type MantineSize } from "@mantine/core";
+import { useMediaQuery } from "@mantine/hooks";
 import type { ReactNode } from "react";
+
+/**
+ * Whether the window has room for two columns of cards. The rail and the sections column take
+ * 446 px, so at the default 960 px window the cards get about 500 px: one column. Two columns
+ * start at 1200 px. Read at the first render in the window, so the page does not jump.
+ */
+export function useTwoColumns(): boolean {
+  return useMediaQuery("(min-width: 1200px)", false, { getInitialValueInEffect: false });
+}
 
 /** A section's big title and its one-line subtitle. */
 export function Head({ title, sub, aside }: { title: string; sub: ReactNode; aside?: ReactNode }) {

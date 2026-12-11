@@ -4,7 +4,7 @@
 
 import { Button, Group, NativeSelect, SegmentedControl, SimpleGrid, Stack, Switch, Text, TextInput } from "@mantine/core";
 import {
-  DETAILS,
+  DETAIL_OPTIONS,
   DISPLAY_BRIGHTNESS,
   DISPLAY_FPS,
   DISPLAY_WINDOWS,
@@ -13,7 +13,7 @@ import {
   type GameSettings,
 } from "../api";
 import { farListed, farSet, farShown, FAR_CONTROLS, type Draft } from "./draft";
-import { Card, Head, Row, SliderValue } from "./parts";
+import { Card, Head, Row, SliderValue, useTwoColumns } from "./parts";
 
 interface Props {
   draft: Draft;
@@ -26,6 +26,7 @@ interface Props {
 export function Graphics({ draft, loaded, folder, edit }: Props) {
   const s = draft.settings;
   const detail = s.graphics.detail;
+  const twoColumns = useTwoColumns();
   const shown = (key: string) => farShown(draft.far, key, detail);
   const setFar = (key: string, value: string | undefined) => edit((d) => ({ ...d, far: farSet(d.far, key, value) }));
   const setGraphics = (change: Partial<GameSettings["graphics"]>) =>
@@ -41,7 +42,7 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
         sub={`Saved to settings.toml in ${folder}. The game reads it at start.`}
       />
 
-      <SimpleGrid cols={2} spacing="md" verticalSpacing="md">
+      <SimpleGrid cols={twoColumns ? 2 : 1} spacing="md" verticalSpacing="md">
         <Stack gap="md">
           <Card title="Preset">
             <Row first label="Detail" hint="Sets everything below at once">
@@ -49,7 +50,7 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 size="xs"
                 aria-label="Detail"
                 value={detail ?? ""}
-                data={DETAILS.map((d) => ({ value: d, label: d.charAt(0).toUpperCase() + d.slice(1) }))}
+                data={DETAIL_OPTIONS}
                 onChange={(value) => setGraphics({ detail: value })}
               />
               {detail !== null && (
@@ -60,7 +61,7 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
             </Row>
             {detail === null && (
               <Text size="xs" c="dimmed" pb="sm">
-                Automatic: the game uses its native profile, Desktop on this computer.
+                Automatic: the game picks for this computer (High on a desktop).
               </Text>
             )}
             <Row label="View distance" hint="How far full blocks are drawn">
