@@ -1,7 +1,8 @@
 //! Checks the access tokens vox.directory issues (ADR 0015), for the APIs ("resource servers")
 //! they are for. A token is an RFC 9068 JWT signed with Ed25519; this accepts it only when:
 //!
-//! - its header says `alg` EdDSA and `typ` at+jwt, names a `kid` in the JWKS, and has no `crit`;
+//! - its header says `alg` EdDSA and `typ` at+jwt, names a `kid` in the JWKS, and has no other
+//!   member (`crit`, or `jku`, `jwk`, `x5u` and the like, which name a key of the sender's choosing);
 //! - its signature verifies (strictly) with that key;
 //! - `iss` is the directory, `aud` is this API, `sub` is present;
 //! - `exp` has not passed and `iat` is not in the future, each with a minute's leeway;
@@ -23,6 +24,8 @@ pub const TOKEN_MOST: usize = 8 * 1024;
 pub const KEYS_MOST: usize = 16;
 /// The longest JWKS document read. The directory's is about 200 bytes a key.
 pub const JWKS_MOST: usize = 64 * 1024;
+/// The longest `kid` taken, in a token's header or a JWKS. The directory's are 16 characters.
+pub const KID_MOST: usize = 64;
 
 /// Why a token was refused. A resource server answers 401 for every one of these but
 /// [`Refused::Scope`], which is 403 (RFC 6750 section 3.1).
@@ -30,7 +33,8 @@ pub const JWKS_MOST: usize = 64 * 1024;
 pub enum Refused {
     /// Not three base64url parts of JSON, or too long.
     Malformed,
-    /// The header's `alg`, `typ` or `crit` aren't ours.
+    /// The header's `alg` or `typ` aren't ours, its `kid` is too long, or it has a member
+    /// (`crit`, `jku`, `jwk`, …) the directory's tokens don't.
     Header,
     /// The JWKS has no key with the token's `kid` (fetch the JWKS again, once, then refuse).
     UnknownKey,
@@ -90,7 +94,8 @@ struct Jwk {
 
 impl Jwks {
     /// Reads a JWKS document. Keys that aren't Ed25519 signing keys are left out; a document
-    /// that isn't JSON, is too long, has too many keys, or names one `kid` twice is refused.
+    /// that isn't JSON, is too long, has too many keys, names one `kid` twice, or has a `kid`
+    /// longer than [`KID_MOST`] is refused.
     /// It is read into fixed types only: nothing in it chooses what is built.
     pub fn parse(json: &str) -> Result<Jwks, String> {
         if json.len() > JWKS_MOST {
@@ -106,6 +111,10 @@ impl Jwks {
                 && k.crv.as_deref() == Some("Ed25519")
                 && k.alg.as_deref().is_none_or(|a| a == "EdDSA")
                 && k.usage.as_deref().is_none_or(|u| u == "sig");
+            // checked on every key, ours or not, and before a `kid` is put in an error's text
+            if k.kid.as_deref().is_some_and(|kid| kid.len() > KID_MOST) {
+                return Err(format!("the JWKS has a kid longer than {KID_MOST} bytes"));
+            }
             let (Some(kid), Some(x)) = (k.kid, k.x) else { continue };
             if !ours {
                 continue;
@@ -167,12 +176,15 @@ impl Claims {
     }
 }
 
+/// A token's header: the three members the directory writes, and nothing else. A header with
+/// any other member is refused as it is read, before a key is looked up or a signature checked:
+/// `jku`, `jwk`, `x5u` and `x5c` would name the key to check with, and `crit` extensions to obey.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Header {
     alg: String,
     typ: Option<String>,
     kid: Option<String>,
-    crit: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -218,9 +230,10 @@ impl Checker {
         let (Some(h), Some(b), Some(s), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
             return Err(Refused::Malformed);
         };
-        let header: Header = decode_json(h)?;
+        let header = decode_header(h)?;
         let typ_ok = header.typ.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("at+jwt") || t.eq_ignore_ascii_case("application/at+jwt"));
-        if header.alg != "EdDSA" || !typ_ok || header.crit.is_some() {
+        // a `kid` too long to be one of ours is not looked up (nor a reason to fetch the JWKS again)
+        if header.alg != "EdDSA" || !typ_ok || header.kid.as_deref().is_some_and(|k| k.len() > KID_MOST) {
             return Err(Refused::Header);
         }
         let key = header.kid.as_deref().and_then(|k| jwks.key(k)).ok_or(Refused::UnknownKey)?;
@@ -269,6 +282,16 @@ pub fn bearer(authorization: &str) -> Option<&str> {
 fn decode_json<T: serde::de::DeserializeOwned>(part: &str) -> Result<T, Refused> {
     let bytes = B64.decode(part.as_bytes()).map_err(|_| Refused::Malformed)?;
     serde_json::from_slice(&bytes).map_err(|_| Refused::Malformed)
+}
+
+/// A token's header: JSON of another shape than ours (a member we don't take, one named twice,
+/// one of the wrong type) is `Refused::Header`; what isn't JSON is `Refused::Malformed`.
+fn decode_header(part: &str) -> Result<Header, Refused> {
+    let bytes = B64.decode(part.as_bytes()).map_err(|_| Refused::Malformed)?;
+    serde_json::from_slice(&bytes).map_err(|e| match e.classify() {
+        serde_json::error::Category::Data => Refused::Header,
+        _ => Refused::Malformed,
+    })
 }
 
 #[cfg(test)]

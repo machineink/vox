@@ -15,10 +15,11 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Map, Value, json};
 
+use crate::message::{self, Kind, Message};
 use crate::tools::{self, Fail};
 use crate::{LEGACY_PROTOCOLS, Mcp, PROTOCOL, auth};
 
-/// The longest request read.
+/// The longest request read: the router refuses a longer one (`Mcp::router`), and so does `post`.
 pub(crate) const BODY_MOST: usize = 64 * 1024;
 
 const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
@@ -65,7 +66,13 @@ fn header<'a>(h: &'a HeaderMap, name: &str) -> Option<&'a str> {
     h.get(name).and_then(|v| v.to_str().ok())
 }
 
-/// `POST` on the endpoint: one JSON-RPC message.
+/// Whether a `Content-Type` is JSON's (parameters such as a charset aside).
+fn is_json(content_type: Option<&str>) -> bool {
+    content_type.is_some_and(|c| c.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("application/json"))
+}
+
+/// `POST` on the endpoint: one JSON-RPC message, its shape checked by `message::read` before
+/// anything acts on it.
 pub(crate) async fn post(State(m): State<Mcp>, h: HeaderMap, body: Bytes) -> Response {
     // a web page may call only if the operators allowed it (DNS rebinding, ADR 0015)
     if let Some(origin) = h.get(header::ORIGIN)
@@ -82,33 +89,28 @@ pub(crate) async fn post(State(m): State<Mcp>, h: HeaderMap, body: Bytes) -> Res
     {
         return error(StatusCode::NOT_ACCEPTABLE, &Value::Null, INVALID_REQUEST, "this server answers in application/json", None);
     }
-    let Ok(v) = serde_json::from_slice::<Value>(&body) else {
-        return error(StatusCode::BAD_REQUEST, &Value::Null, PARSE_ERROR, "the body isn't JSON", None);
-    };
-    let Some(msg) = v.as_object() else {
-        return error(StatusCode::BAD_REQUEST, &Value::Null, INVALID_REQUEST, "send one JSON-RPC message (no batches)", None);
-    };
-    let id = msg.get("id").cloned();
-    if msg.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
-        return error(StatusCode::BAD_REQUEST, id.as_ref().unwrap_or(&Value::Null), INVALID_REQUEST, "jsonrpc is \"2.0\"", None);
+    // a body in another format is not read as JSON (and a page's form can't post here)
+    if !is_json(header(&h, "content-type")) {
+        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, &Value::Null, INVALID_REQUEST, "send the message as application/json", None);
     }
-    let Some(method) = msg.get("method").and_then(Value::as_str) else {
-        // a response: this server sends no requests, so there's nothing it could answer
-        return error(StatusCode::BAD_REQUEST, &Value::Null, INVALID_REQUEST, "send a request or a notification", None);
-    };
-    let Some(id) = id else {
+    // the router's limit stops a longer body before this; checked here too, beside the reader
+    if body.len() > BODY_MOST {
+        return error(StatusCode::PAYLOAD_TOO_LARGE, &Value::Null, INVALID_REQUEST, "the message is too long", None);
+    }
+    let (id, method, params) = match message::read(&body) {
+        Ok(Message::Request { id, method, params }) => (id, method, params),
         // notifications (initialized, cancelled): nothing is kept, so nothing to do
-        return StatusCode::ACCEPTED.into_response();
+        Ok(Message::Notification) => return StatusCode::ACCEPTED.into_response(),
+        Err(bad) => {
+            let (status, code) = match bad.kind {
+                Kind::Parse => (StatusCode::BAD_REQUEST, PARSE_ERROR),
+                Kind::Request => (StatusCode::BAD_REQUEST, INVALID_REQUEST),
+                Kind::Params => (StatusCode::OK, INVALID_PARAMS),
+            };
+            return error(status, &bad.id, code, bad.why, None);
+        }
     };
-    if !(id.is_string() || id.is_i64() || id.is_u64()) {
-        return error(StatusCode::BAD_REQUEST, &Value::Null, INVALID_REQUEST, "the id is a string or an integer", None);
-    }
-    let empty = Map::new();
-    let params = match msg.get("params") {
-        None => &empty,
-        Some(Value::Object(p)) => p,
-        Some(_) => return error(StatusCode::OK, &id, INVALID_PARAMS, "params is an object", None),
-    };
+    let (method, params) = (method.as_str(), &params);
 
     let said_version = params.get("_meta").and_then(|m| m.get(META_VERSION));
     let modern = said_version.is_some();
