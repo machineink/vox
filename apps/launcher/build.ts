@@ -36,6 +36,8 @@ async function build() {
     entrypoints: [entry],
     outdir: out,
     minify: true,
+    // three.js is loaded when the Character tab first draws (a dynamic import), not at start
+    splitting: true,
     sourcemap: "linked",
     naming: { entry: "[name].[ext]", chunk: "chunks/[name]-[hash].[ext]", asset: "static/[name]-[hash].[ext]" },
     define: { "process.env.NODE_ENV": JSON.stringify("production") },

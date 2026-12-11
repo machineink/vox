@@ -551,6 +551,46 @@ impl Api {
         self.read(request, path)
     }
 
+    /// One PUT of JSON with the device credential.
+    fn put(
+        &self,
+        path: &str,
+        json: &serde_json::Value,
+        credential: &str,
+    ) -> Result<(StatusCode, Vec<u8>), String> {
+        let request = self
+            .client
+            .put(format!("{}{path}", self.base))
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .header(
+                reqwest::header::AUTHORIZATION,
+                format!("Bearer {credential}"),
+            )
+            .body(serde_json::to_vec(json).map_err(|e| e.to_string())?);
+        self.read(request, path)
+    }
+
+    /// One GET of a public file (no credential), up to `max` bytes: the catalogue's portraits.
+    fn public_file(&self, path: &str, max: usize) -> Result<Vec<u8>, String> {
+        let response = self
+            .client
+            .get(format!("{}{path}", self.base))
+            .send()
+            .map_err(|e| format!("could not reach the server for {path}: {e}"))?;
+        if !response.status().is_success() {
+            return Err(format!("the server answered {} for {path}", response.status()));
+        }
+        let mut bytes = Vec::new();
+        response
+            .take(max as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| format!("could not read the answer for {path}: {e}"))?;
+        if bytes.len() > max {
+            return Err(format!("the answer for {path} is too long"));
+        }
+        Ok(bytes)
+    }
+
     /// Sends a request and reads its answer, up to `ANSWER_MAX` bytes.
     fn read(
         &self,
@@ -626,8 +666,21 @@ impl Api {
         path: &str,
         body: Option<&serde_json::Value>,
     ) -> Result<serde_json::Value, Reply> {
+        self.call_with(credential, path, body, body.is_some())
+    }
+
+    /// `call`, but with `post` false a body is sent with PUT instead of POST (the character is
+    /// saved with `PUT /api/character`). No body is a GET either way.
+    fn call_with(
+        &self,
+        credential: &str,
+        path: &str,
+        body: Option<&serde_json::Value>,
+        post: bool,
+    ) -> Result<serde_json::Value, Reply> {
         let (status, bytes) = match body {
-            Some(json) => self.post(path, Some(json), Some(credential)),
+            Some(json) if post => self.post(path, Some(json), Some(credential)),
+            Some(json) => self.put(path, json, credential),
             None => self.get(path, credential),
         }
         .map_err(Reply::Failed)?;
@@ -845,6 +898,34 @@ pub fn call(
     }
 }
 
+/// `call` for a body sent with PUT: a refused credential is forgotten and gives `SignedOut`.
+pub fn call_put(
+    keychain: &dyn Keychain,
+    api: &Api,
+    root: &Path,
+    path: &str,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value, LaunchError> {
+    let credential = match keychain.get() {
+        Ok(Some(c)) => c,
+        Ok(None) => return Err(LaunchError::Failed("sign in first".to_string())),
+        Err(e) => return Err(LaunchError::Failed(e)),
+    };
+    match api.call_with(&credential, path, Some(body), false) {
+        Ok(answer) => Ok(answer),
+        Err(Reply::Unauthorized) => {
+            let _ = forget(keychain, root);
+            Err(LaunchError::SignedOut)
+        }
+        Err(Reply::Failed(m)) => Err(LaunchError::Failed(m)),
+    }
+}
+
+/// A public file from the directory's site (no credential), up to `max` bytes.
+pub fn public_file(api: &Api, path: &str, max: usize) -> Result<Vec<u8>, String> {
+    api.public_file(path, max)
+}
+
 /// Signs out: tells the server (network errors are ignored) and forgets the credential.
 pub fn sign_out(keychain: &dyn Keychain, api: &Api, root: &Path) -> Result<(), String> {
     if let Ok(Some(credential)) = keychain.get() {
@@ -1025,6 +1106,55 @@ mod tests {
         assert_eq!(keychain.get().unwrap(), None);
         assert!(!dir.0.join("account.json").exists());
         assert!(!state(&keychain, &dir.0).signed_in);
+    }
+
+    #[test]
+    fn a_put_carries_the_credential_and_json() {
+        let server = Server::start(&[("/api/character", 200, "{\"character\":{}}")]);
+        let api = Api::new(&server.base).unwrap();
+        let (keychain, dir) = (Memory::default(), TempDir::new());
+        save(&keychain, &dir.0, CRED, "Sam").unwrap();
+        let body = serde_json::json!({ "model": "models/blue.glb", "wear": ["crown"] });
+        call_put(&keychain, &api, &dir.0, "/api/character", &body).unwrap();
+        let r = &server.requests()[0];
+        assert_eq!(r.method, "PUT");
+        assert_eq!(r.authorization.as_deref(), Some(format!("Bearer {CRED}").as_str()));
+        assert!(r.content_type.as_deref().unwrap_or("").starts_with("application/json"));
+        assert!(r.body.contains("models/blue.glb"));
+    }
+
+    #[test]
+    fn a_refused_put_forgets_the_credential() {
+        let server = Server::start(&[("/api/character", 401, "{\"error\":\"signed out\"}")]);
+        let api = Api::new(&server.base).unwrap();
+        let (keychain, dir) = (Memory::default(), TempDir::new());
+        save(&keychain, &dir.0, CRED, "Sam").unwrap();
+        let got = call_put(&keychain, &api, &dir.0, "/api/character", &serde_json::json!({}));
+        assert_eq!(got, Err(LaunchError::SignedOut));
+        assert_eq!(keychain.get().unwrap(), None);
+    }
+
+    #[test]
+    fn a_put_the_directory_refuses_keeps_its_words_and_the_credential() {
+        let server = Server::start(&[("/api/character", 400, "{\"error\":\"one hat at a time\"}")]);
+        let api = Api::new(&server.base).unwrap();
+        let (keychain, dir) = (Memory::default(), TempDir::new());
+        save(&keychain, &dir.0, CRED, "Sam").unwrap();
+        let got = call_put(&keychain, &api, &dir.0, "/api/character", &serde_json::json!({}));
+        match got {
+            Err(LaunchError::Failed(m)) => assert!(m.contains("one hat at a time"), "{m}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(keychain.get().unwrap().is_some());
+    }
+
+    #[test]
+    fn a_public_file_is_capped() {
+        let server = Server::start(&[("/assets/portraits/blue.png", 200, "0123456789")]);
+        let api = Api::new(&server.base).unwrap();
+        assert_eq!(public_file(&api, "/assets/portraits/blue.png", 10).unwrap().len(), 10);
+        assert!(public_file(&api, "/assets/portraits/blue.png", 9).is_err());
+        assert!(public_file(&api, "/assets/portraits/none.png", 10).is_err());
     }
 
     #[test]
