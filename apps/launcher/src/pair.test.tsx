@@ -24,7 +24,7 @@ describe("qrImage", () => {
     const src = qrImage(pair.qr_svg);
     expect(src.startsWith("data:image/svg+xml;charset=utf-8,")).toBe(true);
     expect(src).not.toContain("<");
-    expect(decodeURIComponent(src.split(",")[1])).toBe(pair.qr_svg);
+    expect(decodeURIComponent(src.slice(src.indexOf(",") + 1))).toBe(pair.qr_svg);
   });
 });
 
