@@ -1,4 +1,4 @@
-name: Release
+name: Release (deploy vox.fail)
 
 # Ships vox.fail for a version tag (docs/design/cloudflare-hosting.md). One build of the image
 # (deploy/docker/Dockerfile) gives both halves:
@@ -16,6 +16,11 @@ name: Release
 # CLOUDFLARE_ACCOUNT_ID. It may also hold the Worker's secrets (the ones cloudflare-setup.sh takes
 # from its environment): each one set there is put on the Worker before the deploy, and one not set
 # there is left as the Worker has it. tag.yml starts this workflow when a new version merges.
+#
+# This deploys vox.fail and nothing else. The tag's GitHub release (the downloads) is filled and
+# published by steam.yml and servers.yml (tools/release/publish.sh), whether or not this passes:
+# a failed deploy here is no reason to touch that release, and the last step says so on the run's
+# page. Rerun this workflow once the cause is fixed.
 
 on:
   push:
@@ -147,4 +152,24 @@ jobs:
           assert n == 1, "the image entry in wrangler.jsonc has changed shape"
           open("wrangler.release.jsonc", "w").write(s)
           EOF
-          bunx wrangler deploy -c wrangler.release.jsonc --message "$VERSION"
+          bunx wrangler deploy -c wrangler.release.jsonc --message "$VERSION" | tee "$RUNNER_TEMP/deploy.log"
+      - name: Say what a failed deploy does and does not touch
+        if: failure()
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          {
+            echo "### vox.fail was not deployed for \`$VERSION\`"
+            echo
+            # wrangler uploads the Worker (with its container image), prints "Uploaded vox-edge (33 sec)",
+            # and then sets its routes
+            if grep -Eq '^Uploaded [^ ]+ \(' "$RUNNER_TEMP/deploy.log" 2>/dev/null; then
+              echo "wrangler had uploaded the Worker when it failed, so the new version may already be serving on the routes the Worker had; a later step (its routes) failed. Check vox.fail before you rerun."
+            else
+              echo "The Worker was not uploaded, so vox.fail still runs the version it had."
+            fi
+            echo
+            echo "- A Cloudflare API error (\"No access to the specified resource\", \"Authentication error\") means the \`production\` environment's \`CLOUDFLARE_API_TOKEN\` lacks a permission listed at the top of \`.github/workflows/release.yml\`. Fix the token, then rerun this workflow."
+            echo "- The GitHub release for \`$VERSION\` is separate. \`steam.yml\` and \`servers.yml\` fill it and publish it when both are done. **Do not publish its draft by hand**: a published release takes no more files, and the version is then lost (\`deploy/README.md\`, Releasing)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=vox.fail was not deployed::This run deploys the site only. Leave the draft GitHub release alone: steam.yml and servers.yml publish it. See this run's summary."

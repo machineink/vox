@@ -9,7 +9,8 @@ name: CI
 #          tests (bins/vox-launcher, its own workspace; Tauri's Linux packages are installed)
 #   docs   markdown links, okf validate, the lint of the workflow files and shell scripts, the
 #          Steam upload's dry run (tools/ci/steam_dry_run.sh: no upload), the release
-#          packaging's tests and dry run (tools/release/test_pack.py, tools/ci/release_dry_run.sh),
+#          packaging's tests and dry run (tools/release/test_pack.py, tools/ci/release_dry_run.sh,
+#          tools/release/publish.sh --self-test),
 #          and the block materials' tests and check of the committed data (tools/assets/)
 #   gate   passes only when rust, site, launcher and docs all passed; a repository owner requires this one
 # edge.yml, visual.yml and the release workflows keep their own triggers.
@@ -179,6 +180,8 @@ jobs:
         run: python3 tools/release/test_pack.py
       - name: The launcher's updater manifest builder (tools/release/launcher_latest.py)
         run: python3 tools/release/launcher_latest.py --self-test
+      - name: The release publisher's self-test (tools/release/publish.sh, a fake gh)
+        run: bash tools/release/publish.sh --self-test
       - name: Release packaging dry run (stage, pack twice alike, verify; signs nothing)
         run: bash tools/ci/release_dry_run.sh
       - name: Python packages for the block materials tools (numpy, Pillow)

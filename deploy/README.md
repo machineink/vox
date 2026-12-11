@@ -257,9 +257,22 @@ Each release is made as a draft, filled, and then published: a published release
 repository is immutable and refuses new files (HTTP 422). `tools/release/publish.sh` does this
 for every workflow. A `v*` release holds two products (the game from `steam.yml`, the servers
 from `servers.yml`): it is published only when both products' SHA256SUMS are on it, and the two
-release jobs share a concurrency group so they never fill it at once. If one fails, the release
-stays a draft: rerun that workflow, or publish by hand. A workflow that finds its tag's release
-already published stops with a message; delete that release, or use a new tag.
+release jobs share a concurrency group so they never fill it at once. While it waits, the draft's
+title says what for ("v0.6.1 (draft: waiting for vox-client; it publishes itself, do not publish
+it by hand)"), and the workflow run's summary says the same.
+
+**Never publish a draft release by hand**, on GitHub or with `gh release edit`. Only
+`publish.sh` publishes. v0.6.0 was published outside it (no workflow run did it) with the
+servers on it while the macOS client was still building; the clients could then never be
+attached, and they ship with the next version instead. If a workflow fails, the release stays a draft with what arrived: fix
+the cause and rerun the failed job (its builds are kept as artifacts for 90 days), and it
+publishes. A workflow that finds its tag's release published without one of its products stops
+with a message, and those files need a new version. A rerun on a release that is already
+published and whole does nothing. `release.yml` (the vox.fail deploy) has no part in this: when
+it fails, the GitHub release is not affected and is not to be touched.
+
+CI runs `tools/release/publish.sh --self-test` (a fake `gh`: both orders of the two workflows, a
+release published early, an unreadable GitHub, a rerun).
 
 The unmerged branch `origin/ci/installers` (bead `vox-u0m`) rewrites `release.yml` and adds
 `client-build.yml` and `nightly.yml`. Its `release.yml` creates the `v*` release itself, with the
