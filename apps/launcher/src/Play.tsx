@@ -10,6 +10,7 @@ import {
   describeExit,
   gameLogTail,
   installChannel,
+  installStatus,
   onGameExit,
   onGameLine,
   offlineNote,
@@ -44,12 +45,16 @@ import {
 
 /** The lines of game output the page keeps; the launcher keeps the same number. */
 const KEEP_LINES = 500;
+/** The least time between two re-checks made because the window came back to the front. */
+const RECHECK_MS = 15_000;
 
 interface Props {
   /** Whether a player is signed in; if not, the game starts as a guest. */
   signedIn: boolean;
   /** A sign-in is waiting in the browser: Play waits too. */
   locked: boolean;
+  /** Starts the sign-in (the same one as the rail's button). */
+  onSignIn: () => void;
   /** The profiles; null until they are read. */
   book: Profiles | null;
   /** Installed packs, for the notes about the selected profile's. */
@@ -62,7 +67,7 @@ interface Props {
   onRunning: (running: boolean) => void;
 }
 
-export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRunning }: Props) {
+export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProtocol, onRunning }: Props) {
   const profile = selectedProfile(book);
   // The channel is the profile's; a profile that is not read yet shows the stable one.
   const channel = profile?.channel ?? "stable";
@@ -82,9 +87,15 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
   // A late answer for another channel must not replace the one on screen.
   const latest = useRef(channel);
 
-  const refresh = useCallback(async (name: string) => {
+  // When the channel was last asked about, for the re-check on focus.
+  const checkedAt = useRef(0);
+
+  // `quiet` keeps what is on screen until the answer is here (the re-check on focus); otherwise the
+  // page says "Checking" meanwhile.
+  const refresh = useCallback(async (name: string, quiet = false) => {
     latest.current = name;
-    setState(null);
+    checkedAt.current = Date.now();
+    if (!quiet) setState(null);
     try {
       const next = await versionsState(name);
       if (latest.current === name) {
@@ -92,13 +103,33 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
         onProtocol(next.version?.protocol ?? null);
       }
     } catch (e) {
-      if (latest.current === name) setError(String(e));
+      if (latest.current === name && !quiet) setError(String(e));
     }
   }, [onProtocol]);
 
   useEffect(() => {
     void refresh(channel);
   }, [channel, refresh]);
+
+  // The check above runs once. A launcher left open would never see a new version, and one opened
+  // without a network would say "Not available" until it is restarted. So the channel is asked
+  // about again when the window comes back to the front: quietly, not while the game runs or
+  // installs (the answer would change the button under them), and not more often than RECHECK_MS.
+  const idle = useRef(true);
+  idle.current = !running && installing === null;
+  useEffect(() => {
+    const recheck = () => {
+      if (document.visibilityState === "hidden" || !idle.current) return;
+      if (Date.now() - checkedAt.current < RECHECK_MS) return;
+      void refresh(latest.current, true);
+    };
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
+    return () => {
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
+    };
+  }, [refresh]);
 
   const refreshSupport = useCallback(async () => {
     try {
@@ -205,15 +236,8 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
     }
   }
 
-  // The news panel shows the installed version's id only; the notes are not read from the network yet.
-  // In Steam mode the build is Steam's: no version number to show, and nothing "not installed".
-  const steam = isSteamState(state);
-  const shownVersion = !steam && state?.current_installed ? (state.version?.id ?? null) : null;
-  const newsLine = !state
-    ? "Checking for the latest version…"
-    : shownVersion || steam
-      ? "Patch notes are not in the launcher yet."
-      : "The version on this channel is not installed yet.";
+  // Nothing could be read about the channel (no network, say): Retry asks again.
+  const checkFailed = state !== null && !isSteamState(state) && (state.version === null || state.error !== null);
 
   return (
     <Stack gap={0} h="calc(100vh - 46px)" mih={520} style={{ overflow: "hidden" }}>
@@ -227,26 +251,6 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
           backgroundPosition: "center",
         }}
       >
-        <Box
-          style={{
-            position: "absolute",
-            top: 22,
-            right: 26,
-            width: 300,
-            zIndex: 1,
-            background: "rgba(20,23,34,0.82)",
-            border: "1px solid var(--mantine-color-dark-4)",
-            borderRadius: 12,
-            padding: "14px 16px",
-            backdropFilter: "blur(6px)",
-          }}
-        >
-          <Text size="xs" fw={700} c="dimmed" tt="uppercase" mb={8} style={{ letterSpacing: 1.5 }}>
-            {shownVersion ? `What's new · ${shownVersion}` : "What's new"}
-          </Text>
-          <Text size="sm">{newsLine}</Text>
-        </Box>
-
         <Box style={{ position: "absolute", left: 34, bottom: 22, zIndex: 1 }}>
           <Title order={1} ff="heading" fz={64} lh={0.9} style={{ letterSpacing: 2, textShadow: "0 3px 18px rgba(0,0,0,0.5)" }}>
             VOX
@@ -256,22 +260,50 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
       </Box>
 
       {/* The game's messages and output sit between the hero and the bar; they scroll past 45% of the page. */}
-      <Stack gap="xs" px="xl" pt="sm" style={{ overflowY: "auto", maxHeight: "45%" }}>
-        <Text size="sm" c="dimmed">
-          {summary(state)}
-        </Text>
+      {/* The bottom padding keeps the last line clear of PLAY, which is raised over the bar's edge. */}
+      <Stack gap="xs" px="xl" pt="sm" pb={36} style={{ overflowY: "auto", maxHeight: "45%" }}>
+        {installing ? (
+          <>
+            <Text size="sm" fw={600} aria-live="polite">
+              {installStatus(installing)}
+            </Text>
+            <Progress value={percent(installing.done_bytes, installing.total_bytes)} size="lg" aria-label="Install progress" />
+          </>
+        ) : (
+          <Text size="sm" c="dimmed">
+            {summary(state)}
+          </Text>
+        )}
         {button.note && <Text size="sm">{button.note}</Text>}
+        {checkFailed && !installing && (
+          <Group>
+            <Button size="xs" variant="default" onClick={() => void refresh(channel)}>
+              Retry
+            </Button>
+          </Group>
+        )}
         {packWarnings(profile?.packs ?? [], packs, state?.version?.protocol ?? null).map((w) => (
           <Text size="sm" c="ember" key={w}>
             {w}
           </Text>
         ))}
         {!signedIn && (
-          <Text size="sm">You are not signed in. Sign in with the account at the bottom of the rail to play as your character; without it you can join guest worlds only.</Text>
+          <Group gap="sm" wrap="nowrap">
+            <Text size="sm" style={{ flex: 1, minWidth: 0 }}>
+              You are not signed in. Sign in to play as your character; without it you can join guest worlds only.
+            </Text>
+            <Button size="xs" style={{ flex: "none" }} onClick={onSignIn} disabled={locked}>
+              {locked ? "Signing in…" : "Sign in"}
+            </Button>
+          </Group>
         )}
         {state?.error && state.version && <Text size="sm" c="ember">{state.error}</Text>}
         {support && <SupportBanner pending={support} onDone={() => setSupport(null)} onError={setError} />}
-        {error && <Alert color="ember" title="Something went wrong">{error}</Alert>}
+        {error && (
+          <Alert color="ember" title="Something went wrong" withCloseButton closeButtonLabel="Dismiss" onClose={() => setError(null)}>
+            {error}
+          </Alert>
+        )}
         {offline && <Alert color="ember" title={offline} />}
         {stopped && <Alert color="ember" title={stopped} />}
 
@@ -283,13 +315,12 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
             <Button variant="default" onClick={report}>
               Report this
             </Button>
+            <Button variant="default" onClick={() => void showLog()}>
+              Show vox.log
+            </Button>
           </Group>
         )}
         {copied && <Text size="sm">{copied}</Text>}
-
-        {installing && (
-          <Progress value={percent(installing.done_bytes, installing.total_bytes)} aria-label="Install progress" />
-        )}
 
         {lines.length > 0 && (
           <ScrollArea h={160} type="auto">
@@ -310,11 +341,10 @@ export function Play({ signedIn, locked, book, packs, onSelect, onProtocol, onRu
         state={state}
         button={button}
         running={running}
-        installing={installing !== null}
+        installing={installing}
         locked={locked}
         onSelect={onSelect}
         onPress={() => void press()}
-        onShowLog={() => void showLog()}
         onError={setError}
       />
     </Stack>
@@ -327,14 +357,12 @@ function summary(state: VersionsState | null): string {
   if (isSteamState(state)) return state.version ? "Steam keeps the game up to date." : "The game is not in this install.";
   if (!state.version) return "No version to show.";
   if (state.offline) return `Offline. ${state.version.id} is installed and was played last.`;
-  const here = state.current_installed ? "installed" : "not installed";
-  const worlds =
-    state.compatible === null
-      ? "worlds' version unknown"
-      : state.compatible
-        ? "matches the worlds"
-        : "does not match the worlds";
-  return `${state.version.id}: ${here}, ${worlds}.`;
+  if (state.compatible === false) return `${state.version.id} does not match the worlds yet.`;
+  // The worlds' version could not be read: Play is not held back, but say so.
+  const unsure = state.compatible === null ? " The worlds' version could not be checked." : "";
+  return state.current_installed
+    ? `${state.version.id} is installed and ready to play.${unsure}`
+    : `${state.version.id} is ready to install.${unsure}`;
 }
 
 /** One line for each enabled pack that may not work with the game's protocol. */

@@ -2,10 +2,11 @@
 // resource packs it turns on, in order) and save it. An installation is a saved profile. Its
 // graphics (detail, far settings, the intro) are not here: they are the game folder's settings.toml,
 // edited under Settings · Graphics & detail, and the line above the form links there. Rust checks
-// every field again; a refusal comes back as the error shown here.
+// every field again; a refusal comes back as the error shown here. Delete asks first (Confirm.tsx).
 
 import { ActionIcon, Anchor, Button, Checkbox, Group, NativeSelect, Paper, Select, Stack, Text, TextInput, Title } from "@mantine/core";
 import { useEffect, useRef, useState } from "react";
+import { Confirm } from "./Confirm";
 import {
   CHANNELS,
   deleteProfile,
@@ -36,6 +37,8 @@ export function Profiles({ book, packs, protocol, running, onBook, onError, onGr
   const [editing, setEditing] = useState(book.selected);
   const [draft, setDraft] = useState<Profile>(() => book.profiles.find((p) => p.id === book.selected) ?? newProfile());
   const [busy, setBusy] = useState(false);
+  // Delete was pressed: the question is open.
+  const [asking, setAsking] = useState(false);
 
   // Follows the saved installation when the one being edited changes on disk (a save, a delete, a removed
   // pack) or another one is picked here, but not when only the list around it changes (picking an
@@ -92,6 +95,19 @@ export function Profiles({ book, packs, protocol, running, onBook, onError, onGr
 
   return (
     <Paper>
+      <Confirm
+        opened={asking}
+        title="Delete this installation?"
+        confirm="Delete"
+        onCancel={() => setAsking(false)}
+        onConfirm={() => {
+          setAsking(false);
+          void remove();
+        }}
+      >
+        {p.name} is removed from the list, with its channel, world and packs. The game and the files in its game folder
+        stay.
+      </Confirm>
       <Stack>
         <Group justify="space-between">
           <Title order={2} size="h4">
@@ -196,7 +212,7 @@ export function Profiles({ book, packs, protocol, running, onBook, onError, onGr
           <Button onClick={save} loading={busy} disabled={busy || p.name.trim() === ""}>
             Save
           </Button>
-          <Button variant="default" onClick={remove} disabled={busy || p.id === "" || book.profiles.length < 2}>
+          <Button variant="default" onClick={() => setAsking(true)} disabled={busy || p.id === "" || book.profiles.length < 2}>
             Delete
           </Button>
           {running && <Text size="sm">Changes apply the next time you start the game.</Text>}

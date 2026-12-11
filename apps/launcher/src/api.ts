@@ -408,6 +408,15 @@ export function playButton(state: VersionsState | null, running: boolean): PlayB
   return { label: "Play", action: "play", note: null };
 }
 
+/**
+ * True when the product's index is not on the server: nothing has been released yet (Vox Avatar
+ * before its first release). Rust's words for it are "<path>: the server answered 404 Not Found"
+ * (dl.rs), kept in `error` with no version.
+ */
+export function isNotReleased(state: VersionsState | null): boolean {
+  return state !== null && state.version === null && /index\.json: the server answered 404\b/.test(state.error ?? "");
+}
+
 /** Rust's refusal when this system has no Vox Avatar build (avatar_platform in lib.rs). */
 const NO_AVATAR_BUILD = "there is no Vox Avatar build for this system";
 
@@ -428,6 +437,7 @@ export function avatarStatus(
 ): string {
   if (unavailable) return "Not available on this system";
   if (running) return "Vox Avatar is running.";
+  if (isNotReleased(state)) return "Vox Avatar has not been released yet.";
   if (!state) return "Checking for the latest version…";
   if (state.offline) return "Offline";
   if (button.action === "install" && state.version) {
@@ -444,6 +454,22 @@ export function describeExit(exit: GameExit): string | null {
   return `The game stopped (code ${exit.code}).`;
 }
 
+/** Bytes as whole megabytes, for the install line ("596 MB"). */
+function megabytes(bytes: number): string {
+  return `${Math.round(bytes / 1_000_000)} MB`;
+}
+
+/**
+ * The line shown while a version installs: "Installing v0.6.0… 42% · 250 MB of 596 MB". Before the
+ * first progress event the total is 0 and only "Installing v0.6.0…" shows. Pure: it makes no calls.
+ */
+export function installStatus(p: InstallProgress, sizes = true): string {
+  const what = p.version ? `Installing ${p.version}…` : "Installing…";
+  if (p.total_bytes <= 0) return what;
+  const share = `${what} ${percent(p.done_bytes, p.total_bytes)}%`;
+  return sizes ? `${share} · ${megabytes(p.done_bytes)} of ${megabytes(p.total_bytes)}` : share;
+}
+
 /** Bytes done as a whole percent from 0 to 100; 0 when the total is not known. */
 export function percent(done: number, total: number): number {
   if (total <= 0) return 0;
@@ -452,8 +478,21 @@ export function percent(done: number, total: number): number {
 
 /** The channels the index offers. */
 export const CHANNELS = ["stable", "beta"];
-/** The detail names the client's --detail takes. */
-export const DETAILS = ["desktop", "browser", "mobile", "high"];
+/** The detail names the client's --detail takes, from the least detail to the most. */
+export const DETAILS = ["mobile", "browser", "desktop", "high"];
+/**
+ * The names the page shows for them. The values are the client's device profiles (vox-world's
+ * detail.rs: 32 m, 64 m, 128 m and 192 m of full detail); a player picks by how much is drawn.
+ */
+const DETAIL_LABELS: Record<string, string> = { mobile: "Low", browser: "Medium", desktop: "High", high: "Ultra" };
+
+/** A detail value as the page shows it; a value the page does not know is shown as it is. */
+export function detailLabel(value: string): string {
+  return DETAIL_LABELS[value] ?? value;
+}
+
+/** The detail picker's options, least detail first. */
+export const DETAIL_OPTIONS = DETAILS.map((value) => ({ value, label: detailLabel(value) }));
 /** The far-field settings the client's --far-<key> takes (vox-world's OVERRIDE_KEYS). */
 export const FAR_KEYS = [
   "far",

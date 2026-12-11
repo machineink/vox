@@ -1,6 +1,7 @@
 // The Vox game's page (mock 1): tabs across the top, then the page for the tab. Play (Play.tsx) is
 // the hero picture, the news panel and the bottom bar with PLAY; Installations (Profiles.tsx) and
-// Packs (Packs.tsx) are the same panels as before. Worlds comes in a later bead. The tabs are kept
+// Packs (Packs.tsx) are the same panels as before. Worlds comes in a later bead, and Patch notes
+// when the launcher can read them (an empty tab said only that it could not). The tabs are kept
 // mounted so the game's output and the install's progress survive a change of tab. Above the tabs,
 // a note lists the installations whose graphics the move did not take, until the player dismisses it.
 
@@ -14,6 +15,8 @@ import { Profiles } from "./Profiles";
 interface Props {
   signedIn: boolean;
   locked: boolean;
+  /** Starts the sign-in (the Play page's Sign in button). */
+  onSignIn: () => void;
   book: Book | null;
   packs: PackInfo[];
   protocol: number | null;
@@ -33,6 +36,7 @@ interface Props {
 export function VoxPage({
   signedIn,
   locked,
+  onSignIn,
   book,
   packs,
   protocol,
@@ -78,15 +82,13 @@ export function VoxPage({
           <Tabs.Tab value="packs" fz="sm" fw={700} tt="uppercase">
             Packs
           </Tabs.Tab>
-          <Tabs.Tab value="patch-notes" fz="sm" fw={700} tt="uppercase">
-            Patch notes
-          </Tabs.Tab>
         </Tabs.List>
         {/* Kept mounted: the Play panel holds the game's output and the install's progress. */}
         <Tabs.Panel value="play">
           <Play
             signedIn={signedIn}
             locked={locked}
+            onSignIn={onSignIn}
             book={book}
             packs={packs}
             onSelect={onSelect}
@@ -101,11 +103,6 @@ export function VoxPage({
         </Tabs.Panel>
         <Tabs.Panel value="packs" p="xl">
           <Packs packs={packs} protocol={protocol} running={running} onPacks={onPacks} onBook={onBook} onError={onError} />
-        </Tabs.Panel>
-        <Tabs.Panel value="patch-notes" p="xl">
-          <Text size="sm" c="dimmed">
-            The release notes are not in the launcher yet.
-          </Text>
         </Tabs.Panel>
       </Tabs>
     </>

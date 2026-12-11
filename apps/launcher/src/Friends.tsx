@@ -2,7 +2,8 @@
 // with where they are, and a Join for a listed world. Join makes that world the installation's
 // start world and opens the Vox page; Play starts it there, since Play owns the game's running
 // state. The people come from App (one read, shared with the rail's count and Settings · Account),
-// and each action reads them again. Every change goes through Rust (api.ts socialAction).
+// and each action reads them again. Every change goes through Rust (api.ts socialAction). Removing
+// a friend asks first (Confirm.tsx): the friend would have to accept a new request to come back.
 
 import { Alert, Box, Button, Group, Select, Stack, Tabs, Text, TextInput } from "@mantine/core";
 import { useState } from "react";
@@ -22,12 +23,17 @@ import {
   type Profiles as Book,
   type SocialAction,
 } from "./api";
+import { Confirm } from "./Confirm";
 import type { View } from "./Rail";
 import { Card, Row } from "./settings/parts";
 
 interface Props {
   people: People | null;
   signedIn: boolean;
+  /** A sign-in is waiting in the browser or on a phone. */
+  signingIn: boolean;
+  /** Starts the sign-in (the same one as the rail's button). */
+  onSignIn: () => void;
   book: Book | null;
   onBook: (book: Book) => void;
   onView: (view: View) => void;
@@ -36,19 +42,28 @@ interface Props {
   onError: (message: string | null) => void;
 }
 
-export function Friends({ people, signedIn, book, onBook, onView, onReload, onError }: Props) {
+export function Friends({ people, signedIn, signingIn, onSignIn, book, onBook, onView, onReload, onError }: Props) {
   const [tab, setTab] = useState<string | null>("friends");
   const [name, setName] = useState("");
   const [crewName, setCrewName] = useState("");
   const [kind, setKind] = useState<string | null>("group");
   // The name typed for each crew this player leads, by crew id.
   const [invites, setInvites] = useState<Record<number, string>>({});
+  // The friend Remove was pressed on, until the player answers the question.
+  const [removing, setRemoving] = useState<string | null>(null);
 
   if (!signedIn) {
     return (
-      <Alert color="ember" title="Sign in to see your friends">
-        Sign in with the account at the bottom of the rail. Your friends and crews are the account's.
-      </Alert>
+      <Box p="xl">
+        <Alert color="gray" title="Sign in to see your friends" maw={640}>
+          <Stack gap="sm" align="flex-start">
+            <Text size="sm">Your friends and crews are your account's.</Text>
+            <Button onClick={onSignIn} disabled={signingIn}>
+              {signingIn ? "Signing in…" : "Sign in"}
+            </Button>
+          </Stack>
+        </Alert>
+      </Box>
     );
   }
   if (!people) {
@@ -89,6 +104,19 @@ export function Friends({ people, signedIn, book, onBook, onView, onReload, onEr
 
   return (
     <Stack gap="lg" p="xl">
+      <Confirm
+        opened={removing !== null}
+        title="Remove this friend?"
+        confirm="Remove"
+        onCancel={() => setRemoving(null)}
+        onConfirm={() => {
+          const name = removing;
+          setRemoving(null);
+          if (name !== null) void run("unfriend", { name });
+        }}
+      >
+        {removing} will no longer be your friend. To be friends again, one of you sends a new request.
+      </Confirm>
       <Tabs value={tab} onChange={setTab} keepMounted>
         <Tabs.List>
           <Tabs.Tab value="friends" fz="sm" fw={700} tt="uppercase">
@@ -115,7 +143,7 @@ export function Friends({ people, signedIn, book, onBook, onView, onReload, onEr
                       Join
                     </Button>
                   )}
-                  <Button size="xs" variant="default" onClick={() => void run("unfriend", { name: f.name })}>
+                  <Button size="xs" variant="default" onClick={() => setRemoving(f.name)}>
                     Remove
                   </Button>
                 </Row>
