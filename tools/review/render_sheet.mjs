@@ -53,8 +53,10 @@ const shots = [
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.glb': 'model/gltf-binary' };
 const srv = http.createServer((q, r) => {
   const url = decodeURIComponent(q.url.split('?')[0]);
-  const file = url === '/model.glb' ? model : path.join(here, path.normalize(url));
-  if (!file.startsWith(here) && file !== model) { r.writeHead(403); return r.end(); }
+  // only files inside this folder (and the model): resolved first, then checked against the folder
+  // with its separator, so neither `..` nor a sibling folder that shares the prefix gets through
+  const file = url === '/model.glb' ? model : path.resolve(here, '.' + url);
+  if (file !== model && !file.startsWith(here + path.sep)) { r.writeHead(403); return r.end(); }
   fs.readFile(file, (e, b) => {
     if (e) { r.writeHead(404); return r.end(); }
     r.writeHead(200, { 'Content-Type': types[path.extname(file)] ?? 'application/octet-stream' });

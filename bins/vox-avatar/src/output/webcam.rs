@@ -686,6 +686,8 @@ mod tests {
             let h = sys::OpenFileMappingW(sys::FILE_MAP_READ, 0, name.as_ptr());
             assert_ne!(h, 0);
             let base = sys::MapViewOfFile(h, sys::FILE_MAP_READ, 0, 0, 0) as *const u8;
+            // a failed map is null: stop here rather than read through it
+            assert!(!base.is_null(), "the queue must map");
             let hdr = &*(base as *const QueueHeader);
             assert_eq!(hdr.state, STATE_STARTING);
             assert_eq!((hdr.cx, hdr.cy, hdr.interval), (cx, cy, interval));
