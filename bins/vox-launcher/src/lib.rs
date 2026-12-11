@@ -560,10 +560,11 @@ fn start_channel(
 }
 
 /// The version of `channel` to start, and its manifest as the kept copy checks out. Online: the
-/// index is read, the version must match the worlds' protocol when the product speaks one (Vox
-/// does; Vox Avatar speaks none), the kept manifest must match the signed index, and its pin is
-/// recorded. Offline (only the network failed): the version the channel last started, if it still
-/// checks out. The `bool` is true for an offline start, whose protocol is not checked.
+/// index is read, the channel's version must be installed and match the worlds' protocol when the
+/// product speaks one (`dl::online_start`), the kept manifest must match the signed index, and its
+/// pin is recorded. Offline (only the network failed): the version the channel last started, or
+/// installed and never started, if it still checks out (`dl::load_offline`). The `bool` is true
+/// for an offline start, whose protocol is not checked.
 fn resolve_version(
     config: &dl::Dl,
     dirs: &dl::Dirs,
@@ -573,30 +574,20 @@ fn resolve_version(
 ) -> Result<(String, Manifest, bool), String> {
     match config.fetch_index_or_offline(dirs) {
         Ok(index) => {
-            let version = dl::channel_version(&index, channel, platform)?;
-            // An unknown protocol (the directory is down) does not stop play.
-            if dirs.product() == Product::Game
-                && let Ok(worlds) = config.fetch_protocol()
-                && worlds != version.protocol
-            {
-                return Err(format!(
-                    "{} speaks protocol {}, the worlds speak {worlds}; install the update first",
-                    version.id, version.protocol
-                ));
-            }
-            let manifest = dl::load_installed(dirs, &index, &version.id, platform)?;
+            let (id, manifest) = dl::online_start(config, dirs, &index, channel, platform)?;
             // The manifest has just matched the fresh index, so its pin is recorded now: an
             // install from before pins were kept can then start offline too.
-            if let Err(e) = dl::keep_pin(dirs, &index, &version.id, platform) {
+            if let Err(e) = dl::keep_pin(dirs, &index, &id, platform) {
                 log(&format!("could not keep the manifest's pin: {e}"));
             }
-            Ok((version.id.clone(), manifest, false))
+            Ok((id, manifest, false))
         }
-        // Offline: when only the network failed, the version this channel last started may start
-        // again if its kept manifest still matches the pin recorded at install.
+        // Offline: when only the network failed, the version this channel last started, or
+        // installed and never started, may start if its kept manifest still matches the pin
+        // recorded at install.
         Err(failure) => {
             let (id, manifest) = dl::offline_start(failure, dirs, channel, platform)?;
-            log(&format!("offline: starting {id}, the version played last"));
+            log(&format!("offline: starting {id} without the index"));
             Ok((id, manifest, true))
         }
     }
@@ -1902,6 +1893,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         assert!(err.starts_with("the game program is not in this install"), "{err}");
         assert!(!launcher.game.is_running());
+    }
+
+    #[test]
+    fn the_page_knows_the_words_a_start_is_refused_with() {
+        // api.ts matches these to check the channel again in place of showing an error.
+        let api = include_str!("../../../apps/launcher/src/api.ts");
+        for (name, words) in [("UPDATE_FIRST", dl::UPDATE_FIRST), ("NOT_READY", dl::NOT_READY)] {
+            assert!(
+                api.contains(&format!("const {name} = \"{words}\";")),
+                "api.ts does not have {name} as dl.rs spells it"
+            );
+        }
     }
 
     #[test]

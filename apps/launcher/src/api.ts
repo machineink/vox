@@ -117,7 +117,10 @@ export interface VersionsState {
   /** null when either protocol is unknown. */
   compatible: boolean | null;
   error: string | null;
-  /** vox.fail could not be reached, and `version` is the one last started on this channel. */
+  /**
+   * vox.fail could not be reached, and `version` is one this channel can start without it: the one
+   * it started last, or one that is installed and was never started.
+   */
   offline: boolean;
 }
 
@@ -171,7 +174,7 @@ export function installChannel(channel: string): Promise<void> {
 /**
  * Starts the installed version of the selected profile's channel, with that profile's options.
  * Output arrives as `game-line` and `game-exit`. Resolves to the version's id when the download
- * index could not be reached and the version played last was started instead, else null.
+ * index could not be reached and an installed version was started without it, else null.
  */
 export function startGame(): Promise<string | null> {
   return invoke<string | null>("start_game");
@@ -187,8 +190,29 @@ export function openReport(support?: string): Promise<void> {
 
 /** The line shown when a start went ahead without the download index, or null for a normal start. */
 export function offlineNote(id: string | null): string | null {
-  return id ? `Offline: starting ${id}, the version you played last.` : null;
+  return id ? `Offline: starting ${id}, the version installed here.` : null;
 }
+
+/** Rust's words when a start is refused because the channel's version is not installed (dl.rs). */
+const UPDATE_FIRST = "install the update first";
+/** Rust's words when a start is refused because the worlds speak another protocol (dl.rs). */
+const NOT_READY = "does not match the worlds yet";
+
+/**
+ * Why Rust refused a start, when the reason is that the page was behind: the channel has a newer
+ * version to install ("update"), or the worlds were updated before the channel ("not-ready"). In
+ * both the page checks the channel again, so the button says Update or Not ready, in place of an
+ * error. null for any other failure, which is shown as it is.
+ */
+export function startRefusal(error: unknown): "update" | "not-ready" | null {
+  const text = String(error);
+  if (text.includes(UPDATE_FIRST)) return "update";
+  if (text.includes(NOT_READY)) return "not-ready";
+  return null;
+}
+
+/** What the page says after a start was refused for an update: the button now says Update. */
+export const UPDATE_NOTE = "The game has an update. Install it, then press Play.";
 
 /** Whether to offer "Copy log" and "Report this": after the game stopped with anything but code 0. */
 export function crashHelpVisible(exit: GameExit | null, running: boolean): boolean {
@@ -392,7 +416,7 @@ export function playButton(state: VersionsState | null, running: boolean): PlayB
     return {
       label: "Play",
       action: "play",
-      note: `vox.fail can't be reached. Play starts ${state.version.id}, the version you played last.`,
+      note: `vox.fail can't be reached. Play starts ${state.version.id}, the version installed here.`,
     };
   }
   if (state.compatible === false) {
