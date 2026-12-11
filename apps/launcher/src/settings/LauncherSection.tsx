@@ -6,12 +6,14 @@ import { useEffect, useState } from "react";
 import { Button, Flex, Stack, Text } from "@mantine/core";
 import {
   describeUpdate,
+  describeUpdateProgress,
   installSelf,
   removeSelfInstall,
   selfInstallState,
   type LauncherInfo,
   type SelfInstall,
   type UpdateInfo,
+  type UpdateProgress,
 } from "../api";
 import { Card, Head, Row } from "./parts";
 
@@ -21,13 +23,15 @@ export interface LauncherPanel {
   /** A check has been made, so its answer is shown. */
   checked: boolean;
   busy: boolean;
+  /** The update's download, while it is being installed. */
+  progress: UpdateProgress | null;
   onCheck: () => void;
   /** On success the launcher restarts, so this only returns on failure. */
   onInstall: () => void;
 }
 
 export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
-  const { info, update, checked, busy, onCheck, onInstall } = launcher;
+  const { info, update, checked, busy, progress, onCheck, onInstall } = launcher;
   const [self, setSelf] = useState<SelfInstall | null>(null);
   // A different launcher is at the install path: the player is asked before it is replaced.
   const [askReplace, setAskReplace] = useState(false);
@@ -90,7 +94,7 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
             </Button>
             {update && (
               <Button onClick={onInstall} disabled={busy}>
-                Install {update.version}
+                {progress ? describeUpdateProgress(progress) : `Install ${update.version}`}
               </Button>
             )}
           </Flex>

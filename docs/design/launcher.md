@@ -61,6 +61,12 @@ Tauri is locked down:
 `tauri-plugin-updater` checks `/dl/launcher/latest.json`. Tauri signs with its own minisign key,
 a second secret beside the release key (ADR 0007).
 
+Since launcher 0.2.1 the page checks quietly on opening and offers an update at the top of every
+page; the download reports `launcher-update-progress`. `install_update` refuses while the game or
+Vox Avatar runs, and holds the install lock from the download's end to the restart, so neither can
+start in between: the restart ends this launcher, and the new one would not know a game is running
+and could install over its files.
+
 ### Game versions
 
 ```

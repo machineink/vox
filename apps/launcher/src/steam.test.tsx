@@ -102,7 +102,7 @@ describe("the Installations tab in Steam mode", () => {
 describe("the launcher's update card in Steam mode", () => {
   const section = (i: LauncherInfo) =>
     renderToStaticMarkup(
-      wrap(<LauncherSection launcher={{ info: i, update: null, checked: false, busy: false, onCheck: noop, onInstall: noop }} />),
+      wrap(<LauncherSection launcher={{ info: i, update: null, checked: false, busy: false, progress: null, onCheck: noop, onInstall: noop }} />),
     );
 
   test("has the check outside Steam mode and says Steam updates it in Steam mode", () => {

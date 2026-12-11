@@ -9,12 +9,15 @@ import { Alert, Button, Flex, Box, Group, Paper, Stack, Text } from "@mantine/co
 import { useCallback, useEffect, useState } from "react";
 import {
   checkUpdate,
+  describeUpdate,
+  describeUpdateProgress,
   friendsInWorld,
   installUpdate,
   asksSteamKeyboard,
   launcherInfo,
   listPacks,
   listProfiles,
+  onLauncherUpdateProgress,
   openSteamKeyboard,
   people,
   selectProfile,
@@ -23,6 +26,7 @@ import {
   type People,
   type Profiles as Book,
   type UpdateInfo,
+  type UpdateProgress,
 } from "./api";
 import { AccountControl, useAccount } from "./Account";
 import { AvatarPage } from "./AvatarPage";
@@ -50,6 +54,7 @@ export function App() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<UpdateProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The account is read and changed here only; the rail and the Settings page get this handle.
   const account = useAccount(setError);
@@ -93,13 +98,31 @@ export function App() {
   }, [view, signedIn, reloadFriends]);
 
   useEffect(() => {
-    launcherInfo().then(setInfo).catch((e: unknown) => setError(String(e)));
+    launcherInfo()
+      .then((i) => {
+        setInfo(i);
+        // A quiet check on opening, so a new launcher is offered without a visit to Settings. A
+        // failure (offline, say) is in the launcher's log and is not shown: the player did not ask.
+        if (i.updates && !i.steam_mode) {
+          checkUpdate()
+            .then((u) => {
+              if (u) {
+                setUpdate(u);
+                setChecked(true);
+              }
+            })
+            .catch(() => {});
+        }
+      })
+      .catch((e: unknown) => setError(String(e)));
+    const unlisten = onLauncherUpdateProgress(setProgress);
     // Packs first: the profiles are checked against what is installed.
     listPacks()
       .then(setPacks)
       .then(() => listProfiles())
       .then(setBook)
       .catch((e: unknown) => setError(String(e)));
+    return () => void unlisten.then((off) => off());
   }, []);
 
   const select = useCallback((id: string) => {
@@ -132,7 +155,15 @@ export function App() {
     });
 
   // On success the launcher restarts, so this only returns on failure.
-  const install = () => run(() => installUpdate());
+  const install = () =>
+    run(async () => {
+      setProgress(null);
+      try {
+        await installUpdate();
+      } finally {
+        setProgress(null);
+      }
+    });
 
   // A keyboard is for the page it was opened on; leaving the page closes it.
   useEffect(() => setOsk(null), [view]);
@@ -205,6 +236,19 @@ export function App() {
             </Alert>
           )}
 
+          {update && view !== "settings" && (
+            <Alert color="gate" title={describeUpdate(update)} mx="xl" mt="xl">
+              <Group gap="sm">
+                <Button size="xs" onClick={install} disabled={busy} loading={busy && !progress}>
+                  {progress ? describeUpdateProgress(progress) : `Install ${update.version}`}
+                </Button>
+                <Text size="sm" c="dimmed">
+                  The launcher restarts once it is installed.
+                </Text>
+              </Group>
+            </Alert>
+          )}
+
           <Box style={{ display: view === "vox" ? undefined : "none" }}>
             <VoxPage
               signedIn={account.signedIn}
@@ -253,7 +297,7 @@ export function App() {
               account={account}
               friends={friends}
               onReloadFriends={reloadFriends}
-              launcher={{ info, update, checked, busy, onCheck: check, onInstall: install }}
+              launcher={{ info, update, checked, busy, progress, onCheck: check, onInstall: install }}
               section={settingsSection}
               onSection={setSettingsSection}
             />

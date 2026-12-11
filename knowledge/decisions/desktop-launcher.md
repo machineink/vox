@@ -3,7 +3,7 @@ type: Decision
 title: "Desktop launcher: Tauri, own workspace, R2 updates under an Ed25519 release key, owns vox://"
 description: "A Tauri v2 launcher installs, updates and starts vox-client from a signed, content-addressed index on R2, signs in with PKCE device credentials, keeps profiles and game settings, installs resource packs, owns vox://; built phases 1-7 (2026-12-02); launcher v2 (2026-12-07) added Vox Avatar, Steam mode and shared settings (decisions/launcher-v2)."
 tags: [decision, launcher, tauri, updates, release, mods, vox-client]
-generated: { by: agent/vox-writer, at: "2026-12-07T19:08:49Z" }
+generated: { by: agent/mcp, at: "2026-12-11T02:39:18Z" }
 status: stable
 ---
 
@@ -19,6 +19,11 @@ status: stable
 
 - Phases 1-7 of docs/design/launcher.md: downloads and publishing (`tools/release/dl_publish.py`, `steam.yml` downloads job), shell and self-update, install/start/logs, sign-in (directory `/api/launcher/*`, site `/launcher`, keychain), packaging (`launcher.yml` on `launcher-v*` tags), resource packs (`vox-client --pack`), content packs (see decisions/content-packs), settings (`crates/vox-settings`, `--data-dir`, the launcher's Settings tab).
 - Needs real keys before a release: `VOX_RELEASE_KEY`/`VOX_RELEASE_PUBKEY`, the Tauri updater key pair, R2 tokens; the workflows have not run on real tags.
+
+## Self-update (launcher 0.2.1)
+
+- The page checks for a launcher update quietly on opening (not in Steam mode, not without an updater key) and offers it at the top of every page; failures are only logged.
+- `install_update` downloads with `launcher-update-progress` events (once per percent, or per MiB with no size), then installs. It refuses while the game or Vox Avatar runs, and holds the install lock from the download's end to the restart, so neither can start in between: the restart ends the launcher and the new one would not know a game is running.
 
 ## Where
 

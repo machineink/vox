@@ -1,3 +1,6 @@
+## 2026-12-11
+* **Update** [2026-12-11T02:39:18Z]: Updated concept `decisions/desktop-launcher.md`. — Launcher 0.2.1: update check on opening, download progress, no self-update while a game runs
+
 ## 2026-12-10
 * **Update** [2026-12-10T21:31:12Z]: Updated concept `status/current-state.md`. — 0.6.0 ships with launcher 0.2.0.
 * **Update** [2026-12-10T21:27:56Z]: Updated concept `status/current-state.md`. — 0.6.0: rings planned from the ground (#188), the map held while rings are built; Haze switch with the launcher's next tag.
