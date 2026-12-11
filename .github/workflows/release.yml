@@ -90,6 +90,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           VERSION: ${{ github.ref_name }}
         run: |
+          # wrangler's output goes through tee: without pipefail its failure would pass as tee's success
+          set -o pipefail
           [[ "$VERSION" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "odd ref name: $VERSION"; exit 1; }
           docker tag vox:release "vox:$VERSION"
           bunx wrangler containers push "vox:$VERSION" | tee "$RUNNER_TEMP/push.log"
@@ -144,6 +146,9 @@ jobs:
           IMAGE: ${{ steps.image.outputs.ref }}
           VERSION: ${{ github.ref_name }}
         run: |
+          # wrangler's output goes through tee: without pipefail a failed deploy (a route the token
+          # may not write, say) would pass as tee's success, and v0.6.1 shipped that way
+          set -o pipefail
           # the same config, with the pushed image in place of the Dockerfile (built above)
           python3 - <<'EOF'
           import os, re
