@@ -356,7 +356,7 @@ function summary(state: VersionsState | null): string {
   if (!state) return "Checking for the latest version…";
   if (isSteamState(state)) return state.version ? "Steam keeps the game up to date." : "The game is not in this install.";
   if (!state.version) return "No version to show.";
-  if (state.offline) return `Offline. ${state.version.id} is installed and was played last.`;
+  if (state.offline) return `Offline. ${state.version.id} is installed and ready to play.`;
   if (state.compatible === false) return `${state.version.id} does not match the worlds yet.`;
   // The worlds' version could not be read: Play is not held back, but say so.
   const unsure = state.compatible === null ? " The worlds' version could not be checked." : "";
