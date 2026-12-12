@@ -226,20 +226,22 @@ pub fn app(start: Start, assets: String) -> App {
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     let start_intro = start.intro && !start.watch;
     let bevel_on = start.bevel;
-    let default_level = if cfg!(target_arch = "wasm32") { Level::Medium } else { Level::High };
-    // `auto` is opt-in: the default's budgets do not move unless it is asked for
-    let quality = start.quality.as_deref().map(|q| q.trim().to_ascii_lowercase());
-    let (level, auto_quality_on) = match quality.as_deref() {
-        None | Some("") => (default_level, false),
-        Some("auto") => (default_level, true),
-        Some(q) => match Level::parse(q) {
-            Some(l) => (l, false),
-            None => {
-                vox_world::note!("[quality] {q:?} is not low, medium, high or auto; using the default");
-                (default_level, false)
-            }
-        },
-    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let steam_env = SteamEnv { deck: std::env::var("SteamDeck").ok(), os: std::env::var("SteamOS").ok() };
+    #[cfg(target_arch = "wasm32")]
+    let steam_env = SteamEnv::default();
+    // the profile named (`--detail`, the settings file, the page), else the Deck's on a Steam Deck,
+    // else this build's own (`vox_world::detail::Profile::pick`)
+    let profile = vox_world::detail::Profile::pick(start.detail.as_deref(), steam_env.deck.as_deref());
+    // `auto` is opt-in on a desktop: the default's budgets do not move unless it is asked for. The
+    // Deck's profile starts at Medium with it on (`vox_world::detail::start_level`)
+    let (level, auto_quality_on, problem) = vox_world::detail::start_level(start.quality.as_deref(), profile);
+    if let Some(problem) = problem {
+        vox_world::note!("[quality] {problem}");
+    }
+    if profile == vox_world::detail::Profile::Deck {
+        vox_world::note!("[detail] deck profile, {} quality{}", level.name(), if auto_quality_on { ", auto" } else { "" });
+    }
     // screenshots at a set size (`VOX_SCREENSHOT_SIZE=960x540`), so pictures stay comparable
     #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
     let mut window = bevy::window::WindowResolution::default();
@@ -255,10 +257,6 @@ pub fn app(start: Start, assets: String) -> App {
     let frame_log = measure::Config::from_env();
     #[cfg(target_arch = "wasm32")]
     let frame_log: Option<()> = None;
-    #[cfg(not(target_arch = "wasm32"))]
-    let steam_env = SteamEnv { deck: std::env::var("SteamDeck").ok(), os: std::env::var("SteamOS").ok() };
-    #[cfg(target_arch = "wasm32")]
-    let steam_env = SteamEnv::default();
     let present_mode = if frame_log.is_some() { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync };
     // the display settings (display.rs). A measurement run or a picture (`VOX_SCREENSHOT`) keeps the
     // defaults: its frame times and pictures are compared with others', so the player's window mode,
@@ -331,7 +329,6 @@ pub fn app(start: Start, assets: String) -> App {
     .insert_resource(winit)
     .insert_resource(steam_env)
     .insert_resource({
-        let profile = start.detail.as_deref().and_then(vox_world::detail::Profile::parse).unwrap_or_else(vox_world::detail::Profile::native);
         let (detail, problems) = profile.detail().with_overrides(&start.far);
         for problem in problems {
             vox_world::note!("[detail] {problem}");
@@ -545,7 +542,7 @@ fn auto_quality(
         vox_world::note!("[quality] stepped down to {} ({rate:.0} fps)", next.name());
         if next == Level::Low {
             for cam in &cams {
-                commands.entity(cam).remove::<(Bloom, Hdr, ColorGrading, bevy::post_process::dof::DepthOfField)>();
+                commands.entity(cam).remove::<(Bloom, Hdr, ColorGrading, bevy::post_process::dof::DepthOfField)>().insert(Msaa::Off);
             }
         }
     }
@@ -601,7 +598,7 @@ fn near_focus() -> bevy::post_process::dof::DepthOfField {
     }
 }
 
-fn setup(mut commands: Commands, render: Res<WorldRender>) {
+fn setup(mut commands: Commands, render: Res<WorldRender>, detail: Option<Res<vox_world::detail::Detail>>) {
     // The far-march pass samples the depth the meshes wrote (`far_march.rs`), so the depth texture
     // needs TEXTURE_BINDING as well as the render attachment.
     let depth_usages = bevy::render::render_resource::TextureUsages::RENDER_ATTACHMENT
@@ -624,6 +621,12 @@ fn setup(mut commands: Commands, render: Res<WorldRender>) {
     // Medium, so it carries all of them.
     if render.level >= Level::Medium {
         cam.insert((Hdr, emissive_bloom(), ColorGrading::default(), near_focus()));
+    }
+    // multisampling (Bevy's default is 4x) costs every pass its samples: Low and the Deck draw
+    // without it (at the Deck's 1280x800 the edges it smooths are a few pixels, and its GPU is
+    // the size of a phone's)
+    if render.level == Level::Low || detail.is_some_and(|d| d.profile == vox_world::detail::Profile::Deck) {
+        cam.insert(Msaa::Off);
     }
     commands.spawn((
         DirectionalLight { illuminance: 8000.0, shadow_maps_enabled: render.shadows, ..default() },
