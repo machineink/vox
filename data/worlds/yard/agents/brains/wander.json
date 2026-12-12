@@ -1,1 +1,15 @@
-{ "brain": "wander", "version": 1, "root": { "sequence": [ { "wander": 4 }, { "wait": 4 } ] } }
+{ "brain": "wander", "version": 1, "root": { "selector": [
+  { "guard": { "player_near": 3 }, "do": { "sequence": [
+    { "face": "nearest_player" },
+    { "succeed": { "cooldown": 30, "do": { "random": [ { "say": "greet" }, { "say": "tomatoes" }, { "say": "weather" } ] } } },
+    { "wait": 1 }
+  ] } },
+  { "sequence": [
+    { "wander": 4 },
+    { "random": [
+      { "wait": 4 },
+      { "sequence": [ { "emote": "water_the_plants" }, { "wait": 5 } ] },
+      { "sequence": [ { "emote": "harvest" }, { "wait": 5 } ] }
+    ], "weights": [4, 1, 1] }
+  ] }
+] } }

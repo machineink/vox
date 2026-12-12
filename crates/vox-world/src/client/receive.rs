@@ -848,6 +848,15 @@ pub fn receive(
                             crate::agents::apply(views, v, now, w.block_size, &mut commands, &assets, &av.fallback);
                         }
                     }
+                    // what agents near this player say and do: bubbles and clips (agents.rs). A list that
+                    // is not sane is refused whole.
+                    ToClient::AgentActs(v) => {
+                        if wire::sane_agent_acts(&v)
+                            && let Some(views) = agents.as_mut()
+                        {
+                            crate::agents::act(views, v, now, &mut commands);
+                        }
+                    }
                     ToClient::Weather(k) => match Weather::from_keyframe(&k) {
                         Ok(mut wx) => {
                             // a planet's tile steps with the planet's forcing, as the server does. The

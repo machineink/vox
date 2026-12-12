@@ -109,6 +109,62 @@ impl AgentDefs {
     }
 }
 
+/// Most bytes of a lines file's text, refused before it is parsed.
+pub const MAX_LINES_TEXT: usize = 64 * 1024;
+/// Most lines one lines file may hold.
+pub const MAX_LINES: usize = 256;
+
+/// What agents say, by line name: a level's or pack's `agents/lines.json`. A brain's `say` node
+/// names a line ([`Lines::text`]); the text is what players see in a bubble over the agent's head
+/// (docs/design/ai-navigation.md section 5). Lines are authored, never generated, and drawn as
+/// plain text.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Lines {
+    pub lines: BTreeMap<String, String>,
+}
+
+impl Lines {
+    /// Reads an `agents/lines.json` file: `{ "version": 1, "lines": { "<name>": "<text>", ... } }`.
+    /// A name is 1 to [`crate::brain::MAX_NAME`] characters and a text 1 to
+    /// [`crate::wire::MAX_LINE`], neither with control characters; at most [`MAX_LINES`] lines. The
+    /// text is refused before it is parsed when it is over [`MAX_LINES_TEXT`].
+    pub fn parse(text: &str) -> Result<Lines, String> {
+        if text.len() > MAX_LINES_TEXT {
+            return Err(format!("agents/lines.json is over {MAX_LINES_TEXT} bytes"));
+        }
+        let root: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("agents/lines.json: {e}"))?;
+        let obj = root.as_object().ok_or("agents/lines.json: expected an object")?;
+        only_keys(obj, &["version", "lines"], "agents/lines.json")?;
+        if obj.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
+            return Err("agents/lines.json: version must be 1".into());
+        }
+        let map = obj.get("lines").and_then(serde_json::Value::as_object).ok_or("agents/lines.json: lines must be an object")?;
+        if map.len() > MAX_LINES {
+            return Err(format!("agents/lines.json: at most {MAX_LINES} lines"));
+        }
+        let clean = |t: &str, max: usize| (1..=max).contains(&t.chars().count()) && !t.chars().any(char::is_control);
+        let mut lines = BTreeMap::new();
+        for (name, v) in map {
+            if !clean(name, crate::brain::MAX_NAME) {
+                return Err(format!("agents/lines.json: line name {name:?}: 1 to {} characters, no control characters", crate::brain::MAX_NAME));
+            }
+            let text = v.as_str().ok_or_else(|| format!("agents/lines.json: line {name:?}: expected a string"))?;
+            if !clean(text, crate::wire::MAX_LINE) {
+                return Err(format!("agents/lines.json: line {name:?}: 1 to {} characters, no control characters", crate::wire::MAX_LINE));
+            }
+            lines.insert(name.clone(), text.to_string());
+        }
+        Ok(Lines { lines })
+    }
+
+    /// What a `say` node naming `name` shows: the line of that name, or else the name itself (a
+    /// brain's names are a-z, 0-9 and _, so `{ "say": "hello" }` with no line shows "hello": handy
+    /// while drafting a brain, and visibly unfinished).
+    pub fn text<'a>(&'a self, name: &'a str) -> &'a str {
+        self.lines.get(name).map_or(name, String::as_str)
+    }
+}
+
 fn parse_def(v: &serde_json::Value, path: &str) -> Result<AgentDef, String> {
     let obj = v.as_object().ok_or_else(|| format!("{path}: expected an object"))?;
     only_keys(obj, &["id", "name", "look", "profile", "brain", "dialogue", "speed", "blackboard"], path)?;
@@ -332,5 +388,21 @@ mod tests {
         let mut a = agent("guard", [0.0; 3], 8.0, "{ \"a\" : 1 }");
         a.tidy();
         assert_eq!(a.params, r#"{"a":1}"#);
+    }
+
+    #[test]
+    fn lines_parse_and_fall_back_to_the_name() {
+        let lines = Lines::parse(r#"{"version":1,"lines":{"greet":"Morning! The tomatoes are nearly in."}}"#).unwrap();
+        assert_eq!(lines.text("greet"), "Morning! The tomatoes are nearly in.");
+        assert_eq!(lines.text("hello"), "hello", "a name with no line is said as written");
+        assert!(Lines::parse(r#"{"version":2,"lines":{}}"#).is_err());
+        assert!(Lines::parse(r#"{"version":1,"lines":{"a":"two\nlines"}}"#).is_err());
+        assert!(Lines::parse(r#"{"version":1,"lines":{"a":""}}"#).is_err());
+        assert!(Lines::parse(r#"{"version":1,"lines":{"a":1}}"#).is_err());
+        assert!(Lines::parse(r#"{"version":1,"lines":{},"extra":0}"#).is_err());
+        let long = format!(r#"{{"version":1,"lines":{{"a":"{}"}}}}"#, "x".repeat(crate::wire::MAX_LINE + 1));
+        assert!(Lines::parse(&long).is_err());
+        let name = format!(r#"{{"version":1,"lines":{{"{}":"x"}}}}"#, "n".repeat(crate::brain::MAX_NAME + 1));
+        assert!(Lines::parse(&name).is_err());
     }
 }

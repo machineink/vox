@@ -547,57 +547,17 @@ pub enum ToClient {
     /// Light changes once a fill settles (protocol 18). At most [`MAX_LIGHT_CHANGES`]; see
     /// [`sane_light_changes`]. Added last, so older messages keep their numbers.
     Light(Vec<LightChange>),
+    /// What agents near this player say and do (protocol 18, docs/design/ai-navigation.md
+    /// section 6): a bubble or a clip, from the `say`, `emote` and `animate` nodes of their brains.
+    /// Sent only to players within 16 m of the agent, at most [`MAX_AGENT_ACTS`] (see
+    /// [`sane_agent_acts`]). Droppable: a missed bubble is not worth holding up the chunks for.
+    /// Added last, so older messages keep their numbers, and an older client, which cannot read
+    /// it, skips it as it skips any message it cannot decode.
+    AgentActs(Vec<AgentAct>),
 }
 
-/// Most agent changes in one [`ToClient::Agents`]. The receivers' cap: a longer list is refused whole.
-/// (At most 64 bytes of model and 32 characters of name a change, so this stays under [`MAX_MESSAGE`].)
-pub const MAX_AGENT_CHANGES: usize = 256;
-
-/// Units of an agent's position: `at` is in 1/16 of a block.
-pub const AGENT_UNITS: i32 = 16;
-
-/// What an agent looks like and does, as one player sees it. `id` is the agent's entity id
-/// (`EntityId.0`); `at` is in 1/16 blocks ([`AGENT_UNITS`]), `yaw` in 256 steps of a full turn.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub enum AgentChange {
-    /// the agent comes into view, with everything a client needs to draw it
-    Appear { id: u32, look: crate::agent::Look, name: String, at: [i32; 3], yaw: u8 },
-    /// the agent moved, turned or changed animation; `tick` is the world's tick it was made on
-    Move { id: u32, at: [i32; 3], yaw: u8, anim: Anim, tick: u32 },
-    /// the agent went out of view or was removed
-    Gone { id: u32 },
-}
-
-/// How an agent is animated: more appended later.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Anim {
-    Idle,
-    Walk,
-    Run,
-    Fall,
-}
-
-/// Whether a [`ToClient::Agents`] is one to use: no longer than [`MAX_AGENT_CHANGES`], every
-/// `Appear`'s name at most [`crate::agent::MAX_NAME`] characters with no control characters, and
-/// every character model at most [`crate::agent::MAX_MODEL`] bytes with no control characters.
-/// A list that fails is refused whole.
-pub fn sane_agents(v: &[AgentChange]) -> bool {
-    fn clean(s: &str) -> bool {
-        !s.chars().any(char::is_control)
-    }
-    v.len() <= MAX_AGENT_CHANGES
-        && v.iter().all(|c| match c {
-            AgentChange::Appear { name, look, .. } => {
-                name.chars().count() <= crate::agent::MAX_NAME
-                    && clean(name)
-                    && match look {
-                        crate::agent::Look::Character { model } => model.len() <= crate::agent::MAX_MODEL && clean(model),
-                        _ => true,
-                    }
-            }
-            _ => true,
-        })
-}
+mod agents;
+pub use agents::*;
 
 /// Whether a far tile from the network is one to read: not too deep, and no bigger than a frame.
 pub fn far_tile_ok(depth: u8, bytes: &[u8]) -> bool {
@@ -617,7 +577,7 @@ impl ToClient {
     /// May be dropped when a player can't keep up (a newer one will follow).
     pub fn droppable(&self) -> bool {
         // (a missed weather keyframe is made up by the next one)
-        matches!(self, ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Voice { .. })
+        matches!(self, ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Voice { .. } | ToClient::AgentActs(_))
     }
 }
 
@@ -862,6 +822,7 @@ mod tests {
         // its own branch. Nothing before it moves.
         assert_eq!(encode(&ToClient::ChunkLight { key: ChunkKey([0; 3]), data: vec![] })[0], 31);
         assert_eq!(encode(&ToClient::Light(vec![]))[0], 32);
+        assert_eq!(encode(&ToClient::AgentActs(vec![]))[0], 33);
     }
 
     #[test]
@@ -1188,34 +1149,6 @@ mod tests {
         assert!(!ToClient::Elsewhere { player: 1, offset: [0; 3] }.droppable());
         // an Appear or Gone is never re-sent, so a dropped one would leave an agent wrong for good
         assert!(!ToClient::Agents(vec![AgentChange::Gone { id: 1 }]).droppable());
-    }
-
-    #[test]
-    fn agents_are_checked() {
-        use crate::agent::{Look, MAX_MODEL, MAX_NAME};
-        let appear = |name: &str, model: &str| AgentChange::Appear {
-            id: 1,
-            look: Look::Character { model: model.into() },
-            name: name.into(),
-            at: [0; 3],
-            yaw: 0,
-        };
-        assert!(sane_agents(&[]));
-        assert!(sane_agents(&[appear("Mabel", "villager"), AgentChange::Move { id: 1, at: [1, 2, 3], yaw: 9, anim: Anim::Run, tick: 5 }]));
-        assert!(!sane_agents(&vec![AgentChange::Gone { id: 1 }; MAX_AGENT_CHANGES + 1]));
-        assert!(sane_agents(&vec![AgentChange::Gone { id: 1 }; MAX_AGENT_CHANGES]));
-        // the name counts characters: 'é' is two bytes, so 32 of them are 64 bytes and still pass
-        let accented = "é".repeat(MAX_NAME);
-        assert!(sane_agents(&[appear(&accented, "villager")]));
-        assert!(!sane_agents(&[appear(&"é".repeat(MAX_NAME + 1), "villager")]));
-        assert!(!sane_agents(&[appear("Ma\nbel", "villager")]));
-        assert!(!sane_agents(&[appear("Mabel", &"x".repeat(MAX_MODEL + 1))]));
-        assert!(sane_agents(&[appear("Mabel", &"x".repeat(MAX_MODEL))]));
-        // the largest legal message stays a frame
-        let biggest = vec![appear(&"é".repeat(MAX_NAME), &"m".repeat(MAX_MODEL)); MAX_AGENT_CHANGES];
-        assert!(sane_agents(&biggest));
-        let bytes = encode(&ToClient::Agents(biggest));
-        assert!(bytes.len() < MAX_MESSAGE, "a full Agents is {} bytes", bytes.len());
     }
 
     #[test]

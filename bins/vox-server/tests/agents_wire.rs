@@ -1,7 +1,8 @@
 //! Agents on the wire, end to end (ai-navigation.md section 6): a world with a stone floor and one
 //! placed villager. A guest near it is sent the villager's `Appear`, then its `Move`s as it walks,
 //! and every `Move` stands on the floor (its feet are in the air above the stone, never inside it).
-//! The harness is the one `crypt_altar.rs` uses.
+//! A villager whose brain greets players says its line and plays its clip to the players within
+//! 16 m only. The harness is the one `crypt_altar.rs` uses.
 
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
@@ -10,7 +11,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
 use vox_core::agent::Agent;
 use vox_core::entity::Component;
-use vox_core::wire::{self, AGENT_UNITS, AgentChange, PROTOCOL, ToClient, ToServer};
+use vox_core::wire::{self, AGENT_UNITS, Act, AgentAct, AgentChange, PROTOCOL, ToClient, ToServer};
 use vox_core::world::{Chunk, ChunkKey};
 use vox_format::level::{AgentFiles, Level, WorldFile};
 use vox_format::zone::{Zone, ZoneKey};
@@ -38,8 +39,19 @@ const FLOOR: i32 = 96;
 /// The villager's home: the middle of the floor, on it.
 const HOME: [f32; 3] = [48.5, 1.0, 48.5];
 
+/// A brain that greets a player within 3 m: turns to them, says its line, waves, then waits.
+const GREET: &str = r#"{"brain":"wander","version":1,"root":{"guard":{"player_near":3},"do":{"sequence":[
+  {"face":"nearest_player"},{"say":"greet"},{"emote":"wave"},{"wait":1}]}}}"#;
+/// The villager's lines.
+const LINES: &str = r#"{"version":1,"lines":{"greet":"Oh, hello! Mind the seedlings."}}"#;
+
 /// A world folder in memory: the stone floor, one placed villager (leash 2 m) and its agent files.
 fn level() -> Arc<Level> {
+    level_with(WANDER, None)
+}
+
+/// As [`level`], with the villager's brain `brain` and its lines file, if any.
+fn level_with(brain: &str, lines: Option<&str>) -> Arc<Level> {
     let mut chunks = Vec::new();
     for cx in 0..3 {
         for cz in 0..3 {
@@ -56,9 +68,13 @@ fn level() -> Arc<Level> {
     let villager = Component::Agent(Agent { def: "villager".into(), home: HOME, leash_m: 2.0, params: "{}".into() });
     let sources = BTreeMap::from([
         ("agents/defs.json".to_string(), DEFS.to_string()),
-        ("agents/brains/wander.json".to_string(), WANDER.to_string()),
+        ("agents/brains/wander.json".to_string(), brain.to_string()),
         ("agents/profiles/walker.json".to_string(), WALKER.to_string()),
     ]);
+    let mut sources = sources;
+    if let Some(l) = lines {
+        sources.insert("agents/lines.json".to_string(), l.to_string());
+    }
     let agents = AgentFiles::from_sources(sources).expect("the agent files parse");
     Arc::new(Level {
         file: WorldFile {
@@ -162,4 +178,54 @@ async fn a_guest_near_a_villager_is_shown_it_appear_then_walk() {
             assert!((0..FLOOR).contains(&cell[0]) && (0..FLOOR).contains(&cell[2]), "agent {id} left the floor: {cell:?}");
         }
     }
+}
+
+/// The agent acts that came, in the order they came.
+fn acts(got: &[ToClient]) -> Vec<AgentAct> {
+    got.iter()
+        .filter_map(|m| match m {
+            ToClient::AgentActs(v) => Some(v.iter().cloned()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_villager_greets_the_player_beside_it_and_not_the_one_across_the_yard() {
+    let (_server, url) = start(level_with(GREET, Some(LINES))).await;
+    let mut ann = join(&url, "Ann").await;
+    let mut bob = join(&url, "Bob").await;
+    // Ann 1 m from the villager, Bob 20 m off (in view, awake, but past the 16 m the acts reach)
+    send(&mut ann, &ToServer::Pose { at: [HOME[0] + 4.0, 1.0, HOME[2]], blob: vec![] }).await;
+    send(&mut bob, &ToServer::Pose { at: [HOME[0] - 80.0, 1.0, HOME[2]], blob: vec![] }).await;
+
+    let got = until(&mut ann, 4.0, |g| {
+        let a = acts(g);
+        a.iter().any(|x| matches!(&x.act, Act::Say(_))) && a.iter().any(|x| matches!(&x.act, Act::Clip(_)))
+    })
+    .await;
+    let said = acts(&got);
+    assert!(
+        said.iter().any(|a| a.act == Act::Say("Oh, hello! Mind the seedlings.".into())),
+        "Ann was not greeted with the line's text: {said:?}"
+    );
+    assert!(said.iter().any(|a| a.act == Act::Clip("wave".into())), "the villager did not wave: {said:?}");
+    // the line is said at most once in 2 s, however often the tree runs
+    let says = said.iter().filter(|a| matches!(a.act, Act::Say(_))).count();
+    assert_eq!(says, 1, "said more than once: {said:?}");
+
+    // it turned to face Ann (+x of it is a heading of 64) and stood still
+    let last_move = changes(&got).into_iter().rev().find_map(|c| match c {
+        AgentChange::Move { yaw, anim, .. } => Some((yaw, anim)),
+        _ => None,
+    });
+    if let Some((yaw, anim)) = last_move {
+        assert_eq!(anim, wire::Anim::Idle, "it walked while greeting");
+        assert!((60..=68).contains(&yaw), "it faces {yaw}, not Ann at 64");
+    }
+
+    let far = until(&mut bob, 2.0, |_| false).await;
+    assert!(changes(&far).iter().any(|c| matches!(c, AgentChange::Appear { .. })), "Bob was not shown the villager");
+    assert!(acts(&far).is_empty(), "Bob, 20 m off, heard the villager: {:?}", acts(&far));
 }

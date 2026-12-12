@@ -421,7 +421,7 @@ second, glides rather than stopping between them (`vox-world::agents`).
 | Message | Contents | Rule |
 | --- | --- | --- |
 | `ToClient::Agents(Vec<AgentChange>)` | `Appear { id, look, name, at, yaw }`, `Move { id, at, yaw, anim, tick }`, `Gone { id }` | only agents within the player's view; a `Move` only when something changed, at most 10 a second for agents within 16 m of that player and 2 a second beyond; at most 64 changes a player a tick, the rest next tick in rotation; `at` quantised to 1/16 block |
-| `ToClient::Say { agent, text }` | a bubble | players within 16 m |
+| `ToClient::AgentActs(Vec<AgentAct>)` | bubbles (`Say`) and clips (`Clip`); as built, see "agents that act" | players within 16 m |
 | `ToClient::Dialogue { agent, line, choices }` / `DialogueEnd { agent }` | the panel | one player |
 | `ToServer::Talk { agent }` / `Choose { agent, choice }` | | rate-limited; checked on the server: in range, the agent has dialogue, the choice exists |
 | `ToClient::AgentDebug { id, path, node }` | the path and the running node | editors only, when they turn the overlay on |
@@ -648,6 +648,33 @@ The first playable slice is N0 to N3: one villager wandering the yard on a hand-
 - **Seen:** [docs/screenshots/villager.png](../screenshots/villager.png), drawn by the real client
   (`tools/dev/screenshots.sh docs/screenshots villager`).
 - **Not built:** everything from N4 (long routes, Luau, dialogue, packs, nav links, damage).
+
+### As built: agents that act (2026-12-12, the first step of N6)
+
+- **What a brain's acts do.** `say`, `emote`, `animate` and `face` were parsed by N1 and dropped by
+  the server; now they act. `say` names a line in the level's (or, with N7, a pack's) optional
+  `agents/lines.json` (`{ "version": 1, "lines": { "<name>": "<text>" } }`, at most 256 lines of
+  280 characters, `vox_core::agent::Lines`); a name with no line is shown as written. `emote` and
+  `animate` both play a clip of the agent's model once, named as the brain names it (lower case,
+  `_` between words: the model's "Water the plants" is `water_the_plants`). `face` turns a
+  standing agent to the cell or the nearest player. A `wait` that starts stands the agent still
+  unless something else in the tick moves it, so a brain can stop to talk.
+- **Rates.** One line an agent each 2 s and one clip each 1 s (`SAY_EVERY`, `CLIP_EVERY` in
+  `vox-server/src/agents/mod.rs`); more are not sent.
+- **On the wire** (protocol 18, no bump): `ToClient::AgentActs(Vec<AgentAct>)`, each an agent id and
+  an `Act` (`Say(text)` or `Clip(name)`), appended last. Sent only to players within 16 m who have
+  been shown the agent, at most 64 a message, checked by `sane_agent_acts`; droppable. A client
+  older than this skips it, as it skips any message it cannot decode. This replaces the table's
+  `ToClient::Say { agent, text }`.
+- **On the client** (`vox-world::agents`): a line is a bubble over the head (the HUD's font, plain
+  text, 3 to 9 s by length, hidden past 24 m or behind the camera); a clip is added to that agent's
+  graph the first time it is asked for (at most 16 a model) and plays over standing; walking cuts it
+  short. Only the agents nearest the camera are animated: `Profile::animated_agents`, 64 on a
+  desktop, 16 on the Steam Deck and in a browser, 8 on a phone; the rest stop where they are, which
+  costs no pose a frame.
+- **The yard's villager** turns to a player within 3 m, says one of three lines (at most every
+  30 s) and stops; otherwise it wanders and now and then waters the plants or harvests.
+- **Not yet:** dialogue with choices, memory, `use_prop`.
 
 ## Open questions for the owner
 

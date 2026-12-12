@@ -18,7 +18,7 @@ use vox_core::entity::EntityId;
 use vox_core::in_blocks;
 use vox_core::nav::{self, NavWorld, Profile, Size};
 use vox_core::ray::raycast_with;
-use vox_core::wire::Anim;
+use vox_core::wire::{Act, Anim, MAX_CLIP};
 use vox_core::world::Cell;
 use vox_format::level::AgentFiles;
 
@@ -57,6 +57,11 @@ pub(crate) const MAX_PLACED: usize = 256;
 pub(crate) const MAX_PLACED_ZONE: usize = 64;
 /// One tick in seconds.
 const DT: f32 = 0.1;
+/// The fewest ticks between two lines one agent says (2 s): a `say` in a tree that runs every
+/// tick would otherwise fill the players' screens. A line asked for sooner is not said.
+const SAY_EVERY: u64 = 20;
+/// The fewest ticks between two clips one agent starts (1 s).
+const CLIP_EVERY: u64 = 10;
 /// A goal that is not standable snaps to the nearest standable cell this many cells away.
 const SNAP: i32 = 4;
 /// Nav layers `step` rebuilds itself; the world builds more within its time (`tick.rs`).
@@ -87,6 +92,12 @@ struct Live {
     yaw: u8,
     /// its animation this tick (`Live::observe`); Idle while it sleeps
     anim: Anim,
+    /// what it said and did this tick, for the players near it (`agent_send`)
+    acts: Vec<Act>,
+    /// the agents' clock when it last said a line, and last started a clip (`SAY_EVERY`,
+    /// `CLIP_EVERY`)
+    said: Option<u64>,
+    clipped: Option<u64>,
 }
 
 /// Feet that move less than this many blocks in a tick have not moved: the threshold for a walk,
@@ -130,6 +141,8 @@ pub(crate) struct AgentView<'a> {
     pub(crate) at: [f32; 3],
     pub(crate) yaw: u8,
     pub(crate) anim: Anim,
+    /// what it said and did this tick
+    pub(crate) acts: &'a [Act],
 }
 
 /// A world's live agents and the files that define them.
@@ -195,7 +208,7 @@ impl Agents {
     pub(crate) fn views(&self) -> impl Iterator<Item = AgentView<'_>> + '_ {
         self.live.values().filter_map(|l| {
             let def = self.files.defs.defs.get(&l.def)?;
-            Some(AgentView { id: l.id, name: &def.name, look: &def.look, at: l.mover.at(), yaw: l.yaw, anim: l.anim })
+            Some(AgentView { id: l.id, name: &def.name, look: &def.look, at: l.mover.at(), yaw: l.yaw, anim: l.anim, acts: &l.acts })
         })
     }
 
@@ -276,6 +289,9 @@ impl Agents {
                 last: None,
                 yaw: 0,
                 anim: Anim::Idle,
+                acts: Vec::new(),
+                said: None,
+                clipped: None,
             };
             self.live.insert(id, live);
         }
@@ -309,6 +325,8 @@ impl Agents {
             l.awake = false;
             // a sleeping agent stands still: it is not shown walking
             l.anim = Anim::Idle;
+            // last tick's lines and clips were sent then
+            l.acts.clear();
         }
         let wake2 = WAKE_RADIUS * WAKE_RADIUS;
         let mut near: Vec<(f32, EntityId)> = live
@@ -370,6 +388,28 @@ impl Agents {
                 brain::tick(&files.brains, tree.as_str(), &mut l.mind, &senses, &mut rng, tick, &mut nodes);
             world_budget -= before - nodes;
 
+            // what it says and does: one line and one clip at most, each within its rate
+            let mut face = None;
+            for intent in &intents {
+                match intent {
+                    Intent::Say(name) if !l.acts.iter().any(|a| matches!(a, Act::Say(_))) && l.said.is_none_or(|t| tick >= t + SAY_EVERY) => {
+                        l.acts.push(Act::Say(files.lines.text(name).to_string()));
+                        l.said = Some(tick);
+                    }
+                    Intent::Emote(clip) | Intent::Animate(clip)
+                        if !l.acts.iter().any(|a| matches!(a, Act::Clip(_)))
+                            && l.clipped.is_none_or(|t| tick >= t + CLIP_EVERY)
+                            && !clip.is_empty()
+                            && clip.chars().count() <= MAX_CLIP =>
+                    {
+                        l.acts.push(Act::Clip(clip.clone()));
+                        l.clipped = Some(tick);
+                    }
+                    Intent::Face(c) if face.is_none() => face = Some(*c),
+                    _ => {}
+                }
+            }
+
             // the first movement intent: None when there is none, Some(None) to stop
             let mut want: Option<Option<Cell>> = None;
             let mut unreachable_goal = false;
@@ -406,6 +446,11 @@ impl Agents {
                 if want.is_some() {
                     break;
                 }
+            }
+            // a `wait` that starts stands the agent still, unless the tick also moves it (a
+            // `follow` beside a `wait` in a parallel): talking to a player, it stops to face them
+            if want.is_none() && intents.contains(&Intent::Wait) {
+                want = Some(None);
             }
             match want {
                 Some(None) => {
@@ -487,6 +532,13 @@ impl Agents {
             let r = l.mover.step(|c| ground.solid(c), speed, &others, DT, tick);
             let after = l.mover.at();
             l.observe(before, after);
+            // a `face` turns an agent that is standing still toward the cell; a walk faces its way
+            if let Some(c) = face.filter(|_| l.anim == Anim::Idle) {
+                let (dx, dz) = (c[0] as f32 + 0.5 - after[0], c[2] as f32 + 0.5 - after[2]);
+                if dx.hypot(dz) > MOVED {
+                    l.yaw = heading(dx, dz);
+                }
+            }
             // with no path the mover reports Arrived at once; the brain must not take that for a goal
             // the end of a partial path is not the goal: GaveUp, so a brain that asks again plans
             // again from nearer

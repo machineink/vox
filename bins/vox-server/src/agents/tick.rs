@@ -24,7 +24,7 @@ use super::{AgentView, Agents, cell_of, dist2};
 use crate::WorldState;
 use crate::scripting::cpu_now;
 use vox_core::in_blocks;
-use vox_core::wire::{AGENT_UNITS, AgentChange, Anim, ToClient, sane_agents};
+use vox_core::wire::{AGENT_UNITS, AgentAct, AgentChange, Anim, MAX_AGENT_ACTS, ToClient, sane_agent_acts, sane_agents};
 use vox_core::world::{Cell, ChunkKey};
 
 /// The agents' share of a tick's CPU time: layer builds past the first stop when the step has
@@ -339,6 +339,7 @@ impl WorldState {
             }
             let chosen = choose(owed);
             if chosen.is_empty() {
+                Self::send_acts(&p.tx, me, told.get(&p.id), &live);
                 continue;
             }
             let msgs: Vec<AgentChange> = chosen.iter().map(|o| o.msg.clone()).collect();
@@ -362,9 +363,38 @@ impl WorldState {
             if mine.is_empty() {
                 told.remove(&p.id);
             }
+            Self::send_acts(&p.tx, me, told.get(&p.id), &live);
         }
         for conn in gone {
             self.leave(conn);
+        }
+    }
+
+    /// Sends a player what the agents within 16 m of them said and did this tick: only agents the
+    /// player has been told of (an `Appear` went first, so the client has something to put a
+    /// bubble on), at most [`MAX_AGENT_ACTS`], nearest first. Each act is checked as a client
+    /// checks them, so one bad line drops only itself. Droppable: a player whose queue is full
+    /// misses the bubble and stays.
+    fn send_acts(tx: &tokio::sync::mpsc::Sender<axum::extract::ws::Message>, me: Option<[f32; 3]>, mine: Option<&BTreeMap<u32, Told>>, live: &BTreeMap<u32, (AgentView<'_>, [i32; 3])>) {
+        let (Some(me), Some(mine)) = (me, mine) else { return };
+        let mut near: Vec<(f32, u32, &AgentView<'_>)> = live
+            .iter()
+            .filter(|(id, (v, _))| !v.acts.is_empty() && mine.contains_key(id))
+            .map(|(id, (v, _))| (dist2(v.at, me), *id, v))
+            .filter(|(d2, _, _)| *d2 <= NEAR * NEAR)
+            .collect();
+        if near.is_empty() {
+            return;
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let acts: Vec<AgentAct> = near
+            .into_iter()
+            .flat_map(|(_, id, v)| v.acts.iter().map(move |act| AgentAct { id, act: act.clone() }))
+            .filter(|a| sane_agent_acts(std::slice::from_ref(a)))
+            .take(MAX_AGENT_ACTS)
+            .collect();
+        if !acts.is_empty() {
+            let _ = Self::send_to(tx, &ToClient::AgentActs(acts));
         }
     }
 }
