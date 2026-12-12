@@ -82,10 +82,10 @@ describe("the line under PLAY", () => {
 
 describe("the detail picker", () => {
   test("names the client's profiles for players, least detail first", () => {
-    expect(DETAIL_OPTIONS.map((d) => d.label)).toEqual(["Low", "Medium", "High", "Ultra"]);
-    expect(DETAIL_OPTIONS.map((d) => d.value)).toEqual(["mobile", "browser", "desktop", "high"]);
-    // the values are still the four the client's --detail takes
-    expect([...DETAILS].sort()).toEqual(["browser", "desktop", "high", "mobile"]);
+    expect(DETAIL_OPTIONS.map((d) => d.label)).toEqual(["Low", "Medium", "High", "Ultra", "Steam Deck"]);
+    expect(DETAIL_OPTIONS.map((d) => d.value)).toEqual(["mobile", "browser", "desktop", "high", "deck"]);
+    // the values are the five the client's --detail takes
+    expect([...DETAILS].sort()).toEqual(["browser", "deck", "desktop", "high", "mobile"]);
     expect(detailLabel("desktop")).toBe("High");
     expect(detailLabel("something-new")).toBe("something-new");
   });

@@ -502,13 +502,17 @@ export function percent(done: number, total: number): number {
 
 /** The channels the index offers. */
 export const CHANNELS = ["stable", "beta"];
-/** The detail names the client's --detail takes, from the least detail to the most. */
-export const DETAILS = ["mobile", "browser", "desktop", "high"];
+/**
+ * The detail names the client's --detail takes: the four steps from the least detail to the most,
+ * then the Steam Deck's own profile (96 m of full detail, picked by itself on a Deck).
+ */
+export const DETAILS = ["mobile", "browser", "desktop", "high", "deck"];
 /**
  * The names the page shows for them. The values are the client's device profiles (vox-world's
- * detail.rs: 32 m, 64 m, 128 m and 192 m of full detail); a player picks by how much is drawn.
+ * detail.rs: 32 m, 64 m, 128 m and 192 m of full detail, and the Deck's 96 m); a player picks by how
+ * much is drawn.
  */
-const DETAIL_LABELS: Record<string, string> = { mobile: "Low", browser: "Medium", desktop: "High", high: "Ultra" };
+const DETAIL_LABELS: Record<string, string> = { mobile: "Low", browser: "Medium", desktop: "High", high: "Ultra", deck: "Steam Deck" };
 
 /** A detail value as the page shows it; a value the page does not know is shown as it is. */
 export function detailLabel(value: string): string {
