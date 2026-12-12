@@ -142,7 +142,9 @@ impl Profile {
                 tree_mb: 32,
                 far_depth: 8,
                 far_kbps: 2000,
-                far_mb: 32,
+                // the Deck has 16 GB and the client used about 800 MB there: keep the desktop's far
+                // tile cache, so tiles flown past are not fetched and meshed again
+                far_mb: 64,
                 far_ambient: 0.5,
                 texture_px: 256,
                 water: 1,
