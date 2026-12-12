@@ -174,7 +174,8 @@ SteamOS outside Steam:
   the system's libraries; every browser and `steam://` link opens through `xdg-open` that way.
 - **Game Mode.** Settings · Updates & storage has "Add to Steam" instructions (Steam's own "Add a non-Steam game",
   pointing at the installed AppImage); writing Steam's `shortcuts.vdf` ourselves is not done (Steam
-  rewrites it while running). In Game Mode the launcher is driven by the controller (L2e), and text
+  rewrites it while running). It is read, though: at start the launcher finds its own shortcut there
+  and copies library art into that user's `config/grid` for each empty slot (`steam_art.rs`). In Game Mode the launcher is driven by the controller (L2e), and text
   fields open Steam's on-screen keyboard when the pad presses A on one and Steam started the launcher
   (Steam mode, or `SteamGameId` in the environment, which Steam sets for a non-Steam shortcut too; the
   launcher asks with `steam://open/keyboard`; unverified until the Deck test). Moving the focus over a
