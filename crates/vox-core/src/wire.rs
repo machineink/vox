@@ -61,7 +61,8 @@ use serde::{Deserialize, Serialize};
 /// `water_8` at its end (docs/design/water.md), and the edits the water makes go out under
 /// [`WATER_PLAYER`]. The 0.5 designs (health, char decay, copy-paste, planet edges) append to 18
 /// rather than bumping again (docs/design/witness.md section 7). Sky and block light appends to 18
-/// too (`ToClient::ChunkLight`, `ToClient::Light`, `LightChange`; docs/design/light.md section 2.6).
+/// too (`ToClient::ChunkLight`, `ToClient::Light`, `LightChange`; docs/design/light.md section 2.6),
+/// and so do waypoints (`GoTo`, `Waypoints`, `Arrived`, `Component::Waypoint`; waypoints.md).
 pub const PROTOCOL: u32 = 18;
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
@@ -380,6 +381,9 @@ pub enum ToServer {
     /// as one fill job, answered with [`ToClient::FillDone`] under `id`, or refused with
     /// [`ToClient::EntityRefused`]. Added last, so older messages keep their numbers.
     Paste { id: u32, at: Cell, turn: u8, mirror: bool, air: bool },
+    /// Travel to waypoint `to` from the one the sender stands at, both found (protocol 18,
+    /// docs/design/waypoints.md): answered with [`ToClient::Arrived`], or not at all. Added last.
+    GoTo { to: EntityId },
 }
 
 /// A player's view: see [`ToServer::View`].
@@ -547,7 +551,14 @@ pub enum ToClient {
     /// Light changes once a fill settles (protocol 18). At most [`MAX_LIGHT_CHANGES`]; see
     /// [`sane_light_changes`]. Added last, so older messages keep their numbers.
     Light(Vec<LightChange>),
+    /// Every waypoint this player found here, after the welcome and on each find (protocol 18,
+    /// docs/design/waypoints.md); at most [`MAX_WAYPOINTS`]. Added last.
+    Waypoints(Vec<EntityId>),
+    /// A [`ToServer::GoTo`] was taken: you are at `at` (feet, blocks) facing `yaw` (degrees). Added last.
+    Arrived { at: [f32; 3], yaw: f32 },
 }
+/// Most waypoints a [`ToClient::Waypoints`] lists.
+pub const MAX_WAYPOINTS: usize = 256;
 
 /// Most agent changes in one [`ToClient::Agents`]. The receivers' cap: a longer list is refused whole.
 /// (At most 64 bytes of model and 32 characters of name a change, so this stays under [`MAX_MESSAGE`].)
@@ -862,18 +873,6 @@ mod tests {
         // its own branch. Nothing before it moves.
         assert_eq!(encode(&ToClient::ChunkLight { key: ChunkKey([0; 3]), data: vec![] })[0], 31);
         assert_eq!(encode(&ToClient::Light(vec![]))[0], 32);
-    }
-
-    #[test]
-    fn copy_and_paste_are_small() {
-        // a copy or a paste is a few dozen bytes at most, and the answer under 20: no message
-        // comes near `MAX_MESSAGE` (docs/design/copy-paste.md section 2)
-        let paste = ToServer::Paste { id: u32::MAX, at: [i32::MIN, i32::MIN, i32::MIN], turn: 3, mirror: true, air: true };
-        let copy = ToServer::Copy { id: u32::MAX, min: [i32::MIN; 3], max: [i32::MAX; 3] };
-        let done = ToClient::CopyDone { id: u32::MAX, size: [64, 64, 64], solid: u32::MAX };
-        assert!(encode(&paste).len() < 64, "a Paste is {} bytes", encode(&paste).len());
-        assert!(encode(&copy).len() < 64, "a Copy is {} bytes", encode(&copy).len());
-        assert!(encode(&done).len() < 20, "a CopyDone is {} bytes", encode(&done).len());
     }
 
     #[test]

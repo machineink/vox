@@ -95,6 +95,7 @@ pub fn component(c: &Component, k: i32) -> Component {
             }
         }
         Component::Spawn(s) => s.at = times(s.at, f),
+        Component::Waypoint(w) => w.at = times(w.at, f),
         Component::Objective(o) => {
             o.at = times(o.at, f);
             o.radius = (o.radius * f).min(MAX_RADIUS);

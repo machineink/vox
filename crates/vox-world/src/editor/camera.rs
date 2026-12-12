@@ -41,6 +41,7 @@ pub fn fly_target(component: &Component) -> Option<[f32; 3]> {
     let (at, yaw_deg) = match component {
         Component::Portal(p) => (p.at, p.yaw),
         Component::Spawn(s) => (s.at, s.yaw),
+        Component::Waypoint(w) => (w.at, w.yaw),
         Component::Objective(o) => (o.at, 0.0),
         // a node has no facing either: its footprint's corner, as its position
         Component::Node(n) => (n.at.map(|c| c as f32), 0.0),

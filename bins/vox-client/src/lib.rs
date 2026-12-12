@@ -361,7 +361,7 @@ pub fn app(start: Start, assets: String) -> App {
     .add_systems(Update, (materials::swap_packs, vox_world::signed_packs::drive_packs, vox_world::ui_fonts::swap_faces))
     .add_systems(
         Update,
-        (load_me, walk, world::receive, world::attach, world::controls, world::remesh, world::far_rings, world::hide_far_chunks, world::hud).chain(),
+        (load_me, walk, world::receive, world::attach, world::controls, world::remesh, world::far_rings, world::hide_far_chunks, world::hud, world::arrival_veil).chain(),
     )
     .add_systems(Update, (world::camera, world::weather).after(world::controls))
     .add_systems(Update, (outdoors::update, outdoors::weather_look, outdoors::relief_to_blocks).chain().after(world::camera))

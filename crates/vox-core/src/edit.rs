@@ -443,7 +443,7 @@ pub fn check_put(ctx: &Ctx, old: Option<&Component>, new: &Component) -> Result<
             crate::trigger::Watch::Box { min, .. } => Some(*min),
             _ => None,
         },
-        Component::Agent(a) => Some(cell_of(a.home)),
+        Component::Agent(crate::agent::Agent { home: at, .. }) | Component::Waypoint(crate::entity::Waypoint { at, .. }) => Some(cell_of(*at)),
         Component::Settings(_) => None,
     };
     if let Some(cell) = cell {
@@ -527,7 +527,7 @@ pub fn check_remove(ctx: &Ctx, old: &Component) -> Result<(), EntityWhy> {
             crate::trigger::Watch::Box { min, .. } => Some(*min),
             _ => None,
         },
-        (Role::Editor, Component::Agent(a)) => Some(cell_of(a.home)),
+        (Role::Editor, Component::Agent(crate::agent::Agent { home: at, .. }) | Component::Waypoint(crate::entity::Waypoint { at, .. })) => Some(cell_of(*at)),
     };
     if let Some(cell) = cell {
         check_cell(ctx, cell)?;

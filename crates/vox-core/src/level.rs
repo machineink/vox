@@ -174,12 +174,34 @@ pub fn entities_with(text: &str, resolve: &dyn Fn(&str) -> Result<[u8; 16], Stri
             out.push(Component::Agent(agent));
         }
     }
+    // waypoints come last, so the components before them keep their order
+    if let Some(list) = world.and_then(|w| w.get("waypoints")) {
+        let list = list.as_array().ok_or("world.waypoints is a list")?;
+        for (i, w) in list.iter().enumerate() {
+            let at_err = |why: String| format!("world.waypoints[{i}]: {why}");
+            let obj = w.as_object().ok_or_else(|| at_err("a waypoint is an object".into()))?;
+            if let Some(k) = obj.keys().find(|k| !matches!(k.as_str(), "name" | "at" | "yaw")) {
+                return Err(at_err(format!("unknown key \"{k}\"")));
+            }
+            let name = obj.get("name").and_then(|n| n.as_str()).ok_or_else(|| at_err("it needs a name".into()))?;
+            let at = vec3(w, "at").ok_or_else(|| at_err("it needs a position, at".into()))?;
+            let yaw = match obj.get("yaw").and_then(|y| y.as_f64()).unwrap_or(0.0) as f32 {
+                y if y.is_finite() => y,
+                _ => 0.0,
+            };
+            let mut c = Component::Waypoint(crate::entity::Waypoint { name: name.to_string(), at, yaw });
+            c.tidy();
+            c.validate().map_err(|why| at_err(why.to_string()))?;
+            out.push(c);
+        }
+    }
     let mut json = world.and_then(|w| w.as_object()).cloned().unwrap_or_default();
     json.remove("portals");
     json.remove("objective");
     json.remove("painted_biomes");
     json.remove("triggers");
     json.remove("agents");
+    json.remove("waypoints");
     out.push(Component::Settings(Settings { json: serde_json::to_string(&json).map_err(|e| e.to_string())? }));
     for c in &mut out {
         c.tidy();
@@ -747,6 +769,34 @@ mod tests {
         let never = |_: &str| -> Result<[u8; 16], String> { panic!("no script is asked for") };
         assert_eq!(entities_with(text, &never).unwrap(), entities(text).unwrap());
         assert_eq!(entities(text).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn waypoints_are_read_last_and_checked_by_index() {
+        let text = r#"{ "world": { "sky": "dusk", "waypoints": [
+            {"name": "Old well", "at": [4, 0, -8], "yaw": 90},
+            {"name": "Ridge", "at": [100, 12, 40]} ] } }"#;
+        let all = entities(text).unwrap();
+        let ways: Vec<_> = all.iter().filter_map(|c| match c {
+            Component::Waypoint(w) => Some(w.clone()),
+            _ => None,
+        }).collect();
+        assert_eq!(ways.len(), 2);
+        assert_eq!((ways[0].name.as_str(), ways[0].at, ways[0].yaw), ("Old well", [4.0, 0.0, -8.0], 90.0));
+        assert_eq!(ways[1].yaw, 0.0);
+        // the settings keep the rest of the world object, without the list
+        let settings = all.iter().find_map(|c| match c {
+            Component::Settings(s) => Some(s.json.clone()),
+            _ => None,
+        }).unwrap();
+        assert!(!settings.contains("waypoints") && settings.contains("dusk"), "{settings}");
+
+        let unnamed = r#"{ "world": { "waypoints": [{"name": "a", "at": [0, 0, 0]}, {"name": " ", "at": [0, 0, 0]}] } }"#;
+        assert!(entities(unnamed).unwrap_err().starts_with("world.waypoints[1]:"));
+        let extra = r#"{ "world": { "waypoints": [{"name": "a", "at": [0, 0, 0], "cost": 3}] } }"#;
+        assert!(entities(extra).unwrap_err().contains("unknown key \"cost\""));
+        let nowhere = r#"{ "world": { "waypoints": [{"name": "a"}] } }"#;
+        assert!(entities(nowhere).unwrap_err().contains("at"));
     }
 
     #[test]

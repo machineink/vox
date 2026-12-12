@@ -610,6 +610,14 @@ def main():
     }
     # drawn in half-metre units; written at quarter-metre blocks (docs/design/block-scale.md)
     level = rescale(level, 2)
+    # fast-travel points, one on each island (docs/design/waypoints.md), in blocks: feet on the
+    # ground near each island's middle, found by checking the boxes for a flat 3 x 3 patch of a
+    # walkable top (not fire or magma) with nothing above it
+    level["world"]["waypoints"] = [
+        {"name": name, "at": [x + 0.5, y + 1, z + 0.5], "yaw": 0}
+        for name, x, y, z in [("The Threshold", 0, -1, 0), ("Ember Wastes", 250, 7, 66), ("Crystal Hollow", -238, 11, -110),
+                              ("Shattered Keep", 78, 31, -292), ("The Dark", 334, -9, -224), ("Magma Falls", -186, 45, 226)]
+    ]
     OUT.write_text(json.dumps(level, separators=(",", ":")))
     print(f"{OUT}: {count} blocks ({fires} fires), {len(level['boxes'])} boxes, {OUT.stat().st_size // 1024} KB")
 

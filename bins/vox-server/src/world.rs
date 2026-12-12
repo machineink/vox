@@ -76,6 +76,7 @@ mod lighting;
 mod neighbours_io;
 mod crossing;
 mod stats;
+mod waypoints;
 pub use self::stats::{LightStats, PlayerStats, Stats};
 use self::stats::Publish;
 

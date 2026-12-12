@@ -206,6 +206,8 @@ impl WorldState {
             Some(a) => self.take_away(a),
             None => VecDeque::new(),
         };
+        // the waypoints this account found here before (a guest starts with none)
+        let found = account.map_or_else(BTreeSet::new, |a| waypoints::load_found(&self.db, a));
         // a Limbo's way on is woken as a player arrives, so its respawn (`limbo_step`, `Respawn`) finds
         // the world up rather than stopped: those trips are sent at once, with no hold
         if is_limbo(&self.applied)
@@ -213,7 +215,7 @@ impl WorldState {
         {
             self.wake_on_host(&url);
         }
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false, breath: vox_core::health::Breath::full(), blob: Vec::new(), pose_n: 0 });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), dead: false, breath: vox_core::health::Breath::full(), blob: Vec::new(), pose_n: 0, found, found_checked: f64::NEG_INFINITY });
         // a signed-in account that joins here for real is no ghost here any more (ghosts.rs): a crossing
         // does not show the same account twice
         if let Some(a) = account {
@@ -229,6 +231,7 @@ impl WorldState {
             }
             self.send_rights(conn, false);
         }
+        self.send_waypoints(conn);
     }
 
     /// The players here, not counting witnesses (witness.md section 3): what `max_players` and the
