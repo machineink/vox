@@ -203,6 +203,12 @@ without installing system packages.
 5. Sign in, in either mode. In Game Mode, **Sign in with a phone** needs no browser on the Deck
    ([Signing in](#signing-in)).
 
+**Library art.** Once the launcher is a non-Steam game, start it once: it adds Vox's capsule, wide
+capsule, hero, logo and icon to Steam's grid folder (`userdata/<you>/config/grid`) for that shortcut.
+Steam shows them after it restarts (in Game Mode, **Power**, **Restart Steam**). It fills only empty
+slots, so art you chose yourself, from SteamGridDB or Decky, stays; **Remove from this computer**
+takes out only the images that are still the launcher's own.
+
 In Game Mode you drive it with the controller (above). It installs and updates Vox and Vox Avatar from
 vox.fail, and updates itself.
 

@@ -20,6 +20,7 @@ pub mod products;
 pub mod profiles;
 pub mod selfinstall;
 pub mod settings;
+pub mod steam_art;
 pub mod steam_mode;
 
 use std::io::Write;
@@ -1075,8 +1076,32 @@ fn remove_self_install(app: AppHandle) -> Result<(), String> {
     let home = selfinstall::home_dir().map_err(|e| fail(&app, "remove", e))?;
     let data = data_dir(&app)?;
     selfinstall::remove(&home, &data).map_err(|e| fail(&app, "remove", e))?;
+    // Our art in Steam's grid folder goes too; art the person chose stays (steam_art::remove).
+    match steam_art::remove(&home) {
+        Ok(0) => {}
+        Ok(n) => log_line(&app, &format!("took {n} Steam library images out")),
+        Err(e) => log_line(&app, &format!("Steam library art not removed: {e}")),
+    }
     log_line(&app, "removed from this computer");
     Ok(())
+}
+
+/// Copies the Steam library art in for any non-Steam shortcut that starts this launcher
+/// (`steam_art`). The shortcut is matched by its program: this AppImage, the installed copy, this
+/// program, or a file named `vox-launcher…`.
+#[cfg(target_os = "linux")]
+fn place_steam_art(app: &AppHandle) {
+    let Ok(home) = selfinstall::home_dir() else {
+        return;
+    };
+    let mut ours = vec![selfinstall::image_path(&home)];
+    ours.extend(selfinstall::appimage_source());
+    ours.extend(std::env::current_exe().ok());
+    match steam_art::place(&home, &ours) {
+        Ok(0) => {}
+        Ok(n) => log_line(app, &format!("added {n} Steam library images (shown after Steam restarts)")),
+        Err(e) => log_line(app, &format!("Steam library art not added: {e}")),
+    }
 }
 
 /// Opens a link in the system browser (or hands it to Steam). On Linux, in an AppImage or the
@@ -1602,6 +1627,13 @@ pub fn run() {
             #[cfg(all(debug_assertions, target_os = "linux"))]
             app.deep_link().register_all()?;
             let handle = app.handle().clone();
+            // Library art for a non-Steam shortcut to this launcher (the Steam Deck's usual way).
+            // Off the main thread and best effort: Steam may not be installed at all.
+            #[cfg(target_os = "linux")]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || place_steam_art(&handle));
+            }
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {
                     handle_link(&handle, url.as_str());
