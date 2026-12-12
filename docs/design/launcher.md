@@ -178,24 +178,30 @@ prefix. The launcher's own updates are under `launcher/` (`launcher/latest.json`
 - **Folders:** `manifests/<id>.json` keeps each installed version's verified manifest (a start
   reads its entry from it, and checks it against the index again), `manifests/<id>.pin` what the
   index pinned for it (the manifest's sha256 and size), `manifests/last.txt` the id last started
-  and `manifests/last-<channel>.txt` the id last started from each channel. After an install the launcher keeps the new
-  version, the one last started and the one last started from each channel, removes other
+  and `manifests/last-<channel>.txt` the id last started from each channel, and `manifests/installed-<channel>.txt` the id last installed for it. After an install the launcher keeps the new
+  version, the one last started, and the one last started from each channel and last installed for it, removes other
   versions and their manifests, and removes store objects no kept manifest lists.
 - **One at a time:** a second install is refused while one runs, and an install is refused while
   the game runs (it replaces files in use). A second game is refused while one runs.
-- **Start:** reads the signed index, refuses a version whose protocol
-  differs from the worlds' (an unknown protocol does not block), and runs
+- **Start:** reads the signed index, refuses the channel's version if it is not installed
+  ("install the update first": the index moved on while the page still offered Play) or if its protocol
+  differs from the worlds' ("does not match the worlds yet"; an unknown protocol does not block). The page
+  knows both refusals: it checks the channel again, so its button says Update or Not ready, and shows no
+  error. Otherwise it runs
   `versions/<id>/<entry>` there with `VOX_HOME` set to the player's folder and
   `VOX_TOKEN_NOSAVE=1`. `VOX_TOKEN` is the launch token when a player is signed in (see
   "Sign-in"); a guest start has none.
 - **Offline start:** if reading the index fails for the network's reason (no connection, a
-  timeout, a 5xx answer), the launcher starts the version the profile's channel last started,
+  timeout, a 5xx answer), the launcher starts the version the profile's channel last started, or
+  failing that the one last installed for the channel (`installed-<channel>.txt`, written at
+  install for every channel the signed index points at that version, and whenever the index names
+  an installed version as the channel's; so a version that was never started can start offline),
   but only if it is still installed and its kept manifest still matches the pin saved at install
   (`Manifest::parse`). A refused signature, an index older than one seen, a 404 or a manifest
   that does not match its pin never starts anything. No other version can be chosen. The
   protocol is unknown then, so it is not checked. `versions_state` takes the same path, so the
   page offers Play for that version with an `offline` flag and says so before the press; after the
-  start it says "Offline: starting <id>, the version you played last." Neither start checks the
+  start it says "Offline: starting <id>, the version installed here." Neither start checks the
   installed files again, only the kept manifest against its pin. An online start writes the pin
   (right after the manifest matched the fresh index), so a version installed before pins were kept
   gains one the first time it starts online; until then it cannot start offline.

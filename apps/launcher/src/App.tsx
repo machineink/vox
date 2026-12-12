@@ -231,7 +231,15 @@ export function App() {
         {/* No page padding here: the Vox page's hero runs edge to edge; the Settings page pads itself. */}
         <Stack gap="lg">
           {error && (
-            <Alert color="ember" title="Something went wrong" mx="xl" mt="xl">
+            <Alert
+              color="ember"
+              title="Something went wrong"
+              withCloseButton
+              closeButtonLabel="Dismiss"
+              onClose={() => setError(null)}
+              mx="xl"
+              mt="xl"
+            >
               {error}
             </Alert>
           )}
@@ -253,6 +261,7 @@ export function App() {
             <VoxPage
               signedIn={account.signedIn}
               locked={account.signingIn}
+              onSignIn={() => void account.start()}
               book={book}
               packs={packs}
               protocol={protocol}
@@ -276,6 +285,8 @@ export function App() {
             <Friends
               people={friends}
               signedIn={signedIn}
+              signingIn={account.signingIn}
+              onSignIn={() => void account.start()}
               book={book}
               onBook={setBook}
               onView={setView}

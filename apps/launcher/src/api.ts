@@ -117,7 +117,10 @@ export interface VersionsState {
   /** null when either protocol is unknown. */
   compatible: boolean | null;
   error: string | null;
-  /** vox.fail could not be reached, and `version` is the one last started on this channel. */
+  /**
+   * vox.fail could not be reached, and `version` is one this channel can start without it: the one
+   * it started last, or one that is installed and was never started.
+   */
   offline: boolean;
 }
 
@@ -171,7 +174,7 @@ export function installChannel(channel: string): Promise<void> {
 /**
  * Starts the installed version of the selected profile's channel, with that profile's options.
  * Output arrives as `game-line` and `game-exit`. Resolves to the version's id when the download
- * index could not be reached and the version played last was started instead, else null.
+ * index could not be reached and an installed version was started without it, else null.
  */
 export function startGame(): Promise<string | null> {
   return invoke<string | null>("start_game");
@@ -187,8 +190,29 @@ export function openReport(support?: string): Promise<void> {
 
 /** The line shown when a start went ahead without the download index, or null for a normal start. */
 export function offlineNote(id: string | null): string | null {
-  return id ? `Offline: starting ${id}, the version you played last.` : null;
+  return id ? `Offline: starting ${id}, the version installed here.` : null;
 }
+
+/** Rust's words when a start is refused because the channel's version is not installed (dl.rs). */
+const UPDATE_FIRST = "install the update first";
+/** Rust's words when a start is refused because the worlds speak another protocol (dl.rs). */
+const NOT_READY = "does not match the worlds yet";
+
+/**
+ * Why Rust refused a start, when the reason is that the page was behind: the channel has a newer
+ * version to install ("update"), or the worlds were updated before the channel ("not-ready"). In
+ * both the page checks the channel again, so the button says Update or Not ready, in place of an
+ * error. null for any other failure, which is shown as it is.
+ */
+export function startRefusal(error: unknown): "update" | "not-ready" | null {
+  const text = String(error);
+  if (text.includes(UPDATE_FIRST)) return "update";
+  if (text.includes(NOT_READY)) return "not-ready";
+  return null;
+}
+
+/** What the page says after a start was refused for an update: the button now says Update. */
+export const UPDATE_NOTE = "The game has an update. Install it, then press Play.";
 
 /** Whether to offer "Copy log" and "Report this": after the game stopped with anything but code 0. */
 export function crashHelpVisible(exit: GameExit | null, running: boolean): boolean {
@@ -392,7 +416,7 @@ export function playButton(state: VersionsState | null, running: boolean): PlayB
     return {
       label: "Play",
       action: "play",
-      note: `vox.fail can't be reached. Play starts ${state.version.id}, the version you played last.`,
+      note: `vox.fail can't be reached. Play starts ${state.version.id}, the version installed here.`,
     };
   }
   if (state.compatible === false) {
@@ -406,6 +430,15 @@ export function playButton(state: VersionsState | null, running: boolean): PlayB
     return { label: state.installed.length > 0 ? "Update" : "Install", action: "install", note: null };
   }
   return { label: "Play", action: "play", note: null };
+}
+
+/**
+ * True when the product's index is not on the server: nothing has been released yet (Vox Avatar
+ * before its first release). Rust's words for it are "<path>: the server answered 404 Not Found"
+ * (dl.rs), kept in `error` with no version.
+ */
+export function isNotReleased(state: VersionsState | null): boolean {
+  return state !== null && state.version === null && /index\.json: the server answered 404\b/.test(state.error ?? "");
 }
 
 /** Rust's refusal when this system has no Vox Avatar build (avatar_platform in lib.rs). */
@@ -428,6 +461,7 @@ export function avatarStatus(
 ): string {
   if (unavailable) return "Not available on this system";
   if (running) return "Vox Avatar is running.";
+  if (isNotReleased(state)) return "Vox Avatar has not been released yet.";
   if (!state) return "Checking for the latest version…";
   if (state.offline) return "Offline";
   if (button.action === "install" && state.version) {
@@ -444,6 +478,22 @@ export function describeExit(exit: GameExit): string | null {
   return `The game stopped (code ${exit.code}).`;
 }
 
+/** Bytes as whole megabytes, for the install line ("596 MB"). */
+function megabytes(bytes: number): string {
+  return `${Math.round(bytes / 1_000_000)} MB`;
+}
+
+/**
+ * The line shown while a version installs: "Installing v0.6.0… 42% · 250 MB of 596 MB". Before the
+ * first progress event the total is 0 and only "Installing v0.6.0…" shows. Pure: it makes no calls.
+ */
+export function installStatus(p: InstallProgress, sizes = true): string {
+  const what = p.version ? `Installing ${p.version}…` : "Installing…";
+  if (p.total_bytes <= 0) return what;
+  const share = `${what} ${percent(p.done_bytes, p.total_bytes)}%`;
+  return sizes ? `${share} · ${megabytes(p.done_bytes)} of ${megabytes(p.total_bytes)}` : share;
+}
+
 /** Bytes done as a whole percent from 0 to 100; 0 when the total is not known. */
 export function percent(done: number, total: number): number {
   if (total <= 0) return 0;
@@ -452,8 +502,25 @@ export function percent(done: number, total: number): number {
 
 /** The channels the index offers. */
 export const CHANNELS = ["stable", "beta"];
-/** The detail names the client's --detail takes. */
-export const DETAILS = ["desktop", "browser", "mobile", "high", "deck"];
+/**
+ * The detail names the client's --detail takes: the four steps from the least detail to the most,
+ * then the Steam Deck's own profile (96 m of full detail, picked by itself on a Deck).
+ */
+export const DETAILS = ["mobile", "browser", "desktop", "high", "deck"];
+/**
+ * The names the page shows for them. The values are the client's device profiles (vox-world's
+ * detail.rs: 32 m, 64 m, 128 m and 192 m of full detail, and the Deck's 96 m); a player picks by how
+ * much is drawn.
+ */
+const DETAIL_LABELS: Record<string, string> = { mobile: "Low", browser: "Medium", desktop: "High", high: "Ultra", deck: "Steam Deck" };
+
+/** A detail value as the page shows it; a value the page does not know is shown as it is. */
+export function detailLabel(value: string): string {
+  return DETAIL_LABELS[value] ?? value;
+}
+
+/** The detail picker's options, least detail first. */
+export const DETAIL_OPTIONS = DETAILS.map((value) => ({ value, label: detailLabel(value) }));
 /** The far-field settings the client's --far-<key> takes (vox-world's OVERRIDE_KEYS). */
 export const FAR_KEYS = [
   "far",
@@ -981,11 +1048,63 @@ export function avatarChecklist(s: AvatarSettings): AvatarCheck[] {
 /** The account as the directory's /api/me shows it: the name and the character. */
 export interface AccountProfile {
   name: string | null;
-  character: { model: string; wear: unknown } | null;
+  character: { model: string; wear: string[] } | null;
 }
 
 export function accountProfile(): Promise<AccountProfile> {
   return invoke<AccountProfile>("account_profile");
+}
+
+// ---- The character editor (Character.tsx) ----
+
+/** One character of the catalogue (`GET /api/catalogue`). `model` is what the account stores. */
+export interface CastMember {
+  model: string;
+  name: string;
+  group: string;
+  /** `portraits/<name>.png`; show it with `cataloguePortrait`. */
+  portrait: string;
+  about?: string;
+  /** One character in several outfits: its id, its name, and this outfit's name. */
+  family?: string;
+  family_name?: string;
+  outfit?: string;
+}
+
+export type Slot = "hat" | "face" | "hand";
+
+export interface WardrobeItem {
+  id: string;
+  slot: Slot;
+  label: string;
+  file: string;
+}
+
+export interface Catalogue {
+  characters: CastMember[];
+  wardrobe: WardrobeItem[];
+}
+
+export function accountCatalogue(): Promise<Catalogue> {
+  return invoke<Catalogue>("account_catalogue");
+}
+
+/** Saves the account's character; the directory refuses an unknown model or two items in a slot. */
+export function accountSetCharacter(character: { model: string; wear: string[] }): Promise<unknown> {
+  return invoke("account_set_character", { character });
+}
+
+/**
+ * A file for the 3D preview, as bytes: `models/<name>.glb`, `props/wardrobe/<name>.glb`,
+ * `data/head_fit.json` or `data/bare_heads.json`. Rust fetches it, checks it and keeps it for the session.
+ */
+export function catalogueFile(path: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("catalogue_file", { path });
+}
+
+/** A catalogue portrait as a `data:` URI (Rust fetches it; the page may not). */
+export function cataloguePortrait(path: string): Promise<string> {
+  return invoke<string>("catalogue_portrait", { path });
 }
 
 /** One launcher signed in to the account, newest first (`used` is the unix time it last ran). */

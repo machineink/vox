@@ -11,6 +11,7 @@
 
 pub mod account;
 pub mod avatar_settings;
+pub mod character;
 pub mod credfile;
 pub mod dl;
 pub mod game;
@@ -19,6 +20,7 @@ pub mod products;
 pub mod profiles;
 pub mod selfinstall;
 pub mod settings;
+pub mod steam_art;
 pub mod steam_mode;
 
 use std::io::Write;
@@ -560,10 +562,11 @@ fn start_channel(
 }
 
 /// The version of `channel` to start, and its manifest as the kept copy checks out. Online: the
-/// index is read, the version must match the worlds' protocol when the product speaks one (Vox
-/// does; Vox Avatar speaks none), the kept manifest must match the signed index, and its pin is
-/// recorded. Offline (only the network failed): the version the channel last started, if it still
-/// checks out. The `bool` is true for an offline start, whose protocol is not checked.
+/// index is read, the channel's version must be installed and match the worlds' protocol when the
+/// product speaks one (`dl::online_start`), the kept manifest must match the signed index, and its
+/// pin is recorded. Offline (only the network failed): the version the channel last started, or
+/// installed and never started, if it still checks out (`dl::load_offline`). The `bool` is true
+/// for an offline start, whose protocol is not checked.
 fn resolve_version(
     config: &dl::Dl,
     dirs: &dl::Dirs,
@@ -573,30 +576,20 @@ fn resolve_version(
 ) -> Result<(String, Manifest, bool), String> {
     match config.fetch_index_or_offline(dirs) {
         Ok(index) => {
-            let version = dl::channel_version(&index, channel, platform)?;
-            // An unknown protocol (the directory is down) does not stop play.
-            if dirs.product() == Product::Game
-                && let Ok(worlds) = config.fetch_protocol()
-                && worlds != version.protocol
-            {
-                return Err(format!(
-                    "{} speaks protocol {}, the worlds speak {worlds}; install the update first",
-                    version.id, version.protocol
-                ));
-            }
-            let manifest = dl::load_installed(dirs, &index, &version.id, platform)?;
+            let (id, manifest) = dl::online_start(config, dirs, &index, channel, platform)?;
             // The manifest has just matched the fresh index, so its pin is recorded now: an
             // install from before pins were kept can then start offline too.
-            if let Err(e) = dl::keep_pin(dirs, &index, &version.id, platform) {
+            if let Err(e) = dl::keep_pin(dirs, &index, &id, platform) {
                 log(&format!("could not keep the manifest's pin: {e}"));
             }
-            Ok((version.id.clone(), manifest, false))
+            Ok((id, manifest, false))
         }
-        // Offline: when only the network failed, the version this channel last started may start
-        // again if its kept manifest still matches the pin recorded at install.
+        // Offline: when only the network failed, the version this channel last started, or
+        // installed and never started, may start if its kept manifest still matches the pin
+        // recorded at install.
         Err(failure) => {
             let (id, manifest) = dl::offline_start(failure, dirs, channel, platform)?;
-            log(&format!("offline: starting {id}, the version played last"));
+            log(&format!("offline: starting {id} without the index"));
             Ok((id, manifest, true))
         }
     }
@@ -855,6 +848,87 @@ async fn account_profile(app: AppHandle) -> Result<serde_json::Value, String> {
     directory_call(app, "/api/me", None).await
 }
 
+/// The catalogue the character editor picks from: the characters and the wardrobe
+/// (`GET /api/catalogue`).
+#[tauri::command]
+async fn account_catalogue(app: AppHandle) -> Result<serde_json::Value, String> {
+    directory_call(app, "/api/catalogue", None).await
+}
+
+/// Saves the account's character (`PUT /api/character`): `{ model, wear }`. The directory checks
+/// the model and one item per slot, and its words come back as the error.
+#[tauri::command]
+async fn account_set_character(
+    app: AppHandle,
+    character: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let root = data_dir(&app)?;
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let api = account::Api::new(&dl::base_url()).map_err(account::LaunchError::Failed)?;
+        account::call_put(&keychain(&root), &api, &root, "/api/character", &character)
+    })
+    .await
+    .map_err(|e| fail(&app, "account", e))?;
+    match result {
+        Ok(answer) => Ok(answer),
+        Err(account::LaunchError::SignedOut) => {
+            let _ = handle.emit("signed-out", ());
+            Err(account::SIGNED_OUT.to_string())
+        }
+        Err(e) => Err(fail(&app, "account", e.message())),
+    }
+}
+
+/// A catalogue portrait (`portraits/<name>.png`) as a `data:` URI, for the editor's grid. The
+/// page cannot load images from the site, so the launcher fetches them; the path is checked.
+#[tauri::command]
+async fn catalogue_portrait(app: AppHandle, path: String) -> Result<String, String> {
+    let url_path = character::portrait_url_path(&path).ok_or("not a catalogue portrait")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let api = account::Api::new(&dl::base_url())?;
+        let bytes = account::public_file(&api, &url_path, character::PORTRAIT_MAX)?;
+        character::data_uri(&bytes).ok_or_else(|| "the portrait is not a PNG".to_string())
+    })
+    .await
+    .map_err(|e| fail(&app, "account", e))?
+    .map_err(|e| fail(&app, "account", e))
+}
+
+/// The preview's session cache (`character::Cache`). Fetches happen outside its lock.
+fn preview_cache() -> &'static std::sync::Mutex<character::Cache> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<character::Cache>> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(character::Cache::new(character::CACHE_MAX)))
+}
+
+/// A file for the editor's 3D preview, as bytes: a character's or a wardrobe item's GLB, or the
+/// fit tables (`character::preview_file` says which paths). Kept in memory for the session.
+#[tauri::command]
+async fn catalogue_file(app: AppHandle, path: String) -> Result<tauri::ipc::Response, String> {
+    let (url_path, cap, kind) = character::preview_file(&path).ok_or("not a catalogue file")?;
+    let held = preview_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&path);
+    if let Some(bytes) = held {
+        return Ok(tauri::ipc::Response::new(bytes.as_ref().clone()));
+    }
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let api = account::Api::new(&dl::base_url())?;
+        let bytes = account::public_file(&api, &url_path, cap)?;
+        if !character::preview_bytes_ok(kind, &bytes) {
+            return Err("the file is not what its name says".to_string());
+        }
+        Ok(bytes)
+    })
+    .await
+    .map_err(|e| fail(&app, "account", e))?
+    .map_err(|e| fail(&app, "account", e))?;
+    let shared = std::sync::Arc::new(bytes);
+    preview_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .put(&path, shared.clone());
+    Ok(tauri::ipc::Response::new(shared.as_ref().clone()))
+}
+
 /// The account's launchers, newest first (`GET /api/launcher/devices`).
 #[tauri::command]
 async fn account_devices(app: AppHandle) -> Result<serde_json::Value, String> {
@@ -1002,8 +1076,32 @@ fn remove_self_install(app: AppHandle) -> Result<(), String> {
     let home = selfinstall::home_dir().map_err(|e| fail(&app, "remove", e))?;
     let data = data_dir(&app)?;
     selfinstall::remove(&home, &data).map_err(|e| fail(&app, "remove", e))?;
+    // Our art in Steam's grid folder goes too; art the person chose stays (steam_art::remove).
+    match steam_art::remove(&home) {
+        Ok(0) => {}
+        Ok(n) => log_line(&app, &format!("took {n} Steam library images out")),
+        Err(e) => log_line(&app, &format!("Steam library art not removed: {e}")),
+    }
     log_line(&app, "removed from this computer");
     Ok(())
+}
+
+/// Copies the Steam library art in for any non-Steam shortcut that starts this launcher
+/// (`steam_art`). The shortcut is matched by its program: this AppImage, the installed copy, this
+/// program, or a file named `vox-launcher…`.
+#[cfg(target_os = "linux")]
+fn place_steam_art(app: &AppHandle) {
+    let Ok(home) = selfinstall::home_dir() else {
+        return;
+    };
+    let mut ours = vec![selfinstall::image_path(&home)];
+    ours.extend(selfinstall::appimage_source());
+    ours.extend(std::env::current_exe().ok());
+    match steam_art::place(&home, &ours) {
+        Ok(0) => {}
+        Ok(n) => log_line(app, &format!("added {n} Steam library images (shown after Steam restarts)")),
+        Err(e) => log_line(app, &format!("Steam library art not added: {e}")),
+    }
 }
 
 /// Opens a link in the system browser (or hands it to Steam). On Linux, in an AppImage or the
@@ -1529,6 +1627,13 @@ pub fn run() {
             #[cfg(all(debug_assertions, target_os = "linux"))]
             app.deep_link().register_all()?;
             let handle = app.handle().clone();
+            // Library art for a non-Steam shortcut to this launcher (the Steam Deck's usual way).
+            // Off the main thread and best effort: Steam may not be installed at all.
+            #[cfg(target_os = "linux")]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || place_steam_art(&handle));
+            }
             app.deep_link().on_open_url(move |event| {
                 for url in event.urls() {
                     handle_link(&handle, url.as_str());
@@ -1578,6 +1683,10 @@ pub fn run() {
             cancel_sign_in,
             sign_out,
             account_profile,
+            account_catalogue,
+            account_set_character,
+            catalogue_portrait,
+            catalogue_file,
             account_devices,
             people,
             social_action,
@@ -1688,6 +1797,10 @@ mod tests {
             "allow-sign-out",
             "allow-dismiss-not-moved",
             "allow-account-profile",
+            "allow-account-catalogue",
+            "allow-account-set-character",
+            "allow-catalogue-portrait",
+            "allow-catalogue-file",
             "allow-account-devices",
             "allow-people",
             "allow-social-action",
@@ -1902,6 +2015,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         assert!(err.starts_with("the game program is not in this install"), "{err}");
         assert!(!launcher.game.is_running());
+    }
+
+    #[test]
+    fn the_page_knows_the_words_a_start_is_refused_with() {
+        // api.ts matches these to check the channel again in place of showing an error.
+        let api = include_str!("../../../apps/launcher/src/api.ts");
+        for (name, words) in [("UPDATE_FIRST", dl::UPDATE_FIRST), ("NOT_READY", dl::NOT_READY)] {
+            assert!(
+                api.contains(&format!("const {name} = \"{words}\";")),
+                "api.ts does not have {name} as dl.rs spells it"
+            );
+        }
     }
 
     #[test]

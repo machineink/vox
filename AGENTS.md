@@ -18,6 +18,8 @@ Orientation for anyone (human or AI agent) working in this repository. Read this
 6. **Hard stops:** (the full list is the "Hard constraints" bullet under "Task tracking and agent memory") no secrets, `*.db` or `directory.key*` in git; no edits to generated assets
    (`assets/models`, `apps/site/public/pkg`, `apps/site/dist`); no commits or pushes unless asked;
    do not read `knowledge/` with file tools (use `okf_*`, see the end of this file).
+7. **Merging:** you may merge your own pull request once its checks are green, except the kinds
+   listed under [Merging pull requests](#merging-pull-requests); those wait for the owner.
 
 Quick commands: `cargo check --workspace` (types), `cargo test --workspace` (tests),
 `cd apps/site && bun run build` (pages), `tools/dev/check_links.sh` (markdown links), `bd ready` / `bd close <id> --reason "..."` (work).
@@ -59,7 +61,7 @@ Two products share one Cargo workspace:
 | `bins/vox-props/` | `vox-props` | Builds the accepted props (`data/props`: catalogue, VOXP blobs, palette, thumbnails) from the prop recipes in `source/props/`. Native tool. |
 | `bins/vox-pack/` | `vox-pack` | Builds, lists, verifies and signs signed packs (`build`, `list`, `verify`, `sign`, `keygen`, `publishers sign`); `upload --dry-run` prints the R2 commands and runs none. Native tool. |
 | `bins/vox-convert/` | `vox-convert` | Turns JSON levels into world folders (`vox-convert --all`: `data/levels/**` to `data/worlds/**`, each read back and compared; ADR 0008). Native tool. |
-| `bins/vox-launcher/` | `vox-launcher` | The desktop launcher (Tauri 2), **its own Cargo workspace** (the root excludes it): installs and updates `vox-client` and Vox Avatar from `/dl/` and `/dl/avatar/` (`dl`, `products`), starts them and keeps their output (`game`); installations (`profiles`), the settings files (`settings`) and the avatar's allow-listed settings (`avatar_settings`); sign-in with device credentials (`account`; with a code allowed on a phone, `account/pair.rs` against the directory's `pairing`; on Linux a 0600 file when the Secret Service cannot be reached, as in SteamOS Game Mode: `credfile`); Steam mode, from a `steam.json` beside it (`steam_mode`; the `steam` feature is off and not shipped); the AppImage's install into the home (`selfinstall`). The page is `apps/launcher`. `cd bins/vox-launcher && cargo test` (needs `apps/launcher` built first). docs/design/launcher-v2.md. |
+| `bins/vox-launcher/` | `vox-launcher` | The desktop launcher (Tauri 2), **its own Cargo workspace** (the root excludes it): installs and updates `vox-client` and Vox Avatar from `/dl/` and `/dl/avatar/` (`dl`, `products`), starts them and keeps their output (`game`); installations (`profiles`), the settings files (`settings`) and the avatar's allow-listed settings (`avatar_settings`); the character editor's fetches and session cache (`character`: portraits and the 3D preview's files; the page's Character tab, with its three.js turntable, saves through `account`); sign-in with device credentials (`account`; with a code allowed on a phone, `account/pair.rs` against the directory's `pairing`; on Linux a 0600 file when the Secret Service cannot be reached, as in SteamOS Game Mode: `credfile`); Steam mode, from a `steam.json` beside it (`steam_mode`; the `steam` feature is off and not shipped); the AppImage's install into the home (`selfinstall`); Steam library art for a non-Steam shortcut to it, copied into empty grid slots at start (`steam_art`, images in `steam-art/` from `tools/assets/build_steam_art.py`). The page is `apps/launcher`. `cd bins/vox-launcher && cargo test` (needs `apps/launcher` built first). docs/design/launcher-v2.md. |
 | `bins/vox-avatar/` | `vox_avatar` | The avatar app (and its Windows installer). It re-exports blocks, weather and the world client from `vox-world`; the bevel pass is `vox-world::bevel` (the game draws it too: `vox-client --bevel on`, off by default); its `lighting` and `particles` stay its own. |
 | `apps/site/` | (Bun) | The vox.fail pages: React 19, Mantine 9, built with Bun into `dist/`. `public/pkg/` is the wasm client (generated, ignored). See its README. |
 | `apps/launcher/` | (Bun) | The launcher's page (React 19, Mantine 9, dark), bundled into `vox-launcher`: the rail (Vox, Vox Avatar, Friends, Settings), the two games' pages, one Settings page, and controller navigation (`gamepad.ts`). `bun run build`, `bun test`. |
@@ -494,6 +496,21 @@ From the code review; none are regressions, but know they exist before relying o
 - Do not commit `*.db`, `directory.key*`, or anything under `/etc/vox` equivalents. Secrets
   (`VOX_WORLD_SECRET`, `VOX_DISCORD_CLIENT_SECRET`, `VOX_STEAM_KEY`, `VOX_GITHUB_TOKEN`) live in environment files
   on the server, never in the repo.
+
+## Merging pull requests
+
+The owner's rule (2026-12-10) for agent sessions:
+
+- You may merge your own pull request when every check is green. Never merge while a check is
+  still running, and never with one failing.
+- **Do not merge** a pull request that changes any of these. Open it, mark it ready for review,
+  and stop; the owner reviews and merges it:
+  - sign-in, auth or OAuth (for example `vox-core::auth`, `vox-oauth`, `vox-directory`'s
+    accounts, passkeys and `oauth`, the launcher's `account`, `vox-mcp`'s `auth`);
+  - secrets or tokens (how they are made, stored, checked or passed);
+  - CI workflows (anything under `.github/`);
+  - release tooling (`tools/release/`) and release pull requests (a version bump, release notes).
+- Not sure whether a pull request is one of these? Treat it as one and leave it for the owner.
 
 ## Task tracking and agent memory
 

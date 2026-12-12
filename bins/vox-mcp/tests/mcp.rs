@@ -315,6 +315,98 @@ async fn web_pages_and_other_methods() {
     assert_eq!(r.status().as_u16(), 400);
 }
 
+/// One body sent as it is written, with a token: (status, answer).
+async fn raw(endpoint: &str, token: &str, content_type: Option<&str>, body: impl Into<reqwest::Body>) -> (u16, Value) {
+    let mut r = Client::new().post(endpoint).bearer_auth(token).body(body);
+    if let Some(c) = content_type {
+        r = r.header("content-type", c);
+    }
+    let r = r.send().await.unwrap();
+    (r.status().as_u16(), r.json().await.unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn a_messages_shape_is_checked() {
+    let (dir, endpoint, _) = serve().await;
+    let ed = person(&dir, "Edda").await;
+    let at = sign_in(&ed, &dir, MCP, ALL).await["access_token"].as_str().unwrap().to_string();
+    let json = Some("application/json");
+
+    // a member named twice, or one JSON-RPC doesn't name: refused, never read as the last one
+    for body in [
+        r#"{"jsonrpc":"2.0","id":1,"method":"ping","method":"tools/call"}"#,
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami"},"params":{"name":"my_workspaces"}}"#,
+        r#"{"jsonrpc":"2.0","id":1,"id":2,"method":"ping"}"#,
+        r#"{"jsonrpc":"2.0","id":1,"method":"ping","extra":true}"#,
+        r#"{"jsonrpc":"2.0","id":1,"method":"ping","Params":{}}"#,
+    ] {
+        let (st, v) = raw(&endpoint, &at, json, body).await;
+        assert_eq!((st, v["error"]["code"].as_i64(), &v["id"]), (400, Some(-32600), &Value::Null), "{body}: {v}");
+    }
+
+    // ids: an integer or a short string; any other is refused and not sent back
+    let long = "i".repeat(129);
+    for id in [json!(long), json!({"a": 1}), json!([1]), json!(true), json!(1.5), Value::Null] {
+        let body = json!({"jsonrpc": "2.0", "id": id, "method": "ping"}).to_string();
+        let r = Client::new().post(&endpoint).bearer_auth(&at).header("content-type", "application/json").body(body.clone()).send().await.unwrap();
+        assert_eq!(r.status().as_u16(), 400, "{body}");
+        let text = r.text().await.unwrap();
+        assert!(!text.contains(&long), "an id too long is not echoed");
+        let v: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!((v["error"]["code"].as_i64(), &v["id"]), (Some(-32600), &Value::Null), "{body}: {v}");
+    }
+    let most = "i".repeat(128);
+    let (st, v) = raw(&endpoint, &at, json, json!({"jsonrpc": "2.0", "id": most, "method": "ping"}).to_string()).await;
+    assert_eq!((st, v["id"].as_str()), (200, Some(most.as_str())), "{v}");
+
+    // a _meta that isn't an object is refused, not taken for an older client's request
+    for meta in [json!("2026-07-28"), json!(["io.modelcontextprotocol/protocolVersion"]), json!(7), Value::Null] {
+        let body = json!({"jsonrpc": "2.0", "id": 5, "method": "tools/list", "params": {"_meta": meta}}).to_string();
+        let (st, v) = raw(&endpoint, &at, json, body.clone()).await;
+        assert_eq!((st, v["error"]["code"].as_i64(), v["id"].as_u64()), (200, Some(-32602), Some(5)), "{body}: {v}");
+    }
+    // params that aren't an object, or nest too deeply
+    let (_, v) = raw(&endpoint, &at, json, r#"{"jsonrpc":"2.0","id":6,"method":"ping","params":[1]}"#).await;
+    assert_eq!(v["error"]["code"], -32602);
+    let deep = format!(r#"{{"jsonrpc":"2.0","id":6,"method":"ping","params":{{"a":{}{}}}}}"#, "[".repeat(40), "]".repeat(40));
+    let (_, v) = raw(&endpoint, &at, json, deep).await;
+    assert_eq!(v["error"]["code"], -32602);
+    // a method name no client of ours sends
+    let (st, v) = raw(&endpoint, &at, json, json!({"jsonrpc": "2.0", "id": 7, "method": "m".repeat(65)}).to_string()).await;
+    assert_eq!((st, v["error"]["code"].as_i64()), (400, Some(-32600)), "{v}");
+}
+
+#[tokio::test]
+async fn the_content_type_and_length_are_checked() {
+    let (dir, endpoint, _) = serve().await;
+    let fay = person(&dir, "Fay").await;
+    let at = sign_in(&fay, &dir, MCP, ALL).await["access_token"].as_str().unwrap().to_string();
+    let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+    for ok in ["application/json", "application/json; charset=utf-8", "Application/JSON;charset=UTF-8"] {
+        let (st, v) = raw(&endpoint, &at, Some(ok), ping).await;
+        assert_eq!((st, v["id"].as_u64()), (200, Some(1)), "{ok}: {v}");
+    }
+    // a body in another format (a page's form among them), or none named, isn't read
+    for bad in [Some("text/plain"), Some("application/x-www-form-urlencoded"), Some("application/json-seq"), Some("text/json"), Some("application/jsonx; application/json"), None] {
+        let (st, v) = raw(&endpoint, &at, bad, ping).await;
+        assert_eq!((st, v["error"]["code"].as_i64()), (415, Some(-32600)), "{bad:?}: {v}");
+    }
+    // the longest body read is 64 KiB (rpc::BODY_MOST): that long is answered, a byte more is not
+    const BODY_MOST: usize = 64 * 1024;
+    let padded = |len: usize| format!("{ping}{}", " ".repeat(len - ping.len()));
+    let (st, v) = raw(&endpoint, &at, Some("application/json"), padded(BODY_MOST)).await;
+    assert_eq!((st, v["id"].as_u64()), (200, Some(1)), "{v}");
+    let (st, _) = raw(&endpoint, &at, Some("application/json"), padded(BODY_MOST + 1)).await;
+    assert_eq!(st, 413);
+    // one that is a real message all the way through, its arguments too long
+    let big = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "browse_listings", "arguments": {"kind": "w".repeat(BODY_MOST)}}}).to_string();
+    let (st, _) = raw(&endpoint, &at, Some("application/json"), big).await;
+    assert_eq!(st, 413);
+    // and with no token it is still not read
+    let r = Client::new().post(&endpoint).header("content-type", "application/json").body(padded(BODY_MOST + 1)).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 413);
+}
+
 #[test]
 fn settings_are_checked() {
     let ok = Config { resource: MCP.into(), issuer: ISSUER.into(), directory: "http://127.0.0.1:7700".into(), secret: SECRET.into(), origins: vec![] };

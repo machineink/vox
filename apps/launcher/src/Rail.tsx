@@ -1,6 +1,6 @@
-// The left rail: the games (Vox, Vox Avatar), the launcher's pages (Friends, Settings, What's new)
-// and the signed-in account at the bottom. Vox, Vox Avatar, Friends and Settings are built; What's
-// new stays listed, disabled, so the rail has its place (launcher-v2.md).
+// The left rail: the games (Vox, Vox Avatar), the launcher's pages (Friends, Settings) and the
+// signed-in account at the bottom. What's new (launcher-v2.md) is not listed until the launcher can
+// read the notes: a disabled item led nowhere.
 
 import { Badge, Box, Flex, NavLink, Text } from "@mantine/core";
 import type { ReactNode } from "react";
@@ -80,7 +80,6 @@ export function Rail({ view, onView, inWorld, account }: Props) {
         mx="xs"
         style={{ borderRadius: 8 }}
       />
-      <NavLink label="What's new" disabled mx="xs" style={{ borderRadius: 8 }} />
 
       <Box mt="auto" p="md" style={{ borderTop: "1px solid var(--mantine-color-dark-4)" }}>
         {account}

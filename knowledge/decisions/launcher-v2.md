@@ -3,7 +3,7 @@ type: Decision
 title: "Launcher v2: one front door for Vox and Vox Avatar, shared settings, one Steam app"
 description: "The launcher became the front door for Vox and Vox Avatar: a rail of games, installations without graphics, one Settings page, the avatar from its own signed index, Friends with presence off by default, Steam mode and the SteamOS AppImage; built 2026-12-07 with known gaps."
 tags: [decision, launcher, vox-avatar, steam, steamos, settings]
-generated: { by: agent/cli, at: "2026-12-07T20:56:00Z" }
+generated: { by: agent/mcp, at: "2026-12-11T21:21:14Z" }
 status: stable
 ---
 
@@ -23,12 +23,16 @@ status: stable
 ## As built (2026-12-07, PRs #133 #134 #136 #138 #139 #141 #142 #143 #144 #145 #146)
 
 - All of L1 to L6 of docs/design/launcher-v2.md: the rail and pages, installations, one Settings page (Display card included), the avatar as a product (`vox-dist` per-product base path, `avatar.yml` publishes, allow-listed `avatar_settings.txt` editing), the directory taking the device credential on an allow-list, `POST /api/password`, presence and `POST /api/privacy`, Steam mode (`steam.json`, depot layout, `vox-launcher.sh`), controller navigation, the SteamOS AppImage self-install, `tools/dev/appimage_smoke.sh`.
-- **Differs from the plan:** Steam ticket sign-in is behind the `steam` feature and not shipped (the browser signs in); sniper has a FreeType too old for webkit2gtk, so the AppImage and the Linux depot bundle one; the `[display]` settings apply to the desktop client only; the game's default packs (#146) are listed first, always on and not removable; the character is edited on vox.fail and only shown in the launcher; no Worlds tab, no per-product news, "What's new" is disabled.
+- **Differs from the plan:** Steam ticket sign-in is behind the `steam` feature and not shipped (the browser signs in); sniper has a FreeType too old for webkit2gtk, so the AppImage and the Linux depot bundle one; the `[display]` settings apply to the desktop client only; the game's default packs (#146) are listed first, always on and not removable; the character was edited on vox.fail and only shown in the launcher (changed 2026-12-11, below); no Worlds tab, no per-product news, "What's new" is disabled.
 - **Known gaps:** an avatar the launcher starts outside Steam mode does not run the one-time move from an old Block Avatar folder (the launcher sets `VOX_AVATAR_HOME`, and the move runs only on the `VOX_HOME` path); the owner's Deck checks (overlay, Game Mode, on-screen keyboard, SteamOS Mesa, the beta branch) are not done; rich presence cannot be turned on from the launcher (the client's Steam presence needs `VOX_STEAM_PRESENCE=on`, and the launcher does not set it); the avatar started inside the Steam Linux Runtime is a further Deck check; the AppImage runtime may strip `--appimage-extract-and-run`, so only `APPIMAGE_EXTRACT_AND_RUN` is detected; Windows needs WebView2 and it is not a Steam redistributable.
+
+## Character tab (2026-12-11)
+
+The launcher now edits the character: a Character tab on the Vox page, a wizard for a first or new character and one page to change it, saving with `PUT /api/character` under the device credential (already on the allow-list; the directory is unchanged). A switch also sets Vox Avatar's `model=`. A three.js turntable shows the pick wearing its hat, face piece and held thing, placed by the numbers of `data/head_fit.json` and `data/bare_heads.json`; the portrait stands in without WebGL. The page may fetch nothing, so Rust fetches the models, items and tables (`catalogue_file`, `catalogue_portrait`: path-checked, size-capped, kept in memory for the session). The one CSP change is `blob:` in `connect-src`: three.js fetches a GLB's embedded textures through a `blob:` URL it makes, and without it the model draws white (found by running the launcher under Xvfb with WebGL). Wardrobe items live in five folders under `props/` (wardrobe, lead, cast, cats, roasted), not only `props/wardrobe`.
 
 ## Where
 
-- docs/design/launcher-v2.md, docs/design/launcher.md, docs/help/launcher.md, deploy/steam/README.md
+- docs/design/launcher-v2.md, docs/design/launcher.md, docs/help/launcher.md, deploy/steam/README.md, apps/launcher/src/Character.tsx, apps/launcher/src/preview/, bins/vox-launcher/src/character.rs
 
 # Related Concepts
 - [Desktop launcher: Tauri, own workspace, R2 updates under an Ed25519 release key, owns vox://](desktop-launcher.md): builds on the first launcher; the Steam row there is superseded

@@ -8,8 +8,7 @@ installs and updates the launcher and both games, and the launcher only starts t
 ## What is in it
 
 - **The rail on the left** lists the games, **Vox** and **Vox Avatar**, then **Friends** and
-  **Settings**. Your account is at the bottom: **Sign in**, or your name and **Sign out**. (**What's new**
-  is listed but does nothing yet.)
+  **Settings**. Your account is at the bottom: **Sign in**, or your name and **Sign out**.
 - **Each game has a page** with a big button at the bottom: **Play** on the Vox page, **Launch** on the Vox Avatar page.
 - **Settings** is one page for everything: [Settings](#settings).
 
@@ -69,28 +68,33 @@ link other than the sign-in's only brings the launcher's window forward.
 ## Play and channels
 
 On the **Vox** page the bar at the bottom has an **Installation** picker, a **Detail** picker and the main
-button. The button says what it will do:
+button. **Detail** is how much the game draws: **Low**, **Medium**, **High** or **Ultra**, or empty to
+let the game pick for your computer. The button says what it will do:
 
-- **Install** or **Update** downloads the version on your installation's channel.
+- **Install** or **Update** downloads the version on your installation's channel. While it downloads,
+  the page shows how far it is: the percentage and the megabytes done.
 - **Play** starts the game. **Playing** shows while it runs.
 - If vox.fail can't be reached, Play stays on and says so before you press it. It starts the
-  version you played last on that channel, as long as it is still installed and the record the
-  launcher kept for it is unchanged. The panel then says "Offline: starting <id>, the version you
-  played last." Nothing else starts offline. A version installed before this was added needs one
-  Play while vox.fail can be reached first.
+  version you played last on that channel, or the one you installed for it and have not played yet,
+  as long as it is still installed and the record the launcher kept for it is unchanged. The panel
+  then says "Offline: starting <id>, the version installed here." Nothing else starts offline. A
+  version installed by launcher 0.2.1 or older needs the launcher opened once while vox.fail can be
+  reached first.
 - **Not ready** means the channel's version does not match the worlds yet, so it won't start.
-- **Not available** means the channel has no version.
+- **Not available** means the channel has no version, or the launcher could not check. The reason is
+  above the bar, with **Retry**. The launcher also checks again when you come back to its window.
 
 Each installation has a channel, **stable** or **beta**. Beta gets every release. Stable gets only
 full releases, not pre-releases, whose version names have a dash, such as `v0.4.0-rc1`.
 
-**Show vox.log** shows the end of the game's log. The panel keeps the game's last 500 lines of output.
+The panel keeps the game's last 500 lines of output. After the game stops with an error it shows the end
+of the game's log, and **Show vox.log** reads it again.
 
 ## Installations
 
 An installation is one set of choices for starting Vox: a name, a channel, a world and some packs. Pick
 it beside Play and edit it on the Vox page, under **Installations**. **New** adds one, **Save** keeps
-your changes, and **Delete** removes it. The last one cannot be deleted.
+your changes, and **Delete** removes it, after asking. The last one cannot be deleted.
 
 - **Name:** the name in the picker.
 - **Channel:** stable or beta.
@@ -199,6 +203,12 @@ without installing system packages.
 5. Sign in, in either mode. In Game Mode, **Sign in with a phone** needs no browser on the Deck
    ([Signing in](#signing-in)).
 
+**Library art.** Once the launcher is a non-Steam game, start it once: it adds Vox's capsule, wide
+capsule, hero, logo and icon to Steam's grid folder (`userdata/<you>/config/grid`) for that shortcut.
+Steam shows them after it restarts (in Game Mode, **Power**, **Restart Steam**). It fills only empty
+slots, so art you chose yourself, from SteamGridDB or Decky, stays; **Remove from this computer**
+takes out only the images that are still the launcher's own.
+
 In Game Mode you drive it with the controller (above). It installs and updates Vox and Vox Avatar from
 vox.fail, and updates itself.
 
@@ -224,8 +234,9 @@ permission prompt for vox.fail, allow it. If the launcher still waits, send `lau
 
 ## When something breaks
 
-1. Find `launcher.log` in the launcher's folder, and `vox.log` in the game's folder. **Show vox.log**
-   in the Play panel shows the end of `vox.log`. After the game stops with an error, **Copy log**
-   copies what is shown, and **Report this** opens the Report form on vox.fail in your browser.
+1. Find `launcher.log` in the launcher's folder, and `vox.log` in the game's folder. After the game
+   stops with an error, the Play panel shows the end of `vox.log`: **Copy log** copies what is shown,
+   **Report this** opens the Report form on vox.fail in your browser, and **Show vox.log** reads the
+   log again.
 2. Send `launcher.log` and `vox.log` with **Report / Suggest**, in the bottom right corner of any
    page. If the problem happened before you started the game again, send `vox.prev.log` too.

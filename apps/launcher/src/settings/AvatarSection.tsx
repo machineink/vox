@@ -18,7 +18,7 @@ import {
   saveAvatarSettings,
   type AvatarSettings,
 } from "../api";
-import { Card, Head, Row } from "./parts";
+import { Card, Head, Row, useTwoColumns } from "./parts";
 
 interface Props {
   /** Whether the Settings page is the one shown: the file is read again each time it is. */
@@ -28,6 +28,7 @@ interface Props {
 
 export function AvatarSection({ active, onError }: Props) {
   const [s, setS] = useState<AvatarSettings | null>(null);
+  const twoColumns = useTwoColumns();
   // Each read and save takes a number; only the newest request may set the page. Without this a
   // slow older answer could overwrite a newer one.
   const latest = useRef(0);
@@ -98,7 +99,7 @@ export function AvatarSection({ active, onError }: Props) {
       )}
       {!s.found && <Text size="sm" c="dimmed">There is no settings file yet. Saving a setting here creates it.</Text>}
 
-      <Group align="flex-start" grow wrap="nowrap">
+      <div style={{ display: "grid", gridTemplateColumns: twoColumns ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
         <Stack gap="md" style={{ minWidth: 0 }}>
           <Card title="Picture">
             <Row first stacked label="Background">
@@ -243,7 +244,7 @@ export function AvatarSection({ active, onError }: Props) {
             <Row first label="Control page" hint={AVATAR_CONTROL_URL} />
           </Card>
         </Stack>
-      </Group>
+      </div>
     </Stack>
   );
 }

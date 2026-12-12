@@ -1,4 +1,6 @@
 ## 2026-12-11
+* **Update** [2026-12-11T21:21:14Z]: Updated concept `decisions/launcher-v2.md`. — Character tab with 3D preview; CSP gains blob: in connect-src
+* **Update** [2026-12-11T03:43:19Z]: Updated concept `decisions/desktop-launcher.md`. — Offline start of an installed, never-started version (owner approved 2026-12-10); start refusals the page turns into Update / Not ready
 * **Update** [2026-12-11T02:39:18Z]: Updated concept `decisions/desktop-launcher.md`. — Launcher 0.2.1: update check on opening, download progress, no self-update while a game runs
 
 ## 2026-12-10

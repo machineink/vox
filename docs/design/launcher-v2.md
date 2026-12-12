@@ -174,7 +174,8 @@ SteamOS outside Steam:
   the system's libraries; every browser and `steam://` link opens through `xdg-open` that way.
 - **Game Mode.** Settings · Updates & storage has "Add to Steam" instructions (Steam's own "Add a non-Steam game",
   pointing at the installed AppImage); writing Steam's `shortcuts.vdf` ourselves is not done (Steam
-  rewrites it while running). In Game Mode the launcher is driven by the controller (L2e), and text
+  rewrites it while running). It is read, though: at start the launcher finds its own shortcut there
+  and copies library art into that user's `config/grid` for each empty slot (`steam_art.rs`). In Game Mode the launcher is driven by the controller (L2e), and text
   fields open Steam's on-screen keyboard when the pad presses A on one and Steam started the launcher
   (Steam mode, or `SteamGameId` in the environment, which Steam sets for a non-Steam shortcut too; the
   launcher asks with `steam://open/keyboard`; unverified until the Deck test). Moving the focus over a
@@ -332,6 +333,25 @@ and is reviewed by `vox-reviewer` (AGENTS.md). Screens are checked by the owner 
 
 What differs from the plan above:
 
+- **A Character tab on the Vox page** (`apps/launcher/src/Character.tsx`, logic in `cast.ts`). It reads
+  `GET /api/catalogue` and the account's character, and saves with `PUT /api/character` under the device
+  credential (the route was already on the allow-list); the directory is unchanged. With no character it
+  is a wizard (who, outfit when the character has outfits, wear, review); with one it is a single page, and
+  New character starts the wizard. A switch also sets Vox Avatar's `model=` through the avatar settings
+  allow-list (not while the avatar runs; the account save stands either way).
+  - **3D preview.** A three.js turntable (`apps/launcher/src/preview/`: `Preview.ts`, `Turntable.tsx`,
+    and `placement.ts` for where hats, faces and held things sit, the numbers of `data/head_fit.json` and
+    `data/bare_heads.json`, as the site's create page uses them) shows the pick with what it wears. three.js
+    is a dynamic import, so the launcher starts without it. The page may fetch nothing, so Rust fetches
+    every file (`catalogue_file`: `models/<name>.glb`, `props/<folder>/<name>.glb` for the wardrobe's five
+    folders, and the two fit tables; each path checked, each kind capped, GLBs and tables checked for what
+    they claim to be) and keeps them in memory for the session (`character::Cache`, 48 MB). The portrait
+    (`catalogue_portrait`: `portraits/<name>.png`, 256 KB, returned as a `data:` URI) stands in when WebGL
+    is missing or the character's model cannot be had; an item that cannot be had is left off.
+  - **CSP.** The one change: `blob:` in `connect-src`. three.js reads a GLB's embedded textures by fetching
+    a `blob:` URL it makes itself, and without it the model draws white. A `blob:` URL is a local object
+    of the page's own, so it opens no way to the network. Everything else (`img-src 'self' data:`,
+    `script-src 'self'`) is as before.
 - **Steam sign-in is behind the `steam` feature and is not shipped.** `bins/vox-launcher` has the feature
   (the `steamworks` crate); `steam.yml` builds the launcher without it and stages no `steam_api` library,
   so a Steam player signs in through the browser. CI checks only that `cargo check --features steam`
@@ -349,11 +369,13 @@ What differs from the plan above:
   desktop client only. The browser does not read `settings.toml`, and a measurement run or a
   `VOX_SCREENSHOT` picture keeps the defaults (`bins/vox-client/src/display.rs`). Settings · Graphics
   has the Display card.
-- **Pages.** The Vox page has the tabs Play, Installations, Packs and Patch notes: the start world is a
+- **Pages.** The Vox page has the tabs Play, Installations and Packs: the start world is a
   field on the installation, there is no Worlds tab, and no world picker beside Play (the pickers are
-  Installation and Detail). The Vox Avatar page has Play and Patch notes; its settings are Settings ·
-  Stream & OBS, so there are no Characters or Stream setup tabs. Patch notes say the notes are not in the
-  launcher yet, and there is no per-product `news.json`. "What's new" in the rail is listed and disabled.
+  Installation and Detail; Detail shows the client's profiles as Low, Medium, High and Ultra). The Vox Avatar
+  page has no tabs; its settings are Settings · Stream & OBS, so there are no Characters or Stream setup tabs.
+  There is no per-product `news.json`, so the Patch notes tabs, the hero's "What's new" box and "What's new"
+  in the rail are left out until there are notes to show (they were placeholders until the 2026-12-10
+  usability review). Before Vox Avatar's first release its page says "Not released yet".
 - **Settings sections:** Vox (Graphics & detail, Controls, Voice & audio, Packs), Vox Avatar (Stream &
   OBS), You (Account) and Launcher (Updates & storage). Account opens vox.fail in the browser for the name,
   password, signed-in devices and linked sign-ins; the presence switch is in it too. The character is edited on vox.fail; the launcher shows it
