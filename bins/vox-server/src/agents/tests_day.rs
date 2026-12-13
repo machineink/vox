@@ -174,6 +174,63 @@ fn a_grazer_backs_away_from_a_player_and_a_mood_is_readable() {
         a.step(&ground, &[(7u32, player)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
     }
     let p = a.live[&EntityId(1)].mover.at();
-    assert!(dist2(p, player).sqrt() > 12.0, "it should have backed away, got {p:?}");
+    assert!(dist2(p, player).sqrt() > 7.0, "it should have backed away, got {p:?}");
     assert_eq!(a.mood(EntityId(1)).as_deref(), Some("hungry"));
+}
+
+/// A signed-in player who stands still beside a cow wins it; the cow then follows them when they
+/// walk off, stays when told to, and a guest cannot win it.
+#[test]
+fn a_patient_player_tames_a_cow_which_then_follows() {
+    use super::taming::{Presence, Taming};
+    let brain = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/worlds/yard/agents/brains/grazer.json"))
+        .expect("the yard's grazer brain");
+    let mut s = BTreeMap::new();
+    s.insert(
+        "agents/defs.json".to_string(),
+        r#"{"version":1,"agents":[{"id":"villager","name":"V","look":"none","profile":"walker","brain":"grazer","speed":1.5,
+          "blackboard":{"tame_secs":5}}]}"#
+            .into(),
+    );
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/grazer.json".to_string(), brain);
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let files = AgentFiles::from_sources(s).expect("the files parse");
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(files);
+    let placed = [(1, home, villager(home, 64.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let mut taming = Taming::default();
+    let me = |at| -> Vec<Presence> { vec![(7, at, Some(42))] };
+    let cow = EntityId(1);
+    // a guest standing there for ages wins nothing
+    for _ in 0..300 {
+        a.tame_step(&mut taming, &[(8, [10.5, 1.0, 0.5], None)]);
+    }
+    assert_eq!(a.owner(cow), None);
+    // 5 s of standing still at 2 m: tame
+    for tick in 0..60u64 {
+        a.tame_step(&mut taming, &me([10.5, 1.0, 0.5]));
+        a.step(&ground, &[(7u32, [10.5, 1.0, 0.5])], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+    }
+    assert_eq!(a.owner(cow), Some(42), "tame after 5 s of patience: trust {:?} at {:?}", a.bb_num(cow, "trust"), a.live[&cow].mover.at());
+    // the owner walks 40 blocks away: the cow follows
+    let far = [40.5, 1.0, 0.5];
+    for tick in 60..900u64 {
+        a.tame_step(&mut taming, &me(far));
+        a.step(&ground, &[(7u32, far)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+    }
+    assert!(dist2(a.live[&cow].mover.at(), far).sqrt() < 14.0, "it should have followed to {far:?}, at {:?}", a.live[&cow].mover.at());
+    // told to stay, it stays when they walk back
+    assert_eq!(a.toggle_follow(cow, 42), Some(false));
+    assert_eq!(a.toggle_follow(cow, 43), None, "only the owner commands it");
+    let stay = a.live[&cow].mover.at();
+    for tick in 900..1100u64 {
+        a.tame_step(&mut taming, &me(home));
+        a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+    }
+    assert!(dist2(a.live[&cow].mover.at(), stay).sqrt() < 2.0, "it stayed put");
 }

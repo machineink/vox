@@ -30,6 +30,7 @@ pub(crate) mod persist;
 pub(crate) mod places;
 pub(crate) mod memory;
 pub(crate) mod talk;
+pub(crate) mod taming;
 
 use cache::{Cached, NavCache};
 use steer::{Mover, StepResult};
@@ -224,7 +225,7 @@ impl Agents {
                 yaw: l.yaw,
                 anim: l.anim,
                 acts: &l.acts,
-                talkable: def.dialogue.is_some(),
+                talkable: def.dialogue.is_some() || l.mind.blackboard.contains_key("tame_secs"),
             })
         })
     }

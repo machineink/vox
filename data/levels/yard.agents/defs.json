@@ -50,7 +50,10 @@
    "profile": "cow",
    "brain": "grazer",
    "speed": 1.0,
-   "herd": 14
+   "herd": 14,
+   "blackboard": {
+    "tame_secs": 25
+   }
   },
   {
    "id": "sheep",
@@ -61,7 +64,10 @@
    "profile": "sheep",
    "brain": "grazer",
    "speed": 1.0,
-   "herd": 14
+   "herd": 14,
+   "blackboard": {
+    "tame_secs": 20
+   }
   },
   {
    "id": "chicken",
@@ -72,7 +78,10 @@
    "profile": "chicken",
    "brain": "pecker",
    "speed": 0.8,
-   "herd": 8
+   "herd": 8,
+   "blackboard": {
+    "tame_secs": 15
+   }
   }
  ]
 }

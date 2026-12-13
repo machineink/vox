@@ -63,6 +63,8 @@ pub(crate) struct AgentWorld {
     pub(crate) memory: Memory,
     /// each player's talk with an agent, by player id (`talk`)
     pub(crate) talks: BTreeMap<u32, Talk>,
+    /// where players stood last tick, for taming (`taming`)
+    pub(crate) taming: super::taming::Taming,
 }
 
 /// What a player was last sent about one agent.
@@ -154,6 +156,7 @@ impl AgentWorld {
             told: BTreeMap::new(),
             memory: Memory::default(),
             talks: BTreeMap::new(),
+            taming: Default::default(),
         }
     }
 
@@ -283,6 +286,8 @@ impl WorldState {
             .iter()
             .filter_map(|(pid, t)| seen.iter().find(|(id, _)| id == pid).map(|(_, at)| (t.agent, *at)))
             .collect();
+        let presence: Vec<super::taming::Presence> = players.values().filter_map(|p| Some((p.id, p.at?, p.account))).collect();
+        aw.agents.tame_step(&mut aw.taming, &presence);
         // the step builds one layer itself
         aw.agents.step(&ground, &seen, cost, tick, aw.seed, hour, &talking);
         let mut built = 1;

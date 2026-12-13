@@ -5,11 +5,58 @@
   "selector": [
    {
     "guard": {
+     "blackboard": [
+      "follow",
+      "==",
+      false
+     ]
+    },
+    "do": {
+     "wait": 30
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "follow",
+      "==",
+      true
+     ]
+    },
+    "do": {
+     "guard": {
+      "blackboard": [
+       "owner_pid",
+       ">=",
+       0
+      ]
+     },
+     "do": {
+      "follow": "@owner_pid",
+      "distance": 3
+     }
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "trust",
+      ">",
+      0
+     ],
      "player_near": 4
     },
     "do": {
+     "wait": 2
+    }
+   },
+   {
+    "guard": {
+     "player_near": 2
+    },
+    "do": {
      "flee": "nearest_player",
-     "distance": 8
+     "distance": 3
     }
    },
    {
