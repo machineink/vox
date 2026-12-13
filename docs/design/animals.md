@@ -130,6 +130,26 @@ build settled:
 A baby is the adult's model at half size with a larger head, not a second model. Riding's
 saddle and chest slots are added to `quad` with phase A4.
 
+**As built (A0, first slice, 2026-12-13).** `fauna/species.py` makes a species from a rig, its
+proportions and a colour for each part, and writes `assets/models/<name>.glb` (an agent def's
+`"look": {"character": "<name>"}` finds it there): `cow` and `sheep` on the quad rig, `chicken` on
+the biped. A cow and a sheep do not play `sit`, `hop` or `shake` (the sit and the shake need more
+leg for the body than they have). The client matches `idle` and `walk` in any case, so the
+animals' lower-case clips play with the characters' `Idle` and `Walk`. The yard places two cows,
+three sheep and three chickens, each with a nav profile of its roster box and a brain with only
+what the nodes of N1 already do: wander, wait, and now and then `eat` or `peck`. **Not yet:**
+herding (`kin_near`, `Follow` an agent), fleeing a player, lying down at night, spawning by biome.
+
+**As built (A0, second step, 2026-12-13).** A def may say `"herd": <metres>` (1 to 32): its agents
+within that distance of one another wander about their shared middle instead of each about its own
+home (`herd_middle` in `vox-server/src/agents/mod.rs`; the leash still holds), so a herd drifts
+together; the yard's cows and sheep use 14 m and its chickens 8. No brain node was added:
+`kin_near` and `Follow` an agent stay for the species that need them (a llama line, a wolf pack).
+Flying flocks are the ambient birds of procgen.md section 5 (client only, seeded, cosmetic): a
+bird now flies with 2 to 4 followers in a V on its circle (`wildlife::flock_size` and
+`position_member`, every member counted against the 48 drawn). They are not agents: real flight
+waits for the second release.
+
 ## 3. Brains: what ambient life needs
 
 The trees are data (ai-navigation.md section 2), one per species, in the official signed pack.
@@ -198,6 +218,59 @@ so they are capped (64 a zone, like props) and checked like any entity.
 
 An animal's owner, love timer, shorn state and age are server state kept with the agent's row
 (`agent_state`, vox-agt.15), never in `params`, which editors write.
+
+### 6a. Taming and tracking, thought through (2026-12-13)
+
+Section 6 lists `tame`, `trust` and `lead` as effects of an item, so they wait for items and the
+inventory (A2). Neither needs to. Here is what each could be, and what to build first.
+
+**Taming.** What the server keeps, per animal, with the agent's row (`agent_state`): an `owner`
+(an account id, never a name), a `trust` counter (0 to 100) and a `stance` (`wild`, `follow`,
+`stay`). Four rules:
+
+1. *Trust is a counter, not a dice roll.* Each feed adds trust (more for a favourite food), a
+   player standing still and unhurried within 3 m for 20 s adds a little (the patient way, no item
+   needed), anything quick or a hit-less shove takes some away, and it drains slowly while
+   unseen. At 100 the animal is tamed by the player with the most trust in it. No luck, so no
+   frustration, and one number to test.
+2. *Species set the price.* Chickens, sheep and cows have a low bar (feed or patience, they only
+   follow); cats, rabbits and foxes need food and time; wolves need food and a long patience;
+   horses are tamed by riding (A4). The def lists `tame: { food: [...], patience: bool, bar: N }`.
+3. *A tamed animal has one owner and obeys only them.* A use on it with an empty hand toggles
+   `follow` and `stay` (the same press that talks to a villager, with the hint "Follow" or "Stay");
+   others cannot command, lead or feed it. It follows with the existing `Follow` intent at 3 to 6
+   m, never flees its owner, and when the owner is more than 24 m away and out of sight it walks
+   after them, or at 64 m it is set down beside them (the owner has crossed a world, say). Owner
+   leaves: it stays where it was and waits.
+4. *A cap keeps it bounded.* At most 8 tamed animals a player a world, and every one is a placed
+   agent, so it counts against the 64 a zone and 256 a world; at the cap, taming is refused with
+   a line, never silently.
+
+**Tracking** means three different things; they cost very different amounts.
+
+- *Tracking your own:* a Companions list (a pause-menu page, as Travel is for waypoints): each
+  tamed animal with its name, stance, distance and compass bearing, a Call button that sets it to
+  `follow` and walks it to you, and a marker over its head in view. The server sends
+  `ToClient::Companions` (at most 8 rows, once a second, to the owner only). Cheap, and the
+  reason to tame at all.
+- *Tracking wild animals:* agents are streamed only within 16 m, so a client cannot see a wolf 100
+  m away, and a footprint decal at a past position would need a server to remember positions
+  (entities, in the caps). Two ways in, in order of cost. A **field journal**: the first time a
+  species comes within 16 m, the account records it (`species_seen`, one row each, never more
+  than the roster), with where (a 32 m cell) and when it was last seen; the journal page is the
+  collection and the wild animals' "where". And a **listen** pulse (hold a button, a few seconds,
+  a cooldown): the server answers with the nearest few awake agents within 96 m as a bearing and
+  a distance band, no positions, drawn as faint arcs on the HUD. Footprints as decals on the
+  client for agents it can already see are cosmetic and cheap, and can come with the journal.
+- *Animals tracking you:* already there. `player_in_sight` and `Follow` make a fox stalk and a
+  tame cat follow; what a predator does on reaching you is the senses and N10's business.
+
+**Order.** (1) Taming by patience plus Companions, no items, in the yard with chickens, sheep and
+cows: it exercises trust, ownership, follow and stay and the Companions page, and needs none of
+A2. (2) The field journal and sightings. (3) Feeding, with A2's items, then breeding and leads on
+top of the same trust counter. (4) The listen pulse. What stays outside: a tamed animal fights
+nothing (no damage until N10), and nothing here changes the wire for older clients (new messages
+appended, sent only to a client that has shown it reads them, as `Talkable` is).
 
 ## 7. Riding and pack animals (phase A4, the next release)
 

@@ -1,9 +1,10 @@
 //! Wire checks for messages appended to protocol 18 that do not fit beside the others in
 //! `wire.rs` (its file budget, docs/design/modularization.md): copy-paste's sizes, moved here
-//! verbatim, and waypoints (docs/design/waypoints.md).
+//! verbatim, the reserved players' numbers, moved here verbatim, and waypoints
+//! (docs/design/waypoints.md).
 
-use vox_core::entity::EntityId;
-use vox_core::wire::{ToClient, ToServer, decode, encode};
+use vox_core::entity::{EntityId, FarWaypoint};
+use vox_core::wire::{CIRCUIT_PLAYER, FIRE_PLAYER, REACTION_PLAYER, SCRIPT_PLAYER, ToClient, ToServer, WATER_PLAYER, decode, encode};
 
 #[test]
 fn copy_and_paste_are_small() {
@@ -38,4 +39,33 @@ fn waypoint_messages_come_after_the_light() {
 fn a_full_waypoint_list_fits_one_message() {
     let all: Vec<EntityId> = (0..vox_core::wire::MAX_WAYPOINTS as u32).map(|i| EntityId(u32::MAX - i)).collect();
     assert!(encode(&ToClient::Waypoints(all)).len() < 2048);
+}
+
+#[test]
+fn reserved_players_are_distinct_and_not_the_watchers() {
+    assert_eq!(CIRCUIT_PLAYER, u32::MAX - 2);
+    assert_eq!(REACTION_PLAYER, u32::MAX - 3);
+    assert_eq!(SCRIPT_PLAYER, u32::MAX - 4);
+    assert_eq!(WATER_PLAYER, u32::MAX - 5);
+    let reserved = [FIRE_PLAYER, CIRCUIT_PLAYER, REACTION_PLAYER, SCRIPT_PLAYER, WATER_PLAYER];
+    for (i, a) in reserved.iter().enumerate() {
+        assert_ne!(*a, u32::MAX, "u32::MAX is the watchers' number");
+        for b in &reserved[i + 1..] {
+            assert_ne!(a, b);
+        }
+    }
+}
+
+#[test]
+fn far_waypoints_round_trip_come_last_and_fit_one_message() {
+    let m = ToServer::GoToFar { name: "Desert".into() };
+    assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    assert_eq!(encode(&m)[0], 23);
+    let far = ToClient::FarWaypoints(vec![FarWaypoint { name: "Ice Cap".into(), at: [512.5, 40.0, -44_032.5] }]);
+    assert_eq!(decode::<ToClient>(&encode(&far)).unwrap(), far);
+    assert_eq!(encode(&far)[0], 39);
+    // the most a list holds, each with the longest name an entity may have
+    let name = "w".repeat(vox_core::entity::MAX_NAME);
+    let all = vec![FarWaypoint { name, at: [f32::MAX; 3] }; vox_core::wire::MAX_WAYPOINTS];
+    assert!(encode(&ToClient::FarWaypoints(all)).len() < vox_core::wire::MAX_MESSAGE);
 }

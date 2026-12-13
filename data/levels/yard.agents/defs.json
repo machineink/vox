@@ -1,4 +1,78 @@
-{ "version": 1, "agents": [
-  { "id": "villager", "name": "Villager", "look": { "character": "cat_gardener" },
-    "profile": "walker", "brain": "wander", "dialogue": "gardener", "speed": 1.5 }
-] }
+{
+ "version": 1,
+ "agents": [
+  {
+   "id": "villager",
+   "name": "Villager",
+   "look": {
+    "character": "cat_gardener"
+   },
+   "profile": "walker",
+   "brain": "villager_day",
+   "dialogue": "gardener",
+   "speed": 1.5,
+   "needs": {
+    "hunger": {
+     "rise": 9,
+     "start": 20
+    },
+    "energy": {
+     "rise": 6
+    },
+    "social": {
+     "rise": 10
+    }
+   },
+   "moods": [
+    {
+     "mood": "tired",
+     "key": "energy",
+     "over": 75
+    },
+    {
+     "mood": "hungry",
+     "key": "hunger",
+     "over": 70
+    },
+    {
+     "mood": "lonely",
+     "key": "social",
+     "over": 70
+    }
+   ]
+  },
+  {
+   "id": "cow",
+   "name": "Cow",
+   "look": {
+    "character": "cow"
+   },
+   "profile": "cow",
+   "brain": "grazer",
+   "speed": 1.0,
+   "herd": 14
+  },
+  {
+   "id": "sheep",
+   "name": "Sheep",
+   "look": {
+    "character": "sheep"
+   },
+   "profile": "sheep",
+   "brain": "grazer",
+   "speed": 1.0,
+   "herd": 14
+  },
+  {
+   "id": "chicken",
+   "name": "Chicken",
+   "look": {
+    "character": "chicken"
+   },
+   "profile": "chicken",
+   "brain": "pecker",
+   "speed": 0.8,
+   "herd": 8
+  }
+ ]
+}
