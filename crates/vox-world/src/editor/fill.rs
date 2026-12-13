@@ -159,6 +159,7 @@ pub(super) fn with_check<T>(w: &WorldClient, f: impl FnOnce(&FillCheck) -> T) ->
         bounds: w.view.confirmed.bounds,
         plots: &plots,
         palette_len: usize::from(w.block_span()),
+        feet: None,
     };
     f(&check)
 }
@@ -517,6 +518,7 @@ mod tests {
             bounds: Bounds::default(),
             plots,
             palette_len: 5,
+            feet: None,
         }
     }
 

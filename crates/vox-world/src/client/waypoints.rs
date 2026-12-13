@@ -162,6 +162,13 @@ impl WorldClient {
         }
     }
 
+    /// A crossing that failed and goes back: what it carried, and a far trip's arrival to hold at,
+    /// are of the other world.
+    pub(super) fn forget_crossing(&mut self) {
+        self.crossing = None;
+        self.ways.drop_far_hold();
+    }
+
     /// A crossing's arrival, turned the way the waypoint faces when it answers a far trip (the
     /// server's motion yaw is the body's heading; the camera looks the other way, as at `arrived`).
     pub(super) fn far_turn(&mut self, a: &mut super::Arrival, motion_yaw: f32) {

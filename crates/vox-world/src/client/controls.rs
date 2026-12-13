@@ -48,6 +48,7 @@ type Overlay<'w> = (
     Option<ResMut<'w, crate::wheel::ShapeMenu>>,
     Option<Res<'w, crate::entities::WorldEntities>>,
     Option<Res<'w, crate::agents::AgentViews>>,
+    Option<ResMut<'w, super::drag::Drag>>,
 );
 
 /// The most a player is pushed by the others, in blocks a second (1 m/s), and the overlap it
@@ -177,7 +178,7 @@ pub fn controls(
     overlay: Overlay<'_>,
     mut editor: Option<ResMut<crate::editor::EditorState>>,
 ) {
-    let (wheels, props, plant_cells, editor_view, mut outbox, blocks, mut shapes, world_entities, agents) = overlay;
+    let (wheels, props, plant_cells, editor_view, mut outbox, blocks, mut shapes, world_entities, agents, mut drag) = overlay;
     let pal = blocks.as_ref().and_then(|b| b.palette.as_ref());
     // a wheel open has the mouse and the right stick, and you stand still while you choose
     let wheel_open = wheels.as_ref().is_some_and(|q| q.is_open());
@@ -653,6 +654,15 @@ pub fn controls(
     // a shaped block (a slab, a post) is hit where its boxes are, not as a whole cube
     w.target = aim.and_then(|(o, d, max)| ray::raycast_shaped(pick_boxes(&w, pal), o.to_array(), d.to_array(), max)).filter(in_reach);
     w.target = w.target.filter(|h| may_target(w.view.confirmed.bounds, h.cell));
+    // a held drag (client::drag) follows the aim and is sent on release; it builds nothing else meanwhile
+    if let Some(d) = drag.as_deref_mut().filter(|d| d.holding()) {
+        let mouse_held = (diablo || view_on) && !pad_active && mouse.pressed(MouseButton::Right);
+        let (on, other) = if d.removing() { (A::Break, A::Place) } else { (A::Place, A::Break) };
+        let held = mouse_held || actions.pressed(on);
+        d.step(&mut w, aim.map(|(o, d, _)| (o, d)), held, actions.pressed(A::Alternate), wheel_open || edit || actions.just_pressed(other));
+        (place, remove) = (false, false);
+    }
+    let pick = pick && !drag.as_deref().is_some_and(|d| d.holding());
     // Use wins over placing: a fresh press of Place whose nearest hit is a prop within reach uses
     // it and places nothing. A held Place repeats placement only. Edit mode is building, so its
     // place click always places a block, even beside a prop (the player's Use is not for the editor).
@@ -679,6 +689,9 @@ pub fn controls(
             // edit mode's brush breaks by a fill; otherwise the block is edited as it always was
             if !crate::editor::fill::brush_click(&w, editor.as_deref_mut(), outbox.as_deref_mut(), h.cell, h.normal, false, 0) {
                 w.edit(h.cell, 0);
+                if let Some(d) = drag.as_deref_mut().filter(|_| !edit) {
+                    d.begin(h.cell, h.normal, 0);
+                }
             }
         } else if place && !edit && !down && pal.and_then(|p| p.def(w.local(w.view.get(h.cell)))).is_some_and(|d| d.usable) {
             // a usable block (a door, a lever) is used by a press, never built against; holding
@@ -714,6 +727,9 @@ pub fn controls(
             ));
             if !crate::editor::fill::brush_click(&w, editor.as_deref_mut(), outbox.as_deref_mut(), h.cell, h.normal, true, b) {
                 w.edit(c, b);
+                if let Some(d) = drag.as_deref_mut().filter(|_| !edit) {
+                    d.begin(c, h.normal, b);
+                }
             }
         } else if pick {
             let b = w.view.get(h.cell);

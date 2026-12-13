@@ -10,6 +10,12 @@
 //! - `map` adds plates and mountains, erosion and rivers; `climate` adds the base climate
 //!   (temperature, moisture, coast distance); later files add the ground.
 //!
+//! Generator 4 ([`Params::generator`], `docs/design/planet-tectonics.md`) gives the plates a crust
+//! (`tectonics`: the continents lean onto continental plates; trenches, coastal ranges, island
+//! arcs, collisions, mid-ocean ridges, rifts, transforms and hotspot chains along and inside them)
+//! and carries the moisture on the prevailing winds (`winds`). Generator 3, the default, is
+//! unchanged and pinned by the goldens below; generator 4 has its own pin.
+//!
 //! Coordinates. A tile is [`TILE`] (1,024) blocks across. Tile `(i, j)`'s block `(lx, lz)`, with
 //! `lx, lz` in `-512..512`, is map block `(i * TILE + lx, j * TILE + lz)`, the atlas's
 //! convention (`terrain`). A planet of `size[0] × size[1]` tiles is `W = size[0] * TILE` blocks
@@ -45,8 +51,11 @@ mod noise3;
 mod river;
 pub mod settlements;
 mod sky;
+mod tectonics;
+mod winds;
 
 pub use chunk::Detail;
+pub use tectonics::Border;
 pub use ground::{Column, WaterKind};
 pub use sky::{Formula, PlanetWeather, Sky, atan2_deg, declination_deg, planet_time, sun_height, tri, wave};
 
@@ -60,6 +69,10 @@ const MAX_BLEND: i32 = 1024;
 const MAX_LEGACY: usize = 256;
 /// Most tiles a planet may list as having no settlements (see [`Params::settlement_skip`]).
 const MAX_SETTLEMENT_SKIP: usize = 256;
+
+/// How far a plate's crust moves the continents' noise under generator 4, in its units (the four
+/// octaves add up to 15 × 65,536 at most).
+const CRUST_LEAN: i64 = 100_000;
 
 /// Pins what a seed and parameters make (see the module doc). Raise it when the output changes.
 pub const VERSION: u32 = 3;
@@ -131,6 +144,11 @@ pub struct Params {
     /// stored chunk. At most 256 entries: a longer list turns `settlement_permille` to 0 (see
     /// [`Params::sane`]).
     pub settlement_skip: Vec<[i32; 2]>,
+    /// Which generator makes the map: 3 (the default, Home's) or 4 (plates with continental and
+    /// oceanic crust and their borders' landforms, hotspot chains, and moisture carried by the
+    /// prevailing winds: `tectonics`, `winds`). Raising it changes what a seed makes, so a planet
+    /// already played on keeps 3. Range 3..=4.
+    pub generator: u16,
 }
 
 impl Default for Params {
@@ -161,6 +179,7 @@ impl Default for Params {
             // off until the switch is turned on in `data/worlds/home/planet.ron` (settlements D3c)
             settlement_permille: 0,
             settlement_skip: Vec::new(),
+            generator: 3,
         }
     }
 }
@@ -196,6 +215,7 @@ impl Params {
             legacy_blend: self.legacy_blend.clamp(0, MAX_BLEND),
             settlement_permille: if skip_too_long { 0 } else { self.settlement_permille.min(1000) },
             settlement_skip: self.settlement_skip.into_iter().take(MAX_SETTLEMENT_SKIP).collect(),
+            generator: self.generator.clamp(3, 4),
         }
     }
 }
@@ -236,6 +256,17 @@ pub struct Planet {
     pub(crate) moist: Vec<u16>,
     /// Each cell's distance from the sea in cells, 0 on the sea, 65535 at most (`climate`).
     pub(crate) coast: Vec<u16>,
+    /// Generator 4: each cell's plate (`tectonics`); empty under generator 3.
+    pub(crate) plate_of: Vec<u16>,
+    /// Generator 4: whether each plate is continental; empty under generator 3.
+    pub(crate) continental: Vec<bool>,
+    /// Generator 4: each cell's border kind (`tectonics::Border` as a `u8`); empty under
+    /// generator 3.
+    pub(crate) border: Vec<u8>,
+    /// Generator 4: each cell's temperature away from the latitude and height rule, in tenths
+    /// of a degree C (`winds`: the sea's mildness, the interiors' extremes); empty under
+    /// generator 3, which reads as 0.
+    pub(crate) temp_adj: Vec<i16>,
     /// The hand-made places set into the ground (see [`Planet::set_places`]). Not part of the
     /// goldens: an empty list leaves the generated ground as it is.
     places: Vec<PlaceShape>,
@@ -371,12 +402,22 @@ impl Planet {
             temp: Vec::new(),
             moist: Vec::new(),
             coast: Vec::new(),
+            plate_of: Vec::new(),
+            continental: Vec::new(),
+            border: Vec::new(),
+            temp_adj: Vec::new(),
             places: Vec::new(),
             place_biomes: Vec::new(),
         };
+        if planet.params.generator >= 4 {
+            planet.build_plates();
+        }
         planet.continent = planet.build_continents();
         planet.build_map();
         planet.build_climate();
+        if planet.params.generator >= 4 {
+            planet.build_winds();
+        }
         Ok(planet)
     }
 
@@ -534,6 +575,14 @@ impl Planet {
                     value += *weight * wnoise(self.seed, j as u32, wu, wv, step, w);
                 }
                 raw.push(value);
+            }
+        }
+        // generator 4: continental plates lift the noise and oceanic ones sink it, so the land
+        // gathers on the continental plates (`tectonics`); the sea line below still keeps the land
+        // share
+        if p.generator >= 4 {
+            for (value, lean) in raw.iter_mut().zip(self.crust_lean()) {
+                *value += lean * CRUST_LEAN / 1024;
             }
         }
 
@@ -808,6 +857,32 @@ mod tests {
         );
     }
 
+    #[test]
+    fn generator_4_golden_is_pinned() {
+        // generator 4 (`tectonics`, `winds`): the continents, map, climate, ground and water
+        // hashes. Changing what generator 4 makes means updating these, and only before a planet
+        // made with it has been played on.
+        let g = golden_with(
+            7,
+            [64, 32],
+            &Params {
+                generator: 4,
+                ..Params::default()
+            },
+        );
+        let pinned: [u64; 5] = [g[0], g[1], g[2], g[3], g[5]];
+        assert_eq!(
+            pinned,
+            [
+                0x1aca_f2c2_863b_1872,
+                0xd86c_d7ac_3233_1507,
+                0x8852_c859_2bae_6009,
+                0x61c3_90a2_211f_4460,
+                0x92df_186a_eee6_336d,
+            ]
+        );
+    }
+
     /// The chunks `GOLDEN_CHUNKS` lists hold what their search said: some with caves (the planet
     /// with the cave switch at 0 differs there), one or more with a cave mouth, and some with an arch.
     #[test]
@@ -1017,8 +1092,10 @@ mod tests {
             legacy_blend: i32::MAX,
             settlement_permille: u16::MAX,
             settlement_skip: (0..3).map(|i| [i, 0]).collect(),
+            generator: u16::MAX,
         };
         let s = huge.sane();
+        assert_eq!(s.generator, 4);
         assert_eq!(s.settlement_permille, 1000);
         assert_eq!(s.settlement_skip.len(), 3);
         assert_eq!(s.land_permille, 1000);

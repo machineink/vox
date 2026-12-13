@@ -23,6 +23,7 @@ mod camera;
 mod chunks;
 mod commands;
 mod controls;
+pub mod drag;
 pub mod feel;
 mod far;
 mod far_rings;
@@ -1627,8 +1628,7 @@ impl WorldClient {
         }
         self.travel = None;
         // what was carried is of the other world; the one we go back to starts afresh
-        self.crossing = None;
-        self.ways.drop_far_hold();
+        self.forget_crossing();
         let a = self.arrival(pos, 0.0);
         crate::note!("[world] the way is closed ({}): back to {back}", self.status);
         self.url = Some(back);

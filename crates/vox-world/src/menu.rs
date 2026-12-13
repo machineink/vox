@@ -14,6 +14,7 @@ use bevy::{
     input_focus::{FocusCause, InputFocus, InputFocusVisible, directional_navigation::DirectionalNavigationPlugin},
     picking::{events::PointerClick, hover::Hovered},
     prelude::*,
+    math::CompassOctant,
     ui::auto_directional_navigation::{AutoDirectionalNavigation, AutoDirectionalNavigator},
 };
 
@@ -30,6 +31,7 @@ use crate::{
     voice::plugin::{VoiceSettings, next_channel},
     emote::EmoteSettings,
 };
+mod blocks;
 mod rows;
 mod travel_map;
 use rows::*;
@@ -186,12 +188,16 @@ pub struct Menus {
     last: Vec<(Screen, Choice)>,
     /// the page of props the Blocks screen shows
     prop_page: usize,
-    /// the page of the group's blocks the Blocks screen shows
-    block_page: usize,
+    /// the first row of the Blocks screen's grid on screen
+    block_scroll: usize,
+    /// the Blocks screen's grid as last drawn, for scrolling it from the d-pad
+    grid: blocks::GridView,
+    /// the Blocks screen's Recent category, latest first
+    recent: Vec<u16>,
+    /// the base whose shapes the Blocks screen's side panel offers (opened with Alternate)
+    shapes_open: Option<u16>,
     /// the group (tab) the Blocks screen shows; any number, wrapped to the groups there are when drawn
     block_group: i32,
-    /// the base block whose shape families the Blocks screen shows in a row under its grid
-    block_base: Option<u16>,
     /// the Send a report screen's contents, filled in by vox-client
     pub report: SupportReport,
     /// requests for vox-client, taken by it each frame
@@ -280,9 +286,14 @@ impl Menus {
     /// Step the Blocks screen's group tab by `step`, back to its first page.
     fn step_group(&mut self, step: i32) {
         self.block_group = self.block_group.wrapping_add(step);
-        self.block_page = 0;
-        self.block_base = None;
+        self.block_scroll = 0;
+        self.shapes_open = None;
         self.dirty = true;
+    }
+    /// The choice to focus on screen `s` when it is next drawn.
+    fn focus_on(&mut self, s: Screen, c: Choice) {
+        self.last.retain(|(t, _)| *t != s);
+        self.last.push((s, c));
     }
 }
 
@@ -324,8 +335,6 @@ pub enum Choice {
     Prop(usize),
     /// step the Blocks screen's props by this many pages
     PropPage(i8),
-    /// step the Blocks screen's blocks by this many pages
-    BlockPage(i8),
     /// make this quick slot the current one
     Slot(usize),
     /// step the emote in this slot of the emote wheel through the character's clips
@@ -461,6 +470,12 @@ pub fn open_close(
         } else if actions.just_pressed(Action::Inventory) {
             menus.open(Screen::Inventory);
         }
+    } else if actions.just_pressed(Action::Back) && menus.top() == Some(Screen::Inventory) && menus.shapes_open.is_some() {
+        // Back closes the Blocks screen's shape strip before the screen
+        if let Some(base) = menus.shapes_open.take() {
+            menus.focus_on(Screen::Inventory, Choice::Block(base));
+        }
+        menus.dirty = true;
     } else if actions.just_pressed(Action::Back) {
         // (Escape is both Back and Menu: one screen back)
         menus.back();
@@ -843,159 +858,12 @@ fn build(
                     }
                 }
                 Screen::Inventory => {
-                    panel.spawn(text("Choose a block to put in your hand. Every block is yours to build with.", &style, 14.0, QUIET));
-                    // the groups are tabs (TabNext and TabPrev step through them too). A group's bases show a page
-                    // at a time, as the props do: a full grid runs off the panel at 1280x720. A base's shape families
-                    // are a row under the grid, for the base chosen last; the families are not grid entries of their own.
-                    let groups = inventory_groups(&w, &blocks, shapes.as_deref().unwrap_or(&ShapeMenu::default()));
-                    // the props are a tab of their own after the groups (not on this screen's grid), when the world has any
-                    let list = props.as_deref_mut().map(|p| { p.refresh(); p.props.clone() }).unwrap_or_default();
-                    let on_props = !list.is_empty();
-                    let group = wrap_group(menus.block_group, groups.len() + usize::from(on_props));
-                    menus.block_group = group as i32;
-                    let on_blocks = group < groups.len();
-                    let (name, bases) = groups.get(group).map_or((None, &[][..]), |(g, ids)| (*g, ids.as_slice()));
-                    panel
-                        .spawn(Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, column_gap: Val::Px(4.0), row_gap: Val::Px(4.0), ..default() })
-                        .with_children(|tabs| {
-                            for (i, (g, _)) in groups.iter().enumerate() {
-                                let c = Choice::BlockGroup(i);
-                                let e = tabs
-                                    .spawn((choice(c, button_node()), Outline::new(Val::Px(2.0), Val::Px(2.0), if i == group { Color::WHITE } else { Color::NONE })))
-                                    .with_children(|b| {
-                                        b.spawn(text(tab_label(*g), &style, 15.0, INK));
-                                    })
-                                    .id();
-                                note(e, c);
-                            }
-                            if on_props {
-                                let c = Choice::BlockGroup(groups.len());
-                                let e = tabs
-                                    .spawn((choice(c, button_node()), Outline::new(Val::Px(2.0), Val::Px(2.0), if group == groups.len() { Color::WHITE } else { Color::NONE })))
-                                    .with_children(|b| {
-                                        b.spawn(text("Props", &style, 15.0, INK));
-                                    })
-                                    .id();
-                                note(e, c);
-                            }
-                        });
-                    let per_row = 9;
-                    let pages = pages_of(bases.len(), BLOCKS_PER_PAGE);
-                    let page = menus.block_page.min(pages - 1);
-                    menus.block_page = page;
-                    let shown: Vec<u16> = bases.iter().skip(page * BLOCKS_PER_PAGE).take(BLOCKS_PER_PAGE).copied().collect();
-                    panel
-                        .spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() })
-                        .with_children(|grid| {
-                            for row in shown.chunks(per_row) {
-                                grid.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(4.0), ..default() }).with_children(|r| {
-                                    for id in row {
-                                        let c = Choice::Block(*id);
-                                        let icon = icons.get(*id, &w, &blocks, &assets);
-                                        let e = r
-                                            .spawn(choice(c, Node { width: Val::Px(52.0), height: Val::Px(52.0), padding: UiRect::all(Val::Px(5.0)), ..button_node() }))
-                                            .with_children(|b| {
-                                                if let Some((h, tint)) = icon {
-                                                    b.spawn((ImageNode { color: tint, ..ImageNode::new(h) }, Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }));
-                                                }
-                                            })
-                                            .id();
-                                        note(e, c);
-                                    }
-                                });
-                            }
-                        });
-                    if pages > 1 {
-                        panel.spawn(Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(8.0), ..default() }).with_children(|r| {
-                            let prev = r.spawn(choice(Choice::BlockPage(-1), button_node())).with_children(|b| {
-                                b.spawn(text("Previous page", &style, 15.0, INK));
-                            }).id();
-                            note(prev, Choice::BlockPage(-1));
-                            r.spawn(text(format!("{}, page {} of {}", tab_label(name), page + 1, pages), &style, 15.0, QUIET));
-                            let next = r.spawn(choice(Choice::BlockPage(1), button_node())).with_children(|b| {
-                                b.spawn(text("Next page", &style, 15.0, INK));
-                            }).id();
-                            note(next, Choice::BlockPage(1));
-                        });
-                    }
-                    // the shape families of the base chosen last: one button each, in hand as that family
+                    // docs/design/build-prefabs-and-drag.md, section 3: drawn by `menu::blocks`
                     let no_shapes = ShapeMenu::default();
                     let shapes_now = shapes.as_deref().unwrap_or(&no_shapes);
-                    if let Some(base) = menus.block_base.filter(|_| on_blocks) {
-                        let base_name = w.block_name(base).to_string();
-                        let families = shapes_now.families_of(&base_name);
-                        if !families.is_empty() {
-                            panel
-                                .spawn(Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::Center, align_items: AlignItems::Center, column_gap: Val::Px(4.0), row_gap: Val::Px(4.0), ..default() })
-                                .with_children(|r| {
-                                    // the label shares the row, so the families take one row's height
-                                    r.spawn(text("Shapes:", &style, 15.0, QUIET));
-                                    for (i, fam) in families.iter().enumerate() {
-                                        let c = Choice::Family(base, i);
-                                        let e = r
-                                            .spawn(choice(c, button_node()))
-                                            .with_children(|b| {
-                                                b.spawn(text(pretty(fam), &style, 15.0, INK));
-                                            })
-                                            .id();
-                                        note(e, c);
-                                    }
-                                });
-                        }
-                    }
-                    // the props, as the block wheel's Props sector gave them: a page at a time, in hand the same way
-                    if !on_blocks && on_props {
-                        let pages = pages_of(list.len(), PROPS_PER_PAGE);
-                        let page = menus.prop_page.min(pages - 1);
-                        panel.spawn(text(format!("Props, page {} of {}: put one in your hand", page + 1, pages), &style, 15.0, QUIET));
-                        panel
-                            .spawn(Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(4.0), row_gap: Val::Px(4.0), width: Val::Px(3.0 * 150.0 + 8.0), ..default() })
-                            .with_children(|r| {
-                                for (k, p) in list.iter().enumerate().skip(page * PROPS_PER_PAGE).take(PROPS_PER_PAGE) {
-                                    let c = Choice::Prop(k);
-                                    let e = r
-                                        .spawn(choice(c, Node { width: Val::Px(150.0), ..button_node() }))
-                                        .with_children(|b| {
-                                            b.spawn(text(p.name.clone(), &style, 15.0, INK));
-                                        })
-                                        .id();
-                                    note(e, c);
-                                }
-                            });
-                        if pages > 1 {
-                            panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(8.0), ..default() }).with_children(|r| {
-                                for (c, label) in [(Choice::PropPage(-1), "Previous page"), (Choice::PropPage(1), "Next page")] {
-                                    let e = r
-                                        .spawn(choice(c, button_node()))
-                                        .with_children(|b| {
-                                            b.spawn(text(label, &style, 15.0, INK));
-                                        })
-                                        .id();
-                                    note(e, c);
-                                }
-                            });
-                        }
-                    }
-                    panel.spawn(text("The hotbar: 1 to 9 pick a block. The bumpers (LB, RB) step through them.", &style, 15.0, QUIET));
-                    panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(4.0), ..default() }).with_children(|r| {
-                        for i in 0..9 {
-                            let c = Choice::Slot(i);
-                            let icon = w.hotbar().get(i).and_then(|id| icons.get(*id, &w, &blocks, &assets));
-                            let picked = i == w.slot;
-                            let e = r
-                                .spawn((
-                                    choice(c, Node { width: Val::Px(52.0), height: Val::Px(52.0), padding: UiRect::all(Val::Px(5.0)), ..button_node() }),
-                                    Outline::new(Val::Px(2.0), Val::Px(2.0), if picked { Color::WHITE } else { Color::NONE }),
-                                ))
-                                .with_children(|b| {
-                                    if let Some((h, tint)) = icon {
-                                        b.spawn((ImageNode { color: tint, ..ImageNode::new(h) }, Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }));
-                                    }
-                                })
-                                .id();
-                            note(e, c);
-                        }
-                    });
+                    let groups = inventory_groups(&w, &blocks, shapes_now);
+                    let ctx = blocks::Ctx { w: &w, blocks: &blocks, assets: &assets, style: &style, shapes: shapes_now };
+                    blocks::draw(panel, &mut menus, &mut icons, props.as_deref_mut(), &groups, &ctx, &mut note);
                     let name = match &w.hand_prop {
                         Some(p) => p.name.clone(),
                         None => {
@@ -1017,12 +885,15 @@ fn build(
                 .with_children(|bar| {
                     let confirm = match screen {
                         Screen::Controls => "Change",
-                        Screen::Inventory => "Put in hand",
+                        Screen::Inventory => "Put in slot",
                         _ => "Select",
                     };
                     bar.spawn((hint_node(), Hint::with_label(Action::Confirm, confirm)));
                     if screen == Screen::Controls {
                         bar.spawn((hint_node(), Hint::with_label(Action::Alternate, "Reset")));
+                    }
+                    if screen == Screen::Inventory {
+                        bar.spawn((hint_node(), Hint::with_label(Action::Alternate, "Shapes")));
                     }
                     if matches!(screen, Screen::Controls | Screen::Settings | Screen::Inventory) {
                         bar.spawn((hint_node(), Hint::with_label(Action::TabNext, "Next tab")));
@@ -1097,7 +968,8 @@ fn apply_voice(c: Choice, v: &mut VoiceSettings, inputs: &[String], outputs: &[S
 fn navigate(
     actions: Res<Actions>,
     mode: Res<UiMode>,
-    menus: Res<Menus>,
+    mut menus: ResMut<Menus>,
+    choices: Query<&Choice>,
     mut nav: AutoDirectionalNavigator,
     mut visible: ResMut<InputFocusVisible>,
     hovered: Query<(Entity, &Hovered), (Changed<Hovered>, With<Choice>)>,
@@ -1106,8 +978,25 @@ fn navigate(
         return;
     }
     if let Some(dir) = actions.nav {
-        let _ = nav.navigate(dir);
         visible.0 = true;
+        // up or down off the Blocks screen's rows on screen scrolls its grid a row (menu::blocks)
+        let focused = nav.manual_directional_navigation.focus.get().and_then(|e| choices.get(e).ok()).copied();
+        let vertical = match dir {
+            CompassOctant::South => Some(true),
+            CompassOctant::North => Some(false),
+            _ => None,
+        };
+        if let (Some(Screen::Inventory), Some(Choice::Block(id)), Some(down)) = (menus.top(), focused, vertical)
+            && let Some(idx) = menus.grid.ids.iter().position(|i| *i == id)
+            && let Some((scroll, to)) = blocks::edge_move(&menus.grid, idx, down)
+        {
+            menus.block_scroll = scroll;
+            let target = menus.grid.ids[to];
+            menus.focus_on(Screen::Inventory, Choice::Block(target));
+            menus.dirty = true;
+            return;
+        }
+        let _ = nav.navigate(dir);
     }
     for (e, h) in &hovered {
         if h.get() {
@@ -1222,7 +1111,8 @@ fn choose(
             if let Some(s) = shapes.as_deref_mut() {
                 s.held = None;
             }
-            menus.block_base = Some(id);
+            blocks::recent_push(&mut menus.recent, id);
+            menus.shapes_open = None;
             menus.dirty = true;
         }
         Choice::Family(base, i) => {
@@ -1235,13 +1125,17 @@ fn choose(
                 if let Some(s) = shapes.as_deref_mut() {
                     s.held = Some((base, fam));
                 }
+                blocks::recent_push(&mut menus.recent, base);
             }
+            // back to the grid, on the block the shape came from
+            menus.shapes_open = None;
+            menus.focus_on(Screen::Inventory, Choice::Block(base));
             menus.dirty = true;
         }
         Choice::BlockGroup(i) => {
             menus.block_group = i as i32;
-            menus.block_page = 0;
-            menus.block_base = None;
+            menus.block_scroll = 0;
+            menus.shapes_open = None;
             menus.dirty = true;
         }
         Choice::Prop(k) => {
@@ -1253,11 +1147,6 @@ fn choose(
         Choice::PropPage(step) => {
             let pages = pages_of(props.as_deref().map_or(0, |p| p.props.len()), PROPS_PER_PAGE);
             menus.prop_page = page_step(menus.prop_page, step, pages);
-            menus.dirty = true;
-        }
-        Choice::BlockPage(step) => {
-            // (the Blocks screen keeps the page to the group's pages when it draws)
-            menus.block_page = (menus.block_page as i64 + i64::from(step)).max(0) as usize;
             menus.dirty = true;
         }
         Choice::Slot(i) => {
@@ -1380,13 +1269,7 @@ fn style_focus(focus: Res<InputFocus>, mut q: Query<(Entity, &mut BackgroundColo
 #[derive(Resource, Default)]
 pub struct Clicked(Option<Choice>);
 
-/// Props per page on the Blocks screen: two rows of three, so the panel stays short on a small screen.
-const PROPS_PER_PAGE: usize = 6;
-
-/// Blocks per page on the Blocks screen: two rows of nine. At 1280x720 the panel is capped at 94% of
-/// the height and has no clip, so with four rows (or three) the props and the hand line below the
-/// grid ran past its bottom edge.
-const BLOCKS_PER_PAGE: usize = 18;
+use blocks::PROPS_PER_PAGE;
 
 /// The Blocks screen's groups (its tabs), read from the world's blocks: see [`group_bases`].
 fn inventory_groups<'a>(w: &WorldClient, blocks: &'a Blocks, shapes: &ShapeMenu) -> Vec<(Option<&'a str>, Vec<u16>)> {
@@ -1472,7 +1355,7 @@ impl Plugin for MenuPlugin {
             // before the hints: `build` despawns the old menu with its hints, and a hint's redraw
             // queued earlier in the frame would then act on a despawned entity and panic (seen in
             // tools/dev/support_e2e.sh); ordered, the despawn is applied before the hints look
-            (open_close, capture, build, navigate, choose, style_focus, travel_map::style_map, report_text_scroll).chain().before(crate::input::hints::update_hints),
+            (open_close, capture, blocks::keys, build, navigate, choose, style_focus, blocks::detail, travel_map::style_map, report_text_scroll).chain().before(crate::input::hints::update_hints),
         );
     }
 }
@@ -1767,14 +1650,6 @@ mod tests {
     }
 
     #[test]
-    fn blocks_page_in_rows_of_nine() {
-        assert_eq!(pages_of(BLOCKS_PER_PAGE, BLOCKS_PER_PAGE), 1);
-        assert_eq!(pages_of(BLOCKS_PER_PAGE + 1, BLOCKS_PER_PAGE), 2);
-        assert_eq!(BLOCKS_PER_PAGE % 9, 0, "whole rows of nine");
-        assert_eq!(BLOCKS_PER_PAGE / 9, 2, "two rows");
-    }
-
-    #[test]
     fn blocks_groups_list_in_first_appearance_order_ungrouped_first() {
         let listed: Vec<(u16, &str, Option<&str>)> = vec![(1, "a", Some("stone")), (2, "b", None), (3, "c", Some("wood")), (4, "d", Some("stone")), (5, "e", None)];
         assert_eq!(group_bases(&listed, &ShapeMenu::default()), vec![(None, vec![2, 5]), (Some("stone"), vec![1, 4]), (Some("wood"), vec![3])]);
@@ -1791,7 +1666,7 @@ mod tests {
     }
 
     #[test]
-    fn blocks_groups_of_the_real_palette_fit_three_pages_and_list_no_variant() {
+    fn blocks_groups_of_the_real_palette_fit_three_screens_and_list_no_variant() {
         use vox_core::shape::{Families, variant_of};
         let base = crate::files::base();
         let blocks_json = std::fs::read_to_string(base.join("data/blocks.json")).expect("data/blocks.json");
@@ -1811,7 +1686,9 @@ mod tests {
         let fams = Families::parse(&shapes_json, &names).expect("the families");
         let mut bases = 0;
         for (group, ids) in &groups {
-            assert!(pages_of(ids.len(), BLOCKS_PER_PAGE) <= 3, "{group:?} has {} bases", ids.len());
+            // the grid scrolls, but no group should need more than three screens of rows
+            let (cols, _) = blocks::geometry(*group);
+            assert!(ids.len().div_ceil(cols) <= 3 * blocks::ROWS, "{group:?} has {} bases", ids.len());
             for id in ids {
                 let name = pal.def(*id).expect("a def").name.as_str();
                 assert!(variant_of(name, &fams, &names).is_none(), "{name} is a variant, not a top-level entry");
