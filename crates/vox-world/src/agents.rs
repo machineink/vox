@@ -133,6 +133,8 @@ pub struct AgentView {
     pub drawn: Option<Vec3>,
     /// what it said last, while it shows
     pub bubble: Option<Bubble>,
+    /// its name, from its `Appear`
+    pub name: String,
     /// a clip asked for and not started yet
     pub clip: Option<String>,
 }
@@ -147,10 +149,24 @@ impl AgentView {
     }
 }
 
+/// What an agent said to this player in a talk, and the answers offered (`crate::talk` draws it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub agent: u32,
+    pub line: String,
+    pub choices: Vec<String>,
+}
+
 /// Every agent in view, by id.
 #[derive(Resource, Default)]
 pub struct AgentViews {
     views: HashMap<u32, AgentView>,
+    /// the agents the world said can be talked to (`ToClient::Talkable`)
+    pub talkable: std::collections::HashSet<u32>,
+    /// the talk going on, if any: the agent's last line and the choices
+    pub dialogue: Option<Said>,
+    /// the talkable agent a press of Place would talk to now (`crate::talk::target`)
+    pub target: Option<u32>,
     /// the one-time note about a look that is not drawn yet has been logged
     noted: bool,
 }
@@ -161,6 +177,19 @@ impl AgentViews {
         for (_, v) in self.views.drain() {
             v.despawn(commands);
         }
+        self.talkable.clear();
+        self.dialogue = None;
+        self.target = None;
+    }
+
+    /// An agent's name, as its `Appear` gave it.
+    pub fn name(&self, id: u32) -> Option<&str> {
+        self.views.get(&id).map(|v| v.name.as_str())
+    }
+
+    /// Where an agent is drawn, in world units, once it has been placed.
+    pub fn drawn(&self, id: u32) -> Option<Vec3> {
+        self.views.get(&id).and_then(|v| v.drawn)
     }
 
     /// Each placed agent's id and where it is drawn, in blocks (its world position divided by the
@@ -258,7 +287,7 @@ pub fn apply(views: &mut AgentViews, changes: Vec<AgentChange>, now: f64, block_
                 let mut samples = VecDeque::with_capacity(MAX_SAMPLES);
                 // an Appear carries no animation: it stands until its first Move, the next tick if it walks
                 samples.push_back(Sample { t: now, at: world_at(at, block_size), yaw: yaw_rad(yaw), anim: Anim::Idle });
-                views.views.insert(id, AgentView { entity, look, model, newest_tick: None, samples, drawn: None, bubble: None, clip: None });
+                views.views.insert(id, AgentView { entity, look, model, newest_tick: None, samples, drawn: None, bubble: None, clip: None, name: name.clone() });
             }
             AgentChange::Move { id, at, yaw, anim, tick } => {
                 let Some(v) = views.views.get_mut(&id) else { continue };
@@ -275,6 +304,7 @@ pub fn apply(views: &mut AgentViews, changes: Vec<AgentChange>, now: f64, block_
                 if let Some(v) = views.views.remove(&id) {
                     v.despawn(commands);
                 }
+                views.talkable.remove(&id);
             }
         }
     }

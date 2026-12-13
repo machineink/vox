@@ -173,6 +173,7 @@ impl WorldState {
                     self.script_step();
                     self.agent_step();
                     self.agent_send();
+                    self.talk_check();
                     self.owner_step(Instant::now());
                     // the light follows the tick's edits: one drain, after all of them (light.md 2.4)
                     self.light_drain();

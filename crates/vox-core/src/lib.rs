@@ -38,6 +38,7 @@ pub mod biome;
 pub mod body;
 pub mod brain;
 pub mod circuit;
+pub mod dialogue;
 pub mod edit;
 pub mod entitle;
 pub mod entity;

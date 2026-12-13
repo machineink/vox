@@ -59,6 +59,7 @@ pub mod menu;
 pub mod outdoors;
 pub mod packs;
 pub mod signed_packs;
+pub mod talk;
 pub mod plants;
 pub mod portals;
 pub mod pose;

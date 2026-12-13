@@ -97,6 +97,25 @@ pub fn sane_agents(v: &[AgentChange]) -> bool {
         })
 }
 
+/// Most agents in one [`ToClient::Talkable`](super::ToClient::Talkable).
+pub const MAX_TALKABLE: usize = MAX_AGENT_CHANGES;
+
+/// Whether a [`ToClient::Talkable`](super::ToClient::Talkable) is one to use: at most
+/// [`MAX_TALKABLE`] agents.
+pub fn sane_talkable(v: &[u32]) -> bool {
+    v.len() <= MAX_TALKABLE
+}
+
+/// Whether a [`ToClient::Dialogue`](super::ToClient::Dialogue)'s text is one to show: a line of 1
+/// to [`MAX_LINE`] characters, at most [`crate::dialogue::MAX_CHOICES`] choices of 1 to
+/// [`crate::dialogue::MAX_CHOICE_TEXT`], none with control characters.
+pub fn sane_dialogue(line: &str, choices: &[String]) -> bool {
+    let clean = |t: &str, max: usize| (1..=max).contains(&t.chars().count()) && !t.chars().any(char::is_control);
+    clean(line, MAX_LINE)
+        && choices.len() <= crate::dialogue::MAX_CHOICES
+        && choices.iter().all(|c| clean(c, crate::dialogue::MAX_CHOICE_TEXT))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,6 +168,34 @@ mod tests {
         let m = ToClient::AgentActs(biggest);
         assert!(encode(&m).len() < MAX_MESSAGE, "a full AgentActs is {} bytes", encode(&m).len());
         assert!(m.droppable());
+    }
+
+
+    #[test]
+    fn talk_messages_are_checked() {
+        assert!(sane_talkable(&[1, 2]));
+        assert!(!sane_talkable(&vec![1; MAX_TALKABLE + 1]));
+        assert!(sane_dialogue("Hello there.", &["Hi.".into(), "Bye.".into()]));
+        assert!(sane_dialogue("No answers.", &[]));
+        assert!(!sane_dialogue("", &[]));
+        assert!(!sane_dialogue("hi", &vec!["a".into(); crate::dialogue::MAX_CHOICES + 1]));
+        assert!(!sane_dialogue("hi", &["x".repeat(crate::dialogue::MAX_CHOICE_TEXT + 1)]));
+        assert!(!sane_dialogue("two\nlines", &[]));
+        // the largest stays a frame
+        let m = ToClient::Dialogue { agent: 1, line: "é".repeat(MAX_LINE), choices: vec!["é".repeat(80); 4] };
+        assert!(encode(&m).len() < MAX_MESSAGE);
+        assert!(!m.droppable(), "a lost line would leave the panel stuck");
+    }
+    #[test]
+    fn talk_messages_keep_their_numbers() {
+        use crate::wire::ToServer;
+        let at = |b: Vec<u8>| b[0];
+        assert_eq!(at(encode(&ToClient::Talkable(vec![]))), 34);
+        assert_eq!(at(encode(&ToClient::Dialogue { agent: 0, line: String::new(), choices: vec![] })), 35);
+        assert_eq!(at(encode(&ToClient::DialogueEnd { agent: 0 })), 36);
+        assert_eq!(at(encode(&ToServer::Talk { agent: 0 })), 19);
+        assert_eq!(at(encode(&ToServer::Choose { agent: 0, choice: 0 })), 20);
+        assert_eq!(at(encode(&ToServer::TalkEnd { agent: 0 })), 21);
     }
 
 }

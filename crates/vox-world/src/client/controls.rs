@@ -667,7 +667,11 @@ pub fn controls(
         }
         _ => None,
     };
-    if let Some(id) = use_id {
+    // a fresh press of Place at a talkable agent in front of you talks to it (talk.rs)
+    let talk_to = agents.as_deref().and_then(|a| a.target).filter(|_| place && press_place && !remove && !edit);
+    if let Some(agent) = talk_to {
+        w.send(&vox_core::wire::ToServer::Talk { agent });
+    } else if let Some(id) = use_id {
         w.use_prop(id);
     } else if let Some(h) = w.target {
         if remove {

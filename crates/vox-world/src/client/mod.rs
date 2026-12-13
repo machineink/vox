@@ -902,7 +902,8 @@ impl WorldClient {
         self.send(&ToServer::Use { prop });
     }
 
-    fn send(&self, m: &ToServer) {
+    /// Sends `m` if the world may read it (also the talk's messages, `talk.rs`).
+    pub(crate) fn send(&self, m: &ToServer) {
         if !self.may_send(m) {
             return;
         }

@@ -71,6 +71,10 @@ impl WorldState {
                 self.entity_edit(conn, id, Edit::Remove { entity, expect });
             }
             ToServer::Build { id, node } => self.entity_edit(conn, id, Edit::Build { node }),
+            // talking to an agent (docs/design/ai-navigation.md section 5): checked in agents/talk.rs
+            ToServer::Talk { agent } => self.talk_start(conn, now, agent),
+            ToServer::Choose { agent, choice } => self.talk_choose(conn, now, agent, choice),
+            ToServer::TalkEnd { agent } => self.talk_close(conn, agent),
             // an editor's script (protocol 17): rate limited and judged as an edit, then kept by `store_script`
             ToServer::PutScript { id, source } => self.entity_edit(conn, id, Edit::Script { source }),
             // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`

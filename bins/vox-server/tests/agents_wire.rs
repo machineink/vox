@@ -52,6 +52,12 @@ fn level() -> Arc<Level> {
 
 /// As [`level`], with the villager's brain `brain` and its lines file, if any.
 fn level_with(brain: &str, lines: Option<&str>) -> Arc<Level> {
+    let extra: Vec<(&str, &str)> = lines.map(|l| ("agents/lines.json", l)).into_iter().collect();
+    level_files(DEFS, brain, &extra)
+}
+
+/// As [`level`], with these defs and brain, and more agent files (path, text).
+fn level_files(defs: &str, brain: &str, extra: &[(&str, &str)]) -> Arc<Level> {
     let mut chunks = Vec::new();
     for cx in 0..3 {
         for cz in 0..3 {
@@ -67,13 +73,13 @@ fn level_with(brain: &str, lines: Option<&str>) -> Arc<Level> {
     let zone = Zone::from_chunks(ZoneKey { x: 0, z: 0 }, 0, chunks.iter().map(|(k, c)| (*k, c)));
     let villager = Component::Agent(Agent { def: "villager".into(), home: HOME, leash_m: 2.0, params: "{}".into() });
     let sources = BTreeMap::from([
-        ("agents/defs.json".to_string(), DEFS.to_string()),
+        ("agents/defs.json".to_string(), defs.to_string()),
         ("agents/brains/wander.json".to_string(), brain.to_string()),
         ("agents/profiles/walker.json".to_string(), WALKER.to_string()),
     ]);
     let mut sources = sources;
-    if let Some(l) = lines {
-        sources.insert("agents/lines.json".to_string(), l.to_string());
+    for (path, text) in extra {
+        sources.insert(path.to_string(), text.to_string());
     }
     let agents = AgentFiles::from_sources(sources).expect("the agent files parse");
     Arc::new(Level {
@@ -228,4 +234,73 @@ async fn a_villager_greets_the_player_beside_it_and_not_the_one_across_the_yard(
     let far = until(&mut bob, 2.0, |_| false).await;
     assert!(changes(&far).iter().any(|c| matches!(c, AgentChange::Appear { .. })), "Bob was not shown the villager");
     assert!(acts(&far).is_empty(), "Bob, 20 m off, heard the villager: {:?}", acts(&far));
+}
+
+/// The villager with a dialogue: it remembers whom it has met.
+const TALK_DEFS: &str = r#"{"version":1,"agents":[{"id":"villager","name":"Villager","look":"none",
+  "profile":"walker","brain":"wander","dialogue":"gardener","speed":1.5}]}"#;
+const GARDENER: &str = r#"{ "dialogue": "gardener", "version": 1, "start": ["again", "hello"],
+  "nodes": {
+    "hello": { "line": "Oh! A new face.", "do": [{ "remember": "met" }],
+               "choices": [{ "text": "What grows here?", "next": "beds" }, { "text": "Bye." }] },
+    "again": { "if": { "flag": "met" }, "line": "Back again?", "choices": [{ "text": "Bye." }] },
+    "beds": { "line": "Beans, mostly.", "choices": [{ "text": "Thanks.", "next": "again" }] } } }"#;
+
+/// The dialogue messages that came: (line, choices), or None for an end.
+fn dialogue(got: &[ToClient]) -> Vec<Option<(String, Vec<String>)>> {
+    got.iter()
+        .filter_map(|m| match m {
+            ToClient::Dialogue { line, choices, .. } => Some(Some((line.clone(), choices.clone()))),
+            ToClient::DialogueEnd { .. } => Some(None),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_player_talks_to_a_villager_which_remembers_them_for_the_visit() {
+    let (_server, url) = start(level_files(TALK_DEFS, WANDER, &[("agents/dialogue/gardener.json", GARDENER)])).await;
+    let mut ann = join(&url, "Ann").await;
+    send(&mut ann, &ToServer::Pose { at: [HOME[0] + 4.0, 1.0, HOME[2]], blob: vec![] }).await;
+    // told the villager can be talked to, after its Appear
+    let got = until(&mut ann, 3.0, |g| g.iter().any(|m| matches!(m, ToClient::Talkable(_)))).await;
+    let id = got
+        .iter()
+        .find_map(|m| match m {
+            ToClient::Talkable(v) => v.first().copied(),
+            _ => None,
+        })
+        .expect("the villager was never said to be talkable");
+
+    send(&mut ann, &ToServer::Talk { agent: id }).await;
+    let got = until(&mut ann, 3.0, |g| !dialogue(g).is_empty()).await;
+    assert_eq!(dialogue(&got), vec![Some(("Oh! A new face.".into(), vec!["What grows here?".into(), "Bye.".into()]))]);
+
+    // a choice that was not offered is ignored; the first leads on, the second there loops back
+    send(&mut ann, &ToServer::Choose { agent: id, choice: 7 }).await;
+    send(&mut ann, &ToServer::Choose { agent: id, choice: 0 }).await;
+    let got = until(&mut ann, 3.0, |g| !dialogue(g).is_empty()).await;
+    assert_eq!(dialogue(&got), vec![Some(("Beans, mostly.".into(), vec!["Thanks.".into()]))]);
+    // (the use rate allows four a second: wait out the burst)
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    send(&mut ann, &ToServer::Choose { agent: id, choice: 0 }).await;
+    let got = until(&mut ann, 3.0, |g| !dialogue(g).is_empty()).await;
+    assert_eq!(dialogue(&got), vec![Some(("Back again?".into(), vec!["Bye.".into()]))], "it remembers having met Ann");
+    send(&mut ann, &ToServer::Choose { agent: id, choice: 0 }).await;
+    let got = until(&mut ann, 3.0, |g| !dialogue(g).is_empty()).await;
+    assert_eq!(dialogue(&got), vec![None], "Bye ends the talk");
+
+    // walking off ends a talk
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    send(&mut ann, &ToServer::Talk { agent: id }).await;
+    let got = until(&mut ann, 3.0, |g| !dialogue(g).is_empty()).await;
+    assert_eq!(dialogue(&got)[0].as_ref().map(|d| d.0.as_str()), Some("Back again?"));
+    send(&mut ann, &ToServer::Pose { at: [HOME[0] + 40.0, 1.0, HOME[2]], blob: vec![] }).await;
+    let got = until(&mut ann, 3.0, |g| !dialogue(g).is_empty()).await;
+    assert_eq!(dialogue(&got), vec![None], "10 m off, the talk ends");
+
+    // too far to start one
+    send(&mut ann, &ToServer::Talk { agent: id }).await;
+    let got = until(&mut ann, 1.0, |g| !dialogue(g).is_empty()).await;
+    assert!(dialogue(&got).is_empty(), "a talk started from 10 m away");
 }

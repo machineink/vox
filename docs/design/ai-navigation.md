@@ -674,7 +674,33 @@ The first playable slice is N0 to N3: one villager wandering the yard on a hand-
   costs no pose a frame.
 - **The yard's villager** turns to a player within 3 m, says one of three lines (at most every
   30 s) and stops; otherwise it wanders and now and then waters the plants or harvests.
-- **Not yet:** dialogue with choices, memory, `use_prop`.
+- **Not yet:** `use_prop`. Dialogue and memory are the next section.
+
+### As built: dialogue and memory (2026-12-13, N6)
+
+- **The file.** A def may name a dialogue (`"dialogue": "<id>"`), read from the level's
+  `agents/dialogue/<id>.json` (`vox_core::dialogue`): named nodes, each a line and at most 4
+  choices; `start` lists where a talk may begin, the first whose `if` holds. A condition is any of
+  `flag`, `not_flag`, `hours` (`[from, to]`, wrapping past midnight) and `chance`; effects (`do`)
+  are `remember`, `forget` and `emote`. A choice without `next` ends the talk. At most 64 nodes,
+  every `next` checked at load; the file is refused whole on any unknown key.
+- **On the wire** (protocol 18, appended, no bump): the world tells a player which agents talk
+  (`ToClient::Talkable`, after their `Appear`); the client sends `ToServer::Talk`, `Choose` and
+  `TalkEnd` only for those, since an older world drops a client for a message it cannot decode.
+  The world answers `ToClient::Dialogue { agent, line, choices }` and `DialogueEnd`.
+- **On the world** (`vox-server/src/agents/talk.rs`): a talk starts within 3 m and ends past 6 m,
+  when either side leaves, or on a choice with nowhere to go. The agent stops and faces the
+  talker; its brain's `say` waits. Starting and choosing take from the player's use rate.
+- **Memory** (`vox-server/src/agents/memory.rs`): flags per agent def and account in the world's
+  database (`agent_memory`), at most 32 a player, written with the world's flush; guests are
+  remembered for the visit only. Rows unused 180 days go at open, and a world keeps at most 65,536.
+  Not part of snapshots: restoring blocks does not make the villagers forget.
+- **On the client** (`vox-world::talk`): the talkable agent within 2.5 m and in front of you gets a
+  "Talk" prompt over its head on the Place button; a fresh Place talks instead of building. The
+  panel at the bottom shows the name, the line and the choices, takes a click, Confirm on the
+  focused choice (d-pad, stick or arrows move it) or keys 1 to 4, and closes on Back or Menu.
+- **The yard's villager** greets newcomers, remembers having met you and whether you weeded the
+  fence row, and says goodnight when the world's time of day (its `time` setting) is between 9 pm and 5 am.
 
 ## Open questions for the owner
 

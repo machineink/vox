@@ -857,6 +857,29 @@ pub fn receive(
                             crate::agents::act(views, v, now, &mut commands);
                         }
                     }
+                    // talking to agents (docs/design/ai-navigation.md section 5): which may be talked
+                    // to, and the panel's line and choices (talk.rs draws it)
+                    ToClient::Talkable(v) => {
+                        if wire::sane_talkable(&v)
+                            && let Some(views) = agents.as_mut()
+                        {
+                            views.talkable.extend(v);
+                        }
+                    }
+                    ToClient::Dialogue { agent, line, choices } => {
+                        if wire::sane_dialogue(&line, &choices)
+                            && let Some(views) = agents.as_mut()
+                        {
+                            views.dialogue = Some(crate::agents::Said { agent, line, choices });
+                        }
+                    }
+                    ToClient::DialogueEnd { agent } => {
+                        if let Some(views) = agents.as_mut()
+                            && views.dialogue.as_ref().is_some_and(|d| d.agent == agent)
+                        {
+                            views.dialogue = None;
+                        }
+                    }
                     ToClient::Weather(k) => match Weather::from_keyframe(&k) {
                         Ok(mut wx) => {
                             // a planet's tile steps with the planet's forcing, as the server does. The

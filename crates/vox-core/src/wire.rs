@@ -380,6 +380,15 @@ pub enum ToServer {
     /// as one fill job, answered with [`ToClient::FillDone`] under `id`, or refused with
     /// [`ToClient::EntityRefused`]. Added last, so older messages keep their numbers.
     Paste { id: u32, at: Cell, turn: u8, mirror: bool, air: bool },
+    /// Talk to the agent `agent` (protocol 18, ai-navigation.md section 5): sent only for an agent
+    /// named in [`ToClient::Talkable`], so an older world is never sent one. Answered with
+    /// [`ToClient::Dialogue`], or dropped (too far, too fast, no dialogue). Added last.
+    Talk { agent: u32 },
+    /// Answer the agent `agent` with the choice at `choice` of the last [`ToClient::Dialogue`]'s
+    /// choices. Added last.
+    Choose { agent: u32, choice: u8 },
+    /// Stop talking to the agent `agent`. Added last.
+    TalkEnd { agent: u32 },
 }
 
 /// A player's view: see [`ToServer::View`].
@@ -554,6 +563,15 @@ pub enum ToClient {
     /// Added last, so older messages keep their numbers, and an older client, which cannot read
     /// it, skips it as it skips any message it cannot decode.
     AgentActs(Vec<AgentAct>),
+    /// The agents among those this player was shown that can be talked to ([`ToServer::Talk`]),
+    /// sent with their `Appear` ([`sane_talkable`]); an older world never sends it. Added last.
+    Talkable(Vec<u32>),
+    /// What the agent `agent` says to this player, and the answers offered (at most
+    /// [`crate::dialogue::MAX_CHOICES`]; none: the player closes it to end the talk). Sent to that
+    /// player only; see [`sane_dialogue`]. Added last.
+    Dialogue { agent: u32, line: String, choices: Vec<String> },
+    /// The talk with the agent `agent` is over. Added last.
+    DialogueEnd { agent: u32 },
 }
 
 mod agents;

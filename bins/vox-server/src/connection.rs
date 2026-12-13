@@ -229,6 +229,9 @@ fn to_server_name(msg: &ToServer) -> &'static str {
         ToServer::PutScript { .. } => "PutScript",
         ToServer::Copy { .. } => "Copy",
         ToServer::Paste { .. } => "Paste",
+        ToServer::Talk { .. } => "Talk",
+        ToServer::Choose { .. } => "Choose",
+        ToServer::TalkEnd { .. } => "TalkEnd",
     }
 }
 

@@ -7,8 +7,7 @@
 //! mouse works on the same screens: hovering focuses, clicking chooses. While a menu is open
 //! [`UiMode::Menu`] tells the game to leave the input alone.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::{collections::{HashMap, HashSet}, sync::Arc};
 
 use bevy::{
     input::gamepad::Gamepad,
@@ -434,7 +433,9 @@ pub fn open_close(
     w: Res<WorldClient>,
     mut menus: ResMut<Menus>,
     mut mode: ResMut<UiMode>,
+    views: Option<Res<crate::agents::AgentViews>>,
 ) {
+    if crate::talk::talking(views.as_deref()) { return } // an open talk has the input (talk.rs)
     let playing = in_world(&w);
     // the Send a report screen counts as shown once it is on screen in a world
     if playing && menus.top() == Some(Screen::Report) {
