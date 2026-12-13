@@ -661,6 +661,17 @@ The first playable slice is N0 to N3: one villager wandering the yard on a hand-
   within the leash and one short search (16 m); farther goals wait for N4, long routes.
 - Check: `cargo test -p vox-server a_villager_walks_to_the_place_of_the_hour`.
 
+### As built: needs and moods (2026-12-13)
+
+- A def may have `needs` (`{"hunger": {"rise": 9, "start": 20}}`: 0 to 100, rising that much each game
+  hour) and `moods` (`[{"mood": "hungry", "key": "hunger", "over": 70}]`, the first that holds wins,
+  else `calm`). `vox_core::agent_needs`. They live on the agent's blackboard (so they are saved with
+  its mind), and the server passes game time over them before each brain tick. A brain tests one
+  with a `blackboard` guard or a utility curve and meets it with `set`.
+- The yard villager has hunger, energy and social needs: he eats in the garden, naps on the bench,
+  waits by the path when lonely, greets differently when he is, and sleeps at night.
+- Check: `cargo test -p vox-core agent_needs`, `cargo test -p vox-server a_need_sends_the_villager`.
+
 ### As built: agents that act (2026-12-12, the first step of N6)
 
 - **What a brain's acts do.** `say`, `emote`, `animate` and `face` were parsed by N1 and dropped by

@@ -5,12 +5,47 @@
   "selector": [
    {
     "guard": {
+     "player_near": 3,
+     "blackboard": [
+      "mood",
+      "==",
+      "lonely"
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "face": "nearest_player"
+      },
+      {
+       "say": "lonely_hi"
+      },
+      {
+       "set": [
+        "social",
+        0
+       ]
+      },
+      {
+       "wait": 2
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
      "player_near": 3
     },
     "do": {
      "sequence": [
       {
        "face": "nearest_player"
+      },
+      {
+       "set": [
+        "social",
+        0
+       ]
       },
       {
        "succeed": {
@@ -49,7 +84,100 @@
        "move_to": "home"
       },
       {
-       "wait": 30
+       "wait": 40
+      },
+      {
+       "set": [
+        "energy",
+        0
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "hunger",
+      ">",
+      70
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "move_to": "garden"
+      },
+      {
+       "emote": "harvest"
+      },
+      {
+       "say": "snack"
+      },
+      {
+       "wait": 8
+      },
+      {
+       "set": [
+        "hunger",
+        0
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "energy",
+      ">",
+      75
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "move_to": "bench"
+      },
+      {
+       "say": "sleepy"
+      },
+      {
+       "wait": 20
+      },
+      {
+       "set": [
+        "energy",
+        35
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "social",
+      ">",
+      70
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "move_to": "path"
+      },
+      {
+       "say": "lonely_wait"
+      },
+      {
+       "wait": 25
+      },
+      {
+       "set": [
+        "social",
+        45
+       ]
       }
      ]
     }

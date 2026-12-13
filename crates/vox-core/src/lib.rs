@@ -33,6 +33,7 @@
 //! in metres and turned into blocks with [`in_blocks`], so the block size lives in one place.
 
 pub mod agent;
+pub mod agent_needs;
 pub mod agent_places;
 pub mod auth;
 pub mod biome;

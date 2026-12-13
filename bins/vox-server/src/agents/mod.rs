@@ -99,6 +99,8 @@ struct Live {
     /// the agents' clock when it last said a line, and last started a clip (`SAY_EVERY`,
     /// `CLIP_EVERY`)
     said: Option<u64>,
+    /// the hour of the day the needs last passed (None before the first tick)
+    hour_seen: Option<f64>,
     clipped: Option<u64>,
     /// acts from outside its brain (a dialogue's `emote`), sent with the next tick's
     queued: Vec<Act>,
@@ -323,6 +325,7 @@ impl Agents {
                 anim: Anim::Idle,
                 acts: Vec::new(),
                 said: None,
+                hour_seen: None,
                 clipped: None,
                 queued: Vec::new(),
             };
@@ -406,6 +409,14 @@ impl Agents {
             let Some(profile) = files.profiles.get(&def.profile) else { continue };
             let size = profile.size();
             let BrainRef::Tree(tree) = &def.brain;
+
+            // game time passes for its needs, and its mood follows them
+            if !def.needs.is_empty() {
+                // a clock set back reads as most of a day: treat that as no time
+                let hours = l.hour_seen.map_or(0.0, |h| (hour - h).rem_euclid(24.0)).min(12.0) % 12.0;
+                l.hour_seen = Some(hour);
+                def.needs.pass(&mut l.mind.blackboard, hours);
+            }
 
             // the brain: its intents for this tick
             let at = l.mover.at();
@@ -814,6 +825,9 @@ fn blackboard(text: &str) -> BTreeMap<String, Value> {
 }
 
 #[cfg(test)]
+mod tests_day;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::ground::Ground;
     use super::*;
@@ -822,7 +836,7 @@ pub(crate) mod tests {
     use vox_core::{Bounds, World};
 
     /// The design's walker profile (`docs/design/ai-navigation.md`, section 3).
-    const WALKER: &str = r#"{ "profile": "walker", "version": 1,
+    pub(super) const WALKER: &str = r#"{ "profile": "walker", "version": 1,
       "half_width_m": 0.3, "height_m": 1.8, "step_m": 0.525, "drop_m": 3.0,
       "swims": false, "opens_doors": true,
       "flags": { "flame": "never", "liquid": "never", "burning": "never", "slow": 2.0 },
@@ -832,10 +846,10 @@ pub(crate) mod tests {
       "smooth": true }"#;
     const WANDER: &str = r#"{"brain":"wander","version":1,"root":{"wander":4}}"#;
     /// Walks to a cell inside a sealed room (see `sealed_room`).
-    const TRAPPED: &str = r#"{"brain":"trapped","version":1,"root":{"move_to":[30,1,30]}}"#;
+    pub(super) const TRAPPED: &str = r#"{"brain":"trapped","version":1,"root":{"move_to":[30,1,30]}}"#;
     /// Walks to a cell high in the air, with nothing to stand on near it.
-    const SKYWARD: &str = r#"{"brain":"skyward","version":1,"root":{"move_to":[0,60,0]}}"#;
-    const DEFS: &str = r#"{"version":1,"agents":[{"id":"villager","name":"Villager","look":"none",
+    pub(super) const SKYWARD: &str = r#"{"brain":"skyward","version":1,"root":{"move_to":[0,60,0]}}"#;
+    pub(super) const DEFS: &str = r#"{"version":1,"agents":[{"id":"villager","name":"Villager","look":"none",
       "profile":"walker","brain":"wander","speed":1.5},
       {"id":"guard","name":"Guard","look":"none","profile":"walker","brain":"trapped","speed":1.5},
       {"id":"bird","name":"Bird","look":"none","profile":"walker","brain":"skyward","speed":1.5}]}"#;
@@ -852,7 +866,7 @@ pub(crate) mod tests {
     }
 
     /// A stone floor at y = 0 over x and z in -40..40.
-    fn floor_world() -> World {
+    pub(super) fn floor_world() -> World {
         let mut w = World::new(Bounds::default(), 2);
         for x in -40..40 {
             for z in -40..40 {
@@ -881,7 +895,7 @@ pub(crate) mod tests {
         w
     }
 
-    fn villager(home: [f32; 3], leash_m: f32) -> Agent {
+    pub(super) fn villager(home: [f32; 3], leash_m: f32) -> Agent {
         Agent { def: "villager".into(), home, leash_m, params: "{}".into() }
     }
 
@@ -910,43 +924,6 @@ pub(crate) mod tests {
             assert!(!ground.solid(cell_of(p)), "feet in a block at tick {tick}: {p:?}");
         }
         assert!(moved, "the agent never moved");
-    }
-
-    /// A day's plan walks the agent to the named places of the hour, and the place of the same
-    /// name differs between agents (the salt), so a village does not queue at one cell.
-    #[test]
-    fn a_villager_walks_to_the_place_of_the_hour() {
-        let mut s = BTreeMap::new();
-        s.insert("agents/defs.json".to_string(), DEFS.replace("\"brain\":\"wander\"", "\"brain\":\"day\""));
-        s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
-        s.insert(
-            "agents/brains/day.json".to_string(),
-            r#"{"brain":"day","version":1,"root":{"selector":[
-              {"guard":{"time_of_day":[6,12]},"do":{"move_to":"morning"}},
-              {"guard":{"time_of_day":[12,18]},"do":{"move_to":"noon"}}]}}"#.into(),
-        );
-        s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
-        s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
-        s.insert("agents/places.json".to_string(), r#"{"version":1,"places":{"morning":[[10,1,0],[10,1,6]],"noon":[-12,1,-12]}}"#.into());
-        let files = AgentFiles::from_sources(s).expect("the files parse");
-        let (world, props) = (floor_world(), Occupancy::default());
-        let ground = Ground { world: &world, water: None, floor: None, props: &props };
-        let home = [0.5, 1.0, 0.5];
-        let mut a = Agents::new(files);
-        let placed: Vec<_> = (1..=2).map(|i| (i, home, villager(home, 16.0))).collect();
-        a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
-        let mut tick = 0;
-        for (hour, goal) in [(8.0, [10.5, 1.0, 3.0]), (14.0, [-11.5, 1.0, -11.5])] {
-            for _ in 0..600 {
-                a.step(&ground, &[(7u32, [0.5, 1.0, 30.5])], |_, _| Some(1.0), tick, 9, hour, &BTreeMap::new());
-                tick += 1;
-            }
-            for id in [1, 2] {
-                let p = a.live[&EntityId(id)].mover.at();
-                // the morning's two spots are 6 blocks apart: within 3.5 of the midpoint; the noon spot is one
-                assert!(dist2(p, goal).sqrt() <= 3.6, "agent {id} at hour {hour}: {p:?}");
-            }
-        }
     }
 
     #[test]
