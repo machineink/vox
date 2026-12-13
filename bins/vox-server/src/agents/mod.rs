@@ -416,6 +416,8 @@ impl Agents {
                 height: size.height,
                 feet: cell_of(at),
                 hour,
+                places: &files.places,
+                salt: u64::from(id.0) << 8 | hour as u64,
                 stuck: matches!(l.last, Some(StepResult::Stuck | StepResult::GaveUp)),
                 goal_done: match l.last {
                     Some(StepResult::Arrived) => Some(true),
@@ -614,6 +616,11 @@ struct AgentSenses<'a, G: NavWorld> {
     height: f32,
     feet: Cell,
     hour: f64,
+    /// the world's named places and routes
+    places: &'a vox_core::agent_places::Places,
+    /// what picks one spot of a place with several: the agent and the hour, so it holds while the
+    /// agent walks there and differs from agent to agent and hour to hour
+    salt: u64,
     stuck: bool,
     goal_done: Option<bool>,
 }
@@ -665,12 +672,12 @@ impl<G: NavWorld> Senses for AgentSenses<'_, G> {
         self.feet
     }
 
-    fn place(&self, _name: &str) -> Option<Cell> {
-        None
+    fn place(&self, name: &str) -> Option<Cell> {
+        self.places.spot(name, self.salt)
     }
 
-    fn route(&self, _name: &str) -> Option<Vec<Cell>> {
-        None
+    fn route(&self, name: &str) -> Option<Vec<Cell>> {
+        self.places.route(name)
     }
 
     fn time_of_day(&self) -> f64 {
@@ -903,6 +910,43 @@ pub(crate) mod tests {
             assert!(!ground.solid(cell_of(p)), "feet in a block at tick {tick}: {p:?}");
         }
         assert!(moved, "the agent never moved");
+    }
+
+    /// A day's plan walks the agent to the named places of the hour, and the place of the same
+    /// name differs between agents (the salt), so a village does not queue at one cell.
+    #[test]
+    fn a_villager_walks_to_the_place_of_the_hour() {
+        let mut s = BTreeMap::new();
+        s.insert("agents/defs.json".to_string(), DEFS.replace("\"brain\":\"wander\"", "\"brain\":\"day\""));
+        s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+        s.insert(
+            "agents/brains/day.json".to_string(),
+            r#"{"brain":"day","version":1,"root":{"selector":[
+              {"guard":{"time_of_day":[6,12]},"do":{"move_to":"morning"}},
+              {"guard":{"time_of_day":[12,18]},"do":{"move_to":"noon"}}]}}"#.into(),
+        );
+        s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+        s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+        s.insert("agents/places.json".to_string(), r#"{"version":1,"places":{"morning":[[10,1,0],[10,1,6]],"noon":[-12,1,-12]}}"#.into());
+        let files = AgentFiles::from_sources(s).expect("the files parse");
+        let (world, props) = (floor_world(), Occupancy::default());
+        let ground = Ground { world: &world, water: None, floor: None, props: &props };
+        let home = [0.5, 1.0, 0.5];
+        let mut a = Agents::new(files);
+        let placed: Vec<_> = (1..=2).map(|i| (i, home, villager(home, 16.0))).collect();
+        a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+        let mut tick = 0;
+        for (hour, goal) in [(8.0, [10.5, 1.0, 3.0]), (14.0, [-11.5, 1.0, -11.5])] {
+            for _ in 0..600 {
+                a.step(&ground, &[(7u32, [0.5, 1.0, 30.5])], |_, _| Some(1.0), tick, 9, hour, &BTreeMap::new());
+                tick += 1;
+            }
+            for id in [1, 2] {
+                let p = a.live[&EntityId(id)].mover.at();
+                // the morning's two spots are 6 blocks apart: within 3.5 of the midpoint; the noon spot is one
+                assert!(dist2(p, goal).sqrt() <= 3.6, "agent {id} at hour {hour}: {p:?}");
+            }
+        }
     }
 
     #[test]

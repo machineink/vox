@@ -60,6 +60,22 @@ fn the_yard_keeps_a_herd_with_models_that_exist() {
     }
 }
 
+#[test]
+fn every_place_the_villagers_day_names_exists_and_the_spots_vary() {
+    let palette = vox_core::palette_names(BLOCKS).unwrap();
+    let levels = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/levels");
+    let files = Level::from_json_with_agents(YARD, &palette, &levels.join("yard.scripts"), &levels.join("yard.agents")).unwrap().agents;
+    let text = &files.sources["agents/brains/villager_day.json"];
+    // each `"move_to": "<place>"` of the brain
+    let names: std::collections::BTreeSet<&str> = text.split("\"move_to\"").skip(1).filter_map(|r| r.split('"').nth(1)).collect();
+    assert!(names.len() >= 5, "the day goes to several places: {names:?}");
+    for n in &names {
+        assert!(files.places.spot(n, 0).is_some(), "place {n} is in agents/places.json");
+    }
+    let spots: std::collections::BTreeSet<_> = (0..24u64).filter_map(|h| files.places.spot("garden", (7 << 8) | h)).collect();
+    assert!(spots.len() > 1, "the hours take different spots of the garden");
+}
+
 const ALTAR_LEVEL: &str = r#"{"name": "altar level", "world": {"triggers": [{"name": "altar",
         "script": "altar", "fn": "on_enter", "watch": {"box": {"from": [-6, 0, -22], "to": [6, 6, -10]}},
         "on": ["enter"], "params": {"message": "The altar hums."}}]}, "boxes": []}"#;

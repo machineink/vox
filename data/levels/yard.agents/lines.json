@@ -1,5 +1,11 @@
-{ "version": 1, "lines": {
+{
+ "version": 1,
+ "lines": {
   "greet": "Oh, hello! Mind the seedlings.",
   "tomatoes": "The tomatoes are nearly in. Another week of sun should do it.",
-  "weather": "Smells like rain later. The beans will be glad of it."
-} }
+  "weather": "Smells like rain later. The beans will be glad of it.",
+  "morning_path": "Good morning! Mind the lamp posts.",
+  "sand_pit": "Fine sand over here, good for the beans.",
+  "bench_rest": "Ahh. My feet."
+ }
+}

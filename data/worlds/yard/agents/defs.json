@@ -8,7 +8,7 @@
     "character": "cat_gardener"
    },
    "profile": "walker",
-   "brain": "wander",
+   "brain": "villager_day",
    "dialogue": "gardener",
    "speed": 1.5
   },

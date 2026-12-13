@@ -649,6 +649,18 @@ The first playable slice is N0 to N3: one villager wandering the yard on a hand-
   (`tools/dev/screenshots.sh docs/screenshots villager`).
 - **Not built:** everything from N4 (long routes, Luau, dialogue, packs, nav links, damage).
 
+### As built: places and a day's plan (2026-12-13)
+
+- `agents/places.json` (`vox_core::agent_places`) names places (a cell, or up to 8 spots) and routes
+  (up to 32 legs), in blocks. `move_to "well"` and `patrol` read them; before this the server
+  answered "no such place" to every name.
+- A place with several spots gives one by a salt of the agent's id and the hour: it holds while the
+  agent walks there, and differs from agent to agent and from hour to hour.
+- The yard villager's brain `villager_day` picks a weighted chore by the hour (garden, oak, path,
+  sand pit, bench, home for the night) with random waits and lines. Leash 14 m. Goals are still
+  within the leash and one short search (16 m); farther goals wait for N4, long routes.
+- Check: `cargo test -p vox-server a_villager_walks_to_the_place_of_the_hour`.
+
 ### As built: agents that act (2026-12-12, the first step of N6)
 
 - **What a brain's acts do.** `say`, `emote`, `animate` and `face` were parsed by N1 and dropped by

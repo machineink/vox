@@ -1,0 +1,393 @@
+{
+ "brain": "villager_day",
+ "version": 1,
+ "root": {
+  "selector": [
+   {
+    "guard": {
+     "player_near": 3
+    },
+    "do": {
+     "sequence": [
+      {
+       "face": "nearest_player"
+      },
+      {
+       "succeed": {
+        "cooldown": 30,
+        "do": {
+         "random": [
+          {
+           "say": "greet"
+          },
+          {
+           "say": "tomatoes"
+          },
+          {
+           "say": "weather"
+          }
+         ]
+        }
+       }
+      },
+      {
+       "wait": 1
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "time_of_day": [
+      21,
+      6
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "move_to": "home"
+      },
+      {
+       "wait": 30
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "time_of_day": [
+      6,
+      12
+     ]
+    },
+    "do": {
+     "random": [
+      {
+       "sequence": [
+        {
+         "move_to": "garden"
+        },
+        {
+         "emote": "water_the_plants"
+        },
+        {
+         "random": [
+          {
+           "wait": 6
+          },
+          {
+           "wait": 12
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      },
+      {
+       "sequence": [
+        {
+         "move_to": "garden"
+        },
+        {
+         "emote": "harvest"
+        },
+        {
+         "random": [
+          {
+           "wait": 6
+          },
+          {
+           "wait": 12
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      },
+      {
+       "sequence": [
+        {
+         "move_to": "oak"
+        },
+        {
+         "emote": "idle"
+        },
+        {
+         "random": [
+          {
+           "wait": 8
+          },
+          {
+           "wait": 16
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      },
+      {
+       "sequence": [
+        {
+         "move_to": "path"
+        },
+        {
+         "emote": "idle"
+        },
+        {
+         "succeed": {
+          "cooldown": 120,
+          "do": {
+           "say": "morning_path"
+          }
+         }
+        },
+        {
+         "random": [
+          {
+           "wait": 5
+          },
+          {
+           "wait": 10
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      }
+     ],
+     "weights": [
+      3,
+      2,
+      1,
+      2
+     ]
+    }
+   },
+   {
+    "guard": {
+     "time_of_day": [
+      12,
+      18
+     ]
+    },
+    "do": {
+     "random": [
+      {
+       "sequence": [
+        {
+         "move_to": "sand_pit"
+        },
+        {
+         "emote": "idle"
+        },
+        {
+         "succeed": {
+          "cooldown": 120,
+          "do": {
+           "say": "sand_pit"
+          }
+         }
+        },
+        {
+         "random": [
+          {
+           "wait": 8
+          },
+          {
+           "wait": 16
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      },
+      {
+       "sequence": [
+        {
+         "move_to": "bench"
+        },
+        {
+         "emote": "idle"
+        },
+        {
+         "succeed": {
+          "cooldown": 120,
+          "do": {
+           "say": "bench_rest"
+          }
+         }
+        },
+        {
+         "random": [
+          {
+           "wait": 12
+          },
+          {
+           "wait": 24
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      },
+      {
+       "sequence": [
+        {
+         "move_to": "path"
+        },
+        {
+         "emote": "idle"
+        },
+        {
+         "random": [
+          {
+           "wait": 5
+          },
+          {
+           "wait": 10
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      },
+      {
+       "sequence": [
+        {
+         "move_to": "garden"
+        },
+        {
+         "emote": "water_the_plants"
+        },
+        {
+         "random": [
+          {
+           "wait": 6
+          },
+          {
+           "wait": 12
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      }
+     ],
+     "weights": [
+      2,
+      3,
+      2,
+      2
+     ]
+    }
+   },
+   {
+    "guard": {
+     "time_of_day": [
+      18,
+      21
+     ]
+    },
+    "do": {
+     "random": [
+      {
+       "sequence": [
+        {
+         "move_to": "bench"
+        },
+        {
+         "emote": "idle"
+        },
+        {
+         "succeed": {
+          "cooldown": 120,
+          "do": {
+           "say": "bench_rest"
+          }
+         }
+        },
+        {
+         "random": [
+          {
+           "wait": 15
+          },
+          {
+           "wait": 30
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      },
+      {
+       "sequence": [
+        {
+         "move_to": "home"
+        },
+        {
+         "emote": "idle"
+        },
+        {
+         "random": [
+          {
+           "wait": 10
+          },
+          {
+           "wait": 20
+          }
+         ],
+         "weights": [
+          2,
+          1
+         ]
+        }
+       ]
+      }
+     ],
+     "weights": [
+      3,
+      1
+     ]
+    }
+   },
+   {
+    "sequence": [
+     {
+      "wander": 4
+     },
+     {
+      "wait": 4
+     }
+    ]
+   }
+  ]
+ }
+}
