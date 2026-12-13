@@ -122,10 +122,13 @@ pub(super) fn device_label(name: Option<&str>) -> String {
 /// Most waypoints the Travel screen lists, nearest first: more would run off the panel at 720p.
 pub(super) const TRAVEL_ROWS_MAX: usize = 9;
 
+/// A found waypoint as the Travel screen has it: its id, name and place (blocks).
+pub(super) type TravelWay = (WayId, String, [f32; 3]);
+
 /// The waypoints the Travel screen offers: each found one but the one you stand at (`here`), nearest
 /// to `feet` first, at most [`TRAVEL_ROWS_MAX`]. The rows and the map both draw exactly these.
-pub(super) fn travel_shown(ways: &[(WayId, String, [f32; 3])], here: Option<EntityId>, feet: [f32; 3]) -> Vec<(WayId, String, [f32; 3])> {
-    let mut far: Vec<(f32, &(WayId, String, [f32; 3]))> = ways
+pub(super) fn travel_shown(ways: &[TravelWay], here: Option<EntityId>, feet: [f32; 3]) -> Vec<TravelWay> {
+    let mut far: Vec<(f32, &TravelWay)> = ways
         .iter()
         .filter(|(id, ..)| here.map(WayId::Here) != Some(*id))
         .map(|w| (w.2.iter().zip(feet.iter()).map(|(a, b)| (a - b) * (a - b)).sum::<f32>(), w))

@@ -16,6 +16,18 @@ arrive until the ground there has streamed in (at most 10 s), and fades back in.
 Found waypoints are kept per account in the world's database, so they last between visits. A
 guest's last only while they are in the world.
 
+## Finding them
+
+The HUD hints at the nearest waypoint of this world you have not found, within 200 m
+(`way_hint::HINT_RANGE_M`): a gold "?" at the top of the screen at its bearing from where the camera
+faces (90 degrees either side spans the middle third of the screen, clear of the status text; behind or beyond that it
+sits at the end of the strip), with "~120 m" under it, rounded to 10 m. It is full strength within
+40 m and fades to a third at 200 m, and shows only the nearest one, so it points the way without
+giving every place away. It is not drawn for found waypoints (the Travel screen has them), while a
+menu is open or under the arrival veil. A tile knows only its own waypoints, so on the planet the
+hint stops at the tile's edge. The maths is in `crates/vox-world/src/way_hint.rs`. A taller light
+column on the shrines' lumen cap was not done (it would touch the far-field renderer).
+
 ## How it works
 
 | Part | Where |
@@ -117,5 +129,5 @@ clears (`far_rings.rs`).
 
 - Travel between worlds that are not tiles of one planet (one-world.md's orbital drop is the
   map-wide version).
-- A map of all found waypoints beyond the nine nearest, costs or cooldowns, party travel, a waypoint prop or marker drawn in the
-  world, and the web editor's waypoint tool.
+- A map of all found waypoints beyond the nine nearest, costs or cooldowns (still open: nothing limits how often you travel), party travel, a marker drawn in the world itself (the
+  HUD hint under "Finding them" is not one), and the web editor's waypoint tool.

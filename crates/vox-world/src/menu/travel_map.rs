@@ -215,10 +215,10 @@ pub(super) fn style_map(
             name = Some(dot.caption.as_str());
         }
     }
-    if let (Some(name), Ok(mut t)) = (name, caption.single_mut()) {
-        if t.0 != name {
-            t.0 = name.to_string();
-        }
+    if let (Some(name), Ok(mut t)) = (name, caption.single_mut())
+        && t.0 != name
+    {
+        t.0 = name.to_string();
     }
 }
 
