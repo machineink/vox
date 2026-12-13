@@ -1,5 +1,5 @@
-//! The sky glyphs: the time of day, the wind and the weather as three icons, top right of the
-//! pixel HUD, each with a short label ("16:30", "4 m/s", "12°"). They replace the line of numbers
+//! The sky glyphs: the time of day, the wind and the weather as three icons, bottom left of the
+//! pixel HUD over the minimap (`crate::hud::HudCorner`), each with a short label ("16:30", "4 m/s", "12°"). They replace the line of numbers
 //! the status text used to carry (temperature, humidity, dew point, wind, visibility), which was
 //! hard to read on a handheld; the whole line is still the control page's `world:weather` answer.
 //!
@@ -159,15 +159,12 @@ struct GlyphIcon(Glyph);
 #[derive(Component)]
 struct GlyphLabel(Glyph);
 
-fn spawn(mut commands: Commands, style: Res<HintStyle>) {
+fn spawn(mut commands: Commands, style: Res<HintStyle>, corner: Res<crate::hud::HudCorner>) {
     let font = TextFont { font: style.font.clone().into(), font_size: bevy::text::FontSize::Px(LABEL_PX), ..default() };
     let icon = TextFont { font: style.icons.clone().into(), font_size: bevy::text::FontSize::Px(ICON_PX), ..default() };
     commands
         .spawn((
             Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(12.0),
-                right: Val::Px(12.0),
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(14.0),
@@ -179,6 +176,7 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>) {
             Pickable::IGNORE,
             Visibility::Hidden,
             SkyRoot,
+            ChildOf(corner.sky),
         ))
         .with_children(|row| {
             for g in [Glyph::Time, Glyph::Wind, Glyph::Weather] {
@@ -263,7 +261,7 @@ fn update(
     }
 }
 
-/// The sky glyphs, top right. Added by [`crate::hud::HudPlugin`].
+/// The sky glyphs, bottom left over the minimap. Added by [`crate::hud::HudPlugin`].
 pub struct SkyHudPlugin;
 
 impl Plugin for SkyHudPlugin {

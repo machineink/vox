@@ -183,11 +183,13 @@ pub struct InputSettings {
     pub dead_zone: f32,
     /// Nintendo's way: confirm on the right button (East), back on the bottom (South)
     pub nintendo_confirm: bool,
+    /// which way is up on the minimap, or off (`crate::minimap`)
+    pub minimap: crate::minimap::Minimap,
 }
 
 impl Default for InputSettings {
     fn default() -> Self {
-        InputSettings { mouse_look: 0.0035, stick_look: 2.6, invert_y: false, dead_zone: 0.15, nintendo_confirm: false }
+        InputSettings { mouse_look: 0.0035, stick_look: 2.6, invert_y: false, dead_zone: 0.15, nintendo_confirm: false, minimap: crate::minimap::Minimap::North }
     }
 }
 

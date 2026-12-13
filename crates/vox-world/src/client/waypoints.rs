@@ -127,6 +127,14 @@ impl WorldClient {
         here.chain(far).collect()
     }
 
+    /// Every waypoint for the minimap, with whether it was found: this world's (found or not, as
+    /// a shrine stands there either way), then the found ones on the planet's other tiles.
+    pub fn map_waypoints(&self, e: &WorldEntities) -> Vec<([f32; 3], bool)> {
+        let found = self.ways.found.as_ref();
+        let here = waypoints(e).map(|(id, w)| (w.at, found.is_some_and(|f| f.contains(&id))));
+        here.chain(self.ways.far.iter().map(|w| (w.at, true))).collect()
+    }
+
     /// Asks to travel to `to` (the menu's Travel screen). Not while a trip is arriving.
     pub fn go_to(&mut self, to: WayId) {
         if !self.ready || self.ways.arriving.is_some() {
