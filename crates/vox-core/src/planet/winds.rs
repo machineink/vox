@@ -190,6 +190,15 @@ impl Planet {
         i64::from(self.latitude_mdeg((v - 512) as i32))
     }
 
+    /// Generator 4's departure from the latitude and height rule at map block `(u, v)`, in
+    /// tenths of a degree C (`temp_adj`), as the biomes read it; 0 under generator 3.
+    pub(crate) fn temp_adj_at(&self, u: i64, v: i64) -> i64 {
+        if self.temp_adj.is_empty() {
+            return 0;
+        }
+        self.blend(|k| i64::from(self.temp_adj[k]), u, v)
+    }
+
     /// Replaces the moisture with the winds' and adjusts the temperature (see the module doc).
     /// Called by `Planet::new` after `build_climate` under generator 4.
     pub(crate) fn build_winds(&mut self) {
