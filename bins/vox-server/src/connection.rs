@@ -230,6 +230,7 @@ fn to_server_name(msg: &ToServer) -> &'static str {
         ToServer::Copy { .. } => "Copy",
         ToServer::Paste { .. } => "Paste",
         ToServer::GoTo { .. } => "GoTo",
+        ToServer::GoToFar { .. } => "GoToFar",
     }
 }
 

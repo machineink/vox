@@ -427,7 +427,7 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [load-performance.md](docs/design/load-performance.md) (built): loading a world measured on a fast desktop and made
   faster: mesh jobs off the main thread, sealed chunks skipped, server pacing by real bytes, the `high` detail
   profile and `--view-radius`; what is still slow.
-- [waypoints.md](docs/design/waypoints.md) (built, first slice): fast travel within a world: waypoints found by walking to them, kept per account, a Travel screen at any found one, the trip checked by the server, the arrival held behind a veil until its ground streams in; six on the Islands.
+- [waypoints.md](docs/design/waypoints.md) (built, first slice): fast travel within a world: waypoints found by walking to them, kept per account, a Travel screen at any found one, the trip checked by the server, the arrival held behind a veil until its ground streams in; six on the Islands, and on the planet Home a shrine in each land biome, found once for every tile and reached by ticket.
 - [one-world.md](docs/design/one-world.md) (proposed, ADR 0020, nothing built): one connected world: areas as a graph with host-free addresses, portal kinds (linked, one-way, edge, fall, instanced, summoned), instancing as a policy on a template, seamlessness in three steps, and the first slice (the owner's choice: orbital drop anywhere recommended, socket promotion next).
 
 Decisions that are hard to undo are in [docs/decisions](docs/decisions/README.md) (ADRs 0001-0020; 0003 is accepted and built, 0004 and 0008 built; 0020 one connected world, proposed:

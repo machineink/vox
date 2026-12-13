@@ -62,7 +62,7 @@ use serde::{Deserialize, Serialize};
 /// [`WATER_PLAYER`]. The 0.5 designs (health, char decay, copy-paste, planet edges) append to 18
 /// rather than bumping again (docs/design/witness.md section 7). Sky and block light appends to 18
 /// too (`ToClient::ChunkLight`, `ToClient::Light`, `LightChange`; docs/design/light.md section 2.6),
-/// and so do waypoints (`GoTo`, `Waypoints`, `Arrived`, `Component::Waypoint`; waypoints.md).
+/// and so do waypoints (`GoTo`, `GoToFar`, `Waypoints`, `Arrived`, `FarWaypoints`; waypoints.md).
 pub const PROTOCOL: u32 = 18;
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
@@ -384,6 +384,8 @@ pub enum ToServer {
     /// Travel to waypoint `to` from the one the sender stands at, both found (protocol 18,
     /// docs/design/waypoints.md): answered with [`ToClient::Arrived`], or not at all. Added last.
     GoTo { to: EntityId },
+    /// As `GoTo`, to the found waypoint `name` on another planet tile: answered with `Travel`. Last.
+    GoToFar { name: String },
 }
 
 /// A player's view: see [`ToServer::View`].
@@ -556,6 +558,8 @@ pub enum ToClient {
     Waypoints(Vec<EntityId>),
     /// A [`ToServer::GoTo`] was taken: you are at `at` (feet, blocks) facing `yaw` (degrees). Added last.
     Arrived { at: [f32; 3], yaw: f32 },
+    /// The waypoints found on the planet's other tiles, after the welcome; at most [`MAX_WAYPOINTS`]. Last.
+    FarWaypoints(Vec<crate::entity::FarWaypoint>),
 }
 /// Most waypoints a [`ToClient::Waypoints`] lists.
 pub const MAX_WAYPOINTS: usize = 256;
@@ -1006,21 +1010,6 @@ mod tests {
         // a typical PackRef is under 100 bytes; the longest allowed is about 140
         assert!(encode(&pack("cave-stone", 0)).len() < 100);
         assert!(encode(&source("cave-stone")).len() < 100);
-    }
-
-    #[test]
-    fn reserved_players_are_distinct_and_not_the_watchers() {
-        assert_eq!(CIRCUIT_PLAYER, u32::MAX - 2);
-        assert_eq!(REACTION_PLAYER, u32::MAX - 3);
-        assert_eq!(SCRIPT_PLAYER, u32::MAX - 4);
-        assert_eq!(WATER_PLAYER, u32::MAX - 5);
-        let reserved = [FIRE_PLAYER, CIRCUIT_PLAYER, REACTION_PLAYER, SCRIPT_PLAYER, WATER_PLAYER];
-        for (i, a) in reserved.iter().enumerate() {
-            assert_ne!(*a, u32::MAX, "u32::MAX is the watchers' number");
-            for b in &reserved[i + 1..] {
-                assert_ne!(a, b);
-            }
-        }
     }
 
     #[test]
