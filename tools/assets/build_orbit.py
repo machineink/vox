@@ -3,14 +3,16 @@
 
     the Hub          where you arrive from the yard's station door: a deck under a glass dome open at its crown,
                      its outer ring glass underfoot (the planet below), the Down Gate (back to
-                     the dark sea) on its west side, the Ember Gate (to the islands) on its east, and
-                     the Planet Gate (down to the planet's yard) to the north
+                     the dark sea) on its west side, the Ember Gate (to the islands on the planet
+                     Ember) on its east, the Planet Gate (down to the planet's yard) to the north,
+                     and the Pale Gate (to the Void's Circle on the planet Lumen) to the south
     the Mast         an antenna mast and dish standing on the truss east of the Hub
     the Truss        a lattice spine running east and west, with a walkway along it
     the Arrays       four pairs of solar wings off the truss, dark cells in metal frames
     the Radiators    white fins standing up and down from the truss near the Hub
     the Habitats     a long module at each end of the truss, lit inside, with window bands
-    the Lander       a small ship docked to the north of the Hub, on a short tunnel
+    the Lander       a small ship docked to the north of the Hub, on a short tunnel; its cabin's
+                     far end is a doorway down to the Moon (data/worlds/moon)
 
 The sky (`"sky": "orbit"`) draws the planet below, its rim 15.8° under eye level, and the sun
 and stars; the station is all there is in the world. Nothing is under it but a long way down.
@@ -168,11 +170,18 @@ def main():
         for y in (0, 5, 10):
             put(x, y, pz, "lumen")
     box("metal", (-5, 14, pz), (4, 15, pz))
+    # the Pale Gate, south: the Planet Gate's mirror, to the Void's Circle on the planet Lumen
+    sz = 16
+    for x in (-5, 4):
+        box("metal", (x, 0, sz), (x, 14, sz))
+        for y in (0, 5, 10):
+            put(x, y, sz, "pearl")
+    box("metal", (-5, 14, sz), (4, 15, sz))
     # benches and a console facing the view south
     for x in (-6, 6):
         box("concrete", (x - 2, 0, 9), (x + 2, 0, 10))
-    box("metal", (-1, 0, 14), (1, 1, 14))
-    box("crystal", (-1, 2, 14), (1, 2, 14))
+    box("metal", (-1, 0, 11), (1, 1, 11))
+    box("crystal", (-1, 2, 11), (1, 2, 11))
     # the Mast, on the truss east of the Hub, and its dish
     mx = 46
     box("metal", (mx, 5, 0), (mx, 34, 0))
@@ -237,13 +246,17 @@ def main():
     carve((-2, 0, -42), (2, 3, -40))  # the hatch through to the tunnel
     for x in (-3, 3):  # engine glow at the tail
         put(x, 1, -40, "magma")
+    # the doorway down to the Moon, at the cabin's far end under the glass nose: a lumen frame
+    for x in (-3, 2):
+        box("metal", (x, 0, -61), (x, 5, -61))
+    box("lumen", (-3, 6, -61), (2, 6, -61))
 
     level = {
         "name": "Orbit",
         "about": "A station 250 km above the planet, which turns slowly beneath it: the Hub under its "
-                 "glass dome (the Down Gate back to the dark sea, the Ember Gate to the islands, the Planet Gate "
-                 "down to the planet's yard; you arrive here through the yard's station door), a truss east and west with solar wings and radiators, a habitat at each "
-                 "end, and a lander docked to the north. Black sky, hard sunlight, stars. "
+                 "glass dome (the Down Gate back to the dark sea, the Ember Gate to the islands on the planet Ember, the Planet Gate "
+                 "down to the planet's yard, the Pale Gate to the Void's Circle on the planet Lumen; you arrive here through the yard's station door), a truss east and west with solar wings and radiators, a habitat at each "
+                 "end, and a lander docked to the north, whose cabin leads down to the Moon. Black sky, hard sunlight, stars. "
                  "Made by tools/assets/build_orbit.py.",
         # written in half-metres like the rest: the descent (32000 blocks) and the default's 64 below
         # the station come to -32064 blocks once rescaled; x, z and the top are the default's
@@ -273,9 +286,19 @@ def main():
                 # at [0, 21, 19] where the yard's floor is (written in half-metres: rescale doubles them)
                 {"name": "home", "at": [0, 0, pz + 0.5], "axis": "z", "size": [8, 14], "level": "yard",
                  "url": ":7781", "arrive": [0, 10.5, 9.5], "yaw": 0},
-                # arrive at the islands' Pale Door (x -13.5, its matching point), facing east into the plaza
+                # arrive at the islands' Pale Door (x -13.5, its matching point), facing east into the plaza.
+                # The islands are a place on the planet Ember (data/worlds/ember), its port 7782 its
+                # landing tile, where the islands' y 0 is the tile's 286 (143 in half-metres)
                 {"name": "islands", "at": [ex + 0.5, 0, 0], "axis": "x", "size": [8, 14], "level": "islands",
-                 "url": ":7782", "arrive": [-13.5, 0, 0], "yaw": 270},
+                 "url": ":7782", "arrive": [-13.5, 143, 0], "yaw": 270},
+                # to the Void's Circle, a place on the planet Lumen (data/worlds/lumen, port 7785), where
+                # the Void's y 0 is the tile's 60 (30 in half-metres); you arrive inside the Circle
+                {"name": "lumen", "at": [0, 0, sz + 0.5], "axis": "z", "size": [8, 14], "level": "void",
+                 "url": ":7785", "arrive": [0, 30, 3], "yaw": 0},
+                # down to the Moon (data/worlds/moon, port 7786): the Lander's Base, whose y 0 is the
+                # tile's 316 (158 in half-metres); you arrive on the pad by its Gate, facing south
+                {"name": "moon", "at": [0, 0, -60.5], "axis": "z", "size": [4, 5], "level": "moon_base",
+                 "url": ":7786", "arrive": [0, 158, -9], "yaw": 180},
             ],
             "hotbar": ["metal", "glass", "concrete", "tile", "pearl", "lamp", "lumen", "obsidian", "crystal"],
         },

@@ -25,11 +25,28 @@ Hub's Planet Gate. The Planet Gate leads back down to the yard, to just inside t
 The Crypt's gate is on the planet too, about 50 m from the yard, on the same ground. It is a small
 stone doorway on a cobblestone pad.
 
-## The islands
+## Ember, the islands' planet
 
-The islands are the old floating islands in dark fog, on port 7782. The sky has three veiled
-moons. The Ember Gate in the Hub leads here, and the Pale Door on the plaza leads back up to the
-station.
+Ember is a hot volcanic planet of 100 by 100 tiles, on port 7782: cinder fields, ash wastes,
+black rock mountains and a dark sea, under the islands' dark fog and three veiled moons. Its
+first place is the floating islands, which hang over a caldera 50 m below their plaza. The
+Ember Gate in the Hub leads here, and the Pale Door on the plaza leads back up to the station.
+Walk off the islands' edge and you land on the caldera floor; the planet goes on from there.
+
+## Lumen, the pale planet
+
+Lumen is a pale planet of 100 by 100 tiles, on port 7785: white salt flats, low and smooth,
+with still lakes, in bright fog. Its first place is the Void's Circle of pillars, with its
+doors: the First Gate to the yard, the Ember Door to Ember, the Tide Door to the Dark Sea and
+the Low Door into the Crypt. The **Pale Gate** in the Hub leads here, and the doorway at the
+top of the Void's Stair leads back up to the station.
+
+## The Moon
+
+A small airless moon of 40 by 40 tiles, on port 7786: grey regolith, crags and caves, no water
+and no weather, a black sky full of stars with Home hanging in it, and low gravity. You get
+there from the station's lander: walk through its cabin to the doorway under its nose. You
+arrive on the Lander's Base, a landing pad with the Gate back up to the station.
 
 ## The Dark Sea
 
@@ -41,8 +58,9 @@ lighthouse, and stacks of basalt, an arch and a wreck stand out of the sea.
 
 A station 250 km above the planet, on port 7784, with a black sky, hard sunlight and light
 gravity. You reach it through the yard's station door and arrive in the Hub under its glass dome. The **Down Gate** leads to the
-Dark Sea, and the **Ember Gate** to the islands. The **Planet Gate**, on the Hub's north side, leads down to
-the yard on the planet. A truss runs east and west with solar wings, and a lander is docked to the north.
+Dark Sea, and the **Ember Gate** to the islands on Ember. The **Planet Gate**, on the Hub's north side, leads down to
+the yard on the planet, and the **Pale Gate**, on its south side, to Lumen. A truss runs east and west with
+solar wings, and a lander is docked to the north: its cabin leads down to the Moon.
 
 ## The Crypt
 

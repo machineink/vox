@@ -195,6 +195,168 @@
       "speed": 1.0,
       "sound": "waves",
       "gravity": 1.0
+    },
+    {
+      "id": "cinder",
+      "name": "Cinder fields",
+      "ground": {
+        "top": [
+          "basalt",
+          "ash",
+          "ash",
+          "obsidian"
+        ],
+        "under": "basalt",
+        "under_m": 2.0,
+        "deep": "stone"
+      },
+      "shape": {
+        "scale": 1.1,
+        "base_m": 0.5,
+        "dunes_m": 0.0,
+        "flatten": 0.0
+      },
+      "climate": {
+        "temperature": 14.0,
+        "humidity": -0.4
+      },
+      "look": {
+        "fog": [
+          0.9,
+          0.62,
+          0.5
+        ],
+        "sky": [
+          0.92,
+          0.7,
+          0.6
+        ],
+        "light": 0.75,
+        "haze": 0.5
+      },
+      "plants": [
+        [
+          "snag",
+          0.4
+        ],
+        [
+          "crystal spire",
+          0.08
+        ]
+      ],
+      "cover": [
+        [
+          "glow bulb",
+          0.02
+        ]
+      ],
+      "fauna": [
+        [
+          "bird",
+          0.05
+        ]
+      ],
+      "speed": 1.0,
+      "sound": "fire",
+      "gravity": 1.0
+    },
+    {
+      "id": "salt_flats",
+      "name": "Salt flats",
+      "ground": {
+        "top": [
+          "pearl",
+          "pearl",
+          "marble"
+        ],
+        "under": "limestone",
+        "under_m": 2.0,
+        "deep": "stone"
+      },
+      "shape": {
+        "scale": 0.4,
+        "base_m": 0.25,
+        "dunes_m": 0.0,
+        "flatten": 0.6
+      },
+      "climate": {
+        "temperature": 4.0,
+        "humidity": -0.5
+      },
+      "look": {
+        "fog": [
+          1.1,
+          1.1,
+          1.14
+        ],
+        "sky": [
+          1.06,
+          1.06,
+          1.1
+        ],
+        "light": 1.15,
+        "haze": 0.8
+      },
+      "plants": [
+        [
+          "crystal spire",
+          0.12
+        ]
+      ],
+      "cover": [
+        [
+          "glow bulb",
+          0.03
+        ]
+      ],
+      "fauna": [],
+      "speed": 1.0,
+      "sound": "wind",
+      "gravity": 1.0
+    },
+    {
+      "id": "regolith",
+      "name": "Regolith",
+      "ground": {
+        "top": [
+          "gravel",
+          "gravel",
+          "tuff"
+        ],
+        "under": "basalt",
+        "under_m": 2.0,
+        "deep": "stone"
+      },
+      "shape": {
+        "scale": 0.9,
+        "base_m": 0.0,
+        "dunes_m": 0.0,
+        "flatten": 0.0
+      },
+      "climate": {
+        "temperature": -10.0,
+        "humidity": -0.9
+      },
+      "look": {
+        "fog": [
+          0.2,
+          0.2,
+          0.24
+        ],
+        "sky": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "light": 1.25,
+        "haze": 3.0
+      },
+      "plants": [],
+      "cover": [],
+      "fauna": [],
+      "speed": 1.0,
+      "sound": null,
+      "gravity": 0.35
     }
   ]
 }

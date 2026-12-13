@@ -410,6 +410,8 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         legacy_blend,
         settlement_permille,
         settlement_skip,
+        temp_offset_dc,
+        biome_swap,
         // the sky's, not the ground's: moons and tides place nothing, so they are not hashed
         moons: _,
         sun_tide_cm: _,
@@ -446,6 +448,20 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         u64::from(*settlement_permille),
     ] {
         put(v);
+    }
+    // the look knobs are hashed only when set, so Home and the planets made before them keep their
+    // identity; the swaps change which biome a site's land is, so they are part of it
+    if *temp_offset_dc != 0 || !biome_swap.is_empty() {
+        put(0x7E3F_0000 ^ (*temp_offset_dc as u64));
+        put(biome_swap.len() as u64);
+    }
+    for (a, b) in biome_swap {
+        for name in [a, b] {
+            put(name.len() as u64);
+            for byte in name.bytes() {
+                put(u64::from(byte));
+            }
+        }
     }
     // a list's length first, so two lists cannot run together into one another
     for list in [legacy, settlement_skip] {

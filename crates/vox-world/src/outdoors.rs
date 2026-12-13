@@ -263,6 +263,8 @@ pub enum Style {
     Sea,
     /// in orbit, 250 km above the planet
     Orbit,
+    /// on an airless moon: orbit's black sky and stars from the ground, its planet hanging in it
+    Moon,
 }
 
 impl Style {
@@ -273,6 +275,7 @@ impl Style {
             "islands" => Style::Islands,
             "sea" => Style::Sea,
             "orbit" => Style::Orbit,
+            "moon" => Style::Moon,
             _ => Style::Earth,
         }
     }
@@ -728,6 +731,35 @@ pub fn sky_at(style: Style, hours: f32) -> SkyLook {
         Style::Islands => islands_at(hours),
         Style::Sea => sea_at(hours),
         Style::Orbit => orbit_at(hours),
+        Style::Moon => moon_at(hours),
+    }
+}
+
+/// An airless moon (`"sky": "moon"`): orbit's black sky, stars and hard sun seen from the ground,
+/// with no air to light a horizon, the regolith's grey below it, and the planet it circles hanging
+/// in the sky, large and blue. Night is when the sun is under the horizon.
+fn moon_at(hours: f32) -> SkyLook {
+    let sun = day_sun(hours);
+    let night = 1.0 - smooth(-0.03, 0.01, sun.y);
+    let planet = Moon { dir: Vec3::new(0.48, 0.62, -0.62).normalize(), radius: 0.07, colour: Vec3::new(0.32, 0.5, 0.95), glow: 0.35 };
+    SkyLook {
+        style: Style::Moon,
+        sun,
+        zenith: Vec3::new(0.0004, 0.0005, 0.0009),
+        // no air: nothing lights the horizon
+        horizon: Vec3::ZERO,
+        ground: Vec3::new(0.05, 0.05, 0.055) * (0.05 + 0.95 * (1.0 - night)),
+        light: Vec3::new(1.0, 0.98, 0.95),
+        lux: 14000.0 * (1.0 - night),
+        // by night the planet's light comes from its side of the sky, faint and blue
+        key: if night < 0.5 { sun } else { planet.dir },
+        night,
+        ambient: 120.0 + 260.0 * (1.0 - night),
+        visibility: 20000.0,
+        moons: [Some(planet), None, None],
+        // on the ground: the shader's orbit sky with its rim at eye level
+        altitude_km: 0.0,
+        glow: 0.0,
     }
 }
 
@@ -1284,6 +1316,11 @@ pub fn sky_colour(look: &SkyLook, dir: Vec3) -> Vec3 {
     } else if look.style == Style::Earth {
         let towards = dir.dot(look.sun).max(0.0);
         c += look.light * (1.0 - look.night) * (towards.powf(10.0) * 0.35 + towards.powf(300.0) * 2.0);
+    } else if look.style == Style::Moon {
+        // black above, the ground's grey below, the sun unsoftened by any air
+        let towards = dir.dot(look.sun).max(0.0);
+        c = if e >= 0.0 { look.zenith } else { look.ground };
+        c += look.light * (1.0 - look.night) * (towards.powf(800.0) * 2.0 + towards.powf(60.0) * 0.04);
     } else if look.style == Style::Orbit {
         let towards = dir.dot(look.sun).max(0.0);
         match orbit_ground(dir, look.altitude_km) {
@@ -1315,7 +1352,7 @@ pub fn sky_colour(look: &SkyLook, dir: Vec3) -> Vec3 {
         Style::Earth => 1.0,
         Style::Islands => 0.12,
         Style::Sea => 0.5,
-        Style::Orbit => 1.0,
+        Style::Orbit | Style::Moon => 1.0,
         Style::Limbo => 0.18,
     };
     for m in look.moons.iter().flatten() {
@@ -1458,6 +1495,8 @@ pub fn sky_uniform(look: &SkyLook, clouds: f32, wind: Vec4) -> SkyUniform {
         Style::Islands | Style::Sea => 1.0,
         Style::Limbo => 2.0,
         Style::Orbit => 3.0,
+        // the shader's orbit sky, without the planet below (sky.wesl)
+        Style::Moon => 4.0,
     };
     SkyUniform {
         sun: look.sun.extend(0.0),
@@ -1627,7 +1666,7 @@ pub fn grade_for(style: Style) -> bevy::render::view::ColorGrading {
         Style::Islands => (0.02, 1.0, 0.98, 0.95),
         // a storm: the midtones a little darker (gamma below 1 darkens them), and grey
         Style::Sea => (0.0, 0.95, 0.97, 0.9),
-        Style::Orbit => (0.0, 1.0, 1.0, 1.05),
+        Style::Orbit | Style::Moon => (0.0, 1.0, 1.0, 1.05),
     };
     let section = |lift: f32, gamma: f32, gain: f32| ColorGradingSection { lift, gamma, gain, ..default() };
     ColorGrading {
@@ -1996,7 +2035,7 @@ pub fn update(
     let h = look.horizon.lerp(Vec3::new(1.0, 0.4, 0.12), look.glow * 0.5);
     let sun_haze = match look.style {
         Style::Islands | Style::Sea => look.light * 0.06,
-        Style::Limbo | Style::Orbit => look.light * 0.0,
+        Style::Limbo | Style::Orbit | Style::Moon => look.light * 0.0,
         Style::Earth => look.light * (1.0 - look.night) * 0.4,
     };
     let air_vis = w.air().map_or(f32::INFINITY, |a| a.visibility);
@@ -2272,7 +2311,7 @@ pub fn weather_look(
     }
     // ---- the fog volume, baked from the weather twice a second (High quality)
     let Some(wx) = w.weather.as_ref() else { return };
-    let foggy = !matches!(out.style, Style::Earth | Style::Orbit) || air.is_some_and(|a| a.visibility < 3000.0 || a.humidity > 0.9);
+    let foggy = !matches!(out.style, Style::Earth | Style::Orbit | Style::Moon) || air.is_some_and(|a| a.visibility < 3000.0 || a.humidity > 0.9);
     let want = foggy && studio.level == crate::Level::High;
     let span = FOG_BOX;
     let floor_y = wx.climate.ground.max(cam_t.translation.y - 8.0);
@@ -2286,7 +2325,7 @@ pub fn weather_look(
         Style::Limbo => (Color::linear_rgb(0.97, 0.97, 0.98), 18.0, 0.3),
         Style::Islands => (Color::srgb(0.66, 0.7, 0.82), 3.0, 0.55),
         Style::Sea => (Color::srgb(0.55, 0.62, 0.68), 2.4, 0.6),
-        Style::Orbit => (Color::srgb(0.0, 0.0, 0.0), 0.0, 0.5),
+        Style::Orbit | Style::Moon => (Color::srgb(0.0, 0.0, 0.0), 0.0, 0.5),
         Style::Earth => (Color::srgb(0.92, 0.93, 0.96), 2.6, 0.5),
     };
     let ambient_i = 0.0;

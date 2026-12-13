@@ -28,8 +28,13 @@ limbo
 limbo@7780
 --world
 home@7781
+# planets made from scenes (docs/design/scene-planets.md): the islands on Ember keep their port
 --world
-islands@7782
+ember@7782
+--world
+lumen@7785
+--world
+moon@7786
 --world
 sea@7783
 --world

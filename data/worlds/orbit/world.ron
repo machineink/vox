@@ -1,6 +1,6 @@
 (
     name: "Orbit",
-    about: "A station 250 km above the planet, which turns slowly beneath it: the Hub under its glass dome (the Down Gate back to the dark sea, the Ember Gate to the islands, the Planet Gate down to the planet\'s yard; you arrive here through the yard\'s station door), a truss east and west with solar wings and radiators, a habitat at each end, and a lander docked to the north. Black sky, hard sunlight, stars. Made by tools/assets/build_orbit.py.",
+    about: "A station 250 km above the planet, which turns slowly beneath it: the Hub under its glass dome (the Down Gate back to the dark sea, the Ember Gate to the islands on the planet Ember, the Planet Gate down to the planet\'s yard, the Pale Gate to the Void\'s Circle on the planet Lumen; you arrive here through the yard\'s station door), a truss east and west with solar wings and radiators, a habitat at each end, and a lander docked to the north, whose cabin leads down to the Moon. Black sky, hard sunlight, stars. Made by tools/assets/build_orbit.py.",
     bounds: Some((
         lo: (-512, -32064, -512),
         hi: (512, 192, 512),
@@ -258,7 +258,33 @@
             level: "islands",
             to: Url(
                 url: ":7782",
-                arrive: (-27.0, 0.0, 0.0),
+                arrive: (-27.0, 286.0, 0.0),
+            ),
+            key: None,
+        )),
+        Portal((
+            name: "lumen",
+            at: (0.0, 0.0, 33.0),
+            axis: Z,
+            size: (16.0, 28.0),
+            yaw: 0.0,
+            level: "void",
+            to: Url(
+                url: ":7785",
+                arrive: (0.0, 60.0, 6.0),
+            ),
+            key: None,
+        )),
+        Portal((
+            name: "moon",
+            at: (0.0, 0.0, -121.0),
+            axis: Z,
+            size: (8.0, 10.0),
+            yaw: 180.0,
+            level: "moon_base",
+            to: Url(
+                url: ":7786",
+                arrive: (0.0, 316.0, -18.0),
             ),
             key: None,
         )),
