@@ -1,0 +1,577 @@
+use super::*;
+use crate::edit::FillMode;
+use crate::entity::{Axis, Dest, Portal, Spawn};
+
+fn pack(id: &str, k: u16) -> PackRef {
+    PackRef { id: id.into(), version: "1.0.0".into(), blake3: "ab".repeat(32), offset: crate::pack::offset(k as usize) as u16, count: 5 }
+}
+
+fn source(id: &str) -> PackSource {
+    PackSource { id: id.into(), version: "1.0.0".into(), blake3: format!("{:0>64}", id.len() * 7 + id.bytes().map(|b| b as usize).sum::<usize>()) }
+}
+
+fn spawn() -> Component {
+    Component::Spawn(Spawn { at: [1.0, 2.0, 3.0], yaw: 90.0 })
+}
+
+#[test]
+fn round_trips() {
+    let msgs = vec![
+        ToClient::Welcome {
+            you: 3,
+            world: "yard".into(),
+            palette: vec!["grass".into(), "stone".into()],
+            block_size: crate::BLOCK_M,
+            bounds: Bounds::default(),
+            spawn: [0.5, 0.0, 0.5],
+            settings: r#"{"sky":"void"}"#.into(),
+            name: "Sam".into(),
+            signed_packs: vec![
+                PackUse { name: "vox".into(), publisher: "ab".repeat(32), version: 3, id: "cd".repeat(32), urls: vec!["https://vox.fail/packs".into()] },
+                PackUse { name: "acme-castle".into(), publisher: "01".repeat(32), version: 1, id: "23".repeat(32), urls: vec![] },
+            ],
+        },
+        ToClient::Chunk { key: ChunkKey([-1, 0, 2]), version: 9, data: vec![1, 2, 3] },
+        ToClient::Ready,
+        ToClient::Edits(vec![Applied { seq: 1 << 40, player: 2, id: 7, cell: [-5, 3, 100], block: 0 }]),
+        ToClient::Refused { id: 4, why: Why::TooFar },
+        ToClient::Joined { player: 1, name: "Ann".into(), avatar: vec![9] },
+        ToClient::Left { player: 1 },
+        ToClient::Pose { player: 1, blob: vec![0; 40] },
+        ToClient::Bye { why: "full".into() },
+        ToClient::Correct { at: [1.0, 2.0, 3.0] },
+        ToClient::Travel {
+            url: ":7781".into(),
+            ticket: Some("t1.a.b".into()),
+            arrive: [0.0, 0.0, 11.5],
+            motion: Motion { velocity: [0.0, -40.0, 1.0], yaw: 1.5 },
+            frame: Frame { offset: [4096.0, -8000.0, 0.0], turn: 0.5 },
+            packs: vec![source("cave-stone")],
+        },
+        ToClient::Notice { text: "The altar: reached".into() },
+        ToClient::Entities(vec![
+            EntityChange { seq: 1 << 40, entity: EntityId(3), component: Some(spawn()) },
+            EntityChange { seq: (1 << 40) | 1, entity: EntityId(4), component: None },
+        ]),
+        ToClient::EntityRefused { id: 5, why: EntityWhy::Changed },
+        ToClient::EntityDone { id: 6, entity: EntityId(3), seq: (1 << 40) | 2 },
+        ToClient::ScriptDone { id: 9, hash: [7; 16] },
+        ToClient::Ghost { player: 4 },
+        ToClient::Health { hp: 7, max: 20 },
+        ToClient::CopyDone { id: 14, size: [2, 3, 4], solid: 17 },
+        ToClient::Elsewhere { player: 4, offset: [-1024, 0, 2048] },
+        ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::moved([0.0, -8000.0, 0.0]), packs: vec![] },
+        ToClient::Prepare { url: "/w/sea/ws".into(), ticket: None, frame: Frame::SAME, packs: vec![source("lunar-dust")] },
+        ToClient::DoorState { portal: "Down Gate".into(), state: DoorState::Restricted(crate::travel::Restriction::Party) },
+        ToClient::FarTile { key: [-1, 0, 3], depth: 6, bytes: vec![0xff, 3, 0, 1] },
+        ToClient::ChunkState { key: ChunkKey([0, -2, 5]), data: vec![1, 2, 3] },
+        ToClient::State(vec![
+            StateChange { cell: [1, -2, 3], kind: 1, value: 40_000 },
+            StateChange { cell: [1, -2, 3], kind: 9, value: 0 },
+        ]),
+        ToClient::FillDone { id: 8, seq: (1 << 40) | 3, changed: 4096, left: 12 },
+        ToClient::Rights {
+            editor: false,
+            plots: vec![PlotRect { x0: -16, z0: 0, x1: 16, z1: 32, mine: true }, PlotRect { x0: 16, z0: 0, x1: 48, z1: 32, mine: false }],
+        },
+        ToClient::Packs { required: vec![] },
+        ToClient::Packs { required: vec![pack("cave-stone", 0), pack("lunar-dust", 1)] },
+        ToClient::Agents(vec![
+            AgentChange::Appear { id: 7, look: crate::agent::Look::Character { model: "villager".into() }, name: "Mabel".into(), at: [16, -32, 8], yaw: 64 },
+            AgentChange::Move { id: 7, at: [20, -32, 9], yaw: 65, anim: Anim::Walk, tick: 1234 },
+            AgentChange::Gone { id: 7 },
+        ]),
+        ToClient::ChunkLight { key: ChunkKey([-1, 0, 2]), data: vec![0x0f, 0x10, 0xff, 0x00] },
+        ToClient::Light(vec![LightChange { cell: [-5, 3, 100], sky: 15, block: 0 }, LightChange { cell: [0, 0, 0], sky: 0, block: 7 }]),
+    ];
+    for m in msgs {
+        let back: ToClient = decode(&encode(&m)).unwrap();
+        assert_eq!(back, m);
+    }
+    let m = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![1], token: Some("w1.a.b".into()) };
+    assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    let m = ToServer::Through { portal: "yard".into(), side: -1, motion: Motion { velocity: [1.0, -2.0, 3.0], yaw: 0.25 } };
+    assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    let m = ToServer::Edit { id: 1, cell: [1, -2, 3], block: 5 };
+    assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    // an edit is small
+    assert!(encode(&m).len() < 12);
+
+    let msgs = vec![
+        ToServer::Put { id: 1, entity: None, expect: None, component: spawn() },
+        ToServer::Put { id: 2, entity: Some(EntityId(3)), expect: Some(1 << 40), component: spawn() },
+        ToServer::Remove { id: 3, entity: EntityId(3), expect: None },
+        ToServer::Build { id: 4, node: EntityId(9) },
+        ToServer::Unbuild { id: 5, build: 4 },
+        ToServer::View(View { centre: ChunkKey([-3, 0, 12]), radius: 16, rings: 3, budget_kbps: 4000 }),
+        ToServer::Fill { id: 9, min: [-3, 0, 5], max: [2, 9, 40], block: 4, mode: FillMode::Solid },
+        ToServer::Fill { id: 10, min: [2, 9, 40], max: [-3, 0, 5], block: 0, mode: FillMode::Hollow },
+        ToServer::Fill { id: 11, min: [0, 0, 0], max: [7, 3, 7], block: 4, mode: FillMode::Walls },
+        ToServer::Fill { id: 12, min: [0, 0, 0], max: [7, 3, 7], block: 4, mode: FillMode::Replace { from: 2 } },
+        ToServer::Respawn,
+        ToServer::Use { prop: EntityId(12) },
+        ToServer::UseBlock { id: 65535, cell: [-3, 0, 12] },
+        ToServer::UseBlock { id: 1, cell: [0, 0, 0] },
+        ToServer::PutScript { id: 13, source: "print('hi')\n".into() },
+        ToServer::Copy { id: 14, min: [-3, 0, 12], max: [4, 9, 40] },
+        ToServer::Paste { id: 15, at: [-3, 0, 12], turn: 3, mirror: true, air: false },
+    ];
+    for m in msgs {
+        assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    }
+}
+
+#[test]
+fn a_full_batch_of_typical_portals_fits_one_message() {
+    let portal = Component::Portal(Portal {
+        name: "yard gate".into(),
+        at: [0.0, 0.0, 11.5],
+        axis: Axis::Z,
+        size: [8.0, 16.0],
+        yaw: 180.0,
+        level: "void".into(),
+        to: Dest::Url { url: ":7781".into(), arrive: [0.0, 0.0, -39.5] },
+        key: Some(-1_234_567_890),
+    });
+    let batch: Vec<EntityChange> = (0..ENTITIES_PER_MESSAGE as u32)
+        .map(|i| EntityChange { seq: (1 << 40) | i as u64, entity: EntityId(i), component: Some(portal.clone()) })
+        .collect();
+    let bytes = encode(&ToClient::Entities(batch.clone()));
+    assert!(bytes.len() < MAX_MESSAGE, "a batch is {} bytes", bytes.len());
+    assert_eq!(decode::<ToClient>(&bytes).unwrap(), ToClient::Entities(batch));
+}
+
+fn voice() -> VoicePacket {
+    VoicePacket {
+        channel: VOICE_PARTY,
+        seq: 42,
+        samples: VOICE_SAMPLES,
+        pred: -300,
+        index: 88,
+        data: vec![0x5a; VOICE_BYTES],
+    }
+}
+
+#[test]
+fn voice_round_trips_and_is_small() {
+    let m = ToServer::Voice(voice());
+    let bytes = encode(&m);
+    assert_eq!(decode::<ToServer>(&bytes).unwrap(), m);
+    assert!(bytes.len() < 200, "voice packet is {} bytes", bytes.len());
+
+    let m = ToClient::Voice { player: 9, packet: voice() };
+    let bytes = encode(&m);
+    assert_eq!(decode::<ToClient>(&bytes).unwrap(), m);
+    assert!(bytes.len() < 200, "voice packet is {} bytes", bytes.len());
+    assert!(m.droppable());
+}
+
+#[test]
+fn voice_valid_rejects_bad_packets() {
+    assert!(voice().valid());
+    let mut p = voice();
+    p.channel = 2;
+    assert!(!p.valid());
+    let mut p = voice();
+    p.samples = VOICE_SAMPLES - 1;
+    assert!(!p.valid());
+    let mut p = voice();
+    p.data.pop();
+    assert!(!p.valid());
+    let mut p = voice();
+    p.index = 89;
+    assert!(!p.valid());
+}
+
+#[test]
+fn old_variants_keep_their_first_byte() {
+    // the variant index is the first byte postcard writes; old players rely on it
+    assert_eq!(encode(&ToServer::Hello { protocol: PROTOCOL, name: String::new(), avatar: vec![], token: None })[0], 0);
+    assert_eq!(encode(&ToServer::Edit { id: 0, cell: [0, 0, 0], block: 0 })[0], 1);
+    assert_eq!(encode(&ToServer::Watch { protocol: PROTOCOL })[0], 4);
+    assert_eq!(encode(&ToServer::Through { portal: String::new(), side: 1, motion: Motion::default() })[0], 5);
+    assert_eq!(encode(&ToServer::Voice(voice()))[0], 6);
+    assert_eq!(encode(&ToClient::Ready)[0], 2);
+    assert_eq!(encode(&ToClient::Correct { at: [0.0; 3] })[0], 10);
+    assert_eq!(encode(&ToClient::Travel { url: String::new(), ticket: None, arrive: [0.0; 3], motion: Motion::default(), frame: Frame::SAME, packs: vec![] })[0], 11);
+    assert_eq!(encode(&ToClient::Notice { text: String::new() })[0], 12);
+    assert_eq!(encode(&ToClient::Voice { player: 0, packet: voice() })[0], 13);
+    assert_eq!(encode(&ToServer::Put { id: 0, entity: None, expect: None, component: spawn() })[0], 7);
+    assert_eq!(encode(&ToServer::Remove { id: 0, entity: EntityId(0), expect: None })[0], 8);
+    assert_eq!(encode(&ToServer::Build { id: 0, node: EntityId(0) })[0], 9);
+    assert_eq!(encode(&ToServer::Unbuild { id: 0, build: 0 })[0], 10);
+    assert_eq!(encode(&ToClient::Entities(vec![]))[0], 14);
+    assert_eq!(encode(&ToClient::EntityRefused { id: 0, why: EntityWhy::Invalid })[0], 15);
+    assert_eq!(encode(&ToClient::EntityDone { id: 0, entity: EntityId(0), seq: 0 })[0], 16);
+    assert_eq!(encode(&ToClient::Prepare { url: String::new(), ticket: None, frame: Frame::SAME, packs: vec![] })[0], 17);
+    assert_eq!(encode(&ToClient::DoorState { portal: String::new(), state: DoorState::Unknown })[0], 18);
+    assert_eq!(encode(&ToClient::FarTile { key: [0; 3], depth: 0, bytes: vec![] })[0], 19);
+    assert_eq!(encode(&ToServer::View(View { centre: ChunkKey([0; 3]), radius: 0, rings: 0, budget_kbps: 0 }))[0], 11);
+    assert_eq!(encode(&ToClient::ChunkState { key: ChunkKey([0; 3]), data: vec![] })[0], 20);
+    assert_eq!(encode(&ToClient::State(vec![]))[0], 21);
+    assert_eq!(encode(&ToServer::Fill { id: 0, min: [0; 3], max: [0; 3], block: 0, mode: FillMode::Solid })[0], 12);
+    assert_eq!(encode(&ToClient::FillDone { id: 0, seq: 0, changed: 0, left: 0 })[0], 22);
+    assert_eq!(encode(&ToClient::Rights { editor: false, plots: vec![] })[0], 23);
+    assert_eq!(encode(&ToServer::Respawn)[0], 13);
+    assert_eq!(encode(&ToServer::Use { prop: EntityId(0) })[0], 14);
+    assert_eq!(encode(&ToClient::Packs { required: vec![] })[0], 24);
+    assert_eq!(encode(&ToServer::UseBlock { id: 0, cell: [0; 3] })[0], 15);
+    assert_eq!(encode(&ToServer::PutScript { id: 0, source: String::new() })[0], 16);
+    assert_eq!(encode(&ToClient::ScriptDone { id: 0, hash: [0; 16] })[0], 25);
+    assert_eq!(encode(&ToClient::Ghost { player: 0 })[0], 26);
+    assert_eq!(encode(&ToClient::Health { hp: 0, max: 0 })[0], 27);
+    assert_eq!(encode(&ToServer::Copy { id: 0, min: [0; 3], max: [0; 3] })[0], 17);
+    assert_eq!(encode(&ToServer::Paste { id: 0, at: [0; 3], turn: 0, mirror: false, air: false })[0], 18);
+    assert_eq!(encode(&ToClient::CopyDone { id: 0, size: [0; 3], solid: 0 })[0], 28);
+    assert_eq!(encode(&ToClient::Elsewhere { player: 0, offset: [0; 3] })[0], 29);
+    assert_eq!(encode(&ToClient::Agents(vec![]))[0], 30);
+    // light came after the agents on main, so it takes 31 and 32, not the 30 and 31 it had on
+    // its own branch. Nothing before it moves.
+    assert_eq!(encode(&ToClient::ChunkLight { key: ChunkKey([0; 3]), data: vec![] })[0], 31);
+    assert_eq!(encode(&ToClient::Light(vec![]))[0], 32);
+    assert_eq!(encode(&ToClient::Waypoints(vec![]))[0], 33);
+    assert_eq!(encode(&ToClient::AgentActs(vec![]))[0], 35);
+}
+
+#[test]
+fn the_older_server_messages_keep_their_first_byte() {
+    // the variants that the pins above do not reach: with the protocol 18 bump, nothing
+    // before ChunkLight may move, so each of these is checked here too
+    let welcome = ToClient::Welcome {
+        you: 0,
+        world: String::new(),
+        palette: vec![],
+        block_size: 0.0,
+        bounds: Bounds::default(),
+        spawn: [0.0; 3],
+        settings: String::new(),
+        name: String::new(),
+        signed_packs: vec![],
+    };
+    assert_eq!(encode(&welcome)[0], 0);
+    assert_eq!(encode(&ToClient::Chunk { key: ChunkKey([0; 3]), version: 0, data: vec![] })[0], 1);
+    assert_eq!(encode(&ToClient::Edits(vec![]))[0], 3);
+    assert_eq!(encode(&ToClient::Refused { id: 0, why: Why::TooFar })[0], 4);
+    assert_eq!(encode(&ToClient::Joined { player: 0, name: String::new(), avatar: vec![] })[0], 5);
+    assert_eq!(encode(&ToClient::Left { player: 0 })[0], 6);
+    assert_eq!(encode(&ToClient::Pose { player: 0, blob: vec![] })[0], 7);
+    assert_eq!(encode(&ToClient::Bye { why: String::new() })[0], 9);
+}
+
+#[test]
+fn pack_refs_from_the_network_are_held_to_limits() {
+    assert!(pack("cave-stone", 0).valid());
+    assert!(pack("abc", 63).valid(), "the last range");
+    let good = pack("cave-stone", 0);
+    let bad = |f: &dyn Fn(&mut PackRef)| {
+        let mut p = good.clone();
+        f(&mut p);
+        assert!(!p.valid(), "{p:?}");
+    };
+    bad(&|p| p.id = "ab".into());
+    bad(&|p| p.id = "a".repeat(33));
+    bad(&|p| p.id = "-cave".into());
+    bad(&|p| p.id = "cave-".into());
+    bad(&|p| p.id = "Cave".into());
+    bad(&|p| p.id = "../cave".into());
+    bad(&|p| p.version = String::new());
+    bad(&|p| p.version = "1".repeat(33));
+    bad(&|p| p.version = "1/2".into());
+    bad(&|p| p.blake3 = "ab".repeat(31));
+    bad(&|p| p.blake3 = "AB".repeat(32));
+    bad(&|p| p.blake3 = "zz".repeat(32));
+    bad(&|p| p.offset = 0);
+    bad(&|p| p.offset = PACK_BASE_IDS as u16 - 1);
+    bad(&|p| p.offset = PACK_BASE_IDS as u16 + 1);
+    bad(&|p| p.offset = crate::pack::offset(64) as u16);
+    bad(&|p| p.offset = u16::MAX);
+    bad(&|p| p.count = 256);
+    // a pack with no blocks: offset 0 and count 0 together, never one without the other
+    bad(&|p| p.count = 0);
+    let props_only = PackRef { offset: 0, count: 0, ..good.clone() };
+    assert!(props_only.valid());
+    assert!(!PackRef { offset: crate::pack::offset(0) as u16, ..props_only.clone() }.valid(), "a range with no blocks");
+    assert!(!PackRef { offset: 0, count: 1, ..props_only.clone() }.valid(), "blocks with no range");
+    assert!(!PackRef { offset: 1, ..props_only }.valid());
+}
+
+#[test]
+fn a_pack_list_is_capped_and_has_no_repeats() {
+    let list: Vec<PackRef> = (0..MAX_PACKS as u16).map(|k| pack(&format!("pack-{k}"), k)).collect();
+    assert!(sane_packs(&[]));
+    assert!(sane_packs(&list));
+    let mut long = list.clone();
+    long.push(pack("one-more", 16));
+    assert!(!sane_packs(&long));
+    assert!(!sane_packs(&[pack("same", 0), pack("same", 1)]), "one id twice");
+    assert!(!sane_packs(&[pack("one-one", 0), pack("two-two", 0)]), "one range twice");
+    assert!(!sane_packs(&[PackRef { count: 0, ..pack("none", 0) }]), "a range with no blocks");
+}
+
+#[test]
+fn packs_with_no_blocks_may_share_offset_zero() {
+    let props = |id: &str| PackRef { offset: 0, count: 0, ..pack(id, 0) };
+    assert!(sane_packs(&[props("props-one")]));
+    assert!(sane_packs(&[props("props-one"), pack("cave-stone", 0), props("props-two")]));
+    assert!(!sane_packs(&[props("props-one"), props("props-one")]), "one id twice");
+    let m = ToClient::Packs { required: vec![props("props-one")] };
+    assert_eq!(decode::<ToClient>(&encode(&m)).unwrap(), m);
+}
+
+#[test]
+fn pack_sources_are_held_to_limits_and_have_no_repeats() {
+    assert!(source("cave-stone").valid());
+    for bad in [
+        PackSource { id: "ab".into(), ..source("cave-stone") },
+        PackSource { id: "../cave".into(), ..source("cave-stone") },
+        PackSource { version: "1/2".into(), ..source("cave-stone") },
+        PackSource { version: String::new(), ..source("cave-stone") },
+        PackSource { blake3: "AB".repeat(32), ..source("cave-stone") },
+        PackSource { blake3: "ab".repeat(31), ..source("cave-stone") },
+    ] {
+        assert!(!bad.valid(), "{bad:?}");
+    }
+    let list: Vec<PackSource> = (0..MAX_PACKS).map(|k| source(&format!("pack-{k}"))).collect();
+    assert!(sane_sources(&[]));
+    assert!(sane_sources(&list));
+    let mut long = list.clone();
+    long.push(source("one-more"));
+    assert!(!sane_sources(&long));
+    assert!(!sane_sources(&[source("same"), PackSource { blake3: "cd".repeat(32), ..source("same") }]), "one id twice");
+    assert!(!sane_sources(&[source("one-one"), PackSource { id: "two-two".into(), ..source("one-one") }]), "one hash twice");
+}
+
+#[test]
+fn the_largest_packs_message_stays_a_frame() {
+    let big = PackRef { id: "a".repeat(32), version: "9".repeat(32), blake3: "f".repeat(64), offset: u16::MAX, count: u16::MAX };
+    let m = ToClient::Packs { required: vec![big.clone(); MAX_PACKS] };
+    let bytes = encode(&m);
+    assert!(bytes.len() < MAX_MESSAGE, "a full Packs is {} bytes", bytes.len());
+    assert_eq!(decode::<ToClient>(&bytes).unwrap(), m);
+    // Travel and Prepare carry the same list, without ranges
+    let big_source = PackSource { id: big.id.clone(), version: big.version.clone(), blake3: big.blake3.clone() };
+    let t = ToClient::Travel {
+        url: "x".repeat(200),
+        ticket: Some("t".repeat(2000)),
+        arrive: [0.0; 3],
+        motion: Motion::default(),
+        frame: Frame::SAME,
+        packs: vec![big_source.clone(); MAX_PACKS],
+    };
+    assert!(encode(&t).len() < MAX_MESSAGE);
+    let p = ToClient::Prepare { url: "x".repeat(200), ticket: Some("t".repeat(2000)), frame: Frame::SAME, packs: vec![big_source; MAX_PACKS] };
+    assert!(encode(&p).len() < MAX_MESSAGE);
+    // a typical PackRef is under 100 bytes; the longest allowed is about 140
+    assert!(encode(&pack("cave-stone", 0)).len() < 100);
+    assert!(encode(&source("cave-stone")).len() < 100);
+}
+
+#[test]
+fn reserved_players_are_distinct_and_not_the_watchers() {
+    assert_eq!(CIRCUIT_PLAYER, u32::MAX - 2);
+    assert_eq!(REACTION_PLAYER, u32::MAX - 3);
+    assert_eq!(SCRIPT_PLAYER, u32::MAX - 4);
+    assert_eq!(WATER_PLAYER, u32::MAX - 5);
+    let reserved = [FIRE_PLAYER, CIRCUIT_PLAYER, REACTION_PLAYER, SCRIPT_PLAYER, WATER_PLAYER];
+    for (i, a) in reserved.iter().enumerate() {
+        assert_ne!(*a, u32::MAX, "u32::MAX is the watchers' number");
+        for b in &reserved[i + 1..] {
+            assert_ne!(a, b);
+        }
+    }
+}
+
+#[test]
+fn protocol_is_19_and_welcome_carries_signed_packs() {
+    assert_eq!(PROTOCOL, 19);
+    let pack = |i: usize| PackUse {
+        name: format!("pack-{i}"),
+        publisher: "ab".repeat(32),
+        version: 2,
+        id: "cd".repeat(32),
+        urls: vec!["https://example.org/packs".into()],
+    };
+    let two = ToClient::Welcome {
+        you: 1,
+        world: "yard".into(),
+        palette: vec![],
+        block_size: crate::BLOCK_M,
+        bounds: Bounds::default(),
+        spawn: [0.0; 3],
+        settings: "{}".into(),
+        name: "Sam".into(),
+        signed_packs: vec![pack(1), pack(2)],
+    };
+    let bytes = encode(&two);
+    let ToClient::Welcome { signed_packs: packs, .. } = decode::<ToClient>(&bytes).unwrap() else { panic!("not a Welcome") };
+    assert_eq!(packs, vec![pack(1), pack(2)]);
+    // the packs are the last field, so a Welcome's first bytes are as before
+    assert_eq!(bytes[0], 0);
+}
+
+#[test]
+fn light_changes_are_capped_and_held_to_fifteen() {
+    let ok = LightChange { cell: [0; 3], sky: 15, block: 15 };
+    assert!(sane_light_changes(&[]));
+    assert!(sane_light_changes(&vec![ok; MAX_LIGHT_CHANGES]));
+    assert!(!sane_light_changes(&vec![ok; MAX_LIGHT_CHANGES + 1]));
+    // a value past 15 would spill into the other nibble of the chunk's byte
+    assert!(!sane_light_changes(&[LightChange { sky: 16, ..ok }]));
+    assert!(!sane_light_changes(&[LightChange { block: 16, ..ok }]));
+    assert!(!sane_light_changes(&[LightChange { block: u8::MAX, ..ok }]));
+    assert!(!sane_light_changes(&[ok, LightChange { sky: 200, ..ok }]), "one bad change refuses the list");
+    // the largest a Light can be, with the biggest cells a world allows, stays a frame
+    let far = LightChange { cell: [-((1 << 20) - 1), (1 << 20) - 1, -((1 << 20) - 1)], sky: 15, block: 15 };
+    let bytes = encode(&ToClient::Light(vec![far; MAX_LIGHT_CHANGES]));
+    assert!(bytes.len() < MAX_MESSAGE, "a full Light is {} bytes", bytes.len());
+}
+
+#[test]
+fn welcome_packs_are_capped_and_held_to_the_pack_rules() {
+    let pack = PackUse {
+        name: "vox".into(),
+        publisher: "ab".repeat(32),
+        version: 2,
+        id: "cd".repeat(32),
+        urls: vec!["https://example.org/packs".into()],
+    };
+    assert!(sane_signed_packs(&[]));
+    let many = |n: usize| -> Vec<PackUse> { (0..n).map(|i| PackUse { name: format!("vox-p{i}"), ..pack.clone() }).collect() };
+    assert!(sane_signed_packs(&many(crate::signed_pack::MAX_WORLD_PACKS)));
+    assert!(!sane_signed_packs(&many(crate::signed_pack::MAX_WORLD_PACKS + 1)));
+    assert!(!sane_signed_packs(&[pack.clone(), pack.clone()]), "a name twice is refused");
+    assert!(!sane_signed_packs(&[PackUse { urls: vec!["http://example.org/packs".into()], ..pack.clone() }]), "http is refused");
+    assert!(!sane_signed_packs(&[PackUse { publisher: "AB".repeat(32), ..pack.clone() }]), "keys are lower-case hex");
+    assert!(!sane_signed_packs(&[PackUse { id: "cd".repeat(31), ..pack.clone() }]), "an id is 64 hex digits");
+    assert!(!sane_signed_packs(&[PackUse { name: "Vox".into(), ..pack.clone() }]), "names are checked");
+    assert!(!sane_signed_packs(&[PackUse { urls: vec![format!("https://a.org/{}", "x".repeat(300))], ..pack.clone() }]), "urls are capped in length");
+    // the largest list a server may send stays a frame
+    let url = format!("https://{}", "a".repeat(248));
+    let big = PackUse { urls: vec![url; crate::signed_pack::MAX_REF_URLS], ..pack.clone() };
+    let welcome = ToClient::Welcome {
+        you: 0,
+        world: String::new(),
+        palette: vec![],
+        block_size: crate::BLOCK_M,
+        bounds: Bounds::default(),
+        spawn: [0.0; 3],
+        settings: String::new(),
+        name: String::new(),
+        signed_packs: vec![big; crate::signed_pack::MAX_WORLD_PACKS],
+    };
+    let bytes = encode(&welcome);
+    assert!(bytes.len() < MAX_MESSAGE, "a full Welcome is {} bytes", bytes.len());
+    assert_eq!(decode::<ToClient>(&bytes).unwrap(), welcome);
+}
+
+#[test]
+fn a_welcome_with_the_full_palette_fits_one_message() {
+    // the palette a world sends is the base names and every shape variant, in id order (the
+    // same list the server and the client build from data/blocks.json and data/shapes.json)
+    let names = crate::palette_names_with(include_str!("../../../../data/blocks.json"), include_str!("../../../../data/shapes.json")).unwrap();
+    let welcome = |palette: Vec<String>| ToClient::Welcome {
+        you: 0,
+        world: "void".into(),
+        palette,
+        block_size: crate::BLOCK_M,
+        bounds: Bounds::default(),
+        spawn: [0.0; 3],
+        settings: String::new(),
+        name: String::new(),
+        signed_packs: vec![],
+    };
+    // n copies of the names, each copy's names told apart by a suffix
+    let copies = |n: usize| -> Vec<String> { (0..n).flat_map(|k| names.iter().map(move |name| format!("{name}_{k}"))).collect() };
+    let real = encode(&welcome(names.clone())).len();
+    assert!(real < MAX_MESSAGE, "the full palette ({} names) is {real} bytes", names.len());
+    // room to spare: twice the expanded palette
+    let twice = encode(&welcome(copies(2))).len();
+    assert!(twice < MAX_MESSAGE, "twice the palette ({} names) is {twice} bytes", names.len() * 2);
+}
+
+#[test]
+fn garbage_is_an_error() {
+    assert!(decode::<ToServer>(&[250, 1, 2]).is_err());
+    assert!(decode::<ToClient>(&[]).is_err());
+}
+
+#[test]
+fn truncated_voice_is_an_error() {
+    // a cut-off packet must fail to decode, not come out as a short packet
+    let bytes = encode(&ToServer::Voice(voice()));
+    assert!(bytes.len() > 50);
+    assert!(decode::<ToServer>(&bytes[..50]).is_err());
+
+    let bytes = encode(&ToClient::Voice { player: 9, packet: voice() });
+    assert!(bytes.len() > 50);
+    assert!(decode::<ToClient>(&bytes[..50]).is_err());
+}
+
+#[test]
+fn voice_with_the_wrong_length_decodes_but_is_not_valid() {
+    // the length is checked after decoding: the packet itself is well formed
+    let mut p = voice();
+    p.data = vec![0x5a; VOICE_BYTES + 100];
+    let bytes = encode(&ToServer::Voice(p.clone()));
+    let back: ToServer = decode(&bytes).unwrap();
+    assert_eq!(back, ToServer::Voice(p.clone()));
+    assert!(!p.valid());
+}
+
+#[test]
+fn state_changes_are_capped_and_fire_has_its_own_player() {
+    let one = StateChange { cell: [0; 3], kind: 1, value: 1 };
+    assert!(sane_changes(&vec![one; MAX_STATE_CHANGES]));
+    assert!(!sane_changes(&vec![one; MAX_STATE_CHANGES + 1]));
+    // the largest a State can be, with the biggest cells a world allows, stays a frame
+    let far = StateChange { cell: [-((1 << 20) - 1), (1 << 20) - 1, -((1 << 20) - 1)], kind: 4, value: u16::MAX };
+    let bytes = encode(&ToClient::State(vec![far; MAX_STATE_CHANGES]));
+    assert!(bytes.len() < MAX_MESSAGE, "a full State is {} bytes", bytes.len());
+    assert_ne!(FIRE_PLAYER, u32::MAX, "u32::MAX is the watchers' number");
+}
+
+#[test]
+fn state_messages_are_never_dropped() {
+    // nothing re-sends a state change, so a full queue drops the player rather than the
+    // change (world.rs `send_to`); a pose or a keyframe is made up by the next one
+    let one = StateChange { cell: [0; 3], kind: 1, value: 1 };
+    assert!(!ToClient::State(vec![one]).droppable());
+    assert!(!ToClient::ChunkState { key: ChunkKey([0; 3]), data: vec![1] }.droppable());
+    // a dropped Ghost would draw a witness as a body for the whole session
+    assert!(!ToClient::Ghost { player: 1 }.droppable());
+    // nothing re-sends a health that did not change, so a dropped one would leave the hearts wrong
+    assert!(!ToClient::Health { hp: 0, max: 20 }.droppable());
+    // a dropped Elsewhere would draw a player across the edge in the wrong place
+    assert!(!ToClient::Elsewhere { player: 1, offset: [0; 3] }.droppable());
+    // an Appear or Gone is never re-sent, so a dropped one would leave an agent wrong for good
+    assert!(!ToClient::Agents(vec![AgentChange::Gone { id: 1 }]).droppable());
+}
+
+#[test]
+fn rights_are_capped_and_ordered() {
+    let plot = PlotRect { x0: -8, z0: 0, x1: 8, z1: 8, mine: true };
+    assert!(sane_rights(&[]));
+    assert!(sane_rights(&[plot, PlotRect { x0: 4, z0: 4, x1: 4, z1: 4, mine: false }]));
+    assert!(sane_rights(&vec![plot; MAX_RIGHTS_PLOTS]));
+    assert!(!sane_rights(&vec![plot; MAX_RIGHTS_PLOTS + 1]));
+    assert!(!sane_rights(&[PlotRect { x0: 9, ..plot }]), "x0 past x1");
+    assert!(!sane_rights(&[PlotRect { z0: 9, ..plot }]), "z0 past z1");
+    // the largest list stays a frame
+    let far = PlotRect { x0: i32::MIN, z0: i32::MIN, x1: i32::MAX, z1: i32::MAX, mine: true };
+    let bytes = encode(&ToClient::Rights { editor: true, plots: vec![far; MAX_RIGHTS_PLOTS] });
+    assert!(bytes.len() < MAX_MESSAGE, "a full Rights is {} bytes", bytes.len());
+}
+
+#[test]
+fn a_view_and_a_far_tile_from_the_network_are_held_to_limits() {
+    let huge = View { centre: ChunkKey([1, 2, 3]), radius: u16::MAX, rings: u8::MAX, budget_kbps: u32::MAX };
+    let v = huge.sane();
+    assert_eq!((v.radius, v.rings), (MAX_VIEW_RADIUS, MAX_VIEW_RINGS));
+    assert_eq!(v.centre, huge.centre);
+    let fine = View { centre: ChunkKey([0; 3]), radius: 8, rings: 2, budget_kbps: 2000 };
+    assert_eq!(fine.sane(), fine);
+    assert!(far_tile_ok(MAX_FAR_DEPTH, &[0; 16]));
+    assert!(!far_tile_ok(MAX_FAR_DEPTH + 1, &[]));
+    assert!(!far_tile_ok(4, &vec![0; MAX_MESSAGE + 1]));
+    assert_eq!(FAR_TILE, 1024, "256 m of quarter-metre blocks");
+}

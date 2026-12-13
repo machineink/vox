@@ -157,8 +157,7 @@ pub struct Config {
     pub name: String,
     /// block names from `data/blocks.json`, in id order
     pub palette: Vec<String>,
-    /// a block's side in metres: 0.25, or 0.5 when the world folder says so (`world.ron`'s
-    /// `block_m`, set on open; docs/design/world-block-size.md)
+    /// a block's side in metres: 0.25, or 0.5 when the world folder's `block_m` says so (set on open)
     pub block_size: f32,
     /// a level file to fill a new world from
     pub seed: Option<String>,
@@ -323,9 +322,7 @@ pub struct Config {
 
 impl Config {
     /// The world's block size as a [`vox_core::Scale`] (0.25 m unless the world folder said 0.5).
-    pub fn scale(&self) -> vox_core::Scale {
-        vox_core::Scale::of(self.block_size).unwrap_or_default()
-    }
+    pub fn scale(&self) -> vox_core::Scale { vox_core::Scale::of(self.block_size).unwrap_or_default() }
 
     pub fn new(db: impl Into<PathBuf>, palette: Vec<String>) -> Self {
         Config {

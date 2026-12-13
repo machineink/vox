@@ -29,6 +29,10 @@ mod far_rings;
 mod hud;
 mod jobs;
 mod link;
+mod palette_map;
+use palette_map::{liquid_of, remap_of, water_level_of};
+#[cfg(test)]
+use palette_map::remap_palette;
 mod receive;
 mod rings;
 mod stats;
@@ -2312,41 +2316,6 @@ impl LimboWait {
     }
 }
 
-/// The map from server ids to this app's palette ids (index 0 is air). A base name this app
-/// lacks falls back to stone, as it always has. A hole, and a pack block this palette lacks, take
-/// the missing block, so a pack block is never drawn as stone; stone stands in only for
-/// a palette with no missing block (the base set).
-fn remap_of(names: &[String], local: &crate::blocks::Palette) -> Vec<u16> {
-    // one index for the whole list: `Palette::id` scans every def, and a world with packs has up
-    // to about 16k names (this runs on the main thread in the browser)
-    let index = local.index();
-    let stone = index.get("stone").copied().unwrap_or(1);
-    let missing = local.missing().unwrap_or(stone);
-    let id = |n: &String| {
-        if n.is_empty() {
-            return missing;
-        }
-        index.get(n.as_str()).copied().unwrap_or(if n.contains(':') { missing } else { stone })
-    };
-    std::iter::once(0).chain(names.iter().map(id)).collect()
-}
-
-/// Which server ids are liquid or flame, by id (index 0 is air).
-fn liquid_of(names: &[String], local: &crate::blocks::Palette) -> Vec<bool> {
-    let index = local.index();
-    std::iter::once(false)
-        .chain(names.iter().map(|n| index.get(n.as_str()).and_then(|i| local.def(*i)).is_some_and(|d| d.liquid || d.flame)))
-        .collect()
-}
-
-/// Each server id's water level, by id (index 0 is air); see [`WorldClient::water_level`].
-fn water_level_of(names: &[String], local: &crate::blocks::Palette) -> Vec<u8> {
-    let index = local.index();
-    std::iter::once(0)
-        .chain(names.iter().map(|n| index.get(n.as_str()).and_then(|i| local.def(*i)).map_or(0, crate::blocks::water_level)))
-        .collect()
-}
-
 /// A world's settings as the Settings entity holds them: without the keys the server merges
 /// into a Welcome's copy (`voice_radius`, `portals`), so the two compare equal when nothing
 /// changed.
@@ -2411,13 +2380,6 @@ pub(crate) fn step_out(portals: &[crate::portals::PortalDef], pos: Vec3, facing:
         return None;
     }
     Some(pos + n * (want * STEP - side))
-}
-
-/// The world's palette ids as this app's ids, by name, with air (0) first. A name this app does
-/// not have becomes stone, so the block shows up instead of vanishing.
-#[cfg(test)]
-pub(crate) fn remap_palette(local: &crate::blocks::Palette, names: &[String]) -> Vec<u16> {
-    remap_of(names, local)
 }
 
 #[cfg(test)]
