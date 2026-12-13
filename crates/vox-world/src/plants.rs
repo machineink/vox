@@ -472,6 +472,13 @@ pub struct Plants {
     offsets: Offsets,
 }
 
+impl Plants {
+    /// Where each plant shown now roots (blocks), for the minimap's crowns.
+    pub fn roots(&self) -> impl Iterator<Item = [i32; 3]> + '_ {
+        self.shown.values().map(|s| s.root)
+    }
+}
+
 /// The height a plant roots at in column `(x, z)`: the block above the top solid, non-liquid
 /// block there, if that block is natural ground for `biome` (the column's own biome). The whole
 /// height of the world is looked down, so a plant far below you (seen from a hill, or from the

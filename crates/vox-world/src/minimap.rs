@@ -93,9 +93,27 @@ pub const EVERY_S: f64 = 2.0;
 const ABOVE_M: f32 = 16.0;
 const BELOW_M: f32 = 48.0;
 
-/// The map's side on screen (UI pixels), and how many metres across it shows.
+/// The map's side on screen (UI pixels), and how many metres across it shows at its middle size.
 pub const SIDE_PX: f32 = 144.0;
 pub const VIEW_M: f32 = 96.0;
+/// The three sizes (metres across), chosen on the Settings screen. A texel
+/// is `view / VIEW_M` metres, so each size reads the same number of columns.
+pub const ZOOMS_M: [f32; 3] = [48.0, 96.0, 192.0];
+
+/// Metres across the map shows at zoom `z` (0 to 2; anything else is the middle size).
+pub fn view_m(z: u8) -> f32 {
+    ZOOMS_M.get(usize::from(z)).copied().unwrap_or(VIEW_M)
+}
+
+/// Whether a point `rel` (metres east and south of you) shows inside the map as it is set now:
+/// the waypoint hint at the top of the screen leaves out a waypoint the map already shows.
+pub fn on_minimap(settings: &InputSettings, cam_yaw: f32, rel: [f32; 2]) -> bool {
+    if settings.minimap == Minimap::Off {
+        return false;
+    }
+    let view = view_m(settings.minimap_zoom);
+    !pin(on_map(rel, map_turn(settings.minimap, cam_yaw), view), WAY_PX / 2.0 + 1.0).1
+}
 const BORDER_PX: f32 = 2.0;
 
 const ARROW_PX: f32 = 22.0;
@@ -112,13 +130,40 @@ const CHARACTER: Color = Color::srgb(1.0, 0.86, 0.35);
 const WAYPOINT: Color = Color::srgb(0.45, 0.95, 0.88);
 const EDGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.22);
 const UNKNOWN: [u8; 4] = [0, 0, 0, 0];
+const CROWN: [u8; 4] = [46, 108, 40, 255];
+const CROWN_RIM: [u8; 4] = [24, 64, 22, 255];
+/// A crown's radius in metres, drawn round each plant's root.
+const CROWN_M: f32 = 2.5;
 /// How much lighter the ground is drawn than its blocks' average colour.
 const LIFT: f32 = 1.2;
 
-/// Blocks a texel covers on a side: a metre's worth, at least one.
-pub fn blocks_per_texel(block_size: f32) -> i32 {
+/// Blocks a texel covers on a side for a map `view` metres across: `view / VIEW_M` metres'
+/// worth (a metre at the middle size), at least one.
+pub fn blocks_per_texel(block_size: f32, view: f32) -> i32 {
     let size = if block_size > 0.0 { block_size } else { vox_core::BLOCK_M };
-    (1.0 / size).round().clamp(1.0, 64.0) as i32
+    (view / VIEW_M / size).round().clamp(1.0, 64.0) as i32
+}
+
+/// Tree crowns over the ground: a dark green disc `radius` texels round each root (blocks) that
+/// falls in the picture whose texel (0, 0) is at `origin` with texels `k` blocks wide.
+pub fn crowns(px: &mut [u8], side: usize, origin: [i32; 2], k: i32, radius: f32, roots: impl Iterator<Item = [i32; 3]>) {
+    let r = radius.max(0.5);
+    let reach = r.ceil() as i32;
+    for root in roots {
+        let (cx, cz) = ((root[0] - origin[0]).div_euclid(k), (root[2] - origin[1]).div_euclid(k));
+        for dz in -reach..=reach {
+            for dx in -reach..=reach {
+                let (x, z) = (cx + dx, cz + dz);
+                if x < 0 || z < 0 || x >= side as i32 || z >= side as i32 || ((dx * dx + dz * dz) as f32) > r * r {
+                    continue;
+                }
+                let i = (z as usize * side + x as usize) * 4;
+                // darker at the rim, so neighbouring crowns read apart
+                let rim = ((dx * dx + dz * dz) as f32) > (r - 1.0).max(0.0).powi(2);
+                px[i..i + 4].copy_from_slice(if rim { &CROWN_RIM } else { &CROWN });
+            }
+        }
+    }
 }
 
 /// The top solid block in the column (x, z) from `ceil` down to `floor` (blocks, both included):
@@ -185,8 +230,8 @@ pub fn paint(tops: &[Option<(i32, u16)>], side: usize, colours: &[[f32; 4]], met
 
 /// Where a point `rel` (metres east and south of you) is drawn, in UI pixels from the map's
 /// centre (x right, y down), on a map turned `turn` radians clockwise (0 when north is up).
-pub fn on_map(rel: [f32; 2], turn: f32) -> [f32; 2] {
-    let k = SIDE_PX / VIEW_M;
+pub fn on_map(rel: [f32; 2], turn: f32, view: f32) -> [f32; 2] {
+    let k = SIDE_PX / view;
     let (x, y) = (rel[0] * k, rel[1] * k);
     let (s, c) = turn.sin_cos();
     [x * c - y * s, x * s + y * c]
@@ -317,11 +362,13 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>, corner: Res<crate::hud::
 
 /// Reads this frame's rows of the pass, starting a pass when one is due and painting the picture
 /// when one is done.
+#[allow(clippy::too_many_arguments)]
 fn read_ground(
     w: Res<WorldClient>,
     out: Res<Outdoors>,
     settings: Res<InputSettings>,
     blocks: Res<Blocks>,
+    plants: Option<Res<crate::plants::Plants>>,
     time: Res<Time<Real>>,
     mut state: ResMut<MapState>,
     mut images: ResMut<Assets<Image>>,
@@ -333,7 +380,8 @@ fn read_ground(
     let Some(pal) = blocks.palette.as_ref() else { return };
     let now = time.elapsed_secs_f64();
     let size = w.block_size();
-    let k = blocks_per_texel(size);
+    let view = view_m(settings.minimap_zoom);
+    let k = blocks_per_texel(size, view);
     let feet = w.feet().map(|v| v.floor() as i32);
     if state.pass.as_ref().is_some_and(|p| p.world != w.world) {
         state.pass = None;
@@ -344,7 +392,7 @@ fn read_ground(
             Some((d, world)) => {
                 let centre = [d.origin[0] + d.k * TEXELS as i32 / 2, d.origin[1] + d.k * TEXELS as i32 / 2];
                 let moved = ((feet[0] - centre[0]) as f32).hypot((feet[2] - centre[1]) as f32) * size;
-                *world != w.world || d.k != k || moved >= MOVE_M || now - state.started >= EVERY_S
+                *world != w.world || d.k != k || moved >= MOVE_M * view / VIEW_M || now - state.started >= EVERY_S
             }
         };
         if !due {
@@ -395,7 +443,12 @@ fn read_ground(
         state.colours = Some((key, table));
     }
     let colours = state.colours.as_ref().map(|(_, c)| c.as_slice()).unwrap_or(&[]);
-    let bytes = paint(&p.tops, TEXELS, colours, size, p.feet);
+    let mut bytes = paint(&p.tops, TEXELS, colours, size, p.feet);
+    // grown trees are drawn by the client, not stored as blocks: their crowns go on top
+    if let Some(plants) = plants.as_deref() {
+        let near = |r: &[i32; 3]| r[1] >= p.floor && r[1] <= p.ceil;
+        crowns(&mut bytes, TEXELS, p.origin, p.k, CROWN_M / (p.k as f32 * size), plants.roots().filter(near));
+    }
     if let Some(mut img) = images.get_mut(&state.image) {
         img.data = Some(bytes);
     }
@@ -414,7 +467,7 @@ struct Mark {
 
 /// What the markers show: waypoints first (found ones out of view pinned to the edge, nearest
 /// first), then the world's characters, then the players, who are drawn on top.
-fn marks(w: &WorldClient, e: &WorldEntities, agents: &AgentViews, turn: f32) -> Vec<Mark> {
+fn marks(w: &WorldClient, e: &WorldEntities, agents: &AgentViews, turn: f32, view: f32) -> Vec<Mark> {
     let size = w.block_size();
     let feet = w.feet();
     let rel = |at: [f32; 3]| [(at[0] - feet[0]) * size, (at[2] - feet[2]) * size];
@@ -422,7 +475,7 @@ fn marks(w: &WorldClient, e: &WorldEntities, agents: &AgentViews, turn: f32) -> 
     let mut pinned: Vec<(f32, [f32; 2])> = Vec::new();
     for (at, found) in w.map_waypoints(e) {
         let r = rel(at);
-        let (p, edge) = pin(on_map(r, turn), WAY_PX / 2.0 + 1.0);
+        let (p, edge) = pin(on_map(r, turn, view), WAY_PX / 2.0 + 1.0);
         if edge {
             if found {
                 pinned.push((r[0].hypot(r[1]), p));
@@ -434,7 +487,7 @@ fn marks(w: &WorldClient, e: &WorldEntities, agents: &AgentViews, turn: f32) -> 
     pinned.sort_by(|a, b| a.0.total_cmp(&b.0));
     out.extend(pinned.into_iter().take(PINNED).map(|(_, p)| Mark { at: p, colour: WAYPOINT.with_alpha(0.7), px: WAY_PX - 2.0, diamond: true, hollow: false }));
     let inside = |at: [f32; 3]| {
-        let (p, edge) = pin(on_map(rel(at), turn), DOT_PX / 2.0);
+        let (p, edge) = pin(on_map(rel(at), turn, view), DOT_PX / 2.0);
         (!edge).then_some(p)
     };
     out.extend(agents.drawn_blocks(size).into_iter().filter_map(|(_, at)| inside(at)).map(|p| Mark { at: p, colour: CHARACTER, px: DOT_PX - 1.0, diamond: false, hollow: false }));
@@ -483,7 +536,8 @@ fn draw(
     }
     let half = SIDE_PX / 2.0;
     // the "N" rides the edge, where north is
-    let n = on_map([0.0, -VIEW_M], turn);
+    let view = view_m(settings.minimap_zoom);
+    let n = on_map([0.0, -view], turn, view);
     let (n, _) = pin(n, 8.0);
     for mut node in &mut north {
         node.left = Val::Px(half + n[0] - 7.0);
@@ -497,7 +551,7 @@ fn draw(
             let size = w.block_size();
             let centre = [d.origin[0] as f32 + (d.k * TEXELS as i32) as f32 / 2.0, d.origin[1] as f32 + (d.k * TEXELS as i32) as f32 / 2.0];
             let feet = w.feet();
-            let px = SIDE_PX / VIEW_M;
+            let px = SIDE_PX / view;
             // the picture is a metre a texel only when a texel is a metre; scale for any other
             let scale = d.k as f32 * size;
             let side = TEXELS as f32 * px * scale;
@@ -508,7 +562,7 @@ fn draw(
             node.top = Val::Px(big / 2.0 - side / 2.0 + (centre[1] - feet[2]) * size * px);
         }
     }
-    let list = marks(&w, &e, &agents, turn);
+    let list = marks(&w, &e, &agents, turn, view);
     let mut list = list.into_iter();
     for (mut node, mut bg, mut border, mut t, mut v) in &mut markers {
         let Some(m) = list.next() else {
@@ -563,10 +617,14 @@ mod tests {
 
     #[test]
     fn a_texel_is_a_metre_of_blocks() {
-        assert_eq!(blocks_per_texel(0.25), 4);
-        assert_eq!(blocks_per_texel(1.0), 1);
-        assert_eq!(blocks_per_texel(2.0), 1, "never less than one block");
-        assert_eq!(blocks_per_texel(0.0), 4, "a size not given is the quarter-metre block");
+        assert_eq!(blocks_per_texel(0.25, VIEW_M), 4);
+        assert_eq!(blocks_per_texel(1.0, VIEW_M), 1);
+        assert_eq!(blocks_per_texel(2.0, VIEW_M), 1, "never less than one block");
+        assert_eq!(blocks_per_texel(0.0, VIEW_M), 4, "a size not given is the quarter-metre block");
+        assert_eq!(blocks_per_texel(0.25, 48.0), 2, "zoomed in, half a metre");
+        assert_eq!(blocks_per_texel(0.25, 192.0), 8, "zoomed out, two metres");
+        assert_eq!(view_m(0), 48.0);
+        assert_eq!(view_m(9), VIEW_M);
     }
 
     #[test]
@@ -608,13 +666,35 @@ mod tests {
     #[test]
     fn north_is_up_and_east_is_right_until_the_map_turns() {
         let k = SIDE_PX / VIEW_M;
-        assert!(close(on_map([0.0, -10.0], 0.0), [0.0, -10.0 * k]), "north is up");
-        assert!(close(on_map([10.0, 0.0], 0.0), [10.0 * k, 0.0]), "east is right");
+        assert!(close(on_map([0.0, -10.0], 0.0, VIEW_M), [0.0, -10.0 * k]), "north is up");
+        assert!(close(on_map([10.0, 0.0], 0.0, VIEW_M), [10.0 * k, 0.0]), "east is right");
         // looking west (yaw a quarter turn left), the map turns a quarter clockwise: west is up
         let turn = map_turn(Minimap::Turn, FRAC_PI_2);
-        assert!(close(on_map([-10.0, 0.0], turn), [0.0, -10.0 * k]), "west is up");
-        assert!(close(on_map([0.0, -10.0], turn), [10.0 * k, 0.0]), "and north is right");
+        assert!(close(on_map([-10.0, 0.0], turn, VIEW_M), [0.0, -10.0 * k]), "west is up");
+        assert!(close(on_map([0.0, -10.0], turn, VIEW_M), [10.0 * k, 0.0]), "and north is right");
         assert_eq!(map_turn(Minimap::North, FRAC_PI_2), 0.0);
+    }
+
+    #[test]
+    fn crowns_are_drawn_round_roots_in_the_picture_and_clipped_at_its_edge() {
+        let mut px = vec![0u8; 8 * 8 * 4];
+        crowns(&mut px, 8, [0, 0], 4, 1.5, [[8, 0, 8], [-100, 0, 0], [28, 0, 0]].into_iter());
+        let at = |x: usize, z: usize| px[(z * 8 + x) * 4 + 3];
+        assert_eq!(at(2, 2), 255, "the root's texel");
+        assert_eq!(at(3, 2), 255, "and its neighbour");
+        assert_eq!(at(5, 5), 0, "not past the radius");
+        assert_eq!(at(7, 0), 255, "a root at the edge is drawn up to it, no further");
+    }
+
+    #[test]
+    fn a_waypoint_in_view_is_on_the_map_and_one_far_off_is_not() {
+        let mut s = InputSettings::default();
+        assert!(on_minimap(&s, 0.0, [10.0, -10.0]));
+        assert!(!on_minimap(&s, 0.0, [0.0, -200.0]));
+        s.minimap_zoom = 2;
+        assert!(on_minimap(&s, 0.0, [0.0, -80.0]), "zoomed out it is");
+        s.minimap = Minimap::Off;
+        assert!(!on_minimap(&s, 0.0, [1.0, 1.0]), "no map, nothing is on it");
     }
 
     #[test]

@@ -108,13 +108,15 @@ fn update(
     w: Res<WorldClient>,
     mode: Res<UiMode>,
     entities: Res<WorldEntities>,
+    settings: Res<crate::input::InputSettings>,
+    idle: Res<crate::hud::HudIdle>,
     veil: Query<(), With<ArrivalVeil>>,
     mut root: Query<(&mut Node, &mut Visibility), With<HintRoot>>,
     mut glyph: Query<&mut TextColor, (With<HintGlyph>, Without<HintDistance>)>,
     mut dist: Query<(&mut Text, &mut TextColor), (With<HintDistance>, Without<HintGlyph>)>,
 ) {
     let Ok((mut node, mut vis)) = root.single_mut() else { return };
-    let want = hint_for(&w, &entities, *mode, !veil.is_empty());
+    let want = if idle.hidden { None } else { hint_for(&w, &entities, &settings, *mode, !veil.is_empty()) };
     let Some((x, alpha, label)) = want else {
         if *vis != Visibility::Hidden {
             *vis = Visibility::Hidden;
@@ -135,7 +137,7 @@ fn update(
 }
 
 /// The strip position, strength and text of the hint now, if there is one.
-fn hint_for(w: &WorldClient, e: &WorldEntities, mode: UiMode, veiled: bool) -> Option<(f32, f32, String)> {
+fn hint_for(w: &WorldClient, e: &WorldEntities, settings: &crate::input::InputSettings, mode: UiMode, veiled: bool) -> Option<(f32, f32, String)> {
     if !(w.active() && w.ready && !w.watch) || mode != UiMode::Game || veiled {
         return None;
     }
@@ -144,6 +146,10 @@ fn hint_for(w: &WorldClient, e: &WorldEntities, mode: UiMode, veiled: bool) -> O
     let me = w.feet();
     let cands = waypoints(e).filter(|(id, _)| !found.contains(id)).map(|(id, wp)| (id, [wp.at[0] - me[0], wp.at[1] - me[1], wp.at[2] - me[2]]));
     let (_, d, m) = nearest(cands)?;
+    // the minimap already shows it, as a hollow diamond
+    if crate::minimap::on_minimap(settings, w.cam_yaw, [d[0] * BLOCK_M, d[2] * BLOCK_M]) {
+        return None;
+    }
     let (x, _) = strip_x(relative_bearing(w.cam_yaw, d[0], d[2]));
     Some((x, fade(m), distance_label(m)))
 }

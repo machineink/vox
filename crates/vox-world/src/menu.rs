@@ -330,6 +330,8 @@ pub enum Choice {
     Nintendo,
     /// which way is up on the minimap, or off
     Minimap(crate::minimap::Minimap),
+    /// the minimap's size, by its place in `minimap::ZOOMS_M`
+    MinimapZoom(u8),
     Adjust(Setting, i8),
     /// flip a voice setting (enable, talk mode, channel)
     VoiceToggle(VoiceItem),
@@ -932,6 +934,11 @@ fn build(
                             settings.minimap.label().into(),
                             [crate::minimap::Minimap::North, crate::minimap::Minimap::Turn, crate::minimap::Minimap::Off].map(|m| (Choice::Minimap(m), m.label().into())).to_vec(),
                         ),
+                        (
+                            "Minimap size".into(),
+                            format!("{:.0} m", crate::minimap::view_m(settings.minimap_zoom)),
+                            (0..3u8).map(|z| (Choice::MinimapZoom(z), format!("{:.0} m", crate::minimap::view_m(z)))).collect(),
+                        ),
                         ]
                     };
                     draw_rows(panel, rows, &style, &mut note);
@@ -1177,6 +1184,10 @@ fn choose(
         }
         Choice::Minimap(m) => {
             settings.minimap = m;
+            bindings::save(&bindings, &settings);
+        }
+        Choice::MinimapZoom(z) => {
+            settings.minimap_zoom = z.min(2);
             bindings::save(&bindings, &settings);
         }
         Choice::Adjust(s, d) => {

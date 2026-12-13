@@ -185,11 +185,13 @@ pub struct InputSettings {
     pub nintendo_confirm: bool,
     /// which way is up on the minimap, or off (`crate::minimap`)
     pub minimap: crate::minimap::Minimap,
+    /// the minimap's size: 0, 1 or 2 for 48, 96 or 192 m across (`crate::minimap::ZOOMS_M`)
+    pub minimap_zoom: u8,
 }
 
 impl Default for InputSettings {
     fn default() -> Self {
-        InputSettings { mouse_look: 0.0035, stick_look: 2.6, invert_y: false, dead_zone: 0.15, nintendo_confirm: false, minimap: crate::minimap::Minimap::North }
+        InputSettings { mouse_look: 0.0035, stick_look: 2.6, invert_y: false, dead_zone: 0.15, nintendo_confirm: false, minimap: crate::minimap::Minimap::North, minimap_zoom: 1 }
     }
 }
 
