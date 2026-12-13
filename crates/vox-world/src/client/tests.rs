@@ -1009,3 +1009,56 @@ fn a_crossing_with_no_ground_waits_as_before_and_an_unaligned_one_keeps_nothing(
     assert!(acts.is_empty() && w.take_crossing().is_none() && !w.ready);
     assert!(w.view.confirmed.chunk(ChunkKey([30, 0, 0])).is_some());
 }
+
+/// A far trip's crossing arms the hold in the next world's welcome (which resets the waypoint state).
+fn far_arrival_at(w: &mut WorldClient, at: [f32; 3]) {
+    let mut a = w.arrival(at, 0.0);
+    a.pos = at;
+    w.ways.far_asked_for_test(w.now());
+    w.far_turn(&mut a, 0.0);
+    w.ways = w.ways.next_world(w.now());
+}
+
+#[test]
+fn a_far_arrival_is_held_until_its_ground_is_in() {
+    let mut w = WorldClient::default();
+    let at = [10.0, 20.0, 10.0];
+    far_arrival_at(&mut w, at);
+    assert!(w.hold_arrival_at(0.0), "held behind the veil from the welcome on, with no ground");
+    assert_eq!(w.body.pos, at);
+    // the feet's own chunk in: let go at once
+    w.view.confirmed.put_chunk(ChunkKey::of([10, 20, 10]), vox_core::world::Chunk::filled(1));
+    assert!(!w.hold_arrival_at(0.1));
+    // a crossing nobody asked a far trip for holds nothing
+    let mut other = WorldClient::default();
+    other.ways = other.ways.next_world(0.0);
+    assert!(!other.hold_arrival_at(0.0));
+}
+
+#[test]
+fn a_lower_chunk_alone_does_not_release_a_far_arrival_until_the_stream_settles() {
+    let mut w = WorldClient::default();
+    let at = [10.0, 20.0, 10.0];
+    assert_eq!(super::waypoints::ground_for_test(&w.view.confirmed, at), 0);
+    far_arrival_at(&mut w, at);
+    let below = ChunkKey::of([10, 20, 10]);
+    let below = ChunkKey([below.0[0], below.0[1] - 1, below.0[2]]);
+    w.view.confirmed.put_chunk(below, vox_core::world::Chunk::filled(1));
+    assert_eq!(super::waypoints::ground_for_test(&w.view.confirmed, at), 1, "ground below only");
+    assert!(w.hold_arrival_at(0.0), "the chunk below is not the ground at the feet");
+    assert!(w.hold_arrival_at(0.5));
+    // another chunk arrives: the quiet starts again
+    w.view.confirmed.put_chunk(ChunkKey([50, 0, 50]), vox_core::world::Chunk::filled(1));
+    assert!(w.hold_arrival_at(1.0));
+    assert!(w.hold_arrival_at(1.5));
+    assert!(!w.hold_arrival_at(1.8), "quiet for the settle time: let go");
+}
+
+#[test]
+fn a_held_arrival_is_let_go_after_the_most() {
+    let mut w = WorldClient::default();
+    far_arrival_at(&mut w, [10.0, 20.0, 10.0]);
+    let start = w.ways.arriving.map(|(_, t)| t).unwrap();
+    assert!(w.hold_arrival_at(start + 9.0));
+    assert!(!w.hold_arrival_at(start + 10.5));
+}

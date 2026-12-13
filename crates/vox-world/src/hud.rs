@@ -732,6 +732,7 @@ impl Plugin for HudPlugin {
         app.init_resource::<PixelHud>()
             .init_resource::<BlockIcons>()
             .init_resource::<HintStyle>()
+            .add_plugins(crate::way_hint::WayHintPlugin)
             .add_systems(Startup, (spawn, spawn_voice_mark))
             .add_systems(Update, (update, voice_mark, respawn_prompt, respawn_press, health_row));
     }

@@ -1,0 +1,52 @@
+# Fast travel by waypoint (docs/design/waypoints.md): on the planet Home, from The Yard's shrine to
+# the Desert's and back, and (on the Islands, see waypoints-islands.witness) within one world.
+# Run: tools/dev/witness.sh --start atlas-home-39-154 tools/witness/waypoints.witness
+# In software rendering (a cloud box), add WITNESS_HOST_FLAGS="--view-radius 24 --view-rings 0": a slow
+# client never drains a full view, and the trip's answer waits behind it.
+# A witness may travel to any waypoint without finding it (witness.md); walking up to a shrine is what
+# finds it for everyone else.
+until ready 60
+expect world atlas-home-39-154
+# The Yard's shrine: 52 m west of the landing, on the natural ground 20 blocks up.
+land -207.5 24 0.5
+wait 4
+# `land` can return while only a low chunk is in: set down again once the pad's chunks are
+land -207.5 24 0.5
+wait 4
+expect near -207.5 20 0.5 6
+expect not travelling
+shot yard-shrine
+travel The Yard
+wait 2
+expect world atlas-home-39-154
+# Desert: tile (35, 154), a trip over the ticket path with the arrival at the shrine's pad.
+wait 3
+travel Desert
+until world atlas-home-35-154 20
+until not travelling 60
+until ready 60
+# the veil holds the body until the ground is there; let it release
+wait 6
+expect world atlas-home-35-154
+expect status In
+expect not travelling
+expect near 0.5 40 0.5 60
+shot desert-arrived
+walk forward 2
+expect near 0.5 40 0.5 60
+shot desert-after-walk
+# a trip leaves from a waypoint: back onto the pad
+walk back 2
+expect near 0.5 84 0.5 14
+# And back.
+travel The Yard
+until world atlas-home-39-154 60
+until not travelling 60
+until ready 60
+wait 6
+expect world atlas-home-39-154
+expect status In
+expect not travelling
+# held behind the veil until its ground was in: standing on the pad, not sunk below it
+expect near -207.5 20 0.5 1
+shot yard-back

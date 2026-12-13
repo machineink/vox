@@ -33,6 +33,7 @@ use crate::{
 };
 mod blocks;
 mod rows;
+mod travel_map;
 use rows::*;
 pub use rows::step_emote;
 
@@ -800,9 +801,19 @@ fn build(
                 }
                 Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel => {
                     let rows: Vec<Row> = if screen == Screen::Travel {
-                        let rows = travel_rows(&w.found_waypoints(entities.as_deref().unwrap_or(&no_entities)), here, w.feet());
+                        let ways = w.found_waypoints(entities.as_deref().unwrap_or(&no_entities));
+                        let rows = travel_rows(&ways, here, w.feet());
                         panel.spawn(text(travel_line(here.is_some(), rows.is_empty()), &style, 14.0, QUIET));
-                        rows
+                        // the map beside the rows, of the same waypoints
+                        let lay = travel_map::layout(&travel_shown(&ways, here, w.feet()), w.feet(), travel_map::MAP_PX);
+                        panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(24.0), align_items: AlignItems::Start, ..default() }).with_children(|both| {
+                            if !lay.dots.is_empty() {
+                                travel_map::spawn(both, &lay, &style);
+                            }
+                            both.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(14.0), ..default() })
+                                .with_children(|list| draw_rows(list, rows, &style, &mut note));
+                        });
+                        Vec::new()
                     } else if screen == Screen::Emotes {
                         panel.spawn(text("The emote wheel: hold B, or D-pad left on a controller. Kept on this device.", &style, 14.0, QUIET));
                         emotes.as_deref().map(emote_rows).unwrap_or_default()
@@ -841,35 +852,7 @@ fn build(
                         ),
                         ]
                     };
-                    for (label, value, buttons) in rows {
-                        panel
-                            .spawn(Node {
-                                flex_direction: FlexDirection::Row,
-                                justify_content: JustifyContent::SpaceBetween,
-                                align_items: AlignItems::Center,
-                                width: Val::Px(560.0),
-                                ..default()
-                            })
-                            .with_children(|row| {
-                                row.spawn(text(label, &style, 15.0, INK));
-                                row.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() })
-                                    .with_children(|right| {
-                                        let n = buttons.len();
-                                        for (i, (c, l)) in buttons.into_iter().enumerate() {
-                                            if i == 1 && n == 2 {
-                                                right.spawn((text(value.clone(), &style, 15.0, INK), Node { min_width: Val::Px(56.0), ..default() }));
-                                            }
-                                            let e = right
-                                                .spawn(choice(c, Node { min_width: Val::Px(56.0), ..button_node() }))
-                                                .with_children(|b| {
-                                                    b.spawn(text(l, &style, 15.0, INK));
-                                                })
-                                                .id();
-                                            note(e, c);
-                                        }
-                                    });
-                            });
-                    }
+                    draw_rows(panel, rows, &style, &mut note);
                     if screen == Screen::Voice && roster.is_empty() && voice_browser_line(cfg!(target_arch = "wasm32")).is_none() {
                         panel.spawn(text("Nobody else is here.", &style, 15.0, QUIET));
                     }
@@ -1372,7 +1355,7 @@ impl Plugin for MenuPlugin {
             // before the hints: `build` despawns the old menu with its hints, and a hint's redraw
             // queued earlier in the frame would then act on a despawned entity and panic (seen in
             // tools/dev/support_e2e.sh); ordered, the despawn is applied before the hints look
-            (open_close, capture, blocks::keys, build, navigate, choose, style_focus, blocks::detail, report_text_scroll).chain().before(crate::input::hints::update_hints),
+            (open_close, capture, blocks::keys, build, navigate, choose, style_focus, blocks::detail, travel_map::style_map, report_text_scroll).chain().before(crate::input::hints::update_hints),
         );
     }
 }

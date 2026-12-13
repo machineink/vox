@@ -1391,6 +1391,7 @@ impl WorldClient {
         };
         a.pos = arrive;
         a.vy = motion.sane(self.block_size).velocity[1];
+        self.far_turn(&mut a, motion.yaw);
         // the packs the world there requires come first: the hop waits for them, and a pack that
         // can't be had leaves you here (`pack_step`)
         if !packs.is_empty() {
@@ -1640,7 +1641,7 @@ impl WorldClient {
         }
         self.travel = None;
         // what was carried is of the other world; the one we go back to starts afresh
-        self.crossing = None;
+        self.forget_crossing();
         let a = self.arrival(pos, 0.0);
         crate::note!("[world] the way is closed ({}): back to {back}", self.status);
         self.url = Some(back);
@@ -2222,7 +2223,7 @@ impl WorldClient {
         self.rights = None;
         // and its hearts and found waypoints: the server says them again
         self.health = None;
-        self.ways = Ways::default();
+        self.ways = self.ways.next_world(self.now());
         self.you = Some(you);
         self.world = world;
         // the last world's air stays behind: this one sends its own, or has none (orbit)
