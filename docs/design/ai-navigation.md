@@ -108,7 +108,7 @@ An agent in a world is one of two:
 
 - **Placed**: a new entity component, `Component::Agent(Agent)`, appended **last** in `Component`
   (after `Trigger`, `crates/vox-core/src/entity.rs:262`). It names a def, a **home** point, a
-  **leash** radius (at most 64 m) and its own `params`. It is saved, versioned and sent like any
+  **leash** radius (at most 256 m, a planet tile's width) and its own `params`. It is saved, versioned and sent like any
   entity, so the editor can show and move it. Its passing state (where it is, its blackboard, the
   node it is in) is a row in a new `agent_state` table, like `trigger_state`, so a guard is still
   on its route after a restart. As built (`vox-agt.15`, `bins/vox-server/src/agents/persist.rs`):
@@ -558,7 +558,7 @@ with it.
 | Searches pending | 4 an agent, 256 a world | oldest of the agent's dropped |
 | Layer rebuilds | 1 chunk a tick whenever one waits, more while the agents' time lasts, at most 8 (about 1 ms each) | stale layers kept until their turn |
 | Layer cache | 256 chunks per size class | least recently used dropped |
-| Leash | at most 64 m from home, inside the world | goal refused, `return_home` |
+| Leash | at most 256 m from home, inside the world | goal refused, `return_home` |
 | Agent speed | at most `moves::MAX_SPEED` | the def is refused |
 | Blackboard, `params` | 4 KiB each (the blackboard as saved: a `set` that would pass it fails) | refused / a failed action |
 | Memory | 32 flags, 4 KiB a row; 65,536 rows a world; 180 days unused | refused / oldest dropped |
@@ -682,7 +682,7 @@ The first playable slice is N0 to N3: one villager wandering the yard on a hand-
   closes off. A leg that cannot be walked gives a partial path, as before.
 - Not the full design: the layers do not store portals, so a crossing is found by scanning a face
   (1,024 cells, charged to the search credit, 32 probes to a node). A chunk's two ends not joined
-  inside it are caught by the leg, not the coarse level. The 64 m leash still bounds goals.
+  inside it are caught by the leg, not the coarse level. The leash bounds goals: raised from 64 to 256 m (2026-12-13), a tile's width.
 - Check: `cargo test -p vox-core nav_route` (a route round a 160-block wall where the plain search
   with the same cap ends partial), `cargo test -p vox-server a_goal_behind_a_long_wall`.
 

@@ -114,3 +114,33 @@ fn a_goal_behind_a_long_wall_is_reached_through_the_gap() {
     }
     assert!(arrived && east > 18.0, "arrived {arrived}, furthest east {east}");
 }
+
+/// A traveller with a 200 m leash walks 150 m down a long strip: past the old 64 m cap, over a
+/// route of chunks.
+#[test]
+fn a_traveller_walks_far_past_the_old_leash() {
+    let mut w = vox_core::World::new(vox_core::Bounds::default(), 2);
+    for x in -20..640 {
+        for z in -10..10 {
+            w.set([x, 0, z], 1);
+        }
+    }
+    let mut s = BTreeMap::new();
+    s.insert("agents/defs.json".to_string(), DEFS.replace("\"brain\":\"wander\"", "\"brain\":\"far\""));
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/far.json".to_string(), r#"{"brain":"far","version":1,"root":{"move_to":[600,1,0]}}"#.into());
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let props = Occupancy::default();
+    let ground = Ground { world: &w, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(AgentFiles::from_sources(s).expect("the files parse"));
+    let placed = [(1, home, villager(home, 200.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let mut far = 0.0f32;
+    for tick in 0..4000u64 {
+        a.step(&ground, &[(7u32, [far, 1.0, 0.5])], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        far = far.max(a.live[&EntityId(1)].mover.at()[0]);
+    }
+    assert!(far > 590.0, "got {far} blocks along (the old cap was 256)");
+}

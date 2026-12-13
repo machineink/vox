@@ -27,8 +27,9 @@ pub const MAX_NAME: usize = 32;
 pub const MAX_MODEL: usize = 64;
 /// Slowest walk an agent may be given, in metres a second.
 pub const MIN_SPEED: f32 = 0.1;
-/// Longest leash, in metres.
-pub const MAX_LEASH_M: f32 = 64.0;
+/// Longest leash, in metres: a planet tile's width, as an agent never leaves its world. Past a
+/// chunk a goal is reached by a route over chunks (`nav_route`).
+pub const MAX_LEASH_M: f32 = 256.0;
 /// Most bytes of an agent's blackboard or placed parameters (JSON text): as the state cap.
 pub const MAX_BLACKBOARD: usize = crate::trigger::MAX_STATE;
 
@@ -394,7 +395,7 @@ mod tests {
     fn agent_validate_checks_its_values() {
         assert_eq!(agent("guard", [1.0, 0.0, 2.0], 8.0, "{}").validate(), Ok(()));
         assert_eq!(agent("guard", [0.0; 3], 0.5, "{}").validate(), Err(EntityWhy::Invalid));
-        assert_eq!(agent("guard", [0.0; 3], 65.0, "{}").validate(), Err(EntityWhy::Invalid));
+        assert_eq!(agent("guard", [0.0; 3], 257.0, "{}").validate(), Err(EntityWhy::Invalid));
         assert_eq!(agent("guard", [f32::NAN, 0.0, 0.0], 8.0, "{}").validate(), Err(EntityWhy::Invalid));
         assert_eq!(agent("guard", [0.0; 3], 8.0, "[1]").validate(), Err(EntityWhy::Invalid));
         assert_eq!(agent("guard", [0.0; 3], 8.0, &format!(r#"{{"x":"{}"}}"#, "a".repeat(5000))).validate(), Err(EntityWhy::TooBig));
