@@ -32,7 +32,14 @@ pub struct Ways {
     released: Option<f64>,
     /// the waypoints found on the planet's other tiles, placed from this tile, as the server said
     far: Vec<FarWaypoint>,
+    /// when a trip to another tile was asked (`WorldClient::now`): the crossing that answers it turns
+    /// you the way that waypoint faces; any other crossing keeps your facing
+    far_asked: Option<f64>,
 }
+
+/// How long a far trip's ask turns the crossing that answers it, seconds: a trip refused leaves no
+/// turn waiting for a later edge crossing.
+const FAR_TURN_FOR: f64 = 30.0;
 
 /// A destination on the Travel screen: a waypoint here, by entity, or one on another of the
 /// planet's tiles, by its place in [`Ways`]'s far list.
@@ -84,9 +91,38 @@ impl WorldClient {
             WayId::Far(i) => {
                 let Some(name) = self.ways.far.get(usize::from(i)).map(|w| w.name.clone()) else { return };
                 self.stat_event("waypoint", format!("go to {name} on another tile"));
+                self.ways.far_asked = Some(self.now());
                 self.send(&ToServer::GoToFar { name });
             }
         }
+    }
+
+    /// Asks to travel to the waypoint called `name`: a `GoTo` if this world has one by that name,
+    /// otherwise a `GoToFar` (the server knows the planet's others). For scripts, which have no menu.
+    pub fn travel_to_named(&mut self, name: &str, e: &WorldEntities) {
+        if !self.ready || self.ways.arriving.is_some() {
+            return;
+        }
+        match waypoints(e).find(|(_, w)| w.name == name) {
+            Some((id, _)) => self.go_to(WayId::Here(id)),
+            None => {
+                self.stat_event("waypoint", format!("go to {name} on another tile"));
+                self.ways.far_asked = Some(self.now());
+                self.send(&ToServer::GoToFar { name: name.to_string() });
+            }
+        }
+    }
+
+    /// A crossing's arrival, turned the way the waypoint faces when it answers a far trip (the
+    /// server's motion yaw is the body's heading; the camera looks the other way, as at `arrived`).
+    pub(super) fn far_turn(&mut self, a: &mut super::Arrival, motion_yaw: f32) {
+        let Some(asked) = self.ways.far_asked.take() else { return };
+        if self.now() - asked > FAR_TURN_FOR || !motion_yaw.is_finite() {
+            return;
+        }
+        a.yaw = motion_yaw;
+        a.cam_yaw = motion_yaw - std::f32::consts::PI;
+        a.move_yaw = None;
     }
 
     /// `ToClient::FarWaypoints`: the waypoints found on the planet's other tiles. A list too long, or

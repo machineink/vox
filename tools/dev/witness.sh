@@ -74,6 +74,10 @@ cargo build -q --release -p vox-host -p vox-client -p vox-directory
 # stops when unused, so a crossing also tests waking the world there
 worlds=(--world limbo@7780 --world home@7781 --world islands@7782 --world sea@7783 --world orbit@7784 --limbo :7780 --no-snapshots
   --idle-stop 10 --keep limbo)
+# WITNESS_HOST_FLAGS: extra world flags for the host, e.g. `--view-radius 32 --view-rings 0` so a client that draws in
+# software is not sent more than it can take in before the script's next step
+# shellcheck disable=SC2206
+worlds+=(${WITNESS_HOST_FLAGS:-})
 free "$HOST_PORT"
 
 if [ "$directory" = 1 ]; then
@@ -120,7 +124,10 @@ else
 fi
 
 code=0
-./target/release/vox-client --witness "${client[@]}" --data-dir "$run/home" \
+# WITNESS_CLIENT_FLAGS: extra client flags, e.g. `--quality low` for a machine that draws in software
+# (its frames are slow, and so is taking in what the world sends)
+# shellcheck disable=SC2086
+./target/release/vox-client --witness "${client[@]}" ${WITNESS_CLIENT_FLAGS:-} --data-dir "$run/home" \
   --world "ws://127.0.0.1:$HOST_PORT$world_path" --script "$script" --out "$out" > "$run/client.log" 2>&1 || code=$?
 unset VOX_WITNESS_PASSWORD VOX_WORLD_SECRET
 echo "witness.log: $out/witness.log"

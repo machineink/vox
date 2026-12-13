@@ -1377,6 +1377,7 @@ impl WorldClient {
         };
         a.pos = arrive;
         a.vy = motion.sane(self.block_size).velocity[1];
+        self.far_turn(&mut a, motion.yaw);
         // the packs the world there requires come first: the hop waits for them, and a pack that
         // can't be had leaves you here (`pack_step`)
         if !packs.is_empty() {

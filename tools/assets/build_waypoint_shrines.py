@@ -48,7 +48,7 @@ def shrine(name: str, pad: str, pillar: str) -> dict:
             {"block": pillar, "from": [-1, 0, -6], "to": [0, 11, -5]},
             {"block": "lumen", "from": [-1, 12, -6], "to": [0, 13, -5]},
         ],
-        "world": {"waypoints": [{"name": name, "at": [0.5, 0, 0.5], "yaw": 0}]},
+        "world": {"waypoints": [{"name": name, "at": [0.5, 0, 0.5], "yaw": 180}]},
     }
 
 

@@ -7,8 +7,15 @@ impl WorldState {
         let now = self.started.elapsed().as_secs_f64();
         let Some(p) = self.players.get_mut(&conn) else { return };
         // a witness is a test presence (witness.md section 3): an allow-list, so a message kind not
-        // named here is dropped; each kind is counted, and logged on its first drop
-        if p.witness && !matches!(msg, ToServer::Pose { .. } | ToServer::Through { .. } | ToServer::View(_) | ToServer::Respawn) {
+        // named here is dropped; each kind is counted, and logged on its first drop. A trip to a
+        // waypoint (`GoTo`, `GoToFar`) is allowed: `go_to` and `go_to_far` let a witness go to any
+        // waypoint, and a dropped one would leave that rule dead.
+        if p.witness
+            && !matches!(
+                msg,
+                ToServer::Pose { .. } | ToServer::Through { .. } | ToServer::View(_) | ToServer::Respawn | ToServer::GoTo { .. } | ToServer::GoToFar { .. }
+            )
+        {
             let kind = to_server_kind(&msg);
             let n = p.witness_dropped.entry(kind).or_insert(0);
             *n += 1;

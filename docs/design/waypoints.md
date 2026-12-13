@@ -75,6 +75,14 @@ clear of every settlement (so a shrine moves none).
 
 No tile on seed 7 passes those rules for the ash wastes or the beach, so those have none.
 
+A shrine's waypoint faces south (yaw 180), away from its pillar. A trip to another tile turns you
+that way too: the client takes the `Travel` motion's heading only for the crossing that answers its
+own `GoToFar` (asked within 30 s); every other crossing keeps the way you faced.
+
+The witness script `tools/witness/waypoints.witness` plays the round trip The Yard -> Desert -> The
+Yard on a local host (the script's `travel <name>` asks `GoTo` or `GoToFar`; a witness may go to any
+waypoint).
+
 ## Steam Deck
 
 A trip is a jump of many chunks, so the far field replans every ring at once
@@ -84,6 +92,11 @@ replan cheaper: if a trip still hitches on the Deck, the next step is the one th
 work already names (`rings::plan_with` off the main thread, or replans rate-limited).
 
 ## Not built yet
+
+- A trip to another tile is a crossing, so the arrival veil does not hold it: the body is let go
+  when the world says Ready. In the cloud play-test the return to The Yard came out at the pad's
+  top (y 20) and settled 3.3 blocks lower once its ground streamed in. To check on a real machine;
+  the fix is to hold a far arrival like a near one (and `has_ground` to need the feet's own chunk).
 
 - Travel between worlds that are not tiles of one planet (one-world.md's orbital drop is the
   map-wide version).

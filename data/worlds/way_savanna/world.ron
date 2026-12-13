@@ -178,7 +178,7 @@
         Waypoint((
             name: "Savanna",
             at: (0.5, 0.0, 0.5),
-            yaw: 0.0,
+            yaw: 180.0,
         )),
     ],
 )
