@@ -689,13 +689,14 @@ mod tests {
 
     #[test]
     fn every_character_has_a_head_fit() {
+        // the characters you can play (data/characters.json), not every model: the farm animals
+        // in assets/models are agents' bodies, worn nothing and sized as animals
         let fits = load_fits();
-        for e in std::fs::read_dir(crate::asset_base().join("assets/models"))
-            .unwrap()
-            .flatten()
-        {
-            let n = e.file_name().to_string_lossy().to_string();
-            if n.ends_with(".glb") {
+        let list = std::fs::read_to_string(crate::asset_base().join("data/characters.json")).unwrap();
+        let list: serde_json::Value = serde_json::from_str(&list).unwrap();
+        for c in list["characters"].as_array().unwrap() {
+            let n = c["model"].as_str().unwrap().trim_start_matches("models/").to_string();
+            {
                 let f = fits.get(&n).unwrap_or_else(|| panic!("{n}"));
                 assert!(
                     f.top > 0.4 && f.top < 1.2 && f.width > 0.4 && f.eye_y > 0.0,
