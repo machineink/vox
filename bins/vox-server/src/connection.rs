@@ -233,6 +233,7 @@ fn to_server_name(msg: &ToServer) -> &'static str {
         ToServer::Talk { .. } => "Talk",
         ToServer::Choose { .. } => "Choose",
         ToServer::TalkEnd { .. } => "TalkEnd",
+        ToServer::GoToFar { .. } => "GoToFar",
     }
 }
 

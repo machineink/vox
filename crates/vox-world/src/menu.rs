@@ -342,7 +342,7 @@ pub enum Choice {
     /// scroll the Show everything text by this many Scroll steps (down is positive)
     TextScroll(i8),
     /// travel to this waypoint (the Travel screen)
-    Travel(vox_core::entity::EntityId),
+    Travel(crate::client::WayId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

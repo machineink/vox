@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use super::{Choice, VoiceItem};
+use crate::client::WayId;
 use vox_core::entity::EntityId;
 use crate::{emote::EmoteSettings, voice::plugin::VoiceSettings};
 use vox_core::wire::VOICE_PARTY;
@@ -85,11 +86,12 @@ pub(super) fn device_label(name: Option<&str>) -> String {
 pub(super) const TRAVEL_ROWS_MAX: usize = 9;
 
 /// The Travel screen's rows: each found waypoint but the one you stand at (`here`), nearest to
-/// `feet` first, its name and how far it is, and a Go button. `ways` is (id, name, place in blocks).
-pub(super) fn travel_rows(ways: &[(EntityId, String, [f32; 3])], here: Option<EntityId>, feet: [f32; 3]) -> Vec<Row> {
-    let mut far: Vec<(f32, EntityId, &str)> = ways
+/// `feet` first, its name and how far it is, and a Go button. `ways` is (id, name, place in blocks), a
+/// planet's other tiles' placed from this one.
+pub(super) fn travel_rows(ways: &[(WayId, String, [f32; 3])], here: Option<EntityId>, feet: [f32; 3]) -> Vec<Row> {
+    let mut far: Vec<(f32, WayId, &str)> = ways
         .iter()
-        .filter(|(id, ..)| Some(*id) != here)
+        .filter(|(id, ..)| here.map(WayId::Here) != Some(*id))
         .map(|(id, name, at)| {
             let d = at.iter().zip(feet.iter()).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt();
             (d * vox_core::BLOCK_M, *id, name.as_str())
@@ -112,7 +114,7 @@ pub(super) fn travel_line(at_one: bool, none: bool) -> &'static str {
     match (at_one, none) {
         (false, _) => "Stand at a waypoint you found to travel from it.",
         (true, true) => "Find more waypoints by walking to them; then you can travel between them.",
-        (true, false) => "Waypoints you found in this world. Walk to new ones to add them.",
+        (true, false) => "Waypoints you found. Walk to new ones to add them.",
     }
 }
 
@@ -124,15 +126,16 @@ mod travel_tests {
     fn travel_rows_leave_out_where_you_are_and_list_the_nearest_first() {
         let b = |m: f32| vox_core::in_blocks(m);
         let ways = vec![
-            (EntityId(1), "Here".to_string(), [0.0, 0.0, 0.0]),
-            (EntityId(2), "Far".to_string(), [b(2500.0), 0.0, 0.0]),
-            (EntityId(3), "Near".to_string(), [0.0, 0.0, b(120.0)]),
+            (WayId::Here(EntityId(1)), "Here".to_string(), [0.0, 0.0, 0.0]),
+            (WayId::Far(0), "Far".to_string(), [b(2500.0), 0.0, 0.0]),
+            (WayId::Here(EntityId(3)), "Near".to_string(), [0.0, 0.0, b(120.0)]),
         ];
         let rows = travel_rows(&ways, Some(EntityId(1)), [0.0; 3]);
         let labels: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
         assert_eq!(labels, ["Near (120 m)", "Far (2.5 km)"]);
-        assert_eq!(rows[0].2, vec![(Choice::Travel(EntityId(3)), "Go".to_string())]);
-        let many: Vec<_> = (0..20).map(|i| (EntityId(i), format!("w{i}"), [i as f32, 0.0, 0.0])).collect();
+        assert_eq!(rows[0].2, vec![(Choice::Travel(WayId::Here(EntityId(3))), "Go".to_string())]);
+        assert_eq!(rows[1].2, vec![(Choice::Travel(WayId::Far(0)), "Go".to_string())]);
+        let many: Vec<_> = (0..20).map(|i| (WayId::Here(EntityId(i)), format!("w{i}"), [i as f32, 0.0, 0.0])).collect();
         assert_eq!(travel_rows(&many, None, [0.0; 3]).len(), TRAVEL_ROWS_MAX);
     }
 }

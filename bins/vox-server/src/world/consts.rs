@@ -121,6 +121,7 @@ pub(super) fn to_server_kind(msg: &ToServer) -> &'static str {
         ToServer::Talk { .. } => "Talk",
         ToServer::Choose { .. } => "Choose",
         ToServer::TalkEnd { .. } => "TalkEnd",
+        ToServer::GoToFar { .. } => "GoToFar",
     }
 }
 
