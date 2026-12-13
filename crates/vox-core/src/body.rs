@@ -8,7 +8,7 @@ use crate::entity::{PROP_CELL_BLOCKS, PROP_UNITS_PER_CELL, PROP_YAWS, prop_cell}
 use crate::shape::{Box16, UNITS};
 use crate::world::Cell;
 
-use crate::in_blocks;
+use crate::{Scale, in_blocks};
 
 const EPS: f32 = 1e-3;
 /// [`UNITS`] as a float: a box's sixteenths become blocks by dividing by it.
@@ -35,6 +35,35 @@ fn overlaps(lo: [f32; 3], hi: [f32; 3], cell: Cell, b: &Box16) -> bool {
     let (min, max) = box_extent(cell, b);
     (0..3).all(|i| lo[i] < max[i] && hi[i] >= min[i])
 }
+
+/// A player's sizes in a world's blocks (docs/design/world-block-size.md): the same in metres at
+/// every [`Scale`], so a different number of blocks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Player {
+    /// half the box's width, either side of the feet (0.3 m)
+    pub half: f32,
+    /// the box's height (1.8 m)
+    pub height: f32,
+    /// eye height above the feet (1.6 m)
+    pub eyes: f32,
+    /// what walking climbs without a jump (0.525 m)
+    pub step_up: f32,
+}
+
+impl Player {
+    /// A player's sizes at `scale`.
+    pub const fn at(scale: Scale) -> Player {
+        Player { half: scale.blocks(0.3), height: scale.blocks(1.8), eyes: scale.blocks(1.6), step_up: scale.blocks(0.525) }
+    }
+
+    /// A player's box with its feet at `pos`.
+    pub const fn body(&self, pos: [f32; 3]) -> Body {
+        Body { pos, half: self.half, height: self.height }
+    }
+}
+
+// The constants below are a player at [`Scale::Quarter`] (the default worlds), for tests and
+// tools; code that runs in a world asks [`Player::at`] with the world's scale.
 
 /// A player's box: 0.6 m across (half of it either side of the feet) and 1.8 m tall, in blocks.
 pub const PLAYER_HALF: f32 = in_blocks(0.3);
@@ -389,11 +418,12 @@ pub fn with_props<'a>(blocks: impl Fn(Cell) -> bool + 'a, props: &'a Occupancy) 
 /// result through [`Body::travel`], so solid cells and step-up still hold. Nothing it does can
 /// pin a body, so two players can't trap each other with it. Exactly on top of each other the
 /// two push apart along x: `tie` pushes along -x, and the other body (`tie` false) along +x,
-/// so the same two positions always give the same answer.
-pub fn push_apart(me: [f32; 3], other: [f32; 3], radius: f32, dead_zone: f32, max_speed: f32, tie: bool) -> [f32; 2] {
+/// so the same two positions always give the same answer. `height` is a body's height in blocks
+/// ([`Player::height`]): bodies further apart vertically do not push.
+pub fn push_apart(me: [f32; 3], other: [f32; 3], radius: f32, dead_zone: f32, max_speed: f32, tie: bool, height: f32) -> [f32; 2] {
     let finite = me.iter().chain(&other).all(|v| v.is_finite())
         && [radius, dead_zone, max_speed].iter().all(|v| v.is_finite());
-    if !finite || radius <= 0.0 || max_speed <= 0.0 || (me[1] - other[1]).abs() > PLAYER_HEIGHT {
+    if !finite || radius <= 0.0 || max_speed <= 0.0 || (me[1] - other[1]).abs() > height {
         return [0.0, 0.0];
     }
     let (dx, dz) = (me[0] - other[0], me[2] - other[2]);
@@ -417,6 +447,26 @@ mod tests {
     use super::*;
     use crate::shape::{Facing, Hinge, Shape};
     use crate::world::{Bounds, World};
+
+    #[test]
+    fn a_player_is_the_same_in_metres_at_both_scales() {
+        let (q, h) = (Player::at(Scale::Quarter), Player::at(Scale::Half));
+        assert_eq!((q.half, q.height, q.eyes, q.step_up), (PLAYER_HALF, PLAYER_HEIGHT, EYES, STEP_UP));
+        assert_eq!((h.half * 2.0, h.height * 2.0, h.eyes * 2.0, h.step_up * 2.0), (q.half, q.height, q.eyes, q.step_up));
+        // half-metre blocks: a one-block step is walked up, a two-block one is not
+        let step = |c: Cell| c[1] < 0 || (c[0] >= 2 && c[1] < 1);
+        let mut b = h.body([0.5, 0.0, 0.5]);
+        for _ in 0..30 {
+            b.travel(step, [0.1, 0.0, 0.0], h.step_up);
+        }
+        assert!(b.pos[1] >= 1.0 && b.pos[0] > 2.0, "{:?}", b.pos);
+        let wall = |c: Cell| c[1] < 0 || (c[0] >= 2 && c[1] < 2);
+        let mut b = h.body([0.5, 0.0, 0.5]);
+        for _ in 0..30 {
+            b.travel(wall, [0.1, 0.0, 0.0], h.step_up);
+        }
+        assert!(b.pos[0] < 2.0, "{:?}", b.pos);
+    }
 
     /// The blocks of the half-metre cell (`cx`, `cz`) for `height` half-metres up from layer 0.
     fn cell_blocks(cx: i32, cz: i32, height: i32) -> Vec<Cell> {
@@ -805,7 +855,7 @@ mod tests {
         let r = 2.0 * PLAYER_HALF;
         let dead = in_blocks(0.1);
         let speed = in_blocks(1.0);
-        let v = |d: f32| push_apart([0.0, 0.0, 0.0], [d, 0.0, 0.0], r, dead, speed, true);
+        let v = |d: f32| push_apart([0.0, 0.0, 0.0], [d, 0.0, 0.0], r, dead, speed, true, PLAYER_HEIGHT);
         assert_eq!(v(r), [0.0, 0.0]);
         assert_eq!(v(r + 1.0), [0.0, 0.0]);
         // the dead zone: no push from radius - dead_zone out to the radius
@@ -824,23 +874,23 @@ mod tests {
         let speed = in_blocks(1.0);
         // the other body to +x: pushed to -x, by the speed at distance 1 across the band
         let band = r - dead;
-        let [x, z] = push_apart([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], r, dead, speed, true);
+        let [x, z] = push_apart([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], r, dead, speed, true, PLAYER_HEIGHT);
         assert!((x + speed * (band - 1.0) / band).abs() < 1e-5, "{x}");
         assert_eq!(z, 0.0);
         // diagonal: away along both
-        let [x, z] = push_apart([0.0, 0.0, 0.0], [1.0, 0.0, 1.0], r, dead, speed, true);
+        let [x, z] = push_apart([0.0, 0.0, 0.0], [1.0, 0.0, 1.0], r, dead, speed, true, PLAYER_HEIGHT);
         assert!(x < 0.0 && z < 0.0 && (x - z).abs() < 1e-6, "{x} {z}");
         // on top of each other: the full speed, along -x for the tie-breaker and +x for the other,
         // the same every time
-        let same = push_apart([3.0, 0.0, 3.0], [3.0, 0.0, 3.0], r, dead, speed, true);
-        assert_eq!(same, push_apart([3.0, 0.0, 3.0], [3.0, 0.0, 3.0], r, dead, speed, true));
+        let same = push_apart([3.0, 0.0, 3.0], [3.0, 0.0, 3.0], r, dead, speed, true, PLAYER_HEIGHT);
+        assert_eq!(same, push_apart([3.0, 0.0, 3.0], [3.0, 0.0, 3.0], r, dead, speed, true, PLAYER_HEIGHT));
         assert!((same[0] + speed).abs() < 1e-6 && same[1] == 0.0, "{same:?}");
-        let other = push_apart([3.0, 0.0, 3.0], [3.0, 0.0, 3.0], r, dead, speed, false);
+        let other = push_apart([3.0, 0.0, 3.0], [3.0, 0.0, 3.0], r, dead, speed, false, PLAYER_HEIGHT);
         assert!((other[0] - speed).abs() < 1e-6 && other[1] == 0.0, "{other:?}");
         // a sweep of distances never beats the cap
         for i in 0..100 {
             let d = i as f32 * 0.03;
-            let [x, z] = push_apart([0.0, 0.0, 0.0], [d, 0.0, 0.0], r, 0.0, speed, true);
+            let [x, z] = push_apart([0.0, 0.0, 0.0], [d, 0.0, 0.0], r, 0.0, speed, true, PLAYER_HEIGHT);
             assert!(x.hypot(z) <= speed + 1e-6, "{d}");
         }
     }
@@ -850,12 +900,12 @@ mod tests {
         let r = 2.0 * PLAYER_HALF;
         let dead = in_blocks(0.1);
         let speed = in_blocks(1.0);
-        assert_eq!(push_apart([0.0, 0.0, 0.0], [0.5, PLAYER_HEIGHT * 1.01, 0.0], r, dead, speed, true), [0.0, 0.0]);
-        assert!(push_apart([0.0, 0.0, 0.0], [0.5, PLAYER_HEIGHT * 0.5, 0.0], r, dead, speed, true)[0] < 0.0);
-        assert_eq!(push_apart([f32::NAN, 0.0, 0.0], [0.5, 0.0, 0.0], r, dead, speed, true), [0.0, 0.0]);
-        assert_eq!(push_apart([0.0, 0.0, 0.0], [f32::INFINITY, 0.0, 0.0], r, dead, speed, true), [0.0, 0.0]);
-        assert_eq!(push_apart([0.0, 0.0, 0.0], [0.5, 0.0, 0.0], f32::NAN, dead, speed, true), [0.0, 0.0]);
-        assert_eq!(push_apart([0.0, 0.0, 0.0], [0.5, 0.0, 0.0], r, dead, f32::INFINITY, true), [0.0, 0.0]);
+        assert_eq!(push_apart([0.0, 0.0, 0.0], [0.5, PLAYER_HEIGHT * 1.01, 0.0], r, dead, speed, true, PLAYER_HEIGHT), [0.0, 0.0]);
+        assert!(push_apart([0.0, 0.0, 0.0], [0.5, PLAYER_HEIGHT * 0.5, 0.0], r, dead, speed, true, PLAYER_HEIGHT)[0] < 0.0);
+        assert_eq!(push_apart([f32::NAN, 0.0, 0.0], [0.5, 0.0, 0.0], r, dead, speed, true, PLAYER_HEIGHT), [0.0, 0.0]);
+        assert_eq!(push_apart([0.0, 0.0, 0.0], [f32::INFINITY, 0.0, 0.0], r, dead, speed, true, PLAYER_HEIGHT), [0.0, 0.0]);
+        assert_eq!(push_apart([0.0, 0.0, 0.0], [0.5, 0.0, 0.0], f32::NAN, dead, speed, true, PLAYER_HEIGHT), [0.0, 0.0]);
+        assert_eq!(push_apart([0.0, 0.0, 0.0], [0.5, 0.0, 0.0], r, dead, f32::INFINITY, true, PLAYER_HEIGHT), [0.0, 0.0]);
     }
 
     /// xorshift64: a fixed sequence, so the test is the same on every run. In [0, 1).
@@ -883,7 +933,7 @@ mod tests {
                 let before = bodies;
                 for i in 0..2 {
                     // body 0 has the lower id, so it breaks a tie on top of body 1
-                    let [vx, vz] = push_apart(before[i].pos, before[1 - i].pos, 2.0 * PLAYER_HALF, dead, speed, i == 0);
+                    let [vx, vz] = push_apart(before[i].pos, before[1 - i].pos, 2.0 * PLAYER_HALF, dead, speed, i == 0, PLAYER_HEIGHT);
                     bodies[i].travel(solid, [vx * dt, 0.0, vz * dt], STEP_UP);
                     assert!(!bodies[i].blocked(&solid, bodies[i].pos), "{:?}", bodies[i]);
                 }

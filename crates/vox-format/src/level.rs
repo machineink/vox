@@ -129,6 +129,22 @@ pub struct WorldFile {
     /// The hand-made places set into a planet's ground, in the order they are listed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<PlaceRef>,
+    /// A block's side in metres when it is not 0.25 (docs/design/world-block-size.md): 0.5 for a
+    /// world of half-metre blocks. Absent means 0.25; anything but the two is refused on load
+    /// ([`WorldFile::scale`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_m: Option<f32>,
+}
+
+impl WorldFile {
+    /// The world's block size: [`vox_core::Scale::Quarter`] unless `block_m` says 0.5. An error
+    /// names a `block_m` that is neither.
+    pub fn scale(&self) -> Result<vox_core::Scale, String> {
+        match self.block_m {
+            None => Ok(vox_core::Scale::Quarter),
+            Some(m) => vox_core::Scale::of(m).ok_or_else(|| format!("world.ron's block_m is {m}: a world's blocks are 0.25 or 0.5 m")),
+        }
+    }
 }
 
 /// What makes a world's ground, from `world.ron`'s `generator`.
@@ -411,6 +427,7 @@ impl Level {
             entities,
             generator: None,
             places: Vec::new(),
+            block_m: None,
         };
         check_scripts(&file, &scripts)?;
         Ok(Level { file, zones, params: None, scripts, agents })
@@ -772,6 +789,7 @@ fn check_file(file: &WorldFile) -> Result<(), Error> {
         c.validate()
             .map_err(|e| Error(format!("{WORLD_FILE}: entity {i}: {e}")))?;
     }
+    file.scale().map_err(|e| Error(format!("{WORLD_FILE}: {e}")))?;
     if file.places.len() > MAX_PLACES {
         return Err(Error(format!(
             "{WORLD_FILE}: {} places: at most {MAX_PLACES}",

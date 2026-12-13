@@ -58,6 +58,12 @@ impl Size {
     /// A player's box: the same size as [`crate::body::Body`] uses for a player.
     pub const PLAYER: Size = Size { half_width: PLAYER_HALF, height: PLAYER_HEIGHT };
 
+    /// A player's box at a world's scale (docs/design/world-block-size.md).
+    pub const fn player(scale: crate::Scale) -> Size {
+        let p = crate::body::Player::at(scale);
+        Size { half_width: p.half, height: p.height }
+    }
+
     /// Is the size one the grid tests at all? A size that is not (too big, zero, not finite) is
     /// never standable anywhere.
     pub fn sane(self) -> bool {
@@ -80,6 +86,12 @@ pub struct Moves {
 impl Moves {
     /// A player walks up [`STEP_UP`] (2 cells, 0.525 m) and drops 3 m (12 cells).
     pub const PLAYER: Moves = Moves { step: STEP_UP as i32, drop: in_blocks(3.0) as i32, lift: STEP_UP };
+
+    /// A player's moves at a world's scale: at 0.5 m a step of one cell and a drop of six.
+    pub const fn player(scale: crate::Scale) -> Moves {
+        let step = crate::body::Player::at(scale).step_up;
+        Moves { step: step as i32, drop: scale.blocks(3.0) as i32, lift: step }
+    }
 }
 
 /// The cost of a move along a row or a column.
@@ -611,6 +623,11 @@ impl Profile {
         Size { half_width: in_blocks(self.half_width_m), height: in_blocks(self.height_m) }
     }
 
+    /// The body's box in blocks at a world's scale.
+    pub fn size_at(&self, scale: crate::Scale) -> Size {
+        Size { half_width: scale.blocks(self.half_width_m), height: scale.blocks(self.height_m) }
+    }
+
     /// The move set in cells. Both round down: `Body::travel` lifts the box by `lift` blocks, so a
     /// climb of more whole cells than that would be planned and then refused by the body, and no
     /// drop may go further than the profile allows. The design's walker (step 0.525 m = 2.1
@@ -618,6 +635,12 @@ impl Profile {
     pub fn moves(&self) -> Moves {
         let step = in_blocks(self.step_m);
         Moves { step: step.floor() as i32, drop: in_blocks(self.drop_m).floor() as i32, lift: step }
+    }
+
+    /// The move set in cells at a world's scale (see [`Profile::moves`]).
+    pub fn moves_at(&self, scale: crate::Scale) -> Moves {
+        let step = scale.blocks(self.step_m);
+        Moves { step: step.floor() as i32, drop: scale.blocks(self.drop_m).floor() as i32, lift: step }
     }
 
     /// The search's node cap and heuristic weight.
@@ -1279,6 +1302,10 @@ mod tests {
         // 0.525 m is 2.1 blocks: two whole cells of climb, the body's lift, as Moves::PLAYER
         assert_eq!(p.moves(), Moves::PLAYER);
         assert_eq!(Moves::PLAYER.step, 2);
+        assert_eq!(p.moves_at(crate::Scale::Half), Moves::player(crate::Scale::Half));
+        assert_eq!(Moves::player(crate::Scale::Half).step, 1);
+        assert_eq!(Moves::player(crate::Scale::Quarter), Moves::PLAYER);
+        assert_eq!(p.size_at(crate::Scale::Quarter), Size::PLAYER);
         assert_eq!(p.search(), Search { max_nodes: 8192, heuristic_weight: 1.2 });
     }
 

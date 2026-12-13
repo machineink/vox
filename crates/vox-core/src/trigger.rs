@@ -328,6 +328,8 @@ pub struct ActionCtx<'a> {
     /// of an action that would change a cell or send a notice; a fill's action carries its whole
     /// box, so the caller counts the cells it would change itself.
     pub rate_ok: &'a dyn Fn(&Action) -> bool,
+    /// the world's block size: the metre limits below are held in its blocks
+    pub scale: crate::Scale,
 }
 
 /// Why an action was refused. A refused action fails the whole call, which then applies nothing.
@@ -394,10 +396,14 @@ impl std::fmt::Display for Denied {
     }
 }
 
-/// How far a script may move a player from where the player is: 128 m, held in blocks.
-pub const MAX_MOVE: f32 = crate::in_blocks(128.0);
-/// How far a pack's trigger reaches from its bound prop: 16 m, held in blocks.
-pub const PACK_REACH: f32 = crate::in_blocks(16.0);
+/// How far a script may move a player from where the player is: 128 m.
+pub const MAX_MOVE_M: f32 = 128.0;
+/// How far a pack's trigger reaches from its bound prop: 16 m.
+pub const PACK_REACH_M: f32 = 16.0;
+/// [`MAX_MOVE_M`] in blocks at [`crate::Scale::Quarter`], for tests and tools.
+pub const MAX_MOVE: f32 = crate::in_blocks(MAX_MOVE_M);
+/// [`PACK_REACH_M`] in blocks at [`crate::Scale::Quarter`], for tests and tools.
+pub const PACK_REACH: f32 = crate::in_blocks(PACK_REACH_M);
 /// Most cells one `vox.blocks.fill` may touch (scripting.md: "at most 512 cells a call").
 pub const MAX_FILL_CALL: i64 = 512;
 /// Most notices, moves or throughs one call may make (scripting.md: "4 a call").
@@ -499,8 +505,8 @@ pub fn check_action(auth: &Authority, a: &Action, w: &ActionCtx) -> Result<(), D
             if !w.bounds.contains(cell) {
                 return Err(Denied::Outside);
             }
-            standing_room(w.ground, *at).map_err(|_| Denied::Blocked)?;
-            if dist2(feet, *at) > MAX_MOVE * MAX_MOVE {
+            standing_room(w.ground, *at, w.scale).map_err(|_| Denied::Blocked)?;
+            if dist2(feet, *at) > w.scale.blocks(MAX_MOVE_M).powi(2) {
                 return Err(Denied::TooFar);
             }
             Ok(())
@@ -617,11 +623,11 @@ fn judge_cell(account: Option<u64>, cell: Cell, name: &str, w: &ActionCtx) -> Re
     Ok(true)
 }
 
-/// A pack's reach: within [`PACK_REACH`] of its bound prop. A trigger with no bound prop reaches
+/// A pack's reach: within [`PACK_REACH_M`] of its bound prop. A trigger with no bound prop reaches
 /// nothing, so it fails closed.
 fn near_anchor(w: &ActionCtx, at: [f32; 3]) -> Result<(), Denied> {
     match w.anchor {
-        Some(anchor) if dist2(anchor, at) <= PACK_REACH * PACK_REACH => Ok(()),
+        Some(anchor) if dist2(anchor, at) <= w.scale.blocks(PACK_REACH_M).powi(2) => Ok(()),
         _ => Err(Denied::TooFar),
     }
 }
@@ -1282,6 +1288,7 @@ mod tests {
             player: &player,
             portal: &portal,
             box_trigger,
+            scale: crate::Scale::Quarter,
             rate_ok: &rate_ok,
         };
         f(&ctx)

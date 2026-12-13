@@ -176,6 +176,7 @@ fn a_chunk_key_too_big_for_its_origin_is_skipped_not_a_panic() {
             entities: Vec::new(),
             generator: None,
             places: Vec::new(),
+            block_m: None,
         },
         zones: vec![zone],
         params: None,
@@ -208,6 +209,7 @@ fn an_entity_with_a_non_finite_position_is_refused() {
             })],
             generator: None,
             places: Vec::new(),
+            block_m: None,
         },
         zones: Vec::new(),
         params: None,
@@ -597,4 +599,28 @@ fn writing_again_removes_agent_files_the_level_no_longer_has() {
     assert!(!dir.0.join("agents/brains/guard.json").exists());
     assert!(!dir.0.join("agents/profiles/walker.json").exists());
     assert_eq!(Level::read_dir(&dir.0).unwrap().agents, AgentFiles::default());
+}
+
+#[test]
+fn a_world_file_says_its_block_size_and_only_the_two_are_taken() {
+    let file = |block_m| WorldFile {
+        name: "half".into(),
+        about: String::new(),
+        bounds: None,
+        palette: vec!["stone".into()],
+        settings: Value::Null,
+        entities: Vec::new(),
+        generator: None,
+        places: Vec::new(),
+        block_m,
+    };
+    assert_eq!(file(None).scale(), Ok(vox_core::Scale::Quarter));
+    assert_eq!(file(Some(0.5)).scale(), Ok(vox_core::Scale::Half));
+    assert!(check_file(&file(Some(0.5))).is_ok());
+    assert!(check_file(&file(Some(0.375))).is_err());
+    assert!(check_file(&file(Some(f32::NAN))).is_err());
+    // written and read back as RON: absent stays absent, 0.5 survives
+    let text = ron::to_string(&file(Some(0.5))).unwrap();
+    assert_eq!(ron::from_str::<WorldFile>(&text).unwrap().block_m, Some(0.5));
+    assert!(!ron::to_string(&file(None)).unwrap().contains("block_m"));
 }

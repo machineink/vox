@@ -27,17 +27,20 @@ pub const BASIC_PORTAL_HEIGHT_M: [f32; 2] = [3.0, 8.0];
 
 /// Whether a Basic builder may give a portal `size` (width and height, in blocks). Finite
 /// numbers only, and both ends of each range count. The directory and the page use this too.
-pub fn basic_portal_size_ok(size: [f32; 2]) -> bool {
-    let wide = crate::in_blocks(BASIC_PORTAL_WIDTH_M[0])..=crate::in_blocks(BASIC_PORTAL_WIDTH_M[1]);
-    let high = crate::in_blocks(BASIC_PORTAL_HEIGHT_M[0])..=crate::in_blocks(BASIC_PORTAL_HEIGHT_M[1]);
+/// `scale` is the world's block size.
+pub fn basic_portal_size_ok(size: [f32; 2], scale: Scale) -> bool {
+    let wide = scale.blocks(BASIC_PORTAL_WIDTH_M[0])..=scale.blocks(BASIC_PORTAL_WIDTH_M[1]);
+    let high = scale.blocks(BASIC_PORTAL_HEIGHT_M[0])..=scale.blocks(BASIC_PORTAL_HEIGHT_M[1]);
     size.iter().all(|v| v.is_finite()) && wide.contains(&size[0]) && high.contains(&size[1])
 }
-/// How far, in blocks from the eyes, a player may edit: 8 m (the client stops a little short).
-pub const REACH: f32 = crate::in_blocks(8.0);
-/// Eye height above the feet, in blocks.
+/// How far, in metres from the eyes, a player may edit: 8 m (the client stops a little short).
+pub const REACH_M: f32 = 8.0;
+/// [`REACH_M`] in blocks at [`Scale::Quarter`], for tests and tools.
+pub const REACH: f32 = crate::in_blocks(REACH_M);
+/// Eye height above the feet, in blocks at [`Scale::Quarter`] (a world asks [`Player::at`]).
 pub use crate::body::EYES;
-/// A character's height, in blocks (vox-core::body's player box).
-const CHARACTER_HEIGHT: f32 = crate::body::PLAYER_HEIGHT;
+use crate::Scale;
+use crate::body::Player;
 
 /// What a player may do in a world: a plot's builder (basic) or the world's owner or one of
 /// its editors (advanced).
@@ -77,6 +80,8 @@ pub struct Ctx<'a> {
     /// 8 m from their eyes when they stream nothing. The caller decides (a body that stands still,
     /// as in the editor, reaches what it streams). [`reach_from`] is the 8 m rule.
     pub reach: &'a dyn Fn(Cell) -> bool,
+    /// The world's block size (docs/design/world-block-size.md).
+    pub scale: Scale,
     pub bounds: Bounds,
     pub plots: &'a [PlotArea],
     /// Entities already in the target zone.
@@ -193,12 +198,13 @@ fn paint_cell(ctx: &Ctx, b: &crate::entity::BiomePaint) -> Cell {
 /// The 8 m rule: is the cell's middle within [`REACH`] of the player's eyes, with the feet at
 /// `at`? Without a known position nothing is in reach, so the check fails closed. A player who
 /// streams no view is judged by this.
-pub fn reach_from(at: Option<[f32; 3]>) -> impl Fn(Cell) -> bool {
+pub fn reach_from(at: Option<[f32; 3]>, scale: Scale) -> impl Fn(Cell) -> bool {
+    let (eyes, reach) = (Player::at(scale).eyes, scale.blocks(REACH_M));
     move |cell| {
         let Some(at) = at else { return false };
-        let eye = [at[0], at[1] + EYES, at[2]];
+        let eye = [at[0], at[1] + eyes, at[2]];
         let d2: f32 = (0..3).map(|i| (cell[i] as f32 + 0.5 - eye[i]).powi(2)).sum();
-        d2 <= REACH * REACH
+        d2 <= reach * reach
     }
 }
 
@@ -243,17 +249,17 @@ fn check_footprint(ctx: &Ctx, account: u64, cells: &[Cell]) -> Result<(), Entity
 /// A spawn needs room to stand: the cell under the feet solid, and the character's height
 /// above the feet clear. Only the centre column is checked.
 fn check_standing(ctx: &Ctx, at: [f32; 3]) -> Result<(), EntityWhy> {
-    standing_room(ctx.ground, at)
+    standing_room(ctx.ground, at, ctx.scale)
 }
 
 /// Is there room to stand at `at` (see [`check_standing`])? Its own function so a script's move,
 /// which has no [`Ctx`], judges the same room.
-pub fn standing_room(ground: &dyn Fn(Cell) -> bool, at: [f32; 3]) -> Result<(), EntityWhy> {
+pub fn standing_room(ground: &dyn Fn(Cell) -> bool, at: [f32; 3], scale: Scale) -> Result<(), EntityWhy> {
     let [x, y, z] = cell_of(at);
     if !ground([x, y - 1, z]) {
         return Err(EntityWhy::Blocked);
     }
-    let cells = CHARACTER_HEIGHT.ceil() as i32;
+    let cells = Player::at(scale).height.ceil() as i32;
     if (0..cells).any(|dy| ground([x, y + dy, z])) {
         return Err(EntityWhy::Blocked);
     }
@@ -372,7 +378,7 @@ pub fn check_put(ctx: &Ctx, old: Option<&Component>, new: &Component) -> Result<
                     Dest::Pair { .. } => {}
                     _ => return Err(EntityWhy::BadDest),
                 }
-                if !basic_portal_size_ok(p.size) {
+                if !basic_portal_size_ok(p.size, ctx.scale) {
                     return Err(EntityWhy::TooBig);
                 }
                 if old.is_none() && ctx.plot_portals >= PORTALS_PER_PLOT {
@@ -826,7 +832,8 @@ mod tests {
             at,
             // the test's closure lives as long as the test; leaking it is how a helper hands a
             // `&'a` to the Ctx it returns
-            reach: &*Box::leak(Box::new(reach_from(at))),
+            reach: &*Box::leak(Box::new(reach_from(at, Scale::Quarter))),
+            scale: Scale::Quarter,
             bounds: Bounds::default(),
             plots,
             zone_entities: 0,
@@ -929,10 +936,10 @@ mod tests {
     fn basic_portal_size_takes_the_page_range_and_refuses_the_rest() {
         // 2 to 4 m wide and 3 to 8 m tall at 0.25 m blocks: 8 to 16 and 12 to 32 blocks.
         for ok in [[8.0, 12.0], [16.0, 32.0], [12.0, 20.0]] {
-            assert!(basic_portal_size_ok(ok), "{ok:?} should pass");
+            assert!(basic_portal_size_ok(ok, Scale::Quarter), "{ok:?} should pass");
         }
         for bad in [[7.0, 12.0], [17.0, 12.0], [8.0, 11.0], [8.0, 33.0], [f32::NAN, 12.0], [8.0, f32::INFINITY], [f32::NEG_INFINITY, 12.0]] {
-            assert!(!basic_portal_size_ok(bad), "{bad:?} should be refused");
+            assert!(!basic_portal_size_ok(bad, Scale::Quarter), "{bad:?} should be refused");
         }
     }
 

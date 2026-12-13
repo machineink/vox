@@ -92,6 +92,52 @@ pub const fn whole_blocks(metres: f32) -> i32 {
     (metres / BLOCK_M + 0.5) as i32
 }
 
+/// A world's block size (docs/design/world-block-size.md). Most worlds are [`Scale::Quarter`]
+/// (0.25 m, [`BLOCK_M`]); a world's `world.ron` may say `block_m: 0.5` for [`Scale::Half`].
+/// Only these two: every size that is a whole number of half-metres stays whole at both, and a
+/// trip between them converts by exactly two.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Scale {
+    /// 0.25 m blocks, the default.
+    #[default]
+    Quarter,
+    /// 0.5 m blocks.
+    Half,
+}
+
+impl Scale {
+    /// A block's side in metres.
+    pub const fn block_m(self) -> f32 {
+        match self {
+            Scale::Quarter => 0.25,
+            Scale::Half => 0.5,
+        }
+    }
+
+    /// `metres` as a number of blocks at this scale.
+    pub const fn blocks(self, metres: f32) -> f32 {
+        metres / self.block_m()
+    }
+
+    /// `metres` as a whole number of blocks at this scale (rounded to the nearest).
+    pub const fn whole(self, metres: f32) -> i32 {
+        (metres / self.block_m() + 0.5) as i32
+    }
+
+    /// The scale of blocks `block_m` metres across, if it is one of the two. Anything else
+    /// (including a non-finite number from a file or the network) is `None`.
+    pub fn of(block_m: f32) -> Option<Scale> {
+        [Scale::Quarter, Scale::Half].into_iter().find(|s| (s.block_m() - block_m).abs() < 1e-6)
+    }
+
+    /// How many of this scale's blocks fit along one of `to`'s: 0.5 from quarter to half, 2
+    /// from half to quarter. Positions and speeds in blocks are multiplied by it on a trip
+    /// from a world at this scale to one at `to`.
+    pub const fn ratio_to(self, to: Scale) -> f32 {
+        self.block_m() / to.block_m()
+    }
+}
+
 /// The full palette from `data/blocks.json` and `data/shapes.json`, in id order (id = index + 1;
 /// 0 is air): the base blocks, then every shape family's variants (block-catalogue.md, section 7).
 pub fn palette_names_with(blocks_json: &str, shapes_json: &str) -> Result<Vec<String>, String> {
@@ -133,6 +179,23 @@ pub fn block_size(blocks_json: &str) -> Result<f32, String> {
 #[cfg(test)]
 mod tests {
     use super::palette_names;
+    use super::{BLOCK_M, Scale};
+
+    #[test]
+    fn scales_convert_metres_and_each_other() {
+        assert_eq!(Scale::default().block_m(), BLOCK_M);
+        assert_eq!(Scale::Half.blocks(1.8), 3.6);
+        assert_eq!(Scale::Quarter.blocks(1.8), 7.2);
+        assert_eq!(Scale::Half.whole(256.0), 512);
+        assert_eq!(Scale::of(0.5), Some(Scale::Half));
+        assert_eq!(Scale::of(0.25), Some(Scale::Quarter));
+        assert_eq!(Scale::of(0.375), None);
+        assert_eq!(Scale::of(f32::NAN), None);
+        assert_eq!(Scale::Quarter.ratio_to(Scale::Half), 0.5);
+        assert_eq!(Scale::Half.ratio_to(Scale::Quarter), 2.0);
+        assert_eq!(Scale::Half.ratio_to(Scale::Half), 1.0);
+    }
+
     use std::collections::HashSet;
 
     /// Block ids are append-only: a block's id is its position in `data/blocks.json`, and saved

@@ -63,7 +63,10 @@ use serde::{Deserialize, Serialize};
 /// rather than bumping again (docs/design/witness.md section 7). Sky and block light appends to 18
 /// too (`ToClient::ChunkLight`, `ToClient::Light`, `LightChange`; docs/design/light.md section 2.6),
 /// and so do waypoints (`GoTo`, `Waypoints`, `Arrived`, `Component::Waypoint`; waypoints.md), and agents that act and talk (`AgentActs`, `Talk`, `Dialogue`, ...; ai-navigation.md).
-pub const PROTOCOL: u32 = 18;
+/// 19: `Welcome.block_size` is binding, 0.25 or 0.5 m (`crate::Scale`): a world may have half-metre
+/// blocks, and the client measures its body, reach and speeds in that world's blocks
+/// (docs/design/world-block-size.md). An 18 client would play such a world at the wrong scale.
+pub const PROTOCOL: u32 = 19;
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
 /// has it, so a client never takes such an edit for its own confirmation; it is logged as "fire".
@@ -434,6 +437,7 @@ pub enum ToClient {
         world: String,
         /// block names in id order (id = index + 1)
         palette: Vec<String>,
+        /// a block's side in metres: 0.25 or 0.5 (`crate::Scale::of`); the client refuses others
         block_size: f32,
         bounds: Bounds,
         /// where to start, in blocks (feet)
@@ -1004,8 +1008,8 @@ mod tests {
     }
 
     #[test]
-    fn protocol_is_18_and_welcome_carries_signed_packs() {
-        assert_eq!(PROTOCOL, 18);
+    fn protocol_is_19_and_welcome_carries_signed_packs() {
+        assert_eq!(PROTOCOL, 19);
         let pack = |i: usize| PackUse {
             name: format!("pack-{i}"),
             publisher: "ab".repeat(32),
