@@ -2,11 +2,13 @@
 //! server says (`ToClient::Waypoints`), asking for a trip (`ToServer::GoTo`, from the menu's Travel
 //! screen), and the arrival (`ToClient::Arrived`): the body is held where it came out, behind a veil,
 //! until the ground there has streamed in, so a trip never drops you through ground not yet sent.
+//! On a planet, the waypoints found on its other tiles come too (`ToClient::FarWaypoints`); a trip
+//! to one (`ToServer::GoToFar`) is a crossing to that tile, answered like a portal's.
 
 use std::collections::BTreeSet;
 
 use bevy::prelude::*;
-use vox_core::entity::{Component, EntityId, Waypoint};
+use vox_core::entity::{Component, EntityId, FarWaypoint, MAX_NAME, Waypoint};
 use vox_core::wire::{MAX_WAYPOINTS, ToServer};
 
 use super::{WorldClient, has_ground};
@@ -28,6 +30,16 @@ pub struct Ways {
     arriving: Option<([f32; 3], f64)>,
     /// when the last arrival let go of the body, for the veil's fade
     released: Option<f64>,
+    /// the waypoints found on the planet's other tiles, placed from this tile, as the server said
+    far: Vec<FarWaypoint>,
+}
+
+/// A destination on the Travel screen: a waypoint here, by entity, or one on another of the
+/// planet's tiles, by its place in [`Ways`]'s far list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WayId {
+    Here(EntityId),
+    Far(u16),
 }
 
 /// The waypoint entities of this world, by id.
@@ -50,17 +62,39 @@ impl WorldClient {
         self.body.pos
     }
 
-    /// The found waypoints with their names and places, for the Travel screen.
-    pub fn found_waypoints(&self, e: &WorldEntities) -> Vec<(EntityId, String, [f32; 3])> {
+    /// The found waypoints with their names and places, for the Travel screen: this world's, then
+    /// the planet's other tiles'.
+    pub fn found_waypoints(&self, e: &WorldEntities) -> Vec<(WayId, String, [f32; 3])> {
         let Some(found) = self.ways.found.as_ref() else { return Vec::new() };
-        waypoints(e).filter(|(id, _)| found.contains(id)).map(|(id, w)| (id, w.name.clone(), w.at)).collect()
+        let here = waypoints(e).filter(|(id, _)| found.contains(id)).map(|(id, w)| (WayId::Here(id), w.name.clone(), w.at));
+        let far = self.ways.far.iter().enumerate().map(|(i, w)| (WayId::Far(i as u16), w.name.clone(), w.at));
+        here.chain(far).collect()
     }
 
-    /// Asks to travel to waypoint `to` (the menu's Travel screen). Not while a trip is arriving.
-    pub fn go_to(&mut self, to: EntityId) {
-        if self.ready && self.ways.arriving.is_none() {
-            self.stat_event("waypoint", format!("go to {}", to.0));
-            self.send(&ToServer::GoTo { to });
+    /// Asks to travel to `to` (the menu's Travel screen). Not while a trip is arriving.
+    pub fn go_to(&mut self, to: WayId) {
+        if !self.ready || self.ways.arriving.is_some() {
+            return;
+        }
+        match to {
+            WayId::Here(to) => {
+                self.stat_event("waypoint", format!("go to {}", to.0));
+                self.send(&ToServer::GoTo { to });
+            }
+            WayId::Far(i) => {
+                let Some(name) = self.ways.far.get(usize::from(i)).map(|w| w.name.clone()) else { return };
+                self.stat_event("waypoint", format!("go to {name} on another tile"));
+                self.send(&ToServer::GoToFar { name });
+            }
+        }
+    }
+
+    /// `ToClient::FarWaypoints`: the waypoints found on the planet's other tiles. A list too long, or
+    /// with a name too long or a place not a number, is not taken.
+    pub(crate) fn far_waypoints_said(&mut self, list: Vec<FarWaypoint>) {
+        let sane = |w: &FarWaypoint| w.name.chars().count() <= MAX_NAME && w.at.iter().all(|v| v.is_finite());
+        if list.len() <= MAX_WAYPOINTS && list.iter().all(sane) {
+            self.ways.far = list;
         }
     }
 

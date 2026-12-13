@@ -42,7 +42,7 @@ mod session;
 #[cfg(target_arch = "wasm32")]
 mod web_link;
 mod waypoints;
-pub use waypoints::{ArrivalVeil, Ways, arrival_veil, waypoints};
+pub use waypoints::{ArrivalVeil, WayId, Ways, arrival_veil, waypoints};
 
 pub use avatar::*;
 pub use camera::*;

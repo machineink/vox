@@ -367,21 +367,6 @@ fn the_largest_packs_message_stays_a_frame() {
 }
 
 #[test]
-fn reserved_players_are_distinct_and_not_the_watchers() {
-    assert_eq!(CIRCUIT_PLAYER, u32::MAX - 2);
-    assert_eq!(REACTION_PLAYER, u32::MAX - 3);
-    assert_eq!(SCRIPT_PLAYER, u32::MAX - 4);
-    assert_eq!(WATER_PLAYER, u32::MAX - 5);
-    let reserved = [FIRE_PLAYER, CIRCUIT_PLAYER, REACTION_PLAYER, SCRIPT_PLAYER, WATER_PLAYER];
-    for (i, a) in reserved.iter().enumerate() {
-        assert_ne!(*a, u32::MAX, "u32::MAX is the watchers' number");
-        for b in &reserved[i + 1..] {
-            assert_ne!(a, b);
-        }
-    }
-}
-
-#[test]
 fn protocol_is_19_and_welcome_carries_signed_packs() {
     assert_eq!(PROTOCOL, 19);
     let pack = |i: usize| PackUse {

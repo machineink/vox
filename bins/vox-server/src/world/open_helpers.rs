@@ -98,7 +98,7 @@ pub(super) fn with_level_keys(json: &str, level: &serde_json::Map<String, serde_
 
 /// The entities of a planet's place, as they stand on its tile: moved by the place's origin
 /// `shape.at`. Its Settings and Spawn stay out: the tile's own settings stand, and its spawn is the
-/// place's floor (see `open`). Portals, objectives and props move, and so do placed agents (their
+/// place's floor (see `open`). Portals, objectives, props and waypoints move, and so do placed agents (their
 /// home; the agent files and the once-only mark are in `agents::places`). A node or a biome paint
 /// is left out with a note: a node names its parent by entity id, and a paint is on the 4 m cell
 /// grid, so neither moves by a whole number here yet.
@@ -124,6 +124,10 @@ pub(super) fn place_components(shape: &vox_core::planet::PlaceShape, level: &vox
             Component::Agent(mut a) => {
                 a.home = moved_by(a.home, at);
                 Component::Agent(a)
+            }
+            Component::Waypoint(mut w) => {
+                w.at = moved_by(w.at, at);
+                Component::Waypoint(w)
             }
             Component::Settings(_) | Component::Spawn(_) => continue,
             other => {

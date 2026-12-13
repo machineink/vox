@@ -141,6 +141,15 @@ impl Waypoint {
     }
 }
 
+/// A waypoint on another tile of a planet, as a player who found it is told (`ToClient::FarWaypoints`,
+/// docs/design/waypoints.md, "On the planet"): its name, and where it is in the frame of the tile the
+/// player is on (feet, blocks), the short way round east to west.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FarWaypoint {
+    pub name: String,
+    pub at: [f32; 3],
+}
+
 /// The level's `world` object as JSON text, without its `portals` and `objective` keys (those
 /// are entities now). Kept as text because postcard cannot carry a `serde_json::Value`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

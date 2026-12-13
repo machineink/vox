@@ -1,0 +1,146 @@
+//! Tests of the villagers' day: places by the hour and needs that send them to meet themselves.
+
+use std::collections::BTreeMap;
+
+use vox_core::brain::Value;
+
+use super::tests::{DEFS, SKYWARD, TRAPPED, WALKER, floor_world, villager};
+use super::ground::Ground;
+use super::*;
+use vox_core::body::Occupancy;
+
+/// A day's plan walks the agent to the named places of the hour, and the place of the same
+/// name differs between agents (the salt), so a village does not queue at one cell.
+#[test]
+fn a_villager_walks_to_the_place_of_the_hour() {
+    let mut s = BTreeMap::new();
+    s.insert("agents/defs.json".to_string(), DEFS.replace("\"brain\":\"wander\"", "\"brain\":\"day\""));
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert(
+        "agents/brains/day.json".to_string(),
+        r#"{"brain":"day","version":1,"root":{"selector":[
+          {"guard":{"time_of_day":[6,12]},"do":{"move_to":"morning"}},
+          {"guard":{"time_of_day":[12,18]},"do":{"move_to":"noon"}}]}}"#.into(),
+    );
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    s.insert("agents/places.json".to_string(), r#"{"version":1,"places":{"morning":[[10,1,0],[10,1,6]],"noon":[-12,1,-12]}}"#.into());
+    let files = AgentFiles::from_sources(s).expect("the files parse");
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(files);
+    let placed: Vec<_> = (1..=2).map(|i| (i, home, villager(home, 16.0))).collect();
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let mut tick = 0;
+    for (hour, goal) in [(8.0, [10.5, 1.0, 3.0]), (14.0, [-11.5, 1.0, -11.5])] {
+        for _ in 0..600 {
+            a.step(&ground, &[(7u32, [0.5, 1.0, 30.5])], |_, _| Some(1.0), tick, 9, hour, &BTreeMap::new());
+            tick += 1;
+        }
+        for id in [1, 2] {
+            let p = a.live[&EntityId(id)].mover.at();
+            // the morning's two spots are 6 blocks apart: within 3.5 of the midpoint; the noon spot is one
+            assert!(dist2(p, goal).sqrt() <= 3.6, "agent {id} at hour {hour}: {p:?}");
+        }
+    }
+}
+
+/// A need rises with the game's hours, the mood follows, and the brain walks to meet it and
+/// resets it: hunger sends the villager to the feeding spot, then it goes back.
+#[test]
+fn a_need_sends_the_villager_to_meet_it() {
+    let mut s = BTreeMap::new();
+    s.insert(
+        "agents/defs.json".to_string(),
+        r#"{"version":1,"agents":[{"id":"villager","name":"V","look":"none","profile":"walker","brain":"fed","speed":1.5,
+          "needs":{"hunger":{"rise":30,"start":0}},"moods":[{"mood":"hungry","key":"hunger","over":70}]}]}"#.into(),
+    );
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert(
+        "agents/brains/fed.json".to_string(),
+        r#"{"brain":"fed","version":1,"root":{"selector":[
+          {"guard":{"blackboard":["hunger",">",70]},"do":{"sequence":[{"move_to":"feed"},{"wait":1},{"set":["hunger",0]}]}},
+          {"move_to":"rest"}]}}"#.into(),
+    );
+    s.insert("agents/places.json".to_string(), r#"{"version":1,"places":{"feed":[12,1,0],"rest":[-12,1,0]}}"#.into());
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(AgentFiles::from_sources(s).expect("the files parse"));
+    let placed = [(1, home, villager(home, 16.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let (mut fed, mut hungry_seen) = (false, false);
+    for tick in 0..2400u64 {
+        // a game hour every 200 ticks
+        let hour = 6.0 + tick as f64 / 200.0;
+        a.step(&ground, &[(7u32, [0.5, 1.0, 20.5])], |_, _| Some(1.0), tick, 9, hour, &BTreeMap::new());
+        let l = &a.live[&EntityId(1)];
+        hungry_seen |= l.mind.blackboard.get("mood") == Some(&Value::Str("hungry".into()));
+        fed |= l.mover.at()[0] > 9.0;
+    }
+    assert!(hungry_seen && fed, "hungry {hungry_seen}, fed {fed}");
+}
+
+/// A goal across a long wall is reached by a route through its gap (N4), where one block search
+/// from the start only floods the near side and gives up.
+#[test]
+fn a_goal_behind_a_long_wall_is_reached_through_the_gap() {
+    let mut w = floor_world();
+    // a wall across z = 0 from x = -40 to 19: the gap is at x 20..39
+    for x in -40..20 {
+        for y in 1..=12 {
+            w.set([x, y, 0], 1);
+        }
+    }
+    let mut s = BTreeMap::new();
+    s.insert("agents/defs.json".to_string(), DEFS.replace("\"brain\":\"wander\"", "\"brain\":\"across\""));
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/across.json".to_string(), r#"{"brain":"across","version":1,"root":{"move_to":[-30,1,30]}}"#.into());
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let props = Occupancy::default();
+    let ground = Ground { world: &w, water: None, floor: None, props: &props };
+    let home = [-29.5, 1.0, -29.5];
+    let mut a = Agents::new(AgentFiles::from_sources(s).expect("the files parse"));
+    let placed = [(1, home, villager(home, 64.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let (mut east, mut arrived) = (f32::MIN, false);
+    for tick in 0..3000u64 {
+        a.step(&ground, &[(7u32, [0.5, 1.0, -20.5])], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        let p = a.live[&EntityId(1)].mover.at();
+        east = east.max(p[0]);
+        arrived |= p[2] > 28.0;
+    }
+    assert!(arrived && east > 18.0, "arrived {arrived}, furthest east {east}");
+}
+
+/// A traveller with a 200 m leash walks 150 m down a long strip: past the old 64 m cap, over a
+/// route of chunks.
+#[test]
+fn a_traveller_walks_far_past_the_old_leash() {
+    let mut w = vox_core::World::new(vox_core::Bounds::default(), 2);
+    for x in -20..640 {
+        for z in -10..10 {
+            w.set([x, 0, z], 1);
+        }
+    }
+    let mut s = BTreeMap::new();
+    s.insert("agents/defs.json".to_string(), DEFS.replace("\"brain\":\"wander\"", "\"brain\":\"far\""));
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/far.json".to_string(), r#"{"brain":"far","version":1,"root":{"move_to":[600,1,0]}}"#.into());
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let props = Occupancy::default();
+    let ground = Ground { world: &w, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(AgentFiles::from_sources(s).expect("the files parse"));
+    let placed = [(1, home, villager(home, 200.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let mut far = 0.0f32;
+    for tick in 0..4000u64 {
+        a.step(&ground, &[(7u32, [far, 1.0, 0.5])], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        far = far.max(a.live[&EntityId(1)].mover.at()[0]);
+    }
+    assert!(far > 590.0, "got {far} blocks along (the old cap was 256)");
+}

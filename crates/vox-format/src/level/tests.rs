@@ -266,11 +266,17 @@ fn home_is_a_planet_with_the_yard_as_its_first_place() {
     assert!(home.zones.is_empty(), "the planet makes the ground; home has no blocks of its own");
     // the yard, then the Crypt's gate; both name their height, so doorways elsewhere can name
     // arrival points in the landing tile's blocks (it is the natural ground there, below)
-    assert_eq!(home.file.places.len(), 2);
+    // then the waypoint shrines, the yard's and one a land biome (docs/design/waypoints.md, "On the
+    // planet"), each on the natural ground
+    assert_eq!(home.file.places.len(), 12);
     let yard = &home.file.places[0];
     assert_eq!((yard.name.as_str(), yard.world.as_str()), ("yard", "yard"));
     assert_eq!((yard.at, yard.y, yard.floor), ([0, 0], Some(21), -1));
     assert_eq!(home.file.places[1].name, "crypt-gate");
+    for shrine in &home.file.places[2..] {
+        assert!(shrine.name.starts_with("way-") && shrine.world.starts_with("way_"), "{}", shrine.name);
+        assert_eq!(shrine.y, None, "{}", shrine.name);
+    }
 }
 
 #[test]
@@ -279,7 +285,7 @@ fn home_makes_its_planet_with_the_yard_on_the_ground() {
     let home = Level::read_dir(&worlds.join("home")).unwrap();
     let (planet, places) = home.planet(&worlds).unwrap();
     assert_eq!(planet.size, [200, 200]);
-    assert_eq!(planet.places().len(), 2);
+    assert_eq!(planet.places().len(), 12);
     let shape = &planet.places()[0];
     let (_, yard) = &places[0];
     assert_eq!(shape.name, "yard");

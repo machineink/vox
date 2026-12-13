@@ -1,8 +1,9 @@
 # Waypoints: fast travel within a world
 
-- **Status:** built (first slice), 2026-12-12.
+- **Status:** built (first slice), 2026-12-12; on the planet, 2026-12-13.
 - **Owner's choice (2026-12-12):** of discovered waypoints, map-click drop, paired in-world
   portals and home recall, waypoints you discover come first.
+- **Owner's ask (2026-12-13):** waypoints on the planet, in its major biomes.
 
 ## What a player sees
 
@@ -38,6 +39,42 @@ editor's page has no waypoint tool yet: a level file or `Put` places them.
 
 The Islands have six, one per island (`tools/assets/build_islands.py`).
 
+## On the planet
+
+Each planet tile is its own world, so a planet's waypoints are its places': a place's level may
+hold waypoints, and the tile it stands on puts them by name at every open (`waypoints::take`), so a
+place given one later reaches a tile made before. What an account found is kept twice: by entity in
+the tile's database, as anywhere, and by name in the planet's own database (`<data>/atlas-<id>.db`,
+the host's tile list, table `waypoints_found_planet`), which every tile opens when a player joins or
+finds one. A tile tells a joining player the waypoints they found on its other tiles
+(`ToClient::FarWaypoints`: name, and place from this tile the short way round east to west), and
+the Travel screen lists them with this tile's. Going to one (`ToServer::GoToFar { name }`) is
+checked as `GoTo` is and answered as a doorway is: `Travel` to `/w/atlas-<id>-<i>-<j>/ws`, by ticket
+when there is a directory (it gives tickets to any tile of a planet it knows), arriving on the
+waypoint facing its way.
+
+Home has a shrine in each land biome the generator makes: a 4 m pad of the biome's stone or wood
+with a pillar and a lumen cap (`tools/assets/build_waypoint_shrines.py`, levels `way_<biome>`),
+and the yard has one 52 m west of it on the landing tile (The Yard, `way_yard`). Each shrine is on the tile
+`cargo run --release -p vox-core --example waypoint_find` picks: the nearest to the landing tile,
+at least a kilometre off, whose middle is all that biome, on land, flat enough for the pad, and
+clear of every settlement (so a shrine moves none).
+
+| Waypoint | Tile | About |
+| --- | --- | --- |
+| The Yard | (39, 154) | the landing, meadow |
+| Desert | (35, 154) | 1 km west |
+| Savanna | (35, 157) | 1.3 km |
+| Forest | (39, 162) | 2 km south |
+| Swamp | (38, 163) | 2.3 km |
+| Jungle | (39, 145) | 2.3 km north |
+| Tundra | (39, 187) | 8.4 km south |
+| Ice Cap | (40, 197) | 11 km south |
+| Mountain | (76, 119) | 13 km north-east |
+| Alpine | (7, 33) | 32 km north-west |
+
+No tile on seed 7 passes those rules for the ash wastes or the beach, so those have none.
+
 ## Steam Deck
 
 A trip is a jump of many chunks, so the far field replans every ring at once
@@ -48,7 +85,7 @@ work already names (`rings::plan_with` off the main thread, or replans rate-limi
 
 ## Not built yet
 
-- Travel between planet tiles or worlds (a waypoint on another tile needs a ticket, as a
-  doorway does; one-world.md's orbital drop is the map-wide version).
+- Travel between worlds that are not tiles of one planet (one-world.md's orbital drop is the
+  map-wide version).
 - A map to pick from, costs or cooldowns, party travel, a waypoint prop or marker drawn in the
   world, and the web editor's waypoint tool.

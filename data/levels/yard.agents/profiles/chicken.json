@@ -1,0 +1,8 @@
+{ "profile": "chicken", "version": 1,
+  "half_width_m": 0.2, "height_m": 0.7, "step_m": 0.3, "drop_m": 1.5,
+  "swims": false, "opens_doors": false,
+  "flags": { "flame": "never", "liquid": "never", "burning": "never", "slow": 2.0 },
+  "tags": { "burnable": 1.2 },
+  "blocks": { "cobblestone": 0.6, "mud": 4.0 },
+  "search": { "radius_m": 32, "max_nodes": 4096, "heuristic_weight": 1.2 },
+  "smooth": true }

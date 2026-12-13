@@ -713,7 +713,7 @@ fn key_str(s: &str, path: &str) -> Result<String, String> {
 
 /// The Luau identifier rule: a letter or underscore, then letters, digits or underscores. Copied
 /// from `trigger::is_func` (private there) so the two rules cannot drift apart unnoticed.
-fn is_key(s: &str) -> bool {
+pub(crate) fn is_key(s: &str) -> bool {
     let mut b = s.bytes();
     matches!(b.next(), Some(c) if c.is_ascii_alphabetic() || c == b'_') && b.all(|c| c.is_ascii_alphanumeric() || c == b'_')
 }

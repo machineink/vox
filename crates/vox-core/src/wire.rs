@@ -62,7 +62,7 @@ use serde::{Deserialize, Serialize};
 /// [`WATER_PLAYER`]. The 0.5 designs (health, char decay, copy-paste, planet edges) append to 18
 /// rather than bumping again (docs/design/witness.md section 7). Sky and block light appends to 18
 /// too (`ToClient::ChunkLight`, `ToClient::Light`, `LightChange`; docs/design/light.md section 2.6),
-/// and so do waypoints (`GoTo`, `Waypoints`, `Arrived`, `Component::Waypoint`; waypoints.md), and agents that act and talk (`AgentActs`, `Talk`, `Dialogue`, ...; ai-navigation.md).
+/// and so do waypoints (`GoTo`, `GoToFar`, `Waypoints`, `Arrived`, `FarWaypoints`; waypoints.md), and agents that act and talk (`AgentActs`, `Talk`, `Dialogue`, ...; ai-navigation.md).
 /// 19: `Welcome.block_size` is binding, 0.25 or 0.5 m (`crate::Scale`): a world may have half-metre
 /// blocks, and the client measures its body, reach and speeds in that world's blocks
 /// (docs/design/world-block-size.md). An 18 client would play such a world at the wrong scale.
@@ -396,6 +396,8 @@ pub enum ToServer {
     Choose { agent: u32, choice: u8 },
     /// Stop talking to the agent `agent`. Added last.
     TalkEnd { agent: u32 },
+    /// As `GoTo`, to the found waypoint `name` on another planet tile: answered with `Travel`. Last.
+    GoToFar { name: String },
 }
 
 /// A player's view: see [`ToServer::View`].
@@ -585,6 +587,8 @@ pub enum ToClient {
     Dialogue { agent: u32, line: String, choices: Vec<String> },
     /// The talk with the agent `agent` is over. Added last.
     DialogueEnd { agent: u32 },
+    /// The waypoints found on the planet's other tiles, after the welcome; at most [`MAX_WAYPOINTS`]. Last.
+    FarWaypoints(Vec<crate::entity::FarWaypoint>),
 }
 /// Most waypoints a [`ToClient::Waypoints`] lists.
 pub const MAX_WAYPOINTS: usize = 256;
