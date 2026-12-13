@@ -35,3 +35,4 @@ mod queue;
 mod light;
 mod light_queue;
 mod far_measure;
+mod waypoints;

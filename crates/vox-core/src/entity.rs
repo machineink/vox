@@ -111,6 +111,32 @@ impl Objective {
     pub const VERSION: u16 = 1;
 }
 
+/// How near a waypoint counts as at it, blocks (4 m): walking this near finds it, and standing
+/// this near one you have found lets you travel from it (docs/design/waypoints.md).
+pub const WAYPOINT_REACH: f32 = crate::in_blocks(4.0);
+
+/// A place players find by walking to it and can travel back to from any other waypoint they
+/// found in the same world (docs/design/waypoints.md). Appended last in [`Component`].
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Waypoint {
+    /// what the travel list shows
+    pub name: String,
+    /// feet, blocks: where a traveller arrives
+    pub at: [f32; 3],
+    /// which way a traveller faces on arrival, degrees (as level files)
+    pub yaw: f32,
+}
+
+impl Waypoint {
+    pub const VERSION: u16 = 1;
+
+    /// Whether `pos` (feet, blocks) is near enough to count as at it ([`WAYPOINT_REACH`]).
+    pub fn reaches(&self, pos: [f32; 3]) -> bool {
+        let d2: f32 = self.at.iter().zip(pos.iter()).map(|(a, b)| (a - b) * (a - b)).sum();
+        d2.is_finite() && d2 <= WAYPOINT_REACH * WAYPOINT_REACH
+    }
+}
+
 /// The level's `world` object as JSON text, without its `portals` and `objective` keys (those
 /// are entities now). Kept as text because postcard cannot carry a `serde_json::Value`.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -261,6 +287,8 @@ pub enum Component {
     BiomePaint(BiomePaint),
     Trigger(crate::trigger::Trigger),
     Agent(crate::agent::Agent),
+    /// a fast-travel point (docs/design/waypoints.md)
+    Waypoint(Waypoint),
 }
 
 impl Component {
@@ -276,6 +304,7 @@ impl Component {
             Component::BiomePaint(_) => "vox::BiomePaint",
             Component::Trigger(_) => "vox::Trigger",
             Component::Agent(_) => "vox::Agent",
+            Component::Waypoint(_) => "vox::Waypoint",
         }
     }
 
@@ -291,6 +320,7 @@ impl Component {
             Component::BiomePaint(_) => BiomePaint::VERSION,
             Component::Trigger(_) => crate::trigger::Trigger::VERSION,
             Component::Agent(_) => crate::agent::Agent::VERSION,
+            Component::Waypoint(_) => Waypoint::VERSION,
         }
     }
 
@@ -334,6 +364,7 @@ impl Component {
             }
             Component::Trigger(t) => t.tidy(),
             Component::Agent(a) => a.tidy(),
+            Component::Waypoint(w) => w.name = strip_control(&w.name),
             Component::Spawn(_) | Component::Settings(_) => {}
         }
     }
@@ -428,6 +459,14 @@ impl Component {
             }
             Component::Trigger(t) => t.validate(),
             Component::Agent(a) => a.validate(),
+            Component::Waypoint(w) => {
+                text(&w.name, MAX_NAME)?;
+                if w.name.trim().is_empty() {
+                    return Err(EntityWhy::Invalid);
+                }
+                finite(&w.at)?;
+                finite(&[w.yaw])
+            }
         }
     }
 }
@@ -827,5 +866,21 @@ mod tests {
         assert_eq!(p.size, crate::portal::DEFAULT_SIZE);
         assert_eq!(p.to, Dest::Dungeon { name: "crypt".into(), arrive: [0.0; 3] });
         assert_eq!(Component::Portal(p).validate(), Ok(()));
+    }
+    #[test]
+    fn a_waypoint_needs_a_name_and_a_place_and_reaches_four_metres() {
+        let w = |name: &str, at: [f32; 3]| Component::Waypoint(Waypoint { name: name.into(), at, yaw: 90.0 });
+        assert_eq!(w("Old well", [4.0, 0.0, -8.0]).validate(), Ok(()));
+        assert_eq!(w("  ", [0.0; 3]).validate(), Err(EntityWhy::Invalid));
+        assert!(w("x", [f32::NAN, 0.0, 0.0]).validate().is_err());
+        assert!(w(&"x".repeat(MAX_NAME + 1), [0.0; 3]).validate().is_err());
+        let mut tidy = w("a\u{7}b", [0.0; 3]);
+        tidy.tidy();
+        assert_eq!(tidy, w("ab", [0.0; 3]));
+        let Component::Waypoint(way) = w("x", [0.0; 3]) else { unreachable!() };
+        assert!(way.reaches([WAYPOINT_REACH, 0.0, 0.0]));
+        assert!(!way.reaches([WAYPOINT_REACH + 0.5, 0.0, 0.0]));
+        assert!(!way.reaches([f32::NAN, 0.0, 0.0]));
+        assert_eq!(w("x", [0.0; 3]).name(), "vox::Waypoint");
     }
 }

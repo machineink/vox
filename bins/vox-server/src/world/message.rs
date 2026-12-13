@@ -22,6 +22,8 @@ impl WorldState {
         let mut broke: Option<(String, Option<u64>, [i32; 3])> = None;
         // a fire block placed: the blocks round it are lit once the edit is made (`ignite_around`)
         let mut lit_by: Option<([i32; 3], Option<u64>)> = None;
+        // an accepted pose: the waypoints near it are looked for once the player is no longer borrowed
+        let mut found_at: Option<[f32; 3]> = None;
         match msg {
             ToServer::Hello { .. } | ToServer::Watch { .. } => {}
             ToServer::UseBlock { id, cell } => {
@@ -77,6 +79,11 @@ impl WorldState {
             ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
             ToServer::Paste { id, at, turn, mirror, air } => self.start_paste(conn, id, at, turn, mirror, air, None),
+            ToServer::GoTo { to } => {
+                if p.bucket.take(now) {
+                    self.go_to(conn, to, now);
+                }
+            }
             ToServer::Unbuild { id, build } => self.start_unbuild(conn, id, build),
             // a box fill (protocol 14): judged and queued by `start_fill`
             ToServer::Fill { id, min, max, block, mode } => self.start_fill(conn, id, min, max, block, mode),
@@ -251,6 +258,7 @@ impl WorldState {
                         }
                         p.at = Some(at);
                         p.fell = false;
+                        found_at = Some(at);
                         // a planet tile keeps the pose for its neighbours' ghosts (ghosts.rs, export_ghosts): a copy,
                         // since the blob moves into the broadcast below, and a count that says it changed
                         if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) {
@@ -373,6 +381,9 @@ impl WorldState {
         }
         if let Some((cell, account)) = lit_by {
             self.ignite_around(cell, account);
+        }
+        if let Some(at) = found_at {
+            self.find_waypoints(conn, at, now);
         }
     }
 }
