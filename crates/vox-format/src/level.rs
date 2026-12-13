@@ -33,6 +33,7 @@ use serde_json::Value;
 use vox_core::{
     Bounds, CHUNK, Chunk, ChunkKey, World,
     agent::{AgentDefs, BrainRef, Lines},
+    agent_places::Places,
     dialogue::Dialogue,
     brain::{Brains, Tree},
     entity::{Component, Settings},
@@ -93,6 +94,8 @@ const AGENTS_DIR: &str = "agents";
 const DEFS_FILE: &str = "defs.json";
 /// The agents' lines in [`AGENTS_DIR`] (what their `say` nodes show), optional.
 const LINES_FILE: &str = "lines.json";
+/// The agents' named places and routes in [`AGENTS_DIR`], optional.
+const PLACES_FILE: &str = "places.json";
 /// The folder of behaviour trees in [`AGENTS_DIR`], one `<id>.json` each.
 const BRAINS: &str = "brains";
 /// The folder of nav profiles in [`AGENTS_DIR`], one `<id>.json` each.
@@ -171,6 +174,8 @@ pub struct AgentFiles {
     pub profiles: BTreeMap<String, Profile>,
     /// `agents/lines.json`: what the agents' `say` nodes show, by line name (empty without the file).
     pub lines: Lines,
+    /// `agents/places.json`: the named places and routes a brain's `move_to` and `patrol` use (empty without the file).
+    pub places: Places,
     /// `agents/dialogue/<id>.json`: what agents say when a player talks to them, by id.
     pub dialogues: BTreeMap<String, Dialogue>,
     /// Each file's text, by its path in the folder (`agents/defs.json`, `agents/lines.json`,
@@ -189,6 +194,8 @@ impl AgentFiles {
         let lines_path = format!("{AGENTS_DIR}/{LINES_FILE}");
         let mut defs = AgentDefs::default();
         let mut lines = Lines::default();
+        let mut places = Places::default();
+        let places_path = format!("{AGENTS_DIR}/{PLACES_FILE}");
         let mut brains = Brains::new();
         let mut profiles = BTreeMap::new();
         let mut dialogues = BTreeMap::new();
@@ -198,6 +205,8 @@ impl AgentFiles {
                 defs = AgentDefs::parse(text)?;
             } else if *path == lines_path {
                 lines = Lines::parse(text)?;
+            } else if *path == places_path {
+                places = Places::parse(text)?;
             } else if let Some(id) = agent_file_id(path, BRAINS) {
                 n_brains += 1;
                 if n_brains > MAX_AGENT_FILES {
@@ -255,7 +264,7 @@ impl AgentFiles {
             }
         }
         brains.validate().map_err(|e| format!("{AGENTS_DIR}/{BRAINS}: {e}"))?;
-        Ok(AgentFiles { defs, brains, profiles, lines, dialogues, sources })
+        Ok(AgentFiles { defs, brains, profiles, lines, places, dialogues, sources })
     }
 }
 
@@ -1052,6 +1061,9 @@ fn read_agent_sources(root: &Path) -> Result<BTreeMap<String, String>, Error> {
         } else if name == LINES_FILE {
             let text = read_agent_file(&entry.path(), &key, vox_core::agent::MAX_LINES_TEXT as u64)?;
             sources.insert(key, text);
+        } else if name == PLACES_FILE {
+            let text = read_agent_file(&entry.path(), &key, vox_core::agent_places::MAX_PLACES_TEXT as u64)?;
+            sources.insert(key, text);
         } else if name == BRAINS || name == PROFILES || name == DIALOGUE {
             if !entry.file_type()?.is_dir() {
                 return Err(Error(format!("{key} isn't a folder")));
@@ -1066,7 +1078,7 @@ fn read_agent_sources(root: &Path) -> Result<BTreeMap<String, String>, Error> {
             read_agent_folder(&entry.path(), &name, max, &mut sources)?;
         } else {
             return Err(Error(format!(
-                "{key} is not part of an agents folder, which holds {DEFS_FILE}, {LINES_FILE}, {BRAINS}/, {PROFILES}/ and {DIALOGUE}/"
+                "{key} is not part of an agents folder, which holds {DEFS_FILE}, {LINES_FILE}, {PLACES_FILE}, {BRAINS}/, {PROFILES}/ and {DIALOGUE}/"
             )));
         }
     }

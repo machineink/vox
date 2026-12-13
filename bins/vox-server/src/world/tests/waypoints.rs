@@ -62,7 +62,7 @@ fn last_list(got: &[ToClient]) -> Option<Vec<EntityId>> {
 
 /// A pose at `at`, checked for waypoints at once (the check is paced, `FIND_EVERY`).
 fn pose(s: &mut WorldState, conn: u64, at: [f32; 3]) {
-    s.players.get_mut(&conn).unwrap().found_checked = f64::NEG_INFINITY;
+    s.players.get_mut(&conn).unwrap().found.checked = f64::NEG_INFINITY;
     s.message(conn, ToServer::Pose { at, blob: vec![] });
 }
 

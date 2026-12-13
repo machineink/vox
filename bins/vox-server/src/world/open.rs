@@ -256,6 +256,15 @@ impl WorldState {
                 place_marks.push(mark);
             }
         }
+        // a planet's tile takes the waypoints of the places on it by name at every open, so a place
+        // given one later reaches a tile made before (docs/design/waypoints.md, "On the planet")
+        if let Some(t) = cfg.tile.as_ref().filter(|t| t.planet.is_some()) {
+            let want = cfg.places.iter().filter(|(s, _)| s.tile == t.at).flat_map(|(s, l)| place_components(s, l));
+            let taken = waypoints::take(&mut ents, &mut seq, now, want.collect::<Vec<_>>());
+            if !taken.is_empty() {
+                tracing::info!("{}: the places' waypoints {taken:?} put", cfg.name);
+            }
+        }
         // a world seeded from a level folder takes the folder's later changes to its settings and
         // portals at this open (the orbit's `down` and the yard's `home` portal reached worlds made
         // before them). The folder's hash is kept in meta: the same level changes nothing, so an
@@ -337,23 +346,8 @@ impl WorldState {
                         tracing::warn!("{}: no entity id is left for the level's portal {}: it is not taken", cfg.name, p.name);
                     }
                 }
-                // the level's waypoints, by name as the portals are (docs/design/waypoints.md): a new one is
-                // added and a changed one replaced in place, so who found it keeps it (found by entity id)
-                for c in folder.components() {
-                    let Component::Waypoint(w) = &c else { continue };
-                    let held = ents.map.iter().find_map(|(id, (_, s))| match s {
-                        Component::Waypoint(q) if q.name == w.name => Some((*id, q == w)),
-                        _ => None,
-                    });
-                    if held.is_some_and(|(_, same)| same) || c.validate().is_err() {
-                        continue;
-                    }
-                    let next = seq + 1;
-                    if ents.put(next, now, "level".into(), None, held.map(|(id, _)| id), c.clone()).is_some() {
-                        seq = next;
-                        taken_portals.push(w.name.clone());
-                    }
-                }
+                // the level's waypoints, by name as the portals are (docs/design/waypoints.md)
+                taken_portals.extend(waypoints::take(&mut ents, &mut seq, now, folder.components()));
                 if !taken_keys.is_empty() || !taken_portals.is_empty() {
                     tracing::info!("{}: the level changed: settings keys {taken_keys:?} and portals and waypoints {taken_portals:?} taken", cfg.name);
                 }

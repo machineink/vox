@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Builds the animal rigs (docs/design/animals.md section 2): every rig module whose rig() is
 not None becomes assets/models/fauna/rig_<name>.glb, and data/fauna_rigs.json describes them.
+The first species (fauna/species.py: cow, sheep, chicken) become assets/models/<name>.glb.
 
     python3 tools/assets/build_fauna.py           # write the files
     python3 tools/assets/build_fauna.py --check   # build in memory; exit 1 naming any file that differs or is missing
@@ -13,10 +14,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from fauna import core, quad, biped, flier  # noqa: E402
+from fauna import core, quad, biped, flier, species  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = ROOT / "assets" / "models" / "fauna"
+SPECIES_DIR = ROOT / "assets" / "models"  # an agent def finds models/<id>.glb
 DATA = ROOT / "data" / "fauna_rigs.json"
 SHEET = ROOT / "docs" / "design" / "fauna-rigs.png"
 MODULES = (quad, biped, flier)
@@ -32,6 +34,7 @@ def build():
             continue
         rigs.append(rig)
         files[MODELS / f"rig_{rig.name}.glb"] = core.glb_bytes(rig)
+    files.update(species.build(SPECIES_DIR))
     files[DATA] = (json.dumps(core.manifest(rigs), indent=1) + "\n").encode()
     return files
 

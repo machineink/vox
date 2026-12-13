@@ -948,10 +948,8 @@ struct Player {
     blob: Vec<u8>,
     /// counts their accepted poses: a neighbour is sent a new pose when this moved (`ghosts.rs`)
     pose_n: u64,
-    /// the waypoints they found here (docs/design/waypoints.md): read for their account on joining
-    found: BTreeSet<EntityId>,
-    /// when their poses were last checked for a waypoint near them (`world/waypoints.rs`)
-    found_checked: f64,
+    /// the waypoints they found (docs/design/waypoints.md): read for their account on joining
+    found: world::waypoints::Found,
 }
 
 /// A player held at a waking doorway's sill until the world it leads to is up (ADR 0004

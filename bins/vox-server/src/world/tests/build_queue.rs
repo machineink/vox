@@ -530,3 +530,28 @@ fn rights_follow_the_directory_answer() {
     assert_eq!(sent.len(), 1);
     assert!(sent[0].0, "the plots changing does not take the editor's rights away");
 }
+
+#[test]
+fn fill_a_builder_drags_a_row_by_hand_outside_their_plots() {
+    let mut s = open("fill-hand");
+    // someone else's plot covers x 6 to 7 of the row
+    s.plots = vec![Plot { x0: 6, z0: 0, x1: 8, z1: 2, builders: vec![99] }];
+    let mut rx = join(&mut s, 1, 7);
+    // a row on the floor, one thick, within twice the hand's reach of [0.5, 3, 0.5]
+    fill(&mut s, 1, 70, [0, 1, 0], [11, 1, 0], 1);
+    finish(&mut s);
+    assert_eq!(s.world.get([0, 1, 0]), 1);
+    assert_eq!(s.world.get([11, 1, 0]), 1);
+    assert_eq!(s.world.get([6, 1, 0]), 0, "a claimed plot is left out, as an edit there is refused");
+    // a dragged break clears the same row
+    fill(&mut s, 1, 71, [0, 1, 0], [3, 1, 0], 0);
+    finish(&mut s);
+    assert_eq!(s.world.get([2, 1, 0]), 0);
+    // past the reach the row is refused
+    fill(&mut s, 1, 72, [100, 1, 0], [110, 1, 0], 1);
+    assert!(s.builds.is_empty());
+    let got = drain(&mut rx);
+    assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 70, changed: 10, left: 2, .. })));
+    assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 71, changed: 4, left: 0, .. })));
+    assert!(got.iter().any(|m| matches!(m, ToClient::EntityRefused { id: 72, why: EntityWhy::NotYours })));
+}

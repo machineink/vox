@@ -1,0 +1,7 @@
+{ "brain": "pecker", "version": 1, "root": { "sequence": [
+  { "wander": 3 },
+  { "random": [
+    { "wait": 2 },
+    { "sequence": [ { "emote": "peck" }, { "wait": 2 } ] }
+  ], "weights": [1, 3] }
+] } }

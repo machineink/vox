@@ -1034,7 +1034,9 @@ pub fn receive(
                     // a box fill's answer (protocol 14): the editor (edit mode only) keeps it as an
                     // undo step, or as the redo of its undo, and tells the page under the fill's ref
                     ToClient::FillDone { id, changed, left, .. } => {
-                        if let (Some(out), Some(st)) = (editor.as_mut(), editing.as_mut())
+                        if id >= HAND_REQUESTS {
+                            super::drag::done(&mut w, left);
+                        } else if let (Some(out), Some(st)) = (editor.as_mut(), editing.as_mut())
                             && let Some(ev) = st.fill_done(id, changed, left)
                         {
                             out.0.push(ev);
@@ -1083,6 +1085,7 @@ pub fn receive(
                     // the waypoints found here, and a trip taken (protocol 18, docs/design/waypoints.md)
                     ToClient::Waypoints(list) => w.waypoints_said(list, &entities),
                     ToClient::Arrived { at, yaw } => w.arrived(at, yaw, &entities),
+                    ToClient::FarWaypoints(list) => w.far_waypoints_said(list),
                     // a copy's answer (protocol 18, docs/design/copy-paste.md): the box is the editor's
                     // clipboard, and the page hears its size under the copy's ref (edit mode only)
                     ToClient::CopyDone { id, size, solid } => {
