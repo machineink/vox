@@ -23,6 +23,7 @@ mod camera;
 mod chunks;
 mod commands;
 mod controls;
+pub mod drag;
 pub mod feel;
 mod far;
 mod far_rings;
