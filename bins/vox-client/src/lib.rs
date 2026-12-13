@@ -421,6 +421,8 @@ pub fn app(start: Start, assets: String) -> App {
         }
         app.add_plugins(capture::CapturePlugin(capture::Setup { overrides: far_overrides, auto_quality: auto_quality_on, env_seconds }));
     }
+    // measurement mode is native only (`measure` is not built for the browser)
+    #[cfg(not(target_arch = "wasm32"))]
     if let Some(config) = frame_log {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
             .insert_resource(measure::FrameLog::new(config))
