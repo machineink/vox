@@ -91,6 +91,11 @@ pub struct SupportReport {
     pub sent: Option<SupportSent>,
     /// each file's name and text, read back from the bytes the screen shows (Show everything)
     pub texts: Arc<Vec<(String, String)>>,
+    /// the performance capture's line: the seconds left while one runs, else the last one's
+    /// headline (filled in by vox-client; none before the first)
+    pub capture: Option<String>,
+    /// a performance capture is running, so Capture performance is not offered again
+    pub capturing: bool,
 }
 
 /// A bundle the directory kept: its id, and the page the player finishes the report on.
@@ -150,12 +155,13 @@ pub fn step_within(at: usize, step: i32, count: usize) -> usize {
     (at as i64 + i64::from(step)).clamp(0, last) as usize
 }
 
-/// The wheel and the Scroll buttons move the Show everything screen's text. The scroll area is
-/// rebuilt with each page, so its position starts at the top of every page.
+/// The wheel and the Scroll buttons move the Show everything screen's text, and the wheel the Send a
+/// report screen's contents. The scroll area is rebuilt with each page, so its position starts at
+/// the top of every page.
 fn report_text_scroll(actions: Res<Actions>, mut menus: ResMut<Menus>, mut views: Query<&mut ScrollPosition, With<TextScroll>>) {
     let wheel = if actions.scroll.is_finite() && actions.scroll != 0.0 { -actions.scroll.signum() * SCROLL_STEP } else { 0.0 };
     let by = std::mem::take(&mut menus.text_scroll) + wheel;
-    if by == 0.0 || menus.top() != Some(Screen::ReportText) {
+    if by == 0.0 || !matches!(menus.top(), Some(Screen::ReportText | Screen::Report)) {
         return;
     }
     for mut at in &mut views {
@@ -174,6 +180,8 @@ pub enum SupportRequest {
     Send,
     /// the screen was left: the records it showed are seen
     Seen,
+    /// Capture performance: time the next frames, then open this screen again with `capture.json`
+    Capture,
 }
 
 /// The open screens (the top one shows) and what they're in the middle of.
@@ -344,6 +352,8 @@ pub enum Choice {
     SupportSend,
     /// open the Show everything screen (the Send a report screen)
     TextShow,
+    /// start a performance capture (the Send a report screen); the menu closes while it runs
+    PerfCapture,
     /// the next or previous file on the Show everything screen, by this step
     TextFile(i8),
     /// the next or previous page of the file on the Show everything screen, by this step
@@ -430,6 +440,53 @@ fn button_node() -> Node {
         column_gap: Val::Px(8.0),
         ..default()
     }
+}
+
+/// The Send a report screen's contents: as wide as the panel lets them be, and the one part of the
+/// screen that gives up height (it scrolls) when the window is short.
+fn report_body() -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: Val::Px(8.0),
+        width: Val::Percent(100.0),
+        max_width: Val::Px(1100.0),
+        min_height: Val::Px(48.0),
+        flex_shrink: 1.0,
+        overflow: Overflow::scroll_y(),
+        ..default()
+    }
+}
+
+/// A row of buttons that wraps onto a second row when the panel is narrow, and never gives up its
+/// height to the rows above it, so the buttons stay on screen.
+fn button_bar() -> Node {
+    Node {
+        flex_direction: FlexDirection::Row,
+        flex_wrap: FlexWrap::Wrap,
+        justify_content: JustifyContent::Center,
+        column_gap: Val::Px(12.0),
+        row_gap: Val::Px(8.0),
+        width: Val::Percent(100.0),
+        flex_shrink: 0.0,
+        ..default()
+    }
+}
+
+/// The Send a report screen's buttons: Save, Show everything once there is something to show,
+/// Capture performance unless one is running, and Send while the bundle shown may be sent.
+pub fn report_items(report: &SupportReport) -> Vec<(&'static str, Choice)> {
+    let mut items: Vec<(&str, Choice)> = vec![("Save to file", Choice::SupportSave)];
+    if !report.texts.is_empty() {
+        items.push(("Show everything", Choice::TextShow));
+    }
+    if !report.capturing {
+        items.push(("Capture performance", Choice::PerfCapture));
+    }
+    if report.sent.is_none() && !report.sending && can_send(report) {
+        items.push(("Send to vox.fail", Choice::SupportSend));
+    }
+    items
 }
 
 fn choice(c: Choice, node: Node) -> impl Bundle {
@@ -595,7 +652,8 @@ fn build(
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 // the Blocks screen packs its rows closer, so the shape families fit under its grid at 720p
-                row_gap: Val::Px(if screen == Screen::Inventory { 10.0 } else { 14.0 }),
+                // and the report screens too, so more of their contents show on a short window
+                row_gap: Val::Px(if matches!(screen, Screen::Inventory | Screen::Report | Screen::ReportText) { 10.0 } else { 14.0 }),
                 padding: UiRect::all(Val::Px(24.0)),
                 border: UiRect::all(Val::Px(2.0)),
                 border_radius: BorderRadius::all(Val::Px(8.0)),
@@ -691,53 +749,59 @@ fn build(
                     note(e, Choice::ResetAll);
                 }
                 Screen::Report => {
-                    if report.summary.is_empty() {
-                        panel.spawn(text("Reading the game's folder...", &style, 16.0, QUIET));
-                    }
-                    for line in report.summary.lines() {
-                        panel.spawn(text(line, &style, 14.0, QUIET));
-                    }
-                    // the files on one line, and the buttons in one row: the screen fits 1280 x 720
-                    if !report.files.is_empty() {
-                        let files: Vec<String> = report.files.iter().map(|(name, bytes)| format!("{name} ({bytes} bytes)")).collect();
-                        panel.spawn(text(files.join("   "), &style, 13.0, QUIET));
+                    // the contents scroll inside what the window leaves them and the buttons stay
+                    // below, so the screen fits however short the window is: a Steam Deck's
+                    // 1280 x 800 at UI scale 1.25 is 640 high, a 960 x 540 window 432
+                    panel
+                        .spawn((report_body(), ScrollPosition::default(), TextScroll))
+                        .with_children(|body| {
+                            if report.summary.is_empty() {
+                                body.spawn(text("Reading the game's folder...", &style, 16.0, QUIET));
+                            }
+                            for line in report.summary.lines() {
+                                body.spawn(text(line, &style, 14.0, QUIET));
+                            }
+                            if !report.files.is_empty() {
+                                let files: Vec<String> = report.files.iter().map(|(name, bytes)| format!("{name} ({bytes} bytes)")).collect();
+                                body.spawn(text(files.join("   "), &style, 13.0, QUIET));
+                            }
+                            body.spawn(text(CONSENT, &style, 13.0, QUIET));
+                            body.spawn(text("Sends these files to vox.fail. Kept privately for 30 days. Privacy: https://vox.fail/help#privacy", &style, 13.0, QUIET));
+                        });
+                    // what just happened stays above the buttons, outside the scrolling part, so a
+                    // short window never hides a sent report's id or an error
+                    let mut status: Vec<(String, f32, Color)> = Vec::new();
+                    if let Some(line) = &report.capture {
+                        status.push((line.clone(), 14.0, INK));
                     }
                     if let Some(path) = &report.saved {
-                        panel.spawn(text(format!("Saved to {path}"), &style, 15.0, INK));
+                        status.push((format!("Saved to {path}"), 15.0, INK));
                     }
                     if let Some(err) = &report.error {
-                        panel.spawn(text(err.clone(), &style, 15.0, INK));
+                        status.push((err.clone(), 15.0, INK));
                     }
-                    panel.spawn(text(CONSENT, &style, 13.0, QUIET));
-                    panel.spawn(text("Sends these files to vox.fail. Kept privately for 30 days. Privacy: https://vox.fail/help#privacy", &style, 13.0, QUIET));
                     if let Some(sent) = &report.sent {
-                        panel.spawn(text(format!("Sent: {}", sent.id), &style, 15.0, INK));
-                        panel.spawn(text(format!("To finish your report, open {} in a browser.", sent.page), &style, 14.0, QUIET));
+                        status.push((format!("Sent: {}", sent.id), 15.0, INK));
+                        status.push((format!("To finish your report, open {} in a browser.", sent.page), 14.0, QUIET));
                     } else if report.sending {
-                        panel.spawn(text("Sending...", &style, 15.0, QUIET));
+                        status.push(("Sending...".into(), 15.0, QUIET));
                     } else if !can_send(&report) {
-                        panel.spawn(text("Send (after the contents show)", &style, 16.0, QUIET));
+                        status.push(("Send (after the contents show)".into(), 16.0, QUIET));
                     }
-                    let mut items: Vec<(&str, Choice)> = vec![("Save to file", Choice::SupportSave)];
-                    if !report.texts.is_empty() {
-                        items.push(("Show everything", Choice::TextShow));
+                    for (line, size, colour) in status {
+                        panel.spawn((text(line, &style, size, colour), Node { flex_shrink: 0.0, ..default() }));
                     }
-                    if report.sent.is_none() && !report.sending && can_send(&report) {
-                        items.push(("Send to vox.fail", Choice::SupportSend));
-                    }
-                    panel
-                        .spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(12.0), ..default() })
-                        .with_children(|bar| {
-                            for (label, c) in items {
-                                let e = bar
-                                    .spawn(choice(c, Node { width: Val::Px(230.0), ..button_node() }))
-                                    .with_children(|b| {
-                                        b.spawn(text(label, &style, 18.0, INK));
-                                    })
-                                    .id();
-                                note(e, c);
-                            }
-                        });
+                    panel.spawn(button_bar()).with_children(|bar| {
+                        for (label, c) in report_items(&report) {
+                            let e = bar
+                                .spawn(choice(c, Node { width: Val::Px(210.0), ..button_node() }))
+                                .with_children(|b| {
+                                    b.spawn(text(label, &style, 17.0, INK));
+                                })
+                                .id();
+                            note(e, c);
+                        }
+                    });
                 }
                 Screen::ReportText => {
                     // one file at a time; the file and page are kept within what there is
@@ -749,15 +813,23 @@ fn build(
                         }
                         Some((name, body)) => {
                             let page = text_page(body, menus.text_page);
-                            panel.spawn(text(format!("File {} of {count}: {name}", file + 1), &style, 15.0, INK));
-                            panel.spawn(text(format!("Page {} of {}. Lines longer than {WRAP_COLUMNS} characters wrap.", page.page + 1, page.pages), &style, 13.0, QUIET));
-                            // the rows scroll inside a fixed height, so a page of them never takes the screen
+                            panel.spawn(text(
+                                format!("File {} of {count}: {name}. Page {} of {}; lines longer than {WRAP_COLUMNS} characters wrap.", file + 1, page.page + 1, page.pages),
+                                &style,
+                                14.0,
+                                INK,
+                            ));
+                            // the rows scroll inside what the window leaves them, never wider than
+                            // the panel, so a page of them never takes the screen or the buttons
                             panel
                                 .spawn((
                                     Node {
                                         flex_direction: FlexDirection::Column,
-                                        width: Val::Px(860.0),
+                                        width: Val::Percent(100.0),
+                                        max_width: Val::Px(860.0),
                                         max_height: Val::Vh(56.0),
+                                        min_height: Val::Px(48.0),
+                                        flex_shrink: 1.0,
                                         overflow: Overflow::scroll_y(),
                                         padding: UiRect::right(Val::Px(10.0)),
                                         ..default()
@@ -773,28 +845,27 @@ fn build(
                                         rows.spawn(text(row.as_str(), &style, 13.0, QUIET));
                                     }
                                 });
-                            let mut bars: Vec<Vec<(&str, Choice)>> = vec![
-                                vec![("Previous file", Choice::TextFile(-1)), ("Next file", Choice::TextFile(1))],
-                                vec![("Scroll up", Choice::TextScroll(-1)), ("Scroll down", Choice::TextScroll(1))],
+                            let mut items: Vec<(&str, Choice)> = vec![
+                                ("Previous file", Choice::TextFile(-1)),
+                                ("Next file", Choice::TextFile(1)),
+                                ("Scroll up", Choice::TextScroll(-1)),
+                                ("Scroll down", Choice::TextScroll(1)),
                             ];
                             if page.pages > 1 {
-                                bars.push(vec![("Previous page", Choice::TextPage(-1)), ("Next page", Choice::TextPage(1))]);
+                                items.extend([("Previous page", Choice::TextPage(-1)), ("Next page", Choice::TextPage(1))]);
                             }
-                            for items in bars {
-                                panel
-                                    .spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(12.0), ..default() })
-                                    .with_children(|bar| {
-                                        for (label, c) in items {
-                                            let e = bar
-                                                .spawn(choice(c, Node { width: Val::Px(200.0), ..button_node() }))
-                                                .with_children(|b| {
-                                                    b.spawn(text(label, &style, 16.0, INK));
-                                                })
-                                                .id();
-                                            note(e, c);
-                                        }
-                                    });
-                            }
+                            // one row that wraps: two rows of two on a narrow window, one of four on a wide one
+                            panel.spawn(button_bar()).with_children(|bar| {
+                                for (label, c) in items {
+                                    let e = bar
+                                        .spawn(choice(c, Node { width: Val::Px(170.0), ..button_node() }))
+                                        .with_children(|b| {
+                                            b.spawn(text(label, &style, 16.0, INK));
+                                        })
+                                        .id();
+                                    note(e, c);
+                                }
+                            });
                         }
                     }
                 }
@@ -898,7 +969,8 @@ fn build(
             }
             // what the buttons do, for the device in use
             panel
-                .spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(18.0), margin: UiRect::top(Val::Px(6.0)), ..default() })
+                // the hints never give up their height to the rows above (the report screens scroll instead)
+                .spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(18.0), margin: UiRect::top(Val::Px(6.0)), flex_shrink: 0.0, ..default() })
                 .with_children(|bar| {
                     let confirm = match screen {
                         Screen::Controls => "Change",
@@ -1079,6 +1151,11 @@ fn choose(
         Choice::SupportSave => menus.support_requests.push(SupportRequest::Save),
         Choice::SupportSend => menus.support_requests.push(SupportRequest::Send),
         Choice::TextShow => menus.open_text(),
+        Choice::PerfCapture => {
+            // the run times play, not this screen: vox-client opens it again when the run ends
+            menus.support_requests.push(SupportRequest::Capture);
+            menus.close();
+        }
         Choice::TextFile(d) => {
             menus.text_file = step_within(menus.text_file, i32::from(d), menus.report.texts.len());
             menus.text_page = 0;
@@ -1585,6 +1662,19 @@ mod tests {
         report.sending = false;
         report.sent = Some(SupportSent { id: "S-0123ABCD".into(), page: "https://vox.fail/?report=bug&support=S-0123ABCD".into() });
         assert!(!can_send(&report));
+    }
+
+    #[test]
+    fn capture_performance_is_offered_unless_a_run_is_going() {
+        let mut report = SupportReport::default();
+        let names = |r: &SupportReport| report_items(r).into_iter().map(|(_, c)| c).collect::<Vec<_>>();
+        assert_eq!(names(&report), vec![Choice::SupportSave, Choice::PerfCapture]);
+        report.summary = "Vox\n".into();
+        report.shown = true;
+        report.texts = Arc::new(vec![("manifest.json".into(), "{}".into())]);
+        assert_eq!(names(&report), vec![Choice::SupportSave, Choice::TextShow, Choice::PerfCapture, Choice::SupportSend]);
+        report.capturing = true;
+        assert!(!names(&report).contains(&Choice::PerfCapture), "not twice at once");
     }
 
     #[test]

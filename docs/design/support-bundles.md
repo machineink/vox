@@ -105,6 +105,7 @@ One zip. The files are fixed; a bundle never holds anything else.
 | `crash/<n>.json` | one record per crash since the last send (panic, signal or device loss) | 64 KiB each, last 3 |
 | `log.txt`, `log.prev.txt` | the end of `vox.log` and `vox.prev.log`, scrubbed | 256 KiB each (the launcher already reads 256 KiB, `game.rs:25`) |
 | `perf.json` | the performance and session record (`vox_support::perf`), from `perf.json` in the player's folder; client and launcher bundles only | 256 KiB (`PERF_CAP`), left out whole if over |
+| `capture.json` | a performance capture (`vox_support::capture`), from `capture.json` in the player's folder, when the player made one; client and launcher bundles only | 64 KiB (`CAPTURE_CAP`), left out whole if over or broken |
 | `frames.json` | the last 60 s of frame times, as percentiles per second | 8 KiB |
 | `settings.json` | an allow-listed view of `settings.toml`, `controls.json` and `voice.json` | 32 KiB |
 
@@ -150,6 +151,22 @@ event holds a time, a kind (connect, travel, correction and the like) and text o
 characters, scrubbed before it is kept. The machine part (adapter, backend, profile and the settings
 the caller names) is written as given, so the caller allow-lists it. The module reads no clock:
 the caller passes the time. The client writes it to `perf.json` in the player's folder every minute and on exit (`bins/vox-client/src/perf.rs`), and a bundle takes that file (`bundle::read_perf`); the edge accepts the name (`apps/edge/src/support.ts`).
+
+**The performance capture (`capture.json`)** is the module `vox_support::capture` (as built,
+2026-12). Where `perf.json` is the session a second at a time, a capture is one timed run a frame
+at a time: the player presses **Capture performance** on the Send a report screen (30 s; the menu
+closes while it runs, so it times play), or sets `VOX_PERF_CAPTURE=<seconds>` (1 to 600; `1` is 30),
+which starts once the world settles and also turns on the renderer's GPU timings. Each frame keeps
+its time, the GPU time when timed, the far rings' time, meshes, backlog, stale and missing chunks,
+the chunk meshing time and backlog, what came in, and the resident memory. When the run ends the
+client (`bins/vox-client/src/capture.rs`) folds them into the frame count, average, 50th, 95th and
+99th percentiles, worst, 1% and 0.1% lows (the rate of the slowest 1% or 0.1% of frames together),
+counts over 16.7, 33.3 and 100 ms, a 13-bucket histogram and the 20 slowest frames with their work,
+plus a device part (adapter, backend, driver, OS, CPUs, memory, the `SteamDeck` and `SteamOS`
+variables, window size, UI scale, detail profile, quality level, auto quality and the `--far`
+overrides). It writes `capture.json` beside `perf.json` and opens the report again, built afresh.
+A capture is a few KiB; its times are kept to the millisecond, since a seventeen-digit fraction
+reads to the scrubber as a Steam id. Nothing is sent until the player presses Send.
 
 **Never included:**
 

@@ -304,6 +304,8 @@ pub fn support_bundle(home: &Path) -> Result<Vec<u8>, String> {
         homes: scrub::Homes::from_env(home, &std::env::temp_dir()),
         // the game's session record, written to its folder by the game (vox-client perf.rs)
         perf: bundle::read_perf(home),
+        // and its last performance capture (vox-client capture.rs), when it made one
+        capture: bundle::read_capture(home),
     };
     bundle::build(&input).map_err(|e| format!("could not build the support bundle: {e}"))
 }

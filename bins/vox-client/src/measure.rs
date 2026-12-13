@@ -319,7 +319,7 @@ fn parse_vmrss(status: &str) -> Option<u64> {
 }
 
 /// Resident memory in kB; 0 where it is not read (only Linux has `/proc/self/status`).
-fn resident_kb() -> u64 {
+pub(crate) fn resident_kb() -> u64 {
     #[cfg(target_os = "linux")]
     {
         std::fs::read_to_string("/proc/self/status").ok().and_then(|s| parse_vmrss(&s)).unwrap_or(0)

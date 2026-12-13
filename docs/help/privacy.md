@@ -19,6 +19,14 @@ it after you send it.
   kept.
 - **The log:** up to 256 KiB from the end of `vox.log`, and up to 256 KiB from the end of
   `vox.prev.log` (the run before). The log holds what the game reports and every panic.
+- **The game's performance** (`perf.json`): up to the last hour, a second at a time: how many frames,
+  how long they took, and how much of the world was drawn and came in. With it, your graphics card's
+  name, the graphics system and the detail profile.
+- **A performance capture** (`capture.json`), when you made one with **Capture performance**: the
+  frame times of that run (averages, percentiles, a histogram and the 20 slowest frames with the
+  work done in each), your graphics card, its driver, the operating system, how many processors and
+  how much memory you have, whether Steam says it is a Steam Deck, the window's size and the
+  game's detail and quality settings. Nothing in it names you.
 
 ## What we remove
 

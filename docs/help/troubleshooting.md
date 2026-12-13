@@ -122,6 +122,19 @@ problem happened and you have started the game again since, the problem is in `v
 Attach the file to your report. It does not hold your launch code or sign-in token. It does list
 the worlds and portals you went through.
 
+## The game is slow or stutters
+
+**Fix:** measure it and send us the numbers. Press **Esc**, then **Send a report**, then **Capture
+performance**. The menu closes; play as usual for 30 seconds, ideally where it is slow. Then the
+report opens again with `capture.json` in it: the average frame rate, the 1% low, the slowest frames
+and what the game was doing in each, and your graphics card and settings. Press **Show everything**
+to read it, then **Send to vox.fail** (or **Save to file**). Nothing is sent until you press Send.
+
+To capture from the start of a run, set `VOX_PERF_CAPTURE` to the seconds to capture (up to 600;
+`1` means 30). It starts once the world has loaded, and also times the graphics card. On a Steam
+Deck, set the game's launch options in Steam to `VOX_PERF_CAPTURE=60 %command%`. The file is kept
+in the Vox folder (see "Where is the log?") until the next capture replaces it.
+
 ## Something else is wrong, or you have an idea
 
 **Fix:** press **Report / Suggest** in the bottom right corner of any page (in the game, press
