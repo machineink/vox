@@ -294,6 +294,7 @@ pub(super) fn detail(
 
 /// The Blocks screen's own buttons: LT and RT (or 1 to 9) move the target slot, and Alternate opens
 /// the focused block's shapes in the side panel.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn keys(
     actions: Res<Actions>,
     mode: Res<UiMode>,
