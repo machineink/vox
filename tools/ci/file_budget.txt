@@ -3,7 +3,7 @@ bins/vox-server/src/signed_packs.rs 2968
 crates/vox-core/src/light.rs 2852
 crates/vox-world/src/outdoors.rs 2818
 crates/vox-core/src/tree64.rs 2603
-crates/vox-world/src/client/mod.rs 2386
+crates/vox-world/src/client/mod.rs 2385
 bins/vox-server/src/scripting.rs 2359
 crates/vox-core/src/brain.rs 2347
 bins/vox-server/src/sim.rs 2213

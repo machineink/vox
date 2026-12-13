@@ -695,7 +695,8 @@ mod tests {
             .flatten()
         {
             let n = e.file_name().to_string_lossy().to_string();
-            if n.ends_with(".glb") {
+            // the farm animals are the world's agents, not characters anyone dresses: no hats
+            if n.ends_with(".glb") && !matches!(n.as_str(), "cow.glb" | "sheep.glb" | "chicken.glb") {
                 let f = fits.get(&n).unwrap_or_else(|| panic!("{n}"));
                 assert!(
                     f.top > 0.4 && f.top < 1.2 && f.width > 0.4 && f.eye_y > 0.0,

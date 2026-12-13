@@ -574,6 +574,8 @@ pub fn fill_box(a: Cell, b: Cell) -> Option<(Cell, Cell)> {
     fits.then(|| (ordered.map(|p| p.0), ordered.map(|p| p.1)))
 }
 
+mod hand;
+pub use hand::{HAND_FILL_REACH, drag_box, hand_fill, owns_box};
 /// What a box fill is checked against: the player's role and account, the world's bounds, its
 /// plots, and how many palette entries it has. The fill check reads no other state, so the
 /// server and the tests run the same rules.
@@ -585,6 +587,8 @@ pub struct FillCheck<'a> {
     pub plots: &'a [PlotArea],
     /// Palette ids 1 to `palette_len` exist; 0 is air
     pub palette_len: usize,
+    /// The player's feet, for the hand rule ([`hand_fill`]); None where it does not apply
+    pub feet: Option<[f32; 3]>,
 }
 
 /// Checks a box fill and returns its ordered corners and the number of cells the mode touches.
@@ -619,14 +623,10 @@ pub fn check_fill(
     let Some(account) = c.account else {
         return Err(EntityWhy::NotYours);
     };
-    if c.role == Role::Builder {
-        for x in min[0]..=max[0] {
-            for z in min[2]..=max[2] {
-                if !in_own_plot(c.plots, account, [x, min[1], z]) {
-                    return Err(EntityWhy::NotYours);
-                }
-            }
-        }
+    // outside their plots a builder may fill only by hand: a solid row or plane in reach
+    let by_hand = || mode == FillMode::Solid && c.feet.is_some_and(|f| hand_fill(f, min, max));
+    if c.role == Role::Builder && !owns_box(c.plots, account, min, max) && !by_hand() {
+        return Err(EntityWhy::NotYours);
     }
     Ok((min, max, fill_count(min, max, mode)))
 }

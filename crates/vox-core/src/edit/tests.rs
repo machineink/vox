@@ -892,7 +892,7 @@ fn prop_cell_is_the_block_for_a_negative_position() {
 }
 
 fn fill_ctx(role: Role, account: Option<u64>, plots: &[PlotArea]) -> FillCheck<'_> {
-    FillCheck { role, account, bounds: Bounds::default(), plots, palette_len: 5 }
+    FillCheck { role, account, bounds: Bounds::default(), plots, palette_len: 5, feet: None }
 }
 
 #[test]

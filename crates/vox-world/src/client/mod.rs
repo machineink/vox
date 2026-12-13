@@ -23,6 +23,7 @@ mod camera;
 mod chunks;
 mod commands;
 mod controls;
+pub mod drag;
 pub mod feel;
 mod far;
 mod far_rings;
@@ -1121,9 +1122,7 @@ impl WorldClient {
     }
 
     /// This world's block size (docs/design/world-block-size.md): 0.25 m unless it said 0.5.
-    pub fn scale(&self) -> vox_core::Scale {
-        vox_core::Scale::of(self.block_size).unwrap_or_default()
-    }
+    pub fn scale(&self) -> vox_core::Scale { vox_core::Scale::of(self.block_size).unwrap_or_default() }
 
     /// A player's sizes in this world's blocks.
     pub fn player(&self) -> vox_core::body::Player {

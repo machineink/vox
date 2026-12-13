@@ -287,11 +287,19 @@ impl WorldState {
         let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
         // ids run to the highest reserved one; holes and removed packs' ids were refused above
         let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
-        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len };
+        let feet = self.players.get(&conn).and_then(|p| p.at);
+        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len, feet };
         let (min, max, count) = match edit::check_fill(&check, min, max, block, mode) {
             Ok(ok) => ok,
             Err(why) => return self.refuse_entity(conn, &tx, id, why),
         };
+        // a builder outside their own plots is filling by hand (`edit::hand_fill`, a dragged row or
+        // plane in play): judged as their one-block edits are, so flowing water stays the editors'
+        // and cells a prop stands in are left out, as an edit there is refused
+        let by_hand = role == Role::Builder && !judged.is_some_and(|a| edit::owns_box(&plots, a, min, max));
+        if by_hand && !self.rules.hand_water(block) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Invalid);
+        }
         if !self.box_in_view(conn, min, max) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::TooFar);
         }
@@ -321,7 +329,12 @@ impl WorldState {
                 left += 1;
                 continue;
             }
-            blocks.push_back((cell, if shell { block } else { 0 }));
+            let put = if shell { block } else { 0 };
+            if by_hand && self.block_clear(cell, put).is_err() {
+                left += 1;
+                continue;
+            }
+            blocks.push_back((cell, put));
         }
         if blocks.is_empty() {
             if !Self::send_to(&tx, &ToClient::FillDone { id, seq: self.seq, changed: 0, left }) {
@@ -353,7 +366,7 @@ impl WorldState {
         let Some((role, judged)) = self.rights_or_hold(conn, id, HeldFill::Copy { id, min: a, max: b }) else { return };
         let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
         let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
-        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len };
+        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len, feet: None };
         let (min, max, volume) = match edit::check_copy(&check, a, b) {
             Ok(ok) => ok,
             Err(why) => return self.refuse_entity(conn, &tx, id, why),
@@ -422,7 +435,7 @@ impl WorldState {
         }
         let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
         let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
-        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len };
+        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len, feet: None };
         let (min, max, count) = match edit::check_paste(&check, at, clip.size, turn) {
             Ok(ok) => ok,
             Err(why) => return self.refuse_entity(conn, &tx, id, why),

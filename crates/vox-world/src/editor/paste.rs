@@ -167,6 +167,7 @@ mod tests {
             bounds: Bounds::default(),
             plots,
             palette_len: 5,
+            feet: None,
         }
     }
 
