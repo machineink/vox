@@ -385,6 +385,13 @@ impl Agents {
             }
         }
 
+        // where each awake agent stands, by def, for a herd's middle
+        let mut herds: BTreeMap<String, Vec<(EntityId, [f32; 3])>> = BTreeMap::new();
+        for id in &awake {
+            if let Some(l) = live.get(id) {
+                herds.entry(l.def.clone()).or_default().push((*id, l.mover.at()));
+            }
+        }
         let mut world_budget = BRAIN_NODES_WORLD;
         // the credit a search may start from this tick (see EXPANSIONS_WORLD)
         *credit = (*credit + EXPANSIONS_WORLD).min(EXPANSIONS_WORLD);
@@ -458,7 +465,8 @@ impl Agents {
                     Intent::Wander { radius } => {
                         let angle = rng.unit() * TAU;
                         let d = rng.unit() * in_blocks(*radius as f32);
-                        let h = l.home;
+                        // a herd wanders about its middle, so it drifts together; the leash still holds
+                        let h = def.herd_m.and_then(|m| herd_middle(herds.get(&l.def)?, id, at, in_blocks(m))).map_or(l.home, |c| [c[0], l.home[1], c[1]]);
                         Some(Some(cell_of([h[0] + d * angle.cos(), h[1], h[2] + d * angle.sin()])))
                     }
                     Intent::Follow { player, distance } => match player_pos(players, *player) {
@@ -684,6 +692,19 @@ impl<G: NavWorld> Senses for AgentSenses<'_, G> {
     fn goal_done(&self) -> Option<bool> {
         self.goal_done
     }
+}
+
+/// The middle (x and z, blocks) of the agent `me` at `at` and the others of its def within `reach`
+/// blocks of it, or `None` when it is alone: a herd wanders about this rather than each agent about
+/// its own home. `same` lists every awake agent of the def.
+fn herd_middle(same: &[(EntityId, [f32; 3])], me: EntityId, at: [f32; 3], reach: f32) -> Option<[f32; 2]> {
+    let r2 = reach * reach;
+    let kin: Vec<&[f32; 3]> = same.iter().filter(|(id, p)| *id != me && dist2(*p, at) <= r2).map(|(_, p)| p).collect();
+    if kin.is_empty() {
+        return None;
+    }
+    let n = kin.len() as f32 + 1.0;
+    Some([(kin.iter().map(|p| p[0]).sum::<f32>() + at[0]) / n, (kin.iter().map(|p| p[2]).sum::<f32>() + at[2]) / n])
 }
 
 /// The squared distance between two points, in blocks.
@@ -1078,4 +1099,15 @@ pub(crate) mod tests {
         a.written.retain(|id, _| *id != EntityId(9));
         assert!(!a.rows_gone(), "a parked row is not a row gone");
     }
+    #[test]
+    fn a_herds_middle_counts_only_its_kin_within_reach() {
+        let same = [(EntityId(1), [0.0, 0.0, 0.0]), (EntityId(2), [10.0, 0.0, 0.0]), (EntityId(3), [0.0, 0.0, 20.0]), (EntityId(4), [100.0, 0.0, 0.0])];
+        // 1 sees 2 and 3 within 25 blocks, not 4: the middle of the three
+        assert_eq!(herd_middle(&same, EntityId(1), [0.0; 3], 25.0), Some([10.0 / 3.0, 20.0 / 3.0]));
+        // 4 is alone
+        assert_eq!(herd_middle(&same, EntityId(4), [100.0, 0.0, 0.0], 25.0), None);
+        // and so is anyone whose kin are out of reach
+        assert_eq!(herd_middle(&same, EntityId(1), [0.0; 3], 5.0), None);
+    }
+
 }

@@ -52,6 +52,9 @@ pub enum BrainRef {
     Tree(String),
 }
 
+/// The farthest a def's `herd` may reach, metres.
+pub const MAX_HERD_M: f32 = 32.0;
+
 /// One agent definition, as a defs file names it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgentDef {
@@ -67,6 +70,10 @@ pub struct AgentDef {
     pub dialogue: Option<String>,
     /// metres a second walking, at most [`crate::moves::MAX_SPEED`] (which is in metres a second)
     pub speed: f32,
+    /// A herd: agents of this def within this many metres of one another wander about their
+    /// shared middle rather than each about its own home (a herd drifts together). 1 to
+    /// [`MAX_HERD_M`]; none for an agent that goes alone.
+    pub herd_m: Option<f32>,
     /// a JSON object as text: its starting values, at most [`MAX_BLACKBOARD`] bytes
     pub blackboard: String,
 }
@@ -167,7 +174,7 @@ impl Lines {
 
 fn parse_def(v: &serde_json::Value, path: &str) -> Result<AgentDef, String> {
     let obj = v.as_object().ok_or_else(|| format!("{path}: expected an object"))?;
-    only_keys(obj, &["id", "name", "look", "profile", "brain", "dialogue", "speed", "blackboard"], path)?;
+    only_keys(obj, &["id", "name", "look", "profile", "brain", "dialogue", "speed", "herd", "blackboard"], path)?;
     let id = string(obj, "id", path)?;
     if !is_id(&id) {
         return Err(format!("{path}.id: an id is 1 to {MAX_ID} of a-z, 0-9, _ and -, with at most one ':' between a pack and a name"));
@@ -184,6 +191,13 @@ fn parse_def(v: &serde_json::Value, path: &str) -> Result<AgentDef, String> {
     if !speed.is_finite() || !(MIN_SPEED..=crate::moves::MAX_SPEED).contains(&speed) {
         return Err(format!("{path}.speed: {MIN_SPEED} to {} metres a second", crate::moves::MAX_SPEED));
     }
+    let herd_m = match obj.get("herd") {
+        None => None,
+        Some(h) => match h.as_f64() {
+            Some(m) if m.is_finite() && (1.0..=f64::from(MAX_HERD_M)).contains(&m) => Some(m as f32),
+            _ => return Err(format!("{path}.herd: 1 to {MAX_HERD_M} metres")),
+        },
+    };
     let blackboard = match obj.get("blackboard") {
         None => "{}".to_string(),
         Some(b) => {
@@ -192,7 +206,7 @@ fn parse_def(v: &serde_json::Value, path: &str) -> Result<AgentDef, String> {
             text
         }
     };
-    Ok(AgentDef { id, name, look, profile, brain, dialogue, speed, blackboard })
+    Ok(AgentDef { id, name, look, profile, brain, dialogue, speed, herd_m, blackboard })
 }
 
 fn parse_look(v: &serde_json::Value, path: &str) -> Result<Look, String> {
@@ -405,4 +419,15 @@ mod tests {
         let name = format!(r#"{{"version":1,"lines":{{"{}":"x"}}}}"#, "n".repeat(crate::brain::MAX_NAME + 1));
         assert!(Lines::parse(&name).is_err());
     }
+    #[test]
+    fn a_herd_is_one_to_thirty_two_metres() {
+        let def = |h: &str| format!(r#"{{"version": 1, "agents": [{{"id": "cow", "name": "Cow", "look": {{"character": "cow"}}, "profile": "cow", "brain": "grazer", "speed": 1.0{h}}}]}}"#);
+        let herd = |h: &str| AgentDefs::parse(&def(h)).map(|d| d.defs["cow"].herd_m);
+        assert_eq!(herd("").unwrap(), None);
+        assert_eq!(herd(r#", "herd": 12"#).unwrap(), Some(12.0));
+        for bad in ["0", "33", "-1", r#""far""#, "null"] {
+            assert!(herd(&format!(r#", "herd": {bad}"#)).is_err(), "herd {bad}");
+        }
+    }
+
 }

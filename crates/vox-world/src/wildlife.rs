@@ -272,6 +272,8 @@ struct Live {
     root: Entity,
     parts: Vec<(Entity, Gait)>,
     animal: Animal,
+    /// its place in the animal's flock (0 for the animal itself; a bird has followers)
+    member: usize,
     run: [f32; 2],
     last: Option<[f32; 3]>,
     yaw: f32,
@@ -376,11 +378,13 @@ pub fn update(
         }
         looked += 1;
         let found = cell_animals(src, seed, c, permille);
-        if wild.count.saturating_add(found.len()) > MAX_LIVE {
+        // a bird's flock is drawn whole: every member counts against the cap
+        let drawn: usize = found.iter().map(wildlife::flock_size).sum();
+        if wild.count.saturating_add(drawn) > MAX_LIVE {
             waiting.push(c);
             continue;
         }
-        let mut lives = Vec::with_capacity(found.len());
+        let mut lives = Vec::with_capacity(drawn);
         for a in found {
             let key = (a.kind as u8, look(&a));
             let parts = wild
@@ -391,19 +395,21 @@ pub fn update(
                     grown.parts.iter().map(|p| (part_mesh(p).map(|m| assets.add(m)), p.gait, p.pivot)).collect()
                 })
                 .clone();
-            let mut kids = Vec::with_capacity(parts.len());
-            let root = commands
-                .spawn((Transform::default(), Visibility::Hidden, Name::new("wildlife")))
-                .with_children(|parent| {
-                    for (mesh, gait, pivot) in &parts {
-                        let Some(m) = mesh else { continue };
-                        let at = Vec3::from_array(pivot.map(|v| v as f32 * VOXEL_M));
-                        let e = parent.spawn((Mesh3d(m.clone()), MeshMaterial3d(solid.clone()), Transform::from_translation(at), crate::NoBevel)).id();
-                        kids.push((e, *gait));
-                    }
-                })
-                .id();
-            lives.push(Live { root, parts: kids, animal: a, run: [0.0; 2], last: None, yaw: 0.0 });
+            for member in 0..wildlife::flock_size(&a) {
+                let mut kids = Vec::with_capacity(parts.len());
+                let root = commands
+                    .spawn((Transform::default(), Visibility::Hidden, Name::new("wildlife")))
+                    .with_children(|parent| {
+                        for (mesh, gait, pivot) in &parts {
+                            let Some(m) = mesh else { continue };
+                            let at = Vec3::from_array(pivot.map(|v| v as f32 * VOXEL_M));
+                            let e = parent.spawn((Mesh3d(m.clone()), MeshMaterial3d(solid.clone()), Transform::from_translation(at), crate::NoBevel)).id();
+                            kids.push((e, *gait));
+                        }
+                    })
+                    .id();
+                lives.push(Live { root, parts: kids, animal: a, member, run: [0.0; 2], last: None, yaw: 0.0 });
+            }
         }
         wild.count += lives.len();
         wild.shown.insert(c, lives);
@@ -424,7 +430,7 @@ pub fn update(
     for list in wild.shown.values_mut() {
         for live in list.iter_mut() {
             let a = live.animal;
-            let Some(home) = wildlife::position(&a, t_ms, ground) else {
+            let Some(home) = wildlife::position_member(&a, live.member, t_ms, ground) else {
                 live.run = [0.0; 2];
                 live.last = None;
                 if let Ok(mut v) = vis.get_mut(live.root) {

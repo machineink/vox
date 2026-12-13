@@ -20,7 +20,8 @@
    },
    "profile": "cow",
    "brain": "grazer",
-   "speed": 1.0
+   "speed": 1.0,
+   "herd": 14
   },
   {
    "id": "sheep",
@@ -30,7 +31,8 @@
    },
    "profile": "sheep",
    "brain": "grazer",
-   "speed": 1.0
+   "speed": 1.0,
+   "herd": 14
   },
   {
    "id": "chicken",
@@ -40,7 +42,8 @@
    },
    "profile": "chicken",
    "brain": "pecker",
-   "speed": 0.8
+   "speed": 0.8,
+   "herd": 8
   }
  ]
 }
