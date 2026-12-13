@@ -106,11 +106,12 @@ impl Memory {
         let flags = match who {
             Who::Account(a) => {
                 let key = (def.to_string(), a);
-                if !self.rows.contains_key(&key) && self.rows.len() >= MAX_ROWS {
-                    if let Some(oldest) = self.rows.iter().min_by_key(|(_, r)| r.used).map(|(k, _)| k.clone()) {
-                        self.rows.remove(&oldest);
-                        self.dirty.insert(oldest);
-                    }
+                if !self.rows.contains_key(&key)
+                    && self.rows.len() >= MAX_ROWS
+                    && let Some(oldest) = self.rows.iter().min_by_key(|(_, r)| r.used).map(|(k, _)| k.clone())
+                {
+                    self.rows.remove(&oldest);
+                    self.dirty.insert(oldest);
                 }
                 self.dirty.insert(key.clone());
                 let row = self.rows.entry(key).or_default();

@@ -240,6 +240,9 @@ fn clicked(ev: On<PointerClick>, choices: Query<&TalkChoice>, mut shown: ResMut<
 /// Takes the player's answer: a click, Confirm on the focused choice or a number key sends
 /// `Choose`; the closing button, Back or Menu sends `TalkEnd` and closes the panel at once. Hovering
 /// a choice focuses it. While a talk is open the game is in [`UiMode::Menu`].
+/// A choice whose hover changed this frame.
+type HoveredChoice = (Changed<Hovered>, With<TalkChoice>);
+
 #[allow(clippy::too_many_arguments)]
 fn choose(
     w: Res<WorldClient>,
@@ -249,7 +252,7 @@ fn choose(
     mut shown: ResMut<Shown>,
     mut visible: ResMut<InputFocusVisible>,
     choices: Query<&TalkChoice>,
-    hovered: Query<(Entity, &Hovered), (Changed<Hovered>, With<TalkChoice>)>,
+    hovered: Query<(Entity, &Hovered), HoveredChoice>,
     mut mode: ResMut<UiMode>,
     mut focus_set: ResMut<InputFocus>,
 ) {

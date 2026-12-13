@@ -340,6 +340,7 @@ impl Agents {
 
     /// Moves the agents one tick. `ground` is the world's cells, `players` their ids and feet,
     /// `cost` the cost of a cell for a profile (`None` is impassable), `hour` the time of day.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn step(
         &mut self,
         ground: &impl NavWorld,
