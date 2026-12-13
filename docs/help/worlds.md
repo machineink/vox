@@ -95,6 +95,20 @@ Three glyphs at the top right of the screen show the sky where you stand:
 
 A world without air (orbit) has no wind or weather, so the glyphs are not shown there.
 
+## Minimap
+
+Under the glyphs is a small map of the ground round you, about 96 m across, seen from above.
+
+- **You:** the white arrow in the middle, pointing the way you look.
+- **Other players:** blue dots. **Characters** (villagers and the like): yellow dots.
+- **Waypoints:** teal diamonds. One you have not found yet is hollow. A found waypoint further
+  away waits at the edge of the map, on the way to it.
+
+The map shows only ground that has already loaded round you, so its edges fill in as you walk.
+On the **Settings** screen of the menu, **Minimap** chooses **North up** (the arrow turns, a red
+N stays at the top), **Turns with you** (the way you look is always up and the N moves round the
+edge), or **Off**. Limbo has no map.
+
 On the planet the air is clear in fine weather: you see the land out to the edge of the far view
 (about 2 km in the desktop game, 512 m in a browser), where it fades. Storms, blizzards and fog
 still close the view in. If you prefer a hazier look, turn on **Haze** in the launcher's Graphics

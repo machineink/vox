@@ -328,6 +328,8 @@ pub enum Choice {
     ResetAll,
     InvertY,
     Nintendo,
+    /// which way is up on the minimap, or off
+    Minimap(crate::minimap::Minimap),
     Adjust(Setting, i8),
     /// flip a voice setting (enable, talk mode, channel)
     VoiceToggle(VoiceItem),
@@ -925,6 +927,11 @@ fn build(
                             String::new(),
                             vec![(Choice::Nintendo, if settings.nintendo_confirm { "On" } else { "Off" }.into())],
                         ),
+                        (
+                            "Minimap".into(),
+                            settings.minimap.label().into(),
+                            [crate::minimap::Minimap::North, crate::minimap::Minimap::Turn, crate::minimap::Minimap::Off].map(|m| (Choice::Minimap(m), m.label().into())).to_vec(),
+                        ),
                         ]
                     };
                     draw_rows(panel, rows, &style, &mut note);
@@ -1166,6 +1173,10 @@ fn choose(
         }
         Choice::Nintendo => {
             settings.nintendo_confirm = !settings.nintendo_confirm;
+            bindings::save(&bindings, &settings);
+        }
+        Choice::Minimap(m) => {
+            settings.minimap = m;
             bindings::save(&bindings, &settings);
         }
         Choice::Adjust(s, d) => {

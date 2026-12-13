@@ -363,11 +363,13 @@ pub struct ControlSettings {
     pub dead_zone: f32,
     /// Nintendo's way: confirm on the right button, back on the bottom
     pub nintendo_confirm: bool,
+    /// the minimap: "north" (north up), "turn" (turns with the camera) or "off"
+    pub minimap: String,
 }
 
 impl Default for ControlSettings {
     fn default() -> Self {
-        ControlSettings { mouse_look: 0.0035, stick_look: 2.6, invert_y: false, dead_zone: 0.15, nintendo_confirm: false }
+        ControlSettings { mouse_look: 0.0035, stick_look: 2.6, invert_y: false, dead_zone: 0.15, nintendo_confirm: false, minimap: "north".into() }
     }
 }
 
@@ -676,9 +678,12 @@ mod tests {
                 "version": 1,
                 "keyboard": { "Jump": ["key:Space", "mouse:Left click"] },
                 "gamepad": { "Jump": ["pad:South"] },
-                "settings": { "mouse_look": 0.0035, "stick_look": 2.6, "invert_y": true, "dead_zone": 0.15, "nintendo_confirm": false }
+                "settings": { "mouse_look": 0.0035, "stick_look": 2.6, "invert_y": true, "dead_zone": 0.15, "nintendo_confirm": false, "minimap": "north" }
             })
         );
+        // a file from before the minimap had a setting reads as north up
+        let old = Controls::from_json(r#"{"version": 1, "settings": {"invert_y": true}}"#);
+        assert_eq!(old.settings.minimap, "north");
         let dir = temp("controls");
         c.save(&dir).unwrap();
         assert_eq!(Controls::load(&dir), c);

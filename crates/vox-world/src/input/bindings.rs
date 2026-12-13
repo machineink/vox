@@ -302,13 +302,27 @@ fn action_from_name(name: &str) -> Option<Action> {
 
 impl From<&InputSettings> for ControlSettings {
     fn from(s: &InputSettings) -> Self {
-        ControlSettings { mouse_look: s.mouse_look, stick_look: s.stick_look, invert_y: s.invert_y, dead_zone: s.dead_zone, nintendo_confirm: s.nintendo_confirm }
+        ControlSettings {
+            mouse_look: s.mouse_look,
+            stick_look: s.stick_look,
+            invert_y: s.invert_y,
+            dead_zone: s.dead_zone,
+            nintendo_confirm: s.nintendo_confirm,
+            minimap: s.minimap.name().to_string(),
+        }
     }
 }
 
 impl From<&ControlSettings> for InputSettings {
     fn from(s: &ControlSettings) -> Self {
-        InputSettings { mouse_look: s.mouse_look, stick_look: s.stick_look, invert_y: s.invert_y, dead_zone: s.dead_zone, nintendo_confirm: s.nintendo_confirm }
+        InputSettings {
+            mouse_look: s.mouse_look,
+            stick_look: s.stick_look,
+            invert_y: s.invert_y,
+            dead_zone: s.dead_zone,
+            nintendo_confirm: s.nintendo_confirm,
+            minimap: crate::minimap::Minimap::from_name(&s.minimap),
+        }
     }
 }
 
