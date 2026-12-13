@@ -229,6 +229,14 @@ impl Agents {
         })
     }
 
+    /// The agent's mood (its blackboard's `mood`), if it has one.
+    pub(crate) fn mood(&self, id: EntityId) -> Option<String> {
+        match self.live.get(&id)?.mind.blackboard.get(vox_core::agent_needs::MOOD_KEY) {
+            Some(Value::Str(m)) => Some(m.clone()),
+            _ => None,
+        }
+    }
+
     /// A live agent's def id, its dialogue (if its def names one) and its feet, in blocks.
     pub(crate) fn talk_info(&self, id: EntityId) -> Option<(&str, Option<&vox_core::dialogue::Dialogue>, [f32; 3])> {
         let l = self.live.get(&id)?;

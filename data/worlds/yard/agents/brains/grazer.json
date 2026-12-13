@@ -1,8 +1,60 @@
-{ "brain": "grazer", "version": 1, "root": { "sequence": [
-  { "wander": 6 },
-  { "random": [
-    { "wait": 5 },
-    { "sequence": [ { "emote": "eat" }, { "wait": 4 } ] },
-    { "wait": 9 }
-  ], "weights": [3, 3, 1] }
-] } }
+{
+ "brain": "grazer",
+ "version": 1,
+ "root": {
+  "selector": [
+   {
+    "guard": {
+     "player_near": 4
+    },
+    "do": {
+     "flee": "nearest_player",
+     "distance": 8
+    }
+   },
+   {
+    "guard": {
+     "time_of_day": [
+      21,
+      5
+     ]
+    },
+    "do": {
+     "wait": 30
+    }
+   },
+   {
+    "sequence": [
+     {
+      "wander": 6
+     },
+     {
+      "random": [
+       {
+        "wait": 5
+       },
+       {
+        "sequence": [
+         {
+          "emote": "eat"
+         },
+         {
+          "wait": 4
+         }
+        ]
+       },
+       {
+        "wait": 9
+       }
+      ],
+      "weights": [
+       3,
+       3,
+       1
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}
