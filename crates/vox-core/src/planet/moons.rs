@@ -257,8 +257,8 @@ mod tests {
             .expect("a full moon within twenty days");
         let s = moon_sky(&p, lantern, 0.0, 0.0, t);
         assert!(s.lit > 0.99);
-        assert!((s.hour - 12.0).abs() < 0.1, "its hour {}", s.hour);
-        assert!(s.height > 0.85, "high at midnight: {}", s.height);
+        assert!((s.hour - 12.0).abs() < 0.1, "a full moon crosses the meridian at midnight");
+        assert!(s.height > 0.85, "a full moon at the equinox stands high at midnight");
     }
 
     #[test]
@@ -269,7 +269,8 @@ mod tests {
         let t = f64::from(p.day_s) * 0.25;
         let a = moon_longitude(&p, &pro, t);
         let b = moon_longitude(&p, &retro, t);
-        assert!((a - 0.125).abs() < 1e-9 && (b - 0.875).abs() < 1e-9, "{a} {b}");
+        assert!((a - 0.125).abs() < 1e-9, "prograde: an eighth of a turn east");
+        assert!((b - 0.875).abs() < 1e-9, "retrograde: an eighth of a turn west");
     }
 
     #[test]
