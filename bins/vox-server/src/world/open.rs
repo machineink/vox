@@ -41,6 +41,7 @@ impl WorldState {
         crate::entities::ensure_account_column(&db, "edits")?;
         crate::entities::create_tables(&db)?;
         crate::agents::persist::create_table(&db)?;
+        crate::agents::memory::create_table(&db)?;
         // a world saved at half-metre blocks is converted once, before anything reads it
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let converted = crate::rescale::migrate(&db, now)?;

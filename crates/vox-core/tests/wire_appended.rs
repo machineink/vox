@@ -60,10 +60,10 @@ fn reserved_players_are_distinct_and_not_the_watchers() {
 fn far_waypoints_round_trip_come_last_and_fit_one_message() {
     let m = ToServer::GoToFar { name: "Desert".into() };
     assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
-    assert_eq!(encode(&m)[0], 20);
+    assert_eq!(encode(&m)[0], 23);
     let far = ToClient::FarWaypoints(vec![FarWaypoint { name: "Ice Cap".into(), at: [512.5, 40.0, -44_032.5] }]);
     assert_eq!(decode::<ToClient>(&encode(&far)).unwrap(), far);
-    assert_eq!(encode(&far)[0], 35);
+    assert_eq!(encode(&far)[0], 39);
     // the most a list holds, each with the longest name an entity may have
     let name = "w".repeat(vox_core::entity::MAX_NAME);
     let all = vec![FarWaypoint { name, at: [f32::MAX; 3] }; vox_core::wire::MAX_WAYPOINTS];

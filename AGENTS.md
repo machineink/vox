@@ -326,6 +326,8 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [block-scale.md](docs/design/block-scale.md) (built): quarter-metre blocks in every world, sizes
   written in metres (`vox_core::BLOCK_M`, `in_blocks`), the 25 km Void, and the one-time
   conversion of saved worlds and the directory.
+- [world-block-size.md](docs/design/world-block-size.md) (proposed): block size per world (`vox_core::Scale`, 0.25 m or 0.5 m),
+  and a planet of half-metre blocks; protocol 19, crossings converted through metres.
 - [chunk-streaming.md](docs/design/chunk-streaming.md) (partly built): paletted chunks, levels loaded straight
   into chunks, streaming by view radius, draw distance (64 m browser, 128 m desktop), a sparse
   voxel octree for far terrain (meshed rings, then a ray-marching prototype); how the reference block game and

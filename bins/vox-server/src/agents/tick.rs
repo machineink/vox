@@ -19,12 +19,14 @@ use rusqlite::{Connection, Transaction};
 use vox_core::nav::NavWorld;
 
 use super::ground::{Ground, water_id};
+use super::memory::{Memory, MemoryWritten};
 use super::persist::{self, Written};
+use super::talk::Talk;
 use super::{AgentView, Agents, cell_of, dist2};
 use crate::WorldState;
 use crate::scripting::cpu_now;
 use vox_core::in_blocks;
-use vox_core::wire::{AGENT_UNITS, AgentChange, Anim, ToClient, sane_agents};
+use vox_core::wire::{AGENT_UNITS, AgentAct, AgentChange, Anim, MAX_AGENT_ACTS, ToClient, sane_agent_acts, sane_agents};
 use vox_core::world::{Cell, ChunkKey};
 
 /// The agents' share of a tick's CPU time: layer builds past the first stop when the step has
@@ -57,6 +59,10 @@ pub(crate) struct AgentWorld {
     /// what each player was last told about each agent, by player id then agent id (`agent_send`).
     /// Not kept across a restart: a player who joins again is told every agent afresh.
     told: BTreeMap<u32, BTreeMap<u32, Told>>,
+    /// what the agents remember about players (`memory`)
+    pub(crate) memory: Memory,
+    /// each player's talk with an agent, by player id (`talk`)
+    pub(crate) talks: BTreeMap<u32, Talk>,
 }
 
 /// What a player was last sent about one agent.
@@ -146,6 +152,8 @@ impl AgentWorld {
             tick: 0,
             tick_saved: 0,
             told: BTreeMap::new(),
+            memory: Memory::default(),
+            talks: BTreeMap::new(),
         }
     }
 
@@ -155,6 +163,7 @@ impl AgentWorld {
         self.tick = persist::load_tick(db)?;
         self.tick_saved = self.tick;
         self.agents.restore_from(persist::load(db)?);
+        self.memory = Memory::load(db, super::memory::now_secs())?;
         Ok(())
     }
 
@@ -162,26 +171,35 @@ impl AgentWorld {
     /// agents, so such a world writes at every flush (as one with a fire burning does); the rows
     /// of agents that did not change are skipped.
     pub(crate) fn unsaved(&self) -> bool {
-        self.tick != self.tick_saved || self.agents.rows_gone()
+        self.tick != self.tick_saved || self.agents.rows_gone() || self.memory.unsaved()
     }
 
     /// Writes the clock and the changed agents' rows inside the caller's transaction; pass the
     /// result to `written` once it has committed.
-    pub(crate) fn write(&self, tx: &Transaction) -> Result<(u64, Written), String> {
+    pub(crate) fn write(&self, tx: &Transaction) -> Result<(u64, Written, MemoryWritten), String> {
         tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES ('agent_tick', ?1)", [self.tick.to_string()])
             .map_err(|e| e.to_string())?;
-        Ok((self.tick, self.agents.write(tx, self.tick)?))
+        Ok((self.tick, self.agents.write(tx, self.tick)?, self.memory.write(tx)?))
     }
 
     /// Records what `write` wrote. Call only after the transaction committed.
-    pub(crate) fn written(&mut self, (tick, rows): (u64, Written)) {
+    pub(crate) fn written(&mut self, (tick, rows, memory): (u64, Written, MemoryWritten)) {
         self.tick_saved = tick;
         self.agents.written(rows);
+        self.memory.written(memory);
     }
 
-    /// Forgets what a player was told: they have left (`WorldState::leave`).
+    /// The agents' clock now.
+    pub(crate) fn clock_now(&self) -> u64 {
+        self.tick
+    }
+
+    /// Forgets what a player was told, their talk and, for a guest, what the agents remembered
+    /// about them: they have left (`WorldState::leave`).
     pub(crate) fn forget_player(&mut self, player: u32) {
         self.told.remove(&player);
+        self.talks.remove(&player);
+        self.memory.forget_guest(player);
     }
 }
 
@@ -259,8 +277,14 @@ impl WorldState {
             Some(t) => t.cost(world.get(c)),
             None => Some(1.0),
         };
+        // the agents players are talking to, and where each talker stands
+        let talking: BTreeMap<vox_core::entity::EntityId, [f32; 3]> = aw
+            .talks
+            .iter()
+            .filter_map(|(pid, t)| seen.iter().find(|(id, _)| id == pid).map(|(_, at)| (t.agent, *at)))
+            .collect();
         // the step builds one layer itself
-        aw.agents.step(&ground, &seen, cost, tick, aw.seed, hour);
+        aw.agents.step(&ground, &seen, cost, tick, aw.seed, hour, &talking);
         let mut built = 1;
         while built < MAX_LAYER_BUILDS && aw.agents.layers_waiting() && cpu_now().saturating_sub(start) < AGENT_BUDGET {
             let mut one = 1;
@@ -339,12 +363,21 @@ impl WorldState {
             }
             let chosen = choose(owed);
             if chosen.is_empty() {
+                Self::send_acts(&p.tx, me, told.get(&p.id), &live);
                 continue;
             }
             let msgs: Vec<AgentChange> = chosen.iter().map(|o| o.msg.clone()).collect();
+            // the agents shown now that can be talked to, told after their Appear
+            let talkable: Vec<u32> = msgs
+                .iter()
+                .filter_map(|m| match m {
+                    AgentChange::Appear { id, .. } if live.get(id).is_some_and(|(v, _)| v.talkable) => Some(*id),
+                    _ => None,
+                })
+                .collect();
             // the record moves on only once the message is queued; a player who cannot take it is
             // dropped below (and told every agent afresh if they come back)
-            if !Self::send_to(&p.tx, &ToClient::Agents(msgs)) {
+            if !Self::send_to(&p.tx, &ToClient::Agents(msgs)) || (!talkable.is_empty() && !Self::send_to(&p.tx, &ToClient::Talkable(talkable))) {
                 gone.push(*conn);
                 continue;
             }
@@ -362,9 +395,38 @@ impl WorldState {
             if mine.is_empty() {
                 told.remove(&p.id);
             }
+            Self::send_acts(&p.tx, me, told.get(&p.id), &live);
         }
         for conn in gone {
             self.leave(conn);
+        }
+    }
+
+    /// Sends a player what the agents within 16 m of them said and did this tick: only agents the
+    /// player has been told of (an `Appear` went first, so the client has something to put a
+    /// bubble on), at most [`MAX_AGENT_ACTS`], nearest first. Each act is checked as a client
+    /// checks them, so one bad line drops only itself. Droppable: a player whose queue is full
+    /// misses the bubble and stays.
+    fn send_acts(tx: &tokio::sync::mpsc::Sender<axum::extract::ws::Message>, me: Option<[f32; 3]>, mine: Option<&BTreeMap<u32, Told>>, live: &BTreeMap<u32, (AgentView<'_>, [i32; 3])>) {
+        let (Some(me), Some(mine)) = (me, mine) else { return };
+        let mut near: Vec<(f32, u32, &AgentView<'_>)> = live
+            .iter()
+            .filter(|(id, (v, _))| !v.acts.is_empty() && mine.contains_key(id))
+            .map(|(id, (v, _))| (dist2(v.at, me), *id, v))
+            .filter(|(d2, _, _)| *d2 <= NEAR * NEAR)
+            .collect();
+        if near.is_empty() {
+            return;
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let acts: Vec<AgentAct> = near
+            .into_iter()
+            .flat_map(|(_, id, v)| v.acts.iter().map(move |act| AgentAct { id, act: act.clone() }))
+            .filter(|a| sane_agent_acts(std::slice::from_ref(a)))
+            .take(MAX_AGENT_ACTS)
+            .collect();
+        if !acts.is_empty() {
+            let _ = Self::send_to(tx, &ToClient::AgentActs(acts));
         }
     }
 }
