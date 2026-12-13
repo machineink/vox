@@ -1,6 +1,8 @@
 # The portal loop, as a player meets it: walk into orbit's "islands" doorway (x 23, facing east),
-# keep walking, and stay on the islands. The islands' way back to orbit is at (-27, 0, 0), the very
-# place orbit's doorway puts you (data/worlds/orbit/world.ron, data/worlds/islands/world.ron).
+# keep walking, and stay on the islands. The islands are the first place on the planet Ember
+# (data/worlds/ember), so the world is its landing tile, atlas-ember-51-25; their way back to orbit is
+# at (-27, 286, 0), the very place orbit's doorway puts you (data/worlds/orbit/world.ron,
+# data/worlds/islands/world.ron, moved by the place's y).
 until ready 30
 expect not travelling
 goto 19 0 0
@@ -13,11 +15,11 @@ walk forward 1
 until not travelling 60
 until ready 60
 expect status In
-expect world islands
+expect world atlas-ember
 shot walked-in
 walk forward 3
 wait 2
 expect not travelling
-expect world islands
+expect world atlas-ember
 expect status In
 shot walked-on

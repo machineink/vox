@@ -1,0 +1,655 @@
+{
+ "name": "The Lander's Base",
+ "about": "The first place on the Moon: a round landing pad ringed with lamps where you arrive, the station's lander standing on it, the Gate north of it up to the station in orbit, a hut to the east and an antenna mast to the west, on grey regolith under a black sky. Made by tools/assets/build_moon_base.py; a place in data/worlds/moon.",
+ "world": {
+  "biome": "regolith",
+  "sky": "moon",
+  "time": 10.0,
+  "weather": "none",
+  "portals": [
+   {
+    "name": "orbit",
+    "at": [
+     0,
+     0,
+     -23.0
+    ],
+    "axis": "z",
+    "size": [
+     16,
+     28
+    ],
+    "level": "orbit",
+    "url": ":7784",
+    "arrive": [
+     0,
+     0,
+     -100
+    ],
+    "yaw": 180
+   }
+  ],
+  "hotbar": [
+   "metal",
+   "glass",
+   "concrete",
+   "tile",
+   "pearl",
+   "lamp",
+   "lumen",
+   "gravel",
+   "basalt"
+  ]
+ },
+ "boxes": [
+  {
+   "block": "gravel",
+   "round": 1.0,
+   "from": [
+    -60,
+    -2,
+    -60
+   ],
+   "to": [
+    61,
+    -1,
+    61
+   ]
+  },
+  {
+   "block": "metal",
+   "round": 1.0,
+   "from": [
+    -30,
+    -2,
+    -30
+   ],
+   "to": [
+    31,
+    -1,
+    31
+   ]
+  },
+  {
+   "block": "concrete",
+   "round": 1.0,
+   "from": [
+    -26,
+    -2,
+    -26
+   ],
+   "to": [
+    27,
+    -1,
+    27
+   ]
+  },
+  {
+   "block": "metal",
+   "round": 1.0,
+   "from": [
+    -8,
+    -2,
+    -8
+   ],
+   "to": [
+    9,
+    -1,
+    9
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    28,
+    -2,
+    0
+   ],
+   "to": [
+    29,
+    -1,
+    1
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    24,
+    -2,
+    14
+   ],
+   "to": [
+    25,
+    -1,
+    15
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    14,
+    -2,
+    24
+   ],
+   "to": [
+    15,
+    -1,
+    25
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    0,
+    -2,
+    28
+   ],
+   "to": [
+    1,
+    -1,
+    29
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    -14,
+    -2,
+    24
+   ],
+   "to": [
+    -13,
+    -1,
+    25
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    -24,
+    -2,
+    14
+   ],
+   "to": [
+    -23,
+    -1,
+    15
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    -28,
+    -2,
+    0
+   ],
+   "to": [
+    -27,
+    -1,
+    1
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    -24,
+    -2,
+    -14
+   ],
+   "to": [
+    -23,
+    -1,
+    -13
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    -14,
+    -2,
+    -24
+   ],
+   "to": [
+    -13,
+    -1,
+    -23
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    0,
+    -2,
+    -28
+   ],
+   "to": [
+    1,
+    -1,
+    -27
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    14,
+    -2,
+    -24
+   ],
+   "to": [
+    15,
+    -1,
+    -23
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    24,
+    -2,
+    -14
+   ],
+   "to": [
+    25,
+    -1,
+    -13
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    -8,
+    0,
+    8
+   ],
+   "to": [
+    -7,
+    7,
+    9
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    8,
+    0,
+    8
+   ],
+   "to": [
+    9,
+    7,
+    9
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    -8,
+    0,
+    20
+   ],
+   "to": [
+    -7,
+    7,
+    21
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    8,
+    0,
+    20
+   ],
+   "to": [
+    9,
+    7,
+    21
+   ]
+  },
+  {
+   "block": "pearl",
+   "hollow": true,
+   "from": [
+    -8,
+    8,
+    8
+   ],
+   "to": [
+    9,
+    17,
+    21
+   ],
+   "thick": 2
+  },
+  {
+   "block": "glass",
+   "from": [
+    -4,
+    12,
+    8
+   ],
+   "to": [
+    5,
+    15,
+    9
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    -6,
+    18,
+    10
+   ],
+   "to": [
+    7,
+    19,
+    19
+   ]
+  },
+  {
+   "block": "magma",
+   "from": [
+    -4,
+    6,
+    14
+   ],
+   "to": [
+    -3,
+    7,
+    15
+   ]
+  },
+  {
+   "block": "magma",
+   "from": [
+    4,
+    6,
+    14
+   ],
+   "to": [
+    5,
+    7,
+    15
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    -10,
+    0,
+    -24
+   ],
+   "to": [
+    -9,
+    29,
+    -23
+   ]
+  },
+  {
+   "block": "lumen",
+   "from": [
+    -10,
+    0,
+    -24
+   ],
+   "to": [
+    -9,
+    1,
+    -23
+   ]
+  },
+  {
+   "block": "lumen",
+   "from": [
+    -10,
+    10,
+    -24
+   ],
+   "to": [
+    -9,
+    11,
+    -23
+   ]
+  },
+  {
+   "block": "lumen",
+   "from": [
+    -10,
+    20,
+    -24
+   ],
+   "to": [
+    -9,
+    21,
+    -23
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    8,
+    0,
+    -24
+   ],
+   "to": [
+    9,
+    29,
+    -23
+   ]
+  },
+  {
+   "block": "lumen",
+   "from": [
+    8,
+    0,
+    -24
+   ],
+   "to": [
+    9,
+    1,
+    -23
+   ]
+  },
+  {
+   "block": "lumen",
+   "from": [
+    8,
+    10,
+    -24
+   ],
+   "to": [
+    9,
+    11,
+    -23
+   ]
+  },
+  {
+   "block": "lumen",
+   "from": [
+    8,
+    20,
+    -24
+   ],
+   "to": [
+    9,
+    21,
+    -23
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    -10,
+    28,
+    -24
+   ],
+   "to": [
+    9,
+    31,
+    -23
+   ]
+  },
+  {
+   "block": "concrete",
+   "hollow": true,
+   "from": [
+    34,
+    0,
+    -12
+   ],
+   "to": [
+    55,
+    11,
+    13
+   ],
+   "thick": 2
+  },
+  {
+   "block": "glass",
+   "from": [
+    34,
+    6,
+    -8
+   ],
+   "to": [
+    35,
+    7,
+    9
+   ]
+  },
+  {
+   "block": "glass",
+   "from": [
+    54,
+    6,
+    -8
+   ],
+   "to": [
+    55,
+    7,
+    9
+   ]
+  },
+  {
+   "block": "air",
+   "from": [
+    34,
+    0,
+    -2
+   ],
+   "to": [
+    35,
+    5,
+    3
+   ]
+  },
+  {
+   "block": "tile",
+   "from": [
+    36,
+    -2,
+    -10
+   ],
+   "to": [
+    53,
+    -1,
+    11
+   ]
+  },
+  {
+   "block": "lamp",
+   "from": [
+    44,
+    10,
+    0
+   ],
+   "to": [
+    45,
+    11,
+    1
+   ]
+  },
+  {
+   "block": "planks",
+   "from": [
+    48,
+    0,
+    -10
+   ],
+   "to": [
+    53,
+    1,
+    -5
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    -44,
+    0,
+    0
+   ],
+   "to": [
+    -43,
+    37,
+    1
+   ]
+  },
+  {
+   "block": "pearl",
+   "round": 1.0,
+   "from": [
+    -48,
+    36,
+    -4
+   ],
+   "to": [
+    -39,
+    37,
+    5
+   ]
+  },
+  {
+   "block": "pearl",
+   "round": 1.0,
+   "from": [
+    -50,
+    38,
+    -6
+   ],
+   "to": [
+    -37,
+    39,
+    7
+   ]
+  },
+  {
+   "block": "pearl",
+   "round": 1.0,
+   "from": [
+    -52,
+    40,
+    -8
+   ],
+   "to": [
+    -35,
+    41,
+    9
+   ]
+  },
+  {
+   "block": "lumen",
+   "from": [
+    -44,
+    42,
+    0
+   ],
+   "to": [
+    -43,
+    43,
+    1
+   ]
+  }
+ ]
+}

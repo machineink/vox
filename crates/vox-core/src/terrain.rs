@@ -128,6 +128,11 @@ impl Tile {
                     // to agree with the server about biomes and plants
                     "places": serde_json::to_value(p.places()).unwrap_or(serde_json::Value::Null),
                 });
+                // the planet's own look (its sky, weather, hotbar...) over the defaults above;
+                // `Planet::set_look` keeps out the keys this tile decides itself
+                for (k, v) in p.look() {
+                    s[k.as_str()] = v.clone();
+                }
             }
             // and the biomes the same way: the client works out what's round it from these
             None => s["biomes"] = serde_json::json!({ "seed": self.seed, "origin": origin, "version": crate::biome::VERSION }),

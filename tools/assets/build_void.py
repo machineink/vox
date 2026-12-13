@@ -13,7 +13,8 @@ Almost nothing stands in it, so what does looks lost and far away:
     the Tide Door    a basalt doorway to the east, with an echo of the dark sea in it
     the Low Door     a small stone doorway to the south, into a dungeon: your raid party's own
                      copy of the Crypt (an instance; it needs a party and a directory)
-    the Stair        steps rising to the north-east and stopping in mid-air
+    the Stair        steps rising to the north-east and stopping in mid-air, at a doorway up to the
+                     station in orbit
     the Monoliths    a row of tall slabs far to the north-west, fading into the fog
     the Doors        doorframes scattered far out in every direction
     the Lights       glowing stones on thin stems, leading out from the Circle
@@ -83,6 +84,10 @@ def main():
     # ---- the Stair: rising north-east and stopping
     for k in range(18):
         box("pearl", (30 + k, 0, -30 - k), (32 + k, k, -28 - k))
+    # a doorway on the top step, up to the station: posts at x 46 and 50, the opening x 47 to 49
+    for x in (46, 50):
+        box("pearl", (x, 18, -46), (x, 28, -46))
+    box("lumen", (46, 29, -46), (50, 29, -46))
     # ---- the Monoliths, far north-west
     for i in range(7):
         x = -120 + i * 18
@@ -110,8 +115,8 @@ def main():
         "name": "The Void",
         "about": "The first world: an ethereal, flat, luminous space. A pale floor that goes on for ever in "
                  "bright fog, three moons faint in the light, and almost nothing else: the Circle of pillars "
-                 "where you arrive, the First Gate to the north (an echo of the yard in it), the Ember Door to the west, the Tide Door to the east, the Low Door to the south (into the Crypt, for raid parties), a stair to nowhere, monoliths and doorways "
-                 "far off in the fog. Made by tools/assets/build_void.py.",
+                 "where you arrive, the First Gate to the north (an echo of the yard in it), the Ember Door to the west, the Tide Door to the east, the Low Door to the south (into the Crypt, for raid parties), a stair to a doorway up to the station in orbit, monoliths and doorways "
+                 "far off in the fog. Made by tools/assets/build_void.py; also the first place on the planet Lumen (data/worlds/lumen).",
         "world": {
             "sky": "void",
             "time": 0.0,
@@ -129,15 +134,22 @@ def main():
             # doorways to other worlds (see src/portals.rs): `at` is the middle of the sill,
             # `arrive` the matching point on the other side
             "portals": [
+                # the yard is a place on Home's landing tile (port 7781), its floor at the tile's 21
+                # (10.5 in half-metres): you arrive just inside its doorway, as from orbit
                 {"name": "yard", "at": [0, 0, -39.5], "axis": "z", "size": [8, 16],
-                 "level": "yard", "url": ":7781", "arrive": [0, 0, 11.5], "yaw": 0},
+                 "level": "yard", "url": ":7781", "arrive": [0, 10.5, 9.5], "yaw": 0},
+                # the islands are a place on the planet Ember's landing tile (port 7782), their y 0
+                # at the tile's 286 (143 in half-metres)
                 {"name": "islands", "at": [-37.5, 0, 0], "axis": "x", "size": [8, 14],
-                 "level": "islands", "url": ":7782", "arrive": [-13.5, 0, 0], "yaw": 270},
+                 "level": "islands", "url": ":7782", "arrive": [-13.5, 143, 0], "yaw": 270},
                 {"name": "sea", "at": [38.5, 0, 0], "axis": "x", "size": [8, 14],
                  "level": "sea", "url": ":7783", "arrive": [-7.5, 0, 0], "yaw": 90},
                 # into a dungeon: the directory gives your raid party its own copy
                 {"name": "crypt", "at": [0, 0, 40.5], "axis": "z", "size": [4, 7],
                  "level": "dungeons/crypt", "url": "dungeon:crypt", "arrive": [0, 0, 10], "yaw": 0},
+                # up the Stair to the station: you come out by its Pale Gate, facing north into the Hub
+                {"name": "orbit", "at": [48.5, 18, -45.5], "axis": "z", "size": [3, 10],
+                 "level": "orbit", "url": ":7784", "arrive": [0, 0, 13], "yaw": 0},
             ],
             "hotbar": ["pearl", "lumen", "glass", "concrete", "water_8", "crystal", "planks", "stone", "bricks"],
         },

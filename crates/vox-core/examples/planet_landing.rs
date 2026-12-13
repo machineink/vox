@@ -7,6 +7,13 @@
 //!
 //! - `--seed N` (default 7);
 //! - `--size WxH` in tiles (default 200x200, as `Planet::new` takes it);
+//! - `--params JSON`: the planet's numbers as JSON (the fields of `planet.ron`, such as
+//!   `'{"temp_offset_dc": 250, "biome_swap": [["meadow", "cinder"]]}'`), for a planet other than
+//!   Home; the rest are the defaults;
+//! - `--biomes A,B` the centre biomes a candidate may have (default `meadow,forest`);
+//! - `--span N` the side of the middle square whose flatness is measured, in blocks (default 128;
+//!   a place as wide as a tile wants about 960), still 16 x 16 columns, and every one must be dry;
+//! - `--any-latitude` takes every row, not only 25 to 50 degrees;
 //! - `--height I,J X,Z` prints the natural ground at block (X, Z) of tile (I, J) instead of the
 //!   list: the height, the water, the biome, and whether it is ice or river. Use it to set a
 //!   place's `y` in `world.ron` (`y` = height minus the place's `floor`), as the planet's own
@@ -26,6 +33,13 @@ use vox_core::planet::{Params, Planet};
 use vox_core::terrain::TILE;
 
 /// What the command line asks for: the list, or one column's ground.
+struct Opts {
+    params: Params,
+    biomes: Vec<String>,
+    span: i32,
+    any_latitude: bool,
+}
+
 enum Mode {
     List,
     /// The tile and the offset in it, as `(i, j)` and `(x, z)`.
@@ -51,9 +65,9 @@ struct Candidate {
 }
 
 fn main() -> ExitCode {
-    let result = parse(std::env::args().skip(1)).and_then(|(seed, size, mode)| match mode {
-        Mode::List => run(seed, size),
-        Mode::Height { tile, at } => height(seed, size, tile, at),
+    let result = parse(std::env::args().skip(1)).and_then(|(seed, size, mode, opts)| match mode {
+        Mode::List => run(seed, size, &opts),
+        Mode::Height { tile, at } => height(seed, size, tile, at, &opts),
     });
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -73,7 +87,8 @@ fn pair(v: &str, flag: &str) -> Result<[i32; 2], String> {
 }
 
 /// The seed, size and mode from the command line; the defaults are 7, 200x200 and the list.
-fn parse(args: impl IntoIterator<Item = String>) -> Result<(u64, [i32; 2], Mode), String> {
+fn parse(args: impl IntoIterator<Item = String>) -> Result<(u64, [i32; 2], Mode, Opts), String> {
+    let mut opts = Opts { params: Params::default(), biomes: vec!["meadow".into(), "forest".into()], span: 128, any_latitude: false };
     let mut seed = 7u64;
     let mut size = [200, 200];
     let mut mode = Mode::List;
@@ -97,19 +112,35 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<(u64, [i32; 2], Mode)
                 let at = args.next().ok_or("--height needs an offset, X,Z, after the tile")?;
                 mode = Mode::Height { tile: pair(&tile, "--height")?, at: pair(&at, "--height")? };
             }
+            "--params" => {
+                let v = args.next().ok_or("--params needs JSON")?;
+                opts.params = serde_json::from_str(&v).map_err(|e| format!("--params: {e}"))?;
+            }
+            "--biomes" => {
+                let v = args.next().ok_or("--biomes needs a list, A,B")?;
+                opts.biomes = v.split(',').map(str::to_string).collect();
+            }
+            "--span" => {
+                let v = args.next().ok_or("--span needs a number of blocks")?;
+                opts.span = v.parse().map_err(|_| format!("--span {v}: not a whole number"))?;
+                if !(16..=TILE).contains(&opts.span) {
+                    return Err(format!("--span {v}: 16 to {TILE}"));
+                }
+            }
+            "--any-latitude" => opts.any_latitude = true,
             other => return Err(format!("unknown flag {other}")),
         }
     }
-    Ok((seed, size, mode))
+    Ok((seed, size, mode, opts))
 }
 
 /// Prints the natural ground of one column: the planet's own ground with no place set in it,
 /// which is what a place's `y` is measured from.
-fn height(seed: u64, size: [i32; 2], tile: [i32; 2], at: [i32; 2]) -> Result<(), String> {
+fn height(seed: u64, size: [i32; 2], tile: [i32; 2], at: [i32; 2], opts: &Opts) -> Result<(), String> {
     if tile[0] < 0 || tile[1] < 0 || tile[0] >= size[0] || tile[1] >= size[1] {
         return Err(format!("tile {},{} is off the {}x{} map", tile[0], tile[1], size[0], size[1]));
     }
-    let planet = Planet::new(seed, size, Params::default())?;
+    let planet = Planet::new(seed, size, opts.params.clone())?;
     let x = tile[0] * TILE + at[0];
     let z = tile[1] * TILE + at[1];
     let c = planet.natural_column(x, z);
@@ -126,11 +157,12 @@ fn height(seed: u64, size: [i32; 2], tile: [i32; 2], at: [i32; 2]) -> Result<(),
     Ok(())
 }
 
-fn run(seed: u64, size: [i32; 2]) -> Result<(), String> {
-    let planet = Planet::new(seed, size, Params::default())?;
+fn run(seed: u64, size: [i32; 2], opts: &Opts) -> Result<(), String> {
+    let planet = Planet::new(seed, size, opts.params.clone())?;
     let table = biome::table();
-    let meadow = table.id("meadow");
-    let forest = table.id("forest");
+    let wanted: Vec<_> = opts.biomes.iter().map(|n| table.id(n).ok_or(format!("--biomes: no biome {n}"))).collect::<Result<_, _>>()?;
+    let half = opts.span / 2;
+    let step = opts.span / 16;
 
     let mut found: Vec<Candidate> = Vec::new();
     let mut in_band = 0usize;
@@ -138,24 +170,29 @@ fn run(seed: u64, size: [i32; 2]) -> Result<(), String> {
         // the centre row of the tile; latitude depends on the row only
         let z = j * TILE;
         let lat = planet.latitude_mdeg(z);
-        if !(LAT_MIN_MDEG..=LAT_MAX_MDEG).contains(&lat.abs()) {
+        if !opts.any_latitude && !(LAT_MIN_MDEG..=LAT_MAX_MDEG).contains(&lat.abs()) {
             continue;
         }
         for i in 0..size[0] {
             in_band += 1;
             let x = i * TILE;
             let centre = planet.column(x, z);
-            let biome_ok = Some(centre.biome) == meadow || Some(centre.biome) == forest;
+            let biome_ok = wanted.contains(&centre.biome);
             if centre.ice || centre.river || !biome_ok {
                 continue;
             }
             let (mut lo, mut hi) = (i32::MAX, i32::MIN);
+            let mut wet = false;
             for a in 0..16 {
                 for b in 0..16 {
-                    let h = planet.column(x - 64 + 8 * a, z - 64 + 8 * b).height;
-                    lo = lo.min(h);
-                    hi = hi.max(h);
+                    let c = planet.column(x - half + step * a, z - half + step * b);
+                    wet |= c.water > c.height || c.river;
+                    lo = lo.min(c.height);
+                    hi = hi.max(c.height);
                 }
+            }
+            if wet {
+                continue;
             }
             found.push(Candidate {
                 tile: [i, j],
@@ -190,6 +227,6 @@ fn run(seed: u64, size: [i32; 2]) -> Result<(), String> {
             c.lat_deg
         );
     }
-    println!("heights and ranges are in blocks; range is over the middle 128 x 128 blocks, sampled every 8");
+    println!("heights and ranges are in blocks; range is over the middle {0} x {0} blocks, sampled every {1}", opts.span, step);
     Ok(())
 }
