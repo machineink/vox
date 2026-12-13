@@ -101,8 +101,19 @@ impl WorldState {
     pub(crate) fn talk_start(&mut self, conn: u64, now: f64, agent: u32) {
         let Some((pid, who, at)) = self.talker(conn) else { return };
         let agent = EntityId(agent);
-        let Some((def, Some(_), feet)) = self.agents.agents.talk_info(agent) else { return };
+        let Some((def, dialogue, feet)) = self.agents.agents.talk_info(agent) else { return };
         if dist2(at, feet) > TALK_REACH * TALK_REACH {
+            return;
+        }
+        if dialogue.is_none() {
+            // an animal: its owner's press toggles follow and stay (animals.md 6a)
+            let Who::Account(account) = who else { return };
+            if !self.players.get_mut(&conn).is_some_and(|p| p.uses.take(now)) {
+                return;
+            }
+            if let Some(follows) = self.agents.agents.toggle_follow(agent, account) {
+                self.agents.agents.queue_act(agent, Act::Say(if follows { "Coming!" } else { "Staying." }.into()));
+            }
             return;
         }
         let def = def.to_string();

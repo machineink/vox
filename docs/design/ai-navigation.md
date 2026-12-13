@@ -681,6 +681,19 @@ sheep, 3 m for the hens) and stand still between 21:00 and 05:00. The cow and sh
 clip yet, so "resting" is standing. The mood is not yet on the nameplate: that needs a wire
 message and comes with the Companions page.
 
+### As built: taming by patience (2026-12-13)
+
+`agents/taming.rs`, as animals.md 6a describes, with no new table: an agent whose def blackboard
+has `tame_secs` is won by a signed-in player who stands still (under 2 m a second) within 3 m for
+that long; a rush at it takes trust away and it drains slowly when alone. Trust, then `owner` (an
+account id), `follow` and `owner_pid` live on the agent's blackboard, so they are saved with the
+agent. The yard's cow (25 s), sheep (20 s) and hens (15 s) are tameable; the grazer and pecker
+brains stay put near a trusted player, follow their owner at 3 m, stay when told to, and flee
+only at 2 m (3 m away for cows) so a still player is not run from. The owner's Talk press toggles
+follow and stay (a bubble says which). An account keeps at most 8. Guests cannot tame. Not built
+yet: the Companions page, the nameplate mood, calling an animal from afar, setting one down beside
+an owner who has left (all need wire messages and client pages).
+
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 
 - `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32
