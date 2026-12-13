@@ -215,5 +215,35 @@
             ),
             key: None,
         )),
+        Waypoint((
+            name: "The Threshold",
+            at: (0.5, 0.0, 0.5),
+            yaw: 0.0,
+        )),
+        Waypoint((
+            name: "Ember Wastes",
+            at: (250.5, 8.0, 66.5),
+            yaw: 0.0,
+        )),
+        Waypoint((
+            name: "Crystal Hollow",
+            at: (-237.5, 12.0, -109.5),
+            yaw: 0.0,
+        )),
+        Waypoint((
+            name: "Shattered Keep",
+            at: (78.5, 32.0, -291.5),
+            yaw: 0.0,
+        )),
+        Waypoint((
+            name: "The Dark",
+            at: (334.5, -8.0, -223.5),
+            yaw: 0.0,
+        )),
+        Waypoint((
+            name: "Magma Falls",
+            at: (-185.5, 46.0, 226.5),
+            yaw: 0.0,
+        )),
     ],
 )

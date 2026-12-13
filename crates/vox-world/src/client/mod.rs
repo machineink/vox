@@ -37,6 +37,8 @@ pub use camera_modes::{CamMode, Shot};
 mod session;
 #[cfg(target_arch = "wasm32")]
 mod web_link;
+mod waypoints;
+pub use waypoints::{ArrivalVeil, Ways, arrival_veil, waypoints};
 
 pub use avatar::*;
 pub use camera::*;
@@ -594,6 +596,8 @@ pub struct WorldClient {
     crossing: Option<Crossing>,
     /// what the link did this second, for the session record (see [`LinkStats`])
     pub stats: LinkStats,
+    /// the waypoints found here and a trip's arrival (`client/waypoints.rs`; reset with each world)
+    pub(crate) ways: Ways,
 }
 
 /// The editing rights the server gave this player (`ToClient::Rights`): whether they may edit any
@@ -746,6 +750,7 @@ impl Default for WorldClient {
             prepared: None,
             crossing: None,
             stats: LinkStats::default(),
+            ways: Ways::default(),
         }
     }
 }
@@ -2200,8 +2205,9 @@ impl WorldClient {
         self.door_states.clear();
         // the last world's rights are not this one's; the server says them again after Welcome
         self.rights = None;
-        // and its hearts: the server says them again, if this world has damage
+        // and its hearts and found waypoints: the server says them again
         self.health = None;
+        self.ways = Ways::default();
         self.you = Some(you);
         self.world = world;
         // the last world's air stays behind: this one sends its own, or has none (orbit)

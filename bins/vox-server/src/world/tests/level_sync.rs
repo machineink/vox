@@ -212,3 +212,31 @@ fn a_world_from_before_entities_takes_the_level_once() {
     assert_eq!(set["test_mark"], serde_json::json!(1), "the level's key is taken once");
     assert!(portal_named(&s, "new door"), "the level's doorway is taken once");
 }
+
+/// The waypoints of `s`: id, name and place.
+fn waypoints_of(s: &WorldState) -> Vec<(EntityId, String, [f32; 3])> {
+    s.entities
+        .map
+        .iter()
+        .filter_map(|(id, (_, c))| match c {
+            Component::Waypoint(w) => Some((*id, w.name.clone(), w.at)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A level's new waypoint reaches a saved world, and a moved one is replaced in place: the same
+/// entity, so who found it keeps it (docs/design/waypoints.md).
+#[test]
+fn a_levels_waypoints_reach_a_saved_world_by_name() {
+    let db = db_for("waypoints");
+    let with_well = |at: [f32; 3]| yard_with(move |v| v["world"]["waypoints"] = serde_json::json!([{"name": "Well", "at": at}]));
+    drop(open(&db, &yard_with(|_| {})));
+    let s = open(&db, &with_well([4.5, 1.0, 4.5]));
+    let first = waypoints_of(&s);
+    assert_eq!(first.iter().map(|(_, n, at)| (n.as_str(), *at)).collect::<Vec<_>>(), [("Well", [4.5, 1.0, 4.5])]);
+    drop(s);
+    let s = open(&db, &with_well([8.5, 1.0, 4.5]));
+    let moved = waypoints_of(&s);
+    assert_eq!(moved, vec![(first[0].0, "Well".to_string(), [8.5, 1.0, 4.5])], "the same entity, moved");
+}

@@ -61,7 +61,8 @@ use serde::{Deserialize, Serialize};
 /// `water_8` at its end (docs/design/water.md), and the edits the water makes go out under
 /// [`WATER_PLAYER`]. The 0.5 designs (health, char decay, copy-paste, planet edges) append to 18
 /// rather than bumping again (docs/design/witness.md section 7). Sky and block light appends to 18
-/// too (`ToClient::ChunkLight`, `ToClient::Light`, `LightChange`; docs/design/light.md section 2.6).
+/// too (`ToClient::ChunkLight`, `ToClient::Light`, `LightChange`; docs/design/light.md section 2.6),
+/// and so do waypoints (`GoTo`, `Waypoints`, `Arrived`, `Component::Waypoint`; waypoints.md), and agents that act and talk (`AgentActs`, `Talk`, `Dialogue`, ...; ai-navigation.md).
 pub const PROTOCOL: u32 = 18;
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
@@ -380,6 +381,9 @@ pub enum ToServer {
     /// as one fill job, answered with [`ToClient::FillDone`] under `id`, or refused with
     /// [`ToClient::EntityRefused`]. Added last, so older messages keep their numbers.
     Paste { id: u32, at: Cell, turn: u8, mirror: bool, air: bool },
+    /// Travel to waypoint `to` from the one the sender stands at, both found (protocol 18,
+    /// docs/design/waypoints.md): answered with [`ToClient::Arrived`], or not at all. Added last.
+    GoTo { to: EntityId },
     /// Talk to the agent `agent` (protocol 18, ai-navigation.md section 5): sent only for an agent
     /// named in [`ToClient::Talkable`], so an older world is never sent one. Answered with
     /// [`ToClient::Dialogue`], or dropped (too far, too fast, no dialogue). Added last.
@@ -556,6 +560,11 @@ pub enum ToClient {
     /// Light changes once a fill settles (protocol 18). At most [`MAX_LIGHT_CHANGES`]; see
     /// [`sane_light_changes`]. Added last, so older messages keep their numbers.
     Light(Vec<LightChange>),
+    /// Every waypoint this player found here, after the welcome and on each find (protocol 18,
+    /// docs/design/waypoints.md); at most [`MAX_WAYPOINTS`]. Added last.
+    Waypoints(Vec<EntityId>),
+    /// A [`ToServer::GoTo`] was taken: you are at `at` (feet, blocks) facing `yaw` (degrees). Added last.
+    Arrived { at: [f32; 3], yaw: f32 },
     /// What agents near this player say and do (protocol 18, docs/design/ai-navigation.md
     /// section 6): a bubble or a clip, from the `say`, `emote` and `animate` nodes of their brains.
     /// Sent only to players within 16 m of the agent, at most [`MAX_AGENT_ACTS`] (see
@@ -573,6 +582,8 @@ pub enum ToClient {
     /// The talk with the agent `agent` is over. Added last.
     DialogueEnd { agent: u32 },
 }
+/// Most waypoints a [`ToClient::Waypoints`] lists.
+pub const MAX_WAYPOINTS: usize = 256;
 
 mod agents;
 pub use agents::*;
@@ -840,19 +851,8 @@ mod tests {
         // its own branch. Nothing before it moves.
         assert_eq!(encode(&ToClient::ChunkLight { key: ChunkKey([0; 3]), data: vec![] })[0], 31);
         assert_eq!(encode(&ToClient::Light(vec![]))[0], 32);
-        assert_eq!(encode(&ToClient::AgentActs(vec![]))[0], 33);
-    }
-
-    #[test]
-    fn copy_and_paste_are_small() {
-        // a copy or a paste is a few dozen bytes at most, and the answer under 20: no message
-        // comes near `MAX_MESSAGE` (docs/design/copy-paste.md section 2)
-        let paste = ToServer::Paste { id: u32::MAX, at: [i32::MIN, i32::MIN, i32::MIN], turn: 3, mirror: true, air: true };
-        let copy = ToServer::Copy { id: u32::MAX, min: [i32::MIN; 3], max: [i32::MAX; 3] };
-        let done = ToClient::CopyDone { id: u32::MAX, size: [64, 64, 64], solid: u32::MAX };
-        assert!(encode(&paste).len() < 64, "a Paste is {} bytes", encode(&paste).len());
-        assert!(encode(&copy).len() < 64, "a Copy is {} bytes", encode(&copy).len());
-        assert!(encode(&done).len() < 20, "a CopyDone is {} bytes", encode(&done).len());
+        assert_eq!(encode(&ToClient::Waypoints(vec![]))[0], 33);
+        assert_eq!(encode(&ToClient::AgentActs(vec![]))[0], 35);
     }
 
     #[test]

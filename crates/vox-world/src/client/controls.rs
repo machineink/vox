@@ -195,8 +195,9 @@ pub fn controls(
     for c in cmds {
         run_command(&mut w, &c);
     }
-    if !w.ready || w.watch {
-        // arriving (or through a portal): a button already held then doesn't count
+    // arriving (or through a portal, or by a waypoint until its ground is here): a button already
+    // held then doesn't count
+    if !w.ready || w.watch || w.holding_arrival() {
         repeat.armed = false;
         return;
     }

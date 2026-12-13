@@ -609,6 +609,7 @@ pub(crate) fn position(c: &Component) -> Option<[f32; 3]> {
             _ => None,
         },
         Component::Agent(a) => Some(a.home),
+        Component::Waypoint(w) => Some(w.at),
         // a painted biome is kept in the zone of its middle
         Component::BiomePaint(b) => {
             let m = b.middle();

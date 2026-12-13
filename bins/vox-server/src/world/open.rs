@@ -18,6 +18,7 @@ impl WorldState {
                  account INTEGER, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, old INTEGER NOT NULL, new INTEGER NOT NULL);",
         )
         .map_err(e)?;
+        waypoints::create_table(&db)?;
         // a level may give its world's size (Limbo is far bigger than the rest), from its world
         // folder's world.ron or its JSON; read at every start, so a change to the seed's bounds
         // reaches a world already made
@@ -336,8 +337,25 @@ impl WorldState {
                         tracing::warn!("{}: no entity id is left for the level's portal {}: it is not taken", cfg.name, p.name);
                     }
                 }
+                // the level's waypoints, by name as the portals are (docs/design/waypoints.md): a new one is
+                // added and a changed one replaced in place, so who found it keeps it (found by entity id)
+                for c in folder.components() {
+                    let Component::Waypoint(w) = &c else { continue };
+                    let held = ents.map.iter().find_map(|(id, (_, s))| match s {
+                        Component::Waypoint(q) if q.name == w.name => Some((*id, q == w)),
+                        _ => None,
+                    });
+                    if held.is_some_and(|(_, same)| same) || c.validate().is_err() {
+                        continue;
+                    }
+                    let next = seq + 1;
+                    if ents.put(next, now, "level".into(), None, held.map(|(id, _)| id), c.clone()).is_some() {
+                        seq = next;
+                        taken_portals.push(w.name.clone());
+                    }
+                }
                 if !taken_keys.is_empty() || !taken_portals.is_empty() {
-                    tracing::info!("{}: the level changed: settings keys {taken_keys:?} and portals {taken_portals:?} taken", cfg.name);
+                    tracing::info!("{}: the level changed: settings keys {taken_keys:?} and portals and waypoints {taken_portals:?} taken", cfg.name);
                 }
                 level_hash = Some(hash);
             }

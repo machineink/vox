@@ -30,7 +30,9 @@ use crate::{
     voice::plugin::{VoiceSettings, next_channel},
     emote::EmoteSettings,
 };
-use vox_core::wire::VOICE_PARTY;
+mod rows;
+use rows::*;
+pub use rows::step_emote;
 
 /// A screen of the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +47,8 @@ pub enum Screen {
     Report,
     /// Show everything: one file of the report's text at a time, in a scroll area
     ReportText,
+    /// the waypoints you found, to travel to from the one you stand at (docs/design/waypoints.md)
+    Travel,
 }
 
 impl Screen {
@@ -58,6 +62,7 @@ impl Screen {
             Screen::Emotes => "Emotes",
             Screen::Report => "Send a report",
             Screen::ReportText => "Everything in the report",
+            Screen::Travel => "Travel",
         }
     }
 }
@@ -336,6 +341,8 @@ pub enum Choice {
     TextPage(i8),
     /// scroll the Show everything text by this many Scroll steps (down is positive)
     TextScroll(i8),
+    /// travel to this waypoint (the Travel screen)
+    Travel(vox_core::entity::EntityId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -476,7 +483,7 @@ pub fn open_close(
 // ---- drawing
 
 /// The voice and emote settings, the props and the shape families, for `build`: one parameter, to stay within Bevy's sixteen.
-type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>);
+type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>, Option<Res<'w, crate::entities::WorldEntities>>);
 
 #[allow(clippy::too_many_arguments)]
 fn build(
@@ -497,7 +504,7 @@ fn build(
     choices: Query<(Entity, &Choice)>,
     mut seen: Local<Seen>,
 ) {
-    let (voice, emotes, mut props, mut shapes) = extra;
+    let (voice, emotes, mut props, mut shapes, entities) = extra;
     // a copy, so the screen's closures do not borrow the menus
     let report = menus.report.clone();
     // the controls screen shows the device in use: redraw when it changes
@@ -533,6 +540,8 @@ fn build(
         focus.clear();
         return;
     };
+    // the found waypoint you stand at: the Pause menu offers Travel only there
+    let (no_entities, here) = (crate::entities::WorldEntities::default(), entities.as_deref().and_then(|e| w.at_waypoint(e)));
     // the shape families are read once the palette is here (the wheel does this too, when it opens)
     if screen == Screen::Inventory
         && let (Some(p), Some(s)) = (blocks.palette.as_ref(), shapes.as_deref_mut())
@@ -588,6 +597,7 @@ fn build(
                 Screen::Pause => {
                     for (label, c) in [
                         ("Resume", Choice::Resume),
+                        ("Travel", Choice::Open(Screen::Travel)),
                         ("Respawn", Choice::Respawn),
                         ("Blocks", Choice::Open(Screen::Inventory)),
                         ("Controls", Choice::Open(Screen::Controls)),
@@ -601,6 +611,8 @@ fn build(
                     // the browser has no game folder to read a report from (its errors go with the
                     // site's Report form), so the entry is the desktop's only
                     .filter(|(_, c)| cfg!(not(target_arch = "wasm32")) || !matches!(c, Choice::Open(Screen::Report)))
+                    // Travel only while you stand at a waypoint you found
+                    .filter(|(_, c)| here.is_some() || !matches!(c, Choice::Open(Screen::Travel)))
                     {
                         let e = panel
                             .spawn(choice(c, Node { width: Val::Px(260.0), ..button_node() }))
@@ -771,8 +783,12 @@ fn build(
                         }
                     }
                 }
-                Screen::Settings | Screen::Voice | Screen::Emotes => {
-                    let rows: Vec<Row> = if screen == Screen::Emotes {
+                Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel => {
+                    let rows: Vec<Row> = if screen == Screen::Travel {
+                        let rows = travel_rows(&w.found_waypoints(entities.as_deref().unwrap_or(&no_entities)), here, w.feet());
+                        panel.spawn(text(travel_line(here.is_some(), rows.is_empty()), &style, 14.0, QUIET));
+                        rows
+                    } else if screen == Screen::Emotes {
                         panel.spawn(text("The emote wheel: hold B, or D-pad left on a controller. Kept on this device.", &style, 14.0, QUIET));
                         emotes.as_deref().map(emote_rows).unwrap_or_default()
                     } else if screen == Screen::Voice {
@@ -1037,77 +1053,7 @@ fn build(
     }
 }
 
-// ---- voice
-
-type Row = (String, String, Vec<(Choice, String)>);
-
-/// The Emotes screen's rows: each slot of the wheel, its emote, and buttons to step it.
-fn emote_rows(e: &EmoteSettings) -> Vec<Row> {
-    e.slots
-        .iter()
-        .enumerate()
-        .map(|(i, name)| (format!("Emote {}", i + 1), name.clone(), vec![(Choice::Emote(i, -1), "<".into()), (Choice::Emote(i, 1), ">".into())]))
-        .collect()
-}
-
-/// The emote `step` places along `clips` from `current` (round the end); with no clips known
-/// (the character isn't loaded), the defaults.
-pub fn step_emote(current: &str, step: i8, clips: &[String]) -> String {
-    let fallback: Vec<String> = crate::emote::DEFAULT_EMOTES.iter().map(|s| s.to_string()).collect();
-    let list = if clips.is_empty() { &fallback } else { clips };
-    let n = list.len() as i32;
-    let at = list.iter().position(|c| c == current).map(|i| i as i32).unwrap_or(if step > 0 { -1 } else { 0 });
-    list[(at + i32::from(step)).rem_euclid(n) as usize].clone()
-}
-
-/// What the Voice screen says in place of its rows on the browser, which has no voice yet.
-fn voice_browser_line(browser: bool) -> Option<&'static str> {
-    browser.then_some("Voice is not available in the browser yet.")
-}
-
-/// The Voice screen's rows: label, value, buttons (the same shape as the settings rows).
-fn voice_rows(v: &VoiceSettings) -> Vec<Row> {
-    let pair = |item: VoiceItem| -> Vec<(Choice, String)> {
-        vec![(Choice::VoiceStep(item, -1), "-".into()), (Choice::VoiceStep(item, 1), "+".into())]
-    };
-    vec![
-        ("Enable voice".into(), String::new(), vec![(Choice::VoiceToggle(VoiceItem::Enable), if v.enabled { "On" } else { "Off" }.into())]),
-        ("Input device".into(), device_label(v.device_in.as_deref()), pair(VoiceItem::DeviceIn)),
-        ("Output device".into(), device_label(v.device_out.as_deref()), pair(VoiceItem::DeviceOut)),
-        ("Input volume".into(), percent(v.in_gain), pair(VoiceItem::InGain)),
-        ("Output volume".into(), percent(v.out_gain), pair(VoiceItem::OutGain)),
-        ("Talk mode".into(), String::new(), vec![(Choice::VoiceToggle(VoiceItem::Ptt), if v.ptt { "Push-to-talk" } else { "Open mic" }.into())]),
-        ("Channel".into(), String::new(), vec![(Choice::VoiceToggle(VoiceItem::Channel), if v.channel == VOICE_PARTY { "Party" } else { "Nearby" }.into())]),
-    ]
-}
-
-/// Most players the Voice screen lists a mute row for; a crowd past this is not listed.
-const MUTE_ROWS_MAX: usize = 12;
-
-/// One "Mute <name>" row per other player (the roster is by name). The button says whether that
-/// player is muted or heard, as the Channel row does.
-fn mute_rows(roster: &[(u32, String)], muted: &HashSet<u32>) -> Vec<Row> {
-    roster
-        .iter()
-        .take(MUTE_ROWS_MAX)
-        .map(|(id, name)| {
-            let state = if muted.contains(id) { "Muted" } else { "Heard" };
-            (format!("Mute {name}"), String::new(), vec![(Choice::Mute(*id), state.into())])
-        })
-        .collect()
-}
-
-fn percent(gain: f32) -> String {
-    format!("{:.0}%", gain * 100.0)
-}
-
-fn device_label(name: Option<&str>) -> String {
-    match name {
-        None => "Default".into(),
-        Some(n) if n.chars().count() > 22 => format!("{}...", n.chars().take(22).collect::<String>()),
-        Some(n) => n.to_string(),
-    }
-}
+// ---- voice (the rows are in `menu/rows.rs`)
 
 /// The microphones and speakers on this machine, "Default" not included. This only lists them;
 /// it opens nothing. The browser has none.
@@ -1226,6 +1172,10 @@ fn choose(
     let Some(c) = chosen else { return };
     match c {
         Choice::Resume => menus.close(),
+        Choice::Travel(to) => {
+            w.go_to(to);
+            menus.close();
+        }
         Choice::Respawn => {
             w.respawn();
             menus.close();

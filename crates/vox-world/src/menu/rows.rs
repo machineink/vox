@@ -1,0 +1,138 @@
+//! The rows of the menu's list screens (Settings, Voice, Emotes, Travel): a label, a value and
+//! buttons each. Moved out of `menu.rs` verbatim (its file budget), with the Travel rows added.
+
+use std::collections::HashSet;
+
+use super::{Choice, VoiceItem};
+use vox_core::entity::EntityId;
+use crate::{emote::EmoteSettings, voice::plugin::VoiceSettings};
+use vox_core::wire::VOICE_PARTY;
+
+pub(super) type Row = (String, String, Vec<(Choice, String)>);
+
+/// The Emotes screen's rows: each slot of the wheel, its emote, and buttons to step it.
+pub(super) fn emote_rows(e: &EmoteSettings) -> Vec<Row> {
+    e.slots
+        .iter()
+        .enumerate()
+        .map(|(i, name)| (format!("Emote {}", i + 1), name.clone(), vec![(Choice::Emote(i, -1), "<".into()), (Choice::Emote(i, 1), ">".into())]))
+        .collect()
+}
+
+/// The emote `step` places along `clips` from `current` (round the end); with no clips known
+/// (the character isn't loaded), the defaults.
+pub fn step_emote(current: &str, step: i8, clips: &[String]) -> String {
+    let fallback: Vec<String> = crate::emote::DEFAULT_EMOTES.iter().map(|s| s.to_string()).collect();
+    let list = if clips.is_empty() { &fallback } else { clips };
+    let n = list.len() as i32;
+    let at = list.iter().position(|c| c == current).map(|i| i as i32).unwrap_or(if step > 0 { -1 } else { 0 });
+    list[(at + i32::from(step)).rem_euclid(n) as usize].clone()
+}
+
+/// What the Voice screen says in place of its rows on the browser, which has no voice yet.
+pub(super) fn voice_browser_line(browser: bool) -> Option<&'static str> {
+    browser.then_some("Voice is not available in the browser yet.")
+}
+
+/// The Voice screen's rows: label, value, buttons (the same shape as the settings rows).
+pub(super) fn voice_rows(v: &VoiceSettings) -> Vec<Row> {
+    let pair = |item: VoiceItem| -> Vec<(Choice, String)> {
+        vec![(Choice::VoiceStep(item, -1), "-".into()), (Choice::VoiceStep(item, 1), "+".into())]
+    };
+    vec![
+        ("Enable voice".into(), String::new(), vec![(Choice::VoiceToggle(VoiceItem::Enable), if v.enabled { "On" } else { "Off" }.into())]),
+        ("Input device".into(), device_label(v.device_in.as_deref()), pair(VoiceItem::DeviceIn)),
+        ("Output device".into(), device_label(v.device_out.as_deref()), pair(VoiceItem::DeviceOut)),
+        ("Input volume".into(), percent(v.in_gain), pair(VoiceItem::InGain)),
+        ("Output volume".into(), percent(v.out_gain), pair(VoiceItem::OutGain)),
+        ("Talk mode".into(), String::new(), vec![(Choice::VoiceToggle(VoiceItem::Ptt), if v.ptt { "Push-to-talk" } else { "Open mic" }.into())]),
+        ("Channel".into(), String::new(), vec![(Choice::VoiceToggle(VoiceItem::Channel), if v.channel == VOICE_PARTY { "Party" } else { "Nearby" }.into())]),
+    ]
+}
+
+/// Most players the Voice screen lists a mute row for; a crowd past this is not listed.
+pub(super) const MUTE_ROWS_MAX: usize = 12;
+
+/// One "Mute <name>" row per other player (the roster is by name). The button says whether that
+/// player is muted or heard, as the Channel row does.
+pub(super) fn mute_rows(roster: &[(u32, String)], muted: &HashSet<u32>) -> Vec<Row> {
+    roster
+        .iter()
+        .take(MUTE_ROWS_MAX)
+        .map(|(id, name)| {
+            let state = if muted.contains(id) { "Muted" } else { "Heard" };
+            (format!("Mute {name}"), String::new(), vec![(Choice::Mute(*id), state.into())])
+        })
+        .collect()
+}
+
+pub(super) fn percent(gain: f32) -> String {
+    format!("{:.0}%", gain * 100.0)
+}
+
+pub(super) fn device_label(name: Option<&str>) -> String {
+    match name {
+        None => "Default".into(),
+        Some(n) if n.chars().count() > 22 => format!("{}...", n.chars().take(22).collect::<String>()),
+        Some(n) => n.to_string(),
+    }
+}
+
+
+// ---- travel
+
+/// Most waypoints the Travel screen lists, nearest first: more would run off the panel at 720p.
+pub(super) const TRAVEL_ROWS_MAX: usize = 9;
+
+/// The Travel screen's rows: each found waypoint but the one you stand at (`here`), nearest to
+/// `feet` first, its name and how far it is, and a Go button. `ways` is (id, name, place in blocks).
+pub(super) fn travel_rows(ways: &[(EntityId, String, [f32; 3])], here: Option<EntityId>, feet: [f32; 3]) -> Vec<Row> {
+    let mut far: Vec<(f32, EntityId, &str)> = ways
+        .iter()
+        .filter(|(id, ..)| Some(*id) != here)
+        .map(|(id, name, at)| {
+            let d = at.iter().zip(feet.iter()).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt();
+            (d * vox_core::BLOCK_M, *id, name.as_str())
+        })
+        .collect();
+    far.sort_by(|a, b| a.0.total_cmp(&b.0));
+    far.into_iter()
+        .take(TRAVEL_ROWS_MAX)
+        .map(|(m, id, name)| (format!("{name} ({})", metres(m)), String::new(), vec![(Choice::Travel(id), "Go".into())]))
+        .collect()
+}
+
+/// A distance as the Travel screen shows it: metres under a kilometre, then kilometres.
+fn metres(m: f32) -> String {
+    if m < 1000.0 { format!("{m:.0} m") } else { format!("{:.1} km", m / 1000.0) }
+}
+
+/// The line over the Travel screen's rows: how it works, or why there is nowhere to go.
+pub(super) fn travel_line(at_one: bool, none: bool) -> &'static str {
+    match (at_one, none) {
+        (false, _) => "Stand at a waypoint you found to travel from it.",
+        (true, true) => "Find more waypoints by walking to them; then you can travel between them.",
+        (true, false) => "Waypoints you found in this world. Walk to new ones to add them.",
+    }
+}
+
+#[cfg(test)]
+mod travel_tests {
+    use super::*;
+
+    #[test]
+    fn travel_rows_leave_out_where_you_are_and_list_the_nearest_first() {
+        let b = |m: f32| vox_core::in_blocks(m);
+        let ways = vec![
+            (EntityId(1), "Here".to_string(), [0.0, 0.0, 0.0]),
+            (EntityId(2), "Far".to_string(), [b(2500.0), 0.0, 0.0]),
+            (EntityId(3), "Near".to_string(), [0.0, 0.0, b(120.0)]),
+        ];
+        let rows = travel_rows(&ways, Some(EntityId(1)), [0.0; 3]);
+        let labels: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
+        assert_eq!(labels, ["Near (120 m)", "Far (2.5 km)"]);
+        assert_eq!(rows[0].2, vec![(Choice::Travel(EntityId(3)), "Go".to_string())]);
+        let many: Vec<_> = (0..20).map(|i| (EntityId(i), format!("w{i}"), [i as f32, 0.0, 0.0])).collect();
+        assert_eq!(travel_rows(&many, None, [0.0; 3]).len(), TRAVEL_ROWS_MAX);
+    }
+}

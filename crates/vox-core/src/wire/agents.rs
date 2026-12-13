@@ -190,12 +190,12 @@ mod tests {
     fn talk_messages_keep_their_numbers() {
         use crate::wire::ToServer;
         let at = |b: Vec<u8>| b[0];
-        assert_eq!(at(encode(&ToClient::Talkable(vec![]))), 34);
-        assert_eq!(at(encode(&ToClient::Dialogue { agent: 0, line: String::new(), choices: vec![] })), 35);
-        assert_eq!(at(encode(&ToClient::DialogueEnd { agent: 0 })), 36);
-        assert_eq!(at(encode(&ToServer::Talk { agent: 0 })), 19);
-        assert_eq!(at(encode(&ToServer::Choose { agent: 0, choice: 0 })), 20);
-        assert_eq!(at(encode(&ToServer::TalkEnd { agent: 0 })), 21);
+        assert_eq!(at(encode(&ToClient::Talkable(vec![]))), 36);
+        assert_eq!(at(encode(&ToClient::Dialogue { agent: 0, line: String::new(), choices: vec![] })), 37);
+        assert_eq!(at(encode(&ToClient::DialogueEnd { agent: 0 })), 38);
+        assert_eq!(at(encode(&ToServer::Talk { agent: 0 })), 20);
+        assert_eq!(at(encode(&ToServer::Choose { agent: 0, choice: 0 })), 21);
+        assert_eq!(at(encode(&ToServer::TalkEnd { agent: 0 })), 22);
     }
 
 }

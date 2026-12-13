@@ -1080,6 +1080,9 @@ pub fn receive(
                     }
                     // the player's hearts (protocol 18): the HUD shows them (H13)
                     ToClient::Health { hp, max } => w.health_said(hp, max),
+                    // the waypoints found here, and a trip taken (protocol 18, docs/design/waypoints.md)
+                    ToClient::Waypoints(list) => w.waypoints_said(list, &entities),
+                    ToClient::Arrived { at, yaw } => w.arrived(at, yaw, &entities),
                     // a copy's answer (protocol 18, docs/design/copy-paste.md): the box is the editor's
                     // clipboard, and the page hears its size under the copy's ref (edit mode only)
                     ToClient::CopyDone { id, size, solid } => {

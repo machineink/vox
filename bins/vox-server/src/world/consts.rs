@@ -117,6 +117,7 @@ pub(super) fn to_server_kind(msg: &ToServer) -> &'static str {
         ToServer::PutScript { .. } => "PutScript",
         ToServer::Copy { .. } => "Copy",
         ToServer::Paste { .. } => "Paste",
+        ToServer::GoTo { .. } => "GoTo",
         ToServer::Talk { .. } => "Talk",
         ToServer::Choose { .. } => "Choose",
         ToServer::TalkEnd { .. } => "TalkEnd",

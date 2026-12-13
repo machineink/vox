@@ -98,7 +98,7 @@ async fn join_with(url: &str, name: &str, token: Option<String>) -> Joined {
     while let Ok(Some(Ok(Message::Binary(b)))) = tokio::time::timeout(Duration::from_millis(150), ws.next()).await {
         match wire::decode(&b).unwrap() {
             ToClient::Joined { name, .. } => others.push(name),
-            ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_) | ToClient::Rights { .. } => {}
+            ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_) | ToClient::Rights { .. } | ToClient::Waypoints(_) => {}
             m => panic!("{m:?}"),
         }
     }
