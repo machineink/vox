@@ -116,14 +116,15 @@ async fn editor_join_yard() {
     cfg.trust_moves = true;
     let (_server, url) = serve(cfg).await;
 
-    // the yard has twelve entities: its doorway, its spawn, its settings, its villager and the
-    // eight animals of its herds and flocks (placed; a JSON seed has no agent files, so they do
-    // not run here)
+    // the yard has twelve entities: its doorway, its spawn, its settings and nine placed agents
+    // (the villager, two cows, three sheep, three chickens; a JSON seed has no agent files, so
+    // they do not run here)
     let (mut ws, settings, batches) = join(&url, 12).await;
     assert!(settings.contains(r#""sky":"earth""#), "{settings}");
     assert!(!settings.contains("portals"), "{settings}");
     let all: Vec<EntityChange> = batches.into_iter().flatten().collect();
     assert_eq!(all.len(), 12);
+    assert_eq!(all.iter().filter(|c| matches!(c.component, Some(Component::Agent(_)))).count(), 9);
     let portal = all
         .iter()
         .find_map(|c| match &c.component {
