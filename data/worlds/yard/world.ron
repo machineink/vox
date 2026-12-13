@@ -202,5 +202,53 @@
             leash_m: 6.0,
             params: "{}",
         )),
+        Agent((
+            def: "cow",
+            home: (-24.5, 0.0, 14.5),
+            leash_m: 8.0,
+            params: "{}",
+        )),
+        Agent((
+            def: "cow",
+            home: (-22.5, 0.0, 17.5),
+            leash_m: 8.0,
+            params: "{}",
+        )),
+        Agent((
+            def: "sheep",
+            home: (-34.5, 0.0, 16.5),
+            leash_m: 8.0,
+            params: "{}",
+        )),
+        Agent((
+            def: "sheep",
+            home: (-36.5, 0.0, 14.5),
+            leash_m: 8.0,
+            params: "{}",
+        )),
+        Agent((
+            def: "sheep",
+            home: (-33.5, 0.0, 19.5),
+            leash_m: 8.0,
+            params: "{}",
+        )),
+        Agent((
+            def: "chicken",
+            home: (-28.5, 0.0, 6.5),
+            leash_m: 5.0,
+            params: "{}",
+        )),
+        Agent((
+            def: "chicken",
+            home: (-26.5, 0.0, 8.5),
+            leash_m: 5.0,
+            params: "{}",
+        )),
+        Agent((
+            def: "chicken",
+            home: (-31.5, 0.0, 6.5),
+            leash_m: 5.0,
+            params: "{}",
+        )),
     ],
 )

@@ -130,6 +130,16 @@ build settled:
 A baby is the adult's model at half size with a larger head, not a second model. Riding's
 saddle and chest slots are added to `quad` with phase A4.
 
+**As built (A0, first slice, 2026-12-13).** `fauna/species.py` makes a species from a rig, its
+proportions and a colour for each part, and writes `assets/models/<name>.glb` (an agent def's
+`"look": {"character": "<name>"}` finds it there): `cow` and `sheep` on the quad rig, `chicken` on
+the biped. A cow and a sheep do not play `sit`, `hop` or `shake` (the sit and the shake need more
+leg for the body than they have). The client matches `idle` and `walk` in any case, so the
+animals' lower-case clips play with the characters' `Idle` and `Walk`. The yard places two cows,
+three sheep and three chickens, each with a nav profile of its roster box and a brain with only
+what the nodes of N1 already do: wander, wait, and now and then `eat` or `peck`. **Not yet:**
+herding (`kin_near`, `Follow` an agent), fleeing a player, lying down at night, spawning by biome.
+
 ## 3. Brains: what ambient life needs
 
 The trees are data (ai-navigation.md section 2), one per species, in the official signed pack.

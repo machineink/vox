@@ -1,4 +1,46 @@
-{ "version": 1, "agents": [
-  { "id": "villager", "name": "Villager", "look": { "character": "cat_gardener" },
-    "profile": "walker", "brain": "wander", "dialogue": "gardener", "speed": 1.5 }
-] }
+{
+ "version": 1,
+ "agents": [
+  {
+   "id": "villager",
+   "name": "Villager",
+   "look": {
+    "character": "cat_gardener"
+   },
+   "profile": "walker",
+   "brain": "wander",
+   "dialogue": "gardener",
+   "speed": 1.5
+  },
+  {
+   "id": "cow",
+   "name": "Cow",
+   "look": {
+    "character": "cow"
+   },
+   "profile": "cow",
+   "brain": "grazer",
+   "speed": 1.0
+  },
+  {
+   "id": "sheep",
+   "name": "Sheep",
+   "look": {
+    "character": "sheep"
+   },
+   "profile": "sheep",
+   "brain": "grazer",
+   "speed": 1.0
+  },
+  {
+   "id": "chicken",
+   "name": "Chicken",
+   "look": {
+    "character": "chicken"
+   },
+   "profile": "chicken",
+   "brain": "pecker",
+   "speed": 0.8
+  }
+ ]
+}
