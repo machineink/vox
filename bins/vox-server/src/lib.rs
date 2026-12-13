@@ -506,12 +506,11 @@ pub(crate) struct BuildJob {
     /// set when the job undoes a build (`ToServer::Unbuild`): then `blocks` holds the old blocks
     /// to put back and this the rest of what to check; None for a build
     pub undo: Option<Undo>,
-    /// every block a build changed, as (cell, old, new), kept for its undo when it finishes
-    /// (not filled for an undo)
+    /// every block a build changed, as (cell, old, new), kept for its undo (not filled for an undo)
     pub changed: Vec<([i32; 3], u16, u16)>,
     /// cells a fill skipped: a prop in the way (an undo counts its skips in `undo.left` instead)
     pub left: u32,
-    /// a builder's fill by hand in play (`vox_core::edit::hand_fill`), which they may undo
+    /// a builder's fill or stamp by hand in play (`vox_core::edit::hand_fill`), which they may undo
     pub hand: bool,
 }
 
@@ -536,8 +535,7 @@ pub(crate) struct KeptBuild {
     pub changed: Vec<([i32; 3], u16, u16)>,
     /// a box fill rather than a node's build: its undo is answered with `FillDone`
     pub fill: bool,
-    /// a fill by hand in play: undone by a builder as well as an editor (see `BuildJob::hand`)
-    pub hand: bool,
+    pub hand: bool, // see `BuildJob::hand`: undone by a builder as well as an editor
 }
 
 /// Builds kept per connection for undo, the oldest dropped first. A build is up to 32,768
@@ -566,7 +564,7 @@ pub(crate) enum HeldFill {
     Copy { id: u32, min: [i32; 3], max: [i32; 3] },
     /// request number, the paste's place, turn, mirror and air, and the clipboard as it was when the
     /// paste arrived: a copy sent while the directory is asked must not change what is pasted
-    Paste { id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Clipboard },
+    Paste { id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Clipboard, hand: bool },
 }
 
 impl HeldFill {

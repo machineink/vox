@@ -204,6 +204,8 @@ pub struct Menus {
     recent: Vec<u16>,
     /// the base whose shapes the Blocks screen's side panel offers (opened with Alternate)
     shapes_open: Option<u16>,
+    /// the block each blueprint's main slot gets in place of its default (Alternate cycles it)
+    print_main: HashMap<usize, u16>,
     /// the group (tab) the Blocks screen shows; any number, wrapped to the groups there are when drawn
     block_group: i32,
     /// the Send a report screen's contents, filled in by vox-client
@@ -343,6 +345,8 @@ pub enum Choice {
     Prop(usize),
     /// step the Blocks screen's props by this many pages
     PropPage(i8),
+    /// put this stock blueprint (its index) in your hand (the Blocks screen's Blueprints tab)
+    Blueprint(usize),
     /// make this quick slot the current one
     Slot(usize),
     /// step the emote in this slot of the emote wheel through the character's clips
@@ -1185,6 +1189,7 @@ fn choose(
             let slot = w.slot;
             w.set_hotbar(slot, id);
             w.hand_prop = None;
+            w.hand_print = None;
             if let Some(s) = shapes.as_deref_mut() {
                 s.held = None;
             }
@@ -1221,6 +1226,14 @@ fn choose(
             }
             menus.dirty = true;
         }
+        Choice::Blueprint(k) => {
+            let main = menus.print_main.get(&k).copied();
+            crate::client::stamp::take(&mut w, k, main);
+            if let Some(s) = shapes.as_deref_mut() {
+                s.held = None;
+            }
+            menus.dirty = true;
+        }
         Choice::PropPage(step) => {
             let pages = pages_of(props.as_deref().map_or(0, |p| p.props.len()), PROPS_PER_PAGE);
             menus.prop_page = page_step(menus.prop_page, step, pages);
@@ -1230,6 +1243,7 @@ fn choose(
             if i < w.hotbar().len() {
                 w.slot = i;
                 w.hand_prop = None;
+                w.hand_print = None;
                 // a family in hand is the slot's, so the slot changing takes it away (as the wheel's quick pick does)
                 if let Some(s) = shapes.as_deref_mut() {
                     s.held = None;

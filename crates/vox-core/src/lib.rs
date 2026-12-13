@@ -37,6 +37,7 @@ pub mod agent_needs;
 pub mod agent_places;
 pub mod auth;
 pub mod biome;
+pub mod blueprint;
 pub mod body;
 pub mod brain;
 pub mod circuit;

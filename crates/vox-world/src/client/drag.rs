@@ -72,12 +72,17 @@ impl Drag {
         let (min, max) = drag_box(h.start, h.normal, h.end, h.line);
         if min != max {
             let id = fill_by_hand(w, min, max, h.block);
-            if self.sent.len() == UNDO_KEPT {
-                self.sent.remove(0);
-            }
-            self.sent.push(id);
+            self.keep(id);
         }
         self.held = None;
+    }
+
+    /// Remembers hand build `id` (a drag or a stamp) for Ctrl+Z.
+    pub fn keep(&mut self, id: u32) {
+        if self.sent.len() == UNDO_KEPT {
+            self.sent.remove(0);
+        }
+        self.sent.push(id);
     }
 
     /// The box as drawn now, and whether it breaks.
@@ -113,7 +118,7 @@ fn fill_by_hand(w: &mut WorldClient, min: Cell, max: Cell, block: u16) -> u32 {
     id
 }
 
-fn next_hand_id(w: &mut WorldClient) -> u32 {
+pub(crate) fn next_hand_id(w: &mut WorldClient) -> u32 {
     let id = w.hand_req;
     w.hand_req = w.hand_req.checked_add(1).unwrap_or(HAND_REQUESTS);
     id
@@ -133,7 +138,7 @@ pub fn undo(
         return;
     }
     let Some(build) = drag.sent.pop() else {
-        return w.notice("Nothing dragged to undo");
+        return w.notice("Nothing built to undo");
     };
     let id = next_hand_id(&mut w);
     w.send(&vox_core::wire::ToServer::Unbuild { id, build });
@@ -169,7 +174,10 @@ pub struct DragPlugin;
 
 impl Plugin for DragPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Drag>().add_systems(Update, (undo.before(super::controls), preview.after(super::controls)));
+        app.init_resource::<Drag>().add_systems(Update, (
+            (undo, super::stamp::put_away).before(super::controls),
+            (preview, super::stamp::preview).after(super::controls),
+        ));
     }
 }
 

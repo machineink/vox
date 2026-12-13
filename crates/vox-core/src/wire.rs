@@ -398,6 +398,12 @@ pub enum ToServer {
     TalkEnd { agent: u32 },
     /// As `GoTo`, to the found waypoint `name` on another planet tile: answered with `Travel`. Last.
     GoToFar { name: String },
+    /// Stamp the stock blueprint `blueprint` (`vox_core::blueprint`, build-prefabs-and-drag.md
+    /// section 2) with its lowest corner at `at`, turned and mirrored as a [`ToServer::Paste`] is,
+    /// with `slots[i]` the block for its slot `i`. The world expands it itself and runs it as a paste
+    /// by hand: answered with [`ToClient::FillDone`] under `id`, or [`ToClient::EntityRefused`]
+    /// (`Invalid` for an unknown blueprint or a bad slot). Added last.
+    Stamp { id: u32, blueprint: String, at: Cell, turn: u8, mirror: bool, slots: Vec<u16> },
 }
 
 /// A player's view: see [`ToServer::View`].

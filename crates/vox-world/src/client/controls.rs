@@ -705,6 +705,14 @@ pub fn controls(
             }
         } else if place && !may_target(w.view.confirmed.bounds, placed_cell(h)) {
             // a block there would be past the bounds: the server refuses it, so none is offered
+        } else if place && !edit && w.hand_print.is_some() {
+            // a blueprint in your hand: stamped once a press, its front toward you (client::stamp)
+            if press_place
+                && let Some(id) = super::stamp::stamp(&mut w, placed_cell(h))
+                && let Some(d) = drag.as_deref_mut()
+            {
+                d.keep(id);
+            }
         } else if place && !edit && w.hand_prop.is_some() {
             // a prop in your hand: put it down on the face you point at, facing you
             let c = placed_cell(h);
@@ -806,7 +814,7 @@ fn side_of(n: [i32; 3]) -> Option<vox_core::shape::Side> {
 /// `WorldClient::yaw` is the avatar's heading, not the camera's: in first person it follows the
 /// look, otherwise it turns toward the way you walk. A player who stands still keeps the heading of
 /// their last step, so a stair placed that way faces where they last walked, not where they look.
-fn facing_of_yaw(yaw: f32) -> vox_core::shape::Facing {
+pub(crate) fn facing_of_yaw(yaw: f32) -> vox_core::shape::Facing {
     use vox_core::shape::Facing;
     let (x, z) = (-yaw.sin(), -yaw.cos());
     if z.abs() >= x.abs() {

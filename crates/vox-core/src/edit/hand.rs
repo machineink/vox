@@ -26,6 +26,14 @@ pub fn hand_fill(feet: [f32; 3], min: Cell, max: Cell) -> bool {
     flat && corners.into_iter().all(|c: Cell| near(c))
 }
 
+/// Whether a blueprint stamped by hand from `feet` is in reach: the middle of each of the box's
+/// corners within [`HAND_FILL_REACH`] of the eyes. A stamp need not be one block thick.
+pub fn stamp_in_reach(feet: [f32; 3], min: Cell, max: Cell) -> bool {
+    let eye = [feet[0], feet[1] + EYES, feet[2]];
+    let near = |c: Cell| (0..3).map(|i| (c[i] as f32 + 0.5 - eye[i]).powi(2)).sum::<f32>() <= HAND_FILL_REACH * HAND_FILL_REACH;
+    feet.iter().all(|v| v.is_finite()) && (0..8).all(|k: u32| near(std::array::from_fn(|i| if k >> i & 1 == 0 { min[i] } else { max[i] })))
+}
+
 /// The box a drag makes (docs/design/build-prefabs-and-drag.md, section 1): from the cell it
 /// started on to the cell `end`, held to the start's layer across `normal` (the face clicked), so
 /// the box is one block thick. `line` keeps only the longer of the two other axes, for a straight
