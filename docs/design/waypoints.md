@@ -79,6 +79,12 @@ A shrine's waypoint faces south (yaw 180), away from its pillar. A trip to anoth
 that way too: the client takes the `Travel` motion's heading only for the crossing that answers its
 own `GoToFar` (asked within 30 s); every other crossing keeps the way you faced.
 
+A trip to another tile is held behind the veil too: the crossing that answers a `GoToFar` remembers
+its arrival point, and the next world's welcome arms the hold there (a crossing that fails and goes
+back forgets it). The hold lets go when the chunk at the feet has blocks; with blocks only in the
+two chunks below, it waits until the chunks held have not changed for 0.75 s, because the server
+never sends an all-air chunk and "not come yet" looks like "air". Ten seconds end any wait.
+
 The witness script `tools/witness/waypoints.witness` plays the round trip The Yard -> Desert -> The
 Yard on a local host (the script's `travel <name>` asks `GoTo` or `GoToFar`; a witness may go to any
 waypoint).
@@ -88,15 +94,13 @@ waypoint).
 A trip is a jump of many chunks, so the far field replans every ring at once
 (`far_rings::next_queue`, "moved far") and the chunks round the arrival stream in from nothing. The
 veil keeps that out of view and the body still until the ground is there. It does not make the
-replan cheaper: if a trip still hitches on the Deck, the next step is the one the Deck profile
-work already names (`rings::plan_with` off the main thread, or replans rate-limited).
+replan cheaper, but it need not be: `rings::plan_with` at the Deck profile (24 chunks, 3 rings)
+took 0.38 ms in a dev build for 4,903 rings, and the ring meshes it queues are jobs already held to
+the frame's mesh budget (4 ms on the Deck), nearest first. If a trip still hitches on a real Deck,
+cap the ring jobs started per frame just after a far move, or hold the backlog until the veil
+clears (`far_rings.rs`).
 
 ## Not built yet
-
-- A trip to another tile is a crossing, so the arrival veil does not hold it: the body is let go
-  when the world says Ready. In the cloud play-test the return to The Yard came out at the pad's
-  top (y 20) and settled 3.3 blocks lower once its ground streamed in. To check on a real machine;
-  the fix is to hold a far arrival like a near one (and `has_ground` to need the feet's own chunk).
 
 - Travel between worlds that are not tiles of one planet (one-world.md's orbital drop is the
   map-wide version).

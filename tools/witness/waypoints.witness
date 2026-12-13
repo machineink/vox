@@ -47,4 +47,6 @@ wait 6
 expect world atlas-home-39-154
 expect status In
 expect not travelling
+# held behind the veil until its ground was in: standing on the pad, not sunk below it
+expect near -207.5 20 0.5 1
 shot yard-back

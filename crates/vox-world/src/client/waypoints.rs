@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use vox_core::entity::{Component, EntityId, FarWaypoint, MAX_NAME, Waypoint};
 use vox_core::wire::{MAX_WAYPOINTS, ToServer};
 
-use super::{WorldClient, has_ground};
+use super::WorldClient;
 use crate::entities::WorldEntities;
 
 /// How long an arrival holds the body at most, seconds: ground that has not come by then is not
@@ -27,7 +27,7 @@ pub struct Ways {
     /// the waypoints found here, as the server last said; None until it says
     pub found: Option<BTreeSet<EntityId>>,
     /// a trip's arrival: where (feet, blocks) and when (`WorldClient::now`); the body is held there
-    arriving: Option<([f32; 3], f64)>,
+    pub(super) arriving: Option<([f32; 3], f64)>,
     /// when the last arrival let go of the body, for the veil's fade
     released: Option<f64>,
     /// the waypoints found on the planet's other tiles, placed from this tile, as the server said
@@ -35,6 +35,55 @@ pub struct Ways {
     /// when a trip to another tile was asked (`WorldClient::now`): the crossing that answers it turns
     /// you the way that waypoint faces; any other crossing keeps your facing
     far_asked: Option<f64>,
+    /// a far trip's crossing was taken: where it comes out and when; armed as the arrival by the next
+    /// world's welcome (`next_world`), because the welcome resets everything else here
+    far_hold: Option<([f32; 3], f64)>,
+    /// the held arrival's ground below but not at the feet: the chunks held then, and since when that
+    /// number last changed (the server never sends an all-air chunk, so "the feet's chunk has not come"
+    /// and "the feet's chunk is air" look the same; a stream that has gone quiet is how they differ)
+    settle: Option<(usize, f64)>,
+}
+
+/// How long the chunks held must stay as they are before a ground below the feet (and none at them)
+/// counts as the ground there is, seconds.
+const SETTLE: f64 = 0.75;
+
+/// A far trip's ask and its crossing are at most this far apart, seconds, for the crossing to be it.
+const FAR_HOLD_FOR: f64 = 60.0;
+
+impl Ways {
+    /// The state for the world a welcome starts: everything is new but a far trip's arrival, which
+    /// is held from the first frame (`now` is `WorldClient::now`).
+    pub(super) fn next_world(&self, now: f64) -> Ways {
+        let arriving = self.far_hold.filter(|(_, at)| now - at <= FAR_HOLD_FOR).map(|(p, _)| (p, now));
+        Ways { arriving, ..Ways::default() }
+    }
+
+    /// A crossing that failed and goes back: its arrival point is of the other world, not to be held at.
+    pub(super) fn drop_far_hold(&mut self) {
+        self.far_hold = None;
+    }
+}
+
+/// How much ground a world has at a point: blocks in the chunk at the feet, only in one of the two
+/// below, or none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ground {
+    Feet,
+    Below,
+    None,
+}
+
+fn ground_at(world: &vox_core::World, pos: [f32; 3]) -> Ground {
+    let k = vox_core::world::ChunkKey::of(pos.map(|v| v.floor() as i32));
+    let solid = |d: i32| world.chunk(vox_core::world::ChunkKey([k.0[0], k.0[1].saturating_sub(d), k.0[2]])).is_some_and(|c| !c.is_empty());
+    if solid(0) {
+        Ground::Feet
+    } else if solid(1) || solid(2) {
+        Ground::Below
+    } else {
+        Ground::None
+    }
 }
 
 /// How long a far trip's ask turns the crossing that answers it, seconds: a trip refused leaves no
@@ -120,6 +169,8 @@ impl WorldClient {
         if self.now() - asked > FAR_TURN_FOR || !motion_yaw.is_finite() {
             return;
         }
+        // the world there is held still behind the veil until its ground streams in, as a trip here is
+        self.ways.far_hold = Some((a.pos, self.now()));
         a.yaw = motion_yaw;
         a.cam_yaw = motion_yaw - std::f32::consts::PI;
         a.move_yaw = None;
@@ -179,10 +230,28 @@ impl WorldClient {
     /// Whether the body is held at a trip's arrival this frame: until the ground under it has
     /// streamed in, or `HOLD_MOST` has passed. While held it stays where it came out.
     pub(crate) fn holding_arrival(&mut self) -> bool {
-        let Some((at, since)) = self.ways.arriving else { return false };
         let now = self.now();
-        if has_ground(&self.view.confirmed, at) || now - since > HOLD_MOST {
+        self.hold_arrival_at(now)
+    }
+
+    /// [`Self::holding_arrival`] at `now`. The feet's own chunk in lets go at once; a chunk below it
+    /// alone lets go when the chunks held have not changed for `SETTLE` (the feet's chunk may still
+    /// be coming, and the body would fall through it to the lower one); `HOLD_MOST` ends any wait.
+    pub(super) fn hold_arrival_at(&mut self, now: f64) -> bool {
+        let Some((at, since)) = self.ways.arriving else { return false };
+        let count = self.view.confirmed.chunk_count();
+        let settled = match ground_at(&self.view.confirmed, at) {
+            Ground::Feet => true,
+            Ground::Below => {
+                let (_, since_change) = *self.ways.settle.filter(|(n, _)| *n == count).get_or_insert((count, now));
+                self.ways.settle = Some((count, since_change));
+                now - since_change >= SETTLE
+            }
+            Ground::None => false,
+        };
+        if settled || now - since > HOLD_MOST {
             self.ways.arriving = None;
+            self.ways.settle = None;
             self.ways.released = Some(now);
             return false;
         }
@@ -229,5 +298,21 @@ pub fn arrival_veil(mut commands: Commands, w: Res<WorldClient>, mut veils: Quer
             ));
         }
         Err(_) => {}
+    }
+}
+
+#[cfg(test)]
+pub(super) fn ground_for_test(world: &vox_core::World, pos: [f32; 3]) -> u8 {
+    match ground_at(world, pos) {
+        Ground::None => 0,
+        Ground::Below => 1,
+        Ground::Feet => 2,
+    }
+}
+
+#[cfg(test)]
+impl Ways {
+    pub(super) fn far_asked_for_test(&mut self, now: f64) {
+        self.far_asked = Some(now);
     }
 }
