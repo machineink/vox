@@ -42,7 +42,7 @@ impl WorldClient {
     /// The found waypoint you stand at, if any: where the Travel screen can be opened.
     pub fn at_waypoint(&self, e: &WorldEntities) -> Option<EntityId> {
         let found = self.ways.found.as_ref()?;
-        waypoints(e).find(|(id, w)| found.contains(id) && w.reaches(self.body.pos)).map(|(id, _)| id)
+        waypoints(e).find(|(id, w)| found.contains(id) && w.reaches(self.body.pos, self.scale())).map(|(id, _)| id)
     }
 
     /// Where you stand (feet, blocks).

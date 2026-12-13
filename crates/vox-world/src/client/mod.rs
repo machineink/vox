@@ -85,11 +85,11 @@ use crate::voice;
 use crate::proto::{self, Pose};
 use crate::pose::HZ;
 
-/// How far you can build, in blocks from the eyes: 7.5 m (the server allows a little more).
-const REACH: f32 = vox_core::in_blocks(7.5);
-/// Eye height in blocks (the server's reach check uses the same).
-const EYES: f32 = vox_core::body::EYES;
-/// The player's box, in blocks.
+/// How far you can build, in metres from the eyes (the server allows a little more): a world
+/// reads it in its own blocks (`WorldClient::scale`).
+pub(crate) const REACH_M: f32 = 7.5;
+/// The player's box, in quarter-metre blocks: what a client holds before a world says its scale
+/// (`welcome` resizes it).
 const HALF_WIDTH: f32 = vox_core::body::PLAYER_HALF;
 const HEIGHT: f32 = vox_core::body::PLAYER_HEIGHT;
 /// The editor's flight speed, metres a second (`editor::camera::EDIT_FLY`). The player's own
@@ -213,7 +213,7 @@ const VIEW_LEAD_S: f32 = 1.0;
 const VIEW_LEAD_MOST: f32 = 2.0;
 /// The least horizontal speed, in blocks a second, that leads the view: faster than a run (6 m/s).
 /// A fall leads from the same speed downward, so a jump or a step off a ledge does not.
-const VIEW_LEAD_FROM: f32 = vox_core::in_blocks(6.5);
+const VIEW_LEAD_FROM_M: f32 = 6.5;
 /// The most a fall leads the view down, as a share of the view's radius (and never less than
 /// [`VIEW_LEAD_MOST`]): 4 chunks, 32 m, at the desktop's 16. A fall is up to 60 m/s
 /// (`moves::TERMINAL_FALL`), so the ground below needs more lead than a walk, and chunks above a
@@ -352,7 +352,7 @@ pub fn stream_radius(metres: f32) -> u16 {
 }
 /// Farther than this (blocks) from a waking doorway's sill, we've walked off: 3 m, or half its
 /// width and a metre for a wide one, as the world's own limit on holding us (`HOLD_NEAR`).
-const WALKED_OFF: f32 = vox_core::in_blocks(3.0);
+const WALKED_OFF_M: f32 = 3.0;
 
 #[derive(Resource)]
 pub struct WorldClient {
@@ -1116,6 +1116,16 @@ impl WorldClient {
         self.block_size
     }
 
+    /// This world's block size (docs/design/world-block-size.md): 0.25 m unless it said 0.5.
+    pub fn scale(&self) -> vox_core::Scale {
+        vox_core::Scale::of(self.block_size).unwrap_or_default()
+    }
+
+    /// A player's sizes in this world's blocks.
+    pub fn player(&self) -> vox_core::body::Player {
+        vox_core::body::Player::at(self.scale())
+    }
+
     /// Where you'd come out after turning by `turn` (radians) and moving to `pos` (blocks):
     /// everything about the view turned with you, so walking on carries on the same way.
     pub fn arrival(&self, pos: [f32; 3], turn: f32) -> Arrival {
@@ -1244,7 +1254,8 @@ impl WorldClient {
         let chunk = vox_core::world::CHUNK as f32;
         let mut out = at;
         let speed = (vx * vx + vz * vz).sqrt();
-        if speed >= VIEW_LEAD_FROM {
+        let lead_from = self.scale().blocks(VIEW_LEAD_FROM_M);
+        if speed >= lead_from {
             let lead = speed * VIEW_LEAD_S;
             let most = VIEW_LEAD_MOST * chunk;
             let scale = if lead > most { most / lead } else { VIEW_LEAD_S };
@@ -1252,7 +1263,7 @@ impl WorldClient {
             out[2] += vz * scale;
         }
         // falling only (rising leads nothing: a climb's ground is behind it); a NaN fails the test
-        if -vy >= VIEW_LEAD_FROM {
+        if -vy >= lead_from {
             let most = (f32::from(radius) * VIEW_LEAD_FALL_SHARE).max(VIEW_LEAD_MOST) * chunk;
             out[1] -= (-vy * VIEW_LEAD_S).min(most);
         }
@@ -1595,7 +1606,7 @@ impl WorldClient {
         // measured from the sill's middle, with the world's own reach (more for a wide doorway)
         let walked_off = waking
             && self.asked_door.as_ref().and_then(|d| self.portals.iter().find(|p| &p.name == d)).is_some_and(|p| {
-                let reach = WALKED_OFF.max(p.size.x * 0.5 + vox_core::in_blocks(1.0));
+                let reach = self.scale().blocks(WALKED_OFF_M).max(p.size.x * 0.5 + self.scale().blocks(1.0));
                 (Vec3::from(self.body.pos) - p.at).length_squared() > reach * reach
             });
         if self.asked.is_some() && (turned_away || walked_off) {
@@ -2075,9 +2086,10 @@ impl WorldClient {
 
     /// Whether `cell` is within reach of your eye. If not, says so and returns false.
     fn reach_ok(&mut self, cell: [i32; 3]) -> bool {
-        let eye = [self.body.pos[0], self.body.pos[1] + EYES, self.body.pos[2]];
+        let scale = self.scale();
+        let eye = [self.body.pos[0], self.body.pos[1] + self.player().eyes, self.body.pos[2]];
         let d2: f32 = (0..3).map(|i| (cell[i] as f32 + 0.5 - eye[i]).powi(2)).sum();
-        if d2 > (REACH + vox_core::in_blocks(0.25)).powi(2) {
+        if d2 > scale.blocks(REACH_M + 0.25).powi(2) {
             self.notice(Why::TooFar.to_string());
             return false;
         }
@@ -2225,10 +2237,15 @@ impl WorldClient {
         } else {
             self.view = View::new(vox_core::World::new(bounds, palette.len() as u16));
         }
-        if (block_size - local.size).abs() > 1e-4 {
-            crate::note!("[world] the world's blocks are {block_size} m, this app's {} m", local.size);
-        }
         self.set_palette(palette, local);
+        // the world's block size (protocol 19, docs/design/world-block-size.md): one of the two
+        // the rules know, else this app's own (and said)
+        match vox_core::Scale::of(block_size) {
+            Some(s) => self.block_size = s.block_m(),
+            None => crate::note!("[world] the world's blocks are {block_size} m, which this app can't play; using {} m", local.size),
+        }
+        let p = self.player();
+        (self.body.half, self.body.height) = (p.half, p.height);
         let spawn = if spawn.iter().all(|v| v.is_finite()) { spawn } else { [0.0, 8.0, 0.0] };
         self.spawn = spawn;
         if crossing != Some(true) {
