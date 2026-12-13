@@ -5,7 +5,12 @@
 //! ```text
 //! vox-convert <level.json> <out dir> [--blocks data/blocks.json]
 //! vox-convert --all [--levels data/levels] [--out data/worlds] [--blocks data/blocks.json]
+//! vox-convert --half <world folder> <out dir>
 //! ```
+//!
+//! `--half` makes a world folder of quarter-metre blocks into one of half-metre blocks, once
+//! (docs/design/world-block-size.md): each 2 x 2 x 2 cube becomes the block most of it was, and
+//! places and sizes in blocks are halved. The Dark Sea becomes Tempest's first place this way.
 //!
 //! Each level is converted, written, read back, and compared with what was written; a folder
 //! that does not read back the same is an error. `--all` converts every `*.json` under the
@@ -28,7 +33,8 @@ use vox_core::CHUNK;
 use vox_format::level::Level;
 
 const USAGE: &str = "usage: vox-convert <level.json> <out dir> [--blocks <file>]\n       \
-    vox-convert --all [--levels <folder>] [--out <folder>] [--blocks <file>]";
+    vox-convert --all [--levels <folder>] [--out <folder>] [--blocks <file>]\n       \
+    vox-convert --half <world folder> <out dir>";
 
 /// What the command line asks for.
 #[derive(Debug, PartialEq)]
@@ -42,6 +48,10 @@ enum Job {
         levels: PathBuf,
         out: PathBuf,
         blocks: PathBuf,
+    },
+    Half {
+        world: PathBuf,
+        out: PathBuf,
     },
 }
 
@@ -78,6 +88,7 @@ fn repo_root() -> PathBuf {
 
 fn parse(args: impl IntoIterator<Item = String>) -> Result<Job, String> {
     let mut all = false;
+    let mut half = false;
     let mut levels_flag = None;
     let mut out_flag = None;
     let mut blocks_flag = None;
@@ -86,6 +97,7 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Job, String> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--all" => all = true,
+            "--half" => half = true,
             "--levels" | "--out" | "--blocks" => {
                 let value = args.next().ok_or_else(|| format!("{arg} needs a path"))?;
                 let slot = match arg.as_str() {
@@ -100,6 +112,15 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Job, String> {
         }
     }
 
+    if half {
+        if all || levels_flag.is_some() || out_flag.is_some() || blocks_flag.is_some() {
+            return Err("--half takes only a world folder and an out folder".into());
+        }
+        return match <[PathBuf; 2]>::try_from(files) {
+            Ok([world, out]) => Ok(Job::Half { world, out }),
+            Err(_) => Err("give one world folder and one out folder".into()),
+        };
+    }
     let root = repo_root();
     let blocks = blocks_flag.unwrap_or_else(|| root.join("data/blocks.json"));
     if all {
@@ -125,6 +146,11 @@ fn parse(args: impl IntoIterator<Item = String>) -> Result<Job, String> {
 
 fn run(job: Job) -> Result<(), String> {
     match job {
+        Job::Half { world, out } => {
+            let s = halve(&world, &out)?;
+            println!("{}", report_line(&out.display().to_string(), &s));
+            Ok(())
+        }
         Job::One { level, out, blocks } => {
             let palette = palette(&blocks)?;
             let s = convert(&level, &out, &palette)?;
@@ -177,6 +203,24 @@ fn run(job: Job) -> Result<(), String> {
             Ok(())
         }
     }
+}
+
+/// Halve the world folder `world` into `out`, read it back and check it is the same.
+fn halve(world: &Path, out: &Path) -> Result<Summary, String> {
+    let fail = |what: &str, e: &dyn std::fmt::Display| format!("{}: {what}: {e}", world.display());
+    let level = Level::read_dir(world).map_err(|e| fail("read", &e))?;
+    let half = level.halved().map_err(|e| fail("halve", &e))?;
+    half.write_dir(out).map_err(|e| fail("write", &e))?;
+    let back = Level::read_dir(out).map_err(|e| fail("read back", &e))?;
+    if canonical(&back) != canonical(&half) {
+        return Err(fail("read back", &"the folder does not read back the same as the level"));
+    }
+    Ok(Summary {
+        name: half.file.name.clone(),
+        zones: half.zones.len(),
+        blocks: count_blocks(&half).map_err(|e| fail("count", &e))?,
+        bytes: dir_bytes(out).map_err(|e| fail("size", &e))?,
+    })
 }
 
 fn report_line(place: &str, s: &Summary) -> String {
@@ -345,6 +389,20 @@ mod tests {
                 .unwrap_or_else(|e| panic!("data/worlds/{}: {e} (run vox-convert --all)", rel.display()));
             assert!(canonical(&fresh) == canonical(&committed), "data/worlds/{} is stale: run cargo run -p vox-convert -- --all", rel.display());
         }
+    }
+
+    /// data/worlds/sea-half/ (Tempest's first place) must be the Dark Sea halved as it is now: a
+    /// change to the sea without `vox-convert --half data/worlds/sea data/worlds/sea-half` after
+    /// it would leave Tempest with the old sea.
+    #[test]
+    fn the_half_metre_sea_is_current() {
+        let root = repo_root();
+        let fresh = Level::read_dir(&root.join("data/worlds/sea")).unwrap().halved().unwrap();
+        let committed = Level::read_dir(&root.join("data/worlds/sea-half")).unwrap();
+        assert!(
+            canonical(&fresh) == canonical(&committed),
+            "data/worlds/sea-half is stale: run cargo run -p vox-convert -- --half data/worlds/sea data/worlds/sea-half"
+        );
     }
 
     #[test]
@@ -534,5 +592,14 @@ mod tests {
         assert!(parse(args(&["--all", "a.json"])).is_err());
         assert!(parse(args(&["a.json", "out", "--out", "x"])).is_err());
         assert!(parse(args(&["--all", "--bogus"])).is_err());
+        assert_eq!(
+            parse(args(&["--half", "w", "o"])).unwrap(),
+            Job::Half {
+                world: "w".into(),
+                out: "o".into()
+            }
+        );
+        assert!(parse(args(&["--half", "--all", "w", "o"])).is_err());
+        assert!(parse(args(&["--half", "w"])).is_err());
     }
 }

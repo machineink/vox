@@ -433,6 +433,43 @@ impl Level {
         Ok(Level { file, zones, params: None, scripts, agents })
     }
 
+    /// This quarter-metre level made into half-metre blocks (docs/design/world-block-size.md):
+    /// each 2 × 2 × 2 cube of blocks becomes one (`vox_core::rescale::halve`), every place and
+    /// size in blocks is halved (`rescale::component_by`, `settings_by`), and `block_m` says 0.5.
+    /// Props keep their 5 cm positions. Refused for a level already at half-metre blocks or one
+    /// with a planet generator (its ground is made, not stored).
+    pub fn halved(&self) -> Result<Level, Error> {
+        if self.file.scale().map_err(Error)? != vox_core::Scale::Quarter {
+            return Err(Error("the level's blocks are already half a metre".into()));
+        }
+        if self.file.generator.is_some() {
+            return Err(Error("a planet is made by its generator, not halved".into()));
+        }
+        let kinds = u16::try_from(self.file.palette.len()).map_err(|_| Error("a palette of more than 65535 blocks".into()))?;
+        let mut world = World::new(self.bounds().unwrap_or_default(), kinds);
+        self.fill(&mut world, &self.file.palette)?;
+        let half = vox_core::rescale::halve(&world);
+        let mut by_zone: BTreeMap<ZoneKey, Vec<(ChunkKey, &Chunk)>> = BTreeMap::new();
+        for k in half.keys() {
+            if let Some(c) = half.chunk(k) {
+                by_zone.entry(zone_of(k)).or_default().push((k, c));
+            }
+        }
+        let zones = by_zone
+            .into_iter()
+            .map(|(key, mut chunks)| {
+                chunks.sort_by_key(|(k, _)| (k.0[1], k.0[2], k.0[0]));
+                Zone::from_chunks(key, 0, chunks)
+            })
+            .collect();
+        let mut file = self.file.clone();
+        file.bounds = self.file.bounds.map(|_| half.bounds);
+        file.settings = vox_core::rescale::settings_by(&self.file.settings, 1, 2);
+        file.entities = self.file.entities.iter().map(|c| vox_core::rescale::component_by(c, 1, 2)).collect();
+        file.block_m = Some(vox_core::Scale::Half.block_m());
+        Ok(Level { file, zones, params: self.params.clone(), scripts: self.scripts.clone(), agents: self.agents.clone() })
+    }
+
     /// The world's size, if it gave one.
     pub fn bounds(&self) -> Option<Bounds> {
         self.file.bounds
@@ -628,9 +665,19 @@ impl Level {
         let mut places = Vec::with_capacity(self.file.places.len());
         // the same checks as reading: a Level made in memory reaches here too
         check_file(&self.file)?;
+        let scale = self.file.scale().map_err(Error)?;
         for place in &self.file.places {
             let level = Level::read_dir(&worlds.join(&place.world))
                 .map_err(|e| Error(format!("place {}: {e}", place.name)))?;
+            // a place's blocks are laid into the tiles' blocks one for one, so they must be the same size
+            if level.file.scale().map_err(Error)? != scale {
+                return Err(Error(format!(
+                    "place {}: its blocks are {} m and the planet's {} m (vox-convert --half makes a half-metre copy)",
+                    place.name,
+                    level.file.scale().map_err(Error)?.block_m(),
+                    scale.block_m()
+                )));
+            }
             let (lo, hi) = level
                 .footprint()
                 .map_err(|e| Error(format!("place {}: {e}", place.name)))?;

@@ -71,8 +71,12 @@ the hand-built sea (the Landing, the pier and the Lighthouse, the stacks, the wr
 place, as the yard is Home's. Its look (a stormy sky, the sea, the climate) comes from the
 per-planet `planet.ron` knobs built with the other scenes' planets, not from this work.
 
-- A new world folder, `data/worlds/sea-planet/`: `world.ron` with `generator: Planet`,
-  `block_m: 0.5` and the sea as its place; `planet.ron` with the sea planet's numbers.
+- Its name is **Tempest**. Its folder is `data/worlds/tempest/` (built): `world.ron` with
+  `generator: Planet` (seed `0x7E3D_5EA0`, 256 × 128 tiles), `block_m: 0.5` and the sea as its
+  place; `planet.ron` with an ocean planet's numbers (a fifth land, half the lows storms). The sea
+  stands on tile (12, 91), 30° south in open water 384 m off a coast whose peaks are 300 m high,
+  its water at the planet's sea level. `vox-host --world tempest` serves it; every tile takes the
+  planet's block size, and a place of another size than its planet is refused.
 - **The generator runs unchanged, in blocks.** Its heights are written `metres * 4` (quarter-metre
   blocks), so at 0.5 m its land is twice as tall and wide in metres. `planet.ron` halves the
   height numbers (`mountain_m`, `continent_m`, `ocean_m`) to give the heights wanted; a tile is
@@ -81,7 +85,9 @@ per-planet `planet.ron` knobs built with the other scenes' planets, not from thi
   scale. Making the generator itself scale-aware is left for when a second half-metre planet needs it.
 - **The place:** the sea is a quarter-metre level, so it is converted once to half-metre blocks
   (each 2 × 2 × 2 cube becomes one block, the most common solid block winning; positions halved) by
-  `vox-convert --half`, into `data/worlds/sea-half/`. The quarter-metre Dark Sea world stays as it
+  `vox-convert --half data/worlds/sea data/worlds/sea-half` (built; a test keeps it current). The
+  sea was drawn in half-metre units to begin with (`tools/assets/build_sea.py`), so this mostly
+  gives back its first shape. The quarter-metre Dark Sea world stays as it
   is for whoever links to it.
 - Far tiles are in blocks too (a tile of 1,024 blocks, cells of two), so they need no change.
 - Plots on that planet (directory): its plot size and spawn clearance in its blocks; the directory
@@ -115,5 +121,7 @@ per-planet `planet.ron` knobs built with the other scenes' planets, not from thi
 
 ## Open questions
 
-- The planet's name, and its look (a different seed and settings, or Home's).
+- Its look (a stormy sky, the sea's water colour) waits on `planet.ron`'s look knobs; its tiles
+  have Home's sky until then. Ground relief's dips are sized in quarter-metre blocks, so they come
+  out twice as deep there.
 - Tiles 512 m (proposed: no grid changes) or 256 m (512 blocks; the far grid and atlas change).
