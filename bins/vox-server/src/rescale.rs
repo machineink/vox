@@ -19,14 +19,23 @@ const MARK_AT: &str = "block_m_at";
 
 /// Converts a world saved at half-metre blocks; a world already converted, or a new one, is
 /// only marked. Returns what it did, when it did anything.
-pub(crate) fn migrate(db: &Connection, now: u64) -> Result<Option<String>, String> {
+///
+/// `scale` is the world's block size from its world folder (docs/design/world-block-size.md).
+/// A world of half-metre blocks by design is never converted: it is marked 0.5. A world whose
+/// mark disagrees with `scale` is refused rather than played at the wrong size.
+pub(crate) fn migrate(db: &Connection, now: u64, scale: vox_core::Scale) -> Result<Option<String>, String> {
     let e = |e: rusqlite::Error| e.to_string();
     let meta = |k: &str| db.query_row("SELECT value FROM meta WHERE key = ?1", [k], |r| r.get::<_, String>(0)).optional();
-    if meta(MARK).map_err(e)?.is_some() {
+    if let Some(m) = meta(MARK).map_err(e)? {
+        let saved = m.parse::<f32>().ok().and_then(vox_core::Scale::of);
+        if saved != Some(scale) {
+            return Err(format!("this world was saved with {m} m blocks, but its world folder says {} m", scale.block_m()));
+        }
         return Ok(None);
     }
-    // a world is made when it first stores its palette; one without has nothing to convert
-    let made = meta("palette").map_err(e)?.is_some();
+    // a world is made when it first stores its palette; one without has nothing to convert. A
+    // half-metre world by design has nothing to convert either.
+    let made = meta("palette").map_err(e)?.is_some() && scale == vox_core::Scale::Quarter;
     let tx = db.unchecked_transaction().map_err(e)?;
     let mut what = None;
     if made {
@@ -93,7 +102,7 @@ pub(crate) fn migrate(db: &Connection, now: u64) -> Result<Option<String>, Strin
             made
         ));
     }
-    tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", params![MARK, vox_core::BLOCK_M.to_string()]).map_err(e)?;
+    tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", params![MARK, scale.block_m().to_string()]).map_err(e)?;
     if made {
         tx.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)", params![MARK_AT, now.to_string()]).map_err(e)?;
     }
@@ -151,7 +160,7 @@ mod tests {
             )
             .unwrap();
         }
-        let did = migrate(&db, 1_000).unwrap();
+        let did = migrate(&db, 1_000, vox_core::Scale::Quarter).unwrap();
         assert!(did.is_some_and(|w| w.contains("1 blocks in 1 chunks")));
         // the block is a 2 × 2 × 2 cube where it was
         let (n, data): (i64, Vec<u8>) = db.query_row("SELECT COUNT(*), data FROM chunks", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
@@ -168,7 +177,7 @@ mod tests {
         assert_eq!(logged, 0, "the half-metre edit log is gone");
         assert!(older(&db, 999) && !older(&db, 1_000));
         // and never again
-        assert_eq!(migrate(&db, 2_000).unwrap(), None);
+        assert_eq!(migrate(&db, 2_000, vox_core::Scale::Quarter).unwrap(), None);
         let n: i64 = db.query_row("SELECT COUNT(*) FROM chunks", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
     }
@@ -176,9 +185,30 @@ mod tests {
     #[test]
     fn a_new_world_is_only_marked() {
         let db = db();
-        assert_eq!(migrate(&db, 1_000).unwrap(), None);
+        assert_eq!(migrate(&db, 1_000, vox_core::Scale::Quarter).unwrap(), None);
         let mark: String = db.query_row("SELECT value FROM meta WHERE key = ?1", [MARK], |r| r.get(0)).unwrap();
         assert_eq!(mark, "0.25");
         assert!(!older(&db, 0), "nothing to convert in its snapshots");
+    }
+
+    #[test]
+    fn a_half_metre_world_by_design_is_marked_not_converted_and_keeps_its_size() {
+        let db = db();
+        let mut c = Chunk::default();
+        c.set([1, 2, 3], 5);
+        db.execute("INSERT INTO chunks VALUES (0, 0, 0, 1, ?1)", [c.encode()]).unwrap();
+        db.execute("INSERT INTO meta VALUES ('palette', '[\"stone\"]')", []).unwrap();
+        assert_eq!(migrate(&db, 1_000, vox_core::Scale::Half).unwrap(), None);
+        let mark: String = db.query_row("SELECT value FROM meta WHERE key = ?1", [MARK], |r| r.get(0)).unwrap();
+        assert_eq!(mark, "0.5");
+        let data: Vec<u8> = db.query_row("SELECT data FROM chunks", [], |r| r.get(0)).unwrap();
+        assert_eq!(Chunk::decode(&data, 0).unwrap().get([1, 2, 3]), 5, "the block is where it was");
+        // opened again at its own size it is fine; at the other it is refused
+        assert_eq!(migrate(&db, 2_000, vox_core::Scale::Half).unwrap(), None);
+        assert!(migrate(&db, 2_000, vox_core::Scale::Quarter).is_err());
+        // and a quarter-metre world is refused as half-metre
+        let q = super::tests::db();
+        migrate(&q, 1_000, vox_core::Scale::Quarter).unwrap();
+        assert!(migrate(&q, 2_000, vox_core::Scale::Half).is_err());
     }
 }

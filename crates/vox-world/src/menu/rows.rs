@@ -3,13 +3,50 @@
 
 use std::collections::HashSet;
 
-use super::{Choice, VoiceItem};
+use bevy::prelude::*;
+
+use super::{Choice, INK, VoiceItem, button_node, choice, text};
+use crate::input::hints::HintStyle;
 use crate::client::WayId;
 use vox_core::entity::EntityId;
 use crate::{emote::EmoteSettings, voice::plugin::VoiceSettings};
 use vox_core::wire::VOICE_PARTY;
 
 pub(super) type Row = (String, String, Vec<(Choice, String)>);
+
+/// Draws list rows (a label, then its buttons, with a value between a pair) into `parent`, telling
+/// `note` each button's entity and choice (for the focus).
+pub(super) fn draw_rows(parent: &mut ChildSpawnerCommands, rows: Vec<Row>, style: &HintStyle, note: &mut impl FnMut(Entity, Choice)) {
+    for (label, value, buttons) in rows {
+        parent
+            .spawn(Node {
+                flex_direction: FlexDirection::Row,
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                width: Val::Px(560.0),
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn(text(label, style, 15.0, INK));
+                row.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() })
+                    .with_children(|right| {
+                        let n = buttons.len();
+                        for (i, (c, l)) in buttons.into_iter().enumerate() {
+                            if i == 1 && n == 2 {
+                                right.spawn((text(value.clone(), style, 15.0, INK), Node { min_width: Val::Px(56.0), ..default() }));
+                            }
+                            let e = right
+                                .spawn(choice(c, Node { min_width: Val::Px(56.0), ..button_node() }))
+                                .with_children(|b| {
+                                    b.spawn(text(l, style, 15.0, INK));
+                                })
+                                .id();
+                            note(e, c);
+                        }
+                    });
+            });
+    }
+}
 
 /// The Emotes screen's rows: each slot of the wheel, its emote, and buttons to step it.
 pub(super) fn emote_rows(e: &EmoteSettings) -> Vec<Row> {
@@ -85,27 +122,36 @@ pub(super) fn device_label(name: Option<&str>) -> String {
 /// Most waypoints the Travel screen lists, nearest first: more would run off the panel at 720p.
 pub(super) const TRAVEL_ROWS_MAX: usize = 9;
 
-/// The Travel screen's rows: each found waypoint but the one you stand at (`here`), nearest to
-/// `feet` first, its name and how far it is, and a Go button. `ways` is (id, name, place in blocks), a
-/// planet's other tiles' placed from this one.
-pub(super) fn travel_rows(ways: &[(WayId, String, [f32; 3])], here: Option<EntityId>, feet: [f32; 3]) -> Vec<Row> {
-    let mut far: Vec<(f32, WayId, &str)> = ways
+/// A found waypoint as the Travel screen has it: its id, name and place (blocks).
+pub(super) type TravelWay = (WayId, String, [f32; 3]);
+
+/// The waypoints the Travel screen offers: each found one but the one you stand at (`here`), nearest
+/// to `feet` first, at most [`TRAVEL_ROWS_MAX`]. The rows and the map both draw exactly these.
+pub(super) fn travel_shown(ways: &[TravelWay], here: Option<EntityId>, feet: [f32; 3]) -> Vec<TravelWay> {
+    let mut far: Vec<(f32, &TravelWay)> = ways
         .iter()
         .filter(|(id, ..)| here.map(WayId::Here) != Some(*id))
-        .map(|(id, name, at)| {
-            let d = at.iter().zip(feet.iter()).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt();
-            (d * vox_core::BLOCK_M, *id, name.as_str())
-        })
+        .map(|w| (w.2.iter().zip(feet.iter()).map(|(a, b)| (a - b) * (a - b)).sum::<f32>(), w))
         .collect();
     far.sort_by(|a, b| a.0.total_cmp(&b.0));
-    far.into_iter()
-        .take(TRAVEL_ROWS_MAX)
-        .map(|(m, id, name)| (format!("{name} ({})", metres(m)), String::new(), vec![(Choice::Travel(id), "Go".into())]))
+    far.into_iter().take(TRAVEL_ROWS_MAX).map(|(_, w)| w.clone()).collect()
+}
+
+/// The Travel screen's rows: the waypoints of [`travel_shown`], each with its name and how far it
+/// is, and a Go button. `ways` is (id, name, place in blocks), a planet's other tiles' placed from
+/// this one.
+pub(super) fn travel_rows(ways: &[(WayId, String, [f32; 3])], here: Option<EntityId>, feet: [f32; 3]) -> Vec<Row> {
+    travel_shown(ways, here, feet)
+        .into_iter()
+        .map(|(id, name, at)| {
+            let d = at.iter().zip(feet.iter()).map(|(a, b)| (a - b) * (a - b)).sum::<f32>().sqrt();
+            (format!("{name} ({})", metres(d * vox_core::BLOCK_M)), String::new(), vec![(Choice::Travel(id), "Go".into())])
+        })
         .collect()
 }
 
 /// A distance as the Travel screen shows it: metres under a kilometre, then kilometres.
-fn metres(m: f32) -> String {
+pub(super) fn metres(m: f32) -> String {
     if m < 1000.0 { format!("{m:.0} m") } else { format!("{:.1} km", m / 1000.0) }
 }
 

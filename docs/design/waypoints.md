@@ -16,6 +16,18 @@ arrive until the ground there has streamed in (at most 10 s), and fades back in.
 Found waypoints are kept per account in the world's database, so they last between visits. A
 guest's last only while they are in the world.
 
+## Finding them
+
+The HUD hints at the nearest waypoint of this world you have not found, within 200 m
+(`way_hint::HINT_RANGE_M`): a gold "?" at the top of the screen at its bearing from where the camera
+faces (90 degrees either side spans the middle third of the screen, clear of the status text; behind or beyond that it
+sits at the end of the strip), with "~120 m" under it, rounded to 10 m. It is full strength within
+40 m and fades to a third at 200 m, and shows only the nearest one, so it points the way without
+giving every place away. It is not drawn for found waypoints (the Travel screen has them), while a
+menu is open or under the arrival veil. A tile knows only its own waypoints, so on the planet the
+hint stops at the tile's edge. The maths is in `crates/vox-world/src/way_hint.rs`. A taller light
+column on the shrines' lumen cap was not done (it would touch the far-field renderer).
+
 ## How it works
 
 | Part | Where |
@@ -26,7 +38,7 @@ guest's last only while they are in the world.
 | Finding (an accepted pose near one, checked at most every 0.25 s), the `waypoints_found(account, entity)` table, the checked trip | `vox-server/src/world/waypoints.rs` |
 | A level's waypoints reach a saved world by name (as its portals do); a moved one keeps its entity, so who found it keeps it | `vox-server/src/world/open.rs` |
 | Found list, the trip, the hold until ground and the veil | `vox-world/src/client/waypoints.rs` |
-| The Travel screen | `vox-world/src/menu.rs`, `menu/rows.rs` |
+| The Travel screen, its rows and its map | `vox-world/src/menu.rs`, `menu/rows.rs`, `menu/travel_map.rs` |
 
 The server decides every trip: the sender must stand at a waypoint (its last accepted position)
 that it found, and have found the one it asks for. A refused trip has no answer; the client only
@@ -38,6 +50,19 @@ Editors place and remove waypoints as any entity (`ToServer::Put`); builders can
 editor's page has no waypoint tool yet: a level file or `Put` places them.
 
 The Islands have six, one per island (`tools/assets/build_islands.py`).
+
+## Map
+
+Beside the rows, the Travel screen draws a map of the same waypoints: a top-down schematic with
+you at the centre and north up (-z is north, as in the editor's plan view). Each waypoint is a dot
+with its name (blue on this tile, amber on another planet tile); names that would overlap are left
+off, and the caption under the map names the one in focus with its distance. The row in focus
+(mouse or controller) lights its dot, and a click on a dot goes there, as the row's Go does. The
+scale fits the farthest waypoint shown, at least 100 m, and grows with the **square root** of the
+distance: waypoints run from a few metres to tens of kilometres, and a linear scale would pile the
+near ones onto you. Bearings are true; two rings say what distance they stand for (the range and a
+quarter of it). The layout is plain arithmetic in `menu/travel_map.rs` (`layout`, with tests); it
+shows the same nine nearest the rows do (`travel_shown`).
 
 ## On the planet
 
@@ -75,17 +100,34 @@ clear of every settlement (so a shrine moves none).
 
 No tile on seed 7 passes those rules for the ash wastes or the beach, so those have none.
 
+A shrine's waypoint faces south (yaw 180), away from its pillar. A trip to another tile turns you
+that way too: the client takes the `Travel` motion's heading only for the crossing that answers its
+own `GoToFar` (asked within 30 s); every other crossing keeps the way you faced.
+
+A trip to another tile is held behind the veil too: the crossing that answers a `GoToFar` remembers
+its arrival point, and the next world's welcome arms the hold there (a crossing that fails and goes
+back forgets it). The hold lets go when the chunk at the feet has blocks; with blocks only in the
+two chunks below, it waits until the chunks held have not changed for 0.75 s, because the server
+never sends an all-air chunk and "not come yet" looks like "air". Ten seconds end any wait.
+
+The witness script `tools/witness/waypoints.witness` plays the round trip The Yard -> Desert -> The
+Yard on a local host (the script's `travel <name>` asks `GoTo` or `GoToFar`; a witness may go to any
+waypoint).
+
 ## Steam Deck
 
 A trip is a jump of many chunks, so the far field replans every ring at once
 (`far_rings::next_queue`, "moved far") and the chunks round the arrival stream in from nothing. The
 veil keeps that out of view and the body still until the ground is there. It does not make the
-replan cheaper: if a trip still hitches on the Deck, the next step is the one the Deck profile
-work already names (`rings::plan_with` off the main thread, or replans rate-limited).
+replan cheaper, but it need not be: `rings::plan_with` at the Deck profile (24 chunks, 3 rings)
+took 0.38 ms in a dev build for 4,903 rings, and the ring meshes it queues are jobs already held to
+the frame's mesh budget (4 ms on the Deck), nearest first. If a trip still hitches on a real Deck,
+cap the ring jobs started per frame just after a far move, or hold the backlog until the veil
+clears (`far_rings.rs`).
 
 ## Not built yet
 
 - Travel between worlds that are not tiles of one planet (one-world.md's orbital drop is the
   map-wide version).
-- A map to pick from, costs or cooldowns, party travel, a waypoint prop or marker drawn in the
-  world, and the web editor's waypoint tool.
+- A map of all found waypoints beyond the nine nearest, costs or cooldowns (still open: nothing limits how often you travel), party travel, a marker drawn in the world itself (the
+  HUD hint under "Finding them" is not one), and the web editor's waypoint tool.

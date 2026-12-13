@@ -41,6 +41,11 @@ pub const FLAGS: &str = "flags.txt";
 pub const PERF: &str = "perf.json";
 /// The most `perf.json` may be: the record's own cap, 256 KiB. A bigger one is left out whole.
 pub const PERF_CAP: usize = crate::perf::JSON_CAP;
+/// The performance capture: a timed run's numbers, histogram and worst frames (`crate::capture`),
+/// written into the Vox folder when a run ends.
+pub const CAPTURE: &str = "capture.json";
+/// The most `capture.json` may be: the capture's own cap, 64 KiB.
+pub const CAPTURE_CAP: usize = crate::capture::JSON_CAP;
 
 /// What a bundle is built from. The log texts may be any length: only their ends are kept.
 pub struct Input {
@@ -56,6 +61,9 @@ pub struct Input {
     /// The text of `perf.json`, when the folder has one (see [`read_perf`]). Left out of the bundle
     /// when it is over [`PERF_CAP`] or does not read back as a record.
     pub perf: Option<String>,
+    /// The text of `capture.json`, when the folder has one (see [`read_capture`]). Left out when it
+    /// is over [`CAPTURE_CAP`] or does not read back as a capture.
+    pub capture: Option<String>,
 }
 
 /// Builds the bundle's zip file. The file stays within [`MAX_FILE`]: when it would not, the
@@ -109,6 +117,23 @@ pub fn read_perf(dir: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&text).into_owned())
 }
 
+/// The text of `capture.json` as the bundle keeps it: scrubbed, read back as a capture and written
+/// again, so only the capture's own fields go in; `None` when it is over the cap or broken.
+fn capture_text(text: Option<&str>, homes: &Homes) -> Option<String> {
+    let text = text.filter(|t| t.len() <= CAPTURE_CAP)?;
+    let clean = crate::capture::Capture::from_json(&scrub::scrub(text, homes)).ok()?.to_json();
+    (clean.len() <= CAPTURE_CAP).then_some(clean)
+}
+
+/// The performance capture in `dir` (`capture.json`), read as the bundle takes it: at most one byte
+/// more than [`CAPTURE_CAP`]. `None` when there is no such file or it cannot be read.
+pub fn read_capture(dir: &Path) -> Option<String> {
+    let file = std::fs::File::open(dir.join(CAPTURE)).ok()?;
+    let mut text = Vec::new();
+    file.take(CAPTURE_CAP as u64 + 1).read_to_end(&mut text).ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+
 fn build_parts(input: &Input, flags: Option<&str>) -> io::Result<Vec<u8>> {
     let manifest_value = clean_manifest(&input.manifest, &input.homes);
     let manifest = manifest_value.to_json();
@@ -135,8 +160,10 @@ fn build_parts(input: &Input, flags: Option<&str>) -> io::Result<Vec<u8>> {
     let mut log = input.log.as_deref().map(|t| scrub::scrub(tail_text(t, LOG_CAP), &input.homes));
     let mut prev = input.log_prev.as_deref().map(|t| scrub::scrub(tail_text(t, LOG_CAP), &input.homes));
     let mut perf = perf_text(input.perf.as_deref(), &input.homes);
+    // a few KiB, and what a performance report is for: it goes last of all
+    let mut capture = capture_text(input.capture.as_deref(), &input.homes);
     loop {
-        let bytes = assemble(&manifest, &summary, flags, perf.as_deref(), &crashes, log.as_deref(), prev.as_deref())?;
+        let bytes = assemble(&manifest, &summary, flags, Extras { perf: perf.as_deref(), capture: capture.as_deref() }, &crashes, log.as_deref(), prev.as_deref())?;
         if bytes.len() <= MAX_FILE {
             return Ok(bytes);
         }
@@ -151,10 +178,18 @@ fn build_parts(input: &Input, flags: Option<&str>) -> io::Result<Vec<u8>> {
             log = None;
         } else if perf.is_some() {
             perf = None;
+        } else if capture.is_some() {
+            capture = None;
         } else {
             return Err(io::Error::other("the bundle is over 2 MiB with only its manifest, summary and newest record"));
         }
     }
+}
+
+/// The performance entries of a bundle, either of which may be absent.
+struct Extras<'a> {
+    perf: Option<&'a str>,
+    capture: Option<&'a str>,
 }
 
 /// The zip of the given entries, in order.
@@ -162,7 +197,7 @@ fn assemble(
     manifest: &[u8],
     summary: &str,
     flags: Option<&str>,
-    perf: Option<&str>,
+    extras: Extras<'_>,
     crashes: &[(String, Vec<u8>)],
     log: Option<&str>,
     prev: Option<&str>,
@@ -180,8 +215,11 @@ fn assemble(
     if let Some(text) = flags {
         put(&mut w, FLAGS, text.as_bytes())?;
     }
-    if let Some(text) = perf {
+    if let Some(text) = extras.perf {
         put(&mut w, PERF, text.as_bytes())?;
+    }
+    if let Some(text) = extras.capture {
+        put(&mut w, CAPTURE, text.as_bytes())?;
     }
     for (name, bytes) in crashes {
         put(&mut w, name, bytes)?;
@@ -247,10 +285,10 @@ pub fn last_lines(text: &str, n: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(n)..].iter().map(|l| l.to_string()).collect()
 }
 
-/// Whether `name` is one of the fixed entry names: the fixed files (manifest, summary, flags, perf, the logs), or `crash/<time>.json` (or
+/// Whether `name` is one of the fixed entry names: the fixed files (manifest, summary, flags, perf, capture, the logs), or `crash/<time>.json` (or
 /// `crash/<time>-<n>.json`, digits only). Anything else, a folder or a path, is refused.
 pub fn allowed_name(name: &str) -> bool {
-    if matches!(name, MANIFEST | SUMMARY | FLAGS | PERF | LOG | LOG_PREV) {
+    if matches!(name, MANIFEST | SUMMARY | FLAGS | PERF | CAPTURE | LOG | LOG_PREV) {
         return true;
     }
     let Some(stem) = name.strip_prefix("crash/").and_then(|s| s.strip_suffix(".json")) else {
@@ -444,7 +482,7 @@ mod tests {
     }
 
     fn input(log: Option<String>) -> Input {
-        Input { manifest: manifest(), crashes: vec![crash(1_800_000_000)], log, log_prev: None, homes: Homes::default(), perf: None }
+        Input { manifest: manifest(), crashes: vec![crash(1_800_000_000)], log, log_prev: None, homes: Homes::default(), perf: None, capture: None }
     }
 
     /// Pseudo-random printable text with a line break about every 80 bytes: a log that does not
@@ -488,7 +526,7 @@ mod tests {
         m.build.commit = "C:\\Users\\jo\\x".into();
         m.build.target = "x86_64 from 203.0.113.7".into();
         m.machine.os = "linux /home/jo".into();
-        let input = Input { manifest: m, crashes: Vec::new(), log: None, log_prev: None, homes: Homes::default(), perf: None };
+        let input = Input { manifest: m, crashes: Vec::new(), log: None, log_prev: None, homes: Homes::default(), perf: None, capture: None };
         let back = read(&build(&input).unwrap()).unwrap().manifest().unwrap();
         assert_eq!(back.build.commit, "unknown", "a commit that is not hex is not written");
         assert!(!back.build.target.contains("203.0.113.7"), "{}", back.build.target);
@@ -679,15 +717,55 @@ mod tests {
         assert!(read(&build(&inp).unwrap()).unwrap().get(PERF).is_none(), "cut-off JSON is not kept");
     }
 
+    /// A capture as the client writes it: a hundred frames, one of them slow.
+    fn capture_json() -> String {
+        let mut r = crate::capture::Recorder::new();
+        for i in 0..100 {
+            r.push(crate::capture::Frame { t: f64::from(i) / 60.0, ms: if i == 50 { 586.0 } else { 16.6 }, ..Default::default() });
+        }
+        let device = crate::capture::Device { adapter: "AMD Custom GPU 0405".into(), steam_deck: true, ..Default::default() };
+        r.finish("menu", 30.0, device, &Homes::default()).to_json()
+    }
+
+    #[test]
+    fn a_bundle_carries_the_capture_as_capture_json() {
+        let mut inp = input(None);
+        inp.perf = Some(record_json());
+        inp.capture = Some(capture_json());
+        let bytes = build(&inp).unwrap();
+        let back = read(&bytes).unwrap();
+        let text = std::str::from_utf8(back.get(CAPTURE).expect("capture.json")).unwrap();
+        let c = crate::capture::Capture::from_json(text).unwrap();
+        assert_eq!((c.stats.frames, c.stats.max_ms, c.device.steam_deck), (100, 586.0, true));
+        assert!(preview(&bytes).unwrap().files.iter().any(|f| f.name == CAPTURE), "the screen lists it");
+    }
+
+    #[test]
+    fn a_capture_that_does_not_read_back_is_left_out() {
+        let mut inp = input(None);
+        inp.capture = Some("{\"schema\":1,\"stats\":".into());
+        assert!(read(&build(&inp).unwrap()).unwrap().get(CAPTURE).is_none());
+        inp.capture = Some(" ".repeat(CAPTURE_CAP + 1));
+        assert!(read(&build(&inp).unwrap()).unwrap().get(CAPTURE).is_none());
+    }
+
+    #[test]
+    fn capture_json_is_a_name_a_bundle_holds() {
+        assert!(allowed_name(CAPTURE));
+        assert!(!allowed_name("capture.json.exe"));
+    }
+
     #[test]
     fn the_perf_record_fits_within_the_entry_count() {
         let mut inp = input(Some("a\n".into()));
         inp.crashes = (1..=5).map(|t| crash(1_800_000_000 + t)).collect();
         inp.log_prev = Some("b\n".into());
         inp.perf = Some(record_json());
+        inp.capture = Some(capture_json());
         let back = read(&build(&inp).unwrap()).unwrap();
         assert!(back.entries.len() <= MAX_ENTRIES, "{:?}", entry_names(&back));
         assert!(back.get(PERF).is_some());
+        assert!(back.get(CAPTURE).is_some());
     }
 
     #[test]

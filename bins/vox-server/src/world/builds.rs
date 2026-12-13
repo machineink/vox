@@ -99,6 +99,7 @@ impl WorldState {
             undo: None,
             changed: Vec::new(),
             left: 0,
+            hand: false,
         });
         true
     }
@@ -222,15 +223,16 @@ impl WorldState {
         if !p.edits.take(now) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::TooFast);
         }
-        if revoked {
-            return self.refuse_entity(conn, &tx, id, EntityWhy::NotYours);
-        }
         if self.builds.iter().any(|j| j.conn == conn) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
         }
         let Some(i) = p.kept.iter().position(|k| k.build == build) else {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Changed);
         };
+        // a builder may take back what they placed by hand, as they could break it block by block
+        if revoked && !p.kept[i].hand {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::NotYours);
+        }
         let Some(kept) = p.kept.remove(i) else { return };
         let (player, name, fill) = (p.id, p.name.clone(), kept.fill);
         let mut blocks = VecDeque::with_capacity(kept.changed.len());
@@ -257,6 +259,7 @@ impl WorldState {
             undo: Some(Undo { expect, restored: 0, left }),
             changed: Vec::new(),
             left: 0,
+            hand: false,
         });
     }
 
@@ -343,7 +346,7 @@ impl WorldState {
             return;
         }
         let small = blocks.len() <= FILL_AT_ONCE;
-        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left };
+        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left, hand: by_hand };
         if small {
             self.builds.push_front(job);
             self.build_step();
@@ -408,13 +411,30 @@ impl WorldState {
         }
     }
 
+    /// A stamp (`ToServer::Stamp`, docs/design/build-prefabs-and-drag.md, section 2): the stock
+    /// blueprint `name` expanded with the sender's blocks for its slots into a clipboard, pasted at
+    /// `at` as a paste by hand is (`start_paste`): one job, one `FillDone`, one undo step. The
+    /// client names the blueprint and its slots' blocks, never the cells. A slot's block must be a
+    /// placeable one: defined and not air.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn start_stamp(&mut self, conn: u64, id: u32, name: &str, at: [i32; 3], turn: u8, mirror: bool, slots: &[u16]) {
+        let Some(tx) = self.players.get(&conn).map(|p| p.tx.clone()) else { return };
+        let cells = vox_core::blueprint::find(name)
+            .filter(|_| slots.iter().all(|b| *b != 0 && self.block_defined(*b)))
+            .and_then(|b| b.cells(slots).map(|c| (b.size, c)));
+        let Some((size, cells)) = cells else {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Invalid);
+        };
+        self.start_paste(conn, id, at, turn, mirror, false, Some(Clipboard { size, cells }), true);
+    }
+
     /// A paste (`ToServer::Paste`, protocol 18, docs/design/copy-paste.md, sections 3 to 5): the clipboard
     /// is written at `at`, turned and mirrored, as one job, and answered with `FillDone` as a fill is. `clip`
     /// is the clipboard a held paste carried (`HeldFill::Paste`); None reads the sender's own now. Judged by
     /// `check_paste` and `rights_or_hold`, as a fill is; paid from the fill bucket, the solid cells when
     /// `air` is false (clipboard air writes nothing) and the whole box when it is true.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn start_paste(&mut self, conn: u64, id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Option<Clipboard>) {
+    pub(super) fn start_paste(&mut self, conn: u64, id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Option<Clipboard>, hand: bool) {
         let now = self.started.elapsed().as_secs_f64();
         let Some(p) = self.players.get(&conn) else { return };
         let (player, name, account, tx) = (p.id, p.name.clone(), p.account, p.tx.clone());
@@ -426,7 +446,7 @@ impl WorldState {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Changed);
         };
         // who is judged, and as what; a held paste waits for the directory (see `rights_or_hold`)
-        let held = HeldFill::Paste { id, at, turn, mirror, air, clip: clip.clone() };
+        let held = HeldFill::Paste { id, at, turn, mirror, air, clip: clip.clone(), hand };
         let Some((role, judged)) = self.rights_or_hold(conn, id, held) else { return };
         // a pack may have changed since the copy: every block the clipboard holds must still be defined
         let ids: BTreeSet<u16> = clip.cells.iter().copied().collect();
@@ -435,11 +455,17 @@ impl WorldState {
         }
         let plots: Vec<PlotArea> = self.plots.iter().map(Plot::area).collect();
         let palette_len = self.packs.as_ref().map_or(self.cfg.palette.len(), |p| p.merged.names.len());
-        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len, feet: None };
+        // a stamp (`hand`) is judged by the hand rule from where the player stands; a paste is not
+        let feet = if hand { self.players.get(&conn).and_then(|p| p.at) } else { None };
+        let check = edit::FillCheck { role, account: judged, bounds: self.cfg.bounds, plots: &plots, palette_len, feet };
         let (min, max, count) = match edit::check_paste(&check, at, clip.size, turn) {
             Ok(ok) => ok,
             Err(why) => return self.refuse_entity(conn, &tx, id, why),
         };
+        let by_hand = hand && role == Role::Builder && !judged.is_some_and(|a| edit::owns_box(&plots, a, min, max));
+        if by_hand && ids.iter().any(|b| !self.rules.hand_water(*b)) {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::Invalid);
+        }
         if !self.box_in_view(conn, min, max) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::TooFar);
         }
@@ -472,11 +498,13 @@ impl WorldState {
                     }
                     let [dx, dy, dz] = edit::turn_cell(size, local, turn, mirror);
                     let cell = [at[0] + i32::from(dx), at[1] + i32::from(dy), at[2] + i32::from(dz)];
-                    if self.plots.iter().any(|pl| pl.holds(cell) && !judged.is_some_and(|a| pl.builders.contains(&a))) {
+                    let put = table.get(&block).copied().unwrap_or(block);
+                    let claimed = self.plots.iter().any(|pl| pl.holds(cell) && !judged.is_some_and(|a| pl.builders.contains(&a)));
+                    if claimed || (by_hand && self.block_clear(cell, put).is_err()) {
                         left += 1;
                         continue;
                     }
-                    blocks.push_back((cell, table.get(&block).copied().unwrap_or(block)));
+                    blocks.push_back((cell, put));
                 }
             }
         }
@@ -487,7 +515,7 @@ impl WorldState {
             return;
         }
         let small = blocks.len() <= FILL_AT_ONCE;
-        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left };
+        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left, hand: by_hand };
         if small {
             self.builds.push_front(job);
             self.build_step();
@@ -584,7 +612,7 @@ impl WorldState {
             Some(i) => probes.iter().any(|k| i.in_view(*k)),
             None => {
                 let nearest = at.map(|a| [0, 1, 2].map(|i| (a[i].floor() as i32).clamp(min[i], max[i])));
-                nearest.is_some_and(|c| within_reach(at, c))
+                nearest.is_some_and(|c| within_reach(at, c, self.cfg.scale()))
             }
         }
     }
@@ -763,7 +791,7 @@ impl WorldState {
             let fill = job.node.is_none();
             // a build that changed nothing has nothing to undo, and would take a kept slot
             if job.undo.is_none() && !job.changed.is_empty() {
-                let kept = KeptBuild { build: job.id, changed: std::mem::take(&mut job.changed), fill };
+                let kept = KeptBuild { build: job.id, changed: std::mem::take(&mut job.changed), fill, hand: job.hand };
                 self.keep_build(job.conn, job.account, kept);
             }
             if let Some(tx) = self.players.get(&job.conn).map(|p| p.tx.clone()) {

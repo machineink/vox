@@ -668,7 +668,7 @@ impl WorldState {
         let Some((conn, at, velocity)) = self.players.iter().find(|(_, q)| q.id == player).map(|(c, q)| (*c, q.at, q.velocity)) else { return };
         let Some(at) = at else { return };
         let Some(door) = self.trip_door(portal) else { return };
-        if !(door.within(at) && door.side_of(at).abs() <= THROUGH_SLACK) {
+        if !(door.within(at) && door.side_of(at).abs() <= self.blocks(THROUGH_SLACK_M)) {
             return;
         }
         let side = if door.side_of(at) < 0.0 { -1.0 } else { 1.0 };

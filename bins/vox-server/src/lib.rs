@@ -157,6 +157,7 @@ pub struct Config {
     pub name: String,
     /// block names from `data/blocks.json`, in id order
     pub palette: Vec<String>,
+    /// a block's side in metres: 0.25, or 0.5 when the world folder's `block_m` says so (set on open)
     pub block_size: f32,
     /// a level file to fill a new world from
     pub seed: Option<String>,
@@ -320,6 +321,9 @@ pub struct Config {
 }
 
 impl Config {
+    /// The world's block size as a [`vox_core::Scale`] (0.25 m unless the world folder said 0.5).
+    pub fn scale(&self) -> vox_core::Scale { vox_core::Scale::of(self.block_size).unwrap_or_default() }
+
     pub fn new(db: impl Into<PathBuf>, palette: Vec<String>) -> Self {
         Config {
             db: db.into(),
@@ -502,11 +506,12 @@ pub(crate) struct BuildJob {
     /// set when the job undoes a build (`ToServer::Unbuild`): then `blocks` holds the old blocks
     /// to put back and this the rest of what to check; None for a build
     pub undo: Option<Undo>,
-    /// every block a build changed, as (cell, old, new), kept for its undo when it finishes
-    /// (not filled for an undo)
+    /// every block a build changed, as (cell, old, new), kept for its undo (not filled for an undo)
     pub changed: Vec<([i32; 3], u16, u16)>,
     /// cells a fill skipped: a prop in the way (an undo counts its skips in `undo.left` instead)
     pub left: u32,
+    /// a builder's fill or stamp by hand in play (`vox_core::edit::hand_fill`), which they may undo
+    pub hand: bool,
 }
 
 /// What an undo of a build carries beside its queue of old blocks.
@@ -530,6 +535,7 @@ pub(crate) struct KeptBuild {
     pub changed: Vec<([i32; 3], u16, u16)>,
     /// a box fill rather than a node's build: its undo is answered with `FillDone`
     pub fill: bool,
+    pub hand: bool, // see `BuildJob::hand`: undone by a builder as well as an editor
 }
 
 /// Builds kept per connection for undo, the oldest dropped first. A build is up to 32,768
@@ -558,7 +564,7 @@ pub(crate) enum HeldFill {
     Copy { id: u32, min: [i32; 3], max: [i32; 3] },
     /// request number, the paste's place, turn, mirror and air, and the clipboard as it was when the
     /// paste arrived: a copy sent while the directory is asked must not change what is pasted
-    Paste { id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Clipboard },
+    Paste { id: u32, at: [i32; 3], turn: u8, mirror: bool, air: bool, clip: Clipboard, hand: bool },
 }
 
 impl HeldFill {

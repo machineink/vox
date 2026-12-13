@@ -320,6 +320,7 @@ fn judge_drag(w: &WorldClient, entities: &WorldEntities, start: &Component, now:
     let loaded = |c: Cell| w.view.confirmed.chunk(ChunkKey::of(c)).is_some();
     let known = Known {
         at: Some(w.body.pos),
+        scale: w.scale(),
         bounds: w.view.confirmed.bounds,
         entities: &entities.map,
         solid: &solid,
@@ -604,6 +605,7 @@ mod tests {
         // the loaded chunks end at x 50: a doorway past them is out of the streamed view
         let loaded = |c: Cell| c[0] < 50;
         let known = Known {
+            scale: vox_core::Scale::Quarter,
             at: Some([10.5, 0.0, 0.5]),
             bounds: Bounds::default(),
             entities: &empty,

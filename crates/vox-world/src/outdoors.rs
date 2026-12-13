@@ -132,6 +132,9 @@ pub struct SkyUniform {
     /// descent; on a planet's tile [`tile_map_weight`]); y: the km east of the map's rolled column
     /// the eye is (0 in the orbit's descent)
     pub tile: Vec4,
+    /// x, y, z: 1 where moon a, b, c is a planet's modelled moon (`vox_core::planet::moons`),
+    /// lit by the sun so it shows its true phase; 0 for a moon drawn with the style's own light
+    pub moon_lit: Vec4,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
@@ -318,6 +321,9 @@ pub struct Outdoors {
     hand_time: bool,
     /// the sun the planet's clock gave this frame (None: the hour gives the sun)
     sun: Option<Vec3>,
+    /// a planet's modelled moons over the player this frame, and the tide (None: the style's own
+    /// moons, and no tide; docs/design/moons.md)
+    planet_moons: Option<PlanetMoons>,
     /// a planet's tile: the planet's sky over the player, and when it was taken (real seconds);
     /// None off a planet's tile
     planet_sky: Option<(f32, PlanetSky)>,
@@ -365,6 +371,7 @@ impl Default for Outdoors {
             relief: None,
             hand_time: false,
             sun: None,
+            planet_moons: None,
             planet_sky: None,
             below: None,
             below_tex: None,
@@ -403,9 +410,25 @@ impl Outdoors {
 }
 
 impl Outdoors {
-    /// The sky now: a planet's sun (earth only) when the clock gives one, else the hour's. Where
-    /// there is an altitude, the orbit and earth looks blended for it ([`altitude_look`]).
+    /// The sky now ([`Outdoors::style_sky`]), with a planet's modelled moons in it when it has
+    /// them ([`with_moons`]).
     pub fn sky(&self) -> SkyLook {
+        let look = self.style_sky();
+        match &self.planet_moons {
+            Some(m) => with_moons(look, m),
+            None => look,
+        }
+    }
+
+    /// The tide this frame: the sea's level against high water, metres (0 or below; 0 off a
+    /// planet with moons).
+    pub fn tide_m(&self) -> f32 {
+        self.planet_moons.as_ref().map_or(0.0, |m| m.tide_m)
+    }
+
+    /// The style's sky: a planet's sun (earth only) when the clock gives one, else the hour's.
+    /// Where there is an altitude, the orbit and earth looks blended for it ([`altitude_look`]).
+    fn style_sky(&self) -> SkyLook {
         if let Some(alt) = self.altitude_km
             && matches!(self.style, Style::Earth | Style::Orbit)
         {
@@ -420,6 +443,108 @@ impl Outdoors {
             _ => sky_at(self.style, self.hours),
         }
     }
+}
+
+/// A planet's modelled moons as seen from where the player stands, and the tide there
+/// ([`planet_moons`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlanetMoons {
+    /// each moon above the horizon (at most three, in the planet's order)
+    pub moons: [Option<Moon>; 3],
+    /// the share of each moon's disc that is lit (0 new, 1 full), whether or not it is up
+    pub lit: [f32; 3],
+    /// the sea's level against high water, metres (0 or below)
+    pub tide_m: f32,
+}
+
+/// Moonlight from a full moon of Earth's moon's size overhead at night, lux (the earth style's
+/// stand-in moon gives as much).
+const FULL_MOON_LUX: f32 = 160.0;
+
+/// The direction to a body at declination `dec_deg` and local hour `hour` (12 highest) from
+/// latitude `lat_deg`: a unit vector as [`planet_sun`]'s (y up, east +x, south +z).
+fn body_dir(lat_deg: f32, dec_deg: f32, hour: f32) -> Vec3 {
+    let dec = dec_deg.to_radians();
+    let lat = lat_deg.to_radians();
+    let h = (hour - 12.0) / 24.0 * TAU;
+    let east = -dec.cos() * h.sin();
+    let north = lat.cos() * dec.sin() - lat.sin() * dec.cos() * h.cos();
+    let up = lat.sin() * dec.sin() + lat.cos() * dec.cos() * h.cos();
+    Vec3::new(east, up, -north).normalize()
+}
+
+/// A planet's moons and tide at map column `(x, z)` at planet time `t` (None for a planet that
+/// models no moons and has no tide). Display only: the directions use plain `f32` trigonometry;
+/// the phases and the tide are `vox_core::planet::moons`'s, the same on the server.
+pub fn planet_moons(planet: &Planet, x: i32, z: i32, t: f64) -> Option<PlanetMoons> {
+    let params = &planet.params;
+    if params.moons.is_empty() && params.sun_tide_cm == 0 {
+        return None;
+    }
+    let lat = planet.latitude_mdeg(z) as f32 / 1000.0;
+    let hour = planet_hour(planet, x, t);
+    let mut out = PlanetMoons { moons: [None; 3], lit: [0.0; 3], tide_m: vox_core::planet::tide_m(params, lat, hour, t) };
+    for (k, m) in params.moons.iter().take(3).enumerate() {
+        let s = vox_core::planet::moon_sky(params, m, lat, hour, t);
+        out.lit[k] = s.lit;
+        let dir = body_dir(lat, s.declination_deg, s.hour);
+        let radius = (f32::from(m.radius_mdeg) / 1000.0).to_radians();
+        if dir.y < -radius {
+            continue;
+        }
+        let [r, g, b] = m.colour;
+        let colour = Vec3::new(f32::from(r), f32::from(g), f32::from(b)) / 255.0;
+        // the halo follows how much of it is lit; `with_moons` dims it by day
+        out.moons[k] = Some(Moon { dir, radius, colour, glow: 0.15 + 0.85 * s.lit });
+    }
+    Some(out)
+}
+
+/// `look` with a planet's moons in place of the style's own (earth and sea; the other styles keep
+/// theirs). By day a moon is a pale disc with little halo; at night the brightest moon that is up
+/// keys the light when the sun gives less, as bright as its phase and size make it.
+pub fn with_moons(mut look: SkyLook, m: &PlanetMoons) -> SkyLook {
+    if !matches!(look.style, Style::Earth | Style::Sea) {
+        return look;
+    }
+    let day = 1.0 - look.night;
+    let mut best: Option<(f32, Vec3)> = None;
+    for (k, moon) in m.moons.iter().enumerate() {
+        let Some(mut moon) = *moon else {
+            look.moons[k] = None;
+            continue;
+        };
+        moon.glow *= 1.0 - 0.8 * day;
+        look.moons[k] = Some(moon);
+        // light scales with the disc's area against Earth's moon's (0.26 degrees), and with height
+        let size = (moon.radius / 0.26f32.to_radians()).powi(2).clamp(0.2, 6.0);
+        let lux = FULL_MOON_LUX * m.lit[k] * size * smooth(-0.02, 0.2, moon.dir.y);
+        if best.is_none_or(|(b, _)| lux > b) {
+            best = Some((lux, moon.dir));
+        }
+    }
+    if look.style == Style::Earth {
+        // the stand-in moon's light, which `earth_with_sun` keyed at night, is replaced
+        let stand_in = FULL_MOON_LUX * look.night;
+        let sun_lux = if look.key == look.sun { look.lux } else { (look.lux - stand_in).max(0.0) };
+        match best {
+            Some((lux, dir)) if lux * look.night > sun_lux => {
+                look.light = Vec3::new(0.55, 0.66, 1.0);
+                look.lux = lux * look.night;
+                look.key = dir;
+            }
+            _ if look.key != look.sun => {
+                // no moon up (or a thin one): the sun keys, however low
+                look.lux = sun_lux.max(1.0);
+                look.key = look.sun;
+            }
+            _ => {}
+        }
+    } else if let Some((_, dir)) = best.filter(|(lux, _)| *lux > 1.0) {
+        // the sea keeps its own moonlight, from where the brightest real moon is
+        look.key = dir;
+    }
+    look
 }
 
 /// What a made planet map was made from, and its image ([`Outdoors::map_made`]).
@@ -1392,6 +1517,8 @@ pub fn sky_uniform(look: &SkyLook, clouds: f32, wind: Vec4) -> SkyUniform {
         map: Vec4::ZERO,
         globe: Vec4::ZERO,
         tile: Vec4::new(1.0, 0.0, 0.0, 0.0),
+        // set by `update` for a planet's modelled moons
+        moon_lit: Vec4::ZERO,
     }
 }
 
@@ -1649,6 +1776,16 @@ pub fn update(
             None
         }
     };
+    // a planet's moons and tide where you stand (docs/design/moons.md), from the same clock; with
+    // the hour set by hand the style's own moons are drawn
+    out.planet_moons = match &w.biomes.source {
+        Some(Source::Planet { planet, origin, .. }) if !out.hand_time => {
+            let x = origin[0].saturating_add(w.body.pos[0].floor() as i32);
+            let z = origin[1].saturating_add(w.body.pos[2].floor() as i32);
+            planet_moons(planet, x, z, planet_time(&planet.params, wall_unix_s()))
+        }
+        _ => None,
+    };
     match clock {
         Some((hour, sun)) => {
             out.hours = hour;
@@ -1825,6 +1962,10 @@ pub fn update(
             None => (out.clouds, Vec4::ZERO),
         };
         let mut u = sky_uniform(&look, cover, wind);
+        if let Some(m) = &out.planet_moons {
+            let lit = |k: usize| if m.moons[k].is_some() { 1.0 } else { 0.0 };
+            u.moon_lit = Vec4::new(lit(0), lit(1), lit(2), 0.0);
+        }
         if let (Some(b), Some(_)) = (&out.below, &out.below_tex) {
             // how far the map reaches, km: all of it, each tile 256 m across
             let km = |tiles: i32| tiles as f32 * TILE as f32 * vox_core::BLOCK_M / 1000.0;
@@ -2144,8 +2285,12 @@ pub fn weather_look(
         // metre's change is too small to see, so the material is not touched for less)
         let view = w.view_now();
         let fade = Vec2::from(swell_fade_for(f32::from(view.radius) * vox_core::CHUNK as f32 * vox_core::BLOCK_M, view.rings > 0));
+        // the tide (docs/design/moons.md; the water shader lowers the sea at `SEA_SURFACE`, which
+        // is `terrain::SEA` plus a source cell's 0.88): a millimetre's change is not worth a touch
+        let tide = out.tide_m();
         let changed = waters.get(&blocks.water).is_some_and(|m| {
-            m.extension.waves != wp
+            (m.extension.swell.z - tide).abs() > 0.001
+                || m.extension.waves != wp
                 || m.extension.swell.x != lift
                 || m.extension.shallow != shallow
                 || m.extension.deep != deep
@@ -2160,6 +2305,7 @@ pub fn weather_look(
             m.extension.shallow = shallow;
             m.extension.deep = deep;
             m.extension.numbers = numbers;
+            m.extension.swell.z = tide;
             m.base.base_color = tint;
         }
     }

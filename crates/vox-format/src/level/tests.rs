@@ -176,6 +176,7 @@ fn a_chunk_key_too_big_for_its_origin_is_skipped_not_a_panic() {
             entities: Vec::new(),
             generator: None,
             places: Vec::new(),
+            block_m: None,
         },
         zones: vec![zone],
         params: None,
@@ -208,6 +209,7 @@ fn an_entity_with_a_non_finite_position_is_refused() {
             })],
             generator: None,
             places: Vec::new(),
+            block_m: None,
         },
         zones: Vec::new(),
         params: None,
@@ -634,4 +636,86 @@ fn scene_planets_make_with_their_scene_on_the_landing_tile() {
         let (_, arrive) = p.travel().unwrap();
         assert_eq!(arrive[1], shape.at[1] as f32, "{folder}: orbit's {door} doorway");
     }
+}
+#[test]
+fn a_world_file_says_its_block_size_and_only_the_two_are_taken() {
+    let file = |block_m| WorldFile {
+        name: "half".into(),
+        about: String::new(),
+        bounds: None,
+        palette: vec!["stone".into()],
+        settings: Value::Null,
+        entities: Vec::new(),
+        generator: None,
+        places: Vec::new(),
+        block_m,
+    };
+    assert_eq!(file(None).scale(), Ok(vox_core::Scale::Quarter));
+    assert_eq!(file(Some(0.5)).scale(), Ok(vox_core::Scale::Half));
+    assert!(check_file(&file(Some(0.5))).is_ok());
+    assert!(check_file(&file(Some(0.375))).is_err());
+    assert!(check_file(&file(Some(f32::NAN))).is_err());
+    // written and read back as RON: absent stays absent, 0.5 survives
+    let text = ron::to_string(&file(Some(0.5))).unwrap();
+    assert_eq!(ron::from_str::<WorldFile>(&text).unwrap().block_m, Some(0.5));
+    assert!(!ron::to_string(&file(None)).unwrap().contains("block_m"));
+}
+
+#[test]
+fn a_halved_level_has_an_eighth_of_the_blocks_and_round_trips() {
+    // 80 x 6 x 80 stone (`to` is inclusive) across four zones, on even blocks: every 2 x 2 x 2
+    // cube is full or empty, so exactly an eighth remain
+    let text = r#"{"name": "halve", "world": {"sky": "void"},
+            "boxes": [{ "block": "stone", "from": [-40, 0, -40], "to": [39, 5, 39] }]}"#;
+    let pal = palette();
+    let level = Level::from_json(text, &pal).unwrap();
+    let half = level.halved().unwrap();
+    assert_eq!(half.file.block_m, Some(0.5));
+    assert_eq!(half.file.scale().unwrap(), vox_core::Scale::Half);
+    let count = |l: &Level| {
+        let mut w = World::new(l.bounds().unwrap_or_default(), pal.len() as u16);
+        l.fill(&mut w, &pal).unwrap();
+        w.count()
+    };
+    assert_eq!(count(&half) * 8, count(&level));
+    let dir = TempDir::new("halved");
+    half.write_dir(&dir.0).unwrap();
+    assert_eq!(Level::read_dir(&dir.0).unwrap(), half);
+    // once is enough: a half-metre level is not halved again
+    assert!(half.halved().is_err());
+}
+
+#[test]
+fn tempest_is_a_half_metre_ocean_planet_with_the_sea_in_open_water() {
+    let worlds = worlds_dir();
+    let tempest = Level::read_dir(&worlds.join("tempest")).unwrap();
+    assert_eq!(tempest.file.name, "Tempest");
+    assert_eq!(tempest.file.scale().unwrap(), vox_core::Scale::Half);
+    assert_eq!(tempest.file.palette, palette());
+    // generator 4 (plates and winds) and two moons, read from planet.ron
+    let params = tempest.params.clone().unwrap();
+    assert_eq!((params.generator, params.moons.len(), params.sun_tide_cm), (4, 2, 20));
+    let (planet, places) = tempest.planet(&worlds).unwrap();
+    assert_eq!(planet.size, [256, 128]);
+    let (_, sea) = &places[0];
+    assert_eq!(sea.file.scale().unwrap(), vox_core::Scale::Half, "the place is the half-metre sea");
+    // the place's water (its y = -5) is at the planet's sea level, and the sea round it is open
+    let shape = &planet.places()[0];
+    assert_eq!(shape.at[1] - 5, vox_core::terrain::SEA);
+    let x = shape.tile[0] * 1024;
+    let z = shape.tile[1] * 1024;
+    for d in [-320, 0, 320] {
+        for e in [-320, 0, 320] {
+            assert!(planet.natural_column(x + d, z + e).height < vox_core::terrain::SEA, "land at ({d}, {e})");
+        }
+    }
+}
+
+#[test]
+fn a_place_of_another_block_size_than_its_planet_is_refused() {
+    let worlds = worlds_dir();
+    let mut tempest = Level::read_dir(&worlds.join("tempest")).unwrap();
+    tempest.file.places[0].world = "sea".into();
+    let err = tempest.planet(&worlds).unwrap_err();
+    assert!(err.0.contains("its blocks are 0.25 m"), "{}", err.0);
 }

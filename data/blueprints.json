@@ -1,0 +1,556 @@
+[
+ {
+  "name": "stair_straight",
+  "group": "Stairs",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:planks"
+  },
+  "layers": [
+   [
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "....",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "....",
+    "....",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "....",
+    "....",
+    "....",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "....",
+    "....",
+    "....",
+    "....",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "....",
+    "....",
+    "....",
+    "....",
+    "....",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "....",
+    "....",
+    "....",
+    "....",
+    "....",
+    "....",
+    "aaaa"
+   ]
+  ]
+ },
+ {
+  "name": "stair_landing",
+  "group": "Stairs",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:planks"
+  },
+  "layers": [
+   [
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "....",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "....",
+    "....",
+    "....",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ]
+  ]
+ },
+ {
+  "name": "column_square",
+  "group": "Columns",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:stone_bricks",
+   "t": "trim:planks"
+  },
+  "layers": [
+   [
+    "tt",
+    "tt"
+   ],
+   [
+    "aa",
+    "aa"
+   ],
+   [
+    "aa",
+    "aa"
+   ],
+   [
+    "aa",
+    "aa"
+   ],
+   [
+    "aa",
+    "aa"
+   ],
+   [
+    "aa",
+    "aa"
+   ],
+   [
+    "aa",
+    "aa"
+   ],
+   [
+    "aa",
+    "aa"
+   ],
+   [
+    "aa",
+    "aa"
+   ],
+   [
+    "tt",
+    "tt"
+   ]
+  ]
+ },
+ {
+  "name": "column_round",
+  "group": "Columns",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:stone_bricks",
+   "t": "trim:planks"
+  },
+  "layers": [
+   [
+    ".tt.",
+    "tttt",
+    "tttt",
+    ".tt."
+   ],
+   [
+    ".aa.",
+    "aaaa",
+    "aaaa",
+    ".aa."
+   ],
+   [
+    ".aa.",
+    "aaaa",
+    "aaaa",
+    ".aa."
+   ],
+   [
+    ".aa.",
+    "aaaa",
+    "aaaa",
+    ".aa."
+   ],
+   [
+    ".aa.",
+    "aaaa",
+    "aaaa",
+    ".aa."
+   ],
+   [
+    ".aa.",
+    "aaaa",
+    "aaaa",
+    ".aa."
+   ],
+   [
+    ".aa.",
+    "aaaa",
+    "aaaa",
+    ".aa."
+   ],
+   [
+    ".aa.",
+    "aaaa",
+    "aaaa",
+    ".aa."
+   ],
+   [
+    ".aa.",
+    "aaaa",
+    "aaaa",
+    ".aa."
+   ],
+   [
+    ".tt.",
+    "tttt",
+    "tttt",
+    ".tt."
+   ]
+  ]
+ },
+ {
+  "name": "pillar_beam",
+  "group": "Columns",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:stone_bricks",
+   "t": "trim:planks"
+  },
+  "layers": [
+   [
+    "a......a"
+   ],
+   [
+    "a......a"
+   ],
+   [
+    "a......a"
+   ],
+   [
+    "a......a"
+   ],
+   [
+    "a......a"
+   ],
+   [
+    "a......a"
+   ],
+   [
+    "a......a"
+   ],
+   [
+    "a......a"
+   ],
+   [
+    "tttttttt"
+   ],
+   [
+    "tttttttt"
+   ]
+  ]
+ },
+ {
+  "name": "wall",
+  "group": "Walls",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:stone_bricks"
+  },
+  "layers": [
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ]
+  ]
+ },
+ {
+  "name": "wall_window",
+  "group": "Walls",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:stone_bricks",
+   "g": "glass:glass",
+   "t": "trim:planks"
+  },
+  "layers": [
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "atttttta"
+   ],
+   [
+    "aaggggaa"
+   ],
+   [
+    "aaggggaa"
+   ],
+   [
+    "aaggggaa"
+   ],
+   [
+    "aaggggaa"
+   ],
+   [
+    "atttttta"
+   ],
+   [
+    "aaaaaaaa"
+   ]
+  ]
+ },
+ {
+  "name": "wall_door",
+  "group": "Walls",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:stone_bricks",
+   "t": "trim:planks"
+  },
+  "layers": [
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aattttaa"
+   ],
+   [
+    "aaaaaaaa"
+   ]
+  ]
+ },
+ {
+  "name": "arch",
+  "group": "Walls",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:stone_bricks"
+  },
+  "layers": [
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aa....aa"
+   ],
+   [
+    "aaa..aaa"
+   ],
+   [
+    "aaaaaaaa"
+   ],
+   [
+    "aaaaaaaa"
+   ]
+  ]
+ },
+ {
+  "name": "floor_tile",
+  "group": "Floors",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:stone_bricks",
+   "t": "trim:planks"
+  },
+  "layers": [
+   [
+    "aattaatt",
+    "aattaatt",
+    "ttaattaa",
+    "ttaattaa",
+    "aattaatt",
+    "aattaatt",
+    "ttaattaa",
+    "ttaattaa"
+   ]
+  ]
+ },
+ {
+  "name": "roof_slope",
+  "group": "Roofs",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:bricks"
+  },
+  "layers": [
+   [
+    "aaaaaaaa",
+    "aaaaaaaa",
+    "........",
+    "........",
+    "........",
+    "........",
+    "........",
+    "........"
+   ],
+   [
+    "........",
+    "........",
+    "aaaaaaaa",
+    "aaaaaaaa",
+    "........",
+    "........",
+    "........",
+    "........"
+   ],
+   [
+    "........",
+    "........",
+    "........",
+    "........",
+    "aaaaaaaa",
+    "aaaaaaaa",
+    "........",
+    "........"
+   ],
+   [
+    "........",
+    "........",
+    "........",
+    "........",
+    "........",
+    "........",
+    "aaaaaaaa",
+    "aaaaaaaa"
+   ]
+  ]
+ },
+ {
+  "name": "fence_run",
+  "group": "Fences",
+  "scale": "quarter",
+  "slots": {
+   "a": "main:planks",
+   "t": "trim:log"
+  },
+  "layers": [
+   [
+    "t......t"
+   ],
+   [
+    "taaaaaat"
+   ],
+   [
+    "t......t"
+   ],
+   [
+    "taaaaaat"
+   ]
+  ]
+ }
+]

@@ -22,6 +22,13 @@ impl WorldState {
         // a level may give its world's size (Limbo is far bigger than the rest), from its world
         // folder's world.ron or its JSON; read at every start, so a change to the seed's bounds
         // reaches a world already made
+        // a world folder may give the world half-metre blocks (docs/design/world-block-size.md);
+        // read at every start, and checked against what the world was saved with below
+        let scale = match &cfg.seed_world {
+            Some(folder) => folder.file.scale()?,
+            None => vox_core::Scale::of(cfg.block_size).unwrap_or_default(),
+        };
+        cfg.block_size = scale.block_m();
         let level_bounds = match &cfg.seed_world {
             Some(folder) => folder.bounds(),
             None => cfg.seed.as_deref().and_then(vox_core::level::bounds),
@@ -44,7 +51,7 @@ impl WorldState {
         crate::agents::memory::create_table(&db)?;
         // a world saved at half-metre blocks is converted once, before anything reads it
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        let converted = crate::rescale::migrate(&db, now)?;
+        let converted = crate::rescale::migrate(&db, now, scale)?;
         if let Some(what) = &converted {
             tracing::info!("{}: {what}", cfg.name);
         }

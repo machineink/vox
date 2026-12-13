@@ -574,6 +574,22 @@ mod tests {
         Some((i32::MIN, i32::MAX))
     }
 
+    /// A timing note, not a check (`cargo test -p vox-world --lib --release plan_with_cost -- --ignored --nocapture`):
+    /// what one replan's `plan_with` costs at the Deck's detail (radius 24 chunks, 3 rings) over ground
+    /// at every height, the cost a trip pays once in a frame.
+    #[test]
+    #[ignore]
+    fn plan_with_cost_at_the_deck_profile() {
+        let ground = |k: TileKey| (k[1] == 0).then_some((0, 64));
+        let window = plan_window(40, (-(1 << 20), 1 << 20), Some((0, 64)));
+        let t = std::time::Instant::now();
+        let mut n = 0;
+        for i in 0..20 {
+            n = plan_with([16 + 4096 * i, 40, 16], 24, 3, window, ground, |_| false).len();
+        }
+        eprintln!("plan_with at the Deck profile: {n} rings, {:?} each", t.elapsed() / 20);
+    }
+
     #[test]
     fn level_at_follows_the_annuli() {
         let r = 64.0;

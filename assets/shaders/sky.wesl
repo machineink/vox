@@ -59,6 +59,9 @@ struct Sky {
     // descent; on a planet's tile, fading with the height over the ground); y: the km east of the
     // map's rolled column the eye is (0 in the orbit's descent), as true scale reads it
     tile: vec4<f32>,
+    // x, y, z: 1 where moon a, b, c is a planet's modelled moon, lit by the sun so it shows its
+    // true phase (docs/design/moons.md); 0: the style's own light from one side
+    moon_lit: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -259,8 +262,9 @@ fn far_world(dir: vec3<f32>, at: vec3<f32>, r: f32, n: i32, sun: vec3<f32>) -> v
 }
 
 // A moon: a lit sphere with craters, a soft halo. Returns the colour to add and how much of
-// what's behind it the disc covers.
-fn moon(dir: vec3<f32>, m: vec4<f32>, col: vec4<f32>, seed: f32) -> vec4<f32> {
+// what's behind it the disc covers. `phased` lights it from the sun (its true phase), and then
+// its dark side lets the day sky through.
+fn moon(dir: vec3<f32>, m: vec4<f32>, col: vec4<f32>, seed: f32, phased: bool) -> vec4<f32> {
     if m.w <= 0.0 {
         return vec4(0.0);
     }
@@ -273,14 +277,21 @@ fn moon(dir: vec3<f32>, m: vec4<f32>, col: vec4<f32>, seed: f32) -> vec4<f32> {
         return vec4(add, 0.0);
     }
     // where on the disc, -1..1
-    let side = normalize(cross(md, vec3(0.0, 1.0, 0.0)));
+    // (a moon straight overhead, as a planet's moons can be, takes its frame from the south)
+    let axis = select(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), abs(md.y) > 0.99);
+    let side = normalize(cross(md, axis));
     let up = cross(side, md);
     let off = dir - md * cosd;
     let p = vec2(dot(off, side), dot(off, up)) / sin(r);
     let z = sqrt(max(1.0 - dot(p, p), 0.0));
     let n = vec3(p, z);
-    // lit from one side: a gibbous moon with a soft terminator
-    let light = normalize(vec3(-0.55, 0.35, 0.75));
+    // lit from one side: a gibbous moon with a soft terminator; a planet's moon from the sun, in
+    // the disc's own frame (x along side, y along up, z back towards the eye)
+    var light = normalize(vec3(-0.55, 0.35, 0.75));
+    if phased {
+        let s = normalize(sky.sun.xyz);
+        light = vec3(dot(s, side), dot(s, up), -dot(s, md));
+    }
     let lit = smoothstep(-0.05, 0.25, dot(n, light));
     // maria and craters
     let q = n * 2.6 + vec3(seed);
@@ -293,7 +304,11 @@ fn moon(dir: vec3<f32>, m: vec4<f32>, col: vec4<f32>, seed: f32) -> vec4<f32> {
     let albedo = (1.0 - 0.35 * maria) * (1.0 - crater * 0.6) * (0.85 + 0.15 * fbm3(q * 4.0));
     let limb = 0.75 + 0.25 * z;
     let surface = col.rgb * albedo * limb * (0.03 + 1.5 * lit);
-    let edge = smoothstep(r * 1.02, r * 0.98, ang);
+    var edge = smoothstep(r * 1.02, r * 0.98, ang);
+    if phased {
+        // by day the unlit side is sky; at night it still hides the stars behind it
+        edge *= max(lit, sky.misc.x);
+    }
     return vec4(add * (1.0 - edge) + surface * edge, edge);
 }
 
@@ -589,18 +604,21 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     for (var i = 0; i < 3; i++) {
         var m = sky.moon_a;
         var col = sky.moon_a_colour;
+        var phased = sky.moon_lit.x > 0.5;
         if i == 1 {
             m = sky.moon_b;
             col = sky.moon_b_colour;
+            phased = sky.moon_lit.y > 0.5;
         } else if i == 2 {
             m = sky.moon_c;
             col = sky.moon_c_colour;
+            phased = sky.moon_lit.z > 0.5;
         }
         // the planet hides what's behind it
         if planet {
             break;
         }
-        let mo = moon(dir, m, col, f32(i) * 3.7 + 1.3);
+        let mo = moon(dir, m, col, f32(i) * 3.7 + 1.3, phased);
         // in the fog they are veiled: faint discs in a glow
         let veil = select(select(1.0, 0.12, void_sky), 0.18, luminous);
         c = mix(c, c * (1.0 - mo.a) + mo.rgb, veil);

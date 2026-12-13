@@ -92,6 +92,7 @@ fn level_files(defs: &str, brain: &str, extra: &[(&str, &str)]) -> Arc<Level> {
             entities: vec![villager],
             generator: None,
             places: Vec::new(),
+            block_m: None,
         },
         zones: vec![zone],
         params: None,

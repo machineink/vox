@@ -2239,8 +2239,8 @@ pub struct WaterExt {
     /// wave height, wave speed, the wind's direction (x, z)
     #[uniform(100)]
     pub waves: Vec4,
-    /// the swell's height in metres (0: none), how pale its crests go, unused (the opacity is in
-    /// `numbers`), the block size (m)
+    /// the swell's height in metres (0: none), how pale its crests go, the tide (m below high
+    /// water, 0 or less; docs/design/moons.md), the block size (m)
     #[uniform(101)]
     pub swell: Vec4,
     /// where the swell fades out, as metres from the camera: x starts, y is gone (`outdoors`,

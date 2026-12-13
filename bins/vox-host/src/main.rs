@@ -219,7 +219,9 @@ async fn main() {
             let places: Vec<(vox_core::planet::PlaceShape, Arc<vox_format::level::Level>)> =
                 planet.places().iter().cloned().zip(placed).map(|(shape, (_, lvl))| (shape, Arc::new(lvl))).collect();
             let landing = places.first().map(|(shape, _)| shape.tile);
-            let base = hosted_config(data_dir.join(format!("atlas-{id}.db")), palette.clone(), &blocks, &args, &listen).unwrap_or_else(|e| panic!("{e}"));
+            let mut base = hosted_config(data_dir.join(format!("atlas-{id}.db")), palette.clone(), &blocks, &args, &listen).unwrap_or_else(|e| panic!("{e}"));
+            // every tile has the planet's block size (world.ron's `block_m`; Tempest's are half a metre)
+            base.block_size = level.file.scale().unwrap_or_else(|e| panic!("vox-host: the planet \"{id}\": {e}")).block_m();
             let snapshots = base.snapshots.is_some();
             planets.push(Atlas {
                 name: id.clone(),

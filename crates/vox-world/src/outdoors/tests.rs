@@ -676,3 +676,77 @@ fn the_globe_maps_the_whole_planet_onto_the_map() {
     assert_eq!(globe_weight(250.0), 1.0);
     assert!(globe_weight(70.0) > 0.0 && globe_weight(70.0) < 1.0);
 }
+
+/// Tempest's moons as docs/design/moons.md gives them, on a small planet.
+fn moon_planet() -> Planet {
+    use vox_core::planet::MoonSpec;
+    let params = Params {
+        moons: vec![
+            MoonSpec { name: "Lantern".into(), period_mday: 8_000, incl_deg: 6, start_permille: 120, radius_mdeg: 900, colour: [226, 232, 244], tide_cm: 80, ..MoonSpec::default() },
+            MoonSpec { name: "Ember".into(), period_mday: 1_700, incl_deg: 14, start_permille: 610, radius_mdeg: 260, colour: [255, 150, 110], tide_cm: 30, ..MoonSpec::default() },
+        ],
+        sun_tide_cm: 20,
+        ..Params::default()
+    };
+    Planet::new(7, [4, 3], params).unwrap()
+}
+
+#[test]
+fn a_planet_without_moons_keeps_its_sky() {
+    let p = Planet::new(7, [4, 3], Params::default()).unwrap();
+    assert!(planet_moons(&p, 0, 0, 12_345.0).is_none());
+}
+
+#[test]
+fn a_planets_moons_rise_and_set_and_light_the_night() {
+    let p = moon_planet();
+    let day = f64::from(p.params.day_s);
+    let (mut up, mut down, mut keyed) = (0, 0, 0);
+    for k in 0..400 {
+        let t = f64::from(k) * day * 0.137;
+        let m = planet_moons(&p, 0, 0, t).expect("a planet with moons");
+        assert!(m.tide_m <= 0.0 && m.tide_m >= -2.0, "tide {}", m.tide_m);
+        for (moon, lit) in m.moons.iter().zip(m.lit) {
+            assert!((0.0..=1.0).contains(&lit));
+            match moon {
+                Some(moon) => {
+                    up += 1;
+                    assert!((moon.dir.length() - 1.0).abs() < 1e-3 && moon.dir.y >= -moon.radius);
+                }
+                None => down += 1,
+            }
+        }
+        let hour = planet_hour(&p, 0, t);
+        let lat = p.latitude_mdeg(0) as f32 / 1000.0;
+        let look = with_moons(earth_with_sun(planet_sun(&p.params, lat, hour, t)), &m);
+        if look.night > 0.9 && look.key != look.sun {
+            keyed += 1;
+            assert!(look.moons.iter().flatten().any(|moon| moon.dir == look.key), "the key light is a moon that is up");
+        }
+        assert!(look.lux.is_finite() && look.lux > 0.0);
+    }
+    assert!(up > 100 && down > 100, "{up} up, {down} down");
+    assert!(keyed > 10, "moonlit nights: {keyed}");
+}
+
+#[test]
+fn the_sea_style_keeps_its_light_but_shows_the_real_moons() {
+    let p = moon_planet();
+    let m = planet_moons(&p, 0, 0, 5_000.0).unwrap();
+    let sea = sea_at(23.0);
+    let look = with_moons(sea, &m);
+    assert_eq!(look.lux, sea.lux);
+    assert_eq!(look.moons, m.moons.map(|o| o.map(|moon| Moon { glow: moon.glow * (1.0 - 0.8 * (1.0 - sea.night)), ..moon })));
+    // the other styles keep their own moons
+    let islands = islands_at(2.0);
+    assert_eq!(with_moons(islands, &m), islands);
+}
+
+#[test]
+fn the_water_shader_knows_where_the_sea_is() {
+    // water.wesl lowers the open tops at the sea's surface: `terrain::SEA` plus a source's 0.88
+    let src = include_str!("../../../../assets/shaders/water.wesl");
+    let line = src.lines().find(|l| l.starts_with("const SEA_SURFACE: f32 = ")).expect("SEA_SURFACE in water.wesl");
+    let v: f32 = line.trim_start_matches("const SEA_SURFACE: f32 = ").trim_end_matches(';').parse().unwrap();
+    assert_eq!(v, SEA as f32 + 0.88);
+}

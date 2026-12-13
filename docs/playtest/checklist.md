@@ -6,7 +6,9 @@ should see. The **Covered by** lines name a witness script that checks it on a l
 
 Play the latest release from the launcher, or the Windows zip of a pull request (its checks, under
 **PR Windows client**). If something is wrong, press **Esc → Report → Send a report**. The report
-carries `perf.json`, the game's record of the last hour.
+carries `perf.json`, the game's record of the last hour. If it is slow, press **Capture performance**
+there first: after 30 s of play the report opens again with `capture.json` (frame times, the 1% low and
+the slowest frames). On a Steam Deck, the launch option `VOX_PERF_CAPTURE=60 %command%` does it from the start.
 
 ## 0.5.3: never stuck
 

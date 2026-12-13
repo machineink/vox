@@ -208,6 +208,7 @@ The world keeps a `witness: bool` on `Player` (`bins/vox-server/src/lib.rs:721`)
 | Join any world directly | Connect to `/w/<id>/ws` with the witness token. No ticket needed. A signed-in witness starts at the spawn, as a signed-in player does (`world.rs:1693`), and the move check that would follow is skipped. | `world.rs:1693` |
 | Stream the world | `View`, as any player. | `world.rs:5183` |
 | Respawn | `Respawn`, so the way back to Limbo is testable. | `world.rs:5160` |
+| Waypoint trips | `GoTo` and `GoToFar` (the script's `travel <name>`), from a waypoint the witness stands at, to any waypoint without having found it (waypoints.md). | `world/waypoints.rs` |
 
 **Teleport is `Pose`, not a new message.** The `Pose` handler already refuses anything outside the world's
 bounds plus a margin (`world.rs:5264-5270`), and runs the move check only when `trust_moves` is off
@@ -236,7 +237,7 @@ behaviour, and a script can test it.
 Everything else a player can send is dropped on arrival, at the top of `message`
 (`world.rs:5096`): a witness's `Edit`, `Fill`, `Put`, `Remove`, `Build`, `Unbuild`, `PutScript`, `Use`,
 `UseBlock`, `Climate` and `Voice` do nothing. Each kind is counted and logged once per connection. The
-list in the code is an **allow-list**: only `Pose`, `Through`, `View` and `Respawn` are handled, so a
+list in the code is an **allow-list**: only `Pose`, `Through`, `View`, `Respawn`, `GoTo` and `GoToFar` are handled, so a
 variant added later is dropped until someone allows it.
 
 | Thing | Rule |
@@ -355,6 +356,7 @@ One command per line. `#` starts a comment. Numbers are blocks, as the client's 
 | `walk forward\|back\|left\|right s` | Push the stick for `s` seconds (at most 30) | `world:walk:x:y:s` (`commands.rs:105-110`) |
 | `through name` | Go through the portal `name` of this world | `world:portal:<name>` (`commands.rs:33`, `portals.rs:676`) |
 | `edge east\|west\|south\|north\|down` | Ask the crossing at this edge, from where you are | `ToServer::Through { portal: "edge:..." }` (`world.rs:2013`) |
+| `travel <name>` | Ask to travel to the waypoint `name`: a `GoTo` if this world has it, else a `GoToFar` (a planet's other tile) | `ToServer::GoTo`, `GoToFar` (waypoints.md) |
 | `until <condition> s` | Wait up to `s` seconds for the condition; fail on timeout | the state in `commands.rs:136-180` |
 | `expect <condition>` | Check now; fail if false | the same |
 | `shot name` | Save `<out>/<name>.png` | the screenshot system (`bins/vox-client/src/lib.rs:362-435`) |

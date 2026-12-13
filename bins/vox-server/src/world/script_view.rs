@@ -298,6 +298,7 @@ impl script_host::Host for ScriptView<'_> {
         let portal = |name: &str| self.entities.map.values().any(|(_, c)| matches!(c, Component::Portal(p) if p.name == name && self.state.portal_leads(p)));
         let rate_ok = |_: &vox_core::trigger::Action| true;
         let ctx = vox_core::trigger::ActionCtx {
+            scale: self.state.cfg.scale(),
             bounds: self.world.bounds,
             plots: &plots,
             block_defined: &block_defined,

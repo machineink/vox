@@ -76,6 +76,43 @@ pub fn chunks(old: impl IntoIterator<Item = (ChunkKey, Chunk)>, k: i32) -> BTree
     old.into_iter().filter_map(|(key, c)| chunk(key, &c, k)).flatten().collect()
 }
 
+/// A world's blocks at half the count along each side: each 2 × 2 × 2 cube becomes one block,
+/// the most common block in it (air included; a tie goes to a block, not air, and between blocks
+/// to the lower id), so a wall or floor one block thick survives when it fills half the cube. For a
+/// quarter-metre level made into a half-metre one (docs/design/world-block-size.md).
+pub fn halve(w: &crate::World) -> crate::World {
+    let b = w.bounds;
+    let bounds = crate::Bounds { lo: b.lo.map(|v| v.div_euclid(2)), hi: b.hi.map(|v| (v + 1).div_euclid(2)) };
+    let mut out = crate::World::new(bounds, w.kinds);
+    let mut seen = std::collections::BTreeSet::new();
+    for key in w.keys() {
+        let o = key.origin();
+        for y in 0..CHUNK {
+            for z in 0..CHUNK {
+                for x in 0..CHUNK {
+                    let c: Cell = [o[0] + x, o[1] + y, o[2] + z];
+                    let to = c.map(|v| v.div_euclid(2));
+                    if w.get(c) == 0 || !seen.insert(to) {
+                        continue;
+                    }
+                    let mut counts: BTreeMap<u16, u8> = BTreeMap::new();
+                    for d in 0..8 {
+                        let p = [to[0] * 2 + (d & 1), to[1] * 2 + ((d >> 1) & 1), to[2] * 2 + ((d >> 2) & 1)];
+                        *counts.entry(w.get(p)).or_default() += 1;
+                    }
+                    let air = counts.remove(&0).unwrap_or(0);
+                    if let Some((&id, &n)) = counts.iter().max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+                        && n >= air
+                    {
+                        out.set(to, id);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 fn times(p: [f32; 3], k: f32) -> [f32; 3] {
     p.map(|v| v * k)
 }
@@ -83,7 +120,16 @@ fn times(p: [f32; 3], k: f32) -> [f32; 3] {
 /// One entity with its places and sizes in blocks multiplied by `k`. The result is tidied and
 /// checked like any entity: a doorway that would grow past the largest size is clamped.
 pub fn component(c: &Component, k: i32) -> Component {
-    let f = k as f32;
+    component_by(c, k, 1)
+}
+
+/// One entity with its places and sizes in blocks times `num / den`: [`component`] is `k / 1`,
+/// and a quarter-metre level made into half-metre blocks is `1 / 2`
+/// (docs/design/world-block-size.md). Whole-block places are floored.
+pub fn component_by(c: &Component, num: i32, den: i32) -> Component {
+    let f = num as f32 / den as f32;
+    let k = num;
+    let whole = |v: i32| (i64::from(v) * i64::from(num)).div_euclid(i64::from(den)).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
     let mut c = c.clone();
     match &mut c {
         Component::Portal(p) => {
@@ -102,16 +148,16 @@ pub fn component(c: &Component, k: i32) -> Component {
         }
         Component::Settings(s) => {
             if let Ok(v) = serde_json::from_str::<Value>(&s.json) {
-                s.json = settings(&v, k).to_string();
+                s.json = settings_by(&v, num, den).to_string();
             }
         }
         // 5 cm units, the same at any block size
         Component::Prop(_) => {}
-        Component::Node(n) => n.at = n.at.map(|v| v.saturating_mul(k)),
+        Component::Node(n) => n.at = n.at.map(whole),
         // cells are a fixed number of blocks: the same ground is k times as many of them
         Component::BiomePaint(b) => {
-            b.at = b.at.map(|v| v.saturating_mul(k));
-            b.size = b.size.map(|v| (i64::from(v) * i64::from(k)).clamp(1, i64::from(MAX_PAINT_SIDE)) as u16);
+            b.at = b.at.map(whole);
+            b.size = b.size.map(|v| (i64::from(v) * i64::from(k) / i64::from(den)).clamp(1, i64::from(MAX_PAINT_SIDE)) as u16);
         }
         // a home is a place in blocks, like Node.at; the leash stays in metres
         Component::Agent(a) => a.home = a.home.map(|v| (v * f).clamp(-MAX_TRIGGER_COORD as f32, MAX_TRIGGER_COORD as f32)),
@@ -120,8 +166,8 @@ pub fn component(c: &Component, k: i32) -> Component {
         Component::Trigger(t) => {
             if let Watch::Box { min, max } = &mut t.watch {
                 for axis in 0..3 {
-                    let a = min[axis].saturating_mul(k).clamp(-MAX_TRIGGER_COORD, MAX_TRIGGER_COORD);
-                    let b = max[axis].saturating_mul(k).clamp(-MAX_TRIGGER_COORD, MAX_TRIGGER_COORD);
+                    let a = whole(min[axis]).clamp(-MAX_TRIGGER_COORD, MAX_TRIGGER_COORD);
+                    let b = whole(max[axis]).clamp(-MAX_TRIGGER_COORD, MAX_TRIGGER_COORD);
                     let (lo, mut hi) = (a.min(b), a.max(b));
                     if hi - lo + 1 > MAX_BOX_SIDE {
                         hi = lo + MAX_BOX_SIDE - 1;
@@ -140,10 +186,17 @@ pub fn component(c: &Component, k: i32) -> Component {
 /// settings by older worlds, and the relief's origin. Relief made for half-metre blocks is
 /// moved to the version that draws the same ground at the new size.
 pub fn settings(v: &Value, k: i32) -> Value {
+    settings_by(v, k, 1)
+}
+
+/// [`settings`] times `num / den` (see [`component_by`]).
+pub fn settings_by(v: &Value, num_: i32, den: i32) -> Value {
+    let k = num_;
+    let ratio = f64::from(num_) / f64::from(den);
     let mut v = v.clone();
     let Some(o) = v.as_object_mut() else { return v };
-    let int = |x: &Value| x.as_i64().map(|n| Value::from(n.saturating_mul(i64::from(k))));
-    let num = |x: &Value| x.as_f64().map(|n| Value::from(n * f64::from(k)));
+    let int = |x: &Value| x.as_i64().map(|n| Value::from(n.saturating_mul(i64::from(k)).div_euclid(i64::from(den))));
+    let num = |x: &Value| x.as_f64().map(|n| Value::from(n * ratio));
     let list = |x: &mut Value, scale: &dyn Fn(&Value) -> Option<Value>| {
         if let Some(a) = x.as_array_mut() {
             for e in a.iter_mut() {
@@ -164,7 +217,7 @@ pub fn settings(v: &Value, k: i32) -> Value {
                     list(from, &num);
                 }
                 if let Some(to) = zone.get_mut("to") {
-                    list(to, &|x| x.as_f64().map(|n| Value::from(n * f64::from(k) + f64::from(k - 1))));
+                    list(to, &|x| x.as_f64().map(|n| Value::from(n * ratio + (ratio - 1.0).max(0.0))));
                 }
             }
         }
@@ -203,6 +256,35 @@ mod tests {
     use super::*;
     use crate::entity::{Axis, Node, Objective, Portal, Prop, Settings, Spawn};
     use crate::world::{Bounds, World};
+
+    #[test]
+    fn halving_keeps_what_fills_half_a_cube_and_halves_places() {
+        let mut w = World::new(Bounds::default(), 4);
+        // a floor one block thick (half of each cube below it), a lone post (a quarter), a solid cube
+        for x in 0..8 {
+            for z in 0..8 {
+                w.set([x, 0, z], 1);
+            }
+        }
+        w.set([20, 10, 20], 2);
+        w.set([20, 11, 20], 2);
+        for d in 0..8 {
+            w.set([-4 + (d & 1), 4 + ((d >> 1) & 1), 6 + ((d >> 2) & 1)], 3);
+        }
+        let h = halve(&w);
+        assert_eq!(h.get([0, 0, 0]), 1);
+        assert_eq!(h.get([3, 0, 3]), 1);
+        assert_eq!(h.get([10, 5, 10]), 0, "a post two blocks of eight is gone");
+        assert_eq!(h.get([-2, 2, 3]), 3);
+        assert_eq!(h.count(), 16 + 1);
+        let spawn = Component::Spawn(Spawn { at: [10.0, 4.0, -6.0], yaw: 0.0 });
+        assert_eq!(component_by(&spawn, 1, 2), Component::Spawn(Spawn { at: [5.0, 2.0, -3.0], yaw: 0.0 }));
+        let n = Component::Node(Node { kind: "house".into(), detail: 1, at: [-3, 5, 4], size: [8, 6, 8], parent: None, recipe: None, seed: 1 });
+        assert!(matches!(component_by(&n, 1, 2), Component::Node(Node { at: [-2, 2, 2], .. })));
+        assert_eq!(settings_by(&serde_json::json!({"floor": 9}), 1, 2), serde_json::json!({"floor": 4}));
+        // doubling is as before
+        assert_eq!(component_by(&spawn, 2, 1), component(&spawn, 2));
+    }
 
     #[test]
     fn each_block_fills_a_cube() {

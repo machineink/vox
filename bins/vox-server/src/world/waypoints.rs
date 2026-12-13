@@ -176,7 +176,7 @@ impl WorldState {
         if p.witness || now - p.found.checked < FIND_EVERY {
             return;
         }
-        let new: Vec<(EntityId, String)> = waypoints(&self.entities).filter(|(id, w)| w.reaches(at) && !p.found.ids.contains(id)).map(|(id, w)| (id, w.name.clone())).collect();
+        let new: Vec<(EntityId, String)> = waypoints(&self.entities).filter(|(id, w)| w.reaches(at, self.cfg.scale()) && !p.found.ids.contains(id)).map(|(id, w)| (id, w.name.clone())).collect();
         let account = p.account;
         let Some(p) = self.players.get_mut(&conn) else { return };
         p.found.checked = now;
@@ -218,7 +218,7 @@ impl WorldState {
         }
         let witness = p.witness;
         let Some((_, Component::Waypoint(dest))) = self.entities.map.get(&to) else { return };
-        let from = waypoints(&self.entities).find(|(id, w)| w.reaches(at) && (witness || p.found.ids.contains(id))).map(|(id, _)| id);
+        let from = waypoints(&self.entities).find(|(id, w)| w.reaches(at, self.cfg.scale()) && (witness || p.found.ids.contains(id))).map(|(id, _)| id);
         let Some(from) = from else { return };
         if from == to || !(witness || p.found.ids.contains(&to)) {
             return;
@@ -248,7 +248,7 @@ impl WorldState {
         let Some(here) = self.cfg.tile.as_ref().filter(|t| t.planet.is_some()) else { return };
         let Some(p) = self.players.get(&conn) else { return };
         let Some(at) = p.at else { return };
-        if p.dead || !waypoints(&self.entities).any(|(id, w)| w.reaches(at) && (p.witness || p.found.ids.contains(&id))) {
+        if p.dead || !waypoints(&self.entities).any(|(id, w)| w.reaches(at, self.cfg.scale()) && (p.witness || p.found.ids.contains(&id))) {
             return;
         }
         let Some(dest) = planet_waypoints(&self.cfg).into_iter().find(|w| w.name == name && w.tile != here.at) else { return };

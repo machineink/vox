@@ -66,6 +66,7 @@ pub mod pose;
 pub mod props;
 pub mod proto;
 pub mod ui_fonts;
+pub mod way_hint;
 pub mod voice;
 pub mod wardrobe;
 pub mod wheel;

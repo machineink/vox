@@ -341,6 +341,7 @@ pub fn support_bytes(dir: &Path) -> Result<Vec<u8>, String> {
         log_prev: log_tail(&dir.join("vox.prev.log")),
         homes: scrub::Homes::from_env(dir, &std::env::temp_dir()),
         perf: bundle::read_perf(dir),
+        capture: bundle::read_capture(dir),
     };
     bundle::build(&input).map_err(|e| e.to_string())
 }
@@ -401,9 +402,11 @@ fn finished<T>(job: &mut Option<Task<T>>) -> Option<T> {
 /// since it does not know the game's folder or logs, so it asks through `Menus::support_requests`.
 pub fn support_report(
     mut menus: bevy::prelude::ResMut<vox_world::menu::Menus>,
-    w: bevy::prelude::Res<vox_world::client::WorldClient>,
+    mut w: bevy::prelude::ResMut<vox_world::client::WorldClient>,
     mut jobs: bevy::prelude::Local<SupportJobs>,
     mut perf: Option<bevy::prelude::ResMut<PerfRecord>>,
+    mut capture: Option<bevy::prelude::ResMut<vox_client::capture::PerfCapture>>,
+    time: bevy::prelude::Res<bevy::prelude::Time<bevy::prelude::Real>>,
 ) {
     use vox_world::menu::SupportRequest;
     let Some(dir) = RUN_DIR.get().cloned() else {
@@ -438,6 +441,12 @@ pub fn support_report(
                 }
                 None => menus.report.error = Some("The report is not ready yet. Try again when its contents show.".into()),
             },
+            // Capture performance: the menu has closed; the run reopens the screen when it ends
+            SupportRequest::Capture => {
+                if let Some(capture) = capture.as_mut() {
+                    vox_client::capture::start_from_menu(capture, &mut w, time.elapsed_secs_f64());
+                }
+            }
             SupportRequest::Seen => {
                 if let Err(e) = remember_seen(&dir) {
                     vox_world::note!("[crash] {e}");

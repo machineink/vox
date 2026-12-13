@@ -80,12 +80,13 @@ pub(super) fn trunk_under(world: &World, rules: &sim::Rules, fl: &mut flora::Flo
 /// under the feet is a `heat` block (magma, a hearth), the cell under the feet burns, a burning block is beside
 /// the feet or the head, or a burning plant's flame (the cell above its anchor, its root) is in the body box.
 /// Plants are looked up only for the body's own cells, so this costs nothing where no plant grows near.
-pub(super) fn in_heat(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, palette: &[String], at: [f32; 3]) -> bool {
-    use vox_core::body::{PLAYER_HALF, PLAYER_HEIGHT};
+/// `player` is a player's size in the world's blocks.
+pub(super) fn in_heat(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, palette: &[String], at: [f32; 3], player: vox_core::body::Player) -> bool {
+    let (half, height) = (player.half, player.height);
     use vox_core::world::Cell;
     let [x, y, z] = at;
     let feet: Cell = [x.floor() as i32, y.floor() as i32, z.floor() as i32];
-    let head: Cell = [feet[0], (y + PLAYER_HEIGHT).floor() as i32, feet[2]];
+    let head: Cell = [feet[0], (y + height).floor() as i32, feet[2]];
     let under: Cell = [feet[0], vox_core::health::floor_cell(y), feet[2]];
     if rules.is_water(world.get(feet)) || rules.is_water(world.get(head)) {
         return false;
@@ -102,11 +103,11 @@ pub(super) fn in_heat(world: &World, rules: &sim::Rules, fl: &mut flora::Flora, 
     // a burning plant: its anchor is the ground block under the root, and the flame is the root's cell, so the
     // body box reaches a flame when it covers the cell above a burning anchor. The anchors are looked up for
     // each cell of the body box (a plant's root can be up to a block from the feet).
-    let body = [[x - PLAYER_HALF, y, z - PLAYER_HALF], [x + PLAYER_HALF, y + PLAYER_HEIGHT, z + PLAYER_HALF]];
+    let body = [[x - half, y, z - half], [x + half, y + height, z + half]];
     let in_body = |c: Cell| (0..3).all(|i| body[0][i] < c[i] as f32 + 1.0 && body[1][i] > c[i] as f32);
     let skips = rules.root_skips();
-    let lo = [(x - PLAYER_HALF).floor() as i32, feet[1], (z - PLAYER_HALF).floor() as i32];
-    let hi = [(x + PLAYER_HALF).floor() as i32, head[1], (z + PLAYER_HALF).floor() as i32];
+    let lo = [(x - half).floor() as i32, feet[1], (z - half).floor() as i32];
+    let hi = [(x + half).floor() as i32, head[1], (z + half).floor() as i32];
     let mut anchors: Vec<Cell> = Vec::new();
     for bx in lo[0]..=hi[0] {
         for by in lo[1]..=hi[1] {

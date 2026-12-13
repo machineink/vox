@@ -112,8 +112,11 @@ impl Objective {
 }
 
 /// How near a waypoint counts as at it, blocks (4 m): walking this near finds it, and standing
-/// this near one you have found lets you travel from it (docs/design/waypoints.md).
-pub const WAYPOINT_REACH: f32 = crate::in_blocks(4.0);
+/// this near one you have found lets you travel from it (docs/design/waypoints.md). At
+/// [`crate::Scale::Quarter`]; [`Waypoint::reaches`] uses the world's scale.
+pub const WAYPOINT_REACH: f32 = crate::in_blocks(WAYPOINT_REACH_M);
+/// [`WAYPOINT_REACH`] in metres.
+pub const WAYPOINT_REACH_M: f32 = 4.0;
 
 /// A place players find by walking to it and can travel back to from any other waypoint they
 /// found in the same world (docs/design/waypoints.md). Appended last in [`Component`].
@@ -130,10 +133,11 @@ pub struct Waypoint {
 impl Waypoint {
     pub const VERSION: u16 = 1;
 
-    /// Whether `pos` (feet, blocks) is near enough to count as at it ([`WAYPOINT_REACH`]).
-    pub fn reaches(&self, pos: [f32; 3]) -> bool {
+    /// Whether `pos` (feet, blocks) is near enough to count as at it ([`WAYPOINT_REACH_M`]), in
+    /// a world of `scale`.
+    pub fn reaches(&self, pos: [f32; 3], scale: crate::Scale) -> bool {
         let d2: f32 = self.at.iter().zip(pos.iter()).map(|(a, b)| (a - b) * (a - b)).sum();
-        d2.is_finite() && d2 <= WAYPOINT_REACH * WAYPOINT_REACH
+        d2.is_finite() && d2 <= scale.blocks(WAYPOINT_REACH_M).powi(2)
     }
 }
 
@@ -887,9 +891,12 @@ mod tests {
         tidy.tidy();
         assert_eq!(tidy, w("ab", [0.0; 3]));
         let Component::Waypoint(way) = w("x", [0.0; 3]) else { unreachable!() };
-        assert!(way.reaches([WAYPOINT_REACH, 0.0, 0.0]));
-        assert!(!way.reaches([WAYPOINT_REACH + 0.5, 0.0, 0.0]));
-        assert!(!way.reaches([f32::NAN, 0.0, 0.0]));
+        assert!(way.reaches([WAYPOINT_REACH, 0.0, 0.0], crate::Scale::Quarter));
+        assert!(!way.reaches([WAYPOINT_REACH + 0.5, 0.0, 0.0], crate::Scale::Quarter));
+        assert!(!way.reaches([f32::NAN, 0.0, 0.0], crate::Scale::Quarter));
+        // 4 m is 8 half-metre blocks
+        assert!(way.reaches([8.0, 0.0, 0.0], crate::Scale::Half));
+        assert!(!way.reaches([8.5, 0.0, 0.0], crate::Scale::Half));
         assert_eq!(w("x", [0.0; 3]).name(), "vox::Waypoint");
     }
 }

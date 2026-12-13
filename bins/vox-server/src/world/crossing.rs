@@ -100,7 +100,7 @@ impl WorldState {
                 let text = state.line(&door.name).unwrap_or_default();
                 let _ = Self::send_to(&tx, &ToClient::Notice { text });
                 self.held.retain(|h| h.conn != conn);
-                self.held.push(Held { conn, name, door: door.name.clone(), sill: door.at, reach: HOLD_NEAR.max(door.size[0] * 0.5 + vox_core::in_blocks(1.0)), url, arrive, motion: motion.through(&frame), frame, since: Instant::now() });
+                self.held.push(Held { conn, name, door: door.name.clone(), sill: door.at, reach: self.blocks(HOLD_NEAR_M).max(door.size[0] * 0.5 + self.blocks(1.0)), url, arrive, motion: motion.through(&frame), frame, since: Instant::now() });
             }
             (s, _) if !s.lets_through() => {
                 let text = s.line(&door.name).unwrap_or_default();
@@ -137,12 +137,13 @@ impl WorldState {
         let sign_in = self.cfg.directory.is_some();
         let ways = self.cfg.ways.clone();
         let whos: HashMap<u64, doors::Who> = self.players.iter().map(|(c, p)| (*c, self.who(p.account))).collect();
+        let door_near = self.blocks(DOOR_NEAR_M);
         for (conn, p) in self.players.iter_mut() {
             let Some(at) = p.at else { continue };
             let who = whos[conn];
             for (name, door_at, dest) in &near {
                 let d2: f32 = (0..3).map(|i| (at[i] - door_at[i]).powi(2)).sum();
-                if d2 > DOOR_NEAR * DOOR_NEAR {
+                if d2 > door_near * door_near {
                     continue;
                 }
                 let state = doors::state(dest, who, sign_in, ways.as_deref());
@@ -313,18 +314,18 @@ impl WorldState {
         let b = self.cfg.bounds;
         let (lo, hi) = ([b.lo[0] as f32, b.lo[2] as f32], [b.hi[0] as f32, b.hi[2] as f32]);
         let near = match d {
-            [1, 0] => at[0] >= hi[0] - THROUGH_SLACK,
-            [-1, 0] => at[0] <= lo[0] + THROUGH_SLACK,
-            [0, 1] => at[2] >= hi[1] - THROUGH_SLACK,
-            _ => at[2] <= lo[1] + THROUGH_SLACK,
+            [1, 0] => at[0] >= hi[0] - self.blocks(THROUGH_SLACK_M),
+            [-1, 0] => at[0] <= lo[0] + self.blocks(THROUGH_SLACK_M),
+            [0, 1] => at[2] >= hi[1] - self.blocks(THROUGH_SLACK_M),
+            _ => at[2] <= lo[1] + self.blocks(THROUGH_SLACK_M),
         };
         if !self.cfg.trust_moves && !witness && !near {
             return;
         }
         let Some((url, arrive, frame)) = self.edge_way(edge, at) else { return };
-        // an edge is a whole side: a held player is held until they step EDGE_HOLD_NEAR across it from
+        // an edge is a whole side: a held player is held until they step self.blocks(EDGE_HOLD_NEAR_M) across it from
         // where they stood (the client does not pin them there, as it does at the bottom)
-        self.cross(conn, &format!("edge:{edge}"), (at, EDGE_HOLD_NEAR), (url, arrive, motion, frame));
+        self.cross(conn, &format!("edge:{edge}"), (at, self.blocks(EDGE_HOLD_NEAR_M)), (url, arrive, motion, frame));
     }
 
     /// The crossing off this tile's `edge` from `at`: the next tile's address, the arrival point on it
@@ -365,7 +366,7 @@ impl WorldState {
         if !at.iter().all(|v| v.is_finite()) {
             return;
         }
-        let near = at[1] <= self.cfg.bounds.lo[1] as f32 + DOWN_SLACK.max(THROUGH_SLACK);
+        let near = at[1] <= self.cfg.bounds.lo[1] as f32 + self.blocks(DOWN_SLACK_M).max(self.blocks(THROUGH_SLACK_M));
         if !self.cfg.trust_moves && !witness && !near {
             return;
         }
@@ -373,7 +374,7 @@ impl WorldState {
         // a falling player is held at the bottom, a block above it (`hold_for_answer` in the client),
         // so the hold's reach must cover the whole drop from the sill to there, and a walk-off from it;
         // a hold dropped mid-fall would send the crossing nowhere
-        let reach = (at[1] - self.cfg.bounds.lo[1] as f32).max(0.0) + HOLD_NEAR;
+        let reach = (at[1] - self.cfg.bounds.lo[1] as f32).max(0.0) + self.blocks(HOLD_NEAR_M);
         self.cross(conn, "edge:down", (at, reach), (url, arrive, motion.through(&frame), frame));
     }
 
@@ -416,11 +417,11 @@ impl WorldState {
             for (name, url, door) in &crossings {
                 let side = if door.side_of(at) < 0.0 { -1.0 } else { 1.0 };
                 let across = if door.along_x { at[2] - door.at[2] } else { at[0] - door.at[0] };
-                if across.abs() > door.size[0] * 0.5 + PREPARE_SIDE {
+                if across.abs() > door.size[0] * 0.5 + self.blocks(PREPARE_SIDE_M) {
                     continue;
                 }
                 let normal = if door.along_x { v[0] } else { v[2] };
-                let eta = seconds_to(door.side_of(at).abs(), on_foot(-side * normal));
+                let eta = seconds_to(door.side_of(at).abs(), on_foot(-side * normal, self.cfg.scale()));
                 if eta.is_some_and(|s| s < PREPARE_SECS) {
                     due.push((format!("portal:{name}"), url.clone(), door.frame(side)));
                 }
@@ -434,7 +435,7 @@ impl WorldState {
                         [0, 1] => (b.hi[2] as f32 - at[2], v[2]),
                         _ => (at[2] - b.lo[2] as f32, -v[2]),
                     };
-                    let eta = seconds_to(dist, on_foot(closing));
+                    let eta = seconds_to(dist, on_foot(closing, self.cfg.scale()));
                     if eta.is_some_and(|s| s < PREPARE_SECS)
                         && let Some((url, _, frame)) = self.edge_way(edge, at)
                     {

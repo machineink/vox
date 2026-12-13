@@ -99,7 +99,7 @@ pub(super) struct Ctx<'a> {
 }
 
 /// Draws the Blocks screen into `panel`. `groups` are the palette's groups (`inventory_groups`);
-/// the tabs are Recent, then those, then Props when the world has any.
+/// the tabs are Recent, Blueprints, then those, then Props when the world has any.
 pub(super) fn draw(
     panel: &mut ChildSpawnerCommands,
     menus: &mut Menus,
@@ -120,15 +120,16 @@ pub(super) fn draw(
     }
     let listed: Vec<u16> = groups.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
     let recent: Vec<u16> = menus.recent.iter().copied().filter(|id| listed.contains(id)).collect();
-    let tabs = 1 + groups.len() + usize::from(on_props);
+    let tabs = 2 + groups.len() + usize::from(on_props);
     let group = super::wrap_group(menus.block_group, tabs);
     menus.block_group = group as i32;
     let on_recent = group == 0;
-    let on_group = (1..=groups.len()).contains(&group);
+    let on_prints = group == 1;
+    let on_group = (2..2 + groups.len()).contains(&group);
     let (name, ids): (Option<&str>, Vec<u16>) = if on_recent {
         (Some("recent"), recent)
     } else if on_group {
-        (groups[group - 1].0, groups[group - 1].1.clone())
+        (groups[group - 2].0, groups[group - 2].1.clone())
     } else {
         (None, Vec::new())
     };
@@ -144,8 +145,9 @@ pub(super) fn draw(
                 });
         };
         label(t, 0, "Recent".into());
+        label(t, 1, "Blueprints".into());
         for (i, (g, _)) in groups.iter().enumerate() {
-            label(t, i + 1, tab_label(*g));
+            label(t, i + 2, tab_label(*g));
         }
         if on_props {
             label(t, tabs - 1, "Props".into());
@@ -192,7 +194,9 @@ pub(super) fn draw(
                     }
                 });
             }
-            if !on_group && !on_recent {
+            if on_prints {
+                prints_page(g, style, note);
+            } else if !on_group && !on_recent {
                 props_page(g, menus, &list, style, note);
             }
         });
@@ -260,6 +264,49 @@ fn props_page(g: &mut ChildSpawnerCommands, menus: &mut Menus, list: &[crate::cl
 }
 
 
+/// The Blueprints tab: the stock blueprints, each put in the hand by a press; Alternate swaps the
+/// focused one's main block through the hotbar's (shown in the side panel).
+fn prints_page(g: &mut ChildSpawnerCommands, style: &HintStyle, note: &mut dyn FnMut(Entity, Choice)) {
+    g.spawn(text("Blueprints: put one in your hand, then Place stamps it", style, 15.0, QUIET));
+    g.spawn(Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(4.0), row_gap: Val::Px(4.0), width: Val::Px(3.0 * 180.0 + 8.0), ..default() }).with_children(|r| {
+        for (k, b) in vox_core::blueprint::stock().iter().enumerate() {
+            let ch = Choice::Blueprint(k);
+            let e = r.spawn(choice(ch, Node { width: Val::Px(180.0), ..button_node() })).with_children(|b2| {
+                b2.spawn(text(pretty(&b.name), style, 15.0, INK));
+            }).id();
+            note(e, ch);
+        }
+    });
+}
+
+/// The side panel's text for stock blueprint `k`: its name, group and size, and each slot's block
+/// (`main` in place of the main slot's default, when chosen).
+fn print_detail(w: &WorldClient, k: usize, main: Option<u16>) -> String {
+    let Some(b) = vox_core::blueprint::stock().get(k) else { return String::new() };
+    let m = crate::client::stamp::main_slot(b);
+    let [x, y, z] = b.size;
+    let slots: Vec<String> = b.slots.iter().enumerate().map(|(i, s)| {
+        let block = main.filter(|_| i == m).map_or_else(|| pretty(&s.block), |id| pretty(w.block_name(id)));
+        format!("{}: {block}{}", pretty(&s.name), if i == m { " (X changes)" } else { "" })
+    }).collect();
+    format!("{}\n{}, {x} x {y} x {z} blocks\n{}", pretty(&b.name), b.group, slots.join("\n"))
+}
+
+/// The block after `now` for a blueprint's main slot: its default (None), then each solid block
+/// in the hotbar once, round again.
+pub(super) fn next_main(now: Option<u16>, hotbar: &[u16], solid: impl Fn(u16) -> bool) -> Option<u16> {
+    let mut list: Vec<u16> = Vec::new();
+    for b in hotbar.iter().copied().filter(|b| solid(*b)) {
+        if !list.contains(&b) {
+            list.push(b);
+        }
+    }
+    match now.and_then(|n| list.iter().position(|b| *b == n)) {
+        None => list.first().copied(),
+        Some(i) => list.get(i + 1).copied(),
+    }
+}
+
 /// Keeps the side panel's text on the focused block: its name, group and shapes.
 pub(super) fn detail(
     focus: Res<InputFocus>,
@@ -278,13 +325,15 @@ pub(super) fn detail(
         Some(Choice::Block(id) | Choice::Family(id, _)) => Some(id),
         _ => None,
     };
-    let want = id.map_or_else(String::new, |id| {
+    let want = if let Some(Choice::Blueprint(k)) = focused {
+        print_detail(&w, k, menus.print_main.get(&k).copied())
+    } else { id.map_or_else(String::new, |id| {
         let name = w.block_name(id);
         let group = blocks.palette.as_ref().and_then(|p| p.defs.iter().find(|d| d.name == name)).and_then(|d| d.group.as_deref());
         let fams = shapes.as_deref().map(|s| s.families_of(name).to_vec()).unwrap_or_default();
         let shapes_line = if fams.is_empty() { String::new() } else { format!("\nShapes (X): {}", fams.iter().map(|f| pretty(f)).collect::<Vec<_>>().join(", ")) };
         format!("{}\n{}{shapes_line}", pretty(name), tab_label(group))
-    });
+    }) };
     for mut t in &mut q {
         if t.0 != want {
             t.0.clone_from(&want);
@@ -328,6 +377,7 @@ pub(super) fn keys(
     if let Some(s) = slot {
         w.slot = s;
         w.hand_prop = None;
+        w.hand_print = None;
         if let Some(sh) = shapes.as_deref_mut() {
             sh.held = None;
         }
@@ -335,7 +385,17 @@ pub(super) fn keys(
     }
     if actions.just_pressed(Action::Alternate) {
         let focused = focus.get().and_then(|e| choices.get(e).ok()).copied();
-        if let Some(Choice::Block(id)) = focused {
+        if let Some(Choice::Blueprint(k)) = focused {
+            let now = menus.print_main.get(&k).copied();
+            match next_main(now, w.hotbar(), |b| b != 0 && !w.is_liquid(b)) {
+                Some(b) => menus.print_main.insert(k, b),
+                None => menus.print_main.remove(&k),
+            };
+            // the blueprint in hand, if it is this one, takes the new block too
+            if w.hand_print.as_ref().is_some_and(|h| vox_core::blueprint::stock().get(k).is_some_and(|b| b.name == h.name)) {
+                crate::client::stamp::take(&mut w, k, menus.print_main.get(&k).copied());
+            }
+        } else if let Some(Choice::Block(id)) = focused {
             let has = shapes.as_deref().is_some_and(|s| !s.families_of(w.block_name(id)).is_empty());
             if has {
                 menus.shapes_open = Some(id);
@@ -393,6 +453,17 @@ mod tests {
         }
         assert_eq!(r.len(), RECENT_MAX);
         assert_eq!(r[0], 39);
+    }
+
+    #[test]
+    fn alternate_steps_a_main_slot_through_the_hotbar_and_back_to_its_default() {
+        let solid = |b: u16| b != 9;
+        let bar = [3, 9, 5, 3];
+        assert_eq!(next_main(None, &bar, solid), Some(3));
+        assert_eq!(next_main(Some(3), &bar, solid), Some(5), "water (9) is skipped, 3 comes once");
+        assert_eq!(next_main(Some(5), &bar, solid), None, "back to the default");
+        assert_eq!(next_main(Some(7), &bar, solid), Some(3), "a block no longer in the hotbar starts again");
+        assert_eq!(next_main(None, &[], solid), None);
     }
 
     #[test]
