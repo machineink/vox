@@ -402,8 +402,8 @@ async fn the_yard_entities_seed_once_and_stay_gone() {
 
     open_yard(&db).await;
     let seeded = entity_rows(&db);
-    // the doorway, the spawn, the settings and the villager
-    assert_eq!(seeded, 4);
+    // the doorway, the spawn, the settings and nine agents (the villager and the herd)
+    assert_eq!(seeded, 12);
     // reopening a seeded world adds nothing
     open_yard(&db).await;
     assert_eq!(entity_rows(&db), seeded);
