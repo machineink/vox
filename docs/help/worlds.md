@@ -62,6 +62,15 @@ Dark Sea, and the **Ember Gate** to the islands on Ember. The **Planet Gate**, o
 the yard on the planet, and the **Pale Gate**, on its south side, to Lumen. A truss runs east and west with
 solar wings, and a lander is docked to the north: its cabin leads down to the Moon.
 
+Walk the truss east or west to the **Wheel**, a ring corridor round the Hub in four quarters: the
+Greenhouse under glass, the Commons, the Observatory with a glass floor over the planet, and the
+Quarters. The South Spoke runs from the Hub's south door out to the Wheel and on to a freighter
+docked beyond it.
+
+From the planet you can see the station: it crosses the sky twice a planet day, rising, passing
+over the yard and setting in about a minute. At dusk it is still in sunlight, and at night its
+windows and its red, green and white beacons show.
+
 ## The Crypt
 
 The Crypt is a dungeon for raid parties. Its entrance is the Crypt's gate on the planet, near the yard (see Home above). Your raid party's leader starts a raid on it, and each party gets its own copy, which

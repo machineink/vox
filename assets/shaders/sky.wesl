@@ -62,6 +62,12 @@ struct Sky {
     // x, y, z: 1 where moon a, b, c is a planet's modelled moon, lit by the sun so it shows its
     // true phase (docs/design/moons.md); 0: the style's own light from one side
     moon_lit: vec4<f32>,
+    // the station in orbit (docs/design/sky-station.md): towards it + its drawn half-span
+    // (radians, 0: none); along its truss + how much the sun lights it; its deck's normal (away
+    // from the planet) + how much of it the air lets through
+    station: vec4<f32>,
+    station_axis: vec4<f32>,
+    station_up: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -312,6 +318,109 @@ fn moon(dir: vec3<f32>, m: vec4<f32>, col: vec4<f32>, seed: f32, phased: bool) -
     return vec4(add * (1.0 - edge) + surface * edge, edge);
 }
 
+// Signed distance to a box at `c` with half-sizes `h`, and the share of a pixel `px` wide a shape
+// at signed distance `d` covers.
+fn sd_box(p: vec2<f32>, c: vec2<f32>, h: vec2<f32>) -> f32 {
+    let q = abs(p - c) - h;
+    return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
+}
+
+fn coverage(d: f32, px: f32) -> f32 {
+    return clamp(0.5 - d / px, 0.0, 1.0);
+}
+
+// A thin part (`d` from its middle line, `hw` half-wide) no thinner than a pixel: wider and fainter
+// when it is under one, so the truss and the ring still read from far below.
+fn thin(d: f32, hw: f32, px: f32) -> f32 {
+    let w = max(hw, 0.5 * px);
+    return coverage(d - w, px) * hw / w;
+}
+
+// The station in orbit (the Orbit world, tools/assets/build_orbit.py), seen from below: its plan
+// as a flat shape on its deck's plane, in units of its half-span (171 half-metres): the Hub's
+// dome, the truss east and west with a habitat at each end, the Wheel round the Hub, solar wings
+// off the truss, the lander docked north and the freighter south. Lit by the sun when the planet's
+// shadow is off it; its windows and beacons at night. Returns the colour to add and how much of
+// what's behind it it covers.
+fn station(dir: vec3<f32>, px_rad: f32) -> vec4<f32> {
+    let s = sky.station;
+    if s.w <= 0.0 {
+        return vec4(0.0);
+    }
+    let md = normalize(s.xyz);
+    let r = s.w;
+    if dot(dir, md) < cos(min(r * 1.6 + px_rad * 4.0, 1.5)) {
+        return vec4(0.0);
+    }
+    let n = normalize(sky.station_up.xyz);
+    let axis = normalize(sky.station_axis.xyz);
+    let bv = cross(n, axis);
+    let dn = dot(dir, n);
+    let mn = dot(md, n);
+    if abs(dn) < 1e-4 {
+        return vec4(0.0);
+    }
+    // where the look meets the deck's plane, in half-spans from the middle
+    let hit = dir * (mn / dn) - md;
+    let k = tan(r);
+    let p = vec2(dot(hit, axis), dot(hit, bv)) / k;
+    // a pixel in those units, larger where the plan is seen edge on
+    let px = px_rad / r / max(abs(mn), 0.2);
+    let ap = vec2(abs(p.x), abs(p.y));
+    let rad = length(p);
+
+    // the white hull: the dome, the habitats, the Wheel, the lander, the freighter
+    var hull = coverage(rad - 0.129, px);
+    hull = max(hull, coverage(sd_box(ap, vec2(0.953, 0.0), vec2(0.047, 0.152)), px));
+    hull = max(hull, thin(abs(rad - 0.561), 0.018, px));
+    hull = max(hull, coverage(sd_box(p, vec2(0.0, -0.32), vec2(0.04, 0.09)), px));
+    hull = max(hull, thin(sd_box(p, vec2(0.0, -0.29), vec2(0.13, 0.0)), 0.012, px));
+    hull = max(hull, coverage(sd_box(p, vec2(0.0, 0.77), vec2(0.05, 0.12)), px));
+    // grey metal: the truss, the spokes and the tunnels
+    var metal = thin(sd_box(ap, vec2(0.0, 0.0), vec2(0.877, 0.0)), 0.012, px);
+    metal = max(metal, thin(sd_box(p, vec2(0.0, 0.34), vec2(0.0, 0.21)), 0.014, px));
+    metal = max(metal, thin(sd_box(p, vec2(0.0, -0.18), vec2(0.0, 0.06)), 0.014, px));
+    metal = max(metal, thin(sd_box(p, vec2(0.0, 0.61), vec2(0.0, 0.05)), 0.012, px));
+    if rad > 0.129 && rad < 0.545 {
+        metal = max(metal, thin(abs(ap.x - ap.y) * 0.7071, 0.006, px));
+    }
+    // the solar wings: dark blue cells
+    var wing = coverage(sd_box(ap, vec2(0.69, 0.2), vec2(0.047, 0.165)), px);
+    wing = max(wing, coverage(sd_box(ap, vec2(0.386, 0.16), vec2(0.047, 0.125)), px));
+
+    let lit = sky.station_axis.w;
+    let night = sky.misc.x;
+    let shade = 0.025 + 4.0 * lit;
+    var col = vec3(0.0);
+    var a = 0.0;
+    // painted back to front: wings, then metal, then hull
+    let wing_col = vec3(0.05, 0.08, 0.2) * shade + vec3(0.25, 0.3, 0.45) * lit * 0.25;
+    col = mix(col, wing_col, wing);
+    a = max(a, wing);
+    col = mix(col, vec3(0.5, 0.52, 0.55) * shade, metal);
+    a = max(a, metal);
+    col = mix(col, vec3(0.88, 0.89, 0.9) * shade, hull);
+    a = max(a, hull);
+    // windows round the Wheel and along the habitats, warm and brighter in the planet's shadow
+    let windows = step(0.55, fract(atan2(p.y, p.x) * 24.0)) * thin(abs(rad - 0.561), 0.008, px)
+        + step(0.5, fract(p.y * 30.0)) * coverage(sd_box(ap, vec2(0.953, 0.0), vec2(0.012, 0.14)), px);
+    col += vec3(1.0, 0.72, 0.4) * windows * (0.15 + 0.85 * (1.0 - lit)) * (0.3 + 0.7 * night) * 0.8;
+    // beacons, a few pixels across whatever its size: red at the west end, green at the east, and a
+    // white strobe on the Hub
+    var glow = vec3(0.0);
+    let t = globals.time;
+    let red = step(0.5, fract(t * 0.8));
+    let green = step(0.5, fract(t * 0.8 + 0.5));
+    let strobe = step(0.9, fract(t * 0.5 + 0.3));
+    let spread = px * 1.3;
+    glow += vec3(1.0, 0.1, 0.05) * exp(-length(p - vec2(-1.0, 0.0)) / spread) * red;
+    glow += vec3(0.1, 1.0, 0.3) * exp(-length(p - vec2(1.0, 0.0)) / spread) * green;
+    glow += vec3(1.0) * exp(-rad / spread) * strobe * 1.5;
+    glow *= 0.3 + 0.7 * night;
+    let clear = sky.station_up.w;
+    return vec4((col * a + glow) * clear, a * clear);
+}
+
 // The planet seen from a height of `h` planet radii (1 + altitude / radius): where the look `dir`
 // meets it, shaded by the sun. Returns the colour, and 1 in alpha if the look hits the planet
 // (0 if it goes past into space). The ground slides by beneath (once round in 90 minutes, sped up
@@ -436,6 +545,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let orbit = sky.misc.w > 2.5;
     let moon_sky = sky.misc.w > 3.5;
     var planet = false;
+    // how much cloud is in front of the station here (the earth sky's)
+    var cloud_here = 0.0;
     let e = dir.y;
 
     var c: vec3<f32>;
@@ -571,6 +682,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let base = mix(sky.horizon.rgb, vec3(1.0), 0.75) * sky.misc.z * (1.0 - 0.55 * sky.wind.w);
             let cloud = mix(base * lit, sky.sun_colour.rgb * lit * 1.3, 0.3 * (1.0 - night)) * (1.0 - 0.3 * smoothstep(0.55, 0.95, n));
             c = mix(c, cloud, density * 0.92);
+            cloud_here = density * 0.92;
         }
         // coming down from orbit: the planet still fills what is below its rim, over 20 km on its
         // own (fading in over the first few km above that), and in a world with a map (the orbit's
@@ -627,6 +739,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             let ang = acos(clamp(dot(dir, normalize(m.xyz)), -1.0, 1.0));
             c += col.rgb * col.w * (0.05 * exp(-ang / (m.w * 1.6)) + 0.02 * exp(-ang / (m.w * 6.0)));
         }
+    }
+    // the station in orbit, behind the clouds, in front of the stars; a pixel's angle from the view
+    if !planet {
+        let px_rad = 2.0 / max(view.clip_from_view[1][1] * view.viewport.w, 1.0);
+        let st = station(dir, px_rad);
+        let through = 1.0 - cloud_here;
+        c = c * (1.0 - st.a * through) + st.rgb * through;
     }
     // the re-entry glow: air burning round you as you fall, brightest straight down (where you are
     // going) and in a band along the horizon, orange going to white, flickering

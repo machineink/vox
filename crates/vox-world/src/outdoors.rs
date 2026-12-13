@@ -135,6 +135,13 @@ pub struct SkyUniform {
     /// x, y, z: 1 where moon a, b, c is a planet's modelled moon (`vox_core::planet::moons`),
     /// lit by the sun so it shows its true phase; 0 for a moon drawn with the style's own light
     pub moon_lit: Vec4,
+    /// the station in orbit (docs/design/sky-station.md): towards its middle and its drawn
+    /// half-span (radians; 0: none in the sky)
+    pub station: Vec4,
+    /// xyz: along its truss; w: how much of it the sun lights (0 in the planet's shadow, 1)
+    pub station_axis: Vec4,
+    /// xyz: its deck's normal, away from the planet; w: how much of it the air lets through (0-1)
+    pub station_up: Vec4,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
@@ -324,6 +331,11 @@ pub struct Outdoors {
     /// a planet's modelled moons over the player this frame, and the tide (None: the style's own
     /// moons, and no tide; docs/design/moons.md)
     planet_moons: Option<PlanetMoons>,
+    /// the station in orbit, where it is in the sky this frame (docs/design/sky-station.md)
+    station: Option<StationView>,
+    /// the station's place in its orbit set by hand (`world:station:<turn>`, 0 overhead the tile it
+    /// hangs over), for looking at it; `station:auto` clears it
+    station_turn: Option<f64>,
     /// a planet's tile: the planet's sky over the player, and when it was taken (real seconds);
     /// None off a planet's tile
     planet_sky: Option<(f32, PlanetSky)>,
@@ -374,6 +386,8 @@ impl Default for Outdoors {
             hand_time: false,
             sun: None,
             planet_moons: None,
+            station: None,
+            station_turn: None,
             planet_sky: None,
             below: None,
             below_tex: None,
@@ -401,6 +415,15 @@ impl Outdoors {
                 self.running = false;
                 self.hand_time = true;
                 Some(format!("Time: {:02}:{:02}", self.hours as u32, (self.hours.fract() * 60.0) as u32))
+            }
+            "station" if arg == "auto" => {
+                self.station_turn = None;
+                Some("Station: on its orbit".into())
+            }
+            "station" => {
+                let t: f64 = arg.parse().ok().filter(|t: &f64| t.is_finite())?;
+                self.station_turn = Some(t.rem_euclid(1.0));
+                Some(format!("Station: {:.3} of a turn past its tile", t.rem_euclid(1.0)))
             }
             "clouds" => {
                 self.clouds = arg.parse::<f32>().ok()?.clamp(0.0, 1.0);
@@ -1533,6 +1556,10 @@ pub fn sky_uniform(look: &SkyLook, clouds: f32, wind: Vec4) -> SkyUniform {
         tile: Vec4::new(1.0, 0.0, 0.0, 0.0),
         // set by `update` for a planet's modelled moons
         moon_lit: Vec4::ZERO,
+        // set by `update` where the station is in the sky
+        station: Vec4::ZERO,
+        station_axis: Vec4::ZERO,
+        station_up: Vec4::ZERO,
     }
 }
 
@@ -1821,6 +1848,20 @@ pub fn update(
     } else {
         None
     };
+    // the station in orbit (docs/design/sky-station.md): passing over a planet's tile on its orbit,
+    // or straight overhead as you fall from it to the planet below
+    out.station = match (&w.biomes.source, &out.below) {
+        (Some(Source::Planet { planet, origin, .. }), _) => {
+            let x = origin[0].saturating_add(w.body.pos[0].floor() as i32);
+            let z = origin[1].saturating_add(w.body.pos[2].floor() as i32);
+            planet_station(planet, x, z, planet_time(&planet.params, wall_unix_s()), out.station_turn)
+        }
+        (_, Some(b)) => match (&b.planet.params.station, out.altitude_km) {
+            (Some(spec), Some(alt)) => descent_station(spec, alt, w.body.pos[0], w.body.pos[2]),
+            _ => None,
+        },
+        _ => None,
+    };
     // on a planet's tile: the height over the ground under you (m), which says how much of the
     // planet's map to draw below and how far the haze reaches
     let agl_m = match &w.biomes.source {
@@ -1982,6 +2023,11 @@ pub fn update(
         if let Some(m) = &out.planet_moons {
             let lit = |k: usize| if m.moons[k].is_some() { 1.0 } else { 0.0 };
             u.moon_lit = Vec4::new(lit(0), lit(1), lit(2), 0.0);
+        }
+        if let Some(st) = &out.station {
+            u.station = st.dir.extend(st.radius);
+            u.station_axis = st.axis.extend(sunlit(st.pos_km, look.sun));
+            u.station_up = st.up.extend(st.clear);
         }
         if let (Some(b), Some(_)) = (&out.below, &out.below_tex) {
             // how far the map reaches, km: all of it, each tile 256 m across
@@ -2499,6 +2545,9 @@ pub fn relief_to_blocks(
         m.extension.relief.w = daylight;
     }
 }
+
+mod station;
+pub use station::{StationView, descent_station, orbit_view, planet_station, sunlit};
 
 #[cfg(test)]
 mod tests;
