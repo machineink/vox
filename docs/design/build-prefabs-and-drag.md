@@ -82,7 +82,46 @@ wall, wall + window, wall + door gap, arch, floor tile, roof slope, fence run, p
 itself (the client never sends cells), checks it as a paste, runs it as one `BuildJob`: one
 `FillDone`, one undo step. Expanded size ≤ 64 a side like any fill.
 
-## 3. Server rules for play-mode builds
+## 3. The Blocks screen, redesigned
+
+John (2026-12-13): the Blocks screen is hard to navigate. What makes it so today (`menu.rs`,
+`Screen::Inventory`):
+
+- Tabs, the grid, the page buttons and the shape row are all stops for the d-pad, so moving
+  down from the grid lands on "Next page", and up lands on the tabs.
+- 18 blocks a page (two rows of nine); *colour* alone is three pages, each turned by walking focus
+  to a button. Tiles are icons only: no name until you pick.
+- Shapes (slab, stairs, wall...) appear as a text row under the grid only *after* you pick a base.
+- A pick always replaces the hand's slot; the hotbar is not on the screen; the panel is rebuilt
+  on every change, so focus can jump.
+
+**Proposed layout** (one screen, three columns, plus the hotbar):
+
+```
+ [LB] Recent  Blueprints  Wood  Stone  Glass  Colour  Natural  Works  Props [RB]
+ +--------------------------------------------+------------------------+
+ |  grid of 64 px tiles, 8 across, scrolls    |  big icon              |
+ |  (no pages); the focused tile is outlined  |  Oak planks            |
+ |                                            |  Shapes: [X] slab ...  |
+ |                                            |  (blueprint: slots)    |
+ +--------------------------------------------+------------------------+
+   hotbar  [1][2][3][4][5][6][7][8][9]   target slot outlined   LT/RT move it
+```
+
+- **Only the grid takes d-pad focus.** Categories are LB/RB (and Tab/Q), never a focus stop.
+  The grid scrolls; the right stick or the triggers' page jump moves a screen at a time.
+- **Recent** first: the last 18 blocks and blueprints you used, so most trips are one press.
+- **South** puts the focused item in the target slot and the screen *stays open*; the target moves
+  to the next slot, so filling a hotbar is South, South, South. Back or Y closes.
+- **X (West) = Shapes**: a strip of the focused block's shapes opens in the detail pane (left/right,
+  South to take). No more pick-then-scroll-down.
+- **Detail pane** names the focused item; for a blueprint it lists material slots (West cycles).
+- Mouse: hover, click, wheel scrolls, drag a tile onto a hotbar slot. Keyboard: typing filters
+  by name (the search box only shows while you type).
+- Colour blocks as a swatch grid sorted by hue, so 49 colours fit one screen.
+- The panel is built once per category; focus and scroll are kept, only outlines change.
+
+## 4. Server rules for play-mode builds
 
 Today Fill/Paste are edit-mode tools (Builder only in own plots). For drag and blueprints in play
 I propose **"what you may place by hand, you may place in bulk"**:
@@ -99,8 +138,9 @@ I propose **"what you may place by hand, you may place in bulk"**:
 ## Phases
 
 1. **Drag-build** (client drag + `Fill` in play with the rule above). Smallest, most useful.
-2. **Blueprint format + `Stamp`** on the server, with tests; starter set as data.
-3. **Blueprints tab** in the Blocks screen, outline preview, material slots.
+2. **Blocks screen redesign** (section 3), blocks and props only. Independent of the rest.
+3. **Blueprint format + `Stamp`** on the server, with tests; starter set as data; the Blueprints
+   category, outline preview, material slots.
 4. **Stretch** (repeat along a drag) for walls/fences/stairs.
 
 Block size: all limits in blocks via `in_blocks`; lands cleanly before or after PR 207.
