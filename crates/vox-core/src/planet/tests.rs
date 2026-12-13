@@ -373,6 +373,7 @@ fn sane_clamps_huge_numbers() {
         biome_swap: (0..40).map(|_| ("meadow".to_string(), "forest".to_string())).collect(),
         moons: vec![moons::MoonSpec::default(); 5],
         sun_tide_cm: u16::MAX,
+        station: Some(super::station::StationSpec { alt_km: u16::MAX, period_s: u32::MAX, span_m: u32::MAX, ..Default::default() }),
         generator: u16::MAX,
     };
     let s = huge.sane();
@@ -383,6 +384,8 @@ fn sane_clamps_huge_numbers() {
     assert_eq!(s.settlement_skip.len(), 3);
     assert_eq!(s.moons.len(), moons::MAX_MOONS);
     assert_eq!(s.sun_tide_cm, 2000);
+    let st = s.station.as_ref().expect("the station is kept");
+    assert_eq!((st.alt_km, st.period_s, st.span_m), (2000, 86_400, 50_000));
     assert_eq!(s.land_permille, 1000);
     assert_eq!(s.plates, 200);
     assert_eq!(s.mountain_m, 9000);

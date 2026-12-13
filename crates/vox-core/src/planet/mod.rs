@@ -52,6 +52,7 @@ mod noise3;
 mod river;
 pub mod settlements;
 mod sky;
+pub mod station;
 mod tectonics;
 mod winds;
 
@@ -59,6 +60,7 @@ pub use chunk::Detail;
 pub use tectonics::Border;
 pub use ground::{Column, WaterKind};
 pub use moons::{MoonSky, MoonSpec, moon_sky, tide_m, tide_range_m};
+pub use station::StationSpec;
 pub use sky::{Formula, PlanetWeather, Sky, atan2_deg, declination_deg, planet_time, sun_height, tri, wave};
 
 /// Most places a planet can hold (see [`Planet::set_places`]).
@@ -179,6 +181,10 @@ pub struct Params {
     pub moons: Vec<moons::MoonSpec>,
     /// The sun's own tide, centimetres at the sub-solar point. Range 0..=2000.
     pub sun_tide_cm: u16,
+    /// The station in orbit over the planet, drawn in its sky (`station`,
+    /// docs/design/sky-station.md). None (the default) draws none. Display only: it changes nothing
+    /// the generator makes.
+    pub station: Option<station::StationSpec>,
     /// Which generator makes the map: 3 (the default, Home's) or 4 (plates with continental and
     /// oceanic crust and their borders' landforms, hotspot chains, and moisture carried by the
     /// prevailing winds: `tectonics`, `winds`). Raising it changes what a seed makes, so a planet
@@ -218,6 +224,7 @@ impl Default for Params {
             biome_swap: Vec::new(),
             moons: Vec::new(),
             sun_tide_cm: 0,
+            station: None,
             generator: 3,
         }
     }
@@ -258,6 +265,7 @@ impl Params {
             biome_swap: self.biome_swap.into_iter().take(MAX_BIOME_SWAP).collect(),
             moons: self.moons.into_iter().take(moons::MAX_MOONS).map(moons::MoonSpec::sane).collect(),
             sun_tide_cm: self.sun_tide_cm.min(2000),
+            station: self.station.map(station::StationSpec::sane),
             generator: self.generator.clamp(3, 4),
         }
     }

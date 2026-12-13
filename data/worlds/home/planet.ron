@@ -20,4 +20,16 @@
     // density. The tiles made before them are listed when the host starts (settlement_skip), not here.
     settlement_permille: 1000,
     legacy: [(39, 154)],
+    // the Orbit world as a station in the sky (docs/design/sky-station.md): 250 km up, once round
+    // every 12 minutes (two passes a planet day), its track over the yard's tile, where it hangs
+    // and the fall from it lands. Drawn 20 km across (4.6 degrees overhead) so it reads from the ground. Display only.
+    station: Some((
+        name: "Orbit",
+        over: (39, 154),
+        alt_km: 250,
+        period_s: 720,
+        heading_deg: 60,
+        start_permille: 0,
+        span_m: 20000,
+    )),
 )
