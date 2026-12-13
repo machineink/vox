@@ -157,6 +157,13 @@ and the box is outlined while it is held (`vox-world` `client::stamp`). On the B
 blocks and back to its default; the other slots keep their defaults. Mirroring and shaped
 variants inside blueprints are not done yet.
 
+**As built (phase 4).** Stretch is along the blueprint's x only (`"stretch": "x"`; every stock
+blueprint but the columns). `ToServer::Stamp` carries `copies`, side by side along x, at most
+64 blocks; the server refuses more, or copies of one that does not stretch. In play a stretching
+blueprint is stamped when Place is let go; held, the aim on the start's layer pulls copies either
+way along its width, rounded to whole copies, with the outline following (`client::stamp::pulled`).
+A stair stretches wider, not longer (the design's `"rise"` is not built).
+
 ## Open questions
 
 1. Play-mode bulk rights as above, or Builders in own plots only (today's fill rule)?

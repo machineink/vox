@@ -415,13 +415,13 @@ impl WorldState {
     /// blueprint `name` expanded with the sender's blocks for its slots into a clipboard, pasted at
     /// `at` as a paste by hand is (`start_paste`): one job, one `FillDone`, one undo step. The
     /// client names the blueprint and its slots' blocks, never the cells. A slot's block must be a
-    /// placeable one: defined and not air.
+    /// placeable one: defined and not air. `copies` side by side, for a blueprint that stretches.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn start_stamp(&mut self, conn: u64, id: u32, name: &str, at: [i32; 3], turn: u8, mirror: bool, slots: &[u16]) {
+    pub(super) fn start_stamp(&mut self, conn: u64, id: u32, name: &str, at: [i32; 3], turn: u8, mirror: bool, slots: &[u16], copies: u8) {
         let Some(tx) = self.players.get(&conn).map(|p| p.tx.clone()) else { return };
         let cells = vox_core::blueprint::find(name)
             .filter(|_| slots.iter().all(|b| *b != 0 && self.block_defined(*b)))
-            .and_then(|b| b.cells(slots).map(|c| (b.size, c)));
+            .and_then(|b| b.cells_repeated(slots, copies));
         let Some((size, cells)) = cells else {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Invalid);
         };
