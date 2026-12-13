@@ -50,6 +50,7 @@ pub mod fire_draw;
 pub mod files;
 pub mod fluid;
 pub mod ghost;
+pub mod heart_art;
 pub mod hud;
 pub mod icicles;
 pub mod icons;

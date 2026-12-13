@@ -71,7 +71,7 @@ struct RespawnAuto;
 /// The row of hearts above the hotbar; its `UiTransform` is the shake.
 #[derive(Component)]
 struct HeartsRow;
-/// One of the ten heart icons, by its index from the left.
+/// One of the ten hearts, by its index from the left.
 #[derive(Component)]
 struct HeartIcon(usize);
 /// The number beside the hearts ("14 / 20").
@@ -168,9 +168,16 @@ struct Shown {
     name_until: f64,
     hints_until: f64,
     device: Option<u32>,
+    /// a menu was open last frame: closing it shows the hints again for a moment
+    in_menu: bool,
 }
 
-fn spawn(mut commands: Commands, style: Res<HintStyle>) {
+/// How long the controls bar shows at the start of play, after switching device, and after a
+/// menu closes, in seconds. Then it hides, so the middle of the screen stays clear.
+const HINTS_FIRST_S: f64 = 8.0;
+const HINTS_AGAIN_S: f64 = 5.0;
+
+fn spawn(mut commands: Commands, style: Res<HintStyle>, hearts: Res<crate::heart_art::HeartImages>) {
     let font = |px: f32| TextFont { font: style.font.clone().into(), font_size: bevy::text::FontSize::Px(px), ..default() };
     let bold = |px: f32| TextFont { font: style.bold.clone().into(), font_size: bevy::text::FontSize::Px(px), ..default() };
     let title = |px: f32| TextFont { font: style.title.clone().into(), font_size: bevy::text::FontSize::Px(px), ..default() };
@@ -247,8 +254,14 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>) {
                 HeartsRow,
             ))
             .with_children(|row| {
+                // pixel-art hearts (`crate::heart_art`), drawn at whole screen pixels
+                let size = |n: usize| Val::Px(n as f32 * crate::heart_art::SCALE);
                 for i in 0..10 {
-                    row.spawn((Text::new(Icon::HealthCross.glyph().to_string()), icon(28.0), TextColor(heart_color(Heart::Empty, false)), crate::input::hints::pixel_shadow(), HeartIcon(i)));
+                    row.spawn((
+                        ImageNode::new(hearts.0[0].clone()),
+                        Node { width: size(crate::heart_art::WIDE), height: size(crate::heart_art::HIGH), ..default() },
+                        HeartIcon(i),
+                    ));
                 }
                 row.spawn((Text::new(""), font(18.0), TextColor(Color::srgb(0.98, 0.98, 1.0)), crate::input::hints::pixel_shadow(), HeartsNumber, Node { margin: UiRect::left(Val::Px(8.0)), ..default() }));
                 row.spawn((Text::new(Icon::CardioLoad.glyph().to_string()), icon(22.0), TextColor(LOW_MARK), crate::input::hints::pixel_shadow(), HeartsLow, Node { margin: UiRect::left(Val::Px(6.0)), ..default() }, Visibility::Hidden));
@@ -302,6 +315,7 @@ fn hint_node_row() -> Node {
 fn update(
     w: Res<WorldClient>,
     mode: Res<UiMode>,
+    idle: Res<HudIdle>,
     active: Res<ActiveDevice>,
     blocks: Res<Blocks>,
     assets: Res<AssetServer>,
@@ -314,7 +328,7 @@ fn update(
     mut names: Query<&mut Text, With<HotbarName>>,
 ) {
     let playing = w.active() && w.ready && !w.watch;
-    let want = if playing && *mode == UiMode::Game { Visibility::Inherited } else { Visibility::Hidden };
+    let want = if playing && *mode == UiMode::Game && !idle.hidden { Visibility::Inherited } else { Visibility::Hidden };
     for mut v in &mut root {
         if *v != want {
             *v = want;
@@ -379,12 +393,18 @@ fn update(
             t.0 = name.clone();
         }
     }
-    // hints for the first 20 seconds, and for 10 after switching device; not from above
+    // hints for the first few seconds, and again for a moment after switching device or
+    // closing a menu; not from above
     if shown.device != Some(active.generation) {
         let first = shown.device.is_none();
         shown.device = Some(active.generation);
-        shown.hints_until = now + if first { 20.0 } else { 10.0 };
+        shown.hints_until = now + if first { HINTS_FIRST_S } else { HINTS_AGAIN_S };
     }
+    let in_menu = *mode != UiMode::Game;
+    if shown.in_menu && !in_menu {
+        shown.hints_until = shown.hints_until.max(now + HINTS_AGAIN_S);
+    }
+    shown.in_menu = in_menu;
     let hints = if now < shown.hints_until && w.cam_mode != CamMode::Diablo { Visibility::Inherited } else { Visibility::Hidden };
     for mut v in &mut rows {
         if *v != hints {
@@ -474,36 +494,6 @@ pub fn pretty(name: &str) -> String {
     }
 }
 
-/// One heart icon: full, half (the same green at half strength) or empty.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Heart {
-    Full,
-    Half,
-    Empty,
-}
-
-/// The ten hearts for `hp` of `max` half-hearts: each icon is two half-hearts. A `max` other than
-/// [`vox_core::health::MAX_HP`] is scaled to twenty, so the row always has ten icons; a `max` of 0
-/// is all empty.
-pub fn hearts(hp: u8, max: u8) -> [Heart; 10] {
-    let mut row = [Heart::Empty; 10];
-    if max == 0 {
-        return row;
-    }
-    let shown = u32::from(hp.min(max)) * 20 / u32::from(max);
-    for (i, heart) in row.iter_mut().enumerate() {
-        let i = i as u32;
-        *heart = if shown >= 2 * i + 2 {
-            Heart::Full
-        } else if shown == 2 * i + 1 {
-            Heart::Half
-        } else {
-            Heart::Empty
-        };
-    }
-    row
-}
-
 /// The number beside the hearts: "14 / 20".
 pub fn health_text(hp: u8, max: u8) -> String {
     format!("{hp} / {max}")
@@ -514,22 +504,12 @@ pub fn is_low(hp: u8) -> bool {
     hp <= vox_core::health::LOW_HP
 }
 
-/// The green of the hearts (the medic's cross is green; nothing here is red). A flash is a paler
-/// green. An empty heart is a dim fill: the icon font is the filled one, so there is no outline.
-const HEART_RGB: [f32; 3] = [0.36, 0.84, 0.46];
-const HEART_FLASH_RGB: [f32; 3] = [0.78, 1.0, 0.82];
-/// The low-health mark: amber, so it is not one of the hearts' greens.
+/// The low-health mark: amber, so it does not read as part of the hearts.
 const LOW_MARK: Color = Color::srgb(1.0, 0.82, 0.35);
 
-/// The colour of one heart. `flash` is true while a hurt is still shown.
-pub fn heart_color(heart: Heart, flash: bool) -> Color {
-    let [r, g, b] = if flash { HEART_FLASH_RGB } else { HEART_RGB };
-    let a = match heart {
-        Heart::Full => 1.0,
-        Heart::Half => 0.5,
-        Heart::Empty => 0.22,
-    };
-    Color::srgba(r, g, b, a)
+/// The hearts' tint while a hurt is shown: they blink half see-through.
+pub fn heart_tint(flash_secs_left: f64) -> Color {
+    if flash_secs_left > 0.0 && (flash_secs_left * 20.0) as i64 % 2 == 0 { Color::srgba(1.0, 1.0, 1.0, 0.45) } else { Color::WHITE }
 }
 
 /// How long a hurt flashes and shakes, in seconds.
@@ -564,7 +544,8 @@ fn health_row(
     w: Res<WorldClient>,
     mut shown: Local<HeartsShown>,
     mut row: Query<(&mut Visibility, &mut UiTransform), With<HeartsRow>>,
-    mut icons: Query<(&HeartIcon, &mut TextColor)>,
+    hearts: Res<crate::heart_art::HeartImages>,
+    mut icons: Query<(&HeartIcon, &mut ImageNode)>,
     mut number: Query<&mut Text, With<HeartsNumber>>,
     mut low: Query<&mut Visibility, (With<HeartsLow>, Without<HeartsRow>)>,
 ) {
@@ -599,12 +580,15 @@ fn health_row(
             t.translation.x = Val::Px(shake);
         }
     }
-    let flashing = left > 0.0;
-    let row_icons = hearts(hp, max);
-    for (icon, mut color) in &mut icons {
-        let want = heart_color(row_icons[icon.0], flashing);
-        if color.0 != want {
-            color.0 = want;
+    let thirds = crate::heart_art::heart_thirds(hp, max);
+    let tint = heart_tint(left);
+    for (icon, mut img) in &mut icons {
+        let want = &hearts.0[usize::from(thirds[icon.0])];
+        if img.image != *want {
+            img.image = want.clone();
+        }
+        if img.color != tint {
+            img.color = tint;
         }
     }
     let text = health_text(hp, max);
@@ -676,6 +660,7 @@ fn show_text(text: &mut Text, vis: &mut Visibility, want: &str) {
 /// which Startup system runs first, and a slot with nothing shown takes no room.
 #[derive(Resource, Clone, Copy)]
 pub struct HudCorner {
+    pub root: Entity,
     pub voice: Entity,
     pub sky: Entity,
     pub map: Entity,
@@ -686,7 +671,7 @@ fn spawn_corner(mut commands: Commands) {
     let voice = commands.spawn(slot()).id();
     let sky = commands.spawn(slot()).id();
     let map = commands.spawn(slot()).id();
-    commands
+    let root = commands
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -699,8 +684,58 @@ fn spawn_corner(mut commands: Commands) {
             },
             Pickable::IGNORE,
         ))
-        .add_children(&[voice, sky, map]);
-    commands.insert_resource(HudCorner { voice, sky, map });
+        .add_children(&[voice, sky, map])
+        .id();
+    commands.insert_resource(HudCorner { root, voice, sky, map });
+}
+
+/// After this long (seconds) with no input, the HUD hides but for the crosshair; any input
+/// brings it back. Good for screenshots, streams and taking in the view.
+pub const IDLE_HIDE_S: f64 = 60.0;
+
+/// Whether the HUD is hidden for want of input ([`IDLE_HIDE_S`]), and the last input's time.
+#[derive(Resource, Default)]
+pub struct HudIdle {
+    pub hidden: bool,
+    last: f64,
+}
+
+/// Whether this frame had any input at all: a held or pressed action, the sticks, the mouse.
+pub fn any_input(a: &Actions) -> bool {
+    a.movement != Vec2::ZERO || a.look_stick != Vec2::ZERO || a.mouse_delta != Vec2::ZERO || a.scroll != 0.0 || a.digit.is_some() || a.nav.is_some() || Action::ALL.iter().any(|x| a.pressed(*x))
+}
+
+/// Whether the HUD hides, `now` seconds in, with the last input at `last`; never in a menu.
+pub fn idle_hidden(now: f64, last: f64, in_menu: bool) -> bool {
+    !in_menu && now - last >= IDLE_HIDE_S
+}
+
+/// Hides the corner and the status panel when idle (the hotbar and the waypoint hint read
+/// [`HudIdle`] themselves, since they set their own visibility).
+fn idle(
+    actions: Res<Actions>,
+    mode: Res<UiMode>,
+    time: Res<Time<Real>>,
+    corner: Res<HudCorner>,
+    mut state: ResMut<HudIdle>,
+    mut vis: Query<&mut Visibility>,
+    status: Query<Entity, With<crate::client::WorldHud>>,
+) {
+    let now = time.elapsed_secs_f64();
+    if any_input(&actions) || *mode != UiMode::Game {
+        state.last = now;
+    }
+    let hidden = idle_hidden(now, state.last, *mode != UiMode::Game);
+    if hidden == state.hidden {
+        return;
+    }
+    state.hidden = hidden;
+    let want = if hidden { Visibility::Hidden } else { Visibility::Inherited };
+    for e in std::iter::once(corner.root).chain(status.iter()) {
+        if let Ok(mut v) = vis.get_mut(e) {
+            *v = want;
+        }
+    }
 }
 
 fn spawn_voice_mark(mut commands: Commands, style: Res<HintStyle>, corner: Res<HudCorner>) {
@@ -763,11 +798,13 @@ impl Plugin for HudPlugin {
             .init_resource::<BlockIcons>()
             .init_resource::<HintStyle>()
             .add_plugins(crate::way_hint::WayHintPlugin)
+            .add_plugins(crate::heart_art::HeartArtPlugin)
             .add_plugins(crate::sky_hud::SkyHudPlugin)
             .add_plugins(crate::minimap::MinimapPlugin)
+            .init_resource::<HudIdle>()
             .add_systems(PreStartup, spawn_corner)
             .add_systems(Startup, (spawn, spawn_voice_mark))
-            .add_systems(Update, (update, voice_mark, respawn_prompt, respawn_press, health_row));
+            .add_systems(Update, (idle, update, voice_mark, respawn_prompt, respawn_press, health_row));
     }
 }
 
@@ -885,23 +922,6 @@ mod tests {
     }
 
     #[test]
-    fn hearts_are_two_half_hearts_each() {
-        let fourteen = hearts(14, 20);
-        assert_eq!(fourteen.iter().filter(|h| **h == Heart::Full).count(), 7);
-        assert_eq!(fourteen.iter().filter(|h| **h == Heart::Empty).count(), 3);
-        assert_eq!(fourteen[6], Heart::Full);
-        assert_eq!(fourteen[7], Heart::Empty);
-        let fifteen = hearts(15, 20);
-        assert_eq!(fifteen[7], Heart::Half, "one half-heart is a half icon, the eighth");
-        assert!(fifteen[..7].iter().all(|h| *h == Heart::Full));
-        assert!(hearts(0, 20).iter().all(|h| *h == Heart::Empty));
-        assert!(hearts(20, 20).iter().all(|h| *h == Heart::Full));
-        assert_eq!(hearts(1, 20)[0], Heart::Half);
-        assert!(hearts(10, 10).iter().all(|h| *h == Heart::Full), "a lower maximum fills the row at full");
-        assert!(hearts(5, 0).iter().all(|h| *h == Heart::Empty), "a maximum of 0 is empty, not a panic");
-    }
-
-    #[test]
     fn the_hearts_read_as_a_number_and_mark_low_health() {
         assert_eq!(health_text(14, 20), "14 / 20");
         assert!(is_low(6));
@@ -917,9 +937,23 @@ mod tests {
     }
 
     #[test]
-    fn a_hurt_flashes_paler_and_not_red() {
-        assert_ne!(heart_color(Heart::Full, true), heart_color(Heart::Full, false));
-        assert_ne!(heart_color(Heart::Empty, true), heart_color(Heart::Empty, false));
+    fn the_hud_hides_after_a_minute_without_input_but_never_in_a_menu() {
+        assert!(!idle_hidden(59.0, 0.0, false));
+        assert!(idle_hidden(60.0, 0.0, false));
+        assert!(!idle_hidden(600.0, 0.0, true));
+        let mut a = Actions::default();
+        assert!(!any_input(&a));
+        a.mouse_delta = Vec2::new(0.5, 0.0);
+        assert!(any_input(&a));
+        let mut b = Actions::default();
+        b.press(Action::Jump);
+        assert!(any_input(&b));
+    }
+
+    #[test]
+    fn a_hurt_blinks_the_hearts_and_then_they_are_whole() {
+        assert_eq!(heart_tint(0.0), Color::WHITE);
+        assert!((0..8).map(|i| heart_tint(0.4 - f64::from(i) * 0.05)).any(|c| c != Color::WHITE), "it blinks");
     }
 
     #[test]

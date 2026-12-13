@@ -32,7 +32,8 @@ name their destination by port.
 
 The hints draw the button you press. On a controller, they show the button as it looks on
 the controller in your hands. On a keyboard, they show the key. They change as soon as you
-switch device or rebind a control.
+switch device or rebind a control. The bar of hints shows for the first few seconds of play, and
+again for a moment after you switch device or close a menu; then it hides to keep the view clear.
 
 ## Why did my wooden house burn?
 

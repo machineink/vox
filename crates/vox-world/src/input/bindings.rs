@@ -309,6 +309,7 @@ impl From<&InputSettings> for ControlSettings {
             dead_zone: s.dead_zone,
             nintendo_confirm: s.nintendo_confirm,
             minimap: s.minimap.name().to_string(),
+            minimap_zoom: s.minimap_zoom.min(2),
         }
     }
 }
@@ -322,6 +323,7 @@ impl From<&ControlSettings> for InputSettings {
             dead_zone: s.dead_zone,
             nintendo_confirm: s.nintendo_confirm,
             minimap: crate::minimap::Minimap::from_name(&s.minimap),
+            minimap_zoom: s.minimap_zoom.min(2),
         }
     }
 }

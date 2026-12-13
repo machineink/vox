@@ -66,6 +66,35 @@ pub fn weather_line(a: &Air) -> String {
     s
 }
 
+/// How near (metres) a found waypoint must be for the status to name you "near" it.
+const NEAR_WAYPOINT_M: f32 = 300.0;
+
+/// Where you are, in words, for the status panel. A tile of a big map ("atlas-home-39-154") is
+/// named by its biome and the nearest found waypoint ("Meadow near Yard"); any other world by
+/// its own name ("islands" as "Islands").
+pub fn place_name(world: &str, biome: Option<&str>, near: Option<&str>) -> String {
+    if !world.starts_with("atlas-") {
+        return crate::hud::pretty(&world.replace('-', " "));
+    }
+    let land = biome.filter(|b| !b.is_empty()).map_or_else(|| "The wilds".to_string(), crate::hud::pretty);
+    match near.filter(|n| !n.is_empty()) {
+        Some(n) => format!("{land} near {n}"),
+        None => land,
+    }
+}
+
+/// The name of the nearest found waypoint within [`NEAR_WAYPOINT_M`] of `feet` (blocks).
+fn nearest_waypoint(w: &WorldClient, e: &crate::entities::WorldEntities) -> Option<String> {
+    let size = w.block_size();
+    let feet = w.feet();
+    w.found_waypoints(e)
+        .into_iter()
+        .map(|(_, name, at)| (name, (at[0] - feet[0]).hypot(at[2] - feet[2]) * size))
+        .filter(|(_, d)| *d <= NEAR_WAYPOINT_M)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(n, _)| n)
+}
+
 /// A crosshair, the block bar and what's happening.
 pub fn hud(
     mut w: ResMut<WorldClient>,
@@ -75,6 +104,8 @@ pub fn hud(
     pixel: Option<Res<crate::hud::PixelHud>>,
     // the UI face, when the app has one (vox_avatar does not, so it keeps the default font)
     style: Option<Res<crate::input::hints::HintStyle>>,
+    biome: Option<Res<crate::biomes::BiomeHere>>,
+    entities: Option<Res<crate::entities::WorldEntities>>,
 ) {
     if !w.active() || w.watch {
         return;
@@ -156,11 +187,19 @@ pub fn hud(
         .collect();
     let mut line = bar.join("   ");
     let who = w.players();
+    // the pixel HUD names the place; the streaming app keeps the world's id
+    let place = if pixel {
+        let biome = biome.as_deref().and_then(|b| b.here).map(|id| vox_core::biome::table().get(id).name.clone());
+        let near = entities.as_deref().and_then(|e| nearest_waypoint(&w, e));
+        place_name(&w.world, biome.as_deref(), near.as_deref())
+    } else {
+        w.world.clone()
+    };
     let top = match &w.notice {
         Some((n, _)) => n.clone(),
         None if !w.ready => w.status.clone(),
-        None if who.is_empty() => format!("{} | on your own{}", w.world, if w.fly { " | flying" } else { "" }),
-        None => format!("{} | with {}{}", w.world, who.join(", "), if w.fly { " | flying" } else { "" }),
+        None if who.is_empty() => format!("{place} | on your own{}", if w.fly { " | flying" } else { "" }),
+        None => format!("{place} | with {}{}", who.join(", "), if w.fly { " | flying" } else { "" }),
     };
     line = if pixel { top } else { format!("{top}\n{line}") };
     // the pixel HUD draws the weather as glyphs, top right (`crate::sky_hud`); the streaming
@@ -179,5 +218,19 @@ pub fn hud(
         if t.0 != line {
             t.0 = line;
         }
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::place_name;
+
+    #[test]
+    fn a_map_tile_is_named_by_its_land_and_waypoint_and_a_world_by_its_name() {
+        assert_eq!(place_name("atlas-home-39-154", Some("Meadow"), Some("Yard")), "Meadow near Yard");
+        assert_eq!(place_name("atlas-home-39-154", Some("meadow"), None), "Meadow");
+        assert_eq!(place_name("atlas-home-1-2", None, None), "The wilds");
+        assert_eq!(place_name("islands", Some("Meadow"), Some("Yard")), "Islands", "a world of its own keeps its name");
+        assert_eq!(place_name("crypt-gate", None, None), "Crypt gate");
     }
 }

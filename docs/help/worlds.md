@@ -107,7 +107,17 @@ In the bottom-left corner, under the glyphs, is a small map of the ground round 
 The map shows only ground that has already loaded round you, so its edges fill in as you walk.
 On the **Settings** screen of the menu, **Minimap** chooses **North up** (the arrow turns, a red
 N stays at the top), **Turns with you** (the way you look is always up and the N moves round the
-edge), or **Off**. Limbo has no map.
+edge), or **Off**. **Minimap size** shows 48 m, 96 m or 192 m across. Trees show as dark green
+crowns. Limbo has no map.
+
+The "?" at the top of the screen points to the nearest waypoint you have not found. Once that
+waypoint is on the minimap (as a hollow diamond), the "?" goes away.
+
+The status panel at the top left names where you are: on the planet, the land and the nearest
+waypoint you have found ("Meadow near Yard"); elsewhere, the world's name.
+
+After a minute with no input the whole HUD hides, all but the crosshair, so you can take in the
+view or a screenshot. Touch any key, button or stick, or the mouse, and it comes back.
 
 On the planet the air is clear in fine weather: you see the land out to the edge of the far view
 (about 2 km in the desktop game, 512 m in a browser), where it fades. Storms, blizzards and fog
@@ -157,19 +167,21 @@ In rain, ground the sky can see gets wet and dries again in dry air, and wet gro
 
 The Dark Sea has health. The other worlds do not: nothing hurts you there, and no hearts show.
 
-You have ten hearts, in half-heart steps. They are green. These take them away:
+You have 20 points of health, shown as ten red pixel hearts above the hotbar. A heart breaks
+in thirds as you lose health, so one point is two thirds of a heart (the row rounds to the nearest
+third). These take points away:
 
-- Fire and magma. Standing in fire or magma, or next to a burning block, costs a half-heart each
+- Fire and magma. Standing in fire or magma, or next to a burning block, costs a point each
   second. Water puts a fire out, so a burning cell under water does not hurt.
-- Falls. A fall of up to 4 m does no harm. Past 4 m, each whole metre costs a half-heart. A fall
+- Falls. A fall of up to 4 m does no harm. Past 4 m, each whole metre costs a point. A fall
   of 24 m kills you at full health. Landing in water costs nothing.
-- Scripts. A script in the world can hurt you by up to 20 half-hearts at a time.
-- Drowning. Under water you have 15 seconds of breath. When it runs out, you lose a half-heart
+- Scripts. A script in the world can hurt you by up to 20 points at a time.
+- Drowning. Under water you have 15 seconds of breath. When it runs out, you lose a point
   each second. Coming up refills your breath in 2 seconds.
 
-You heal slowly. After 10 seconds without damage, you gain a half-heart every 4 seconds.
+You heal slowly. After 10 seconds without damage, you gain a point every 4 seconds.
 
-At zero hearts you go to Limbo. You wait there, then you come back at full health. Going through
+At zero health you go to Limbo. You wait there, then you come back at full health. Going through
 a doorway also gives you full health. There is no other penalty.
 
 You cannot fly in a world with health. Nobody hurts anyone else.
