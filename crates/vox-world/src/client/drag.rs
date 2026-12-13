@@ -4,7 +4,7 @@
 //! the box as one solid `Fill`. The server judges it by the hand rule (`vox_core::edit::hand_fill`:
 //! one thick, within twice the hand's reach, claimed plots left out). Alternate (X, or the pad's
 //! West) held keeps it to a straight row; pressing the other button drops it. The box is drawn as
-//! an outline while it is held.
+//! an outline while it is held. Ctrl+Z takes the newest drag back.
 
 use bevy::prelude::*;
 use vox_core::edit::{drag_box, hand_fill};
@@ -20,7 +20,13 @@ const FOLLOW_MAX: f32 = 256.0;
 #[derive(Resource, Default)]
 pub struct Drag {
     held: Option<Held>,
+    /// the request ids of the hand fills sent, newest last, for Ctrl+Z ([`undo`]); as many as
+    /// the server keeps for undo (`KEPT_BUILDS` there)
+    sent: Vec<u32>,
 }
+
+/// Hand fills remembered for undo: the server keeps a connection's last eight builds.
+const UNDO_KEPT: usize = 8;
 
 struct Held {
     start: Cell,
@@ -65,7 +71,11 @@ impl Drag {
         }
         let (min, max) = drag_box(h.start, h.normal, h.end, h.line);
         if min != max {
-            fill_by_hand(w, min, max, h.block);
+            let id = fill_by_hand(w, min, max, h.block);
+            if self.sent.len() == UNDO_KEPT {
+                self.sent.remove(0);
+            }
+            self.sent.push(id);
         }
         self.held = None;
     }
@@ -97,10 +107,36 @@ pub(crate) fn plane_end(start: Cell, normal: Cell, o: Vec3, d: Vec3) -> Option<C
 
 /// Sends a hand fill: `block` (0 breaks) through the box, under a hand request id, so a refusal
 /// is told as a prop's is (`WorldClient::hand_refused`) and the answer by [`done`].
-fn fill_by_hand(w: &mut WorldClient, min: Cell, max: Cell, block: u16) {
+fn fill_by_hand(w: &mut WorldClient, min: Cell, max: Cell, block: u16) -> u32 {
+    let id = next_hand_id(w);
+    w.send(&vox_core::wire::ToServer::Fill { id, min, max, block, mode: vox_core::edit::FillMode::Solid });
+    id
+}
+
+fn next_hand_id(w: &mut WorldClient) -> u32 {
     let id = w.hand_req;
     w.hand_req = w.hand_req.checked_add(1).unwrap_or(HAND_REQUESTS);
-    w.send(&vox_core::wire::ToServer::Fill { id, min, max, block, mode: vox_core::edit::FillMode::Solid });
+    id
+}
+
+/// Ctrl+Z in play takes back the newest drag (the server puts the old blocks back where nothing
+/// changed them since, `ToServer::Unbuild`). Edit mode keeps its own undo, on the page.
+pub fn undo(
+    keys: Res<ButtonInput<KeyCode>>,
+    mode: Res<crate::input::UiMode>,
+    editor: Option<Res<crate::editor::EditorState>>,
+    mut drag: ResMut<Drag>,
+    mut w: ResMut<WorldClient>,
+) {
+    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight, KeyCode::SuperLeft, KeyCode::SuperRight]);
+    if !(ctrl && keys.just_pressed(KeyCode::KeyZ)) || *mode != crate::input::UiMode::Game || editor.is_some() || drag.holding() {
+        return;
+    }
+    let Some(build) = drag.sent.pop() else {
+        return w.notice("Nothing dragged to undo");
+    };
+    let id = next_hand_id(&mut w);
+    w.send(&vox_core::wire::ToServer::Unbuild { id, build });
 }
 
 /// A hand fill was applied: the row or plane shows itself, so only the cells left out are told.
@@ -133,7 +169,7 @@ pub struct DragPlugin;
 
 impl Plugin for DragPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Drag>().add_systems(Update, preview.after(super::controls));
+        app.init_resource::<Drag>().add_systems(Update, (undo.before(super::controls), preview.after(super::controls)));
     }
 }
 

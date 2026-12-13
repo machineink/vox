@@ -511,6 +511,8 @@ pub(crate) struct BuildJob {
     pub changed: Vec<([i32; 3], u16, u16)>,
     /// cells a fill skipped: a prop in the way (an undo counts its skips in `undo.left` instead)
     pub left: u32,
+    /// a builder's fill by hand in play (`vox_core::edit::hand_fill`), which they may undo
+    pub hand: bool,
 }
 
 /// What an undo of a build carries beside its queue of old blocks.
@@ -534,6 +536,8 @@ pub(crate) struct KeptBuild {
     pub changed: Vec<([i32; 3], u16, u16)>,
     /// a box fill rather than a node's build: its undo is answered with `FillDone`
     pub fill: bool,
+    /// a fill by hand in play: undone by a builder as well as an editor (see `BuildJob::hand`)
+    pub hand: bool,
 }
 
 /// Builds kept per connection for undo, the oldest dropped first. A build is up to 32,768

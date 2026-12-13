@@ -16,7 +16,7 @@ fn open(name: &str) -> WorldState {
 
 /// A finished build that changed one cell at each `x` of `xs` (on the floor, at z 0).
 fn build(n: u32, xs: std::ops::Range<i32>) -> KeptBuild {
-    KeptBuild { build: n, changed: xs.map(|x| ([x, 0, 0], 0u16, 1u16)).collect(), fill: false }
+    KeptBuild { build: n, changed: xs.map(|x| ([x, 0, 0], 0u16, 1u16)).collect(), fill: false, hand: false }
 }
 
 /// The build numbers kept for an account, oldest first.
