@@ -77,3 +77,14 @@ The gates, the portals and the spawn are where they were.
    own, or Orbit's, from their `planet.ron`.
 3. The plan is drawn flat: the dome, the radiators and the mast have no height in the sky.
 4. A saved `orbit.db` keeps its blocks: the new parts appear where a server seeds the world fresh.
+
+## Pictures
+
+Drawn by the real client under software Vulkan (`tools/dev/screenshots.sh` views, `world:station:<turn>`
+to pin the pass):
+
+- From the yard at 11:00, the station overhead: [day.png](sky-station/day.png)
+- At dusk, low in the east-north-east, nearly edge on, its beacons: [dusk.png](sky-station/dusk.png)
+- At night, in the planet's shadow: a dark shape against the stars and a red beacon: [night.png](sky-station/night.png)
+- The station from above, the Wheel round it: [outside.png](sky-station/outside.png)
+- In the Wheel: the Greenhouse [greenhouse.png](sky-station/greenhouse.png) and the Commons [commons.png](sky-station/commons.png)
