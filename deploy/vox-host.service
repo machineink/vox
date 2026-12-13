@@ -15,7 +15,7 @@ WorkingDirectory=/opt/vox
 # VOX_WORLD_SECRET, the same as the directory's
 EnvironmentFile=/etc/vox/worlds.env
 # caps per world (vox-6iq.5.1): an estimate until the load test (vox-6iq.1.18) says otherwise; the same as docker/host.args
-ExecStart=/opt/vox/bin/vox-host --listen 127.0.0.1:7790 --data /var/lib/vox --directory-key /var/lib/vox/directory.key.pub --directory-url http://127.0.0.1:7700 --idle-stop 10 --keep limbo --limbo :7780 --instances --max-players 24 --max-watchers 20 --world limbo@7780 --world home@7781 --world islands@7782 --world sea@7783 --world orbit@7784
+ExecStart=/opt/vox/bin/vox-host --listen 127.0.0.1:7790 --data /var/lib/vox --directory-key /var/lib/vox/directory.key.pub --directory-url http://127.0.0.1:7700 --idle-stop 10 --keep limbo --limbo :7780 --instances --max-players 24 --max-watchers 20 --world limbo@7780 --world home@7781 --world ember@7782 --world lumen@7785 --world moon@7786 --world sea@7783 --world orbit@7784
 # hardening
 NoNewPrivileges=true
 ProtectSystem=strict

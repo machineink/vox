@@ -174,7 +174,25 @@ fn limbo() {
     assert_eq!(Style::parse("islands"), Style::Islands);
     assert_eq!(Style::parse("sea"), Style::Sea);
     assert_eq!(Style::parse("orbit"), Style::Orbit);
+    assert_eq!(Style::parse("moon"), Style::Moon);
     assert_eq!(Style::parse("anything"), Style::Earth);
+}
+
+/// The moon's sky: black overhead and no glow at the horizon (no air), the planet hanging in it,
+/// lit by the sun by day and dark at midnight.
+#[test]
+fn moon_sky_is_airless_with_its_planet_overhead() {
+    let day = sky_at(Style::Moon, 12.0);
+    assert_eq!(day.style, Style::Moon);
+    assert!(day.night < 0.01 && day.lux > 10000.0);
+    assert!(sky_colour(&day, Vec3::Y).length() < 0.01);
+    assert_eq!(day.horizon, Vec3::ZERO);
+    let planet = day.moons[0].expect("the planet in the sky");
+    assert!(planet.dir.y > 0.3 && planet.radius > 0.05);
+    let night = sky_at(Style::Moon, 0.0);
+    assert!(night.night > 0.99 && night.lux < 1.0);
+    // the shader's orbit sky, without a planet below
+    assert_eq!(sky_uniform(&day, 0.0, Vec4::ZERO).misc.w, 4.0);
 }
 
 #[test]

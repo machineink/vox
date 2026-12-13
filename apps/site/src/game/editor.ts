@@ -109,7 +109,7 @@ export interface Node {
 
 /** The biomes a world may paint, by id (`data/biomes.json`, the order it lists them; a test
  *  checks the two agree). */
-export const BIOME_IDS = ["meadow", "forest", "desert", "tundra", "swamp", "ash_wastes", "beach", "sea", "space", "mountain", "alpine", "ice_cap", "jungle", "savanna", "deep_ocean"] as const;
+export const BIOME_IDS = ["meadow", "forest", "desert", "tundra", "swamp", "ash_wastes", "beach", "sea", "space", "mountain", "alpine", "ice_cap", "jungle", "savanna", "deep_ocean", "cinder", "salt_flats", "regolith"] as const;
 /** Most cells along one side of a painted biome (`MAX_PAINT_SIDE`): 64 cells of 4 m. */
 export const MAX_PAINT_SIDE = 64;
 /** How far from the origin a painted biome's corner may be, in cells (`MAX_PAINT_CELL`). */

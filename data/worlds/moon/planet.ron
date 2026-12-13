@@ -1,0 +1,35 @@
+// The Moon's numbers (docs/design/scene-planets.md): all land (no sea, rivers or lakes), many plates
+// and high crags, no erosion, cold, many caves, nothing living, and every biome turned to regolith
+// (biome_swap). Each is a whole number; the generator clamps each to its range.
+(
+    land_permille: 1000,
+    plates: 20,
+    mountain_m: 700,
+    continent_m: 80,
+    ocean_m: 1,
+    erosion_passes: 0,
+    river_cells: 1000000,
+    ice_rows: 0,
+    storm_permille: 0,
+    cave_permille: 500,
+    lake_permille: 0,
+    wildlife_permille: 0,
+    settlement_permille: 0,
+    temp_offset_dc: -300,
+    biome_swap: [
+        ("meadow", "regolith"),
+        ("forest", "regolith"),
+        ("desert", "regolith"),
+        ("savanna", "regolith"),
+        ("jungle", "regolith"),
+        ("swamp", "regolith"),
+        ("tundra", "regolith"),
+        ("beach", "regolith"),
+        ("mountain", "regolith"),
+        ("alpine", "regolith"),
+        ("ash_wastes", "regolith"),
+        ("ice_cap", "regolith"),
+        ("sea", "regolith"),
+        ("deep_ocean", "regolith"),
+    ],
+)

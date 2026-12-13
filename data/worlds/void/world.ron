@@ -1,6 +1,6 @@
 (
     name: "The Void",
-    about: "The first world: an ethereal, flat, luminous space. A pale floor that goes on for ever in bright fog, three moons faint in the light, and almost nothing else: the Circle of pillars where you arrive, the First Gate to the north (an echo of the yard in it), the Ember Door to the west, the Tide Door to the east, the Low Door to the south (into the Crypt, for raid parties), a stair to nowhere, monoliths and doorways far off in the fog. Made by tools/assets/build_void.py.",
+    about: "The first world: an ethereal, flat, luminous space. A pale floor that goes on for ever in bright fog, three moons faint in the light, and almost nothing else: the Circle of pillars where you arrive, the First Gate to the north (an echo of the yard in it), the Ember Door to the west, the Tide Door to the east, the Low Door to the south (into the Crypt, for raid parties), a stair to a doorway up to the station in orbit, monoliths and doorways far off in the fog. Made by tools/assets/build_void.py; also the first place on the planet Lumen (data/worlds/lumen).",
     bounds: Some((
         lo: (-51200, -64, -51200),
         hi: (51200, 384, 51200),
@@ -234,7 +234,7 @@
             level: "yard",
             to: Url(
                 url: ":7781",
-                arrive: (0.0, 0.0, 23.0),
+                arrive: (0.0, 21.0, 19.0),
             ),
             key: None,
         )),
@@ -247,7 +247,7 @@
             level: "islands",
             to: Url(
                 url: ":7782",
-                arrive: (-27.0, 0.0, 0.0),
+                arrive: (-27.0, 286.0, 0.0),
             ),
             key: None,
         )),
@@ -274,6 +274,19 @@
             to: Dungeon(
                 name: "crypt",
                 arrive: (0.0, 0.0, 20.0),
+            ),
+            key: None,
+        )),
+        Portal((
+            name: "orbit",
+            at: (97.0, 36.0, -91.0),
+            axis: Z,
+            size: (6.0, 20.0),
+            yaw: 0.0,
+            level: "orbit",
+            to: Url(
+                url: ":7784",
+                arrive: (0.0, 0.0, 26.0),
             ),
             key: None,
         )),

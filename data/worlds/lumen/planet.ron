@@ -1,0 +1,31 @@
+// Lumen's numbers (docs/design/scene-planets.md): mostly land, low and smooth (few plates, little
+// relief, few landforms), no ice caps, animals or settlements, and every land biome turned to salt
+// flats (biome_swap). Each is a whole number; the generator clamps each to its range.
+(
+    land_permille: 700,
+    plates: 6,
+    mountain_m: 160,
+    continent_m: 30,
+    erosion_passes: 4,
+    river_cells: 400,
+    ice_rows: 0,
+    storm_permille: 50,
+    landform_permille: 300,
+    cave_permille: 100,
+    wildlife_permille: 0,
+    settlement_permille: 0,
+    biome_swap: [
+        ("meadow", "salt_flats"),
+        ("forest", "salt_flats"),
+        ("desert", "salt_flats"),
+        ("savanna", "salt_flats"),
+        ("jungle", "salt_flats"),
+        ("swamp", "salt_flats"),
+        ("tundra", "salt_flats"),
+        ("beach", "salt_flats"),
+        ("mountain", "salt_flats"),
+        ("alpine", "salt_flats"),
+        ("ash_wastes", "salt_flats"),
+        ("ice_cap", "salt_flats"),
+    ],
+)

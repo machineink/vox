@@ -72,7 +72,7 @@ cargo build -q --release -p vox-host -p vox-client -p vox-directory
 
 # as production runs them (deploy/docker/host.args): every world but Limbo starts when asked for and
 # stops when unused, so a crossing also tests waking the world there
-worlds=(--world limbo@7780 --world home@7781 --world islands@7782 --world sea@7783 --world orbit@7784 --limbo :7780 --no-snapshots
+worlds=(--world limbo@7780 --world home@7781 --world ember@7782 --world lumen@7785 --world moon@7786 --world sea@7783 --world orbit@7784 --limbo :7780 --no-snapshots
   --idle-stop 10 --keep limbo)
 # WITNESS_HOST_FLAGS: extra world flags for the host, e.g. `--view-radius 32 --view-rings 0` so a client that draws in
 # software is not sent more than it can take in before the script's next step
@@ -88,8 +88,8 @@ if [ "$directory" = 1 ]; then
   VOX_WORLD_SECRET="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
   export VOX_WORLD_SECRET
   dir_args=(--listen "127.0.0.1:$DIR_PORT" --db "$run/directory.db" --key "$run/directory.key"
-    --world "limbo=Limbo=/w/7780/ws" --world "atlas-home-39-154=Home=/w/7781/ws" --world "islands=The Islands=/w/7782/ws" --world "sea=The Dark Sea=/w/7783/ws" --world "orbit=Orbit=/w/7784/ws"
-    --atlas home=200x200)
+    --world "limbo=Limbo=/w/7780/ws" --world "atlas-home-39-154=Home=/w/7781/ws" --world "atlas-ember-51-25=Ember=/w/7782/ws" --world "atlas-lumen-29-22=Lumen=/w/7785/ws" --world "atlas-moon-0-19=The Moon=/w/7786/ws" --world "sea=The Dark Sea=/w/7783/ws" --world "orbit=Orbit=/w/7784/ws"
+    --atlas home=200x200 --atlas ember=100x100 --atlas lumen=100x100 --atlas moon=40x40)
   # first start: make the account (a witness must exist before --witness names it)
   ./target/release/vox-directory "${dir_args[@]}" > "$run/directory.log" 2>&1 &
   pids+=($!)
