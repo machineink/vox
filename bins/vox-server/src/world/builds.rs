@@ -99,6 +99,7 @@ impl WorldState {
             undo: None,
             changed: Vec::new(),
             left: 0,
+            hand: false,
         });
         true
     }
@@ -222,15 +223,16 @@ impl WorldState {
         if !p.edits.take(now) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::TooFast);
         }
-        if revoked {
-            return self.refuse_entity(conn, &tx, id, EntityWhy::NotYours);
-        }
         if self.builds.iter().any(|j| j.conn == conn) {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Unavailable);
         }
         let Some(i) = p.kept.iter().position(|k| k.build == build) else {
             return self.refuse_entity(conn, &tx, id, EntityWhy::Changed);
         };
+        // a builder may take back what they placed by hand, as they could break it block by block
+        if revoked && !p.kept[i].hand {
+            return self.refuse_entity(conn, &tx, id, EntityWhy::NotYours);
+        }
         let Some(kept) = p.kept.remove(i) else { return };
         let (player, name, fill) = (p.id, p.name.clone(), kept.fill);
         let mut blocks = VecDeque::with_capacity(kept.changed.len());
@@ -257,6 +259,7 @@ impl WorldState {
             undo: Some(Undo { expect, restored: 0, left }),
             changed: Vec::new(),
             left: 0,
+            hand: false,
         });
     }
 
@@ -343,7 +346,7 @@ impl WorldState {
             return;
         }
         let small = blocks.len() <= FILL_AT_ONCE;
-        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left };
+        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left, hand: by_hand };
         if small {
             self.builds.push_front(job);
             self.build_step();
@@ -487,7 +490,7 @@ impl WorldState {
             return;
         }
         let small = blocks.len() <= FILL_AT_ONCE;
-        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left };
+        let job = BuildJob { conn, id, node: None, player, name, account, blocks, last_seq: self.seq, undo: None, changed: Vec::new(), left, hand: false };
         if small {
             self.builds.push_front(job);
             self.build_step();
@@ -763,7 +766,7 @@ impl WorldState {
             let fill = job.node.is_none();
             // a build that changed nothing has nothing to undo, and would take a kept slot
             if job.undo.is_none() && !job.changed.is_empty() {
-                let kept = KeptBuild { build: job.id, changed: std::mem::take(&mut job.changed), fill };
+                let kept = KeptBuild { build: job.id, changed: std::mem::take(&mut job.changed), fill, hand: job.hand };
                 self.keep_build(job.conn, job.account, kept);
             }
             if let Some(tx) = self.players.get(&job.conn).map(|p| p.tx.clone()) {

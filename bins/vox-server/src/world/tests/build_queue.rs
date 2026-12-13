@@ -37,6 +37,7 @@ fn job(s: &WorldState, conn: u64, id: u32, node: Option<EntityId>, cells: Vec<[i
         undo: None,
         changed: Vec::new(),
         left: 0,
+        hand: false,
     }
 }
 
@@ -63,7 +64,7 @@ fn drain(rx: &mut mpsc::Receiver<Message>) -> Vec<ToClient> {
 
 /// A kept build of `cells` cells (a fill, or not).
 fn kept(n: u32, cells: usize, fill: bool) -> KeptBuild {
-    KeptBuild { build: n, changed: (0..cells).map(|i| ([i as i32, 0, 0], 0u16, 1u16)).collect(), fill }
+    KeptBuild { build: n, changed: (0..cells).map(|i| ([i as i32, 0, 0], 0u16, 1u16)).collect(), fill, hand: false }
 }
 
 #[test]
@@ -554,4 +555,22 @@ fn fill_a_builder_drags_a_row_by_hand_outside_their_plots() {
     assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 70, changed: 10, left: 2, .. })));
     assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 71, changed: 4, left: 0, .. })));
     assert!(got.iter().any(|m| matches!(m, ToClient::EntityRefused { id: 72, why: EntityWhy::NotYours })));
+}
+
+#[test]
+fn fill_a_builder_undoes_their_hand_fill_but_no_other_build() {
+    let mut s = open("fill-hand-undo");
+    let mut rx = join(&mut s, 1, 7);
+    fill(&mut s, 1, 80, [0, 1, 0], [5, 1, 0], 1);
+    finish(&mut s);
+    assert_eq!(s.world.get([3, 1, 0]), 1);
+    s.message(1, ToServer::Unbuild { id: 81, build: 80 });
+    finish(&mut s);
+    assert_eq!(s.world.get([3, 1, 0]), 0, "the row is taken back");
+    // a kept build that was not by hand stays the editors' to undo
+    s.players.get_mut(&1).unwrap().kept.push_back(kept(82, 3, true));
+    s.message(1, ToServer::Unbuild { id: 83, build: 82 });
+    let got = drain(&mut rx);
+    assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 81, changed: 6, .. })));
+    assert!(got.iter().any(|m| matches!(m, ToClient::EntityRefused { id: 83, why: EntityWhy::NotYours })));
 }
