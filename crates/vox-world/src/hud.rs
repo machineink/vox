@@ -670,7 +670,40 @@ fn show_text(text: &mut Text, vis: &mut Visibility, want: &str) {
 
 /// The voice corner, bottom left (the hotbar and hints are bottom centre): the mic marker, and under it
 /// the names of players who are speaking. Each text hides itself while it is empty.
-fn spawn_voice_mark(mut commands: Commands, style: Res<HintStyle>) {
+/// The bottom-left corner of the pixel HUD: a column, kept to the bottom, of three slots, top
+/// to bottom: the voice marks, the sky glyphs (`crate::sky_hud`) and the minimap
+/// (`crate::minimap`). Each module spawns into its own slot, so their order does not depend on
+/// which Startup system runs first, and a slot with nothing shown takes no room.
+#[derive(Resource, Clone, Copy)]
+pub struct HudCorner {
+    pub voice: Entity,
+    pub sky: Entity,
+    pub map: Entity,
+}
+
+fn spawn_corner(mut commands: Commands) {
+    let slot = || (Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() }, Pickable::IGNORE);
+    let voice = commands.spawn(slot()).id();
+    let sky = commands.spawn(slot()).id();
+    let map = commands.spawn(slot()).id();
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: Val::Px(14.0),
+                left: Val::Px(14.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Start,
+                row_gap: Val::Px(6.0),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .add_children(&[voice, sky, map]);
+    commands.insert_resource(HudCorner { voice, sky, map });
+}
+
+fn spawn_voice_mark(mut commands: Commands, style: Res<HintStyle>, corner: Res<HudCorner>) {
     let label = || {
         (
             Text::new(""),
@@ -687,15 +720,10 @@ fn spawn_voice_mark(mut commands: Commands, style: Res<HintStyle>) {
             Visibility::Hidden,
         )
     };
-    commands
-        .spawn((
-            Node { position_type: PositionType::Absolute, bottom: Val::Px(14.0), left: Val::Px(14.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() },
-            Pickable::IGNORE,
-        ))
-        .with_children(|corner| {
-            corner.spawn((label(), VoiceMark));
-            corner.spawn((label(), SpeakerMark));
-        });
+    commands.entity(corner.voice).with_children(|slot| {
+        slot.spawn((label(), VoiceMark));
+        slot.spawn((label(), SpeakerMark));
+    });
 }
 
 // the two texts are told apart by their markers, which the filters spell out
@@ -737,6 +765,7 @@ impl Plugin for HudPlugin {
             .add_plugins(crate::way_hint::WayHintPlugin)
             .add_plugins(crate::sky_hud::SkyHudPlugin)
             .add_plugins(crate::minimap::MinimapPlugin)
+            .add_systems(PreStartup, spawn_corner)
             .add_systems(Startup, (spawn, spawn_voice_mark))
             .add_systems(Update, (update, voice_mark, respawn_prompt, respawn_press, health_row));
     }

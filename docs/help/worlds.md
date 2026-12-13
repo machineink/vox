@@ -83,7 +83,7 @@ You can also open portals of your own inside a plot you own (30 authority; see b
 Each world has its own air, shared by everyone in it. Weather sets how far you can see, the
 fog round you, the clouds, rain or snow, and which way flames and water move.
 
-Three glyphs at the top right of the screen show the sky where you stand:
+Three glyphs at the bottom left of the screen, over the minimap, show the sky where you stand:
 
 - **Time:** a clock and the hour. It is gold by day, rose at dawn and dusk, and blue at night.
   Limbo leaves it out.
@@ -97,7 +97,7 @@ A world without air (orbit) has no wind or weather, so the glyphs are not shown 
 
 ## Minimap
 
-Under the glyphs is a small map of the ground round you, about 96 m across, seen from above.
+In the bottom-left corner, under the glyphs, is a small map of the ground round you, about 96 m across, seen from above.
 
 - **You:** the white arrow in the middle, pointing the way you look.
 - **Other players:** blue dots. **Characters** (villagers and the like): yellow dots.

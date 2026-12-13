@@ -1,4 +1,5 @@
-//! The minimap: a small square under the sky glyphs, top right of the pixel HUD. It shows the
+//! The minimap: a small square in the bottom-left corner of the pixel HUD, under the sky glyphs
+//! (`crate::hud::HudCorner`). It shows the
 //! ground round you from above, in the colours the far field gives each block's top, with you as
 //! an arrow in the middle, other players and the world's characters as dots, and waypoints as
 //! diamonds (filled once found; a found one out of view is pinned to the edge, pointing the way).
@@ -95,10 +96,6 @@ const BELOW_M: f32 = 48.0;
 /// The map's side on screen (UI pixels), and how many metres across it shows.
 pub const SIDE_PX: f32 = 144.0;
 pub const VIEW_M: f32 = 96.0;
-/// Under the sky glyphs: their top (12) and height (an icon of 24 and padding of 4 on each side),
-/// and a gap.
-const TOP_PX: f32 = 12.0 + 32.0 + 8.0;
-const RIGHT_PX: f32 = 12.0;
 const BORDER_PX: f32 = 2.0;
 
 const ARROW_PX: f32 = 22.0;
@@ -259,7 +256,7 @@ struct NorthMark;
 #[derive(Component)]
 struct Marker;
 
-fn spawn(mut commands: Commands, style: Res<HintStyle>, mut images: ResMut<Assets<Image>>, mut state: ResMut<MapState>) {
+fn spawn(mut commands: Commands, style: Res<HintStyle>, corner: Res<crate::hud::HudCorner>, mut images: ResMut<Assets<Image>>, mut state: ResMut<MapState>) {
     let mut img = Image::new_fill(
         Extent3d { width: TEXELS as u32, height: TEXELS as u32, depth_or_array_layers: 1 },
         TextureDimension::D2,
@@ -284,9 +281,8 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>, mut images: ResMut<Asset
     commands
         .spawn((
             Node {
-                position_type: PositionType::Absolute,
-                top: Val::Px(TOP_PX),
-                right: Val::Px(RIGHT_PX),
+                // shown by `draw`; while hidden it takes no room, so the glyphs drop to the corner
+                display: Display::None,
                 // the border is inside the box: the map's own square is SIDE_PX
                 width: Val::Px(SIDE_PX + 2.0 * BORDER_PX),
                 height: Val::Px(SIDE_PX + 2.0 * BORDER_PX),
@@ -297,8 +293,8 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>, mut images: ResMut<Asset
             BackgroundColor(crate::hud::FRAME),
             BorderColor::all(EDGE),
             Pickable::IGNORE,
-            Visibility::Hidden,
             MapRoot,
+            ChildOf(corner.map),
         ))
         .with_children(|map| {
             // the ground: a square larger than the map, so that turned it still covers the corners
@@ -455,7 +451,7 @@ fn draw(
     e: Res<WorldEntities>,
     agents: Res<AgentViews>,
     state: Res<MapState>,
-    mut root: Query<&mut Visibility, (With<MapRoot>, Without<MapPicture>, Without<Marker>)>,
+    mut root: Query<&mut Node, (With<MapRoot>, Without<MapPicture>, Without<Marker>, Without<NorthMark>)>,
     mut turner: Query<&mut UiTransform, (With<MapTurner>, Without<YouArrow>, Without<Marker>)>,
     mut picture: Query<(&mut Node, &mut Visibility), (With<MapPicture>, Without<MapRoot>, Without<Marker>, Without<NorthMark>)>,
     mut arrow: Query<&mut UiTransform, (With<YouArrow>, Without<MapTurner>, Without<Marker>)>,
@@ -463,8 +459,11 @@ fn draw(
     mut markers: Query<(&mut Node, &mut BackgroundColor, &mut BorderColor, &mut UiTransform, &mut Visibility), (With<Marker>, Without<MapRoot>, Without<MapPicture>, Without<MapTurner>, Without<YouArrow>, Without<NorthMark>)>,
 ) {
     let on = settings.minimap != Minimap::Off && w.active() && w.ready && !w.watch && *mode == UiMode::Game && out.style != Style::Limbo;
-    for mut v in &mut root {
-        v.set_if_neq(if on { Visibility::Inherited } else { Visibility::Hidden });
+    for mut node in &mut root {
+        let want = if on { Display::Flex } else { Display::None };
+        if node.display != want {
+            node.display = want;
+        }
     }
     if !on {
         return;
