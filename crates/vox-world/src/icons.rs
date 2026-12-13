@@ -49,10 +49,20 @@ pub enum Icon {
     Snowing,
     SnowingHeavy,
     WaterLux,
+    Schedule,
+    Navigation,
+    ClearNight,
+    PartlyCloudyDay,
+    PartlyCloudyNight,
+    Cloud,
+    Foggy,
+    RainyLight,
+    Rainy,
+    RainyHeavy,
 }
 
 /// Each icon with its Material Symbols name and its codepoint in the font.
-const TABLE: [(Icon, &str, u32); 43] = [
+const TABLE: [(Icon, &str, u32); 53] = [
     (Icon::DataAlert, "data_alert", 0xf7f6),
     (Icon::PointScan, "point_scan", 0xf70c),
     (Icon::KeyVertical, "key_vertical", 0xf51a),
@@ -96,6 +106,16 @@ const TABLE: [(Icon, &str, u32); 43] = [
     (Icon::Snowing, "snowing", 0xe80f),
     (Icon::SnowingHeavy, "snowing_heavy", 0xf61c),
     (Icon::WaterLux, "water_lux", 0xf874),
+    (Icon::Schedule, "schedule", 0xefd6),
+    (Icon::Navigation, "navigation", 0xe55d),
+    (Icon::ClearNight, "clear_night", 0xf159),
+    (Icon::PartlyCloudyDay, "partly_cloudy_day", 0xf172),
+    (Icon::PartlyCloudyNight, "partly_cloudy_night", 0xf174),
+    (Icon::Cloud, "cloud", 0xf15c),
+    (Icon::Foggy, "foggy", 0xe818),
+    (Icon::RainyLight, "rainy_light", 0xf61e),
+    (Icon::Rainy, "rainy", 0xf176),
+    (Icon::RainyHeavy, "rainy_heavy", 0xf61f),
 ];
 
 impl Icon {

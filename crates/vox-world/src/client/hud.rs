@@ -163,7 +163,9 @@ pub fn hud(
         None => format!("{} | with {}{}", w.world, who.join(", "), if w.fly { " | flying" } else { "" }),
     };
     line = if pixel { top } else { format!("{top}\n{line}") };
-    if let Some(a) = w.air() {
+    // the pixel HUD draws the weather as glyphs, top right (`crate::sky_hud`); the streaming
+    // app keeps it as a line of numbers
+    if !pixel && let Some(a) = w.air() {
         line = format!("{}\n{line}", weather_line(&a));
     }
     // the crosshair when looking with the mouse: from above the mouse is the pointer

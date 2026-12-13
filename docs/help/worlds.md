@@ -81,8 +81,19 @@ You can also open portals of your own inside a plot you own (30 authority; see b
 ## Weather
 
 Each world has its own air, shared by everyone in it. Weather sets how far you can see, the
-fog round you, the clouds, rain or snow, and which way flames and water move. The bar at the
-bottom of the screen shows the air where you stand.
+fog round you, the clouds, rain or snow, and which way flames and water move.
+
+Three glyphs at the top right of the screen show the sky where you stand:
+
+- **Time:** a clock and the hour. It is gold by day, rose at dawn and dusk, and blue at night.
+  Limbo leaves it out.
+- **Wind:** an arrow and the speed in metres a second. The arrow turns as you turn: pointing up,
+  the wind is at your back; pointing down, it is in your face. In still air it is faint and
+  reads "calm".
+- **Weather:** a picture of the sky (clear, partly cloudy, overcast, fog, rain or snow, with a
+  moon for the sun at night) and the temperature in degrees Celsius.
+
+A world without air (orbit) has no wind or weather, so the glyphs are not shown there.
 
 On the planet the air is clear in fine weather: you see the land out to the edge of the far view
 (about 2 km in the desktop game, 512 m in a browser), where it fades. Storms, blizzards and fog

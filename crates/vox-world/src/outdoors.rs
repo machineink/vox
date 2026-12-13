@@ -342,6 +342,8 @@ pub struct Outdoors {
     /// the player's brightness in stops (`[display] brightness`, -2 to 2), taken off the sky's EV100:
     /// a positive value is brighter, since a higher EV100 is a darker frame
     pub brightness: f32,
+    /// the share of the sky the dome last drew clouded, 0-1 (the HUD's weather glyph reads it)
+    cover: f32,
 }
 
 impl Default for Outdoors {
@@ -379,6 +381,7 @@ impl Default for Outdoors {
             map_made: None,
             altitude_km: None,
             brightness: 0.0,
+            cover: 0.45,
         }
     }
 }
@@ -424,6 +427,17 @@ impl Outdoors {
     /// planet with moons).
     pub fn tide_m(&self) -> f32 {
         self.planet_moons.as_ref().map_or(0.0, |m| m.tide_m)
+    }
+
+    /// The share of the sky drawn clouded, 0 (clear) to 1 (overcast), as the dome last drew it.
+    pub fn cover(&self) -> f32 {
+        self.cover
+    }
+
+    /// The sine of the sun's height over the horizon as the sky draws it now: below 0 the sun is
+    /// down. On a planet's tile it follows the planet's clock and season, elsewhere the hour.
+    pub fn sun_height(&self) -> f32 {
+        self.style_sky().sun.y
     }
 
     /// The style's sky: a planet's sun (earth only) when the clock gives one, else the hour's.
@@ -1932,8 +1946,10 @@ pub fn update(
         };
     }
     // ---- the dome follows the camera; its colours follow the time
-    if let Some((dome, mat)) = &out.dome {
-        if let Ok(mut t) = domes.get_mut(*dome) {
+    // a copy of the dome's handles: the cover is written back to `out` inside
+    if let Some((dome, mat)) = out.dome.clone() {
+        let mat = &mat;
+        if let Ok(mut t) = domes.get_mut(dome) {
             t.translation = cam_t.translation;
         }
         // clouds from the weather (unless set by hand): more as the air nears saturation and with
@@ -1961,6 +1977,7 @@ pub fn update(
             }
             None => (out.clouds, Vec4::ZERO),
         };
+        out.cover = cover;
         let mut u = sky_uniform(&look, cover, wind);
         if let Some(m) = &out.planet_moons {
             let lit = |k: usize| if m.moons[k].is_some() { 1.0 } else { 0.0 };
