@@ -426,6 +426,7 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   rules that came with it, and its beads (`bd import docs/design/vox-directory-beads.jsonl`, epics `vox-vdir` and `vox-vdc`).
 - [procgen.md](docs/design/procgen.md) (built, 0.5.0): landforms, caves, meandering rivers and lakes, ground cover and
   wildlife on the planet (version 3; tiles made before keep their ground).
+- [planet-tectonics.md](docs/design/planet-tectonics.md) (built, generator 4, off unless a `planet.ron` says `generator: 4`): plates with continental and oceanic crust, borders by relative motion (collisions, trenches, coastal ranges, island arcs, mid-ocean ridges, rifts, transforms), hotspot chains, and moisture carried by the prevailing winds with rain shadows; Home stays on generator 3.
 - [load-performance.md](docs/design/load-performance.md) (built): loading a world measured on a fast desktop and made
   faster: mesh jobs off the main thread, sealed chunks skipped, server pacing by real bytes, the `high` detail
   profile and `--view-radius`; what is still slow.
