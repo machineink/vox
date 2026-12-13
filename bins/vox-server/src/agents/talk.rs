@@ -39,6 +39,7 @@ struct Seen<'a> {
     who: Who,
     hour: f64,
     rng: u64,
+    mood: Option<String>,
 }
 
 impl Facts for Seen<'_> {
@@ -47,6 +48,9 @@ impl Facts for Seen<'_> {
     }
     fn hour(&self) -> f64 {
         self.hour
+    }
+    fn mood(&self) -> Option<&str> {
+        self.mood.as_deref()
     }
     fn roll(&mut self) -> f64 {
         // xorshift64: a draw for `chance`, seeded per talk step (nothing here needs to repeat)
@@ -182,7 +186,7 @@ impl WorldState {
         let step = {
             let aw = &self.agents;
             let Some((_, Some(d), _)) = aw.agents.talk_info(agent) else { return };
-            let mut facts = Seen { memory: &aw.memory, def, who, hour, rng };
+            let mut facts = Seen { memory: &aw.memory, def, who, hour, rng, mood: aw.agents.mood(agent) };
             step_of(d, node, &mut facts)
         };
         let Some(step) = step else {

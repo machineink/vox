@@ -52,6 +52,8 @@ pub struct Condition {
     pub not_flag: Option<String>,
     /// the time of day is in this span, in hours (`[22, 6]` wraps past midnight)
     pub hours: Option<(f64, f64)>,
+    /// the agent is in this mood (`tired`, `hungry`: a def's `moods`, vox_core::agent_needs)
+    pub mood: Option<String>,
     /// a draw in 0..1 falls below this
     pub chance: Option<f64>,
 }
@@ -103,6 +105,10 @@ pub trait Facts {
     fn hour(&self) -> f64;
     /// A draw in 0..1.
     fn roll(&mut self) -> f64;
+    /// The agent's mood, if its def has moods.
+    fn mood(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// A node as shown to a player: its line, the choices offered (each with its index in the node,
@@ -116,7 +122,7 @@ pub struct Shown<'a> {
 }
 
 impl Condition {
-    /// Does it hold? Parts are checked in order (flags, hours, chance), so a chance is drawn only
+    /// Does it hold? Parts are checked in order (flags, hours, mood, chance), so a chance is drawn only
     /// when the rest hold.
     pub fn holds(&self, facts: &mut dyn Facts) -> bool {
         if self.flag.as_deref().is_some_and(|f| !facts.flag(f)) || self.not_flag.as_deref().is_some_and(|f| facts.flag(f)) {
@@ -128,6 +134,9 @@ impl Condition {
             if !inside {
                 return false;
             }
+        }
+        if self.mood.as_deref().is_some_and(|m| facts.mood() != Some(m)) {
+            return false;
         }
         self.chance.is_none_or(|p| facts.roll() < p)
     }
@@ -241,7 +250,7 @@ fn choice(v: &Json, path: &str) -> Result<Choice, String> {
 fn condition(v: Option<&Json>, path: &str) -> Result<Condition, String> {
     let Some(v) = v else { return Ok(Condition::default()) };
     let obj = v.as_object().ok_or_else(|| format!("{path}: expected an object"))?;
-    only(obj, &["flag", "not_flag", "hours", "chance"], path)?;
+    only(obj, &["flag", "not_flag", "hours", "mood", "chance"], path)?;
     let hours = match obj.get("hours") {
         None => None,
         Some(h) => {
@@ -261,6 +270,7 @@ fn condition(v: Option<&Json>, path: &str) -> Result<Condition, String> {
         flag: obj.get("flag").map(|f| name(Some(f), &format!("{path}.flag"))).transpose()?,
         not_flag: obj.get("not_flag").map(|f| name(Some(f), &format!("{path}.not_flag"))).transpose()?,
         hours,
+        mood: obj.get("mood").map(|f| name(Some(f), &format!("{path}.mood"))).transpose()?,
         chance,
     })
 }
@@ -397,6 +407,38 @@ mod tests {
         assert!(bad(&many).contains("at most"));
         assert!(bad(&"x".repeat(MAX_DIALOGUE_BYTES + 1)).contains("bytes"));
     }
+    /// A mood, for the facts below.
+    struct Moody(&'static str);
+
+    impl Facts for Moody {
+        fn flag(&self, _: &str) -> bool {
+            false
+        }
+        fn hour(&self) -> f64 {
+            12.0
+        }
+        fn roll(&mut self) -> f64 {
+            0.5
+        }
+        fn mood(&self) -> Option<&str> {
+            Some(self.0)
+        }
+    }
+
+    #[test]
+    fn a_line_can_wait_for_a_mood() {
+        let d = Dialogue::parse(
+            r#"{"dialogue":"a","version":1,"start":["tired","plain"],"nodes":{
+              "tired":{"if":{"mood":"tired"},"line":"So tired."},"plain":{"line":"Hello."}}}"#,
+        )
+        .unwrap();
+        assert_eq!(d.start(&mut Moody("tired")).unwrap().line, "So tired.");
+        assert_eq!(d.start(&mut Moody("calm")).unwrap().line, "Hello.");
+        // a world with no moods (the default `mood`) never takes the mood's line
+        assert_eq!(d.start(&mut world(&[], 12.0)).unwrap().line, "Hello.");
+        assert!(Dialogue::parse(r#"{"dialogue":"a","version":1,"start":["y"],"nodes":{"y":{"if":{"mood":"X Y"},"line":"hi"}}}"#).is_err());
+    }
+
     #[test]
     fn the_yard_gardeners_dialogue_reads_and_both_copies_agree() {
         let level = include_str!("../../../data/levels/yard.agents/dialogue/gardener.json");
