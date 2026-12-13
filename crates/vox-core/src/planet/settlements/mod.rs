@@ -410,6 +410,8 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         legacy_blend,
         settlement_permille,
         settlement_skip,
+        temp_offset_dc,
+        biome_swap,
     } = &planet.params;
     let mut h = mix(planet.seed ^ 0x5E77_71E5);
     let mut put = |v: u64| h = mix(h ^ v);
@@ -436,8 +438,19 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         u64::from(*wildlife_permille),
         *legacy_blend as u64,
         u64::from(*settlement_permille),
+        *temp_offset_dc as u64,
     ] {
         put(v);
+    }
+    // the swaps change which biome a site's land is, so they are part of the plan's identity
+    put(biome_swap.len() as u64);
+    for (a, b) in biome_swap {
+        for name in [a, b] {
+            put(name.len() as u64);
+            for byte in name.bytes() {
+                put(u64::from(byte));
+            }
+        }
     }
     // a list's length first, so two lists cannot run together into one another
     for list in [legacy, settlement_skip] {

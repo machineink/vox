@@ -172,6 +172,13 @@ impl Planet {
     /// desert: rivers run green); the beach just above the sea; then the land by temperature and
     /// moisture, with the mountains above a height.
     fn biome_at(&self, z: i32, u: i64, v: i64, top: i64, river: bool, ice: bool) -> BiomeId {
+        let b = self.natural_biome(z, u, v, top, river, ice);
+        // a planet's own biomes in place of Home's (`Params::biome_swap`); Home swaps none
+        self.swap.get(usize::from(b)).copied().unwrap_or(b)
+    }
+
+    /// The biome Home's rules choose for a column, before the planet's swaps ([`Self::biome_at`]).
+    fn natural_biome(&self, z: i32, u: i64, v: i64, top: i64, river: bool, ice: bool) -> BiomeId {
         let i = ids();
         if ice {
             return i.ice_cap;
@@ -186,7 +193,7 @@ impl Planet {
         let lat = i64::from(self.latitude_mdeg(z));
         let above = top - sea;
         let metres = above / 4;
-        let base = 280 - 560 * lat * lat / (90_000 * 90_000) - 65 * metres / 1000;
+        let base = 280 - 560 * lat * lat / (90_000 * 90_000) - 65 * metres / 1000 + i64::from(self.params.temp_offset_dc);
         // Regional weather on top of the base climate: up to 4 C warmer or colder, and 20 per
         // cent wetter or drier. Without it a biome is a stripe of latitude; with it, the bands
         // break up into patches.

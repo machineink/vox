@@ -606,6 +606,10 @@ impl Level {
         }
         let params = self.params.clone().unwrap_or_default();
         let mut planet = vox_core::planet::Planet::new(seed, size, params).map_err(Error)?;
+        // the planet folder's own settings are every tile's look (its sky, weather...); Home has none
+        if let Value::Object(look) = &self.file.settings {
+            planet.set_look(look.clone());
+        }
 
         let mut shapes = Vec::with_capacity(self.file.places.len());
         let mut places = Vec::with_capacity(self.file.places.len());

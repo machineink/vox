@@ -1,0 +1,28 @@
+// Ember's numbers (docs/design/scene-planets.md): Home's generator, hotter, with more and higher
+// mountains, few rivers and lakes, no ice caps and no settlements, and its own biomes in place of
+// Home's (biome_swap). Each is a whole number; the generator clamps each to its range.
+(
+    land_permille: 450,
+    plates: 14,
+    mountain_m: 900,
+    continent_m: 80,
+    river_cells: 200,
+    ice_rows: 0,
+    storm_permille: 300,
+    lake_permille: 300,
+    wildlife_permille: 300,
+    settlement_permille: 0,
+    temp_offset_dc: 220,
+    biome_swap: [
+        ("meadow", "cinder"),
+        ("forest", "cinder"),
+        ("savanna", "cinder"),
+        ("beach", "cinder"),
+        ("tundra", "cinder"),
+        ("jungle", "ash_wastes"),
+        ("swamp", "ash_wastes"),
+        ("desert", "ash_wastes"),
+        ("alpine", "mountain"),
+        ("ice_cap", "mountain"),
+    ],
+)

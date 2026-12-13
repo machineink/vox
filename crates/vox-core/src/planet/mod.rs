@@ -58,6 +58,24 @@ const MAX_FOOTPRINT: i64 = 4096;
 const MAX_BLEND: i32 = 1024;
 /// Most legacy tiles a planet may list (see [`Params::legacy`]).
 const MAX_LEGACY: usize = 256;
+/// The settings keys a planet's tile works out itself, which a planet's look never sets.
+const TILE_OWN_KEYS: [&str; 4] = ["atlas", "planet", "relief", "biomes"];
+
+/// The biome each biome of the table becomes on a planet with these swaps: itself, unless a pair
+/// names it. An unknown name on either side is an error, so a typo in `planet.ron` is seen at once.
+fn swap_table(pairs: &[(String, String)]) -> Result<Vec<crate::biome::BiomeId>, String> {
+    let t = crate::biome::table();
+    let mut out: Vec<crate::biome::BiomeId> = (0..t.biomes.len()).map(|i| i as crate::biome::BiomeId).collect();
+    for (from, to) in pairs {
+        let id = |n: &str| t.id(n).ok_or_else(|| format!("planet biome_swap: no biome \"{n}\" in data/biomes.json"));
+        let (a, b) = (id(from)?, id(to)?);
+        out[usize::from(a)] = b;
+    }
+    Ok(out)
+}
+
+/// Most biome pairs a planet may swap (see [`Params::biome_swap`]).
+const MAX_BIOME_SWAP: usize = 32;
 /// Most tiles a planet may list as having no settlements (see [`Params::settlement_skip`]).
 const MAX_SETTLEMENT_SKIP: usize = 256;
 
@@ -131,6 +149,15 @@ pub struct Params {
     /// stored chunk. At most 256 entries: a longer list turns `settlement_permille` to 0 (see
     /// [`Params::sane`]).
     pub settlement_skip: Vec<[i32; 2]>,
+    /// Added to the whole planet's temperature, in tenths of a degree C: a hot world (`+250`) or a
+    /// cold one (`-400`). It moves the climate the weather reads and the biomes chosen. Range
+    /// -600..=600; 0 is Home's climate.
+    pub temp_offset_dc: i16,
+    /// Biomes this planet has in place of Home's: each pair turns the biome the generator would
+    /// choose (the first name) into another from `data/biomes.json` (the second), so a volcanic
+    /// world has cinder fields where Home has meadows. Applied once, to the generator's choice; an
+    /// unknown name refuses the planet ([`Planet::new`]). At most 32 pairs kept; empty is Home's.
+    pub biome_swap: Vec<(String, String)>,
 }
 
 impl Default for Params {
@@ -161,6 +188,8 @@ impl Default for Params {
             // off until the switch is turned on in `data/worlds/home/planet.ron` (settlements D3c)
             settlement_permille: 0,
             settlement_skip: Vec::new(),
+            temp_offset_dc: 0,
+            biome_swap: Vec::new(),
         }
     }
 }
@@ -196,6 +225,8 @@ impl Params {
             legacy_blend: self.legacy_blend.clamp(0, MAX_BLEND),
             settlement_permille: if skip_too_long { 0 } else { self.settlement_permille.min(1000) },
             settlement_skip: self.settlement_skip.into_iter().take(MAX_SETTLEMENT_SKIP).collect(),
+            temp_offset_dc: self.temp_offset_dc.clamp(-600, 600),
+            biome_swap: self.biome_swap.into_iter().take(MAX_BIOME_SWAP).collect(),
         }
     }
 }
@@ -241,6 +272,13 @@ pub struct Planet {
     places: Vec<PlaceShape>,
     /// Each place's biome, looked up once by `set_places` (`column` is the hot path).
     place_biomes: Vec<crate::biome::BiomeId>,
+    /// The biome the generator's choice becomes, by its id ([`Params::biome_swap`]): every
+    /// biome of the table, itself unless swapped.
+    pub(crate) swap: Vec<crate::biome::BiomeId>,
+    /// Settings every tile of this planet takes over the tile's own defaults (`terrain::Tile::
+    /// settings`): its sky, weather, hotbar, damage and the like, from the planet folder's
+    /// `world.ron` ([`Planet::set_look`]). Empty for Home, whose tiles keep the earth's sky.
+    look: serde_json::Map<String, serde_json::Value>,
 }
 
 /// A hand-made place set into the generated ground (ADR 0008 decision 5, `docs/design/planet.md`,
@@ -373,11 +411,25 @@ impl Planet {
             coast: Vec::new(),
             places: Vec::new(),
             place_biomes: Vec::new(),
+            swap: Vec::new(),
+            look: serde_json::Map::new(),
         };
+        planet.swap = swap_table(&planet.params.biome_swap)?;
         planet.continent = planet.build_continents();
         planet.build_map();
         planet.build_climate();
         Ok(planet)
+    }
+
+    /// Sets the settings every tile of this planet takes (see the field `look`). The keys a tile
+    /// must decide itself (`atlas`, `planet`, `relief`, `biomes`) are left out.
+    pub fn set_look(&mut self, look: serde_json::Map<String, serde_json::Value>) {
+        self.look = look.into_iter().filter(|(k, _)| !TILE_OWN_KEYS.contains(&k.as_str())).collect();
+    }
+
+    /// The settings every tile of this planet takes ([`Planet::set_look`]).
+    pub fn look(&self) -> &serde_json::Map<String, serde_json::Value> {
+        &self.look
     }
 
     /// Sets the places the ground is shaped by, replacing any set before. A list that breaks a
@@ -694,9 +746,14 @@ pub fn golden_with(seed: u64, size: [i32; 2], params: &Params) -> [u64; 7] {
 /// The palette the golden chunks are made with: water, snow, and every block name the biome table
 /// gives, sorted without repeats, as the chunk tests make theirs. Its order fixes the ids the
 /// chunk hash folds.
+/// How many of `data/biomes.json`'s biomes, from the first, are Home's (meadow to deep ocean).
+const HOME_BIOMES: usize = 15;
+
 fn golden_palette() -> Vec<String> {
     let mut names = vec!["water".to_string(), "snow".to_string()];
-    for b in &biome::table().biomes {
+    // Home's biomes only, the table's first fifteen: the biomes added after them are other planets'
+    // (`Params::biome_swap`), and their blocks would move every id here and so the pin
+    for b in biome::table().biomes.iter().take(HOME_BIOMES) {
         names.extend(b.ground.top.iter().cloned());
         names.push(b.ground.under.clone());
         names.push(b.ground.deep.clone());
@@ -990,6 +1047,55 @@ mod tests {
         assert_eq!(d.legacy_blend, 512);
     }
 
+    /// A planet's own biomes: every swapped biome is gone from its map and its swap is there, and
+    /// an unknown name refuses the planet.
+    #[test]
+    fn biome_swap_replaces_biomes() {
+        let swap = vec![("meadow".to_string(), "cinder".to_string()), ("forest".to_string(), "cinder".to_string())];
+        let p = Planet::new(7, [16, 16], Params { biome_swap: swap, ..Params::default() }).unwrap();
+        let t = crate::biome::table();
+        let (meadow, forest, cinder) = (t.id("meadow").unwrap(), t.id("forest").unwrap(), t.id("cinder").unwrap());
+        let mut seen_cinder = false;
+        for x in (0..16 * TILE).step_by(97) {
+            for z in (0..16 * TILE).step_by(89) {
+                let b = p.column(x, z).biome;
+                assert!(b != meadow && b != forest, "{x},{z}: a swapped biome is left");
+                seen_cinder |= b == cinder;
+            }
+        }
+        assert!(seen_cinder, "no cinder where Home has meadows and forests");
+        let bad = Params { biome_swap: vec![("meadow".into(), "no_such".into())], ..Params::default() };
+        assert!(Planet::new(7, [16, 16], bad).is_err());
+    }
+
+    /// The temperature offset moves the whole climate: a hotter planet is hotter everywhere.
+    #[test]
+    fn temp_offset_moves_the_climate() {
+        let home = Planet::new(7, [16, 16], Params::default()).unwrap();
+        let hot = Planet::new(7, [16, 16], Params { temp_offset_dc: 200, ..Params::default() }).unwrap();
+        for cy in 0..home.grid[1] {
+            for cx in 0..home.grid[0] {
+                assert_eq!(hot.temperature_dc(cx, cy), home.temperature_dc(cx, cy) + 200, "cell {cx},{cy}");
+            }
+        }
+    }
+
+    /// A planet's look reaches its tiles' settings, over the defaults, but never the keys a tile
+    /// works out itself.
+    #[test]
+    fn look_goes_into_tile_settings() {
+        let mut p = Planet::new(7, [4, 4], Params::default()).unwrap();
+        let look = serde_json::json!({"sky": "islands", "time": 0.0, "planet": "no", "atlas": 1, "relief": 2, "biomes": 3});
+        p.set_look(look.as_object().unwrap().clone());
+        let t = crate::terrain::Tile::of_planet("atlas-x-1-2", "x", std::sync::Arc::new(p)).unwrap();
+        let s = t.settings();
+        assert_eq!(s["sky"], "islands");
+        assert_eq!(s["time"], 0.0);
+        assert_eq!(s["atlas"]["tile"], serde_json::json!([1, 2]));
+        assert_eq!(s["planet"]["seed"], 7);
+        assert!(s["relief"].is_object() && s.get("biomes").is_none());
+    }
+
     #[test]
     fn sane_clamps_huge_numbers() {
         let huge = Params {
@@ -1017,8 +1123,12 @@ mod tests {
             legacy_blend: i32::MAX,
             settlement_permille: u16::MAX,
             settlement_skip: (0..3).map(|i| [i, 0]).collect(),
+            temp_offset_dc: i16::MAX,
+            biome_swap: (0..40).map(|_| ("meadow".to_string(), "forest".to_string())).collect(),
         };
         let s = huge.sane();
+        assert_eq!(s.temp_offset_dc, 600);
+        assert_eq!(s.biome_swap.len(), MAX_BIOME_SWAP);
         assert_eq!(s.settlement_permille, 1000);
         assert_eq!(s.settlement_skip.len(), 3);
         assert_eq!(s.land_permille, 1000);

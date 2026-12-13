@@ -598,3 +598,34 @@ fn writing_again_removes_agent_files_the_level_no_longer_has() {
     assert!(!dir.0.join("agents/profiles/walker.json").exists());
     assert_eq!(Level::read_dir(&dir.0).unwrap().agents, AgentFiles::default());
 }
+
+/// The scenes turned into planets (docs/design/scene-planets.md): each folder makes its planet with
+/// its scene set wholly inside the landing tile, its floor on the natural ground, its look in every
+/// tile's settings, and the doorways that lead to it arriving at the scene's own height.
+#[test]
+fn scene_planets_make_with_their_scene_on_the_landing_tile() {
+    let worlds = worlds_dir();
+    let orbit = Level::read_dir(&worlds.join("orbit")).unwrap();
+    let portals: Vec<vox_core::entity::Portal> =
+        orbit.file.entities.iter().filter_map(|c| if let Component::Portal(p) = c { Some(p.clone()) } else { None }).collect();
+    // (planet folder, its place's world, its sky, the orbit doorway that leads to it)
+    for (folder, scene, sky, door) in [("ember", "islands", "islands", "islands"), ("lumen", "void", "void", "lumen"), ("moon", "moon_base", "moon", "moon")] {
+        let level = Level::read_dir(&worlds.join(folder)).unwrap();
+        let (planet, places) = level.planet(&worlds).unwrap_or_else(|e| panic!("{folder}: {e}"));
+        assert_eq!(places.len(), 1, "{folder}");
+        assert_eq!(places[0].0.world, scene, "{folder}");
+        let shape = &planet.places()[0];
+        // inside its tile: a tile's blocks run from -512 to 512 round its centre
+        assert!(shape.lo.iter().all(|&v| v + shape.at[0].min(shape.at[2]) >= -512), "{folder}: {:?}", shape.lo);
+        assert!(shape.hi.iter().all(|&v| v + shape.at[0].max(shape.at[2]) <= 512), "{folder}: {:?}", shape.hi);
+        let (x, z) = (shape.tile[0] * 1024 + shape.at[0], shape.tile[1] * 1024 + shape.at[2]);
+        assert_eq!(shape.at[1] + shape.floor, planet.natural_column(x, z).height, "{folder}: its y is not on the ground");
+        assert_eq!(planet.look()["sky"], sky, "{folder}");
+        let tile = vox_core::terrain::Tile::of_planet(&vox_core::terrain::tile_id(folder, shape.tile), folder, std::sync::Arc::new(planet.clone())).unwrap();
+        assert_eq!(tile.settings()["sky"], sky, "{folder}");
+        // the station's doorway arrives at the scene's own y, in the landing tile's blocks
+        let p = portals.iter().find(|p| p.name == door).unwrap_or_else(|| panic!("orbit has no {door} doorway"));
+        let (_, arrive) = p.travel().unwrap();
+        assert_eq!(arrive[1], shape.at[1] as f32, "{folder}: orbit's {door} doorway");
+    }
+}

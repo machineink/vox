@@ -13,6 +13,8 @@
 //   the sun's glint, land, clouds, city lights on the night side, the atmosphere a blue haze
 //   towards the rim and a thin bright line above it. With a map texture (`sky.map.x`) the land,
 //   sea, ice and clouds are the planet home's own, read from the texture; without, procedural.
+// - moon: the orbit sky seen from the ground of an airless moon: the same stars and sun, the
+//   ground colour below the horizon, no planet under it (its planet is a moon disc overhead).
 //
 // The earth style also draws that planet below the horizon while the altitude is over 20 km
 // (the blend down from orbit), and a re-entry glow (`sky.orbit.y`) wraps the view in any style.
@@ -34,7 +36,7 @@ struct Sky {
     ground: vec4<f32>,
     sun_colour: vec4<f32>,
     // x: night, y: cloud cover, z: cloud brightness, w: style (0 earth, 1 fog (islands, sea),
-    // 2 limbo, 3 orbit)
+    // 2 limbo, 3 orbit, 4 moon: orbit's sky from the ground, with no planet below)
     misc: vec4<f32>,
     // direction + angular radius; colour + glow
     moon_a: vec4<f32>,
@@ -417,6 +419,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let void_sky = sky.misc.w > 0.5 && sky.misc.w < 1.5;
     let luminous = sky.misc.w > 1.5 && sky.misc.w < 2.5;
     let orbit = sky.misc.w > 2.5;
+    let moon_sky = sky.misc.w > 3.5;
     var planet = false;
     let e = dir.y;
 
@@ -433,7 +436,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let towards = max(dot(dir, sun), 0.0);
         let day_here = 1.0 - night;
         let pv = planet_view(dir, h, sun);
-        if pv.a > 0.5 {
+        if moon_sky && e < 0.0 {
+            // on a moon the ground below the horizon is the regolith's, not a planet's
+            c = sky.ground.rgb;
+        } else if pv.a > 0.5 && !moon_sky {
             planet = true;
             c = pv.rgb;
         } else {

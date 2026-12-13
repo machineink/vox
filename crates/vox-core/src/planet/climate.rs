@@ -85,7 +85,8 @@ impl Planet {
             // the row's centre, in map rows (`v_of` takes a map z and gives back `v`)
             let v = cy as i64 * cell + cell / 2;
             let lat = i64::from(self.latitude_mdeg((v - 512) as i32));
-            let base = 280 - 560 * lat * lat / (90_000 * 90_000);
+            // the planet's own offset (`Params::temp_offset_dc`): 0 on Home
+            let base = 280 - 560 * lat * lat / (90_000 * 90_000) + i64::from(self.params.temp_offset_dc);
             // the winds: easterlies, then westerlies, then polar easterlies
             let dir: i8 = if lat.abs() < 30_000 {
                 -1

@@ -328,6 +328,10 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   conversion of saved worlds and the directory.
 - [world-block-size.md](docs/design/world-block-size.md) (proposed): block size per world (`vox_core::Scale`, 0.25 m or 0.5 m),
   and a planet of half-metre blocks; protocol 19, crossings converted through metres.
+- [scene-planets.md](docs/design/scene-planets.md) (built, first slice): the Islands, the Void and Orbit
+  as planets: Ember (the islands over a caldera), Lumen (the Void on salt flats) and the Moon (under
+  Orbit's lander); planet knobs `temp_offset_dc` and `biome_swap`, a planet folder's settings as its
+  tiles' look, the `moon` sky.
 - [chunk-streaming.md](docs/design/chunk-streaming.md) (partly built): paletted chunks, levels loaded straight
   into chunks, streaming by view radius, draw distance (64 m browser, 128 m desktop), a sparse
   voxel octree for far terrain (meshed rings, then a ray-marching prototype); how the reference block game and
