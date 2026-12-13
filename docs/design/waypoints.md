@@ -26,7 +26,7 @@ guest's last only while they are in the world.
 | Finding (an accepted pose near one, checked at most every 0.25 s), the `waypoints_found(account, entity)` table, the checked trip | `vox-server/src/world/waypoints.rs` |
 | A level's waypoints reach a saved world by name (as its portals do); a moved one keeps its entity, so who found it keeps it | `vox-server/src/world/open.rs` |
 | Found list, the trip, the hold until ground and the veil | `vox-world/src/client/waypoints.rs` |
-| The Travel screen | `vox-world/src/menu.rs`, `menu/rows.rs` |
+| The Travel screen, its rows and its map | `vox-world/src/menu.rs`, `menu/rows.rs`, `menu/travel_map.rs` |
 
 The server decides every trip: the sender must stand at a waypoint (its last accepted position)
 that it found, and have found the one it asks for. A refused trip has no answer; the client only
@@ -38,6 +38,19 @@ Editors place and remove waypoints as any entity (`ToServer::Put`); builders can
 editor's page has no waypoint tool yet: a level file or `Put` places them.
 
 The Islands have six, one per island (`tools/assets/build_islands.py`).
+
+## Map
+
+Beside the rows, the Travel screen draws a map of the same waypoints: a top-down schematic with
+you at the centre and north up (-z is north, as in the editor's plan view). Each waypoint is a dot
+with its name (blue on this tile, amber on another planet tile); names that would overlap are left
+off, and the caption under the map names the one in focus with its distance. The row in focus
+(mouse or controller) lights its dot, and a click on a dot goes there, as the row's Go does. The
+scale fits the farthest waypoint shown, at least 100 m, and grows with the **square root** of the
+distance: waypoints run from a few metres to tens of kilometres, and a linear scale would pile the
+near ones onto you. Bearings are true; two rings say what distance they stand for (the range and a
+quarter of it). The layout is plain arithmetic in `menu/travel_map.rs` (`layout`, with tests); it
+shows the same nine nearest the rows do (`travel_shown`).
 
 ## On the planet
 
@@ -104,5 +117,5 @@ clears (`far_rings.rs`).
 
 - Travel between worlds that are not tiles of one planet (one-world.md's orbital drop is the
   map-wide version).
-- A map to pick from, costs or cooldowns, party travel, a waypoint prop or marker drawn in the
+- A map of all found waypoints beyond the nine nearest, costs or cooldowns, party travel, a waypoint prop or marker drawn in the
   world, and the web editor's waypoint tool.
