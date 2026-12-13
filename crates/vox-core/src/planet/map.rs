@@ -46,7 +46,7 @@ const LAKE_SALT: u64 = 0x1a4e_0000_0000_0003;
 const LAKE_DEPTH: i32 = 4;
 
 /// Integer square root: the largest `x` with `x * x <= n` (0 for `n <= 0`).
-fn isqrt(n: i64) -> i64 {
+pub(crate) fn isqrt(n: i64) -> i64 {
     if n <= 0 {
         return 0;
     }
@@ -212,7 +212,17 @@ impl Planet {
     pub(crate) fn build_map(&mut self) {
         let grid = self.grid;
         let n = grid[0] * grid[1];
-        self.ridge = self.ridges();
+        // generator 4: the plates' borders and hotspots (`tectonics`) in place of the one ridge
+        // rule
+        let tect = if self.params.generator >= 4 {
+            let (delta, ridge, border) = self.tectonics(&self.continent);
+            self.ridge = ridge;
+            self.border = border;
+            Some(delta)
+        } else {
+            self.ridge = self.ridges();
+            None
+        };
 
         // mountains: a ridge of full strength lifts a cell by the full height (metres to blocks)
         let mountain = i64::from(self.params.mountain_m) * 4;
@@ -222,7 +232,9 @@ impl Planet {
             .map(|c| {
                 let base = self.continent[c];
                 // shallow seas too: island arcs rise out of them
-                let uplift = if base > SEA - 40 {
+                let uplift = if let Some(delta) = &tect {
+                    i64::from(delta[c])
+                } else if base > SEA - 40 {
                     mountain * i64::from(self.ridge[c]) / 1024
                 } else {
                     0
@@ -282,7 +294,7 @@ impl Planet {
     }
 
     /// The centre of cell `c` in map blocks `(u, v)`, as `Planet::column` measures them.
-    fn centre_blocks(&self, c: usize) -> (i64, i64) {
+    pub(crate) fn centre_blocks(&self, c: usize) -> (i64, i64) {
         let (cx, cy) = ((c % self.grid[0]) as i64, (c / self.grid[0]) as i64);
         let cell = i64::from(self.cell);
         (cx * cell + cell / 2, cy * cell + cell / 2)
@@ -298,7 +310,7 @@ impl Planet {
 
     /// Plate centres and motions: `[x, y, mx, my]`, the centre in cells and the motion in -16..=16,
     /// each word from the seed.
-    fn plates(&self) -> Vec<[i64; 4]> {
+    pub(crate) fn plates(&self) -> Vec<[i64; 4]> {
         let [gx, gy] = [self.grid[0] as u64, self.grid[1] as u64];
         (0..self.params.plates)
             .map(|i| {

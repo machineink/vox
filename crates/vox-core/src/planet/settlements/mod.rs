@@ -413,9 +413,14 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         // the sky's, not the ground's: moons and tides place nothing, so they are not hashed
         moons: _,
         sun_tide_cm: _,
+        generator,
     } = &planet.params;
     let mut h = mix(planet.seed ^ 0x5E77_71E5);
     let mut put = |v: u64| h = mix(h ^ v);
+    // only a planet past generator 3 hashes it, so the planets made before it keep their identity
+    if *generator != 3 {
+        put(0x6E4E_0000 ^ u64::from(*generator));
+    }
     for v in [
         u64::from(*land_permille),
         u64::from(*plates),
