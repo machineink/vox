@@ -56,9 +56,10 @@ impl WorldState {
                 };
                 let near = match (spot, p.at) {
                     (Some(s), Some(a)) => {
-                        let eye = [a[0], a[1] + EYES, a[2]];
+                        let scale = self.cfg.scale();
+                        let eye = [a[0], a[1] + vox_core::body::Player::at(scale).eyes, a[2]];
                         let d2: f32 = (0..3).map(|i| (s[i] - eye[i]).powi(2)).sum();
-                        d2 <= REACH * REACH
+                        d2 <= scale.blocks(edit::REACH_M).powi(2)
                     }
                     _ => false,
                 };
@@ -173,7 +174,7 @@ impl WorldState {
                 // they must be in the doorway (or as good as: a pose or two behind), unless this
                 // world takes positions on trust
                 let side = if side < 0 { -1.0 } else { 1.0 };
-                if !self.cfg.trust_moves && !witness && !(door.within(at) && door.side_of(at).abs() <= THROUGH_SLACK) {
+                if !self.cfg.trust_moves && !witness && !(door.within(at) && door.side_of(at).abs() <= self.blocks(THROUGH_SLACK_M)) {
                     return;
                 }
                 self.go_through(conn, &door, at, side, motion);
@@ -238,7 +239,8 @@ impl WorldState {
                         // it); the baseline stays until then. A pose that jumps farther than the fastest plausible
                         // speed over PREPARE_SECS is a teleport (a correction, a doorway), not a velocity: the
                         // baseline moves to it and the velocity is zero.
-                        let fastest = vox_core::in_blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(FOOT_SPEED);
+                        let scale = self.cfg.scale();
+                        let fastest = scale.blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(scale.blocks(FOOT_SPEED_M));
                         // a witness's teleport (witness.md section 6): a pose farther than a player could go over
                         // PREPARE_SECS from where it stood. Its moves are not checked, so this is only logged.
                         if let (true, Some(from)) = (witness, p.at) {
@@ -355,7 +357,7 @@ impl WorldState {
                     self.block_known(cell, block).and_then(|_| {
                         if !hand_ok {
                             Err(Why::NoSuchBlock)
-                        } else if !within_reach(at, cell) {
+                        } else if !within_reach(at, cell, self.cfg.scale()) {
                             Err(Why::TooFar)
                         } else if claimed {
                             Err(Why::Claimed)

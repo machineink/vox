@@ -57,7 +57,7 @@ impl WorldState {
         if p.witness || now - p.found_checked < FIND_EVERY {
             return;
         }
-        let new: Vec<(EntityId, String)> = waypoints(&self.entities).filter(|(id, w)| w.reaches(at) && !p.found.contains(id)).map(|(id, w)| (id, w.name.clone())).collect();
+        let new: Vec<(EntityId, String)> = waypoints(&self.entities).filter(|(id, w)| w.reaches(at, self.cfg.scale()) && !p.found.contains(id)).map(|(id, w)| (id, w.name.clone())).collect();
         let account = p.account;
         let Some(p) = self.players.get_mut(&conn) else { return };
         p.found_checked = now;
@@ -90,7 +90,7 @@ impl WorldState {
         }
         let witness = p.witness;
         let Some((_, Component::Waypoint(dest))) = self.entities.map.get(&to) else { return };
-        let from = waypoints(&self.entities).find(|(id, w)| w.reaches(at) && (witness || p.found.contains(id))).map(|(id, _)| id);
+        let from = waypoints(&self.entities).find(|(id, w)| w.reaches(at, self.cfg.scale()) && (witness || p.found.contains(id))).map(|(id, _)| id);
         let Some(from) = from else { return };
         if from == to || !(witness || p.found.contains(&to)) {
             return;

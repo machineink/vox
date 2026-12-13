@@ -24,7 +24,7 @@ impl WorldState {
         if !self.cfg.bounds.contains(cell) {
             return Err(Why::Outside);
         }
-        if !within_reach(at, cell) {
+        if !within_reach(at, cell, self.cfg.scale()) {
             return Err(Why::TooFar);
         }
         // A plate is never toggled by hand (the tick presses it). A button is pressed by a `Use`
@@ -130,7 +130,7 @@ impl WorldState {
         let spawns = self.entities.map.values().filter(|(_, c)| matches!(c, Component::Spawn(_))).count();
         // in reach: a chunk of the player's view when they stream one (as a fill is checked), else
         // 8 m from their eyes
-        let eight_m = edit::reach_from(at);
+        let eight_m = edit::reach_from(at, self.cfg.scale());
         let reach = |c: [i32; 3]| match view {
             Some(i) => i.in_view(ChunkKey::of(c)),
             None => eight_m(c),
@@ -162,6 +162,7 @@ impl WorldState {
                     role,
                     account,
                     at,
+                    scale: self.cfg.scale(),
                     bounds: self.cfg.bounds,
                     plots: &plots,
                     props_in_plot,
@@ -275,6 +276,7 @@ impl WorldState {
                     role,
                     account,
                     at,
+                    scale: self.cfg.scale(),
                     bounds: self.cfg.bounds,
                     plots: &plots,
                     props_in_plot: 0,

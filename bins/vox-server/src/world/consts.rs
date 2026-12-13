@@ -2,10 +2,13 @@
 
 use super::*;
 
+// Sizes below are in metres (`_M`): a world reads them in its own blocks through
+// `WorldState::blocks` (docs/design/world-block-size.md).
+
 /// How often doorways are checked for the players near them.
 pub(super) const DOOR_CHECK: Duration = Duration::from_secs(1);
 /// How near a doorway (blocks) a player is told what it shows: 24 m.
-pub(super) const DOOR_NEAR: f32 = vox_core::in_blocks(24.0);
+pub(super) const DOOR_NEAR_M: f32 = 24.0;
 /// An answer from the directory on doorways' addresses on other hosts older than this is no
 /// answer: the directory can't be reached now, so those doorways are unknown (three rules
 /// fetches at the default 30 s).
@@ -17,28 +20,28 @@ pub(super) const DOOR_URL_MAX: usize = 512;
 /// slowest start, a big world loading, with room).
 pub(super) const HOLD_MOST: Duration = Duration::from_secs(90);
 /// Farther than this (blocks) from the sill, a held player has walked away: 3 m.
-pub(super) const HOLD_NEAR: f32 = vox_core::in_blocks(3.0);
+pub(super) const HOLD_NEAR_M: f32 = 3.0;
 /// Farther than this (blocks) across an edge from where a held player stood at it, they have walked off:
 /// 6 m. Generous on purpose: a step back from the edge is still waiting, and a walk along it is no walk-off.
-pub(super) const EDGE_HOLD_NEAR: f32 = vox_core::in_blocks(6.0);
+pub(super) const EDGE_HOLD_NEAR_M: f32 = 6.0;
 
 /// The name a witness is announced under. Others never learn its real name (witness.md section 4):
 /// it is drawn as a ghost, and the real name stays in the log.
 pub(super) const WITNESS_NAME: &str = "witness";
 /// How far from a doorway's plane (blocks) a player may be and still go through it: their last
 /// checked pose can be a step or two behind the client's.
-pub(super) const THROUGH_SLACK: f32 = vox_core::in_blocks(1.5);
+pub(super) const THROUGH_SLACK_M: f32 = 1.5;
 /// How long before a crossing (seconds) a player is told to prepare it: a WebSocket's three round
 /// trips and a join, with margin (ADR 0004 decision 1).
 pub(super) const PREPARE_SECS: f32 = 3.0;
 /// A walker's pace, 3.2 m/s in blocks a second: the slowest that counts as heading for a doorway or
 /// an edge once moving towards it.
-pub(super) const WALK_SPEED: f32 = vox_core::in_blocks(3.2);
+pub(super) const WALK_SPEED_M: f32 = 3.2;
 /// Closing on a doorway or an edge slower than this (0.5 m/s, blocks a second) is standing still:
 /// a pose that jitters a little must not look like walking up to it.
-pub(super) const STILL_BELOW: f32 = vox_core::in_blocks(0.5);
+pub(super) const STILL_BELOW_M: f32 = 0.5;
 /// How far beside a doorway's opening (blocks) a player may be and still be heading through it: 2 m.
-pub(super) const PREPARE_SIDE: f32 = vox_core::in_blocks(2.0);
+pub(super) const PREPARE_SIDE_M: f32 = 2.0;
 /// A crossing stays prepared for a player this long, so someone pacing by it is not sent the same
 /// one again and again. Below the client's `PREPARED_FOR` (20 s, client/mod.rs): a player still
 /// near the crossing is told again before the client drops the prepared world it holds.
@@ -49,14 +52,14 @@ pub(super) const VELOCITY_MIN_DT: f64 = 0.05;
 /// The fastest a player moves on foot, in blocks a second (30 m/s). A world's fall can be faster (its
 /// `max_fall`); the faster of the two is the most a pose may move in [`PREPARE_SECS`] and still count
 /// as a move rather than a teleport.
-pub(super) const FOOT_SPEED: f32 = vox_core::in_blocks(30.0);
+pub(super) const FOOT_SPEED_M: f32 = 30.0;
 /// A velocity from a pose older than this (seconds) says nothing about now: the player is taken as
 /// standing still.
 pub(super) const POSE_STALE: f64 = 1.0;
 /// How far above the bottom (blocks) a player may be and still go down. A fast faller's last checked
 /// pose lags the body: at 120 m/s poses come about every 0.05 s, so it can be about 50 blocks above
 /// the body. Wider than the doorways' slack, so the way down is not refused to a real fall.
-pub(super) const DOWN_SLACK: f32 = vox_core::in_blocks(40.0);
+pub(super) const DOWN_SLACK_M: f32 = 40.0;
 /// The way down from a world (`"down": {"url", "y"}` in its settings, ADR 0004 decision 8): the url
 /// to go on to and the height there, in blocks. None when there is none, or the height is not a
 /// number. The settings' `"level"` (the name of the level below) is for the echo only: nothing here
@@ -196,3 +199,10 @@ pub(super) const WANT_EVERY: Duration = Duration::from_secs(1);
 /// Most neighbours' edited chunks kept past a planet tile's edge (`neighbour_chunks`). The margins
 /// hold few; this stops a neighbour sending more keys than there are in the margins.
 pub(super) const NEIGHBOUR_CHUNKS_MOST: usize = 8192;
+
+impl WorldState {
+    /// `metres` in this world's blocks (0.25 or 0.5 m each; docs/design/world-block-size.md).
+    pub(super) fn blocks(&self, metres: f32) -> f32 {
+        self.cfg.scale().blocks(metres)
+    }
+}

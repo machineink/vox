@@ -1290,6 +1290,7 @@ mod tests {
             let portal = |_: &str| true;
             let rate_ok = |_: &Action| true;
             let ctx = ActionCtx {
+            scale: vox_core::Scale::Quarter,
                 bounds: Bounds::default(),
                 plots: &[],
                 block_defined: &block_defined,

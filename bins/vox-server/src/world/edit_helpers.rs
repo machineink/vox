@@ -117,11 +117,12 @@ pub(super) fn idem_key(world: &str, account: u64, id: u32, body: &serde_json::Va
     format!("{:016x}{:016x}", fnv(0xcbf2_9ce4_8422_2325), fnv(0x6c62_272e_07bb_0142))
 }
 
-pub(super) fn within_reach(at: Option<[f32; 3]>, cell: [i32; 3]) -> bool {
+/// Is `cell` within the 8 m edit reach of a player standing at `at`, in a world of `scale`?
+pub(super) fn within_reach(at: Option<[f32; 3]>, cell: [i32; 3], scale: vox_core::Scale) -> bool {
     let Some(at) = at else { return false };
-    let eye = [at[0], at[1] + EYES, at[2]];
+    let eye = [at[0], at[1] + vox_core::body::Player::at(scale).eyes, at[2]];
     let d2: f32 = (0..3).map(|i| (cell[i] as f32 + 0.5 - eye[i]).powi(2)).sum();
-    d2 <= REACH * REACH
+    d2 <= scale.blocks(edit::REACH_M).powi(2)
 }
 
 /// The most blocks a report carries for one player, and the most a player's debt may be. The

@@ -7,7 +7,7 @@ pub(super) const LIGHTNING_EVERY: u64 = 1000 / sim::TICK_MS;
 /// Most strikes a second on a tile, so a storm cannot flood one tile's fire.
 pub(super) const MAX_STRIKES: i32 = 2;
 /// A strike is told to players this near: 64 m, in blocks.
-pub(super) const LIGHTNING_NEAR: f32 = vox_core::in_blocks(64.0);
+pub(super) const LIGHTNING_NEAR_M: f32 = 64.0;
 /// A player is told of a strike at most this often: 10 s of sim ticks.
 pub(super) const LIGHTNING_TELL_TICKS: u64 = 10_000 / sim::TICK_MS;
 /// The salts of lightning's dice (`lightning_roll`), apart from the fire's, snow's and wet's.

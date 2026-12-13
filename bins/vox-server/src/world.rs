@@ -18,7 +18,7 @@ use crate::wet;
 use crate::water;
 use crate::works;
 use vox_core::world::Cell;
-use vox_core::edit::{self, Ctx, EYES, PlotArea, REACH, Role};
+use vox_core::edit::{self, Ctx, PlotArea, Role};
 use vox_core::entity::{Axis, Component, Dest, EntityWhy, Portal, Prop, Settings, Spawn, prop_cell};
 use vox_core::portal::Door;
 use vox_core::circuit;

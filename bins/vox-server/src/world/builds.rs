@@ -571,7 +571,7 @@ impl WorldState {
             Some(i) => probes.iter().any(|k| i.in_view(*k)),
             None => {
                 let nearest = at.map(|a| [0, 1, 2].map(|i| (a[i].floor() as i32).clamp(min[i], max[i])));
-                nearest.is_some_and(|c| within_reach(at, c))
+                nearest.is_some_and(|c| within_reach(at, c, self.cfg.scale()))
             }
         }
     }

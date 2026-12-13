@@ -125,7 +125,7 @@ impl WorldState {
         let mut hot = Vec::new();
         for (conn, p) in self.players.iter() {
             let Some(at) = p.at else { continue };
-            if p.health.is_some() && in_heat(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at) {
+            if p.health.is_some() && in_heat(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at, vox_core::body::Player::at(self.cfg.scale())) {
                 hot.push(*conn);
             }
         }
@@ -140,7 +140,7 @@ impl WorldState {
             if p.health.is_none() {
                 continue;
             }
-            let head = [at[0].floor() as i32, (at[1] + vox_core::body::PLAYER_HEIGHT * 0.9).floor() as i32, at[2].floor() as i32];
+            let head = [at[0].floor() as i32, (at[1] + vox_core::body::Player::at(self.cfg.scale()).height * 0.9).floor() as i32, at[2].floor() as i32];
             let wet = self.rules.is_water(self.world.get(head));
             if p.breath.step(wet, 1.0) {
                 drowning.push(*conn);
