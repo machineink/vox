@@ -32,7 +32,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vox_core::{
     Bounds, CHUNK, Chunk, ChunkKey, World,
-    agent::{AgentDefs, BrainRef},
+    agent::{AgentDefs, BrainRef, Lines},
+    dialogue::Dialogue,
     brain::{Brains, Tree},
     entity::{Component, Settings},
     level as json_level,
@@ -90,10 +91,14 @@ const SCRIPT_EXT: &str = ".luau";
 const AGENTS_DIR: &str = "agents";
 /// The agent defs file in [`AGENTS_DIR`].
 const DEFS_FILE: &str = "defs.json";
+/// The agents' lines in [`AGENTS_DIR`] (what their `say` nodes show), optional.
+const LINES_FILE: &str = "lines.json";
 /// The folder of behaviour trees in [`AGENTS_DIR`], one `<id>.json` each.
 const BRAINS: &str = "brains";
 /// The folder of nav profiles in [`AGENTS_DIR`], one `<id>.json` each.
 const PROFILES: &str = "profiles";
+/// The folder of dialogues in [`AGENTS_DIR`], one `<id>.json` each (`vox_core::dialogue`).
+const DIALOGUE: &str = "dialogue";
 /// The extension of an agent file's name.
 const AGENT_EXT: &str = ".json";
 /// Most brain files, and most profile files, a folder may hold.
@@ -164,8 +169,12 @@ pub struct AgentFiles {
     pub brains: Brains,
     /// `agents/profiles/<id>.json`: the nav profiles, by id.
     pub profiles: BTreeMap<String, Profile>,
-    /// Each file's text, by its path in the folder (`agents/defs.json`, `agents/brains/<id>.json`,
-    /// `agents/profiles/<id>.json`). This is what [`Level::write_dir`] writes.
+    /// `agents/lines.json`: what the agents' `say` nodes show, by line name (empty without the file).
+    pub lines: Lines,
+    /// `agents/dialogue/<id>.json`: what agents say when a player talks to them, by id.
+    pub dialogues: BTreeMap<String, Dialogue>,
+    /// Each file's text, by its path in the folder (`agents/defs.json`, `agents/lines.json`,
+    /// `agents/brains/<id>.json`, `agents/profiles/<id>.json`, `agents/dialogue/<id>.json`). This is what [`Level::write_dir`] writes.
     pub sources: BTreeMap<String, String>,
 }
 
@@ -177,13 +186,18 @@ impl AgentFiles {
     /// [`Brains::validate`]. An error names the file.
     pub fn from_sources(sources: BTreeMap<String, String>) -> Result<AgentFiles, String> {
         let defs_path = defs_key();
+        let lines_path = format!("{AGENTS_DIR}/{LINES_FILE}");
         let mut defs = AgentDefs::default();
+        let mut lines = Lines::default();
         let mut brains = Brains::new();
         let mut profiles = BTreeMap::new();
+        let mut dialogues = BTreeMap::new();
         let (mut n_brains, mut n_profiles) = (0usize, 0usize);
         for (path, text) in &sources {
             if *path == defs_path {
                 defs = AgentDefs::parse(text)?;
+            } else if *path == lines_path {
+                lines = Lines::parse(text)?;
             } else if let Some(id) = agent_file_id(path, BRAINS) {
                 n_brains += 1;
                 if n_brains > MAX_AGENT_FILES {
@@ -204,6 +218,15 @@ impl AgentFiles {
                     return Err(format!("{path}: the profile in it is \"{}\"", profile.id));
                 }
                 profiles.insert(id.to_string(), profile);
+            } else if let Some(id) = agent_file_id(path, DIALOGUE) {
+                if dialogues.len() >= MAX_AGENT_FILES {
+                    return Err(format!("{AGENTS_DIR}/{DIALOGUE} holds more than {MAX_AGENT_FILES} files"));
+                }
+                let d = Dialogue::parse(text).map_err(|e| format!("{path}: {e}"))?;
+                if d.id != id {
+                    return Err(format!("{path}: the dialogue in it is \"{}\"", d.id));
+                }
+                dialogues.insert(id.to_string(), d);
             } else {
                 return Err(format!("{path} is not a file an agents folder holds"));
             }
@@ -216,6 +239,14 @@ impl AgentFiles {
                     def.id
                 ));
             }
+            if let Some(d) = &def.dialogue
+                && !dialogues.contains_key(d)
+            {
+                return Err(format!(
+                    "{defs_path}: agent \"{}\" names dialogue \"{d}\", which {AGENTS_DIR}/{DIALOGUE}/ has no file for",
+                    def.id
+                ));
+            }
             if !profiles.contains_key(&def.profile) {
                 return Err(format!(
                     "{defs_path}: agent \"{}\" names profile \"{}\", which {AGENTS_DIR}/{PROFILES}/ has no file for",
@@ -224,7 +255,7 @@ impl AgentFiles {
             }
         }
         brains.validate().map_err(|e| format!("{AGENTS_DIR}/{BRAINS}: {e}"))?;
-        Ok(AgentFiles { defs, brains, profiles, sources })
+        Ok(AgentFiles { defs, brains, profiles, lines, dialogues, sources })
     }
 }
 
@@ -938,7 +969,7 @@ fn write_agents(dir: &Path, agents: &AgentFiles) -> Result<(), Error> {
     // Nothing is written or removed through a link: a symlinked agents/ (or brains/, profiles/,
     // or file) would send the writes, and the removal of what is not a source, somewhere else.
     let root = dir.join(AGENTS_DIR);
-    for folder in [root.clone(), root.join(BRAINS), root.join(PROFILES)] {
+    for folder in [root.clone(), root.join(BRAINS), root.join(PROFILES), root.join(DIALOGUE)] {
         match fs::symlink_metadata(&folder) {
             Ok(m) if m.is_dir() => {}
             Ok(_) => return Err(Error(format!("{} isn't a folder", folder.display()))),
@@ -968,7 +999,7 @@ fn write_agents(dir: &Path, agents: &AgentFiles) -> Result<(), Error> {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let key = format!("{AGENTS_DIR}/{name}");
-        if (name == BRAINS || name == PROFILES) && entry.file_type()?.is_dir() {
+        if (name == BRAINS || name == PROFILES || name == DIALOGUE) && entry.file_type()?.is_dir() {
             for sub in fs::read_dir(entry.path())? {
                 let sub = sub?;
                 let sub_key = format!("{key}/{}", sub.file_name().to_string_lossy());
@@ -1014,19 +1045,24 @@ fn read_agent_sources(root: &Path) -> Result<BTreeMap<String, String>, Error> {
         if name == DEFS_FILE {
             let text = read_agent_file(&entry.path(), &key, vox_core::agent::MAX_DEFS_TEXT as u64)?;
             sources.insert(key, text);
-        } else if name == BRAINS || name == PROFILES {
+        } else if name == LINES_FILE {
+            let text = read_agent_file(&entry.path(), &key, vox_core::agent::MAX_LINES_TEXT as u64)?;
+            sources.insert(key, text);
+        } else if name == BRAINS || name == PROFILES || name == DIALOGUE {
             if !entry.file_type()?.is_dir() {
                 return Err(Error(format!("{key} isn't a folder")));
             }
             let max: u64 = if name == BRAINS {
                 vox_core::brain::MAX_TREE_BYTES as u64
+            } else if name == DIALOGUE {
+                vox_core::dialogue::MAX_DIALOGUE_BYTES as u64
             } else {
                 vox_core::nav::PROFILE_MAX_BYTES as u64
             };
             read_agent_folder(&entry.path(), &name, max, &mut sources)?;
         } else {
             return Err(Error(format!(
-                "{key} is not part of an agents folder, which holds {DEFS_FILE}, {BRAINS}/ and {PROFILES}/"
+                "{key} is not part of an agents folder, which holds {DEFS_FILE}, {LINES_FILE}, {BRAINS}/, {PROFILES}/ and {DIALOGUE}/"
             )));
         }
     }

@@ -72,6 +72,17 @@ impl Profile {
         })
     }
 
+    /// How many agents are animated at once, the nearest to the camera first; the rest hold their
+    /// pose (`vox-world::agents`). Each animated character costs the CPU a pose a frame, and the
+    /// Deck's four cores are the frame's limit there, so a village of NPCs must not take them.
+    pub fn animated_agents(self) -> usize {
+        match self {
+            Profile::Desktop | Profile::High => 64,
+            Profile::Deck | Profile::Browser => 16,
+            Profile::Mobile => 8,
+        }
+    }
+
     pub fn detail(self) -> Detail {
         match self {
             Profile::Desktop => Detail {

@@ -11,7 +11,15 @@
 //! streamed transforms. Once its glTF is loaded the scene goes in under the agent's entity with a
 //! graph of its `Idle` and `Walk` clips, and the agent walks or stands as its samples say, as the
 //! client's own character does.
-
+//!
+//! What agents say and do comes in `ToClient::AgentActs` ([`act`]): a line is a bubble over the
+//! agent's head for a few seconds ([`bubbles`]), and a clip (an emote, or any clip its model has,
+//! named as the brain names it: "Water the plants" is `water_the_plants`) plays once and goes back
+//! to standing or walking. A clip is added to the agent's graph the first time it is asked for.
+//!
+//! Only the agents nearest the camera are animated ([`crate::detail::Profile::animated_agents`]:
+//! 64 on a desktop, 16 on a Steam Deck); the rest hold their last pose, so a crowd costs the CPU
+//! no more than that many.
 use std::collections::{HashMap, VecDeque};
 use std::f32::consts::{PI, TAU};
 
@@ -19,10 +27,12 @@ use std::time::Duration;
 
 use bevy::{gltf::Gltf, prelude::*, world_serialization::WorldAssetRoot};
 use vox_core::agent::Look;
-use vox_core::wire::{AGENT_UNITS, AgentChange, Anim};
+use vox_core::wire::{AGENT_UNITS, Act, AgentAct, AgentChange, Anim};
 
 use crate::WorldCamera;
 use crate::client::WorldClient;
+use crate::detail::{Detail, Profile};
+use crate::input::hints::HintStyle;
 
 /// How far behind the newest sample agents are drawn, in seconds. Players are drawn 0.1 s behind
 /// (`pose::DELAY`); agents are sent at up to 10 Hz, so they wait a little longer to keep a sample
@@ -39,6 +49,32 @@ const MAX_DELAY: f64 = 0.6;
 const MAX_VIEWS: usize = 1024;
 /// The blend between standing and walking, as the client's own character's.
 const BLEND: Duration = Duration::from_millis(180);
+/// Most clips besides `Idle` and `Walk` one agent's graph takes; a brain that asks for more gets
+/// the first ones only.
+const MAX_CLIPS: usize = 16;
+/// How long a bubble shows: this, plus [`BUBBLE_PER_CHAR`] a character, at most [`BUBBLE_MAX`]
+/// seconds.
+const BUBBLE_MIN: f64 = 3.0;
+const BUBBLE_PER_CHAR: f64 = 0.05;
+const BUBBLE_MAX: f64 = 9.0;
+/// A bubble's foot sits this far above the agent's feet, in metres (over a character's head).
+const BUBBLE_HEIGHT_M: f32 = 2.0;
+/// Bubbles farther than this from the camera, in metres, are hidden (the server sends lines only
+/// to players within 16 m, and the camera may sit behind them).
+const BUBBLE_RANGE_M: f32 = 24.0;
+/// The widest a bubble grows, in UI pixels, before its text wraps.
+const BUBBLE_WIDTH: f32 = 260.0;
+
+/// What an agent's animation player is on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shown {
+    Idle,
+    Walk,
+    /// a clip played once, then back to standing or walking
+    Clip(AnimationNodeIndex),
+    /// not animated: too far down the list of agents nearest the camera
+    Held,
+}
 
 /// Where an agent is, at one moment of this client's clock.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +102,22 @@ pub struct Model {
     pub player: Option<Entity>,
     /// the clip playing: walking or not
     pub walking: Option<bool>,
+    /// the loaded glTF, kept for the clips asked for later
+    pub source: Option<Handle<Gltf>>,
+    /// the clips added to the graph beyond `Idle` and `Walk`, by the brain's name for them (`None`:
+    /// the model has no such clip)
+    pub clips: HashMap<String, Option<AnimationNodeIndex>>,
+    /// what the player is on, once it has been given the graph
+    pub shown: Option<Shown>,
+}
+
+/// A line over an agent's head.
+pub struct Bubble {
+    pub text: String,
+    /// this client's clock when it goes
+    pub until: f64,
+    /// its UI node, once spawned
+    pub node: Option<Entity>,
 }
 
 /// One agent on screen.
@@ -79,12 +131,42 @@ pub struct AgentView {
     pub samples: VecDeque<Sample>,
     /// where [`place`] last put the agent, in world units; `None` until it has been placed
     pub drawn: Option<Vec3>,
+    /// what it said last, while it shows
+    pub bubble: Option<Bubble>,
+    /// its name, from its `Appear`
+    pub name: String,
+    /// a clip asked for and not started yet
+    pub clip: Option<String>,
+}
+
+impl AgentView {
+    /// Despawns the agent and its bubble.
+    fn despawn(self, commands: &mut Commands) {
+        commands.entity(self.entity).try_despawn();
+        if let Some(n) = self.bubble.and_then(|b| b.node) {
+            commands.entity(n).try_despawn();
+        }
+    }
+}
+
+/// What an agent said to this player in a talk, and the answers offered (`crate::talk` draws it).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub agent: u32,
+    pub line: String,
+    pub choices: Vec<String>,
 }
 
 /// Every agent in view, by id.
 #[derive(Resource, Default)]
 pub struct AgentViews {
     views: HashMap<u32, AgentView>,
+    /// the agents the world said can be talked to (`ToClient::Talkable`)
+    pub talkable: std::collections::HashSet<u32>,
+    /// the talk going on, if any: the agent's last line and the choices
+    pub dialogue: Option<Said>,
+    /// the talkable agent a press of Place would talk to now (`crate::talk::target`)
+    pub target: Option<u32>,
     /// the one-time note about a look that is not drawn yet has been logged
     noted: bool,
 }
@@ -93,8 +175,21 @@ impl AgentViews {
     /// Forget every agent and despawn them: the client is in another world.
     pub fn clear(&mut self, commands: &mut Commands) {
         for (_, v) in self.views.drain() {
-            commands.entity(v.entity).try_despawn();
+            v.despawn(commands);
         }
+        self.talkable.clear();
+        self.dialogue = None;
+        self.target = None;
+    }
+
+    /// An agent's name, as its `Appear` gave it.
+    pub fn name(&self, id: u32) -> Option<&str> {
+        self.views.get(&id).map(|v| v.name.as_str())
+    }
+
+    /// Where an agent is drawn, in world units, once it has been placed.
+    pub fn drawn(&self, id: u32) -> Option<Vec3> {
+        self.views.get(&id).and_then(|v| v.drawn)
     }
 
     /// Each placed agent's id and where it is drawn, in blocks (its world position divided by the
@@ -171,7 +266,7 @@ pub fn apply(views: &mut AgentViews, changes: Vec<AgentChange>, now: f64, block_
         match change {
             AgentChange::Appear { id, look, name, at, yaw } => {
                 if let Some(old) = views.views.remove(&id) {
-                    commands.entity(old.entity).try_despawn();
+                    old.despawn(commands);
                 } else if views.views.len() >= MAX_VIEWS {
                     continue;
                 }
@@ -192,7 +287,7 @@ pub fn apply(views: &mut AgentViews, changes: Vec<AgentChange>, now: f64, block_
                 let mut samples = VecDeque::with_capacity(MAX_SAMPLES);
                 // an Appear carries no animation: it stands until its first Move, the next tick if it walks
                 samples.push_back(Sample { t: now, at: world_at(at, block_size), yaw: yaw_rad(yaw), anim: Anim::Idle });
-                views.views.insert(id, AgentView { entity, look, model, newest_tick: None, samples, drawn: None });
+                views.views.insert(id, AgentView { entity, look, model, newest_tick: None, samples, drawn: None, bubble: None, clip: None, name: name.clone() });
             }
             AgentChange::Move { id, at, yaw, anim, tick } => {
                 let Some(v) = views.views.get_mut(&id) else { continue };
@@ -207,11 +302,53 @@ pub fn apply(views: &mut AgentViews, changes: Vec<AgentChange>, now: f64, block_
             }
             AgentChange::Gone { id } => {
                 if let Some(v) = views.views.remove(&id) {
-                    commands.entity(v.entity).try_despawn();
+                    v.despawn(commands);
                 }
+                views.talkable.remove(&id);
             }
         }
     }
+}
+
+/// Take in a list of acts that has passed `wire::sane_agent_acts`. `now` is this client's receive
+/// time. A line replaces the agent's bubble (shown [`DELAY`] late, as its moves are); a clip waits
+/// for [`animate`]. An act for an agent this client does not hold is dropped.
+pub fn act(views: &mut AgentViews, acts: Vec<AgentAct>, now: f64, commands: &mut Commands) {
+    for AgentAct { id, act } in acts {
+        let Some(v) = views.views.get_mut(&id) else { continue };
+        match act {
+            Act::Say(text) => {
+                if let Some(n) = v.bubble.take().and_then(|b| b.node) {
+                    commands.entity(n).try_despawn();
+                }
+                let until = now + DELAY + bubble_seconds(&text);
+                v.bubble = Some(Bubble { text, until, node: None });
+            }
+            Act::Clip(name) => v.clip = Some(name),
+        }
+    }
+}
+
+/// How long a line shows, in seconds: longer lines stay longer.
+fn bubble_seconds(text: &str) -> f64 {
+    (BUBBLE_MIN + BUBBLE_PER_CHAR * text.chars().count() as f64).min(BUBBLE_MAX)
+}
+
+/// A clip's name as a brain writes it: lower case, each run of anything but letters and digits one
+/// `_`, none at either end ("Water the plants" is `water_the_plants`, "Face: Grin" is `face_grin`).
+pub fn clip_key(name: &str) -> String {
+    let mut out = String::with_capacity(name.len());
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    while out.ends_with('_') {
+        out.pop();
+    }
+    out
 }
 
 /// Place every agent at its sample for [`DELAY`] seconds ago, and forget the samples before it.
@@ -273,6 +410,7 @@ pub fn load_models(mut views: ResMut<AgentViews>, gltfs: Res<Assets<Gltf>>, mut 
             }
         }
         v.model.graph = Some(graphs.add(graph));
+        v.model.source = Some(h.clone());
         // the marker is inert unless the game runs the bevel pass (`--bevel on`), as for players
         let inner = commands
             .spawn((WorldAssetRoot(scene), Transform::default(), ChildOf(v.entity)))
@@ -283,42 +421,189 @@ pub fn load_models(mut views: ResMut<AgentViews>, gltfs: Res<Assets<Gltf>>, mut 
     }
 }
 
-/// Finds each loaded character's animation player and gives it the graph, then walks or stands
-/// it as `place` last asked (with the same blend as the client's own character).
+/// Finds each loaded character's animation player and gives it the graph, then walks, stands or
+/// plays a clip as `place` and [`act`] last asked (with the same blend as the client's own
+/// character). Only the agents nearest the camera are animated (`Profile::animated_agents`); the
+/// others are stopped where they are, which costs no pose a frame, and start again when they come
+/// near. A clip plays once over standing; walking cuts it short, as it does a player's emote.
+#[allow(clippy::too_many_arguments)]
 pub fn animate(
     mut views: ResMut<AgentViews>,
     children: Query<&Children>,
     mut players: Query<(&mut AnimationPlayer, Option<&mut AnimationTransitions>)>,
+    gltfs: Res<Assets<Gltf>>,
+    mut graphs: ResMut<Assets<AnimationGraph>>,
+    camera: Query<&GlobalTransform, With<WorldCamera>>,
+    detail: Option<Res<Detail>>,
     mut commands: Commands,
-    mut playing: Local<HashMap<Entity, bool>>,
 ) {
-    playing.retain(|e, _| players.contains(*e));
-    for v in views.views.values_mut() {
+    let cap = detail.map_or_else(|| Profile::native().animated_agents(), |d| d.profile.animated_agents());
+    let eye = camera.iter().next().map(GlobalTransform::translation);
+    let lively = nearest(views.views.iter().map(|(id, v)| (*id, v.drawn)), eye, cap);
+    for (id, v) in views.views.iter_mut() {
         let m = &mut v.model;
         let (Some(inner), Some(graph)) = (m.inner, m.graph.clone()) else { continue };
         let Some(e) = m.player.or_else(|| children.iter_descendants(inner).find(|c| players.contains(*c))) else { continue };
         let Ok((mut player, transitions)) = players.get_mut(e) else { continue };
         let walking = m.walking.unwrap_or(false);
-        let clip = if walking { m.walk.or(m.idle) } else { m.idle };
-        match transitions {
-            None => {
-                // first sight of the player: the graph, and the clip it should be on now
-                let mut t = AnimationTransitions::new();
-                if let Some(c) = clip {
-                    t.play(&mut player, c, Duration::ZERO).repeat();
-                }
-                commands.entity(e).insert((AnimationGraphHandle(graph), t));
-                m.player = Some(e);
-                playing.insert(e, walking);
+
+        // a clip asked for: found in the model (and added to the graph) the first time
+        let mut start_clip = None;
+        if let Some(name) = v.clip.take()
+            && !walking
+        {
+            start_clip = clip_node(m, &name, &graph, &gltfs, &mut graphs);
+        }
+
+        let Some(mut t) = transitions else {
+            // first sight of the player: the graph, and the clip it should be on now
+            let mut t = AnimationTransitions::new();
+            let base = if walking { m.walk.or(m.idle) } else { m.idle };
+            if let Some(c) = base {
+                t.play(&mut player, c, Duration::ZERO).repeat();
             }
-            Some(mut t) => {
-                if playing.get(&e) != Some(&walking) {
-                    if let Some(c) = clip {
-                        t.play(&mut player, c, BLEND).repeat();
-                    }
-                    playing.insert(e, walking);
+            commands.entity(e).insert((AnimationGraphHandle(graph), t));
+            m.player = Some(e);
+            m.shown = Some(if walking { Shown::Walk } else { Shown::Idle });
+            continue;
+        };
+
+        let want = if !lively.contains(id) {
+            Shown::Held
+        } else if let Some(c) = start_clip {
+            Shown::Clip(c)
+        } else {
+            match m.shown {
+                // a clip runs out, or a walk cuts it short
+                Some(Shown::Clip(c)) if !walking && player.animation(c).is_some_and(|a| !a.is_finished()) => Shown::Clip(c),
+                _ if walking => Shown::Walk,
+                _ => Shown::Idle,
+            }
+        };
+        if m.shown == Some(want) && start_clip.is_none() {
+            continue;
+        }
+        match want {
+            Shown::Held => {
+                player.stop_all();
+            }
+            Shown::Clip(c) => {
+                t.play(&mut player, c, BLEND).replay();
+            }
+            Shown::Walk | Shown::Idle => {
+                let c = if want == Shown::Walk { m.walk.or(m.idle) } else { m.idle };
+                if let Some(c) = c {
+                    // from held, there is nothing to blend from
+                    let blend = if m.shown == Some(Shown::Held) { Duration::ZERO } else { BLEND };
+                    t.play(&mut player, c, blend).repeat();
                 }
             }
+        }
+        m.shown = Some(want);
+    }
+}
+
+/// The ids of the `cap` agents nearest `eye`, ties by id. Agents not yet drawn come last; with no
+/// camera, the lowest ids.
+fn nearest(agents: impl Iterator<Item = (u32, Option<Vec3>)>, eye: Option<Vec3>, cap: usize) -> std::collections::HashSet<u32> {
+    let mut all: Vec<(f32, u32)> = agents
+        .map(|(id, at)| (match (at, eye) {
+            (Some(a), Some(e)) => a.distance_squared(e),
+            _ => f32::INFINITY,
+        }, id))
+        .collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    all.into_iter().take(cap).map(|(_, id)| id).collect()
+}
+
+/// The graph node of the clip a brain names `name`, adding it from the model the first time; `None`
+/// when the model has no such clip or the agent already has [`MAX_CLIPS`].
+fn clip_node(
+    m: &mut Model,
+    name: &str,
+    graph: &Handle<AnimationGraph>,
+    gltfs: &Assets<Gltf>,
+    graphs: &mut Assets<AnimationGraph>,
+) -> Option<AnimationNodeIndex> {
+    let key = clip_key(name);
+    if let Some(known) = m.clips.get(&key) {
+        return *known;
+    }
+    if m.clips.len() >= MAX_CLIPS {
+        return None;
+    }
+    let found = m.source.as_ref().and_then(|h| gltfs.get(h)).and_then(|gltf| {
+        let mut g = graphs.get_mut(graph)?;
+        crate::clips::add_clips(&mut g, gltf, |n| clip_key(n) == key).into_iter().next().map(|c| c.node)
+    });
+    m.clips.insert(key, found);
+    found
+}
+
+/// Draws each agent's bubble over its head while it lasts: a UI node placed where the head is on
+/// screen, hidden when the head is behind the camera or farther than [`BUBBLE_RANGE_M`]. The text
+/// is plain: the HUD's font, no markup.
+pub fn bubbles(
+    w: Res<WorldClient>,
+    mut views: ResMut<AgentViews>,
+    camera: Query<(&Camera, &GlobalTransform), With<WorldCamera>>,
+    style: Option<Res<HintStyle>>,
+    scale: Option<Res<bevy::ui::UiScale>>,
+    mut nodes: Query<(&mut Node, &mut Visibility)>,
+    mut commands: Commands,
+) {
+    let now = w.now();
+    let cam = camera.iter().find(|(c, _)| c.is_active);
+    let ui_scale = scale.map_or(1.0, |s| s.0).max(0.01);
+    for v in views.views.values_mut() {
+        let Some(b) = v.bubble.as_mut() else { continue };
+        if now >= b.until {
+            if let Some(n) = v.bubble.take().and_then(|b| b.node) {
+                commands.entity(n).try_despawn();
+            }
+            continue;
+        }
+        // a line arrives with the move it was said on, so it shows when that move is drawn
+        if now < b.until - bubble_seconds(&b.text) {
+            continue;
+        }
+        let node = *b.node.get_or_insert_with(|| {
+            let font = style.as_ref().map(|s| s.font.clone());
+            let text_font = TextFont { font: font.map(Into::into).unwrap_or_default(), font_size: bevy::text::FontSize::Px(15.0), ..default() };
+            // a row as wide as a bubble may grow, holding the bubble at its middle
+            commands
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: Val::Px(BUBBLE_WIDTH),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                    Visibility::Hidden,
+                    Name::new("agent bubble"),
+                    children![(
+                        Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), border_radius: BorderRadius::all(Val::Px(6.0)), ..default() },
+                        BackgroundColor(Color::srgba(0.98, 0.98, 1.0, 0.92)),
+                        children![(Text::new(b.text.clone()), text_font, TextColor(Color::srgb(0.08, 0.09, 0.12)))],
+                    )],
+                ))
+                .id()
+        });
+        let Ok((mut n, mut vis)) = nodes.get_mut(node) else { continue };
+        let spot = match (cam, v.drawn) {
+            (Some((c, ct)), Some(at)) if at.distance(ct.translation()) <= BUBBLE_RANGE_M => {
+                c.world_to_viewport(ct, at + Vec3::Y * BUBBLE_HEIGHT_M).ok()
+            }
+            _ => None,
+        };
+        match spot {
+            Some(p) => {
+                // centred over the head, its foot on the spot
+                n.left = Val::Px(p.x / ui_scale - BUBBLE_WIDTH / 2.0);
+                n.top = Val::Px(p.y / ui_scale - 28.0);
+                *vis = Visibility::Inherited;
+            }
+            None => *vis = Visibility::Hidden,
         }
     }
 }
@@ -329,7 +614,7 @@ pub struct AgentsPlugin;
 
 impl Plugin for AgentsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<AgentViews>().add_systems(Update, (place, load_models, animate).chain().after(crate::client::receive));
+        app.init_resource::<AgentViews>().add_systems(Update, (place, load_models, animate, bubbles).chain().after(crate::client::receive));
     }
 }
 
@@ -339,6 +624,33 @@ mod tests {
 
     fn s(t: f64, at: [f32; 3], yaw: f32, anim: Anim) -> Sample {
         Sample { t, at: Vec3::from(at), yaw, anim }
+    }
+
+    #[test]
+    fn clip_keys_match_how_brains_name_clips() {
+        assert_eq!(clip_key("Water the plants"), "water_the_plants");
+        assert_eq!(clip_key("Face: Grin"), "face_grin");
+        assert_eq!(clip_key("3 a.m. posting"), "3_a_m_posting");
+        assert_eq!(clip_key("Idle (long)"), "idle_long");
+        assert_eq!(clip_key("wave"), "wave");
+    }
+
+    #[test]
+    fn longer_lines_show_longer_up_to_a_cap() {
+        assert!(bubble_seconds("hi") >= BUBBLE_MIN);
+        assert!(bubble_seconds(&"x".repeat(100)) > bubble_seconds("hi"));
+        assert_eq!(bubble_seconds(&"x".repeat(280)), BUBBLE_MAX);
+    }
+
+    #[test]
+    fn only_the_nearest_agents_are_animated() {
+        let agents = [(1, Some(Vec3::new(10.0, 0.0, 0.0))), (2, Some(Vec3::new(1.0, 0.0, 0.0))), (3, None), (4, Some(Vec3::new(5.0, 0.0, 0.0)))];
+        let near = nearest(agents.into_iter(), Some(Vec3::ZERO), 2);
+        assert_eq!(near, [2, 4].into_iter().collect());
+        // not yet drawn comes last; with no camera, the lowest ids
+        assert!(nearest(agents.into_iter(), Some(Vec3::ZERO), 4).contains(&3));
+        assert_eq!(nearest(agents.into_iter(), None, 2), [1, 2].into_iter().collect());
+        assert_eq!(Profile::Deck.animated_agents(), 16);
     }
 
     #[test]

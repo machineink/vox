@@ -18,7 +18,7 @@ use vox_core::entity::EntityId;
 use vox_core::in_blocks;
 use vox_core::nav::{self, NavWorld, Profile, Size};
 use vox_core::ray::raycast_with;
-use vox_core::wire::Anim;
+use vox_core::wire::{Act, Anim, MAX_CLIP};
 use vox_core::world::Cell;
 use vox_format::level::AgentFiles;
 
@@ -28,6 +28,8 @@ pub(crate) mod ground;
 pub(crate) mod tick;
 pub(crate) mod persist;
 pub(crate) mod places;
+pub(crate) mod memory;
+pub(crate) mod talk;
 
 use cache::{Cached, NavCache};
 use steer::{Mover, StepResult};
@@ -57,6 +59,11 @@ pub(crate) const MAX_PLACED: usize = 256;
 pub(crate) const MAX_PLACED_ZONE: usize = 64;
 /// One tick in seconds.
 const DT: f32 = 0.1;
+/// The fewest ticks between two lines one agent says (2 s): a `say` in a tree that runs every
+/// tick would otherwise fill the players' screens. A line asked for sooner is not said.
+const SAY_EVERY: u64 = 20;
+/// The fewest ticks between two clips one agent starts (1 s).
+const CLIP_EVERY: u64 = 10;
 /// A goal that is not standable snaps to the nearest standable cell this many cells away.
 const SNAP: i32 = 4;
 /// Nav layers `step` rebuilds itself; the world builds more within its time (`tick.rs`).
@@ -87,6 +94,14 @@ struct Live {
     yaw: u8,
     /// its animation this tick (`Live::observe`); Idle while it sleeps
     anim: Anim,
+    /// what it said and did this tick, for the players near it (`agent_send`)
+    acts: Vec<Act>,
+    /// the agents' clock when it last said a line, and last started a clip (`SAY_EVERY`,
+    /// `CLIP_EVERY`)
+    said: Option<u64>,
+    clipped: Option<u64>,
+    /// acts from outside its brain (a dialogue's `emote`), sent with the next tick's
+    queued: Vec<Act>,
 }
 
 /// Feet that move less than this many blocks in a tick have not moved: the threshold for a walk,
@@ -130,6 +145,10 @@ pub(crate) struct AgentView<'a> {
     pub(crate) at: [f32; 3],
     pub(crate) yaw: u8,
     pub(crate) anim: Anim,
+    /// what it said and did this tick
+    pub(crate) acts: &'a [Act],
+    /// its def names a dialogue: players may talk to it
+    pub(crate) talkable: bool,
 }
 
 /// A world's live agents and the files that define them.
@@ -195,8 +214,34 @@ impl Agents {
     pub(crate) fn views(&self) -> impl Iterator<Item = AgentView<'_>> + '_ {
         self.live.values().filter_map(|l| {
             let def = self.files.defs.defs.get(&l.def)?;
-            Some(AgentView { id: l.id, name: &def.name, look: &def.look, at: l.mover.at(), yaw: l.yaw, anim: l.anim })
+            Some(AgentView {
+                id: l.id,
+                name: &def.name,
+                look: &def.look,
+                at: l.mover.at(),
+                yaw: l.yaw,
+                anim: l.anim,
+                acts: &l.acts,
+                talkable: def.dialogue.is_some(),
+            })
         })
+    }
+
+    /// A live agent's def id, its dialogue (if its def names one) and its feet, in blocks.
+    pub(crate) fn talk_info(&self, id: EntityId) -> Option<(&str, Option<&vox_core::dialogue::Dialogue>, [f32; 3])> {
+        let l = self.live.get(&id)?;
+        let def = self.files.defs.defs.get(&l.def)?;
+        let dialogue = def.dialogue.as_ref().and_then(|d| self.files.dialogues.get(d));
+        Some((&l.def, dialogue, l.mover.at()))
+    }
+
+    /// Queues an act for a live agent, sent with the next tick's (a dialogue's `emote`).
+    pub(crate) fn queue_act(&mut self, id: EntityId, act: Act) {
+        if let Some(l) = self.live.get_mut(&id)
+            && l.queued.len() < 4
+        {
+            l.queued.push(act);
+        }
     }
 
     /// Builds or rebuilds up to `budget` nav layers, most demanded first.
@@ -276,6 +321,10 @@ impl Agents {
                 last: None,
                 yaw: 0,
                 anim: Anim::Idle,
+                acts: Vec::new(),
+                said: None,
+                clipped: None,
+                queued: Vec::new(),
             };
             self.live.insert(id, live);
         }
@@ -291,6 +340,7 @@ impl Agents {
 
     /// Moves the agents one tick. `ground` is the world's cells, `players` their ids and feet,
     /// `cost` the cost of a cell for a profile (`None` is impassable), `hour` the time of day.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn step(
         &mut self,
         ground: &impl NavWorld,
@@ -299,6 +349,7 @@ impl Agents {
         tick: u64,
         world_seed: u64,
         hour: f64,
+        talking: &BTreeMap<EntityId, [f32; 3]>,
     ) {
         let Agents { live, files, cache, credit, expanded, .. } = self;
         let cache: &RefCell<NavCache> = cache;
@@ -309,6 +360,8 @@ impl Agents {
             l.awake = false;
             // a sleeping agent stands still: it is not shown walking
             l.anim = Anim::Idle;
+            // last tick's lines and clips were sent then; what came from outside its brain goes now
+            l.acts = std::mem::take(&mut l.queued);
         }
         let wake2 = WAKE_RADIUS * WAKE_RADIUS;
         let mut near: Vec<(f32, EntityId)> = live
@@ -370,6 +423,31 @@ impl Agents {
                 brain::tick(&files.brains, tree.as_str(), &mut l.mind, &senses, &mut rng, tick, &mut nodes);
             world_budget -= before - nodes;
 
+            // what it says and does: one line and one clip at most, each within its rate. An agent a
+            // player is talking to says nothing of its own (the panel is its voice), stands still
+            // and faces them
+            let talker = talking.get(&id).copied();
+            let mut face = talker.map(cell_of);
+            for intent in intents.iter().filter(|i| talker.is_none() || !matches!(i, Intent::Say(_))) {
+                match intent {
+                    Intent::Say(name) if !l.acts.iter().any(|a| matches!(a, Act::Say(_))) && l.said.is_none_or(|t| tick >= t + SAY_EVERY) => {
+                        l.acts.push(Act::Say(files.lines.text(name).to_string()));
+                        l.said = Some(tick);
+                    }
+                    Intent::Emote(clip) | Intent::Animate(clip)
+                        if !l.acts.iter().any(|a| matches!(a, Act::Clip(_)))
+                            && l.clipped.is_none_or(|t| tick >= t + CLIP_EVERY)
+                            && !clip.is_empty()
+                            && clip.chars().count() <= MAX_CLIP =>
+                    {
+                        l.acts.push(Act::Clip(clip.clone()));
+                        l.clipped = Some(tick);
+                    }
+                    Intent::Face(c) if face.is_none() => face = Some(*c),
+                    _ => {}
+                }
+            }
+
             // the first movement intent: None when there is none, Some(None) to stop
             let mut want: Option<Option<Cell>> = None;
             let mut unreachable_goal = false;
@@ -406,6 +484,11 @@ impl Agents {
                 if want.is_some() {
                     break;
                 }
+            }
+            // a `wait` that starts stands the agent still, unless the tick also moves it (a
+            // `follow` beside a `wait` in a parallel): talking to a player, it stops to face them
+            if (want.is_none() && intents.contains(&Intent::Wait)) || talker.is_some() {
+                want = Some(None);
             }
             match want {
                 Some(None) => {
@@ -487,6 +570,13 @@ impl Agents {
             let r = l.mover.step(|c| ground.solid(c), speed, &others, DT, tick);
             let after = l.mover.at();
             l.observe(before, after);
+            // a `face` turns an agent that is standing still toward the cell; a walk faces its way
+            if let Some(c) = face.filter(|_| l.anim == Anim::Idle) {
+                let (dx, dz) = (c[0] as f32 + 0.5 - after[0], c[2] as f32 + 0.5 - after[2]);
+                if dx.hypot(dz) > MOVED {
+                    l.yaw = heading(dx, dz);
+                }
+            }
             // with no path the mover reports Arrived at once; the brain must not take that for a goal
             // the end of a partial path is not the goal: GaveUp, so a brain that asks again plans
             // again from nearer
@@ -785,7 +875,7 @@ pub(crate) mod tests {
         let leash = in_blocks(2.0) + 1.0;
         let mut moved = false;
         for tick in 0..50 {
-            a.step(&ground, &players, |_, _| Some(1.0), tick, 9, 12.0);
+            a.step(&ground, &players, |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
             let p = a.live[&EntityId(1)].mover.at();
             moved |= (p[0] - start[0]).abs() + (p[2] - start[2]).abs() > 0.05;
             assert!(dist2(p, home).sqrt() <= leash, "off the leash at tick {tick}: {p:?}");
@@ -802,7 +892,7 @@ pub(crate) mod tests {
         let home = [0.5, 1.0, 0.5];
         let guard = Agent { def: "guard".into(), home, leash_m: 16.0, params: "{}".into() };
         let mut a = agents_with(&[(1, home, guard.clone()), (2, [2.5, 1.0, 0.5], guard)]);
-        a.step(&ground, &[(7u32, [4.5, 1.0, 0.5])], |_, _| Some(1.0), 0, 9, 12.0);
+        a.step(&ground, &[(7u32, [4.5, 1.0, 0.5])], |_, _| Some(1.0), 0, 9, 12.0, &BTreeMap::new());
         // the first floods the floor looking for a way in (more than the world's 1,024 a tick,
         // never more than one search's 4,096) and walks the partial path; the second waits its
         // turn
@@ -829,7 +919,7 @@ pub(crate) mod tests {
             .collect();
         let mut a = agents_with(&guards);
         for tick in 0..30u64 {
-            a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0);
+            a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
             let ticks = tick + 1;
             assert!(a.expanded <= 1_024 * ticks + u64::from(MAX_SEARCH), "tick {tick}: {} expanded", a.expanded);
         }
@@ -888,7 +978,7 @@ pub(crate) mod tests {
         let home = [0.5, 1.0, 0.5];
         let bird = Agent { def: "bird".into(), home, leash_m: 4.0, params: "{}".into() };
         let mut a = agents_with(&[(1, home, bird)]);
-        a.step(&ground, &[(7u32, [4.5, 1.0, 0.5])], |_, _| Some(1.0), 0, 9, 12.0);
+        a.step(&ground, &[(7u32, [4.5, 1.0, 0.5])], |_, _| Some(1.0), 0, 9, 12.0, &BTreeMap::new());
         assert_eq!(a.live[&EntityId(1)].last, Some(StepResult::GaveUp));
         assert!(a.live[&EntityId(1)].goal.is_none());
     }
@@ -903,7 +993,7 @@ pub(crate) mod tests {
         let start = a.live[&EntityId(1)].mover.at();
         let players = [(7u32, [400.5, 1.0, 0.5])]; // 100 m away
         for tick in 0..50 {
-            a.step(&ground, &players, |_, _| Some(1.0), tick, 9, 12.0);
+            a.step(&ground, &players, |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
         }
         assert_eq!(a.live[&EntityId(1)].mover.at(), start);
         assert!(!a.live[&EntityId(1)].awake);
@@ -921,7 +1011,7 @@ pub(crate) mod tests {
             })
             .collect();
         let mut a = agents_with(&placed);
-        a.step(&ground, &[(7u32, [0.5, 1.0, 0.5])], |_, _| Some(1.0), 0, 9, 12.0);
+        a.step(&ground, &[(7u32, [0.5, 1.0, 0.5])], |_, _| Some(1.0), 0, 9, 12.0, &BTreeMap::new());
         let awake = a.live.values().filter(|l| l.awake).count();
         assert!(awake <= MAX_AWAKE, "{awake} awake");
         assert_eq!(awake, MAX_AWAKE);
