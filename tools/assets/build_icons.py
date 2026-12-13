@@ -92,6 +92,17 @@ ICONS = {
     "snowing": 0xE80F,
     "snowing_heavy": 0xF61C,
     "water_lux": 0xF874,
+    # the HUD's sky glyphs (crates/vox-world/src/sky_hud.rs)
+    "schedule": 0xEFD6,
+    "navigation": 0xE55D,
+    "clear_night": 0xF159,
+    "partly_cloudy_day": 0xF172,
+    "partly_cloudy_night": 0xF174,
+    "cloud": 0xF15C,
+    "foggy": 0xE818,
+    "rainy_light": 0xF61E,
+    "rainy": 0xF176,
+    "rainy_heavy": 0xF61F,
 }
 
 

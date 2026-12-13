@@ -43,3 +43,13 @@ weather_mix f60b
 snowing e80f
 snowing_heavy f61c
 water_lux f874
+schedule efd6
+navigation e55d
+clear_night f159
+partly_cloudy_day f172
+partly_cloudy_night f174
+cloud f15c
+foggy e818
+rainy_light f61e
+rainy f176
+rainy_heavy f61f
