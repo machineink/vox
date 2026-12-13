@@ -50,6 +50,14 @@ const CIRCLE_MIN: i64 = 16;
 const CIRCLE_SPAN: u64 = 25;
 const FLY_MIN: u64 = 48;
 const FLY_SPAN: u64 = 48;
+/// A bird flies in a flock of 3 to [`FLOCK_MAX`], the leader and the rest trailing it round the
+/// same circle in a V: each follower [`LAG_MS`] more behind than the one before on its side, 3
+/// blocks (0.75 m) wider and, on the second side's birds, 3 blocks higher.
+pub const FLOCK_MAX: usize = 5;
+const FLOCK_MIN: usize = 3;
+const LAG_MS: i64 = 900;
+const WING_GAP: f32 = 3.0;
+const WING_RISE: i32 = 3;
 
 const SALT: u64 = 0x5EED_1DE0_F0A4_C3B7;
 
@@ -223,8 +231,27 @@ fn waypoint<G: Fn(i32, i32) -> Option<Spot>>(a: &Animal, n: i64, ground: &G) -> 
 /// (a convex disk round home), so it never leaves it. A walker whose home does not suit it (a
 /// crab far from water, a deer on a steep slope) is not drawn at all: home is where it rests.
 pub fn position<G: Fn(i32, i32) -> Option<Spot>>(a: &Animal, t_ms: i64, ground: G) -> Option<[f32; 3]> {
+    position_member(a, 0, t_ms, ground)
+}
+
+/// How many animals of `a`'s kind go about together: a bird's flock (3 to [`FLOCK_MAX`], by its
+/// hash), and 1 for every other species. Member 0 is the animal [`position`] places.
+pub fn flock_size(a: &Animal) -> usize {
+    if a.kind != Species::Bird {
+        return 1;
+    }
+    FLOCK_MIN + (roll(a.seed, a.cell, &[i64::from(a.index), 9]) % (FLOCK_MAX - FLOCK_MIN + 1) as u64) as usize
+}
+
+/// Where member `member` of the animal's flock is at `t_ms` (see [`flock_size`]): the animal
+/// itself for member 0, and for a bird's followers a place in the V behind its leader. A member
+/// at or past the flock's size, and a walker's or swimmer's member other than 0, is `None`.
+pub fn position_member<G: Fn(i32, i32) -> Option<Spot>>(a: &Animal, member: usize, t_ms: i64, ground: G) -> Option<[f32; 3]> {
+    if member >= flock_size(a) {
+        return None;
+    }
     if a.kind == Species::Bird {
-        return bird(a, t_ms, &ground);
+        return bird(a, member, t_ms, &ground);
     }
     if !suits(a.kind, home(a), &ground) {
         return None;
@@ -258,18 +285,24 @@ pub fn position<G: Fn(i32, i32) -> Option<Spot>>(a: &Animal, t_ms: i64, ground: 
 }
 
 /// A bird's place: a circle round home, at a height above the ground under it. It does not walk.
-fn bird<G: Fn(i32, i32) -> Option<Spot>>(a: &Animal, t_ms: i64, ground: &G) -> Option<[f32; 3]> {
+/// A flock's follower `member` (1 or more) is on the same circle a while behind the leader, on
+/// alternate sides of it, so the flock flies as a V.
+fn bird<G: Fn(i32, i32) -> Option<Spot>>(a: &Animal, member: usize, t_ms: i64, ground: &G) -> Option<[f32; 3]> {
     let home = home(a);
     let period = leg_ms(a);
-    let t = t_ms.saturating_add(phase_ms(a, period));
+    let rank = member.div_ceil(2) as i64;
+    let side = if member % 2 == 1 { 1.0 } else { -1.0 };
+    let t = t_ms.saturating_add(phase_ms(a, period)).saturating_sub(rank * LAG_MS);
     let turn = t.rem_euclid(period) as f32 / period as f32;
     let r = (CIRCLE_MIN + (roll(a.seed, a.cell, &[i64::from(a.index), 5]) % CIRCLE_SPAN) as i64) as f32;
+    let r = if member == 0 { r } else { r + side * rank as f32 * WING_GAP };
     // a quarter turn apart: the cosine and the sine
     let x = home[0] as f32 + r * wave(turn + 0.25);
     let z = home[1] as f32 + r * wave(turn);
     let s = ground(x.floor() as i32, z.floor() as i32)?;
     let fly = FLY_MIN + roll(a.seed, a.cell, &[i64::from(a.index), 7]) % FLY_SPAN;
-    Some([x, (s.top + fly as i32) as f32, z])
+    let rise = if member > 0 && side < 0.0 { WING_RISE } else { 0 };
+    Some([x, (s.top + fly as i32 + rise) as f32, z])
 }
 
 #[cfg(test)]
@@ -416,4 +449,34 @@ mod tests {
         let a = Animal { kind: Species::Deer, index: 0, cell: [40, 40], seed: 7 };
         assert_eq!(position(&a, 0, |_, _| None), None);
     }
+    #[test]
+    fn a_bird_flies_with_a_flock_that_trails_it_and_nothing_else_does() {
+        let flat = |_x: i32, _z: i32| Some(Spot { top: 40, water: None });
+        let mut flocks = 0;
+        for index in 0..3u8 {
+            for seed in 0..40u64 {
+                let a = Animal { kind: Species::Bird, index, cell: [seed as i32 % 5, 2], seed };
+                let n = flock_size(&a);
+                assert!((FLOCK_MIN..=FLOCK_MAX).contains(&n), "a flock of {n}");
+                assert_eq!(position_member(&a, n, 12_345, flat), None, "past the flock");
+                let leader = position(&a, 12_345, flat).unwrap();
+                assert_eq!(position_member(&a, 0, 12_345, flat), Some(leader));
+                for m in 1..n {
+                    let p = position_member(&a, m, 12_345, flat).unwrap();
+                    let d = ((p[0] - leader[0]).powi(2) + (p[2] - leader[2]).powi(2)).sqrt();
+                    assert!(d > 1.0 && d < 40.0, "member {m} is {d} blocks from its leader");
+                    assert!((p[1] - leader[1]).abs() <= WING_RISE as f32, "a flock stays near one height");
+                    assert_eq!(position_member(&a, m, 12_345, flat), Some(p), "the same moment, the same place");
+                }
+                flocks += 1;
+            }
+        }
+        assert_eq!(flocks, 120);
+        for kind in [Species::Rabbit, Species::Deer, Species::Goat, Species::Fish, Species::Crab] {
+            let a = Animal { kind, index: 0, cell: [0, 0], seed: 1 };
+            assert_eq!(flock_size(&a), 1);
+            assert_eq!(position_member(&a, 1, 0, flat), None);
+        }
+    }
+
 }
