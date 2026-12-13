@@ -74,7 +74,7 @@ per-planet `planet.ron` knobs built with the other scenes' planets, not from thi
 - Its name is **Tempest**. Its folder is `data/worlds/tempest/` (built): `world.ron` with
   `generator: Planet` (seed `0x7E3D_5EA0`, 256 × 128 tiles), `block_m: 0.5` and the sea as its
   place; `planet.ron` with an ocean planet's numbers (a fifth land, half the lows storms). The sea
-  stands on tile (12, 91), 30° south in open water 384 m off a coast whose peaks are 300 m high,
+  stands on tile (12, 91), 30° south in open water about 400 m off low islands (generator 4, with two moons and tides),
   its water at the planet's sea level. `vox-host --world tempest` serves it; every tile takes the
   planet's block size, and a place of another size than its planet is refused.
 - **The generator runs unchanged, in blocks.** Its heights are written `metres * 4` (quarter-metre
