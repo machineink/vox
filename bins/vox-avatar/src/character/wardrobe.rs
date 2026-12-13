@@ -690,15 +690,13 @@ mod tests {
     #[test]
     fn every_character_has_a_head_fit() {
         let fits = load_fits();
-        // the characters you can be (data/characters.json); the animals' models beside them in
-        // assets/models are agents' bodies, which wear nothing
-        let list = std::fs::read_to_string(crate::asset_base().join("data/characters.json")).unwrap();
-        let list: serde_json::Value = serde_json::from_str(&list).unwrap();
-        let models = list["characters"].as_array().unwrap().iter().filter_map(|c| c["model"].as_str());
-        assert!(models.clone().count() > 0);
-        for m in models {
-            let n = m.rsplit('/').next().unwrap_or(m).to_string();
-            {
+        for e in std::fs::read_dir(crate::asset_base().join("assets/models"))
+            .unwrap()
+            .flatten()
+        {
+            let n = e.file_name().to_string_lossy().to_string();
+            // the farm animals are the world's agents, not characters anyone dresses: no hats
+            if n.ends_with(".glb") && !matches!(n.as_str(), "cow.glb" | "sheep.glb" | "chicken.glb") {
                 let f = fits.get(&n).unwrap_or_else(|| panic!("{n}"));
                 assert!(
                     f.top > 0.4 && f.top < 1.2 && f.width > 0.4 && f.eye_y > 0.0,
