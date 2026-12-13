@@ -46,6 +46,7 @@ mod features;
 mod ground;
 mod landform;
 mod map;
+pub mod moons;
 mod noise3;
 #[cfg_attr(not(test), allow(dead_code))] // used by the river bead (pgn.8)
 mod river;
@@ -57,6 +58,7 @@ mod winds;
 pub use chunk::Detail;
 pub use tectonics::Border;
 pub use ground::{Column, WaterKind};
+pub use moons::{MoonSky, MoonSpec, moon_sky, tide_m, tide_range_m};
 pub use sky::{Formula, PlanetWeather, Sky, atan2_deg, declination_deg, planet_time, sun_height, tri, wave};
 
 /// Most places a planet can hold (see [`Planet::set_places`]).
@@ -144,6 +146,12 @@ pub struct Params {
     /// stored chunk. At most 256 entries: a longer list turns `settlement_permille` to 0 (see
     /// [`Params::sane`]).
     pub settlement_skip: Vec<[i32; 2]>,
+    /// The planet's moons (`moons`, docs/design/moons.md): their orbits, looks and tides. Empty
+    /// (the default, and Home's) means no moons are modelled and the sea has no tide. At most
+    /// [`moons::MAX_MOONS`] kept.
+    pub moons: Vec<moons::MoonSpec>,
+    /// The sun's own tide, centimetres at the sub-solar point. Range 0..=2000.
+    pub sun_tide_cm: u16,
     /// Which generator makes the map: 3 (the default, Home's) or 4 (plates with continental and
     /// oceanic crust and their borders' landforms, hotspot chains, and moisture carried by the
     /// prevailing winds: `tectonics`, `winds`). Raising it changes what a seed makes, so a planet
@@ -179,6 +187,8 @@ impl Default for Params {
             // off until the switch is turned on in `data/worlds/home/planet.ron` (settlements D3c)
             settlement_permille: 0,
             settlement_skip: Vec::new(),
+            moons: Vec::new(),
+            sun_tide_cm: 0,
             generator: 3,
         }
     }
@@ -215,6 +225,8 @@ impl Params {
             legacy_blend: self.legacy_blend.clamp(0, MAX_BLEND),
             settlement_permille: if skip_too_long { 0 } else { self.settlement_permille.min(1000) },
             settlement_skip: self.settlement_skip.into_iter().take(MAX_SETTLEMENT_SKIP).collect(),
+            moons: self.moons.into_iter().take(moons::MAX_MOONS).map(moons::MoonSpec::sane).collect(),
+            sun_tide_cm: self.sun_tide_cm.min(2000),
             generator: self.generator.clamp(3, 4),
         }
     }
@@ -1092,12 +1104,16 @@ mod tests {
             legacy_blend: i32::MAX,
             settlement_permille: u16::MAX,
             settlement_skip: (0..3).map(|i| [i, 0]).collect(),
+            moons: vec![moons::MoonSpec::default(); 5],
+            sun_tide_cm: u16::MAX,
             generator: u16::MAX,
         };
         let s = huge.sane();
         assert_eq!(s.generator, 4);
         assert_eq!(s.settlement_permille, 1000);
         assert_eq!(s.settlement_skip.len(), 3);
+        assert_eq!(s.moons.len(), moons::MAX_MOONS);
+        assert_eq!(s.sun_tide_cm, 2000);
         assert_eq!(s.land_permille, 1000);
         assert_eq!(s.plates, 200);
         assert_eq!(s.mountain_m, 9000);

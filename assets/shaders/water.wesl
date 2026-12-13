@@ -30,7 +30,7 @@ import bevy_pbr::render::{
 // x: wave height, y: wave speed, z, w: the wind's direction (the main waves run with it)
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> waves: vec4<f32>;
 // x: the swell's height (m, calm surface to the highest crest; 0: none), y: how pale the crests
-// go, z: unused, w: the block size (m)
+// go, z: the tide (m below high water, 0 or less; docs/design/moons.md), w: the block size (m)
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var<uniform> swell: vec4<f32>;
 // x, y: where the swell starts to fade and where it is gone, as horizontal distance (m) from the
 // camera. Flat ring water (the far field) starts where full-detail water ends, so the swell must
@@ -42,6 +42,9 @@ import bevy_pbr::render::{
 // x, y: how much water hides what is under it and how fast it turns deep, per metre of depth;
 // z: shore foam's width (m); w: the water level (2 full, 1 lite, 0 flat; Detail::water)
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> water_numbers: vec4<f32>;
+// The generated sea's surface, in blocks: a source cell's top (0.88 of a block) on the sea's row
+// (`terrain::SEA`, 8, in every planet's own blocks).
+const SEA_SURFACE: f32 = 8.88;
 
 // The detail table (docs/design/water.md section 9): each feature below is on from its row up.
 const LEVEL_LITE: u32 = 1u;
@@ -144,6 +147,20 @@ fn swell_lift(c: vec4<f32>, p: vec2<f32>, t: f32) -> f32 {
     return swell_at(p, t).x * k * smoothstep(0.0, 1.0, c.x);
 }
 
+// How far the tide lowers a water vertex (m, 0 or below). The generated sea is high water; as the
+// tide ebbs, the open tops at the sea's own height sink, uncovering the shallows (their sand
+// shows through where the surface falls below it). Water at any other height (lakes, rivers above
+// the sea, a player's pool) is left alone.
+fn tide_drop(c: vec4<f32>, y: f32) -> f32 {
+    if swell.z >= 0.0 || (u32(floor(c.w + 0.5)) & 1u) == 0u {
+        return 0.0;
+    }
+    if abs(y - SEA_SURFACE * swell.w) > 0.3 * swell.w {
+        return 0.0;
+    }
+    return swell.z;
+}
+
 @vertex
 fn vertex(packed: Vertex) -> VertexOutput {
     // Bevy may store a mesh's attributes compressed: unpack them as its own mesh shader does
@@ -153,7 +170,7 @@ fn vertex(packed: Vertex) -> VertexOutput {
     var wp = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(v.position, 1.0));
     var lift = 0.0;
     @if(VERTEX_COLORS)
-    lift = swell_lift(v.color, wp.xz, globals.time);
+    lift = swell_lift(v.color, wp.xz, globals.time) + tide_drop(v.color, wp.y);
     wp.y += lift;
     out.world_position = wp;
     out.position = position_world_to_clip(wp.xyz);

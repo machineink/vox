@@ -410,6 +410,9 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         legacy_blend,
         settlement_permille,
         settlement_skip,
+        // the sky's, not the ground's: moons and tides place nothing, so they are not hashed
+        moons: _,
+        sun_tide_cm: _,
         generator,
     } = &planet.params;
     let mut h = mix(planet.seed ^ 0x5E77_71E5);
