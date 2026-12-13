@@ -96,6 +96,7 @@ fn nearest_waypoint(w: &WorldClient, e: &crate::entities::WorldEntities) -> Opti
 }
 
 /// A crosshair, the block bar and what's happening.
+#[allow(clippy::too_many_arguments)]
 pub fn hud(
     mut w: ResMut<WorldClient>,
     mut commands: Commands,

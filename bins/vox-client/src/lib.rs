@@ -34,6 +34,9 @@ pub mod intro;
 pub mod capture;
 /// The session's performance record (vox-hdn.8): each second's frame and link numbers, and events.
 pub mod perf;
+/// The performance overlay's text size, logical pixels (the panel's width follows it).
+const PERF_HUD_PX: f32 = 10.0;
+
 /// The game's rows in the F3 performance overlay (vox_hud): mesh work, what came in, the link, the far backlog.
 pub mod overlay;
 /// The display settings from `settings.toml` (window mode, frame limit, brightness), applied at start.
@@ -269,8 +272,10 @@ pub fn app(start: Start, assets: String) -> App {
     // frame limit and brightness do not apply to it. The browser's settings are the defaults too
     // (`Start::display` is not in the page's JSON, so it is always the default there).
     let plain_run = frame_log.is_some() || std::env::var_os("VOX_SCREENSHOT").is_some();
-    // the performance overlay is for players, and stays out of measurement runs and pictures
-    let perf_hud = !start.watch && !plain_run;
+    // the performance overlay is for players, and stays out of measurement runs and pictures, unless
+    // a picture asks for it (`VOX_PERF_HUD=compact` or `full`), to show the overlay itself
+    let perf_hud_shot = std::env::var("VOX_PERF_HUD").ok().filter(|_| std::env::var_os("VOX_SCREENSHOT").is_some());
+    let perf_hud = !start.watch && (!plain_run || perf_hud_shot.is_some());
     let (window_mode, winit, brightness) = if plain_run {
         (bevy::window::WindowMode::Windowed, bevy::winit::WinitSettings::game(), 0.0)
     } else {
@@ -430,9 +435,11 @@ pub fn app(start: Start, assets: String) -> App {
     }
     // the performance overlay (`vox-hud`), top right: compact at the start, F3 steps it to the full
     // panel, then hidden, then back. GPU pass times need timestamp queries, so not in the browser.
+    // Its text is a size smaller than the crate's 13 px, so the full panel leaves the view clear.
     if perf_hud {
+        let mode = if perf_hud_shot.as_deref() == Some("full") { vox_hud::PerfHudMode::Full } else { vox_hud::PerfHudMode::Compact };
         app.add_plugins(vox_hud::PerfHudPlugin {
-            config: vox_hud::PerfHudConfig { mode: vox_hud::PerfHudMode::Compact, gpu_timings: !cfg!(target_arch = "wasm32"), ..default() },
+            config: vox_hud::PerfHudConfig { mode, font_size: PERF_HUD_PX, gpu_timings: !cfg!(target_arch = "wasm32"), ..default() },
         });
     }
     app
