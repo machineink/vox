@@ -105,6 +105,8 @@ pub fn tint(check: Result<(), EntityWhy>) -> Tint {
 /// may let guests edit and only the server knows which (see [`check_portal`]).
 pub struct Known<'a> {
     pub at: Option<[f32; 3]>,
+    /// the world's block size
+    pub scale: vox_core::Scale,
     pub bounds: Bounds,
     pub entities: &'a BTreeMap<EntityId, (u64, Component)>,
     pub solid: &'a dyn Fn(Cell) -> bool,
@@ -151,6 +153,7 @@ pub fn check_change(
         account: known.account,
         at: known.at,
         reach: known.loaded,
+        scale: known.scale,
         bounds: known.bounds,
         plots: known.plots,
         zone_entities: 0,
@@ -441,6 +444,7 @@ fn prop_ghost(
         let (role, account, plots) = w.judge_as();
         let known = Known {
             at: Some(w.body.pos),
+            scale: w.scale(),
             bounds: w.view.confirmed.bounds,
             entities: &entities.map,
             solid: &solid,
@@ -578,6 +582,7 @@ pub fn ghost(
     let (role, account, plots) = w.judge_as();
     let known = Known {
         at: Some(w.body.pos),
+        scale: w.scale(),
         bounds: w.view.confirmed.bounds,
         entities: &entities.map,
         solid: &solid,
@@ -649,6 +654,7 @@ mod tests {
         });
         let (role, account, plots) = w.judge_as();
         let known = Known {
+            scale: vox_core::Scale::Quarter,
             at: Some([5.5, 0.0, 5.5]),
             bounds: Bounds::default(),
             entities: &empty,
@@ -677,11 +683,12 @@ mod tests {
         let no_blocks = |_: Cell| false;
         let portal = doorway(&ghost_for([0, 0, 0], [0.0, 0.0, 1.0]), "yard");
         let known = Known {
+            scale: vox_core::Scale::Quarter,
             at: Some([0.5, 0.0, -2.0]),
             bounds: Bounds::default(),
             entities: &empty,
             solid: &no_blocks,
-            loaded: &vox_core::edit::reach_from(Some([0.5, 0.0, -2.0])),
+            loaded: &vox_core::edit::reach_from(Some([0.5, 0.0, -2.0]), vox_core::Scale::Quarter),
             role: Role::Editor,
             account: Some(0),
             plots: &[],
@@ -701,11 +708,12 @@ mod tests {
         // a little past where the default bounds end along x
         let outside = Bounds::default().hi[0] + 44;
         let known = Known {
+            scale: vox_core::Scale::Quarter,
             at: Some([outside as f32, 0.0, 0.0]),
             bounds: Bounds::default(),
             entities: &empty,
             solid: &no_blocks,
-            loaded: &vox_core::edit::reach_from(Some([outside as f32, 0.0, 0.0])),
+            loaded: &vox_core::edit::reach_from(Some([outside as f32, 0.0, 0.0]), vox_core::Scale::Quarter),
             role: Role::Editor,
             account: Some(0),
             plots: &[],
@@ -747,11 +755,12 @@ mod tests {
         let held = |_: &Prop| true;
         // the feet are at (0.5, 0, -2) blocks, and the prop at [5, 0, -20] units (5 cm each) is there too
         let known = Known {
+            scale: vox_core::Scale::Quarter,
             at: Some([0.5, 0.0, -2.0]),
             bounds: Bounds::default(),
             entities: &empty,
             solid: &no_blocks,
-            loaded: &vox_core::edit::reach_from(Some([0.5, 0.0, -2.0])),
+            loaded: &vox_core::edit::reach_from(Some([0.5, 0.0, -2.0]), vox_core::Scale::Quarter),
             role: Role::Editor,
             account: Some(0),
             plots: &[],
@@ -767,11 +776,12 @@ mod tests {
         let empty = BTreeMap::new();
         let no_blocks = |_: Cell| false;
         let known = Known {
+            scale: vox_core::Scale::Quarter,
             at: Some([0.5, 0.0, -2.0]),
             bounds: Bounds::default(),
             entities: &empty,
             solid: &no_blocks,
-            loaded: &vox_core::edit::reach_from(Some([0.5, 0.0, -2.0])),
+            loaded: &vox_core::edit::reach_from(Some([0.5, 0.0, -2.0]), vox_core::Scale::Quarter),
             role: Role::Editor,
             account: Some(0),
             plots: &[],
@@ -790,11 +800,12 @@ mod tests {
         // grass at y = -1 only
         let ground = |c: Cell| c[1] == -1;
         let known = Known {
+            scale: vox_core::Scale::Quarter,
             at: Some([0.5, 0.0, -2.0]),
             bounds: Bounds::default(),
             entities: &empty,
             solid: &ground,
-            loaded: &vox_core::edit::reach_from(Some([0.5, 0.0, -2.0])),
+            loaded: &vox_core::edit::reach_from(Some([0.5, 0.0, -2.0]), vox_core::Scale::Quarter),
             role: Role::Editor,
             account: Some(0),
             plots: &[],

@@ -64,20 +64,36 @@ plots). Half the plumbing is already there: the server keeps `cfg.block_size`, s
 - Props are stored in 5 cm units and half-metre cells already; at 0.5 m a cell is one block
   (`PROP_CELL_BLOCKS` from the scale).
 
-## The planet
+## The planet: the Dark Sea
 
-- A new world folder (`data/worlds/<name>/`, name to be chosen) with `planet.ron` and
-  `block_m: 0.5`, run by `vox-host` like Home.
-- A tile stays 1,024 blocks, so it is 512 m across; the far field's octree cells (0.5 m) are one
-  block. The generator's heights are in metres (`mountain_m`, `continent_m`, biome `base_m`) and
-  are converted with the world's scale, so the land has the same shape in metres; the integer
-  noise grids stay in blocks (a tile covers twice the land).
-- Grown plants, settlements and world-graph recipes draw one voxel per block, so they come out
-  twice as big in metres. First release: grown plants and settlements get a size step from the
-  scale (recipes take half the voxels); anything not yet scaled is listed in *As built*.
-- Plots on that planet (directory): 32 × 32 blocks (16 m, the same as elsewhere); the directory
+Owner's choice (2026-12-13): the half-metre planet is the Dark Sea made into its own planet, with
+the hand-built sea (the Landing, the pier and the Lighthouse, the stacks, the wreck) as its first
+place, as the yard is Home's. Its look (a stormy sky, the sea, the climate) comes from the
+per-planet `planet.ron` knobs built with the other scenes' planets, not from this work.
+
+- Its name is **Tempest**. Its folder is `data/worlds/tempest/` (built): `world.ron` with
+  `generator: Planet` (seed `0x7E3D_5EA0`, 256 × 128 tiles), `block_m: 0.5` and the sea as its
+  place; `planet.ron` with an ocean planet's numbers (a fifth land, half the lows storms). The sea
+  stands on tile (12, 91), 30° south in open water 384 m off a coast whose peaks are 300 m high,
+  its water at the planet's sea level. `vox-host --world tempest` serves it; every tile takes the
+  planet's block size, and a place of another size than its planet is refused.
+- **The generator runs unchanged, in blocks.** Its heights are written `metres * 4` (quarter-metre
+  blocks), so at 0.5 m its land is twice as tall and wide in metres. `planet.ron` halves the
+  height numbers (`mountain_m`, `continent_m`, `ocean_m`) to give the heights wanted; a tile is
+  1,024 blocks, 512 m. What it grows (trees, plants) is twice its Home size, which suits a stormy
+  coast; settlements are off on this planet (`settlement_permille: 0`) until their recipes take a
+  scale. Making the generator itself scale-aware is left for when a second half-metre planet needs it.
+- **The place:** the sea is a quarter-metre level, so it is converted once to half-metre blocks
+  (each 2 × 2 × 2 cube becomes one block, the most common solid block winning; positions halved) by
+  `vox-convert --half data/worlds/sea data/worlds/sea-half` (built; a test keeps it current). The
+  sea was drawn in half-metre units to begin with (`tools/assets/build_sea.py`), so this mostly
+  gives back its first shape. The quarter-metre Dark Sea world stays as it
+  is for whoever links to it.
+- Far tiles are in blocks too (a tile of 1,024 blocks, cells of two), so they need no change.
+- Plots on that planet (directory): its plot size and spawn clearance in its blocks; the directory
   learns each world's scale from the world's report.
-- Reached by a doorway in Limbo first (cheapest); a station drop later.
+- Reached by a doorway in Limbo first (cheapest); the gates between planets come with the other
+  scenes' planets.
 
 ## Cost
 
@@ -105,5 +121,7 @@ plots). Half the plumbing is already there: the server keeps `cfg.block_size`, s
 
 ## Open questions
 
-- The planet's name, and its look (a different seed and settings, or Home's).
+- Its look (a stormy sky, the sea's water colour) waits on `planet.ron`'s look knobs; its tiles
+  have Home's sky until then. Ground relief's dips are sized in quarter-metre blocks, so they come
+  out twice as deep there.
 - Tiles 512 m (proposed: no grid changes) or 256 m (512 blocks; the far grid and atlas change).

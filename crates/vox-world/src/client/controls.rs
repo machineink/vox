@@ -1,7 +1,7 @@
 //! Walking, looking and building from the input actions.
 
 use super::*;
-use vox_core::body::{Body, Occupancy, PLAYER_HALF, push_apart};
+use vox_core::body::{Body, Occupancy, push_apart};
 use vox_core::moves::Falling;
 use vox_core::shape::Box16;
 use vox_core::world::Cell;
@@ -53,10 +53,11 @@ type Overlay<'w> = (
 
 /// The most a player is pushed by the others, in blocks a second (1 m/s), and the overlap it
 /// takes before the push starts (a dead zone of 0.1 m, so players can stand close).
-const PUSH_MAX: f32 = vox_core::in_blocks(1.0);
-const PUSH_DEAD_ZONE: f32 = vox_core::in_blocks(0.1);
-/// Players farther apart than this are not looked at for a push, in blocks (3 m).
-const PUSH_REACH: f32 = vox_core::in_blocks(3.0);
+/// All three in metres; a world reads them in its own blocks.
+const PUSH_MAX_M: f32 = 1.0;
+const PUSH_DEAD_ZONE_M: f32 = 0.1;
+/// Players farther apart than this are not looked at for a push (3 m).
+const PUSH_REACH_M: f32 = 3.0;
 
 /// The shape of the block at `c` in this app's palette. A connecting block (a fence, wall, pane or
 /// stair corner) takes its arms from its four horizontal neighbours, read from the view only when
@@ -118,7 +119,7 @@ fn placed_cell(h: Hit) -> Cell {
 
 /// What a fresh press of Place does with the hit of the aim: a prop within reach is used (its id
 /// is returned, and the press places nothing); anything else is a placement, as before. Pure, so
-/// the choice is tested on its own. `prop_in_reach` says whether a prop is within [`REACH`].
+/// the choice is tested on its own. `prop_in_reach` says whether a prop is within [`REACH_M`].
 pub fn use_or_place(hit: Option<crate::editor::pick::Hit>, prop_in_reach: impl Fn(vox_core::entity::EntityId) -> bool) -> Option<vox_core::entity::EntityId> {
     match hit {
         Some(crate::editor::pick::Hit::Entity { id, .. }) if prop_in_reach(id) => Some(id),
@@ -127,23 +128,25 @@ pub fn use_or_place(hit: Option<crate::editor::pick::Hit>, prop_in_reach: impl F
 }
 
 /// The push (blocks a second, horizontal) the other players give `me` (id `my_id`): each one's
-/// `push_apart`, summed and capped at [`PUSH_MAX`]. Positions are in blocks. The lower id breaks
-/// a tie when two stand on the same spot, so they part instead of moving together.
-fn push_from_others(me: [f32; 3], my_id: u32, others: &[(u32, [f32; 3])]) -> [f32; 2] {
+/// `push_apart`, summed and capped at [`PUSH_MAX_M`]. Positions are in blocks of `scale`. The
+/// lower id breaks a tie when two stand on the same spot, so they part instead of moving together.
+fn push_from_others(me: [f32; 3], my_id: u32, others: &[(u32, [f32; 3])], scale: vox_core::Scale) -> [f32; 2] {
+    let p = vox_core::body::Player::at(scale);
+    let (push_max, dead, reach) = (scale.blocks(PUSH_MAX_M), scale.blocks(PUSH_DEAD_ZONE_M), scale.blocks(PUSH_REACH_M));
     let mut sum = [0.0f32; 2];
     for &(id, o) in others {
         // the cheap test first: nobody farther than 3 m away is looked at
         let (dx, dz) = (o[0] - me[0], o[2] - me[2]);
-        if dx * dx + dz * dz > PUSH_REACH * PUSH_REACH {
+        if dx * dx + dz * dz > reach * reach {
             continue;
         }
-        let [px, pz] = push_apart(me, o, 2.0 * PLAYER_HALF, PUSH_DEAD_ZONE, PUSH_MAX, my_id < id);
+        let [px, pz] = push_apart(me, o, 2.0 * p.half, dead, push_max, my_id < id, p.height);
         sum[0] += px;
         sum[1] += pz;
     }
     let n = sum[0].hypot(sum[1]);
-    if n > PUSH_MAX {
-        sum = sum.map(|v| v * PUSH_MAX / n);
+    if n > push_max {
+        sum = sum.map(|v| v * push_max / n);
     }
     sum
 }
@@ -508,7 +511,7 @@ pub fn controls(
         if let Some(views) = &agents {
             others.extend(views.drawn_blocks(w.block_size).into_iter().map(|(id, p)| (crate::agents::push_id(id), p)));
         }
-        push_from_others(w.body.pos, w.you.unwrap_or(u32::MAX), &others)
+        push_from_others(w.body.pos, w.you.unwrap_or(u32::MAX), &others, w.scale())
     };
     // water slows a fall (ADR 0004 decision 9): in water of level 4 or more the fall is held to a
     // sinking pace
@@ -542,7 +545,7 @@ pub fn controls(
             w.vy = fall_step(w.vy, falling, rules.gravity, dt, size);
             vel.y = w.vy;
         }
-        let step = if w.grounded && !w.fly { vox_core::body::STEP_UP } else { 0.0 };
+        let step = if w.grounded && !w.fly { w.player().step_up } else { 0.0 };
         let mut body = w.body;
         let contact = {
             let wr: &WorldClient = &w;
@@ -625,13 +628,14 @@ pub fn controls(
     }
     // ---- what you'd build on: the crosshair (behind), the pointer (from above), or with a
     // controller from above, the spot in front of your feet
-    let head = Vec3::from(w.body.pos) + Vec3::Y * EYES;
+    let head = Vec3::from(w.body.pos) + Vec3::Y * w.player().eyes;
+    let reach_b = w.scale().blocks(REACH_M);
     let in_reach = |h: &Hit| {
         // the editor's view reaches as far as the pointer's ray does, not only as far as the body
         view_on
             || {
                 let d2: f32 = (0..3).map(|i| (h.cell[i] as f32 + 0.5 - head[i]).powi(2)).sum();
-                d2 <= REACH * REACH
+                d2 <= reach_b * reach_b
             }
     };
     // the ray the aim goes along (origin and direction, in blocks) and how far it reaches
@@ -639,7 +643,7 @@ pub fn controls(
         let from_pad = pad_active || cursor_at.is_none();
         if from_pad {
             let ahead = Vec3::new(w.yaw.sin(), 0.0, w.yaw.cos());
-            Some((head, (ahead * 2.2 - Vec3::Y * 1.6).normalize(), vox_core::in_blocks(4.0)))
+            Some((head, (ahead * 2.2 - Vec3::Y * 1.6).normalize(), w.scale().blocks(4.0)))
         } else {
             w.pick.map(|(o, d)| (o, d, crate::editor::pick::PICK_REACH))
         }
@@ -648,7 +652,7 @@ pub fn controls(
         let cam = w.cam_at / size;
         // start the ray level with the head, so blocks between the camera and you don't count
         let start = cam + f * (head - cam).dot(f).max(0.0);
-        Some((start, f, REACH + vox_core::in_blocks(2.0)))
+        Some((start, f, w.scale().blocks(REACH_M + 2.0)))
     };
     // (the pad's ray is 4 m, well inside REACH, so the reach filter only matters for the others)
     // a shaped block (a slab, a post) is hit where its boxes are, not as a whole cube
@@ -672,7 +676,7 @@ pub fn controls(
             let hit = crate::editor::pick::pick(o.to_array(), d.to_array(), max, |c| w.pick_solid_at(c), &[], &props);
             // the prop's box centre, as the eye's distance, the same reach as a block
             let reach = |id: vox_core::entity::EntityId| {
-                props.iter().any(|(i, b)| *i == id && ((Vec3::from(b.min) + Vec3::from(b.max)) * 0.5).distance(head) <= REACH)
+                props.iter().any(|(i, b)| *i == id && ((Vec3::from(b.min) + Vec3::from(b.max)) * 0.5).distance(head) <= reach_b)
             };
             use_or_place(hit, reach)
         }
@@ -914,7 +918,7 @@ mod tests {
     use super::*;
     use crate::editor::bridge::Tool;
     use vox_core::moves::Moves;
-    use vox_core::body::PLAYER_HEIGHT;
+    use vox_core::body::{PLAYER_HALF, PLAYER_HEIGHT};
 
     #[test]
     fn a_trunk_stops_a_walker_and_a_body_inside_one_walks_out() {
@@ -982,19 +986,19 @@ mod tests {
     fn players_push_apart_softly_and_far_ones_not_at_all() {
         let me = [10.0, 0.0, 10.0];
         // half a block apart (a player is 2.4 blocks across): pushed away, along -x; and back
-        let p = push_from_others(me, 1, &[(2, [10.5, 0.0, 10.0])]);
+        let p = push_from_others(me, 1, &[(2, [10.5, 0.0, 10.0])], vox_core::Scale::Quarter);
         assert!(p[0] < 0.0 && p[1].abs() < 1e-6, "{p:?}");
-        let q = push_from_others([10.5, 0.0, 10.0], 2, &[(1, me)]);
+        let q = push_from_others([10.5, 0.0, 10.0], 2, &[(1, me)], vox_core::Scale::Quarter);
         assert!(q[0] > 0.0 && q[1].abs() < 1e-6, "{q:?}");
         // 30 blocks (7.5 m) away: nothing
-        assert_eq!(push_from_others(me, 1, &[(2, [40.0, 0.0, 10.0])]), [0.0, 0.0]);
+        assert_eq!(push_from_others(me, 1, &[(2, [40.0, 0.0, 10.0])], vox_core::Scale::Quarter), [0.0, 0.0]);
         // three on one side: the sum is capped at PUSH_MAX
         let crowd = [(2, [10.5, 0.0, 10.0]), (3, [10.5, 0.0, 10.2]), (4, [10.5, 0.0, 9.8])];
-        let s = push_from_others(me, 1, &crowd);
-        assert!(s[0] < 0.0 && (s[0].hypot(s[1]) - PUSH_MAX).abs() < 1e-4, "{s:?}");
+        let s = push_from_others(me, 1, &crowd, vox_core::Scale::Quarter);
+        assert!(s[0] < 0.0 && (s[0].hypot(s[1]) - vox_core::Scale::Quarter.blocks(PUSH_MAX_M)).abs() < 1e-4, "{s:?}");
         // on the same spot: the lower id goes to -x, the higher to +x, so they part
-        let low = push_from_others(me, 1, &[(2, me)]);
-        let high = push_from_others(me, 2, &[(1, me)]);
+        let low = push_from_others(me, 1, &[(2, me)], vox_core::Scale::Quarter);
+        let high = push_from_others(me, 2, &[(1, me)], vox_core::Scale::Quarter);
         assert!(low[0] < 0.0 && high[0] > 0.0 && (low[0] + high[0]).abs() < 1e-6, "{low:?} {high:?}");
     }
 
@@ -1003,10 +1007,10 @@ mod tests {
         let me = [10.0, 0.0, 10.0];
         let agent = crate::agents::push_id(3);
         // half a block off: the player is pushed along -x
-        let p = push_from_others(me, 1, &[(agent, [10.5, 0.0, 10.0])]);
+        let p = push_from_others(me, 1, &[(agent, [10.5, 0.0, 10.0])], vox_core::Scale::Quarter);
         assert!(p[0] < 0.0 && p[1].abs() < 1e-6, "{p:?}");
         // on the agent's spot: the player (the lower id) goes to -x
-        let q = push_from_others(me, 1, &[(agent, me)]);
+        let q = push_from_others(me, 1, &[(agent, me)], vox_core::Scale::Quarter);
         assert!(q[0] < 0.0 && q[1].abs() < 1e-6, "{q:?}");
     }
 

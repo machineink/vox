@@ -79,7 +79,8 @@ pub(super) fn seconds_to(dist: f32, closing: f32) -> Option<f32> {
 }
 
 /// The closing speed a player on foot makes on a doorway or an edge: their speed towards it, and at
-/// least a walk once they are moving towards it at all; 0 while standing still.
-pub(super) fn on_foot(closing: f32) -> f32 {
-    if closing > STILL_BELOW { closing.max(WALK_SPEED) } else { 0.0 }
+/// least a walk once they are moving towards it at all; 0 while standing still. `scale` is the
+/// world's block size: `closing` is in its blocks a second.
+pub(super) fn on_foot(closing: f32, scale: vox_core::Scale) -> f32 {
+    if closing > scale.blocks(STILL_BELOW_M) { closing.max(scale.blocks(WALK_SPEED_M)) } else { 0.0 }
 }

@@ -618,9 +618,11 @@ const DEFAULT_SIZE: [f64; 2] =
 const DEFAULT_YAW: f64 = 0.0;
 
 /// A doorway's size is 2 to 4 m wide and 3 to 8 m high, in blocks: the same rule the world
-/// checks (`vox_core::edit::basic_portal_size_ok`), so the two cannot disagree.
+/// checks (`vox_core::edit::basic_portal_size_ok`), so the two cannot disagree. Plots are in
+/// quarter-metre worlds only for now: the directory does not know a world's block size yet
+/// (docs/design/world-block-size.md, plots on a half-metre planet come later).
 fn size_ok(s: [f32; 2]) -> bool {
-    vox_core::edit::basic_portal_size_ok(s)
+    vox_core::edit::basic_portal_size_ok(s, vox_core::Scale::Quarter)
 }
 
 /// Where a player portal goes: its plot (already checked to be the account's), the world, the
@@ -1737,15 +1739,15 @@ mod tests {
         for w in 0..40 {
             for h in 0..40 {
                 let s = [w as f32, h as f32];
-                assert_eq!(size_ok(s), vox_core::edit::basic_portal_size_ok(s), "{s:?}");
+                assert_eq!(size_ok(s), vox_core::edit::basic_portal_size_ok(s, vox_core::Scale::Quarter), "{s:?}");
             }
         }
         for s in [[f32::NAN, 12.0], [8.0, f32::INFINITY], [f32::NEG_INFINITY, 12.0]] {
-            assert!(!size_ok(s) && !vox_core::edit::basic_portal_size_ok(s), "{s:?}");
+            assert!(!size_ok(s) && !vox_core::edit::basic_portal_size_ok(s, vox_core::Scale::Quarter), "{s:?}");
         }
         // The page's own limits (state.ts BASIC_WIDTH, BASIC_HEIGHT) are inside both.
         for s in [[8.0, 12.0], [16.0, 32.0]] {
-            assert!(size_ok(s) && vox_core::edit::basic_portal_size_ok(s), "{s:?}");
+            assert!(size_ok(s) && vox_core::edit::basic_portal_size_ok(s, vox_core::Scale::Quarter), "{s:?}");
         }
     }
 }

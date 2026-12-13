@@ -782,6 +782,7 @@ impl WorldState {
     /// each time would flood the chat.
     pub(super) fn tell_struck(&mut self, cell: [i32; 3], tick: u64) {
         let c = cell.map(|v| v as f32 + 0.5);
+        let near = self.blocks(LIGHTNING_NEAR_M);
         for p in self.players.values_mut() {
             // a witness is not struck-warned: it is not in the world's game (witness.md section 3)
             if p.witness {
@@ -789,7 +790,7 @@ impl WorldState {
             }
             let Some(at) = p.at else { continue };
             let d2: f32 = (0..3).map(|i| (at[i] - c[i]).powi(2)).sum();
-            if d2 > LIGHTNING_NEAR * LIGHTNING_NEAR || p.struck_told.is_some_and(|t| tick.saturating_sub(t) < LIGHTNING_TELL_TICKS) {
+            if d2 > near * near || p.struck_told.is_some_and(|t| tick.saturating_sub(t) < LIGHTNING_TELL_TICKS) {
                 continue;
             }
             p.struck_told = Some(tick);

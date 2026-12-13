@@ -140,7 +140,9 @@ impl Mover {
             if id == self.id || horizontal(pos, o) > PUSH_REACH {
                 continue;
             }
-            let [px, pz] = push_apart(pos, o, 2.0 * PLAYER_HALF, PUSH_DEAD_ZONE, PUSH_MAX, self.id < id);
+            // agents are sized for quarter-metre worlds until they take the world's scale
+            // (docs/design/world-block-size.md, step 5)
+            let [px, pz] = push_apart(pos, o, 2.0 * PLAYER_HALF, PUSH_DEAD_ZONE, PUSH_MAX, self.id < id, vox_core::body::PLAYER_HEIGHT);
             push[0] += px;
             push[1] += pz;
         }

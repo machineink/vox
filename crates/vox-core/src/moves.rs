@@ -64,8 +64,10 @@ impl Falling {
 /// How much unspent movement may be saved up: lag bunches moves together.
 pub const SLACK_SECONDS: f32 = 2.0;
 /// Arriving within a metre of the spawn is always allowed (falling out of the world puts you
-/// back there). In blocks.
-pub const SPAWN_RADIUS: f32 = crate::in_blocks(1.0);
+/// back there). In blocks at [`crate::Scale::Quarter`]; [`Moves::check`] uses the world's.
+pub const SPAWN_RADIUS: f32 = crate::in_blocks(SPAWN_RADIUS_M);
+/// [`SPAWN_RADIUS`] in metres.
+pub const SPAWN_RADIUS_M: f32 = 1.0;
 
 /// One player's movement so far.
 #[derive(Clone, Debug, Default)]
@@ -108,12 +110,12 @@ impl Moves {
             self.accept(to, now);
             return Ok(());
         };
-        let near_spawn = (0..3).map(|i| (to[i] - spawn[i]).powi(2)).sum::<f32>().sqrt() <= SPAWN_RADIUS;
+        let per_block = 1.0 / block_size.max(0.01);
+        let near_spawn = (0..3).map(|i| (to[i] - spawn[i]).powi(2)).sum::<f32>().sqrt() <= SPAWN_RADIUS_M * per_block;
         if near_spawn {
             self.accept(to, now);
             return Ok(());
         }
-        let per_block = 1.0 / block_size.max(0.01);
         let cap = SLACK_SECONDS * per_block;
         let sideways = (self.sideways + MAX_SPEED * per_block * elapsed).min(MAX_SPEED * cap);
         let up = (self.up + MAX_RISE * per_block * elapsed).min(MAX_RISE * cap);

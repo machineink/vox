@@ -14,7 +14,7 @@ pub(super) fn behind_spot(w: &WorldClient) -> Vec3 {
     let size = w.block_size;
     let f = facing(w.cam_yaw, w.cam_pitch);
     let right = Vec3::new(w.cam_yaw.cos(), 0.0, -w.cam_yaw.sin());
-    let head = (Vec3::from(w.body.pos) + Vec3::Y * (EYES + vox_core::in_blocks(0.2))) * size;
+    let head = (Vec3::from(w.body.pos) + Vec3::Y * (w.player().eyes + w.scale().blocks(0.2))) * size;
     let back = (-f * CAM_DIST + right * 0.45).normalize();
     let dist = (CAM_DIST * CAM_DIST + 0.45 * 0.45).sqrt();
     let hit = ray::raycast_with(|c| w.solid_at(c), (head / size).to_array(), back.to_array(), dist / size);
@@ -90,7 +90,7 @@ pub fn camera(
             (focus - dir * w.zoom_now, dir)
         }
         CamMode::Behind => (behind_spot(&w), facing(w.cam_yaw, w.cam_pitch)),
-        CamMode::First => ((Vec3::from(w.body.pos) + Vec3::Y * EYES) * size, facing(w.cam_yaw, w.cam_pitch)),
+        CamMode::First => ((Vec3::from(w.body.pos) + Vec3::Y * w.player().eyes) * size, facing(w.cam_yaw, w.cam_pitch)),
     };
     // ---- a fixed shot for where you are
     let here = w.body.pos;
