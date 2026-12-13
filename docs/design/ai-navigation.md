@@ -108,7 +108,7 @@ An agent in a world is one of two:
 
 - **Placed**: a new entity component, `Component::Agent(Agent)`, appended **last** in `Component`
   (after `Trigger`, `crates/vox-core/src/entity.rs:262`). It names a def, a **home** point, a
-  **leash** radius (at most 64 m) and its own `params`. It is saved, versioned and sent like any
+  **leash** radius (at most 256 m, a planet tile's width) and its own `params`. It is saved, versioned and sent like any
   entity, so the editor can show and move it. Its passing state (where it is, its blackboard, the
   node it is in) is a row in a new `agent_state` table, like `trigger_state`, so a guard is still
   on its route after a restart. As built (`vox-agt.15`, `bins/vox-server/src/agents/persist.rs`):
@@ -558,7 +558,7 @@ with it.
 | Searches pending | 4 an agent, 256 a world | oldest of the agent's dropped |
 | Layer rebuilds | 1 chunk a tick whenever one waits, more while the agents' time lasts, at most 8 (about 1 ms each) | stale layers kept until their turn |
 | Layer cache | 256 chunks per size class | least recently used dropped |
-| Leash | at most 64 m from home, inside the world | goal refused, `return_home` |
+| Leash | at most 256 m from home, inside the world | goal refused, `return_home` |
 | Agent speed | at most `moves::MAX_SPEED` | the def is refused |
 | Blackboard, `params` | 4 KiB each (the blackboard as saved: a `set` that would pass it fails) | refused / a failed action |
 | Memory | 32 flags, 4 KiB a row; 65,536 rows a world; 180 days unused | refused / oldest dropped |
@@ -648,6 +648,43 @@ The first playable slice is N0 to N3: one villager wandering the yard on a hand-
 - **Seen:** [docs/screenshots/villager.png](../screenshots/villager.png), drawn by the real client
   (`tools/dev/screenshots.sh docs/screenshots villager`).
 - **Not built:** everything from N4 (long routes, Luau, dialogue, packs, nav links, damage).
+
+### As built: places and a day's plan (2026-12-13)
+
+- `agents/places.json` (`vox_core::agent_places`) names places (a cell, or up to 8 spots) and routes
+  (up to 32 legs), in blocks. `move_to "well"` and `patrol` read them; before this the server
+  answered "no such place" to every name.
+- A place with several spots gives one by a salt of the agent's id and the hour: it holds while the
+  agent walks there, and differs from agent to agent and from hour to hour.
+- The yard villager's brain `villager_day` picks a weighted chore by the hour (garden, oak, path,
+  sand pit, bench, home for the night) with random waits and lines. Leash 14 m. Goals are still
+  within the leash and one short search (16 m); farther goals wait for N4, long routes.
+- Check: `cargo test -p vox-server a_villager_walks_to_the_place_of_the_hour`.
+
+### As built: needs and moods (2026-12-13)
+
+- A def may have `needs` (`{"hunger": {"rise": 9, "start": 20}}`: 0 to 100, rising that much each game
+  hour) and `moods` (`[{"mood": "hungry", "key": "hunger", "over": 70}]`, the first that holds wins,
+  else `calm`). `vox_core::agent_needs`. They live on the agent's blackboard (so they are saved with
+  its mind), and the server passes game time over them before each brain tick. A brain tests one
+  with a `blackboard` guard or a utility curve and meets it with `set`.
+- The yard villager has hunger, energy and social needs: he eats in the garden, naps on the bench,
+  waits by the path when lonely, greets differently when he is, and sleeps at night.
+- Check: `cargo test -p vox-core agent_needs`, `cargo test -p vox-server a_need_sends_the_villager`.
+
+### As built: long routes (2026-12-13, N4 without portals in the layers)
+
+- `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32
+  blocks, 8 m) of the goal it is `find_path` unchanged. Farther, a coarse A* runs over chunks:
+  two neighbours are joined when a cell on their shared face stands on solid ground and has a
+  legal move across it. Each crossing's cell is the one that shortens the trip, then block A* runs
+  one leg at a time, each inside the two chunks it joins, so it never floods the rooms a wall
+  closes off. A leg that cannot be walked gives a partial path, as before.
+- Not the full design: the layers do not store portals, so a crossing is found by scanning a face
+  (1,024 cells, charged to the search credit, 32 probes to a node). A chunk's two ends not joined
+  inside it are caught by the leg, not the coarse level. The leash bounds goals: raised from 64 to 256 m (2026-12-13), a tile's width.
+- Check: `cargo test -p vox-core nav_route` (a route round a 160-block wall where the plain search
+  with the same cap ends partial), `cargo test -p vox-server a_goal_behind_a_long_wall`.
 
 ### As built: agents that act (2026-12-12, the first step of N6)
 

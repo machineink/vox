@@ -403,10 +403,12 @@ pub fn load_models(mut views: ResMut<AgentViews>, gltfs: Res<Assets<Gltf>>, mut 
             continue;
         };
         let mut graph = AnimationGraph::new();
-        for c in crate::clips::add_clips(&mut graph, gltf, |n| n == "Idle" || n == "Walk") {
-            match c.name.as_str() {
-                "Idle" => v.model.idle = Some(c.node),
-                _ => v.model.walk = Some(c.node),
+        // (the characters' clips are `Idle` and `Walk`, the animals' `idle` and `walk`)
+        for c in crate::clips::add_clips(&mut graph, gltf, |n| n.eq_ignore_ascii_case("idle") || n.eq_ignore_ascii_case("walk")) {
+            if c.name.eq_ignore_ascii_case("idle") {
+                v.model.idle = Some(c.node);
+            } else {
+                v.model.walk = Some(c.node);
             }
         }
         v.model.graph = Some(graphs.add(graph));

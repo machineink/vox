@@ -33,6 +33,8 @@
 //! in metres and turned into blocks with [`in_blocks`], so the block size lives in one place.
 
 pub mod agent;
+pub mod agent_needs;
+pub mod agent_places;
 pub mod auth;
 pub mod biome;
 pub mod body;
@@ -49,6 +51,7 @@ pub mod level;
 pub mod light;
 pub mod moves;
 pub mod nav;
+pub mod nav_route;
 pub mod neighbour;
 pub mod netguard;
 pub mod noise;

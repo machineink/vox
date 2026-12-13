@@ -1,0 +1,8 @@
+{ "brain": "grazer", "version": 1, "root": { "sequence": [
+  { "wander": 6 },
+  { "random": [
+    { "wait": 5 },
+    { "sequence": [ { "emote": "eat" }, { "wait": 4 } ] },
+    { "wait": 9 }
+  ], "weights": [3, 3, 1] }
+] } }

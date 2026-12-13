@@ -16,7 +16,7 @@ use vox_core::body::Body;
 use vox_core::brain::{self, Intent, Mind, PlayerId, Senses, Value};
 use vox_core::entity::EntityId;
 use vox_core::in_blocks;
-use vox_core::nav::{self, NavWorld, Profile, Size};
+use vox_core::nav::{NavWorld, Profile, Size};
 use vox_core::ray::raycast_with;
 use vox_core::wire::{Act, Anim, MAX_CLIP};
 use vox_core::world::Cell;
@@ -99,6 +99,8 @@ struct Live {
     /// the agents' clock when it last said a line, and last started a clip (`SAY_EVERY`,
     /// `CLIP_EVERY`)
     said: Option<u64>,
+    /// the hour of the day the needs last passed (None before the first tick)
+    hour_seen: Option<f64>,
     clipped: Option<u64>,
     /// acts from outside its brain (a dialogue's `emote`), sent with the next tick's
     queued: Vec<Act>,
@@ -323,6 +325,7 @@ impl Agents {
                 anim: Anim::Idle,
                 acts: Vec::new(),
                 said: None,
+                hour_seen: None,
                 clipped: None,
                 queued: Vec::new(),
             };
@@ -385,6 +388,13 @@ impl Agents {
             }
         }
 
+        // where each awake agent stands, by def, for a herd's middle
+        let mut herds: BTreeMap<String, Vec<(EntityId, [f32; 3])>> = BTreeMap::new();
+        for id in &awake {
+            if let Some(l) = live.get(id) {
+                herds.entry(l.def.clone()).or_default().push((*id, l.mover.at()));
+            }
+        }
         let mut world_budget = BRAIN_NODES_WORLD;
         // the credit a search may start from this tick (see EXPANSIONS_WORLD)
         *credit = (*credit + EXPANSIONS_WORLD).min(EXPANSIONS_WORLD);
@@ -400,6 +410,14 @@ impl Agents {
             let size = profile.size();
             let BrainRef::Tree(tree) = &def.brain;
 
+            // game time passes for its needs, and its mood follows them
+            if !def.needs.is_empty() {
+                // a clock set back reads as most of a day: treat that as no time
+                let hours = l.hour_seen.map_or(0.0, |h| (hour - h).rem_euclid(24.0)).min(12.0) % 12.0;
+                l.hour_seen = Some(hour);
+                def.needs.pass(&mut l.mind.blackboard, hours);
+            }
+
             // the brain: its intents for this tick
             let at = l.mover.at();
             let senses = AgentSenses {
@@ -409,6 +427,8 @@ impl Agents {
                 height: size.height,
                 feet: cell_of(at),
                 hour,
+                places: &files.places,
+                salt: u64::from(id.0) << 8 | hour as u64,
                 stuck: matches!(l.last, Some(StepResult::Stuck | StepResult::GaveUp)),
                 goal_done: match l.last {
                     Some(StepResult::Arrived) => Some(true),
@@ -458,7 +478,8 @@ impl Agents {
                     Intent::Wander { radius } => {
                         let angle = rng.unit() * TAU;
                         let d = rng.unit() * in_blocks(*radius as f32);
-                        let h = l.home;
+                        // a herd wanders about its middle, so it drifts together; the leash still holds
+                        let h = def.herd_m.and_then(|m| herd_middle(herds.get(&l.def)?, id, at, in_blocks(m))).map_or(l.home, |c| [c[0], l.home[1], c[1]]);
                         Some(Some(cell_of([h[0] + d * angle.cos(), h[1], h[2] + d * angle.sin()])))
                     }
                     Intent::Follow { player, distance } => match player_pos(players, *player) {
@@ -538,7 +559,7 @@ impl Agents {
                             let cached = Cached { world: ground, cache };
                             let mut search = profile.search();
                             search.max_nodes = search.max_nodes.min(MAX_SEARCH);
-                            nav::find_path(&cached, size, profile.moves(), |c| cost(profile, c), f, goal, search)
+                            vox_core::nav_route::find_route(&cached, size, profile.moves(), |c| cost(profile, c), f, goal, search)
                         });
                         match route {
                             Some(r) => {
@@ -606,6 +627,11 @@ struct AgentSenses<'a, G: NavWorld> {
     height: f32,
     feet: Cell,
     hour: f64,
+    /// the world's named places and routes
+    places: &'a vox_core::agent_places::Places,
+    /// what picks one spot of a place with several: the agent and the hour, so it holds while the
+    /// agent walks there and differs from agent to agent and hour to hour
+    salt: u64,
     stuck: bool,
     goal_done: Option<bool>,
 }
@@ -657,12 +683,12 @@ impl<G: NavWorld> Senses for AgentSenses<'_, G> {
         self.feet
     }
 
-    fn place(&self, _name: &str) -> Option<Cell> {
-        None
+    fn place(&self, name: &str) -> Option<Cell> {
+        self.places.spot(name, self.salt)
     }
 
-    fn route(&self, _name: &str) -> Option<Vec<Cell>> {
-        None
+    fn route(&self, name: &str) -> Option<Vec<Cell>> {
+        self.places.route(name)
     }
 
     fn time_of_day(&self) -> f64 {
@@ -684,6 +710,19 @@ impl<G: NavWorld> Senses for AgentSenses<'_, G> {
     fn goal_done(&self) -> Option<bool> {
         self.goal_done
     }
+}
+
+/// The middle (x and z, blocks) of the agent `me` at `at` and the others of its def within `reach`
+/// blocks of it, or `None` when it is alone: a herd wanders about this rather than each agent about
+/// its own home. `same` lists every awake agent of the def.
+fn herd_middle(same: &[(EntityId, [f32; 3])], me: EntityId, at: [f32; 3], reach: f32) -> Option<[f32; 2]> {
+    let r2 = reach * reach;
+    let kin: Vec<&[f32; 3]> = same.iter().filter(|(id, p)| *id != me && dist2(*p, at) <= r2).map(|(_, p)| p).collect();
+    if kin.is_empty() {
+        return None;
+    }
+    let n = kin.len() as f32 + 1.0;
+    Some([(kin.iter().map(|p| p[0]).sum::<f32>() + at[0]) / n, (kin.iter().map(|p| p[2]).sum::<f32>() + at[2]) / n])
 }
 
 /// The squared distance between two points, in blocks.
@@ -786,6 +825,9 @@ fn blackboard(text: &str) -> BTreeMap<String, Value> {
 }
 
 #[cfg(test)]
+mod tests_day;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::ground::Ground;
     use super::*;
@@ -794,7 +836,7 @@ pub(crate) mod tests {
     use vox_core::{Bounds, World};
 
     /// The design's walker profile (`docs/design/ai-navigation.md`, section 3).
-    const WALKER: &str = r#"{ "profile": "walker", "version": 1,
+    pub(super) const WALKER: &str = r#"{ "profile": "walker", "version": 1,
       "half_width_m": 0.3, "height_m": 1.8, "step_m": 0.525, "drop_m": 3.0,
       "swims": false, "opens_doors": true,
       "flags": { "flame": "never", "liquid": "never", "burning": "never", "slow": 2.0 },
@@ -804,10 +846,10 @@ pub(crate) mod tests {
       "smooth": true }"#;
     const WANDER: &str = r#"{"brain":"wander","version":1,"root":{"wander":4}}"#;
     /// Walks to a cell inside a sealed room (see `sealed_room`).
-    const TRAPPED: &str = r#"{"brain":"trapped","version":1,"root":{"move_to":[30,1,30]}}"#;
+    pub(super) const TRAPPED: &str = r#"{"brain":"trapped","version":1,"root":{"move_to":[30,1,30]}}"#;
     /// Walks to a cell high in the air, with nothing to stand on near it.
-    const SKYWARD: &str = r#"{"brain":"skyward","version":1,"root":{"move_to":[0,60,0]}}"#;
-    const DEFS: &str = r#"{"version":1,"agents":[{"id":"villager","name":"Villager","look":"none",
+    pub(super) const SKYWARD: &str = r#"{"brain":"skyward","version":1,"root":{"move_to":[0,60,0]}}"#;
+    pub(super) const DEFS: &str = r#"{"version":1,"agents":[{"id":"villager","name":"Villager","look":"none",
       "profile":"walker","brain":"wander","speed":1.5},
       {"id":"guard","name":"Guard","look":"none","profile":"walker","brain":"trapped","speed":1.5},
       {"id":"bird","name":"Bird","look":"none","profile":"walker","brain":"skyward","speed":1.5}]}"#;
@@ -824,7 +866,7 @@ pub(crate) mod tests {
     }
 
     /// A stone floor at y = 0 over x and z in -40..40.
-    fn floor_world() -> World {
+    pub(super) fn floor_world() -> World {
         let mut w = World::new(Bounds::default(), 2);
         for x in -40..40 {
             for z in -40..40 {
@@ -853,7 +895,7 @@ pub(crate) mod tests {
         w
     }
 
-    fn villager(home: [f32; 3], leash_m: f32) -> Agent {
+    pub(super) fn villager(home: [f32; 3], leash_m: f32) -> Agent {
         Agent { def: "villager".into(), home, leash_m, params: "{}".into() }
     }
 
@@ -1078,4 +1120,15 @@ pub(crate) mod tests {
         a.written.retain(|id, _| *id != EntityId(9));
         assert!(!a.rows_gone(), "a parked row is not a row gone");
     }
+    #[test]
+    fn a_herds_middle_counts_only_its_kin_within_reach() {
+        let same = [(EntityId(1), [0.0, 0.0, 0.0]), (EntityId(2), [10.0, 0.0, 0.0]), (EntityId(3), [0.0, 0.0, 20.0]), (EntityId(4), [100.0, 0.0, 0.0])];
+        // 1 sees 2 and 3 within 25 blocks, not 4: the middle of the three
+        assert_eq!(herd_middle(&same, EntityId(1), [0.0; 3], 25.0), Some([10.0 / 3.0, 20.0 / 3.0]));
+        // 4 is alone
+        assert_eq!(herd_middle(&same, EntityId(4), [100.0, 0.0, 0.0], 25.0), None);
+        // and so is anyone whose kin are out of reach
+        assert_eq!(herd_middle(&same, EntityId(1), [0.0; 3], 5.0), None);
+    }
+
 }
