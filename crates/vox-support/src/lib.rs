@@ -3,8 +3,10 @@
 //! The design is docs/design/support-bundles.md. This crate holds the parts that do not need an
 //! engine: the manifest ([`manifest`]), the crash record and the run marker ([`crash`]), the
 //! scrubber that runs on the player's machine before anything is written ([`scrub`]), and the
-//! zip bundle with its caps, built and read back with checks ([`bundle`], native only).
+//! zip bundle with its caps, built and read back with checks ([`bundle`], native only), and the
+//! session's performance record ([`perf`]) and a timed performance capture ([`capture`]).
 
+pub mod capture;
 pub mod crash;
 pub mod manifest;
 pub mod perf;

@@ -56,6 +56,13 @@ pub fn set_folder(dir: PathBuf) {
     let _ = FOLDER.set(dir);
 }
 
+/// The Vox folder [`set_folder`] named, if it has been. The performance capture (`capture.rs`) writes
+/// `capture.json` there too.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn folder() -> Option<&'static Path> {
+    FOLDER.get().map(PathBuf::as_path)
+}
+
 /// The record and the state the sampler keeps between frames.
 #[derive(Resource)]
 pub struct PerfRecord {
@@ -209,7 +216,7 @@ pub fn take_extra(stats: &mut LinkStats, gpu_ms: Option<f32>) -> Extra {
 
 /// The GPU time of the render passes this frame, in milliseconds. None when the diagnostics are
 /// off (the usual case) or the GPU timed none of them.
-fn gpu_ms(store: Option<&DiagnosticsStore>) -> Option<f32> {
+pub(crate) fn gpu_ms(store: Option<&DiagnosticsStore>) -> Option<f32> {
     let store = store?;
     sum_finite(RENDER_SPANS.iter().map(|span| store.get(&DiagnosticPath::new(format!("render/{span}/elapsed_gpu"))).and_then(|d| d.value())))
 }
@@ -228,7 +235,7 @@ fn sum_finite(values: impl Iterator<Item = Option<f64>>) -> Option<f32> {
 /// found as `applog::user_dir` finds it, except for a `--data-dir` (which only the binary knows); a
 /// path it misses is still scrubbed by its home folder when it lies in one. The browser has no
 /// folders.
-fn homes() -> Homes {
+pub(crate) fn homes() -> Homes {
     #[cfg(not(target_arch = "wasm32"))]
     {
         use std::path::{Path, PathBuf};

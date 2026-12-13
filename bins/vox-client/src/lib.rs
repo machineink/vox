@@ -29,6 +29,9 @@ use vox_world::wardrobe::{DEFAULT_FIT, Fit, Slot, hat_top, load_bare, load_fits,
 /// its candidates were made in, each an example (docs/design/studio-intro.md).
 #[cfg(not(target_arch = "wasm32"))]
 pub mod intro;
+/// Capture performance: a timed run of every frame, into `capture.json` for the report (native only)
+#[cfg(not(target_arch = "wasm32"))]
+pub mod capture;
 /// The session's performance record (vox-hdn.8): each second's frame and link numbers, and events.
 pub mod perf;
 /// The game's rows in the F3 performance overlay (vox_hud): mesh work, what came in, the link, the far backlog.
@@ -226,6 +229,9 @@ pub fn app(start: Start, assets: String) -> App {
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     let start_intro = start.intro && !start.watch;
     let bevel_on = start.bevel;
+    // the far overrides, for a performance capture's device part (capture.rs); `start` is moved into the app below
+    #[cfg(not(target_arch = "wasm32"))]
+    let far_overrides = start.far.clone();
     #[cfg(not(target_arch = "wasm32"))]
     let steam_env = SteamEnv { deck: std::env::var("SteamDeck").ok(), os: std::env::var("SteamOS").ok() };
     #[cfg(target_arch = "wasm32")]
@@ -405,6 +411,16 @@ pub fn app(start: Start, assets: String) -> App {
     }
     // the render diagnostics (GPU time per pass) are what the frame log reads
     #[cfg(not(target_arch = "wasm32"))]
+    // Capture performance (capture.rs): from the report screen, or `VOX_PERF_CAPTURE` once the world
+    // settles. A run the environment asks for times the GPU's passes too, as measurement mode does
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let env_seconds = capture::env_seconds();
+        if env_seconds.is_some() && frame_log.is_none() {
+            app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
+        }
+        app.add_plugins(capture::CapturePlugin(capture::Setup { overrides: far_overrides, auto_quality: auto_quality_on, env_seconds }));
+    }
     if let Some(config) = frame_log {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin)
             .insert_resource(measure::FrameLog::new(config))
@@ -478,8 +494,8 @@ fn screenshot(
         if let Ok(list) = std::env::var("VOX_SCREENSHOT_DO") {
             w.cmds.extend(list.split(';').map(str::trim).filter(|c| !c.is_empty()).map(String::from));
         }
-        // VOX_SCREENSHOT_MENU=pause|blocks|controls|settings|emotes-screen|wheel|emotes (or report-text, below): with that
-        // menu or wheel open
+        // VOX_SCREENSHOT_MENU=pause|blocks|controls|settings|emotes-screen|report|wheel|emotes (or report-text, below):
+        // with that menu or wheel open
         use vox_world::wheel::WheelKind;
         match std::env::var("VOX_SCREENSHOT_MENU").as_deref() {
             Ok("wheel") => wheels.scripted = Some((WheelKind::Blocks, Vec2::new(70.0, 70.0))),
@@ -492,9 +508,14 @@ fn screenshot(
             Ok("controls") => Some(Screen::Controls),
             Ok("settings") => Some(Screen::Settings),
             Ok("emotes-screen") => Some(Screen::Emotes),
+            Ok("report") => Some(Screen::Report),
             _ => None,
         };
-        if let Some(s) = screen {
+        if screen == Some(Screen::Report) {
+            // as the pause menu's Send a report does: the screen asks for its contents
+            menus.support_requests.push(vox_world::menu::SupportRequest::Refresh);
+        }
+        if let Some(s) = screen.filter(|s| menus.top() != Some(*s)) {
             menus.open(s);
         }
         now
