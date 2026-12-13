@@ -1,4 +1,4 @@
-{ "dialogue": "gardener", "version": 1, "start": ["night", "helped", "again", "hello"],
+{ "dialogue": "gardener", "version": 1, "start": ["night", "tired", "hungry", "lonely", "helped", "again", "hello"],
   "nodes": {
     "hello": { "line": "Oh! A new face. Mind the seedlings, they bruise if you look at them wrong.",
                "do": [{ "remember": "met" }],
@@ -13,6 +13,12 @@
                 "choices": [{ "text": "Glad to help.", "do": [{ "emote": "harvest" }] }] },
     "night": { "if": { "hours": [21, 5] }, "line": "It's late. Even the slugs have gone to bed.",
                "choices": [{ "text": "Goodnight." }] },
+    "tired": { "if": { "mood": "tired" }, "line": "Oh... my back. I've been on my feet since sunrise.",
+               "choices": [{ "text": "Sit on the bench a while.", "do": [{ "remember": "met" }] }, { "text": "Take care." }] },
+    "hungry": { "if": { "mood": "hungry" }, "line": "Sorry, my stomach is louder than I am. Is that a tomato I smell?",
+                "choices": [{ "text": "Go and eat.", "do": [{ "remember": "met" }] }, { "text": "Later then." }] },
+    "lonely": { "if": { "mood": "lonely" }, "line": "A visitor! I was beginning to talk to the beans. Stay a moment?",
+                "choices": [{ "text": "Of course.", "do": [{ "remember": "met" }], "next": "again" }, { "text": "Just passing." }] },
     "beds": { "line": "Tomatoes, beans, and something the seed packet called a surprise.",
               "choices": [{ "text": "A surprise?", "next": "surprise" }, { "text": "Thanks." }] },
     "surprise": { "line": "Purple so far. I'm hoping for a pumpkin.", "choices": [{ "text": "Good luck." }] },

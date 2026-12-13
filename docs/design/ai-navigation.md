@@ -672,6 +672,15 @@ The first playable slice is N0 to N3: one villager wandering the yard on a hand-
   waits by the path when lonely, greets differently when he is, and sleeps at night.
 - Check: `cargo test -p vox-core agent_needs`, `cargo test -p vox-server a_need_sends_the_villager`.
 
+### As built: moods spoken and animals that shy (2026-12-13)
+
+A dialogue line may wait for a mood (`"if": {"mood": "tired"}`; `Facts::mood`, read from the
+agent's `mood` blackboard key), so the gardener says she is tired, hungry or lonely when she is.
+The yard's grazer and pecker brains start with a flee guard (a player within 4 m for the cow and
+sheep, 3 m for the hens) and stand still between 21:00 and 05:00. The cow and sheep have no sit
+clip yet, so "resting" is standing. The mood is not yet on the nameplate: that needs a wire
+message and comes with the Companions page.
+
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 
 - `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32

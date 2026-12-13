@@ -144,3 +144,36 @@ fn a_traveller_walks_far_past_the_old_leash() {
     }
     assert!(far > 590.0, "got {far} blocks along (the old cap was 256)");
 }
+
+/// The yard's real grazer brain: a player walking up makes the animal back away, and a
+/// hungry villager's mood is readable by the dialogue.
+#[test]
+fn a_grazer_backs_away_from_a_player_and_a_mood_is_readable() {
+    let brain = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/worlds/yard/agents/brains/grazer.json"))
+        .expect("the yard's grazer brain");
+    let mut s = BTreeMap::new();
+    s.insert(
+        "agents/defs.json".to_string(),
+        r#"{"version":1,"agents":[{"id":"villager","name":"V","look":"none","profile":"walker","brain":"grazer","speed":1.5,
+          "needs":{"hunger":{"rise":30,"start":90}},"moods":[{"mood":"hungry","key":"hunger","over":70}]}]}"#.into(),
+    );
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/grazer.json".to_string(), brain);
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let files = AgentFiles::from_sources(s).expect("the files parse");
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(files);
+    let placed = [(1, home, villager(home, 64.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    // a player stands 6 blocks away (inside the 4 m guard: 16 blocks) and stays there
+    let player = [6.5, 1.0, 0.5];
+    for tick in 0..400u64 {
+        a.step(&ground, &[(7u32, player)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+    }
+    let p = a.live[&EntityId(1)].mover.at();
+    assert!(dist2(p, player).sqrt() > 12.0, "it should have backed away, got {p:?}");
+    assert_eq!(a.mood(EntityId(1)).as_deref(), Some("hungry"));
+}
