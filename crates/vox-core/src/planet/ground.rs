@@ -191,7 +191,7 @@ impl Planet {
         // cent wetter or drier. Without it a biome is a stripe of latitude; with it, the bands
         // break up into patches.
         let w = self.width();
-        let t = base + (wnoise(self.seed, 50, u, v, 4096, w) - 32768) * 40 / 32768;
+        let t = base + (wnoise(self.seed, 50, u, v, 4096, w) - 32768) * 40 / 32768 + self.temp_adj_at(u, v);
         let m = (self.blend(|k| i64::from(self.moist[k]), u, v)
             + (wnoise(self.seed, 51, u, v, 2048, w) - 32768) * 200 / 32768)
             .clamp(0, 1000);
