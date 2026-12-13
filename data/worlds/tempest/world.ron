@@ -185,7 +185,7 @@
         (
             name: "sea",
             world: "sea-half",
-            // open water at 30 degrees south, 384 m off a coast whose peaks stand 300 m up
+            // open water at 30 degrees south, about 400 m off low islands (generator 4)
             tile: (12, 91),
             at: (0, 0),
             // the place's water tops out at its y = -5, which puts it at the planet's sea level (8);

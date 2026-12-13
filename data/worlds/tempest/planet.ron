@@ -4,6 +4,9 @@
 // twice as wide. Each is a whole number, clamped by the generator (Params::sane); a field left
 // out is the generator's default (vox_core::planet::Params::default).
 (
+    // plates with continental and oceanic crust, and winds that carry the rain
+    // (docs/design/planet-tectonics.md); Home stays on 3
+    generator: 4,
     // an ocean planet: about a fifth land
     land_permille: 200,
     plates: 10,
@@ -19,4 +22,11 @@
     storm_permille: 500,
     // no settlements yet: their buildings are drawn in quarter-metre blocks
     settlement_permille: 0,
+    // two moons (docs/design/moons.md): pale Lantern, slow and large, and small red Ember; their
+    // pull and the sun's raise the tides at the planet's sea level
+    moons: [
+        (name: "Lantern", period_mday: 8000, incl_deg: 6, start_permille: 120, radius_mdeg: 900, colour: (226, 232, 244), tide_cm: 80),
+        (name: "Ember", period_mday: 1700, incl_deg: 14, start_permille: 610, radius_mdeg: 260, colour: (255, 150, 110), tide_cm: 30),
+    ],
+    sun_tide_cm: 20,
 )

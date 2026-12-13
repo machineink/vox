@@ -662,6 +662,9 @@ fn tempest_is_a_half_metre_ocean_planet_with_the_sea_in_open_water() {
     assert_eq!(tempest.file.name, "Tempest");
     assert_eq!(tempest.file.scale().unwrap(), vox_core::Scale::Half);
     assert_eq!(tempest.file.palette, palette());
+    // generator 4 (plates and winds) and two moons, read from planet.ron
+    let params = tempest.params.clone().unwrap();
+    assert_eq!((params.generator, params.moons.len(), params.sun_tide_cm), (4, 2, 20));
     let (planet, places) = tempest.planet(&worlds).unwrap();
     assert_eq!(planet.size, [256, 128]);
     let (_, sea) = &places[0];
