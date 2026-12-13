@@ -24,6 +24,7 @@ mod chunks;
 mod commands;
 mod controls;
 pub mod drag;
+pub mod stamp;
 pub mod feel;
 mod far;
 mod far_rings;
@@ -430,8 +431,9 @@ pub struct WorldClient {
     pub cmds: Vec<String>,
     hotbar: Vec<u16>,
     pub slot: usize,
-    /// a prop in your hand instead of the slot's block; taking a block puts it away
+    /// a prop in your hand instead of the slot's block; taking a block puts it away (and a blueprint, `stamp`, under it)
     pub hand_prop: Option<HandProp>,
+    pub hand_print: Option<stamp::InHand>,
     /// the next request number for a prop from your hand
     hand_req: u32,
     walker: Option<Entity>,
@@ -668,6 +670,7 @@ impl Default for WorldClient {
             hotbar: Vec::new(),
             slot: 0,
             hand_prop: None,
+            hand_print: None,
             hand_req: HAND_REQUESTS,
             walker: None,
             hud: None,
@@ -1758,11 +1761,7 @@ impl WorldClient {
     pub fn put_prop(&mut self, cell: [i32; 3], yaw: u8) {
         let Some(hand) = &self.hand_prop else { return };
         let u = vox_core::entity::PROP_UNITS_PER_BLOCK;
-        let at = [
-            cell[0].saturating_mul(u).saturating_add(u / 2),
-            cell[1].saturating_mul(u),
-            cell[2].saturating_mul(u).saturating_add(u / 2),
-        ];
+        let at = [cell[0].saturating_mul(u).saturating_add(u / 2), cell[1].saturating_mul(u), cell[2].saturating_mul(u).saturating_add(u / 2)];
         let prop = vox_core::entity::Prop { prop: hand.hash, at, yaw, variant: 0, state: 0, channel: None, text: None, owner: None };
         let id = self.hand_req;
         self.hand_req = self.hand_req.checked_add(1).unwrap_or(HAND_REQUESTS);
@@ -1775,8 +1774,7 @@ impl WorldClient {
         if id < HAND_REQUESTS {
             return false;
         }
-        let text: String = format!("Can't put that here: {why}").chars().filter(|c| !c.is_control()).take(120).collect();
-        self.notice(text);
+        self.notice(format!("Can't put that here: {why}").chars().filter(|c| !c.is_control()).take(120).collect::<String>());
         true
     }
 
@@ -2217,6 +2215,7 @@ impl WorldClient {
     ) {
         // a prop in your hand is this world's to judge; a new one starts with blocks
         self.hand_prop = None;
+        self.hand_print = None;
         // what this world's doorways show, the world says again
         self.door_states.clear();
         // the last world's rights are not this one's; the server says them again after Welcome

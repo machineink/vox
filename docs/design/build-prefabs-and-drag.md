@@ -145,6 +145,18 @@ I propose **"what you may place by hand, you may place in bulk"**:
 
 Block size: all limits in blocks via `in_blocks`; lands cleanly before or after PR 207.
 
+**As built (phase 3).** One file, `data/blueprints.json`, compiled into `vox_core::blueprint`
+(12 blueprints; `layers` are `[y][z]` rows of x characters, at most four slots). The wire names a
+blueprint by its name, not an index: `ToServer::Stamp { id, blueprint, at, turn, mirror, slots }`,
+appended last at protocol 18. The server expands it into a clipboard and runs it as a hand paste:
+the box's corners within twice the hand's reach (`edit::stamp_in_reach`, no flatness needed),
+claimed plots and props left out and counted, one undo step. In play the stamp's front (z 0)
+faces the player and its bottom middle sits where a block would go; Place stamps once a press,
+and the box is outlined while it is held (`vox-world` `client::stamp`). On the Blueprints tab
+(after Recent) Alternate steps the focused blueprint's main slot through the hotbar's solid
+blocks and back to its default; the other slots keep their defaults. Mirroring and shaped
+variants inside blueprints are not done yet.
+
 ## Open questions
 
 1. Play-mode bulk rights as above, or Builders in own plots only (today's fill rule)?

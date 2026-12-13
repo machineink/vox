@@ -324,9 +324,11 @@ fn update(
         return;
     }
     let now = w.now();
-    let hand = match &w.hand_prop {
-        Some(p) => Some(Hand::Prop(p.name.clone())),
-        None => w.hotbar().get(w.slot).map(|b| Hand::Block(*b)),
+    // a blueprint in hand shows by name, as a prop does
+    let hand = match (&w.hand_prop, &w.hand_print) {
+        (Some(p), _) => Some(Hand::Prop(p.name.clone())),
+        (None, Some(b)) => Some(Hand::Prop(format!("Blueprint: {}", pretty(&b.name)))),
+        (None, None) => w.hotbar().get(w.slot).map(|b| Hand::Block(*b)),
     };
     let picked = if matches!(hand, Some(Hand::Prop(_))) { None } else { Some(w.slot) };
     // the slots are looked at every frame and written only where they differ: a picture is

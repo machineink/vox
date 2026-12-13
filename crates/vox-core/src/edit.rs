@@ -575,7 +575,7 @@ pub fn fill_box(a: Cell, b: Cell) -> Option<(Cell, Cell)> {
 }
 
 mod hand;
-pub use hand::{HAND_FILL_REACH, drag_box, hand_fill, owns_box};
+pub use hand::{HAND_FILL_REACH, drag_box, hand_fill, owns_box, stamp_in_reach};
 /// What a box fill is checked against: the player's role and account, the world's bounds, its
 /// plots, and how many palette entries it has. The fill check reads no other state, so the
 /// server and the tests run the same rules.
@@ -758,14 +758,10 @@ pub fn check_paste(c: &FillCheck, at: Cell, size: [u8; 3], turn: u8) -> Result<(
         return Err(EntityWhy::Outside);
     }
     let account = c.account.ok_or(EntityWhy::NotYours)?;
-    if c.role == Role::Builder {
-        for x in min[0]..=max[0] {
-            for z in min[2]..=max[2] {
-                if !in_own_plot(c.plots, account, [x, min[1], z]) {
-                    return Err(EntityWhy::NotYours);
-                }
-            }
-        }
+    // outside their plots a builder may paste only a blueprint stamped by hand, in reach (`c.feet`)
+    let by_hand = || c.feet.is_some_and(|f| hand::stamp_in_reach(f, min, max));
+    if c.role == Role::Builder && !owns_box(c.plots, account, min, max) && !by_hand() {
+        return Err(EntityWhy::NotYours);
     }
     Ok((min, max, fill_count(min, max, FillMode::Solid)))
 }

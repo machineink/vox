@@ -136,7 +136,7 @@ impl WorldState {
                 match held {
                     HeldFill::Fill(id, min, max, block, mode) => self.start_fill(conn, id, min, max, block, mode),
                     HeldFill::Copy { id, min, max } => self.start_copy(conn, id, min, max),
-                    HeldFill::Paste { id, at, turn, mirror, air, clip } => self.start_paste(conn, id, at, turn, mirror, air, Some(clip)),
+                    HeldFill::Paste { id, at, turn, mirror, air, clip, hand } => self.start_paste(conn, id, at, turn, mirror, air, Some(clip), hand),
                 }
             } else if let Some(tx) = self.players.get(&conn).map(|p| p.tx.clone()) {
                 self.refuse_entity(conn, &tx, held.id(), EntityWhy::Unavailable);
