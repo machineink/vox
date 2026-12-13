@@ -81,3 +81,36 @@ fn a_need_sends_the_villager_to_meet_it() {
     }
     assert!(hungry_seen && fed, "hungry {hungry_seen}, fed {fed}");
 }
+
+/// A goal across a long wall is reached by a route through its gap (N4), where one block search
+/// from the start only floods the near side and gives up.
+#[test]
+fn a_goal_behind_a_long_wall_is_reached_through_the_gap() {
+    let mut w = floor_world();
+    // a wall across z = 0 from x = -40 to 19: the gap is at x 20..39
+    for x in -40..20 {
+        for y in 1..=12 {
+            w.set([x, y, 0], 1);
+        }
+    }
+    let mut s = BTreeMap::new();
+    s.insert("agents/defs.json".to_string(), DEFS.replace("\"brain\":\"wander\"", "\"brain\":\"across\""));
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/across.json".to_string(), r#"{"brain":"across","version":1,"root":{"move_to":[-30,1,30]}}"#.into());
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let props = Occupancy::default();
+    let ground = Ground { world: &w, water: None, floor: None, props: &props };
+    let home = [-29.5, 1.0, -29.5];
+    let mut a = Agents::new(AgentFiles::from_sources(s).expect("the files parse"));
+    let placed = [(1, home, villager(home, 64.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let (mut east, mut arrived) = (f32::MIN, false);
+    for tick in 0..3000u64 {
+        a.step(&ground, &[(7u32, [0.5, 1.0, -20.5])], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        let p = a.live[&EntityId(1)].mover.at();
+        east = east.max(p[0]);
+        arrived |= p[2] > 28.0;
+    }
+    assert!(arrived && east > 18.0, "arrived {arrived}, furthest east {east}");
+}

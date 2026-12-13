@@ -672,6 +672,20 @@ The first playable slice is N0 to N3: one villager wandering the yard on a hand-
   waits by the path when lonely, greets differently when he is, and sleeps at night.
 - Check: `cargo test -p vox-core agent_needs`, `cargo test -p vox-server a_need_sends_the_villager`.
 
+### As built: long routes (2026-12-13, N4 without portals in the layers)
+
+- `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32
+  blocks, 8 m) of the goal it is `find_path` unchanged. Farther, a coarse A* runs over chunks:
+  two neighbours are joined when a cell on their shared face stands on solid ground and has a
+  legal move across it. Each crossing's cell is the one that shortens the trip, then block A* runs
+  one leg at a time, each inside the two chunks it joins, so it never floods the rooms a wall
+  closes off. A leg that cannot be walked gives a partial path, as before.
+- Not the full design: the layers do not store portals, so a crossing is found by scanning a face
+  (1,024 cells, charged to the search credit, 32 probes to a node). A chunk's two ends not joined
+  inside it are caught by the leg, not the coarse level. The 64 m leash still bounds goals.
+- Check: `cargo test -p vox-core nav_route` (a route round a 160-block wall where the plain search
+  with the same cap ends partial), `cargo test -p vox-server a_goal_behind_a_long_wall`.
+
 ### As built: agents that act (2026-12-12, the first step of N6)
 
 - **What a brain's acts do.** `say`, `emote`, `animate` and `face` were parsed by N1 and dropped by

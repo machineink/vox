@@ -16,7 +16,7 @@ use vox_core::body::Body;
 use vox_core::brain::{self, Intent, Mind, PlayerId, Senses, Value};
 use vox_core::entity::EntityId;
 use vox_core::in_blocks;
-use vox_core::nav::{self, NavWorld, Profile, Size};
+use vox_core::nav::{NavWorld, Profile, Size};
 use vox_core::ray::raycast_with;
 use vox_core::wire::{Act, Anim, MAX_CLIP};
 use vox_core::world::Cell;
@@ -559,7 +559,7 @@ impl Agents {
                             let cached = Cached { world: ground, cache };
                             let mut search = profile.search();
                             search.max_nodes = search.max_nodes.min(MAX_SEARCH);
-                            nav::find_path(&cached, size, profile.moves(), |c| cost(profile, c), f, goal, search)
+                            vox_core::nav_route::find_route(&cached, size, profile.moves(), |c| cost(profile, c), f, goal, search)
                         });
                         match route {
                             Some(r) => {

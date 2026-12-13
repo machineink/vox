@@ -51,6 +51,7 @@ pub mod level;
 pub mod light;
 pub mod moves;
 pub mod nav;
+pub mod nav_route;
 pub mod neighbour;
 pub mod netguard;
 pub mod noise;
