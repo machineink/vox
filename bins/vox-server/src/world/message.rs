@@ -91,7 +91,7 @@ impl WorldState {
             ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
             ToServer::Paste { id, at, turn, mirror, air } => self.start_paste(conn, id, at, turn, mirror, air, None, false),
-            ToServer::Stamp { id, blueprint, at, turn, mirror, slots } => self.start_stamp(conn, id, &blueprint, at, turn, mirror, &slots),
+            ToServer::Stamp { id, blueprint, at, turn, mirror, slots, copies } => self.start_stamp(conn, id, &blueprint, at, turn, mirror, &slots, copies),
             ToServer::GoTo { to } => {
                 if p.bucket.take(now) {
                     self.go_to(conn, to, now);

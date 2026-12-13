@@ -577,7 +577,31 @@ fn fill_a_builder_undoes_their_hand_fill_but_no_other_build() {
 
 /// A stamp of the stock blueprint `name` with `slots`, sent by `conn` as request `id`.
 fn stamp(s: &mut WorldState, conn: u64, id: u32, name: &str, at: [i32; 3], slots: Vec<u16>) {
-    s.message(conn, ToServer::Stamp { id, blueprint: name.into(), at, turn: 0, mirror: false, slots });
+    stamp_n(s, conn, id, name, at, slots, 1);
+}
+
+/// As [`stamp`], `copies` side by side.
+fn stamp_n(s: &mut WorldState, conn: u64, id: u32, name: &str, at: [i32; 3], slots: Vec<u16>, copies: u8) {
+    s.message(conn, ToServer::Stamp { id, blueprint: name.into(), at, turn: 0, mirror: false, slots, copies });
+}
+
+#[test]
+fn stamp_a_wall_stretches_to_copies_side_by_side_but_a_column_does_not() {
+    let mut s = open("stamp-stretch");
+    let mut rx = join(&mut s, 1, 7);
+    // three walls of 8: x 2 to 25
+    stamp_n(&mut s, 1, 96, "wall", [2, 1, 2], vec![2], 3);
+    finish(&mut s);
+    assert_eq!((s.world.get([25, 10, 2]), s.world.get([26, 1, 2])), (2, 0));
+    // nine walls would be 72 across; a column does not stretch; none is nothing
+    stamp_n(&mut s, 1, 97, "wall", [2, 1, 4], vec![2], 9);
+    stamp_n(&mut s, 1, 98, "column_square", [2, 1, 4], vec![2, 2], 2);
+    stamp_n(&mut s, 1, 99, "wall", [2, 1, 4], vec![2], 0);
+    let got = drain(&mut rx);
+    assert!(got.iter().any(|m| matches!(m, ToClient::FillDone { id: 96, changed: 240, .. })));
+    for id in [97, 98, 99] {
+        assert!(got.iter().any(|m| matches!(m, ToClient::EntityRefused { id: i, why: EntityWhy::Invalid } if *i == id)), "{id}");
+    }
 }
 
 #[test]

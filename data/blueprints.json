@@ -3,6 +3,7 @@
   "name": "stair_straight",
   "group": "Stairs",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:planks"
   },
@@ -93,6 +94,7 @@
   "name": "stair_landing",
   "group": "Stairs",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:planks"
   },
@@ -265,6 +267,7 @@
   "name": "pillar_beam",
   "group": "Columns",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:stone_bricks",
    "t": "trim:planks"
@@ -306,6 +309,7 @@
   "name": "wall",
   "group": "Walls",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:stone_bricks"
   },
@@ -346,6 +350,7 @@
   "name": "wall_window",
   "group": "Walls",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:stone_bricks",
    "g": "glass:glass",
@@ -388,6 +393,7 @@
   "name": "wall_door",
   "group": "Walls",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:stone_bricks",
    "t": "trim:planks"
@@ -429,6 +435,7 @@
   "name": "arch",
   "group": "Walls",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:stone_bricks"
   },
@@ -463,6 +470,7 @@
   "name": "floor_tile",
   "group": "Floors",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:stone_bricks",
    "t": "trim:planks"
@@ -484,6 +492,7 @@
   "name": "roof_slope",
   "group": "Roofs",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:bricks"
   },
@@ -534,6 +543,7 @@
   "name": "fence_run",
   "group": "Fences",
   "scale": "quarter",
+  "stretch": "x",
   "slots": {
    "a": "main:planks",
    "t": "trim:log"

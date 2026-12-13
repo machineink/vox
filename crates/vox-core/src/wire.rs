@@ -402,8 +402,9 @@ pub enum ToServer {
     /// section 2) with its lowest corner at `at`, turned and mirrored as a [`ToServer::Paste`] is,
     /// with `slots[i]` the block for its slot `i`. The world expands it itself and runs it as a paste
     /// by hand: answered with [`ToClient::FillDone`] under `id`, or [`ToClient::EntityRefused`]
-    /// (`Invalid` for an unknown blueprint or a bad slot). Added last.
-    Stamp { id: u32, blueprint: String, at: Cell, turn: u8, mirror: bool, slots: Vec<u16> },
+    /// (`Invalid` for an unknown blueprint or a bad slot). `copies` side by side along its x (1 for
+    /// one; more only for a blueprint that stretches, up to 64 blocks). Added last.
+    Stamp { id: u32, blueprint: String, at: Cell, turn: u8, mirror: bool, slots: Vec<u16>, copies: u8 },
 }
 
 /// A player's view: see [`ToServer::View`].

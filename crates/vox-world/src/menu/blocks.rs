@@ -267,7 +267,7 @@ fn props_page(g: &mut ChildSpawnerCommands, menus: &mut Menus, list: &[crate::cl
 /// The Blueprints tab: the stock blueprints, each put in the hand by a press; Alternate swaps the
 /// focused one's main block through the hotbar's (shown in the side panel).
 fn prints_page(g: &mut ChildSpawnerCommands, style: &HintStyle, note: &mut dyn FnMut(Entity, Choice)) {
-    g.spawn(text("Blueprints: put one in your hand, then Place stamps it", style, 15.0, QUIET));
+    g.spawn(text("Blueprints: Place stamps one; hold Place and aim along a wall to repeat it", style, 15.0, QUIET));
     g.spawn(Node { flex_direction: FlexDirection::Row, flex_wrap: FlexWrap::Wrap, column_gap: Val::Px(4.0), row_gap: Val::Px(4.0), width: Val::Px(3.0 * 180.0 + 8.0), ..default() }).with_children(|r| {
         for (k, b) in vox_core::blueprint::stock().iter().enumerate() {
             let ch = Choice::Blueprint(k);
@@ -289,7 +289,8 @@ fn print_detail(w: &WorldClient, k: usize, main: Option<u16>) -> String {
         let block = main.filter(|_| i == m).map_or_else(|| pretty(&s.block), |id| pretty(w.block_name(id)));
         format!("{}: {block}{}", pretty(&s.name), if i == m { " (X changes)" } else { "" })
     }).collect();
-    format!("{}\n{}, {x} x {y} x {z} blocks\n{}", pretty(&b.name), b.group, slots.join("\n"))
+    let stretch = if b.stretch { "\nHold Place and pull to repeat it" } else { "" };
+    format!("{}\n{}, {x} x {y} x {z} blocks{stretch}\n{}", pretty(&b.name), b.group, slots.join("\n"))
 }
 
 /// The block after `now` for a blueprint's main slot: its default (None), then each solid block

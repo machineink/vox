@@ -23,6 +23,8 @@ pub struct Blueprint {
     pub group: String,
     /// x (across), y (up), z (deep), in blocks
     pub size: [u8; 3],
+    /// whether a drag repeats it along x (`"stretch": "x"`): walls, fences, floors, stairs
+    pub stretch: bool,
     /// the material slots in the order a stamp names their blocks: the character, the slot's
     /// name and its default block's name
     pub slots: Vec<Slot>,
@@ -44,6 +46,8 @@ struct Raw {
     group: String,
     #[serde(default = "quarter")]
     scale: String,
+    #[serde(default)]
+    stretch: Option<String>,
     slots: std::collections::BTreeMap<char, String>,
     layers: Vec<Vec<String>>,
 }
@@ -68,6 +72,11 @@ pub fn parse(json: &str) -> Result<Vec<Blueprint>, String> {
         if r.scale != "quarter" {
             continue;
         }
+        let stretch = match r.stretch.as_deref() {
+            None => false,
+            Some("x") => true,
+            Some(_) => return Err(bad("stretch is \"x\" or left out")),
+        };
         if r.slots.is_empty() || r.slots.len() > MAX_SLOTS {
             return Err(bad("1 to 4 slots"));
         }
@@ -101,7 +110,7 @@ pub fn parse(json: &str) -> Result<Vec<Blueprint>, String> {
             }
             rows.push(l);
         }
-        out.push(Blueprint { name: r.name, group: r.group, size: [xs as u8, ys as u8, zs as u8], slots, rows });
+        out.push(Blueprint { name: r.name, group: r.group, size: [xs as u8, ys as u8, zs as u8], stretch, slots, rows });
     }
     Ok(out)
 }
@@ -139,6 +148,23 @@ impl Blueprint {
         Some(out)
     }
 
+    /// Most copies a stretch makes: as many as fit in [`MAX_SIDE`] along x; 1 when it does not stretch.
+    pub fn most_copies(&self) -> u8 {
+        if self.stretch { MAX_SIDE / self.size[0].max(1) } else { 1 }
+    }
+
+    /// [`Self::cells`] for `copies` side by side along x, and their size. None past
+    /// [`Self::most_copies`], for none, or without a block for every slot.
+    pub fn cells_repeated(&self, blocks: &[u16], copies: u8) -> Option<([u8; 3], Vec<u16>)> {
+        if copies == 0 || copies > self.most_copies() {
+            return None;
+        }
+        // x is the outer order, so copies along x are the list again
+        let one = self.cells(blocks)?;
+        let [xs, ys, zs] = self.size;
+        Some(([xs * copies, ys, zs], one.repeat(usize::from(copies))))
+    }
+
     /// The slots' default blocks as ids, looked up by `id_of`; None when one is not in the palette.
     pub fn defaults(&self, id_of: impl Fn(&str) -> Option<u16>) -> Option<Vec<u16>> {
         self.slots.iter().map(|s| id_of(&s.block)).collect()
@@ -169,6 +195,27 @@ mod tests {
             _ => None,
         };
         assert_eq!(b.defaults(ids), Some(vec![3, 6]));
+    }
+
+    #[test]
+    fn a_stretch_repeats_along_x_up_to_64() {
+        let wall = r#"[{ "name": "w", "group": "Walls", "stretch": "x", "slots": { "a": "main:stone" },
+            "layers": [["a."], ["aa"]] }]"#;
+        let b = &parse(wall).unwrap()[0];
+        assert!(b.stretch);
+        assert_eq!(b.most_copies(), 32);
+        let (size, cells) = b.cells_repeated(&[4], 3).unwrap();
+        assert_eq!(size, [6, 2, 1]);
+        for x in 0..6u8 {
+            let want = if x % 2 == 0 { [4, 4] } else { [0, 4] };
+            let at = |y| cells[crate::edit::clip_index(size, [x, y, 0])];
+            assert_eq!([at(0), at(1)], want, "x {x}");
+        }
+        assert_eq!(b.cells_repeated(&[4], 33), None);
+        assert_eq!(b.cells_repeated(&[4], 0), None);
+        let fixed = &parse(ONE).unwrap()[0];
+        assert_eq!((fixed.most_copies(), fixed.cells_repeated(&[5, 7], 2)), (1, None));
+        assert!(parse(&wall.replace("\"x\"", "\"y\"")).is_err());
     }
 
     #[test]

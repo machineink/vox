@@ -666,6 +666,15 @@ pub fn controls(
         d.step(&mut w, aim.map(|(o, d, _)| (o, d)), held, actions.pressed(A::Alternate), wheel_open || edit || actions.just_pressed(other));
         (place, remove) = (false, false);
     }
+    // likewise a held pull of a blueprint that stretches (client::stamp)
+    if w.hand_print.as_ref().is_some_and(|h| h.pulling()) {
+        let held = ((diablo || view_on) && !pad_active && mouse.pressed(MouseButton::Right)) || actions.pressed(A::Place);
+        let sent = super::stamp::step(&mut w, aim.map(|(o, d, _)| (o, d)), held, wheel_open || edit || actions.just_pressed(A::Break));
+        if let Some((id, d)) = sent.zip(drag.as_deref_mut()) {
+            d.keep(id);
+        }
+        (place, remove) = (false, false);
+    }
     let pick = pick && !drag.as_deref().is_some_and(|d| d.holding());
     // Use wins over placing: a fresh press of Place whose nearest hit is a prop within reach uses
     // it and places nothing. A held Place repeats placement only. Edit mode is building, so its
@@ -706,11 +715,8 @@ pub fn controls(
         } else if place && !may_target(w.view.confirmed.bounds, placed_cell(h)) {
             // a block there would be past the bounds: the server refuses it, so none is offered
         } else if place && !edit && w.hand_print.is_some() {
-            // a blueprint in your hand: stamped once a press, its front toward you (client::stamp)
-            if press_place
-                && let Some(id) = super::stamp::stamp(&mut w, placed_cell(h))
-                && let Some(d) = drag.as_deref_mut()
-            {
+            // a blueprint in your hand: stamped by a press, its front toward you (client::stamp)
+            if press_place && let Some((id, d)) = super::stamp::press(&mut w, placed_cell(h)).zip(drag.as_deref_mut()) {
                 d.keep(id);
             }
         } else if place && !edit && w.hand_prop.is_some() {
