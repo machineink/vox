@@ -138,7 +138,7 @@ impl Record {
     }
 
     /// Adds a second. Non-finite numbers become 0 (or none), since JSON writes them as `null`
-    /// and the record would no longer read back. The oldest goes when the ring is full.
+    /// and the record would no longer read back; the time is kept to the millisecond. The oldest goes when the ring is full.
     pub fn push_second(&mut self, s: Second) {
         let s = Second {
             t: finite64(s.t),
@@ -202,8 +202,12 @@ fn finite(v: f32) -> f32 {
     if v.is_finite() { v } else { 0.0 }
 }
 
+/// A time in seconds JSON can write, kept to the millisecond (non-finite becomes 0). A full `f64`
+/// prints up to seventeen digits after the point (`0.18333333333333332`), and a run of seventeen
+/// digits is what the scrubber takes for a Steam id: scrubbed, the record would no longer read
+/// back and the bundle would leave `perf.json` out. `capture.json` keeps its times the same way.
 fn finite64(v: f64) -> f64 {
-    if v.is_finite() { v } else { 0.0 }
+    if v.is_finite() { (v * 1000.0).round() / 1000.0 } else { 0.0 }
 }
 
 /// The largest `k` in `0..=max` for which `fits(k)` holds, for a `fits` that only holds up to
@@ -441,6 +445,20 @@ mod tests {
         let back = Record::from_json(&r.to_json()).expect("reads back");
         assert_eq!((back.seconds[0].t, back.seconds[0].mesh_ms, back.seconds[0].gpu_ms), (0.0, 0.0, None));
         assert_eq!(back.events[0].t, 0.0);
+    }
+
+    #[test]
+    fn times_are_kept_to_the_millisecond_so_the_scrubber_leaves_the_record_whole() {
+        // 11 / 60 prints as 0.18333333333333332: seventeen digits, which the scrubber takes for a
+        // Steam id; scrubbed, the JSON no longer read back and the bundle dropped perf.json
+        let t = 11.0 / 60.0;
+        let mut r = Record::new();
+        r.push_second(second(t));
+        r.push_event(t, EventKind::Note, "x", &homes());
+        let text = r.to_json();
+        assert!(!text.contains("0.18333333"), "{text}");
+        let back = Record::from_json(&scrub(&text, &homes())).expect("the scrubbed record reads back");
+        assert_eq!((back.seconds[0].t, back.events[0].t), (0.183, 0.183));
     }
 
     #[test]
