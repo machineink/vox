@@ -22,6 +22,8 @@ import {
   percent,
   packNote,
   isSteamState,
+  notesVersion,
+  whatsNewLabel,
   playButton,
   selectedProfile,
   startGame,
@@ -67,9 +69,13 @@ interface Props {
   onProtocol: (protocol: number | null) => void;
   /** Tells the app whether the game is running (packs cannot be removed meanwhile). */
   onRunning: (running: boolean) => void;
+  /** Tells the page which version's notes the Patch notes tab shows (null: the newest). */
+  onVersion?: (version: string | null) => void;
+  /** Opens the Patch notes tab ("What's new"). */
+  onNotes?: () => void;
 }
 
-export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProtocol, onRunning }: Props) {
+export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProtocol, onRunning, onVersion, onNotes }: Props) {
   const profile = selectedProfile(book);
   // The channel is the profile's; a profile that is not read yet shows the stable one.
   const channel = profile?.channel ?? "stable";
@@ -105,11 +111,12 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
       if (latest.current === name) {
         setState(next);
         onProtocol(next.version?.protocol ?? null);
+        onVersion?.(notesVersion(next));
       }
     } catch (e) {
       if (latest.current === name && !quiet) setError(String(e));
     }
-  }, [onProtocol]);
+  }, [onProtocol, onVersion]);
 
   useEffect(() => {
     void refresh(channel);
@@ -282,9 +289,16 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
             <Progress value={percent(installing.done_bytes, installing.total_bytes)} size="lg" aria-label="Install progress" />
           </>
         ) : (
-          <Text size="sm" c="dimmed">
-            {summary(state)}
-          </Text>
+          <Group gap="sm" justify="space-between" wrap="nowrap">
+            <Text size="sm" c="dimmed">
+              {summary(state)}
+            </Text>
+            {onNotes && (
+              <Button size="xs" variant="subtle" style={{ flex: "none" }} onClick={onNotes}>
+                {whatsNewLabel(state)}
+              </Button>
+            )}
+          </Group>
         )}
         {button.note && <Text size="sm">{button.note}</Text>}
         {checkFailed && !installing && (

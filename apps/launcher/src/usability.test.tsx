@@ -144,9 +144,11 @@ describe("signed out", () => {
     expect(page(false)).toContain("You are not signed in.");
     expect(page(false)).toMatch(/<button[^>]*>(?:<span[^>]*>)*Sign in</);
     expect(page(true)).not.toContain("You are not signed in.");
-    // the placeholders are gone, and vox.log is not a button on the Play bar
-    expect(page(false)).not.toContain("Patch notes");
-    expect(page(false)).not.toContain("What&#x27;s new");
+    // Patch notes is a tab and What's new a button on Play; the notes are not read until the tab
+    // is opened, so the hidden panel is empty. vox.log is not a button on the Play bar.
+    expect(page(false)).toMatch(/role="tab"[^>]*>(?:<span[^>]*>)*Patch notes</);
+    expect(page(false)).toMatch(/<button[^>]*>(?:<span[^>]*>)*What&#x27;s new</);
+    expect(page(false)).not.toContain("Reading the release notes");
     expect(page(false)).not.toContain("Show vox.log");
   });
 });

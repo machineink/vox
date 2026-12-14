@@ -30,12 +30,15 @@ The page calls only the commands in `bins/vox-launcher/src/lib.rs` (`src/api.ts`
   Rust and refused while the game runs.
 - `list_packs`, `add_pack`, `remove_pack`: resource packs (`src/Packs.tsx`). `add_pack` opens the
   file dialog from Rust, so the page needs no dialog permission.
+- `release_notes`, `open_release_page`: the Patch notes tab (`src/PatchNotes.tsx`, read by `src/notes.ts`).
+  Rust reads `docs/releases/<version>.md` at the release's tag (or the GitHub release's text) from
+  GitHub, and keeps the last notes in `release-notes.json` for an offline start.
 - `account_state`, `sign_in`, `cancel_sign_in`, `sign_out`: the account (`src/Account.tsx`). Sign-in
   opens the system browser; the credential is kept in the system keychain by Rust and never
   reaches the page.
 
 It listens to four events from Rust: `install-progress`, `game-line`, `game-exit` and
-`signed-out`. It makes no network requests of its own; the updater, the sign-in and every
+`signed-out`. It makes no network requests of its own; the updater, the sign-in, the release notes and every
 download run in Rust. The page has no plugin permissions: the browser opener, the file dialog, the `vox://` deep
 link and the single-instance plugin are used from Rust only.
 
