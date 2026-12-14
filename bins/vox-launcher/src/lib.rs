@@ -15,6 +15,7 @@ pub mod character;
 pub mod credfile;
 pub mod dl;
 pub mod game;
+pub mod notes;
 pub mod packs;
 pub mod products;
 pub mod profiles;
@@ -1026,6 +1027,24 @@ fn open_site(app: AppHandle, page: String) -> Result<(), String> {
     open_link(&app, &url).map_err(|e| fail(&app, "open", e))
 }
 
+/// The game's release notes (`notes.rs`): for `version` (the one the channel offers), or the
+/// newest game release when there is none. Kept notes answer when GitHub cannot be reached.
+#[tauri::command]
+async fn release_notes(app: AppHandle, version: Option<String>) -> Result<notes::ReleaseNotes, String> {
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || notes::notes_or_cache(&dir, version.as_deref(), notes::fetch))
+        .await
+        .map_err(|e| fail(&app, "release notes", e))?
+        .map_err(|e| fail(&app, "release notes", e))
+}
+
+/// Opens a game release's page on GitHub. The address is built here from a checked tag.
+#[tauri::command]
+fn open_release_page(app: AppHandle, tag: String) -> Result<(), String> {
+    let url = notes::release_page(&tag).ok_or_else(|| "that is not a game version".to_string())?;
+    open_link(&app, &url).map_err(|e| fail(&app, "open", e))
+}
+
 /// Whether this copy is an AppImage that can install itself, and whether it is installed.
 #[tauri::command]
 fn self_install_state(app: AppHandle) -> Result<selfinstall::State, String> {
@@ -1691,6 +1710,8 @@ pub fn run() {
             people,
             social_action,
             open_site,
+            release_notes,
+            open_release_page,
             open_steam_keyboard,
             self_install_state,
             install_self,
@@ -1805,6 +1826,8 @@ mod tests {
             "allow-people",
             "allow-social-action",
             "allow-open-site",
+            "allow-release-notes",
+            "allow-open-release-page",
             "allow-open-steam-keyboard",
             "allow-self-install-state",
             "allow-install-self",

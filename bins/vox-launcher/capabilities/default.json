@@ -50,6 +50,8 @@
     "allow-people",
     "allow-social-action",
     "allow-open-site",
+    "allow-release-notes",
+    "allow-open-release-page",
     "allow-open-steam-keyboard",
     "allow-self-install-state",
     "allow-install-self",

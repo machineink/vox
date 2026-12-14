@@ -47,6 +47,8 @@ fn main() {
             "people",
             "social_action",
             "open_site",
+            "release_notes",
+            "open_release_page",
             "open_steam_keyboard",
             "self_install_state",
             "install_self",

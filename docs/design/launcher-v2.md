@@ -373,9 +373,11 @@ What differs from the plan above:
   field on the installation, there is no Worlds tab, and no world picker beside Play (the pickers are
   Installation and Detail; Detail shows the client's profiles as Low, Medium, High and Ultra). The Vox Avatar
   page has no tabs; its settings are Settings · Stream & OBS, so there are no Characters or Stream setup tabs.
-  There is no per-product `news.json`, so the Patch notes tabs, the hero's "What's new" box and "What's new"
-  in the rail are left out until there are notes to show (they were placeholders until the 2026-12-10
-  usability review). Before Vox Avatar's first release its page says "Not released yet".
+  The Vox page has a Patch notes tab (`PatchNotes.tsx`): the notes for the version the channel
+  offers, read in Rust from the public repository (`docs/releases/<version>.md` at the tag, else the
+  GitHub release's text; `bins/vox-launcher/src/notes.rs`) and kept for an offline start; Play has a
+  "What's new" button to it. There is still no per-product `news.json`, so the avatar has no notes and
+  the rail has no "What's new". Before Vox Avatar's first release its page says "Not released yet".
 - **Settings sections:** Vox (Graphics & detail, Controls, Voice & audio, Packs), Vox Avatar (Stream &
   OBS), You (Account) and Launcher (Updates & storage). Account opens vox.fail in the browser for the name,
   password, signed-in devices and linked sign-ins; the presence switch is in it too. The character is edited on vox.fail; the launcher shows it

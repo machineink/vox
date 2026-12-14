@@ -143,6 +143,46 @@ export function upToDateNote(state: VersionsState): string {
   return isSteamState(state) ? "Steam keeps it up to date" : "Up to date";
 }
 
+/** A game release's notes, as release_notes returns them (bins/vox-launcher/src/notes.rs). */
+export interface ReleaseNotes {
+  /** The release's tag, such as `v0.7.1`. */
+  tag: string;
+  name: string;
+  /** RFC 3339, when GitHub says. */
+  published: string | null;
+  /** Markdown: the release's notes file, or the GitHub release's text. notes.ts reads it. */
+  text: string;
+  /** Unix seconds of the read the notes came from. */
+  fetched: number;
+  /** GitHub could not be reached: these are the notes kept from the last read. */
+  offline: boolean;
+}
+
+/**
+ * The notes for a game version (the one the channel offers), or for the newest game release when
+ * `version` is null. Rust reads them from GitHub and keeps the last ones for an offline start.
+ */
+export function releaseNotes(version: string | null): Promise<ReleaseNotes> {
+  return invoke<ReleaseNotes>("release_notes", { version });
+}
+
+/** Opens a game release's page on GitHub in the system browser. The address is built in Rust. */
+export function openReleasePage(tag: string): Promise<void> {
+  return invoke<void>("open_release_page", { tag });
+}
+
+/** The version whose notes the Patch notes tab shows: the channel's, or null (the newest) under Steam or without one. */
+export function notesVersion(state: VersionsState | null): string | null {
+  if (!state || isSteamState(state)) return null;
+  return state.version?.id ?? null;
+}
+
+/** The Play panel's button to the Patch notes tab. */
+export function whatsNewLabel(state: VersionsState | null): string {
+  const version = notesVersion(state);
+  return version ? `What's new in ${version}` : "What's new";
+}
+
 /** The `install-progress` event: bytes of the files checked or fetched so far. */
 export interface InstallProgress {
   version: string;
