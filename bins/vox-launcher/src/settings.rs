@@ -26,13 +26,13 @@ const DEVICE_MAX: usize = 128;
 /// The layout of default bindings the launcher's lists stand for: the game's `LAYOUT` in
 /// `bindings.rs` (a test reads it). A file saved here is written with it, because the game runs
 /// its migration (which puts back wheel and voice bindings the player cleared) on older files.
-const CONTROLS_LAYOUT: u32 = 2;
+const CONTROLS_LAYOUT: u32 = 3;
 
 /// The actions `controls.json` may name (`vox_world::input::Action::ALL`, by variant name).
 pub const ACTIONS: &[&str] = &[
     "Forward", "Backward", "Left", "Right", "Jump", "Down", "Sprint", "Break", "Place", "Pick", "HotbarNext", "HotbarPrev",
     "Inventory", "Menu", "Chat", "View", "Fly", "Confirm", "Back", "TabNext", "TabPrev", "Alternate", "QuickWheel",
-    "EmoteWheel", "LockOn", "PushToTalk", "VoiceChannel",
+    "EmoteWheel", "LockOn", "PushToTalk", "VoiceChannel", "BuildMode",
 ];
 
 /// The key names after `key:` (`vox_world::input::bindings`' `KEYS`).
@@ -383,7 +383,7 @@ mod tests {
     }
 
     const SETTINGS_TOML: &str = "[graphics]\ndetail = \"browser\"\nintro = false\n[graphics.far]\nmarch = \"0\"\nview_m = 96\n";
-    const CONTROLS_JSON: &str = r#"{"version":2,"keyboard":{"Jump":["key:J","mouse:Left click"],"Fly":[]},"gamepad":{"Jump":["pad:South"]},"settings":{"invert_y":true,"mouse_look":0.005,"stick_look":2.6,"dead_zone":0.2,"nintendo_confirm":false}}"#;
+    const CONTROLS_JSON: &str = r#"{"version":3,"keyboard":{"Jump":["key:J","mouse:Left click"],"Fly":[]},"gamepad":{"Jump":["pad:South"]},"settings":{"invert_y":true,"mouse_look":0.005,"stick_look":2.6,"dead_zone":0.2,"nintendo_confirm":false}}"#;
     const VOICE_JSON: &str = r#"{"enabled":true,"device_in":"USB Mic","device_out":null,"in_gain":2.5,"out_gain":0.5,"ptt":false,"channel":1}"#;
 
     #[test]

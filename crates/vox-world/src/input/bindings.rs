@@ -370,6 +370,10 @@ impl Bindings {
         }
         if s.version < LAYOUT {
             b.migrate(s.version);
+        } else if !s.gamepad.contains_key("BuildMode") && b.pad(Action::Chat) == [GamepadButton::DPadRight] {
+            // a layout-2 file the launcher saved again as layout 3 (it cannot migrate): chat's old
+            // default button goes to build mode, as the migration would have moved it
+            b.pad.insert(Action::Chat, Vec::new());
         }
         b
     }
@@ -827,6 +831,16 @@ mod tests {
         let (b, _) = from_json(&saved_as(&old, 2));
         assert_eq!(b.pad(Action::Fly), &[G::DPadRight]);
         assert!(!b.pad(Action::BuildMode).contains(&G::DPadRight));
+        assert_eq!(in_game_clashes(&b), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_layout_two_file_stamped_three_by_the_launcher_still_frees_build_modes_button() {
+        let mut old = layout_two_defaults();
+        old.set(Action::Jump, Input::Key(KeyCode::KeyJ));
+        let (b, _) = from_json(&saved_as(&old, 3));
+        assert_eq!(b.pad(Action::BuildMode), &[GamepadButton::DPadRight]);
+        assert!(b.pad(Action::Chat).is_empty());
         assert_eq!(in_game_clashes(&b), Vec::<String>::new());
     }
 

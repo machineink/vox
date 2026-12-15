@@ -14,7 +14,7 @@ import { Card, Head, Row, SliderValue, useTwoColumns } from "./parts";
  */
 const GROUPS: Record<string, string[]> = {
   Moving: ["Forward", "Backward", "Left", "Right", "Jump", "Down", "Sprint", "Fly"],
-  Building: ["Break", "Place", "Pick", "HotbarNext", "HotbarPrev", "Inventory", "QuickWheel"],
+  Building: ["Break", "Place", "Pick", "HotbarNext", "HotbarPrev", "Inventory", "QuickWheel", "BuildMode"],
   Talking: ["Chat", "PushToTalk", "VoiceChannel", "EmoteWheel"],
 };
 
