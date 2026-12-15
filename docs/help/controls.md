@@ -88,7 +88,7 @@ swap: South and East, West and North. Then the right-hand button confirms and th
 ## Build mode
 
 Build mode is a way to build whole shapes from a controller, being tried out. D-pad right (C on
-the keyboard) turns it on and off. While it is on, a panel on the left says what each button does
+the keyboard) turns it on and off. While it is on, a panel on the right says what each button does
 in the step you are in, and the buttons below are taken from play.
 
 1. **Shape.** Hold shoulder buttons together, then let go: the chord picks the shape.

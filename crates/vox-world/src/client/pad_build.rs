@@ -7,7 +7,7 @@
 //! thick boxes, judged by the hand rule as a drag is), sent one after another as the world
 //! answers each, and taken back together by Undo. While build mode is on, the buttons it uses are
 //! taken from play ([`crate::input::Actions::block`]); D-pad right (C on the keyboard) leaves it.
-//! A panel on the left of the HUD says what each button does in the current step.
+//! A panel on the right of the HUD says what each button does in the current step.
 
 use std::collections::VecDeque;
 
@@ -553,7 +553,7 @@ pub fn panel_lines(st: &PadBuild, pad: bool, hand: &str, accent: &str, queued: u
 #[derive(Component)]
 struct PanelRoot;
 
-/// The build panel on the left of the HUD: drawn while build mode is on, redrawn when what it
+/// The build panel on the right of the HUD: drawn while build mode is on, redrawn when what it
 /// says changes (a step, a chord, the paint, the device).
 #[allow(clippy::too_many_arguments)]
 fn panel(
@@ -572,10 +572,12 @@ fn panel(
             .spawn((
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Px(14.0),
-                    top: Val::Percent(22.0),
+                    // the right: the clock, the minimap and the hearts are on the left
+                    right: Val::Px(14.0),
+                    // under the performance overlay, top right
+                    top: Val::Px(176.0),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
+                    row_gap: Val::Px(2.0),
                     padding: UiRect::all(Val::Px(10.0)),
                     border_radius: BorderRadius::all(Val::Px(6.0)),
                     ..default()
@@ -615,10 +617,10 @@ fn panel(
                         Btn::Pad(p) => devices::pad_cap(brand, *p),
                         Btn::Key(k) => devices::key_cap(k),
                     };
-                    hints::spawn_cap(row, cap, &style, 20.0);
+                    hints::spawn_cap(row, cap, &style, 18.0);
                 }
                 let colour = if l.on { Color::srgb(1.0, 0.85, 0.3) } else { Color::srgb(0.92, 0.93, 0.96) };
-                row.spawn(text(&l.text, 15.0, colour));
+                row.spawn(text(&l.text, 14.0, colour));
             });
         }
     });
