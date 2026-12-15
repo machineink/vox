@@ -249,10 +249,6 @@ pub fn spawn(mut commands: Commands, stages: Res<Stages>, assets: Res<AssetServe
                 ..default()
             },
             TextColor(Color::WHITE),
-            TextShadow {
-                offset: Vec2::splat(2.0),
-                color: Color::srgb_u8(20, 18, 24),
-            },
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(16.0),
