@@ -575,6 +575,7 @@ pub fn fill_box(a: Cell, b: Cell) -> Option<(Cell, Cell)> {
 }
 
 mod hand;
+pub mod shapes;
 pub use hand::{HAND_FILL_REACH, drag_box, hand_fill, owns_box, stamp_in_reach};
 /// What a box fill is checked against: the player's role and account, the world's bounds, its
 /// plots, and how many palette entries it has. The fill check reads no other state, so the

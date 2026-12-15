@@ -238,7 +238,7 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>, hearts: Res<crate::heart
             if crate::wheel::BLOCK_WHEEL {
                 actions.push(Action::QuickWheel);
             }
-            actions.extend([Action::EmoteWheel, Action::Inventory, Action::Menu]);
+            actions.extend([Action::BuildMode, Action::EmoteWheel, Action::Inventory, Action::Menu]);
             col.spawn((hint_node_row(), BackgroundColor(FRAME), HintRow, Visibility::Hidden)).with_children(|row| {
                 for a in actions {
                     row.spawn((hint_node(), Hint::new(a)));

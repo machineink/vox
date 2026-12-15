@@ -24,6 +24,7 @@ mod chunks;
 mod commands;
 mod controls;
 pub mod drag;
+pub mod pad_build;
 pub mod stamp;
 pub mod feel;
 mod far;
@@ -434,6 +435,8 @@ pub struct WorldClient {
     /// a prop in your hand instead of the slot's block; taking a block puts it away (and a blueprint, `stamp`, under it)
     pub hand_prop: Option<HandProp>,
     pub hand_print: Option<stamp::InHand>,
+    /// shapes from build mode on their way to the world, a piece at a time (`pad_build`)
+    pub(crate) pad_send: pad_build::Sender,
     /// the next request number for a prop from your hand
     hand_req: u32,
     walker: Option<Entity>,
@@ -671,6 +674,7 @@ impl Default for WorldClient {
             slot: 0,
             hand_prop: None,
             hand_print: None,
+            pad_send: pad_build::Sender::default(),
             hand_req: HAND_REQUESTS,
             walker: None,
             hud: None,

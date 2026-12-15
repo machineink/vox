@@ -369,6 +369,7 @@ pub fn app(start: Start, assets: String) -> App {
     .init_resource::<world::FarStats>()
     .init_resource::<world::MeshBudget>()
     .add_plugins(world::drag::DragPlugin)
+    .add_plugins(world::pad_build::PadBuildPlugin)
     .add_systems(Startup, (blocks::setup, setup))
     // the block packs for this device replace the fallback arrays once they are read (P2.9)
     .add_systems(Update, (materials::swap_packs, vox_world::signed_packs::drive_packs, vox_world::ui_fonts::swap_faces))

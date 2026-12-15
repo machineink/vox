@@ -57,6 +57,7 @@ impl Default for Bindings {
             (LockOn, &[M(MouseButton::Right)]),
             (PushToTalk, &[K(KeyCode::KeyV)]),
             (VoiceChannel, &[K(KeyCode::KeyN)]),
+            (BuildMode, &[K(KeyCode::KeyC)]),
         ];
         let pad: &[(Action, &[GamepadButton])] = &[
             (Jump, &[G::South]),
@@ -74,7 +75,9 @@ impl Default for Bindings {
             (LockOn, &[G::LeftTrigger2]),
             (Inventory, &[G::North]),
             (Menu, &[G::Start]),
-            (Chat, &[G::DPadRight]),
+            // chat has no field yet, so its old d-pad button went to build mode (layout 3)
+            (Chat, &[]),
+            (BuildMode, &[G::DPadRight]),
             (View, &[G::DPadUp]),
             (Fly, &[G::DPadDown]),
             (Confirm, &[G::South]),
@@ -96,6 +99,9 @@ impl Default for Bindings {
 /// button (the test below checks this), so a new action is either reachable on a controller or
 /// listed here on purpose.
 pub const UNBOUND: &[(Action, &str)] = &[(Action::QuickWheel, "the block wheel is off for now (wheel::BLOCK_WHEEL); the hotbar takes its place")];
+
+/// Actions with a key but, on purpose, no gamepad button, and why.
+pub const NO_PAD: &[(Action, &str)] = &[(Action::Chat, "the game's chat has no text field yet, so its d-pad button went to build mode (layout 3)")];
 
 /// Actions the left stick drives (walking), so they have no button in the table above.
 pub const STICK_ACTIONS: &[Action] = &[Action::Forward, Action::Backward, Action::Left, Action::Right];
@@ -286,9 +292,10 @@ fn input_from_str(s: &str) -> Option<Input> {
 
 /// The layout of the default bindings that saved controls were made from. 1: the bumpers hold
 /// the block and emote wheels instead of cycling the hotbar (2026-11-28). 2: the reference game's
-/// defaults, and the block wheel off (2026-12). Files from before have no version (0), and
-/// files from layout 1 are moved to 2 once, by [`Bindings::migrate`].
-const LAYOUT: u32 = 2;
+/// defaults, and the block wheel off (2026-12). 3: the d-pad's right takes build mode from chat
+/// (2026-12-15). Files from before have no version (0); older files are moved to the newest
+/// layout once, by [`Bindings::migrate`].
+const LAYOUT: u32 = 3;
 
 /// The name an action is saved under (its variant's name, as serde writes it).
 fn action_name(a: Action) -> String {
@@ -342,7 +349,11 @@ impl Bindings {
 
     fn from_saved(s: &Controls) -> Bindings {
         // a binding a file leaves out keeps the default of the layout the file was saved under
-        let mut b = if s.version < LAYOUT { layout_one_defaults() } else { Bindings::default() };
+        let mut b = match s.version {
+            v if v < 2 => layout_one_defaults(),
+            2 => layout_two_defaults(),
+            _ => Bindings::default(),
+        };
         // an action this version doesn't know (from a newer one) is left out
         for (a, v) in s.keyboard.iter().filter_map(|(n, v)| Some((action_from_name(n)?, v))) {
             b.kbm.insert(a, v.iter().filter_map(|n| input_from_str(n)).filter(|i| !matches!(i, Input::Pad(_))).collect());
@@ -392,6 +403,12 @@ impl Bindings {
         }
         if from < 2 {
             self.move_from_layout_one();
+        } else if from < 3 {
+            // layout 2 to 3: chat's d-pad button, if still there, goes to build mode
+            let old = layout_two_defaults();
+            let new = Bindings::default();
+            move_defaults(&mut self.kbm, &old.kbm, &new.kbm);
+            move_defaults(&mut self.pad, &old.pad, &new.pad);
         }
     }
 
@@ -440,6 +457,16 @@ fn move_defaults<T: Copy + PartialEq>(
             now.insert(a, Vec::new());
         }
     }
+}
+
+/// The defaults of layout 2, as the controls were saved before layout 3: today's, with chat on
+/// the d-pad's right and no build mode. Only loading and the migration read it.
+fn layout_two_defaults() -> Bindings {
+    let mut b = Bindings::default();
+    b.kbm.remove(&Action::BuildMode);
+    b.pad.remove(&Action::BuildMode);
+    b.pad.insert(Action::Chat, vec![GamepadButton::DPadRight]);
+    b
 }
 
 /// The defaults of layout 1, as the controls were saved before layout 2. Only the migration reads
@@ -602,9 +629,12 @@ mod tests {
             let stick = STICK_ACTIONS.contains(&a);
             let pad = !b.pad(a).is_empty();
             let unbound = UNBOUND.iter().any(|(k, _)| *k == a);
+            let no_pad = NO_PAD.iter().any(|(k, _)| *k == a);
+            assert!(!(no_pad && pad), "{a:?} is in NO_PAD but has a gamepad button");
+            let unbound = unbound || no_pad;
             assert!(stick || pad || unbound, "{a:?} has no gamepad button and is not in UNBOUND");
             assert!(!(unbound && (stick || pad)), "{a:?} is in UNBOUND but has a gamepad button");
-            assert!(!(unbound && !b.kbm(a).is_empty()), "{a:?} is in UNBOUND but has a key");
+            assert!(no_pad || !(unbound && !b.kbm(a).is_empty()), "{a:?} is in UNBOUND but has a key");
         }
     }
 
@@ -622,10 +652,10 @@ mod tests {
     #[test]
     fn all_lists_every_action_once() {
         // Action's variants have no explicit numbers, so `as usize` is their place in the enum.
-        // LockOn is the last variant: when adding one after it, move this bound.
+        // BuildMode is the last variant: when adding one after it, move this bound.
         let mut places: Vec<usize> = Action::ALL.iter().map(|a| *a as usize).collect();
         places.sort_unstable();
-        assert_eq!(places, (0..=Action::LockOn as usize).collect::<Vec<_>>());
+        assert_eq!(places, (0..=Action::BuildMode as usize).collect::<Vec<_>>());
     }
 
     #[test]
@@ -681,7 +711,9 @@ mod tests {
         assert_eq!(b.pad(Action::EmoteWheel), &[G::DPadLeft]);
         assert_eq!(b.pad(Action::Inventory), &[G::North]);
         assert_eq!(b.pad(Action::Menu), &[G::Start]);
-        assert_eq!(b.pad(Action::Chat), &[G::DPadRight]);
+        assert!(b.pad(Action::Chat).is_empty(), "chat has no field yet: its button went to build mode");
+        assert_eq!(b.pad(Action::BuildMode), &[G::DPadRight]);
+        assert_eq!(b.kbm(Action::BuildMode), &[K(KeyCode::KeyC)]);
         assert_eq!(b.pad(Action::View), &[G::DPadUp]);
         assert_eq!(b.pad(Action::Fly), &[G::DPadDown]);
         assert_eq!(b.pad(Action::PushToTalk), &[G::RightThumb]);
@@ -780,6 +812,22 @@ mod tests {
         let (b, _) = from_json(&saved_as(&layout_one_defaults(), 1));
         assert_eq!(b, Bindings::default());
         assert_eq!(b.kbm(Action::View), &[Input::Key(KeyCode::F5)], "V left View");
+    }
+
+    #[test]
+    fn layout_two_files_give_chats_dpad_button_to_build_mode() {
+        use GamepadButton as G;
+        let (b, _) = from_json(&saved_as(&layout_two_defaults(), 2));
+        assert_eq!(b, Bindings::default());
+        assert_eq!(b.pad(Action::BuildMode), &[G::DPadRight]);
+        assert!(b.pad(Action::Chat).is_empty());
+        // a player who had put Fly on the d-pad's right keeps it, and build mode waits for a button
+        let mut old = layout_two_defaults();
+        old.set(Action::Fly, Input::Pad(G::DPadRight));
+        let (b, _) = from_json(&saved_as(&old, 2));
+        assert_eq!(b.pad(Action::Fly), &[G::DPadRight]);
+        assert!(!b.pad(Action::BuildMode).contains(&G::DPadRight));
+        assert_eq!(in_game_clashes(&b), Vec::<String>::new());
     }
 
     #[test]
