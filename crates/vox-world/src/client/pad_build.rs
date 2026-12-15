@@ -191,7 +191,7 @@ impl Sender {
                 if matches!(why, EntityWhy::TooFast | EntityWhy::Unavailable) && tries < TRIES {
                     self.retry_at = Some((now + 0.25 * f64::from(tries + 1), out, tries + 1));
                 } else {
-                    self.refused = Some(why.clone());
+                    self.refused = Some(*why);
                 }
                 true
             }
@@ -410,12 +410,10 @@ pub fn input(
             }
             // the triggers raise and lower it, the bumpers step the pattern
             let lift = i32::from(now_b.shoulders & shapes::RT != 0) - i32::from(now_b.shoulders & shapes::LT != 0);
-            if lift != 0 {
-                if now >= st.next_lift {
-                    far[1] = (far[1] + lift).clamp(-MOST, MOST);
-                    let fresh = shoulders_down & (shapes::LT | shapes::RT) != 0;
-                    st.next_lift = now + if fresh { 0.3 } else { 0.1 };
-                }
+            if lift != 0 && now >= st.next_lift {
+                far[1] = (far[1] + lift).clamp(-MOST, MOST);
+                let fresh = shoulders_down & (shapes::LT | shapes::RT) != 0;
+                st.next_lift = now + if fresh { 0.3 } else { 0.1 };
             }
             if shoulders_down & shapes::LB != 0 {
                 st.pattern = st.pattern.step(true);
