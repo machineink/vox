@@ -200,10 +200,6 @@ pub fn spawn_labels(
                 },
                 TextColor(Color::WHITE),
                 TextLayout::justify(bevy::text::Justify::Center),
-                TextShadow {
-                    offset: Vec2::new(2.0, 2.0),
-                    color: Color::srgba(0.0, 0.0, 0.0, 0.85)
-                },
             )],
         ));
     }

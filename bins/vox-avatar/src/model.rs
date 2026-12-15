@@ -33,7 +33,6 @@ pub(super) fn setup_scene(mut commands: Commands) {
             ..default()
         },
         TextColor(Color::WHITE),
-        TextShadow::default(),
         Node {
             position_type: PositionType::Absolute,
             top: Val::Px(10.0),
