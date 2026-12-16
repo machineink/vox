@@ -24,6 +24,10 @@ pub(super) const HOLD_NEAR_M: f32 = 3.0;
 /// Farther than this (blocks) across an edge from where a held player stood at it, they have walked off:
 /// 6 m. Generous on purpose: a step back from the edge is still waiting, and a walk along it is no walk-off.
 pub(super) const EDGE_HOLD_NEAR_M: f32 = 6.0;
+/// How near an edge (metres) a player must be for the tile across it to be warmed (`Ways::warm`), and
+/// told the way is opening: 64 m, so it is ready before they reach it. Read in blocks through
+/// `WorldState::blocks`.
+pub(super) const WARM_NEAR_M: f32 = 64.0;
 
 /// The name a witness is announced under. Others never learn its real name (witness.md section 4):
 /// it is drawn as a ghost, and the real name stays in the log.
@@ -192,6 +196,10 @@ pub(super) const BORROWED_MOST: usize = 8192;
 /// Time a tick may spend making borrowed chunks. A tick is 100 ms and edits wait behind the same
 /// tick, so this stays small; at least one chunk is made each tick, so a view always gets some.
 pub(super) const BORROWED_PER_TICK: Duration = Duration::from_millis(4);
+/// How much a walker's heading pulls the borrowed ground ahead of it first (`front_first_key`): a chunk
+/// one chunk straight ahead sorts as if it were this many chunks squared nearer. With 2, a chunk three
+/// chunks ahead comes before one two chunks behind; with 0 the order is plain distance.
+pub(super) const HEAD_BIAS: f64 = 2.0;
 /// How often a neighbouring tile with no link up has its database read for its margin's edits
 /// (`read_offline`): at most this often, so a tile left stopped is read now and then, not per tick.
 pub(super) const OFFLINE_EVERY: Duration = Duration::from_secs(60);
