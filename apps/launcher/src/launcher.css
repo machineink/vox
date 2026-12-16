@@ -1,0 +1,236 @@
+/* The launcher's look beyond the Mantine theme (theme.ts): the game menus' navy and amber.
+   Amber is the primary action, the focus ring, the chosen option, the active tab's underline and the
+   chosen game's bar in the rail. Text on amber is dark. */
+
+:root {
+  --vox-amber: #ffb547;
+  --vox-on-amber: #1a1205;
+  --vox-edge: rgba(255, 255, 255, 0.12);
+}
+
+body {
+  background: #070d1c;
+  color: #edf2f7;
+}
+
+/* Space Grotesk for what you press or read as a heading */
+.mantine-Button-root,
+.mantine-Tabs-tab,
+.mantine-NavLink-label,
+.mantine-SegmentedControl-label,
+.mantine-Title-root,
+.mantine-Badge-label {
+  font-family: "Space Grotesk", Inter, sans-serif;
+}
+
+/* the primary action: amber with dark text */
+.mantine-Button-root[data-variant="filled"]:not([data-disabled]):not(:disabled) {
+  --button-color: var(--vox-on-amber) !important;
+  font-weight: 700;
+}
+.mantine-Button-root[data-variant="filled"][data-loading] .mantine-Button-label {
+  color: var(--vox-on-amber);
+}
+.mantine-Button-root[data-variant="default"] {
+  background: transparent;
+  border-color: var(--vox-edge);
+  color: #edf2f7;
+}
+.mantine-Button-root[data-variant="default"]:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* the focus ring: a 1 px amber edge with an amber tint */
+:focus-visible {
+  outline: none;
+}
+button:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.mantine-Input-input:focus,
+.mantine-Input-input:focus-within {
+  outline: 1px solid var(--vox-amber);
+  outline-offset: 0;
+  box-shadow: 0 0 0 4px rgba(255, 181, 71, 0.14);
+  border-color: var(--vox-amber);
+}
+
+/* cards: lighter navy, a 1 px white edge at about 12% */
+.mantine-Paper-root {
+  border: 1px solid var(--vox-edge);
+}
+.mantine-Input-input {
+  background: #0a1020;
+  border-color: var(--vox-edge);
+}
+
+/* the rail and the settings list: the chosen item has an amber bar */
+.mantine-NavLink-root {
+  position: relative;
+  color: #a8b5c7;
+}
+.mantine-NavLink-root:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.mantine-NavLink-root[data-active] {
+  background: rgba(255, 181, 71, 0.1);
+  color: #edf2f7;
+}
+.mantine-NavLink-root[data-active]::before {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--vox-amber);
+}
+.mantine-NavLink-description {
+  color: #7f8da3;
+}
+
+/* tabs: an amber underline on the chosen one */
+.mantine-Tabs-list::before {
+  border-color: var(--vox-edge);
+}
+.mantine-Tabs-tab {
+  color: #a8b5c7;
+  letter-spacing: 0.04em;
+}
+.mantine-Tabs-tab[data-active] {
+  color: #edf2f7;
+  border-bottom: 2px solid var(--vox-amber);
+}
+.mantine-Tabs-tab:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* the chosen option is amber */
+.mantine-SegmentedControl-root {
+  background: #0a1020;
+  border: 1px solid var(--vox-edge);
+}
+.mantine-SegmentedControl-indicator {
+  background: var(--vox-amber);
+  box-shadow: none;
+}
+.mantine-SegmentedControl-label[data-active] {
+  color: var(--vox-on-amber) !important;
+}
+.mantine-Chip-label[data-checked] {
+  border-color: var(--vox-amber);
+  color: var(--vox-amber);
+  background: rgba(255, 181, 71, 0.1);
+}
+.mantine-Alert-root {
+  border: 1px solid var(--vox-edge);
+}
+
+/* the Vox page's hero: a dusk landscape of blocks */
+.vox-hero {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, #060b1a 0%, #0c1632 45%, #1b2450 78%, #3a3563 100%);
+}
+.vox-hero-stars {
+  position: absolute;
+  inset: 0 0 40% 0;
+  background-image:
+    radial-gradient(1.5px 1.5px at 8% 20%, #fff 50%, transparent 52%),
+    radial-gradient(1.5px 1.5px at 17% 52%, #cfd9ff 50%, transparent 52%),
+    radial-gradient(2px 2px at 27% 14%, #fff 50%, transparent 52%),
+    radial-gradient(1.5px 1.5px at 36% 38%, #fff 50%, transparent 52%),
+    radial-gradient(1.5px 1.5px at 47% 10%, #cfd9ff 50%, transparent 52%),
+    radial-gradient(2px 2px at 58% 44%, #fff 50%, transparent 52%),
+    radial-gradient(1.5px 1.5px at 66% 18%, #fff 50%, transparent 52%),
+    radial-gradient(1.5px 1.5px at 74% 60%, #cfd9ff 50%, transparent 52%),
+    radial-gradient(2px 2px at 83% 26%, #fff 50%, transparent 52%),
+    radial-gradient(1.5px 1.5px at 92% 48%, #fff 50%, transparent 52%),
+    radial-gradient(1.5px 1.5px at 96% 12%, #cfd9ff 50%, transparent 52%);
+  opacity: 0.85;
+}
+/* the moon: a square block with its corners cut, built from box-shadows */
+.vox-hero-moon {
+  position: absolute;
+  right: 14%;
+  top: 14%;
+  width: 14px;
+  height: 14px;
+  transform: scale(0.7);
+  transform-origin: top left;
+  background: #fff1c9;
+  box-shadow:
+    14px 0 #fff1c9, 28px 0 #fff1c9, 42px 0 #fff1c9,
+    -14px 14px #fff1c9, 0 14px #fff1c9, 14px 14px #fff1c9, 28px 14px #fff1c9, 42px 14px #fff1c9, 56px 14px #fff1c9,
+    -14px 28px #fff1c9, 0 28px #fff1c9, 14px 28px #e6d3a0, 28px 28px #fff1c9, 42px 28px #fff1c9, 56px 28px #fff1c9,
+    -14px 42px #fff1c9, 0 42px #fff1c9, 14px 42px #fff1c9, 28px 42px #fff1c9, 42px 42px #e6d3a0, 56px 42px #fff1c9,
+    0 56px #fff1c9, 14px 56px #fff1c9, 28px 56px #fff1c9, 42px 56px #fff1c9,
+    0 0 90px 30px rgba(255, 241, 201, 0.12);
+}
+/* hills: stepped edges, so the ground looks like blocks */
+.vox-hero-hills {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.vox-hero-hills-far {
+  height: 72%;
+  background: #233a82;
+  clip-path: polygon(0 62%, 6% 62%, 6% 48%, 14% 48%, 14% 34%, 24% 34%, 24% 44%, 32% 44%, 32% 56%, 42% 56%, 42% 40%, 52% 40%, 52% 26%, 62% 26%, 62% 38%, 72% 38%, 72% 50%, 82% 50%, 82% 36%, 92% 36%, 92% 52%, 100% 52%, 100% 100%, 0 100%);
+}
+.vox-hero-hills-near {
+  height: 52%;
+  background: #16295e;
+  clip-path: polygon(0 40%, 10% 40%, 10% 56%, 20% 56%, 20% 30%, 30% 30%, 30% 46%, 44% 46%, 44% 62%, 56% 62%, 56% 36%, 68% 36%, 68% 52%, 80% 52%, 80% 28%, 90% 28%, 90% 44%, 100% 44%, 100% 100%, 0 100%);
+}
+.vox-hero-grass {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 12%;
+  background: linear-gradient(180deg, #3f7a49 0 24%, #1f4632 24% 100%);
+}
+.vox-hero-tree {
+  position: absolute;
+  bottom: 9%;
+  width: 36px;
+  height: 64px;
+  transform-origin: bottom center;
+}
+.vox-hero-tree i {
+  position: absolute;
+  display: block;
+}
+.vox-hero-tree .leaf-top {
+  left: 9px;
+  top: 0;
+  width: 18px;
+  height: 14px;
+  background: #2a5a3c;
+}
+.vox-hero-tree .leaf {
+  left: 0;
+  top: 14px;
+  width: 36px;
+  height: 22px;
+  background: #1f4a31;
+}
+.vox-hero-tree .trunk {
+  left: 13px;
+  top: 36px;
+  width: 10px;
+  height: 28px;
+  background: #4a3626;
+}
+.vox-hero-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(7, 13, 28, 0) 62%, rgba(7, 13, 28, 0.55) 100%);
+}

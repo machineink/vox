@@ -20,10 +20,13 @@ interface Props {
 
 export function Rail({ view, onView, inWorld, account }: Props) {
   return (
-    <Flex direction="column" w={232} miw={232} bg="dark.8" style={{ borderRight: "1px solid var(--mantine-color-dark-9)" }}>
-      <Text ff="heading" fz={26} lh={1} px="md" pt="lg" pb="md" style={{ letterSpacing: 1 }}>
-        VOX
-      </Text>
+    <Flex direction="column" w={232} miw={232} bg="dark.8" style={{ borderRight: "1px solid rgba(255,255,255,0.12)" }}>
+      <Flex align="center" gap={10} px="md" pt="lg" pb="md">
+        <Mark />
+        <Text ff="heading" fz={24} fw={700} lh={1} style={{ letterSpacing: 1 }}>
+          VOX
+        </Text>
+      </Flex>
 
       <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="md" pt="sm" pb={6} style={{ letterSpacing: 1.5 }}>
         Games
@@ -81,17 +84,30 @@ export function Rail({ view, onView, inWorld, account }: Props) {
         style={{ borderRadius: 8 }}
       />
 
-      <Box mt="auto" p="md" style={{ borderTop: "1px solid var(--mantine-color-dark-4)" }}>
+      <Box mt="auto" p="md" style={{ borderTop: "1px solid rgba(255,255,255,0.12)" }}>
         {account}
       </Box>
     </Flex>
   );
 }
 
+/** The four-block amber mark: three blocks in an L and a gap, as a voxel corner. */
+function Mark() {
+  const block = { width: 11, height: 11, background: "var(--mantine-color-amber-6)", borderRadius: 2 } as const;
+  return (
+    <Box aria-hidden="true" style={{ display: "grid", gridTemplateColumns: "11px 11px", gap: 3 }}>
+      <Box style={block} />
+      <Box style={{ ...block, opacity: 0.55 }} />
+      <Box style={{ ...block, opacity: 0.8 }} />
+      <Box style={block} />
+    </Box>
+  );
+}
+
 /** A game's square mark until the games' pictures are in the bundle. */
 function GameTile({ letter }: { letter: string }) {
   return (
-    <Box w={38} h={38} bg="gate.6" c="white" ff="heading" fz={22} style={{ borderRadius: 8, display: "grid", placeItems: "center" }}>
+    <Box w={38} h={38} bg="amber.6" c="#1a1205" ff="heading" fz={20} fw={700} style={{ borderRadius: 8, display: "grid", placeItems: "center" }}>
       {letter}
     </Box>
   );

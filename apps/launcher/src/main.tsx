@@ -2,6 +2,7 @@
 // renders shows its text (ErrorBoundary) instead of leaving a blank window.
 
 import "@mantine/core/styles.css";
+import "./launcher.css";
 
 import { MantineProvider } from "@mantine/core";
 import { Component, StrictMode, type ErrorInfo, type ReactNode } from "react";

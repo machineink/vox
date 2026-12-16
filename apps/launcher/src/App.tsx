@@ -245,7 +245,7 @@ export function App() {
           )}
 
           {update && view !== "settings" && (
-            <Alert color="gate" title={describeUpdate(update)} mx="xl" mt="xl">
+            <Alert color="amber" title={describeUpdate(update)} mx="xl" mt="xl">
               <Group gap="sm">
                 <Button size="xs" onClick={install} disabled={busy} loading={busy && !progress}>
                   {progress ? describeUpdateProgress(progress) : `Install ${update.version}`}

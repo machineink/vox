@@ -93,7 +93,7 @@ export function AvatarSection({ active, onError }: Props) {
         sub="Vox Avatar's settings file (avatar_settings.txt), edited here while it is closed. Keys the launcher doesn't edit are left as they are."
       />
       {off && (
-        <Alert color="gate" title="Vox Avatar is running">
+        <Alert color="amber" title="Vox Avatar is running">
           Close it to change these settings, or use its control page at {AVATAR_CONTROL_ADDRESS}.
         </Alert>
       )}

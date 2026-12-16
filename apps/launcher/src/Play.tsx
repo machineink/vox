@@ -2,8 +2,9 @@
 // the profile's options, and read what it prints. All network work and the game process are in
 // Rust; this only calls the commands in api.ts and listens to their events.
 
-import { Alert, Box, Button, Code, Group, Progress, ScrollArea, Stack, Text, Title } from "@mantine/core";
+import { Alert, Box, Button, Code, Group, Paper, Progress, ScrollArea, Stack, Text, Title } from "@mantine/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Hero } from "./Hero";
 import { PlayBar } from "./PlayBar";
 import {
   crashHelpVisible,
@@ -265,16 +266,17 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
           position: "relative",
           flex: 1,
           minHeight: 0,
-          backgroundImage: "linear-gradient(180deg, rgba(20,23,34,0.05) 40%, rgba(20,23,34,0.92) 100%), url(/static/hero-vox.png)",
-          backgroundSize: "cover",
-          backgroundPosition: "center",
         }}
       >
+        <Hero />
+        <div className="vox-hero-shade" />
         <Box style={{ position: "absolute", left: 34, bottom: 22, zIndex: 1 }}>
-          <Title order={1} ff="heading" fz={64} lh={0.9} style={{ letterSpacing: 2, textShadow: "0 3px 18px rgba(0,0,0,0.5)" }}>
-            VOX
+          <Title order={1} ff="heading" fz={64} fw={700} lh={0.95} style={{ letterSpacing: -1, textShadow: "0 3px 18px rgba(0,0,0,0.5)" }}>
+            Vox
           </Title>
-          <Text c="#c9d0de">Build together on a shared planet</Text>
+          <Text fz="lg" fw={600} c="#edf2f7">
+            Build it, script it, share it.
+          </Text>
         </Box>
       </Box>
 
@@ -282,12 +284,12 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
       {/* The bottom padding keeps the last line clear of PLAY, which is raised over the bar's edge. */}
       <Stack gap="xs" px="xl" pt="sm" pb={36} style={{ overflowY: "auto", maxHeight: "45%" }}>
         {installing ? (
-          <>
-            <Text size="sm" fw={600} aria-live="polite">
+          <Paper p="md">
+            <Text size="sm" fw={600} mb={8} aria-live="polite">
               {installStatus(installing)}
             </Text>
             <Progress value={percent(installing.done_bytes, installing.total_bytes)} size="lg" aria-label="Install progress" />
-          </>
+          </Paper>
         ) : (
           <Group gap="sm" justify="space-between" wrap="nowrap">
             <Text size="sm" c="dimmed">
@@ -332,7 +334,7 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
         )}
         {offline && <Alert color="ember" title={offline} />}
         {stopped && <Alert color="ember" title={stopped} />}
-        {updateNote && button.action === "install" && <Alert color="gate" title={updateNote} />}
+        {updateNote && button.action === "install" && <Alert color="amber" title={updateNote} />}
 
         {crashHelpVisible(exit, running) && (
           <Group>

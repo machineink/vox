@@ -341,12 +341,12 @@ export function stepTab(step: 1 | -1): void {
 }
 
 /**
- * The focus ring, in the gate colour, shown while the pad drives the page. A hidden radio input has no
+ * The focus ring, in the amber, shown while the pad drives the page. A hidden radio input has no
  * size of its own, so its ring goes on the label drawn beside it.
  */
 export const GAMEPAD_CSS =
-  "html[data-gamepad] :focus { outline: 3px solid var(--mantine-color-gate-6); outline-offset: 2px; } " +
-  'html[data-gamepad] input[type="radio"]:focus + label { outline: 3px solid var(--mantine-color-gate-6); outline-offset: 2px; }';
+  "html[data-gamepad] :focus { outline: 3px solid var(--mantine-color-amber-6); outline-offset: 2px; } " +
+  'html[data-gamepad] input[type="radio"]:focus + label { outline: 3px solid var(--mantine-color-amber-6); outline-offset: 2px; }';
 
 /** The combobox the pad is choosing in: the focused one whose list is open, else null. */
 export function openChooser(): HTMLElement | null {

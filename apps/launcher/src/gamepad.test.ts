@@ -334,8 +334,8 @@ describe("PadNav text fields", () => {
 });
 
 describe("the focus ring", () => {
-  test("is in the gate colour and only while the pad drives the page", () => {
+  test("is in the amber and only while the pad drives the page", () => {
     expect(GAMEPAD_CSS).toContain("html[data-gamepad] :focus");
-    expect(GAMEPAD_CSS).toContain("--mantine-color-gate-6");
+    expect(GAMEPAD_CSS).toContain("--mantine-color-amber-6");
   });
 });
