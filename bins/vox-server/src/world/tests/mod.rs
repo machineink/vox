@@ -30,6 +30,7 @@ mod switch_off;
 mod pack_script;
 mod script_upload;
 mod copy_paste;
+mod laws;
 mod water;
 mod queue;
 mod light;

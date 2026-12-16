@@ -70,6 +70,7 @@ mod sim_tick;
 mod entity_edits;
 mod builds;
 mod templates;
+mod laws;
 mod edits;
 mod message;
 mod scripts;
@@ -448,6 +449,7 @@ impl WorldState {
         self.watcher_far.remove(&conn);
         // a connection shown a ghost is no longer shown it once it has left (ghosts.rs)
         self.ghosts.leave(conn);
+        self.laws_forget(conn);
         if let Some(mut p) = self.players.remove(&conn) {
             // what they were told of the agents is forgotten (`agent_send`)
             self.agents.forget_player(p.id);

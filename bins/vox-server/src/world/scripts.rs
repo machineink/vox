@@ -295,6 +295,8 @@ impl WorldState {
         let (_, inst) = self.script_insts.get(&id)?;
         match script_host::call(inst, &self.script_vm, &view, &input, crate::scripting::CALL_POINTS, deadline) {
             Ok((done, _)) => {
+                // a law's hook's answer (`laws.rs`): kept for the caller, who is waiting for it
+                self.hook_verdict = done.verdict.clone();
                 // the call judged and spent its batch; the world's own checks are made again here, on
                 // the world as it is now, so a refusal applies nothing and fails the call (scripting.md, Apply).
                 // The rate the judge spent is not given back on a refusal: that is the conservative side.

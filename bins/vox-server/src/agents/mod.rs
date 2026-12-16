@@ -26,6 +26,7 @@ pub(crate) mod steer;
 pub(crate) mod cache;
 pub(crate) mod ground;
 pub(crate) mod tick;
+mod laws;
 pub(crate) mod persist;
 pub(crate) mod places;
 pub(crate) mod memory;
@@ -84,6 +85,8 @@ struct Live {
     /// the planned path is partial (the search ran out short of the goal): reaching its end is
     /// not reaching the goal
     partial: bool,
+    /// who it is to the world's laws: its roles and factions, from its params (`laws.rs`)
+    actor: vox_core::rules::Actor,
     /// its home point, in blocks
     home: [f32; 3],
     /// how far it may go from home, in blocks
@@ -300,6 +303,7 @@ impl Agents {
                     // an editor moved its home or changed its leash: the next goal heeds them
                     l.home = agent.home;
                     l.leash = in_blocks(agent.leash_m);
+                    l.actor = vox_core::rules::Actor::from_params(&agent.params);
                     continue;
                 }
                 // another def is another agent: it starts afresh below
@@ -326,6 +330,7 @@ impl Agents {
                 goal: None,
                 pending: false,
                 partial: false,
+                actor: vox_core::rules::Actor::from_params(&agent.params),
                 home: agent.home,
                 leash,
                 awake: false,
@@ -1140,4 +1145,26 @@ pub(crate) mod tests {
         assert_eq!(herd_middle(&same, EntityId(1), [0.0; 3], 5.0), None);
     }
 
+    /// An agent's roles come from its params and a wanted player turns the guards, and only the
+    /// guards, hostile (and calm again when no one is wanted).
+    #[test]
+    fn guards_turn_hostile_when_someone_is_wanted() {
+        let home = [0.5, 1.0, 0.5];
+        let mut guard = villager(home, 2.0);
+        guard.params = r#"{"roles": ["guard"], "factions": ["town"]}"#.into();
+        let mut a = agents_with(&[(1, home, guard), (2, home, villager(home, 2.0))]);
+        assert_eq!(a.actor(EntityId(1)).unwrap().roles, vec!["guard".to_string()]);
+        assert_eq!(a.count_role("guard"), 1);
+        a.set_wanted(true);
+        assert_eq!(a.live[&EntityId(1)].mind.blackboard.get("hostile"), Some(&Value::Bool(true)));
+        assert_eq!(a.live[&EntityId(2)].mind.blackboard.get("hostile"), None, "a villager is not a guard");
+        a.set_wanted(false);
+        assert_eq!(a.live[&EntityId(1)].mind.blackboard.get("hostile"), Some(&Value::Bool(false)));
+        // the same laws answer for them by role: a guard may harm where a villager may not
+        use vox_core::rules::{Area, Effect, Law, Rules, Verb, Who, Zone};
+        let law = Law::new(Verb::Harm, Effect::Refuse).except([Who::Role("guard".into())]);
+        let rules = Rules { preset: None, zones: vec![Zone { name: "keep".into(), area: Area::World, owners: vec![], preset: None, laws: vec![law] }] };
+        assert!(!rules.check(a.actor(EntityId(1)).unwrap(), Verb::Harm, [0, 0, 0]).blocks());
+        assert!(rules.check(a.actor(EntityId(2)).unwrap(), Verb::Harm, [0, 0, 0]).blocks());
+    }
 }

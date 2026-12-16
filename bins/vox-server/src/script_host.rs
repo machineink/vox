@@ -124,6 +124,8 @@ pub(crate) trait Host {
     fn props_find(&self, filter: &PropFilter) -> Vec<PropInfo>;
     /// How many entities `props_find` scans. Charged before the scan runs, as `players_scan` is.
     fn entities_scan(&self) -> u64;
+    /// What the world's laws say of `verb` for a player: (effect, reason). `vox.rules.ask`.
+    fn ask_law(&self, _verb: &str, _player: u32) -> Option<(String, String)> { None }
     /// Phase one of a call's actions (scripting.md, Host API): judges the whole batch in order under
     /// `auth` with `check_batch`, over an `ActionCtx` the world builds from its own state. The
     /// ctx's `rate_ok` says yes, because the rate is asked once for the batch by `spend`. The `Err`
@@ -157,6 +159,7 @@ pub(crate) enum Kind {
     Signal,
     Tick,
     After,
+    Verb, // a law's hook is asked (`verdict.rs`)
 }
 
 impl Kind {
@@ -169,6 +172,7 @@ impl Kind {
             Kind::Signal => "signal",
             Kind::Tick => "tick",
             Kind::After => "after",
+            Kind::Verb => "verb",
         }
     }
 }
@@ -238,6 +242,7 @@ pub(crate) struct Done {
     pub(crate) after: Vec<After>,
     pub(crate) logs: Vec<String>,
     pub(crate) state: String,
+    pub(crate) verdict: Option<verdict::HookVerdict>,
 }
 
 /// The seeded generator's start for a call (scripting.md, Determinism): the world's seed, a hash
@@ -284,6 +289,7 @@ struct Call<'a> {
     actions: RefCell<Vec<Action>>,
     after: RefCell<Vec<After>>,
     logs: RefCell<Vec<String>>,
+    verdict: RefCell<Option<verdict::HookVerdict>>,
 }
 
 /// Runs one call of the instance's function for `input` (scripting.md, The call), with at most
@@ -316,6 +322,7 @@ pub(crate) fn call(
                 actions: RefCell::new(Vec::new()),
                 after: RefCell::new(Vec::new()),
                 logs: RefCell::new(Vec::new()),
+                verdict: RefCell::new(None),
             };
             lua.scope(|scope| {
                 let vox = vox_table(lua, scope, &call)?;
@@ -334,6 +341,7 @@ pub(crate) fn call(
                             after: call.after.take(),
                             logs: call.logs.take(),
                             state,
+                            verdict: call.verdict.take(),
                         })
                     });
                 // The script may have failed partway: `vox` is removed either way, and the first
@@ -636,6 +644,8 @@ fn vox_table<'s, 'e: 's>(
         buffer(call, what, Action::Notice { text, player })
     })?;
     vox.raw_set("notice", notice)?;
+    vox.raw_set("verdict", verdict::function(scope, call)?)?;
+    vox.raw_set("rules", verdict::rules_table(lua, scope, call)?)?;
 
     let after = scope.create_function(
         move |_: &Lua, (seconds, func, arg): (Value, Value, Value)| {
@@ -1182,6 +1192,8 @@ fn read_state(state: &Table) -> mlua::Result<String> {
     })?;
     Ok(json)
 }
+
+pub(crate) mod verdict;
 
 #[cfg(test)]
 mod tests;
