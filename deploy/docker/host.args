@@ -44,6 +44,9 @@ ember@7782
 lumen@7785
 --world
 moon@7786
+# a town made from a seed (docs/design/world-generators.md): a world a generator draws, started on first visit
+--world
+town@7787
 --world
 sea@7783
 --world
