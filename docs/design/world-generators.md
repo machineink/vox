@@ -549,6 +549,16 @@ half its blocks in each tile. A site inside its tile whose skirt does not reach 
   caches sites per thread); a generic cache may be needed once dungeons and cities plan on a grid.
 - Wasm cost: a generator runs in the browser for the edge view; step 3 and 4 need a budget.
 
+## Generated Town in the world list as built
+
+`town` (`data/worlds/town`, a City generator) is a listed world: `town@7787` in `deploy/docker/host.args`
+(and `host.shard.args`, `vox-host.service`, `play-local.sh`, `shards.sh`) and `town=Generated Town=/w/7787/ws`
+in the directory's args, so it shows in the world list the client and the launcher read. It starts on its
+first visit and stops when idle like the other worlds. The generated crypt (`dungeon:generated`) is already
+an instance template under `data/worlds/dungeons`; no doorway in a shipped world leads to it yet (a planet
+`entrances` row in Home would change Home's ground, which is a design call, so none is added). The shrine
+is a template placed by `sites`, not a world, so it has no list entry.
+
 ## Planet templates without a restart as built
 
 A planet resolved its `sites`, `cities` and village pools once, when `vox-host` started, so a template an
