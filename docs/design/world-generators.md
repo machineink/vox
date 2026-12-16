@@ -595,3 +595,18 @@ merged at start). Now it reaches a planet's tiles too (`bins/vox-host/src/reload
   output are unchanged.
 - Test: `reload::tests::a_template_saved_after_the_start_is_in_the_planet_a_tile_reads_next` (the shrine
   saved after the start puts blocks in the site's tile; nothing changed returns the same planet).
+
+## Home's doorway to the Generated Crypt as built
+
+`data/worlds/home/planet.ron` has one `entrances` row: on the landing tile (39, 154) at (200, 40), 10 m
+from the hand-built Crypt's gate at (200, 0), a doorway to `dungeon:generated`. It is the #259 mechanism, so
+it is an entity put once when a tile opens (the mark `entrance:dungeon-generated-0`); no block is written, a
+tile made before it keeps every stored edit, and a doorway an editor removes stays removed. Home's ground is
+not changed (the planet's identity ignores entrances; the map seen from orbit has none).
+
+A party's copy of a generated dungeon has a layout of its own, so no fixed `arrive` could be right. A
+party's instance of a generated world now starts its travellers at its own spawn, where the generator put
+the entrance (`WorldState::arrival`), and `spawn` (what respawns and joins without a ticket use) is that
+point too; the row's `arrive` is a placeholder. Hand-built dungeons and every other world are as before.
+Tests: `home_has_a_doorway_to_the_generated_crypt_beside_the_crypt_gate` and, in
+`a_generated_dungeon_world_is_made_with_its_spawn_and_objective`, the spawn and the arrival.

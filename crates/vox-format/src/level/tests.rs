@@ -265,7 +265,8 @@ fn home_is_a_planet_with_the_yard_as_its_first_place() {
     // settlements are on (0.5.7, docs/design/planet-settlements.md)
     // and the station in its sky (docs/design/sky-station.md); orbit_hangs_over_... checks its tile
     let station = vox_core::planet::StationSpec { name: "Orbit".into(), over: [39, 154], alt_km: 250, period_s: 720, heading_deg: 60, start_permille: 0, span_m: 20000 };
-    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, generator: 5, station: Some(station), ..Params::default() }));
+    let crypt_door = vox_core::planet::sites::EntranceSpec { tile: [39, 154], at: [200, 40], dungeon: "generated".into(), arrive: [0.0; 3], ..Default::default() };
+    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, generator: 5, station: Some(station), entrances: vec![crypt_door], ..Params::default() }));
     assert_eq!(home.file.palette, palette());
     assert!(home.zones.is_empty(), "the planet makes the ground; home has no blocks of its own");
     // the yard, then the Crypt's gate; both name their height, so doorways elsewhere can name
@@ -339,7 +340,7 @@ fn orbit_hangs_over_the_planet_home_and_the_yards_tile() {
     // orbit gives its numbers as home's (the generator's defaults and the legacy list), so the
     // client's planet is home's planet over the legacy tiles too
     let station = vox_core::planet::StationSpec { name: "Orbit".into(), over: [39, 154], alt_km: 250, period_s: 720, heading_deg: 60, start_permille: 0, span_m: 20000 };
-    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, generator: 5, station: Some(station.clone()), ..Params::default() }));
+    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, generator: 5, station: Some(station.clone()), entrances: home.params.as_ref().unwrap().entrances.clone(), ..Params::default() }));
     // and the station hangs over the yard's tile, where the fall from it lands
     assert_eq!(station.over, yard.tile);
     // the map seen from orbit is the ground's (`column`), which settlements don't change, so
@@ -352,6 +353,8 @@ fn orbit_hangs_over_the_planet_home_and_the_yards_tile() {
         settlement_skip: Vec::new(),
         generator: 3,
         vocabulary: Default::default(),
+        // a doorway is an entity, not ground: the map from orbit has none
+        entrances: Vec::new(),
         ..p
     });
     assert_eq!(Some(below_params), home_ground);
@@ -801,4 +804,24 @@ fn the_generated_crypt_in_data_reads_and_builds_a_solvable_dungeon() {
     let marks = made.markers([0, 0]);
     assert!(marks.iter().any(|m| m.kind == vox_core::generator::MarkerKind::Spawn));
     assert!(made.markers([1, 0]).is_empty(), "only tile [0, 0] has a dungeon");
+}
+
+/// Home's doorway to the Generated Crypt (planet.ron `entrances`): the landing tile puts one on dry
+/// ground beside the hand-built Crypt's gate, and no other tile does.
+#[test]
+fn home_has_a_doorway_to_the_generated_crypt_beside_the_crypt_gate() {
+    let worlds = worlds_dir();
+    let home = Level::read_dir(&worlds.join("home")).unwrap();
+    let (planet, _) = home.planet(&worlds).unwrap();
+    let doors = planet.entrances_on([39, 154]);
+    assert_eq!(doors.len(), 1, "one doorway on the landing tile");
+    let d = &doors[0];
+    assert_eq!(d.name, "dungeon-generated-0");
+    assert!(matches!(&d.to, vox_core::entity::Dest::Dungeon { name, .. } if name == "generated"));
+    assert!((d.at[0] - 200.5).abs() < 0.01 && (d.at[2] - 40.5).abs() < 0.01);
+    // on the ground, not under it: the doorway's foot is one block above the natural column
+    let col = planet.column(39 * 1024 + 200, 154 * 1024 + 40);
+    assert!(col.water <= col.height, "dry land");
+    assert_eq!(d.at[1], col.height as f32 + 1.0);
+    assert!(planet.entrances_on([38, 154]).is_empty() && planet.entrances_on([40, 154]).is_empty());
 }

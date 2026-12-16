@@ -131,6 +131,11 @@ fn a_generated_dungeon_world_is_made_with_its_spawn_and_objective() {
     assert_eq!(spawn(&a).len(), 1, "one spawn: the entrance's, not the ground's");
     assert_eq!(goal(&a), 1);
     let at = spawn(&a)[0];
+    // a party's copy starts its players at its own entrance, whatever a doorway's ticket said
+    assert_eq!(a.spawn, at, "the instance's spawn is the generator's");
+    assert_eq!(a.arrival(Some([1.0, 2.0, 3.0])), Some(at));
+    assert_eq!(a.arrival(None), None);
+    assert_eq!(open("gen-a", false).arrival(Some([1.0, 2.0, 3.0])), Some([1.0, 2.0, 3.0]), "not an instance: as given");
     assert_ne!(a.world.get([at[0] as i32, at[1] as i32 - 1, at[2] as i32]), 0, "the spawn stands on a floor");
     assert_eq!(a.world.get([at[0] as i32, at[1] as i32, at[2] as i32]), 0);
     // the same instance is the same dungeon; another instance is another

@@ -206,7 +206,7 @@ impl WorldState {
         // a planet's tile starts on its first place, standing on the place's floor; any other world
         // starts on the ground under (0, 0)
         let on_place = cfg.tile.as_ref().filter(|t| t.planet.is_some()).and_then(|t| cfg.places.iter().find(|(s, _)| s.tile == t.at));
-        let spawn = match on_place {
+        let mut spawn = match on_place {
             Some((s, _)) => [s.at[0] as f32 + 0.5, s.at[1].saturating_add(s.floor).saturating_add(1) as f32, s.at[2] as f32 + 0.5],
             None => match world.ground(0, 0, cfg.bounds.hi[1] - 1) {
                 Some(y) => [0.5, y as f32, 0.5],
@@ -227,6 +227,11 @@ impl WorldState {
                 vec![Component::Settings(Settings { json: t.settings().to_string() })]
             } else if let Some(folder) = &cfg.seed_world {
                 let mut c = folder.components();
+                // a generated party instance starts its players where its generator put the spawn (a
+                // dungeon's entrance room); its layout is the instance's own, so no fixed point would do
+                if cfg.instance && let Some(Component::Spawn(s)) = generated.iter().find(|c| matches!(c, Component::Spawn(_))) {
+                    spawn = s.at;
+                }
                 c.append(&mut generated);
                 c
             } else if let Some(level) = &cfg.seed {
