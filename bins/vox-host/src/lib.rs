@@ -33,7 +33,7 @@ use std::{
     sync::{
         Arc, RwLock, Weak,
         OnceLock,
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -54,6 +54,9 @@ use vox_server::{Config, FarCache, Server};
 
 mod packs;
 mod release;
+mod warm;
+pub use warm::DEFAULT_WARM_MAX;
+use warm::{busy, now_ms, stop_over_budget, WARM_LEASE};
 
 /// A world's seed, read from disk: a world folder (`data/worlds/<id>/`) or a JSON level file
 /// (`data/levels/<id>.json`). Where both exist the folder is preferred (ADR 0008 decision 12).
@@ -322,11 +325,12 @@ struct World {
     /// when a doorway last woke it: a wake is tried at most every [`WAKE_EVERY`] (players near a
     /// doorway look at it every second)
     woken: std::sync::Mutex<Option<Instant>>,
+    /// unix ms until which a doorway's lease keeps it running (`HostWays::warm`); 0: none
+    warm_until: AtomicU64,
 }
 
 /// The least time between two wakes of one world from its doorways.
 const WAKE_EVERY: Duration = Duration::from_secs(30);
-
 /// Puts a world back to stopped if its start doesn't finish (the connection that started it went
 /// away and its future was dropped mid-start), so doorways don't show it waking for ever.
 struct Starting<'a>(&'a AtomicU8, bool);
@@ -345,7 +349,7 @@ const RUNNING: u8 = 2;
 
 impl World {
     fn new(id: String, aliases: Vec<String>, keep: bool, ends: Option<Instant>, cfg: Config) -> World {
-        World { id, aliases, keep, ends, cfg, slot: Mutex::new(None), gone: AtomicBool::new(false), state: AtomicU8::new(STOPPED), woken: std::sync::Mutex::new(None) }
+        World { id, aliases, keep, ends, cfg, slot: Mutex::new(None), gone: AtomicBool::new(false), state: AtomicU8::new(STOPPED), woken: std::sync::Mutex::new(None), warm_until: AtomicU64::new(0) }
     }
 
     /// What doorways to it show.
@@ -393,12 +397,12 @@ impl World {
         let Some((server, used)) = slot.as_mut() else { return false };
         let over = self.ends.is_some_and(|e| Instant::now() >= e);
         if !over {
-            let busy = server.status().await.is_none_or(|s| !s.players.is_empty() || s.watchers > 0 || s.witnesses > 0);
-            if busy {
+            if busy(server).await {
                 *used = Instant::now();
                 return false;
             }
-            if used.elapsed() < idle {
+            // a lease keeps an empty world running for its doorways (`HostWays::warm`)
+            if used.elapsed() < idle || self.leased() {
                 return false;
             }
         }
@@ -430,6 +434,7 @@ struct WeakHost {
     worlds: Weak<RwLock<Worlds>>,
     instances: Option<Weak<Instances>>,
     atlases: Weak<Vec<Atlas>>,
+    warm_max: Arc<AtomicUsize>,
 }
 
 /// What a world asks its host about the others (ADR 0004 decision 12): whether a world by that
@@ -451,6 +456,7 @@ impl HostWays {
             },
             atlases: h.atlases.upgrade()?,
             support: None,
+            warm_max: h.warm_max.clone(),
         })
     }
 }
@@ -465,6 +471,18 @@ impl vox_server::doors::Ways for HostWays {
             None if host.is_tile(name) => Way::Stopped,
             None => Way::Absent,
         }
+    }
+
+    fn warm(&self, name: &str) {
+        let Some(host) = self.host() else { return };
+        let Some(w) = host.world_or_tile(name) else { return };
+        // an instance is made only by the directory and keeps its own time, so it gets no lease
+        if w.ends.is_none() {
+            let until = now_ms().saturating_add(u64::try_from(WARM_LEASE.as_millis()).unwrap_or(u64::MAX));
+            w.warm_until.store(until, Ordering::Release);
+        }
+        // a stopped world starts as a wake does, and is throttled the same way
+        self.wake(name);
     }
 
     fn wake(&self, name: &str) {
@@ -500,6 +518,7 @@ pub struct Host {
     instances: Option<Arc<Instances>>,
     atlases: Arc<Vec<Atlas>>,
     support: Option<Arc<Support>>,
+    warm_max: Arc<AtomicUsize>,
 }
 
 impl Host {
@@ -507,6 +526,12 @@ impl Host {
     /// is Some. Set it before [`Host::router`]; the route is not in a router made before.
     pub fn with_support(mut self, support: Option<Support>) -> Host {
         self.support = support.map(Arc::new);
+        self
+    }
+
+    /// Sets the warm budget (`--warm-max`), read at each check, so it may be set after the start.
+    pub fn with_warm_max(self, n: usize) -> Host {
+        self.warm_max.store(n, Ordering::Relaxed);
         self
     }
 
@@ -565,11 +590,12 @@ impl Host {
             }
             Arc::new(i)
         });
-        let host = Host { worlds: Arc::new(RwLock::new(worlds)), instances, atlases: Arc::new(atlases), support: None };
+        let host = Host { worlds: Arc::new(RwLock::new(worlds)), instances, atlases: Arc::new(atlases), support: None, warm_max: Arc::new(AtomicUsize::new(DEFAULT_WARM_MAX)) };
         let _ = ways.host.set(WeakHost {
             worlds: Arc::downgrade(&host.worlds),
             instances: host.instances.as_ref().map(Arc::downgrade),
             atlases: Arc::downgrade(&host.atlases),
+            warm_max: host.warm_max.clone(),
         });
         // a planet's landing tile, when it is kept, is made now and kept with the worlds below
         let kept: Vec<String> = host.atlases.iter().filter(|a| a.keep).filter_map(|a| a.landing.map(|at| vox_core::terrain::tile_id(&a.name, at))).collect();
@@ -589,7 +615,7 @@ impl Host {
         }
         if idle.is_some() || host.instances.is_some() {
             let instance_idle = host.instances.as_ref().map(|i| i.idle);
-            tokio::spawn(look_after(Arc::downgrade(&host.worlds), idle, instance_idle));
+            tokio::spawn(look_after(Arc::downgrade(&host.worlds), idle, instance_idle, host.warm_max.clone()));
         }
         Ok(host)
     }
@@ -686,14 +712,14 @@ impl Host {
 }
 
 /// Every so often: stop what's unused (worlds after `idle`, instances after `instance_idle` or
-/// when their time is up) and forget stopped instances. Ends with the host.
-async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instance_idle: Option<Duration>) {
+/// when their time is up), then hold the warm budget, and forget stopped instances. Ends with the host.
+async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instance_idle: Option<Duration>, warm_max: Arc<AtomicUsize>) {
     let every = [idle, instance_idle].into_iter().flatten().min().unwrap_or(IDLE_CHECK).min(IDLE_CHECK);
     loop {
         tokio::time::sleep(every).await;
         let Some(worlds) = worlds.upgrade() else { break };
         let all = worlds.read().unwrap_or_else(|e| e.into_inner()).order.clone();
-        for w in all {
+        for w in all.iter().cloned() {
             let limit = if w.ends.is_some() { instance_idle } else if w.keep { None } else { idle };
             let Some(limit) = limit else { continue };
             if w.stop_if_done(limit).await && w.ends.is_some() {
@@ -704,6 +730,7 @@ async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instan
                 release::forget(&w.cfg);
             }
         }
+        stop_over_budget(&all, warm_max.load(Ordering::Relaxed)).await;
     }
 }
 

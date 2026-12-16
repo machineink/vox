@@ -14,6 +14,12 @@
 //! start with the host and never stop, such as Limbo. Without `--idle-stop` every world
 //! starts with the host.
 //!
+//! `--warm-max <n>` (3, at least 1; with `--idle-stop`): how many worlds may run with nobody in them
+//! at once. A player near a planet tile's edge keeps the tile across it running for two minutes (a
+//! lease, renewed while they stay near; `HostWays::warm`). Past `n`, the unused world whose lease
+//! ends first is stopped (a world with no lease counts as ended at once), so the tiles nobody has
+//! asked for lately give way first.
+//!
 //! `--instances <folder>`: make private copies of dungeons for raid parties when the directory
 //! asks (`POST /api/host/instance`, with `VOX_WORLD_SECRET`; keep `/api/` off the public
 //! address). A dungeon's level is `<folder>/<name>.json`, `data/levels/dungeons` by default
@@ -186,6 +192,8 @@ async fn main() {
         let m: f64 = m.parse().ok().filter(|m: &f64| m.is_finite() && *m >= 1.0).unwrap_or_else(|| panic!("--idle-stop takes minutes, at least 1"));
         std::time::Duration::from_secs_f64(m * 60.0)
     });
+    // the warm budget: how many worlds may run with nobody in them (see the module doc)
+    let warm_max = arg("--warm-max").map_or(vox_host::DEFAULT_WARM_MAX, |v| v.parse().ok().filter(|n: &usize| *n > 0).unwrap_or_else(|| panic!("--warm-max takes a number, at least 1")));
     let mut specs = Vec::new();
     // a planet is a map of tiles (an atlas), not a world: see the module doc
     let mut planets: Vec<Atlas> = Vec::new();
@@ -294,7 +302,7 @@ async fn main() {
             let snapshots = base.snapshots.is_some();
             Atlas { name: name.into(), seed: seed.parse().unwrap_or_else(|_| bad_atlas(a)), size: [n(wd), n(ht)], base, data: data_dir.clone(), snapshots, planet: None, places: Vec::new(), landing: None, aliases: Vec::new(), keep: false }
         }));
-    let host = Host::start(specs, Options { idle, instances, atlases }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_support(support);
+    let host = Host::start(specs, Options { idle, instances, atlases }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_warm_max(warm_max).with_support(support);
     let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("can't listen on {listen}: {e}"));
     let names = if host.ids().is_empty() { "no worlds yet (an atlas's tiles are made when visited)".to_string() } else { host.ids().join(", ") };
     eprintln!("vox-host: {names} on {listen} (ws://{listen}/w/<id>/ws), saved in {}", data_dir.display());

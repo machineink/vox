@@ -12,6 +12,10 @@
 http://127.0.0.1:7700
 --idle-stop
 10
+# most worlds that run with nobody in them at once; past that the one whose lease ends first stops
+# (a planet tile is about 1 GB with a player; standard-1 has 4 GiB)
+--warm-max
+3
 --keep
 limbo
 --instances
