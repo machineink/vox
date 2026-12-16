@@ -307,6 +307,35 @@
       "type": "copy"
     },
     {
+      "anchors": [
+        {
+          "at": [
+            2,
+            1,
+            4
+          ],
+          "facing": 2,
+          "kind": 0,
+          "name": "door"
+        }
+      ],
+      "ground": 1,
+      "name": "market_stall",
+      "ref": 9,
+      "tags": [
+        "town_shop"
+      ],
+      "type": "save_template"
+    },
+    {
+      "anchors": [],
+      "ground": 0,
+      "name": "post",
+      "ref": null,
+      "tags": [],
+      "type": "save_template"
+    },
+    {
       "air": false,
       "mirror": true,
       "turn": 1,
@@ -575,6 +604,14 @@
       ],
       "solid": 0,
       "type": "copy_done"
+    },
+    {
+      "ref": 9,
+      "type": "template_saved"
+    },
+    {
+      "ref": null,
+      "type": "template_saved"
     },
     {
       "type": "no_box"

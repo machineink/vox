@@ -258,8 +258,7 @@ Rules are `vox_core::rules` (`rules/mod.rs`, the dials in `rules/dials.rs`): eng
 - **The page's side.** The editor bridge has a `SaveTemplate { name, tags, ground, anchors, ref }` command (`vox-world::editor::template`),
   sent whatever tool is held (it needs the clipboard, not a box) and refused to the page with `Nothing` when nothing was copied; the
   page hears `TemplateSaved { ref }` or an ordinary refusal under its `ref`.
-- **Not yet:** the page's "Save as template" button and a gizmo for placing anchors are not built (the command takes anchors as
-  data), and slots (materials a placement may swap) are not saved.
+- **Not yet:** a gizmo in the world for placing anchors, and slots (materials a placement may swap), are not saved (see "Editor additions as built").
 
 ## Step 5b as built
 
@@ -387,8 +386,7 @@ Villages get law and people (follow-up to step 8; generator 5 only).
 4. `Vocabulary` roles gained `refuse`, `rules` and `guards`; Home's `planet.ron` writes them out. The planner is unchanged, so the pin
    and the pictures are too.
 
-- **Not built:** dialogue for the stock people, guards that harm (they follow and speak; damage is not an agent action yet), and the
-  per-role recipes for cabins and ruins.
+- **Not built:** guards that harm and the per-role recipes for cabins and ruins (the dialogue is built: see "Village people as built").
 
 ## World rules
 
@@ -426,6 +424,36 @@ Not decided yet: the verbs' full list; how factions are stored (the directory al
 whether consequences like `fine` need the economy to exist first; how a preset is versioned when a
 world is edited after expanding it.
 
+## Village people as built
+
+- **Dialogue.** The stock mayor, shopkeeper and guard each have a dialogue graph (`guard_talk`, `shop_talk`, `mayor_talk`, in
+  `agents/stock.rs`, read by the same `vox_core::dialogue` grammar as a hand-made world's): a first greeting that sets `met`, a return
+  greeting, a night line by the hour, and answers about the rules, the market and building. They say what the preset's laws say (the
+  market on the plaza, build only where allowed, a warning first), but the words are authored, not read from the laws, so a world whose
+  laws differ should bring its own people (a place with agent files of its own keeps those).
+- **Not built, and why.** *Guards that harm:* an agent has no damage action, and the hard part is a decision, not code. The `city` and
+  `village` presets forbid `harm` inside the town, so a guard's blow would be refused by the very law it enforces, unless a guard is
+  allowed to harm a wanted player in a zone that forbids it. Whether a non-player may hurt a player at all (and how a death in town
+  is handled) is for the owner to say; the guard follows, warns and, through the laws, fines and flags. *Per-role cabin and ruin
+  recipes:* nobody lives in a cabin or a ruin, so no law, person or script reads a role there; the roles are the vocabulary's places
+  (villages and towns), which have their own plans. A cabin and a ruin stay one recipe each until something needs them to differ.
+## Editor additions as built
+
+- **The page's Save as template form** (`apps/site/src/features/editor/SaveTemplate.tsx`) shows under the Box tool once something is
+  copied: a name, tags (the pools it joins), how the ground meets it (pad, terrace, stilts, ignore) and anchors (name, kind: door,
+  road end, corridor end or spawn, facing, and its block in the template's own coordinates, from the low corner). The page checks the
+  same names the server does (`name_ok`: lower-case letters, digits and `_`, 1 to 32) and sends the bridge's `save_template`; the
+  client answers `template_saved` with the page's ref, or a refusal that goes to the banner. The bridge's samples carry both
+  (`editor.samples.json`, checked by the Rust and the page's tests).
+- **Anchors by form, not by gizmo.** A 3D handle in the world for an anchor is a client-side tool of its own (picking, a ghost that
+  follows the box, undo); the form takes the block coordinates, bounded by the copied box, which is what the command carries either way.
+- **Saved templates reach worlds that start later.** A `vox-host` run with `--templates-out <dir>` reads that folder again each time a
+  world starts (an idle-stopped world's first connection, a raid party's dungeon instance) and adds what it finds to the pools
+  (`TemplatePools::merged`: a saved template replaces one of its name). A world already running keeps the pools it started with,
+  since its generator holds them, and a planet's `sites` and villages are resolved once when the host starts, so those need a restart.
+- **Not built, and why:** the **generator preview on the page**. `Level::preview_ppm` makes the picture on a machine that has the world
+  folder and the pools; the page has no endpoint that returns one (the directory serves files, not generated worlds, and the
+  host's worlds are behind the edge), so a preview is the `vox-convert` example's output until a host endpoint is added.
 ## City additions as built
 
 `CityParams` gained four opt-in fields (all off by default, so a city and every generator-5 village
@@ -443,6 +471,23 @@ that does not ask is the same layers and blocks as before):
   layer carves); a city on a plain has none, and a city on a planet pads its whole box flat, so a
   river through it needs the padding to leave the channel and the road plan to route round it,
   which is a planner change that moves every city. Left until a vocabulary asks for it.
+
+## Planet entrances as built
+
+- `planet.ron`'s `entrances` lists `(tile, at, dungeon | world, arrive, yaw)`. A tile that holds one
+  puts a doorway on the ground there when it opens, once (the mark `entrance:<name>` is kept, so a
+  doorway an editor removes stays removed). `dungeon` leads to the traveller's raid party's own copy
+  of that dungeon (`Dest::Dungeon`: the directory makes the instance); `world` leads to a
+  standalone world such as a generated town (`Dest::World`). One entrance is invalid if it names
+  both or neither, or stands outside its tile; none is put on water. Not hashed into the planet's
+  identity, so Home and every other planet is unchanged.
+- Not built, and why: **vegetation scatter** under generator 5 (the client already draws plants
+  from the biome; block scatter would double them and change every generator-5 tile for little);
+  a **site across a tile edge** (a site is stamped by its own tile's layers, and a footprint on two
+  tiles needs the neighbour to claim the same ground, which is the neighbour link's work: sites
+  stay inside one tile); **corridor pieces from templates** (the dungeon's corridors are carved
+  from the plan's graph; a template corridor needs the plan to route to its anchors, a larger
+  change than a pool tag).
 
 ## Rules gaps as built
 
@@ -465,6 +510,13 @@ level, the ground over them cleared; a road cell in the river is a bridge, its d
 network. Lots touching the river are dropped before buildings are drawn, so none stands in it. A river that would come within three blocks
 of the plaza is not made (the hub is never wet). With `river` 0 the plan has none and the city is what it was. The earlier note that rivers
 are not built stands only for rivers that come from the planet's ground: a city on a planet pads its box flat, and its river is this one.
+## Sites across tile edges as built
+
+A planet site's low corner must be in its tile, and its footprint may run on east and south into the next tiles (it must stay on the map: a
+site does not wrap round the planet, and is at most a tile across). Each tile its footprint or its skirt reaches stamps the site from the
+same placement moved by the tiles between (`Planet::sites_on`), and the ground claim is in map blocks with one level (the planet's ground
+at the footprint's middle), so the tiles agree at their edges with no talk between them. A test stamps a slab over the east edge and finds
+half its blocks in each tile. A site inside its tile whose skirt does not reach an edge is unchanged.
 
 ## Open questions
 
