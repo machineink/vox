@@ -686,13 +686,11 @@ fn build(
                         ("Emotes", Choice::Open(Screen::Emotes)),
                         ("Voice", Choice::Open(Screen::Voice)),
                         ("Settings", Choice::Open(Screen::Settings)),
-                        ("Send a report", Choice::Open(Screen::Report)),
                         ("Leave world", Choice::Leave),
                     ]
                     .into_iter()
-                    // the browser has no game folder to read a report from (its errors go with the
-                    // site's Report form), so the entry is the desktop's only
-                    .filter(|(_, c)| cfg!(not(target_arch = "wasm32")) || !matches!(c, Choice::Open(Screen::Report)))
+                    // no Send a report entry: reports go from the launcher (sent on their own when
+                    // its setting says so), and the screen still opens once after a crash
                     // Travel only while you stand at a waypoint you found
                     .filter(|(_, c)| here.is_some() || !matches!(c, Choice::Open(Screen::Travel)))
                     {
