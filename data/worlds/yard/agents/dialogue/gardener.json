@@ -23,7 +23,7 @@
               "choices": [{ "text": "A surprise?", "next": "surprise" }, { "text": "Thanks." }] },
     "surprise": { "line": "Purple so far. I'm hoping for a pumpkin.", "choices": [{ "text": "Good luck." }] },
     "help": { "line": "Would you pull the weeds by the fence? The tall ones, not the flowers.",
-              "choices": [{ "text": "Done!", "do": [{ "remember": "helped" }], "next": "thanks" },
+              "choices": [{ "text": "Done!", "do": [{ "gossip": "helped" }], "next": "thanks" },
                           { "text": "Maybe later." }] },
     "thanks": { "line": "Lovely work. I'll remember that.", "do": [{ "emote": "harvest" }],
                 "choices": [{ "text": "Bye." }] } } }

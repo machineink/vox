@@ -33,6 +33,7 @@ pub(crate) mod stock;
 pub(crate) mod memory;
 pub(crate) mod talk;
 pub(crate) mod taming;
+pub(crate) mod gossip;
 
 use cache::{Cached, NavCache};
 use steer::{Mover, StepResult};

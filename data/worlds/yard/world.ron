@@ -203,6 +203,12 @@
             params: "{}",
         )),
         Agent((
+            def: "neighbour",
+            home: (-33.5, 0.0, 10.5),
+            leash_m: 14.0,
+            params: "{}",
+        )),
+        Agent((
             def: "cow",
             home: (-24.5, 0.0, 14.5),
             leash_m: 8.0,

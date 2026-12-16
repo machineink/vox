@@ -1,0 +1,11 @@
+{ "dialogue": "neighbour", "version": 1, "start": ["heard", "again", "hello"],
+  "nodes": {
+    "hello": { "line": "Morning! I live over the fence from the gardener. Quiet street, mostly.",
+               "do": [{ "remember": "met" }],
+               "choices": [{ "text": "Nice spot.", "next": "spot" }, { "text": "Bye." }] },
+    "again": { "if": { "flag": "met" }, "line": "Oh, hello again.",
+               "choices": [{ "text": "Nice spot.", "next": "spot" }, { "text": "Just passing." }] },
+    "heard": { "if": { "flag": "heard_helped" }, "line": "You're the one who weeded the gardener's row! News travels fast over this fence. Thank you.",
+               "do": [{ "remember": "met" }],
+               "choices": [{ "text": "Happy to help.", "do": [{ "emote": "harvest" }] }] },
+    "spot": { "line": "Sunny in the morning, and the cows keep the grass short.", "choices": [{ "text": "Lovely." }] } } }

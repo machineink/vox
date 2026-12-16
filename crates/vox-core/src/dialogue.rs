@@ -68,6 +68,9 @@ pub enum Effect {
     Forget(String),
     /// the agent plays its model's clip of this name, as a brain's `emote` does
     Emote(String),
+    /// the agent remembers this about the player, and after a while the other talkers near it hear
+    /// of it and remember `heard_<flag>` (village gossip, ai-navigation.md section 5)
+    Gossip(String),
 }
 
 /// One answer the player may give.
@@ -285,13 +288,15 @@ fn effects(v: Option<&Json>, path: &str) -> Result<Vec<Effect>, String> {
         .enumerate()
         .map(|(i, e)| {
             let p = format!("{path}[{i}]");
-            let obj = e.as_object().filter(|o| o.len() == 1).ok_or_else(|| format!("{p}: one of remember, forget or emote"))?;
+            let obj = e.as_object().filter(|o| o.len() == 1).ok_or_else(|| format!("{p}: one of remember, forget, emote or gossip"))?;
             let (k, v) = obj.iter().next().ok_or_else(|| format!("{p}: empty"))?;
             let n = name(Some(v), &format!("{p}.{k}"))?;
             match k.as_str() {
                 "remember" => Ok(Effect::Remember(n)),
                 "forget" => Ok(Effect::Forget(n)),
                 "emote" => Ok(Effect::Emote(n)),
+                "gossip" if n.len() + GOSSIP_PREFIX.len() <= MAX_NAME => Ok(Effect::Gossip(n)),
+                "gossip" => Err(format!("{p}.gossip: at most {} characters", MAX_NAME - GOSSIP_PREFIX.len())),
                 _ => Err(format!("{p}: unknown effect {k:?}")),
             }
         })
@@ -305,6 +310,9 @@ fn name(v: Option<&Json>, path: &str) -> Result<String, String> {
         _ => Err(format!("{path}: a name is 1 to {MAX_NAME} of a-z, 0-9 and _")),
     }
 }
+
+/// What a listener's flag starts with when it heard of a [`Effect::Gossip`].
+pub const GOSSIP_PREFIX: &str = "heard_";
 
 /// Is `s` a dialogue, node or flag name?
 pub fn is_name(s: &str) -> bool {

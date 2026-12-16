@@ -79,7 +79,7 @@ for port in "$DIR_PORT" "$HOST0_PORT" "$HOST1_PORT" "$PROXY_PORT"; do free "$por
 cargo build -q --release -p vox-host -p vox-client -p vox-directory
 
 # the same worlds as witness.sh; every host lists them all and makes only those of its shard
-worlds=(--world limbo@7780 --world home@7781 --world ember@7782 --world lumen@7785 --world moon@7786 --world sea@7783 --world orbit@7784 --limbo :7780 --no-snapshots
+worlds=(--world limbo@7780 --world home@7781 --world ember@7782 --world lumen@7785 --world moon@7786 --world town@7787 --world sea@7783 --world orbit@7784 --limbo :7780 --no-snapshots
   --idle-stop 10 --keep limbo)
 # shellcheck disable=SC2206
 worlds+=(${WITNESS_HOST_FLAGS:-})
@@ -91,7 +91,7 @@ VOX_WORLD_SECRET="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
 export VOX_WORLD_SECRET
 dir_args=(--listen "127.0.0.1:$DIR_PORT" --db "$run/directory.db" --key "$run/directory.key"
   --instances-at "http://127.0.0.1:$HOST0_PORT"
-  --world "limbo=Limbo=/w/7780/ws" --world "atlas-home-39-154=Home=/w/7781/ws" --world "atlas-ember-51-25=Ember=/w/7782/ws" --world "atlas-lumen-29-22=Lumen=/w/7785/ws" --world "atlas-moon-0-19=The Moon=/w/7786/ws" --world "sea=The Dark Sea=/w/7783/ws" --world "orbit=Orbit=/w/7784/ws"
+  --world "limbo=Limbo=/w/7780/ws" --world "atlas-home-39-154=Home=/w/7781/ws" --world "atlas-ember-51-25=Ember=/w/7782/ws" --world "atlas-lumen-29-22=Lumen=/w/7785/ws" --world "atlas-moon-0-19=The Moon=/w/7786/ws" --world "town=Generated Town=/w/7787/ws" --world "sea=The Dark Sea=/w/7783/ws" --world "orbit=Orbit=/w/7784/ws"
   --atlas home=200x200 --atlas ember=100x100 --atlas lumen=100x100 --atlas moon=40x40)
 # first start: make the account (a witness must exist before --witness names it)
 ./target/release/vox-directory "${dir_args[@]}" > "$run/directory.log" 2>&1 &

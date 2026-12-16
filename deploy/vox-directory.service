@@ -7,7 +7,7 @@ User=vox
 WorkingDirectory=/opt/vox
 # Steam and Discord secrets, and the secret worlds report with (see directory.env)
 EnvironmentFile=-/etc/vox/directory.env
-ExecStart=/opt/vox/bin/vox-directory --listen 127.0.0.1:7700 --db /var/lib/vox/directory.db --key /var/lib/vox/directory.key --secure --behind-proxy --public-url https://vox.fail --steam --world "limbo=Limbo=/w/7780/ws" --world "atlas-home-39-154=Home=/w/7781/ws" --atlas home=200x200 --world "atlas-ember-51-25=Ember=/w/7782/ws" --atlas ember=100x100 --world "atlas-lumen-29-22=Lumen=/w/7785/ws" --atlas lumen=100x100 --world "atlas-moon-0-19=The Moon=/w/7786/ws" --atlas moon=40x40 --world "sea=The Dark Sea=/w/7783/ws" --world "orbit=Orbit=/w/7784/ws" --instances-at http://127.0.0.1:7790
+ExecStart=/opt/vox/bin/vox-directory --listen 127.0.0.1:7700 --db /var/lib/vox/directory.db --key /var/lib/vox/directory.key --secure --behind-proxy --public-url https://vox.fail --steam --world "limbo=Limbo=/w/7780/ws" --world "atlas-home-39-154=Home=/w/7781/ws" --atlas home=200x200 --world "atlas-ember-51-25=Ember=/w/7782/ws" --atlas ember=100x100 --world "atlas-lumen-29-22=Lumen=/w/7785/ws" --atlas lumen=100x100 --world "atlas-moon-0-19=The Moon=/w/7786/ws" --atlas moon=40x40 --world "town=Generated Town=/w/7787/ws" --world "sea=The Dark Sea=/w/7783/ws" --world "orbit=Orbit=/w/7784/ws" --instances-at http://127.0.0.1:7790
 # hardening
 NoNewPrivileges=true
 ProtectSystem=strict

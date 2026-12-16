@@ -8,7 +8,7 @@
 //!
 //! Your character cracks up when you laugh, and brings out a microphone and sways while you sing.
 //! Both are tuned and tested on real recordings (testdata/real/laugh, testdata/real/sing, and the
-//! speech in testdata/real and demo/ as the "shouldn't fire" side).
+//! speech in testdata/real and testdata/speech/ as the "shouldn't fire" side).
 
 use std::collections::VecDeque;
 
@@ -304,8 +304,8 @@ mod tests {
             .into_iter()
             .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with("LJ"))
             .collect::<Vec<_>>();
-        v.extend(files("demo", "wav"));
-        v.extend(files("demo/questions", "wav"));
+        v.extend(files("testdata/speech", "wav"));
+        v.extend(files("testdata/speech/questions", "wav"));
         v
     }
 
