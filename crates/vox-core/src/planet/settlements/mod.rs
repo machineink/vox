@@ -18,6 +18,8 @@ use crate::biome::{self, BiomeId};
 use crate::terrain::{SEA, TILE, mix};
 
 mod recipes;
+// generator 5: the roles as data, and villages and towns placed by the land (step 8)
+pub mod villages;
 // the chunk pass: the pads and the buildings (D3c), read by `chunk.rs`
 pub(super) mod write;
 
@@ -340,9 +342,16 @@ pub fn plan(planet: &Planet, tile: [i32; 2]) -> Vec<Site> {
     }
     let seed = planet.seed;
     let scale = |chance: u64| chance * u64::from(p.settlement_permille) / 1000;
-    let farm = draw(seed, tile, T_FARM, 0) % 1000 < scale(FARMSTEAD);
-    let cabins = count(draw(seed, tile, T_CABIN, 0) % 1000, scale(CABIN_TWO), scale(CABIN_ONE));
-    let ruins = count(draw(seed, tile, T_RUIN, 0) % 1000, scale(RUIN_TWO), scale(RUIN_ONE));
+    // generator 5 reads the chances from the planet's vocabulary; the others keep the constants
+    let v = &p.vocabulary;
+    let (farm_c, cabin_2, cabin_1, ruin_2, ruin_1) = if p.generator >= 5 {
+        (u64::from(v.farmstead), u64::from(v.cabin_two), u64::from(v.cabin_one), u64::from(v.ruin_two), u64::from(v.ruin_one))
+    } else {
+        (FARMSTEAD, CABIN_TWO, CABIN_ONE, RUIN_TWO, RUIN_ONE)
+    };
+    let farm = draw(seed, tile, T_FARM, 0) % 1000 < scale(farm_c);
+    let cabins = count(draw(seed, tile, T_CABIN, 0) % 1000, scale(cabin_2), scale(cabin_1));
+    let ruins = count(draw(seed, tile, T_RUIN, 0) % 1000, scale(ruin_2), scale(ruin_1));
 
     let ctx = Plan {
         planet,
@@ -420,12 +429,34 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         // templates are stamped by their own layer and settle nothing here, so they are not hashed
         sites: _,
         cities: _,
+        vocabulary,
+        village_skip,
     } = &planet.params;
     let mut h = mix(planet.seed ^ 0x5E77_71E5);
     let mut put = |v: u64| h = mix(h ^ v);
     // only a planet past generator 3 hashes it, so the planets made before it keep their identity
     if *generator != 3 {
         put(0x6E4E_0000 ^ u64::from(*generator));
+    }
+    // generator 5's roles are numbers the plan reads; the other generators never read them
+    if *generator >= 5 {
+        for v in [vocabulary.farmstead, vocabulary.cabin_two, vocabulary.cabin_one, vocabulary.ruin_two, vocabulary.ruin_one] {
+            put(u64::from(v));
+        }
+        put(village_skip.len() as u64);
+        for t in village_skip {
+            put(t[0] as u64);
+            put(t[1] as u64);
+        }
+        put(vocabulary.places.len() as u64);
+        for r in &vocabulary.places {
+            for v in [u64::from(r.permille), r.size[0] as u64, r.size[1] as u64, r.layout as u64, r.spread as u64, r.water as u64] {
+                put(v);
+            }
+            for b in r.name.bytes().chain(r.pool.bytes()) {
+                put(u64::from(b));
+            }
+        }
     }
     for v in [
         u64::from(*land_permille),
@@ -522,7 +553,7 @@ pub fn in_settlement(planet: &Planet, x: i32, z: i32) -> bool {
     let r = APRON + BLEND;
     plan_cached(planet, tile).iter().any(|s| {
         (s.min[0] - r..s.max[0] + r).contains(&mx) && (s.min[1] - r..s.max[1] + r).contains(&mz)
-    })
+    }) || villages::contains(planet, tile, mx, mz)
 }
 
 #[cfg(test)]

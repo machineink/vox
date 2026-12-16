@@ -214,7 +214,7 @@ impl Planet {
         let n = grid[0] * grid[1];
         // generator 4: the plates' borders and hotspots (`tectonics`) in place of the one ridge
         // rule
-        let tect = if self.params.generator >= 4 {
+        let tect = if self.params.generator == 4 {
             let (delta, ridge, border) = self.tectonics(&self.continent);
             self.ridge = ridge;
             self.border = border;

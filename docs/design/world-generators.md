@@ -319,6 +319,56 @@ buildings.
   and size across worlds, and dungeon doorways (a drawn room brings its own `Corridor` anchors; the request has none to keep). A request
   asks for exactly the stock size, so a drawn building is used only on lots the same size.
 
+## Step 8 as built
+
+Home's villages move to the new planner, by a new planet generator version (the owner chose "switch Home via a new version" over
+leaving Home on the old planner). Nothing a player already stands on changes.
+
+1. **Generator 5.** `Params.generator` is now `3..=5`. Version 5 is **generator 3's ground with a new settlement planner**: the plate
+   tectonics and winds that generator 4 turned on (`planet/tectonics.rs`, `winds.rs`) stay with generator 4 alone (their tests now read
+   `generator == 4`, so 4 is byte-identical to what it was and 5 does not inherit them). `golden(7, [64, 32])` under 5 equals the pinned
+   generator 3 values, seven hashes including the chunks (`village_tests::generator_5_without_settlements_is_generator_3`); the
+   generator 3 and 4 pins and the layered-equals-direct tests are untouched and pass.
+2. **Roles are data.** `Params.vocabulary` (`planet/settlements/villages.rs`, in `planet.ron`) holds the chances of a farmstead, of two
+   or one cabins, and of two or one ruins (the old constants, as numbers), and a list of **places**: a name, a chance, an area, a road
+   layout, a template pool, how far the ground may stray from flat (`spread`), and how near water it must be (`water`). Generator 5 reads
+   them; 3 and 4 ignore them and keep the constants. They are hashed into the planet's identity only for generator 5. Defaults: a town
+   (30 in a thousand, 352 by 320, organic streets, spread 28, water within 384 blocks) and a village (150, 192 by 192, grid, spread 20,
+   water within 256).
+3. **Placed by the land.** For each place a tile rolls its chance; a roll that hits tries twelve spots in hash order and keeps the one
+   whose ground is dry (no water, no river, above the sea, not beach, ice, tundra, alpine or ash), flat within the role's spread of its
+   median, and **nearest to water** (the sea, a lake or a river: 16 directions at growing radius). The spot keeps clear of the older
+   sites' pads, of places and of legacy tiles, and stays 56 blocks inside the tile so one tile owns it. The city is the step 4
+   generator (`City` plan, `CityGround`, the template placements and the lamps), padded to the median level and blended into the land
+   over 24 blocks. Farmsteads, cabins, ruins and wells are the same planner as before, so what changes in a tile is the village or town,
+   not the farm beside it.
+4. **Lazily, from the host's pools.** `Planet::set_sites` keeps the template pools (`data/templates`, so Claude-drawn templates of step 7
+   are used as soon as they are saved) and a village is planned the first time its tile is asked, cached per thread like the older sites.
+   `Planet::villages_on(tile)` lists them for tools; plants and ground cover keep out of a village through `in_settlement`.
+5. **Home** sets `generator: 5` and writes the vocabulary out in `data/worlds/home/planet.ron`. Orbit's picture of the ground below
+   names generator 3 (the same ground), and `home_is_a_planet...` and `orbit_hangs_over...` in `vox-format` say so.
+
+**What a player's edits see.** Chunks a player edited are stored whole and win over generation, so a village must never pad ground
+under one. The older `settlement_skip` list is not enough: it was filled once when settlements shipped, so tiles made since then (with
+players on them) are not in it. Generator 5 therefore has its own list, `Params.village_skip`, filled once from the tiles already made
+the first time the host starts with generator 5 (`vox_host::load_village_skip`, the table `village_skip` in `atlas-<id>.db`, beside
+`settlement_skip`, same rule: later starts only read it). A tile in `village_skip`, `settlement_skip` or `legacy` plans no village
+(`village_tests::tiles_that_may_hold_edits_get_no_village`, `vox-host` `village_skip_is_filled_once_apart_from_the_settlement_list`). So
+the ground under every stored edit is the ground it was built on, and **no stored edit is touched or deleted**. Villages appear only
+on tiles nobody had made when the switch happened, and a tile made afterwards keeps the village it generated (it is not in the list,
+which is read once). A list that cannot be read turns the villages off for the planet, with a warning, as the settlement list does; one
+over 4,096 tiles does the same. Planting and ground cover keep out of a village (`in_settlement`), and the far field draws the pad
+because it comes from the same chunk fill. The pictures [home-v5-before-after-75-55.png](home-v5-before-after-75-55.png)
+and [home-v5-before-after-75-109.png](home-v5-before-after-75-109.png) show tiles `[75, 55]` and `[75, 109]` under generator 3 (left)
+and 5 (right), drawn by `cargo run --release -p vox-core --example village_view -- <i> <j> out.ppm`: the same ground and the same
+farmsteads and cabins, and a village on the flat ground by the river on the right. `... -- find` lists the villages the sample tiles
+take (two in four hundred sampled tiles, 129 of them land, at the default chances; about 1.5 per cent of land tiles, so some hundreds
+across Home).
+
+- **Not built:** the village's rules zone (the city's `market` plaza zone and the `city` preset are produced by `City::zones`, which a
+  planet does not ask for yet), villages' markers and NPC spawns, roles with their own recipes for cabins and ruins (their buildings are
+  still `settlements::recipes`), and a vocabulary per biome (a place is refused in the same biomes for every role).
+
 ## World rules
 
 A world also says what is **allowed in it**: no magic, no violence, a marketplace here and not

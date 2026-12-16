@@ -93,6 +93,8 @@ fn swap_table(pairs: &[(String, String)]) -> Result<Vec<crate::biome::BiomeId>, 
 const MAX_BIOME_SWAP: usize = 32;
 /// Most tiles a planet may list as having no settlements (see [`Params::settlement_skip`]).
 const MAX_SETTLEMENT_SKIP: usize = 256;
+/// Most tiles a planet may list as having no villages (see [`Params::village_skip`]).
+const MAX_VILLAGE_SKIP: usize = 4096;
 
 /// How far a plate's crust moves the continents' noise under generator 4, in its units (the four
 /// octaves add up to 15 × 65,536 at most).
@@ -187,10 +189,10 @@ pub struct Params {
     /// docs/design/sky-station.md). None (the default) draws none. Display only: it changes nothing
     /// the generator makes.
     pub station: Option<station::StationSpec>,
-    /// Which generator makes the map: 3 (the default, Home's) or 4 (plates with continental and
+    /// Which generator makes the map: 3 (the default, Home's), 5 (3 with the new settlement planner, `settlements::villages`) or 4 (plates with continental and
     /// oceanic crust and their borders' landforms, hotspot chains, and moisture carried by the
     /// prevailing winds: `tectonics`, `winds`). Raising it changes what a seed makes, so a planet
-    /// already played on keeps 3. Range 3..=4.
+    /// already played on keeps 3. Range 3..=5.
     pub generator: u16,
     /// Templates set on the planet's ground (`sites`): each a named template at a place on a tile.
     /// Empty (the default, and Home's) leaves the ground as it is. At most [`sites::MAX_SITES`] kept.
@@ -199,6 +201,14 @@ pub struct Params {
     /// at one level on a tile. Empty (the default, and Home's) leaves the ground as it is. At most
     /// [`sites::MAX_CITIES`] kept.
     pub cities: Vec<sites::CitySite>,
+    /// Generator 5's settlement roles as data: the chances of farmsteads, cabins and ruins, and the
+    /// villages and towns a tile may take (`settlements::villages`). Ignored below generator 5.
+    pub vocabulary: settlements::villages::Vocabulary,
+    /// Tiles `[i, j]` that get no village or town under generator 5. The host sets it at run time
+    /// from the tiles already made when generator 5 was first used (`set_village_skip`), so no
+    /// player's edit ends up under ground a village now pads. At most 4,096; a longer list turns the
+    /// villages off.
+    pub village_skip: Vec<[i32; 2]>,
 }
 
 impl Default for Params {
@@ -237,6 +247,8 @@ impl Default for Params {
             generator: 3,
             sites: Vec::new(),
             cities: Vec::new(),
+            vocabulary: settlements::villages::Vocabulary::default(),
+            village_skip: Vec::new(),
         }
     }
 }
@@ -277,7 +289,14 @@ impl Params {
             moons: self.moons.into_iter().take(moons::MAX_MOONS).map(moons::MoonSpec::sane).collect(),
             sun_tide_cm: self.sun_tide_cm.min(2000),
             station: self.station.map(station::StationSpec::sane),
-            generator: self.generator.clamp(3, 4),
+            generator: self.generator.clamp(3, 5),
+            // a list too long to keep whole would leave tiles unprotected: no villages at all then
+            vocabulary: if self.village_skip.len() > MAX_VILLAGE_SKIP {
+                settlements::villages::Vocabulary { places: Vec::new(), ..self.vocabulary.sane() }
+            } else {
+                self.vocabulary.sane()
+            },
+            village_skip: self.village_skip.into_iter().take(MAX_VILLAGE_SKIP).collect(),
             sites: self.sites.into_iter().take(sites::MAX_SITES).collect(),
             cities: self.cities.into_iter().take(sites::MAX_CITIES).map(|c| sites::CitySite { city: c.city.sane(), ..c }).collect(),
         }
@@ -347,6 +366,8 @@ pub struct Planet {
     sites: Vec<sites::Site>,
     /// Cities set on the ground, planned by [`Planet::set_sites`] (none until then).
     cities: Vec<sites::CityPlaced>,
+    /// The template pools generator 5 plans its villages from, set by [`Planet::set_sites`].
+    pools: settlements::villages::Pools,
 }
 
 /// A hand-made place set into the generated ground (ADR 0008 decision 5, `docs/design/planet.md`,
@@ -487,15 +508,16 @@ impl Planet {
             look: serde_json::Map::new(),
             sites: Vec::new(),
             cities: Vec::new(),
+            pools: settlements::villages::Pools::default(),
         };
         planet.swap = swap_table(&planet.params.biome_swap)?;
-        if planet.params.generator >= 4 {
+        if planet.params.generator == 4 {
             planet.build_plates();
         }
         planet.continent = planet.build_continents();
         planet.build_map();
         planet.build_climate();
-        if planet.params.generator >= 4 {
+        if planet.params.generator == 4 {
             planet.build_winds();
         }
         Ok(planet)
@@ -590,6 +612,22 @@ impl Planet {
         Ok(())
     }
 
+    /// Sets the tiles with no villages (generator 5), as the host finds them at run time. Tiles off
+    /// the map are dropped. A list over 4,096 cannot be kept whole, so this planet plans no villages
+    /// (its vocabulary has no places) and the error says so.
+    pub fn set_village_skip(&mut self, mut tiles: Vec<[i32; 2]>) -> Result<(), String> {
+        let (w, h) = (self.size[0], self.size[1]);
+        tiles.retain(|t| (0..w).contains(&t[0]) && (0..h).contains(&t[1]));
+        if tiles.len() > MAX_VILLAGE_SKIP {
+            let n = tiles.len();
+            self.params.vocabulary.places.clear();
+            self.params.village_skip = Vec::new();
+            return Err(format!("{n} tiles without villages: at most {MAX_VILLAGE_SKIP}; this planet makes none"));
+        }
+        self.params.village_skip = tiles;
+        Ok(())
+    }
+
     /// The map's width in blocks (`W`): it wraps at this.
     fn width(&self) -> i64 {
         i64::from(self.size[0]) * i64::from(TILE)
@@ -671,7 +709,7 @@ impl Planet {
         // generator 4: continental plates lift the noise and oceanic ones sink it, so the land
         // gathers on the continental plates (`tectonics`); the sea line below still keeps the land
         // share
-        if p.generator >= 4 {
+        if p.generator == 4 {
             for (value, lean) in raw.iter_mut().zip(self.crust_lean()) {
                 *value += lean * CRUST_LEAN / 1024;
             }
@@ -866,3 +904,5 @@ fn v2_params() -> Params {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod village_tests;

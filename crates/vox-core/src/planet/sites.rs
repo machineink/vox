@@ -88,6 +88,8 @@ impl Planet {
             }
         }
         self.cities = cities;
+        // generator 5 plans its villages lazily, tile by tile, from these pools
+        self.pools = super::settlements::villages::Pools(Some(Arc::new(pools.clone())));
         why
     }
 
@@ -118,8 +120,10 @@ impl Planet {
     /// The layers of the cities on `tile`.
     pub(super) fn city_layers_on(&self, tile: [i32; 2], palette: &[String]) -> Vec<Box<dyn crate::generator::Layer>> {
         let frame = [i64::from(tile[0]) * i64::from(TILE), i64::from(tile[1]) * i64::from(TILE)];
+        let planned = super::settlements::villages::plan_cached(self, tile);
         self.cities
             .iter()
+            .chain(planned.iter().map(|v| &v.placed))
             .filter(|c| c.tile == tile)
             .flat_map(|c| crate::generator::city::city_layers(&c.plan, &c.params, c.origin, frame, c.level, palette))
             .collect()
