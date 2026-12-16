@@ -3,7 +3,7 @@ type: Status
 title: Roadmap and Next Steps
 description: "The planned milestones from the project document, updated with what the restructure and follow-on commits already delivered."
 tags: [status, roadmap, planning]
-generated: { by: agent/mcp, at: "2026-12-06T03:16:57Z" }
+generated: { by: agent/mcp, at: "2026-12-16T15:05:00Z" }
 status: stable
 stale_after: 2026-12-26
 ---
@@ -33,6 +33,10 @@ West Front, platform, scaffolding, barricades, lawn, Reflecting Pool edge, late-
 
 ## Process
 Install beads and run `bd init`; open GitHub issues for user-facing items; keep this bundle current per `convention/work-tracking`.
+
+## 2026-12-16: crossings, shards and 0.8.0
+- Built: the warm ring, promoted crossings, a world's resume token (protocol 20) and shards across containers, off by default (`decisions/seamless-crossings-and-shards`, epic `vox-b9h`). World generators steps 1 to 3b are built (`docs/design/world-generators.md`).
+- Next: measure crossing and wake timings on vox.fail after 0.8.0 deploys; links across shards through the container's outbound intercept (`vox-b9h.26`), tried on Cloudflare first; turning `VOX_SHARDS` above 1 when one container is not enough.
 
 # Related Concepts
 - [Design (proposed): Worlds at 60 km x 60 km](../architecture/world-scaling-design.md): planned scaling work
