@@ -246,6 +246,7 @@ impl WorldState {
             let (at, account, tx) = (p.at, p.account, p.tx.clone());
             let way = ways.as_deref().map_or(doors::Way::Running, |w| w.way(&h.name));
             if way == doors::Way::Running {
+                tracing::info!("held {} {} ms", h.door, h.since.elapsed().as_millis());
                 self.send_on(h.conn, account, &tx, h.url, h.arrive, h.motion, h.frame);
                 continue;
             }

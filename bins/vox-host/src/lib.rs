@@ -371,6 +371,7 @@ impl World {
         if self.gone.load(Ordering::Acquire) {
             return Err("that instance is over".into());
         }
+        let began = std::time::Instant::now();
         let cfg = self.cfg.clone();
         self.state.store(STARTING, Ordering::Release);
         let mut starting = Starting(&self.state, false);
@@ -380,7 +381,7 @@ impl World {
         let server = tokio::task::spawn_blocking(move || Server::start(cfg)).await.map_err(|e| e.to_string())??;
         self.state.store(RUNNING, Ordering::Release);
         starting.1 = true;
-        tracing::info!("vox-host: started {}", self.id);
+        tracing::info!("vox-host: started {} in {} ms", self.id, began.elapsed().as_millis());
         *slot = Some((server.clone(), Instant::now()));
         Ok(server)
     }
