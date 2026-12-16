@@ -29,6 +29,8 @@ export const HOST_API: readonly string[] = [
   "objective.reset",
   "notice",
   "after",
+  "verdict",
+  "rules.ask",
   "log",
 ];
 

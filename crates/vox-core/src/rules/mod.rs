@@ -17,7 +17,9 @@
 use serde::{Deserialize, Serialize};
 
 mod dials;
+mod record;
 pub use dials::{Building, Dials, Economy, Lawfulness, Lethality, Magic, preset};
+pub use record::Standing;
 
 #[cfg(test)]
 mod tests;
@@ -50,6 +52,11 @@ pub enum Verb {
 impl Verb {
     /// Every verb, for tools that list them.
     pub const ALL: [Verb; 10] = [Verb::Harm, Verb::Cast, Verb::Summon, Verb::Trade, Verb::Build, Verb::Break, Verb::Take, Verb::Enter, Verb::Fly, Verb::Speak];
+
+    /// The verb a script or file names in lowercase (`"harm"`, `"break"`, ...).
+    pub fn from_name(name: &str) -> Option<Verb> {
+        Verb::ALL.into_iter().find(|v| format!("{v:?}").eq_ignore_ascii_case(name))
+    }
 
     /// The verbs the server checks today: building and breaking at the edit. The rest are
     /// answered by [`Rules::check`] for whoever asks (agents, scripts), but no message of the
@@ -205,6 +212,18 @@ pub struct Verdict {
     pub zone: String,
     /// A sentence for the actor when the effect is not [`Effect::Allow`].
     pub reason: String,
+    /// The deciding law's hook, if it names one: the server asks it before acting on the verdict.
+    pub hook: Option<String>,
+}
+
+impl Verdict {
+    /// This verdict with the effect a hook gave in place of the law's, and its own reason.
+    pub fn with_effect(mut self, effect: Effect, reason: String) -> Verdict {
+        self.effect = effect;
+        self.reason = reason;
+        self.hook = None;
+        self
+    }
 }
 
 impl Verdict {
@@ -272,7 +291,39 @@ impl Rules {
                 return v;
             }
         }
-        Verdict { effect: Effect::Allow, zone: String::new(), reason: String::new() }
+        Verdict { effect: Effect::Allow, zone: String::new(), reason: String::new(), hook: None }
+    }
+}
+
+impl Rules {
+    /// May `actor` do `verb` anywhere in the box `min..=max` (corners inclusive, any order)? The
+    /// first blocking verdict among the world's own (at the box's low corner) and every zone the box
+    /// touches (asked at the corner of the overlap) is returned; otherwise the verdict at the low
+    /// corner. A zone's laws are judged where the box meets it, so a fill that reaches into a
+    /// no-build zone is refused although its corners are outside.
+    pub fn check_box(&self, actor: &Actor, verb: Verb, a: [i64; 3], b: [i64; 3]) -> Verdict {
+        let lo: [i64; 3] = std::array::from_fn(|i| a[i].min(b[i]));
+        let hi: [i64; 3] = std::array::from_fn(|i| a[i].max(b[i]));
+        let mut first = self.check(actor, verb, lo);
+        if first.blocks() {
+            return first;
+        }
+        for z in &self.zones {
+            let at = match &z.area {
+                Area::World => lo,
+                Area::Rect { min, max } if (0..2).all(|i| lo[i * 2] < max[i] && hi[i * 2] >= min[i]) => [lo[0].max(min[0]), lo[1], lo[2].max(min[1])],
+                Area::Box { min, max } if (0..3).all(|i| lo[i] < max[i] && hi[i] >= min[i]) => std::array::from_fn(|i| lo[i].max(min[i])),
+                _ => continue,
+            };
+            let v = self.check(actor, verb, at);
+            if v.blocks() {
+                return v;
+            }
+            if first.zone.is_empty() && !v.zone.is_empty() && v.effect != Effect::Allow {
+                first = v;
+            }
+        }
+        first
     }
 }
 
@@ -288,7 +339,7 @@ fn decide(laws: &[Law], actor: &Actor, verb: Verb, zone: &Zone) -> Option<Verdic
         Effect::Flag(f) => format!("{} in {place} is noted as {f}", verb.noun()),
         Effect::Eject => format!("{} in {place} gets you thrown out", verb.noun()),
     };
-    Some(Verdict { effect: law.effect.clone(), zone: zone.name.clone(), reason })
+    Some(Verdict { effect: law.effect.clone(), zone: zone.name.clone(), reason, hook: law.hook.clone() })
 }
 
 impl Verb {

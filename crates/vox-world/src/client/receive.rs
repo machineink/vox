@@ -1089,6 +1089,14 @@ pub fn receive(
                             out.0.push(ev);
                         }
                     }
+                    // a template saved (step 6 of world-generators.md): the page hears it under its ref
+                    ToClient::TemplateSaved { id } => {
+                        if let (Some(out), Some(st)) = (editor.as_mut(), editing.as_mut())
+                            && let Some(ev) = st.template_saved(id)
+                        {
+                            out.0.push(ev);
+                        }
+                    }
                     // A chunk's light (protocol 18, docs/design/light.md 2.7). The blob is checked
                     // before anything is built; a bad one leaves the chunk as it was, as a bad state
                     // blob does, and is said once in a while rather than per message.

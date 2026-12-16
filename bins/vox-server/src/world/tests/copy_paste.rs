@@ -511,3 +511,50 @@ fn paste_after_the_connection_left_and_joined_again_is_changed() {
     paste(&mut s, 1, 6, [0, 1, 3], 0, false, false);
     assert!(refused(&drain(&mut rx), 6, EntityWhy::Changed));
 }
+
+/// Saving the clipboard as a template (step 6 of world-generators.md): written as a folder that
+/// reads back with the blocks and anchors, refused when saving is off, for a non-editor, for a bad
+/// name and for a name already taken.
+#[test]
+fn a_clipboard_is_saved_as_a_template_folder_that_reads_back() {
+    use vox_format::template::TemplateFolder;
+    let mut s = open("save-template");
+    s.cfg.editors_all = true;
+    let mut rx = join(&mut s, 1, Some(7), [0.5, 3.0, 0.5]);
+    lay(&mut s, [0, 1, 0], [3, 2, 4], 2);
+    s.world.edit([0, 2, 0], 0).unwrap();
+    copy(&mut s, 1, 1, [0, 1, 0], [3, 2, 4]);
+    drain(&mut rx);
+    let door = vec![vox_core::wire::WireAnchor { name: "front".into(), kind: 0, at: [1, 0, 0], facing: 0 }];
+    let save = |s: &mut WorldState, id, name: &str| s.message(1, ToServer::SaveTemplate { id, name: name.into(), tags: vec!["shed".into()], ground: 1, anchors: door.clone() });
+
+    save(&mut s, 2, "shed");
+    assert!(refused(&drain(&mut rx), 2, EntityWhy::Unavailable), "off unless the host allows it");
+
+    let out = std::env::temp_dir().join(format!("vox-save-template-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    std::fs::create_dir_all(&out).unwrap();
+    s.cfg.templates_out = Some(out.clone());
+    save(&mut s, 3, "shed");
+    assert!(drain(&mut rx).iter().any(|m| matches!(m, ToClient::TemplateSaved { id: 3 })));
+    let t = vox_core::generator::Template::read_dir(&out.join("shed")).unwrap();
+    assert_eq!(t.spec.size, [4, 2, 5]);
+    assert_eq!(t.spec.palette, vec!["stone".to_string()], "only the blocks used");
+    assert_eq!((t.spec.anchors.len(), t.spec.tags.clone()), (1, vec!["shed".to_string()]));
+    assert_eq!(t.spec.ground, vox_core::generator::GroundPolicy::Terrace);
+    let cells: std::collections::HashMap<_, _> = t.cells().into_iter().collect();
+    assert_eq!(cells.get(&[1, 0, 1]), Some(&1));
+    assert_eq!(cells.get(&[0, 1, 0]), None, "the cell cleared before the copy is air");
+    assert_eq!(cells.len(), 4 * 2 * 5 - 1);
+
+    save(&mut s, 4, "shed");
+    assert!(refused(&drain(&mut rx), 4, EntityWhy::Blocked), "never overwrites");
+    save(&mut s, 5, "../evil");
+    assert!(refused(&drain(&mut rx), 5, EntityWhy::Invalid));
+    assert!(!out.join("..").join("evil").exists());
+
+    s.cfg.editors_all = false;
+    save(&mut s, 6, "other");
+    assert!(refused(&drain(&mut rx), 6, EntityWhy::NotYours));
+    let _ = std::fs::remove_dir_all(&out);
+}

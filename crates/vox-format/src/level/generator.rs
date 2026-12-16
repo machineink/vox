@@ -150,3 +150,48 @@ impl super::Level {
         Ok(rules)
     }
 }
+
+impl super::Level {
+    /// A top-down picture of a generated world, for the editor and for authors: every `step`-th
+    /// column in the world's bounds coloured by its highest block (a colour made from the block's
+    /// name, darker toward the bottom), as a binary PPM (`P6`) and its width and height. The world
+    /// is made as a server would make it (`generate`), so what is drawn is what players get.
+    /// An error for a world with no generator or no bounds.
+    pub fn preview_ppm(&self, pools: &vox_core::generator::TemplatePools, step: i32) -> Result<(Vec<u8>, [usize; 2]), Error> {
+        let Some(bounds) = self.bounds().filter(|_| self.is_generated()) else {
+            return Err(Error("a preview needs a generated world with a size".into()));
+        };
+        let names = &self.file.palette;
+        let mut world = vox_core::World::new(bounds, names.len() as u16);
+        self.generate(&mut world, names, pools, None)?;
+        let step = step.clamp(1, 64);
+        let colours: Vec<[u8; 3]> = names.iter().map(|n| colour_of(n)).collect();
+        let (w, d) = (((bounds.hi[0] - bounds.lo[0]) / step) as usize, ((bounds.hi[2] - bounds.lo[2]) / step) as usize);
+        let mut out = format!("P6\n{w} {d}\n255\n").into_bytes();
+        for zi in 0..d as i32 {
+            for xi in 0..w as i32 {
+                let (x, z) = (bounds.lo[0] + xi * step, bounds.lo[2] + zi * step);
+                let top = (bounds.lo[1]..=bounds.hi[1]).rev().find(|&y| world.get([x, y, z]) != 0);
+                let px = match top {
+                    Some(y) => {
+                        let c = colours.get(usize::from(world.get([x, y, z])) - 1).copied().unwrap_or([255, 0, 255]);
+                        let shade = 160 + ((y - bounds.lo[1]) * 95 / (bounds.hi[1] - bounds.lo[1]).max(1)) as u32;
+                        c.map(|v| (u32::from(v) * shade / 255) as u8)
+                    }
+                    None => [12, 12, 20],
+                };
+                out.extend_from_slice(&px);
+            }
+        }
+        Ok((out, [w, d]))
+    }
+}
+
+/// A colour for a block name: a hash of it, kept mid-bright so every block shows.
+fn colour_of(name: &str) -> [u8; 3] {
+    let mut h: u32 = 2166136261;
+    for b in name.bytes() {
+        h = (h ^ u32::from(b)).wrapping_mul(16777619);
+    }
+    [96 + (h & 0x7f) as u8, 96 + ((h >> 8) & 0x7f) as u8, 96 + ((h >> 16) & 0x7f) as u8]
+}

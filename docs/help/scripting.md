@@ -80,6 +80,16 @@ or its top level fails. The reasons include `too many errors`, `out of memory`, 
 pack's`; a pack's trigger is also off when its script is missing from the pack or isn't a valid script. The server log names the trigger and the reason. Scripts run as `script:<trigger name>`
 and never count toward a player's Authority.
 
+## Hooks for the world's laws
+
+A world's laws (`rules` in `world.ron`, see the [generators design](../design/world-generators.md))
+can name a trigger as a law's `hook`. When that law decides a verb (`build`, `break`, `enter`,
+`speak`...), the trigger is called with `ev.kind == "verb"`, `ev.player` the actor and `ev.arg` the
+text `"<verb>|<zone>"`. It answers with `vox.verdict("deny", "closed for the night")` (or `allow`,
+`warn`, `flag`, `fine` with a currency and an amount, `eject`), which replaces the law's own effect;
+saying nothing leaves it. The call has a 3 ms CPU deadline. `vox.rules.ask(verb, player)` returns
+what the laws say of a verb for a player, so a script of your own can obey them.
+
 ## More
 
 - The host API's types: [data/scripting/vox.d.luau](../../data/scripting/vox.d.luau).

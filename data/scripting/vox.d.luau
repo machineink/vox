@@ -28,7 +28,7 @@ type PropInfo = {
 
 -- The event a handler is called for. Only the fields its kind has are set.
 type Event = {
-    kind: "enter" | "leave" | "use" | "state" | "signal" | "tick" | "after",
+    kind: "enter" | "leave" | "use" | "state" | "signal" | "tick" | "after" | "verb",
     tick: number,
     player: Player?,
     prop: number?,
@@ -107,6 +107,15 @@ declare vox: {
     notice: (text: string, player: number?) -> (),
     -- Calls the global function `fn` of this script after some seconds, with ev.kind "after" and ev.arg.
     after: (seconds: number, fn: string, arg: (boolean | number | string)?) -> (),
+    -- Answers a law's hook (ev.kind "verb", ev.arg "<verb>|<zone>"): what follows the verb. kind is
+    -- "allow", "deny", "warn", "flag", "fine" or "eject"; text is the reason, the flag or the currency;
+    -- amount is a fine's. The last call wins; a hook that says nothing leaves the law's own effect.
+    verdict: (kind: string, text: string?, amount: number?) -> (),
+    rules: {
+        -- What the world's laws say of a verb ("harm", "cast", "summon", "trade", "build", "break", "take",
+        -- "enter", "fly", "speak") for a player where they stand: the effect and a reason.
+        ask: (verb: string, player: number) -> (string, string),
+    },
     -- Writes a line to the server log.
     log: (text: string) -> (),
 }

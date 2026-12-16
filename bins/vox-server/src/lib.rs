@@ -170,6 +170,8 @@ pub struct Config {
     pub bounds: Bounds,
     /// the templates a generated world's rooms and places come from (`data/templates`, read by the host)
     pub pools: vox_core::generator::TemplatePools,
+    /// where an editor's `SaveTemplate` writes template folders (None: saving is refused)
+    pub templates_out: Option<std::path::PathBuf>,
     /// this world is a copy of its level made for one party (a dungeon's instance): a generated
     /// level takes a seed of its own from the world's name
     pub instance: bool,
@@ -345,6 +347,7 @@ impl Config {
             seed_world: None,
             bounds: Bounds::default(),
             pools: Default::default(),
+            templates_out: None,
             instance: false,
             max_players: 100,
             trust_moves: false,
@@ -1168,6 +1171,12 @@ struct WorldState {
     rules: sim::Rules,
     /// what the world's laws allow (`vox_core::rules`): checked on every block edit
     laws: vox_core::rules::Rules,
+    /// who broke what (`world/laws.rs`): fines owed and flags raised, by account (a guest: `guest_account`)
+    standing: HashMap<u64, vox_core::rules::Standing>,
+    /// when each connection was last told of a law, so a held button does not flood
+    law_notices: HashMap<u64, f64>,
+    /// what the last called law hook answered (`laws.rs`, `scripts.rs`)
+    hook_verdict: Option<script_host::verdict::HookVerdict>,
     /// the grown plants of this world (flora.rs), rebuilt with the settings and the biome paints
     flora: flora::Flora,
     /// the sim tick: one per `sim::TICK_MS`, kept in `meta` as `sim_tick` (the `Burning` states'

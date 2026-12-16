@@ -335,6 +335,12 @@ pub fn box_tool(
     let answers = std::mem::take(&mut state.fill_answers);
     let request = state.fill_request.take();
     let copy = state.copy_request.take();
+    // a template save needs no box, only the clipboard the world holds
+    if let Some(req) = state.save_request.take()
+        && let Err(ev) = super::template::send_save(&w, &mut state, req)
+    {
+        outbox.0.push(ev);
+    }
     let active = state.tool == Some(Tool::Box)
         && view.as_ref().is_some_and(|v| v.active)
         && w.active()

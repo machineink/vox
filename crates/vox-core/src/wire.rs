@@ -419,6 +419,22 @@ pub enum ToServer {
     /// a player here as [`ToServer::Hello`] would, keeping what the watcher was sent. `token` is the
     /// crossing's ticket (as `Hello`'s token). Added last, so older messages keep their numbers.
     Promote { protocol: u32, name: String, avatar: Vec<u8>, token: Option<String> },
+    /// Save the sender's clipboard (their last [`ToServer::Copy`]) as the template `name` in the
+    /// world host's template folder (docs/design/world-generators.md, step 6): editors only, and
+    /// only where the host allows it (`--templates-out`). `ground` is 0 pad, 1 terrace, 2 stilts,
+    /// 3 ignore; `anchors` are placed inside the box, in its own blocks. Answered with
+    /// [`ToClient::TemplateSaved`] under `id`, or [`ToClient::EntityRefused`]. Added last.
+    SaveTemplate { id: u32, name: String, tags: Vec<String>, ground: u8, anchors: Vec<WireAnchor> },
+}
+
+/// A named point in a saved template (see [`ToServer::SaveTemplate`]): `kind` is 0 door, 1 road,
+/// 2 corridor, 3 spawn; `facing` is 0 north, 1 east, 2 south, 3 west.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct WireAnchor {
+    pub name: String,
+    pub kind: u8,
+    pub at: [i32; 3],
+    pub facing: u8,
 }
 
 /// A player's view: see [`ToServer::View`].
@@ -614,6 +630,8 @@ pub enum ToClient {
     /// the player sends it back in [`ToServer::Hello`]'s `resume`. A newer one replaces an older one.
     /// Added last, so older messages keep their numbers.
     Resume { token: String },
+    /// The template asked for by [`ToServer::SaveTemplate`] under `id` is written. Added last.
+    TemplateSaved { id: u32 },
 }
 /// Most waypoints a [`ToClient::Waypoints`] lists.
 pub const MAX_WAYPOINTS: usize = 256;

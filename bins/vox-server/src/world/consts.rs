@@ -123,6 +123,7 @@ pub(super) fn to_server_kind(msg: &ToServer) -> &'static str {
         ToServer::UseBlock { .. } => "UseBlock",
         ToServer::PutScript { .. } => "PutScript",
         ToServer::Copy { .. } => "Copy",
+        ToServer::SaveTemplate { .. } => "SaveTemplate",
         ToServer::Paste { .. } => "Paste",
         ToServer::GoTo { .. } => "GoTo",
         ToServer::Talk { .. } => "Talk",

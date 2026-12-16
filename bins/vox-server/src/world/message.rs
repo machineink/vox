@@ -4,6 +4,10 @@ use super::*;
 
 impl WorldState {
     pub(crate) fn message(&mut self, conn: u64, msg: ToServer) {
+        // the world's laws first (`laws.rs`): a refused message is answered there and goes no further
+        if !self.laws_gate(conn, &msg) {
+            return;
+        }
         let now = self.started.elapsed().as_secs_f64();
         let Some(p) = self.players.get_mut(&conn) else { return };
         // a witness is a test presence (witness.md section 3): an allow-list, so a message kind not
@@ -89,6 +93,8 @@ impl WorldState {
             ToServer::PutScript { id, source } => self.entity_edit(conn, id, Edit::Script { source }),
             // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`
             ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
+            // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
+            ToServer::SaveTemplate { id, name, tags, ground, anchors } => self.save_template(conn, id, name, tags, ground, anchors),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
             ToServer::Paste { id, at, turn, mirror, air } => self.start_paste(conn, id, at, turn, mirror, air, None, false),
             ToServer::Stamp { id, blueprint, at, turn, mirror, slots, copies } => self.start_stamp(conn, id, &blueprint, at, turn, mirror, &slots, copies),
@@ -362,8 +368,6 @@ impl WorldState {
                 // the player's fields, copied out: the checks and the edit below borrow all of `self`
                 let (tx, account, at) = (p.tx.clone(), p.account, p.at);
                 let by = Editor { name: p.name.clone(), account, player: p.id, request: id };
-                // the world's laws' reason for a refusal, told to the player after the refusal
-                let mut denied = None;
                 let checked = checked.and_then(|_| {
                     // flowing water and sources are for editors; a builder may place `water_8` only
                     // (docs/design/water.md, section 6). A guest is an editor only on an editors-all world.
@@ -371,13 +375,6 @@ impl WorldState {
                         Some(a) => self.role_of(a) == Some(Role::Editor),
                         None => self.cfg.editors_all,
                     };
-                    // the world's laws (zones and presets, `vox_core::rules`): breaking is placing air
-                    let verb = if block == 0 { vox_core::rules::Verb::Break } else { vox_core::rules::Verb::Build };
-                    let law = self.laws.check(&vox_core::rules::Actor { account, editor, ..Default::default() }, verb, cell.map(i64::from));
-                    if law.blocks() {
-                        denied = Some(law.reason);
-                        return Err(Why::Outside);
-                    }
                     // the world's own checks first (bounds, palette), then hand placing, reach, plots
                     let claimed = self.plots.iter().any(|pl| pl.holds(cell) && !account.is_some_and(|a| pl.builders.contains(&a)));
                     let hand_ok = editor || self.rules.hand_water(block);
@@ -397,8 +394,6 @@ impl WorldState {
                     Err(why) => {
                         if !Self::send_to(&tx, &ToClient::Refused { id, why }) {
                             self.leave(conn);
-                        } else if let Some(text) = denied {
-                            let _ = Self::send_to(&tx, &ToClient::Notice { text });
                         }
                     }
                     Ok(fx) => {

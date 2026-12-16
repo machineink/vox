@@ -237,13 +237,62 @@ Rules are `vox_core::rules` (`rules/mod.rs`, the dials in `rules/dials.rs`): eng
   (or `Break`, for air): a refusal is `Why::Outside` plus a `Notice` with the reason ("Building is not allowed in market"), so the wire
   protocol stays at 20. `Owner`/`Editor` exceptions use the player's account and editor role. The town refuses a stranger's edit on its
   plaza; the crypt refuses everyone but editors.
-- **Not wired yet.** The other verbs are answered by `check` but no message carries them: `Harm` needs health in the world (the damage
-  design), `Cast`/`Summon` need magic, `Trade` an economy, `Take` pickups, `Enter` doorways (`Verb::ENFORCED` lists what the server
-  checks). Consequences other than `Refuse`/`Eject` (`Warn`, `Fine`, `Flag`) are returned to the caller but nothing applies them, and
-  `Eject` blocks like `Refuse` without moving anyone. `Law.hook` is a name kept as data for the Luau `on_verb` hook, which does not exist.
-  Players have no roles, factions or items in the actor yet, only their account and editor role.
+- **Not wired in step 5.** Only building and breaking were checked; "Step 5b as built" gates the other actions, applies the
+  consequences and adds the Luau hook.
 - **Checks (tests).** Presets expand, precedence by area and order, owner/editor/role/faction/item exceptions, the market inside the
   town, unknown presets, a JSON and RON round-trip, the sample town and crypt's rules, and the server refusing an edit with its reason.
+
+## Step 6 as built
+
+- **Save a selection as a template.** `ToServer::SaveTemplate { id, name, tags, ground, anchors }` (appended last; answered with
+  `ToClient::TemplateSaved { id }` or `EntityRefused`) writes the sender's clipboard (their last `Copy`) as a template folder,
+  `<templates-out>/<name>/template.ron` plus zone blobs, the same format the generators read (`vox_format::template`). Editors only
+  (`NotYours` otherwise), and only where the host was given `vox-host --templates-out <dir>` (`Unavailable` otherwise: it writes files,
+  so it is off by default). The name is lowercase letters, digits and `_` (it is a folder name; anything else is `Invalid`); an
+  existing folder is never overwritten (`Blocked`); the folder is written beside the target and renamed in. Only the blocks used go in
+  the template's palette; the surround is radius 2, `Thin`. A running host does not reread its pools: a saved template is used at its
+  next start. No wire protocol bump (the messages are appended; 20 stays).
+- **Generator preview.** `Level::preview_ppm(pools, step)` makes a generated world as a server would and draws it top-down (colour from the
+  block's name, shaded by height) as a PPM; `cargo run -p vox-convert --example preview -- data/worlds/town out.ppm [step]` writes one.
+  The editor page does not draw it yet: the client has no place for a picture of a world it is not in.
+- **The page's side.** The editor bridge has a `SaveTemplate { name, tags, ground, anchors, ref }` command (`vox-world::editor::template`),
+  sent whatever tool is held (it needs the clipboard, not a box) and refused to the page with `Nothing` when nothing was copied; the
+  page hears `TemplateSaved { ref }` or an ordinary refusal under its `ref`.
+- **Not yet:** the page's "Save as template" button and a gizmo for placing anchors are not built (the command takes anchors as
+  data), and slots (materials a placement may swap) are not saved.
+
+## Step 5b as built
+
+The rest of the rules model: every action that exists is gated, consequences are carried out, and a law can ask a script.
+
+- **The gate.** `WorldState::laws_gate` (`bins/vox-server/src/world/laws.rs`) runs first in `message()`; a world with no laws pays one
+  `is_empty` test (Home: none). Which message is which verb: `Edit` and `Fill` are `Build`, or `Break` when the block is air; `Paste` is
+  `Build` over the clipboard's reach and `Stamp` at its origin only (a blueprint's size is not known to the gate); `Through` is `Enter`
+  at where the player stands; `Voice` and `Talk` are `Speak`; damage (`hurt`) is `Harm`. A box is judged where it meets each zone
+  (`Rules::check_box`), so a fill whose corners are outside but which reaches into a no-build zone is refused. Refusals are answered as
+  that message is (`Refused { Outside }` for an edit, `EntityRefused { NotYours }` for a fill, paste or stamp, `DialogueEnd` for a
+  talk, nothing for voice) and a `Notice` gives the reason, at most once in 1.5 s. The wire protocol is unchanged.
+- **Consequences.** `Refuse` and `Eject` stop the message; `Eject` also puts the player back at the world's spawn. `Warn` is told. `Flag`
+  and `Fine` are told and recorded in a per-player `Standing` (`vox_core::rules::Standing`: flags by name with a count, fines owed by
+  currency, a reputation that falls 5 per flag and 1 per fine), kept in the world's `meta` table as `standing:<account>` (a guest's
+  record lives in memory and goes with them). No currency is charged: the directory owns the world currencies, so a fine is owed
+  until something collects it (`WorldState::standing_of` reads it).
+- **Guards.** A player with a flag is wanted; while anyone in the world is, every live agent whose `params` give it the `guard` role has
+  `hostile = true` on its blackboard (false again when no one is), which its behaviour tree reads like any sense. Agents take
+  `{"roles": [..], "factions": [..], "items": [..]}` from their `params` (`Actor::from_params`), so an NPC is asked the same verbs
+  with the same exceptions (`WorldState::agent_verdict`).
+- **The Luau hook.** A law's `hook` names a world trigger (an ordinary one, with any watch; its function is `on_verb` by convention,
+  whatever `func` it names). When that law decides a verb the world calls the trigger with `ev.kind == "verb"`, `ev.player` the actor
+  and `ev.arg == "<verb>|<zone>"` (lowercase). The last `vox.verdict(kind, text, amount)` of the call says what follows (`allow`,
+  `deny`, `warn`, `flag`, `fine`, `eject`) and replaces the law's effect. The call runs under the trigger's usual sandbox and
+  instruction budget and a 3 ms CPU deadline, with the trigger's own authority; a missing, switched-off, failing, runaway or silent
+  hook leaves the law's effect. `vox.rules.ask(verb, player)` returns the laws' effect and reason for a player where they stand, so a
+  script that makes a spell or a shop can obey the world: this is how the verbs with no message of their own reach the laws.
+- **Still not wired.** `Cast`, `Summon`, `Trade` and `Take` have no action in the game to gate (scripts reach them through
+  `vox.rules.ask`); `Fly` has no state the server sees (a pose does not say whether it is flying); `Use` of a prop or working block is
+  not a verb. `Stamp` is judged at its origin. `Law.hook` is looked up by trigger name each time (a linear scan of the world's triggers).
+  Fines are not charged; a pardon has no message (`Standing::pardon` exists for a script or tool to call). Guards turn hostile but no
+  stock guard brain or town agents ship: the town's `guard` markers are positions, not agents.
 
 ## World rules
 

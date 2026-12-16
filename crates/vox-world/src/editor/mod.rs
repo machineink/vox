@@ -26,6 +26,7 @@ pub mod node;
 pub mod paste;
 pub mod pick;
 pub mod slice;
+pub mod template;
 pub mod trigger;
 pub mod undo;
 pub mod view;
@@ -119,6 +120,10 @@ pub struct EditorState {
     pub copy_request: Option<Option<u32>>,
     /// a `Paste` from the page, taken by the paste tool with the page's `ref` for it
     pub paste_request: Option<Option<u32>>,
+    /// a `SaveTemplate` from the page, taken and sent by the box tool's system (`template::send_save`)
+    pub save_request: Option<template::SaveRequest>,
+    /// the template saves sent and not yet answered, by the client's number
+    saves_out: BTreeSet<u32>,
     /// the clipboard, as the world last said it (None: nothing copied in this connection)
     pub clip: Option<ClipInfo>,
     /// the options the next paste uses, as the page set them (`PasteMode`)
@@ -214,6 +219,8 @@ impl EditorState {
         self.paste_mirror = false;
         self.paste_air = false;
         self.copy_request = None;
+        self.save_request = None;
+        self.saves_out.clear();
         self.paste_request = None;
         self.copies_out.clear();
     }
@@ -282,6 +289,7 @@ impl EditorState {
         }
         // a refused copy is no clipboard; its page ref is kept apart, as a fill's is
         self.copies_out.remove(&id);
+        self.saves_out.remove(&id);
         // a box fill is not tracked with the entity edits: its page ref is kept apart
         let mut page = self.fill_refs.remove(&id);
         if let Some(i) = self.tracked.iter().position(|t| t.id == id) {
@@ -328,18 +336,6 @@ impl EditorState {
         }
         let page = self.fill_refs.remove(&id);
         Some(Event::FillDone { r#ref: page, changed, left })
-    }
-
-    /// The world kept the box copied under `id` (`ToClient::CopyDone`): it is the clipboard now, and
-    /// the page hears its size and solid count under the copy's `ref`. None for a copy this client
-    /// did not send.
-    pub(crate) fn copy_done(&mut self, id: u32, size: [u8; 3], solid: u32) -> Option<Event> {
-        if !self.copies_out.remove(&id) {
-            return None;
-        }
-        self.clip = Some(ClipInfo { size, solid });
-        let page = self.fill_refs.remove(&id);
-        Some(Event::CopyDone { r#ref: page, size, solid })
     }
 }
 
@@ -560,6 +556,10 @@ fn apply_commands(
                 state.paste_turn = *turn;
                 state.paste_mirror = *mirror;
                 state.paste_air = *air;
+                continue;
+            }
+            Command::SaveTemplate { name, tags, ground, anchors, r#ref } => {
+                state.save_request = Some(template::SaveRequest { name: name.clone(), tags: tags.clone(), ground: *ground, anchors: anchors.clone(), page: *r#ref });
                 continue;
             }
             Command::Copy { r#ref } => {

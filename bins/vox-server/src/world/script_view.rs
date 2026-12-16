@@ -283,6 +283,24 @@ impl script_host::Host for ScriptView<'_> {
         self.entities.map.len() as u64
     }
 
+    /// `vox.rules.ask`: the laws' verdict for the player where they stand (`world/laws.rs`).
+    fn ask_law(&self, verb: &str, player: u32) -> Option<(String, String)> {
+        let verb = vox_core::rules::Verb::from_name(verb)?;
+        let p = self.state.players.values().find(|p| p.id == player)?;
+        let at = p.at?.map(|v| v.floor() as i64);
+        let editor = p.account.map_or(self.state.cfg.editors_all, |a| self.state.role_of(a) == Some(Role::Editor));
+        let v = self.state.laws.check(&vox_core::rules::Actor { account: p.account, editor, ..Default::default() }, verb, at);
+        let effect = match v.effect {
+            vox_core::rules::Effect::Allow => "allow",
+            vox_core::rules::Effect::Refuse => "refuse",
+            vox_core::rules::Effect::Warn(_) => "warn",
+            vox_core::rules::Effect::Fine { .. } => "fine",
+            vox_core::rules::Effect::Flag(_) => "flag",
+            vox_core::rules::Effect::Eject => "eject",
+        };
+        Some((effect.to_string(), v.reason))
+    }
+
     /// Phase one (scripting.md, Host API): the whole batch judged under `auth` by `check_batch`, over
     /// the world's own state. The rate is asked by `spend`, so `rate_ok` says yes here.
     fn judge(&self, auth: &vox_core::trigger::Authority, actions: &[vox_core::trigger::Action]) -> Result<(), (usize, vox_core::trigger::Denied)> {
