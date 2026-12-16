@@ -24,10 +24,10 @@ describe("editor samples", () => {
   test("the samples cover every command and event type", () => {
     const types = (xs: unknown[]) => new Set(xs.map((x) => (x as { type: string }).type));
     expect([...types(samples.commands)].sort()).toEqual(
-      ["block", "brush", "build", "copy", "create", "fill", "fill_mode", "fly_to", "paste", "paste_mode", "play", "prop", "put_script", "redo", "remove", "select", "set", "slice", "tool", "undo", "view"],
+      ["block", "brush", "build", "copy", "create", "fill", "fill_mode", "fly_to", "paste", "paste_mode", "play", "prop", "put_script", "redo", "remove", "save_template", "select", "set", "slice", "tool", "undo", "view"],
     );
     expect([...types(samples.events)].sort()).toEqual(
-      ["box", "copy_done", "done", "entities", "fill_done", "here", "history", "link", "no_box", "node_preview", "picked", "play", "prop_spot", "ready", "refused", "rights", "script_done", "script_refused", "selected", "slice", "spot", "view"],
+      ["box", "copy_done", "done", "entities", "fill_done", "here", "history", "link", "no_box", "node_preview", "picked", "play", "prop_spot", "ready", "refused", "rights", "script_done", "script_refused", "selected", "slice", "spot", "template_saved", "view"],
     );
   });
 

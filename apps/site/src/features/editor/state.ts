@@ -21,6 +21,7 @@ import type {
   Portal,
   Prop,
   Spawn,
+  TemplateAnchor,
   Vec3,
   ViewChoice,
 } from "../../game/editor";
@@ -143,6 +144,8 @@ export interface ToolState {
   /** the clipboard's size in blocks and how many of its cells are not air (`copy_done`); null before a copy */
   clip: { size: Vec3; solid: number } | null;
   paste: PasteMode;
+  /** the last template save the world answered (`template_saved`); cleared by a new copy */
+  templateSaved: boolean;
 }
 
 /** The start: a Solid fill, one-block brush, no slice, the orbit view, editing (not playing), no box,
@@ -160,6 +163,7 @@ export function startTools(): ToolState {
     rights: null,
     clip: null,
     paste: startPaste(),
+    templateSaved: false,
   };
 }
 
@@ -169,7 +173,7 @@ export function startTools(): ToolState {
 export function toolStateOf(t: ToolState, e: Event): ToolState {
   switch (e.type) {
     case "ready":
-      return { ...t, fillMode: "solid", replaceFrom: null, box: null, lastFill: null, clip: null, paste: startPaste() };
+      return { ...t, fillMode: "solid", replaceFrom: null, box: null, lastFill: null, clip: null, paste: startPaste(), templateSaved: false };
     case "box":
       // a new box (none was shown) starts afresh: the last fill's count belongs to the old one
       return { ...t, box: { min: e.min, max: e.max, cells: e.cells, why: e.why }, lastFill: t.box === null ? null : t.lastFill };
@@ -187,7 +191,9 @@ export function toolStateOf(t: ToolState, e: Event): ToolState {
     case "rights":
       return { ...t, rights: { editor: e.editor, plots: e.plots } };
     case "copy_done":
-      return { ...t, clip: { size: e.size, solid: e.solid } };
+      return { ...t, clip: { size: e.size, solid: e.solid }, templateSaved: false };
+    case "template_saved":
+      return { ...t, templateSaved: true };
     default:
       return t;
   }
@@ -225,6 +231,36 @@ export const fillCommand = (ref: number): Command => ({ type: "fill", ref });
 
 /** Sends the Box tool's box as a copy, with the page's ref for it (the client answers with `copy_done` carrying it). */
 export const copyCommand = (ref: number): Command => ({ type: "copy", ref });
+
+/** What the Save as template form holds. `ground` is how the ground meets it (0 pad, 1 terrace, 2 stilts, 3 ignore). */
+export interface TemplateForm {
+  name: string;
+  tags: string[];
+  ground: number;
+  anchors: TemplateAnchor[];
+}
+
+/** Saves the clipboard as a template on a host that allows it; the client answers `template_saved` with the ref, or refuses it. */
+export const saveTemplateCommand = (ref: number, f: TemplateForm): Command => ({
+  type: "save_template",
+  name: f.name,
+  tags: f.tags,
+  ground: f.ground,
+  anchors: f.anchors,
+  ref,
+});
+
+/** A form's name, tags (comma or space separated) and anchors as the server will take them: whether they are all in order. */
+export function templateFormProblem(f: TemplateForm): string | null {
+  const ok = (s: string) => /^[a-z0-9_]{1,32}$/.test(s);
+  if (!ok(f.name)) return "Name: 1 to 32 lower-case letters, digits or _";
+  if (f.tags.length > 8 || !f.tags.every(ok)) return "Tags: up to 8, each 1 to 32 lower-case letters, digits or _";
+  if (f.anchors.length > 32 || !f.anchors.every((a) => ok(a.name))) return "Anchors: each needs a name (lower-case letters, digits or _)";
+  return null;
+}
+
+/** Splits a tag field into tags: commas and spaces separate them, empty ones are dropped. */
+export const tagsOf = (text: string): string[] => text.split(/[\s,]+/).filter((t) => t !== "");
 
 /** Sends the Paste tool's options: set before the click, so the outline can follow them. */
 export const pasteModeCommand = (paste: PasteMode): Command => ({

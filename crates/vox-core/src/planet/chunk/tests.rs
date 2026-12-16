@@ -749,6 +749,51 @@ fn a_template_site_stands_on_the_planets_ground_and_changes_nothing_far_from_it(
     assert!(planet.chunk([tile[0] ^ 1, tile[1]], ChunkKey([2, 0, 2]), &pal) == plain.chunk([tile[0] ^ 1, tile[1]], ChunkKey([2, 0, 2]), &pal));
 }
 
+/// A site whose footprint crosses a tile's east edge is stamped by both tiles, from the same placement.
+#[test]
+fn a_template_site_across_a_tile_edge_is_stamped_by_both_tiles() {
+    use crate::generator::{GroundPolicy, Surround, SurroundMode, Template, TemplatePools, TemplateSpec};
+    use crate::planet::sites::SiteSpec;
+    let mut pal = palette();
+    pal.push("stone_bricks".into());
+    pal.sort();
+    let spec = TemplateSpec { name: "slab".into(), size: [6, 3, 6], palette: vec!["stone_bricks".into()], anchors: vec![], tags: vec![], ground: GroundPolicy::Pad, surround: Surround { radius: 4, mode: SurroundMode::Blend }, slots: vec![] };
+    let mut c = Chunk::default();
+    for x in 0..6 {
+        for z in 0..6 {
+            c.set([x, 0, z], 1);
+            c.set([x, 2, z], 1);
+        }
+    }
+    let pools = TemplatePools::from_templates([std::sync::Arc::new(Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap())]);
+    // a quarter turn or not, the 6 × 6 footprint's low corner is 3 blocks short of the east edge
+    let site = |tile: [i32; 2]| Params { sites: vec![SiteSpec { template: "slab".into(), tile, at: [509, 64], seed: 5 }], ..Params::default() };
+    let (tile, planet) = (0..32)
+        .flat_map(|j| (0..60).map(move |i| [i, j]))
+        .find_map(|t| {
+            let mut p = Planet::new(7, [64, 32], site(t)).unwrap();
+            p.set_sites(&pools).is_empty().then_some((t, p))
+        })
+        .expect("a dry tile");
+    let east = [tile[0] + 1, tile[1]];
+    let plain = Planet::new(7, [64, 32], Params::default()).unwrap();
+    let stone = pal.iter().position(|n| n == "stone_bricks").unwrap() as u16 + 1;
+    let count = |p: &Planet, t: [i32; 2], kx: i32| -> usize {
+        (-6..40)
+            .map(|ky| {
+                let ch = p.chunk(t, ChunkKey([kx, ky, 2]), &pal);
+                (0..CHUNK).flat_map(|y| (0..CHUNK).flat_map(move |z| (0..CHUNK).map(move |x| [x, y, z]))).filter(|&c| ch.get(c) == stone).count()
+            })
+            .sum()
+    };
+    let (home, next) = (count(&planet, tile, 15), count(&planet, east, -16));
+    assert_eq!(count(&plain, tile, 15) + count(&plain, east, -16), 0);
+    // the slab is 6 × 6 with two layers of brick: 72 blocks in all, 3 columns on each side of the edge
+    assert_eq!((home, next), (36, 36), "each tile has its half");
+    // and the tile beyond is the plain planet's
+    assert!(planet.chunk([tile[0] + 2, tile[1]], ChunkKey([-16, 0, 2]), &pal) == plain.chunk([tile[0] + 2, tile[1]], ChunkKey([-16, 0, 2]), &pal));
+}
+
 /// A city on the planet (`planet::sites`, `generator::city`): the ground under it is padded flat at one
 /// level, its roads are paved at that level and its buildings stand on it; chunks far away and in
 /// other tiles are the plain planet's.

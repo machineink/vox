@@ -306,6 +306,25 @@ impl WorldState {
                 place_marks.push(mark);
             }
         }
+        // a planet's tile puts the doorways to dungeons set on it (`planet.ron` `entrances`), once each:
+        // the mark is the doorway's name, so one an editor removes stays removed
+        if let Some((planet, at)) = cfg.tile.as_ref().and_then(|t| t.planet.as_ref().map(|p| (p, t.at))) {
+            for portal in planet.entrances_on(at) {
+                let mark = format!("entrance:{}", portal.name);
+                if meta(mark.as_str()).is_some() {
+                    continue;
+                }
+                let next = seq + 1;
+                match ents.put(next, now, "entrance".into(), None, None, Component::Portal(portal)) {
+                    Some(_) => seq = next,
+                    None => {
+                        tracing::warn!("{}: no entity id is left for a doorway to a dungeon: the rest are not put", cfg.name);
+                        break;
+                    }
+                }
+                place_marks.push(mark);
+            }
+        }
         // a planet's tile takes the waypoints of the places on it by name at every open, so a place
         // given one later reaches a tile made before (docs/design/waypoints.md, "On the planet")
         if let Some(t) = cfg.tile.as_ref().filter(|t| t.planet.is_some()) {

@@ -209,3 +209,29 @@ fn the_registry_names_every_generator_and_refuses_the_rest() {
 }
 
 mod templates;
+
+#[test]
+fn merged_pools_take_the_newer_template_by_name_and_keep_the_rest() {
+    use std::sync::Arc;
+    let make = |name: &str, tag: &str| {
+        let spec = TemplateSpec {
+            name: name.into(),
+            size: [1, 1, 1],
+            palette: vec!["stone".into()],
+            anchors: Vec::new(),
+            tags: vec![tag.into()],
+            ground: GroundPolicy::Pad,
+            surround: Surround::none(),
+            slots: Vec::new(),
+        };
+        let mut c = crate::world::Chunk::default();
+        c.set([0, 0, 0], 1);
+        Arc::new(Template::new(spec, [(crate::world::ChunkKey([0, 0, 0]), c)]).unwrap())
+    };
+    let old = TemplatePools::from_templates([make("a", "x"), make("b", "x")]);
+    let saved = TemplatePools::from_templates([make("b", "y"), make("c", "y")]);
+    let both = old.merged(&saved);
+    assert_eq!(both.tagged("x").iter().map(|t| t.spec.name.as_str()).collect::<Vec<_>>(), ["a"]);
+    assert_eq!(both.tagged("y").iter().map(|t| t.spec.name.as_str()).collect::<Vec<_>>(), ["b", "c"]);
+    assert!(old.named("c").is_none(), "the pools merged from are not changed");
+}
