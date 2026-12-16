@@ -54,6 +54,8 @@ use vox_server::{Config, FarCache, Server};
 
 mod packs;
 mod preview;
+mod reload;
+pub use reload::Reload;
 mod skip;
 mod release;
 pub mod shard;
@@ -292,6 +294,8 @@ struct World {
     woken: std::sync::Mutex<Option<Instant>>,
     /// unix ms until which a doorway's lease keeps it running (`HostWays::warm`); 0: none
     warm_until: AtomicU64,
+    /// a planet's tile: the planet as the saved templates make it, read each time it starts
+    refresh: Option<Arc<Reload>>,
 }
 
 /// The least time between two wakes of one world from its doorways.
@@ -314,7 +318,7 @@ const RUNNING: u8 = 2;
 
 impl World {
     fn new(id: String, aliases: Vec<String>, keep: bool, ends: Option<Instant>, cfg: Config) -> World {
-        World { id, aliases, keep, ends, cfg, slot: Mutex::new(None), gone: AtomicBool::new(false), state: AtomicU8::new(STOPPED), woken: std::sync::Mutex::new(None), warm_until: AtomicU64::new(0) }
+        World { id, aliases, keep, ends, cfg, slot: Mutex::new(None), gone: AtomicBool::new(false), state: AtomicU8::new(STOPPED), woken: std::sync::Mutex::new(None), warm_until: AtomicU64::new(0), refresh: None }
     }
 
     /// What doorways to it show.
@@ -347,6 +351,13 @@ impl World {
         if let Some(dir) = cfg.templates_out.clone() {
             let saved = tokio::task::spawn_blocking(move || vox_format::template::load_pools(&dir)).await.map_err(|e| e.to_string())?;
             cfg.pools = cfg.pools.merged(&saved);
+        }
+        // a planet's tile takes the planet as those templates make it (its sites and villages)
+        if let (Some(r), true) = (self.refresh.clone(), cfg.tile.is_some()) {
+            let planet = tokio::task::spawn_blocking(move || r.current()).await.map_err(|e| e.to_string())?;
+            if let Some(tile) = cfg.tile.as_mut() {
+                tile.planet = Some(planet);
+            }
         }
         self.state.store(STARTING, Ordering::Release);
         let mut starting = Starting(&self.state, false);
@@ -416,9 +427,18 @@ pub struct Host {
     support: Option<Arc<Support>>,
     warm_max: Arc<AtomicUsize>,
     shard: Option<shard::Shard>,
+    /// the planets that take up saved templates (set once, after the start: see [`Host::with_reloads`])
+    reloads: Arc<std::sync::OnceLock<Vec<Arc<Reload>>>>,
 }
 
 impl Host {
+    /// Tells the host which planets take up templates saved after its start (`--templates-out`). Set
+    /// once; the tiles made or started afterwards read their planet through it.
+    pub fn with_reloads(self, reloads: Vec<Reload>) -> Host {
+        let _ = self.reloads.set(reloads.into_iter().map(Arc::new).collect());
+        self
+    }
+
     /// Gives the host its operator's support route (`GET /api/host/support-bundle`), when `support`
     /// is Some. Set it before [`Host::router`]; the route is not in a router made before.
     pub fn with_support(mut self, support: Option<Support>) -> Host {
@@ -496,13 +516,14 @@ impl Host {
             }
             Arc::new(i)
         });
-        let host = Host { worlds: Arc::new(RwLock::new(worlds)), instances, atlases: Arc::new(atlases), support: None, warm_max: Arc::new(AtomicUsize::new(DEFAULT_WARM_MAX)), shard };
+        let host = Host { worlds: Arc::new(RwLock::new(worlds)), instances, atlases: Arc::new(atlases), support: None, warm_max: Arc::new(AtomicUsize::new(DEFAULT_WARM_MAX)), shard, reloads: Arc::default() };
         let _ = ways.host.set(WeakHost {
             worlds: Arc::downgrade(&host.worlds),
             instances: host.instances.as_ref().map(Arc::downgrade),
             atlases: Arc::downgrade(&host.atlases),
             warm_max: host.warm_max.clone(),
             shard,
+            reloads: host.reloads.clone(),
         });
         // a planet's landing tile, when it is kept, is made now and kept with the worlds below
         let kept: Vec<String> = host.atlases.iter().filter(|a| a.keep).filter_map(|a| a.landing.map(|at| vox_core::terrain::tile_id(&a.name, at))).collect();
@@ -603,6 +624,8 @@ impl Host {
             if let Some(w) = ws.names.get(&name) {
                 return Some(w.clone());
             }
+            let mut made = made;
+            made.refresh = self.reloads.get().and_then(|rs| rs.iter().find(|r| r.name == atlas.name).cloned());
             let w = Arc::new(made);
             ws.names.insert(name.clone(), w.clone());
             ws.order.push(w.clone());
