@@ -477,6 +477,13 @@ impl WorldState {
         let b = self.cfg.bounds;
         let (lo, hi) = ([b.lo[0] as f32, b.lo[2] as f32], [b.hi[0] as f32, b.hi[2] as f32]);
         let own = tile.id();
+        // the open edges, read once for this call (the settings are parsed per read), and only when a
+        // player who is not a witness could be near one
+        let open_edges: Vec<&'static str> = if self.players.values().any(|p| !p.witness) {
+            vox_core::terrain::EDGES.iter().map(|(edge, _)| *edge).filter(|edge| self.edge_open(edge)).collect()
+        } else {
+            Vec::new()
+        };
         // per player: the near edges that have a neighbour, with its id
         let mut near_of: Vec<(u64, Vec<(&'static str, String)>)> = Vec::new();
         let mut warm: Vec<String> = Vec::new();
@@ -497,7 +504,7 @@ impl WorldState {
                     [0, 1] => hi[1] - at[2],
                     _ => at[2] - lo[1],
                 };
-                if dist > near_m || !self.edge_open(edge) {
+                if dist > near_m || !open_edges.contains(&edge) {
                     continue;
                 }
                 if let Some(next) = tile.next(d) {
@@ -506,9 +513,9 @@ impl WorldState {
             }
             // a corner: two perpendicular near edges (one east or west, one north or south)
             for (i, a) in near.iter().enumerate() {
-                for b in near.iter().skip(i + 1) {
-                    if (a.1[0] == 0) != (b.1[0] == 0)
-                        && let Some(diag) = tile.next([a.1[0] + b.1[0], a.1[1] + b.1[1]])
+                for other in near.iter().skip(i + 1) {
+                    if (a.1[0] == 0) != (other.1[0] == 0)
+                        && let Some(diag) = tile.next([a.1[0] + other.1[0], a.1[1] + other.1[1]])
                     {
                         warm.push(diag.id());
                     }

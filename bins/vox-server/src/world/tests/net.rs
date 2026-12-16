@@ -869,6 +869,27 @@ fn a_player_near_an_edge_is_told_it_is_opening_then_open() {
     assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Open)), "once the tile is up, the edge shows open");
 }
 
+/// A world on tile [1, 1] of a 4 by 3 planet (no places), with the planet tile's own bounds: 512
+/// blocks to each side. A player 32 blocks (8 m) from its east edge warms the tile across it.
+#[test]
+fn a_planet_tile_warms_the_tile_across_its_east_edge() {
+    let planet = Arc::new(vox_core::planet::Planet::new(7, [4, 3], vox_core::planet::Params::default()).unwrap());
+    let tile = vox_core::terrain::Tile::of_planet(&vox_core::terrain::tile_id("earth", [1, 1]), "earth", planet).unwrap();
+    let mut c = Config::new(":memory:", vec!["grass".into(), "stone".into()]);
+    c.name = tile.id();
+    c.tile = Some(tile);
+    c.view_radius_m = 32.0;
+    c.snow = false;
+    c.wet = false;
+    c.fire = false;
+    let mut s = WorldState::open(c).unwrap();
+    let host = host_with(&mut s, &[("atlas-earth-2-1", doors::Way::Stopped)]);
+    let _player = join_as(&mut s, 1, 7, [480.5, 3.0, 0.5]);
+    s.check_warm();
+    let woken = host.woken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(woken.iter().any(|n| n == "atlas-earth-2-1"), "the planet tile across the east edge is warmed: {woken:?}");
+}
+
 /// At an edge with the next tile still starting, the player is held (told it is opening), and sent
 /// on to that tile once it is up.
 #[test]

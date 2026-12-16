@@ -730,7 +730,10 @@ async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instan
                 release::forget(&w.cfg);
             }
         }
-        stop_over_budget(&all, warm_max.load(Ordering::Relaxed)).await;
+        // without idle-stop nothing is ever stopped for being unused, so the budget does nothing
+        if idle.is_some() {
+            stop_over_budget(&all, warm_max.load(Ordering::Relaxed)).await;
+        }
     }
 }
 
