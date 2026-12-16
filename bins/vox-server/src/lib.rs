@@ -1166,6 +1166,8 @@ struct WorldState {
     /// and blocks.json, read once at open)
     fire: sim::Fire,
     rules: sim::Rules,
+    /// what the world's laws allow (`vox_core::rules`): checked on every block edit
+    laws: vox_core::rules::Rules,
     /// the grown plants of this world (flora.rs), rebuilt with the settings and the biome paints
     flora: flora::Flora,
     /// the sim tick: one per `sim::TICK_MS`, kept in `meta` as `sim_tick` (the `Burning` states'

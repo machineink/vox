@@ -258,6 +258,13 @@ pub trait Generator: Send + Sync {
         None
     }
 
+    /// The special places of `tile` as rules zones ([`crate::rules::Zone`]), in the tile's own
+    /// blocks (the city's market square). Data for the world's rules, which the generator does
+    /// not read.
+    fn zones(&self, _tile: [i32; 2]) -> Vec<crate::rules::Zone> {
+        Vec::new()
+    }
+
     /// Puts `tile`'s chunks that overlap `world.bounds` into `world`.
     fn fill(&self, world: &mut World, tile: [i32; 2], palette: &[String], detail: Detail) {
         self.layers(tile, palette, detail).fill(world);

@@ -315,6 +315,15 @@ impl Generator for City {
         let y = i64::from(self.params.level) + 1;
         self.plan().markers.iter().map(|m| Marker { at: [o[0] + m.at[0], y, o[1] + m.at[2]], ..m.clone() }).collect()
     }
+    fn zones(&self, tile: [i32; 2]) -> Vec<crate::rules::Zone> {
+        if tile != [0, 0] {
+            return Vec::new();
+        }
+        // the plaza is the market: trade is allowed there whatever the town says elsewhere
+        let (o, p) = (self.origin(), self.plan().plaza);
+        let area = crate::rules::Area::Rect { min: [o[0] + i64::from(p[0]), o[1] + i64::from(p[1])], max: [o[0] + i64::from(p[2]), o[1] + i64::from(p[3])] };
+        vec![crate::rules::Zone { name: "market".into(), area, owners: Vec::new(), preset: Some("market".into()), laws: Vec::new() }]
+    }
     fn rules(&self) -> Option<&str> {
         (!self.params.rules.is_empty()).then_some(self.params.rules.as_str())
     }

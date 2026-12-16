@@ -170,6 +170,12 @@ impl WorldState {
         } else {
             load_chunks(&db, &mut world)?;
         }
+        // what may be done here (`vox_core::rules`): the world file's rules, the generator's
+        // preset and places; read at every start, since only the blocks are saved
+        let laws = match &cfg.seed_world {
+            Some(folder) => folder.world_rules(&cfg.pools, cfg.instance.then_some(cfg.name.as_str())).map_err(|e| format!("{}: {e}", cfg.name))?,
+            None => vox_core::rules::Rules::default(),
+        };
         // states after the chunks: a chunk put clears its states. A row that doesn't read is
         // logged and left out (it stays in the table), and the open goes on.
         {
@@ -555,6 +561,7 @@ impl WorldState {
             light_cols: light::Columns::default(),
             relights: light::Relights::default(),
             light_rules: light_rules.clone(),
+            laws,
             light_sends: std::collections::VecDeque::new(),
             neighbour_chunks: HashMap::new(),
             border_dirty: HashSet::new(),
