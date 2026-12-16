@@ -294,6 +294,31 @@ The rest of the rules model: every action that exists is gated, consequences are
   Fines are not charged; a pardon has no message (`Standing::pardon` exists for a script or tool to call). Guards turn hostile but no
   stock guard brain or town agents ship: the town's `guard` markers are positions, not agents.
 
+## Step 7 as built
+
+Claude-drawn templates for the places a generator had to draw itself. The path is the refinement path of
+[planet-graph.md](planet-graph.md) at the scale of one world, and none of it runs on a game path: a world with no answer keeps its stock
+buildings.
+
+1. **Ask.** `City::requests()` and `Dungeon::requests()` (`vox_core::generator::request`) list the buildings or rooms the generator made
+   itself because no template in the pool fitted, as `TemplateRequest { generator, role, tag, size, anchors, count, about }`: one per tag
+   and size, counted. The stock building's own size and door are the request's box and anchors, and the tag is the one the pool is
+   searched by (`town_house`, `crypt_room`). `cargo run -p vox-convert --example requests -- data/worlds/town out.json` writes them.
+2. **Draw.** A person or Claude answers a request with a world-scale recipe (typed building operations, `vox-art`, data only) whose
+   size equals the request's box and whose materials are block names. `vox_graph::draw_template` expands it under the usual caps, refuses
+   a recipe that builds nothing or fills another box, and checks the request's door, corridor and spawn anchors: their cell and the cell
+   above must be air, so what is drawn can be walked into. Problems come back as sentences for another try (the three rounds of the
+   planet design are the caller's loop). `template_from_cells` makes the checked `Template`. `--example draw -- requests.json <n>
+   recipe.json palette.json out/<name>` writes the folder.
+3. **Use.** Put the folder under `data/templates`; the host reads the pools at start, and the generator draws the template where it
+   fits and asks for fewer. `bins/vox-convert/tests/draw_loop.rs` runs the loop end to end: a city with no templates, the most wanted
+   request, a recipe, the template saved and read back, the next city using it.
+
+- **Not built:** the model call itself (no API key or network belongs in this repository: `vox-forge`'s refine step owns that), the
+  contact sheet and review page (`vox-art::render` can draw one from the saved template), any automatic acceptance, library reuse by role
+  and size across worlds, and dungeon doorways (a drawn room brings its own `Corridor` anchors; the request has none to keep). A request
+  asks for exactly the stock size, so a drawn building is used only on lots the same size.
+
 ## World rules
 
 A world also says what is **allowed in it**: no magic, no violence, a marketplace here and not
