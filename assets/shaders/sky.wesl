@@ -782,12 +782,16 @@ fn cloud_deck(dir: vec3<f32>, sun: vec3<f32>, night: f32, px: vec2<f32>) -> vec4
     // so the tower's face is found to within a short step and doesn't show as grain
     var dt_far = dt2;
     var refined = false;
+    // the same in the deck, by half: its face (a storm's closed base) is found to within a
+    // short step, so it isn't grainy
+    var dt_near = dt1;
+    var refined_near = false;
     for (var i = 0; i < n1 + n2; i++) {
         let far = i >= n1;
         if i == n1 {
             t = t1 + dt2 * jitter;
         }
-        let dt = select(dt1, dt_far, far);
+        let dt = select(dt_near, dt_far, far);
         let p = dir * t;
         // the billows fade out with distance, where steps are too far apart to show them
         let d = cloud_density(p, shift, cover, storm, select(smoothstep(30.0, 10.0, t) * lite, -1.0, far));
@@ -796,6 +800,13 @@ fn cloud_deck(dir: vec3<f32>, sun: vec3<f32>, night: f32, px: vec2<f32>) -> vec4
             t = max(t - dt_far, t1);
             dt_far *= 0.25;
             t += dt_far * jitter;
+            continue;
+        }
+        if !far && !refined_near && d > 0.003 && i > 0 {
+            refined_near = true;
+            t = max(t - dt_near, t0);
+            dt_near *= 0.5;
+            t += dt_near * jitter;
             continue;
         }
         if d > 0.003 {
@@ -826,14 +837,16 @@ fn cloud_deck(dir: vec3<f32>, sun: vec3<f32>, night: f32, px: vec2<f32>) -> vec4
             let tone = smoothstep(0.03, 0.3, lit) * 0.5 + smoothstep(0.3, 0.65, lit) * 0.5;
             // and a rim on its thin edges, where the step is barely cloud and little of it is in
             // front: brightest looking towards the sun
-            let rim = pow(1.0 - d, 3.0) * trans * (0.35 + 0.65 * pow(max(l.cos_t, 0.0), 4.0));
+            // (not on a storm's closed deck: there every step's start falls on a thin edge by chance,
+            // and the rim showed as speckle)
+            let rim = pow(1.0 - d, 3.0) * trans * (0.35 + 0.65 * pow(max(l.cos_t, 0.0), 4.0)) * (1.0 - 0.9 * sc.x) * (1.0 - 0.6 * storm);
             // dusk: the low sun lights the clouds from the side and under, warm all along their
             // bases, most towards the sun
             let under = l.low * (1.0 - h) * (0.35 + 0.65 * pow(max(l.cos_t, 0.0), 2.0)) * (0.4 + 0.6 * beer);
             var lum = l.sun_light * (tone * l.phase + rim * 1.6 + under * 1.2) + ambient
                 // and the afterglow: the bases still lit pink-orange round sunset, from below the
                 // horizon, after the sun's own light has gone
-                + l.warm * (1.0 - h * 0.6) * (0.4 + 0.6 * pow(max(l.cos_t, 0.0), 2.0)) * (0.5 + 0.5 * beer) * 0.9 * l.bright;
+                + l.warm * (1.0 - h * 0.6) * (0.4 + 0.6 * pow(max(l.cos_t, 0.0), 2.0)) * (0.5 + 0.5 * beer) * 1.6 * l.bright;
             // lightning inside the cloud near the flash
             if fl > 0.0 {
                 let r = length(p - fl_at);
@@ -885,7 +898,8 @@ fn bolt(dir: vec3<f32>, px_rad: f32) -> vec3<f32> {
     }
     let s = sky.bolt.y;
     let fall = top - y;
-    let path = (noise(vec2(fall * 2.2, s)) - 0.5) * 0.7 + (noise(vec2(fall * 9.0, s + 7.0)) - 0.5) * 0.18;
+    let path = (noise(vec2(fall * 2.2, s)) - 0.5) * 0.6 + (noise(vec2(fall * 8.0, s + 7.0)) - 0.5) * 0.3
+        + (noise(vec2(fall * 30.0, s + 2.0)) - 0.5) * 0.08;
     // a fork from about a third of the way down, drifting off to one side and fading
     let fork_from = top * 0.65;
     let fork = path + (fork_from - y) * 0.5 * select(-1.0, 1.0, fract(s) > 0.5) + (noise(vec2(fall * 7.0, s + 3.0)) - 0.5) * 0.2;
