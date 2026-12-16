@@ -528,11 +528,11 @@ fn pause_items(at_waypoint: bool) -> Vec<(&'static str, Choice)> {
         ("Emotes", Choice::Open(Screen::Emotes)),
         ("Voice", Choice::Open(Screen::Voice)),
         ("Settings", Choice::Open(Screen::Settings)),
-        ("Send a report", Choice::Open(Screen::Report)),
         ("Leave world", Choice::Leave),
     ]
     .into_iter()
-    .filter(|(_, c)| cfg!(not(target_arch = "wasm32")) || !matches!(c, Choice::Open(Screen::Report)))
+    // no Send a report entry: reports go from the launcher (sent on their own when its setting
+    // says so), and the screen still opens once after a crash
     .filter(|(_, c)| at_waypoint || !matches!(c, Choice::Open(Screen::Travel)))
     .collect()
 }
@@ -733,32 +733,18 @@ fn build(
         ))
         .with_children(|panel| {
             panel.spawn(title(screen.title(), &style, 34.0, INK));
-            match screen {
-                Screen::Pause => {
-                    for (label, c) in [
-                        ("Resume", Choice::Resume),
-                        ("Travel", Choice::Open(Screen::Travel)),
-                        ("Respawn", Choice::Respawn),
-                        ("Blocks", Choice::Open(Screen::Inventory)),
-                        ("Controls", Choice::Open(Screen::Controls)),
-                        ("Emotes", Choice::Open(Screen::Emotes)),
-                        ("Voice", Choice::Open(Screen::Voice)),
-                        ("Settings", Choice::Open(Screen::Settings)),
-                        ("Leave world", Choice::Leave),
-                    ]
-                    .into_iter()
-                    // no Send a report entry: reports go from the launcher (sent on their own when
-                    // its setting says so), and the screen still opens once after a crash
-                    // Travel only while you stand at a waypoint you found
-                    .filter(|(_, c)| here.is_some() || !matches!(c, Choice::Open(Screen::Travel)))
-                    {
-                        let e = panel
-                            .spawn(choice(c, Node { width: Val::Px(260.0), ..button_node() }))
-                            .with_children(|b| {
-                                b.spawn(text(label, &style, 18.0, INK));
-                            })
-                            .id();
-                        note(e, c);
+            if tabs().contains(&screen) {
+                panel.spawn(Node { column_gap: Val::Px(6.0), margin: UiRect::bottom(Val::Px(4.0)), ..default() }).with_children(|strip| {
+                    for t in tabs() {
+                        let on = *t == screen;
+                        strip
+                            .spawn((
+                                Node { padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)), border: UiRect::bottom(Val::Px(3.0)), ..default() },
+                                BorderColor::all(if on { theme::ACCENT } else { CLEAR }),
+                            ))
+                            .with_children(|tab| {
+                                tab.spawn(theme::line(t.title(), &style, theme::Face::Strong, 15.0, if on { INK } else { QUIET }));
+                            });
                     }
                 });
             }
