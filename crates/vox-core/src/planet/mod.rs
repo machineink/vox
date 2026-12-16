@@ -209,6 +209,9 @@ pub struct Params {
     /// player's edit ends up under ground a village now pads. At most 4,096; a longer list turns the
     /// villages off.
     pub village_skip: Vec<[i32; 2]>,
+    /// Doorways on the ground that lead to a per-party generated dungeon (`sites::EntranceSpec`).
+    /// Empty (the default, and Home's) puts none. At most [`sites::MAX_ENTRANCES`] kept.
+    pub entrances: Vec<sites::EntranceSpec>,
 }
 
 impl Default for Params {
@@ -249,6 +252,7 @@ impl Default for Params {
             cities: Vec::new(),
             vocabulary: settlements::villages::Vocabulary::default(),
             village_skip: Vec::new(),
+            entrances: Vec::new(),
         }
     }
 }
@@ -298,6 +302,7 @@ impl Params {
             },
             village_skip: self.village_skip.into_iter().take(MAX_VILLAGE_SKIP).collect(),
             sites: self.sites.into_iter().take(sites::MAX_SITES).collect(),
+            entrances: self.entrances.into_iter().take(sites::MAX_ENTRANCES).filter(|e| e.valid()).collect(),
             cities: self.cities.into_iter().take(sites::MAX_CITIES).map(|c| sites::CitySite { city: c.city.sane(), ..c }).collect(),
         }
     }
