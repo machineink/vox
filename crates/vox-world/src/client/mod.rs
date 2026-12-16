@@ -166,6 +166,9 @@ pub(crate) struct Prepared {
     /// when the Prepare came (client seconds)
     since: f64,
     welcomed: bool,
+    /// whether the watcher link is connected now: only a link that is up and welcomed is promoted
+    /// at a crossing (a redial makes a new watcher on the server, welcomed again)
+    up: bool,
 }
 
 /// A crossing that keeps what is on screen: the old world's chunks, moved through the frame, stand
@@ -1194,6 +1197,13 @@ impl WorldClient {
 
     /// Go through a portal to another world (another server): come out at `a`.
     pub fn travel(&mut self, url: &str, a: Arrival) {
+        self.link = None;
+        self.begin_travel(url, a);
+    }
+
+    /// What a crossing starts, whichever link it goes on: the way back, the timing record, the new
+    /// address, the session afresh. The link is the caller's.
+    fn begin_travel(&mut self, url: &str, a: Arrival) {
         let url = ws_url(&portal_url(self.url.as_deref(), url));
         if let Some(back) = self.url.clone() {
             if self.travel.is_none() {
@@ -1208,7 +1218,6 @@ impl WorldClient {
         self.url = Some(url);
         self.back = None;
         self.pack_reset();
-        self.link = None;
         self.session.restart();
         self.status.clear();
         // nothing goes out until the new world has said hello (a pose first would be refused); a
@@ -1382,6 +1391,7 @@ impl WorldClient {
     pub(crate) fn travelled(
         &mut self,
         local: &crate::blocks::Palette,
+        av: &crate::LocalAvatar,
         url: &str,
         ticket: Option<String>,
         arrive: [f32; 3],
@@ -1418,15 +1428,29 @@ impl WorldClient {
         self.ticket = ticket;
         // a world prepared for another address is not the one we're crossing to
         let target = ws_url(&portal_url(self.url.as_deref(), url));
-        let prepared = self.prepared.take().filter(|p| p.welcomed && p.url == target);
+        let mut prepared = self.prepared.take().filter(|p| p.welcomed && p.url == target);
         let mut acts = Vec::new();
         self.crossing = None;
         if let Some(frame) = frame {
-            acts = self.carry_scene(local, &frame, prepared, arrive);
+            acts = self.carry_scene(local, &frame, prepared.as_mut(), arrive);
         }
-        self.travel(url, a);
+        // a prepared link that is up and welcomed becomes the player's link (ToServer::Promote):
+        // its chunks were laid in above, and the server will not send them again. Without a frame
+        // the scene was not carried, so those chunks are not here: the plain way then.
+        let promoted = frame.and(prepared).filter(|p| p.up).map(|p| p.link);
+        let is_promoted = promoted.is_some();
+        match promoted {
+            Some(link) => {
+                self.begin_travel(url, a);
+                self.link = Some(link);
+            }
+            None => self.travel(url, a),
+        }
         if self.crossing.as_ref().is_some_and(|c| c.held) {
             self.arrive_held(a);
+        }
+        if is_promoted {
+            self.send_promote(av);
         }
         acts
     }
@@ -1434,7 +1458,7 @@ impl WorldClient {
     /// Carry the scene through `frame`: the old world's chunks, meshes and lights moved by whole
     /// chunks when the frame allows, the prepared world's chunks and far tiles laid over them.
     /// Sets `crossing` when anything is kept; otherwise the world is left as it was.
-    fn carry_scene(&mut self, local: &crate::blocks::Palette, frame: &vox_core::travel::Frame, prepared: Option<Prepared>, arrive: [f32; 3]) -> Vec<MeshAct> {
+    fn carry_scene(&mut self, local: &crate::blocks::Palette, frame: &vox_core::travel::Frame, prepared: Option<&mut Prepared>, arrive: [f32; 3]) -> Vec<MeshAct> {
         let shift = chunk_shift(frame);
         if shift.is_none() && prepared.is_none() {
             return Vec::new();
@@ -1489,7 +1513,7 @@ impl WorldClient {
                     self.dirty.insert(ChunkKey([0, 1, 2].map(|i| k.0[i].saturating_add(d[i]))));
                 }
             }
-            self.far = p.far;
+            self.far = std::mem::take(&mut p.far);
         }
         self.view = View::new(world);
         let held = has_ground(&self.view.confirmed, arrive);
@@ -1540,6 +1564,7 @@ impl WorldClient {
             chunks: 0,
             since: self.now(),
             welcomed: false,
+            up: false,
         });
     }
 

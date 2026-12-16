@@ -144,7 +144,7 @@ fn source(hash: &str) -> Vec<PackSource> {
 fn through(r: &mut Rig, packs: Vec<PackSource>) {
     let motion = vox_core::travel::Motion { velocity: [0.0; 3], yaw: 0.0 };
     let pal = crate::blocks::Palette::load(&crate::files::base().join("data/blocks.json")).expect("data/blocks.json");
-    let _ = r.w.travelled(&pal, "ws://b.test/w/2/ws", None, [1.0, 2.0, 3.0], motion, vox_core::travel::Frame::SAME, packs);
+    let _ = r.w.travelled(&pal, &crate::LocalAvatar::default(), "ws://b.test/w/2/ws", None, [1.0, 2.0, 3.0], motion, vox_core::travel::Frame::SAME, packs);
 }
 
 #[test]
