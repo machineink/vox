@@ -61,6 +61,20 @@ impl Standing {
         self.owed.clear();
     }
 
+    /// Pays down what is owed in `currency` by up to `amount`; the debt is dropped when it reaches
+    /// zero. Returns how much was settled (never more than was owed), so a shop charges only that.
+    pub fn pay(&mut self, currency: &str, amount: u64) -> u64 {
+        let Some(owed) = self.owed.get_mut(currency) else {
+            return 0;
+        };
+        let paid = amount.min(*owed);
+        *owed -= paid;
+        if *owed == 0 {
+            self.owed.remove(currency);
+        }
+        paid
+    }
+
     pub fn is_clear(&self) -> bool {
         self.flags.is_empty() && self.owed.is_empty() && self.reputation == 0
     }

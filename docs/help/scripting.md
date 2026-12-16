@@ -89,6 +89,10 @@ text `"<verb>|<zone>"`. It answers with `vox.verdict("deny", "closed for the nig
 `warn`, `flag`, `fine` with a currency and an amount, `eject`), which replaces the law's own effect;
 saying nothing leaves it. The call has a 3 ms CPU deadline. `vox.rules.ask(verb, player)` returns
 what the laws say of a verb for a player, so a script of your own can obey them.
+`vox.rules.owed(player, currency)` is what a player owes in fines of that currency, and
+`vox.rules.settle(player, currency, amount)` takes that much off (a clerk's trigger that sells
+a pardon, say). A world with no inventory or magic system of its own routes `trade`, `take`,
+`cast` and `summon` through `vox.rules.ask` before doing them.
 
 ## More
 

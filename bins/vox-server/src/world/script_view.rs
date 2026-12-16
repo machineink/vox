@@ -52,7 +52,11 @@ impl ScriptView<'_> {
         if id == 0 {
             return Some("air");
         }
-        self.state.block_names().get(usize::from(id) - 1).map(String::as_str).filter(|n| !n.is_empty())
+        self.state
+            .block_names()
+            .get(usize::from(id) - 1)
+            .map(String::as_str)
+            .filter(|n| !n.is_empty())
     }
 
     /// The id of the block called `name`: the inverse of `block_name`.
@@ -61,7 +65,10 @@ impl ScriptView<'_> {
     }
 
     /// A prop as the judge sees it: its position in blocks, and whether only a pack defines it.
-    pub(super) fn prop_spot(&self, id: vox_core::entity::EntityId) -> Option<vox_core::trigger::PropSpot> {
+    pub(super) fn prop_spot(
+        &self,
+        id: vox_core::entity::EntityId,
+    ) -> Option<vox_core::trigger::PropSpot> {
         match self.entities.map.get(&id) {
             Some((_, Component::Prop(p))) => {
                 let per = f64::from(vox_core::entity::PROP_UNITS_PER_BLOCK);
@@ -100,7 +107,11 @@ pub(crate) struct Kept {
 
 impl Kept {
     pub(super) fn new(bucket: Bucket, refill: f64) -> Kept {
-        Kept { bucket, last: f64::NEG_INFINITY, refill }
+        Kept {
+            bucket,
+            last: f64::NEG_INFINITY,
+            refill,
+        }
     }
 
     /// Whether it still owes tokens at `now` (so it must be kept in its map).
@@ -118,7 +129,13 @@ impl Kept {
 impl ScriptBuckets {
     /// Takes `cells` block cells from `who`'s bucket and the world's, and `notices` (a count per
     /// player) from each player's. All or none: when any bucket lacks the room, nothing is taken.
-    pub(crate) fn take(&mut self, now: f64, who: Option<u64>, cells: u64, notices: &std::collections::BTreeMap<u32, u32>) -> Result<(), vox_core::trigger::Denied> {
+    pub(crate) fn take(
+        &mut self,
+        now: f64,
+        who: Option<u64>,
+        cells: u64,
+        notices: &std::collections::BTreeMap<u32, u32>,
+    ) -> Result<(), vox_core::trigger::Denied> {
         use vox_core::trigger::Denied;
         // a bucket that has refilled is the same as a fresh one, so it goes first: a full map then
         // holds only buckets that still owe tokens
@@ -131,7 +148,11 @@ impl ScriptBuckets {
             if self.authority.len() + new_key > MAX_SCRIPT_BUCKETS {
                 return Err(Denied::Rate);
             }
-            let mut auth = self.authority.get(&who).cloned().unwrap_or_else(cell_bucket);
+            let mut auth = self
+                .authority
+                .get(&who)
+                .cloned()
+                .unwrap_or_else(cell_bucket);
             let mut world = self.world.clone().unwrap_or_else(cell_bucket);
             let n = cells as f32;
             if !auth.take_n(now, n) || !world.take_n(now, n) {
@@ -140,7 +161,10 @@ impl ScriptBuckets {
             kept_cells = Some((auth, world));
         }
         // every player not yet in the map needs a new key, counted before any is made
-        let new_people = notices.keys().filter(|id| !self.notices.contains_key(id)).count();
+        let new_people = notices
+            .keys()
+            .filter(|id| !self.notices.contains_key(id))
+            .count();
         if self.notices.len() + new_people > MAX_NOTICE_BUCKETS {
             return Err(Denied::Rate);
         }
@@ -165,7 +189,10 @@ impl ScriptBuckets {
 /// bucket is full again `burst / rate` seconds after its last take.
 pub(super) fn cell_bucket() -> Kept {
     let rate = FILL_CELLS_PER_MINUTE as f32 / 60.0;
-    Kept::new(Bucket::new(rate, MAX_FILL_CELLS as f32), f64::from(MAX_FILL_CELLS as f32) / f64::from(rate))
+    Kept::new(
+        Bucket::new(rate, MAX_FILL_CELLS as f32),
+        f64::from(MAX_FILL_CELLS as f32) / f64::from(rate),
+    )
 }
 
 /// Notices: 2 a second to any one player, all scripts together (scripting.md, Limits). Its burst is
@@ -221,7 +248,9 @@ impl script_host::Host for ScriptView<'_> {
             for y in min[1]..=max[1] {
                 for z in min[2]..=max[2] {
                     let c = [x, y, z];
-                    if self.world.bounds.contains(c) && self.block_name(self.world.get(c)) == Some(name) {
+                    if self.world.bounds.contains(c)
+                        && self.block_name(self.world.get(c)) == Some(name)
+                    {
                         n += 1;
                     }
                 }
@@ -231,13 +260,17 @@ impl script_host::Host for ScriptView<'_> {
     }
 
     fn players_inside(&self) -> Vec<script_host::PlayerInfo> {
-        let Some((min, max)) = self.boxed else { return Vec::new() };
+        let Some((min, max)) = self.boxed else {
+            return Vec::new();
+        };
         // a witness is never listed to a script (witness.md section 3); its box events may still
         // fire under `witness_triggers`, which is why it can be in `players` at all
         let witnesses = self.state.witnesses();
         self.players
             .iter()
-            .filter(|(p, at)| !witnesses.contains(&p.id) && at.is_some_and(|at| cell_in_box(at, min, max)))
+            .filter(|(p, at)| {
+                !witnesses.contains(&p.id) && at.is_some_and(|at| cell_in_box(at, min, max))
+            })
             .take(MAX_HOST_RESULTS)
             .map(|(p, _)| p.clone())
             .collect()
@@ -248,7 +281,9 @@ impl script_host::Host for ScriptView<'_> {
         let witnesses = self.state.witnesses();
         self.players
             .iter()
-            .filter(|(pi, p)| !witnesses.contains(&pi.id) && p.is_some_and(|p| dist2(p.map(f64::from), at) <= r2))
+            .filter(|(pi, p)| {
+                !witnesses.contains(&pi.id) && p.is_some_and(|p| dist2(p.map(f64::from), at) <= r2)
+            })
             .take(MAX_HOST_RESULTS)
             .map(|(p, _)| p.clone())
             .collect()
@@ -288,8 +323,18 @@ impl script_host::Host for ScriptView<'_> {
         let verb = vox_core::rules::Verb::from_name(verb)?;
         let p = self.state.players.values().find(|p| p.id == player)?;
         let at = p.at?.map(|v| v.floor() as i64);
-        let editor = p.account.map_or(self.state.cfg.editors_all, |a| self.state.role_of(a) == Some(Role::Editor));
-        let v = self.state.laws.check(&vox_core::rules::Actor { account: p.account, editor, ..Default::default() }, verb, at);
+        let editor = p.account.map_or(self.state.cfg.editors_all, |a| {
+            self.state.role_of(a) == Some(Role::Editor)
+        });
+        let v = self.state.laws.check(
+            &vox_core::rules::Actor {
+                account: p.account,
+                editor,
+                ..Default::default()
+            },
+            verb,
+            at,
+        );
         let effect = match v.effect {
             vox_core::rules::Effect::Allow => "allow",
             vox_core::rules::Effect::Refuse => "refuse",
@@ -301,19 +346,58 @@ impl script_host::Host for ScriptView<'_> {
         Some((effect.to_string(), v.reason))
     }
 
+    /// `vox.rules.owed`: the fines the player owes in `currency` (`world/laws.rs`).
+    fn owed(&self, player: u32, currency: &str) -> u64 {
+        let Some(conn) = self
+            .state
+            .players
+            .iter()
+            .find(|(_, p)| p.id == player)
+            .map(|(c, _)| *c)
+        else {
+            return 0;
+        };
+        let Some(key) = self.state.standing_key_of(conn) else {
+            return 0;
+        };
+        self.state
+            .standing_peek(key)
+            .owed
+            .get(currency)
+            .copied()
+            .unwrap_or(0)
+    }
+
     /// Phase one (scripting.md, Host API): the whole batch judged under `auth` by `check_batch`, over
     /// the world's own state. The rate is asked by `spend`, so `rate_ok` says yes here.
-    fn judge(&self, auth: &vox_core::trigger::Authority, actions: &[vox_core::trigger::Action]) -> Result<(), (usize, vox_core::trigger::Denied)> {
-        let plots: Vec<vox_core::edit::PlotArea> = self.state.plots.iter().map(Plot::area).collect();
-        let block_defined = |name: &str| self.block_id(name).is_some_and(|id| self.state.block_defined(id));
+    fn judge(
+        &self,
+        auth: &vox_core::trigger::Authority,
+        actions: &[vox_core::trigger::Action],
+    ) -> Result<(), (usize, vox_core::trigger::Denied)> {
+        let plots: Vec<vox_core::edit::PlotArea> =
+            self.state.plots.iter().map(Plot::area).collect();
+        let block_defined = |name: &str| {
+            self.block_id(name)
+                .is_some_and(|id| self.state.block_defined(id))
+        };
         // standing room reads any block but air as solid, as the entity judge does (`WorldState::judge`):
         // glass and water count too, so standing room here is never looser than the server's own check
-        let ground = |c: vox_core::world::Cell| self.world.bounds.contains(c) && self.world.get(c) != 0;
-        let block_at = |c: vox_core::world::Cell| self.block_name(self.world.get(c)).unwrap_or("").to_owned();
+        let ground =
+            |c: vox_core::world::Cell| self.world.bounds.contains(c) && self.world.get(c) != 0;
+        let block_at =
+            |c: vox_core::world::Cell| self.block_name(self.world.get(c)).unwrap_or("").to_owned();
         let solid = |name: &str| self.block_id(name).is_some_and(|id| id != 0);
         let prop = |id: vox_core::entity::EntityId| self.prop_spot(id);
-        let player = |id: u32| self.players.iter().find(|(p, _)| p.id == id).and_then(|(_, at)| *at);
-        let portal = |name: &str| self.entities.map.values().any(|(_, c)| matches!(c, Component::Portal(p) if p.name == name && self.state.portal_leads(p)));
+        let player = |id: u32| {
+            self.players
+                .iter()
+                .find(|(p, _)| p.id == id)
+                .and_then(|(_, at)| *at)
+        };
+        let portal = |name: &str| {
+            self.entities.map.values().any(|(_, c)| matches!(c, Component::Portal(p) if p.name == name && self.state.portal_leads(p)))
+        };
         let rate_ok = |_: &vox_core::trigger::Action| true;
         let ctx = vox_core::trigger::ActionCtx {
             scale: self.state.cfg.scale(),
@@ -350,7 +434,9 @@ impl script_host::Host for ScriptView<'_> {
             match n {
                 Some(id) => *to.entry(*id).or_insert(0) += 1,
                 None => {
-                    let Some((min, max)) = self.boxed else { return Err(Denied::NoPlayer) };
+                    let Some((min, max)) = self.boxed else {
+                        return Err(Denied::NoPlayer);
+                    };
                     for (p, at) in self.players {
                         if at.is_some_and(|at| cell_in_box(at, min, max)) {
                             *to.entry(p.id).or_insert(0) += 1;
@@ -360,14 +446,23 @@ impl script_host::Host for ScriptView<'_> {
             }
         }
         let now = self.state.started.elapsed().as_secs_f64();
-        self.state.script_buckets.borrow_mut().take(now, who, spend.cells, &to)
+        self.state
+            .script_buckets
+            .borrow_mut()
+            .take(now, who, spend.cells, &to)
     }
 }
 
 /// A prop as a script sees it: its position in blocks (the entity keeps 5 cm units).
 pub(super) fn prop_info(id: u32, p: &Prop) -> script_host::PropInfo {
     let per = f64::from(vox_core::entity::PROP_UNITS_PER_BLOCK);
-    script_host::PropInfo { id, state: p.state, variant: p.variant, channel: p.channel, at: p.at.map(|c| f64::from(c) / per) }
+    script_host::PropInfo {
+        id,
+        state: p.state,
+        variant: p.variant,
+        channel: p.channel,
+        at: p.at.map(|c| f64::from(c) / per),
+    }
 }
 
 /// Whether a player's checked position is inside `min..=max` in blocks (scripting.md: `min <=
@@ -411,13 +506,19 @@ pub(super) fn block_ids_of(names: &[String]) -> HashMap<String, u16> {
 
 /// A prop or channel state a script gave, as a prop's code: 0 to `MAX_PROP_CODE`, or none.
 pub(super) fn prop_code(state: i64) -> Option<u8> {
-    u8::try_from(state).ok().filter(|s| *s <= vox_core::entity::MAX_PROP_CODE)
+    u8::try_from(state)
+        .ok()
+        .filter(|s| *s <= vox_core::entity::MAX_PROP_CODE)
 }
 
 /// The cells of a fill's box, each with whether it gets the block (solid mode, as the judge reads
 /// them). A box that is not valid is refused.
-pub(super) fn script_fill_cells(min: [i32; 3], max: [i32; 3]) -> Result<Vec<([i32; 3], bool)>, String> {
-    let (lo, hi) = vox_core::edit::fill_box(min, max).ok_or_else(|| "a fill's box is not valid".to_owned())?;
+pub(super) fn script_fill_cells(
+    min: [i32; 3],
+    max: [i32; 3],
+) -> Result<Vec<([i32; 3], bool)>, String> {
+    let (lo, hi) =
+        vox_core::edit::fill_box(min, max).ok_or_else(|| "a fill's box is not valid".to_owned())?;
     Ok(vox_core::edit::fill_cells(lo, hi, vox_core::edit::FillMode::Solid).collect())
 }
 
@@ -425,7 +526,9 @@ pub(super) fn script_fill_cells(min: [i32; 3], max: [i32; 3]) -> Result<Vec<([i3
 /// first, so the whole stays within `MAX_OFF` characters (scripting.md, Failure and switch-off), and
 /// control characters are left out, as the trigger's own text may not have them.
 pub(super) fn switch_reason(head: &str, message: Option<&str>) -> String {
-    let Some(message) = message else { return head.to_owned() };
+    let Some(message) = message else {
+        return head.to_owned();
+    };
     let message: String = message.chars().filter(|c| !c.is_control()).collect();
     let room = vox_core::trigger::MAX_OFF.saturating_sub(head.chars().count() + " ()".len());
     let cut: String = message.chars().take(room).collect();
@@ -465,5 +568,8 @@ pub(super) fn overran_badly(past: std::time::Duration, budget: std::time::Durati
 
 /// A failure a call did not get to run into: a load that could not start, or no script.
 pub(super) fn script_failure(msg: &str) -> crate::scripting::Failure {
-    crate::scripting::Failure { kind: crate::scripting::FailureKind::Error(msg.to_owned()), gc: std::time::Duration::ZERO }
+    crate::scripting::Failure {
+        kind: crate::scripting::FailureKind::Error(msg.to_owned()),
+        gc: std::time::Duration::ZERO,
+    }
 }
