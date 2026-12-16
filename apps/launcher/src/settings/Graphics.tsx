@@ -96,6 +96,27 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 onChange={(e) => setFar("haze", e.currentTarget.checked ? "1" : "0")}
               />
             </Row>
+            <Row label="Clouds" hint="High marches the most; Flat is one layer, no march">
+              <SegmentedControl
+                size="xs"
+                aria-label="Clouds"
+                value={shown("clouds")}
+                data={[
+                  { value: "0", label: "Flat" },
+                  { value: "1", label: "Lite" },
+                  { value: "2", label: "Full" },
+                  { value: "3", label: "High" },
+                ]}
+                onChange={(v) => setFar("clouds", v)}
+              />
+            </Row>
+            <Row label="Cloud shadows" hint="Clouds' shadows drift over the ground">
+              <Switch
+                aria-label="Cloud shadows"
+                checked={shown("cloud_shadows") === "1"}
+                onChange={(e) => setFar("cloud_shadows", e.currentTarget.checked ? "1" : "0")}
+              />
+            </Row>
             <Row label="Studio intro" hint="The ink drop before the world">
               <Switch
                 aria-label="Studio intro"

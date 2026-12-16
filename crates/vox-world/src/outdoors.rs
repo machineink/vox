@@ -142,6 +142,13 @@ pub struct SkyUniform {
     pub station_axis: Vec4,
     /// xyz: its deck's normal, away from the planet; w: how much of it the air lets through (0-1)
     pub station_up: Vec4,
+    /// the cloud deck (docs/design/clouds.md): x the quality (`Detail::clouds`, 0 flat to 3),
+    /// y how stormy (0-1, [`storm::storm_level`]), z, w how far the wind has carried the clouds (km)
+    pub clouds: Vec4,
+    /// lightning: towards the flash and how bright it is (0: none)
+    pub flash: Vec4,
+    /// x: the flash's distance (km), y: its bolt's shape, z: 1 when a bolt reaches the ground
+    pub bolt: Vec4,
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
@@ -356,6 +363,19 @@ pub struct Outdoors {
     pub brightness: f32,
     /// the share of the sky the dome last drew clouded, 0-1 (the HUD's weather glyph reads it)
     cover: f32,
+    /// the storm's look and its lightning (`world:storm:`, `world:lightning`; [`storm`])
+    pub lightning: storm::Lightning,
+    /// a flash asked for by hand, shown on the next frame; held lit ahead of the camera
+    strike: bool,
+    strike_held: bool,
+    /// how stormy the dome last drew the sky, 0-1
+    storm: f32,
+    /// how far the wind has carried the clouds (km), and when it was last moved (real seconds):
+    /// added up frame by frame, so a change of wind does not jump the whole deck
+    drift: Vec2,
+    drift_at: f64,
+    /// how much a flash lights the land this frame (0-1), nearer flashes more
+    flash_light: f32,
 }
 
 impl Default for Outdoors {
@@ -396,12 +416,19 @@ impl Default for Outdoors {
             altitude_km: None,
             brightness: 0.0,
             cover: 0.45,
+            lightning: storm::Lightning::default(),
+            strike: false,
+            strike_held: false,
+            storm: 0.0,
+            drift: Vec2::ZERO,
+            drift_at: 0.0,
+            flash_light: 0.0,
         }
     }
 }
 
 impl Outdoors {
-    /// `time:<hours>` or `time:auto`; `clouds:<0-1>`.
+    /// `time:<hours>` or `time:auto`; `clouds:<0-1>`; `storm:<0-1>` or `storm:auto`; `lightning` (`lightning:hold` keeps it lit).
     pub fn command(&mut self, verb: &str, arg: &str) -> Option<String> {
         match verb {
             "time" if arg == "auto" => {
@@ -424,6 +451,21 @@ impl Outdoors {
                 let t: f64 = arg.parse().ok().filter(|t: &f64| t.is_finite())?;
                 self.station_turn = Some(t.rem_euclid(1.0));
                 Some(format!("Station: {:.3} of a turn past its tile", t.rem_euclid(1.0)))
+            }
+            "storm" if arg == "auto" => {
+                self.lightning.set = None;
+                Some("Storm: the weather's".into())
+            }
+            "storm" => {
+                let s = arg.parse::<f32>().ok().filter(|s| s.is_finite())?.clamp(0.0, 1.0);
+                self.lightning.set = Some(s);
+                Some(format!("Storm: {:.0}%", s * 100.0))
+            }
+            "lightning" => {
+                self.strike = true;
+                // `lightning:hold` keeps one lit ahead of you, for a picture
+                self.strike_held = arg == "hold";
+                Some("Lightning".into())
             }
             "clouds" => {
                 self.clouds = arg.parse::<f32>().ok()?.clamp(0.0, 1.0);
@@ -455,6 +497,11 @@ impl Outdoors {
     /// The share of the sky drawn clouded, 0 (clear) to 1 (overcast), as the dome last drew it.
     pub fn cover(&self) -> f32 {
         self.cover
+    }
+
+    /// How stormy the dome last drew the sky, 0 (calm) to 1.
+    pub fn storm(&self) -> f32 {
+        self.storm
     }
 
     /// The sine of the sun's height over the horizon as the sky draws it now: below 0 the sun is
@@ -1560,6 +1607,10 @@ pub fn sky_uniform(look: &SkyLook, clouds: f32, wind: Vec4) -> SkyUniform {
         station: Vec4::ZERO,
         station_axis: Vec4::ZERO,
         station_up: Vec4::ZERO,
+        // set by `update`: the quality, the storm, the drift and the lightning
+        clouds: Vec4::new(2.0, 0.0, 0.0, 0.0),
+        flash: Vec4::ZERO,
+        bolt: Vec4::ZERO,
     }
 }
 
@@ -1963,6 +2014,8 @@ pub fn update(
     } else {
         30.0 + 50.0 * (1.0 - look.night)
     };
+    // a flash lights everything for a moment, from the clouds (so from all round)
+    let amb = amb + out.flash_light * 400.0;
     if ambient.brightness != amb {
         ambient.brightness = amb;
         ambient.color = Color::linear_rgb(look.horizon.x, look.horizon.y, look.horizon.z).mix(&Color::WHITE, 0.5);
@@ -1995,7 +2048,7 @@ pub fn update(
         }
         // clouds from the weather (unless set by hand): more as the air nears saturation and with
         // the cumulus the sun's thermals build, grey with rain and showers; they drift on the wind
-        let (cover, wind) = match w.weather.as_ref() {
+        let (cover, wind, storm) = match w.weather.as_ref() {
             Some(wx) => {
                 let c = wx.climate;
                 let cu = wx.convection();
@@ -2014,12 +2067,38 @@ pub fn update(
                 };
                 let wv = c.wind();
                 let grey = smooth(0.95, 1.15, c.humidity).max(smooth(0.0, 10.0, cu.shower));
-                (cover, Vec4::new(wv[0], wv[1], 0.0, grey))
+                let storm = storm::storm_level(out.lightning.set, planet_sky.map(|s| s.here.storm), cu.shower);
+                (cover, Vec4::new(wv[0], wv[1], 0.0, grey), storm)
             }
-            None => (out.clouds, Vec4::ZERO),
+            None => (out.clouds, Vec4::ZERO, storm::storm_level(out.lightning.set, None, 0.0)),
         };
+        let cover = if look.style == Style::Earth { storm::storm_cover(cover, storm) } else { cover };
+        // a storm's air is grey whatever the humidity says
+        let wind = Vec4::new(wind.x, wind.y, wind.z, wind.w.max(storm * 0.8));
         out.cover = cover;
+        out.storm = storm;
+        // the clouds carried on the wind (km), sped up threefold so they're seen to move
+        let now = real.elapsed_secs_f64();
+        let dt = (now - out.drift_at).clamp(0.0, 0.25) as f32;
+        out.drift_at = now;
+        let v = (Vec2::new(0.008, 0.003) + Vec2::new(wind.x, wind.y) * 0.001) * 3.0;
+        // (kept small, so the shader's noise is fed numbers it resolves; a jump every few hours)
+        out.drift = (out.drift + v * dt) % 4096.0;
+        if std::mem::take(&mut out.strike) {
+            if std::mem::take(&mut out.strike_held) {
+                out.lightning.strike_held(now, *cam_t.forward());
+            } else {
+                out.lightning.strike(now);
+            }
+        }
+        let lightning = planet_sky.map(|s| s.here.lightning);
+        let (flash, bolt) = if look.style == Style::Earth { out.lightning.step(now, storm, lightning) } else { (Vec4::ZERO, Vec4::ZERO) };
+        let quality = extras.detail.as_deref().map_or(2, |d| d.clouds);
         let mut u = sky_uniform(&look, cover, wind);
+        u.clouds = Vec4::new(f32::from(quality), storm, out.drift.x, out.drift.y);
+        u.flash = flash;
+        u.bolt = bolt;
+        out.flash_light = flash.w / (1.0 + bolt.x * 0.15);
         if let Some(m) = &out.planet_moons {
             let lit = |k: usize| if m.moons[k].is_some() { 1.0 } else { 0.0 };
             u.moon_lit = Vec4::new(lit(0), lit(1), lit(2), 0.0);
@@ -2505,6 +2584,7 @@ pub fn relief_to_blocks(
     out: Res<Outdoors>,
     w: Res<WorldClient>,
     blocks: Option<Res<crate::blocks::Blocks>>,
+    detail: Option<Res<Detail>>,
     mut mats: ResMut<Assets<crate::blocks::BlockMaterial>>,
 ) {
     let Some(blocks) = blocks else { return };
@@ -2527,6 +2607,9 @@ pub fn relief_to_blocks(
     };
     // snow cover on the ground where you are: the exposed tops of blocks go white under it
     let snow = w.air().map_or(0.0, |a| if a.snow.is_finite() { a.snow.clamp(0.0, 1.0) } else { 0.0 });
+    // the cloud shadows, when asked for and the sky has a cloud deck (docs/design/clouds.md)
+    let shadows = detail.is_some_and(|d| d.cloud_shadows) && out.style == Style::Earth && (out.cover > 0.0 || out.storm > 0.0);
+    let snow = Vec4::new(snow, if shadows { cloud_shadow_word(out.cover, out.storm) } else { 0.0 }, out.drift.x, out.drift.y);
     // the daylight the sky gives the cells' sky light (`block.wesl`, `max(sky * daylight, block)`): 1 by
     // day, 0 at night, fading through dusk with the sun, where the block light does not fade
     let daylight = (1.0 - out.sky().night).clamp(0.0, 1.0);
@@ -2535,7 +2618,9 @@ pub fn relief_to_blocks(
         let e = &m.extension;
         // (the rain rate only sets how busy the rings are: a coarser step will do)
         let d = (e.water - water).abs();
-        e.relief.x != dip || e.relief_at != at || d.x.max(d.y) > 0.01 || d.w > 0.25 || e.water.z != water.z || (e.snow - snow).abs() > 0.01 || (e.relief.w - daylight).abs() > 0.01
+        e.relief.x != dip || e.relief_at != at || d.x.max(d.y) > 0.01 || d.w > 0.25 || e.water.z != water.z || (e.snow.x - snow.x).abs() > 0.01 || e.snow.y != snow.y
+            // (the drift: sent again once the shadows have moved a metre and a half)
+            || (snow.y > 0.0 && (e.snow.zw() - snow.zw()).length() > 0.0015) || (e.relief.w - daylight).abs() > 0.01
     });
     if stale && let Some(mut m) = mats.get_mut(&blocks.world_solid) {
         m.extension.relief.x = dip;
@@ -2546,6 +2631,16 @@ pub fn relief_to_blocks(
     }
 }
 
+/// The cloud shadows' cover and storm in one number for the block shader (`block.wesl`,
+/// `cloud_shadow`): the cover in 250ths as the whole part, the storm as the fraction; never 0, which
+/// is off.
+pub fn cloud_shadow_word(cover: f32, storm: f32) -> f32 {
+    let c = if cover.is_finite() { (cover.clamp(0.0, 1.0) * 250.0).round() } else { 0.0 };
+    let s = if storm.is_finite() { storm.clamp(0.0, 0.99) } else { 0.0 };
+    (c + s).max(1e-3)
+}
+
+pub mod storm;
 mod station;
 pub use station::{StationView, descent_station, orbit_view, planet_station, sunlit};
 

@@ -331,6 +331,8 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [sky-station.md](docs/design/sky-station.md) (built, first slice): the Orbit world as a station crossing Home's sky
   (`planet.ron`'s `station`, `vox_core::planet::station`, `vox-world::outdoors::station`, drawn in `sky.wesl`), lit
   or in the planet's shadow, overhead as you fall from it; and the station built out: the Wheel, the South Spoke, a freighter.
+- [clouds.md](docs/design/clouds.md) (built, first slice): the earth sky's marched, stylised cumulus deck, cirrus, dusk light,
+  storm cells, thunderheads, client-side lightning, the `clouds` quality levels (0 flat to 3 high) and optional cloud shadows on the blocks.
 - [scene-planets.md](docs/design/scene-planets.md) (built, first slice): the Islands, the Void and Orbit
   as planets: Ember (the islands over a caldera), Lumen (the Void on salt flats) and the Moon (under
   Orbit's lander); planet knobs `temp_offset_dc` and `biome_swap`, a planet folder's settings as its

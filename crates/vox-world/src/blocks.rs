@@ -1975,7 +1975,7 @@ fn draw_with(
             relief: Vec4::new(0.0, pal.size, f32::INFINITY, 0.0),
             relief_at: UVec4::ZERO,
             water: Vec4::ZERO,
-            snow: 0.0,
+            snow: Vec4::ZERO,
             colour_array: arrays.colour.clone(),
             normal_array: arrays.normal.clone(),
             data_array: arrays.data.clone(),
@@ -2142,10 +2142,10 @@ pub struct BlockExt {
     /// frozen, the rain falling (mm/h)
     #[uniform(106)]
     pub water: Vec4,
-    /// snow cover on the ground where you are, 0 (bare) to 1 (covered); the weather's, set by
-    /// `outdoors::relief_to_blocks`
+    /// x: snow cover where you are, 0 (bare) to 1; y: the cloud shadows (0 off; whole part the cover
+    /// in 250ths, fraction the storm); z, w: the clouds' drift (km). Set by `outdoors::relief_to_blocks`
     #[uniform(107)]
-    pub snow: f32,
+    pub snow: Vec4,
     /// the material arrays (P2, `materials::build_fallback_arrays`): one layer per base material,
     /// colour (sRGB), normal (RG) and data (R height, G roughness, B glow). One sampler (109) serves
     /// the normal and data arrays too: WebGPU allows 16 samplers a stage.
