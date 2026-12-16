@@ -57,7 +57,7 @@ export function FriendsPage() {
                   <Button size="xs" onClick={() => void act("/api/friends/answer", { name, accept: true })}>
                     Accept
                   </Button>
-                  <Button size="xs" variant="subtle" color="moon" onClick={() => void act("/api/friends/answer", { name, accept: false })}>
+                  <Button size="xs" variant="subtle" color="gray" onClick={() => void act("/api/friends/answer", { name, accept: false })}>
                     Decline
                   </Button>
                 </Group>
@@ -72,7 +72,7 @@ export function FriendsPage() {
                   <Button size="xs" onClick={() => void act("/api/crews/answer", { crew: i.crew, accept: true })}>
                     Join
                   </Button>
-                  <Button size="xs" variant="subtle" color="moon" onClick={() => void act("/api/crews/answer", { crew: i.crew, accept: false })}>
+                  <Button size="xs" variant="subtle" color="gray" onClick={() => void act("/api/crews/answer", { crew: i.crew, accept: false })}>
                     No thanks
                   </Button>
                 </Group>

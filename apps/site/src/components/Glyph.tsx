@@ -117,13 +117,13 @@ const ART: Record<string, string[]> = {
 
 const COLOURS: Record<string, [string, string]> = {
   coin: ["#d9a21b", "#f2cf62"],
-  authority: ["#2a2e8a", "#6c72e0"],
+  authority: ["#5a62d8", "#9aa0f0"],
   deed: ["#3f8f5a", "#9a7652"],
   key: ["#9c7b22", "#d8b54a"],
-  banner: ["#2a2e8a", "#b3402a"],
+  banner: ["#5a62d8", "#e0674e"],
   trophy: ["#b8871a", "#f0c94a"],
-  wear: ["#4f5a76", "#8f9bb8"],
-  face: ["#262c3a", "#8fb3d9"],
+  wear: ["#6f7c9a", "#b8c2d6"],
+  face: ["#3a4766", "#8fb3d9"],
   hand: ["#7a5230", "#e8dcc8"],
 };
 

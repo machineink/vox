@@ -161,12 +161,12 @@ export function EditorHeader({
             offline — reconnecting
           </Badge>
         ) : up === null ? (
-          <Badge color="moon" variant="light" aria-live="polite">
+          <Badge color="gray" variant="light" aria-live="polite">
             connecting…
           </Badge>
         ) : (
           <Badge
-            color="gate"
+            color="amber"
             variant="light"
             aria-live="polite"
             title={players.length > 0 ? players.join(", ") : "No one else is here"}

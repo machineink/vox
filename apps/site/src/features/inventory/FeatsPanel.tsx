@@ -25,7 +25,7 @@ function Feat({
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ ok: boolean; text: string }>();
   return (
-    <Card withBorder radius="md" bg="rgba(255,255,255,0.6)">
+    <Card withBorder radius="md" bg="rgba(255,255,255,0.04)">
       <form
         onSubmit={async (e) => {
           e.preventDefault();
@@ -65,7 +65,7 @@ function Feat({
             </Text>
           )}
           {said && (
-            <Alert color={said.ok ? "gate" : "ember"} role={said.ok ? "status" : "alert"}>
+            <Alert color={said.ok ? "amber" : "ember"} role={said.ok ? "status" : "alert"}>
               {said.text}
             </Alert>
           )}

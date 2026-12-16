@@ -121,7 +121,7 @@ function AlphaCodes() {
         <Button onClick={() => void issue()}>Make a code</Button>
       </Group>
       {shown && (
-        <Alert color="moon" role="status">
+        <Alert color="gray" role="status">
           New code (shown once): <b>{shown}</b>
         </Alert>
       )}

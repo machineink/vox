@@ -25,7 +25,7 @@ export function Identities({ onChanged }: { onChanged?: () => void }) {
           <Button
             size="compact-xs"
             variant="subtle"
-            color="moon"
+            color="gray"
             disabled={!list.data?.may_unlink}
             title={list.data?.may_unlink ? undefined : "It's the only way you can sign in"}
             onClick={async () => {

@@ -79,7 +79,7 @@ export function InventoryPage() {
                     label={label}
                     active={filter.kind === k}
                     onClick={() => set({ kind: k })}
-                    rightSection={<Badge variant="light" color="moon" size="sm">{n}</Badge>}
+                    rightSection={<Badge variant="light" color="gray" size="sm">{n}</Badge>}
                     aria-pressed={filter.kind === k}
                     style={{ borderRadius: 10 }}
                   />
@@ -161,7 +161,7 @@ function Standing({ wallet }: { wallet: Wallet }) {
     <Paper>
       <Group gap="xl" wrap="wrap">
         <div>
-          <Text fz={44} fw={700} lh={1} c="gate.8">
+          <Text fz={44} fw={700} lh={1} c="amber.4">
             {num(auth?.amount ?? 0)}
           </Text>
           <Text c="moon.5">authority</Text>
@@ -188,8 +188,8 @@ function ItemTile({ i, picked, onPick }: { i: Item; picked: boolean; onPick: () 
       p="sm"
       style={{
         borderRadius: 14,
-        border: `2px solid ${picked ? "var(--vox-gate)" : "var(--vox-veil)"}`,
-        background: picked ? "#fff" : "rgba(251,252,254,0.7)",
+        border: `2px solid ${picked ? "var(--vox-amber)" : "var(--vox-veil)"}`,
+        background: picked ? "rgba(255,181,71,0.12)" : "rgba(255,255,255,0.04)",
       }}
     >
       <Stack gap={6} align="center" ta="center">
@@ -221,7 +221,7 @@ function Ledger({ wallet }: { wallet: Wallet }) {
                 {l.with ? (l.amount > 0 ? `, from ${l.with}` : `, to ${l.with}`) : ""}
               </Text>
             </div>
-            <Text fz="sm" fw={700} c={l.amount > 0 ? "gate.7" : "ember.6"} style={{ whiteSpace: "nowrap" }}>
+            <Text fz="sm" fw={700} c={l.amount > 0 ? "amber.5" : "ember.4"} style={{ whiteSpace: "nowrap" }}>
               {sign}
               {num(Math.abs(l.amount))} {code}
             </Text>
