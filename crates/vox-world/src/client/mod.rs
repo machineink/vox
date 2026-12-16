@@ -602,6 +602,8 @@ pub struct WorldClient {
     crossing: Option<Crossing>,
     /// what the link did this second, for the session record (see [`LinkStats`])
     pub stats: LinkStats,
+    /// the times of the crossing in progress, from travel to Ready (logged once; `stats.rs`)
+    pub(crate) cross_times: Option<stats::CrossTimes>,
     /// the waypoints found here and a trip's arrival (`client/waypoints.rs`; reset with each world)
     pub(crate) ways: Ways,
 }
@@ -758,6 +760,7 @@ impl Default for WorldClient {
             prepared: None,
             crossing: None,
             stats: LinkStats::default(),
+            cross_times: None,
             ways: Ways::default(),
         }
     }
@@ -900,6 +903,8 @@ impl WorldClient {
         }
         if a.go_back {
             self.travel = self.back.take();
+            // the crossing being timed failed: the way back's Ready is not its end
+            self.cross_times = None;
         }
         if let Some(s) = a.status {
             self.status = s;
@@ -1199,6 +1204,7 @@ impl WorldClient {
         let path = url.split_once("://").and_then(|(_, rest)| rest.split_once('/')).map_or(String::new(), |(_, p)| format!("/{p}"));
         crate::note!("[world] through a portal to {path}");
         self.stat_event("travel-start", path.clone());
+        self.cross_times = Some(stats::CrossTimes { path: path.clone(), began: self.now(), open: None, welcome: None, first_chunk: None });
         self.url = Some(url);
         self.back = None;
         self.pack_reset();
@@ -1643,6 +1649,8 @@ impl WorldClient {
             return;
         }
         self.travel = None;
+        // the crossing being timed failed: the way back's Ready is not its end
+        self.cross_times = None;
         // what was carried is of the other world; the one we go back to starts afresh
         self.forget_crossing();
         let a = self.arrival(pos, 0.0);

@@ -17,6 +17,34 @@ pub struct LinkTotals {
     pub mesh_ms: f64,
 }
 
+/// The times of one crossing (a trip through a portal), in client seconds on the clock
+/// [`WorldClient::now`] reads. `began` is when travel starts; the other times are set when they
+/// come, and `None` means it never did. Logged once, at Ready, then dropped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CrossTimes {
+    pub path: String,
+    pub began: f64,
+    pub open: Option<f64>,
+    pub welcome: Option<f64>,
+    pub first_chunk: Option<f64>,
+}
+
+impl CrossTimes {
+    /// The one line a crossing logs at Ready: each time in milliseconds from `began`, `-` for
+    /// one that never came.
+    pub fn line(&self, ready: f64) -> String {
+        let ms = |t: Option<f64>| t.map_or_else(|| "-".to_string(), |t| format!("{:.0} ms", (t - self.began) * 1000.0));
+        format!(
+            "[world] crossing {}: open {}, welcome {}, first chunk {}, ready {}",
+            self.path,
+            ms(self.open),
+            ms(self.welcome),
+            ms(self.first_chunk),
+            ms(Some(ready))
+        )
+    }
+}
+
 /// What the link did since the desktop client last folded it into its performance record
 /// (`bins/vox-client/src/perf.rs`): bytes and messages in, mesh work, and the session's events.
 /// The counters are bumped by `receive` and `chunks::remesh`; the reader resets them each second.
@@ -38,6 +66,17 @@ pub struct LinkStats {
     pub total: LinkTotals,
     /// session events as (seconds since the session started, kind, text), oldest first
     pub events: Vec<(f64, &'static str, String)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crossing_line_gives_each_time_from_the_start_and_a_dash_for_a_missing_one() {
+        let c = CrossTimes { path: "/w/7781/ws".into(), began: 1.0, open: Some(1.25), welcome: None, first_chunk: Some(1.5) };
+        assert_eq!(c.line(2.0), "[world] crossing /w/7781/ws: open 250 ms, welcome -, first chunk 500 ms, ready 1000 ms");
+    }
 }
 
 impl WorldClient {

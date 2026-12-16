@@ -139,6 +139,8 @@ impl WorldClient {
         self.ready = false;
         self.link = None;
         self.session.link_dropped();
+        // a crossing being timed ends here, not at a later Ready
+        self.cross_times = None;
         if self.travel.is_none() {
             self.travel = self.back.take();
         }
@@ -429,6 +431,11 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
     if s == "Connected" {
         // the wait for the world's Ready starts now (`no_ready_check`)
         let now = w.now();
+        if let Some(c) = w.cross_times.as_mut()
+            && c.open.is_none()
+        {
+            c.open = Some(now);
+        }
         w.session.connected(now);
         w.granted_radius = None;
         w.granted_rings = None;
@@ -653,6 +660,12 @@ pub fn receive(
                         // a crossing keeps its chunks and their meshes (moved through its frame
                         // when it came); anything else starts with none
                         w.stat_event("welcome", world.clone());
+                        let now = w.now();
+                        if let Some(c) = w.cross_times.as_mut()
+                            && c.welcome.is_none()
+                        {
+                            c.welcome = Some(now);
+                        }
                         let crossing = w.take_crossing();
                         if crossing.is_none() {
                             for (_, e) in w.meshes.drain() {
@@ -725,6 +738,18 @@ pub fn receive(
                         Ok(c) => {
                             w.stats.chunks_in += 1;
                             w.stats.total.chunks_in += 1;
+                            // the first chunk of a crossing: its time, once, for the crossing's line
+                            let now = w.now();
+                            let first = match w.cross_times.as_mut() {
+                                Some(t) if t.first_chunk.is_none() => {
+                                    t.first_chunk = Some(now);
+                                    true
+                                }
+                                _ => false,
+                            };
+                            if first {
+                                w.stat_event("first-chunk", String::new());
+                            }
                             // note its lamps and fires
                             w.note_chunk_lights(key, &c);
                             w.view.chunk(key, c);
@@ -760,6 +785,11 @@ pub fn receive(
                         w.back = None;
                         w.status = format!("In {}", w.world);
                         crate::note!("[world] in {}: {} blocks", w.world, w.view.confirmed.count());
+                        // a crossing's times, logged once (the record is dropped with it)
+                        if let Some(t) = w.cross_times.take() {
+                            let now = w.now();
+                            crate::note!("{}", t.line(now));
+                        }
                     }
                     ToClient::Edits(list) => {
                         let me = w.you.unwrap_or(u32::MAX);
