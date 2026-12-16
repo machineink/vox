@@ -932,6 +932,7 @@ struct Player {
     health_told: u8,
     /// the highest point since they last stood on something or were in water (a fall)
     fall: vox_core::health::Fall,
+    fly: vox_core::rules::FlyWatch, // flight (`laws.rs`, `Verb::Fly`)
     /// dead from damage and sent on once already: a second hit before they are back does not send
     /// them again (`world.rs` `hurt`)
     dead: bool,

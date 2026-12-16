@@ -1,10 +1,9 @@
 //! The host side of a trigger's call (scripting.md, "Host API" and "The call"): the `Host` trait the
 //! world implements for the reads, the per-call `vox` table that `Lua::scope` lends to the script,
-//! the `ev` and `ctx` tables, the check of `ctx.state` after the call, and the seeded generator
-//! behind `vox.random`, and the actions: each action function appends to the call's buffer, and
-//! `vox.after` and `vox.log` are kept for the caller. When the call returns `Ok`, the buffer is
-//! judged as one batch (`Host::judge`) and its rate asked once (`Host::spend`). Nothing is applied
-//! here: `Done` hands the judged actions back, so a refused call applies none of them.
+//! the `ev` and `ctx` tables, the check of `ctx.state` after the call, the seeded generator behind
+//! `vox.random`, and the actions: each appends to the call's buffer, and `vox.after` and `vox.log`
+//! are kept for the caller. On `Ok` the buffer is judged as one batch (`Host::judge`) and its rate
+//! asked once (`Host::spend`). Nothing is applied here: `Done` hands the judged actions back.
 //!
 //! Each read charges the call's points for the work it stands for (a box's cells, the entities a
 //! search scans) and refuses what the design caps. Script tables are read raw (`raw_get`,
@@ -25,13 +24,10 @@ use vox_core::world::Cell;
 use crate::scripting::{Deadline, Failure, Instance, Outcome, Points, Vm, freeze_deep};
 use crate::sim::mix;
 
-/// Cells a call may read in all, every count added up (scripting.md, Budgets and caps).
+/// Cells a call may read in all, every count added up; the cells per point a `count` charges; the
+/// entities per point a search charges for those it scanned (scripting.md, Budgets and caps).
 pub(crate) const MAX_CELLS: u64 = 65_536;
-
-/// Cells per point a `count` charges (scripting.md, Budgets and caps).
 const CELLS_PER_POINT: u64 = 256;
-
-/// Entities per point a search charges, for the entities it scanned (scripting.md, Budgets).
 const ENTITIES_PER_POINT: u64 = 16;
 
 /// Most players or props one read returns (scripting.md, Host API).
@@ -62,11 +58,10 @@ const _: () = assert!(MAX_BLOCK_CELLS as i64 == MAX_FILL_CALL);
 const MAX_LOG_LINES: usize = 8;
 const MAX_LOG_CHARS: usize = 200;
 
-/// `vox.after`'s delay, in seconds (scripting.md, Host API: 0.1 to 3600).
+/// `vox.after`'s delay in seconds (0.1 to 3600) and the most bytes of its string argument
+/// (scripting.md, Host API).
 const MIN_AFTER_S: f64 = 0.1;
 const MAX_AFTER_S: f64 = 3600.0;
-
-/// Most bytes of `vox.after`'s string argument (scripting.md, Host API).
 const MAX_AFTER_ARG: usize = 64;
 
 /// Most `vox.after` calls pending for one trigger, and for one world (scripting.md, Limits).
@@ -126,6 +121,8 @@ pub(crate) trait Host {
     fn entities_scan(&self) -> u64;
     /// What the world's laws say of `verb` for a player: (effect, reason). `vox.rules.ask`.
     fn ask_law(&self, _verb: &str, _player: u32) -> Option<(String, String)> { None }
+    /// What a player owes in a currency (`vox.rules.owed`): fines the laws recorded and nothing paid.
+    fn owed(&self, _player: u32, _currency: &str) -> u64 { 0 }
     /// Phase one of a call's actions (scripting.md, Host API): judges the whole batch in order under
     /// `auth` with `check_batch`, over an `ActionCtx` the world builds from its own state. The
     /// ctx's `rate_ok` says yes, because the rate is asked once for the batch by `spend`. The `Err`
@@ -243,6 +240,7 @@ pub(crate) struct Done {
     pub(crate) logs: Vec<String>,
     pub(crate) state: String,
     pub(crate) verdict: Option<verdict::HookVerdict>,
+    pub(crate) settles: Vec<(u32, String, u64)>,
 }
 
 /// The seeded generator's start for a call (scripting.md, Determinism): the world's seed, a hash
@@ -290,6 +288,7 @@ struct Call<'a> {
     after: RefCell<Vec<After>>,
     logs: RefCell<Vec<String>>,
     verdict: RefCell<Option<verdict::HookVerdict>>,
+    settles: RefCell<Vec<(u32, String, u64)>>,
 }
 
 /// Runs one call of the instance's function for `input` (scripting.md, The call), with at most
@@ -323,6 +322,7 @@ pub(crate) fn call(
                 after: RefCell::new(Vec::new()),
                 logs: RefCell::new(Vec::new()),
                 verdict: RefCell::new(None),
+                settles: RefCell::new(Vec::new()),
             };
             lua.scope(|scope| {
                 let vox = vox_table(lua, scope, &call)?;
@@ -342,6 +342,7 @@ pub(crate) fn call(
                             logs: call.logs.take(),
                             state,
                             verdict: call.verdict.take(),
+                            settles: call.settles.take(),
                         })
                     });
                 // The script may have failed partway: `vox` is removed either way, and the first

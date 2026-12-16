@@ -17,8 +17,10 @@
 use serde::{Deserialize, Serialize};
 
 mod dials;
+mod fly;
 mod record;
 pub use dials::{Building, Dials, Economy, Lawfulness, Lethality, Magic, preset};
+pub use fly::{FLY_AFTER_S, FlyWatch};
 pub use record::Standing;
 
 #[cfg(test)]

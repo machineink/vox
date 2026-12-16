@@ -196,6 +196,64 @@ impl WorldState {
         p.fall.reset();
     }
 
+    /// Watches a pose for flight (`vox_core::rules::FlyWatch`): while the player has had nothing
+    /// under their feet for longer than a jump and has not fallen, the laws are asked about
+    /// `Verb::Fly` where they are. A refusal (or an eject, which `laws_judge` carries out itself)
+    /// puts them back where they last stood on something. Costs a block read per pose, and only in
+    /// a world that has laws.
+    pub(super) fn laws_flight(&mut self, conn: u64, at: [f32; 3], now: f64) {
+        if self.laws.is_empty() {
+            return;
+        }
+        let airborne = vox_core::health::Ground::Air
+            == super::flora_heat::ground_under(
+                &self.world,
+                &self.rules,
+                &mut self.flora,
+                &self.cfg.palette,
+                at,
+            );
+        let block = self.cfg.block_size;
+        let Some(p) = self.players.get_mut(&conn) else {
+            return;
+        };
+        if p.witness {
+            return;
+        }
+        if !airborne {
+            p.fly.ground = Some(at);
+        }
+        if !p.fly.step(now, at[1], airborne, block) {
+            return;
+        }
+        let here = at.map(|v| v.floor() as i32);
+        let ask = Ask {
+            verb: Verb::Fly,
+            min: here,
+            max: here,
+            quiet: false,
+        };
+        // asked again only after another run of flight, so a warning, a flag or a fine counts once
+        // for each stretch in the air, not for every pose
+        let back = self.players.get_mut(&conn).and_then(|p| {
+            p.fly.reset();
+            p.fly.ground
+        });
+        if self.laws_judge(conn, &ask).is_some() {
+            // told by the judge; put back on the ground, and the run starts over
+            let spawn = self.spawn;
+            let Some(p) = self.players.get_mut(&conn) else {
+                return;
+            };
+            p.fly.reset();
+            let to = back.unwrap_or(spawn);
+            p.moves.start(to, now);
+            p.at = Some(to);
+            let _ = Self::send_to(&p.tx, &ToClient::Correct { at: to });
+            p.fall.reset();
+        }
+    }
+
     /// Tells the player, no more than once in [`NOTICE_EVERY`] seconds (a held button must not flood).
     fn law_notice(&mut self, conn: u64, text: String) {
         if text.is_empty() {
@@ -216,7 +274,64 @@ impl WorldState {
     }
 
     /// The record of the player `key` names: from memory, or from the database for an account.
-    fn standing_get(&mut self, key: u64) -> &mut Standing {
+    /// A player's record as it is now, without making an entry for it (a read for scripts).
+    pub(super) fn standing_peek(&self, key: u64) -> Standing {
+        if let Some(s) = self.standing.get(&key) {
+            return s.clone();
+        }
+        (key < u64::MAX / 2)
+            .then(|| {
+                self.db
+                    .query_row(
+                        "SELECT value FROM meta WHERE key = ?1",
+                        [format!("standing:{key}")],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .ok()
+            })
+            .flatten()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default()
+    }
+
+    /// [`standing_key`] for callers outside this file.
+    pub(super) fn standing_key_of(&self, conn: u64) -> Option<u64> {
+        self.standing_key(conn)
+    }
+
+    /// Carries out a script's `vox.rules.settle` calls: each pays down what the player owes, writes
+    /// the record and tells the player what was settled.
+    pub(super) fn laws_settle(&mut self, list: &[(u32, String, u64)]) {
+        for (player, currency, amount) in list {
+            let Some(conn) = self
+                .players
+                .iter()
+                .find(|(_, p)| p.id == *player)
+                .map(|(c, _)| *c)
+            else {
+                continue;
+            };
+            let Some(key) = self.standing_key(conn) else {
+                continue;
+            };
+            let paid = self.standing_get(key).pay(currency, *amount);
+            if paid == 0 {
+                continue;
+            }
+            if key < u64::MAX / 2
+                && let Ok(j) = serde_json::to_string(self.standing_get(key))
+            {
+                let _ = self.db.execute(
+                    "INSERT OR REPLACE INTO meta(key, value) VALUES (?1, ?2)",
+                    [format!("standing:{key}"), j],
+                );
+            }
+            self.law_notice(conn, format!("{paid} {currency} of your fine is paid"));
+            self.laws_refresh_wanted();
+        }
+    }
+
+    pub(super) fn standing_get(&mut self, key: u64) -> &mut Standing {
         if !self.standing.contains_key(&key) {
             let stored = (key < u64::MAX / 2)
                 .then(|| {

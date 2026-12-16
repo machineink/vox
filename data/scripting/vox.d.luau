@@ -115,6 +115,11 @@ declare vox: {
         -- What the world's laws say of a verb ("harm", "cast", "summon", "trade", "build", "break", "take",
         -- "enter", "fly", "speak") for a player where they stand: the effect and a reason.
         ask: (verb: string, player: number) -> (string, string),
+        -- What a player owes in a currency (fines the laws have charged them), 0 when nothing.
+        owed: (player: number, currency: string) -> number,
+        -- Takes up to amount of the player's fine in a currency off what they owe; a fine paid to
+        -- nothing is dropped. At most 8 settles a call.
+        settle: (player: number, currency: string, amount: number) -> (),
     },
     -- Writes a line to the server log.
     log: (text: string) -> (),
