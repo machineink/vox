@@ -315,6 +315,7 @@ impl WorldClient {
         let (name, avatar, token) = self.hello_fields(av);
         self.status = "Connected".into();
         self.session.greet();
+        self.awaiting_promoted_welcome = true;
         self.send(&ToServer::Promote { protocol: PROTOCOL, name, avatar, token });
         let path = self.cross_times.as_ref().map(|c| c.path.clone()).unwrap_or_default();
         self.stat_event("promote", path);
@@ -582,6 +583,7 @@ pub fn receive(
                             continue;
                         }
                         w.name = name;
+                        w.awaiting_promoted_welcome = false;
                         // a new world (or the same one again): the last one's agents are not in it
                         if let Some(views) = agents.as_mut() {
                             views.clear(&mut commands);
@@ -711,6 +713,9 @@ pub fn receive(
                         }
                         Err(e) => crate::note!("[world] bad chunk {key:?}: {e}"),
                     },
+                    // the prepared watcher's own Ready, still in flight when the socket was promoted: not
+                    // this world's, so it neither takes the crossing's times nor sets the status
+                    ToClient::Ready if w.awaiting_promoted_welcome => {}
                     ToClient::Ready => {
                         w.came_up();
                         w.stat_event("ready", "");

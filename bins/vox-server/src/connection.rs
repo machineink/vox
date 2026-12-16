@@ -144,7 +144,10 @@ pub(super) async fn watch_connection(
     mut stream: futures_util::stream::SplitStream<WebSocket>,
 ) {
     let (tx, mut rx) = mpsc::channel::<Message>(QUEUE);
-    let refuse = tx.clone();
+    // weak: a Bye can still be queued for a refused promote, but this does not keep the writer (and so
+    // the socket) open once the world drops its sender, as it does when it refuses a watcher itself
+    let refuse = tx.downgrade();
+    let (written, mut written_rx) = tokio::sync::oneshot::channel::<()>();
     let writer = tokio::spawn(async move {
         while let Some(m) = rx.recv().await {
             if sink.send(m).await.is_err() {
@@ -152,11 +155,19 @@ pub(super) async fn watch_connection(
             }
         }
         let _ = sink.close().await;
+        let _ = written.send(());
     });
     if server.tx.send(Event::Watch { conn, tx, protocol, view }).await.is_err() {
         return;
     }
-    while let Some(Ok(m)) = stream.next().await {
+    // the loop ends when the writer has finished (the world dropped its sender, a refusal's Bye is out),
+    // so a refused watcher's socket does not wait on the client to close it
+    loop {
+        let m = tokio::select! {
+            m = stream.next() => m,
+            _ = &mut written_rx => break,
+        };
+        let Some(Ok(m)) = m else { break };
         match m {
             Message::Binary(b) => {
                 // only a promotion; the bytes come from the network, so a message that does not decode ends it
@@ -164,13 +175,12 @@ pub(super) async fn watch_connection(
                 let Admitted { name, account, arrive, motion, witness } = match admit(&server.gate, name, token.as_deref(), unix_now()) {
                     Ok(x) => x,
                     Err(why) => {
-                        let _ = refuse.try_send(Message::Binary(wire::encode(&ToClient::Bye { why }).into()));
+                        if let Some(refuse) = refuse.upgrade() {
+                            let _ = refuse.try_send(Message::Binary(wire::encode(&ToClient::Bye { why }).into()));
+                        }
                         break;
                     }
                 };
-                // the world's sender is the writer's other end: this clone is no longer needed, and
-                // would keep the writer open after the world drops its own
-                drop(refuse);
                 let name = clean(&name, 32);
                 if server.tx.send(Event::Promote { conn, protocol, name, avatar, account, arrive, motion, witness }).await.is_err() {
                     return;
@@ -184,7 +194,6 @@ pub(super) async fn watch_connection(
             break;
         }
     }
-    drop(refuse);
     let _ = server.tx.send(Event::Leave { conn }).await;
     // a Bye queued above goes out before the socket closes: the world drops its sender on `Leave`
     let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;

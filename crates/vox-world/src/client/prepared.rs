@@ -41,6 +41,10 @@ pub(crate) struct Prepared {
     /// whether the watcher link is connected now: only a link that is up and welcomed is promoted
     /// at a crossing (a redial makes a new watcher on the server, welcomed again)
     pub(super) up: bool,
+    /// whether the world requires content packs (a non-empty `Packs`): its chunks may hold pack block
+    /// ids the pack's load has yet to name, and a promoted link would not send them again, so such a
+    /// world is dialled as before
+    pub(super) needs_packs: bool,
 }
 
 /// A crossing that keeps what is on screen: the old world's chunks, moved through the frame, stand
@@ -174,7 +178,9 @@ pub(super) fn take_prepared(p: &mut Prepared, m: Incoming, view: Option<wire::Vi
                     p.names = palette;
                     p.settings = serde_json::from_str(&settings).unwrap_or(serde_json::Value::Null);
                     p.welcomed = true;
+                    p.needs_packs = false;
                 }
+                ToClient::Packs { required } if p.welcomed => p.needs_packs = !required.is_empty(),
                 ToClient::Chunk { key, version, data } if p.welcomed && (p.world.chunk_count() < PREPARED_CHUNKS_MOST || p.world.chunk(key).is_some()) => {
                     if let Ok(c) = Chunk::decode(&data, version) {
                         p.world.put_chunk(key, c);

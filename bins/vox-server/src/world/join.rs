@@ -156,8 +156,9 @@ impl WorldState {
     /// tiles it was sent are not sent again (`Interest::queue` skips what is held). Everything else
     /// is a join (`join_with`: protocol, capacity and witness caps, `Welcome` with its real number,
     /// `Joined` to the others), then the light and states of the chunks it already held are sent
-    /// again, nearest first, as far as the connection's queue has room: the client has just been
-    /// told the world anew. A connection that is not a watcher is left alone.
+    /// again, nearest first, as far as the connection's queue has room (the rest are queued to be sent
+    /// whole, paced, like any chunk the player lacks): the client has just been told the world anew.
+    /// A connection that is not a watcher is left alone.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn promote(&mut self, conn: u64, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<Motion>, witness: bool) {
         let Some(tx) = self.watchers.remove(&conn) else { return };
@@ -176,12 +177,18 @@ impl WorldState {
         self.join_with(conn, tx, protocol, name, avatar, account, arrive, None, witness, interest, far);
         self.arrive_moving(conn, motion);
         let Some(tx) = self.players.get(&conn).map(|p| p.tx.clone()) else { return };
-        for k in held {
+        for (n, k) in held.iter().enumerate() {
             if tx.capacity() <= PROMOTE_QUEUE_RESERVE {
-                tracing::warn!("[conn {conn}] promoted with its queue nearly full: the light of the farthest held chunks was not sent again");
+                // the queue is nearly full: this chunk and the rest come again through the paced stream
+                // with their light and states (`stream_chunks`), so none is left without its light
+                if let Some(i) = self.players.get_mut(&conn).and_then(|p| p.interest.as_mut()) {
+                    for k in &held[n..] {
+                        i.resend(*k);
+                    }
+                }
                 break;
             }
-            for m in [self.chunk_light_message(k), self.chunk_state_message(k)].into_iter().flatten() {
+            for m in [self.chunk_light_message(*k), self.chunk_state_message(*k)].into_iter().flatten() {
                 let _ = Self::send_to(&tx, &m);
             }
         }

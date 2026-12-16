@@ -1739,6 +1739,62 @@ fn promote_a_watcher_keeps_its_chunks_and_becomes_a_player() {
     assert!(received(&mut other).iter().any(|m| matches!(m, ToClient::Joined { player: 9, name, .. } if name == "Ann")), "the others are told of it by name");
 }
 
+/// A watcher holding more chunks than the promoted queue has room to resend light for: the rest are
+/// queued to come whole, paced, so every held chunk gets its light before the stream ends.
+#[test]
+fn promote_with_more_held_chunks_than_the_queue_has_room_for_streams_the_rest_with_their_light() {
+    let mut s = open("promote-many");
+    for x in -4..=4 {
+        for z in -4..=4 {
+            let cell = [x * 32 + 1, 0, z * 32 + 1];
+            s.world.set(cell, 1);
+            let k = ChunkKey::of(cell);
+            let v = s.world.chunk(k).unwrap().version;
+            s.light.insert(k, vox_core::light::ChunkLight::uniform(0, 0));
+            s.light_versions.insert(k, v);
+        }
+    }
+    let (tx, mut rx) = mpsc::channel(600);
+    let filler = tx.clone();
+    let view = View { centre: ChunkKey([0, 0, 0]), radius: 5, rings: 0, budget_kbps: 1_000_000 };
+    s.watch(9, tx, PROTOCOL, Some(view));
+    for _ in 0..20 {
+        received(&mut rx);
+        s.stream_step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    received(&mut rx);
+    let held = s.watcher_interest.get(&9).unwrap().held_nearest();
+    assert!(held.len() > 64, "the watcher was sent the chunks of its round view: {}", held.len());
+    // a queue with 320 places free (the reserve is 256, and the view's chunks have light): promote can send the light of only some
+    while filler.capacity() > 320 {
+        filler.try_send(Message::Ping(Vec::new().into())).unwrap();
+    }
+
+    s.admit_promoted(9, PROTOCOL, "Ann".into(), vec![], Some(7), Some(AT), None, false);
+    let queued = s.players.get(&9).and_then(|p| p.interest.as_ref()).map_or(0, |i| i.pending_len());
+    assert!(queued > 0, "the chunks past the reserve are queued again");
+    assert!(queued < held.len(), "the nearest were sent their light at once");
+
+    let mut lit = std::collections::HashSet::new();
+    for _ in 0..50 {
+        for m in received(&mut rx) {
+            if let ToClient::ChunkLight { key, .. } = m {
+                lit.insert(key);
+            }
+        }
+        s.stream_step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for m in received(&mut rx) {
+        if let ToClient::ChunkLight { key, .. } = m {
+            lit.insert(key);
+        }
+    }
+    let missing: Vec<_> = held.iter().filter(|k| !lit.contains(k)).collect();
+    assert!(missing.is_empty(), "{} held chunks never got their light again", missing.len());
+}
+
 /// A promote on a connection that is no watcher (none at all, or a player) does nothing.
 #[test]
 fn promote_on_a_connection_that_is_not_a_watcher_is_harmless() {

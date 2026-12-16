@@ -984,6 +984,7 @@ fn a_prepared_world_is_laid_in_over_the_carried_ground_with_its_palette() {
         since: 0.0,
         welcomed: true,
         up: false,
+        needs_packs: false,
     });
     w.travelled(&pal, &crate::LocalAvatar::default(), "/w/b/ws", None, [-50.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
     assert!(w.prepared.is_none(), "the prepared world is taken by the crossing");
@@ -1083,6 +1084,7 @@ fn prepared_with_a_chunk(up: bool, welcomed: bool) -> Prepared {
         since: 0.0,
         welcomed,
         up,
+        needs_packs: false,
     }
 }
 
@@ -1115,6 +1117,7 @@ fn a_crossing_keeps_a_prepared_link_that_is_up_and_welcomed_and_promotes_it() {
     assert!(!sent.iter().any(|m| matches!(m, ToServer::Hello { .. })), "no Hello on a promoted link");
     assert!(w.ticket.is_none(), "the ticket went with the Promote");
     assert!(w.stats.events.iter().any(|(_, kind, _)| *kind == "promote"));
+    assert!(w.awaiting_promoted_welcome, "a Ready before the promoted Welcome is the watcher's, and is ignored");
     assert!(w.cross_times.as_ref().is_some_and(|c| c.open.is_some()));
     // the prepared chunk is the view's
     assert_eq!(w.view.confirmed.get([5 * 32 + 1, 2, 3]), 1);
@@ -1130,7 +1133,27 @@ fn a_crossing_without_a_link_that_is_up_and_welcomed_dials_as_before() {
         assert!(w.link.is_none() && !w.session.greeted(), "up {up}, welcomed {welcomed}: a new socket and Hello follow");
         assert!(sent_messages(&w).is_empty());
         assert_eq!(w.ticket.as_deref(), Some("t1.a.b"), "the ticket waits for the Hello");
+        assert!(!w.awaiting_promoted_welcome);
     }
+}
+
+#[test]
+fn a_prepared_world_that_requires_packs_is_dialled_not_promoted() {
+    let mut p = prepared_with_a_chunk(true, true);
+    let packs = ToClient::Packs { required: vec![wire::PackRef { id: "cave-stone".into(), version: "1.0.0".into(), blake3: "00".repeat(32), offset: 2048, count: 2 }] };
+    assert!(!receive::take_prepared(&mut p, Incoming::Data(wire::encode(&packs)), None, None));
+    assert!(p.needs_packs);
+    let mut w = crossing_client(ChunkKey([30, 0, 0]));
+    w.prepared = Some(p);
+    cross_with_ticket(&mut w);
+    assert!(w.prepared.is_none());
+    assert!(w.link.is_none() && !w.session.greeted(), "a new socket and Hello follow");
+    assert!(sent_messages(&w).is_empty());
+    assert_eq!(w.ticket.as_deref(), Some("t1.a.b"), "the ticket waits for the Hello");
+    // an empty list (a world with no packs) leaves it promotable
+    let mut p = prepared_with_a_chunk(true, true);
+    receive::take_prepared(&mut p, Incoming::Data(wire::encode(&ToClient::Packs { required: Vec::new() })), None, None);
+    assert!(!p.needs_packs);
 }
 
 #[test]

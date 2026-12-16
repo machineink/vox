@@ -47,7 +47,7 @@ pub(super) const STILL_BELOW_M: f32 = 0.5;
 /// How far beside a doorway's opening (blocks) a player may be and still be heading through it: 2 m.
 pub(super) const PREPARE_SIDE_M: f32 = 2.0;
 /// A crossing stays prepared for a player this long, so someone pacing by it is not sent the same
-/// one again and again. Below the client's `PREPARED_FOR` (20 s, client/mod.rs): a player still
+/// one again and again. Below the client's `PREPARED_FOR` (20 s, crates/vox-world/src/client/prepared.rs): a player still
 /// near the crossing is told again before the client drops the prepared world it holds.
 pub(super) const PREPARE_EVERY: Duration = Duration::from_secs(15);
 /// The shortest span (seconds) a velocity is taken over. Poses closer together than this would read
@@ -164,7 +164,7 @@ pub(super) const BUILD_EVERY: Duration = Duration::from_secs(10);
 /// leaves the connection's queue (`QUEUE`, 2,048) room for the welcome, the entities and the rest.
 pub(super) const JOIN_CHUNKS: usize = 400;
 /// Room a promoted watcher's queue keeps free while its held chunks' light and states are sent
-/// again (`promote`): past this the rest is not sent, so the connection is never dropped for it.
+/// again (`promote`): past this the rest are queued to stream whole, paced, so the connection is never dropped for it.
 pub(super) const PROMOTE_QUEUE_RESERVE: usize = 256;
 /// Blocks a build applies each tick (ticks come every 100 ms), so other players' edits
 /// interleave with a big build.

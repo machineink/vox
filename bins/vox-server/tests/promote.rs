@@ -7,6 +7,8 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
+use vox_core::auth::{self, Character, Claims, Ticket};
+use vox_core::travel::Motion;
 use vox_core::wire::{self, PROTOCOL, ToClient, ToServer, View};
 use vox_core::world::ChunkKey;
 use vox_server::{Config, Server};
@@ -18,11 +20,16 @@ const LEVEL: &str = r#"{ "world": { "sky": "void" }, "boxes": [
   ] }"#;
 
 async fn serve() -> (Server, String) {
+    serve_with(|_| {}).await
+}
+
+async fn serve_with(setup: impl FnOnce(&mut Config)) -> (Server, String) {
     let mut c = Config::new(":memory:", ["grass", "stone"].map(String::from).to_vec());
     c.name = "void".into();
     c.seed = Some(LEVEL.into());
     c.trust_moves = true;
     c.view_radius_m = 32.0;
+    setup(&mut c);
     let server = Server::start(c).unwrap();
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/ws", l.local_addr().unwrap());
@@ -102,4 +109,52 @@ async fn anything_else_a_watcher_sends_still_ends_its_socket() {
     })
     .await;
     assert!(ended.is_ok(), "the socket was not closed");
+}
+
+/// Reads until the socket ends (a close, an error or the end of the stream); the messages read are returned.
+async fn until_closed(ws: &mut Ws) -> Vec<ToClient> {
+    let mut got = Vec::new();
+    let ended = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match ws.next().await {
+                None | Some(Err(_)) | Some(Ok(Message::Close(_))) => return,
+                Some(Ok(Message::Binary(b))) => got.push(wire::decode(&b).unwrap()),
+                Some(Ok(_)) => {}
+            }
+        }
+    })
+    .await;
+    assert!(ended.is_ok(), "the socket was not closed");
+    got
+}
+
+fn ticket_for(key: &auth::SigningKey, nonce: u64) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let claims = Claims { account: 7, name: "Sam".into(), character: Character::default(), issued: now, expires: now + auth::TICKET_LIFETIME };
+    auth::sign_ticket(&Ticket { claims, world: "void".into(), arrive: [0.5, 0.0, 0.5], nonce, motion: Motion::default() }, key)
+}
+
+/// In a world that checks sign-in, a promote is admitted as a Hello is: no token is refused with a
+/// Bye and the socket ends, a ticket is good once, and a second promote with it is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_promote_in_a_keyed_world_is_admitted_as_a_hello_is() {
+    let key = auth::key_from_seed([9; 32]);
+    let (_server, url) = serve_with(|c| c.directory = Some(key.verifying_key())).await;
+
+    let (mut ws, _) = watcher(&url).await;
+    send(&mut ws, &ToServer::Promote { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None }).await;
+    let got = until_closed(&mut ws).await;
+    assert!(got.iter().any(|m| matches!(m, ToClient::Bye { .. })), "no token: refused with a Bye: {got:?}");
+    assert!(!got.iter().any(|m| matches!(m, ToClient::Welcome { .. })));
+
+    let ticket = ticket_for(&key, 5);
+    let (mut ws, _) = watcher(&url).await;
+    send(&mut ws, &ToServer::Promote { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: Some(ticket.clone()) }).await;
+    let got = read_until(&mut ws, |m| matches!(m, ToClient::Ready)).await;
+    assert!(matches!(got.iter().find(|m| matches!(m, ToClient::Welcome { .. })), Some(ToClient::Welcome { you, .. }) if *you != u32::MAX), "a good ticket promotes");
+
+    let (mut again, _) = watcher(&url).await;
+    send(&mut again, &ToServer::Promote { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: Some(ticket) }).await;
+    let got = until_closed(&mut again).await;
+    assert!(got.iter().any(|m| matches!(m, ToClient::Bye { why } if why.contains("used"))), "a ticket is good once: {got:?}");
 }

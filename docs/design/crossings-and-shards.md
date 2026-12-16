@@ -74,7 +74,7 @@ choice below takes the simplest path, with no migration of world data.
   sends `ToServer::Promote { protocol, name, avatar, token }` on it, with the ticket from `Travel`
   as the token. No new socket, no `Hello`.
 - The server's watcher task accepts `Promote` as its one allowed message: it admits it as a
-  `Hello` (the same ticket checks; capacity checked before the nonce is spent) and the world thread
+  `Hello` (the same ticket checks, in the same order: the nonce is spent before the world checks capacity, as for `Hello`) and the world thread
   turns the watcher into a player, **keeping its `Interest` and `FarInterest`** (the chunks and far
   tiles already sent are not sent again), re-centred on the ticket's arrival, and sends again the
   light and state of every chunk already sent (small; a watcher's client keeps only chunks, so
@@ -174,6 +174,8 @@ Local, before (2026-12-16, commit `f2752d38`: the instrumentation and prerequisi
 | landing tile: wake → running | 1,020-1,414 ms | |
 | edge-walk witness (32 m from the edge for 12 s, then cross): held at the edge | 4,808 ms (held) | 0 (not held: the warm ring started the tile while the player stood near; warm ring, `effa678f` and the witness fix) |
 | edge-walk: Travel → open / welcome / first chunk / ready | 152 / 185 / 185 / 1,489 ms | 147 / 188 / 110 / 1,500 ms (warm ring) |
+| orbit fall (prepared, then promoted): Travel → open / welcome / ready | 37 / 53 / 298 ms (new socket) | 0 / 16-17 / 257-300 ms (promoted, `bcee1ad1`) |
+| edge-run witness (walk across: warm, prepared, promoted): held / open / welcome / ready | not run before (edge-walk: held 4,808 ms, open 152 ms) | not held / 0 / 315 / 1,420 ms; ready is the client re-keying and meshing the 10,000 chunks it carried |
 | edge-cross witness | fails at line 35 both runs: status not `In` right after the edge crossing (the new socket still joining) | |
 | portal-loop, orbit-fall witnesses | pass | |
 | vox.fail: Travel → ready | | |

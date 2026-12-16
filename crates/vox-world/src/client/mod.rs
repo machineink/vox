@@ -253,6 +253,9 @@ pub struct WorldClient {
     /// (set in `apply_settings`); the server's move check reads the same settings
     pub falling: Falling,
     pub ready: bool,
+    /// a Promote is sent and its Welcome has not come: a `Ready` before it is the prepared watcher's
+    /// (still in flight on the socket), not this world's
+    awaiting_promoted_welcome: bool,
     /// (tests) what `send` took in, in order, whether or not a link was open to take it
     #[cfg(test)]
     sent: std::sync::Mutex<Vec<Vec<u8>>>,
@@ -519,6 +522,7 @@ impl Default for WorldClient {
             missing: 1,
             block_size: vox_core::BLOCK_M,
             ready: false,
+            awaiting_promoted_welcome: false,
             session: Session::new(),
             #[cfg(test)]
             sent: std::sync::Mutex::new(Vec::new()),
@@ -1300,8 +1304,9 @@ impl WorldClient {
         }
         // a prepared link that is up and welcomed becomes the player's link (ToServer::Promote):
         // its chunks were laid in above, and the server will not send them again. Without a frame
-        // the scene was not carried, so those chunks are not here: the plain way then.
-        let promoted = frame.and(prepared).filter(|p| p.up).map(|p| p.link);
+        // the scene was not carried, so those chunks are not here: the plain way then. A world that
+        // requires packs is dialled too: its chunks would stay meshed before the pack's blocks are named.
+        let promoted = frame.and(prepared).filter(|p| p.up && !p.needs_packs).map(|p| p.link);
         let is_promoted = promoted.is_some();
         match promoted {
             Some(link) => {
@@ -1429,6 +1434,7 @@ impl WorldClient {
             since: self.now(),
             welcomed: false,
             up: false,
+            needs_packs: false,
         });
     }
 
