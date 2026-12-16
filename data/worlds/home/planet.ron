@@ -36,6 +36,14 @@
             (name: "village", permille: 150, size: (192, 192), layout: Grid, pool: "town", spread: 20, water: 256, refuse: [], rules: "city", guards: 1),
         ],
     ),
+    // a doorway to the Generated Crypt (docs/design/world-generators.md, "Planet entrances"), beside the
+    // hand-built Crypt's gate (the place at (200, 0)): it leads to the party's own copy of the dungeon,
+    // whose layout is the copy's own, so `arrive` is only a placeholder (a party's copy starts its
+    // players at its own entrance). A tile made before it keeps its edits: the doorway is an entity put
+    // once when the tile opens, never a block.
+    entrances: [
+        (tile: (39, 154), at: (200, 40), dungeon: "generated", arrive: (0.0, 0.0, 0.0), yaw: 0.0),
+    ],
     // the Orbit world as a station in the sky (docs/design/sky-station.md): 250 km up, once round
     // every 12 minutes (two passes a planet day), its track over the yard's tile, where it hangs
     // and the fall from it lands. Drawn 20 km across (4.6 degrees overhead) so it reads from the ground. Display only.
