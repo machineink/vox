@@ -54,6 +54,8 @@ pub(super) struct Admitted {
     pub name: String,
     pub account: Option<u64>,
     pub arrive: Option<[f32; 3]>,
+    /// how they were moving as they crossed (`Ticket::motion`), from a verified ticket only
+    pub motion: Option<vox_core::travel::Motion>,
     /// admitted as a witness (witness.md section 2): a `w1.` token, a `wt1.` ticket, or a local name
     /// that `--witnesses` lists
     pub witness: bool,
@@ -86,29 +88,31 @@ pub(super) fn admit(gate: &Gate, name: String, token: Option<&str>, now: u64) ->
     let Some(key) = &gate.key else {
         // no directory, so no accounts: a guest, and a witness when the operator named it
         let witness = !gate.no_witness && gate.witnesses.iter().any(|w| *w == clean(&name, 32));
-        return Ok(Admitted { name, account: None, arrive: None, witness });
+        return Ok(Admitted { name, account: None, arrive: None, motion: None, witness });
     };
     match token {
         Some(t) if vox_core::auth::is_witness_ticket(t) => {
             let t = vox_core::auth::verify_witness_ticket(t, key, &gate.world, now)?;
             take_nonce(gate, &t, now)?;
-            Ok(Admitted { name: t.claims.name, account: Some(t.claims.account), arrive: Some(t.arrive), witness: true })
+            Ok(Admitted { name: t.claims.name, account: Some(t.claims.account), arrive: Some(t.arrive), motion: Some(t.motion), witness: true })
         }
         Some(t) if vox_core::auth::is_ticket(t) => {
             let t = vox_core::auth::verify_ticket(t, key, &gate.world, now)?;
             take_nonce(gate, &t, now)?;
             // a session is joined, never walked into: its players start at its spawn
             let arrive = (!gate.tickets_only).then_some(t.arrive);
-            Ok(Admitted { name: shown(&t.claims.name), account: Some(t.claims.account), arrive, witness: false })
+            // a session is joined, never walked into: no motion carries into it either
+            let motion = (!gate.tickets_only).then_some(t.motion);
+            Ok(Admitted { name: shown(&t.claims.name), account: Some(t.claims.account), arrive, motion, witness: false })
         }
         Some(t) if t.trim().starts_with("w1.") => {
-            vox_core::auth::verify_witness(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, witness: true })
+            vox_core::auth::verify_witness(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, motion: None, witness: true })
         }
         _ if gate.tickets_only => Err("this world is joined through the directory".into()),
-        Some(t) => vox_core::auth::verify(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, witness: false }),
+        Some(t) => vox_core::auth::verify(t, key, now).map(|c| Admitted { name: shown(&c.name), account: Some(c.account), arrive: None, motion: None, witness: false }),
         None if gate.guests => {
             let n = clean(&name, 24);
-            Ok(Admitted { name: if n.is_empty() { "guest".into() } else { format!("{n} (guest)") }, account: None, arrive: None, witness: false })
+            Ok(Admitted { name: if n.is_empty() { "guest".into() } else { format!("{n} (guest)") }, account: None, arrive: None, motion: None, witness: false })
         }
         None => Err("this world needs you to sign in first".into()),
     }
@@ -282,7 +286,7 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
         Err(why) => return no_hello(&mut sink, conn, opened, why).await,
     };
     // who they are: from their sign-in, when this world checks it
-    let Admitted { name, account, arrive, witness } = match admit(&server.gate, name, token.as_deref(), unix_now()) {
+    let Admitted { name, account, arrive, motion, witness } = match admit(&server.gate, name, token.as_deref(), unix_now()) {
         Ok(x) => x,
         Err(why) => {
             let bye = wire::encode(&ToClient::Bye { why });
@@ -300,7 +304,7 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
         let _ = sink.close().await;
     });
     let name = clean(&name, 32);
-    if server.tx.send(Event::Join { conn, tx, protocol, name, avatar, account, arrive, view, witness }).await.is_err() {
+    if server.tx.send(Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness }).await.is_err() {
         return;
     }
     // poses and voice have no limit further on: cap them here, before they queue. Each has its
@@ -675,7 +679,7 @@ mod tests {
     }
 
     fn sam(witness: bool) -> Admitted {
-        Admitted { name: "Sam".into(), account: Some(7), arrive: None, witness }
+        Admitted { name: "Sam".into(), account: Some(7), arrive: None, motion: None, witness }
     }
 
     #[test]
@@ -686,13 +690,24 @@ mod tests {
         let t1 = vox_core::auth::sign_ticket(&ticket(1), &key());
         assert_eq!(
             admit(&g, "x".into(), Some(&t1), NOW),
-            Ok(Admitted { name: "Sam".into(), account: Some(7), arrive: Some([1.0, 0.0, 2.0]), witness: false })
+            Ok(Admitted { name: "Sam".into(), account: Some(7), arrive: Some([1.0, 0.0, 2.0]), motion: Some(vox_core::travel::Motion::still(0.0)), witness: false })
         );
         assert_eq!(admit(&g, "x".into(), Some(&t1), NOW), Err("that ticket has been used: go through again".into()));
         // a guest, as before: no account, and a name cleaned and marked
         assert_eq!(admit(&g, " Ann ".into(), None, NOW).unwrap().name, "Ann (guest)");
         // without a key, any name goes and nobody is a witness
-        assert_eq!(admit(&gate(false, false, &[], false), "Ann".into(), None, NOW), Ok(Admitted { name: "Ann".into(), account: None, arrive: None, witness: false }));
+        assert_eq!(admit(&gate(false, false, &[], false), "Ann".into(), None, NOW), Ok(Admitted { name: "Ann".into(), account: None, arrive: None, motion: None, witness: false }));
+    }
+
+    #[test]
+    fn a_ticket_carries_its_motion_into_admission() {
+        let g = gate(true, true, &[], false);
+        let moving = vox_core::travel::Motion { velocity: [2.0, -1.5, 0.5], yaw: 1.25 };
+        let t1 = vox_core::auth::sign_ticket(&Ticket { motion: moving, ..ticket(9) }, &key());
+        assert_eq!(admit(&g, "x".into(), Some(&t1), NOW).unwrap().motion, Some(moving));
+        // a day-long token has no crossing, so no motion
+        let v1 = vox_core::auth::sign(&claims(LIFETIME), &key());
+        assert_eq!(admit(&g, "x".into(), Some(&v1), NOW).unwrap().motion, None);
     }
 
     #[test]
@@ -716,7 +731,7 @@ mod tests {
         let wt1 = vox_core::auth::sign_witness_ticket(&ticket(2), &key());
         assert_eq!(
             admit(&g, "x".into(), Some(&wt1), NOW),
-            Ok(Admitted { name: "Sam".into(), account: Some(7), arrive: Some([1.0, 0.0, 2.0]), witness: true })
+            Ok(Admitted { name: "Sam".into(), account: Some(7), arrive: Some([1.0, 0.0, 2.0]), motion: Some(vox_core::travel::Motion::still(0.0)), witness: true })
         );
         // a witness ticket is for one use, and its own world only
         assert!(admit(&g, "x".into(), Some(&wt1), NOW).is_err());
@@ -776,6 +791,7 @@ mod tests {
             avatar: Vec::new(),
             account: Some(7),
             arrive: None,
+            motion: None,
             view: None,
             witness,
         };

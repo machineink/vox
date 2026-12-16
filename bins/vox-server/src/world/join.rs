@@ -130,6 +130,18 @@ impl WorldState {
         self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, false);
     }
 
+    /// Start a player who came through a crossing moving as their ticket says (`Ticket::motion`),
+    /// held to the same limits as a move (`Motion::sane`). It runs after `join_as` has built the
+    /// player, and nothing reads a player's velocity in between, so it is in place before the first
+    /// frame. A player without a ticket keeps the still start.
+    pub(crate) fn arrive_moving(&mut self, conn: u64, motion: Option<Motion>) {
+        let Some(m) = motion else { return };
+        let block_size = self.cfg.block_size;
+        if let Some(p) = self.players.get_mut(&conn) {
+            p.velocity = m.sane(block_size).velocity;
+        }
+    }
+
     /// `join`, or a witness's join (`witness`, witness.md section 3). A witness is announced to the
     /// others as `WITNESS_NAME` and a ghost (section 4), asks the directory for no rights, and counts
     /// against `max_witnesses`, not `max_players`.
