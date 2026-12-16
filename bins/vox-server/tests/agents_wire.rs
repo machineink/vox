@@ -93,6 +93,7 @@ fn level_files(defs: &str, brain: &str, extra: &[(&str, &str)]) -> Arc<Level> {
             generator: None,
             places: Vec::new(),
             block_m: None,
+            rules: None,
         },
         zones: vec![zone],
         params: None,

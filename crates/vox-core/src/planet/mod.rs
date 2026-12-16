@@ -195,6 +195,10 @@ pub struct Params {
     /// Templates set on the planet's ground (`sites`): each a named template at a place on a tile.
     /// Empty (the default, and Home's) leaves the ground as it is. At most [`sites::MAX_SITES`] kept.
     pub sites: Vec<sites::SiteSpec>,
+    /// Cities set on the planet's ground (`sites::CitySite`): the city generator's plan, padded flat
+    /// at one level on a tile. Empty (the default, and Home's) leaves the ground as it is. At most
+    /// [`sites::MAX_CITIES`] kept.
+    pub cities: Vec<sites::CitySite>,
 }
 
 impl Default for Params {
@@ -232,6 +236,7 @@ impl Default for Params {
             station: None,
             generator: 3,
             sites: Vec::new(),
+            cities: Vec::new(),
         }
     }
 }
@@ -274,6 +279,7 @@ impl Params {
             station: self.station.map(station::StationSpec::sane),
             generator: self.generator.clamp(3, 4),
             sites: self.sites.into_iter().take(sites::MAX_SITES).collect(),
+            cities: self.cities.into_iter().take(sites::MAX_CITIES).map(|c| sites::CitySite { city: c.city.sane(), ..c }).collect(),
         }
     }
 }
@@ -339,6 +345,8 @@ pub struct Planet {
     look: serde_json::Map<String, serde_json::Value>,
     /// Templates set on the ground, resolved by [`Planet::set_sites`] (none until then).
     sites: Vec<sites::Site>,
+    /// Cities set on the ground, planned by [`Planet::set_sites`] (none until then).
+    cities: Vec<sites::CityPlaced>,
 }
 
 /// A hand-made place set into the generated ground (ADR 0008 decision 5, `docs/design/planet.md`,
@@ -478,6 +486,7 @@ impl Planet {
             swap: Vec::new(),
             look: serde_json::Map::new(),
             sites: Vec::new(),
+            cities: Vec::new(),
         };
         planet.swap = swap_table(&planet.params.biome_swap)?;
         if planet.params.generator >= 4 {

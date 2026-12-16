@@ -166,6 +166,10 @@ impl Planet {
                 detail,
             }),
         ];
+        let cities = self.city_layers_on(tile, palette);
+        for (i, layer) in cities.into_iter().enumerate() {
+            stack.insert(2 + i, layer);
+        }
         if !placements.is_empty() {
             let frame = i64::from(tile[0]) * i64::from(super::TILE);
             let frame_z = i64::from(tile[1]) * i64::from(super::TILE);

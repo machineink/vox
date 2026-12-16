@@ -7,8 +7,8 @@
 
 use super::{DungeonParams, Layout, TemplatePools};
 use crate::generator::marker::{Marker, MarkerKind};
+use crate::generator::rng::Rng;
 use crate::generator::template::{AnchorKind, Facing, Placement, Template, Transform};
-use crate::terrain::mix;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
@@ -104,25 +104,6 @@ pub struct Plan {
     pub attempt: u32,
     /// Whether the walk check passed (always true for what [`plan`] returns).
     pub solved: bool,
-}
-
-struct Rng(u64);
-
-impl Rng {
-    fn new(seed: u64, attempt: u32) -> Rng {
-        Rng(mix(seed ^ mix(u64::from(attempt) + 0x51ed_270b_1f2c_9a3d)))
-    }
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        mix(self.0)
-    }
-    /// `lo..hi` (empty range gives `lo`).
-    fn range(&mut self, lo: i32, hi: i32) -> i32 {
-        if hi <= lo {
-            return lo;
-        }
-        lo + (self.next() % (hi - lo) as u64) as i32
-    }
 }
 
 fn step(f: Facing) -> [i32; 2] {

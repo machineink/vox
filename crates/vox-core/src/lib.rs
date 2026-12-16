@@ -68,6 +68,7 @@ pub mod portal;
 pub mod predict;
 pub mod probes;
 pub mod reaction;
+pub mod rules;
 pub mod ray;
 pub mod relief;
 pub mod resume;

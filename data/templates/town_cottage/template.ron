@@ -1,0 +1,33 @@
+(
+    name: "town_cottage",
+    size: (9, 9, 7),
+    palette: [
+        "cobblestone",
+        "planks",
+        "log",
+        "glass",
+        "bricks",
+    ],
+    anchors: [
+        (
+            name: "door",
+            kind: Door,
+            at: (4, 1, 6),
+            facing: South,
+        ),
+    ],
+    tags: [
+        "town_house",
+    ],
+    ground: Pad,
+    surround: (
+        radius: 0,
+        mode: Blend,
+    ),
+    slots: [
+        (
+            name: "wall",
+            block: "planks",
+        ),
+    ],
+)

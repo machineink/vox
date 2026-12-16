@@ -18,13 +18,16 @@
 //! its output is byte-identical to what it was before the layers.
 
 mod claim;
+pub mod city;
 pub mod dungeon;
 mod flat;
 mod marker;
+mod rng;
 mod place;
 mod registry;
 mod template;
 
+pub use city::{City, CityLayout, CityParams};
 pub use claim::{Claim, Footprints, GroundPolicy, Surround, SurroundMode, TERRACE_STEP, ease};
 pub use dungeon::{Dungeon, DungeonParams, Layout, TemplatePools};
 pub use flat::{Flat, Void};
@@ -253,6 +256,13 @@ pub trait Generator: Send + Sync {
     /// world's rules, which the generator does not read.
     fn rules(&self) -> Option<&str> {
         None
+    }
+
+    /// The special places of `tile` as rules zones ([`crate::rules::Zone`]), in the tile's own
+    /// blocks (the city's market square). Data for the world's rules, which the generator does
+    /// not read.
+    fn zones(&self, _tile: [i32; 2]) -> Vec<crate::rules::Zone> {
+        Vec::new()
     }
 
     /// Puts `tile`'s chunks that overlap `world.bounds` into `world`.

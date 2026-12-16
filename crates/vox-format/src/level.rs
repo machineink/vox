@@ -137,6 +137,11 @@ pub struct WorldFile {
     /// ([`WorldFile::scale`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block_m: Option<f32>,
+    /// What may be done in the world and what follows (`vox_core::rules`): a default preset and
+    /// zones. A generator's own preset and special places are added when the world opens
+    /// ([`Level::world_rules`]); this is what the file says by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<vox_core::rules::Rules>,
 }
 
 impl WorldFile {
@@ -428,6 +433,7 @@ impl Level {
             generator: None,
             places: Vec::new(),
             block_m: None,
+            rules: None,
         };
         check_scripts(&file, &scripts)?;
         Ok(Level { file, zones, params: None, scripts, agents })
@@ -475,6 +481,7 @@ impl Level {
         // a dungeon is as big as it says, wherever the file puts the world's edges
         match (&self.file.generator, self.file.bounds) {
             (Some(Generator::Dungeon(p)), None) => Some(p.bounds()),
+            (Some(Generator::City(p)), None) => Some(p.bounds()),
             (_, b) => b,
         }
     }
@@ -759,7 +766,7 @@ impl Level {
         check_file(&file)?;
         let params = match &file.generator {
             Some(Generator::Planet { .. }) => Some(read_params(dir)?),
-            Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_)) | None => None,
+            Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_) | Generator::City(_)) | None => None,
         };
 
         // list the zone files and add up their sizes before reading any, so a folder that is

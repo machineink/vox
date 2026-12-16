@@ -2,12 +2,12 @@
 //! ground. The planet needs its map, which is built from the planet's own files, so the caller
 //! hands it in; the others are made from their numbers.
 
-use super::{Dungeon, DungeonParams, Flat, Generator, PlaceTemplate, Template, TemplatePools, Void};
+use super::{City, CityParams, Dungeon, DungeonParams, Flat, Generator, PlaceTemplate, Template, TemplatePools, Void};
 use crate::planet::Planet;
 use std::sync::Arc;
 
 /// Every name [`build`] knows.
-pub const NAMES: &[&str] = &["planet", "flat", "void", "place", "dungeon"];
+pub const NAMES: &[&str] = &["planet", "flat", "void", "place", "dungeon", "city"];
 
 /// What [`build`] may need. Each field is read only by the generator it names.
 #[derive(Clone, Default)]
@@ -26,6 +26,8 @@ pub struct Args {
     pub permille: Option<u32>,
     /// `dungeon`: its numbers and the template pools its rooms come from.
     pub dungeon: Option<DungeonParams>,
+    /// `city`: its numbers (the pools are `pools`).
+    pub city: Option<CityParams>,
     pub pools: TemplatePools,
 }
 
@@ -52,6 +54,7 @@ pub fn build(name: &str, args: &Args) -> Result<Arc<dyn Generator>, String> {
                 scatter_permille: args.permille.unwrap_or(0),
             }))
         }
+        "city" => Ok(Arc::new(City::new(&args.city.clone().unwrap_or_default(), args.pools.clone()))),
         "dungeon" => Ok(Arc::new(Dungeon::new(&args.dungeon.clone().unwrap_or_default(), args.pools.clone()))),
         "void" => Ok(Arc::new(Void)),
         other => Err(format!(
