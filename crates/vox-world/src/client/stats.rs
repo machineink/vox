@@ -68,17 +68,6 @@ pub struct LinkStats {
     pub events: Vec<(f64, &'static str, String)>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn crossing_line_gives_each_time_from_the_start_and_a_dash_for_a_missing_one() {
-        let c = CrossTimes { path: "/w/7781/ws".into(), began: 1.0, open: Some(1.25), welcome: None, first_chunk: Some(1.5) };
-        assert_eq!(c.line(2.0), "[world] crossing /w/7781/ws: open 250 ms, welcome -, first chunk 500 ms, ready 1000 ms");
-    }
-}
-
 impl WorldClient {
     /// Notes a session event for the performance record (`kind` is a kebab name of
     /// `vox_support::perf::EventKind`). The text is kept as given; the record scrubs it when it
@@ -89,5 +78,16 @@ impl WorldClient {
             self.stats.events.remove(0);
         }
         self.stats.events.push((t, kind, text.into()));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crossing_line_gives_each_time_from_the_start_and_a_dash_for_a_missing_one() {
+        let c = CrossTimes { path: "/w/7781/ws".into(), began: 1.0, open: Some(1.25), welcome: None, first_chunk: Some(1.5) };
+        assert_eq!(c.line(2.0), "[world] crossing /w/7781/ws: open 250 ms, welcome -, first chunk 500 ms, ready 1000 ms");
     }
 }
