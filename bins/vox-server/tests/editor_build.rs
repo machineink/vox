@@ -462,13 +462,15 @@ async fn editor_unbuild_of_an_unknown_build_is_refused() {
 async fn editor_unbuild_of_another_players_build_is_refused() {
     let (_server, url) = serve(config(&directory().await)).await;
     let mut ed = join(&url, "Ed", token(7, "Ed")).await;
-    let mut other = join(&url, "Ot", token(7, "Ot")).await;
+    // another account: one account holds one connection here, so a second connection of account 7
+    // would replace `ed` (world.rs `admit`); the build is kept for account 7 and not for account 8
+    let mut other = join(&url, "Ot", token(8, "Ot")).await;
     send(&mut ed, &pose([0.5, 0.0, 0.5])).await;
     let house = place_node(&mut ed, 1, node("house", HOUSE_AT, HOUSE_SIZE, HOUSE.into())).await;
     send(&mut ed, &ToServer::Build { id: 2, node: house }).await;
     let mut seen = Seen::default();
     assert!(matches!(until_answer(&mut ed, &mut seen, 2).await, ToClient::EntityDone { .. }));
-    // the same build number on another connection (even of the same account) is not theirs
+    // the same build number on another player's connection is not theirs
     send(&mut other, &ToServer::Unbuild { id: 2, build: 2 }).await;
     let mut seen_ot = Seen::default();
     assert_eq!(until_answer(&mut other, &mut seen_ot, 2).await, ToClient::EntityRefused { id: 2, why: EntityWhy::Changed });

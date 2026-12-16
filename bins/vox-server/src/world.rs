@@ -127,24 +127,8 @@ impl WorldState {
         let mut publish = Publish::new(published);
         while let Some(ev) = rx.blocking_recv() {
             match ev {
-                Event::Join { conn, tx, protocol, name, avatar, account, arrive, view, witness } => {
-                    // a witness holds one place: a new connection of its account (a guest, of its name)
-                    // replaces the live one, which is told why and dropped; it is never refused
-                    if witness && protocol == PROTOCOL {
-                        let old: Vec<u64> = self
-                            .players
-                            .iter()
-                            .filter(|(_, p)| p.witness && p.account == account && (account.is_some() || p.name == name))
-                            .map(|(c, _)| *c)
-                            .collect();
-                        for c in old {
-                            if let Some(p) = self.players.get(&c) {
-                                let _ = p.tx.try_send(Message::Binary(wire::encode(&ToClient::Bye { why: "you joined again from another place".into() }).into()));
-                            }
-                            self.leave(c);
-                        }
-                    }
-                    self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
+                Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness } => {
+                    self.admit(conn, tx, protocol, name, avatar, account, arrive, motion, view, witness);
                 }
                 Event::Msg { conn, msg } => self.message(conn, msg),
                 Event::Watch { conn, tx, protocol, view } => self.watch(conn, tx, protocol, view),
@@ -374,6 +358,43 @@ impl WorldState {
             obj.insert("voice_radius".into(), serde_json::json!(self.cfg.voice_radius));
         }
         s.to_string()
+    }
+
+    /// The `Event::Join` arm: whoever the new connection replaces is told and dropped first, then it
+    /// joins. A witness replaces its account's live witness (a guest's, of its name); a signed-in player
+    /// replaces its account's other player connection, so one account holds one player here. Neither
+    /// replaces the other kind (a witness never stands in for a player, nor a player for a witness). A connection on another protocol replaces no one:
+    /// it is refused by `join_as`, and must not drop the player it would have displaced.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn admit(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, view: Option<vox_core::wire::View>, witness: bool) {
+        if protocol == PROTOCOL {
+            // a witness is never refused: a new connection of its account replaces the live one
+            if witness {
+                let old: Vec<u64> = self
+                    .players
+                    .iter()
+                    .filter(|(_, p)| p.witness && p.account == account && (account.is_some() || p.name == name))
+                    .map(|(c, _)| *c)
+                    .collect();
+                self.replace(old);
+            } else if let Some(a) = account {
+                let old: Vec<u64> = self.players.iter().filter(|(_, p)| !p.witness && p.account == Some(a)).map(|(c, _)| *c).collect();
+                self.replace(old);
+            }
+        }
+        self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
+        self.arrive_moving(conn, motion);
+    }
+
+    /// Tells each connection in `old` that another connection has replaced it, then drops it. `leave`
+    /// does the rest, as for any leave: `Left` is told to the others and kept builds wait for the account.
+    fn replace(&mut self, old: Vec<u64>) {
+        for c in old {
+            if let Some(p) = self.players.get(&c) {
+                let _ = p.tx.try_send(Message::Binary(wire::encode(&ToClient::Bye { why: "you joined again from another place".into() }).into()));
+            }
+            self.leave(c);
+        }
     }
 
     pub(super) fn leave(&mut self, conn: u64) {

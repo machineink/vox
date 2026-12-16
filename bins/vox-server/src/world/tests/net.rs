@@ -1567,3 +1567,55 @@ fn persist_agents_across_a_restart() {
     let kept: i64 = s.db.query_row("SELECT entity FROM agent_state", [], |r| r.get(0)).unwrap();
     assert_eq!(kept, i64::from(id.0));
 }
+
+/// A player who comes through a ticket starts moving as the ticket says, held to the move limits
+/// (`Motion::sane`); a player without a ticket starts still.
+#[test]
+fn a_ticket_starts_the_player_moving_as_it_says() {
+    let mut s = open("arrive-motion");
+    let _walker = join_as(&mut s, 1, 7, AT);
+    let _still = join_as(&mut s, 2, 8, AT);
+    s.arrive_moving(1, Some(Motion { velocity: [500.0, 0.0, 0.0], yaw: 0.0 }));
+    s.arrive_moving(2, None);
+    let held = Motion { velocity: [500.0, 0.0, 0.0], yaw: 0.0 }.sane(s.cfg.block_size).velocity;
+    assert_eq!(s.players.get(&1).unwrap().velocity, held);
+    assert!(held[0] > 0.0 && held[0] < 500.0, "a fast ticket is held to the sideways limit");
+    assert_eq!(s.players.get(&2).unwrap().velocity, [0.0; 3]);
+}
+
+/// A signed-in player on `conn` of `account`, joined through the event loop's `admit` (as the `Join`
+/// event does), so the replacement rule runs.
+fn admit_player(s: &mut WorldState, conn: u64, account: u64) -> mpsc::Receiver<Message> {
+    let (tx, rx) = mpsc::channel(16_384);
+    s.admit(conn, tx, PROTOCOL, format!("P{conn}"), vec![], Some(account), Some(AT), None, None, false);
+    rx
+}
+
+/// One account holds one player here: its second connection replaces the first, which is told it
+/// was replaced and is dropped (and the others hear it left). Another account's player stays.
+#[test]
+fn a_second_connection_of_an_account_replaces_the_first() {
+    let mut s = open("account-replace");
+    let mut first = admit_player(&mut s, 1, 7);
+    let mut other = admit_player(&mut s, 2, 8);
+    assert!(s.players.contains_key(&1) && s.players.contains_key(&2), "two accounts both join");
+    received(&mut other);
+
+    let _second = admit_player(&mut s, 3, 7);
+    assert!(received(&mut first).iter().any(|m| matches!(m, ToClient::Bye { .. })), "the replaced connection is told");
+    assert!(!s.players.contains_key(&1), "the replaced connection is no longer a player");
+    assert!(s.players.contains_key(&3), "the new connection is a player");
+    assert!(s.players.contains_key(&2), "a player of another account stays");
+    assert!(received(&mut other).iter().any(|m| matches!(m, ToClient::Left { player: 1 })), "the others hear the replaced one left");
+}
+
+/// A player never replaces a witness of its account (witness.md section 3): the witness stays.
+#[test]
+fn a_player_does_not_replace_a_witness_of_its_account() {
+    let mut s = open("account-witness");
+    let mut witness = join_witness(&mut s, 1, 7, AT);
+    let _player = admit_player(&mut s, 2, 7);
+    assert!(s.players.contains_key(&1), "the witness stays");
+    assert!(s.players.contains_key(&2), "the player joins");
+    assert!(!received(&mut witness).iter().any(|m| matches!(m, ToClient::Bye { .. })), "the witness is not told it was replaced");
+}
