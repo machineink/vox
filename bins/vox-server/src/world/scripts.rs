@@ -297,6 +297,9 @@ impl WorldState {
             Ok((done, _)) => {
                 // a law's hook's answer (`laws.rs`): kept for the caller, who is waiting for it
                 self.hook_verdict = done.verdict.clone();
+                if !done.settles.is_empty() {
+                    self.laws_settle(&done.settles);
+                }
                 // the call judged and spent its batch; the world's own checks are made again here, on
                 // the world as it is now, so a refusal applies nothing and fails the call (scripting.md, Apply).
                 // The rate the judge spent is not given back on a refusal: that is the conservative side.

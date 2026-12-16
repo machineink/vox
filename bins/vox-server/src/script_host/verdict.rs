@@ -82,5 +82,32 @@ pub(super) fn rules_table<'s, 'e: 's>(
             .unwrap_or_else(|| ("allow".into(), String::new())))
     })?;
     t.raw_set("ask", ask)?;
+    // what a player owes in a currency, from fines the laws recorded
+    let owed = scope.create_function(move |_: &Lua, (player, currency): (Value, Value)| {
+        let what = "vox.rules.owed";
+        Ok(call
+            .host
+            .owed(id_arg(&player, what)?, &name_arg(&currency, what)?) as f64)
+    })?;
+    t.raw_set("owed", owed)?;
+    // pays down a player's fine by up to `amount`; the script charges its own price (a clerk takes
+    // the coins first), and the world settles at most what is owed
+    let settle = scope.create_function(
+        move |_: &Lua, (player, currency, amount): (Value, Value, Value)| {
+            let what = "vox.rules.settle";
+            let (player, currency) = (id_arg(&player, what)?, name_arg(&currency, what)?);
+            let n = real(&amount, what)?;
+            if !(0.0..=f64::from(MAX_FINE)).contains(&n) {
+                return Err(refused(what, "an amount from 0 to 1000000"));
+            }
+            let mut list = call.settles.borrow_mut();
+            if list.len() >= 8 {
+                return Err(refused(what, "at most 8 settlements in one call"));
+            }
+            list.push((player, currency, n as u64));
+            Ok(())
+        },
+    )?;
+    t.raw_set("settle", settle)?;
     Ok(t)
 }

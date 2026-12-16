@@ -31,6 +31,8 @@ export const HOST_API: readonly string[] = [
   "after",
   "verdict",
   "rules.ask",
+  "rules.owed",
+  "rules.settle",
   "log",
 ];
 
