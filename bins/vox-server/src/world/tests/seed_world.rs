@@ -140,3 +140,55 @@ fn a_generated_dungeon_world_is_made_with_its_spawn_and_objective() {
     // the bounds hold the dungeon
     assert!(a.cfg.bounds.hi[0] >= 160 && a.cfg.bounds.lo[0] <= 0);
 }
+
+/// The generated town (step 4): made on the first open, its spawn on the plaza, standing on paving.
+#[test]
+fn a_generated_town_world_is_made_with_its_spawn_on_the_plaza() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let level = std::sync::Arc::new(Level::read_dir(&root.join("worlds/town")).unwrap());
+    let pools = vox_format::template::load_pools(&root.join("templates"));
+    let state = open_seeded("town", |c| {
+        c.seed_world = Some(level.clone());
+        c.pools = pools.clone();
+    });
+    let spawns: Vec<_> = state.entities.map.values().filter_map(|(_, c)| if let Component::Spawn(s) = c { Some(s.at) } else { None }).collect();
+    assert_eq!(spawns.len(), 1);
+    let at = spawns[0];
+    let cell = |dy: i32| state.world.get([at[0] as i32, at[1] as i32 + dy, at[2] as i32]);
+    assert_eq!(cell(0), 0, "the spawn is in air");
+    let paving = state.cfg.palette.iter().position(|n| n == "cobblestone").unwrap() as u16 + 1;
+    assert_eq!(cell(-1), paving, "on the plaza's paving");
+    assert!(state.world.count() > 100_000, "the town's blocks are made");
+}
+
+/// The town's laws (step 5): loaded from its generator's preset and plaza, trade allowed only in
+/// the market, and a block edit by a stranger refused with the reason.
+#[test]
+fn the_towns_laws_refuse_a_strangers_edit_and_say_why() {
+    use vox_core::rules::{Actor, Effect, Verb};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let level = std::sync::Arc::new(Level::read_dir(&root.join("worlds/town")).unwrap());
+    let pools = vox_format::template::load_pools(&root.join("templates"));
+    let mut s = open_seeded("town-laws", |c| {
+        c.seed_world = Some(level.clone());
+        c.pools = pools.clone();
+    });
+    let at = s.entities.map.values().find_map(|(_, c)| if let Component::Spawn(sp) = c { Some(sp.at) } else { None }).unwrap();
+    let cell = [at[0] as i32, at[1] as i32, at[2] as i32];
+    let who = Actor::default();
+    let here = cell.map(i64::from);
+    // trade is allowed on the plaza (the market) and refused far from it, in the town's own preset
+    assert_eq!(s.laws.check(&who, Verb::Trade, here).effect, Effect::Allow);
+    assert!(s.laws.check(&who, Verb::Trade, [here[0] + 90, here[1], here[2] + 90]).blocks());
+
+    let (tx, mut rx) = mpsc::channel(16_384);
+    s.join(1, tx, PROTOCOL, "Pat".into(), vec![], Some(7), Some(at), None);
+    s.message(1, ToServer::Edit { id: 9, cell, block: 1 });
+    assert_eq!(s.world.get(cell), 0, "the block was not placed");
+    let mut got = Vec::new();
+    while let Ok(Message::Binary(b)) = rx.try_recv() {
+        got.push(wire::decode::<ToClient>(&b).unwrap());
+    }
+    assert!(got.iter().any(|m| matches!(m, ToClient::Refused { id: 9, why: Why::Outside })), "refused: {got:?}");
+    assert!(got.iter().any(|m| matches!(m, ToClient::Notice { text } if text.contains("Building"))), "told why: {got:?}");
+}

@@ -108,6 +108,54 @@ fn crypt_room(name: &str, size: [i32; 3], tags: &[&str], furnish: impl Fn(&mut C
     Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap()
 }
 
+/// A cottage for the town's pool (`town_house`): 9 × 9 × 7 with a stone floor, plank walls, log
+/// corners, a door and two windows on its south side, and a brick gable roof. Its door faces south;
+/// the city turns it to the street.
+pub fn town_cottage() -> Template {
+    let (w, d) = (9, 7);
+    let spec = TemplateSpec {
+        name: "town_cottage".into(),
+        size: [w, 9, d],
+        palette: vec!["cobblestone".into(), "planks".into(), "log".into(), "glass".into(), "bricks".into()],
+        anchors: vec![Anchor { name: "door".into(), kind: AnchorKind::Door, at: [4, 1, d - 1], facing: Facing::South }],
+        tags: vec!["town_house".into()],
+        ground: GroundPolicy::Pad,
+        surround: Surround { radius: 0, mode: SurroundMode::Blend },
+        slots: vec![Slot { name: "wall".into(), block: "planks".into() }],
+    };
+    let mut c = Chunk::default();
+    for x in 0..w {
+        for z in 0..d {
+            c.set([x, 0, z], 1);
+        }
+    }
+    for y in 1..=4 {
+        for x in 0..w {
+            for z in 0..d {
+                if x != 0 && x != w - 1 && z != 0 && z != d - 1 {
+                    continue;
+                }
+                let corner = (x == 0 || x == w - 1) && (z == 0 || z == d - 1);
+                let door = z == d - 1 && x == 4 && y <= 2;
+                let window = y == 2 && z == d - 1 && (x == 2 || x == 6);
+                if door {
+                    continue;
+                }
+                c.set([x, y, z], if corner { 3 } else if window { 4 } else { 2 });
+            }
+        }
+    }
+    // a gable roof along x: each layer one block in from the long sides
+    for j in 0..4 {
+        for x in 0..w {
+            for z in j..d - j {
+                c.set([x, 5 + j, z], 5);
+            }
+        }
+    }
+    Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap()
+}
+
 struct Temp(PathBuf);
 impl Temp {
     fn new(name: &str) -> Temp {
@@ -222,7 +270,7 @@ fn a_spec_places_the_shrine_turned_by_its_seed_with_nothing_growing_inside_it() 
 /// (`VOX_BLESS=1 cargo test` rewrites them). The generated crypt's dungeon draws on them.
 #[test]
 fn the_crypt_templates_in_data_are_what_the_builders_make() {
-    for (name, t) in [("crypt_hall", crypt_hall()), ("crypt_vault", crypt_vault())] {
+    for (name, t) in [("crypt_hall", crypt_hall()), ("crypt_vault", crypt_vault()), ("town_cottage", town_cottage())] {
         let dir = data_dir().join("templates").join(name);
         if std::env::var_os("VOX_BLESS").is_some() {
             t.write_dir(&dir).unwrap();
@@ -289,4 +337,56 @@ fn the_crypt_made_from_the_pools_can_be_walked_from_the_entrance_to_the_altar() 
         }
     }
     assert_eq!(walked, 24);
+}
+
+#[test]
+fn the_town_in_data_reads_and_its_cottages_come_from_the_pool() {
+    use vox_core::generator::{City, CityParams};
+    let level = crate::level::Level::read_dir(&data_dir().join("worlds/town")).unwrap();
+    let Some(Generator::City(params)) = level.file.generator.clone() else { panic!("the sample names a city") };
+    assert_eq!(params.rules, "city");
+    let pools = load_pools(&data_dir().join("templates"));
+    assert_eq!(pools.tagged("town_house").len(), 1);
+    let city = City::new(&params, pools);
+    let houses: Vec<_> = city.plan().buildings.iter().filter(|b| b.role == vox_core::generator::city::Role::House).collect();
+    assert!(!houses.is_empty() && houses.iter().filter(|b| !b.procedural).count() * 2 > houses.len(), "most houses are cottages");
+    let _ = CityParams::default();
+    let made = level.file.generator.as_ref().unwrap().build(None, None, load_pools(&data_dir().join("templates"))).unwrap();
+    assert_eq!((made.name(), made.rules()), ("city", Some("city")));
+}
+
+/// World rules (step 5): a generated world's rules are its preset and the generator's places, a
+/// hand-written `rules` in `world.ron` is read and kept, and a typo in a preset is an error.
+#[test]
+fn a_generated_worlds_rules_are_its_preset_plus_the_generators_zones() {
+    use vox_core::rules::{Actor, Area, Effect, Rules, Verb, Zone};
+    let pools = load_pools(&data_dir().join("templates"));
+    let town = crate::level::Level::read_dir(&data_dir().join("worlds/town")).unwrap();
+    let rules = town.world_rules(&pools, None).unwrap();
+    assert_eq!(rules.preset.as_deref(), Some("city"));
+    let market = rules.zones.iter().find(|z| z.name == "market").expect("the plaza is the market");
+    let Area::Rect { min, max } = market.area else { panic!("a rectangle") };
+    assert_eq!((max[0] - min[0], max[1] - min[1]), (17, 17), "the plaza's own size");
+    let me = Actor::default();
+    assert_eq!(rules.check(&me, Verb::Trade, [min[0], 9, min[1]]).effect, Effect::Allow);
+    assert!(rules.check(&me, Verb::Trade, [min[0] - 40, 9, min[1]]).blocks());
+
+    let crypt = crate::level::Level::read_dir(&data_dir().join("worlds/dungeons/generated")).unwrap();
+    let rules = crypt.world_rules(&pools, None).unwrap();
+    assert_eq!(rules.preset.as_deref(), Some("crypt"));
+    assert!(!rules.check(&me, Verb::Harm, [3, 3, 3]).blocks(), "the crypt is deadly");
+
+    // a file's own rules are read back, and its preset wins over the generator's
+    let mut hand = town.clone();
+    let zone = Zone { name: "vault".into(), area: Area::Box { min: [0, 0, 0], max: [4, 4, 4] }, owners: vec![1], preset: Some("sanctuary".into()), laws: vec![] };
+    hand.file.rules = Some(Rules { preset: Some("wild".into()), zones: vec![zone] });
+    let text = ron::to_string(&hand.file).unwrap();
+    let back: crate::level::WorldFile = ron::from_str(&text).unwrap();
+    assert_eq!(back.rules, hand.file.rules);
+    let rules = hand.world_rules(&pools, None).unwrap();
+    assert_eq!(rules.preset.as_deref(), Some("wild"));
+    assert_eq!(rules.zones.len(), 2, "the file's zone and the market");
+
+    hand.file.rules = Some(Rules { preset: Some("castle".into()), zones: vec![] });
+    assert!(hand.world_rules(&pools, None).unwrap_err().to_string().contains("castle"));
 }

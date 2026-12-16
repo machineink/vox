@@ -748,3 +748,50 @@ fn a_template_site_stands_on_the_planets_ground_and_changes_nothing_far_from_it(
     // and in another tile
     assert!(planet.chunk([tile[0] ^ 1, tile[1]], ChunkKey([2, 0, 2]), &pal) == plain.chunk([tile[0] ^ 1, tile[1]], ChunkKey([2, 0, 2]), &pal));
 }
+
+/// A city on the planet (`planet::sites`, `generator::city`): the ground under it is padded flat at one
+/// level, its roads are paved at that level and its buildings stand on it; chunks far away and in
+/// other tiles are the plain planet's.
+#[test]
+fn a_city_on_the_planet_is_padded_flat_paved_and_built_and_changes_nothing_far_from_it() {
+    use crate::generator::{CityParams, TemplatePools};
+    use crate::planet::sites::CitySite;
+    let mut pal = palette();
+    for n in ["gravel", "cobblestone", "planks", "log", "bricks", "glass", "lantern"] {
+        pal.push(n.into());
+    }
+    pal.sort();
+    pal.dedup();
+    let city = CityParams { size: [160, 160], ..Default::default() };
+    let site = |t: [i32; 2]| Params { cities: vec![CitySite { tile: t, at: [-80, -80], city: city.clone() }], ..Params::default() };
+    let (tile, planet) = (0..32)
+        .flat_map(|j| (0..64).map(move |i| [i, j]))
+        .find_map(|t| {
+            let mut p = Planet::new(7, [64, 32], site(t)).unwrap();
+            p.set_sites(&TemplatePools::default()).is_empty().then_some((t, p))
+        })
+        .expect("a dry tile for a city");
+    let plain = Planet::new(7, [64, 32], Params::default()).unwrap();
+    let id = |n: &str| pal.iter().position(|x| x == n).unwrap() as u16 + 1;
+    let level = i64::from(planet.column(tile[0] * 1024, tile[1] * 1024).height);
+    // the plaza is at the city's middle: its paving is at `level`, in the chunk holding the middle
+    let ky = level.div_euclid(32) as i32;
+    let mid = planet.chunk(tile, ChunkKey([0, ky, 0]), &pal);
+    let ly = level.rem_euclid(32) as i32;
+    assert_eq!(mid.get([0, ly, 0]), id("cobblestone"), "the plaza is paved at the planet's level");
+    assert_eq!(mid.get([0, ly + 1, 1]), 0);
+    // buildings: planks or bricks from the walls and roofs somewhere in the city's chunks
+    let mut built = false;
+    for kz in -3..3 {
+        for kx in -3..3 {
+            for ky in ky..=ky + 1 {
+                let c = planet.chunk(tile, ChunkKey([kx, ky, kz]), &pal);
+                built |= (0..32).any(|z| (0..32).any(|y| (0..32).any(|x| c.get([x, y, z]) == id("planks"))));
+            }
+        }
+    }
+    assert!(built, "the city's buildings are in the chunks");
+    // far chunks and other tiles are the plain planet's
+    assert!(planet.chunk(tile, ChunkKey([12, ky, 12]), &pal) == plain.chunk(tile, ChunkKey([12, ky, 12]), &pal));
+    assert!(planet.chunk([tile[0] ^ 1, tile[1]], ChunkKey([0, 0, 0]), &pal) == plain.chunk([tile[0] ^ 1, tile[1]], ChunkKey([0, 0, 0]), &pal));
+}

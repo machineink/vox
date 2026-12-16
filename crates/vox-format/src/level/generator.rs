@@ -34,6 +34,9 @@ pub enum Generator {
     /// party's copy is the same spec with another seed. Template rooms come from the pools the host
     /// hands [`Generator::build`] (`pools`); with none the rooms are procedural.
     Dungeon(vox_core::generator::DungeonParams),
+    /// Streets, lots and buildings on a flat plain (`vox_core::generator::City`): roads in a grid,
+    /// rings or curves, a plaza, buildings from template pools or made to fit.
+    City(vox_core::generator::CityParams),
 }
 
 impl Generator {
@@ -45,6 +48,7 @@ impl Generator {
             Generator::Place { .. } => "place",
             Generator::Void => "void",
             Generator::Dungeon(_) => "dungeon",
+            Generator::City(_) => "city",
         }
     }
 
@@ -91,6 +95,11 @@ impl Generator {
                 pools,
                 ..Default::default()
             },
+            Generator::City(params) => Args {
+                city: Some(params.clone()),
+                pools,
+                ..Default::default()
+            },
         };
         vox_core::generator::build(self.name(), &args).map_err(Error)
     }
@@ -100,7 +109,7 @@ impl super::Level {
     /// Whether this world's ground is made by a generator other than a planet: the host and the
     /// server run it on a new world ([`Level::generate`]).
     pub fn is_generated(&self) -> bool {
-        matches!(self.file.generator, Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_)))
+        matches!(self.file.generator, Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_) | Generator::City(_)))
     }
 
     /// Makes the ground of a generated world into `world` (over what [`Level::fill`] put, so a
@@ -114,11 +123,30 @@ impl super::Level {
         }
         let spec = match (&self.file.generator, instance) {
             (Some(Generator::Dungeon(p)), Some(key)) => Generator::Dungeon(p.for_instance(key)),
+            (Some(Generator::City(p)), Some(key)) => Generator::City(p.for_instance(key)),
             (Some(g), _) => g.clone(),
             (None, _) => return Ok(Vec::new()),
         };
         let made = spec.build(None, None, pools.clone())?;
         made.fill(world, [0, 0], palette, vox_core::generator::Detail::Full);
         Ok(vox_core::generator::to_components(&made.markers([0, 0])))
+    }
+
+    /// The world's rules: what `world.ron` says, with the generator's preset when the file names
+    /// none, and the generator's special places after the file's zones. Checked: a preset that
+    /// does not exist is an error. Cheap for a world with neither.
+    pub fn world_rules(&self, pools: &vox_core::generator::TemplatePools, instance: Option<&str>) -> Result<vox_core::rules::Rules, Error> {
+        let mut rules = self.file.rules.clone().unwrap_or_default();
+        if self.is_generated() && let Some(spec) = &self.file.generator {
+            let spec = match (spec, instance) {
+                (Generator::Dungeon(p), Some(key)) => Generator::Dungeon(p.for_instance(key)),
+                (Generator::City(p), Some(key)) => Generator::City(p.for_instance(key)),
+                _ => spec.clone(),
+            };
+            let made = spec.build(None, None, pools.clone())?;
+            rules = rules.with_preset(made.rules().unwrap_or("")).with_zones(made.zones([0, 0]));
+        }
+        rules.validate().map_err(Error)?;
+        Ok(rules)
     }
 }
