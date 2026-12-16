@@ -426,6 +426,23 @@ Not decided yet: the verbs' full list; how factions are stored (the directory al
 whether consequences like `fine` need the economy to exist first; how a preset is versioned when a
 world is edited after expanding it.
 
+## Planet entrances as built
+
+- `planet.ron`'s `entrances` lists `(tile, at, dungeon | world, arrive, yaw)`. A tile that holds one
+  puts a doorway on the ground there when it opens, once (the mark `entrance:<name>` is kept, so a
+  doorway an editor removes stays removed). `dungeon` leads to the traveller's raid party's own copy
+  of that dungeon (`Dest::Dungeon`: the directory makes the instance); `world` leads to a
+  standalone world such as a generated town (`Dest::World`). One entrance is invalid if it names
+  both or neither, or stands outside its tile; none is put on water. Not hashed into the planet's
+  identity, so Home and every other planet is unchanged.
+- Not built, and why: **vegetation scatter** under generator 5 (the client already draws plants
+  from the biome; block scatter would double them and change every generator-5 tile for little);
+  a **site across a tile edge** (a site is stamped by its own tile's layers, and a footprint on two
+  tiles needs the neighbour to claim the same ground, which is the neighbour link's work: sites
+  stay inside one tile); **corridor pieces from templates** (the dungeon's corridors are carved
+  from the plan's graph; a template corridor needs the plan to route to its anchors, a larger
+  change than a pool tag).
+
 ## Rules gaps as built
 
 - **Flying** is judged by the server from poses (`vox_core::rules::FlyWatch`): 1.5 s airborne
