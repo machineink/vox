@@ -207,5 +207,43 @@
             blend: 64,
             biome: "salt_flats",
         ),
+        (
+            // waypoint shrines (docs/design/waypoints.md, "On the planet"): each on the tile
+            // `waypoint_find --seed 23 --size 100x100 --from 29,22 --sectors 4 --min-away 14 (East Flats: --sectors 6, the nearest ring) --params <planet.ron as JSON>` picks, its pad on the natural ground
+            name: "way-lumen-east",
+            world: "way_lumen_east",
+            tile: (33, 22),
+            at: (0, 0),
+            floor: -1,
+            blend: 32,
+            biome: "salt_flats",
+        ),
+        (
+            name: "way-lumen-south",
+            world: "way_lumen_south",
+            tile: (39, 32),
+            at: (0, 0),
+            floor: -1,
+            blend: 32,
+            biome: "salt_flats",
+        ),
+        (
+            name: "way-lumen-west",
+            world: "way_lumen_west",
+            tile: (15, 23),
+            at: (0, 0),
+            floor: -1,
+            blend: 32,
+            biome: "salt_flats",
+        ),
+        (
+            name: "way-lumen-north",
+            world: "way_lumen_north",
+            tile: (29, 8),
+            at: (0, 0),
+            floor: -1,
+            blend: 32,
+            biome: "salt_flats",
+        ),
     ],
 )

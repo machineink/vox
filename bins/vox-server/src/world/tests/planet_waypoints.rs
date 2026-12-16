@@ -119,7 +119,8 @@ fn a_waypoint_found_on_one_tile_is_a_trip_from_another() {
         })
     };
 
-    // away from a waypoint: no trip
+    // away from a waypoint, the spawn jump long past: no trip
+    b.players.get_mut(&1).unwrap().joined_at -= vox_core::travel::SPAWN_JUMP_S + 1.0;
     b.message(1, ToServer::GoToFar { name: "Alpha".into() });
     assert_eq!(travel(&received(&mut rx)), None, "not at a waypoint");
     // at Beta (found by standing there): to Alpha, by way of tile A's address

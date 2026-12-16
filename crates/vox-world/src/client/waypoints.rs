@@ -32,6 +32,12 @@ pub struct Ways {
     released: Option<f64>,
     /// the waypoints found on the planet's other tiles, placed from this tile, as the server said
     far: Vec<FarWaypoint>,
+    /// when this world was joined (`WorldClient::now`): the spawn jump's clock
+    arrived_at: Option<f64>,
+    /// the spawn jump (`vox_core::travel::SPAWN_JUMP_S`) was asked for
+    jump_used: bool,
+    /// this world was reached from Limbo, so the Travel screen opens by itself to pick where to start
+    pub(crate) spawn_pick: bool,
     /// when a trip to another tile was asked (`WorldClient::now`): the crossing that answers it turns
     /// you the way that waypoint faces; any other crossing keeps your facing
     far_asked: Option<f64>,
@@ -54,9 +60,10 @@ const FAR_HOLD_FOR: f64 = 60.0;
 impl Ways {
     /// The state for the world a welcome starts: everything is new but a far trip's arrival, which
     /// is held from the first frame (`now` is `WorldClient::now`).
-    pub(super) fn next_world(&self, now: f64) -> Ways {
+    /// `from_limbo`: the first thing is where to start, so the menu offers the spawn jump at once.
+    pub(super) fn next_world(&self, now: f64, from_limbo: bool) -> Ways {
         let arriving = self.far_hold.filter(|(_, at)| now - at <= FAR_HOLD_FOR).map(|(p, _)| (p, now));
-        Ways { arriving, ..Ways::default() }
+        Ways { arriving, arrived_at: Some(now), spawn_pick: from_limbo, ..Ways::default() }
     }
 
     /// A crossing that failed and goes back: its arrival point is of the other world, not to be held at.
@@ -113,6 +120,22 @@ impl WorldClient {
         waypoints(e).find(|(id, w)| found.contains(id) && w.reaches(self.body.pos, self.scale())).map(|(id, _)| id)
     }
 
+    /// Whether the spawn jump is still yours: one trip to any found waypoint, from anywhere, just
+    /// after arriving (the server's rule; a second early, so a trip asked at the edge is not refused).
+    pub fn spawn_jump(&self) -> bool {
+        self.ready && !self.ways.jump_used && self.ways.arrived_at.is_some_and(|t| self.now() - t < vox_core::travel::SPAWN_JUMP_S - 1.0)
+    }
+
+    /// Takes the "pick where to start" moment once it can be shown: reached from Limbo, the jump still
+    /// yours, and somewhere found to go. The menu then opens the Travel screen.
+    pub fn take_spawn_pick(&mut self, e: &WorldEntities) -> bool {
+        if !self.ways.spawn_pick || !self.spawn_jump() || self.found_waypoints(e).is_empty() {
+            return false;
+        }
+        self.ways.spawn_pick = false;
+        true
+    }
+
     /// Where you stand (feet, blocks).
     pub fn feet(&self) -> [f32; 3] {
         self.body.pos
@@ -140,6 +163,9 @@ impl WorldClient {
         if !self.ready || self.ways.arriving.is_some() {
             return;
         }
+        // the spawn jump, if it is still yours, goes with any trip (the server takes it only away
+        // from a waypoint; spending it here too errs on the side of not offering what may be refused)
+        self.ways.jump_used = true;
         match to {
             WayId::Here(to) => {
                 self.stat_event("waypoint", format!("go to {}", to.0));

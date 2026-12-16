@@ -206,5 +206,43 @@
             blend: 64,
             biome: "cinder",
         ),
+        (
+            // waypoint shrines (docs/design/waypoints.md, "On the planet"): each on the tile
+            // `waypoint_find --seed 11 --size 100x100 --from 51,25 --sectors 3 --min-away 12 --params <planet.ron as JSON>` picks, its pad on the natural ground
+            name: "way-ember-south",
+            world: "way_ember_south",
+            tile: (51, 37),
+            at: (0, 0),
+            floor: -1,
+            blend: 32,
+            biome: "cinder",
+        ),
+        (
+            name: "way-ember-west",
+            world: "way_ember_west",
+            tile: (39, 24),
+            at: (0, 0),
+            floor: -1,
+            blend: 32,
+            biome: "ash_wastes",
+        ),
+        (
+            name: "way-ember-north",
+            world: "way_ember_north",
+            tile: (50, 13),
+            at: (0, 0),
+            floor: -1,
+            blend: 32,
+            biome: "ash_wastes",
+        ),
+        (
+            name: "way-ember-peak",
+            world: "way_ember_peak",
+            tile: (33, 6),
+            at: (0, 0),
+            floor: -1,
+            blend: 32,
+            biome: "mountain",
+        ),
     ],
 )

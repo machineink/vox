@@ -157,12 +157,14 @@ pub(super) fn metres(m: f32) -> String {
     if m < 1000.0 { format!("{m:.0} m") } else { format!("{:.1} km", m / 1000.0) }
 }
 
-/// The line over the Travel screen's rows: how it works, or why there is nowhere to go.
-pub(super) fn travel_line(at_one: bool, none: bool) -> &'static str {
-    match (at_one, none) {
-        (false, _) => "Stand at a waypoint you found to travel from it.",
-        (true, true) => "Find more waypoints by walking to them; then you can travel between them.",
-        (true, false) => "Waypoints you found. Walk to new ones to add them.",
+/// The line over the Travel screen's rows: how it works, or why there is nowhere to go. `jump`: just
+/// arrived, with the one free trip still yours (`WorldClient::spawn_jump`).
+pub(super) fn travel_line(at_one: bool, jump: bool, none: bool) -> &'static str {
+    match (at_one, jump, none) {
+        (false, false, _) => "Stand at a waypoint you found to travel from it.",
+        (false, true, false) => "Pick where to start. You get one free trip, right after you arrive.",
+        (false, true, true) | (true, _, true) => "Find more waypoints by walking to them; then you can travel between them.",
+        (true, _, false) => "Waypoints you found. Walk to new ones to add them.",
     }
 }
 
@@ -185,5 +187,12 @@ mod travel_tests {
         assert_eq!(rows[1].2, vec![(Choice::Travel(WayId::Far(0)), "Go".to_string())]);
         let many: Vec<_> = (0..20).map(|i| (WayId::Here(EntityId(i)), format!("w{i}"), [i as f32, 0.0, 0.0])).collect();
         assert_eq!(travel_rows(&many, None, [0.0; 3]).len(), TRAVEL_ROWS_MAX);
+    }
+
+    #[test]
+    fn the_travel_line_offers_the_free_trip_only_away_from_a_waypoint_after_an_arrival() {
+        assert!(travel_line(false, true, false).starts_with("Pick where to start"));
+        assert!(travel_line(false, false, false).starts_with("Stand at"));
+        assert_eq!(travel_line(true, true, false), travel_line(true, false, false));
     }
 }

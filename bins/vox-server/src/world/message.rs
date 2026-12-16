@@ -99,12 +99,12 @@ impl WorldState {
             }
             ToServer::GoToFar { name } => {
                 if p.bucket.take(now) {
-                    self.go_to_far(conn, &name);
+                    self.go_to_far(conn, &name, now);
                 }
             }
             ToServer::GoWorld { name } => {
                 if p.bucket.take(now) {
-                    self.go_world(conn, &name);
+                    self.go_world(conn, &name, now);
                 }
             }
             ToServer::Unbuild { id, build } => self.start_unbuild(conn, id, build),

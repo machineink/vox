@@ -244,6 +244,9 @@ def main():
     }
     # drawn in half-metre units; written at quarter-metre blocks (docs/design/block-scale.md)
     level = rescale(level, 2)
+    # a waypoint beside the doorway to Orbit, where a trip to Tempest arrives, so a player who arrives finds it at once and can come back by it
+    # (docs/design/waypoints.md); in final blocks, after the rescale
+    level["world"]["waypoints"] = [{"name": "Tempest Landing", "at": [8.5, 0, 0.5], "yaw": 0}]
     OUT.write_text(json.dumps(level, separators=(",", ":")))
     print(f"{OUT}: {len(boxes)} boxes, {len(cells)} blocks, {OUT.stat().st_size // 1024} KB")
 

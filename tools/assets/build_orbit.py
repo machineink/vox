@@ -507,6 +507,9 @@ def main():
     }
     # drawn in half-metre units; written at quarter-metre blocks (docs/design/block-scale.md)
     level = rescale(level, 2)
+    # a waypoint on the deck by the doorway home, where a trip to Orbit arrives, so a player who arrives finds it at once and can come back by it
+    # (docs/design/waypoints.md); in final blocks, after the rescale
+    level["world"]["waypoints"] = [{"name": "Orbit Deck", "at": [0.5, 0, -14.5], "yaw": 0}]
     OUT.write_text(json.dumps(level, separators=(",", ":")))
     print(f"{OUT}: {len(boxes)} boxes, {len(cells)} blocks, {OUT.stat().st_size // 1024} KB")
 

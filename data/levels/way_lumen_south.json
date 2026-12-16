@@ -1,0 +1,58 @@
+{
+ "name": "South Flats waypoint",
+ "about": "A waypoint shrine on the planet Lumen, on the salt flats south-east of the Circle: a limestone pad with a marble pillar and a lumen cap. Walk onto the pad to find the waypoint. Blocks are a quarter of a metre; the pad's top is at y -1. Made by tools/assets/build_waypoint_shrines.py; a place in data/worlds/lumen (lumen's world.ron).",
+ "boxes": [
+  {
+   "block": "limestone",
+   "from": [
+    -8,
+    -6,
+    -8
+   ],
+   "to": [
+    7,
+    -1,
+    7
+   ]
+  },
+  {
+   "block": "marble",
+   "from": [
+    -1,
+    0,
+    -6
+   ],
+   "to": [
+    0,
+    11,
+    -5
+   ]
+  },
+  {
+   "block": "lumen",
+   "from": [
+    -1,
+    12,
+    -6
+   ],
+   "to": [
+    0,
+    13,
+    -5
+   ]
+  }
+ ],
+ "world": {
+  "waypoints": [
+   {
+    "name": "South Flats",
+    "at": [
+     0.5,
+     0,
+     0.5
+    ],
+    "yaw": 180
+   }
+  ]
+ }
+}

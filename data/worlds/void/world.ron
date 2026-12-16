@@ -290,5 +290,10 @@
             ),
             key: None,
         )),
+        Waypoint((
+            name: "The Circle",
+            at: (0.5, 0.0, 0.5),
+            yaw: 0.0,
+        )),
     ],
 )

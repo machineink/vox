@@ -102,6 +102,9 @@ def main():
     }
     # drawn in half-metre units; written at quarter-metre blocks (docs/design/block-scale.md)
     level = rescale(level, 2)
+    # a waypoint in the base, where a trip to the Moon arrives, so a player who arrives finds it at once and can come back by it
+    # (docs/design/waypoints.md); in final blocks, after the rescale
+    level["world"]["waypoints"] = [{"name": "Moon Base", "at": [0.5, 0, -10.5], "yaw": 0}]
     OUT.write_text(json.dumps(level, indent=1))
     print(f"{OUT}: {len(boxes)} boxes, {OUT.stat().st_size // 1024} KB")
 
