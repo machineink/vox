@@ -1,0 +1,43 @@
+(
+    name: "shrine",
+    size: (9, 6, 9),
+    palette: [
+        "stone_bricks",
+        "cobblestone",
+        "polished_stone",
+        "lantern",
+    ],
+    anchors: [
+        (
+            name: "steps",
+            kind: Road,
+            at: (4, 0, 8),
+            facing: South,
+        ),
+        (
+            name: "altar",
+            kind: Spawn,
+            at: (4, 1, 6),
+            facing: North,
+        ),
+    ],
+    tags: [
+        "shrine",
+        "small",
+    ],
+    ground: Pad,
+    surround: (
+        radius: 8,
+        mode: Thin,
+    ),
+    slots: [
+        (
+            name: "pillar",
+            block: "stone_bricks",
+        ),
+        (
+            name: "roof",
+            block: "cobblestone",
+        ),
+    ],
+)

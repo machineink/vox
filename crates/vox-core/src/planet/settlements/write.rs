@@ -23,8 +23,12 @@ use std::rc::Rc;
 use super::{APRON, BLEND, Site, build, identity, plan_cached};
 use crate::biome;
 use crate::planet::chunk::map_coord;
+use crate::generator::{Claim, GroundPolicy, SurroundMode};
+#[cfg(test)]
 use crate::planet::ground::ease;
-use crate::planet::{Column, Planet};
+#[cfg(test)]
+use crate::planet::Column;
+use crate::planet::Planet;
 use crate::terrain::TILE;
 use crate::world::{CHUNK, Chunk, ChunkKey};
 
@@ -97,6 +101,7 @@ pub(in crate::planet) fn near(planet: &Planet, x0: i64, x1: i64, z0: i64, z1: i6
 /// How far map column `(mx, mz)` is from a site's pad: 0 in the pad (footprint plus `APRON`), else
 /// the distance from its edge in blocks, and `None` from `BLEND` out. The distance is the larger
 /// of the two axes' distances, as `ground.rs` measures a place's blend.
+#[cfg(test)]
 fn reach(site: &Site, mx: i32, mz: i32) -> Option<i64> {
     let (mx, mz) = (i64::from(mx), i64::from(mz));
     let apron = i64::from(APRON);
@@ -108,8 +113,28 @@ fn reach(site: &Site, mx: i32, mz: i32) -> Option<i64> {
     (d < i64::from(BLEND)).then_some(d)
 }
 
+/// The claims of the sites that can reach map columns `[x0, x1) × [z0, z1)`, in the order `near`
+/// gives them: each site's footprint with a `Pad` at its level, an apron of `APRON` and a blend
+/// of `BLEND` (`generator::Claim`). The ground layer shapes its columns from these, and dress
+/// layers stay out of the footprints.
+pub(in crate::planet) fn claims(planet: &Planet, x0: i64, x1: i64, z0: i64, z1: i64) -> Vec<Claim> {
+    near(planet, x0, x1, z0, z1)
+        .iter()
+        .map(|n| Claim {
+            min: n.site.min.map(i64::from),
+            max: n.site.max.map(i64::from),
+            apron: i64::from(APRON),
+            blend: i64::from(BLEND),
+            level: i64::from(n.site.pad_y),
+            policy: GroundPolicy::Pad,
+            mode: SurroundMode::Blend,
+        })
+        .collect()
+}
+
 /// The site whose pad or blend reaches column `(mx, mz)` nearest, with its distance. A tie goes to
 /// the first in order, so the answer does not depend on how the sites were found.
+#[cfg(test)]
 fn nearest(sites: &[Near], mx: i32, mz: i32) -> Option<(&Site, i64)> {
     let mut best: Option<(&Site, i64)> = None;
     for near in sites {
@@ -124,6 +149,7 @@ fn nearest(sites: &[Near], mx: i32, mz: i32) -> Option<(&Site, i64)> {
 /// pad level and is dry: `plan` refuses wet sites, so there is no water to keep. A blend column
 /// eases from the pad level to its own height, and keeps its water where that lies above the new
 /// height, as a place does (`ground.rs`). A column no site reaches is returned as it is.
+#[cfg(test)]
 pub(in crate::planet) fn pad_column(sites: &[Near], mx: i32, mz: i32, col: Column) -> Column {
     let Some((site, d)) = nearest(sites, mx, mz) else {
         return col;
@@ -140,6 +166,7 @@ pub(in crate::planet) fn pad_column(sites: &[Near], mx: i32, mz: i32, col: Colum
 
 /// Whether map column `(mx, mz)` is in a pad itself, not its blend. A pad column is never steep
 /// (section 2 of the design): the steep-rock rule skips it.
+#[cfg(test)]
 pub(in crate::planet) fn in_pad(sites: &[Near], mx: i32, mz: i32) -> bool {
     nearest(sites, mx, mz).is_some_and(|(_, d)| d == 0)
 }
@@ -231,9 +258,6 @@ fn cells_of(planet: &Planet, tile: [i32; 2], index: usize) -> Rc<Cells> {
 /// Built once per chunk column, then each of its chunks looks up its own cells in each site.
 pub(in crate::planet) struct Stamp {
     sites: Vec<(Rc<Cells>, i64)>,
-    /// Each site's footprint, `[min, max)` in map columns: what the structure layer publishes to
-    /// the layers after it (`generator::Footprints`).
-    pub(in crate::planet) rects: Vec<([i64; 2], [i64; 2])>,
     /// Owned (not borrowed from the palette) so a stamp can be kept in a column's plan.
     ids: HashMap<String, u16>,
     /// The highest cell's y. `fill_with` makes the chunks up to it, so a building above the
@@ -245,7 +269,6 @@ impl Stamp {
     fn none() -> Stamp {
         Stamp {
             sites: Vec::new(),
-            rects: Vec::new(),
             ids: HashMap::new(),
             top: i64::MIN,
         }
@@ -281,7 +304,6 @@ pub(in crate::planet) fn built(
             continue;
         }
         out.top = out.top.max(cells.top);
-        out.rects.push((s.min.map(i64::from), s.max.map(i64::from)));
         out.sites.push((cells, found.shift));
     }
     if !out.sites.is_empty() {

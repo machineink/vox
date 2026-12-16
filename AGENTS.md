@@ -394,7 +394,7 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
   block game's 21 land and amphibious animals by function, under our own looks (fliers and
   swimmers later); a four-legged rig, ambient brains, biome spawning, items and the inventory,
   interactions (breed, tame, lead, shear, milk, eggs) and riding; predators chase without damage.
-- [world-generators.md](docs/design/world-generators.md) (step 1 built): pluggable world generators: a `Generator` trait, a stack of base, structure and dress layers sharing footprints (`vox-core::generator`; the planet runs through it), a registry by name and `world.ron`'s `generator` (`planet`, `flat`, `void`); planned: templates, dungeon, city, save-as-template; world rules as verbs, laws, presets and a Luau hook.
+- [world-generators.md](docs/design/world-generators.md) (steps 1 and 2 built): pluggable world generators: a `Generator` trait, a stack of base, structure and dress layers sharing footprints (`vox-core::generator`; the planet runs through it), a registry by name and `world.ron`'s `generator` (`planet`, `flat`, `void`); templates (folders of zone blobs, placements, ground policies, claims, scatter, the `place` generator, `data/templates/`); planned: dungeon, city, save-as-template; world rules as verbs, laws, presets and a Luau hook.
 - [name-change.md](docs/design/name-change.md) (built): changing your name, with names held.
 - [scripting.md](docs/design/scripting.md) (built, ADR 0003): server-only Luau triggers: the
   `Trigger` component and script blobs, the VM and its budgets, the host API, pack scripts, and

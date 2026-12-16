@@ -755,7 +755,7 @@ impl Level {
         check_file(&file)?;
         let params = match &file.generator {
             Some(Generator::Planet { .. }) => Some(read_params(dir)?),
-            Some(Generator::Flat { .. } | Generator::Void) | None => None,
+            Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void) | None => None,
         };
 
         // list the zone files and add up their sizes before reading any, so a folder that is
@@ -996,7 +996,7 @@ fn settings_text(v: &Value) -> String {
 /// The metadata of a regular file. A symlink is refused, not followed; so are directories and
 /// anything else that isn't a plain file.
 #[cfg(not(target_arch = "wasm32"))]
-fn regular_file(path: &Path) -> Result<fs::Metadata, Error> {
+pub(crate) fn regular_file(path: &Path) -> Result<fs::Metadata, Error> {
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file() {
         return Err(Error(format!("{} isn't a regular file", path.display())));
@@ -1007,7 +1007,7 @@ fn regular_file(path: &Path) -> Result<fs::Metadata, Error> {
 /// The bytes of a regular file of at most `max` bytes. The read is capped too, so a file that
 /// grows while it is read is refused rather than read to its end.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
+pub(crate) fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, Error> {
     let too_big = || Error(format!("{} is bigger than the limit of {max} bytes", path.display()));
     if regular_file(path)?.len() > max {
         return Err(too_big());
