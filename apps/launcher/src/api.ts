@@ -827,6 +827,7 @@ export const ACTIONS = [
   "LockOn",
   "PushToTalk",
   "VoiceChannel",
+  "BuildMode",
 ];
 
 /** The mouse buttons the game can bind, by name. */

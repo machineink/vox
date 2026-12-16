@@ -69,20 +69,60 @@ Nintendo (B, A, Y, X; L, R, ZL, ZR), and Steam (A, B, X, Y). Other pads use the 
 | Change view | D-pad up |
 | Inventory | North (top face button) |
 | Menu (pause) | Start |
-| Chat | D-pad right |
+| Build mode (shapes by shoulder chords; see [Build mode](#build-mode)) | D-pad right |
 | Push to talk (hold to send voice) | Right stick click |
 | Voice channel (switch between nearby and party) | Select |
 
 While a wheel is open you stand still: the sticks and the mouse work the wheel. See
 [Emotes](#emotes) below.
 
-Controls saved under an older layout are moved to these defaults once (the layout of 2026-12).
-A button you had changed yourself stays as you set it.
+Controls saved under an older layout are moved to these defaults once (the layout of 2026-12-15,
+when the d-pad's right went from chat, which has no text field yet, to build mode). A button you
+had changed yourself stays as you set it.
 
 In menus, the face button South confirms, East backs out, and the bumpers switch tabs.
 
 Nintendo pads: with the Nintendo option in the menu on (it is off by default), the face buttons
 swap: South and East, West and North. Then the right-hand button confirms and the bottom one backs out.
+
+## Build mode
+
+Build mode is a way to build whole shapes from a controller, being tried out. D-pad right (C on
+the keyboard) turns it on and off. While it is on, a panel on the right says what each button does
+in the step you are in, and the buttons below are taken from play.
+
+1. **Shape.** Hold shoulder buttons together, then let go: the chord picks the shape.
+
+   | Shape | Chord |
+   | --- | --- |
+   | Line | LB |
+   | Wall | RB |
+   | Floor | LT |
+   | Box | RT |
+   | Stairs | LB + RB |
+   | Room | LT + RT |
+   | Tower | LB + LT |
+   | Pyramid | RB + LT |
+   | Dome | LB + RT |
+   | Roof | RB + RT |
+   | Erase | all four |
+
+   East (B) goes back to a single block.
+2. **Size.** South (A) starts the shape where you aim. The left stick pulls its far corner across
+   the ground (you stand still meanwhile), LT lowers it and RT raises it. East (B) cancels.
+3. **Paint.** The shape is built of the block in your hand. West (X) at rest takes the block you
+   aim at into your hand, and the one you had becomes the accent. While sizing, the bumpers step
+   through the patterns the accent is laid in (Solid, Trim, Base and cap, Bands, Quoins, Checker,
+   Speckle) and West (X) swaps the two blocks.
+4. **Build.** South (A) again builds it. The outline shows each piece: green for the block in your
+   hand, gold for the accent, red for erasing, grey for a piece out of reach.
+
+Select undoes the last shape. A shape is built as rows and planes, by the same rule as dragging (see
+[Building](building.md)): anything you may place one block at a time, within twice your reach. The
+world keeps your last eight pieces for undo, so a big shape in a pattern may not come back whole.
+
+On the keyboard: U, I, J and K stand for LB, RB, LT and RT; Enter, Backspace and X for South, East
+and West; the arrows for the left stick; Z undoes.
 
 ## Steam Deck
 
