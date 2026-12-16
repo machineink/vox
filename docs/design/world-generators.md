@@ -439,6 +439,15 @@ world is edited after expanding it.
   asked by scripts through `vox.rules.ask`; actions that do exist (build, break, enter, speak,
   fly) are checked by the server itself.
 
+## Dungeon corridor pieces as built
+
+A pool `<pool>_corridor` (for the Crypt, `crypt_corridor`) holds lengths of corridor: a template 5 wide (x), 5 or more high, 2 to 8 long (z),
+its axis the middle column, its floor layer 0, and the core (x 1 to 3, y 1 to 4) all air (`dungeon::pieces::fits`; a template that breaks the
+contract is ignored). Every straight, level run of a plan's corridor, less two cells at each end for the turns, is dressed from its start with
+pieces (chosen by a hash of the seed, a shorter one ending the run), turned along the run. The plan is untouched, so solvability and markers
+are as before, and a piece is laid only where none of its blocks falls in any air the plan carved. With no such pool the dungeon is exactly
+what it was. Tests walk the real blocks from spawn to goal with pieces laid, in both layouts and twenty seeds.
+
 ## Open questions
 
 - A far (octree) view of a template-built world: templates must be placed in far tiles the same
