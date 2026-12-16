@@ -164,6 +164,10 @@ river, ice), `chunk.rs` (`Planet::chunk`, `Planet::fill`). What settled:
   (priority flood and erosion passes, estimated, not measured), so large planets build once per
   process, natively.
 
+Generator versions: 3 is Home's original ground; 4 adds plate tectonics and winds ([planet-tectonics.md](planet-tectonics.md)); **5 is
+3's ground byte for byte with the settlement planner of [world-generators.md](world-generators.md) (step 8)**: the roles as data, and
+villages and towns placed on flat ground near water. Home runs 5. Tiles already made keep no village, so no edit's ground changes.
+
 ## Storage: edits only
 
 - A planet tile's database stores the blocks that differ from generation (chunk by chunk: a

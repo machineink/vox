@@ -7,12 +7,14 @@
 //! - [`constraints`]: the placement rules, reported as problems rather than enforced silently.
 //! - [`entity`]: a world's node entity and block names as a graph node and a palette (shared by
 //!   the server's build and the editor's preview).
+//! - [`draw`]: a recipe answering a generator's template request, checked into a template.
 //! - [`expand`]: a node's recipe built through `vox-art` into block cells in the world.
 //!
 //! No Bevy, no threads, no clocks, no file system: native and wasm alike. Only `contains` links
 //! are enforced by [`constraints`] for now; the other relations are stored and shown.
 
 pub mod constraints;
+pub mod draw;
 pub mod entity;
 pub mod expand;
 pub mod graph;
@@ -20,6 +22,7 @@ pub mod link;
 pub mod node;
 
 pub use constraints::{Problem, check};
+pub use draw::draw_template;
 pub use expand::{ExpandError, expand};
 pub use graph::Graph;
 pub use link::{Link, Rel};

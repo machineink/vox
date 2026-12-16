@@ -8,5 +8,10 @@ description = "Turns JSON levels (data/levels) into world folders (data/worlds):
 vox-core.workspace = true
 vox-format.workspace = true
 
+[dev-dependencies]
+vox-art = { path = "../../crates/vox-art" }
+vox-graph = { path = "../../crates/vox-graph" }
+serde_json.workspace = true
+
 [lints]
 workspace = true

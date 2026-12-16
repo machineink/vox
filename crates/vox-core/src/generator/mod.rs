@@ -25,6 +25,7 @@ mod marker;
 mod rng;
 mod place;
 mod registry;
+mod request;
 mod template;
 
 pub use city::{City, CityLayout, CityParams};
@@ -34,6 +35,7 @@ pub use flat::{Flat, Void};
 pub use marker::{Marker, MarkerKind, to_components};
 pub use place::{PlaceTemplate, Scatter, TemplatePlacements};
 pub use registry::{Args, NAMES, build};
+pub use request::{TemplateRequest, template_from_cells};
 pub use template::{Anchor, AnchorKind, Facing, Placement, Slot, Template, TemplateError, TemplateSpec, Transform};
 
 use crate::world::{CHUNK, Chunk, ChunkKey, World};
