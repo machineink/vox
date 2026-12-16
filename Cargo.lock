@@ -8558,8 +8558,11 @@ dependencies = [
 name = "vox-convert"
 version = "0.7.1"
 dependencies = [
+ "serde_json",
+ "vox-art",
  "vox-core",
  "vox-format",
+ "vox-graph",
 ]
 
 [[package]]
