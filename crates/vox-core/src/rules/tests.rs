@@ -266,3 +266,18 @@ fn an_agents_params_give_its_roles_and_factions() {
     );
     assert_eq!(Actor::from_params("not json"), Actor::default());
 }
+
+#[test]
+fn a_fine_is_paid_down_and_dropped_at_zero() {
+    let mut s = Standing::default();
+    s.record(&Effect::Fine {
+        currency: "gold".into(),
+        amount: 10,
+    });
+    assert_eq!(s.pay("gold", 4), 4);
+    assert_eq!(s.owed["gold"], 6);
+    assert_eq!(s.pay("gold", 100), 6, "no more than is owed");
+    assert!(s.owed.is_empty());
+    assert_eq!(s.pay("gold", 1), 0);
+    assert_eq!(s.pay("silver", 1), 0);
+}
