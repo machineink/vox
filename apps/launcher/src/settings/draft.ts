@@ -30,17 +30,17 @@ export function refreshed(draft: Draft, before: GameSettings, next: GameSettings
 }
 
 /** The far settings the page has a control for. The other keys are listed as text. */
-export const FAR_CONTROLS = ["far", "view_m", "march", "far_kbps", "far_mb", "tex", "water", "haze"];
+export const FAR_CONTROLS = ["far", "view_m", "march", "far_kbps", "far_mb", "tex", "water", "haze", "clouds", "cloud_shadows"];
 
 /**
  * What each detail sets those far settings to when the file says nothing (vox-world's
  * `Profile::detail`, crates/vox-world/src/detail.rs). Automatic is the native profile, Desktop.
  */
 export const PRESET_FAR: Record<string, Record<string, string>> = {
-  desktop: { far: "1", march: "0", view_m: "128", far_kbps: "4000", far_mb: "64", tex: "512", water: "2", haze: "0" },
-  browser: { far: "1", march: "0", view_m: "64", far_kbps: "768", far_mb: "16", tex: "256", water: "1", haze: "0" },
-  deck: { far: "1", march: "0", view_m: "96", far_kbps: "2000", far_mb: "64", tex: "256", water: "1", haze: "0" },
-  mobile: { far: "1", march: "0", view_m: "32", far_kbps: "384", far_mb: "8", tex: "128", water: "0", haze: "0" },
+  desktop: { far: "1", march: "0", view_m: "128", far_kbps: "4000", far_mb: "64", tex: "512", water: "2", haze: "0", clouds: "2", cloud_shadows: "1" },
+  browser: { far: "1", march: "0", view_m: "64", far_kbps: "768", far_mb: "16", tex: "256", water: "1", haze: "0", clouds: "1", cloud_shadows: "0" },
+  deck: { far: "1", march: "0", view_m: "96", far_kbps: "2000", far_mb: "64", tex: "256", water: "1", haze: "0", clouds: "1", cloud_shadows: "0" },
+  mobile: { far: "1", march: "0", view_m: "32", far_kbps: "384", far_mb: "8", tex: "128", water: "0", haze: "0", clouds: "0", cloud_shadows: "0" },
 };
 
 /** The preset values for a detail; Automatic (null) shows Desktop's. */
@@ -57,7 +57,8 @@ function controlValue(key: string, value: string): string | null {
   switch (key) {
     case "far":
     case "march":
-    case "haze": {
+    case "haze":
+    case "cloud_shadows": {
       const v = value.toLowerCase();
       if (["1", "true", "on"].includes(v)) return "1";
       if (["0", "false", "off"].includes(v)) return "0";
@@ -76,6 +77,8 @@ function controlValue(key: string, value: string): string | null {
       return /^\d+$/.test(value) && ["256", "512", "1024"].includes(String(Number(value))) ? String(Number(value)) : null;
     case "water":
       return /^\d+$/.test(value) && ["0", "1", "2"].includes(String(Number(value))) ? String(Number(value)) : null;
+    case "clouds":
+      return /^\d+$/.test(value) && ["0", "1", "2", "3"].includes(String(Number(value))) ? String(Number(value)) : null;
     default:
       return null;
   }

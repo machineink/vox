@@ -69,6 +69,13 @@ struct Sky {
     station: vec4<f32>,
     station_axis: vec4<f32>,
     station_up: vec4<f32>,
+    // the cloud deck (docs/design/clouds.md): x the quality (0 flat, 1 lite, 2 full, 3 high),
+    // y how stormy (0-1), z, w how far the wind has carried the clouds (km)
+    clouds: vec4<f32>,
+    // lightning: towards the flash + how bright it is (0: none); its distance (km), its bolt's
+    // shape, 1 when a bolt reaches the ground
+    flash: vec4<f32>,
+    bolt: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> sky: Sky;
@@ -525,36 +532,115 @@ fn planet_view(dir: vec3<f32>, h: f32, sun: vec3<f32>) -> vec4<f32> {
 
 // The cloud deck: a slab of cumulus a couple of km up, marched along the look (Schneider's
 // Horizon Zero Dawn clouds, cut down for a sky dome), stylised in the march itself rather than
-// after it: puffy shapes with firm edges, the light in a few flat tones, a rim on thin edges. A coverage map in 2D says where cloud may
-// be; a height profile rounds the bases and tops; a little 3D noise erodes the edges. Each step
-// lights itself with a short march towards the sun (Beer's law), darkens its creases where it is
-// thin (the powder term), and scatters forwards (a two-lobe phase), so the sun's side of a
-// cloud rims silver and the far side is grey. The march starts at a per-pixel offset so the
-// steps don't band. Returns the light the clouds add and how much of what is behind them they let
-// through.
+// after it: puffy shapes with firm edges, the light in a few flat tones, a rim on thin edges. A
+// coverage map in 2D says where cloud may be; a height profile rounds the bases and tops; a
+// little 3D noise erodes the edges. Each step lights itself with a short march towards the sun
+// (Beer's law), darkens its creases where it is thin (the powder term), and scatters forwards (a
+// two-lobe phase), so the sun's side of a cloud rims silver and the far side is grey. The march
+// starts at a per-pixel offset so the steps don't band. docs/design/clouds.md.
+//
+// The quality (`sky.clouds.x`, `Detail::clouds`) sets the cost: 0 one flat layer and no march,
+// 1 lite (12 steps, 2 light taps, one billow octave), 2 full (22, 3), 3 high (32, 4). A storm
+// (`sky.clouds.y`) gathers the deck into cells, lower, darker and closed, and in their hearts
+// thunderheads rise to the tropopause and spread into anvils; lightning (`sky.flash`, `sky.bolt`)
+// lights them from inside and draws bolts under them. The clouds sit on the world, not on the
+// eye: the camera's place is added, as the cloud shadows on the blocks (`block.wesl`) do.
 const CLOUD_BASE_KM: f32 = 1.4;
 const CLOUD_TOP_KM: f32 = 3.0;
-const CLOUD_STEPS: i32 = 22;
+// a storm cell's base, and a thunderhead's top and anvil
+const STORM_BASE_KM: f32 = 0.9;
+const TOWER_TOP_KM: f32 = 9.0;
+const ANVIL_KM: f32 = 7.6;
 const CLOUD_FAR_KM: f32 = 60.0;
 
-// how much cloud there is at a point (km, the eye at the origin)
-fn cloud_density(p: vec3<f32>, wind: vec2<f32>, cover: f32, detail: f32) -> f32 {
-    let h = clamp((p.y - CLOUD_BASE_KM) / (CLOUD_TOP_KM - CLOUD_BASE_KM), 0.0, 1.0);
-    let q = p.xz + wind;
-    // where cloud may be: big soft cells of it, more of them as the cover rises
-    let map = fbm(q * 0.5);
+// a cheaper fbm, `n` octaves, for the big shapes
+fn fbm_n(p0: vec2<f32>, n: i32) -> f32 {
+    var p = p0;
+    var s = 0.0;
+    var a = 0.5;
+    for (var i = 0; i < n; i++) {
+        s += a * noise(p);
+        p = p * 2.03 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return s;
+}
+
+// How tall the storm's towers can grow: none in a shower, full in a storm.
+fn towering(storm: f32) -> f32 {
+    return smoothstep(0.3, 0.6, storm);
+}
+
+// A storm's cells at `q` (km on the world): x how much of a cell is here (0-1: lower, darker,
+// closed), y how much of a thunderhead's core (0-1), z the big field itself. Cells about 10 km
+// across, over more of the sky as the storm grows.
+fn storm_cells(q: vec2<f32>, storm: f32) -> vec3<f32> {
+    if storm <= 0.0 {
+        return vec3(0.0);
+    }
+    let big = fbm_n(q * 0.08 + vec2(17.0, 3.0), 3);
+    let c0 = 0.62 - 0.28 * storm;
+    let cell = smoothstep(c0, c0 + 0.12, big) * min(storm * 2.0, 1.0);
+    let core = smoothstep(c0 + 0.1, c0 + 0.17, big) * towering(storm);
+    return vec3(cell, core, big);
+}
+
+// how much cloud there is at a point (km, the eye at the origin; `shift` the eye's place on the
+// world plus the wind's drift). `detail` fades the billows in (0-1); below 0 the shapes are coarse
+// as well (the far march's long steps would turn fine noise into grain).
+fn cloud_density(p: vec3<f32>, shift: vec2<f32>, cover: f32, storm: f32, detail: f32) -> f32 {
+    let q = p.xz + shift;
+    let sc = storm_cells(q, storm);
+    let base = mix(CLOUD_BASE_KM, STORM_BASE_KM, sc.x);
+    if p.y < base {
+        return 0.0;
+    }
+    // where cloud may be: big soft cells of it, more of them as the cover rises (and closed in a
+    // storm's cell)
+    // (an `if`, not `select`: a select works out both)
+    var map: f32;
+    if detail < 0.0 {
+        map = fbm_n(q * 0.5, 2);
+    } else {
+        map = fbm(q * 0.5);
+    }
+    let c = max(cover, sc.x * 0.92);
+    let h = clamp((p.y - base) / (CLOUD_TOP_KM - base), 0.0, 1.0);
     // flat bottoms, rounded tops: the cover needed rises with the height, so a cloud narrows upwards
-    let need = 0.78 - cover * 0.5 + h * h * 0.25;
+    let need = 0.78 - c * 0.5 + h * h * 0.25;
     var d = smoothstep(need, need + 0.16, map) * smoothstep(0.0, 0.1, h) * smoothstep(1.0, 0.75, h);
+    // a thunderhead: a column out of the cell's heart, narrowing a little as it climbs
+    if sc.y > 0.0 {
+        let ht = clamp((p.y - base) / (TOWER_TOP_KM - base), 0.0, 1.0);
+        let col = smoothstep(0.0, 0.25, sc.y - 0.35 * ht + (map - 0.5) * 0.7) * smoothstep(1.0, 0.94, ht);
+        d = max(d, col);
+    }
+    // its anvil: a flat sheet under the tropopause, spread wider than the column and carried
+    // downwind
+    if p.y > ANVIL_KM - 0.3 && storm > 0.3 {
+        let along = normalize(vec2(1.0, 0.35) + sky.wind.xz * 0.05);
+        let bd = fbm_n((q - along * 2.5) * 0.08 + vec2(17.0, 3.0), 3);
+        let c0 = 0.62 - 0.28 * storm;
+        let foot = smoothstep(c0 + 0.02, c0 + 0.1, bd) * towering(storm);
+        let slab = smoothstep(ANVIL_KM - 0.3, ANVIL_KM + 0.4, p.y) * smoothstep(TOWER_TOP_KM + 0.2, TOWER_TOP_KM - 0.4, p.y);
+        d = max(d, foot * slab * smoothstep(0.3, 0.55, map));
+    }
     if detail > 0.0 && d > 0.0 {
         // billows eaten out of the edges (rounded lumps: one minus the noise's distance from its
         // middle), more of it at the base, where a cumulus is ragged
         let w = vec3(q.x, p.y, q.y);
-        // (no finer than about twice a step, or the steps alias it into streaks)
-        let ero = 1.0 - abs(noise3(w * 2.6) * 0.65 + noise3(w * 5.8 + 3.1) * 0.35 - 0.5) * 2.0;
-        let k = (0.62 - 0.22 * h) * detail;
+        // (no finer than about twice a step, or the steps alias it into streaks; the lite
+        // quality's `detail` is under 1 and keeps the coarse octave alone)
+        var n = noise3(w * 2.6);
+        if detail > 0.75 {
+            n = n * 0.65 + noise3(w * 5.8 + 3.1) * 0.35;
+        }
+        let ero = 1.0 - abs(n - 0.5) * 2.0;
+        let k = (0.62 - 0.22 * h) * min(detail, 1.0);
         d = clamp((d - ero * k) / (1.0 - ero * k), 0.0, 1.0);
         // stylised: puffy, with a firm edge rather than a long soft fade
+        d = smoothstep(0.0, 0.3, d);
+    } else if detail < 0.0 {
         d = smoothstep(0.0, 0.3, d);
     }
     return d;
@@ -588,63 +674,184 @@ fn hg(cos_t: f32, g: f32) -> f32 {
     return (1.0 - g2) / (12.566371 * pow(1.0 + g2 - 2.0 * g * cos_t, 1.5));
 }
 
+// The flash's colour: a cold white, a little violet.
+const FLASH_RGB: vec3<f32> = vec3(0.82, 0.86, 1.0);
+
+// Where the flash is (km from the eye): under its direction at its distance, inside the cloud a
+// little over the base.
+fn flash_at() -> vec3<f32> {
+    let f = sky.flash.xyz;
+    let level_dir = normalize(vec2(f.x, f.z) + vec2(1e-5, 0.0));
+    return vec3(level_dir.x * sky.bolt.x, STORM_BASE_KM + 1.2, level_dir.y * sky.bolt.x);
+}
+
+// The cloud's light and its shading words, shared by the march and the flat layer.
+struct CloudLight {
+    sun_light: vec3<f32>,
+    // how low the sun is (1 at the horizon, 0 a quarter of the way up): the warm hour
+    low: f32,
+    // the warm hour's colour on the clouds (from the sun's own, kept bright as the sun fades)
+    warm: vec3<f32>,
+    phase: f32,
+    cos_t: f32,
+    bright: f32,
+}
+
+fn cloud_light(dir: vec3<f32>, sun: vec3<f32>, night: f32) -> CloudLight {
+    var l: CloudLight;
+    // rain and storms: greyer clouds
+    l.bright = sky.misc.z * (1.0 - 0.55 * sky.wind.w);
+    // the sun's light, failing at night (the sky's ambient carries what's left); the deck is
+    // a couple of km up, so it keeps the sun a little after the ground has lost it
+    let sun_up = smoothstep(-0.12, 0.03, sun.y);
+    l.low = (1.0 - smoothstep(0.0, 0.3, sun.y)) * sun_up * (1.0 - night);
+    l.sun_light = sky.sun_colour.rgb * (1.0 - night) * sun_up * 2.6 * l.bright;
+    let hue = sky.sun_colour.rgb / max(max(sky.sun_colour.r, sky.sun_colour.g), 1e-3);
+    l.warm = mix(hue, vec3(1.0, 0.42, 0.38), 0.35) * smoothstep(-0.17, -0.03, sun.y) * (1.0 - smoothstep(0.03, 0.25, sun.y)) * (1.0 - night * 0.6);
+    l.cos_t = dot(dir, sun);
+    l.phase = mix(hg(l.cos_t, 0.6), hg(l.cos_t, -0.25), 0.35) * 12.566371;
+    return l;
+}
+
+// The cheapest clouds (quality 0): one flat layer at the deck's base, read once, shaded by its
+// thickness. Same coverage as the march, so the shapes match the shadows.
+fn cloud_flat(dir: vec3<f32>, sun: vec3<f32>, night: f32, shift: vec2<f32>, cover: f32, storm: f32) -> vec4<f32> {
+    let e = dir.y;
+    let t = CLOUD_BASE_KM / e;
+    let l = cloud_light(dir, sun, night);
+    let q = dir.xz * t + shift;
+    let sc = storm_cells(q, storm);
+    let map = fbm(q * 0.5);
+    let c = max(cover, sc.x * 0.92);
+    let need = 0.78 - c * 0.5 + 0.02;
+    let d = max(smoothstep(need, need + 0.16, map), sc.y);
+    let thick = smoothstep(need, need + 0.45, map) + sc.x * 0.5;
+    let ambient = mix(sky.horizon.rgb, sky.zenith.rgb, 0.4) * 0.45 * l.bright;
+    let lum = l.sun_light * (0.55 - 0.35 * min(thick, 1.0)) * (0.6 + l.phase * 0.4) + ambient * (1.0 - 0.5 * thick)
+        + l.sun_light * l.low * 0.5;
+    let fade = exp(-t / 28.0) * smoothstep(0.01, 0.08, e);
+    let alpha = d * 0.95 * mix(0.35, 1.0, fade);
+    return vec4(mix(sky.horizon.rgb, lum, fade) * alpha, 1.0 - alpha);
+}
+
 fn cloud_deck(dir: vec3<f32>, sun: vec3<f32>, night: f32, px: vec2<f32>) -> vec4<f32> {
     let cover = sky.misc.y;
+    let storm = sky.clouds.y;
     let e = dir.y;
-    if e <= 0.01 || cover <= 0.0 {
+    if e <= 0.01 || (cover <= 0.0 && storm <= 0.0) {
         return vec4(0.0, 0.0, 0.0, 1.0);
     }
+    // the clouds stay on the world as the eye moves, and drift on the wind
+    let shift = view.world_position.xz * 0.001 + sky.clouds.zw;
+    let quality = i32(round(sky.clouds.x));
+    if quality <= 0 {
+        return cloud_flat(dir, sun, night, shift, cover, storm);
+    }
     // the slab along the look, the far part cut off where the haze would hide it anyway
-    let t0 = CLOUD_BASE_KM / e;
+    let tower = towering(storm);
+    let lo = mix(CLOUD_BASE_KM, STORM_BASE_KM, min(storm * 2.0, 1.0));
+    let hi = mix(CLOUD_TOP_KM, TOWER_TOP_KM + 0.2, tower);
+    let t0 = lo / e;
     if t0 > CLOUD_FAR_KM {
         return vec4(0.0, 0.0, 0.0, 1.0);
     }
-    // (near the horizon the slab is long: march its first few km, which hold what shows)
+    // (near the horizon the slab is long: march its first few km, which hold what shows; in a
+    // storm on to the thunderheads tens of km off, in a second march of longer, coarser steps)
     let t1 = min(CLOUD_TOP_KM / e, min(t0 + 3.5, CLOUD_FAR_KM));
-    let dt = (t1 - t0) / f32(CLOUD_STEPS);
-    // drifting on the wind (the wind in m/s, the clouds in km), sped up threefold so it's seen to move
-    let wind = (vec2(0.008, 0.003) + sky.wind.xz * 0.001) * 3.0 * globals.time;
-    // rain: greyer, denser clouds
-    let grey = sky.wind.w;
-    let sigma = 9.0 + 14.0 * grey;
-    let bright = sky.misc.z * (1.0 - 0.55 * grey);
-    // the sun's light, failing at night (the sky's ambient carries what's left)
-    let sun_up = smoothstep(-0.08, 0.06, sun.y);
-    let sun_light = sky.sun_colour.rgb * (1.0 - night) * sun_up * 2.6 * bright;
-    let cos_t = dot(dir, sun);
-    let phase = mix(hg(cos_t, 0.6), hg(cos_t, -0.25), 0.35) * 12.566371;
+    let t2 = max(min(hi / e, min(t0 + 3.5 + 30.0 * tower, CLOUD_FAR_KM)), t1);
+    let n1 = select(select(32, 22, quality == 2), 12, quality == 1);
+    let n2 = select(0, i32(f32(n1) * tower) + 1, tower > 0.0 && t2 > t1 + 0.1);
+    let taps = select(select(4, 3, quality == 2), 2, quality == 1);
+    let dt1 = (t1 - t0) / f32(n1);
+    let dt2 = (t2 - t1) / f32(max(n2, 1));
+    let l = cloud_light(dir, sun, night);
     let light_dir = normalize(vec3(sun.x, max(sun.y, 0.08), sun.z));
+    let lite = select(1.0, 0.7, quality == 1);
+    // lightning: where the flash is and how bright
+    let fl = sky.flash.w;
+    let fl_at = flash_at();
     // the march's start, per pixel: white noise (an ordered pattern such as interleaved
     // gradient noise shows as fine hatching on a still frame, with no TAA to resolve it)
     let jitter = hash2(floor(px) + vec2(0.5, 0.5));
     var trans = 1.0;
     var col = vec3(0.0);
-    var t = t0 + dt * jitter;
-    for (var i = 0; i < CLOUD_STEPS; i++) {
+    var t = t0 + dt1 * jitter;
+    // how far in the cloud first shows (km): the haze is by that, not the slab's start
+    var t_seen = -1.0;
+    // the far march's step, cut to a quarter once it finds a tower (backing up one long step),
+    // so the tower's face is found to within a short step and doesn't show as grain
+    var dt_far = dt2;
+    var refined = false;
+    // the same in the deck, by half: its face (a storm's closed base) is found to within a
+    // short step, so it isn't grainy
+    var dt_near = dt1;
+    var refined_near = false;
+    for (var i = 0; i < n1 + n2; i++) {
+        let far = i >= n1;
+        if i == n1 {
+            t = t1 + dt2 * jitter;
+        }
+        let dt = select(dt_near, dt_far, far);
         let p = dir * t;
         // the billows fade out with distance, where steps are too far apart to show them
-        let d = cloud_density(p, wind, cover, smoothstep(30.0, 10.0, t));
+        let d = cloud_density(p, shift, cover, storm, select(smoothstep(30.0, 10.0, t) * lite, -1.0, far));
+        if far && !refined && d > 0.003 {
+            refined = true;
+            t = max(t - dt_far, t1);
+            dt_far *= 0.25;
+            t += dt_far * jitter;
+            continue;
+        }
+        if !far && !refined_near && d > 0.003 && i > 0 {
+            refined_near = true;
+            t = max(t - dt_near, t0);
+            dt_near *= 0.5;
+            t += dt_near * jitter;
+            continue;
+        }
         if d > 0.003 {
+            if t_seen < 0.0 {
+                t_seen = t;
+            }
+            let sc = storm_cells(p.xz + shift, storm);
+            // a storm's cloud is denser, so darker underneath (kept modest: a dense cloud's edge
+            // falls between the steps, and the per-pixel start shows as grain)
+            let sigma = 9.0 + 7.0 * sky.wind.w + 3.0 * sc.x;
             // the light that reaches this point through the cloud towards the sun
             var od = 0.0;
-            for (var j = 1; j <= 3; j++) {
-                od += cloud_density(p + light_dir * (0.18 * f32(j * j)), wind, cover, 0.0) * 0.18 * f32(2 * j - 1);
+            for (var j = 1; j <= taps; j++) {
+                od += cloud_density(p + light_dir * (0.18 * f32(j * j)), shift, cover, storm, select(0.0, -1.0, far)) * 0.18 * f32(2 * j - 1);
             }
             // Beer's law, with a softer second term for the light scattered many times inside
             // (so a cloud's heart is grey, not black)
             let beer = max(exp(-od * sigma * 0.9), 0.3 * exp(-od * sigma * 0.2));
             let powder = 1.0 - exp(-d * sigma * 0.6);
             let h = clamp((p.y - CLOUD_BASE_KM) / (CLOUD_TOP_KM - CLOUD_BASE_KM), 0.0, 1.0);
-            // the sky's light from above and around, brighter towards the tops
-            let ambient = mix(sky.horizon.rgb, mix(sky.zenith.rgb, vec3(1.0), 0.4), 0.3 + 0.5 * h) * (0.22 + 0.4 * h) * bright;
+            // the sky's light from above and around, brighter towards the tops; at dusk the
+            // bases take the warm light the sky has near the sun
+            let sky_amb = mix(sky.horizon.rgb, mix(sky.zenith.rgb, vec3(1.0), 0.4), 0.3 + 0.5 * h);
+            let ambient = mix(sky_amb, sky.sun_colour.rgb * 0.8, l.low * 0.35) * (0.22 + 0.4 * h) * l.bright * (1.0 - 0.45 * sc.x);
             // stylised: the light remapped to a few soft, flat tones (lit, half-lit, shade)
             // rather than a smooth ramp, so a cloud reads as a shape
             let lit = beer * mix(0.55, 1.0, powder);
             let tone = smoothstep(0.03, 0.3, lit) * 0.5 + smoothstep(0.3, 0.65, lit) * 0.5;
             // and a rim on its thin edges, where the step is barely cloud and little of it is in
             // front: brightest looking towards the sun
-            let rim = pow(1.0 - d, 3.0) * trans * (0.35 + 0.65 * pow(max(cos_t, 0.0), 4.0));
-            let lum = sun_light * (tone * phase + rim * 1.6) + ambient;
+            // (not on a storm's closed deck: there every step's start falls on a thin edge by chance,
+            // and the rim showed as speckle)
+            let rim = pow(1.0 - d, 3.0) * trans * (0.35 + 0.65 * pow(max(l.cos_t, 0.0), 4.0)) * (1.0 - 0.9 * sc.x) * (1.0 - 0.6 * storm);
+            // dusk: the low sun lights the clouds from the side and under, warm all along their
+            // bases, most towards the sun
+            let under = l.low * (1.0 - h) * (0.35 + 0.65 * pow(max(l.cos_t, 0.0), 2.0)) * (0.4 + 0.6 * beer);
+            var lum = l.sun_light * (tone * l.phase + rim * 1.6 + under * 1.2) + ambient
+                // and the afterglow: the bases still lit pink-orange round sunset, from below the
+                // horizon, after the sun's own light has gone
+                + l.warm * (1.0 - h * 0.6) * (0.4 + 0.6 * pow(max(l.cos_t, 0.0), 2.0)) * (0.5 + 0.5 * beer) * 1.6 * l.bright;
+            // lightning inside the cloud near the flash
+            if fl > 0.0 {
+                let r = length(p - fl_at);
+                lum += FLASH_RGB * fl * 9.0 * exp(-r * r / 5.0);
+            }
             // the step's own light, integrated over its depth (energy kept as the step thickens)
             let ext = d * sigma;
             let step_t = exp(-ext * dt);
@@ -657,11 +864,50 @@ fn cloud_deck(dir: vec3<f32>, sun: vec3<f32>, night: f32, px: vec2<f32>) -> vec4
         t += dt;
     }
     // into the haze with distance: far clouds thinner and towards the horizon's colour
-    let fade = exp(-t0 / 28.0) * smoothstep(0.01, 0.08, e);
+    // (thunderheads are big: they show a little further)
+    let seen = select(t0, t_seen, t_seen > 0.0);
+    let fade = exp(-seen / mix(28.0, 40.0, tower)) * smoothstep(0.01, 0.08, e);
     let shown = 1.0 - trans;
     let alpha = shown * mix(0.35, 1.0, fade);
     let own = col * (alpha / max(shown, 1e-4));
     return vec4(mix(sky.horizon.rgb * alpha, own, fade), 1.0 - alpha);
+}
+
+// A lightning bolt from the cloud base to the ground under the flash: a jagged line (two scales
+// of noise across it), a white core about a pixel wide and a violet glow round it, with a fork.
+fn bolt(dir: vec3<f32>, px_rad: f32) -> vec3<f32> {
+    let fl = sky.flash.w;
+    if fl <= 0.0 || sky.bolt.z < 0.5 {
+        return vec3(0.0);
+    }
+    let km = sky.bolt.x;
+    let f = normalize(vec3(sky.flash.x, 0.0, sky.flash.z) + vec3(1e-5, 0.0, 0.0));
+    // only on the side of the sky the flash is on
+    let level_dir = normalize(vec3(dir.x, 0.0, dir.z) + vec3(1e-5, 0.0, 0.0));
+    if dot(level_dir, f) < 0.9 {
+        return vec3(0.0);
+    }
+    // where the look crosses the bolt's plane: height (km) and sideways (km)
+    let side = vec3(-f.z, 0.0, f.x);
+    let along = dot(dir, f);
+    let y = dir.y / along * km;
+    let x = dot(dir, side) / along * km;
+    let top = STORM_BASE_KM + 0.1;
+    if y > top || y < -0.05 {
+        return vec3(0.0);
+    }
+    let s = sky.bolt.y;
+    let fall = top - y;
+    let path = (noise(vec2(fall * 2.2, s)) - 0.5) * 0.6 + (noise(vec2(fall * 8.0, s + 7.0)) - 0.5) * 0.3
+        + (noise(vec2(fall * 30.0, s + 2.0)) - 0.5) * 0.08;
+    // a fork from about a third of the way down, drifting off to one side and fading
+    let fork_from = top * 0.65;
+    let fork = path + (fork_from - y) * 0.5 * select(-1.0, 1.0, fract(s) > 0.5) + (noise(vec2(fall * 7.0, s + 3.0)) - 0.5) * 0.2;
+    let w = px_rad * km;
+    let core = smoothstep(w * 1.6, w * 0.4, abs(x - path));
+    let glow = exp(-abs(x - path) / (w * 8.0 + 0.02));
+    let fk = smoothstep(w * 1.2, w * 0.3, abs(x - fork)) * select(0.0, 0.6, y < fork_from) * smoothstep(0.0, 0.3, y);
+    return FLASH_RGB * fl * (core * 6.0 + fk * 4.0 + glow * 0.5);
 }
 
 // The dome sits at infinity: its clip depth is 0 (the far plane of Bevy's reverse-Z, as the
@@ -814,12 +1060,21 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             c += stars(dir, 0.01, 300.0) * night * smoothstep(0.0, 0.2, e);
         }
         // cirrus far up, then the cloud deck in front of it, both drifting with the wind
-        if e > 0.0 && sky.misc.y > 0.0 {
+        if e > 0.0 && (sky.misc.y > 0.0 || sky.clouds.y > 0.0) {
+            // the flash lights the sky round it through the rain
+            let fl = sky.flash.w;
+            if fl > 0.0 {
+                c += FLASH_RGB * fl * (0.04 + 0.5 * pow(max(dot(dir, normalize(sky.flash.xyz)), 0.0), 6.0));
+            }
             let ci = cirrus(dir, sun, night, sky.misc.y);
             c = c * ci.a + ci.rgb;
             let cl = cloud_deck(dir, sun, night, in.position.xy);
             c = c * cl.a + cl.rgb;
             cloud_here = 1.0 - cl.a;
+        }
+        // a bolt under the cloud, in front of everything far behind it
+        if sky.flash.w > 0.0 {
+            c += bolt(dir, 2.0 / max(view.clip_from_view[1][1] * view.viewport.w, 1.0));
         }
         // coming down from orbit: the planet still fills what is below its rim, over 20 km on its
         // own (fading in over the first few km above that), and in a world with a map (the orbit's

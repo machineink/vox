@@ -56,7 +56,8 @@ async fn recv(ws: &mut Ws) -> ToClient {
 async fn recv_event(ws: &mut Ws) -> ToClient {
     loop {
         let m = recv(ws).await;
-        if !matches!(m, ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_)) {
+        // light is worked out off the world thread and sent when ready, so it may come between anything
+        if !matches!(m, ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_) | ToClient::ChunkLight { .. } | ToClient::Light(_)) {
             return m;
         }
     }
@@ -89,6 +90,8 @@ async fn join_with(url: &str, name: &str, token: Option<String>) -> Joined {
             ToClient::Entities(_) => {}
             // a player's own rights come after the world (protocol 14)
             ToClient::Rights { .. } => {}
+            // light comes when it is worked out, before Ready or after (see recv_event)
+            ToClient::ChunkLight { .. } | ToClient::Light(_) => {}
             ToClient::Ready => break,
             m => panic!("{m:?}"),
         }
@@ -98,7 +101,7 @@ async fn join_with(url: &str, name: &str, token: Option<String>) -> Joined {
     while let Ok(Some(Ok(Message::Binary(b)))) = tokio::time::timeout(Duration::from_millis(150), ws.next()).await {
         match wire::decode(&b).unwrap() {
             ToClient::Joined { name, .. } => others.push(name),
-            ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_) | ToClient::Rights { .. } | ToClient::Waypoints(_) => {}
+            ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_) | ToClient::Rights { .. } | ToClient::Waypoints(_) | ToClient::ChunkLight { .. } | ToClient::Light(_) => {}
             m => panic!("{m:?}"),
         }
     }
@@ -606,7 +609,7 @@ async fn watchers_see_the_world_without_names_and_are_not_players() {
         match recv(&mut w).await {
             ToClient::Chunk { .. } => chunks += 1,
             // the entities come before Ready
-            ToClient::Entities(_) => {}
+            ToClient::Entities(_) | ToClient::ChunkLight { .. } | ToClient::Light(_) => {}
             ToClient::Ready => break,
             m => panic!("{m:?}"),
         }

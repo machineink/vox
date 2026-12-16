@@ -1018,7 +1018,23 @@ fn far_arrival_at(w: &mut WorldClient, at: [f32; 3]) {
     a.pos = at;
     w.ways.far_asked_for_test(w.now());
     w.far_turn(&mut a, 0.0);
-    w.ways = w.ways.next_world(w.now());
+    w.ways = w.ways.next_world(w.now(), false);
+}
+
+#[test]
+fn an_arrival_offers_one_free_trip_and_from_limbo_the_pick_waits_for_somewhere_to_go() {
+    let mut w = WorldClient::default();
+    w.ready = true;
+    w.ways = w.ways.next_world(w.now(), true);
+    assert!(w.spawn_jump(), "just arrived: the free trip is yours");
+    let none = crate::entities::WorldEntities::default();
+    assert!(!w.take_spawn_pick(&none), "nothing found yet: no Travel screen");
+    assert!(w.ways.spawn_pick, "still waiting for the found list");
+    w.go_to(super::waypoints::WayId::Far(0));
+    assert!(!w.spawn_jump(), "any trip spends it");
+    // a world not reached from Limbo offers the trip but opens nothing
+    w.ways = w.ways.next_world(w.now(), false);
+    assert!(w.spawn_jump() && !w.ways.spawn_pick);
 }
 
 #[test]
@@ -1033,7 +1049,7 @@ fn a_far_arrival_is_held_until_its_ground_is_in() {
     assert!(!w.hold_arrival_at(0.1));
     // a crossing nobody asked a far trip for holds nothing
     let mut other = WorldClient::default();
-    other.ways = other.ways.next_world(0.0);
+    other.ways = other.ways.next_world(0.0, false);
     assert!(!other.hold_arrival_at(0.0));
 }
 

@@ -2132,7 +2132,7 @@ impl WorldClient {
         self.rights = None;
         // and its hearts and found waypoints: the server says them again
         self.health = None;
-        self.ways = self.ways.next_world(self.now());
+        self.ways = self.ways.next_world(self.now(), self.world == "limbo");
         self.you = Some(you);
         self.world = world;
         // the last world's air stays behind: this one sends its own, or has none (orbit)

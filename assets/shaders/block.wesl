@@ -31,7 +31,7 @@ import bevy_pbr::render::{
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing, calculate_tbn_mikktspace, apply_normal_mapping},
     pbr_types,
     forward_io::{VertexOutput, FragmentOutput},
-    mesh_view_bindings::{view, globals},
+    mesh_view_bindings::{view, globals, lights},
 };
 @if(!BINDLESS)
 import bevy_pbr::render::pbr_bindings;
@@ -60,8 +60,78 @@ import bevy_pbr::render::pbr_bindings;
 // water on the ground where you are (the weather's): x how full the dips are, y how wet the
 // ground is (0-1), z 1 when it's frozen, w the rain falling (mm/h)
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var<uniform> water: vec4<f32>;
-// snow cover on the ground where you are, 0 (bare) to 1 (covered): the weather's
-@group(constants::MATERIAL_BIND_GROUP) @binding(107) var<uniform> snow: f32;
+// x: snow cover on the ground where you are, 0 (bare) to 1 (covered): the weather's; y: the cloud
+// shadows (0 off; the whole part the cover in 250ths, the fraction the storm); z, w: how far the
+// wind has carried the clouds (km). Packed: no uniform buffer is left for a binding of its own
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var<uniform> snow: vec4<f32>;
+
+// Cloud shadows (docs/design/clouds.md): the sky's coverage map (`sky.wesl`'s `cloud_density`,
+// `storm_cells`), read where the light from the sun through this point crosses the deck. The
+// same noise as the sky's, so the shadows fall under the clouds drawn there. Only the sun's light
+// is dimmed (faces turned from it keep theirs), and only the blocks get them.
+fn cl_hash(p: vec2<f32>) -> f32 {
+    let q = fract(p * vec2(123.34, 456.21));
+    let r = q + dot(q, q + 45.32);
+    return fract(r.x * r.y);
+}
+
+fn cl_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = cl_hash(i);
+    let b = cl_hash(i + vec2(1.0, 0.0));
+    let c = cl_hash(i + vec2(0.0, 1.0));
+    let d = cl_hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn cl_fbm(p0: vec2<f32>, n: i32) -> f32 {
+    var p = p0;
+    var s = 0.0;
+    var a = 0.5;
+    for (var i = 0; i < n; i++) {
+        s += a * cl_noise(p);
+        p = p * 2.03 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return s;
+}
+
+// The sun: the brightest directional light (the studio's fill and rim are dark outdoors).
+fn sun_dir() -> vec4<f32> {
+    var best = vec4(0.0);
+    for (var i = 0u; i < lights.n_directional_lights; i++) {
+        let l = lights.directional_lights[i];
+        let k = dot(l.color.rgb, vec3(0.2126, 0.7152, 0.0722));
+        if k > best.w {
+            best = vec4(l.direction_to_light, k);
+        }
+    }
+    return best;
+}
+
+// How much cloud lies between `world` (m) and the light coming from `l`, 0-1.
+fn cloud_shadow(world: vec3<f32>, l: vec3<f32>) -> f32 {
+    let packed = snow.y;
+    if packed <= 0.0 || l.y <= 0.03 {
+        return 0.0;
+    }
+    let cover = floor(packed) / 250.0;
+    let storm = fract(packed);
+    // a little over the deck's base, which the sky puts 1.4 km over the eye
+    let deck = view.world_position.y + 1700.0;
+    let at = world + l * ((deck - world.y) / l.y);
+    let q = at.xz * 0.001 + snow.zw;
+    var cell = 0.0;
+    if storm > 0.0 {
+        let c0 = 0.62 - 0.28 * storm;
+        cell = smoothstep(c0, c0 + 0.12, cl_fbm(q * 0.08 + vec2(17.0, 3.0), 3)) * min(storm * 2.0, 1.0);
+    }
+    let need = 0.8 - max(cover, cell * 0.92) * 0.5;
+    let d = smoothstep(need, need + 0.16, cl_fbm(q * 0.5, 5));
+    return clamp(d * (0.8 + 0.2 * cell) + cell * 0.2, 0.0, 1.0);
+}
 
 // Rain landing in a puddle at p (blocks): rings spreading from where drops fall, as a slope.
 // Two staggered layers of half-block cells, each with a drop now and then (more cells and
@@ -401,8 +471,8 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
     }
     // the sky flag: blue's first bit (see block_vertex.wesl)
     let sky_open = (u32(floor(in.color.b * 3.0 + 0.5)) & 1u) == 1u;
-    if snow > 0.0 && up > 0.7 && sky_open {
-        cover = max(cover, snow_edge(snow, cell));
+    if snow.x > 0.0 && up > 0.7 && sky_open {
+        cover = max(cover, snow_edge(snow.x, cell));
     }
     if cover > 0.0 {
         let white = pbr_input.material.base_color;
@@ -432,6 +502,15 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
         pbr_input.material.emissive = vec4(e.rgb * k, e.a);
     }
     var out: FragmentOutput;
+    // under a cloud's shadow the sun's share of the light is cut (the sky's stays)
+    var shade = 1.0;
+    if snow.y > 0.0 {
+        let sun = sun_dir();
+        if sun.w > 0.0 {
+            let facing = smoothstep(0.0, 0.25, dot(pbr_input.N, sun.xyz));
+            shade = 1.0 - 0.6 * facing * cloud_shadow(in.world_position.xyz, sun.xyz);
+        }
+    }
     // The light: max(sky * daylight, block), applied to the lit surface. The sky's share is what the
     // sun and the sky's ambient give this face (already in the sky's colours), scaled by the cell's sky
     // nibble over 15 and the daylight; the block share is the face's own colour, warm, by the cell's
@@ -443,7 +522,7 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
     if params.w > 0.5 {
         let glow = pbr_input.material.emissive;
         pbr_input.material.emissive = vec4(0.0, 0.0, 0.0, glow.a);
-        let sun_lit = apply_pbr_lighting(pbr_input);
+        let sun_lit = apply_pbr_lighting(pbr_input) * vec4(vec3(shade), 1.0);
         pbr_input.material.emissive = glow;
         let light = u32(round(vertex_output.uv_b.y));
         let sky_k = f32(light >> 4u) / 15.0 * relief.w;
@@ -451,10 +530,10 @@ fn fragment(vertex_output: VertexOutput, @builtin(front_facing) is_front: bool) 
         let block_lit = pbr_input.material.base_color.rgb * LIGHT_BLOCK_TINT * block_k * LIGHT_BLOCK_GAIN;
         out.color = vec4(max(sun_lit.rgb * sky_k, block_lit) + glow.rgb, sun_lit.a);
     } else {
-        out.color = apply_pbr_lighting(pbr_input);
+        out.color = apply_pbr_lighting(pbr_input) * vec4(vec3(shade), 1.0);
     }
     } @else {
-    out.color = apply_pbr_lighting(pbr_input);
+    out.color = apply_pbr_lighting(pbr_input) * vec4(vec3(shade), 1.0);
     }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;

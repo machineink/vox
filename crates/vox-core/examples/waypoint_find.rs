@@ -3,6 +3,10 @@
 //! list and writes the places into `data/worlds/home/world.ron`.
 //!
 //! Run it with `cargo run --release -p vox-core --example waypoint_find -- --seed 7 --size 200x200 --from 39,154`.
+//! For a planet other than Home, `--params JSON` gives its numbers (the fields of `planet.ron`, as
+//! `planet_landing` takes them), and `--sectors N` splits the map round `--from` into N wedges and
+//! picks a tile per biome in each, so a planet of one or two biomes still gets shrines spread out;
+//! `--min-away N` (tiles, at least 4) keeps them further out.
 //!
 //! A tile passes for a biome when it is at least `MIN_AWAY` tiles from `--from`, the 5 x 5 columns
 //! sampled every 64 blocks over its middle 256 x 256 blocks (64 m) are all that biome, none is in a river or under water, and none but
@@ -25,8 +29,18 @@ const MIN_AWAY: f32 = 4.0;
 /// How far from the centre no settlement may come, in blocks: the shrine's half-width and its blend.
 const CLEAR: i32 = 64;
 
+/// What the command line asks for.
+struct Opts {
+    seed: u64,
+    size: [i32; 2],
+    from: [i32; 2],
+    params: Params,
+    sectors: i32,
+    min_away: f32,
+}
+
 fn main() -> ExitCode {
-    match parse(std::env::args().skip(1)).and_then(|(seed, size, from)| run(seed, size, from)) {
+    match parse(std::env::args().skip(1)).and_then(run) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("waypoint_find: {e}");
@@ -42,20 +56,32 @@ fn pair(v: &str, sep: char, flag: &str) -> Result<[i32; 2], String> {
     Ok([num(a)?, num(b)?])
 }
 
-/// The seed, size and starting tile; the defaults are 7, 200x200 and the landing tile (39, 154).
-fn parse(args: impl IntoIterator<Item = String>) -> Result<(u64, [i32; 2], [i32; 2]), String> {
-    let (mut seed, mut size, mut from) = (7u64, [200, 200], [39, 154]);
+/// The flags; the defaults are Home's: seed 7, 200x200, the landing tile (39, 154), its numbers, one sector.
+fn parse(args: impl IntoIterator<Item = String>) -> Result<Opts, String> {
+    let mut o = Opts { seed: 7, size: [200, 200], from: [39, 154], params: Params::default(), sectors: 1, min_away: MIN_AWAY };
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
         let v = args.next().ok_or(format!("{flag} needs a value"))?;
         match flag.as_str() {
-            "--seed" => seed = v.parse().map_err(|_| format!("--seed {v}: not a whole number"))?,
-            "--size" => size = pair(&v, 'x', "--size")?,
-            "--from" => from = pair(&v, ',', "--from")?,
+            "--seed" => o.seed = v.parse().map_err(|_| format!("--seed {v}: not a whole number"))?,
+            "--size" => o.size = pair(&v, 'x', "--size")?,
+            "--from" => o.from = pair(&v, ',', "--from")?,
+            "--params" => o.params = serde_json::from_str(&v).map_err(|e| format!("--params: {e}"))?,
+            "--sectors" => o.sectors = v.parse().ok().filter(|n| (1..=16).contains(n)).ok_or(format!("--sectors {v}: 1 to 16"))?,
+            "--min-away" => o.min_away = v.parse().ok().filter(|n: &f32| *n >= MIN_AWAY).ok_or(format!("--min-away {v}: {MIN_AWAY} tiles or more"))?,
             other => return Err(format!("unknown flag {other}")),
         }
     }
-    Ok((seed, size, from))
+    Ok(o)
+}
+
+/// Which of `n` equal wedges round `from` the tile `t` lies in, the map wrapping east to west.
+fn sector(t: [i32; 2], from: [i32; 2], width: i32, n: i32) -> usize {
+    let dx = (t[0] - from[0]).rem_euclid(width);
+    let dx = if dx > width / 2 { dx - width } else { dx };
+    let a = (t[1] - from[1]) as f32;
+    let turn = (a.atan2(dx as f32) / std::f32::consts::TAU).rem_euclid(1.0);
+    ((turn * n as f32) as i32).clamp(0, n - 1) as usize
 }
 
 /// Tiles between `a` and `b`, the shorter way round east to west.
@@ -65,19 +91,22 @@ fn distance(a: [i32; 2], b: [i32; 2], width: i32) -> f32 {
     ((dx * dx + (a[1] - b[1]).pow(2)) as f32).sqrt()
 }
 
-fn run(seed: u64, size: [i32; 2], from: [i32; 2]) -> Result<(), String> {
-    let planet = Planet::new(seed, size, Params::default())?;
+fn run(o: Opts) -> Result<(), String> {
+    let Opts { seed, size, from, params, sectors, min_away } = o;
+    let planet = Planet::new(seed, size, params)?;
     let table = biome::table();
     let (ice_cap, mountain, alpine) = (table.id("ice_cap"), table.id("mountain"), table.id("alpine"));
-    // the best tile so far for each biome: (distance, tile, centre height)
-    let mut best: Vec<Option<(f32, [i32; 2], i32)>> = vec![None; table.biomes.len()];
+    // the best tile so far for each biome in each sector: (distance, tile, centre height)
+    let per = sectors as usize;
+    let mut best: Vec<Option<(f32, [i32; 2], i32)>> = vec![None; table.biomes.len() * per];
     for j in 0..size[1] {
         for i in 0..size[0] {
             let (x, z) = (i * TILE, j * TILE);
             let centre = planet.natural_column(x, z);
             let b = centre.biome;
             let d = distance([i, j], from, size[0]);
-            if d < MIN_AWAY || best[usize::from(b)].is_some_and(|(bd, _, _)| bd <= d) {
+            let slot = usize::from(b) * per + sector([i, j], from, size[0], sectors);
+            if d < min_away || best[slot].is_some_and(|(bd, _, _)| bd <= d) {
                 continue;
             }
             let whole = (0..25).all(|k| {
@@ -101,16 +130,18 @@ fn run(seed: u64, size: [i32; 2], from: [i32; 2]) -> Result<(), String> {
             if (0..steps * steps).any(|k| settlements::in_settlement(&planet, x - CLEAR + 16 * (k % steps), z - CLEAR + 16 * (k / steps))) {
                 continue;
             }
-            best[usize::from(b)] = Some((d, [i, j], centre.height));
+            best[slot] = Some((d, [i, j], centre.height));
         }
     }
     println!("planet seed {seed}, {}x{} tiles, from tile ({},{})", size[0], size[1], from[0], from[1]);
-    println!("biome          tile         tiles away  height");
-    for (id, b) in best.iter().enumerate() {
-        let name = &table.biomes[id].id;
+    println!("biome          sector  tile         tiles away  height");
+    for (k, b) in best.iter().enumerate() {
+        let (name, sec) = (&table.biomes[k / per].id, k % per);
         match b {
-            Some((d, t, h)) => println!("{name:<14} ({:>3},{:>3})   {d:>8.1}  {h:>6}", t[0], t[1]),
-            None => println!("{name:<14} none"),
+            Some((d, t, h)) => println!("{name:<14} {sec:>6}  ({:>3},{:>3})   {d:>8.1}  {h:>6}", t[0], t[1]),
+            // a biome the planet has none of, in no sector, is left out when there are sectors
+            None if per == 1 => println!("{name:<14} {sec:>6}  none"),
+            None => {}
         }
     }
     Ok(())

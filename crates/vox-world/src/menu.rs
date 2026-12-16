@@ -702,7 +702,7 @@ fn build(
         }
     };
     if matches!(screen, Screen::Title | Screen::Pause | Screen::Worlds) {
-        let ctx = scenes::Ctx { style: &style, w: &w, pause: pause_items(here.is_some()) };
+        let ctx = scenes::Ctx { style: &style, w: &w, pause: pause_items(here.is_some() || w.spawn_jump()) };
         commands.entity(root).with_children(|r| match screen {
             Screen::Title => scenes::title(r, &ctx, &mut note),
             Screen::Pause => scenes::pause(r, &ctx, &mut note),
@@ -935,7 +935,7 @@ fn build(
                     } else if screen == Screen::Travel {
                         let ways = w.found_waypoints(entities.as_deref().unwrap_or(&no_entities));
                         let rows = travel_rows(&ways, here, w.feet());
-                        panel.spawn(text(travel_line(here.is_some(), rows.is_empty()), &style, 14.0, QUIET));
+                        panel.spawn(text(travel_line(here.is_some(), w.spawn_jump(), rows.is_empty()), &style, 14.0, QUIET));
                         // the map beside the rows, of the same waypoints
                         let lay = travel_map::layout(&travel_shown(&ways, here, w.feet()), w.feet(), travel_map::MAP_PX);
                         panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(24.0), align_items: AlignItems::Start, ..default() }).with_children(|both| {
@@ -1531,7 +1531,7 @@ impl Plugin for MenuPlugin {
             // before the hints: `build` despawns the old menu with its hints, and a hint's redraw
             // queued earlier in the frame would then act on a despawned entity and panic (seen in
             // tools/dev/support_e2e.sh); ordered, the despawn is applied before the hints look
-            (open_close, capture, blocks::keys, build, navigate, choose, style_focus, scenes::show_planet, blocks::detail, travel_map::style_map, report_text_scroll).chain().before(crate::input::hints::update_hints),
+            (open_close, scenes::spawn_pick, capture, blocks::keys, build, navigate, choose, style_focus, scenes::show_planet, blocks::detail, travel_map::style_map, report_text_scroll).chain().before(crate::input::hints::update_hints),
         );
     }
 }

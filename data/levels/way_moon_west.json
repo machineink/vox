@@ -1,0 +1,58 @@
+{
+ "name": "West Rocks waypoint",
+ "about": "A waypoint shrine on the planet the Moon, on the rocks north-west of the base: a concrete pad with a metal pillar and a lumen cap. Walk onto the pad to find the waypoint. Blocks are a quarter of a metre; the pad's top is at y -1. Made by tools/assets/build_waypoint_shrines.py; a place in data/worlds/moon (moon's world.ron).",
+ "boxes": [
+  {
+   "block": "concrete",
+   "from": [
+    -8,
+    -6,
+    -8
+   ],
+   "to": [
+    7,
+    -1,
+    7
+   ]
+  },
+  {
+   "block": "metal",
+   "from": [
+    -1,
+    0,
+    -6
+   ],
+   "to": [
+    0,
+    11,
+    -5
+   ]
+  },
+  {
+   "block": "lumen",
+   "from": [
+    -1,
+    12,
+    -6
+   ],
+   "to": [
+    0,
+    13,
+    -5
+   ]
+  }
+ ],
+ "world": {
+  "waypoints": [
+   {
+    "name": "West Rocks",
+    "at": [
+     0.5,
+     0,
+     0.5
+    ],
+    "yaw": 180
+   }
+  ]
+ }
+}

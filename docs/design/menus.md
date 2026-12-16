@@ -24,13 +24,14 @@ Code: `crates/vox-world/src/menu/theme.rs` (colours, faces, card, tag, logo) and
 | --- | --- | --- |
 | Title | The desktop game's front page, once, when you are first in a world: the logo, Continue (with the place you are in), Worlds, Settings, Controls, Quit; your name and whether you are signed in; over a drawn blocky dusk landscape (UI blocks, no image file) | built |
 | Pause | A side panel over the dimmed world: the place's name and hour, the old pause choices (plus Worlds), and cards for the time and who else is here | built |
-| Worlds | The planets as cards (Home, Tempest, Ember, Lumen, Moon, Orbit); the focused one's page: what it is, block size, ground, the way in | built; choosing a card travels there (not from Limbo) |
+| Worlds | The planets as cards (Home, Tempest, Ember, Lumen, Moon, Orbit); the focused one's page: what it is, block size, ground, the way in | built; choosing a card travels there (from Limbo, once the respawn wait is over, it is where you spawn) |
 | Settings | Tabs (Controls, Settings, Graphics) and the rows in the new look; the chosen option in amber | built |
 | Graphics | Detail (Standard, High, Handheld), window mode, frame limit, brightness, the studio intro; written to `settings.toml`, taking effect at the next start; desktop only | built |
 
 Travel from the menu (the owner's choice, 2026-12-16): choosing a planet's card sends
-`ToServer::GoWorld { name }`. The world checks the player is alive and not in Limbo or a dungeon (a
-world with an objective), then sends them on as a doorway would, by ticket when signed in, to the
+`ToServer::GoWorld { name }`. The world checks the player is alive, not in a dungeon (a world with an
+objective) and, in Limbo, past the respawn wait (so a card is where you spawn; docs/design/waypoints.md,
+"Choosing where to spawn"), then sends them on as a doorway would, by ticket when signed in, to the
 arrival of that planet's doorway on Orbit (`vox_core::travel::PLANET_WAYS`). The menu is a shortcut,
 not a new way in: the doorways still work, and arrivals are the same.
 

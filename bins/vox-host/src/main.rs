@@ -216,7 +216,7 @@ async fn main() {
         let seed = seed_path(&game, &id, seed.map(PathBuf::from).as_deref());
         let read = read_seed(&seed);
         if let Ok(Seed::Folder(level)) = &read
-            && level.file.generator.is_some()
+            && matches!(level.file.generator, Some(vox_format::level::Generator::Planet { .. }))
         {
             // the planet's ground and places come from its folder (`Level::planet`); its tiles
             // are made from them, and its id and port lead to the landing tile

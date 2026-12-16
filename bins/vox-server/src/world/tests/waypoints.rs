@@ -149,7 +149,8 @@ fn travel_is_refused_away_from_a_waypoint_to_one_not_found_or_to_no_waypoint() {
     // an entity that is no waypoint (the settings) or none at all
     s.message(1, ToServer::GoTo { to: EntityId(u32::MAX - 1) });
     assert!(!arrived(&received(&mut rx)), "no such entity");
-    // away from every waypoint
+    // away from every waypoint, the spawn jump long past
+    s.players.get_mut(&1).unwrap().joined_at -= vox_core::travel::SPAWN_JUMP_S + 1.0;
     pose(&mut s, 1, AT);
     s.message(1, ToServer::GoTo { to: ridge });
     assert!(!arrived(&received(&mut rx)), "not at a waypoint");
@@ -189,4 +190,39 @@ fn a_trip_to_a_planet_from_the_menu_goes_where_its_doorway_does() {
     s.players.get_mut(&1).unwrap().dead = true;
     s.message(1, ToServer::GoWorld { name: "Moon".into() });
     assert_eq!(travel(&received(&mut rx)), None, "dead");
+}
+
+/// Choosing where to spawn (the owner's rule, 2026-12-16): just after arriving, one trip to a found
+/// waypoint from anywhere; then only from a waypoint, as before.
+#[test]
+fn just_arrived_a_player_may_jump_once_to_a_found_waypoint() {
+    let mut s = open_at(&db("spawn-jump"));
+    let well = waypoint(&mut s, "Old well", WELL);
+    let ridge = waypoint(&mut s, "Ridge", RIDGE);
+    let mut rx = join(&mut s, 1, Some(7));
+    pose(&mut s, 1, RIDGE);
+    pose(&mut s, 1, WELL);
+    pose(&mut s, 1, AT);
+    received(&mut rx);
+    let arrived = |got: &[ToClient]| got.iter().any(|m| matches!(m, ToClient::Arrived { .. }));
+
+    // away from every waypoint, just arrived: one jump
+    s.message(1, ToServer::GoTo { to: ridge });
+    assert!(arrived(&received(&mut rx)), "the spawn jump");
+    assert_eq!(s.players[&1].at, Some(RIDGE));
+    // standing at a found one, travel works as ever, and takes nothing
+    s.message(1, ToServer::GoTo { to: well });
+    assert!(arrived(&received(&mut rx)));
+    // but away from one again, the jump is spent
+    pose(&mut s, 1, AT);
+    s.message(1, ToServer::GoTo { to: ridge });
+    assert!(!arrived(&received(&mut rx)), "only once");
+
+    // a fresh arrival gets a fresh jump, but not once its time is up
+    s.leave(1);
+    let mut rx = join(&mut s, 2, Some(7));
+    received(&mut rx);
+    s.players.get_mut(&2).unwrap().joined_at -= vox_core::travel::SPAWN_JUMP_S + 1.0;
+    s.message(2, ToServer::GoTo { to: ridge });
+    assert!(!arrived(&received(&mut rx)), "too late");
 }

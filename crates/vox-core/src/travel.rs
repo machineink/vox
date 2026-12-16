@@ -202,6 +202,10 @@ pub const PLANET_WAYS: [PlanetWay; 6] = [
     PlanetWay { name: "Orbit", url: ":7784", arrive: [0.0, 0.0, -23.0] },
 ];
 
+/// How long after arriving in a world a player may make one trip to any waypoint they found without
+/// standing at one, seconds: choosing where to spawn (the owner's rule, 2026-12-16: any arrival, once).
+pub const SPAWN_JUMP_S: f64 = 15.0;
+
 /// The way to the planet called `name`, if there is one.
 pub fn planet_way(name: &str) -> Option<&'static PlanetWay> {
     PLANET_WAYS.iter().find(|w| w.name == name)

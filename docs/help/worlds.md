@@ -147,6 +147,9 @@ Commands:
 - `world:temperature:-3`
 - `world:time:18.5` or `world:time:auto` (on earth skies; `auto` is a day every 24 minutes)
 - `world:clouds:0.7`
+- `world:storm:0.8` or `world:storm:auto` (how stormy the sky looks: low dark cells, thunderheads and
+  lightning; `auto` follows the weather)
+- `world:lightning` (a flash now)
 
 ## Fire, snow and icicles
 
