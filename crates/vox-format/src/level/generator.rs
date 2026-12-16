@@ -1,0 +1,41 @@
+//! `world.ron`'s `generator`: what makes a world's ground when the ground is made, not stored
+//! (split out of `level.rs` to keep it under the file budget).
+
+use super::Error;
+use serde::{Deserialize, Serialize};
+
+/// What makes a world's ground, from `world.ron`'s `generator`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub enum Generator {
+    /// A planet (`vox_core::planet`, ADR 0008): its seed, its size in tiles (east to west, then
+    /// north to south), and the version of the code it was made for. Its numbers are in
+    /// `planet.ron` beside `world.ron`.
+    Planet { seed: u64, size: [i32; 2], version: u32 },
+    /// A plain: `block` up to and including `height`, in every tile (`vox_core::generator::Flat`).
+    Flat { block: String, height: i32 },
+    /// Nothing: every chunk is empty (`vox_core::generator::Void`). A world of builders' work.
+    Void,
+}
+
+impl Generator {
+    /// The name `vox_core::generator::build` knows this generator by.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Generator::Planet { .. } => "planet",
+            Generator::Flat { .. } => "flat",
+            Generator::Void => "void",
+        }
+    }
+
+    /// The generator this spec names, from `vox_core::generator`'s registry. A planet's map is
+    /// built from `planet.ron` as well ([`Level::planet`]), so the caller hands it in; the other
+    /// kinds need nothing more.
+    pub fn build(&self, planet: Option<std::sync::Arc<vox_core::planet::Planet>>) -> Result<std::sync::Arc<dyn vox_core::generator::Generator>, Error> {
+        let args = match self {
+            Generator::Planet { .. } => vox_core::generator::Args { planet, ..Default::default() },
+            Generator::Flat { block, height } => vox_core::generator::Args { block: Some(block.clone()), height: Some(*height), ..Default::default() },
+            Generator::Void => vox_core::generator::Args::default(),
+        };
+        vox_core::generator::build(self.name(), &args).map_err(Error)
+    }
+}

@@ -150,42 +150,6 @@ impl WorldFile {
     }
 }
 
-/// What makes a world's ground, from `world.ron`'s `generator`.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-pub enum Generator {
-    /// A planet (`vox_core::planet`, ADR 0008): its seed, its size in tiles (east to west, then
-    /// north to south), and the version of the code it was made for. Its numbers are in
-    /// `planet.ron` beside `world.ron`.
-    Planet { seed: u64, size: [i32; 2], version: u32 },
-    /// A plain: `block` up to and including `height`, in every tile (`vox_core::generator::Flat`).
-    Flat { block: String, height: i32 },
-    /// Nothing: every chunk is empty (`vox_core::generator::Void`). A world of builders' work.
-    Void,
-}
-
-impl Generator {
-    /// The name `vox_core::generator::build` knows this generator by.
-    pub fn name(&self) -> &'static str {
-        match self {
-            Generator::Planet { .. } => "planet",
-            Generator::Flat { .. } => "flat",
-            Generator::Void => "void",
-        }
-    }
-
-    /// The generator this spec names, from `vox_core::generator`'s registry. A planet's map is
-    /// built from `planet.ron` as well ([`Level::planet`]), so the caller hands it in; the other
-    /// kinds need nothing more.
-    pub fn build(&self, planet: Option<std::sync::Arc<vox_core::planet::Planet>>) -> Result<std::sync::Arc<dyn vox_core::generator::Generator>, Error> {
-        let args = match self {
-            Generator::Planet { .. } => vox_core::generator::Args { planet, ..Default::default() },
-            Generator::Flat { block, height } => vox_core::generator::Args { block: Some(block.clone()), height: Some(*height), ..Default::default() },
-            Generator::Void => vox_core::generator::Args::default(),
-        };
-        vox_core::generator::build(self.name(), &args).map_err(Error)
-    }
-}
-
 /// A hand-made place in a planet, from `world.ron`'s `places`: another world folder, set into a
 /// tile. `world` names a folder beside this one (`"yard"` is `<worlds>/yard`). The place's origin
 /// is `at`, in its tile's blocks. Its own y is `y`, or else the one that puts its `floor` on the
@@ -1207,6 +1171,9 @@ fn read_agent_file(path: &Path, key: &str, max: u64) -> Result<String, Error> {
     let bytes = read_capped(path, max).map_err(|e| Error(format!("{key}: {e}")))?;
     String::from_utf8(bytes).map_err(|_| Error(format!("{key} isn't UTF-8")))
 }
+
+mod generator;
+pub use generator::Generator;
 
 #[cfg(test)]
 mod tests;
