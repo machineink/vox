@@ -326,11 +326,10 @@ fn kind_of(i: usize, n: usize) -> RoomKind {
 }
 
 /// Rooms-and-corridors: rooms dropped at random without overlapping.
-fn layout_rooms(
-    params: &DungeonParams,
-    pools: &TemplatePools,
-    rng: &mut Rng,
-) -> Option<(Vec<Cand>, Vec<(usize, usize)>)> {
+/// The candidate rooms and the edges between them (indices), as a layout makes them.
+type Layout2 = (Vec<Cand>, Vec<(usize, usize)>);
+
+fn layout_rooms(params: &DungeonParams, pools: &TemplatePools, rng: &mut Rng) -> Option<Layout2> {
     let n = usize::from(params.rooms);
     let [w, d] = params.size;
     let mut rooms: Vec<Cand> = Vec::new();
@@ -407,7 +406,7 @@ fn edges_by_distance(centres: &[[i32; 2]], rng: &mut Rng) -> Vec<(usize, usize)>
     for &(_, a, b) in rest
         .iter()
         .take(loops * 2)
-        .filter(|_| rng.next() % 2 == 0)
+        .filter(|_| rng.next().is_multiple_of(2))
         .take(loops)
     {
         edges.push((a, b));
@@ -417,11 +416,7 @@ fn edges_by_distance(centres: &[[i32; 2]], rng: &mut Rng) -> Vec<(usize, usize)>
 
 /// BSP: the area is split until it has enough leaves, each leaf holds one room, and sibling
 /// subtrees are joined by their nearest pair of rooms.
-fn layout_bsp(
-    params: &DungeonParams,
-    pools: &TemplatePools,
-    rng: &mut Rng,
-) -> Option<(Vec<Cand>, Vec<(usize, usize)>)> {
+fn layout_bsp(params: &DungeonParams, pools: &TemplatePools, rng: &mut Rng) -> Option<Layout2> {
     let n = usize::from(params.rooms);
     // a leaf is `[x0, z0, x1, z1]`
     let mut leaves: Vec<[i32; 4]> = vec![[
@@ -577,7 +572,7 @@ fn attempt_plan(params: &DungeonParams, pools: &TemplatePools, rng: &mut Rng) ->
     let mut corridors = Vec::new();
     // tree edges (the first n - 1) must route; the loops are dropped when they cannot
     for (k, &(a, b)) in edges.iter().enumerate() {
-        match route(&rooms, a, b, rng.next() % 2 == 0, params) {
+        match route(&rooms, a, b, rng.next().is_multiple_of(2), params) {
             Some(c) => corridors.push(c),
             None if k < n - 1 => return None,
             None => {}
@@ -697,8 +692,8 @@ fn route(
     pts.dedup();
     let [w, d] = params.size;
     let ok = pts.iter().all(|p| {
-        p[0] >= MARGIN + 1
-            && p[1] >= MARGIN + 1
+        p[0] > MARGIN
+            && p[1] > MARGIN
             && p[0] < w - MARGIN - 1
             && p[1] < d - MARGIN - 1
             && rooms

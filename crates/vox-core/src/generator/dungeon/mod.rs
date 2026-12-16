@@ -84,6 +84,19 @@ impl Default for DungeonParams {
 }
 
 impl DungeonParams {
+    /// The world's box: the dungeon with a little air round it, tall enough for the highest room.
+    pub fn bounds(&self) -> crate::world::Bounds {
+        let p = self.sane();
+        crate::world::Bounds { lo: [-8, -8, -8], hi: [p.size[0] + 8, 56, p.size[1] + 8] }
+    }
+
+    /// The copy of this dungeon for `key` (an instance's id): the same spec with a seed mixed from
+    /// the key, so each party's copy has its own layout and one copy is the same wherever it is made.
+    pub fn for_instance(&self, key: &str) -> DungeonParams {
+        let h = key.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+        DungeonParams { seed: crate::terrain::mix(self.seed ^ h), ..self.clone() }
+    }
+
     /// The same, with every number in range.
     pub fn sane(&self) -> DungeonParams {
         DungeonParams {
@@ -100,6 +113,7 @@ impl DungeonParams {
 #[derive(Clone, Debug, Default)]
 pub struct TemplatePools {
     by_tag: BTreeMap<String, Vec<Arc<Template>>>,
+    by_name: BTreeMap<String, Arc<Template>>,
 }
 
 impl TemplatePools {
@@ -107,7 +121,9 @@ impl TemplatePools {
     /// order does not depend on how they were read.
     pub fn from_templates(templates: impl IntoIterator<Item = Arc<Template>>) -> TemplatePools {
         let mut by_tag: BTreeMap<String, Vec<Arc<Template>>> = BTreeMap::new();
+        let mut by_name = BTreeMap::new();
         for t in templates {
+            by_name.insert(t.spec.name.clone(), t.clone());
             for tag in &t.spec.tags {
                 by_tag.entry(tag.clone()).or_default().push(t.clone());
             }
@@ -115,7 +131,16 @@ impl TemplatePools {
         for list in by_tag.values_mut() {
             list.sort_by(|a, b| a.spec.name.cmp(&b.spec.name));
         }
-        TemplatePools { by_tag }
+        TemplatePools { by_tag, by_name }
+    }
+
+    /// The template called `name`, as a `place` spec names it.
+    pub fn named(&self, name: &str) -> Option<&Arc<Template>> {
+        self.by_name.get(name)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_name.is_empty()
     }
 
     pub fn tagged(&self, tag: &str) -> &[Arc<Template>] {
@@ -198,7 +223,7 @@ impl Layer for Ground {
         if self.blocks.rock == 0 || lo[0] >= w || lo[2] >= d || lo[0] < 0 && hi[0] <= 0 || lo[2] < 0 && hi[2] <= 0 || lo[1] >= self.plan.top || hi[1] <= 0 {
             return;
         }
-        let cell = |v: i32, i: usize| (v - lo[i]) as i32;
+        let cell = |v: i32, i: usize| v - lo[i];
         // rock: the dungeon's whole box
         let (x0, x1) = (lo[0].max(0), hi[0].min(w));
         let (z0, z1) = (lo[2].max(0), hi[2].min(d));
