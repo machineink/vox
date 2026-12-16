@@ -31,6 +31,7 @@ pub mod prop;
 pub mod region;
 pub mod script;
 pub mod store;
+pub mod template;
 pub mod zone;
 
 pub use region::{Region, RegionKey, region_of, region_of_zone};

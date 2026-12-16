@@ -30,27 +30,46 @@ impl Layer for Ground {
         LayerKind::Base
     }
     fn plan(&self, plan: &mut ColumnPlan) {
-        plan.surface = vec![self.height; (CHUNK * CHUNK) as usize];
+        // the claims on this chunk column shape the plain: a pad cuts or fills it, a skirt eases it
+        let mut top = i64::MIN;
+        let mut surface = Vec::with_capacity((CHUNK * CHUNK) as usize);
+        for cz in 0..CHUNK {
+            for cx in 0..CHUNK {
+                let (x, z) = (plan.origin[0] + i64::from(cx), plan.origin[1] + i64::from(cz));
+                let (h, _) = plan.footprints.shape(x, z, self.height, self.height);
+                top = top.max(h);
+                surface.push(h);
+            }
+        }
+        plan.surface = surface;
         if self.id.is_some() {
-            plan.raise_top(self.height);
+            plan.raise_top(top);
         }
     }
-    fn paint(&self, key: ChunkKey, _plan: &ColumnPlan, chunk: &mut Chunk) {
+    fn paint(&self, key: ChunkKey, plan: &ColumnPlan, chunk: &mut Chunk) {
         let Some(id) = self.id else { return };
         let y0 = i64::from(key.0[1]) * i64::from(CHUNK);
-        // the cells at or under `height`: none, some, or all of the chunk's rows
-        let rows = (self.height - y0 + 1).clamp(0, i64::from(CHUNK)) as i32;
-        if rows == CHUNK {
+        // each column's cells at or under its surface: none, some, or all of the chunk's rows
+        let rows = |i: usize| (plan.surface[i] - y0 + 1).clamp(0, i64::from(CHUNK)) as i32;
+        if plan.surface.iter().all(|&h| h >= y0 + i64::from(CHUNK) - 1) {
             *chunk = Chunk::filled(id);
             return;
         }
-        for y in 0..rows {
-            for z in 0..CHUNK {
-                for x in 0..CHUNK {
-                    chunk.set([x, y, z], id);
+        for cz in 0..CHUNK {
+            for cx in 0..CHUNK {
+                for y in 0..rows((cz * CHUNK + cx) as usize) {
+                    chunk.set([cx, y, cz], id);
                 }
             }
         }
+    }
+}
+
+impl Flat {
+    /// The plain's ground as a layer, for generators that build on it (`PlaceTemplate`).
+    pub(super) fn ground_layer(&self, palette: &[String]) -> Box<dyn Layer> {
+        let id = palette.iter().position(|n| *n == self.block).map(|i| i as u16 + 1);
+        Box::new(Ground { id, height: i64::from(self.height) })
     }
 }
 

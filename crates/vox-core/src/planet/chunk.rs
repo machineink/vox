@@ -23,6 +23,7 @@
 use super::arch::Arch;
 use super::carve;
 use super::features::FULL;
+#[cfg(test)]
 use super::settlements::write as settle;
 use super::{Column, Planet};
 use crate::biome;
@@ -314,36 +315,47 @@ impl Planet {
     /// The layers of the 32 × 32 columns of chunk column `(kx, kz)` of `tile`, `z` major. The
     /// columns are read from a 34 × 34 ring (one column round the chunk column), so each column's
     /// edge neighbours are at hand for the steep-ground rule.
+    #[cfg(test)]
     pub(super) fn chunk_column(&self, tile: [i32; 2], kx: i32, kz: i32, blocks: &Blocks) -> Vec<Layers> {
-        // the rock rule is off for a planet with no landforms: then no ring is read and each
-        // column is taken alone, so the default path costs what it did before the rule
-        let rock = self.params.landform_permille > 0;
         // the pads and buildings that reach this chunk column and its ring, from the tiles that own
         // its columns (a chunk column can lie in a neighbour tile; none at a switch of 0)
         let x0 = i64::from(map_coord(tile[0], i64::from(kx) * i64::from(CHUNK)));
         let z0 = i64::from(map_coord(tile[1], i64::from(kz) * i64::from(CHUNK)));
-        let sites = settle::near(
-            self,
-            x0 - 1,
-            x0 + i64::from(CHUNK) + 1,
-            z0 - 1,
-            z0 + i64::from(CHUNK) + 1,
-        );
+        let sites = settle::near(self, x0 - 1, x0 + i64::from(CHUNK) + 1, z0 - 1, z0 + i64::from(CHUNK) + 1);
+        self.chunk_column_with(
+            tile,
+            kx,
+            kz,
+            blocks,
+            |mx, mz, col| settle::pad_column(&sites, mx, mz, col),
+            |mx, mz| settle::in_pad(&sites, mx, mz),
+        )
+    }
+
+    /// [`Planet::chunk_column`] with the pads given as functions: `pad` lays them into a column
+    /// and `in_pad` says whether a column is in one itself. The layers pass the claims their
+    /// structure layers made (`generator::Footprints`); `chunk_column` passes the settlements' own.
+    pub(super) fn chunk_column_with(
+        &self,
+        tile: [i32; 2],
+        kx: i32,
+        kz: i32,
+        blocks: &Blocks,
+        pad: impl Fn(i32, i32, Column) -> Column,
+        in_pad: impl Fn(i32, i32) -> bool,
+    ) -> Vec<Layers> {
+        // the rock rule is off for a planet with no landforms: then no ring is read and each
+        // column is taken alone, so the default path costs what it did before the rule
+        let rock = self.params.landform_permille > 0;
         let side = (CHUNK + 2) as usize;
         let mut ring = Vec::new();
         if rock {
             ring.reserve_exact(side * side);
             for rz in 0..CHUNK + 2 {
                 for rx in 0..CHUNK + 2 {
-                    let mx = map_coord(
-                        tile[0],
-                        i64::from(kx) * i64::from(CHUNK) + i64::from(rx) - 1,
-                    );
-                    let mz = map_coord(
-                        tile[1],
-                        i64::from(kz) * i64::from(CHUNK) + i64::from(rz) - 1,
-                    );
-                    ring.push(settle::pad_column(&sites, mx, mz, self.column(mx, mz)));
+                    let mx = map_coord(tile[0], i64::from(kx) * i64::from(CHUNK) + i64::from(rx) - 1);
+                    let mz = map_coord(tile[1], i64::from(kz) * i64::from(CHUNK) + i64::from(rz) - 1);
+                    ring.push(pad(mx, mz, self.column(mx, mz)));
                 }
             }
         }
@@ -354,27 +366,16 @@ impl Planet {
                 let mz = map_coord(tile[1], i64::from(kz) * i64::from(CHUNK) + i64::from(cz));
                 // the ring's index of this column, one in from the ring's corner
                 let i = (cz as usize + 1) * side + cx as usize + 1;
-                let centre = if rock {
-                    ring[i]
-                } else {
-                    settle::pad_column(&sites, mx, mz, self.column(mx, mz))
-                };
+                let centre = if rock { ring[i] } else { pad(mx, mz, self.column(mx, mz)) };
                 let steep = rock
-                    && !settle::in_pad(&sites, mx, mz)
-                    && [i - 1, i + 1, i - side, i + side].iter().any(|&n| {
-                        (i64::from(ring[n].height) - i64::from(centre.height)).abs() > STEEP_BLOCKS
-                    })
+                    && !in_pad(mx, mz)
+                    && [i - 1, i + 1, i - side, i + side]
+                        .iter()
+                        .any(|&n| (i64::from(ring[n].height) - i64::from(centre.height)).abs() > STEEP_BLOCKS)
                     && self.strength(mx, mz) == FULL;
                 // hashed on the wrapped column (as `column` itself is), so the same ground gets
                 // the same top whichever tile, or lap of the map, it is reached from
-                out.push(layers(
-                    self.seed,
-                    self.u_of(mx) as i32,
-                    mz,
-                    &centre,
-                    steep,
-                    blocks,
-                ));
+                out.push(layers(self.seed, self.u_of(mx) as i32, mz, &centre, steep, blocks));
             }
         }
         out

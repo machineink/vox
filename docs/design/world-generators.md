@@ -1,6 +1,6 @@
 # World generators
 
-Status: step 1 built (the trait, the layer stack, the registry); the rest is proposed.
+Status: steps 1 (the trait, the layer stack, the registry) and 2 (templates and dress) built; the rest is proposed.
 
 Today one thing makes ground that is not stored: the planet (`vox-core::planet`, ADR 0008). Its
 pipeline (columns, then settlements, then arches, then caves) is fixed inside
@@ -51,9 +51,9 @@ of several tiles, under generators 3 and 4, with the old path kept under `#[cfg(
 | `planet-arches` | dress | cuts the arch openings |
 | `planet-caves` | dress | cuts the caves |
 
-One coupling stays: the ground layer still reads the settlements' sites to lay their pads. A pad
-is the *ground policy* (below) and belongs to the ground, so this is a deliberate read, not an
-accident. It is the first thing a later step should turn into a footprint with a policy attached.
+Step 2 removed the one coupling step 1 left: the ground layer no longer reads the settlements'
+sites. A settlement now *claims* its footprint with a `Pad` ground policy, and the ground layer
+shapes its columns from the claims (below).
 
 `flat` (one block to a height) and `void` (nothing) are the two trivial generators. They exist for
 tests and for builders' worlds.
@@ -86,10 +86,8 @@ zstd-compressed, hash-addressed); `template.ron` holds only the small descriptio
 
 ## Generators planned
 
-1. **Trait and layers** (built): this step.
-2. **Templates and dress**: the template format and loader; a template-placing structure layer
-   (`place-from-template`: put one template at a point, with its ground policy and surround); the
-   first dress layers (scatter, wear).
+1. **Trait and layers** (built).
+2. **Templates and dress** (built, see "Step 2 as built").
 3. **Dungeon**: rooms, corridors and doors from a seed, drawn from templates for rooms and
    decoration; a footprint per room so dress layers do not cut into one. Deterministic per
    chunk by planning on a coarse grid (as the planet's sites are), so a chunk needs only the
@@ -101,6 +99,37 @@ zstd-compressed, hash-addressed); `template.ron` holds only the small descriptio
    templates the generators can place.
 
 Each step is its own pull request and keeps every earlier golden test passing.
+
+## Step 2 as built
+
+- **Claims.** `Footprints` now holds `Claim`s: a footprint, an apron, a skirt (`blend`), a level, a
+  `GroundPolicy` (`Pad`, `Terrace`, `Stilts`, `Ignore`) and a `SurroundMode` (`Clear`, `Thin`,
+  `Blend`). Every layer's `claim` runs before any layer's `plan`, so the ground (planned first)
+  shapes itself to the structures' claims. `Footprints::shape` is the one rule for the ground under
+  a claim (a pad takes its level and is dry, a skirt eases out by smoothstep, a terrace in steps of 4);
+  `allow` is the one rule for what a dress layer may put down (nothing in a footprint or apron, by
+  mode in a skirt). The planet's settlement pads are claims, so the planet and a template share
+  the path; the output is unchanged (the layered-against-direct tests still pass, with the
+  settlements in the window).
+- **Templates.** `vox_core::generator::Template` (checked on construction: sizes, anchors, slots,
+  ids) with `TemplateSpec` (`template.ron`), anchors (door, road, corridor, spawn, with facing), tags,
+  ground policy, surround and material slots. A `Placement` sets one down at a point under a `Transform`
+  (a quarter-turn count and a mirror, picked from a seed: all eight equally); anchors and facings move
+  with it, and slot swaps replace a slot's block. `vox-format::template` reads and writes the folder
+  (`template.ron` and zone blobs) with the same caps and checks as a world folder.
+- **Layers.** `TemplatePlacements` (structure) stamps templates, claims their footprints and
+  skirts, and for `Stilts` fills pillars from the ground to the floor in the `stilt` slot's block.
+  `Scatter` (dress) puts one block on open ground by a hash of the map position, scaled by `allow`.
+  The planet has no vegetation pass in its blocks (its plants are drawn by the client from the
+  biome), so `Scatter` is used with the flat plain only and the planet is untouched.
+- **`place` generator.** `generator::build("place", ..)` (and `world.ron`'s `Place { template, seed,
+  block, height, scatter, permille }`): a flat plain, one template at tile `[0, 0]`'s origin turned
+  by the seed, scatter round it. `data/templates/shrine` is the sample, written by the builder in
+  `vox-format`'s template tests (`VOX_BLESS=1 cargo test` rewrites it).
+- **Not yet:** a planet as the base for `place` (the planet's tile frame needs the template's
+  claims in map blocks: the layer already takes a frame, the generator does not choose a tile
+  yet); the host reading a `Place` spec's template folder (`Generator::build` takes the template
+  from the caller); the editor.
 
 ## World rules
 
