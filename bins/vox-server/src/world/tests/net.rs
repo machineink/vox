@@ -811,6 +811,64 @@ fn open_tile(name: &str) -> WorldState {
 /// A player standing at the east edge of `open_tile`, held there by `Through` on `edge:east`.
 const EAST_EDGE: [f32; 3] = [15.0, 3.0, 8.0];
 
+/// A world on the atlas tile `id` (of `size` tiles), 64 by 8 by 64 blocks, 16 m across. Every edge is
+/// within `WARM_NEAR_M` of a player in it, so each test is about the neighbours it names.
+fn open_small_tile(name: &str, id: &str, size: [i32; 2]) -> WorldState {
+    let dir = std::env::temp_dir().join(format!("vox-net-unit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join(format!("{name}.db"));
+    let _ = std::fs::remove_file(&p);
+    let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into(), "stone".into()]);
+    c.name = "unit".into();
+    c.edit_rate = 1_000_000.0;
+    c.bounds = vox_core::Bounds { lo: [0, 0, 0], hi: [64, 8, 64] };
+    c.tile = vox_core::terrain::Tile::from_id(id, "x", 1, size);
+    WorldState::open(c).unwrap()
+}
+
+/// A player 10 m (40 blocks) from the east edge is near it, so the tile across it is warmed.
+#[test]
+fn a_player_near_an_edge_warms_the_tile_across_it() {
+    let mut s = open_small_tile("warm-east", "atlas-x-0-0", [2, 1]);
+    let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Stopped)]);
+    let _player = join_as(&mut s, 1, 7, [24.5, 3.0, 32.5]);
+    s.check_warm();
+    let woken = host.woken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(woken.iter().any(|n| n == "atlas-x-1-0"), "the tile across the east edge is warmed: {woken:?}");
+}
+
+/// Near the north-east corner of a tile with neighbours on both sides, the tile on the corner is
+/// warmed as well as the two across the edges.
+#[test]
+fn a_player_near_a_corner_warms_the_tile_on_it() {
+    let mut s = open_small_tile("warm-corner", "atlas-x-1-1", [3, 3]);
+    let host = host_with(&mut s, &[]);
+    let _player = join_as(&mut s, 1, 7, [24.5, 3.0, 24.5]);
+    s.check_warm();
+    let woken = host.woken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(woken.iter().any(|n| n == "atlas-x-2-0"), "the tile on the north-east corner is warmed: {woken:?}");
+    assert!(woken.iter().any(|n| n == "atlas-x-2-1"), "the tile across the east edge is warmed: {woken:?}");
+    assert!(woken.iter().any(|n| n == "atlas-x-1-0"), "the tile across the north edge is warmed: {woken:?}");
+}
+
+/// A player near an edge whose tile across it is starting is told the way is opening (`Waking`),
+/// once (not again each second), and shown it open once that tile is up.
+#[test]
+fn a_player_near_an_edge_is_told_it_is_opening_then_open() {
+    let mut s = open_small_tile("warm-told", "atlas-x-0-0", [2, 1]);
+    let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Stopped)]);
+    let mut player = join_as(&mut s, 1, 7, [24.5, 3.0, 32.5]);
+    received(&mut player);
+    s.check_warm();
+    let got = received(&mut player);
+    assert!(got.iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Waking)), "told the way east is opening");
+    s.check_warm();
+    assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, .. } if portal == "edge:east")), "not told again while it is opening");
+    set_way(&host, "atlas-x-1-0", doors::Way::Running);
+    s.check_edge_doors();
+    assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Open)), "once the tile is up, the edge shows open");
+}
+
 /// At an edge with the next tile still starting, the player is held (told it is opening), and sent
 /// on to that tile once it is up.
 #[test]

@@ -35,6 +35,12 @@ pub trait Ways: Send + Sync {
     fn way(&self, name: &str) -> Way;
     /// Start the world called `name` if it is stopped (returns at once; the start runs on).
     fn wake(&self, name: &str);
+    /// Keep the world called `name` started and leased, because a player is near its edge: a tile
+    /// across an edge is warmed before they reach it. The default only wakes it; a host that leases
+    /// its worlds overrides this.
+    fn warm(&self, name: &str) {
+        self.wake(name)
+    }
 }
 
 /// Where a doorway leads, as far as this world knows.

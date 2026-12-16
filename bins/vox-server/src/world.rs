@@ -174,6 +174,7 @@ impl WorldState {
                         self.check_doors();
                         self.send_held();
                         self.check_prepare();
+                        self.check_warm();
                     }
                     if self.plan_at.elapsed() >= PLAN_EVERY {
                         self.send_plan();
