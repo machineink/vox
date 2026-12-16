@@ -38,7 +38,7 @@ const CELLS_KEPT: usize = 16;
 /// A site as a chunk column sees it: its footprint and pad in the caller's map frame (which may run
 /// past the map's east or west edge), and where it is planned.
 pub(in crate::planet) struct Near {
-    site: Site,
+    pub(in crate::planet) site: Site,
     /// The site's index in its own tile's plan (`plan_cached`).
     index: usize,
     /// The shift from the site's own tile's frame to the caller's. The planet wraps east to west,
@@ -146,10 +146,10 @@ pub(in crate::planet) fn in_pad(sites: &[Near], mx: i32, mz: i32) -> bool {
 
 /// Each palette name's id, as `chunk.rs` gives them (position + 1, 0 is air). A repeated name keeps
 /// its first id, as `Blocks::new` does.
-fn palette_ids(palette: &[String]) -> HashMap<&str, u16> {
+fn palette_ids(palette: &[String]) -> HashMap<String, u16> {
     let mut ids = HashMap::new();
     for (i, name) in palette.iter().enumerate() {
-        ids.entry(name.as_str()).or_insert(i as u16 + 1);
+        ids.entry(name.clone()).or_insert(i as u16 + 1);
     }
     ids
 }
@@ -229,18 +229,23 @@ fn cells_of(planet: &Planet, tile: [i32; 2], index: usize) -> Rc<Cells> {
 /// The stamped blocks of one chunk column: the cells of each site that reaches it, with the shift
 /// from that site's frame, the palette's ids, and the highest cell's y (`i64::MIN` for none).
 /// Built once per chunk column, then each of its chunks looks up its own cells in each site.
-pub(in crate::planet) struct Stamp<'a> {
+pub(in crate::planet) struct Stamp {
     sites: Vec<(Rc<Cells>, i64)>,
-    ids: HashMap<&'a str, u16>,
+    /// Each site's footprint, `[min, max)` in map columns: what the structure layer publishes to
+    /// the layers after it (`generator::Footprints`).
+    pub(in crate::planet) rects: Vec<([i64; 2], [i64; 2])>,
+    /// Owned (not borrowed from the palette) so a stamp can be kept in a column's plan.
+    ids: HashMap<String, u16>,
     /// The highest cell's y. `fill_with` makes the chunks up to it, so a building above the
     /// ground is not cut off.
     pub(in crate::planet) top: i64,
 }
 
-impl Stamp<'_> {
-    fn none() -> Stamp<'static> {
+impl Stamp {
+    fn none() -> Stamp {
         Stamp {
             sites: Vec::new(),
+            rects: Vec::new(),
             ids: HashMap::new(),
             top: i64::MIN,
         }
@@ -250,13 +255,13 @@ impl Stamp<'_> {
 /// The buildings chunk column `(kx, kz)` of `tile` can reach, as a `Stamp`. A site is taken only
 /// when its footprint meets the chunk column's columns, so most chunk columns build nothing. A
 /// name the palette lacks is left out, as `chunk.rs` leaves out a block it cannot name.
-pub(in crate::planet) fn built<'a>(
+pub(in crate::planet) fn built(
     planet: &Planet,
     tile: [i32; 2],
-    palette: &'a [String],
+    palette: &[String],
     kx: i32,
     kz: i32,
-) -> Stamp<'a> {
+) -> Stamp {
     let mut out = Stamp::none();
     // the chunk column's map columns: `[x0, x1)` by `[z0, z1)`
     let x0 = i64::from(map_coord(tile[0], i64::from(kx) * i64::from(CHUNK)));
@@ -276,6 +281,7 @@ pub(in crate::planet) fn built<'a>(
             continue;
         }
         out.top = out.top.max(cells.top);
+        out.rects.push((s.min.map(i64::from), s.max.map(i64::from)));
         out.sites.push((cells, found.shift));
     }
     if !out.sites.is_empty() {
@@ -314,6 +320,7 @@ pub(in crate::planet) fn stamp(stamp: &Stamp, tile: [i32; 2], key: ChunkKey, chu
 /// Stamps the buildings of chunk `key` of `tile` into `chunk`: the key's chunk column is built,
 /// then stamped. `Planet::chunk` calls this; `fill_with` keeps the column's `Stamp` for all its
 /// chunks instead.
+#[cfg(test)]
 pub(in crate::planet) fn stamp_chunk(
     planet: &Planet,
     tile: [i32; 2],

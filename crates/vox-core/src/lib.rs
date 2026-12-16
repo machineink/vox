@@ -19,6 +19,7 @@
 //! - [`portal`]: doorways to other places: where they are and where going through takes you.
 //! - [`tree64`]: the far field's 4 × 4 × 4 tree for the GPU, built from the octree near the camera.
 //! - [`entity`]: the things placed in a world beside its blocks (doorways, spawns, settings).
+//! - [`generator`]: pluggable world generators: a trait, a stack of base, structure and dress layers, and a registry by name (the planet, a flat plain, the void).
 //! - [`flow`]: water's flow rules: one pass of volume moves over the awake cells, as integers.
 //! - [`trigger`]: script triggers, the entities that say when a script runs (what it watches, what it is given).
 //! - [`rescale`]: converting a world saved at half-metre blocks to quarter-metre ones.
@@ -46,6 +47,7 @@ pub mod edit;
 pub mod entitle;
 pub mod entity;
 pub mod flow;
+pub mod generator;
 pub mod health;
 pub mod icicle;
 pub mod level;

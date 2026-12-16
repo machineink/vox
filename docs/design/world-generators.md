@@ -1,0 +1,148 @@
+# World generators
+
+Status: step 1 built (the trait, the layer stack, the registry); the rest is proposed.
+
+Today one thing makes ground that is not stored: the planet (`vox-core::planet`, ADR 0008). Its
+pipeline (columns, then settlements, then arches, then caves) is fixed inside
+`planet/chunk.rs`. This document says how to make that a general, pluggable thing, so a world's
+spec can name what makes it (a dungeon, a city, a flat plain, a place built from a template), and
+how worlds carry their own rules.
+
+## The shape
+
+A **generator** is pure and deterministic: the same spec, tile, palette and chunk key give the same
+blocks on every machine, in wasm too, with integer arithmetic only. It gives any chunk on demand
+(random access), so the server and the edge's far view agree without talking. Only edits are
+stored, as for the planet.
+
+```text
+trait Generator { name, version, layers(tile, palette, detail) -> Layers, paint(tile, key) -> Option<Chunk>, fill(world, ...) }
+Layers = [base] + [structure ...] + [dress ...]   // run in that order for every chunk
+trait Layer { kind, plan(&mut ColumnPlan), paint(key, &ColumnPlan, &mut Chunk) }
+```
+
+- **ColumnPlan** is what the layers learn once per chunk column (32 × 32 blocks) and share with
+  every chunk of it: the ground's surface, the highest y any layer will use (`top`, so a fill
+  makes no empty chunks above it), the [`Footprints`](../../crates/vox-core/src/generator/mod.rs)
+  taken so far, and anything a layer keeps for its own paint step.
+- **Footprints** are the columns the structure layers took, as half-open rectangles in map
+  blocks. A dress layer reads them to leave a building alone; a second structure layer reads
+  them to keep clear of the first.
+- **Base** layers make the ground and read nothing. **Structure** layers set works on it and
+  publish footprints. **Dress** layers come last: carving, scatter, wear. Layers of one kind
+  keep the order they were given.
+- **Detail** (`Full` or `Far`) lets a layer leave out what a far view cannot show (the planet
+  skips caves deeper than 24 blocks).
+- The registry (`generator::build(name, args)`) turns a name into a generator. `world.ron`'s
+  optional `generator` field is the spec: `Planet { seed, size, version }`, `Flat { block, height }`,
+  `Void`. No field means a hand-built world, as before.
+
+The module is `vox_core::generator`, not `gen`: `gen` is a reserved word in Rust 2024.
+
+### What step 1 changed
+
+The planet's pipeline now runs through the stack, unchanged in output (a test compares every chunk
+of several tiles, under generators 3 and 4, with the old path kept under `#[cfg(test)]`):
+
+| Layer | Kind | Does |
+| --- | --- | --- |
+| `planet-ground` | base | the columns (settlement pads laid in) filled into blocks |
+| `planet-settlements` | structure | stamps the buildings; publishes their footprints |
+| `planet-arches` | dress | cuts the arch openings |
+| `planet-caves` | dress | cuts the caves |
+
+One coupling stays: the ground layer still reads the settlements' sites to lay their pads. A pad
+is the *ground policy* (below) and belongs to the ground, so this is a deliberate read, not an
+accident. It is the first thing a later step should turn into a footprint with a policy attached.
+
+`flat` (one block to a height) and `void` (nothing) are the two trivial generators. They exist for
+tests and for builders' worlds.
+
+## Templates
+
+A **template** is a small level folder that a generator, or a builder, can set into a world:
+
+```text
+<name>.template/
+  template.ron      palette by name, size, material slots, anchors, ground policy, surround
+  zones/*.blocks    the blocks, as zstd zone blobs (the world format, `vox-format::zone`)
+```
+
+- **Palette by name.** Blocks are named, not numbered, so a template works in any world whose
+  palette has the names (ids are looked up per world, as the planet does).
+- **Material slots.** A template says "wall", "roof", "floor", not "oak": a slot is filled from the
+  place's biome or the generator's theme (a city's stone town and its timber village share one
+  building). A slot has a default block, so a template alone still builds.
+- **Anchors.** Named points: doors, spawn points, where a road meets it, where a portal goes.
+  Generators connect templates by anchors; the editor shows them.
+- **Ground policy**, how the template meets the land: `pad` (cut a level pad, ease the ground to
+  it, as settlements do), `terrace` (step with the slope), `stilts` (pillars to the ground), `ignore`
+  (set it where it is, floating or buried: for space stations and caves).
+- **Surround**, what is done with the ground round it: `clear` (nothing within the footprint),
+  `thin` (remove the trees and scatter), `blend` (ease the ground over a distance).
+
+Geometry is not JSON. Zone blobs are the project's own compact format (run-length encoded,
+zstd-compressed, hash-addressed); `template.ron` holds only the small description.
+
+## Generators planned
+
+1. **Trait and layers** (built): this step.
+2. **Templates and dress**: the template format and loader; a template-placing structure layer
+   (`place-from-template`: put one template at a point, with its ground policy and surround); the
+   first dress layers (scatter, wear).
+3. **Dungeon**: rooms, corridors and doors from a seed, drawn from templates for rooms and
+   decoration; a footprint per room so dress layers do not cut into one. Deterministic per
+   chunk by planning on a coarse grid (as the planet's sites are), so a chunk needs only the
+   cells round it. The Crypt (`data/levels/dungeons/`) is the model of what it must make.
+4. **City**: a street graph and lots from a seed, buildings from templates, districts as zones
+   with different laws (below). Reads the planet's ground through the base layer's surface.
+5. **Editor: save as template**: a builder selects a region and saves it as a template (the
+   editor already has selection, undo and the page bridge); templates a world owner makes become
+   templates the generators can place.
+
+Each step is its own pull request and keeps every earlier golden test passing.
+
+## World rules
+
+A world also says what is **allowed in it**: no magic, no violence, a marketplace here and not
+there. Rules are part of the world spec, so they live in `world.ron`, per zone (a zone is a named
+region: a box, a template's footprint, a city district, a whole world), and are checked in one
+place on the server. The model, as John chose:
+
+1. **Verbs are the primitive.** Everything a character can do that the world might care about is
+   a *verb* with a name: `strike`, `cast`, `trade`, `take`, `build`, `break`, `enter`, `emote`.
+   The server checks a verb once, at the point it accepts an action (the same place it already
+   checks edits and moves: `vox-core::world`, `moves`, `edit`). Clients may grey a verb out, but
+   only the server decides.
+2. **Laws with consequences**, owned by whoever owns the zone (a world owner, a plot owner, a
+   faction that holds a district). A law is `(zone, verb, rule, consequence)`: `deny`, `allow`,
+   `allow_if(role/faction/item)`, with a consequence when broken: `refuse` (the action does not
+   happen), `warn`, `fine(currency, n)`, `flag(wanted)`, `eject`. A law is data, checked against
+   the verb and who is acting, so it needs no code.
+3. **Setting presets** for authoring: a few named dials set many laws at once. *Lethality* (none,
+   knockout, deadly), *magic* (none, rare, common, and which system), *tech level*, *economy*
+   (none, barter, currency, marketplace), *lawfulness* (anarchy to strict). A preset expands to
+   laws; the author can edit the laws after. Presets are the way to make a "no violence, no magic,
+   market square" city in a few lines.
+4. **Luau escape hatch.** For what verbs and laws cannot say, an `on_verb` hook in the
+   scripting layer (`docs/design/scripting.md`) sees the verb, the actor and the zone and may
+   allow, refuse or change the consequence. It runs under the VM's budgets, like any trigger.
+   Most worlds never need it.
+
+Rules are checked server-side only; the wire protocol grows a refusal reason for a verb the world
+forbids, as edits already have. Rules live beside the generator spec in `world.ron` so a generated
+world and a hand-built one carry them the same way, and a generator can *emit* zones with laws (a
+city's market district, a dungeon's boss room) the same way it emits blocks.
+
+Not decided yet: the verbs' full list; how factions are stored (the directory already has groups);
+whether consequences like `fine` need the economy to exist first; how a preset is versioned when a
+world is edited after expanding it.
+
+## Open questions
+
+- A far (octree) view of a template-built world: templates must be placed in far tiles the same
+  way as in full chunks. The planet does this by running the same layers at `Detail::Far`; the
+  new layers must honour it.
+- Where a generator's plan data is cached between chunks of a column across calls (the planet
+  caches sites per thread); a generic cache may be needed once dungeons and cities plan on a grid.
+- Wasm cost: a generator runs in the browser for the edge view; step 3 and 4 need a budget.
