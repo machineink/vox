@@ -39,7 +39,7 @@ mod interest;
 // a planet tile's light as it is made: the sky and block passes over its chunks (light.md 2.3)
 mod light;
 mod neighbours;
-mod shard;
+pub mod shard;
 // content packs: a world's required packs from --packs (docs/design/content-packs.md)
 mod packs;
 mod plot;

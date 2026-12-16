@@ -8,7 +8,7 @@
 pub type Shard = (u32, u32, u32);
 
 /// Is the world `id` one this host's shard holds? Always true when not sharded.
-pub(crate) fn owned(id: &str, shard: Option<Shard>) -> bool {
+pub fn owned(id: &str, shard: Option<Shard>) -> bool {
     match shard {
         None => true,
         Some((n, shards, region)) => vox_core::shard::shard_of(id, shards, region) == n,

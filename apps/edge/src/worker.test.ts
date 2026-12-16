@@ -988,11 +988,11 @@ describe("shards", () => {
     forwarded.length = 0;
   });
 
-  test("with VOX_SHARDS unset a world goes to the one Durable Object, as x-vox-shard 0", async () => {
+  test("with VOX_SHARDS unset a world goes to the one Durable Object, with no x-vox-shard", async () => {
     servers(200);
     await worker.fetch(get("/w/atlas-home-200-10/ws", { "x-vox-shard": "9" }), env);
     expect(named).toEqual(["vox"]);
-    expect(forwarded[0]?.headers.get("x-vox-shard")).toBe("0");
+    expect(forwarded[0]?.headers.has("x-vox-shard")).toBe(false);
   });
 
   test("with VOX_SHARDS set, a tile goes to its shard's object and the directory stays on vox", async () => {

@@ -73,8 +73,9 @@ impl WorldState {
     }
 
     /// Send the player on `conn` a fresh resume token, and remember its nonce as the account's
-    /// newest. Nothing for a witness, a guest, a player not yet placed, a world with no secret, a
-    /// Limbo, or a world joined only by ticket.
+    /// newest. Nothing for a witness, a guest, a player not yet placed, a dead player (the
+    /// account's newest nonce stays as it was), a world with no secret, a Limbo, or a world joined
+    /// only by ticket.
     pub(super) fn issue_resume(&mut self, conn: u64) {
         let Some(secret) = self.cfg.world_secret.as_deref() else { return };
         if self.cfg.tickets_only || is_limbo(&self.applied) {
@@ -82,6 +83,9 @@ impl WorldState {
         }
         let Some(p) = self.players.get(&conn) else { return };
         let (Some(account), Some(at), false) = (p.account, p.at, p.witness) else { return };
+        if p.dead {
+            return;
+        }
         let mut bytes = [0u8; 8];
         if getrandom::fill(&mut bytes).is_err() {
             return;

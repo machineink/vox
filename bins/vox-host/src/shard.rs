@@ -8,8 +8,7 @@
 
 use crate::Host;
 
-/// A host's shard: `(n, N, R)`, this shard's number, the shard count and the region size in tiles.
-pub type Shard = (u32, u32, u32);
+pub use vox_server::shard::{Shard, owned};
 
 /// The most shards one planet is split over (a shard is one `vox-host` process).
 const MAX_SHARDS: u32 = 64;
@@ -60,14 +59,6 @@ fn read(args: &[String], env: &impl Fn(&str) -> Option<String>, flag: &str, var:
 /// A whole number from a flag or variable, or an error that names it.
 fn number(text: &str, what: &str) -> Result<u32, String> {
     text.trim().parse().map_err(|_| format!("{what} takes a whole number, not {text}"))
-}
-
-/// Does a host with `shard` hold the world `id`? Always, when it is not sharded.
-pub fn owned(id: &str, shard: Option<Shard>) -> bool {
-    match shard {
-        None => true,
-        Some((n, shards, region)) => vox_core::shard::shard_of(id, shards, region) == n,
-    }
 }
 
 impl Host {

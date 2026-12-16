@@ -16,33 +16,8 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { DIRECTORY_PORT as DIRECTORY, HOST_PORT as HOST, portFor, toContainer, within } from "./ports";
+import { type ContainerEnv, containerEnv } from "./container_env";
 import { shardCount, shardRegion } from "./worker";
-
-/** The Worker's secrets and settings the container needs (set by deploy/cloudflare-setup.sh). */
-export const CONTAINER_ENV = [
-  "VOX_WORLD_SECRET",
-  "VOX_DISCORD_CLIENT_ID",
-  "VOX_DISCORD_CLIENT_SECRET",
-  "VOX_STEAM_KEY",
-  "VOX_GITHUB_TOKEN",
-  "VOX_OAUTH_CLIENTS",
-  "VOX_OAUTH_RESOURCES",
-  "VOX_OAUTH_KEYS",
-  "VOX_OAUTH_INTROSPECT",
-  "VOX_MAIL_TOKEN",
-  "VOX_MAIL_CLOUDFLARE_ACCOUNT",
-  "VOX_MAIL_FROM",
-  "VOX_PASSKEY_RP",
-  "VOX_DIRECTORY_KEY",
-  "LITESTREAM_ACCESS_KEY_ID",
-  "LITESTREAM_SECRET_ACCESS_KEY",
-  "VOX_R2_BUCKET",
-  "VOX_R2_ENDPOINT",
-  "VOX_SHARDS",
-  "VOX_SHARD_REGION",
-  "VOX_DIRECTORY_PUBKEY",
-] as const;
-export type ContainerEnv = Partial<Record<(typeof CONTAINER_ENV)[number], string>>;
 
 const IDLE_MS = 15 * 60 * 1000; // asleep after a quarter of an hour without requests or players
 const READY_MS = 120 * 1000; // restoring from R2 and starting both servers
@@ -297,23 +272,7 @@ export class VoxServers extends DurableObject<ContainerEnv> {
     // a container this start did not begin was adopted (after a deploy, say): it may be hung
     const adopted = c.running;
     if (!c.running) {
-      const env: Record<string, string> = {};
-      for (const k of CONTAINER_ENV) {
-        const v = this.env[k];
-        if (v) env[k] = v;
-      }
-      // with more than one shard the container says which one it is (crossings-and-shards.md, section 6)
-      const shards = shardCount(this.env);
-      if (shards > 1) {
-        env.VOX_SHARD = String(this.shard);
-        env.VOX_SHARDS = String(shards);
-        env.VOX_SHARD_REGION = String(shardRegion(this.env));
-        if (this.hostOnly) {
-          // a shard's container runs its worlds only, with a Litestream prefix of its own (fresh)
-          env.VOX_ROLE = "host";
-          env.VOX_R2_PREFIX = `vox-s${this.shard}`;
-        }
-      }
+      const env = containerEnv(this.env, this.shard, shardCount(this.env), shardRegion(this.env));
       try {
         c.start({
           image: c.images.vox,

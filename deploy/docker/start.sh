@@ -51,6 +51,7 @@ elif [ "${VOX_ROLE:-}" = host ]; then
   [[ "$pubkey" =~ ^[0-9a-f]{64}$ ]] || die "VOX_DIRECTORY_PUBKEY must be the directory's public key's 64 hex digits"
   printf '%s\n' "$pubkey" > "$VOX_DATA/directory.key.pub"
   unset pubkey
+  unset VOX_DIRECTORY_KEY # the Worker doesn't send it to a shard; if one came anyway, no server gets it
 else
   key="$(printf '%s' "${VOX_DIRECTORY_KEY:-}" | tr -d '[:space:]')"
   [[ "$key" =~ ^[0-9a-f]{64}$ ]] || die "VOX_DIRECTORY_KEY must be the key file's 64 hex digits"

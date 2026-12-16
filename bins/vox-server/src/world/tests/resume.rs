@@ -72,6 +72,22 @@ fn a_signed_in_player_is_sent_a_token_after_joining_and_one_each_step() {
 }
 
 #[test]
+fn a_dead_player_is_sent_no_token_and_the_newest_nonce_stays() {
+    let mut s = open("dead");
+    let mut rx = join(&mut s, 1, 7, None);
+    let held = tokens(&received(&mut rx))[0].nonce;
+    s.players.get_mut(&1).unwrap().dead = true;
+    s.resume_step();
+    assert!(tokens(&received(&mut rx)).is_empty());
+    assert!(s.resumes.admits(7, held), "the token from before is still the newest");
+    s.players.get_mut(&1).unwrap().dead = false;
+    s.resume_step();
+    let next = tokens(&received(&mut rx));
+    assert_eq!(next.len(), 1, "tokens again once they are back");
+    assert!(!s.resumes.admits(7, held));
+}
+
+#[test]
 fn no_token_for_a_guest_a_witness_a_limbo_a_tickets_only_world_or_one_with_no_secret() {
     let mut s = open("none");
     let (tx, mut guest) = mpsc::channel(16_384);

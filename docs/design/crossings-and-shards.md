@@ -93,12 +93,16 @@ choice below takes the simplest path, with no migration of world data.
 
 - `vox-core::resume`: a token `r1.<body>.<mac>`, the body (world, account, name, position,
   motion, issued, nonce) MACed with `blake3::derive_key("vox.fail resume token v1", world secret)`,
-  five minutes' life, each nonce admitted once.
+  five minutes' life, each nonce admitted once while the world runs.
 - A world with a secret sends each signed-in player `ToClient::Resume { token }` after their
   welcome and every 30 s.
 - The world remembers the newest nonce it gave each account and admits only that one, so a player
   cannot keep old tokens to go back to an earlier place. After a world restart the map is empty
-  and any live token of the account is admitted (its own place, so harmless).
+  and any live token of the account is admitted (its own place, so harmless). The same holds after
+  the book drops an account (it keeps 4,096): a live token of that account may be admitted again,
+  and that is accepted. A token is not issued to a player who is dead (it would bring them back
+  where they died, and the account's newest nonce stays as it was); a resumed player starts at full
+  health, as any join does.
 - A resume never passes `tickets_only`, `max_players` or the witness rules, and is ignored in
   Limbo.
 - `Hello` gains `resume: Option<String>`. On a redial of the same world the client sends its
@@ -129,6 +133,12 @@ choice below takes the simplest path, with no migration of world data.
   `VOX_DIRECTORY_PUBKEY`. A host refuses, and never makes, a tile of another shard. For any world
   of another shard its doorways say `Running` (passed on: the other shard's Durable Object wakes it
   and the client retries the 503), and it neither wakes nor warms it: no warm ring across shards.
+  A shard's container holds only the directory's public key and the world secret (plus its R2
+  settings for Litestream): never the directory's signing key nor the sign-in, mail, passkey or
+  OAuth secrets (`apps/edge/src/container_env.ts`; `start.sh` also unsets `VOX_DIRECTORY_KEY` there).
+- **Turning it on for a live deployment:** a tile that moves to shard `n > 0` when `VOX_SHARDS` goes
+  above 1 leaves its edits in shard 0's Litestream prefix, and shard `n` starts with a fresh one:
+  the tile is generated again there. This is accepted for the alpha; there is no migration.
 - **Reaching the directory:** worlds on other shards call `https://vox.fail/api/world/*` with the
   world secret, as they call `127.0.0.1:7700` today (no change in `vox-server`). The Worker lets
   `/api/world/*` through only with `Authorization: Bearer <VOX_WORLD_SECRET>` (constant-time

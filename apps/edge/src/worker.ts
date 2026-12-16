@@ -249,7 +249,7 @@ function serversFor(env: Env, shard: number) {
 /**
  * On to the servers of `shard` (0 for the directory and the rest); when they can't be reached, the
  * offline answers. The visitor's address goes with it: the directory counts sign-in tries by
- * cf-connecting-ip (--behind-proxy). The shard goes as x-vox-shard, which replaces any the visitor sent.
+ * cf-connecting-ip (--behind-proxy). With more than one shard it goes as x-vox-shard; any the visitor sent is dropped.
  */
 async function reach(req: Request, env: Env, shard: number): Promise<Response | undefined> {
   const forward = new Request(req);
@@ -257,7 +257,9 @@ async function reach(req: Request, env: Env, shard: number): Promise<Response | 
   if (ip) forward.headers.set("cf-connecting-ip", ip);
   // the directory's fallback when cf-connecting-ip is missing; never let a visitor choose it
   forward.headers.delete("x-forwarded-for");
-  forward.headers.set(SHARD_HEADER, String(shard));
+  // the header only says something when there is more than one shard; a visitor's copy never passes
+  forward.headers.delete(SHARD_HEADER);
+  if (shardCount(env) > 1) forward.headers.set(SHARD_HEADER, String(shard));
   try {
     return await serversFor(env, shard).fetch(forward);
   } catch {
