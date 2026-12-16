@@ -6,11 +6,12 @@
 // request gets that page.
 
 import { SUPPORT_ID, SUPPORT_MAX, checkZip } from "./support";
+import { shardOfPath } from "./shard";
 
 export interface Env {
   /** The site's files (dist/: the pages, pkg/, assets/, data/, _offline/). */
   ASSETS: { fetch(req: Request | string): Promise<Response> };
-  /** The Durable Object that runs the servers' container (one, named "vox"). */
+  /** The Durable Objects that run the servers' containers: "vox" for shard 0, "vox-<n>" for shard n (VOX_SHARDS). */
   SERVERS: {
     idFromName(name: string): unknown;
     get(id: unknown): {
@@ -27,6 +28,12 @@ export interface Env {
   DL?: DlBucket;
   /** The private R2 bucket vox-support (support.ts; docs/design/support-bundles.md): never served as it is. */
   SUPPORT?: SupportBucket;
+  /** How many shards hold the worlds (docs/design/crossings-and-shards.md, section 6). Unset or 1: one container. */
+  VOX_SHARDS?: string;
+  /** The side of a region of tiles, in tiles, that a shard holds (VOX_SHARD_REGION; 16 when unset). */
+  VOX_SHARD_REGION?: string;
+  /** The world secret (a secret). With more than one shard, a world's bearer credential for /api/world/. */
+  VOX_WORLD_SECRET?: string;
 }
 
 /** The part of the private support bucket the Worker uses: a put of a checked zip, and a get by id. */
@@ -69,7 +76,10 @@ const OFFLINE_PAGE = "/_offline/offline.html";
 const DYNAMIC = ["/api/", "/auth/", "/w/"];
 /** The directory's OAuth 2.1 metadata (RFC 8414, ADR 0015): one exact path, outside /api/. */
 const OAUTH_METADATA = "/.well-known/oauth-authorization-server";
-/** For the servers on localhost only (world reports, travel, dungeon instances): never from outside. */
+/**
+ * For the servers on localhost only (world reports, travel, dungeon instances): never from outside, except
+ * /api/world/ with the world secret from another shard (worldApiAllowed).
+ */
 const INTERNAL = ["/api/world/", "/api/host/"];
 /** A world's link to its neighbours (`/w/<id>/link`, ADR 0005): between worlds inside the container only. */
 const LINK = /^\/w\/[^/]+\/link\/?$/;
@@ -204,25 +214,89 @@ async function offline(req: Request, env: Env, url: URL, upstream: Response | un
   return upstream ?? new Response("offline", { status: 503, headers: OFFLINE_HEADERS });
 }
 
+/** The most shards there can be: one container each. */
+const SHARDS_MAX = 64;
+/** The header the Worker sets on each request it forwards to a Durable Object: the shard that object is. */
+const SHARD_HEADER = "x-vox-shard";
+
 /**
- * On to the servers; when they can't be reached, the offline answers. The visitor's address goes
- * with it: the directory counts sign-in tries by cf-connecting-ip (--behind-proxy).
+ * How many shards hold the worlds (VOX_SHARDS): 1 when unset, invalid or below 1, and at most 64. With
+ * one shard the worlds are in one container, as they always were.
  */
-async function reach(req: Request, env: Env): Promise<Response | undefined> {
+export function shardCount(env: { VOX_SHARDS?: string }): number {
+  const n = parseInt(env.VOX_SHARDS ?? "1", 10);
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(n, SHARDS_MAX);
+}
+
+/**
+ * The side of a region of tiles, in tiles (VOX_SHARD_REGION; 0 keeps a whole planet on one shard).
+ * 16 when unset or not a whole number.
+ */
+export function shardRegion(env: { VOX_SHARD_REGION?: string }): number {
+  const raw = env.VOX_SHARD_REGION ?? "";
+  return /^[0-9]{1,9}$/.test(raw) ? Number(raw) : 16;
+}
+
+/** The Durable Object for a shard: shard 0 is "vox", the object the directory has always had. */
+export const doName = (shard: number) => (shard === 0 ? "vox" : `vox-${shard}`);
+
+/** The Durable Object (and so the container) for a shard. */
+function serversFor(env: Env, shard: number) {
+  return env.SERVERS.get(env.SERVERS.idFromName(doName(shard)));
+}
+
+/**
+ * On to the servers of `shard` (0 for the directory and the rest); when they can't be reached, the
+ * offline answers. The visitor's address goes with it: the directory counts sign-in tries by
+ * cf-connecting-ip (--behind-proxy). The shard goes as x-vox-shard, which replaces any the visitor sent.
+ */
+async function reach(req: Request, env: Env, shard: number): Promise<Response | undefined> {
   const forward = new Request(req);
   const ip = req.headers.get("cf-connecting-ip");
   if (ip) forward.headers.set("cf-connecting-ip", ip);
   // the directory's fallback when cf-connecting-ip is missing; never let a visitor choose it
   forward.headers.delete("x-forwarded-for");
+  forward.headers.set(SHARD_HEADER, String(shard));
   try {
-    return await env.SERVERS.get(env.SERVERS.idFromName("vox")).fetch(forward);
+    return await serversFor(env, shard).fetch(forward);
   } catch {
     return undefined;
   }
 }
 
+/**
+ * Whether a request to /api/world/ may pass to the directory (the other internal routes never may).
+ * Worlds on other shards call it with the world secret as their bearer credential
+ * (docs/design/crossings-and-shards.md, section 6), and only with more than one shard: with one, the
+ * route stays a 404 as it was.
+ */
+async function worldApiAllowed(req: Request, env: Env, path: string): Promise<boolean> {
+  if (!path.startsWith("/api/world/") || shardCount(env) <= 1 || !env.VOX_WORLD_SECRET) return false;
+  return bearerIs(req.headers.get("authorization"), env.VOX_WORLD_SECRET);
+}
+
+/**
+ * Whether the Authorization header is `Bearer <secret>`. Both sides are hashed first, so the bytes
+ * compared are the same length, and every byte is compared whatever they hold.
+ */
+async function bearerIs(given: string | null, secret: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(given ?? "")),
+    crypto.subtle.digest("SHA-256", enc.encode(`Bearer ${secret}`)),
+  ]);
+  const x = new Uint8Array(a);
+  const y = new Uint8Array(b);
+  let diff = 0;
+  for (let k = 0; k < x.length; k++) diff |= x[k]! ^ y[k]!;
+  return diff === 0;
+}
+
 async function toServers(req: Request, env: Env, url: URL): Promise<Response> {
-  const upstream = await reach(req, env);
+  // a world's path goes to its shard; the directory's paths (and the rest) go to shard 0
+  const shard = shardOfPath(url.pathname, shardCount(env), shardRegion(env));
+  const upstream = await reach(req, env, shard);
   if (upstream && !isDown(upstream.status)) return upstream;
   return offline(req, env, url, upstream);
 }
@@ -251,7 +325,7 @@ async function keptWorlds(env: Env, url: URL): Promise<Kept | undefined> {
  */
 async function serversRunning(env: Env): Promise<boolean> {
   try {
-    return await env.SERVERS.get(env.SERVERS.idFromName("vox")).isRunning();
+    return await serversFor(env, 0).isRunning();
   } catch {
     return true;
   }
@@ -274,7 +348,7 @@ async function worldsList(req: Request, env: Env, url: URL): Promise<Response> {
   if (copy && !(await serversRunning(env))) {
     return worldsAnswer(await copy.text(), copy.headers.get("content-type"), "no-store");
   }
-  const upstream = await reach(req, env);
+  const upstream = await reach(req, env, 0);
   if (upstream?.status === 200) {
     const body = await upstream.text();
     const type = upstream.headers.get("content-type");
@@ -559,7 +633,7 @@ async function refusal(res: Response, fallback: string): Promise<Response> {
  * `reach` sends them). Undefined when the servers can't be reached.
  */
 async function askDirectory(req: Request, env: Env, path: string, body: unknown): Promise<Response | undefined> {
-  const headers = new Headers({ "content-type": "application/json" });
+  const headers = new Headers({ "content-type": "application/json", [SHARD_HEADER]: "0" });
   const cookie = req.headers.get("cookie");
   if (cookie) headers.set("cookie", cookie);
   const ip = req.headers.get("cf-connecting-ip");
@@ -567,7 +641,7 @@ async function askDirectory(req: Request, env: Env, path: string, body: unknown)
   // addressed to the host the visitor used (vox.fail or vox.directory): the container is the same
   const forward = new Request(new URL(path, new URL(req.url).origin).toString(), { method: "POST", headers, body: JSON.stringify(body) });
   try {
-    return await env.SERVERS.get(env.SERVERS.idFromName("vox")).fetch(forward);
+    return await serversFor(env, 0).fetch(forward);
   } catch {
     return undefined;
   }
@@ -669,7 +743,7 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     const path = url.pathname;
-    if (internal(path)) {
+    if (internal(path) && !(await worldApiAllowed(req, env, path))) {
       return Response.json({ error: "not found" }, { status: 404, headers: { ...SECURITY, "cache-control": "no-store" } });
     }
     // ahead of the servers and the site's files: nothing under /packs/ goes anywhere else

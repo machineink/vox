@@ -55,6 +55,12 @@
     }
   ],
   "vars": {
+    // shards (docs/design/crossings-and-shards.md, section 6): how many vox-host containers hold the
+    // worlds (1 keeps one container, as before), and the side of a region of tiles, in tiles, that a
+    // shard holds (0: a whole planet on one shard). VOX_DIRECTORY_PUBKEY, the directory's public key
+    // for a shard's host, is a secret and is not set here.
+    "VOX_SHARDS": "1",
+    "VOX_SHARD_REGION": "16",
     "VOX_R2_BUCKET": "vox-data",
     "VOX_R2_ENDPOINT": "https://428c739b016a3b9acc55d38057a0d5ed.r2.cloudflarestorage.com"
   },

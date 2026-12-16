@@ -4,6 +4,9 @@
 // on: /w/ to vox-host (7790), the rest to the directory (7700). Cloudflare stops the container
 // after IDLE_MS with no requests; it saves and syncs to R2 on the way out.
 //
+// With VOX_SHARDS > 1 (docs/design/crossings-and-shards.md, section 6) each shard has its own object
+// and container: shard 0 as above, shard n > 0 runs vox-host alone (VOX_ROLE=host) for its worlds.
+//
 // World sockets are relayed here, so it knows how many are open: while any are, an alarm keeps
 // the container awake, since a quiet game may send nothing Cloudflare counts as a request.
 //
@@ -13,6 +16,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { DIRECTORY_PORT as DIRECTORY, HOST_PORT as HOST, portFor, toContainer, within } from "./ports";
+import { shardCount, shardRegion } from "./worker";
 
 /** The Worker's secrets and settings the container needs (set by deploy/cloudflare-setup.sh). */
 export const CONTAINER_ENV = [
@@ -34,6 +38,9 @@ export const CONTAINER_ENV = [
   "LITESTREAM_SECRET_ACCESS_KEY",
   "VOX_R2_BUCKET",
   "VOX_R2_ENDPOINT",
+  "VOX_SHARDS",
+  "VOX_SHARD_REGION",
+  "VOX_DIRECTORY_PUBKEY",
 ] as const;
 export type ContainerEnv = Partial<Record<(typeof CONTAINER_ENV)[number], string>>;
 
@@ -64,11 +71,38 @@ export class VoxServers extends DurableObject<ContainerEnv> {
   /** The replacement under way, if any: requests that time out together share it. */
   private replacing: Promise<void> | undefined;
 
+  /** This object's shard, as the Worker last said it (learnShard). 0 is "vox", the directory's object. */
+  private shard = 0;
+
   constructor(ctx: DurableObjectState, env: ContainerEnv) {
     super(ctx, env);
     // after a deploy restarts this object, a running container still needs its timeout
     const c = ctx.container;
     if (c?.running) void ctx.blockConcurrencyWhile(() => c.setInactivityTimeout(IDLE_MS));
+    // the shard kept from before the restart, read back before the first request is let in
+    void ctx.blockConcurrencyWhile(async () => {
+      const s = await ctx.storage.get<number>("shard");
+      if (typeof s === "number") this.shard = s;
+    });
+  }
+
+  /** Whether this object's container runs vox-host alone (shard n > 0 of more than one): no directory there. */
+  private get hostOnly(): boolean {
+    return this.shard > 0 && shardCount(this.env) > 1;
+  }
+
+  /**
+   * Takes the shard from the Worker's x-vox-shard and keeps it in storage when it changes. Only the
+   * Worker can send requests here, and it replaces any x-vox-shard a visitor sent. A request without
+   * the header keeps the shard the object had.
+   */
+  private async learnShard(req: Request): Promise<void> {
+    const h = req.headers.get("x-vox-shard");
+    if (h === null || !/^[0-9]{1,2}$/.test(h)) return;
+    const n = Number(h);
+    if (n === this.shard) return;
+    this.shard = n;
+    await this.ctx.storage.put("shard", n);
   }
 
   /**
@@ -80,6 +114,11 @@ export class VoxServers extends DurableObject<ContainerEnv> {
   }
 
   override async fetch(req: Request): Promise<Response> {
+    await this.learnShard(req);
+    // a shard's object serves its worlds only: the directory and the rest are on shard 0
+    if (this.hostOnly && !new URL(req.url).pathname.startsWith("/w/")) {
+      return new Response("not found", { status: 404 });
+    }
     // the container is being replaced: say so now rather than send to the one that is stopping
     if (this.replacing) {
       return new Response("the servers are restarting; try again in a minute", { status: 503, headers: { "retry-after": "30" } });
@@ -136,7 +175,7 @@ export class VoxServers extends DurableObject<ContainerEnv> {
     const check = async () => {
       const c = this.ctx.container;
       if (!c?.running) return false;
-      for (const port of [DIRECTORY, HOST]) {
+      for (const port of this.hostOnly ? [HOST] : [DIRECTORY, HOST]) {
         const r = await within(c.getTcpPort(port).fetch("http://container/").catch(() => undefined), PROBE_MS);
         if (!r || r.status >= 500) return false;
       }
@@ -263,6 +302,18 @@ export class VoxServers extends DurableObject<ContainerEnv> {
         const v = this.env[k];
         if (v) env[k] = v;
       }
+      // with more than one shard the container says which one it is (crossings-and-shards.md, section 6)
+      const shards = shardCount(this.env);
+      if (shards > 1) {
+        env.VOX_SHARD = String(this.shard);
+        env.VOX_SHARDS = String(shards);
+        env.VOX_SHARD_REGION = String(shardRegion(this.env));
+        if (this.hostOnly) {
+          // a shard's container runs its worlds only, with a Litestream prefix of its own (fresh)
+          env.VOX_ROLE = "host";
+          env.VOX_R2_PREFIX = `vox-s${this.shard}`;
+        }
+      }
       try {
         c.start({
           image: c.images.vox,
@@ -292,7 +343,7 @@ export class VoxServers extends DurableObject<ContainerEnv> {
         }),
     );
     // start.sh restores from R2 first, so the servers come up after a few seconds
-    for (const port of [DIRECTORY, HOST]) {
+    for (const port of this.hostOnly ? [HOST] : [DIRECTORY, HOST]) {
       for (;;) {
         try {
           // time-limited: a hung server accepts the connection and never answers
