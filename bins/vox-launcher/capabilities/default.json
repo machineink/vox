@@ -20,6 +20,8 @@
     "allow-support-open-folder",
     "allow-support-dismiss",
     "allow-support-send",
+    "allow-get-launcher-prefs",
+    "allow-save-launcher-prefs",
     "allow-open-report",
     "allow-list-profiles",
     "allow-save-profile",
