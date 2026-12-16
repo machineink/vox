@@ -1000,7 +1000,9 @@ pub fn receive(
                     // a refused Put, Remove or Build: a prop from your hand says why; otherwise
                     // the editor (edit mode only) hears it
                     ToClient::EntityRefused { id, why } => {
-                        if !w.hand_refused(id, &why)
+                        if w.pad_send.refused(id, &why, now) {
+                            // a build-mode piece: tried again, or told when its shape is done
+                        } else if !w.hand_refused(id, &why)
                             && let (Some(out), Some(st)) = (editor.as_mut(), editing.as_mut())
                         {
                             out.0.push(st.refused(id, why));
@@ -1034,7 +1036,9 @@ pub fn receive(
                     // a box fill's answer (protocol 14): the editor (edit mode only) keeps it as an
                     // undo step, or as the redo of its undo, and tells the page under the fill's ref
                     ToClient::FillDone { id, changed, left, .. } => {
-                        if id >= HAND_REQUESTS {
+                        if w.pad_send.answered(id, left) {
+                            // a piece of a build-mode shape: told when the whole shape is done
+                        } else if id >= HAND_REQUESTS {
                             super::drag::done(&mut w, left);
                         } else if let (Some(out), Some(st)) = (editor.as_mut(), editing.as_mut())
                             && let Some(ev) = st.fill_done(id, changed, left)

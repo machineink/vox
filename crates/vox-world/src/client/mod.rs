@@ -24,6 +24,7 @@ mod chunks;
 mod commands;
 mod controls;
 pub mod drag;
+pub mod pad_build;
 pub mod stamp;
 pub mod feel;
 mod far;
@@ -81,15 +82,12 @@ use vox_core::{
     predict::View,
     ray::{self, Hit},
     weather::{Air, Climate, Weather},
+    moves::Falling,
     wire::{self, PROTOCOL, PackRef, ToClient, ToServer, VoicePacket},
 };
 
-use vox_core::moves::Falling;
-
-use crate::pose::{self as net, Remote, Rig, Stream};
-use crate::voice;
-use crate::proto::{self, Pose};
-use crate::pose::HZ;
+use crate::pose::{self as net, HZ, Remote, Rig, Stream};
+use crate::{proto::{self, Pose}, voice};
 
 /// How far you can build, in metres from the eyes (the server allows a little more): a world
 /// reads it in its own blocks (`WorldClient::scale`).
@@ -434,6 +432,7 @@ pub struct WorldClient {
     /// a prop in your hand instead of the slot's block; taking a block puts it away (and a blueprint, `stamp`, under it)
     pub hand_prop: Option<HandProp>,
     pub hand_print: Option<stamp::InHand>,
+    pub(crate) pad_send: pad_build::Sender, // build mode's shapes on their way, a piece at a time
     /// the next request number for a prop from your hand
     hand_req: u32,
     walker: Option<Entity>,
@@ -671,6 +670,7 @@ impl Default for WorldClient {
             slot: 0,
             hand_prop: None,
             hand_print: None,
+            pad_send: pad_build::Sender::default(),
             hand_req: HAND_REQUESTS,
             walker: None,
             hud: None,

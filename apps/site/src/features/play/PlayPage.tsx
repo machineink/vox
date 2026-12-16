@@ -96,7 +96,7 @@ export function PlayPage() {
       <canvas id="game" ref={canvas} className="vox-game" tabIndex={0} aria-label="The world" />
       <Transition mounted={!ready || !!error} transition="fade" duration={400}>
         {(style) => (
-          <Center pos="fixed" inset={0} bg="#f3f5f9" style={style} aria-live="polite">
+          <Center pos="fixed" inset={0} bg="#070d1c" style={style} aria-live="polite">
             <Stack align="center" gap="md" w="min(360px, 80vw)">
               <Wordmark />
               <Progress value={(stage / STAGES) * 100} w="100%" size="sm" transitionDuration={300} />
@@ -121,7 +121,7 @@ export function PlayPage() {
             c="moon.5"
             px="md"
             py={6}
-            bg="rgba(251,252,254,0.85)"
+            bg="rgba(8,13,28,0.85)"
             style={{ ...style, transform: "translateX(-50%)", borderRadius: 999, whiteSpace: "nowrap" }}
           >
             Click to look · WASD to walk · left click breaks, right click places · E for blocks · hold Tab to quick-select · Esc for the menu · a controller works too

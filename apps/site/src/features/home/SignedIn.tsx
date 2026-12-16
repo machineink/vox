@@ -104,7 +104,7 @@ export function SignedIn({ me, onSignOut, onChanged }: { me: Me; onSignOut: () =
 
       <Button
         variant="subtle"
-        color="moon"
+        color="gray"
         onClick={async () => {
           await post("/api/signout");
           onSignOut();

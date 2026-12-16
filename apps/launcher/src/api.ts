@@ -320,6 +320,22 @@ export function supportSend(time: number): Promise<string> {
   return invoke<string>("support_send", { time });
 }
 
+/** The launcher's own preferences (`launcher.json`, Rust `prefs`). */
+export interface LauncherPrefs {
+  /** Send the game's error and performance reports when it stops, without asking. */
+  auto_reports: boolean;
+}
+
+/** The launcher's own preferences. */
+export function getLauncherPrefs(): Promise<LauncherPrefs> {
+  return invoke<LauncherPrefs>("get_launcher_prefs");
+}
+
+/** Saves the launcher's own preferences; answers with them as read back. */
+export function saveLauncherPrefs(prefs: LauncherPrefs): Promise<LauncherPrefs> {
+  return invoke<LauncherPrefs>("save_launcher_prefs", { prefs });
+}
+
 /** The consent line shown beside Send: what the send does, in plain words. */
 export const SUPPORT_CONSENT = "Sends these files to vox.fail. Kept privately for 30 days.";
 /** The privacy page: apps/site serves docs/help/privacy.md under /help#privacy. */
@@ -827,6 +843,7 @@ export const ACTIONS = [
   "LockOn",
   "PushToTalk",
   "VoiceChannel",
+  "BuildMode",
 ];
 
 /** The mouse buttons the game can bind, by name. */

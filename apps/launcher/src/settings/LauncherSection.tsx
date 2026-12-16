@@ -3,14 +3,17 @@
 // checked and installed by the App (api.ts); this only shows them. The install is this section's own.
 
 import { useEffect, useState } from "react";
-import { Button, Flex, Stack, Text } from "@mantine/core";
+import { Button, Flex, Stack, Switch, Text } from "@mantine/core";
 import {
   describeUpdate,
   describeUpdateProgress,
+  getLauncherPrefs,
   installSelf,
   removeSelfInstall,
+  saveLauncherPrefs,
   selfInstallState,
   type LauncherInfo,
+  type LauncherPrefs,
   type SelfInstall,
   type UpdateInfo,
   type UpdateProgress,
@@ -37,6 +40,23 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
   const [askReplace, setAskReplace] = useState(false);
   const [selfBusy, setSelfBusy] = useState(false);
   const [selfNote, setSelfNote] = useState<string | null>(null);
+  const [prefs, setPrefs] = useState<LauncherPrefs | null>(null);
+  const [prefsNote, setPrefsNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    getLauncherPrefs()
+      .then(setPrefs)
+      .catch((e: unknown) => setPrefsNote(String(e)));
+  }, []);
+
+  async function setAutoReports(on: boolean) {
+    setPrefsNote(null);
+    try {
+      setPrefs(await saveLauncherPrefs({ ...(prefs ?? { auto_reports: false }), auto_reports: on }));
+    } catch (e) {
+      setPrefsNote(String(e));
+    }
+  }
 
   useEffect(() => {
     selfInstallState()
@@ -143,6 +163,21 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
           </Stack>
         </Card>
       )}
+      <Card title="Reports">
+        <Row
+          first
+          label="Send reports automatically"
+          hint="When the game stops, send its error and performance report to vox.fail without asking. Kept privately for 30 days."
+        >
+          <Switch
+            aria-label="Send reports automatically"
+            checked={prefs?.auto_reports ?? false}
+            disabled={prefs === null}
+            onChange={(e) => void setAutoReports(e.currentTarget.checked)}
+          />
+        </Row>
+        {prefsNote && <Text size="sm">{prefsNote}</Text>}
+      </Card>
       <Card title="Storage">
         <Row first label="Data folder" hint={info ? info.data_dir : "Reading the folder."} />
       </Card>

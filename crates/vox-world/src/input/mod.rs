@@ -80,10 +80,13 @@ pub enum Action {
     /// locks on in a third-person action game. It shares the place button: while a wheel is
     /// open nothing is built.
     LockOn,
+    /// build mode for a gamepad (`client::pad_build`): the shoulders pick a shape by chord, the
+    /// left stick sizes it, and it is painted in a pattern. Press again to leave.
+    BuildMode,
 }
 
 impl Action {
-    pub const ALL: [Action; 27] = [
+    pub const ALL: [Action; 28] = [
         Action::Forward,
         Action::Backward,
         Action::Left,
@@ -111,6 +114,7 @@ impl Action {
         Action::LockOn,
         Action::PushToTalk,
         Action::VoiceChannel,
+        Action::BuildMode,
     ];
 
     /// What it's called on the controls screen and in hints.
@@ -143,6 +147,7 @@ impl Action {
             Action::LockOn => "Lock on (emotes)",
             Action::PushToTalk => "Push to talk",
             Action::VoiceChannel => "Voice channel",
+            Action::BuildMode => "Build mode",
         }
     }
 
@@ -201,6 +206,9 @@ pub struct Actions {
     pressed: HashSet<Action>,
     just: HashSet<Action>,
     released: HashSet<Action>,
+    /// taken this frame by a mode that reads the buttons itself (build mode,
+    /// `client::pad_build`): pressed, just pressed and released all say no
+    blocked: HashSet<Action>,
     /// walking: x right, y forward, at most length 1 (keys and the left stick)
     pub movement: Vec2,
     /// the right stick, past the dead zone, with a response curve (x right, y up)
@@ -217,13 +225,18 @@ pub struct Actions {
 
 impl Actions {
     pub fn pressed(&self, a: Action) -> bool {
-        self.pressed.contains(&a)
+        self.pressed.contains(&a) && !self.blocked.contains(&a)
     }
     pub fn just_pressed(&self, a: Action) -> bool {
-        self.just.contains(&a)
+        self.just.contains(&a) && !self.blocked.contains(&a)
     }
     pub fn just_released(&self, a: Action) -> bool {
-        self.released.contains(&a)
+        self.released.contains(&a) && !self.blocked.contains(&a)
+    }
+    /// Takes `a` for this frame: everything else reads it as up. Its own state is kept, so it
+    /// is not pressed afresh when the block ends while it is held.
+    pub fn block(&mut self, a: Action) {
+        self.blocked.insert(a);
     }
     /// For tests and scripted input: press an action this frame.
     pub fn press(&mut self, a: Action) {
@@ -304,6 +317,7 @@ pub fn read_actions(
     let was = std::mem::take(&mut actions.pressed);
     actions.just.clear();
     actions.released.clear();
+    actions.blocked.clear();
     // ---- which device: the one touched last
     let kbm_touched = keys.get_just_pressed().next().is_some()
         || mouse.get_just_pressed().next().is_some()

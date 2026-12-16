@@ -46,7 +46,22 @@ pub struct HintStyle {
     pub bold: Handle<Font>,
     /// icons, by codepoint (Material Symbols Rounded; `crate::icons`)
     pub icons: Handle<Font>,
+    /// the menus' faces (`menu::theme`)
+    pub menu: MenuFaces,
     shapes: [Handle<Image>; 4],
+}
+
+/// The menus' faces: Inter for running text, Space Grotesk for choices and titles.
+#[derive(Clone)]
+pub struct MenuFaces {
+    /// Inter Medium
+    pub body: Handle<Font>,
+    /// Inter SemiBold
+    pub strong: Handle<Font>,
+    /// Space Grotesk SemiBold
+    pub heading: Handle<Font>,
+    /// Space Grotesk Bold
+    pub display: Handle<Font>,
 }
 
 impl FromWorld for HintStyle {
@@ -56,9 +71,15 @@ impl FromWorld for HintStyle {
         let title = assets.load("fonts/BebasNeue-Regular.ttf");
         let bold = assets.load("fonts/BarlowSemiCondensed-Bold.ttf");
         let icons = assets.load("fonts/MaterialSymbolsRounded-Filled.ttf");
+        let menu = MenuFaces {
+            body: assets.load("fonts/Inter-Medium.ttf"),
+            strong: assets.load("fonts/Inter-SemiBold.ttf"),
+            heading: assets.load("fonts/SpaceGrotesk-SemiBold.ttf"),
+            display: assets.load("fonts/SpaceGrotesk-Bold.ttf"),
+        };
         let mut images = world.resource_mut::<Assets<Image>>();
         let shapes = [CROSS, CIRCLE, SQUARE, TRIANGLE].map(|art| images.add(pixel_image(art)));
-        HintStyle { font, title, bold, icons, shapes }
+        HintStyle { font, title, bold, icons, menu, shapes }
     }
 }
 
