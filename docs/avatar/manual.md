@@ -68,7 +68,7 @@ Your block-style characters as a live, mic-driven avatar for streams and videos,
 | `assets/sounds/`, `assets/portraits/` | Sound effects (real CC0 recordings, credits inside) and a head-and-shoulders picture of every character (`tools/assets/make_portraits.py`), used on the viewer question page and the shorts' title cards |
 | `bins/vox-avatar/installer/`, `.github/workflows/` | The Windows installer script (NSIS) and the build that makes it |
 | `assets/ui/`, `assets/fonts/`, `assets/shaders/` | Speech-bubble art, the Press Start 2P pixel font (SIL Open Font License, licence file alongside), the retro shader |
-| `demo/` | Real speech recordings (LibriSpeech) for driving the mouth without a mic; `demo/questions/` has real recorded questions (CMU ARCTIC) for trying the question queue |
+| `testdata/speech/` | Real speech recordings (LibriSpeech) for driving the mouth without a mic; `testdata/speech/questions/` has real recorded questions (CMU ARCTIC) for trying the question queue |
 | `testdata/real/` | Real-voice test recordings used by `cargo test`, including real laughs and a cappella singing for the laugh and sing detectors |
 
 Everything is listed in [Models](#models) below.
@@ -784,12 +784,12 @@ Push-to-talk style: press **M**.
 ## Test without talking
 
 To try the question queue without viewers: open `http://127.0.0.1:7778/` in your browser with
-typed names allowed, and record or upload one of the real questions in `demo/questions/`.
+typed names allowed, and record or upload one of the real questions in `testdata/speech/questions/`.
 
 `cargo test --release` runs the lip-sync, voice, webcam, chat and bubble tests, including checks on real recordings
 (`testdata/real`: six speakers from the Free Spoken Digit Dataset and four LJ Speech sentences).
-`cargo run --release -- --wav demo/libri-female-198-209-0000.wav` drives the mouth from a real
-recording, looped; there are two male readers in `demo/` too (all LibriSpeech, see `demo/README.md`).
+`cargo run --release -- --wav testdata/speech/libri-female-198-209-0000.wav` drives the mouth from a real
+recording, looped; there are two male readers in `testdata/speech/` too (all LibriSpeech, see `testdata/speech/README.md`).
 `cargo run --release -- --analyze in.wav out.csv Flap` writes the mouth shape for every 1/60 s in
 any style, which is handy for tuning or for lip-syncing a pre-recorded video. The CSV also has pitch,
 F1/F2 and the body-language events (`beat`, `question`), and uses your calibrated vowels if

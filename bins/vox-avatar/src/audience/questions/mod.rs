@@ -188,11 +188,11 @@ mod tests {
         d
     }
 
-    /// A real recorded question (CMU ARCTIC, see demo/questions/README.md).
+    /// A real recorded question (CMU ARCTIC, see testdata/speech/questions/README.md).
     pub fn real_question(name: &str) -> Vec<u8> {
         std::fs::read(
             std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
-                .join("demo/questions")
+                .join("testdata/speech/questions")
                 .join(name),
         )
         .unwrap()
