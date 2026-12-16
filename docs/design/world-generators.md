@@ -558,3 +558,23 @@ first visit and stops when idle like the other worlds. The generated crypt (`dun
 an instance template under `data/worlds/dungeons`; no doorway in a shipped world leads to it yet (a planet
 `entrances` row in Home would change Home's ground, which is a design call, so none is added). The shrine
 is a template placed by `sites`, not a world, so it has no list entry.
+
+## Planet templates without a restart as built
+
+A planet resolved its `sites`, `cities` and village pools once, when `vox-host` started, so a template an
+editor saved afterwards (`--templates-out`) reached only worlds that started later (their pools are
+merged at start). Now it reaches a planet's tiles too (`bins/vox-host/src/reload.rs`):
+
+- At the start the planet is resolved against `data/templates` with the saved folder laid over it, so a
+  restart picks up everything saved.
+- Each planet keeps a `Reload`: the base pools, the saved folder and the planet as last resolved. When a
+  tile starts (the first time, or after an idle stop) it asks for the planet; if a file in the saved
+  folder changed (name, size or time, one level down), the planet is copied, `set_sites` runs again over
+  the merged pools, and the new planet is kept for the next tile.
+- A tile already running keeps the planet it started with until it next starts: changing the ground under
+  players would also change chunks it has sent. A site whose template was unknown at the start (dropped
+  with a warning) appears in tiles started after the save; stored edits still win over a stamped site.
+- Needs `--templates-out`; without it nothing is saved and nothing reloads. Protocol and Home's
+  output are unchanged.
+- Test: `reload::tests::a_template_saved_after_the_start_is_in_the_planet_a_tile_reads_next` (the shrine
+  saved after the start puts blocks in the site's tile; nothing changed returns the same planet).
