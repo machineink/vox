@@ -443,6 +443,19 @@ world is edited after expanding it.
   folder and the pools; the page has no endpoint that returns one (the directory serves files, not generated worlds, and the
   host's worlds are behind the edge), so a preview is the `vox-convert` example's output until a host endpoint is added.
 
+## Rules gaps as built
+
+- **Flying** is judged by the server from poses (`vox_core::rules::FlyWatch`): 1.5 s airborne
+  without a drop of 3 m is flight, and a fall restarts the run. Where the laws refuse `fly` the
+  player is put back on the last ground they stood on (`Correct`); warn, flag and fine count once
+  per stretch. No client flag is trusted.
+- **Fines settle** through the script API: `vox.rules.owed` and `vox.rules.settle` (`Standing::pay`),
+  which write the standing row and tell the player. The directory's currencies are not touched:
+  no directory call for paying a fine exists yet.
+- **Trade, take, cast, summon** have no inventory or magic system to hook, so the verbs are
+  asked by scripts through `vox.rules.ask`; actions that do exist (build, break, enter, speak,
+  fly) are checked by the server itself.
+
 ## Open questions
 
 - A far (octree) view of a template-built world: templates must be placed in far tiles the same

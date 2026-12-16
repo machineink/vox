@@ -409,3 +409,84 @@ fn a_script_can_ask_the_laws_before_it_acts() {
     let got = drain(&mut rx);
     assert!(got.iter().any(|m| matches!(m, ToClient::Notice { text } if text == "refuse: Summoning is not allowed in vault")), "{got:?}");
 }
+
+#[test]
+fn a_script_can_read_and_settle_a_fine() {
+    let mut s = open("settle");
+    // a clerk's hook: it reads what is owed (10) and settles 4 of it
+    hook(
+        &mut s,
+        "clerk",
+        "function on_verb(ev, ctx)\n  local owed = vox.rules.owed(ev.player.id, 'gold')\n  if owed == 10 then vox.rules.settle(ev.player.id, 'gold', 4) end\nend\n",
+    );
+    s.laws = zone(vec![Law {
+        hook: Some("clerk".into()),
+        ..Law::new(Verb::Build, Effect::Allow)
+    }]);
+    let mut rx = join(&mut s, 1, Some(7));
+    s.players.get_mut(&1).unwrap().at = Some([5.5, 3.0, 2.5]);
+    s.standing_get(7).record(&Effect::Fine {
+        currency: "gold".into(),
+        amount: 10,
+    });
+    s.message(
+        1,
+        ToServer::Edit {
+            id: 1,
+            cell: [5, 3, 2],
+            block: 2,
+        },
+    );
+    let got = drain(&mut rx);
+    assert_eq!(
+        s.standing_of(7).owed.get("gold"),
+        Some(&6),
+        "4 paid, 6 left"
+    );
+    assert!(
+        got.iter()
+            .any(|m| matches!(m, ToClient::Notice { text } if text.contains("4 gold"))),
+        "told: {got:?}"
+    );
+}
+
+#[test]
+fn flying_where_the_law_refuses_it_puts_the_player_back_on_the_ground() {
+    let mut s = open("fly");
+    s.laws = zone(vec![Law::new(Verb::Fly, Effect::Refuse)]);
+    let mut rx = join(&mut s, 1, Some(7));
+    s.players.get_mut(&1).unwrap().fly.ground = Some([5.5, 3.0, 2.5]);
+    // the test world is air under them: poses held for 2 s are flight
+    let up = [5.5, 40.0, 2.5];
+    s.laws_flight(1, up, 0.0);
+    s.laws_flight(1, up, 1.0);
+    assert!(
+        !drain(&mut rx)
+            .iter()
+            .any(|m| matches!(m, ToClient::Correct { .. })),
+        "a jump's worth of air is allowed"
+    );
+    s.laws_flight(1, up, 2.0);
+    let got = drain(&mut rx);
+    assert!(
+        got.iter()
+            .any(|m| matches!(m, ToClient::Correct { at } if *at == [5.5, 3.0, 2.5])),
+        "{got:?}"
+    );
+    assert_eq!(s.players[&1].at, Some([5.5, 3.0, 2.5]));
+}
+
+#[test]
+fn flying_where_the_law_allows_it_is_left_alone() {
+    let mut s = open("fly-ok");
+    s.laws = zone(vec![Law::new(Verb::Fly, Effect::Allow)]);
+    let mut rx = join(&mut s, 1, Some(7));
+    for t in [0.0, 1.0, 2.0, 3.0] {
+        s.laws_flight(1, [5.5, 40.0, 2.5], t);
+    }
+    assert!(
+        !drain(&mut rx)
+            .iter()
+            .any(|m| matches!(m, ToClient::Correct { .. }))
+    );
+}
