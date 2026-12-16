@@ -1,4 +1,6 @@
 ## 2026-12-16
+* **Update** [2026-12-16T15:05:00Z]: Updated concept `status/roadmap.md`. — 0.8.0: crossings and shards built; next steps
+* **Update** [2026-12-16T15:04:53Z]: Updated concept `status/current-state.md`. — 0.7.x and 0.8.0 (seamless crossings, shards off, protocol 20)
 * **Update** [2026-12-16T07:42:42Z]: Updated concept `architecture/wire-protocol.md`. — Protocol 19 and 20 (seamless crossings, 2026-12-16)
 * **Relate** [2026-12-16T07:42:00Z]: Linked `architecture/cloudflare-hosting-design.md` to `decisions/seamless-crossings-and-shards.md` (Shards: a Durable Object and container per shard (VOX_SHARDS)).
 * **Relate** [2026-12-16T07:42:00Z]: Linked `architecture/production-scaling-plan.md` to `decisions/seamless-crossings-and-shards.md` (Step 4 (split services/shards) built as VOX_SHARDS by tile region, 2026-12-16).

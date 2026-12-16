@@ -1,6 +1,6 @@
 # Design: seamless crossings, warm tiles and shards
 
-- **Status:** being built (2026-12-15), epic in beads (`bd show` the epic named "Seamless crossings
+- **Status:** built (2026-12-16; shards off by default), epic in beads (`bd show` the epic named "Seamless crossings
   and shards")
 - **Replaces:** the cross-host parts of [gateway.md](gateway.md) (rewritten to point here)
 - **Builds on:** [ADR 0004](../decisions/0004-seamless-transitions.md) (make before break),

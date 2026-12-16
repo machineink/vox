@@ -1,14 +1,14 @@
 ---
 type: Status
-title: Current State of main (as of 2026-12-06)
-description: "A dated snapshot of main (2026-12-10, release 0.6.0): maturity, metrics, what ships, what is unverified and what waits on the owner."
+title: Current State of main (as of 2026-12-16)
+description: "A dated snapshot of main (2026-12-16, release 0.8.0 prepared): maturity, metrics, what ships, what is unverified and what waits on the owner."
 tags: [status, snapshot, main]
-generated: { by: agent/claude, at: "2026-12-10T21:31:12Z" }
+generated: { by: agent/mcp, at: "2026-12-16T15:04:53Z" }
 status: stable
 stale_after: 2026-12-26
 ---
 
-# Current State of `main` (2026-12-10, release 0.6.0)
+# Current State of `main` (2026-12-16, release 0.8.0 prepared)
 
 **Scope**: `main` at the 0.6.0 release. The repository is `machineink/vox`. Tags: `v0.4.0` (on eb87879), `v0.4.1`, `v0.4.2`, `v0.4.3`, `v0.5.0`, `v0.5.1`, `v0.5.2`, `v0.5.3`, `v0.5.4`, `v0.5.5`, `v0.5.6`, `v0.5.7`, `v0.6.0`; `launcher-v0.1.0` is published, and `launcher-v0.2.0` (Launcher v2: the rail of games, one Settings page with Haze, Vox Avatar from its own index, Friends, controllers, the SteamOS AppImage) is released with 0.6.0.
 
@@ -19,7 +19,7 @@ Releases `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` to `v0.4.3`, `v0.5.0` to `v0.5.7
 | Measure | Value |
 | --- | --- |
 | Tests | `cargo test --workspace` 4,002 pass, 0 fail (the G1 branch, PR #132, 2026-12-06); `vox-launcher` 108; the edge's support tests 36; at v0.5.2: site 288, edge 99, launcher page 43 |
-| Protocol | 18 (0.5.0 appends Ghost, Health, CopyDone, Elsewhere, Agents, Copy, Paste); neighbour link 3 |
+| Protocol | 20 (19: binding block size, 0.7.0; 20: `Promote`, `Resume`, `Hello.resume`, 0.8.0); neighbour link 3 |
 | Container | `standard-1` (4 GiB) |
 | Official pack | `vox` version 5, id `cfd1cf89…` |
 | R2 buckets | `vox-packs`, `vox-dl`, `vox-originals`, `vox-support` (30-day rule), `vox-symbols`, `vox-data` |
@@ -51,7 +51,12 @@ Settlements (G5, epic `vox-2gt`, `decisions/planet-settlements-g5`): farmsteads,
 ## What 0.6.0 adds
 vox.directory phase B and C pieces: passkeys (B3, webauthn-rs, off without `--passkey-rp`), worlds and structures in workspaces (B9.3, B9.3b, folded once from the old owner and editor tables), entitlements (C1, free while `free_content` is on), listings and ratings (C2), releases (C3, `hold_releases`), the content review queue and `/review` (C6), token introspection (A7) and `oauth/reads`, verification mail through Cloudflare Email Service, the `vox-mcp` read tools (C7a), pinned world releases on `vox-host` (C4a) and sessions launched and joined from them through the directory (C4b) with a `/sessions` page, invite links to a workspace, crew or session with QR codes (C5, `/i/<token>`), and vox.directory served by the same Worker. Releases tag themselves (`tag.yml`) and the Worker's secrets come from the `production` environment. In the game: thermal convection (cumulus, drifting shade, showers; `architecture/weather-simulation`) and the `vox_hud` performance overlay on F3, which replaces 0.5.5's text overlay and the frame counter (`decisions/perf-overlay-vox-hud`). Clear air over the planet with a Haze setting, four far rings on the desktop (2 km, `--view-rings` 4 by default) the far rings holding the ground during a fall until its chunks are meshed, planned over the ground's heights so the land shows from about 1,650 m, with the planet's map kept below you until they are built (`decisions/clear-air-and-four-rings`, `status/orbit-fall-capture-2026-12-09`; known: vox-9qu, the ring count; vox-7xh, full detail after a landing). Design only: one connected world (ADR 0020, proposed). Notes: `docs/releases/0.6.0.md`.
 
+## What 0.7.x and 0.8.0 add
+0.7.0 and 0.7.1: scenes as planets (Ember, Lumen, the Moon), waypoint shrines, the first animals, blueprints, block size per world (protocol 19), the station in Home's sky, sky glyphs, a minimap, taming (notes: `docs/releases/0.7.0.md`, `0.7.1.md`). 0.8.0 (release PR open, 2026-12-16): seamless crossings (a warm ring of neighbour tiles, crossings promoted on the prepared socket, a world's resume token; protocol 20; `decisions/seamless-crossings-and-shards`), shards across containers (built, off: `VOX_SHARDS=1`), the menus, site and launcher in the navy and amber look with travel to a planet from the Worlds menu, marched clouds with storms and lightning, gamepad build mode, waypoints and a spawn choice on every planet, world generators steps 1 to 3b. Notes: `docs/releases/0.8.0.md`. Production behaviour change with 0.8.0: neighbour tiles are started while a player is within 64 m of an edge, and empty tiles past three stop after 30 s unused.
+
 ## Unverified
+- 0.8.0's crossing and wake timings on vox.fail (measured locally only; `docs/design/crossings-and-shards.md`).
+- Shards on Cloudflare (tested locally through `tools/dev/shards.sh`); a container reaching `https://vox.fail` for `POST /w/<id>/warm`.
 - The `vox_hud` overlay in vox-client was checked by build and tests only, not on screen.
 - The clear air, the Haze switch, the falling handover and the map held below you were measured with the frame log, not looked at on screen. The launcher's Haze switch ships with the launcher's next tag (0.1.0 drops the key).
 - Sessions on vox.fail wait on release pins kept in R2 (the container runs `--no-snapshots` on a disk that doesn't last).
