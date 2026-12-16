@@ -704,6 +704,20 @@ for it with `{"flag": "heard_helped"}`. The yard has a second villager, the Neig
 whoever weeded the gardener's row. Not built: gossip that fades, bad news that outruns good, or
 a numeric standing with a village.
 
+### As built: agents that change blocks (2026-12-16, first step of "needs shape the world")
+
+A brain node `{"place": [<target>, "<block>"]}` (a cell, `"@key"` or a named place, then a block name)
+asks the world to put that block down. Like `strike`, the server decides: the cell must be within
+2 m across and 3 blocks up or down of the agent's feet, the block must be in the world's palette, the
+cell must not already hold it, and the world's laws must let the agent build there (`Verb::Build`,
+asked as the agent's roles and factions, so a city that refuses building refuses a villager too;
+a world with no laws allows it). One block an agent every 2 s. The edit goes out as the circuit's
+system player and is logged as "agent" (`world/laws.rs` `land_places`). With a need, a brain can
+walk to a place when `thirst` is high and water a bed (`place` a `sodden_dirt`), or mend a fence it
+finds gone. Not built: breaking blocks, reading a block (so tending a crop to ripeness), crop
+blocks themselves (a new block set in the catalogue), and trade (no items yet). The yard's
+villagers do not use it yet; it waits for those blocks.
+
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 
 - `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32

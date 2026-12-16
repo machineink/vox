@@ -32,6 +32,7 @@ mod script_upload;
 mod copy_paste;
 mod laws;
 mod villages;
+mod agent_place;
 mod guards;
 mod water;
 mod queue;

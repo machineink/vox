@@ -234,3 +234,31 @@ fn a_patient_player_tames_a_cow_which_then_follows() {
     }
     assert!(dist2(a.live[&cow].mover.at(), stay).sqrt() < 2.0, "it stayed put");
 }
+
+/// A brain's `place` node reaches the world as a block to put down, at most once every two
+/// seconds, at the cell it names.
+#[test]
+fn a_place_node_asks_the_world_for_a_block_at_its_pace() {
+    let mut s = BTreeMap::new();
+    s.insert("agents/defs.json".to_string(), DEFS.replace("\"brain\":\"wander\"", "\"brain\":\"tend\""));
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/tend.json".to_string(), r#"{"brain":"tend","version":1,"root":{"place":[[2,1,0],"stone"]}}"#.into());
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let files = AgentFiles::from_sources(s).expect("the files parse");
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(files);
+    let placed = [(1, home, villager(home, 16.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let mut asked = 0;
+    for tick in 0..100u64 {
+        a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        for p in a.take_places() {
+            assert_eq!((p.cell, p.block.as_str()), ([2, 1, 0], "stone"));
+            asked += 1;
+        }
+    }
+    assert!((4..=6).contains(&asked), "one every 20 ticks over 100: {asked}");
+}
