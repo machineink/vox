@@ -207,7 +207,7 @@ async fn tiles_of_an_atlas() {
     let mut base = Config::new(dir.join("atlas-earth.db"), ["grass", "dirt", "stone", "sand", "water"].map(String::from).to_vec());
     base.snapshots = None;
     let earth = Atlas { name: "earth".into(), seed: 7, size: [3, 2], base, data: dir.clone(), snapshots: false, planet: None, places: vec![], landing: None, aliases: vec![], keep: false };
-    let host = Host::start(vec![], Options { idle: None, instances: None, atlases: vec![earth] }).await.unwrap();
+    let host = Host::start(vec![], Options { idle: None, instances: None, atlases: vec![earth], shard: None }).await.unwrap();
     let addr = serve(&host).await;
     // a tile nobody has been to: there, not made
     let status: serde_json::Value = serde_json::from_str(&http_get(&addr, "/w/atlas-earth-2-1/").await).unwrap();
@@ -246,7 +246,7 @@ async fn a_planets_landing_and_tiles() {
         aliases: vec!["home".into()],
         keep: false,
     };
-    let host = Host::start(vec![], Options { idle: None, instances: None, atlases: vec![home] }).await.unwrap();
+    let host = Host::start(vec![], Options { idle: None, instances: None, atlases: vec![home], shard: None }).await.unwrap();
     let addr = serve(&host).await;
     // the planet's name is its landing tile's: asking doesn't make it
     let status: serde_json::Value = serde_json::from_str(&http_get(&addr, "/w/home/").await).unwrap();

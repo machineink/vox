@@ -54,6 +54,7 @@ use vox_server::{Config, FarCache, Server};
 
 mod packs;
 mod release;
+pub mod shard;
 mod warm;
 pub use warm::DEFAULT_WARM_MAX;
 use warm::{busy, now_ms, stop_over_budget, WARM_LEASE};
@@ -143,6 +144,8 @@ pub struct Options {
     pub instances: Option<Instances>,
     /// big maps made of tiles, each tile a world made on its first visit
     pub atlases: Vec<Atlas>,
+    /// this host's shard (`--shard`; shard.rs): it holds only the worlds of its shard. None: all.
+    pub shard: Option<shard::Shard>,
 }
 
 /// What the operator's support bundle (`GET /api/host/support-bundle`) is built from: the folder
@@ -435,6 +438,7 @@ struct WeakHost {
     instances: Option<Weak<Instances>>,
     atlases: Weak<Vec<Atlas>>,
     warm_max: Arc<AtomicUsize>,
+    shard: Option<shard::Shard>,
 }
 
 /// What a world asks its host about the others (ADR 0004 decision 12): whether a world by that
@@ -457,6 +461,7 @@ impl HostWays {
             atlases: h.atlases.upgrade()?,
             support: None,
             warm_max: h.warm_max.clone(),
+            shard: h.shard,
         })
     }
 }
@@ -465,6 +470,10 @@ impl vox_server::doors::Ways for HostWays {
     fn way(&self, name: &str) -> vox_server::doors::Way {
         use vox_server::doors::Way;
         let Some(host) = self.host() else { return Way::Absent };
+        // another shard's world is started by its own host; a doorway to it shows it running
+        if !host.owns(name) {
+            return Way::Running;
+        }
         match host.world(name) {
             Some(w) => w.way(),
             // a tile not made yet is made (and started) on its first visit
@@ -519,6 +528,7 @@ pub struct Host {
     atlases: Arc<Vec<Atlas>>,
     support: Option<Arc<Support>>,
     warm_max: Arc<AtomicUsize>,
+    shard: Option<shard::Shard>,
 }
 
 impl Host {
@@ -553,13 +563,16 @@ impl Host {
             }
         }
         let idle = options.idle;
+        let shard = options.shard;
         // every world (and every tile and instance made later) can ask the host about the
         // others, for what its doorways show; the host is filled in once it exists
         let ways = Arc::new(HostWays { host: OnceLock::new(), handle: tokio::runtime::Handle::current() });
         let dyn_ways: Arc<dyn vox_server::doors::Ways> = ways.clone();
         let mut worlds = Worlds::default();
-        for mut s in specs {
+        // a world of another shard is not made here (shard.rs)
+        for mut s in specs.into_iter().filter(|s| shard::owned(&s.id, shard)) {
             s.cfg.ways = Some(dyn_ways.clone());
+            s.cfg.shard = shard;
             let w = Arc::new(World::new(s.id, s.aliases, s.keep || idle.is_none(), None, s.cfg));
             for n in std::iter::once(&w.id).chain(&w.aliases) {
                 worlds.names.insert(n.clone(), w.clone());
@@ -576,6 +589,7 @@ impl Host {
         let far_cache = FarCache::host();
         for a in &mut atlases {
             a.base.ways = Some(dyn_ways.clone());
+            a.base.shard = shard;
             a.base.far_cache = Some(far_cache.clone());
             // one sky for a planet's tiles: each tile would otherwise make its own from the planet
             // (`vox_server` world.rs, `planet_sky`); the sky's values are the same either way
@@ -585,17 +599,19 @@ impl Host {
         }
         let instances = options.instances.map(|mut i| {
             i.base.ways = Some(dyn_ways.clone());
+            i.base.shard = shard;
             if let Some(r) = &i.releases {
                 release::forget_all(r);
             }
             Arc::new(i)
         });
-        let host = Host { worlds: Arc::new(RwLock::new(worlds)), instances, atlases: Arc::new(atlases), support: None, warm_max: Arc::new(AtomicUsize::new(DEFAULT_WARM_MAX)) };
+        let host = Host { worlds: Arc::new(RwLock::new(worlds)), instances, atlases: Arc::new(atlases), support: None, warm_max: Arc::new(AtomicUsize::new(DEFAULT_WARM_MAX)), shard };
         let _ = ways.host.set(WeakHost {
             worlds: Arc::downgrade(&host.worlds),
             instances: host.instances.as_ref().map(Arc::downgrade),
             atlases: Arc::downgrade(&host.atlases),
             warm_max: host.warm_max.clone(),
+            shard,
         });
         // a planet's landing tile, when it is kept, is made now and kept with the worlds below
         let kept: Vec<String> = host.atlases.iter().filter(|a| a.keep).filter_map(|a| a.landing.map(|at| vox_core::terrain::tile_id(&a.name, at))).collect();
@@ -679,6 +695,10 @@ impl Host {
     /// made here is added to its atlas's list.
     fn world_or_tile(&self, name: &str) -> Option<Arc<World>> {
         let name = self.resolve(name);
+        // a tile of another shard is never made here
+        if !self.owns(&name) {
+            return None;
+        }
         if let Some(w) = self.world(&name) {
             return Some(w);
         }
@@ -707,7 +727,7 @@ impl Host {
     /// Is this the name of an atlas's tile (made or not)?
     fn is_tile(&self, name: &str) -> bool {
         let name = self.resolve(name);
-        self.atlases.iter().any(|a| vox_core::terrain::Tile::from_id(&name, &a.name, a.seed, a.size).is_some())
+        self.owns(&name) && self.atlases.iter().any(|a| vox_core::terrain::Tile::from_id(&name, &a.name, a.seed, a.size).is_some())
     }
 }
 

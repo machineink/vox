@@ -246,14 +246,14 @@ pub(crate) struct Target {
 /// its doorways' destinations. `base` is where this world's host answers (`ws://127.0.0.1:7790`);
 /// `hosted` says the host is a `vox-host`, where `":7781"` is the alias of a world on the same
 /// base, not another server on that port. Destinations that aren't relative (another host, a
-/// dungeon, somewhere in this world) are left out.
-pub(crate) fn plan(tiles: &[String], urls: &[String], base: &str, hosted: bool) -> Vec<Target> {
+/// dungeon, somewhere in this world) are left out, and so are worlds another shard holds (`shard`).
+pub(crate) fn plan(tiles: &[String], urls: &[String], base: &str, hosted: bool, shard: Option<crate::shard::Shard>) -> Vec<Target> {
     let base = base.trim_end_matches('/');
     let http = |ws: &str| ws.replacen("wss://", "https://", 1).replacen("ws://", "http://", 1);
-    let mut out: Vec<Target> = tiles.iter().filter(|t| neighbour::valid_world(t)).map(|t| Target { id: Some(t.clone()), status: None, link: format!("{base}/w/{t}/link") }).collect();
+    let mut out: Vec<Target> = tiles.iter().filter(|t| neighbour::valid_world(t) && crate::shard::owned(t, shard)).map(|t| Target { id: Some(t.clone()), status: None, link: format!("{base}/w/{t}/link") }).collect();
     for url in urls {
         let t = if let Some(port) = url.strip_prefix(':') {
-            if port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit()) {
+            if port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit()) || !crate::shard::owned(port, shard) {
                 continue;
             }
             if hosted {
@@ -264,7 +264,7 @@ pub(crate) fn plan(tiles: &[String], urls: &[String], base: &str, hosted: bool) 
                 Target { id: None, status: Some(format!("{}{host}:{port}/", http(scheme))), link: format!("{scheme}{host}:{port}/link") }
             }
         } else if let Some(name) = url.strip_prefix("/w/").and_then(|r| r.strip_suffix("/ws")) {
-            if !neighbour::valid_world(name) {
+            if !neighbour::valid_world(name) || !crate::shard::owned(name, shard) {
                 continue;
             }
             Target { id: None, status: Some(format!("{}/w/{name}/", http(base))), link: format!("{base}/w/{name}/link") }
@@ -1118,7 +1118,7 @@ mod tests {
     fn neighbours_are_only_on_this_host() {
         let tiles = vec!["atlas-earth-1-0".to_string()];
         let urls: Vec<String> = [":7781", "/w/yard/ws", "wss://elsewhere.example/w/x/ws", "dungeon:crypt", ":x", "/w/../ws", ":"].map(String::from).to_vec();
-        let hosted = plan(&tiles, &urls, "ws://127.0.0.1:7790", true);
+        let hosted = plan(&tiles, &urls, "ws://127.0.0.1:7790", true, None);
         assert_eq!(
             hosted,
             vec![
@@ -1128,9 +1128,9 @@ mod tests {
             ]
         );
         // a lone server: `:7781` is the server on that port of this machine
-        let lone = plan(&[], &[":7781".into()], "ws://127.0.0.1:7780", false);
+        let lone = plan(&[], &[":7781".into()], "ws://127.0.0.1:7780", false, None);
         assert_eq!(lone, vec![Target { id: None, status: Some("http://127.0.0.1:7781/".into()), link: "ws://127.0.0.1:7781/link".into() }]);
-        let v6 = plan(&[], &[":7781".into()], "ws://[::1]:7780/", false);
+        let v6 = plan(&[], &[":7781".into()], "ws://[::1]:7780/", false, None);
         assert_eq!(v6[0].link, "ws://[::1]:7781/link");
     }
 
