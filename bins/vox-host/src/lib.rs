@@ -53,6 +53,7 @@ use vox_format::level::Level;
 use vox_server::{Config, FarCache, Server};
 
 mod packs;
+mod preview;
 mod skip;
 mod release;
 pub mod shard;
@@ -529,7 +530,7 @@ impl Host {
     /// The routes: `/w/<name>/ws`, `/w/<name>/link`, `/w/<name>/warm`, `/w/<name>/`, `GET /` listing the worlds, and (with
     /// instances) `POST /api/host/instance` for the directory.
     pub fn router(&self) -> Router {
-        let mut r = Router::new().route("/", get(list)).route("/w/{name}/", get(status)).route("/w/{name}/ws", get(connect)).route("/w/{name}/link", get(link)).route("/w/{name}/warm", post(warm));
+        let mut r = Router::new().route("/", get(list)).route("/w/{name}/", get(status)).route("/w/{name}/ws", get(connect)).route("/w/{name}/link", get(link)).route("/w/{name}/warm", post(warm)).route("/w/{name}/preview.png", get(preview::picture));
         if self.instances.is_some() {
             r = r.route("/api/host/instance", post(make_instance)).route("/api/host/release", post(release::pin));
         }
