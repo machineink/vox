@@ -189,17 +189,17 @@ Local, before (2026-12-16, commit `f2752d38`: the instrumentation and prerequisi
 
 | | Before | After |
 | --- | --- | --- |
-| portal (Orbit → Home), Travel → open / welcome / first chunk / ready | 21-42 / 45-53 / 106 / 238-340 ms | |
-| edge east, held at the edge waiting for the next tile | 4,906 and 4,926 ms | |
-| next planet tile: wake → running (cold, made on first visit) | 4,545 and 4,576 ms | |
-| landing tile: wake → running | 1,020-1,414 ms | |
+| portal (Orbit → Home), Travel → open / welcome / first chunk / ready | 21-42 / 45-53 / 106 / 238-340 ms | 33-36 / 42 / 109-118 / 350-376 ms (portal-loop; the witness walks in without a `Prepare`, so a new socket as before) |
+| edge east, held at the edge waiting for the next tile | 4,906 and 4,926 ms | 5,122 ms (edge-cross teleports to the edge and crosses at once, so the warm ring has no time: see edge-walk) |
+| next planet tile: wake → running (cold, made on first visit) | 4,545 and 4,576 ms | 3,410-4,817 ms (the same cold start; the warm ring moves it ahead of the crossing) |
+| landing tile: wake → running | 1,020-1,414 ms | 971-1,438 ms (not changed by this work) |
 | edge-walk witness (32 m from the edge for 12 s, then cross): held at the edge | 4,808 ms (held) | 0 (not held: the warm ring started the tile while the player stood near; warm ring, `effa678f` and the witness fix) |
 | edge-walk: Travel → open / welcome / first chunk / ready | 152 / 185 / 185 / 1,489 ms | 147 / 188 / 110 / 1,500 ms (warm ring) |
 | orbit fall (prepared, then promoted): Travel → open / welcome / ready | 37 / 53 / 298 ms (new socket) | 0 / 16-17 / 257-300 ms (promoted, `bcee1ad1`) |
 | edge-run witness (walk across: warm, prepared, promoted): held / open / welcome / ready | not run before (edge-walk: held 4,808 ms, open 152 ms) | not held / 0 / 315 / 1,420 ms; ready is the client re-keying and meshing the 10,000 chunks it carried |
-| edge-cross witness | fails at line 35 both runs: status not `In` right after the edge crossing (the new socket still joining) | |
-| portal-loop, orbit-fall witnesses | pass | |
-| local, two shards (`tools/dev/shards.sh --region 8`, Home's 39-154 on shard 0, 40-154 on shard 1): portal-loop, orbit-fall, edge-run | | all pass; edge-run's crossing across shards: open 2,620 ms (no warm across shards), then open 0 / welcome 323 / ready 1,561 ms with `--shard-warm` |
+| edge-cross witness | fails at line 35 both runs: status not `In` right after the edge crossing (the new socket still joining) | still fails at line 35 for the same reason (teleport, no `Prepare`, held crossing); edge-walk and edge-run replace it for these measurements |
+| portal-loop, orbit-fall witnesses | pass | pass |
+| local, two shards (`tools/dev/shards.sh --region 8`, Home's 39-154 on shard 0, 40-154 on shard 1): portal-loop, orbit-fall, edge-run | not possible (no shards before) | all pass; edge-run's crossing across shards: open 2,620 ms (no warm across shards), then open 0 / welcome 323 / ready 1,561 ms with `--shard-warm` |
 | vox.fail: Travel → ready | not measured yet | not measured yet (needs the deploy) |
 | vox.fail: wake → running | not measured yet | not measured yet (needs the deploy) |
 
