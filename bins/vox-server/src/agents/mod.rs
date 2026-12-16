@@ -29,6 +29,7 @@ pub(crate) mod tick;
 mod laws;
 pub(crate) mod persist;
 pub(crate) mod places;
+pub(crate) mod stock;
 pub(crate) mod memory;
 pub(crate) mod talk;
 pub(crate) mod taming;

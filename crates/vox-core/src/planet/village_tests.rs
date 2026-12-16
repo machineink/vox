@@ -184,3 +184,65 @@ fn a_village_changes_only_its_own_chunks() {
         "the corner's chunk"
     );
 }
+
+#[test]
+fn a_village_is_a_rules_zone_with_a_market_plaza() {
+    let p = home(5);
+    let t = tiles()
+        .into_iter()
+        .find(|&t| !p.villages_on(t).is_empty())
+        .expect("a village");
+    let zones = p.village_zones(t);
+    assert_eq!(zones.len(), 2 * p.villages_on(t).len());
+    let v = &p.villages_on(t)[0];
+    // a column in the village is inside its zone, in the tile's own blocks
+    let local = [
+        i64::from(v.min[0] - t[0] * TILE) + 2,
+        0,
+        i64::from(v.min[1] - t[1] * TILE) + 2,
+    ];
+    assert!(zones[0].area.contains(local));
+    assert_eq!(zones[0].preset.as_deref(), Some("city"));
+    assert_eq!(zones[1].preset.as_deref(), Some("market"));
+    assert!(
+        crate::rules::Rules::default()
+            .with_zones(zones)
+            .validate()
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_role_that_refuses_a_biome_is_not_set_there() {
+    let p = home(5);
+    let t = tiles()
+        .into_iter()
+        .find(|&t| !p.villages_on(t).is_empty())
+        .expect("a village");
+    let v = &p.villages_on(t)[0];
+    let mid = p.column((v.min[0] + v.max[0]) / 2, (v.min[1] + v.max[1]) / 2);
+    let name = crate::biome::table().biomes[usize::from(mid.biome)]
+        .id
+        .clone();
+    let mut q = Planet::new(
+        7,
+        [200, 200],
+        Params {
+            generator: 5,
+            settlement_permille: 1000,
+            ..Params::default()
+        },
+    )
+    .unwrap();
+    q.params
+        .vocabulary
+        .places
+        .iter_mut()
+        .for_each(|r| r.refuse = vec![name.clone()]);
+    q.set_sites(&TemplatePools::default());
+    // the same spot is no longer chosen (another may be, in another biome)
+    assert!(
+        q.villages_on(t).iter().all(|w| w.min != v.min),
+        "{name} is refused"
+    );
+}
