@@ -340,7 +340,13 @@ impl World {
             return Err("that instance is over".into());
         }
         let began = std::time::Instant::now();
-        let cfg = self.cfg.clone();
+        let mut cfg = self.cfg.clone();
+        // templates editors saved since the host started are in a world's pools when it starts (an
+        // idle world, a dungeon's instance): the folder is read again, off the async threads
+        if let Some(dir) = cfg.templates_out.clone() {
+            let saved = tokio::task::spawn_blocking(move || vox_format::template::load_pools(&dir)).await.map_err(|e| e.to_string())?;
+            cfg.pools = cfg.pools.merged(&saved);
+        }
         self.state.store(STARTING, Ordering::Release);
         let mut starting = Starting(&self.state, false);
         // its packs are in place before it opens; a failure returns here, and the guard puts it back to stopped
