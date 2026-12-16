@@ -386,8 +386,7 @@ Villages get law and people (follow-up to step 8; generator 5 only).
 4. `Vocabulary` roles gained `refuse`, `rules` and `guards`; Home's `planet.ron` writes them out. The planner is unchanged, so the pin
    and the pictures are too.
 
-- **Not built:** dialogue for the stock people, guards that harm (they follow and speak; damage is not an agent action yet), and the
-  per-role recipes for cabins and ruins.
+- **Not built:** guards that harm and the per-role recipes for cabins and ruins (the dialogue is built: see "Village people as built").
 
 ## World rules
 
@@ -425,6 +424,19 @@ Not decided yet: the verbs' full list; how factions are stored (the directory al
 whether consequences like `fine` need the economy to exist first; how a preset is versioned when a
 world is edited after expanding it.
 
+## Village people as built
+
+- **Dialogue.** The stock mayor, shopkeeper and guard each have a dialogue graph (`guard_talk`, `shop_talk`, `mayor_talk`, in
+  `agents/stock.rs`, read by the same `vox_core::dialogue` grammar as a hand-made world's): a first greeting that sets `met`, a return
+  greeting, a night line by the hour, and answers about the rules, the market and building. They say what the preset's laws say (the
+  market on the plaza, build only where allowed, a warning first), but the words are authored, not read from the laws, so a world whose
+  laws differ should bring its own people (a place with agent files of its own keeps those).
+- **Not built, and why.** *Guards that harm:* an agent has no damage action, and the hard part is a decision, not code. The `city` and
+  `village` presets forbid `harm` inside the town, so a guard's blow would be refused by the very law it enforces, unless a guard is
+  allowed to harm a wanted player in a zone that forbids it. Whether a non-player may hurt a player at all (and how a death in town
+  is handled) is for the owner to say; the guard follows, warns and, through the laws, fines and flags. *Per-role cabin and ruin
+  recipes:* nobody lives in a cabin or a ruin, so no law, person or script reads a role there; the roles are the vocabulary's places
+  (villages and towns), which have their own plans. A cabin and a ruin stay one recipe each until something needs them to differ.
 ## Editor additions as built
 
 - **The page's Save as template form** (`apps/site/src/features/editor/SaveTemplate.tsx`) shows under the Box tool once something is
