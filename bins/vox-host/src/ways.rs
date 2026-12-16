@@ -19,6 +19,7 @@ pub(crate) struct WeakHost {
     pub(crate) atlases: Weak<Vec<Atlas>>,
     pub(crate) warm_max: Arc<AtomicUsize>,
     pub(crate) shard: Option<shard::Shard>,
+    pub(crate) reloads: Arc<std::sync::OnceLock<Vec<Arc<crate::Reload>>>>,
 }
 
 /// What a world asks its host about the others (ADR 0004 decision 12): whether a world by that
@@ -85,6 +86,7 @@ impl HostWays {
             support: None,
             warm_max: h.warm_max.clone(),
             shard: h.shard,
+            reloads: h.reloads.clone(),
         })
     }
 }

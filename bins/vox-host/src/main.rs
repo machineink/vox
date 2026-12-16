@@ -216,6 +216,8 @@ async fn main() {
     let mut specs = Vec::new();
     // a planet is a map of tiles (an atlas), not a world: see the module doc
     let mut planets: Vec<Atlas> = Vec::new();
+    // the planets whose tiles read templates saved after the start (needs --templates-out)
+    let mut reloads: Vec<vox_host::Reload> = Vec::new();
     for w in &worlds {
         let (id, seed, alias) = parse_world(w).unwrap_or_else(|e| panic!("--world {w}: {e}"));
         // a world folder (data/worlds/<id>/) is preferred over the JSON level; `=<path>` names either
@@ -257,10 +259,15 @@ async fn main() {
                 }
             }
             // templates set on the planet's ground (planet.ron `sites`), from data/templates
-            for why in planet.set_sites(&pools) {
+            // with what editors have saved (`--templates-out`) laid over them, as a later tile will read them
+            let site_pools = templates_out.as_ref().map_or_else(|| pools.clone(), |dir| pools.merged(&vox_format::template::load_pools(dir)));
+            for why in planet.set_sites(&site_pools) {
                 tracing::warn!("vox-host: the planet \"{id}\": {why}");
             }
             let planet = Arc::new(planet);
+            if let Some(dir) = &templates_out {
+                reloads.push(vox_host::Reload::new(id.clone(), pools.clone(), dir.clone(), planet.clone()));
+            }
             // `planet.places()` and `placed` are in the same order: `Level::planet` sets them in turn
             let places: Vec<(vox_core::planet::PlaceShape, Arc<vox_format::level::Level>)> =
                 planet.places().iter().cloned().zip(placed).map(|(shape, (_, lvl))| (shape, Arc::new(lvl))).collect();
@@ -358,7 +365,7 @@ async fn main() {
         eprintln!("vox-host: --shard-warm needs VOX_WORLD_SECRET, which the other shard's warm route asks for");
         std::process::exit(2);
     }
-    let host = Host::start(specs, Options { idle, instances, atlases, shard, shard_warm, shard_warm_secret }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_warm_max(warm_max).with_support(support);
+    let host = Host::start(specs, Options { idle, instances, atlases, shard, shard_warm, shard_warm_secret }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_warm_max(warm_max).with_support(support).with_reloads(reloads);
     let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("can't listen on {listen}: {e}"));
     let names = if host.ids().is_empty() { "no worlds yet (an atlas's tiles are made when visited)".to_string() } else { host.ids().join(", ") };
     eprintln!("vox-host: {names} on {listen} (ws://{listen}/w/<id>/ws), saved in {}", data_dir.display());
