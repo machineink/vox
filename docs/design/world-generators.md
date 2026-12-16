@@ -566,6 +566,15 @@ edit, so the route is as public as the world's name and the edge passes it with 
 - Tests: `vox-host` `preview::tests` (CRC and PNG shape) and `tests/preview.rs` (the town answers a PNG,
   a plain world and an unknown one answer 404); the page's `GeneratorPreview.test.ts`.
 
+## Generated Town in the world list as built
+
+`town` (`data/worlds/town`, a City generator) is a listed world: `town@7787` in `deploy/docker/host.args`
+(and `host.shard.args`, `vox-host.service`, `play-local.sh`, `shards.sh`) and `town=Generated Town=/w/7787/ws`
+in the directory's args, so it shows in the world list the client and the launcher read. It starts on its
+first visit and stops when idle like the other worlds. The generated crypt (`dungeon:generated`) is already
+an instance template under `data/worlds/dungeons`; no doorway in a shipped world leads to it yet (a planet
+`entrances` row in Home would change Home's ground, which is a design call, so none is added). The shrine
+is a template placed by `sites`, not a world, so it has no list entry.
 
 ## Planet templates without a restart as built
 

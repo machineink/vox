@@ -41,6 +41,9 @@ ember@7782
 lumen@7785
 --world
 moon@7786
+# a town made from a seed (docs/design/world-generators.md): a world a generator draws, started on first visit
+--world
+town@7787
 # content packs a world requires, unpacked by BLAKE3; fetched from the directory when missing
 --packs
 /var/lib/vox/packs

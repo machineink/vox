@@ -78,14 +78,14 @@ export function PatchNotes({ version, active }: Props) {
   const parts = sections(notes.text);
   const byline = notesByline(notes.published, notes.offline, notes.fetched);
   return (
-    <Stack p="xl" gap="md" maw={820}>
+    <Stack p="xl" gap="lg" maw={820}>
       <Group justify="space-between" align="flex-end" wrap="nowrap">
         <Box style={{ minWidth: 0 }}>
-          <Title order={2} size="h3">
+          <Title order={1} ff="heading" fw={700} fz={32} lh={1.15} style={{ letterSpacing: -0.5 }}>
             {notes.name}
           </Title>
           {byline && (
-            <Text size="sm" c={notes.offline ? "ember" : "dimmed"}>
+            <Text size="sm" mt={4} c={notes.offline ? "ember" : "dimmed"}>
               {byline}
             </Text>
           )}
@@ -113,12 +113,12 @@ export function PatchNotes({ version, active }: Props) {
       )}
       {parts.map((part, i) => (
         // Focusable, so the pad's d-pad stops on each part and brings it into view.
-        <Paper key={i} tabIndex={0} aria-label={part.title ?? "Summary"} p="md" withBorder>
+        <Paper key={i} tabIndex={0} aria-label={part.title ?? "Summary"} p="md">
           <Stack gap="xs">
             {part.title && (
-              <Title order={3} size="h5">
+              <Text component="h3" size="xs" fw={700} c="dimmed" tt="uppercase" m={0} style={{ letterSpacing: 1.2 }}>
                 {part.title}
-              </Title>
+              </Text>
             )}
             {part.blocks.map((block, j) => (
               <NotesBlock key={j} block={block} />
@@ -134,7 +134,7 @@ function NotesBlock({ block }: { block: Block }) {
   switch (block.kind) {
     case "heading":
       return (
-        <Text fw={700} size="sm" mt={4}>
+        <Text fw={700} size="sm" mt={4} ff="heading">
           <Spans spans={block.spans} />
         </Text>
       );
