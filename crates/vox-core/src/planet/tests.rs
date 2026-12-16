@@ -377,11 +377,16 @@ fn sane_clamps_huge_numbers() {
         generator: u16::MAX,
         sites: vec![Default::default(); 99],
         cities: vec![Default::default(); 99],
+        vocabulary: super::settlements::villages::Vocabulary { places: vec![Default::default(); 20], farmstead: u16::MAX, ..Default::default() },
+        village_skip: (0..5000).map(|i| [i, 0]).collect(),
     };
     let s = huge.sane();
     assert_eq!(s.temp_offset_dc, 600);
     assert_eq!(s.biome_swap.len(), MAX_BIOME_SWAP);
-    assert_eq!(s.generator, 4);
+    assert_eq!(s.generator, 5);
+    assert!(s.vocabulary.places.is_empty(), "a village list too long to keep whole turns the villages off");
+    assert_eq!(s.village_skip.len(), 4096);
+    assert_eq!(s.vocabulary.farmstead, 1000);
     assert_eq!(s.settlement_permille, 1000);
     assert_eq!(s.settlement_skip.len(), 3);
     assert_eq!(s.moons.len(), moons::MAX_MOONS);

@@ -241,6 +241,21 @@ async fn main() {
                     planet.params.settlement_permille = 0;
                 }
             }
+            // generator 5: the tiles made when it was first used keep no village (step 8), so no edit
+            // sits under ground a village pads. A list that can't be read turns the villages off.
+            if planet.params.generator >= 5 {
+                match vox_host::load_village_skip(&data_dir.join(format!("atlas-{id}.db"))) {
+                    Ok(tiles) => {
+                        if let Err(e) = planet.set_village_skip(tiles) {
+                            tracing::warn!("vox-host: the planet \"{id}\": {e}");
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!("vox-host: the planet \"{id}\": its tile list doesn't read ({e}); it makes no villages");
+                        planet.params.vocabulary.places.clear();
+                    }
+                }
+            }
             // templates set on the planet's ground (planet.ron `sites`), from data/templates
             for why in planet.set_sites(&pools) {
                 tracing::warn!("vox-host: the planet \"{id}\": {why}");

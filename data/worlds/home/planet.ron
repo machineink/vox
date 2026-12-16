@@ -20,6 +20,22 @@
     // density. The tiles made before them are listed when the host starts (settlement_skip), not here.
     settlement_permille: 1000,
     legacy: [(39, 154)],
+    // generator 5 (docs/design/world-generators.md, step 8): Home's ground is generator 3's, byte for
+    // byte; only the settlement planner is new (the roles below are data, and a tile may take a
+    // village or a town set on flat ground near water). Tiles already made are listed when the host
+    // starts (settlement_skip) and keep the ground their edits sit on. 3 here is the old planner.
+    generator: 5,
+    vocabulary: (
+        farmstead: 700,
+        cabin_two: 150,
+        cabin_one: 550,
+        ruin_two: 50,
+        ruin_one: 400,
+        places: [
+            (name: "town", permille: 30, size: (352, 320), layout: Organic, pool: "town", spread: 28, water: 384),
+            (name: "village", permille: 150, size: (192, 192), layout: Grid, pool: "town", spread: 20, water: 256),
+        ],
+    ),
     // the Orbit world as a station in the sky (docs/design/sky-station.md): 250 km up, once round
     // every 12 minutes (two passes a planet day), its track over the yard's tile, where it hangs
     // and the fall from it lands. Drawn 20 km across (4.6 degrees overhead) so it reads from the ground. Display only.

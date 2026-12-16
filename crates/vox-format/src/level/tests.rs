@@ -265,7 +265,7 @@ fn home_is_a_planet_with_the_yard_as_its_first_place() {
     // settlements are on (0.5.7, docs/design/planet-settlements.md)
     // and the station in its sky (docs/design/sky-station.md); orbit_hangs_over_... checks its tile
     let station = vox_core::planet::StationSpec { name: "Orbit".into(), over: [39, 154], alt_km: 250, period_s: 720, heading_deg: 60, start_permille: 0, span_m: 20000 };
-    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, station: Some(station), ..Params::default() }));
+    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, generator: 5, station: Some(station), ..Params::default() }));
     assert_eq!(home.file.palette, palette());
     assert!(home.zones.is_empty(), "the planet makes the ground; home has no blocks of its own");
     // the yard, then the Crypt's gate; both name their height, so doorways elsewhere can name
@@ -339,13 +339,21 @@ fn orbit_hangs_over_the_planet_home_and_the_yards_tile() {
     // orbit gives its numbers as home's (the generator's defaults and the legacy list), so the
     // client's planet is home's planet over the legacy tiles too
     let station = vox_core::planet::StationSpec { name: "Orbit".into(), over: [39, 154], alt_km: 250, period_s: 720, heading_deg: 60, start_permille: 0, span_m: 20000 };
-    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, station: Some(station.clone()), ..Params::default() }));
+    assert_eq!(home.params, Some(Params { legacy: vec![[39, 154]], settlement_permille: 1000, generator: 5, station: Some(station.clone()), ..Params::default() }));
     // and the station hangs over the yard's tile, where the fall from it lands
     assert_eq!(station.over, yard.tile);
     // the map seen from orbit is the ground's (`column`), which settlements don't change, so
     // orbit leaves them out: its numbers are home's but for the settlement switch
     let below_params: Params = serde_json::from_value(below["params"].clone()).unwrap();
-    let home_ground = home.params.map(|p| Params { settlement_permille: 0, settlement_skip: Vec::new(), ..p });
+    // generator 5 is generator 3's ground with the new settlement planner, so the map from orbit is
+    // the same under either and orbit names the older one
+    let home_ground = home.params.map(|p| Params {
+        settlement_permille: 0,
+        settlement_skip: Vec::new(),
+        generator: 3,
+        vocabulary: Default::default(),
+        ..p
+    });
     assert_eq!(Some(below_params), home_ground);
 }
 

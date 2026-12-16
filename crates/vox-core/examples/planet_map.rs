@@ -346,7 +346,7 @@ fn run() -> Result<(), String> {
         );
     }
 
-    if planet.params.generator >= 4 {
+    if planet.params.generator == 4 {
         println!("tectonics legend: continental plates grey-green, oceanic grey-blue, coast dark;");
         for (b, rgb) in BORDER_RGB.iter().enumerate().skip(1) {
             println!("  {}  {:?}", hex(*rgb), Border::from_u8(b as u8));
@@ -396,7 +396,7 @@ fn run() -> Result<(), String> {
         ("moisture.png", &moist),
         ("tectonics.png", &tect),
     ] {
-        if name == "tectonics.png" && planet.params.generator < 4 {
+        if name == "tectonics.png" && planet.params.generator != 4 {
             continue;
         }
         let path = args.out.join(name);
