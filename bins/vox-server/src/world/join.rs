@@ -148,6 +148,48 @@ impl WorldState {
     /// It is set before anything else reads the player, so no one sees it come in as a player.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn join_as(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<View>, witness: bool) {
+        self.join_with(conn, tx, protocol, name, avatar, account, arrive, view, witness, None, None);
+    }
+
+    /// A watcher's socket becomes a player's (`ToServer::Promote`): it keeps its sender and the
+    /// interests the watcher had, re-centred on where the player arrives, so the chunks and far
+    /// tiles it was sent are not sent again (`Interest::queue` skips what is held). Everything else
+    /// is a join (`join_with`: protocol, capacity and witness caps, `Welcome` with its real number,
+    /// `Joined` to the others), then the light and states of the chunks it already held are sent
+    /// again, nearest first, as far as the connection's queue has room: the client has just been
+    /// told the world anew. A connection that is not a watcher is left alone.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn promote(&mut self, conn: u64, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<Motion>, witness: bool) {
+        let Some(tx) = self.watchers.remove(&conn) else { return };
+        let mut interest = self.watcher_interest.remove(&conn);
+        let mut far = self.watcher_far.remove(&conn);
+        let from = arrive.unwrap_or(self.spawn);
+        let centre = ChunkKey::of(from.map(|v| v.floor() as i32));
+        let (limits, bounds, far_bounds) = (self.limits(), self.cfg.bounds, self.far_bounds());
+        if let Some(i) = interest.as_mut() {
+            i.set_view(View { centre, ..i.view() }, limits, bounds);
+        }
+        if let Some(f) = far.as_mut() {
+            f.set_view(View { centre, ..f.view() }, limits, far_bounds);
+        }
+        let held = interest.as_ref().map(Interest::held_nearest).unwrap_or_default();
+        self.join_with(conn, tx, protocol, name, avatar, account, arrive, None, witness, interest, far);
+        self.arrive_moving(conn, motion);
+        let Some(tx) = self.players.get(&conn).map(|p| p.tx.clone()) else { return };
+        for k in held {
+            if tx.capacity() <= PROMOTE_QUEUE_RESERVE {
+                tracing::warn!("[conn {conn}] promoted with its queue nearly full: the light of the farthest held chunks was not sent again");
+                break;
+            }
+            for m in [self.chunk_light_message(k), self.chunk_state_message(k)].into_iter().flatten() {
+                let _ = Self::send_to(&tx, &m);
+            }
+        }
+    }
+
+    /// `join_as`, with the interests a watcher already had (`promote`) in place of new ones.
+    #[allow(clippy::too_many_arguments)]
+    fn join_with(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<View>, witness: bool, kept_interest: Option<Interest>, kept_far: Option<FarInterest>) {
         let bye = |why: &str| {
             let _ = tx.try_send(Message::Binary(wire::encode(&ToClient::Bye { why: why.into() }).into()));
         };
@@ -175,8 +217,8 @@ impl WorldState {
         // the spawn), so what joining sends is what is round them
         let from = arrive.unwrap_or(self.spawn);
         let centre = ChunkKey::of(from.map(|v| v.floor() as i32));
-        let mut interest = view.map(|v| Interest::new(View { centre, ..v }, self.limits(), self.cfg.bounds));
-        let far = view.map(|v| FarInterest::new(View { centre, ..v }, self.limits(), self.far_bounds()));
+        let mut interest = kept_interest.or_else(|| view.map(|v| Interest::new(View { centre, ..v }, self.limits(), self.cfg.bounds)));
+        let far = kept_far.or_else(|| view.map(|v| FarInterest::new(View { centre, ..v }, self.limits(), self.far_bounds())));
         let ok = self.send_world(&tx, id, &name, true, from, interest.as_mut());
         if !ok {
             return;

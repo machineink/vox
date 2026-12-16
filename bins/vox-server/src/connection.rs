@@ -132,7 +132,9 @@ fn take_nonce(gate: &Gate, t: &vox_core::auth::Ticket, now: u64) -> Result<(), S
     Ok(())
 }
 
-/// A watcher's connection: the world goes out, nothing comes in. Anything they send ends it.
+/// A watcher's connection: the world goes out, and one message may come in: [`ToServer::Promote`],
+/// which makes the socket a player's (admitted as a `Hello` is, then the player's own loop). Anything
+/// else they send ends it.
 pub(super) async fn watch_connection(
     server: Server,
     conn: u64,
@@ -142,6 +144,7 @@ pub(super) async fn watch_connection(
     mut stream: futures_util::stream::SplitStream<WebSocket>,
 ) {
     let (tx, mut rx) = mpsc::channel::<Message>(QUEUE);
+    let refuse = tx.clone();
     let writer = tokio::spawn(async move {
         while let Some(m) = rx.recv().await {
             if sink.send(m).await.is_err() {
@@ -155,15 +158,36 @@ pub(super) async fn watch_connection(
     }
     while let Some(Ok(m)) = stream.next().await {
         match m {
-            Message::Binary(_) | Message::Text(_) | Message::Close(_) => break,
+            Message::Binary(b) => {
+                // only a promotion; the bytes come from the network, so a message that does not decode ends it
+                let Ok(ToServer::Promote { protocol, name, avatar, token }) = wire::decode::<ToServer>(&b) else { break };
+                let Admitted { name, account, arrive, motion, witness } = match admit(&server.gate, name, token.as_deref(), unix_now()) {
+                    Ok(x) => x,
+                    Err(why) => {
+                        let _ = refuse.try_send(Message::Binary(wire::encode(&ToClient::Bye { why }).into()));
+                        break;
+                    }
+                };
+                // the world's sender is the writer's other end: this clone is no longer needed, and
+                // would keep the writer open after the world drops its own
+                drop(refuse);
+                let name = clean(&name, 32);
+                if server.tx.send(Event::Promote { conn, protocol, name, avatar, account, arrive, motion, witness }).await.is_err() {
+                    return;
+                }
+                return player_loop(&server, conn, stream, writer).await;
+            }
+            Message::Text(_) | Message::Close(_) => break,
             _ => {}
         }
         if writer.is_finished() {
             break;
         }
     }
+    drop(refuse);
     let _ = server.tx.send(Event::Leave { conn }).await;
-    writer.abort();
+    // a Bye queued above goes out before the socket closes: the world drops its sender on `Leave`
+    let _ = tokio::time::timeout(Duration::from_secs(2), writer).await;
 }
 
 /// Views a player may send in a second (see the cap in [`run_connection`]).
@@ -308,6 +332,12 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
     if server.tx.send(Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness }).await.is_err() {
         return;
     }
+    player_loop(&server, conn, stream, writer).await;
+}
+
+/// A player's messages in, until the socket ends: capped here before they reach the world thread
+/// (poses, views and voice), then `Leave`. Shared by a joined connection and a promoted watcher.
+async fn player_loop(server: &Server, conn: u64, mut stream: futures_util::stream::SplitStream<WebSocket>, writer: tokio::task::JoinHandle<()>) {
     // poses and voice have no limit further on: cap them here, before they queue. Each has its
     // own count in the same one-second window.
     let (mut window, mut poses, mut voices, mut views) = (Instant::now(), 0u32, 0u32, 0u32);

@@ -942,6 +942,11 @@ impl FarInterest {
         i
     }
 
+    /// The view as granted: clamped by `set_view`.
+    pub fn view(&self) -> View {
+        self.view
+    }
+
     /// How many wanted tiles are still owed at `now_secs`: the ones `take_paced` would send or build
     /// (the same test as `due`, which the tests use). For the stats.
     pub fn pending_len(&self, now_secs: f64, held: &FarField) -> usize {

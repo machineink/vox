@@ -1698,3 +1698,88 @@ fn a_player_does_not_replace_a_witness_of_its_account() {
     assert!(s.players.contains_key(&2), "the player joins");
     assert!(!received(&mut witness).iter().any(|m| matches!(m, ToClient::Bye { .. })), "the witness is not told it was replaced");
 }
+
+/// A watcher round the origin, with a block, its light and a state in its view, sent all that.
+fn watching_a_block(s: &mut WorldState, conn: u64) -> (mpsc::Receiver<Message>, ChunkKey) {
+    s.world.set([5, 0, 5], 1);
+    let k = ChunkKey::of([5, 0, 5]);
+    let v = s.world.chunk(k).unwrap().version;
+    s.light.insert(k, vox_core::light::ChunkLight::uniform(0, 0));
+    s.light_versions.insert(k, v);
+    assert!(s.set_cell_state([5, 0, 5], vox_core::state::Kind::Char, 3));
+    let (tx, rx) = mpsc::channel(16_384);
+    let view = View { centre: ChunkKey([0, 0, 0]), radius: 3, rings: 0, budget_kbps: 0 };
+    s.watch(conn, tx, PROTOCOL, Some(view));
+    (rx, k)
+}
+
+/// A promoted watcher is a player on the same socket: told the world with its real number, sent no
+/// chunk it already held but the light and states of each again, and no longer a watcher.
+#[test]
+fn promote_a_watcher_keeps_its_chunks_and_becomes_a_player() {
+    let mut s = open("promote-keeps");
+    let (mut wrx, k) = watching_a_block(&mut s, 9);
+    let got = received(&mut wrx);
+    assert!(got.iter().any(|m| matches!(m, ToClient::Chunk { key, .. } if *key == k)), "the watcher was sent the chunk");
+    assert!(s.watchers.contains_key(&9) && s.watcher_interest.contains_key(&9) && s.watchers.len() == 1);
+    let mut other = join_as(&mut s, 2, 8, AT);
+    received(&mut other);
+
+    s.admit_promoted(9, PROTOCOL, "Ann".into(), vec![1], Some(7), Some(AT), None, false);
+    let got = received(&mut wrx);
+    assert!(matches!(got.iter().find(|m| matches!(m, ToClient::Welcome { .. })), Some(ToClient::Welcome { you: 9, name, .. }) if name == "Ann"), "welcomed with its real number and name: {got:?}");
+    assert!(!got.iter().any(|m| matches!(m, ToClient::Chunk { key, .. } if *key == k)), "a chunk it held is not sent again");
+    assert!(got.iter().any(|m| matches!(m, ToClient::ChunkLight { key, .. } if *key == k)), "its light is sent again");
+    assert!(got.iter().any(|m| matches!(m, ToClient::ChunkState { key, .. } if *key == k)), "its states are sent again");
+    assert!(got.iter().any(|m| matches!(m, ToClient::Ready)));
+    assert!(!s.watchers.contains_key(&9) && !s.watcher_interest.contains_key(&9) && !s.watcher_far.contains_key(&9), "no longer a watcher");
+    let p = s.players.get(&9).expect("a player now");
+    assert_eq!(p.name, "Ann");
+    assert!(p.interest.as_ref().is_some_and(|i| i.holds(k)), "it keeps the chunk it held");
+    assert!(received(&mut other).iter().any(|m| matches!(m, ToClient::Joined { player: 9, name, .. } if name == "Ann")), "the others are told of it by name");
+}
+
+/// A promote on a connection that is no watcher (none at all, or a player) does nothing.
+#[test]
+fn promote_on_a_connection_that_is_not_a_watcher_is_harmless() {
+    let mut s = open("promote-unknown");
+    s.admit_promoted(77, PROTOCOL, "Ghost".into(), vec![], Some(5), None, None, false);
+    assert!(s.players.is_empty() && s.watchers.is_empty());
+    let mut rx = join_as(&mut s, 1, 7, AT);
+    received(&mut rx);
+    // the same account on a player's socket replaces no one and tells it nothing
+    s.admit_promoted(1, PROTOCOL, "Ann".into(), vec![], Some(7), None, None, false);
+    assert_eq!(s.players.len(), 1);
+    assert!(received(&mut rx).is_empty());
+}
+
+/// A full world refuses a promotion with a Bye, and the watcher is gone.
+#[test]
+fn promote_into_a_full_world_is_refused_with_bye() {
+    let mut s = open("promote-full");
+    s.cfg.max_players = 1;
+    let _first = join_as(&mut s, 1, 7, AT);
+    let (tx, mut wrx) = mpsc::channel(16_384);
+    s.watch(9, tx, PROTOCOL, None);
+    received(&mut wrx);
+    s.admit_promoted(9, PROTOCOL, "Bea".into(), vec![], Some(8), None, None, false);
+    let got = received(&mut wrx);
+    assert!(got.iter().any(|m| matches!(m, ToClient::Bye { why } if why == "the world is full")), "{got:?}");
+    assert!(!s.players.contains_key(&9) && !s.watchers.contains_key(&9));
+    assert_eq!(s.players.len(), 1);
+}
+
+/// A promotion on another protocol is refused with a Bye, and replaces no one.
+#[test]
+fn promote_on_another_protocol_is_refused_and_replaces_no_one() {
+    let mut s = open("promote-protocol");
+    let mut first = join_as(&mut s, 1, 7, AT);
+    received(&mut first);
+    let (tx, mut wrx) = mpsc::channel(16_384);
+    s.watch(9, tx, PROTOCOL, None);
+    received(&mut wrx);
+    s.admit_promoted(9, PROTOCOL + 1, "Ann".into(), vec![], Some(7), None, None, false);
+    assert!(received(&mut wrx).iter().any(|m| matches!(m, ToClient::Bye { .. })));
+    assert!(s.players.contains_key(&1) && !s.players.contains_key(&9));
+    assert!(received(&mut first).is_empty(), "the player of that account is not replaced");
+}

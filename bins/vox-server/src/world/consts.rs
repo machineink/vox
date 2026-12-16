@@ -163,6 +163,9 @@ pub(super) const BUILD_EVERY: Duration = Duration::from_secs(10);
 /// follows paced. Each chunk is up to three messages (the chunk, its light, its states), so this
 /// leaves the connection's queue (`QUEUE`, 2,048) room for the welcome, the entities and the rest.
 pub(super) const JOIN_CHUNKS: usize = 400;
+/// Room a promoted watcher's queue keeps free while its held chunks' light and states are sent
+/// again (`promote`): past this the rest is not sent, so the connection is never dropped for it.
+pub(super) const PROMOTE_QUEUE_RESERVE: usize = 256;
 /// Blocks a build applies each tick (ticks come every 100 ms), so other players' edits
 /// interleave with a big build.
 pub(super) const BUILD_PER_TICK: usize = 4_096;

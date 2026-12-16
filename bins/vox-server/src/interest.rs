@@ -73,7 +73,7 @@ impl Interest {
         i
     }
 
-    #[cfg(test)]
+    /// The view as granted: clamped by `set_view`.
     pub fn view(&self) -> View {
         self.view
     }
@@ -314,6 +314,15 @@ impl Interest {
     pub fn resend(&mut self, k: ChunkKey) {
         self.sent.remove(&k);
         self.queue([k]);
+    }
+
+    /// The chunks the player holds, nearest the view's centre first (a promoted watcher is told
+    /// their light and states again, nearest first).
+    pub fn held_nearest(&self) -> Vec<ChunkKey> {
+        let mut keys: Vec<ChunkKey> = self.sent.iter().copied().collect();
+        let centre = self.view.centre;
+        keys.sort_by_key(|k| (dist2(*k, centre), *k));
+        keys
     }
 
     /// Whether the player holds chunk `k`.

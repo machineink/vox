@@ -132,6 +132,9 @@ impl WorldState {
                 }
                 Event::Msg { conn, msg } => self.message(conn, msg),
                 Event::Watch { conn, tx, protocol, view } => self.watch(conn, tx, protocol, view),
+                Event::Promote { conn, protocol, name, avatar, account, arrive, motion, witness } => {
+                    self.admit_promoted(conn, protocol, name, avatar, account, arrive, motion, witness);
+                }
                 Event::Leave { conn } => self.leave(conn),
                 Event::Tick => {
                     let tick_at = Instant::now();
@@ -368,6 +371,26 @@ impl WorldState {
     /// it is refused by `join_as`, and must not drop the player it would have displaced.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn admit(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, view: Option<vox_core::wire::View>, witness: bool) {
+        self.replace_older(protocol, &name, account, witness);
+        self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
+        self.arrive_moving(conn, motion);
+    }
+
+    /// The `Event::Promote` arm: a watcher's socket becomes a player, replacing whom a join would.
+    /// A connection that is not a watcher (a player already, or none at all) is left alone, and
+    /// replaces no one.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn admit_promoted(&mut self, conn: u64, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, witness: bool) {
+        if !self.watchers.contains_key(&conn) {
+            tracing::debug!("[conn {conn}] promote on a connection that is not a watcher: ignored");
+            return;
+        }
+        self.replace_older(protocol, &name, account, witness);
+        self.promote(conn, protocol, name, avatar, account, arrive, motion, witness);
+    }
+
+    /// The connections a new one replaces (see [`Self::admit`]), told and dropped.
+    fn replace_older(&mut self, protocol: u32, name: &str, account: Option<u64>, witness: bool) {
         if protocol == PROTOCOL {
             // a witness is never refused: a new connection of its account replaces the live one
             if witness {
@@ -383,8 +406,6 @@ impl WorldState {
                 self.replace(old);
             }
         }
-        self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
-        self.arrive_moving(conn, motion);
     }
 
     /// Tells each connection in `old` that another connection has replaced it, then drops it. `leave`

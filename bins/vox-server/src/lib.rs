@@ -39,6 +39,7 @@ mod interest;
 // a planet tile's light as it is made: the sky and block passes over its chunks (light.md 2.3)
 mod light;
 mod neighbours;
+mod shard;
 // content packs: a world's required packs from --packs (docs/design/content-packs.md)
 mod packs;
 pub mod required;
@@ -259,6 +260,9 @@ pub struct Config {
     /// the host is a `vox-host`: a doorway's `":7781"` is the alias of a world on `link_base`
     /// (`/w/7781/link`), not another server on that port of this machine
     pub link_hosted: bool,
+    /// `(n, N, R)` when a `vox-host` shard holds this world (`--shard n --shards N --shard-region R`;
+    /// shard.rs): the neighbours on other shards are not linked or read here. None: not sharded.
+    pub shard: Option<shard::Shard>,
     /// fire (docs/design/block-state.md §3): burning blocks spread and burn out, and a placed
     /// `fire` block lights the blocks round it. Off: no fire at all.
     pub fire: bool,
@@ -370,6 +374,7 @@ impl Config {
             far_cache: None,
             link_base: None,
             link_hosted: false,
+            shard: None,
             fire: true,
             fire_cap: 256,
             snow: true,
@@ -418,6 +423,9 @@ impl Status {
 enum Event {
     Join { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, view: Option<vox_core::wire::View>, witness: bool },
     Watch { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, view: Option<vox_core::wire::View> },
+    /// a watcher's socket becomes a player's (`ToServer::Promote`, admitted as a `Hello` is): it keeps
+    /// the chunks and far tiles it was sent
+    Promote { conn: u64, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, witness: bool },
     Msg { conn: u64, msg: ToServer },
     Leave { conn: u64 },
     Tick,
