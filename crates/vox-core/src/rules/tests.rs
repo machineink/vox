@@ -206,3 +206,63 @@ fn rules_round_trip_through_json() {
     let text = serde_json::to_string(&r).unwrap();
     assert_eq!(serde_json::from_str::<Rules>(&text).unwrap(), r);
 }
+
+#[test]
+fn a_box_reaching_into_a_zone_is_judged_there() {
+    let r = Rules {
+        preset: None,
+        zones: vec![Zone {
+            name: "vault".into(),
+            area: Area::Rect {
+                min: [10, 10],
+                max: [20, 20],
+            },
+            owners: vec![],
+            preset: Some("city".into()),
+            laws: vec![],
+        }],
+    };
+    assert!(
+        !r.check_box(&me(), Verb::Build, [0, 0, 0], [5, 5, 5])
+            .blocks()
+    );
+    let v = r.check_box(&me(), Verb::Build, [0, 0, 0], [12, 5, 12]);
+    assert!(v.blocks() && v.zone == "vault", "{v:?}");
+    // corners in any order, and a box that only touches the edge (max is exclusive) is outside
+    assert!(
+        r.check_box(&me(), Verb::Build, [12, 5, 12], [0, 0, 0])
+            .blocks()
+    );
+    assert!(
+        !r.check_box(&me(), Verb::Build, [0, 0, 0], [9, 5, 9])
+            .blocks()
+    );
+}
+
+#[test]
+fn standing_records_flags_and_fines_and_a_pardon_clears_them() {
+    let mut s = Standing::default();
+    assert!(!s.record(&Effect::Refuse) && s.is_clear());
+    assert!(s.record(&Effect::Flag("theft".into())) && s.record(&Effect::Flag("theft".into())));
+    assert!(s.record(&Effect::Fine {
+        currency: "gold".into(),
+        amount: 10
+    }));
+    assert_eq!(
+        (s.flags["theft"], s.owed["gold"], s.reputation),
+        (2, 10, -11)
+    );
+    assert!(s.wanted());
+    s.pardon();
+    assert!(!s.wanted() && s.owed.is_empty() && s.reputation == -11);
+}
+
+#[test]
+fn an_agents_params_give_its_roles_and_factions() {
+    let a = Actor::from_params(r#"{"roles": ["guard", 7, ""], "factions": ["town"], "other": 1}"#);
+    assert_eq!(
+        (a.roles, a.factions),
+        (vec!["guard".to_string()], vec!["town".to_string()])
+    );
+    assert_eq!(Actor::from_params("not json"), Actor::default());
+}
