@@ -68,6 +68,8 @@ const DT: f32 = 0.1;
 const SAY_EVERY: u64 = 20;
 /// Ticks between one agent's blows.
 const STRIKE_EVERY: u64 = 10;
+/// Ticks between two blocks one agent puts down (2 s: tending is slow work).
+const PLACE_EVERY: u64 = 20;
 /// The fewest ticks between two clips one agent starts (1 s).
 const CLIP_EVERY: u64 = 10;
 /// A goal that is not standable snaps to the nearest standable cell this many cells away.
@@ -116,6 +118,9 @@ struct Live {
     /// clock when it last struck
     strike: Option<f64>,
     struck: Option<u64>,
+    /// the block it means to put down this tick (`take_places`), and the clock when it last did
+    place: Option<(Cell, String)>,
+    placed: Option<u64>,
 }
 
 /// Feet that move less than this many blocks in a tick have not moved: the threshold for a walk,
@@ -352,6 +357,8 @@ impl Agents {
                 queued: Vec::new(),
                 strike: None,
                 struck: None,
+                place: None,
+                placed: None,
             };
             self.live.insert(id, live);
         }
@@ -490,6 +497,10 @@ impl Agents {
                     Intent::Strike(reach) if l.struck.is_none_or(|t| tick >= t + STRIKE_EVERY) => {
                         l.strike = Some(*reach);
                         l.struck = Some(tick);
+                    }
+                    Intent::Place { cell, block } if l.placed.is_none_or(|t| tick >= t + PLACE_EVERY) => {
+                        l.place = Some((*cell, block.clone()));
+                        l.placed = Some(tick);
                     }
                     Intent::Face(c) if face.is_none() => face = Some(*c),
                     _ => {}

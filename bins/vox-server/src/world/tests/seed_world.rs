@@ -52,7 +52,7 @@ fn the_yard_keeps_a_herd_with_models_that_exist() {
             *placed.entry(a.def.clone()).or_default() += 1;
         }
     }
-    let want: BTreeMap<String, usize> = [("villager", 1), ("cow", 2), ("sheep", 3), ("chicken", 3)].map(|(k, n)| (k.to_string(), n)).into();
+    let want: BTreeMap<String, usize> = [("villager", 1), ("neighbour", 1), ("cow", 2), ("sheep", 3), ("chicken", 3)].map(|(k, n)| (k.to_string(), n)).into();
     assert_eq!(placed, want);
     // an agent's look names a model file: every one of the herd's exists (animals.md phase A0)
     for name in ["cow", "sheep", "chicken"] {

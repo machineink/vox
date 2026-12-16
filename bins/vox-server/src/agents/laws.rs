@@ -19,7 +19,27 @@ pub(crate) struct Strike {
     pub(crate) reach: f64,
 }
 
+/// A block an agent means to put down: its standing to the laws, where it stood, and the cell and
+/// the block's name. The world checks reach, the laws and the palette before it lands.
+pub(crate) struct Placing {
+    pub(crate) at: [f32; 3],
+    pub(crate) actor: Actor,
+    pub(crate) cell: Cell,
+    pub(crate) block: String,
+}
+
 impl Agents {
+    /// The blocks agents meant to place this tick, taken once.
+    pub(crate) fn take_places(&mut self) -> Vec<Placing> {
+        self.live
+            .values_mut()
+            .filter_map(|l| {
+                let (cell, block) = l.place.take()?;
+                Some(Placing { at: l.mover.at(), actor: l.actor.clone(), cell, block })
+            })
+            .collect()
+    }
+
     /// The actor the live agent `id` is to the laws; None for an agent that is not live.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn actor(&self, id: EntityId) -> Option<&Actor> {

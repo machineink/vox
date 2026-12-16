@@ -30,6 +30,11 @@ struct Ask {
     quiet: bool,
 }
 
+/// How far across an agent reaches to put a block down, in blocks (2 m).
+const PLACE_REACH: f32 = 8.0;
+/// How far up or down, in blocks.
+const PLACE_REACH_Y: f32 = 3.0;
+
 impl WorldState {
     /// The key a player's record is kept under: their account, or a guest's connection.
     fn standing_key(&self, conn: u64) -> Option<u64> {
@@ -378,6 +383,37 @@ impl WorldState {
     pub(crate) fn agent_strikes(&mut self) {
         let strikes = self.agents.agents.take_strikes();
         self.land_strikes(strikes);
+        let places = self.agents.agents.take_places();
+        self.land_places(places);
+    }
+
+    /// Lands the blocks agents meant to put down (`Agents::take_places`): the cell must be within
+    /// [`PLACE_REACH`] blocks across and [`PLACE_REACH_Y`] up or down of where the agent stands, the
+    /// block must be in the palette, the cell must not already hold it, and the laws must let this
+    /// agent build there (a world with no laws lets it). The change goes out as an edit of the
+    /// circuit's system player, logged as "agent".
+    pub(crate) fn land_places(&mut self, places: Vec<crate::agents::laws::Placing>) {
+        let mut applied = Vec::new();
+        for p in places {
+            let d = [p.cell[0] as f32 + 0.5 - p.at[0], p.cell[1] as f32 - p.at[1], p.cell[2] as f32 + 0.5 - p.at[2]];
+            if d[0].hypot(d[2]) > PLACE_REACH || d[1].abs() > PLACE_REACH_Y {
+                continue;
+            }
+            let Some(id) = self.cfg.palette.iter().position(|n| *n == p.block).and_then(|i| u16::try_from(i + 1).ok()) else { continue };
+            if self.world.get(p.cell) == id {
+                continue;
+            }
+            let at = p.cell.map(i64::from);
+            if !self.laws.is_empty() && self.laws.check(&p.actor, Verb::Build, at).blocks() {
+                continue;
+            }
+            if let Some(a) = self.circuit_swap(p.cell, id) {
+                applied.push(a);
+            }
+        }
+        if !applied.is_empty() {
+            self.broadcast_edits(applied);
+        }
     }
 
     pub(crate) fn land_strikes(&mut self, strikes: Vec<crate::agents::laws::Strike>) {
