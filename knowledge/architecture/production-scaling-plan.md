@@ -3,7 +3,7 @@ type: Design
 title: "Plan (proposed): Scaling vox.fail in Production"
 description: "Four steps in order (cap and protect, fix the pose fan-out in software, right-size the container, split services), with Cloudflare's prices and the three production-specific load problems found; nothing built or measured."
 tags: [architecture, design, proposed, scaling, cloudflare, operations, networking, costs]
-generated: { by: agent/cli, at: "2026-11-29T04:14:08Z" }
+generated: { by: agent/mcp, at: "2026-12-16T07:42:00Z" }
 status: draft
 stale_after: 2027-01-28
 ---
@@ -86,3 +86,6 @@ Prices read from the providers' pages on 2026-11-28; the Cloudflare monthly figu
 Per-world numbers (players, watchers, bytes out, tick time) on the host's page and in the log, and health routes: without them there is no telling which step is needed next. `vox-6iq.5.10`, `.1.9`, `.1.10`.
 
 Related: `status/player-capacity-estimate`, `architecture/deployment`, `status/project-audit-2026-11-28`.
+
+# Related Concepts
+- [Decision: Promote the Prepared Socket, Warm Neighbour Tiles, Resume Tokens, and Shards by Tile Region](../decisions/seamless-crossings-and-shards.md): Step 4 (split services/shards) built as VOX_SHARDS by tile region, 2026-12-16
