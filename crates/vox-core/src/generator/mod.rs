@@ -17,11 +17,17 @@
 //! No Bevy, no wall clock: the planet's pipeline runs through here ([`crate::planet::layers`]) and
 //! its output is byte-identical to what it was before the layers.
 
+mod claim;
 mod flat;
+mod place;
 mod registry;
+mod template;
 
+pub use claim::{Claim, Footprints, GroundPolicy, Surround, SurroundMode, TERRACE_STEP, ease};
 pub use flat::{Flat, Void};
+pub use place::{PlaceTemplate, Scatter, TemplatePlacements};
 pub use registry::{Args, NAMES, build};
+pub use template::{Anchor, AnchorKind, Facing, Placement, Slot, Template, TemplateError, TemplateSpec, Transform};
 
 use crate::world::{CHUNK, Chunk, ChunkKey, World};
 use std::any::{Any, TypeId};
@@ -49,45 +55,6 @@ pub enum LayerKind {
     Dress,
 }
 
-/// A set of map columns, as `[min, max)` rectangles in blocks (x then z): what the layers before
-/// have taken. Layers share it through [`ColumnPlan::footprints`]; it is small (a chunk column
-/// meets a handful of structures), so it is a list and not a grid.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Footprints {
-    rects: Vec<([i64; 2], [i64; 2])>,
-}
-
-impl Footprints {
-    /// Takes the columns `min.x..max.x` by `min.z..max.z`. An empty rectangle takes nothing.
-    pub fn add(&mut self, min: [i64; 2], max: [i64; 2]) {
-        if min[0] < max[0] && min[1] < max[1] {
-            self.rects.push((min, max));
-        }
-    }
-
-    /// Whether map column `(x, z)` is taken.
-    pub fn covers(&self, x: i64, z: i64) -> bool {
-        self.rects
-            .iter()
-            .any(|(lo, hi)| x >= lo[0] && x < hi[0] && z >= lo[1] && z < hi[1])
-    }
-
-    /// Whether any taken column lies in `[min, max)`.
-    pub fn touches(&self, min: [i64; 2], max: [i64; 2]) -> bool {
-        self.rects
-            .iter()
-            .any(|(lo, hi)| lo[0] < max[0] && hi[0] > min[0] && lo[1] < max[1] && hi[1] > min[1])
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.rects.is_empty()
-    }
-
-    pub fn len(&self) -> usize {
-        self.rects.len()
-    }
-}
-
 /// What the layers know about one chunk column `(kx, kz)` before any chunk of it is painted: made
 /// once by [`Layers::plan_column`] and shared by every chunk in the column.
 pub struct ColumnPlan {
@@ -100,8 +67,12 @@ pub struct ColumnPlan {
     /// The ground's top block in each of the column's 32 × 32 columns, `z` major; set by the base
     /// layer, empty when the generator has no ground.
     pub surface: Vec<i64>,
-    /// The columns the structure layers have taken so far.
+    /// What the structure layers have claimed so far: footprints, the ground policy of each and
+    /// its skirt. All claims are made before any layer plans, so a base layer sees every claim.
     pub footprints: Footprints,
+    /// The map columns (x, z) of the chunk column's first block: the layers' frame origin plus the
+    /// column's position. Layers that work in map coordinates add a block's offset to it.
+    pub origin: [i64; 2],
     kept: HashMap<TypeId, Box<dyn Any>>,
 }
 
@@ -113,6 +84,7 @@ impl ColumnPlan {
             top: i64::MIN,
             surface: Vec::new(),
             footprints: Footprints::default(),
+            origin: [0, 0],
             kept: HashMap::new(),
         }
     }
@@ -141,6 +113,10 @@ impl ColumnPlan {
 pub trait Layer {
     fn name(&self) -> &'static str;
     fn kind(&self) -> LayerKind;
+    /// Makes this layer's claims on chunk column `plan.kx, plan.kz`: footprints, with the ground
+    /// policy and skirt of each. Every layer claims before any layer plans, whatever its kind, so
+    /// the ground (planned first) shapes itself to the claims of the structures (planned second).
+    fn claim(&self, _plan: &mut ColumnPlan) {}
     /// Looks at chunk column `plan.kx, plan.kz` once: records what `paint` will need, takes
     /// footprints, raises `plan.top`. Layers plan in stack order, so a later layer sees what an
     /// earlier one kept.
@@ -153,13 +129,22 @@ pub trait Layer {
 /// A stack of layers: the thing a generator hands out for one tile.
 pub struct Layers<'a> {
     stack: Vec<Box<dyn Layer + 'a>>,
+    /// The map block of the frame's origin (tile-local block 0, 0): added to a chunk column's
+    /// position to give [`ColumnPlan::origin`].
+    frame: [i64; 2],
 }
 
 impl<'a> Layers<'a> {
     /// The stack, base first and dress last; layers of one kind stay in the order given.
     pub fn new(mut stack: Vec<Box<dyn Layer + 'a>>) -> Layers<'a> {
         stack.sort_by_key(|l| l.kind());
-        Layers { stack }
+        Layers { stack, frame: [0, 0] }
+    }
+
+    /// The stack with its frame's origin at map block `frame` (x, z): a tile's place on the map.
+    pub fn with_frame(mut self, frame: [i64; 2]) -> Layers<'a> {
+        self.frame = frame;
+        self
     }
 
     /// The layers' names, in the order they run.
@@ -169,6 +154,10 @@ impl<'a> Layers<'a> {
 
     pub fn plan_column(&self, kx: i32, kz: i32) -> ColumnPlan {
         let mut plan = ColumnPlan::new(kx, kz);
+        plan.origin = [self.frame[0] + i64::from(kx) * i64::from(CHUNK), self.frame[1] + i64::from(kz) * i64::from(CHUNK)];
+        for layer in &self.stack {
+            layer.claim(&mut plan);
+        }
         for layer in &self.stack {
             layer.plan(&mut plan);
         }

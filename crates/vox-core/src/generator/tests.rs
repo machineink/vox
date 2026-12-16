@@ -187,11 +187,12 @@ fn fill_skips_columns_above_their_top_and_chunks_outside_the_bounds() {
 #[test]
 fn the_registry_names_every_generator_and_refuses_the_rest() {
     let args = Args::default();
-    for name in NAMES.iter().filter(|n| **n != "planet") {
+    for name in NAMES.iter().filter(|n| !["planet", "place"].contains(n)) {
         let g = build(name, &args).unwrap();
         assert_eq!(g.name(), *name);
     }
     assert!(build("planet", &args).is_err(), "a planet needs its map");
+    assert!(build("place", &args).is_err(), "a place needs its template");
     let err = build("dungeon", &args).err().unwrap();
     assert!(err.contains("dungeon") && err.contains("planet"), "{err}");
     let f = build(
@@ -206,3 +207,5 @@ fn the_registry_names_every_generator_and_refuses_the_rest() {
     assert_eq!(f.version(), 1);
     assert!(f.paint([0, 0], ChunkKey([0, -1, 0]), &palette()).is_some());
 }
+
+mod templates;

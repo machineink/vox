@@ -6,15 +6,17 @@
 //! 3. **dress** — arches carved, then caves.
 //!
 //! Output is byte-identical to the path before the layers (the test in `chunk/tests.rs` compares
-//! them). The base layer still reads the settlements' sites itself to lay their pads: a pad is
-//! the ground's own policy (`pad`, in the design's words), not a block the structure paints.
+//! them). The settlements claim their footprints with a `Pad` ground policy (`Layer::claim`), and
+//! the ground layer shapes its columns from the claims, not from the sites: the same path a
+//! template's claim takes.
 
 use super::arch::Arch;
+use super::chunk::map_coord;
 use super::chunk::{Blocks, Detail, Layers as ColumnLayers, carve_arches, carve_caves, fill_chunk};
 use super::settlements::write::{self as settle, Stamp};
-use super::{Planet, VERSION};
+use super::{Column, Planet, VERSION};
 use crate::generator::{ColumnPlan, Generator, Layer, LayerKind, Layers};
-use crate::world::{Chunk, ChunkKey};
+use crate::world::{CHUNK, Chunk, ChunkKey};
 
 /// The base layer's columns, kept in the plan for the carving layers.
 struct Ground(Vec<ColumnLayers>);
@@ -36,9 +38,14 @@ impl Layer for GroundLayer<'_> {
         LayerKind::Base
     }
     fn plan(&self, plan: &mut ColumnPlan) {
-        let cols = self
-            .planet
-            .chunk_column(self.tile, plan.kx, plan.kz, &self.blocks);
+        // the pads are the structure layers' claims, made before this plan (`Layer::claim`)
+        let fp = &plan.footprints;
+        let pad = |mx: i32, mz: i32, col: Column| {
+            let (height, water) = fp.shape(i64::from(mx), i64::from(mz), i64::from(col.height), i64::from(col.water));
+            Column { height: height as i32, water: water as i32, ..col }
+        };
+        let in_pad = |mx: i32, mz: i32| fp.in_pad(i64::from(mx), i64::from(mz));
+        let cols = self.planet.chunk_column_with(self.tile, plan.kx, plan.kz, &self.blocks, pad, in_pad);
         plan.surface = cols.iter().map(|l| l.height).collect();
         if let Some(top) = cols.iter().map(|l| l.height.max(l.water)).max() {
             plan.raise_top(top);
@@ -65,11 +72,17 @@ impl Layer for SettlementLayer<'_> {
     fn kind(&self) -> LayerKind {
         LayerKind::Structure
     }
+    fn claim(&self, plan: &mut ColumnPlan) {
+        // the sites that reach the chunk column and its one-column ring: their pads shape the ground
+        let x0 = i64::from(map_coord(self.tile[0], i64::from(plan.kx) * i64::from(CHUNK)));
+        let z0 = i64::from(map_coord(self.tile[1], i64::from(plan.kz) * i64::from(CHUNK)));
+        let side = i64::from(CHUNK);
+        for claim in settle::claims(self.planet, x0 - 1, x0 + side + 1, z0 - 1, z0 + side + 1) {
+            plan.footprints.claim(claim);
+        }
+    }
     fn plan(&self, plan: &mut ColumnPlan) {
         let built = settle::built(self.planet, self.tile, self.palette, plan.kx, plan.kz);
-        for &(min, max) in &built.rects {
-            plan.footprints.add(min, max);
-        }
         plan.raise_top(built.top);
         plan.keep(built);
     }

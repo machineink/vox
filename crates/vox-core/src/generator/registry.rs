@@ -2,12 +2,12 @@
 //! ground. The planet needs its map, which is built from the planet's own files, so the caller
 //! hands it in; the others are made from their numbers.
 
-use super::{Flat, Generator, Void};
+use super::{Flat, Generator, PlaceTemplate, Template, Void};
 use crate::planet::Planet;
 use std::sync::Arc;
 
 /// Every name [`build`] knows.
-pub const NAMES: &[&str] = &["planet", "flat", "void"];
+pub const NAMES: &[&str] = &["planet", "flat", "void", "place"];
 
 /// What [`build`] may need. Each field is read only by the generator it names.
 #[derive(Clone, Default)]
@@ -17,6 +17,13 @@ pub struct Args {
     /// `flat`: the block's name (default `"stone"`) and the height of its top (default 0).
     pub block: Option<String>,
     pub height: Option<i32>,
+    /// `place`: the template, the seed that turns it, its slot swaps, and the scatter's block (none
+    /// by default) and thickness in thousandths.
+    pub template: Option<Arc<Template>>,
+    pub seed: Option<u64>,
+    pub swaps: Vec<(String, String)>,
+    pub scatter: Option<String>,
+    pub permille: Option<u32>,
 }
 
 /// The generator `name` names. An error names an unknown generator, or a planet asked for without
@@ -31,6 +38,17 @@ pub fn build(name: &str, args: &Args) -> Result<Arc<dyn Generator>, String> {
             block: args.block.clone().unwrap_or_else(|| "stone".into()),
             height: args.height.unwrap_or(0),
         })),
+        "place" => {
+            let Some(template) = args.template.clone() else { return Err("the place generator needs a template".into()) };
+            Ok(Arc::new(PlaceTemplate {
+                template,
+                seed: args.seed.unwrap_or(0),
+                swaps: args.swaps.clone(),
+                base: Flat { block: args.block.clone().unwrap_or_else(|| "stone".into()), height: args.height.unwrap_or(0) },
+                scatter_block: args.scatter.clone().unwrap_or_default(),
+                scatter_permille: args.permille.unwrap_or(0),
+            }))
+        }
         "void" => Ok(Arc::new(Void)),
         other => Err(format!(
             "no generator named \"{other}\" (known: {})",

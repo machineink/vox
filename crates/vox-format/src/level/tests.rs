@@ -758,18 +758,18 @@ fn world_spec_round_trips_with_and_without_a_generator() {
         assert_eq!(back.file, level.file);
         // a plain generator has no planet.ron, and the registry makes it from the spec alone
         assert!(back.params.is_none());
-        let made = spec.build(None).unwrap();
+        let made = spec.build(None, None).unwrap();
         assert_eq!(made.name(), spec.name());
     }
     // a planet spec cannot be built without its planet
-    assert!(Generator::Planet { seed: 1, size: [4, 4], version: 3 }.build(None).is_err());
+    assert!(Generator::Planet { seed: 1, size: [4, 4], version: 3 }.build(None, None).is_err());
 }
 
 #[test]
 fn a_flat_spec_makes_the_ground_it_names() {
     let pal = palette();
     let spec = Generator::Flat { block: "stone".into(), height: 3 };
-    let made = spec.build(None).unwrap();
+    let made = spec.build(None, None).unwrap();
     let chunk = made.paint([0, 0], vox_core::world::ChunkKey([0, 0, 0]), &pal).unwrap();
     let stone = pal.iter().position(|n| n == "stone").unwrap() as u16 + 1;
     assert_eq!((chunk.get([1, 3, 1]), chunk.get([1, 4, 1])), (stone, 0));
