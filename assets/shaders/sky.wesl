@@ -1,7 +1,8 @@
 // The world's sky, drawn on a dome that follows the camera. Its styles (misc.w):
 //
 // - earth: blue overhead fading to the horizon's colour (warm at dusk), the ground's colour
-//   below, the sun's disc and glow, clouds drifting high overhead (lit from the sun's side),
+//   below, the sun's disc and glow, a deck of cumulus marched through overhead (lit through
+//   itself from the sun, silver-rimmed towards it; `cloud_deck`),
 //   stars and the moon at night.
 // - fog (the islands, the sea): fog going on for ever, drifting in slow banks, with three
 //   moons (each a lit sphere with craters, a terminator and a halo) veiled behind it.
@@ -522,6 +523,147 @@ fn planet_view(dir: vec3<f32>, h: f32, sun: vec3<f32>) -> vec4<f32> {
     return vec4(col, 1.0);
 }
 
+// The cloud deck: a slab of cumulus a couple of km up, marched along the look (Schneider's
+// Horizon Zero Dawn clouds, cut down for a sky dome), stylised in the march itself rather than
+// after it: puffy shapes with firm edges, the light in a few flat tones, a rim on thin edges. A coverage map in 2D says where cloud may
+// be; a height profile rounds the bases and tops; a little 3D noise erodes the edges. Each step
+// lights itself with a short march towards the sun (Beer's law), darkens its creases where it is
+// thin (the powder term), and scatters forwards (a two-lobe phase), so the sun's side of a
+// cloud rims silver and the far side is grey. The march starts at a per-pixel offset so the
+// steps don't band. Returns the light the clouds add and how much of what is behind them they let
+// through.
+const CLOUD_BASE_KM: f32 = 1.4;
+const CLOUD_TOP_KM: f32 = 3.0;
+const CLOUD_STEPS: i32 = 22;
+const CLOUD_FAR_KM: f32 = 60.0;
+
+// how much cloud there is at a point (km, the eye at the origin)
+fn cloud_density(p: vec3<f32>, wind: vec2<f32>, cover: f32, detail: f32) -> f32 {
+    let h = clamp((p.y - CLOUD_BASE_KM) / (CLOUD_TOP_KM - CLOUD_BASE_KM), 0.0, 1.0);
+    let q = p.xz + wind;
+    // where cloud may be: big soft cells of it, more of them as the cover rises
+    let map = fbm(q * 0.5);
+    // flat bottoms, rounded tops: the cover needed rises with the height, so a cloud narrows upwards
+    let need = 0.78 - cover * 0.5 + h * h * 0.25;
+    var d = smoothstep(need, need + 0.16, map) * smoothstep(0.0, 0.1, h) * smoothstep(1.0, 0.75, h);
+    if detail > 0.0 && d > 0.0 {
+        // billows eaten out of the edges (rounded lumps: one minus the noise's distance from its
+        // middle), more of it at the base, where a cumulus is ragged
+        let w = vec3(q.x, p.y, q.y);
+        // (no finer than about twice a step, or the steps alias it into streaks)
+        let ero = 1.0 - abs(noise3(w * 2.6) * 0.65 + noise3(w * 5.8 + 3.1) * 0.35 - 0.5) * 2.0;
+        let k = (0.62 - 0.22 * h) * detail;
+        d = clamp((d - ero * k) / (1.0 - ero * k), 0.0, 1.0);
+        // stylised: puffy, with a firm edge rather than a long soft fade
+        d = smoothstep(0.0, 0.3, d);
+    }
+    return d;
+}
+
+// Cirrus: thin streaks of ice far above the deck (about 8 km), one flat layer of noise stretched
+// along the wind, lit warm from the sun's side. Cheap: no march, two octaves. Returns its light
+// and how much of the sky behind it shows through.
+fn cirrus(dir: vec3<f32>, sun: vec3<f32>, night: f32, cover: f32) -> vec4<f32> {
+    let e = dir.y;
+    if e <= 0.02 {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    let p = dir.xz * (8.0 / e) + (vec2(0.012, 0.004) + sky.wind.xz * 0.0015) * 3.0 * globals.time;
+    // stretched across the wind so the streaks lie along it, then warped so they curl
+    let along = normalize(vec2(1.0, 0.35) + sky.wind.xz * 0.05);
+    let q = vec2(dot(p, along), dot(p, vec2(-along.y, along.x)));
+    let warp = fbm(q * vec2(0.06, 0.12) + 7.0);
+    let n = fbm(q * vec2(0.07, 0.4) + vec2(warp * 4.0, warp * 2.0));
+    // in patches, not one even sheet
+    let patches = smoothstep(0.42, 0.62, fbm(p * 0.012 + 3.0));
+    let amount = smoothstep(0.5, 0.75, n) * patches * smoothstep(0.02, 0.2, e) * (0.25 + 0.6 * cover) * (1.0 - 0.7 * sky.wind.w);
+    let towards = max(dot(dir, sun), 0.0);
+    let lit = sky.sun_colour.rgb * (1.0 - night) * (0.9 + 1.4 * pow(towards, 6.0)) + mix(sky.horizon.rgb, sky.zenith.rgb, 0.4) * 0.6;
+    let a = amount * 0.55;
+    return vec4(lit * sky.misc.z * a, 1.0 - a);
+}
+
+fn hg(cos_t: f32, g: f32) -> f32 {
+    let g2 = g * g;
+    return (1.0 - g2) / (12.566371 * pow(1.0 + g2 - 2.0 * g * cos_t, 1.5));
+}
+
+fn cloud_deck(dir: vec3<f32>, sun: vec3<f32>, night: f32, px: vec2<f32>) -> vec4<f32> {
+    let cover = sky.misc.y;
+    let e = dir.y;
+    if e <= 0.01 || cover <= 0.0 {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    // the slab along the look, the far part cut off where the haze would hide it anyway
+    let t0 = CLOUD_BASE_KM / e;
+    if t0 > CLOUD_FAR_KM {
+        return vec4(0.0, 0.0, 0.0, 1.0);
+    }
+    // (near the horizon the slab is long: march its first few km, which hold what shows)
+    let t1 = min(CLOUD_TOP_KM / e, min(t0 + 3.5, CLOUD_FAR_KM));
+    let dt = (t1 - t0) / f32(CLOUD_STEPS);
+    // drifting on the wind (the wind in m/s, the clouds in km), sped up threefold so it's seen to move
+    let wind = (vec2(0.008, 0.003) + sky.wind.xz * 0.001) * 3.0 * globals.time;
+    // rain: greyer, denser clouds
+    let grey = sky.wind.w;
+    let sigma = 9.0 + 14.0 * grey;
+    let bright = sky.misc.z * (1.0 - 0.55 * grey);
+    // the sun's light, failing at night (the sky's ambient carries what's left)
+    let sun_up = smoothstep(-0.08, 0.06, sun.y);
+    let sun_light = sky.sun_colour.rgb * (1.0 - night) * sun_up * 2.6 * bright;
+    let cos_t = dot(dir, sun);
+    let phase = mix(hg(cos_t, 0.6), hg(cos_t, -0.25), 0.35) * 12.566371;
+    let light_dir = normalize(vec3(sun.x, max(sun.y, 0.08), sun.z));
+    // the march's start, per pixel: white noise (an ordered pattern such as interleaved
+    // gradient noise shows as fine hatching on a still frame, with no TAA to resolve it)
+    let jitter = hash2(floor(px) + vec2(0.5, 0.5));
+    var trans = 1.0;
+    var col = vec3(0.0);
+    var t = t0 + dt * jitter;
+    for (var i = 0; i < CLOUD_STEPS; i++) {
+        let p = dir * t;
+        // the billows fade out with distance, where steps are too far apart to show them
+        let d = cloud_density(p, wind, cover, smoothstep(30.0, 10.0, t));
+        if d > 0.003 {
+            // the light that reaches this point through the cloud towards the sun
+            var od = 0.0;
+            for (var j = 1; j <= 3; j++) {
+                od += cloud_density(p + light_dir * (0.18 * f32(j * j)), wind, cover, 0.0) * 0.18 * f32(2 * j - 1);
+            }
+            // Beer's law, with a softer second term for the light scattered many times inside
+            // (so a cloud's heart is grey, not black)
+            let beer = max(exp(-od * sigma * 0.9), 0.3 * exp(-od * sigma * 0.2));
+            let powder = 1.0 - exp(-d * sigma * 0.6);
+            let h = clamp((p.y - CLOUD_BASE_KM) / (CLOUD_TOP_KM - CLOUD_BASE_KM), 0.0, 1.0);
+            // the sky's light from above and around, brighter towards the tops
+            let ambient = mix(sky.horizon.rgb, mix(sky.zenith.rgb, vec3(1.0), 0.4), 0.3 + 0.5 * h) * (0.22 + 0.4 * h) * bright;
+            // stylised: the light remapped to a few soft, flat tones (lit, half-lit, shade)
+            // rather than a smooth ramp, so a cloud reads as a shape
+            let lit = beer * mix(0.55, 1.0, powder);
+            let tone = smoothstep(0.03, 0.3, lit) * 0.5 + smoothstep(0.3, 0.65, lit) * 0.5;
+            // and a rim on its thin edges, where the step is barely cloud and little of it is in
+            // front: brightest looking towards the sun
+            let rim = pow(1.0 - d, 3.0) * trans * (0.35 + 0.65 * pow(max(cos_t, 0.0), 4.0));
+            let lum = sun_light * (tone * phase + rim * 1.6) + ambient;
+            // the step's own light, integrated over its depth (energy kept as the step thickens)
+            let ext = d * sigma;
+            let step_t = exp(-ext * dt);
+            col += trans * lum * (1.0 - step_t);
+            trans *= step_t;
+            if trans < 0.02 {
+                break;
+            }
+        }
+        t += dt;
+    }
+    // into the haze with distance: far clouds thinner and towards the horizon's colour
+    let fade = exp(-t0 / 28.0) * smoothstep(0.01, 0.08, e);
+    let shown = 1.0 - trans;
+    let alpha = shown * mix(0.35, 1.0, fade);
+    let own = col * (alpha / max(shown, 1e-4));
+    return vec4(mix(sky.horizon.rgb * alpha, own, fade), 1.0 - alpha);
+}
+
 // The dome sits at infinity: its clip depth is 0 (the far plane of Bevy's reverse-Z, as the
 // skybox does it), so it never hides the far terrain that is drawn beyond its 450 m radius
 // (the mesh rings and the ray-march) and every nearer thing wins over it.
@@ -671,18 +813,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         if night > 0.01 && e > 0.0 {
             c += stars(dir, 0.01, 300.0) * night * smoothstep(0.0, 0.2, e);
         }
-        // clouds on a plane far overhead, drifting with the wind
-        let cover = sky.misc.y;
-        if e > 0.0 && cover > 0.0 {
-            // drifting on the wind (a cloud deck far up moves slowly across the sky)
-            let uv = dir.xz / (e + 0.12) * 0.9 + (vec2(0.004, 0.0015) + sky.wind.xz * 0.0016) * globals.time;
-            let n = fbm(uv);
-            let density = smoothstep(1.0 - cover * 0.85 - 0.2, 1.0 - cover * 0.85 + 0.25, n) * smoothstep(0.0, 0.18, e);
-            let lit = 0.7 + 0.5 * pow(towards, 3.0);
-            let base = mix(sky.horizon.rgb, vec3(1.0), 0.75) * sky.misc.z * (1.0 - 0.55 * sky.wind.w);
-            let cloud = mix(base * lit, sky.sun_colour.rgb * lit * 1.3, 0.3 * (1.0 - night)) * (1.0 - 0.3 * smoothstep(0.55, 0.95, n));
-            c = mix(c, cloud, density * 0.92);
-            cloud_here = density * 0.92;
+        // cirrus far up, then the cloud deck in front of it, both drifting with the wind
+        if e > 0.0 && sky.misc.y > 0.0 {
+            let ci = cirrus(dir, sun, night, sky.misc.y);
+            c = c * ci.a + ci.rgb;
+            let cl = cloud_deck(dir, sun, night, in.position.xy);
+            c = c * cl.a + cl.rgb;
+            cloud_here = 1.0 - cl.a;
         }
         // coming down from orbit: the planet still fills what is below its rim, over 20 km on its
         // own (fading in over the first few km above that), and in a world with a map (the orbit's
