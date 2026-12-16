@@ -59,6 +59,8 @@ pub struct CityPlan {
     pub road: Vec<bool>,
     /// The paved plaza `[x0, z0, x1, z1)`.
     pub plaza: [i32; 4],
+    /// River cells, `z * size[0] + x`; empty when the city has no river (`CityParams::river`).
+    pub river: Vec<bool>,
     pub lots: Vec<Lot>,
     pub buildings: Vec<Building>,
     pub markers: Vec<Marker>,
@@ -73,6 +75,16 @@ impl CityPlan {
             && x < self.size[0]
             && z < self.size[1]
             && self.road[(z * self.size[0] + x) as usize]
+    }
+
+    /// Whether `(x, z)` is in the river. A road cell in it is a bridge.
+    pub fn is_river(&self, x: i32, z: i32) -> bool {
+        !self.river.is_empty()
+            && x >= 0
+            && z >= 0
+            && x < self.size[0]
+            && z < self.size[1]
+            && self.river[(z * self.size[0] + x) as usize]
     }
 
     pub fn in_plaza(&self, x: i32, z: i32) -> bool {
@@ -153,6 +165,7 @@ fn attempt_plan(
         size: params.size,
         road,
         plaza: [0; 4],
+        river: Vec::new(),
         lots: Vec::new(),
         buildings: Vec::new(),
         markers: Vec::new(),
@@ -172,9 +185,47 @@ fn attempt_plan(
         }
     }
     lots(&mut plan, params, c, &mut rng);
+    // a river runs north to south across the city, and no lot stands in it (roads cross it as bridges)
+    plan.river = river(params, plan.plaza);
+    if !plan.river.is_empty() {
+        let wet = |l: &Lot| {
+            (l.rect[1] - 1..l.rect[3] + 1)
+                .any(|z| (l.rect[0] - 1..l.rect[2] + 1).any(|x| plan.is_river(x, z)))
+        };
+        let keep: Vec<bool> = plan.lots.iter().map(|l| !wet(l)).collect();
+        let mut it = keep.iter();
+        plan.lots.retain(|_| *it.next().unwrap_or(&true));
+    }
     buildings(&mut plan, params, pools, c);
     markers(&mut plan, c);
     plan
+}
+
+/// The river: a band `params.river` wide, running along z at a fifth of the city's width (or four
+/// fifths, by the seed), swaying with a smooth noise. Empty when `river` is 0, or when it would
+/// touch the plaza (the city's hub is never wet).
+fn river(params: &CityParams, plaza: [i32; 4]) -> Vec<bool> {
+    let [w, d] = params.size;
+    if params.river == 0 {
+        return Vec::new();
+    }
+    let base = if params.seed & 1 == 0 {
+        w / 5
+    } else {
+        w - w / 5 - params.river
+    };
+    let mut out = vec![false; (w * d) as usize];
+    for z in 0..d {
+        let sway = noise(params.seed ^ 0x51_7e_a4, z, 24) * 5 / 1024;
+        let x0 = (base + sway).clamp(EDGE + 1, w - params.river - EDGE - 1);
+        for x in x0..x0 + params.river {
+            out[(z * w + x) as usize] = true;
+            if x >= plaza[0] - 3 && x < plaza[2] + 3 && z >= plaza[1] - 3 && z < plaza[3] + 3 {
+                return Vec::new();
+            }
+        }
+    }
+    out
 }
 
 // ---- the road patterns ----

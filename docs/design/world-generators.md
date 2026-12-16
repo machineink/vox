@@ -510,6 +510,28 @@ contract is ignored). Every straight, level run of a plan's corridor, less two c
 pieces (chosen by a hash of the seed, a shorter one ending the run), turned along the run. The plan is untouched, so solvability and markers
 are as before, and a piece is laid only where none of its blocks falls in any air the plan carved. With no such pool the dungeon is exactly
 what it was. Tests walk the real blocks from spawn to goal with pieces laid, in both layouts and twenty seeds.
+## Guard harm as built
+
+John decided: a town guard may harm a player who is **wanted** (any flag raised in the world's record), and nobody else, even where the zone forbids harm.
+
+- The brain has a `strike` node (`{"strike": 2.5}`, a reach in blocks, 0.5 to 6) that fires the intent `Strike`; an agent strikes at most once
+  every ten agent ticks. The stock guard strikes while it is hostile (someone is wanted) and follows them.
+- The world lands a blow in `land_strikes`: it takes the nearest *wanted* player within reach, asks the laws as that agent (its roles, from its
+  params) whether `harm` is allowed where the target stands, and only then takes one half-heart through the same damage path as any hurt
+  (`hurt_now`: damage must be on in the world, never in a Limbo; a death goes the way any death goes). Nobody who is not wanted is a target.
+- The law side: the harm refusal that `lethality: none` makes (the `sanctuary`, `city` and `market` presets, so the villages' and towns' too)
+  now excepts the `guard` role, which is what opens the verb's gate for a guard; every other agent (shopkeeper, mayor, an animal) is refused
+  as before, and players are too. A world that wants no guard to strike can write its own harm law (a zone's own laws are tried first).
+- Tests: a guard hurts a wanted player in a town whose law refuses harm, does not hurt one who is not wanted beside them, does not reach
+  past its reach, and a shopkeeper or mayor with the same blow is refused; the preset's exception is checked in `vox-core`.
+## City rivers as built
+
+`CityParams::river` (0 off, or 3 to 9 blocks) and `water` (a block): a river runs north to south across the city at a fifth of its width (a
+fifth from the far side, by the seed), swaying with a smooth noise. Its cells (`CityPlan::river`) are water one block under the street's
+level, the ground over them cleared; a road cell in the river is a bridge, its deck at street level over the water, so the roads stay one
+network. Lots touching the river are dropped before buildings are drawn, so none stands in it. A river that would come within three blocks
+of the plaza is not made (the hub is never wet). With `river` 0 the plan has none and the city is what it was. The earlier note that rivers
+are not built stands only for rivers that come from the planet's ground: a city on a planet pads its box flat, and its river is this one.
 ## Sites across tile edges as built
 
 A planet site's low corner must be in its tile, and its footprint may run on east and south into the next tiles (it must stay on the map: a

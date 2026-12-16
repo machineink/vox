@@ -7,10 +7,8 @@
 //! to its running leaf against a world it sees only through [`Senses`], charged one unit of
 //! budget a node visited, and returns [`Intent`]s for the movement layer. It is deterministic: the
 //! agent's state ([`Mind`]) is in ordered maps and every random draw comes from [`seed`].
-//!
-//! Left for later: utility curves read blackboard values only (the design also lists senses), and
-//! the blackboard is capped at 32 keys rather than the design's 4 KiB (keys and values are short
-//! by the parser's rules, so the key cap bounds it).
+//! Left for later: utility curves read blackboard values only; the blackboard holds 32 keys,
+//! not the design's 4 KiB.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,10 +18,9 @@ use serde_json::{Map, Value as Json};
 use crate::trigger::{MAX_FUNC, MAX_STATE, MAX_STATE_KEYS, MAX_STATE_STR, MAX_TRIGGER_COORD};
 use crate::world::Cell;
 
-/// Most bytes in a tree file's text. Refused before it is parsed.
+/// Most bytes in a tree file's text, checked before parsing.
 pub const MAX_TREE_BYTES: usize = 64 * 1024;
-/// Deepest a tree may nest, the root being level 1. Refused while walking, so a deep file
-/// cannot overflow the stack.
+/// Deepest a tree may nest (root = 1), refused while walking so a deep file can't overflow.
 pub const MAX_DEPTH: usize = 16;
 /// Most nodes in one tree.
 pub const MAX_NODES: usize = 256;
@@ -45,9 +42,9 @@ pub const MAX_REPEAT: i64 = 1000;
 pub const MAX_SENSES: usize = 8;
 /// Largest weight of a random child.
 pub const MAX_WEIGHT: f64 = 1000.0;
-/// Largest radius, in metres.
+/// Largest radius, and largest follow or flee distance, in metres.
 pub const MAX_RADIUS_M: f64 = 64.0;
-/// Largest follow or flee distance, in metres.
+/// See [`MAX_RADIUS_M`].
 pub const MAX_DISTANCE_M: f64 = 64.0;
 /// Longest a timed node may name, in seconds.
 pub const MAX_SECONDS: f64 = 3600.0;
@@ -58,14 +55,13 @@ pub const MAX_PROP_STATE: i64 = 7;
 /// Highest health a `health_below` sense may name.
 pub const MAX_HEALTH: i64 = 20;
 
-/// Every node kind in version 1. A kind outside this list is refused, so a pack cannot fake
-/// one with `script` (the list grows only with code).
+/// Every node kind in version 1; one outside it is refused (the list grows only with code).
 const KINDS: &[&str] = &[
     "sequence", "selector", "parallel", "random", "utility", "invert", "succeed", "repeat",
     "cooldown", "timeout", "guard", "player_near", "player_in_sight", "at", "time_of_day",
     "blackboard", "chance", "prop_state", "health_below", "stuck", "move_to", "wander", "patrol",
     "follow", "flee", "return_home", "face", "wait", "animate", "emote", "say", "set", "use_prop",
-    "subtree",
+    "subtree", "strike",
 ];
 
 /// The kinds that are senses: usable as a node, and as keys of a condition.
@@ -199,6 +195,7 @@ pub enum Node {
     Animate(String),
     Emote(String),
     Say(String),
+    Strike(f64), // blocks of reach: the world lands it, if its laws let this agent
     Set { key: String, value: Value },
     UseProp(u32),
     Subtree(String),
@@ -478,6 +475,7 @@ fn body(
         "animate" => Node::Animate(name(v, path)?),
         "emote" => Node::Emote(name(v, path)?),
         "say" => Node::Say(name(v, path)?),
+        "strike" => Node::Strike(in_range(v, path, 0.5, 6.0)?),
         "set" => {
             let pair = list(v, 2, 2, path)?;
             Node::Set { key: key_of(&pair[0], path)?, value: bb_value(&pair[1], path)? }
@@ -826,6 +824,7 @@ pub enum Intent {
     Stop,
     Face(Cell),
     Say(String),
+    Strike(f64), // blocks of reach; the server decides if it lands
     Animate(String),
     Emote(String),
     UseProp(u32),
@@ -1178,6 +1177,7 @@ impl<'a, S: Senses> Walker<'a, S> {
             Node::Animate(name) => self.fire(Intent::Animate(name.clone())),
             Node::Emote(name) => self.fire(Intent::Emote(name.clone())),
             Node::Say(line) => self.fire(Intent::Say(line.clone())),
+            Node::Strike(reach) => self.fire(Intent::Strike(*reach)),
             Node::UseProp(prop) => self.fire(Intent::UseProp(*prop)),
             Node::Set { key, value } => self.write_key(key, value),
             Node::Subtree(id) => {

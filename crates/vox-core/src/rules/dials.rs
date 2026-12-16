@@ -76,7 +76,9 @@ impl Dials {
     pub fn laws(&self) -> Vec<Law> {
         let mut laws = Vec::new();
         match self.lethality {
-            Lethality::None => laws.push(Law::new(Verb::Harm, Effect::Refuse)),
+            // a guard may hurt a wanted player here: the server adds that condition (the law cannot say
+            // "wanted"), and the exception is what makes the verb's gate open for a guard at all
+            Lethality::None => laws.push(Law::new(Verb::Harm, Effect::Refuse).except([Who::Role("guard".into())])),
             Lethality::Knockout => laws.push(Law::new(
                 Verb::Harm,
                 Effect::Warn("blows here knock out, they do not kill".into()),
