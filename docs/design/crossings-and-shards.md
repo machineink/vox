@@ -172,6 +172,8 @@ Local, before (2026-12-16, commit `f2752d38`: the instrumentation and prerequisi
 | edge east, held at the edge waiting for the next tile | 4,906 and 4,926 ms | |
 | next planet tile: wake → running (cold, made on first visit) | 4,545 and 4,576 ms | |
 | landing tile: wake → running | 1,020-1,414 ms | |
+| edge-walk witness (32 m from the edge for 12 s, then cross): held at the edge | 4,808 ms (held) | 0 (not held: the warm ring started the tile while the player stood near; warm ring, `effa678f` and the witness fix) |
+| edge-walk: Travel → open / welcome / first chunk / ready | 152 / 185 / 185 / 1,489 ms | 147 / 188 / 110 / 1,500 ms (warm ring) |
 | edge-cross witness | fails at line 35 both runs: status not `In` right after the edge crossing (the new socket still joining) | |
 | portal-loop, orbit-fall witnesses | pass | |
 | vox.fail: Travel → ready | | |

@@ -477,9 +477,10 @@ impl WorldState {
         let b = self.cfg.bounds;
         let (lo, hi) = ([b.lo[0] as f32, b.lo[2] as f32], [b.hi[0] as f32, b.hi[2] as f32]);
         let own = tile.id();
-        // the open edges, read once for this call (the settings are parsed per read), and only when a
-        // player who is not a witness could be near one
-        let open_edges: Vec<&'static str> = if self.players.values().any(|p| !p.witness) {
+        // the open edges, read once for this call (the settings are parsed per read), and only when
+        // someone is here. A witness warms too: the lease is short and the warm ring is what its
+        // crossings test (tools/witness/edge-walk.witness); it still never keeps a world awake itself
+        let open_edges: Vec<&'static str> = if !self.players.is_empty() {
             vox_core::terrain::EDGES.iter().map(|(edge, _)| *edge).filter(|edge| self.edge_open(edge)).collect()
         } else {
             Vec::new()
@@ -488,9 +489,6 @@ impl WorldState {
         let mut near_of: Vec<(u64, Vec<(&'static str, String)>)> = Vec::new();
         let mut warm: Vec<String> = Vec::new();
         for (conn, p) in self.players.iter() {
-            if p.witness {
-                continue;
-            }
             let Some(at) = p.at else { continue };
             if !at.iter().all(|v| v.is_finite()) {
                 continue;
