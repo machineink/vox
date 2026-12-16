@@ -245,6 +245,25 @@ Rules are `vox_core::rules` (`rules/mod.rs`, the dials in `rules/dials.rs`): eng
 - **Checks (tests).** Presets expand, precedence by area and order, owner/editor/role/faction/item exceptions, the market inside the
   town, unknown presets, a JSON and RON round-trip, the sample town and crypt's rules, and the server refusing an edit with its reason.
 
+## Step 6 as built
+
+- **Save a selection as a template.** `ToServer::SaveTemplate { id, name, tags, ground, anchors }` (appended last; answered with
+  `ToClient::TemplateSaved { id }` or `EntityRefused`) writes the sender's clipboard (their last `Copy`) as a template folder,
+  `<templates-out>/<name>/template.ron` plus zone blobs, the same format the generators read (`vox_format::template`). Editors only
+  (`NotYours` otherwise), and only where the host was given `vox-host --templates-out <dir>` (`Unavailable` otherwise: it writes files,
+  so it is off by default). The name is lowercase letters, digits and `_` (it is a folder name; anything else is `Invalid`); an
+  existing folder is never overwritten (`Blocked`); the folder is written beside the target and renamed in. Only the blocks used go in
+  the template's palette; the surround is radius 2, `Thin`. A running host does not reread its pools: a saved template is used at its
+  next start. No wire protocol bump (the messages are appended; 20 stays).
+- **Generator preview.** `Level::preview_ppm(pools, step)` makes a generated world as a server would and draws it top-down (colour from the
+  block's name, shaded by height) as a PPM; `cargo run -p vox-convert --example preview -- data/worlds/town out.ppm [step]` writes one.
+  The editor page does not draw it yet: the client has no place for a picture of a world it is not in.
+- **The page's side.** The editor bridge has a `SaveTemplate { name, tags, ground, anchors, ref }` command (`vox-world::editor::template`),
+  sent whatever tool is held (it needs the clipboard, not a box) and refused to the page with `Nothing` when nothing was copied; the
+  page hears `TemplateSaved { ref }` or an ordinary refusal under its `ref`.
+- **Not yet:** the page's "Save as template" button and a gizmo for placing anchors are not built (the command takes anchors as
+  data), and slots (materials a placement may swap) are not saved.
+
 ## World rules
 
 A world also says what is **allowed in it**: no magic, no violence, a marketplace here and not

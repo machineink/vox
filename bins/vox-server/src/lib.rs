@@ -170,6 +170,8 @@ pub struct Config {
     pub bounds: Bounds,
     /// the templates a generated world's rooms and places come from (`data/templates`, read by the host)
     pub pools: vox_core::generator::TemplatePools,
+    /// where an editor's `SaveTemplate` writes template folders (None: saving is refused)
+    pub templates_out: Option<std::path::PathBuf>,
     /// this world is a copy of its level made for one party (a dungeon's instance): a generated
     /// level takes a seed of its own from the world's name
     pub instance: bool,
@@ -345,6 +347,7 @@ impl Config {
             seed_world: None,
             bounds: Bounds::default(),
             pools: Default::default(),
+            templates_out: None,
             instance: false,
             max_players: 100,
             trust_moves: false,

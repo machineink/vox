@@ -390,3 +390,19 @@ fn a_generated_worlds_rules_are_its_preset_plus_the_generators_zones() {
     hand.file.rules = Some(Rules { preset: Some("castle".into()), zones: vec![] });
     assert!(hand.world_rules(&pools, None).unwrap_err().to_string().contains("castle"));
 }
+
+#[test]
+fn a_generated_world_makes_a_top_down_preview_and_a_hand_made_one_does_not() {
+    let pools = load_pools(&data_dir().join("templates"));
+    let town = crate::level::Level::read_dir(&data_dir().join("worlds/town")).unwrap();
+    let (ppm, [w, d]) = town.preview_ppm(&pools, 4).unwrap();
+    assert!(ppm.starts_with(format!("P6\n{w} {d}\n255\n").as_bytes()));
+    let header = format!("P6\n{w} {d}\n255\n").len();
+    assert_eq!(ppm.len(), header + w * d * 3);
+    let colours: std::collections::HashSet<_> = ppm[header..].chunks(3).collect();
+    assert!(colours.len() > 6, "roads, paving, grass and roofs differ: {}", colours.len());
+    let yard = crate::level::Level::read_dir(&data_dir().join("worlds/yard"));
+    if let Ok(yard) = yard {
+        assert!(yard.preview_ppm(&pools, 4).is_err());
+    }
+}

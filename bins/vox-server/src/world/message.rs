@@ -89,6 +89,8 @@ impl WorldState {
             ToServer::PutScript { id, source } => self.entity_edit(conn, id, Edit::Script { source }),
             // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`
             ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
+            // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
+            ToServer::SaveTemplate { id, name, tags, ground, anchors } => self.save_template(conn, id, name, tags, ground, anchors),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
             ToServer::Paste { id, at, turn, mirror, air } => self.start_paste(conn, id, at, turn, mirror, air, None, false),
             ToServer::Stamp { id, blueprint, at, turn, mirror, slots, copies } => self.start_stamp(conn, id, &blueprint, at, turn, mirror, &slots, copies),

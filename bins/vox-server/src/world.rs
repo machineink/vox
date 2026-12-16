@@ -69,6 +69,7 @@ mod health;
 mod sim_tick;
 mod entity_edits;
 mod builds;
+mod templates;
 mod edits;
 mod message;
 mod scripts;

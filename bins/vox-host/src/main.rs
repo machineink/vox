@@ -187,12 +187,15 @@ async fn main() {
     };
     // the templates generated worlds draw their rooms and places from (data/templates)
     let pools = vox_format::template::load_pools(&game.join("templates"));
+    // where editors may save templates (`--templates-out <dir>`); off unless given, since it writes files
+    let templates_out = arg("--templates-out").map(PathBuf::from);
     let configure = |db: PathBuf, pal: Vec<String>| {
         let mut cfg = hosted_config(db, pal, &blocks, &args, &listen).unwrap_or_else(|e| panic!("{e}"));
         cfg.circuits_json = circuits.clone();
         cfg.reactions_json = reactions.clone();
         cfg.works = works.clone();
         cfg.pools = pools.clone();
+        cfg.templates_out = templates_out.clone();
         cfg
     };
 

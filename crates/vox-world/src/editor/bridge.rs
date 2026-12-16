@@ -140,6 +140,19 @@ pub enum Command {
         #[serde(rename = "ref", default)]
         r#ref: Option<u32>,
     },
+    /// save the clipboard (the last copy) as the template `name` on the host that allows it
+    /// (`ToServer::SaveTemplate`); `ref` is echoed on `TemplateSaved` or a refusal
+    SaveTemplate {
+        name: String,
+        #[serde(default)]
+        tags: Vec<String>,
+        #[serde(default)]
+        ground: u8,
+        #[serde(default)]
+        anchors: Vec<vox_core::wire::WireAnchor>,
+        #[serde(rename = "ref", default)]
+        r#ref: Option<u32>,
+    },
     /// the options the next paste uses, and its outline follows: quarter turns clockwise (0 to 3),
     /// a mirror along x, and whether clipboard air clears the cells it lands on
     PasteMode { turn: u8, mirror: bool, air: bool },
@@ -228,6 +241,11 @@ pub enum Event {
         r#ref: Option<u32>,
         size: [u8; 3],
         solid: u32,
+    },
+    /// a template save ended: the page's `ref` for it
+    TemplateSaved {
+        #[serde(rename = "ref")]
+        r#ref: Option<u32>,
     },
     /// the Box tool's box: its corners (min at most max), its cell count, and why the rules
     /// refuse it: `why` is the sentence the page shows, `reason` the name (as `Refused`'s `why`);
