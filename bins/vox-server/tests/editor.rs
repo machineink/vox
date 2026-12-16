@@ -37,7 +37,7 @@ async fn serve(cfg: Config) -> (Server, String) {
 /// Returns the connection, the Welcome's settings and each `Entities` batch in turn.
 async fn join(url: &str, want: usize) -> (Ws, String, Vec<Vec<EntityChange>>) {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    ws.send(Message::Binary(wire::encode(&ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None }).into())).await.unwrap();
+    ws.send(Message::Binary(wire::encode(&ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None, resume: None }).into())).await.unwrap();
     let mut settings = String::new();
     let mut batches = Vec::new();
     let (mut ready, mut total) = (false, 0);

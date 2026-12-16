@@ -167,7 +167,7 @@ async fn join(url: &str, name: &str, token: String) -> Who {
 /// Joins as `name`, signed in with `token` or as a guest (None), and reads the world until it is ready.
 async fn join_as(url: &str, name: &str, token: Option<String>) -> Who {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token, resume: None }).await;
     let mut spawn = None;
     let mut ready = false;
     while spawn.is_none() || !ready {

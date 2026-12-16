@@ -476,7 +476,7 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
             None if here == w.token_host => w.token.clone(),
             None => None,
         };
-        w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
+        w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token, resume: None });
         w.session.greet();
         w.stat_event("hello", "");
     } else {
@@ -1120,6 +1120,8 @@ pub fn receive(
                     ToClient::Waypoints(list) => w.waypoints_said(list, &entities),
                     ToClient::Arrived { at, yaw } => w.arrived(at, yaw, &entities),
                     ToClient::FarWaypoints(list) => w.far_waypoints_said(list),
+                    // a resume token for this world (protocol 20): nothing reads it yet, so it is ignored
+                    ToClient::Resume { .. } => {}
                     // a copy's answer (protocol 18, docs/design/copy-paste.md): the box is the editor's
                     // clipboard, and the page hears its size under the copy's ref (edit mode only)
                     ToClient::CopyDone { id, size, solid } => {

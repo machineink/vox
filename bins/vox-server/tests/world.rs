@@ -76,7 +76,7 @@ async fn join(url: &str, name: &str) -> Joined {
 
 async fn join_with(url: &str, name: &str, token: Option<String>) -> Joined {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: name.as_bytes().to_vec(), token }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: name.as_bytes().to_vec(), token, resume: None }).await;
     let ToClient::Welcome { you, palette: p, bounds, spawn, world: w, settings, .. } = recv(&mut ws).await else { panic!("no welcome") };
     assert!(settings.contains(r#""sky":"void""#), "{settings}");
     assert_eq!(w, "test");
@@ -118,7 +118,7 @@ async fn the_weather_comes_with_the_world_and_anyone_can_change_it() {
     let (_server, url) = serve(cfg).await;
     // the keyframe comes straight after the blocks
     let (mut ws, _) = connect_async(&url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None, resume: None }).await;
     let mut kf = None;
     for _ in 0..10 {
         if let ToClient::Weather(k) = recv(&mut ws).await {
@@ -150,7 +150,7 @@ async fn a_world_without_air_has_no_weather() {
     cfg.seed = Some(r#"{ "world": { "sky": "orbit", "weather": "none" }, "boxes": [ { "block": "stone", "from": [-4, -1, -4], "to": [4, -1, 4] } ] }"#.into());
     let (_server, url) = serve(cfg).await;
     let (mut ws, _) = connect_async(&url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None, resume: None }).await;
     // asking for wind changes nothing, and nothing about the weather ever comes (on joining,
     // where a world with air sends it straight after the blocks, or later)
     send(&mut ws, &ToServer::Climate(Climate::preset("windy", 0.0).unwrap())).await;
@@ -285,12 +285,12 @@ async fn wrong_version_full_and_no_hello() {
     cfg.max_players = 1;
     let (_server, url) = serve(cfg).await;
     let (mut ws, _) = connect_async(&url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL + 1, name: "Old".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL + 1, name: "Old".into(), avatar: vec![], token: None, resume: None }).await;
     assert!(matches!(recv(&mut ws).await, ToClient::Bye { why } if why.contains("version")));
 
     let _a = join(&url, "Ann").await;
     let (mut ws, _) = connect_async(&url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Bob".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Bob".into(), avatar: vec![], token: None, resume: None }).await;
     assert!(matches!(recv(&mut ws).await, ToClient::Bye { why } if why.contains("full")));
 
     let (mut ws, _) = connect_async(&url).await.unwrap();
@@ -303,7 +303,7 @@ async fn older_versions_are_refused_for_hello_and_watch() {
     let (_server, url) = serve(config(":memory:")).await;
     let old = PROTOCOL - 1;
     let (mut ws, _) = connect_async(&url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: old, name: "Old".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: old, name: "Old".into(), avatar: vec![], token: None, resume: None }).await;
     assert!(matches!(recv(&mut ws).await, ToClient::Bye { why } if why.contains("version")));
 
     let (mut ws, _) = connect_async(&url).await.unwrap();
@@ -452,7 +452,7 @@ async fn a_world_that_needs_sign_in() {
     cfg.directory = Some(key.verifying_key());
     let (_server, url) = serve(cfg).await;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
-    let hello = |name: &str, token: Option<String>| ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token };
+    let hello = |name: &str, token: Option<String>| ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token, resume: None };
     // no token: turned away
     let (mut ws, _) = connect_async(&url).await.unwrap();
     send(&mut ws, &hello("Sam", None)).await;
@@ -529,7 +529,7 @@ async fn plots_portals_and_reports_with_a_directory() {
         let url = url.clone();
         async move {
             let (mut ws, _) = connect_async(&url).await.unwrap();
-            send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: Some(token) }).await;
+            send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: Some(token), resume: None }).await;
             let ToClient::Welcome { settings, spawn, .. } = recv(&mut ws).await else { panic!("no welcome") };
             // the world's entities come before Ready
             let mut entities = Vec::new();

@@ -238,6 +238,7 @@ fn to_server_name(msg: &ToServer) -> &'static str {
         ToServer::Choose { .. } => "Choose",
         ToServer::TalkEnd { .. } => "TalkEnd",
         ToServer::GoToFar { .. } => "GoToFar",
+        ToServer::Promote { .. } => "Promote",
         ToServer::Stamp { .. } => "Stamp",
     }
 }
@@ -280,7 +281,7 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
         Err(_) => Err(NoHello::Timeout),
     };
     let (protocol, name, avatar, token) = match hello {
-        Ok(ToServer::Hello { protocol, name, avatar, token }) => (protocol, name, avatar, token),
+        Ok(ToServer::Hello { protocol, name, avatar, token, .. }) => (protocol, name, avatar, token),
         Ok(ToServer::Watch { protocol }) => return watch_connection(server, conn, protocol, view, sink, stream).await,
         Ok(other) => return no_hello(&mut sink, conn, opened, NoHello::First(to_server_name(&other))).await,
         Err(why) => return no_hello(&mut sink, conn, opened, why).await,
@@ -595,7 +596,7 @@ mod tests {
         assert!(before_hello(&mut kept, ToServer::View(view(1))).is_none());
         assert!(before_hello(&mut kept, ToServer::View(view(2))).is_none(), "a second view is taken, not a Bye");
         assert_eq!(kept.map(|v| v.centre.0), Some([2, 0, 0]), "the second one is the view");
-        let hello = ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None };
+        let hello = ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None, resume: None };
         assert!(matches!(before_hello(&mut kept, hello), Some(ToServer::Hello { .. })));
         assert!(matches!(before_hello(&mut kept, ToServer::Pose { at: [0.0; 3], blob: Vec::new() }), Some(ToServer::Pose { .. })));
     }

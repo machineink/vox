@@ -119,7 +119,7 @@ async fn gather(ws: &mut Ws, secs: f32) -> Vec<ToClient> {
 async fn join(url: &str, view: View) -> (Ws, Vec<ToClient>) {
     let (mut ws, _) = connect_async(url).await.unwrap();
     send(&mut ws, &ToServer::View(view)).await;
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None, resume: None }).await;
     let got = until_ready(&mut ws).await;
     (ws, got)
 }

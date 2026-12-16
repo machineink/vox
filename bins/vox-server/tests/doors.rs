@@ -85,7 +85,7 @@ async fn join(url: &str) -> Ws {
 
 async fn join_with(url: &str, token: Option<String>) -> Ws {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token, resume: None }).await;
     wait_for(&mut ws, 5.0, |m| matches!(m, ToClient::Ready).then_some(())).await.expect("not ready");
     ws
 }

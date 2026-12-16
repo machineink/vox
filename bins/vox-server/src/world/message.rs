@@ -32,7 +32,7 @@ impl WorldState {
         // an accepted pose: the waypoints near it are looked for once the player is no longer borrowed
         let mut found_at: Option<[f32; 3]> = None;
         match msg {
-            ToServer::Hello { .. } | ToServer::Watch { .. } => {}
+            ToServer::Hello { .. } | ToServer::Watch { .. } | ToServer::Promote { .. } => {}
             ToServer::UseBlock { id, cell } => {
                 // a use takes the same rate budget as an edit
                 let took = p.bucket.take(now);

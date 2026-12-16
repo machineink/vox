@@ -30,7 +30,7 @@ async fn serve(host: &Host) -> String {
 /// Join `url` and say which world welcomed us.
 async fn welcomed_by(url: &str) -> String {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None };
+    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None, resume: None };
     ws.send(Message::Binary(wire::encode(&hello).into())).await.unwrap();
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("timed out").unwrap().unwrap();
@@ -103,7 +103,7 @@ async fn on_demand() {
 
     // someone comes (by its old port, too): it starts
     let (mut ws, _) = connect_async(format!("ws://{addr}/w/7781/ws")).await.unwrap();
-    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None };
+    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None, resume: None };
     ws.send(Message::Binary(wire::encode(&hello).into())).await.unwrap();
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("timed out").unwrap().unwrap();

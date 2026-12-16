@@ -28,7 +28,7 @@ async fn over_the_edge() {
 
     let (mut ws, _) = connect_async(&url).await.unwrap();
     let send = |m: ToServer| Message::Binary(wire::encode(&m).into());
-    ws.send(send(ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None })).await.unwrap();
+    ws.send(send(ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None, resume: None })).await.unwrap();
     let mut settings = String::new();
     loop {
         let m = tokio::time::timeout(Duration::from_secs(20), ws.next()).await.unwrap().unwrap().unwrap();
@@ -86,7 +86,7 @@ async fn editable_tile() -> (Tile, String, tokio_tungstenite::WebSocketStream<to
     let router = server.router();
     tokio::spawn(async move { axum::serve(l, router).await.unwrap() });
     let (mut ws, _) = connect_async(&url).await.unwrap();
-    ws.send(Message::Binary(wire::encode(&ToServer::Hello { protocol: PROTOCOL, name: "Gus".into(), avatar: vec![], token: None }).into())).await.unwrap();
+    ws.send(Message::Binary(wire::encode(&ToServer::Hello { protocol: PROTOCOL, name: "Gus".into(), avatar: vec![], token: None, resume: None }).into())).await.unwrap();
     let mut settings = None;
     loop {
         let m = tokio::time::timeout(Duration::from_secs(20), ws.next()).await.unwrap().unwrap().unwrap();

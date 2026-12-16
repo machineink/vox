@@ -236,7 +236,7 @@ async fn join(url: &str, name: &str, token: String) -> Ws {
 /// As `join`, folding the blocks sent on the way in (whole chunks too) into `seen`.
 async fn join_seen(url: &str, name: &str, token: String, seen: &mut Seen) -> Ws {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: Some(token) }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: Some(token), resume: None }).await;
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("timed out").expect("closed").expect("socket error");
         let Message::Binary(b) = m else { continue };

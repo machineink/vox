@@ -95,7 +95,7 @@ async fn recv(ws: &mut Ws) -> ToClient {
 /// `Ready`.
 async fn join(url: &str, name: &str) -> (Ws, Vec<ToClient>) {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None, resume: None }).await;
     assert!(matches!(recv(&mut ws).await, ToClient::Welcome { .. }));
     let mut out = Vec::new();
     loop {

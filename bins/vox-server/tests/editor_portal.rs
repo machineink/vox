@@ -132,7 +132,7 @@ struct Who {
 /// Joins as `name` (signed in as `account`), and reads the world as it is sent.
 async fn join(url: &str, name: &str, account: u64) -> Who {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: Some(token(account, name)) }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: Some(token(account, name)), resume: None }).await;
     let mut welcomed = false;
     let mut ready = false;
     let mut entities = Vec::new();

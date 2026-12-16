@@ -147,7 +147,7 @@ struct Joined {
 /// Joins as a guest and reads the entities up to the end of the stream.
 async fn join(url: &str) -> Joined {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Gus".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Gus".into(), avatar: vec![], token: None, resume: None }).await;
     let ToClient::Welcome { .. } = recv(&mut ws).await else { panic!("no welcome") };
     let mut entities = Vec::new();
     loop {

@@ -66,7 +66,10 @@ use serde::{Deserialize, Serialize};
 /// 19: `Welcome.block_size` is binding, 0.25 or 0.5 m (`crate::Scale`): a world may have half-metre
 /// blocks, and the client measures its body, reach and speeds in that world's blocks
 /// (docs/design/world-block-size.md). An 18 client would play such a world at the wrong scale.
-pub const PROTOCOL: u32 = 19;
+/// 20: crossings keep the prepared socket (`ToServer::Promote`) and a world's resume token
+/// (`ToClient::Resume`, `Hello`'s `resume`); docs/design/crossings-and-shards.md. `Hello` changes
+/// encoding, so this is a hard bump.
+pub const PROTOCOL: u32 = 20;
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
 /// has it, so a client never takes such an edit for its own confirmation; it is logged as "fire".
@@ -309,6 +312,9 @@ pub enum ToServer {
         /// a sign-in token from the directory ([`crate::auth`]); a world that needs sign-in
         /// takes the player's name from it
         token: Option<String>,
+        /// a world's resume token from [`ToClient::Resume`], sent only to the world that gave it,
+        /// with the sign-in token. A field added in protocol 20 (`Hello` changed encoding).
+        resume: Option<String>,
     },
     /// Set `cell` to `block` (0 = air). `id` is the player's own number for it, echoed back.
     Edit { id: u32, cell: Cell, block: u16 },
@@ -405,6 +411,10 @@ pub enum ToServer {
     /// (`Invalid` for an unknown blueprint or a bad slot). `copies` side by side along its x (1 for
     /// one; more only for a blueprint that stretches, up to 64 blocks). Added last.
     Stamp { id: u32, blueprint: String, at: Cell, turn: u8, mirror: bool, slots: Vec<u16>, copies: u8 },
+    /// On a watcher's socket (after [`ToServer::Watch`]), the one message a watcher may send: become
+    /// a player here as [`ToServer::Hello`] would, keeping what the watcher was sent. `token` is the
+    /// crossing's ticket (as `Hello`'s token). Added last, so older messages keep their numbers.
+    Promote { protocol: u32, name: String, avatar: Vec<u8>, token: Option<String> },
 }
 
 /// A player's view: see [`ToServer::View`].
@@ -596,6 +606,10 @@ pub enum ToClient {
     DialogueEnd { agent: u32 },
     /// The waypoints found on the planet's other tiles, after the welcome; at most [`MAX_WAYPOINTS`]. Last.
     FarWaypoints(Vec<crate::entity::FarWaypoint>),
+    /// A resume token for this world (protocol 20, docs/design/crossings-and-shards.md section 5):
+    /// the player sends it back in [`ToServer::Hello`]'s `resume`. A newer one replaces an older one.
+    /// Added last, so older messages keep their numbers.
+    Resume { token: String },
 }
 /// Most waypoints a [`ToClient::Waypoints`] lists.
 pub const MAX_WAYPOINTS: usize = 256;

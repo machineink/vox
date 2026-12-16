@@ -80,7 +80,7 @@ async fn join(url: &str, view: Option<View>) -> (Ws, Vec<ToClient>) {
     if let Some(v) = view {
         send(&mut ws, &ToServer::View(v)).await;
     }
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None, resume: None }).await;
     let got = until_ready(&mut ws).await;
     (ws, got)
 }

@@ -87,7 +87,7 @@ struct Guest {
 /// Joins as a guest and reads the welcome, through to `Ready`.
 async fn join(url: &str, name: &str) -> Guest {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None, resume: None }).await;
     let mut spawn = None;
     let mut ready = false;
     while spawn.is_none() || !ready {

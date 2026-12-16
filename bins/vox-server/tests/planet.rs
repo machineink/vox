@@ -137,7 +137,7 @@ struct Joined {
 /// Joins as a guest: the world's chunks as they are streamed, the entities, and the spawn.
 async fn join(url: &str) -> Joined {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Gus".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Gus".into(), avatar: vec![], token: None, resume: None }).await;
     let ToClient::Welcome { bounds, palette: p, spawn, settings, .. } = recv(&mut ws).await else { panic!("no welcome") };
     let mut world = World::new(bounds, p.len() as u16);
     let mut entities = Vec::new();

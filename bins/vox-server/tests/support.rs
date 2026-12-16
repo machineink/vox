@@ -32,7 +32,7 @@ async fn serve(dir: &std::path::Path) -> (Server, String) {
 /// Joins as a guest named `name` and reads until the world says it is ready.
 async fn join(url: &str, name: &str) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    let hello = ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None };
+    let hello = ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None, resume: None };
     ws.send(Message::Binary(wire::encode(&hello).into())).await.unwrap();
     loop {
         let m = tokio::time::timeout(Duration::from_secs(10), ws.next()).await.expect("no Ready").unwrap().unwrap();

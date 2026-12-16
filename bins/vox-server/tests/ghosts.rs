@@ -183,7 +183,7 @@ async fn join(url: &str, name: &str) -> (Ws, Vec<ToClient>) {
     let view = View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
     let (mut ws, _) = connect_async(url).await.unwrap();
     send(&mut ws, &ToServer::View(view)).await;
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None, resume: None }).await;
     let got = until_ready(&mut ws).await;
     (ws, got)
 }

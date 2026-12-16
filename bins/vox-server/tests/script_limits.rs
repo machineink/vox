@@ -210,6 +210,7 @@ async fn join_as(url: &str, name: &str) -> (Ws, u32) {
             name: name.into(),
             avatar: vec![],
             token: None,
+            resume: None,
         },
     )
     .await;
