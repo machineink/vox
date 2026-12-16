@@ -21,7 +21,7 @@ describe("shardOf", () => {
 
   test("the embedded landing table is the one in data/shards.json", async () => {
     const landing = (await Bun.file(new URL("shards.json", dataDir)).json()).landing as Record<string, number[]>;
-    expect(Object.fromEntries(LANDING)).toEqual(landing);
+    expect(Object.fromEntries(LANDING) as Record<string, readonly number[]>).toEqual(landing);
     const aliases = (await Bun.file(new URL("shards.json", dataDir)).json()).aliases as Record<string, string>;
     expect(Object.fromEntries(ALIASES)).toEqual(aliases);
   });
