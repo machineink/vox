@@ -159,6 +159,29 @@ Each step is its own pull request and keeps every earlier golden test passing.
 - **Not yet (3b):** the host handing a spec its template pools from `data/templates` and its markers to the
   server as entities, the per-party seed, and the planet entrance.
 
+## Step 3b as built
+
+- **Generated worlds are made by the server.** A world folder whose `generator` is `Flat`, `Place`,
+  `Void` or `Dungeon` is made on its first open: `Level::generate` runs the generator over the
+  zones the folder holds and returns the entities its markers stand for (a dungeon's spawn at the
+  entrance, its objective at the altar). The server skips its default spawn when a generator put one.
+  A dungeon's bounds come from its size. Planets are unchanged.
+- **Template pools.** `vox-host` reads every folder under `data/templates` once (`vox_format::template::load_pools`:
+  a bad folder is logged and left out) and hands the pools to every world's `Config`. A `Place` spec names
+  its template; a dungeon draws rooms by tag. `data/templates/crypt_hall` (tags `crypt_room`, `crypt_entrance`)
+  and `crypt_vault` (`crypt_goal`, an altar) are built by `vox-format`'s template tests
+  (`VOX_BLESS=1 cargo test` rewrites them), and the generated crypt now uses them.
+- **One dungeon per party.** A raid instance of a generated dungeon is the spec with a seed mixed from the
+  instance's id (`DungeonParams::for_instance`): a party's copy has its own layout, and the same one for as long as
+  the instance lives.
+- **Templates on a planet.** `planet.ron`'s `sites` lists `(template, tile, at, seed)`; `Planet::set_sites`
+  resolves them against the pools (a site that cannot stand, such as an unknown template, a footprint off its
+  tile or ground under water, is refused with a line in the host's log) and the planet's layers stamp them with the same structure layer a
+  flat `place` uses. The ground under a site is padded flat by its claim, at the height the planet has at its
+  middle. A planet with no sites is byte-identical (the layered-against-direct tests still hold).
+- **Not yet:** a planet-side entrance to a generated dungeon (a portal in a template), vegetation scatter on a
+  planet, a site that crosses a tile edge, and corridor pieces from templates.
+
 ## World rules
 
 A world also says what is **allowed in it**: no magic, no violence, a marketplace here and not

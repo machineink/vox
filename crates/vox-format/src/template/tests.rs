@@ -47,6 +47,67 @@ pub fn shrine() -> Template {
     Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap()
 }
 
+/// A crypt room for the dungeon generator's pools: a 11 × 7 hall of stone brick with pillars and a
+/// lantern in each corner, a doorway in the middle of each end wall. Tagged for entrances and rooms.
+pub fn crypt_hall() -> Template {
+    crypt_room("crypt_hall", [11, 6, 7], &["crypt_room", "crypt_entrance"], |c, [w, _, d]| {
+        for (x, z) in [(2, 2), (w - 3, 2), (2, d - 3), (w - 3, d - 3)] {
+            for y in 1..4 {
+                c.set([x, y, z], 3);
+            }
+        }
+    })
+}
+
+/// The goal room: a 13 × 11 vault with an altar of polished stone at its middle, the spawn anchor
+/// (where the objective is) in front of it.
+pub fn crypt_vault() -> Template {
+    crypt_room("crypt_vault", [13, 6, 11], &["crypt_goal"], |c, [w, _, d]| {
+        c.set([w / 2, 1, d / 2 - 1], 4);
+        c.set([w / 2, 2, d / 2 - 1], 5);
+    })
+}
+
+/// A walled room with doorways west and east; `furnish` adds what is inside it. Palette: 1 stone brick,
+/// 2 moss brick (the walls' every fifth block), 3 cobblestone (pillars), 4 polished stone, 5 lantern.
+fn crypt_room(name: &str, size: [i32; 3], tags: &[&str], furnish: impl Fn(&mut Chunk, [i32; 3])) -> Template {
+    let [w, h, d] = size;
+    let mut anchors = vec![
+        Anchor { name: "west".into(), kind: AnchorKind::Corridor, at: [0, 1, d / 2], facing: Facing::West },
+        Anchor { name: "east".into(), kind: AnchorKind::Corridor, at: [w - 1, 1, d / 2], facing: Facing::East },
+    ];
+    if tags.contains(&"crypt_goal") {
+        anchors.push(Anchor { name: "altar".into(), kind: AnchorKind::Spawn, at: [w / 2, 1, d / 2 + 1], facing: Facing::North });
+    }
+    let spec = TemplateSpec {
+        name: name.into(),
+        size,
+        palette: vec!["stone_bricks".into(), "moss_stone_bricks".into(), "cobblestone".into(), "polished_stone".into(), "lantern".into()],
+        anchors,
+        tags: tags.iter().map(|t| t.to_string()).collect(),
+        ground: GroundPolicy::Ignore,
+        surround: Surround { radius: 0, mode: SurroundMode::Blend },
+        slots: vec![Slot { name: "wall".into(), block: "stone_bricks".into() }],
+    };
+    let mut c = Chunk::default();
+    for x in 0..w {
+        for z in 0..d {
+            c.set([x, 0, z], 1);
+            c.set([x, h - 1, z], 1);
+            if x == 0 || x == w - 1 || z == 0 || z == d - 1 {
+                for y in 1..h - 1 {
+                    // the doorways: two blocks high in the middle of the end walls
+                    if !(z == d / 2 && (x == 0 || x == w - 1) && y < 3) {
+                        c.set([x, y, z], if (x + z + y) % 5 == 0 { 2 } else { 1 });
+                    }
+                }
+            }
+        }
+    }
+    furnish(&mut c, size);
+    Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap()
+}
+
 struct Temp(PathBuf);
 impl Temp {
     fn new(name: &str) -> Temp {
@@ -155,4 +216,77 @@ fn a_spec_places_the_shrine_turned_by_its_seed_with_nothing_growing_inside_it() 
     assert_eq!(turns_seen.len(), 8, "the 24 seeds turned it every way");
     // a place spec with no template is refused
     assert!(Generator::Place { template: "x".into(), seed: 0, block: "stone".into(), height: 0, scatter: String::new(), permille: 0 }.build(None, None, Default::default()).is_err());
+}
+
+/// `data/templates/crypt_hall` and `crypt_vault` are the folders the builders above write
+/// (`VOX_BLESS=1 cargo test` rewrites them). The generated crypt's dungeon draws on them.
+#[test]
+fn the_crypt_templates_in_data_are_what_the_builders_make() {
+    for (name, t) in [("crypt_hall", crypt_hall()), ("crypt_vault", crypt_vault())] {
+        let dir = data_dir().join("templates").join(name);
+        if std::env::var_os("VOX_BLESS").is_some() {
+            t.write_dir(&dir).unwrap();
+        }
+        assert_eq!(Template::read_dir(&dir).unwrap(), t, "run with VOX_BLESS=1 to rewrite data/templates/{name}");
+    }
+}
+
+#[test]
+fn the_pools_in_data_make_the_generated_crypt_from_templates() {
+    use vox_core::generator::{Dungeon, DungeonParams};
+    let pools = load_pools(&data_dir().join("templates"));
+    assert!(pools.named("shrine").is_some() && pools.tagged("crypt_goal").len() == 1 && pools.tagged("crypt_room").len() == 1);
+    let params = DungeonParams { rules: "crypt".into(), ..Default::default() };
+    let mut templated = 0;
+    for seed in 0..20 {
+        let d = Dungeon::new(&DungeonParams { seed, ..params.clone() }, pools.clone());
+        let p = d.plan();
+        assert!(p.solved);
+        templated += usize::from(p.rooms.iter().all(|r| r.placement.is_some()));
+    }
+    assert!(templated >= 10, "{templated} of 20 crypts used only templates");
+}
+
+/// A walker over the made blocks: standable cells (air, air above, solid below), one step up or
+/// three down; true when it reaches within four blocks of the goal marker from the spawn marker.
+fn walks_to_goal(w: &World, spawn: [i32; 3], goal: [i32; 3]) -> bool {
+    let free = |c: [i32; 3]| w.get(c) == 0 && w.get([c[0], c[1] + 1, c[2]]) == 0 && w.get([c[0], c[1] - 1, c[2]]) != 0;
+    let mut seen = std::collections::HashSet::from([spawn]);
+    let mut q = std::collections::VecDeque::from([spawn]);
+    while let Some(c) = q.pop_front() {
+        if (c[0] - goal[0]).abs() <= 3 && (c[2] - goal[2]).abs() <= 3 && c[1] == goal[1] {
+            return true;
+        }
+        for [dx, dz] in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+            for dy in -3..=1 {
+                let n = [c[0] + dx, c[1] + dy, c[2] + dz];
+                if free(n) && seen.insert(n) {
+                    q.push_back(n);
+                }
+            }
+        }
+    }
+    false
+}
+
+#[test]
+fn the_crypt_made_from_the_pools_can_be_walked_from_the_entrance_to_the_altar() {
+    use vox_core::generator::{Dungeon, DungeonParams, Generator as _, Layout, MarkerKind};
+    let pools = load_pools(&data_dir().join("templates"));
+    let pal = palette();
+    let mut walked = 0;
+    for layout in [Layout::Rooms, Layout::Bsp] {
+        for seed in 0..12 {
+            let d = Dungeon::new(&DungeonParams { seed, layout, ..Default::default() }, pools.clone());
+            let mut w = World::new(DungeonParams::default().bounds(), 10);
+            d.fill(&mut w, [0, 0], &pal, Detail::Full);
+            let at = |k: MarkerKind| {
+                let m = d.markers([0, 0]).into_iter().find(|m| m.kind == k).unwrap();
+                [m.at[0] as i32, m.at[1] as i32, m.at[2] as i32]
+            };
+            assert!(walks_to_goal(&w, at(MarkerKind::Spawn), at(MarkerKind::Goal)), "{layout:?} seed {seed}");
+            walked += 1;
+        }
+    }
+    assert_eq!(walked, 24);
 }

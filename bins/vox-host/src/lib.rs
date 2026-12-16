@@ -903,6 +903,8 @@ fn dungeon(inst: &Instances, id: &str, template: &str) -> Result<Config, Box<Res
     cfg.snapshots = None;
     seed.into_config(&mut cfg);
     cfg.level = template.to_string();
+    // a generated dungeon's copy has a layout of its own, from the instance's id
+    cfg.instance = true;
     cfg.max_players = inst.players;
     Ok(cfg)
 }

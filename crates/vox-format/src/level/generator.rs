@@ -1,7 +1,7 @@
 //! `world.ron`'s `generator`: what makes a world's ground when the ground is made, not stored
 //! (split out of `level.rs` to keep it under the file budget).
 
-use super::Error;
+use super::{Component, Error, World};
 use serde::{Deserialize, Serialize};
 
 /// What makes a world's ground, from `world.ron`'s `generator`.
@@ -69,6 +69,7 @@ impl Generator {
                 ..Default::default()
             },
             Generator::Place {
+                template: name,
                 seed,
                 block,
                 height,
@@ -76,7 +77,7 @@ impl Generator {
                 permille,
                 ..
             } => Args {
-                template,
+                template: template.or_else(|| pools.named(name).cloned()),
                 seed: Some(*seed),
                 block: Some(block.clone()),
                 height: Some(*height),
@@ -92,5 +93,32 @@ impl Generator {
             },
         };
         vox_core::generator::build(self.name(), &args).map_err(Error)
+    }
+}
+
+impl super::Level {
+    /// Whether this world's ground is made by a generator other than a planet: the host and the
+    /// server run it on a new world ([`Level::generate`]).
+    pub fn is_generated(&self) -> bool {
+        matches!(self.file.generator, Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_)))
+    }
+
+    /// Makes the ground of a generated world into `world` (over what [`Level::fill`] put, so a
+    /// folder's own zones win nothing: they are laid first and the generator over them) and returns
+    /// the entities its markers stand for (a spawn and an objective). `instance` is the id of the
+    /// world's copy, if it is one: a dungeon is the spec with a seed mixed from it. An empty list
+    /// for a world with no generator of this kind.
+    pub fn generate(&self, world: &mut World, palette: &[String], pools: &vox_core::generator::TemplatePools, instance: Option<&str>) -> Result<Vec<Component>, Error> {
+        if !self.is_generated() {
+            return Ok(Vec::new());
+        }
+        let spec = match (&self.file.generator, instance) {
+            (Some(Generator::Dungeon(p)), Some(key)) => Generator::Dungeon(p.for_instance(key)),
+            (Some(g), _) => g.clone(),
+            (None, _) => return Ok(Vec::new()),
+        };
+        let made = spec.build(None, None, pools.clone())?;
+        made.fill(world, [0, 0], palette, vox_core::generator::Detail::Full);
+        Ok(vox_core::generator::to_components(&made.markers([0, 0])))
     }
 }

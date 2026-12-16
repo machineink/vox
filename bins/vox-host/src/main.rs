@@ -185,11 +185,14 @@ async fn main() {
             vox_server::Works::default()
         }
     };
+    // the templates generated worlds draw their rooms and places from (data/templates)
+    let pools = vox_format::template::load_pools(&game.join("templates"));
     let configure = |db: PathBuf, pal: Vec<String>| {
         let mut cfg = hosted_config(db, pal, &blocks, &args, &listen).unwrap_or_else(|e| panic!("{e}"));
         cfg.circuits_json = circuits.clone();
         cfg.reactions_json = reactions.clone();
         cfg.works = works.clone();
+        cfg.pools = pools.clone();
         cfg
     };
 
@@ -234,6 +237,10 @@ async fn main() {
                     tracing::warn!("vox-host: the planet \"{id}\": its tile list doesn't read ({e}); it makes no settlements");
                     planet.params.settlement_permille = 0;
                 }
+            }
+            // templates set on the planet's ground (planet.ron `sites`), from data/templates
+            for why in planet.set_sites(&pools) {
+                tracing::warn!("vox-host: the planet \"{id}\": {why}");
             }
             let planet = Arc::new(planet);
             // `planet.places()` and `placed` are in the same order: `Level::planet` sets them in turn

@@ -472,7 +472,11 @@ impl Level {
 
     /// The world's size, if it gave one.
     pub fn bounds(&self) -> Option<Bounds> {
-        self.file.bounds
+        // a dungeon is as big as it says, wherever the file puts the world's edges
+        match (&self.file.generator, self.file.bounds) {
+            (Some(Generator::Dungeon(p)), None) => Some(p.bounds()),
+            (_, b) => b,
+        }
     }
 
     /// The settings as JSON text; `{}` when there are none.

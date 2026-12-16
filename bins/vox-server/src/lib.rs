@@ -168,6 +168,11 @@ pub struct Config {
     /// `vox_format::level::Level::read_dir`); wins over `seed` when both are set
     pub seed_world: Option<std::sync::Arc<vox_format::level::Level>>,
     pub bounds: Bounds,
+    /// the templates a generated world's rooms and places come from (`data/templates`, read by the host)
+    pub pools: vox_core::generator::TemplatePools,
+    /// this world is a copy of its level made for one party (a dungeon's instance): a generated
+    /// level takes a seed of its own from the world's name
+    pub instance: bool,
     pub max_players: usize,
     /// take players' positions as they say (test and automation worlds); otherwise moves
     /// faster than a player can go are sent back
@@ -339,6 +344,8 @@ impl Config {
             seed: None,
             seed_world: None,
             bounds: Bounds::default(),
+            pools: Default::default(),
+            instance: false,
             max_players: 100,
             trust_moves: false,
             snapshots: None,

@@ -147,6 +147,7 @@ impl WorldState {
         // held to the defined ids (`WorldState::block_defined`)
         let mut world = World::new(cfg.bounds, names.len() as u16);
         let mut dirty = HashSet::new();
+        let mut generated: Vec<Component> = Vec::new();
         // a planet's tile: its ground is made on every open and never stored, so it is not in
         // `dirty`. The stored chunks (only the ones changed) go over the ground and its places.
         if cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) {
@@ -160,6 +161,7 @@ impl WorldState {
         } else if fresh {
             if let Some(folder) = &cfg.seed_world {
                 folder.fill(&mut world, names).map_err(|e| e.to_string())?;
+                generated = folder.generate(&mut world, names, &cfg.pools, cfg.instance.then_some(cfg.name.as_str())).map_err(|e| format!("{}: {e}", cfg.name))?;
                 dirty.extend(world.keys());
             } else if let Some(level) = &cfg.seed {
                 vox_core::level::fill(&mut world, level, names)?;
@@ -212,7 +214,9 @@ impl WorldState {
             } else if let Some(t) = &cfg.tile {
                 vec![Component::Settings(Settings { json: t.settings().to_string() })]
             } else if let Some(folder) = &cfg.seed_world {
-                folder.components()
+                let mut c = folder.components();
+                c.append(&mut generated);
+                c
             } else if let Some(level) = &cfg.seed {
                 vox_core::level::entities(level)?
             } else {
@@ -224,7 +228,10 @@ impl WorldState {
                     seed.extend(place_components(shape, level));
                 }
             }
-            seed.push(Component::Spawn(Spawn { at: spawn, yaw: 0.0 }));
+            // a generator that put a spawn (a dungeon's entrance) has its own
+            if !seed.iter().any(|c| matches!(c, Component::Spawn(_))) {
+                seed.push(Component::Spawn(Spawn { at: spawn, yaw: 0.0 }));
+            }
             ents.seed(seed);
             // a fresh world seeded from a folder takes the folder's scripts with its triggers (the
             // same choice as the entities above: a tile takes its own settings, not a folder)
