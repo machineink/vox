@@ -1,0 +1,38 @@
+# Walk across a planet tile's east edge (docs/design/crossings-and-shards.md, sections 3 and 4): standing
+# near the edge warms the next tile, walking at it prepares it (a watcher socket), and the crossing promotes
+# that socket instead of opening a new one. The start is the orbit fall's, as in edge-cross.witness.
+# (`look -90 0` faces east.)
+until ready 30
+expect not travelling
+expect status In
+shot orbit-hub
+# 2 km above the floor, over the Hub: about 23 s of falling to 120 m/s.
+goto 0 -24000 0
+look 0 -90
+shot falling
+# The client asks edge:down by itself near the bottom. While it asks, `ready` stays true and
+# `travelling` false, so wait for the world to change, then for the arrival.
+until world atlas-home 120
+until ready 90
+expect not travelling
+expect status In
+expect world atlas-home
+# Land first: the crossings are asked from the ground, as a player's are.
+until not travelling 60
+wait 40
+expect not travelling
+expect status In
+# The tiles are one host, so each tile links to its neighbours (the links are up for this run).
+# A witness crosses without being exported to them and without its crossing being refused for
+# its position (`over_edge`, world.rs: a witness is not position-checked), so this guards the
+# crossing itself with the links up.
+# Wait for the world to change, not just for `travelling` to read false: right after `edge` the
+# client may not have started the trip yet, and the old world would pass `until not travelling`.
+# 32 m from the east edge (the tile is -512..512 blocks): the warm ring starts the next tile now.
+land 470 40 0
+wait 12
+look -90 0
+walk forward 30
+until world atlas-home-40-154 30
+until status In 30
+shot crossed-east-run
