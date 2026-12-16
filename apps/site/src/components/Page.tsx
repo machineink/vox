@@ -1,6 +1,6 @@
 // The inner pages' frame: the wordmark and the row of places across the top, then the page.
 
-import { Anchor, Container, Group, Stack, Text, Title } from "@mantine/core";
+import { Container, Group, Stack, Text, Title } from "@mantine/core";
 import type { ReactNode } from "react";
 import { Wordmark } from "./Wordmark";
 
@@ -17,19 +17,11 @@ const PLACES: [string, string, string][] = [
 export function Nav() {
   const here = typeof location === "undefined" ? "" : location.pathname;
   return (
-    <Group component="nav" aria-label="Vox" gap="lg">
+    <Group component="nav" aria-label="Vox" gap={4}>
       {PLACES.map(([href, label, path]) => (
-        <Anchor
-          key={href}
-          href={href}
-          fw={700}
-          c={here === path ? "moon.9" : "moon.5"}
-          underline="never"
-          aria-current={here === path ? "page" : undefined}
-          style={{ borderBottom: `2px solid ${here === path ? "var(--vox-gate)" : "transparent"}`, paddingBlock: 6 }}
-        >
+        <a key={href} href={href} className="vox-nav-item" aria-current={here === path ? "page" : undefined}>
           {label}
-        </Anchor>
+        </a>
       ))}
     </Group>
   );
@@ -48,6 +40,8 @@ export function Page({
 }) {
   return (
     <Container size={size} py="lg" component="main">
+      {/* the inner pages read over the night, so it sits a little further back */}
+      <div className="vox-void-dim" aria-hidden="true" />
       <Group justify="space-between" mb="xl" wrap="wrap" gap="md">
         <Wordmark small />
         <Nav />

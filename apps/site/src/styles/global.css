@@ -1,37 +1,29 @@
-/* Vox's pages: the Void, before you're in it. A pale, cool, luminous space with a floor running
-   to a white horizon and three moons faint in the light. One loud thing: the blocky wordmark.
-   Everything else is quiet; Mantine draws the controls, themed in theme.ts. */
+/* Vox's pages, dressed as the game's menus: a deep navy night over blocky dusk hills, dark glass
+   panels, pale text and one colour that acts (amber). Space Grotesk for headings and the
+   wordmark, Inter for the rest. Mantine draws the controls, themed in theme.ts. */
 
-@font-face {
-  font-family: "Atkinson";
-  src: url("./fonts/atkinson-hyperlegible-latin-400-normal.woff2") format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Atkinson";
-  src: url("./fonts/atkinson-hyperlegible-latin-700-normal.woff2") format("woff2");
-  font-weight: 700;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Block";
-  src: url("./fonts/PressStart2P-Regular.ttf") format("truetype");
-  font-display: block;
-}
+@font-face { font-family: "Inter"; src: url("./fonts/inter-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("./fonts/inter-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("./fonts/inter-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("./fonts/inter-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("./fonts/space-grotesk-latin-500-normal.woff2") format("woff2"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("./fonts/space-grotesk-latin-600-normal.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("./fonts/space-grotesk-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 
 :root {
-  --vox-fog: #e9edf4;
-  --vox-pearl: #fbfcfe;
-  --vox-slate: #262c3a;
-  --vox-moon: #6f7c9a;
-  --vox-veil: #c9d0de;
-  --vox-gate: #3a3fb0;
+  --vox-night: #070d1c;
+  --vox-glass: rgba(8, 13, 28, 0.78);
+  --vox-line: rgba(255, 255, 255, 0.1);
+  --vox-text: #eef2f8;
+  --vox-dim: #a9b4c8;
+  --vox-amber: #ffb547;
+  --vox-veil: rgba(255, 255, 255, 0.14);
 }
 
 body {
   min-height: 100vh;
-  background: var(--vox-fog);
+  background: var(--vox-night);
+  color: var(--vox-text);
 }
 
 /* ---- the closed alpha's banner (components/AlphaBanner.tsx) and the report button */
@@ -39,9 +31,10 @@ body {
   position: relative;
   z-index: 150;
   padding: 6px 12px;
-  background: #fff4d6;
-  color: #5a4300;
-  border-bottom: 1px solid #e8d49a;
+  background: rgba(255, 181, 71, 0.12);
+  color: #ffd99c;
+  border-bottom: 1px solid rgba(255, 181, 71, 0.35);
+  backdrop-filter: blur(10px);
   text-align: center;
 }
 .vox-alpha-overlay {
@@ -51,9 +44,9 @@ body {
   transform: translateX(-50%);
   width: max-content;
   max-width: min(760px, calc(100vw - 260px));
-  border: 1px solid #e8d49a;
-  border-radius: 8px;
-  opacity: 0.94;
+  border: 1px solid rgba(255, 181, 71, 0.45);
+  border-radius: 10px;
+  background: rgba(8, 13, 28, 0.85);
 }
 @media (max-width: 767px) {
   .vox-alpha-overlay { max-width: calc(100vw - 16px); top: 52px; }
@@ -65,35 +58,36 @@ body {
   z-index: 150;
 }
 
-/* ---- the void behind every page: sky, moons, a floor to the horizon */
+/* ---- the night behind every page (components/Backdrop.tsx) */
 .vox-void {
   position: fixed;
   inset: 0;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
-  background: radial-gradient(120% 70% at 50% 62%, #ffffff 0%, #f4f6fa 38%, var(--vox-fog) 70%, #dfe4ee 100%);
+  background: var(--vox-night);
 }
-.vox-void .moon { position: absolute; border-radius: 50%; filter: blur(1.5px); }
-.vox-void .great { width: 15vmin; height: 15vmin; left: 68%; top: 9%; background: radial-gradient(circle at 38% 36%, #ffffff, #dde3ee 60%, #cfd6e4); opacity: 0.55; }
-.vox-void .red { width: 5vmin; height: 5vmin; left: 22%; top: 17%; background: radial-gradient(circle at 40% 40%, #f3d6d0, #d9a99f); opacity: 0.35; }
-.vox-void .cold { width: 2.6vmin; height: 2.6vmin; left: 82%; top: 31%; background: #d6e2f2; opacity: 0.5; }
-.vox-void .floor {
+.vox-void svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* darker toward the top left, where the words are, as on the title menu */
+.vox-void .shade {
   position: absolute;
-  left: -50%;
-  right: -50%;
-  bottom: -10%;
-  height: 58%;
-  transform: perspective(60vh) rotateX(68deg);
-  transform-origin: 50% 0;
-  background-image:
-    linear-gradient(to right, rgba(140, 152, 180, 0.28) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(140, 152, 180, 0.28) 1px, transparent 1px);
-  background-size: 64px 64px;
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 45%);
+  inset: 0;
+  background: linear-gradient(100deg, rgba(7, 13, 28, 0.55) 0%, rgba(7, 13, 28, 0.15) 55%, transparent 100%);
 }
 
-/* ---- the front page's live view: the world, fading in over the still Void */
+/* the inner pages (components/Page.tsx): the night pushed back behind the text */
+.vox-void-dim {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(7, 13, 28, 0.72) 0%, rgba(7, 13, 28, 0.55) 60%, rgba(7, 13, 28, 0.35) 100%);
+}
+
+/* the moon belongs to the front page; on the inner pages it would sit behind the row of places */
+body:has(.vox-void-dim) .vox-void .moon { display: none; }
+
+/* ---- the front page's live view: the world, fading in over the still night */
 .vox-live {
   position: fixed;
   inset: 0;
@@ -104,32 +98,53 @@ body {
 }
 .vox-live.on { opacity: 1; }
 .vox-live canvas { width: 100%; height: 100%; display: block; outline: none; }
-/* light across the words, clear over the world */
+/* dark across the words, clear over the world */
 .vox-live .veil {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgba(244, 246, 250, 0.82) 0%, rgba(244, 246, 250, 0.55) 38%, rgba(244, 246, 250, 0.08) 70%, transparent 100%);
+  background: linear-gradient(90deg, rgba(7, 13, 28, 0.86) 0%, rgba(7, 13, 28, 0.6) 38%, rgba(7, 13, 28, 0.1) 70%, transparent 100%);
 }
 @media (max-width: 991px) {
-  .vox-live .veil { background: rgba(244, 246, 250, 0.6); }
+  .vox-live .veil { background: rgba(7, 13, 28, 0.65); }
 }
 
-/* ---- the wordmark: the one loud thing */
+/* ---- the wordmark: VOX beside its block, as on the title menu */
 .vox-wordmark {
-  font-family: "Block", monospace;
-  letter-spacing: 0.08em;
-  color: var(--vox-slate);
-  line-height: 1;
+  font-family: "Space Grotesk", "Inter", sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--vox-text);
+  line-height: 0.85;
   margin: 0;
-  text-shadow: 3px 3px 0 var(--vox-veil);
+  display: flex;
+  align-items: flex-end;
+  gap: 0.16em;
 }
-.vox-wordmark a { color: inherit; text-decoration: none; }
+.vox-wordmark a { color: inherit; text-decoration: none; display: inline-flex; align-items: center; gap: 10px; }
 
-/* ---- surfaces: pale stone, a little glass over the void */
-.vox-slab {
-  background: rgba(251, 252, 254, 0.86);
-  backdrop-filter: blur(6px);
+/* ---- the row of places across the inner pages: the menus' items, amber where you are */
+.vox-nav-item {
+  font: 500 15px/1.1 "Space Grotesk", "Inter", sans-serif;
+  color: #c9d2e3;
+  text-decoration: none;
+  padding: 9px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  transition: background 0.15s, border-color 0.15s;
 }
+.vox-nav-item:hover { background: rgba(255, 255, 255, 0.07); border-color: rgba(255, 255, 255, 0.14); color: var(--vox-text); }
+.vox-nav-item[aria-current="page"] { background: rgba(255, 181, 71, 0.12); border-color: rgba(255, 181, 71, 0.55); color: var(--vox-text); }
+.vox-nav-item:focus-visible { outline: 2px solid var(--vox-amber); outline-offset: 2px; }
+
+/* ---- surfaces: dark glass over the night, as the menus' panels */
+.vox-slab {
+  background: var(--vox-glass);
+  border-color: var(--vox-line) !important;
+  backdrop-filter: blur(10px);
+}
+
+/* keyboard focus is amber everywhere, as on the menus */
+:focus-visible { outline-color: var(--vox-amber); }
 
 /* ---- playing: the game fills the window */
 .vox-game {
@@ -139,7 +154,7 @@ body {
   height: 100vh;
   display: block;
   outline: none;
-  background: #f3f5f9;
+  background: var(--vox-night);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -154,8 +169,9 @@ body {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: var(--vox-gate);
-  color: var(--vox-pearl);
+  background: var(--vox-amber);
+  color: #1a1205;
+  font-weight: 700;
   font-size: 14px;
 }
 .vox-visually-hidden {
@@ -166,3 +182,14 @@ body {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* the side lists (help, inventory): the chosen one as the menus' selected item */
+.mantine-NavLink-root { border-radius: 12px; }
+.mantine-NavLink-root[data-active] {
+  background: rgba(255, 181, 71, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 181, 71, 0.55);
+  color: var(--vox-text);
+}
+/* checked chips carry dark text on the amber, as the menus' primary button does */
+.mantine-Chip-label[data-checked] { color: #1a1205; }
+.mantine-Chip-label[data-checked] .mantine-Chip-iconWrapper { color: #1a1205; }

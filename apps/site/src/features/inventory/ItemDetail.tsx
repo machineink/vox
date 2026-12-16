@@ -106,7 +106,7 @@ function SendForm({ item: i, reload }: { item: Item; reload: () => Promise<void>
           Send
         </Button>
         {said && (
-          <Alert color={said.ok ? "gate" : "ember"} role={said.ok ? "status" : "alert"}>
+          <Alert color={said.ok ? "amber" : "ember"} role={said.ok ? "status" : "alert"}>
             {said.text}
           </Alert>
         )}
