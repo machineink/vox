@@ -45,6 +45,7 @@ mod climate;
 mod features;
 mod ground;
 mod landform;
+pub mod layers;
 mod map;
 pub mod moons;
 mod noise3;

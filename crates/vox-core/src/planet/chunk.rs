@@ -33,18 +33,11 @@ use crate::world::{CHUNK, Chunk, ChunkKey, World};
 /// "Far field"): a far tile is seen from afar, and nothing that deep shows through the ground.
 pub(super) const FAR_CAVE_DEPTH: i64 = 24;
 
-/// How much of the ground a fill makes. `Full` is what a player's own chunks get. `Far` is what the
-/// far field is built from (`Planet::fill_with`): it skips the caves deeper than 24 blocks, and
-/// keeps everything else the same, so far and full agree above that depth.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Detail {
-    Full,
-    Far,
-}
+pub use crate::generator::Detail;
 
 /// The palette ids of the ground's blocks, looked up once per palette. A name the palette lacks
 /// is `None`: that block is left out, as `terrain::fill` leaves it out. Id = position + 1; 0 is air.
-struct Blocks {
+pub(super) struct Blocks {
     /// Per biome id.
     biomes: Vec<BiomeBlocks>,
     water: Option<u16>,
@@ -61,7 +54,7 @@ struct BiomeBlocks {
 }
 
 impl Blocks {
-    fn new(palette: &[String]) -> Blocks {
+    pub(super) fn new(palette: &[String]) -> Blocks {
         let id = |name: &str| palette.iter().position(|n| n == name).map(|i| i as u16 + 1);
         Blocks {
             biomes: biome::table()
@@ -82,11 +75,11 @@ impl Blocks {
 
 /// One column's ground, ready to fill: where its layers stop and which blocks they are.
 #[derive(Clone, Copy)]
-struct Layers {
+pub(super) struct Layers {
     /// The top solid block's height.
-    height: i64,
+    pub(super) height: i64,
     /// The water's top; equal to `height` when there is no water.
-    water: i64,
+    pub(super) water: i64,
     ice: bool,
     top: Option<u16>,
     under: Option<u16>,
@@ -102,6 +95,7 @@ pub(super) fn map_coord(t: i32, local: i64) -> i32 {
 
 /// The chunk keys along one axis that overlap blocks `lo..hi`, first and last. None when the
 /// range is empty.
+#[cfg(test)]
 fn key_span(lo: i32, hi: i32) -> Option<(i32, i32)> {
     if hi <= lo {
         return None;
@@ -136,7 +130,7 @@ fn layers(seed: u64, mx: i32, mz: i32, col: &Column, steep: bool, blocks: &Block
 }
 
 /// The blocks of chunk `key`, from the layers of its 32 × 32 columns (`cols`, `z` major).
-fn fill_chunk(key: ChunkKey, cols: &[Layers], blocks: &Blocks) -> Chunk {
+pub(super) fn fill_chunk(key: ChunkKey, cols: &[Layers], blocks: &Blocks) -> Chunk {
     // i64: a key from outside the map can be far up or down, and its y must not overflow
     let y0 = i64::from(key.0[1]) * i64::from(CHUNK);
     // Fast path: when every column is deep (below its under-layer) through this whole chunk, and
@@ -188,7 +182,7 @@ fn fill_chunk(key: ChunkKey, cols: &[Layers], blocks: &Blocks) -> Chunk {
 /// Cuts the openings of `arches` that meet chunk `key` of `tile` out of `chunk`: air in each
 /// opening's ellipse. The positions are map coordinates, as the columns' are, and an opening's box
 /// is clipped to the chunk before any block is tested.
-fn carve_arches(tile: [i32; 2], key: ChunkKey, arches: &[Arch], chunk: &mut Chunk) {
+pub(super) fn carve_arches(tile: [i32; 2], key: ChunkKey, arches: &[Arch], chunk: &mut Chunk) {
     let [kx, ky, kz] = key.0;
     let origin = [
         i64::from(map_coord(tile[0], i64::from(kx) * i64::from(CHUNK))),
@@ -246,7 +240,7 @@ fn cave_candidate(key: ChunkKey, cols: &[Layers]) -> bool {
 /// the mouth tails under their surface roofs (`carve::tail_roofs`). The graph and the ceilings are
 /// read in map coordinates, so the chunks either side of a face cut the same cells. Off with the
 /// cave switch at 0, and skipped for a chunk outside the cave band.
-fn carve_caves(
+pub(super) fn carve_caves(
     planet: &Planet,
     tile: [i32; 2],
     key: ChunkKey,
@@ -303,7 +297,7 @@ fn carve_caves(
 impl Planet {
     /// The openings that meet chunk column `(kx, kz)` of `tile`, at any height. Empty with the
     /// landform switch at 0 (`arches_near` says so), so the default ground costs nothing here.
-    fn chunk_arches(&self, tile: [i32; 2], kx: i32, kz: i32) -> Vec<Arch> {
+    pub(super) fn chunk_arches(&self, tile: [i32; 2], kx: i32, kz: i32) -> Vec<Arch> {
         let x0 = map_coord(tile[0], i64::from(kx) * i64::from(CHUNK));
         let z0 = map_coord(tile[1], i64::from(kz) * i64::from(CHUNK));
         let x1 = map_coord(
@@ -320,7 +314,7 @@ impl Planet {
     /// The layers of the 32 × 32 columns of chunk column `(kx, kz)` of `tile`, `z` major. The
     /// columns are read from a 34 × 34 ring (one column round the chunk column), so each column's
     /// edge neighbours are at hand for the steep-ground rule.
-    fn chunk_column(&self, tile: [i32; 2], kx: i32, kz: i32, blocks: &Blocks) -> Vec<Layers> {
+    pub(super) fn chunk_column(&self, tile: [i32; 2], kx: i32, kz: i32, blocks: &Blocks) -> Vec<Layers> {
         // the rock rule is off for a planet with no landforms: then no ring is read and each
         // column is taken alone, so the default path costs what it did before the rule
         let rock = self.params.landform_permille > 0;
@@ -390,6 +384,13 @@ impl Planet {
     /// doc). Blocks are looked up by name in `palette`; a name it lacks is left out. Empty where
     /// the chunk is above the ground and the water.
     pub fn chunk(&self, tile: [i32; 2], key: ChunkKey, palette: &[String]) -> Chunk {
+        self.layers_for(tile, palette, Detail::Full).chunk(key)
+    }
+
+    /// [`Planet::chunk`] as it was before the layers (`generator`), kept for the test that the
+    /// layered path gives the same blocks.
+    #[cfg(test)]
+    pub(super) fn chunk_direct(&self, tile: [i32; 2], key: ChunkKey, palette: &[String]) -> Chunk {
         let blocks = Blocks::new(palette);
         let cols = self.chunk_column(tile, key.0[0], key.0[2], &blocks);
         let mut chunk = fill_chunk(key, &cols, &blocks);
@@ -414,6 +415,13 @@ impl Planet {
     /// on a world with no edits in those chunks. The columns of a chunk column are made once and
     /// shared by every chunk of it, and a chunk column's chunks above its highest block are not made.
     pub fn fill_with(&self, world: &mut World, tile: [i32; 2], palette: &[String], detail: Detail) {
+        self.layers_for(tile, palette, detail).fill(world);
+    }
+
+    /// [`Planet::fill_with`] as it was before the layers, kept for the test that the layered path
+    /// gives the same blocks.
+    #[cfg(test)]
+    pub(super) fn fill_direct(&self, world: &mut World, tile: [i32; 2], palette: &[String], detail: Detail) {
         let b = world.bounds;
         let (Some((kx0, kx1)), Some((kz0, kz1)), Some((ky0, _))) = (
             key_span(b.lo[0], b.hi[0]),

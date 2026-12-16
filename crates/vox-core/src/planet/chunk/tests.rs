@@ -588,3 +588,103 @@ fn timing_surface_chunks() {
         keys.len()
     );
 }
+
+/// The layered path (`generator`, `planet::layers`) and the path before it, side by side.
+mod layered {
+    use super::*;
+    use crate::generator::Generator;
+
+    fn planet_of(generator: u16) -> Planet {
+        let params = Params { generator, settlement_permille: 1000, ..Params::default() };
+        Planet::new(7, [200, 200], params).unwrap()
+    }
+
+    /// The tile and tile-local chunk column of the first site found, scanning tiles in order.
+    fn first_site(planet: &Planet) -> ([i32; 2], [i32; 2]) {
+        for i in 0..200 {
+            for j in 0..200 {
+                let (x0, z0) = (i64::from(i) * i64::from(TILE) - 512, i64::from(j) * i64::from(TILE) - 512);
+                let found = crate::planet::settlements::write::near(planet, x0, x0 + 1024, z0, z0 + 1024);
+                if let Some(n) = found.first() {
+                    // the site's footprint is in this window's map frame: tile-local = map - tile * TILE
+                    let local = |m: i32, t: i32| (m - t * TILE).div_euclid(CHUNK) + 1;
+                    return ([i, j], [local(n.site.min[0], i), local(n.site.min[1], j)]);
+                }
+            }
+        }
+        panic!("no settlement on the planet");
+    }
+
+    /// Every chunk of a window of tiles is the same through the layers as it was before them,
+    /// under both generators, and the window holds ground, a settlement and caves, so the test
+    /// has something to disagree about.
+    #[test]
+    fn layered_chunks_equal_the_direct_path_for_generators_3_and_4() {
+        let pal = palette();
+        for generator in [3, 4] {
+            let planet = planet_of(generator);
+            let (mut made, mut footprints) = (0usize, 0usize);
+            // a window on the first settlement the planet has, and some plain ground
+            let (site_tile, [skx, skz]) = first_site(&planet);
+            for (tile, [cx, cz]) in [(site_tile, [skx, skz]), ([39, 154], [0, 0]), ([100, 100], [0, 0]), ([20, 60], [0, 0])] {
+                for kz in cz - 3..=cz + 3 {
+                    for kx in cx - 3..=cx + 3 {
+                        let plan = planet.layers_for(tile, &pal, Detail::Full).plan_column(kx, kz);
+                        footprints += plan.footprints.len();
+                        for ky in -3..=5 {
+                            let key = ChunkKey([kx, ky, kz]);
+                            let want = planet.chunk_direct(tile, key, &pal);
+                            let got = planet.chunk(tile, key, &pal);
+                            assert!(want == got, "generator {generator} tile {tile:?} key {:?}", key.0);
+                            made += usize::from(!want.is_empty());
+                        }
+                    }
+                }
+            }
+            assert!(made > 100, "generator {generator}: only {made} chunks have blocks");
+            assert!(footprints > 0, "generator {generator}: no settlement in the window");
+        }
+    }
+
+    /// `fill_with` through the layers puts the same chunks in a world as the old one, at both
+    /// details (the far one skips deep caves).
+    #[test]
+    fn layered_fill_equals_the_direct_fill_at_both_details() {
+        let pal = palette();
+        let bounds = Bounds { lo: [-96, -256, -96], hi: [96, 512, 96] };
+        for generator in [3, 4] {
+            let planet = planet_of(generator);
+            for detail in [Detail::Full, Detail::Far] {
+                for tile in [[39, 154], [100, 100]] {
+                    let mut want = World::new(bounds, 1000);
+                    planet.fill_direct(&mut want, tile, &pal, detail);
+                    let mut got = World::new(bounds, 1000);
+                    planet.fill_with(&mut got, tile, &pal, detail);
+                    let (mut a, mut b) = (want.keys(), got.keys());
+                    a.sort_by_key(|k| k.0);
+                    b.sort_by_key(|k| k.0);
+                    assert_eq!(a, b, "generator {generator} {detail:?} {tile:?}: same chunks");
+                    for k in a {
+                        assert!(want.chunk(k) == got.chunk(k), "generator {generator} {detail:?} {tile:?} {:?}", k.0);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_planet_is_a_generator_with_its_layers_in_order() {
+        let planet = planet_of(3);
+        let pal = palette();
+        let g: &dyn Generator = &planet;
+        assert_eq!((g.name(), g.version()), ("planet", crate::planet::VERSION));
+        assert_eq!(
+            g.layers([0, 0], &pal, Detail::Full).names(),
+            ["planet-ground", "planet-settlements", "planet-arches", "planet-caves"]
+        );
+        // the trait's random access gives the same chunk, or None where it is empty
+        let key = ChunkKey([0, 0, 0]);
+        let direct = planet.chunk([39, 154], key, &pal);
+        assert_eq!(g.paint([39, 154], key, &pal), (!direct.is_empty()).then_some(direct));
+    }
+}

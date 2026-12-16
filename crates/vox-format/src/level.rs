@@ -157,6 +157,33 @@ pub enum Generator {
     /// north to south), and the version of the code it was made for. Its numbers are in
     /// `planet.ron` beside `world.ron`.
     Planet { seed: u64, size: [i32; 2], version: u32 },
+    /// A plain: `block` up to and including `height`, in every tile (`vox_core::generator::Flat`).
+    Flat { block: String, height: i32 },
+    /// Nothing: every chunk is empty (`vox_core::generator::Void`). A world of builders' work.
+    Void,
+}
+
+impl Generator {
+    /// The name `vox_core::generator::build` knows this generator by.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Generator::Planet { .. } => "planet",
+            Generator::Flat { .. } => "flat",
+            Generator::Void => "void",
+        }
+    }
+
+    /// The generator this spec names, from `vox_core::generator`'s registry. A planet's map is
+    /// built from `planet.ron` as well ([`Level::planet`]), so the caller hands it in; the other
+    /// kinds need nothing more.
+    pub fn build(&self, planet: Option<std::sync::Arc<vox_core::planet::Planet>>) -> Result<std::sync::Arc<dyn vox_core::generator::Generator>, Error> {
+        let args = match self {
+            Generator::Planet { .. } => vox_core::generator::Args { planet, ..Default::default() },
+            Generator::Flat { block, height } => vox_core::generator::Args { block: Some(block.clone()), height: Some(*height), ..Default::default() },
+            Generator::Void => vox_core::generator::Args::default(),
+        };
+        vox_core::generator::build(self.name(), &args).map_err(Error)
+    }
 }
 
 /// A hand-made place in a planet, from `world.ron`'s `places`: another world folder, set into a
@@ -578,7 +605,7 @@ impl Level {
         let zones_dir = dir.join(ZONES_DIR);
         fs::create_dir_all(&zones_dir)?;
         // planet.ron belongs to a planet and only to one: what is written must read back the same
-        if self.file.generator.is_some() != self.params.is_some() {
+        if matches!(self.file.generator, Some(Generator::Planet { .. })) != self.params.is_some() {
             return Err(Error("a planet's tuning (params) goes with a generator, and only with one".into()));
         }
         let text = ron::ser::to_string_pretty(&self.file, ron::ser::PrettyConfig::default())
@@ -764,7 +791,7 @@ impl Level {
         check_file(&file)?;
         let params = match &file.generator {
             Some(Generator::Planet { .. }) => Some(read_params(dir)?),
-            None => None,
+            Some(Generator::Flat { .. } | Generator::Void) | None => None,
         };
 
         // list the zone files and add up their sizes before reading any, so a folder that is

@@ -724,3 +724,48 @@ fn a_place_of_another_block_size_than_its_planet_is_refused() {
     let err = tempest.planet(&worlds).unwrap_err();
     assert!(err.0.contains("its blocks are 0.25 m"), "{}", err.0);
 }
+
+/// `world.ron`'s optional `generator` (docs/design/world-generators.md): a world with none is
+/// written and read as before, and the plain generators round-trip through the folder.
+#[test]
+fn world_spec_round_trips_with_and_without_a_generator() {
+    let pal = palette();
+    // none: `world.ron` says nothing of a generator, and an old file (one that never had the key)
+    // reads back with `None`
+    let dir = TempDir::new("gen-none");
+    let level = Level::from_json(r#"{"name": "plain", "boxes": []}"#, &pal).unwrap();
+    level.write_dir(&dir.0).unwrap();
+    let text = fs::read_to_string(dir.0.join(WORLD_FILE)).unwrap();
+    // (a block is named "generator" in the palette, so look for the key)
+    assert!(!text.contains("generator:"), "{text}");
+    let back = Level::read_dir(&dir.0).unwrap();
+    assert_eq!(back.file.generator, None);
+    assert_eq!(back.file, level.file);
+
+    for spec in [Generator::Flat { block: "grass".into(), height: 12 }, Generator::Void] {
+        let dir = TempDir::new(&format!("gen-{}", spec.name()));
+        let mut level = Level::from_json(r#"{"name": "made", "boxes": []}"#, &pal).unwrap();
+        level.file.generator = Some(spec.clone());
+        level.write_dir(&dir.0).unwrap();
+        assert!(fs::read_to_string(dir.0.join(WORLD_FILE)).unwrap().contains("generator:"));
+        let back = Level::read_dir(&dir.0).unwrap();
+        assert_eq!(back.file.generator, Some(spec.clone()));
+        assert_eq!(back.file, level.file);
+        // a plain generator has no planet.ron, and the registry makes it from the spec alone
+        assert!(back.params.is_none());
+        let made = spec.build(None).unwrap();
+        assert_eq!(made.name(), spec.name());
+    }
+    // a planet spec cannot be built without its planet
+    assert!(Generator::Planet { seed: 1, size: [4, 4], version: 3 }.build(None).is_err());
+}
+
+#[test]
+fn a_flat_spec_makes_the_ground_it_names() {
+    let pal = palette();
+    let spec = Generator::Flat { block: "stone".into(), height: 3 };
+    let made = spec.build(None).unwrap();
+    let chunk = made.paint([0, 0], vox_core::world::ChunkKey([0, 0, 0]), &pal).unwrap();
+    let stone = pal.iter().position(|n| n == "stone").unwrap() as u16 + 1;
+    assert_eq!((chunk.get([1, 3, 1]), chunk.get([1, 4, 1])), (stone, 0));
+}
