@@ -1,0 +1,41 @@
+# vox-host's flags on a shard after the first (VOX_ROLE=host: start.sh restores the worlds named
+# here, vox-supervise starts vox-host alone; docs/design/crossings-and-shards.md, section 6). Like
+# host.args, except: no directory runs here, so worlds call it at https://vox.fail (with the world
+# secret) and the sign-in key comes from VOX_DIRECTORY_PUBKEY; and the worlds that are not planet
+# tiles (Limbo, the Sea, Orbit, dungeon instances) are shard 0's, so there is no --keep, --instances,
+# --limbo or --world line for them. The planets stay, so their tile lists are restored and the
+# host knows them; --shard, --shards and --shard-region come from VOX_SHARD, VOX_SHARDS and
+# VOX_SHARD_REGION, which the Durable Object passes.
+--listen
+0.0.0.0:7790
+--data
+/var/lib/vox
+--directory-key
+/var/lib/vox/directory.key.pub
+--directory-url
+https://vox.fail
+--idle-stop
+10
+# most worlds that run with nobody in them at once; past that the one whose lease ends first stops
+# (a planet tile is about 1 GB with a player; standard-1 has 4 GiB)
+--warm-max
+3
+--no-snapshots
+# Caps per world (vox-6iq.5.1): 24 players and 20 watchers. These numbers are an estimate from the
+# code, not a measurement; vox-6iq.1.18's load test replaces them.
+--max-players
+24
+--max-watchers
+20
+--world
+home@7781
+# planets made from scenes (docs/design/scene-planets.md): the islands on Ember keep their port
+--world
+ember@7782
+--world
+lumen@7785
+--world
+moon@7786
+# content packs a world requires, unpacked by BLAKE3; fetched from the directory when missing
+--packs
+/var/lib/vox/packs

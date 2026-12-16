@@ -10,6 +10,11 @@
 # Needs: VOX_DIRECTORY_KEY, VOX_R2_BUCKET, VOX_R2_ENDPOINT, LITESTREAM_ACCESS_KEY_ID and
 # LITESTREAM_SECRET_ACCESS_KEY; the servers' own secrets (VOX_WORLD_SECRET, the Discord and
 # Steam ones) pass through. The flags are in /opt/vox/etc/{directory,host}.args.
+#
+# With VOX_ROLE=host the container is a shard after the first (docs/design/crossings-and-shards.md,
+# section 6): it runs vox-host alone, so it needs VOX_DIRECTORY_PUBKEY (the directory's public key,
+# 64 hex digits) in place of VOX_DIRECTORY_KEY, restores no directory.db, and reads its worlds
+# from host.shard.args.
 set -euo pipefail
 
 export VOX_DATA="${VOX_DATA:-/var/lib/vox}"
@@ -30,8 +35,23 @@ done
 [[ "$VOX_R2_ENDPOINT" =~ ^https://[A-Za-z0-9.-]+$ ]] || die "VOX_R2_ENDPOINT must be https://<host>"
 mkdir -p "$VOX_DATA"
 
-# 1. the signing key: the file's exact text, 64 hex digits and a newline
-if [ -z "${VOX_SKIP_KEY:-}" ]; then
+host_args_file="host.args"
+if [ "${VOX_ROLE:-}" = host ]; then
+  host_args_file="host.shard.args"
+elif [ -n "${VOX_ROLE:-}" ]; then
+  die "VOX_ROLE may be host, or not set"
+fi
+
+# 1. the signing key: the file's exact text, 64 hex digits and a newline. A shard that runs no
+# directory is given only the public key, as directory.key.pub, where vox-host reads it.
+if [ -n "${VOX_SKIP_KEY:-}" ]; then
+  :
+elif [ "${VOX_ROLE:-}" = host ]; then
+  pubkey="$(printf '%s' "${VOX_DIRECTORY_PUBKEY:-}" | tr -d '[:space:]')"
+  [[ "$pubkey" =~ ^[0-9a-f]{64}$ ]] || die "VOX_DIRECTORY_PUBKEY must be the directory's public key's 64 hex digits"
+  printf '%s\n' "$pubkey" > "$VOX_DATA/directory.key.pub"
+  unset pubkey
+else
   key="$(printf '%s' "${VOX_DIRECTORY_KEY:-}" | tr -d '[:space:]')"
   [[ "$key" =~ ^[0-9a-f]{64}$ ]] || die "VOX_DIRECTORY_KEY must be the key file's 64 hex digits"
   (umask 077 && printf '%s\n' "$key" > "$VOX_DATA/directory.key")
@@ -42,14 +62,15 @@ fi
 # world's tile list (atlas-<id>.db, written by vox-host as tiles are made; a planet's tiles, or an
 # atlas's)
 names=(directory)
+if [ "${VOX_ROLE:-}" = host ]; then names=(); fi # a shard after the first runs no directory
 hosts=()
-if [ -f "$ETC/host.args" ]; then
+if [ -f "$ETC/$host_args_file" ]; then
   while IFS= read -r line; do
     if [[ "$line" =~ ^[a-z0-9-]+@[0-9]+$ ]]; then
       hosts+=("${line%@*}")
       names+=("${line%@*}" "atlas-${line%@*}")
     fi
-  done < "$ETC/host.args"
+  done < "$ETC/$host_args_file"
 fi
 # more databases to restore by name (tests): top-level <name>.db only. The tiles in folders
 # (atlas-<name>/<i>-<j>.db) are restored in step 2b, from each tile list.
