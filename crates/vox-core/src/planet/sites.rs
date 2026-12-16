@@ -142,8 +142,15 @@ impl Planet {
         let s = transform.size(template.spec.size);
         let half = i64::from(TILE) / 2;
         let (x, z) = (i64::from(spec.at[0]), i64::from(spec.at[1]));
-        if x < -half || z < -half || x + i64::from(s[0]) > half || z + i64::from(s[2]) > half {
-            return Err("its footprint is not inside its tile".into());
+        // the low corner is in its tile and the footprint may run on into the next tiles east and
+        // south (each of them stamps its part, `sites_on`); it must stay on the map, which a site
+        // does not wrap round, and be no bigger than a tile
+        let (end_x, end_z) = (i64::from(spec.tile[0]) * i64::from(TILE) + x + i64::from(s[0]) + half, i64::from(spec.tile[1]) * i64::from(TILE) + z + i64::from(s[2]) + half);
+        if x < -half || z < -half || x >= half || z >= half || s[0] > TILE || s[2] > TILE {
+            return Err("its low corner is not inside its tile".into());
+        }
+        if end_x > i64::from(self.size[0]) * i64::from(TILE) || end_z > i64::from(self.size[1]) * i64::from(TILE) {
+            return Err("its footprint runs off the map".into());
         }
         // the ground at the footprint's middle, in map blocks: the template's floor sits on it
         let (mx, mz) = (
@@ -166,12 +173,22 @@ impl Planet {
         })
     }
 
-    /// The placements on `tile`, for its structure layer.
+    /// The placements on `tile`, for its structure layer, in the tile's own blocks. A site stamps
+    /// every tile its footprint and its skirt reach, each from the same placement moved by the
+    /// tiles between, so the tiles agree at their edges.
     pub(super) fn sites_on(&self, tile: [i32; 2]) -> Vec<Placement> {
+        let half = i64::from(TILE) / 2;
         self.sites
             .iter()
-            .filter(|s| s.tile == tile)
-            .map(|s| s.placement.clone())
+            .filter_map(|s| {
+                let shift = [i64::from(s.tile[0] - tile[0]) * i64::from(TILE), i64::from(s.tile[1] - tile[1]) * i64::from(TILE)];
+                let mut p = s.placement.clone();
+                p.at[0] += shift[0];
+                p.at[2] += shift[1];
+                let ([x0, z0], [x1, z1]) = p.footprint();
+                let reach = i64::from(p.template.spec.surround.radius) + 1;
+                (x1 + reach > -half && x0 - reach < half && z1 + reach > -half && z0 - reach < half).then_some(p)
+            })
             .collect()
     }
 }

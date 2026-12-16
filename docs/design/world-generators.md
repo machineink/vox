@@ -439,6 +439,14 @@ world is edited after expanding it.
   asked by scripts through `vox.rules.ask`; actions that do exist (build, break, enter, speak,
   fly) are checked by the server itself.
 
+## Sites across tile edges as built
+
+A planet site's low corner must be in its tile, and its footprint may run on east and south into the next tiles (it must stay on the map: a
+site does not wrap round the planet, and is at most a tile across). Each tile its footprint or its skirt reaches stamps the site from the
+same placement moved by the tiles between (`Planet::sites_on`), and the ground claim is in map blocks with one level (the planet's ground
+at the footprint's middle), so the tiles agree at their edges with no talk between them. A test stamps a slab over the east edge and finds
+half its blocks in each tile. A site inside its tile whose skirt does not reach an edge is unchanged.
+
 ## Open questions
 
 - A far (octree) view of a template-built world: templates must be placed in far tiles the same
