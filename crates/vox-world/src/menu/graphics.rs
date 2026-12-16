@@ -64,7 +64,7 @@ impl GraphicsFile {
             let dir = crate::files::user_dir();
             // the graphics table first, then the display table into the file it wrote
             let saved = self.settings.save(&dir).and_then(|_| self.display.save(&dir));
-            self.problem = saved.err().map(|e| format!("Could not save settings.toml: {e}"));
+            self.problem = saved.err().map(|e| format!("Couldn't save your settings: {e}"));
         }
     }
 }

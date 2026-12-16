@@ -432,7 +432,7 @@ struct Seen {
 
 /// What the Send a report screen says about consent. It says only what is true: the program removes
 /// what it can, and the player can read every file first.
-const CONSENT: &str = "You can read every file before you send it. We remove what we can (passwords, tokens, addresses, your home folder name); read it and do not send if you see something private.";
+const CONSENT: &str = "Read every file before you send it. We take out passwords, tokens, addresses and your home folder name. If you still see something private, don't send it.";
 
 fn text(s: impl Into<String>, style: &HintStyle, size: f32, colour: Color) -> impl Bundle {
     theme::line(s, style, theme::Face::Body, size, colour)
@@ -753,7 +753,7 @@ fn build(
                 Screen::Title | Screen::Pause | Screen::Worlds => {}
                 Screen::Controls => {
                     panel.spawn(text(
-                        if gamepad { "Controller: choose an action, then press its new button" } else { "Keyboard and mouse: choose an action, then press its new key" },
+                        if gamepad { "Controller: pick an action, then press its new button" } else { "Keyboard and mouse: pick an action, then press its new key" },
                         &style,
                         9.0,
                         QUIET,
@@ -821,7 +821,7 @@ fn build(
                                 body.spawn(text(files.join("   "), &style, 13.0, QUIET));
                             }
                             body.spawn(text(CONSENT, &style, 13.0, QUIET));
-                            body.spawn(text("Sends these files to vox.fail. Kept privately for 30 days. Privacy: https://vox.fail/help#privacy", &style, 13.0, QUIET));
+                            body.spawn(text("Sends these files to vox.fail. We keep them private for 30 days. Privacy: https://vox.fail/help#privacy", &style, 13.0, QUIET));
                         });
                     // what just happened stays above the buttons, outside the scrolling part, so a
                     // short window never hides a sent report's id or an error
@@ -864,7 +864,7 @@ fn build(
                     let file = menus.text_file.min(count.saturating_sub(1));
                     match report.texts.get(file) {
                         None => {
-                            panel.spawn(text("There is nothing to show. Go back and make the report again.", &style, 16.0, QUIET));
+                            panel.spawn(text("Nothing to show. Go back and make the report again.", &style, 16.0, QUIET));
                         }
                         Some((name, body)) => {
                             let page = text_page(body, menus.text_page);
@@ -927,7 +927,7 @@ fn build(
                 Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel | Screen::Graphics => {
                     let rows: Vec<Row> = if screen == Screen::Graphics {
                         gfx.load_once();
-                        panel.spawn(text("Saved to settings.toml. These take effect the next time the game starts.", &style, 14.0, QUIET));
+                        panel.spawn(text("Saved. Restart the game to see changes.", &style, 14.0, QUIET));
                         if let Some(p) = &gfx.problem {
                             panel.spawn(text(p.clone(), &style, 14.0, theme::ACCENT));
                         }
@@ -947,7 +947,7 @@ fn build(
                         });
                         Vec::new()
                     } else if screen == Screen::Emotes {
-                        panel.spawn(text("The emote wheel: hold B, or D-pad left on a controller. Kept on this device.", &style, 14.0, QUIET));
+                        panel.spawn(text("Emote wheel: hold B, or D-pad left on a controller. Saved on this device.", &style, 14.0, QUIET));
                         emotes.as_deref().map(emote_rows).unwrap_or_default()
                     } else if screen == Screen::Voice {
                         if let Some(line) = voice_browser_line(cfg!(target_arch = "wasm32")) {
@@ -996,7 +996,7 @@ fn build(
                     };
                     draw_rows(panel, rows, &style, &mut note);
                     if screen == Screen::Voice && roster.is_empty() && voice_browser_line(cfg!(target_arch = "wasm32")).is_none() {
-                        panel.spawn(text("Nobody else is here.", &style, 15.0, QUIET));
+                        panel.spawn(text("Just you for now.", &style, 15.0, QUIET));
                     }
                 }
                 Screen::Inventory => {
@@ -1187,8 +1187,8 @@ fn choose(
     let Some(c) = chosen else { return };
     match c {
         Choice::Resume => menus.close(),
-        // a planet's card shows its page when it has focus; choosing it does nothing more yet
-        Choice::World(_) => {}
+        // a planet's card: travel there, the trip checked by the server
+        Choice::World(i) => scenes::travel(i, &mut w, &mut menus),
         Choice::Gfx(g) => {
             gfx.apply(g);
             menus.dirty = true;
@@ -1379,7 +1379,7 @@ fn capture(
         }
         return;
     };
-    let say = format!("Press the new {} for {} (Esc to cancel)", if c.gamepad { "button" } else { "key" }, c.action.label());
+    let say = format!("Press the new {} for {}. Esc cancels.", if c.gamepad { "button" } else { "key" }, c.action.label());
     for mut t in &mut notes {
         if t.0 != say {
             t.0 = say.clone();

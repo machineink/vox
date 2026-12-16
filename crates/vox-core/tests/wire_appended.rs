@@ -69,3 +69,10 @@ fn far_waypoints_round_trip_come_last_and_fit_one_message() {
     let all = vec![FarWaypoint { name, at: [f32::MAX; 3] }; vox_core::wire::MAX_WAYPOINTS];
     assert!(encode(&ToClient::FarWaypoints(all)).len() < vox_core::wire::MAX_MESSAGE);
 }
+
+#[test]
+fn a_trip_to_a_planet_comes_last() {
+    let m = ToServer::GoWorld { name: "Tempest".into() };
+    assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    assert_eq!(encode(&m)[0], 25);
+}

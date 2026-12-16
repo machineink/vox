@@ -165,3 +165,28 @@ fn travel_is_refused_away_from_a_waypoint_to_one_not_found_or_to_no_waypoint() {
     s.message(1, ToServer::GoTo { to: ridge });
     assert!(!arrived(&received(&mut rx)), "a removed waypoint");
 }
+
+/// The Worlds menu's trip to a planet (`ToServer::GoWorld`, menus.md): to the planet's doorway
+/// arrival, as a portal sends you; nothing for an unknown name or the dead.
+#[test]
+fn a_trip_to_a_planet_from_the_menu_goes_where_its_doorway_does() {
+    let mut s = open_at(&db("go-world"));
+    let mut rx = join(&mut s, 1, Some(7));
+    received(&mut rx);
+    let travel = |got: &[ToClient]| {
+        got.iter().find_map(|m| match m {
+            ToClient::Travel { url, arrive, ticket, .. } => Some((url.clone(), *arrive, ticket.is_some())),
+            _ => None,
+        })
+    };
+    s.message(1, ToServer::GoWorld { name: "Nowhere".into() });
+    assert_eq!(travel(&received(&mut rx)), None, "no planet by that name");
+    s.message(1, ToServer::GoWorld { name: "Tempest".into() });
+    let way = vox_core::travel::planet_way("Tempest").unwrap();
+    // no directory here: sent on without a ticket, as a portal would be
+    assert_eq!(travel(&received(&mut rx)), Some((way.url.to_string(), way.arrive, false)));
+    // the dead go nowhere from the menu
+    s.players.get_mut(&1).unwrap().dead = true;
+    s.message(1, ToServer::GoWorld { name: "Moon".into() });
+    assert_eq!(travel(&received(&mut rx)), None, "dead");
+}

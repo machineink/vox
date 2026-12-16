@@ -154,6 +154,16 @@ impl WorldClient {
         }
     }
 
+    /// Asks to travel to the planet `name` (`vox_core::travel::PLANET_WAYS`) from the Worlds menu.
+    /// The server answers as a doorway does, with a crossing, so the arrival is a portal's: no hold.
+    pub fn go_world(&mut self, name: &str) {
+        if !self.ready || self.ways.arriving.is_some() || vox_core::travel::planet_way(name).is_none() {
+            return;
+        }
+        self.stat_event("travel", format!("go to {name} from the menu"));
+        self.send(&ToServer::GoWorld { name: name.to_string() });
+    }
+
     /// Asks to travel to the waypoint called `name`: a `GoTo` if this world has one by that name,
     /// otherwise a `GoToFar` (the server knows the planet's others). For scripts, which have no menu.
     pub fn travel_to_named(&mut self, name: &str, e: &WorldEntities) {

@@ -102,6 +102,11 @@ impl WorldState {
                     self.go_to_far(conn, &name);
                 }
             }
+            ToServer::GoWorld { name } => {
+                if p.bucket.take(now) {
+                    self.go_world(conn, &name);
+                }
+            }
             ToServer::Unbuild { id, build } => self.start_unbuild(conn, id, build),
             // a box fill (protocol 14): judged and queued by `start_fill`
             ToServer::Fill { id, min, max, block, mode } => self.start_fill(conn, id, min, max, block, mode),

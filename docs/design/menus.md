@@ -24,13 +24,18 @@ Code: `crates/vox-world/src/menu/theme.rs` (colours, faces, card, tag, logo) and
 | --- | --- | --- |
 | Title | The desktop game's front page, once, when you are first in a world: the logo, Continue (with the place you are in), Worlds, Settings, Controls, Quit; your name and whether you are signed in; over a drawn blocky dusk landscape (UI blocks, no image file) | built |
 | Pause | A side panel over the dimmed world: the place's name and hour, the old pause choices (plus Worlds), and cards for the time and who else is here | built |
-| Worlds | The planets as cards (Home, Tempest, Ember, Lumen, Moon, Orbit); the focused one's page: what it is, block size, ground, the way in | built; Travel from a card is the next step |
+| Worlds | The planets as cards (Home, Tempest, Ember, Lumen, Moon, Orbit); the focused one's page: what it is, block size, ground, the way in | built; choosing a card travels there (not from Limbo) |
 | Settings | Tabs (Controls, Settings, Graphics) and the rows in the new look; the chosen option in amber | built |
 | Graphics | Detail (Standard, High, Handheld), window mode, frame limit, brightness, the studio intro; written to `settings.toml`, taking effect at the next start; desktop only | built |
 
-Worlds does not move you between planets yet: today you walk through doorways (Orbit's lead to every
-planet). The owner chose (2026-12-16) Travel from the menu: a server-checked trip to the planet's
-arrival point, by ticket like a portal, in its own change.
+Travel from the menu (the owner's choice, 2026-12-16): choosing a planet's card sends
+`ToServer::GoWorld { name }`. The world checks the player is alive and not in Limbo or a dungeon (a
+world with an objective), then sends them on as a doorway would, by ticket when signed in, to the
+arrival of that planet's doorway on Orbit (`vox_core::travel::PLANET_WAYS`). The menu is a shortcut,
+not a new way in: the doorways still work, and arrivals are the same.
+
+The words on every screen are plain, short and confident (the owner's rule, 2026-12-16). The title's
+tagline is "Build it, script it, share it."
 
 The title is not shown in the browser (a link drops you straight in), when watching, or in measurement
 runs and pictures (`VOX_SCREENSHOT`); `VOX_SCREENSHOT_MENU=title`, `worlds` or `graphics` opens it for a picture.
@@ -53,7 +58,6 @@ Versions are the newest on crates.io that day, with the Bevy each needs.
 
 ## Next
 
-1. Travel from the Worlds screen (server-checked, by ticket).
-2. The launcher in the same look (Space Grotesk and Inter, navy and amber).
-3. The HUD's faces moved to the new pair, if the owner wants the whole game in it.
-4. bevy_flair, if the screens are styled often enough to want stylesheets.
+1. The launcher in the same look (Space Grotesk and Inter, navy and amber).
+2. The HUD's faces moved to the new pair, if the owner wants the whole game in it.
+3. bevy_flair, if the screens are styled often enough to want stylesheets.
