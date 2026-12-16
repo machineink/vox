@@ -371,6 +371,42 @@ impl WorldState {
         self.laws_refresh_wanted();
     }
 
+    /// Lands the blows agents struck this tick (`Agents::take_strikes`): each hits the nearest player in
+    /// its reach who is wanted, once the laws let that agent harm them where they stand (a guard is
+    /// excepted where harm is refused, by the presets). Nobody who is not wanted is hit, and an agent
+    /// with no exception, a shopkeeper or a mayor, is refused like anyone.
+    pub(crate) fn agent_strikes(&mut self) {
+        let strikes = self.agents.agents.take_strikes();
+        self.land_strikes(strikes);
+    }
+
+    pub(crate) fn land_strikes(&mut self, strikes: Vec<crate::agents::laws::Strike>) {
+        for s in strikes {
+            let reach2 = (s.reach * s.reach) as f32;
+            let near: Vec<(u64, [f32; 3], u64)> = self
+                .players
+                .iter()
+                .filter_map(|(c, p)| Some((*c, p.at?, p.account.unwrap_or_else(|| guest_account(*c)))))
+                .filter(|(_, at, _)| {
+                    let d = [at[0] - s.at[0], at[1] - s.at[1], at[2] - s.at[2]];
+                    d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= reach2
+                })
+                .collect();
+            let mut target = None;
+            for (conn, at, key) in near {
+                let d = (at[0] - s.at[0]).powi(2) + (at[2] - s.at[2]).powi(2);
+                if self.standing_get(key).wanted() && target.is_none_or(|(_, _, best): (u64, [f32; 3], f32)| d < best) {
+                    target = Some((conn, at, d));
+                }
+            }
+            let Some((conn, at, _)) = target else { continue };
+            let at = at.map(|v| v.floor() as i64);
+            if self.laws.is_empty() || !self.laws.check(&s.actor, Verb::Harm, at).blocks() {
+                self.hurt_now(conn, 1);
+            }
+        }
+    }
+
     /// Tells the live guards whether any player in the world is wanted.
     pub(super) fn laws_refresh_wanted(&mut self) {
         if self.laws.is_empty() {

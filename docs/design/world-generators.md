@@ -502,6 +502,20 @@ that does not ask is the same layers and blocks as before):
   asked by scripts through `vox.rules.ask`; actions that do exist (build, break, enter, speak,
   fly) are checked by the server itself.
 
+## Guard harm as built
+
+John decided: a town guard may harm a player who is **wanted** (any flag raised in the world's record), and nobody else, even where the zone forbids harm.
+
+- The brain has a `strike` node (`{"strike": 2.5}`, a reach in blocks, 0.5 to 6) that fires the intent `Strike`; an agent strikes at most once
+  every ten agent ticks. The stock guard strikes while it is hostile (someone is wanted) and follows them.
+- The world lands a blow in `land_strikes`: it takes the nearest *wanted* player within reach, asks the laws as that agent (its roles, from its
+  params) whether `harm` is allowed where the target stands, and only then takes one half-heart through the same damage path as any hurt
+  (`hurt_now`: damage must be on in the world, never in a Limbo; a death goes the way any death goes). Nobody who is not wanted is a target.
+- The law side: the harm refusal that `lethality: none` makes (the `sanctuary`, `city` and `market` presets, so the villages' and towns' too)
+  now excepts the `guard` role, which is what opens the verb's gate for a guard; every other agent (shopkeeper, mayor, an animal) is refused
+  as before, and players are too. A world that wants no guard to strike can write its own harm law (a zone's own laws are tried first).
+- Tests: a guard hurts a wanted player in a town whose law refuses harm, does not hurt one who is not wanted beside them, does not reach
+  past its reach, and a shopkeeper or mayor with the same blow is refused; the preset's exception is checked in `vox-core`.
 ## City rivers as built
 
 `CityParams::river` (0 off, or 3 to 9 blocks) and `water` (a block): a river runs north to south across the city at a fifth of its width (a
