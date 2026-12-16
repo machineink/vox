@@ -549,6 +549,23 @@ half its blocks in each tile. A site inside its tile whose skirt does not reach 
   caches sites per thread); a generic cache may be needed once dungeons and cities plan on a grid.
 - Wasm cost: a generator runs in the browser for the edge view; step 3 and 4 need a budget.
 
+## Generator preview as built
+
+`GET /w/<id>/preview.png?step=N` on `vox-host` (`bins/vox-host/src/preview.rs`) answers with a
+top-down PNG of a generated world, made by `Level::preview_ppm` as a server would make it. The pools
+include the templates editors have saved since the host started (`--templates-out` is read each time),
+so a template saved a moment ago shows in the next picture. Only the seed is drawn: no player, no saved
+edit, so the route is as public as the world's name and the edge passes it with the other `/w/` paths.
+
+- A world with no generator, an instance, or an unknown name answers 404; a second picture asked for
+  while one is being made answers 429 (one at a time, because a picture is the whole generator run).
+- The PNG is stored (uncompressed) deflate: a few hundred kilobytes for a town at step 4, and no
+  compressor dependency. `step` is clamped to 1..=64 by `preview_ppm`.
+- The editor page shows it under World settings (`GeneratorPreview.tsx`): drawn when asked, not on
+  every edit.
+- Tests: `vox-host` `preview::tests` (CRC and PNG shape) and `tests/preview.rs` (the town answers a PNG,
+  a plain world and an unknown one answer 404); the page's `GeneratorPreview.test.ts`.
+
 ## Generated Town in the world list as built
 
 `town` (`data/worlds/town`, a City generator) is a listed world: `town@7787` in `deploy/docker/host.args`

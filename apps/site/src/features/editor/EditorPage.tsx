@@ -25,6 +25,7 @@ import { scriptAnswer } from "./scripts";
 import { TriggerInspector } from "./TriggerInspector";
 import { PlaceProp } from "./PlaceProp";
 import { ObjectivePanel, SpawnPanel } from "./SpawnObjective";
+import { GeneratorPreview } from "./GeneratorPreview";
 import { SettingsPanel } from "./SettingsPanel";
 import {
   applyChanges,
@@ -762,6 +763,7 @@ export function EditorPage() {
                 onClose={selectedKind === undefined ? closePanel : undefined}
               />
             )}
+            {panel === "Settings" && world && <GeneratorPreview world={world.id} />}
           </Stack>
         ) : showBiome ? (
           <Stack gap="xs" p="sm" w={{ base: "100%", md: 280 }} style={{ flexShrink: 0 }}>
