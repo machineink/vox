@@ -131,4 +131,22 @@ impl super::Level {
         made.fill(world, [0, 0], palette, vox_core::generator::Detail::Full);
         Ok(vox_core::generator::to_components(&made.markers([0, 0])))
     }
+
+    /// The world's rules: what `world.ron` says, with the generator's preset when the file names
+    /// none, and the generator's special places after the file's zones. Checked: a preset that
+    /// does not exist is an error. Cheap for a world with neither.
+    pub fn world_rules(&self, pools: &vox_core::generator::TemplatePools, instance: Option<&str>) -> Result<vox_core::rules::Rules, Error> {
+        let mut rules = self.file.rules.clone().unwrap_or_default();
+        if self.is_generated() && let Some(spec) = &self.file.generator {
+            let spec = match (spec, instance) {
+                (Generator::Dungeon(p), Some(key)) => Generator::Dungeon(p.for_instance(key)),
+                (Generator::City(p), Some(key)) => Generator::City(p.for_instance(key)),
+                _ => spec.clone(),
+            };
+            let made = spec.build(None, None, pools.clone())?;
+            rules = rules.with_preset(made.rules().unwrap_or("")).with_zones(made.zones([0, 0]));
+        }
+        rules.validate().map_err(Error)?;
+        Ok(rules)
+    }
 }

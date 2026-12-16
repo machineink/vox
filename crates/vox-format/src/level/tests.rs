@@ -177,6 +177,7 @@ fn a_chunk_key_too_big_for_its_origin_is_skipped_not_a_panic() {
             generator: None,
             places: Vec::new(),
             block_m: None,
+            rules: None,
         },
         zones: vec![zone],
         params: None,
@@ -210,6 +211,7 @@ fn an_entity_with_a_non_finite_position_is_refused() {
             generator: None,
             places: Vec::new(),
             block_m: None,
+            rules: None,
         },
         zones: Vec::new(),
         params: None,
@@ -659,6 +661,7 @@ fn a_world_file_says_its_block_size_and_only_the_two_are_taken() {
         generator: None,
         places: Vec::new(),
         block_m,
+        rules: None,
     };
     assert_eq!(file(None).scale(), Ok(vox_core::Scale::Quarter));
     assert_eq!(file(Some(0.5)).scale(), Ok(vox_core::Scale::Half));

@@ -216,6 +216,35 @@ Each step is its own pull request and keeps every earlier golden test passing.
   settlements to this planner would change Home's output, so it needs a generator version or a planet switch of its own), second storeys,
   walls and gates, rivers and bridges, trees on empty lots, an entrance from the planet to a standalone town.
 
+## Step 5 as built
+
+Rules are `vox_core::rules` (`rules/mod.rs`, the dials in `rules/dials.rs`): engine-free, integer-only, wasm-safe.
+
+- **Verbs.** `Harm, Cast, Summon, Trade, Build, Break, Take, Enter, Fly, Speak` (the doc's `strike`, `emote` became `Harm`, `Speak`).
+  `Rules::check(actor, verb, at)` answers for any actor, player or NPC, so a guard asks the same question a player does.
+- **Laws.** `Law { verb, effect, except: [Who], hook }`; `Effect` is `Allow | Refuse | Warn | Fine | Flag | Eject`. `Allow` is explicit,
+  so a market square can allow trade inside a town that refuses it. `Who` is `Role | Faction | Item | Owner | Editor`; a law an actor is
+  excepted from does not apply to them and the next one is tried.
+- **Zones.** `Zone { name, area: World | Rect | Box, owners, preset, laws }`. The narrowest zone holding the cell that has an
+  applicable law for the verb decides (box, then rectangle, then world; a later zone beats an earlier of equal width); the world's
+  default preset decides where no zone does; with nothing anywhere the verb is allowed. A zone's own laws come before its preset's.
+- **Presets.** Five dials (`Lethality`, `Magic`, `Economy`, `Lawfulness`, `Building`) expand to laws (`Dials::laws`). Named: `sanctuary`,
+  `city`, `market`, `crypt`, `wild`. (`tech level` from the plan is not a dial yet: nothing reads it.)
+- **In the world spec.** `world.ron`'s optional `rules: Some((preset: .., zones: [..]))` (`WorldFile.rules`). When a world opens
+  (`Level::world_rules`) the generator adds its `rules()` name as the default preset when the file names none, and its `zones(tile)`
+  after the file's: the city emits its plaza as the `market` zone. A preset name that does not exist is an error at open.
+- **On the server.** `WorldState.laws` is read at every start (only blocks are saved). `ToServer::Edit` asks it first, with `Build`
+  (or `Break`, for air): a refusal is `Why::Outside` plus a `Notice` with the reason ("Building is not allowed in market"), so the wire
+  protocol stays at 20. `Owner`/`Editor` exceptions use the player's account and editor role. The town refuses a stranger's edit on its
+  plaza; the crypt refuses everyone but editors.
+- **Not wired yet.** The other verbs are answered by `check` but no message carries them: `Harm` needs health in the world (the damage
+  design), `Cast`/`Summon` need magic, `Trade` an economy, `Take` pickups, `Enter` doorways (`Verb::ENFORCED` lists what the server
+  checks). Consequences other than `Refuse`/`Eject` (`Warn`, `Fine`, `Flag`) are returned to the caller but nothing applies them, and
+  `Eject` blocks like `Refuse` without moving anyone. `Law.hook` is a name kept as data for the Luau `on_verb` hook, which does not exist.
+  Players have no roles, factions or items in the actor yet, only their account and editor role.
+- **Checks (tests).** Presets expand, precedence by area and order, owner/editor/role/faction/item exceptions, the market inside the
+  town, unknown presets, a JSON and RON round-trip, the sample town and crypt's rules, and the server refusing an edit with its reason.
+
 ## World rules
 
 A world also says what is **allowed in it**: no magic, no violence, a marketplace here and not

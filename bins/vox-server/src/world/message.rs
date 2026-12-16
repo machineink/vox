@@ -362,15 +362,24 @@ impl WorldState {
                 // the player's fields, copied out: the checks and the edit below borrow all of `self`
                 let (tx, account, at) = (p.tx.clone(), p.account, p.at);
                 let by = Editor { name: p.name.clone(), account, player: p.id, request: id };
+                // the world's laws' reason for a refusal, told to the player after the refusal
+                let mut denied = None;
                 let checked = checked.and_then(|_| {
-                    // the world's own checks first (bounds, palette), then hand placing, reach, plots
-                    let claimed = self.plots.iter().any(|pl| pl.holds(cell) && !account.is_some_and(|a| pl.builders.contains(&a)));
                     // flowing water and sources are for editors; a builder may place `water_8` only
                     // (docs/design/water.md, section 6). A guest is an editor only on an editors-all world.
                     let editor = match account {
                         Some(a) => self.role_of(a) == Some(Role::Editor),
                         None => self.cfg.editors_all,
                     };
+                    // the world's laws (zones and presets, `vox_core::rules`): breaking is placing air
+                    let verb = if block == 0 { vox_core::rules::Verb::Break } else { vox_core::rules::Verb::Build };
+                    let law = self.laws.check(&vox_core::rules::Actor { account, editor, ..Default::default() }, verb, cell.map(i64::from));
+                    if law.blocks() {
+                        denied = Some(law.reason);
+                        return Err(Why::Outside);
+                    }
+                    // the world's own checks first (bounds, palette), then hand placing, reach, plots
+                    let claimed = self.plots.iter().any(|pl| pl.holds(cell) && !account.is_some_and(|a| pl.builders.contains(&a)));
                     let hand_ok = editor || self.rules.hand_water(block);
                     self.block_known(cell, block).and_then(|_| {
                         if !hand_ok {
@@ -388,6 +397,8 @@ impl WorldState {
                     Err(why) => {
                         if !Self::send_to(&tx, &ToClient::Refused { id, why }) {
                             self.leave(conn);
+                        } else if let Some(text) = denied {
+                            let _ = Self::send_to(&tx, &ToClient::Notice { text });
                         }
                     }
                     Ok(fx) => {

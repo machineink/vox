@@ -354,3 +354,39 @@ fn the_town_in_data_reads_and_its_cottages_come_from_the_pool() {
     let made = level.file.generator.as_ref().unwrap().build(None, None, load_pools(&data_dir().join("templates"))).unwrap();
     assert_eq!((made.name(), made.rules()), ("city", Some("city")));
 }
+
+/// World rules (step 5): a generated world's rules are its preset and the generator's places, a
+/// hand-written `rules` in `world.ron` is read and kept, and a typo in a preset is an error.
+#[test]
+fn a_generated_worlds_rules_are_its_preset_plus_the_generators_zones() {
+    use vox_core::rules::{Actor, Area, Effect, Rules, Verb, Zone};
+    let pools = load_pools(&data_dir().join("templates"));
+    let town = crate::level::Level::read_dir(&data_dir().join("worlds/town")).unwrap();
+    let rules = town.world_rules(&pools, None).unwrap();
+    assert_eq!(rules.preset.as_deref(), Some("city"));
+    let market = rules.zones.iter().find(|z| z.name == "market").expect("the plaza is the market");
+    let Area::Rect { min, max } = market.area else { panic!("a rectangle") };
+    assert_eq!((max[0] - min[0], max[1] - min[1]), (17, 17), "the plaza's own size");
+    let me = Actor::default();
+    assert_eq!(rules.check(&me, Verb::Trade, [min[0], 9, min[1]]).effect, Effect::Allow);
+    assert!(rules.check(&me, Verb::Trade, [min[0] - 40, 9, min[1]]).blocks());
+
+    let crypt = crate::level::Level::read_dir(&data_dir().join("worlds/dungeons/generated")).unwrap();
+    let rules = crypt.world_rules(&pools, None).unwrap();
+    assert_eq!(rules.preset.as_deref(), Some("crypt"));
+    assert!(!rules.check(&me, Verb::Harm, [3, 3, 3]).blocks(), "the crypt is deadly");
+
+    // a file's own rules are read back, and its preset wins over the generator's
+    let mut hand = town.clone();
+    let zone = Zone { name: "vault".into(), area: Area::Box { min: [0, 0, 0], max: [4, 4, 4] }, owners: vec![1], preset: Some("sanctuary".into()), laws: vec![] };
+    hand.file.rules = Some(Rules { preset: Some("wild".into()), zones: vec![zone] });
+    let text = ron::to_string(&hand.file).unwrap();
+    let back: crate::level::WorldFile = ron::from_str(&text).unwrap();
+    assert_eq!(back.rules, hand.file.rules);
+    let rules = hand.world_rules(&pools, None).unwrap();
+    assert_eq!(rules.preset.as_deref(), Some("wild"));
+    assert_eq!(rules.zones.len(), 2, "the file's zone and the market");
+
+    hand.file.rules = Some(Rules { preset: Some("castle".into()), zones: vec![] });
+    assert!(hand.world_rules(&pools, None).unwrap_err().to_string().contains("castle"));
+}

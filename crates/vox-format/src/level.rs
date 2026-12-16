@@ -137,6 +137,11 @@ pub struct WorldFile {
     /// ([`WorldFile::scale`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block_m: Option<f32>,
+    /// What may be done in the world and what follows (`vox_core::rules`): a default preset and
+    /// zones. A generator's own preset and special places are added when the world opens
+    /// ([`Level::world_rules`]); this is what the file says by hand.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<vox_core::rules::Rules>,
 }
 
 impl WorldFile {
@@ -428,6 +433,7 @@ impl Level {
             generator: None,
             places: Vec::new(),
             block_m: None,
+            rules: None,
         };
         check_scripts(&file, &scripts)?;
         Ok(Level { file, zones, params: None, scripts, agents })
