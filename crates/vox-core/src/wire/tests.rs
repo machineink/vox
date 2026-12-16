@@ -92,7 +92,7 @@ fn round_trips() {
     assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
     let m = ToServer::Promote { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![1], token: Some("t1.a.b".into()) };
     assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
-    assert_eq!(encode(&m)[0], 25);
+    assert_eq!(encode(&m)[0], 26);
     let m = ToClient::Resume { token: "r1.a".into() };
     assert_eq!(decode::<ToClient>(&encode(&m)).unwrap(), m);
     let m = ToServer::Through { portal: "yard".into(), side: -1, motion: Motion { velocity: [1.0, -2.0, 3.0], yaw: 0.25 } };

@@ -68,7 +68,7 @@ export function VoxPage({
   return (
     <>
       {notMoved.length > 0 && (
-        <Alert color="gate" title="Graphics not moved" withCloseButton closeButtonLabel="Dismiss this note" onClose={dismiss} mx="xl" mt="md">
+        <Alert color="amber" title="Graphics not moved" withCloseButton closeButtonLabel="Dismiss this note" onClose={dismiss} mx="xl" mt="md">
           <Text size="sm">
             These installations had graphics of their own, but their game folder holds other graphics (its own, or those of
             another installation that uses it), so they share that folder's now: {notMoved.join(", ")}. Change them in

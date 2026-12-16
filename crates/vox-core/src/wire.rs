@@ -411,6 +411,10 @@ pub enum ToServer {
     /// (`Invalid` for an unknown blueprint or a bad slot). `copies` side by side along its x (1 for
     /// one; more only for a blueprint that stretches, up to 64 blocks). Added last.
     Stamp { id: u32, blueprint: String, at: Cell, turn: u8, mirror: bool, slots: Vec<u16>, copies: u8 },
+    /// Travel to the planet `name` (one of [`crate::travel::PLANET_WAYS`]) from the Worlds menu
+    /// (docs/design/menus.md): answered with `Travel`, as a doorway is, or not at all (unknown
+    /// name, dead, in Limbo or a dungeon, too fast). Added last.
+    GoWorld { name: String },
     /// On a watcher's socket (after [`ToServer::Watch`]), the one message a watcher may send: become
     /// a player here as [`ToServer::Hello`] would, keeping what the watcher was sent. `token` is the
     /// crossing's ticket (as `Hello`'s token). Added last, so older messages keep their numbers.

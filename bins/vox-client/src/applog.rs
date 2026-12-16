@@ -355,6 +355,12 @@ pub fn support_bundle(out: &Path) -> Result<usize, String> {
     Ok(bytes.len())
 }
 
+/// Whether the launcher started the game with `VOX_AUTO_REPORT=1`: the player chose to have reports
+/// sent without asking, and the launcher sends them when the game stops (its `prefs`).
+pub fn auto_reports() -> bool {
+    std::env::var_os("VOX_AUTO_REPORT").is_some_and(|v| v == "1")
+}
+
 /// The work the Send a report screen runs off the main thread, and the bytes it last showed.
 #[derive(Default)]
 pub struct SupportJobs {
@@ -414,7 +420,9 @@ pub fn support_report(
     };
     if !jobs.started {
         jobs.started = true;
-        if !crash::unseen(&dir).is_empty() {
+        // the launcher sends the reports itself when the player chose that (its Settings), so the
+        // screen that asks is not opened
+        if !auto_reports() && !crash::unseen(&dir).is_empty() {
             menus.report.once = true;
         }
     }

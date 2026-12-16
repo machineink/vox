@@ -263,4 +263,23 @@ impl WorldState {
         let yaw = std::f32::consts::PI + dest.yaw.to_radians();
         self.send_on(conn, account, &tx, url, dest.at, Motion::still(yaw), Frame::SAME);
     }
+
+    /// `ToServer::GoWorld`: `conn` travels to the planet `name` from the Worlds menu (menus.md),
+    /// arriving where that planet's doorway from the station leads. Not for the dead, nor from
+    /// Limbo (where you wait to spawn) or a dungeon (a world with an objective: a raid is left by
+    /// finishing it or by respawning), so the menu is no way round either. The trip is asked of the
+    /// directory like a portal's, so a signed-in player gets a ticket and a guest goes without.
+    pub(crate) fn go_world(&mut self, conn: u64, name: &str) {
+        let Some(way) = vox_core::travel::planet_way(name) else { return };
+        if is_limbo(&self.applied) || self.objective.is_some() {
+            return;
+        }
+        let Some(p) = self.players.get(&conn) else { return };
+        if p.dead || p.at.is_none() {
+            return;
+        }
+        let (account, tx) = (p.account, p.tx.clone());
+        tracing::info!("{} travels to {} from the menu", p.name, way.name);
+        self.send_on(conn, account, &tx, way.url.to_string(), way.arrive, Motion::still(0.0), Frame::SAME);
+    }
 }

@@ -323,7 +323,7 @@ function CastButton({ family, shown, picked, onPick }: { family: Family; shown: 
       p={6}
       style={{
         borderRadius: 10,
-        border: `2px solid ${picked ? "var(--mantine-color-gate-4)" : "var(--mantine-color-dark-4)"}`,
+        border: `2px solid ${picked ? "var(--mantine-color-amber-6)" : "var(--mantine-color-dark-4)"}`,
         background: picked ? "var(--mantine-color-dark-5)" : "var(--mantine-color-dark-6)",
         textAlign: "center",
       }}
@@ -444,7 +444,7 @@ export function Character({ signedIn, locked, onSignIn, active, onError }: Props
 
   if (!signedIn) {
     return (
-      <Alert color="gate" title="Sign in to make your character" m="xl">
+      <Alert color="amber" title="Sign in to make your character" m="xl">
         <Group gap="sm">
           <Text size="sm">Your character goes with your account, so you are the same in every world.</Text>
           <Button size="xs" onClick={onSignIn} disabled={locked}>

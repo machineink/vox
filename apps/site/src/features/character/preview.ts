@@ -64,7 +64,7 @@ export class Preview {
     sun.shadow.camera.left = sun.shadow.camera.bottom = -2;
     sun.shadow.camera.right = sun.shadow.camera.top = 2;
     this.scene.add(sun);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(1.6, 64), new THREE.MeshStandardMaterial({ color: 0xeef1f6, roughness: 0.25 }));
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(1.6, 64), new THREE.MeshStandardMaterial({ color: 0x26324d, roughness: 0.4 }));
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.scene.add(floor);

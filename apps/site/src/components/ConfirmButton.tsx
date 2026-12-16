@@ -15,7 +15,7 @@ export function ConfirmButton({
   return (
     <Button
       variant={asking ? "filled" : "subtle"}
-      color={asking ? "ember" : "moon"}
+      color={asking ? "ember" : "gray"}
       loading={busy}
       onBlur={() => setAsking(false)}
       onClick={async () => {

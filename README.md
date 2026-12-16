@@ -81,9 +81,10 @@ signs you in through your browser, keeps installations (channel, start world, pa
 and voice are shared settings) and has a Friends page. On Steam it is the launch entry
 ([help: the launcher](docs/help/launcher.md)).
 
-**Reports after a crash.** If the game stops, the launcher offers to save or send a support bundle, and
-the desktop game's pause menu has **Send a report**. You see what is in the bundle first, and nothing is sent
-unless you press Send ([privacy: support bundles](docs/help/privacy.md)).
+**Reports after a crash.** If the game stops, the launcher offers to save or send a support bundle. You
+see what is in the bundle first, and nothing is sent unless you press Send. Or turn on **Send reports
+automatically** in the launcher's Settings (Updates & storage): the launcher then sends the error and
+performance report each time the game stops, without asking ([privacy: support bundles](docs/help/privacy.md)).
 
 **The server decides, and costs nothing when empty.** The server puts every edit in order. Your
 game shows your own edits at once using the same rules, and the server corrects a move that

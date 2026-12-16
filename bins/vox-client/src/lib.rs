@@ -231,6 +231,8 @@ pub fn app(start: Start, assets: String) -> App {
     let start_edit = start.edit;
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     let start_intro = start.intro && !start.watch;
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
+    let start_watch = start.watch;
     let bevel_on = start.bevel;
     // the far overrides, for a performance capture's device part (capture.rs); `start` is moved into the app below
     #[cfg(not(target_arch = "wasm32"))]
@@ -404,6 +406,12 @@ pub fn app(start: Start, assets: String) -> App {
         app.add_plugins(vox_world::editor::EditorPlugin);
         app.add_systems(Update, (web::take_commands.before(vox_world::editor::EditorSystems), web::send_events.after(vox_world::editor::EditorSystems)));
     }
+    // the title screen (docs/design/menus.md), once the player is first in the world: the desktop
+    // game's front page. Not when watching, nor in a measurement run or a picture
+    #[cfg(not(target_arch = "wasm32"))]
+    if !start_watch && !plain_run {
+        app.world_mut().resource_mut::<vox_world::menu::Menus>().title_once = true;
+    }
     // the studio intro, over the world while it connects and loads; not when the picture or the
     // frame times are what this run is for
     #[cfg(not(target_arch = "wasm32"))]
@@ -504,7 +512,7 @@ fn screenshot(
         if let Ok(list) = std::env::var("VOX_SCREENSHOT_DO") {
             w.cmds.extend(list.split(';').map(str::trim).filter(|c| !c.is_empty()).map(String::from));
         }
-        // VOX_SCREENSHOT_MENU=pause|blocks|controls|settings|emotes-screen|report|wheel|emotes (or report-text, below):
+        // VOX_SCREENSHOT_MENU=pause|blocks|controls|settings|emotes-screen|report|title|worlds|wheel|emotes (or report-text, below):
         // with that menu or wheel open
         use vox_world::wheel::WheelKind;
         match std::env::var("VOX_SCREENSHOT_MENU").as_deref() {
@@ -519,10 +527,13 @@ fn screenshot(
             Ok("settings") => Some(Screen::Settings),
             Ok("emotes-screen") => Some(Screen::Emotes),
             Ok("report") => Some(Screen::Report),
+            Ok("title") => Some(Screen::Title),
+            Ok("worlds") => Some(Screen::Worlds),
+            Ok("graphics") => Some(Screen::Graphics),
             _ => None,
         };
         if screen == Some(Screen::Report) {
-            // as the pause menu's Send a report does: the screen asks for its contents
+            // as the screen's one-time opening does: the screen asks for its contents
             menus.support_requests.push(vox_world::menu::SupportRequest::Refresh);
         }
         if let Some(s) = screen.filter(|s| menus.top() != Some(*s)) {

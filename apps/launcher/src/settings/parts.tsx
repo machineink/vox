@@ -19,7 +19,7 @@ export function Head({ title, sub, aside }: { title: string; sub: ReactNode; asi
   return (
     <Group justify="space-between" align="flex-start" wrap="nowrap">
       <div>
-        <Title order={1} ff="heading" fw={400} fz={34} lh={1.1} style={{ letterSpacing: 1.5 }}>
+        <Title order={1} ff="heading" fw={700} fz={32} lh={1.15} style={{ letterSpacing: -0.5 }}>
           {title}
         </Title>
         <Text size="sm" c="dimmed" mt={4}>

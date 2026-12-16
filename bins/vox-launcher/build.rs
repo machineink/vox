@@ -17,6 +17,8 @@ fn main() {
             "support_open_folder",
             "support_dismiss",
             "support_send",
+            "get_launcher_prefs",
+            "save_launcher_prefs",
             "open_report",
             "list_profiles",
             "save_profile",

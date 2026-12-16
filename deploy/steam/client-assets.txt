@@ -44,6 +44,13 @@ assets/fonts/BebasNeue-Regular.ttf
 assets/fonts/BebasNeue-OFL.txt
 assets/fonts/MaterialSymbolsRounded-Filled.ttf
 assets/fonts/MaterialSymbols-LICENSE.txt
+# The menus' faces (crates/vox-world/src/menu/theme.rs; docs/design/menus.md), with their licences.
+assets/fonts/SpaceGrotesk-SemiBold.ttf
+assets/fonts/SpaceGrotesk-Bold.ttf
+assets/fonts/SpaceGrotesk-OFL.txt
+assets/fonts/Inter-Medium.ttf
+assets/fonts/Inter-SemiBold.ttf
+assets/fonts/Inter-OFL.txt
 # The pixel font, Vox Avatar's (bins/vox-avatar), with its licence.
 assets/fonts/PressStart2P-Regular.ttf
 assets/fonts/PressStart2P-OFL.txt

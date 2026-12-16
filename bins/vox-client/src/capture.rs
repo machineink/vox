@@ -181,6 +181,13 @@ fn record(
         Some(Err(e)) => format!("Performance captured ({headline}), but it could not be written: {e}"),
         None => format!("Performance captured: {headline}."),
     });
+    // the launcher sends the report when the game stops, when the player chose that (its
+    // Settings); the capture is in it then, and nothing is asked here
+    if std::env::var_os("VOX_AUTO_REPORT").is_some_and(|v| v == "1") {
+        w.notice("Performance captured. It goes with the report the launcher sends.");
+        menus.changed();
+        return;
+    }
     w.notice("Performance captured. The report is open: read it, save it or send it.");
     // the report again, built afresh so it carries capture.json; on top of whatever is open
     if menus.top() != Some(Screen::Report) {

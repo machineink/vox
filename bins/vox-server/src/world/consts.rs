@@ -129,6 +129,7 @@ pub(super) fn to_server_kind(msg: &ToServer) -> &'static str {
         ToServer::Choose { .. } => "Choose",
         ToServer::TalkEnd { .. } => "TalkEnd",
         ToServer::GoToFar { .. } => "GoToFar",
+        ToServer::GoWorld { .. } => "GoWorld",
         ToServer::Stamp { .. } => "Stamp",
         ToServer::Promote { .. } => "Promote",
     }
