@@ -107,3 +107,36 @@ fn persist_a_level_seeds_its_scripts_and_triggers() {
     assert_eq!(s.scripts.script(&name), Some(ALTAR_SRC), "the script did not survive the reopen");
     assert_eq!(s.scripts.held(), vec![name]);
 }
+
+/// A world folder whose ground is a generator's (docs/design/world-generators.md, step 3b): the
+/// blocks are made on the first open, the entrance is the spawn, the altar an objective, and an
+/// instance of it has a layout of its own.
+#[test]
+fn a_generated_dungeon_world_is_made_with_its_spawn_and_objective() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/worlds/dungeons/generated");
+    let level = std::sync::Arc::new(Level::read_dir(&dir).unwrap());
+    let pools = vox_format::template::load_pools(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/templates"));
+    let open = |name: &str, instance: bool| {
+        open_seeded(name, |c| {
+            c.seed_world = Some(level.clone());
+            c.pools = pools.clone();
+            c.instance = instance;
+            c.name = name.into();
+        })
+    };
+    let (a, b, c) = (open("gen-a", true), open("gen-b", true), open("gen-a", true));
+    let spawn = |s: &WorldState| s.entities.map.values().filter_map(|(_, c)| if let Component::Spawn(sp) = c { Some(sp.at) } else { None }).collect::<Vec<_>>();
+    let goal = |s: &WorldState| s.entities.map.values().filter(|(_, c)| matches!(c, Component::Objective(_))).count();
+    assert!(a.world.count() > 10_000, "the dungeon's blocks are made");
+    assert_eq!(spawn(&a).len(), 1, "one spawn: the entrance's, not the ground's");
+    assert_eq!(goal(&a), 1);
+    let at = spawn(&a)[0];
+    assert_ne!(a.world.get([at[0] as i32, at[1] as i32 - 1, at[2] as i32]), 0, "the spawn stands on a floor");
+    assert_eq!(a.world.get([at[0] as i32, at[1] as i32, at[2] as i32]), 0);
+    // the same instance is the same dungeon; another instance is another
+    assert_eq!(spawn(&a), spawn(&c));
+    assert_eq!(a.world.count(), c.world.count());
+    assert_ne!(spawn(&a), spawn(&b));
+    // the bounds hold the dungeon
+    assert!(a.cfg.bounds.hi[0] >= 160 && a.cfg.bounds.lo[0] <= 0);
+}

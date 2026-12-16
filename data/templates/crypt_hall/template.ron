@@ -1,0 +1,40 @@
+(
+    name: "crypt_hall",
+    size: (11, 6, 7),
+    palette: [
+        "stone_bricks",
+        "moss_stone_bricks",
+        "cobblestone",
+        "polished_stone",
+        "lantern",
+    ],
+    anchors: [
+        (
+            name: "west",
+            kind: Corridor,
+            at: (0, 1, 3),
+            facing: West,
+        ),
+        (
+            name: "east",
+            kind: Corridor,
+            at: (10, 1, 3),
+            facing: East,
+        ),
+    ],
+    tags: [
+        "crypt_room",
+        "crypt_entrance",
+    ],
+    ground: Ignore,
+    surround: (
+        radius: 0,
+        mode: Blend,
+    ),
+    slots: [
+        (
+            name: "wall",
+            block: "stone_bricks",
+        ),
+    ],
+)

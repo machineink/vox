@@ -375,6 +375,7 @@ fn sane_clamps_huge_numbers() {
         sun_tide_cm: u16::MAX,
         station: Some(super::station::StationSpec { alt_km: u16::MAX, period_s: u32::MAX, span_m: u32::MAX, ..Default::default() }),
         generator: u16::MAX,
+        sites: vec![Default::default(); 99],
     };
     let s = huge.sane();
     assert_eq!(s.temp_offset_dc, 600);

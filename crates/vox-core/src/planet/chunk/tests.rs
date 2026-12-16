@@ -688,3 +688,63 @@ mod layered {
         assert_eq!(g.paint([39, 154], key, &pal), (!direct.is_empty()).then_some(direct));
     }
 }
+
+/// Templates on the planet (`planet::sites`): a site's template stands on the ground the planet has
+/// there, the ground under it is a flat pad, and chunks away from it are the planet's own.
+#[test]
+fn a_template_site_stands_on_the_planets_ground_and_changes_nothing_far_from_it() {
+    use crate::generator::{Anchor, AnchorKind, Facing, GroundPolicy, Surround, SurroundMode, Template, TemplatePools, TemplateSpec};
+    use crate::planet::sites::SiteSpec;
+    let mut pal = palette();
+    pal.push("stone_bricks".into());
+    pal.sort();
+    // a 6 × 3 × 6 slab of stone brick, padded flat under itself
+    let spec = TemplateSpec {
+        name: "slab".into(),
+        size: [6, 3, 6],
+        palette: vec!["stone_bricks".into()],
+        anchors: vec![Anchor { name: "door".into(), kind: AnchorKind::Road, at: [2, 0, 0], facing: Facing::North }],
+        tags: vec![],
+        ground: GroundPolicy::Pad,
+        surround: Surround { radius: 6, mode: SurroundMode::Blend },
+        slots: vec![],
+    };
+    let mut c = Chunk::default();
+    for x in 0..6 {
+        for z in 0..6 {
+            c.set([x, 0, z], 1);
+            c.set([x, 2, z], 1);
+        }
+    }
+    let pools = TemplatePools::from_templates([std::sync::Arc::new(Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap())]);
+    let site = |tile: [i32; 2]| Params { sites: vec![SiteSpec { template: "slab".into(), tile, at: [64, 64], seed: 5 }], ..Params::default() };
+    // some dry tile takes the site
+    let (tile, mut planet) = (0..32)
+        .flat_map(|j| (0..64).map(move |i| [i, j]))
+        .find_map(|t| {
+            let mut p = Planet::new(7, [64, 32], site(t)).unwrap();
+            p.set_sites(&pools).is_empty().then_some((t, p))
+        })
+        .expect("a dry tile");
+    assert!(planet.set_sites(&TemplatePools::default()).len() == 1, "no pool: the site is refused, not made");
+    assert!(planet.set_sites(&pools).is_empty());
+    let plain = Planet::new(7, [64, 32], Params::default()).unwrap();
+    let stone = pal.iter().position(|n| n == "stone_bricks").unwrap() as u16 + 1;
+    // the site's chunk holds the template's blocks; the planet without it holds none of them
+    let key = ChunkKey([64 / 32, 0, 64 / 32]);
+    let mut found = false;
+    for ky in -6..40 {
+        let k = ChunkKey([key.0[0], ky, key.0[2]]);
+        let a = planet.chunk(tile, k, &pal);
+        let b = plain.chunk(tile, k, &pal);
+        let has = |ch: &Chunk| (0..CHUNK).any(|y| (0..CHUNK).any(|z| (0..CHUNK).any(|x| ch.get([x, y, z]) == stone)));
+        found |= has(&a) && !has(&b);
+    }
+    assert!(found, "the template's blocks are in the planet's chunks");
+    // far from the site, in this tile, the chunks are the plain planet's
+    for k in [ChunkKey([-12, 0, -12]), ChunkKey([10, -1, -10]), ChunkKey([-14, 2, 12])] {
+        assert!(planet.chunk(tile, k, &pal) == plain.chunk(tile, k, &pal), "{:?}", k.0);
+    }
+    // and in another tile
+    assert!(planet.chunk([tile[0] ^ 1, tile[1]], ChunkKey([2, 0, 2]), &pal) == plain.chunk([tile[0] ^ 1, tile[1]], ChunkKey([2, 0, 2]), &pal));
+}

@@ -114,3 +114,22 @@ impl TemplateFolder for Template {
 
 #[cfg(test)]
 mod tests;
+
+/// Every template folder under `dir` (`<dir>/<name>/template.ron`), as the pools generators draw
+/// from. A folder that does not read is logged and left out, so one broken template does not take a
+/// host down; a missing `dir` is no templates.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_pools(dir: &std::path::Path) -> vox_core::generator::TemplatePools {
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.join(TEMPLATE_FILE).is_file()).collect();
+        paths.sort();
+        for path in paths {
+            match <Template as TemplateFolder>::read_dir(&path) {
+                Ok(t) => found.push(std::sync::Arc::new(t)),
+                Err(e) => eprintln!("vox-format: template {}: {e}", path.display()),
+            }
+        }
+    }
+    vox_core::generator::TemplatePools::from_templates(found)
+}

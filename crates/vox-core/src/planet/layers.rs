@@ -145,7 +145,10 @@ impl Planet {
         palette: &'a [String],
         detail: Detail,
     ) -> Layers<'a> {
-        Layers::new(vec![
+        // templates on this tile, stamped after the settlements and before the dress; their
+        // claims pad the ground like a settlement's. None for a planet with no sites (Home).
+        let placements = self.sites_on(tile);
+        let mut stack: Vec<Box<dyn Layer + 'a>> = vec![
             Box::new(GroundLayer {
                 planet: self,
                 tile,
@@ -162,7 +165,16 @@ impl Planet {
                 tile,
                 detail,
             }),
-        ])
+        ];
+        if !placements.is_empty() {
+            let frame = i64::from(tile[0]) * i64::from(super::TILE);
+            let frame_z = i64::from(tile[1]) * i64::from(super::TILE);
+            stack.insert(
+                2,
+                Box::new(crate::generator::TemplatePlacements::new(&placements, palette, [frame, frame_z])),
+            );
+        }
+        Layers::new(stack)
     }
 }
 

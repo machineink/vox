@@ -1,0 +1,45 @@
+(
+    name: "crypt_vault",
+    size: (13, 6, 11),
+    palette: [
+        "stone_bricks",
+        "moss_stone_bricks",
+        "cobblestone",
+        "polished_stone",
+        "lantern",
+    ],
+    anchors: [
+        (
+            name: "west",
+            kind: Corridor,
+            at: (0, 1, 5),
+            facing: West,
+        ),
+        (
+            name: "east",
+            kind: Corridor,
+            at: (12, 1, 5),
+            facing: East,
+        ),
+        (
+            name: "altar",
+            kind: Spawn,
+            at: (6, 1, 6),
+            facing: North,
+        ),
+    ],
+    tags: [
+        "crypt_goal",
+    ],
+    ground: Ignore,
+    surround: (
+        radius: 0,
+        mode: Blend,
+    ),
+    slots: [
+        (
+            name: "wall",
+            block: "stone_bricks",
+        ),
+    ],
+)

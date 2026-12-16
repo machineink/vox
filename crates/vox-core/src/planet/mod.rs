@@ -52,6 +52,7 @@ mod noise3;
 #[cfg_attr(not(test), allow(dead_code))] // used by the river bead (pgn.8)
 mod river;
 pub mod settlements;
+pub mod sites;
 mod sky;
 pub mod station;
 mod tectonics;
@@ -191,6 +192,9 @@ pub struct Params {
     /// prevailing winds: `tectonics`, `winds`). Raising it changes what a seed makes, so a planet
     /// already played on keeps 3. Range 3..=4.
     pub generator: u16,
+    /// Templates set on the planet's ground (`sites`): each a named template at a place on a tile.
+    /// Empty (the default, and Home's) leaves the ground as it is. At most [`sites::MAX_SITES`] kept.
+    pub sites: Vec<sites::SiteSpec>,
 }
 
 impl Default for Params {
@@ -227,6 +231,7 @@ impl Default for Params {
             sun_tide_cm: 0,
             station: None,
             generator: 3,
+            sites: Vec::new(),
         }
     }
 }
@@ -268,6 +273,7 @@ impl Params {
             sun_tide_cm: self.sun_tide_cm.min(2000),
             station: self.station.map(station::StationSpec::sane),
             generator: self.generator.clamp(3, 4),
+            sites: self.sites.into_iter().take(sites::MAX_SITES).collect(),
         }
     }
 }
@@ -331,6 +337,8 @@ pub struct Planet {
     /// settings`): its sky, weather, hotbar, damage and the like, from the planet folder's
     /// `world.ron` ([`Planet::set_look`]). Empty for Home, whose tiles keep the earth's sky.
     look: serde_json::Map<String, serde_json::Value>,
+    /// Templates set on the ground, resolved by [`Planet::set_sites`] (none until then).
+    sites: Vec<sites::Site>,
 }
 
 /// A hand-made place set into the generated ground (ADR 0008 decision 5, `docs/design/planet.md`,
@@ -469,6 +477,7 @@ impl Planet {
             place_biomes: Vec::new(),
             swap: Vec::new(),
             look: serde_json::Map::new(),
+            sites: Vec::new(),
         };
         planet.swap = swap_table(&planet.params.biome_swap)?;
         if planet.params.generator >= 4 {
