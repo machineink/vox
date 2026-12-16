@@ -115,7 +115,7 @@ impl Lightning {
         match flash_every_s(storm, lightning) {
             None => self.next = None,
             Some(every) => {
-                let next = *self.next.get_or_insert_with(|| now + every * 0.5);
+                let next = *self.next.get_or_insert(now + every * 0.5);
                 if now >= next && !self.hold {
                     self.flash = Some(self.roll(now));
                     // spaced as a storm's strokes are: at random, about `every` apart
