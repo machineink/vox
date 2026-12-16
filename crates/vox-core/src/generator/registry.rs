@@ -2,12 +2,12 @@
 //! ground. The planet needs its map, which is built from the planet's own files, so the caller
 //! hands it in; the others are made from their numbers.
 
-use super::{Flat, Generator, PlaceTemplate, Template, Void};
+use super::{Dungeon, DungeonParams, Flat, Generator, PlaceTemplate, Template, TemplatePools, Void};
 use crate::planet::Planet;
 use std::sync::Arc;
 
 /// Every name [`build`] knows.
-pub const NAMES: &[&str] = &["planet", "flat", "void", "place"];
+pub const NAMES: &[&str] = &["planet", "flat", "void", "place", "dungeon"];
 
 /// What [`build`] may need. Each field is read only by the generator it names.
 #[derive(Clone, Default)]
@@ -24,6 +24,9 @@ pub struct Args {
     pub swaps: Vec<(String, String)>,
     pub scatter: Option<String>,
     pub permille: Option<u32>,
+    /// `dungeon`: its numbers and the template pools its rooms come from.
+    pub dungeon: Option<DungeonParams>,
+    pub pools: TemplatePools,
 }
 
 /// The generator `name` names. An error names an unknown generator, or a planet asked for without
@@ -49,6 +52,7 @@ pub fn build(name: &str, args: &Args) -> Result<Arc<dyn Generator>, String> {
                 scatter_permille: args.permille.unwrap_or(0),
             }))
         }
+        "dungeon" => Ok(Arc::new(Dungeon::new(&args.dungeon.clone().unwrap_or_default(), args.pools.clone()))),
         "void" => Ok(Arc::new(Void)),
         other => Err(format!(
             "no generator named \"{other}\" (known: {})",

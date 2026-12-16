@@ -112,7 +112,7 @@ fn a_spec_places_the_shrine_turned_by_its_seed_with_nothing_growing_inside_it() 
     let mut turns_seen = std::collections::BTreeSet::new();
     for seed in 0..24u64 {
         let spec = Generator::Place { template: "shrine".into(), seed, block: "stone".into(), height: 20, scatter: "grass".into(), permille: 600 };
-        let g = spec.build(None, Some(shrine.clone())).unwrap();
+        let g = spec.build(None, Some(shrine.clone()), Default::default()).unwrap();
         assert_eq!(g.name(), "place");
         let mut w = World::new(bounds, pal.len() as u16);
         g.fill(&mut w, [0, 0], &pal, Detail::Full);
@@ -149,10 +149,10 @@ fn a_spec_places_the_shrine_turned_by_its_seed_with_nothing_growing_inside_it() 
         assert!((thin as f64 / skirt_cols) < (open as f64 / open_cols), "seed {seed}: thin {thin} of {skirt_cols}, open {open} of {open_cols}");
         // the same again, byte for byte
         let mut again = World::new(bounds, pal.len() as u16);
-        spec.build(None, Some(shrine.clone())).unwrap().fill(&mut again, [0, 0], &pal, Detail::Full);
+        spec.build(None, Some(shrine.clone()), Default::default()).unwrap().fill(&mut again, [0, 0], &pal, Detail::Full);
         assert!(w.keys().into_iter().all(|k| w.chunk(k) == again.chunk(k)) && w.keys().len() == again.keys().len());
     }
     assert_eq!(turns_seen.len(), 8, "the 24 seeds turned it every way");
     // a place spec with no template is refused
-    assert!(Generator::Place { template: "x".into(), seed: 0, block: "stone".into(), height: 0, scatter: String::new(), permille: 0 }.build(None, None).is_err());
+    assert!(Generator::Place { template: "x".into(), seed: 0, block: "stone".into(), height: 0, scatter: String::new(), permille: 0 }.build(None, None, Default::default()).is_err());
 }

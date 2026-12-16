@@ -747,7 +747,8 @@ fn world_spec_round_trips_with_and_without_a_generator() {
     assert_eq!(back.file.generator, None);
     assert_eq!(back.file, level.file);
 
-    for spec in [Generator::Flat { block: "grass".into(), height: 12 }, Generator::Void] {
+    let dungeon = Generator::Dungeon(vox_core::generator::DungeonParams { seed: 9, rules: "crypt".into(), ..Default::default() });
+    for spec in [Generator::Flat { block: "grass".into(), height: 12 }, Generator::Void, dungeon] {
         let dir = TempDir::new(&format!("gen-{}", spec.name()));
         let mut level = Level::from_json(r#"{"name": "made", "boxes": []}"#, &pal).unwrap();
         level.file.generator = Some(spec.clone());
@@ -758,19 +759,35 @@ fn world_spec_round_trips_with_and_without_a_generator() {
         assert_eq!(back.file, level.file);
         // a plain generator has no planet.ron, and the registry makes it from the spec alone
         assert!(back.params.is_none());
-        let made = spec.build(None, None).unwrap();
+        let made = spec.build(None, None, Default::default()).unwrap();
         assert_eq!(made.name(), spec.name());
     }
     // a planet spec cannot be built without its planet
-    assert!(Generator::Planet { seed: 1, size: [4, 4], version: 3 }.build(None, None).is_err());
+    assert!(Generator::Planet { seed: 1, size: [4, 4], version: 3 }.build(None, None, Default::default()).is_err());
 }
 
 #[test]
 fn a_flat_spec_makes_the_ground_it_names() {
     let pal = palette();
     let spec = Generator::Flat { block: "stone".into(), height: 3 };
-    let made = spec.build(None, None).unwrap();
+    let made = spec.build(None, None, Default::default()).unwrap();
     let chunk = made.paint([0, 0], vox_core::world::ChunkKey([0, 0, 0]), &pal).unwrap();
     let stone = pal.iter().position(|n| n == "stone").unwrap() as u16 + 1;
     assert_eq!((chunk.get([1, 3, 1]), chunk.get([1, 4, 1])), (stone, 0));
+}
+
+#[test]
+fn the_generated_crypt_in_data_reads_and_builds_a_solvable_dungeon() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/worlds/dungeons/generated");
+    let level = Level::read_dir(&dir).unwrap();
+    let Some(Generator::Dungeon(params)) = level.file.generator.clone() else {
+        panic!("the sample names a dungeon generator");
+    };
+    assert_eq!(params.rules, "crypt");
+    let made = level.file.generator.as_ref().unwrap().build(None, None, Default::default()).unwrap();
+    assert_eq!(made.name(), "dungeon");
+    assert_eq!(made.rules(), Some("crypt"));
+    let marks = made.markers([0, 0]);
+    assert!(marks.iter().any(|m| m.kind == vox_core::generator::MarkerKind::Spawn));
+    assert!(made.markers([1, 0]).is_empty(), "only tile [0, 0] has a dungeon");
 }
