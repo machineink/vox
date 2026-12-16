@@ -266,7 +266,7 @@ pub(super) fn title(root: &mut ChildSpawnerCommands, ctx: &Ctx, note: &mut impl 
     .with_children(|col| {
         col.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(10.0), ..default() }).with_children(|head| {
             theme::logo(head, style, 84.0);
-            head.spawn(line("Click the link. You're already in.", style, Face::Body, 16.0, Color::srgb(0.72, 0.76, 0.84)));
+            head.spawn(line("Build it, script it, share it.", style, Face::Body, 16.0, Color::srgb(0.72, 0.76, 0.84)));
         });
         col.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() }).with_children(|nav| {
             // Continue: the world you are in, under its name
@@ -373,9 +373,9 @@ pub(super) fn pause(root: &mut ChildSpawnerCommands, ctx: &Ctx, note: &mut impl 
             c.spawn(line(time_of_day(ctx.w.hours), style, Face::Heading, 22.0, theme::INK));
         });
         cards.spawn(theme::card(12.0)).insert(Node { min_width: Val::Px(280.0), ..card_node(12.0) }).with_children(|c| {
-            c.spawn(line("Here with you", style, Face::Heading, 18.0, theme::INK));
+            c.spawn(line("Players here", style, Face::Heading, 18.0, theme::INK));
             if others.is_empty() {
-                c.spawn(line("Nobody else is here.", style, Face::Body, 14.0, theme::QUIET));
+                c.spawn(line("Just you for now.", style, Face::Body, 14.0, theme::QUIET));
             }
             for (i, (_, name)) in others.iter().take(6).enumerate() {
                 c.spawn(Node { column_gap: Val::Px(12.0), align_items: AlignItems::Center, ..default() }).with_children(|row| {
@@ -418,12 +418,12 @@ pub struct Planet {
 }
 
 pub const PLANETS: [Planet; 6] = [
-    Planet { name: "Home", kind: "Planet", colour: [0.31, 0.56, 0.35], block: "0.25 m", ground: "Fifteen kinds of land", way: "Where you start", blurb: "Continents, rivers and mountain ranges, from jungle to ice cap. Seasons bring storms and snow; fire spreads through the trees and rain puts it out." },
-    Planet { name: "Tempest", kind: "Sea planet", colour: [0.18, 0.44, 0.66], block: "0.5 m", ground: "Coasts and open sea", way: "A doorway on Orbit", blurb: "A planet of half-metre blocks and wide water, with moons that pull the tides in and out." },
-    Planet { name: "Ember", kind: "Planet", colour: [0.73, 0.31, 0.18], block: "0.25 m", ground: "Cinder and ash", way: "A doorway on Orbit", blurb: "The islands, floating over a caldera on a world of cinder." },
-    Planet { name: "Lumen", kind: "Planet", colour: [0.79, 0.76, 0.65], block: "0.25 m", ground: "Salt flats", way: "A doorway on Orbit", blurb: "White salt flats under a pale sky. The Pale Gate to the south leads back up to Orbit." },
-    Planet { name: "Moon", kind: "Moon", colour: [0.55, 0.54, 0.53], block: "0.25 m", ground: "Regolith", way: "Orbit's lander cabin", blurb: "A small grey world with a base to start from, under Orbit's lander." },
-    Planet { name: "Orbit", kind: "Station", colour: [0.24, 0.28, 0.40], block: "0.25 m", ground: "Decks and doorways", way: "Above Home", blurb: "The station crossing Home's sky. Its doorways lead to every planet; step off the edge and fall to Home below." },
+    Planet { name: "Home", kind: "Planet", colour: [0.31, 0.56, 0.35], block: "0.25 m", ground: "Fifteen kinds of land", way: "You start here", blurb: "Your home planet. Mountains, rivers, jungle and ice. Storms roll in, fires spread, and rain puts them out." },
+    Planet { name: "Tempest", kind: "Sea planet", colour: [0.18, 0.44, 0.66], block: "0.5 m", ground: "Coasts and open sea", way: "A door on Orbit", blurb: "A water world with bigger blocks. Its moons pull the tides in and out." },
+    Planet { name: "Ember", kind: "Planet", colour: [0.73, 0.31, 0.18], block: "0.25 m", ground: "Ash", way: "A door on Orbit", blurb: "Islands floating over a giant volcano crater, on a world of ash." },
+    Planet { name: "Lumen", kind: "Planet", colour: [0.79, 0.76, 0.65], block: "0.25 m", ground: "Salt flats", way: "A door on Orbit", blurb: "Flat white salt under a pale sky. The Pale Gate in the south takes you back to Orbit." },
+    Planet { name: "Moon", kind: "Moon", colour: [0.55, 0.54, 0.53], block: "0.25 m", ground: "Moon dust", way: "Orbit's lander", blurb: "A small grey moon with a base to start from." },
+    Planet { name: "Orbit", kind: "Station", colour: [0.24, 0.28, 0.40], block: "0.25 m", ground: "Metal decks", way: "The station door on Home", blurb: "A space station in Home's sky. Its doors lead to every planet. Jump off the edge to fall home." },
 ];
 
 /// Which line of the Worlds screen's detail a text is, so it follows the focused card.
@@ -467,9 +467,18 @@ pub(super) fn worlds(root: &mut ChildSpawnerCommands, ctx: &Ctx, note: &mut impl
         page.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::End, ..default() }).with_children(|head| {
             head.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }).with_children(|t| {
                 t.spawn(line("Worlds", style, Face::Display, 36.0, theme::INK));
-                t.spawn(line("Doorways, not loading screens. Every planet is a walk away.", style, Face::Body, 15.0, theme::QUIET));
+                let say = if travels_from(&here) {
+                    "Pick a planet to go there."
+                } else {
+                    "You can't travel from here. Respawn first."
+                };
+                t.spawn(line(say, style, Face::Body, 15.0, theme::QUIET));
             });
-            hints_bar(head, &[(Action::Back, "Back")]);
+            if travels_from(&here) {
+                hints_bar(head, &[(Action::Confirm, "Travel"), (Action::Back, "Back")]);
+            } else {
+                hints_bar(head, &[(Action::Back, "Back")]);
+            }
         });
         page.spawn(Node { column_gap: Val::Px(16.0), ..default() }).with_children(|row| {
             for (i, p) in PLANETS.iter().enumerate() {
@@ -504,7 +513,11 @@ pub(super) fn worlds(root: &mut ChildSpawnerCommands, ctx: &Ctx, note: &mut impl
                         });
                         card.spawn(Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(3.0), ..default() }).with_children(|t| {
                             t.spawn(line(p.name, style, Face::Heading, 18.0, theme::INK));
-                            t.spawn(line(p.kind, style, Face::Body, 12.0, theme::QUIET));
+                            if p.name == here {
+                                t.spawn(line("You are here", style, Face::Strong, 12.0, theme::ACCENT));
+                            } else {
+                                t.spawn(line(p.kind, style, Face::Body, 12.0, theme::QUIET));
+                            }
                         });
                     })
                     .id();
@@ -531,6 +544,27 @@ pub(super) fn worlds(root: &mut ChildSpawnerCommands, ctx: &Ctx, note: &mut impl
             });
         });
     });
+}
+
+/// Whether the Worlds menu offers trips from the place called `here` (`place_name`): not from Limbo,
+/// where you wait to spawn. The server holds the same line, and refuses dungeons and the dead too.
+pub fn travels_from(here: &str) -> bool {
+    here != "Limbo"
+}
+
+/// The planet a Worlds card's choice travels to, from `here`: none for the planet you are on, or
+/// from where no trip goes.
+pub fn trip_to(card: u8, here: &str) -> Option<&'static str> {
+    let p = PLANETS.get(usize::from(card))?;
+    (travels_from(here) && p.name != here).then_some(p.name)
+}
+
+/// A Worlds card chosen: asks for the trip to its planet and closes the menus, when `trip_to` allows.
+pub(super) fn travel(card: u8, w: &mut WorldClient, menus: &mut super::Menus) {
+    if let Some(name) = trip_to(card, &place_name(&w.world)) {
+        w.go_world(name);
+        menus.close();
+    }
 }
 
 /// Keeps the Worlds screen's detail on the planet whose card has focus.
@@ -585,6 +619,18 @@ mod tests {
             for d in [Detail::Name, Detail::Kind, Detail::Blurb, Detail::Block, Detail::Ground, Detail::Way] {
                 assert!(!d.of(p).is_empty(), "{}", p.name);
             }
+        }
+    }
+
+    #[test]
+    fn a_card_travels_to_its_planet_but_not_from_limbo_or_to_here() {
+        assert_eq!(trip_to(1, "Home"), Some("Tempest"));
+        assert_eq!(trip_to(0, "Home"), None, "already here");
+        assert_eq!(trip_to(1, "Limbo"), None, "Limbo waits for a respawn");
+        assert_eq!(trip_to(99, "Home"), None);
+        // every card names a planet the server knows a way to
+        for p in &PLANETS {
+            assert!(vox_core::travel::planet_way(p.name).is_some(), "{}", p.name);
         }
     }
 }

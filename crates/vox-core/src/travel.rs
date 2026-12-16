@@ -179,6 +179,34 @@ pub fn descent_y(km: f32) -> f32 {
     -(DESCENT_BLOCKS as f32) * (k / ORBIT_KM).ln() / (DESCENT_END_KM / ORBIT_KM).ln()
 }
 
+/// Where a trip to a planet from the Worlds menu leads ([`crate::wire::ToServer::GoWorld`]):
+/// the planet's name as the menu shows it, its address as a level's doorway gives it (`":7783"`,
+/// which the directory and the client read as they read a portal's), and the arrival point there,
+/// blocks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlanetWay {
+    pub name: &'static str,
+    pub url: &'static str,
+    pub arrive: [f32; 3],
+}
+
+/// The planets the Worlds menu can take you to. The addresses and arrival points are the doorways'
+/// (Orbit's doors to each planet, and the yard's station door to Orbit), so a trip from the menu
+/// ends where a walk through the station would: the menu is a shortcut, not a new way in.
+pub const PLANET_WAYS: [PlanetWay; 6] = [
+    PlanetWay { name: "Home", url: ":7781", arrive: [0.0, 21.0, 19.0] },
+    PlanetWay { name: "Tempest", url: ":7783", arrive: [17.0, 0.0, 0.0] },
+    PlanetWay { name: "Ember", url: ":7782", arrive: [-27.0, 286.0, 0.0] },
+    PlanetWay { name: "Lumen", url: ":7785", arrive: [0.0, 60.0, 6.0] },
+    PlanetWay { name: "Moon", url: ":7786", arrive: [0.0, 316.0, -18.0] },
+    PlanetWay { name: "Orbit", url: ":7784", arrive: [0.0, 0.0, -23.0] },
+];
+
+/// The way to the planet called `name`, if there is one.
+pub fn planet_way(name: &str) -> Option<&'static PlanetWay> {
+    PLANET_WAYS.iter().find(|w| w.name == name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -277,5 +305,18 @@ mod tests {
         assert!((descent_y(250.0)).abs() < 1e-3);
         assert!((descent_y(1.0) + 32_000.0).abs() < 0.05, "below 2 km is the bottom");
         assert!((descent_y(300.0)).abs() < 1e-3, "above the station is the top");
+    }
+
+    #[test]
+    fn planet_ways_are_distinct_and_found_by_name() {
+        for (i, a) in PLANET_WAYS.iter().enumerate() {
+            assert!(a.arrive.iter().all(|v| v.is_finite()));
+            assert_eq!(planet_way(a.name), Some(a));
+            for b in &PLANET_WAYS[i + 1..] {
+                assert_ne!(a.name, b.name);
+                assert_ne!(a.url, b.url);
+            }
+        }
+        assert_eq!(planet_way("Nowhere"), None);
     }
 }
