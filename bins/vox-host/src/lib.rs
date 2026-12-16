@@ -56,8 +56,10 @@ mod packs;
 mod release;
 pub mod shard;
 mod warm;
+mod ways;
+use ways::{HostWays, WeakHost};
 pub use warm::DEFAULT_WARM_MAX;
-use warm::{busy, now_ms, stop_over_budget, WARM_LEASE};
+use warm::{busy, stop_over_budget};
 
 /// A world's seed, read from disk: a world folder (`data/worlds/<id>/`) or a JSON level file
 /// (`data/levels/<id>.json`). Where both exist the folder is preferred (ADR 0008 decision 12).
@@ -429,87 +431,6 @@ impl World {
 
     async fn running(&self) -> Option<Server> {
         self.slot.lock().await.as_ref().map(|(s, _)| s.clone())
-    }
-}
-
-/// The host as its worlds see it, without keeping it alive.
-struct WeakHost {
-    worlds: Weak<RwLock<Worlds>>,
-    instances: Option<Weak<Instances>>,
-    atlases: Weak<Vec<Atlas>>,
-    warm_max: Arc<AtomicUsize>,
-    shard: Option<shard::Shard>,
-}
-
-/// What a world asks its host about the others (ADR 0004 decision 12): whether a world by that
-/// name is running, starting or stopped, and waking a stopped one.
-struct HostWays {
-    host: OnceLock<WeakHost>,
-    /// worlds ask from their own threads; a wake runs on the host's runtime
-    handle: tokio::runtime::Handle,
-}
-
-impl HostWays {
-    fn host(&self) -> Option<Host> {
-        let h = self.host.get()?;
-        Some(Host {
-            worlds: h.worlds.upgrade()?,
-            instances: match &h.instances {
-                Some(i) => Some(i.upgrade()?),
-                None => None,
-            },
-            atlases: h.atlases.upgrade()?,
-            support: None,
-            warm_max: h.warm_max.clone(),
-            shard: h.shard,
-        })
-    }
-}
-
-impl vox_server::doors::Ways for HostWays {
-    fn way(&self, name: &str) -> vox_server::doors::Way {
-        use vox_server::doors::Way;
-        let Some(host) = self.host() else { return Way::Absent };
-        // another shard's world is started by its own host; a doorway to it shows it running
-        if !host.owns(name) {
-            return Way::Running;
-        }
-        match host.world(name) {
-            Some(w) => w.way(),
-            // a tile not made yet is made (and started) on its first visit
-            None if host.is_tile(name) => Way::Stopped,
-            None => Way::Absent,
-        }
-    }
-
-    fn warm(&self, name: &str) {
-        let Some(host) = self.host() else { return };
-        let Some(w) = host.world_or_tile(name) else { return };
-        // an instance is made only by the directory and keeps its own time, so it gets no lease
-        if w.ends.is_none() {
-            let until = now_ms().saturating_add(u64::try_from(WARM_LEASE.as_millis()).unwrap_or(u64::MAX));
-            w.warm_until.store(until, Ordering::Release);
-        }
-        // a stopped world starts as a wake does, and is throttled the same way
-        self.wake(name);
-    }
-
-    fn wake(&self, name: &str) {
-        let Some(host) = self.host() else { return };
-        // an instance is made only by the directory, for a party; nothing else is woken twice
-        let Some(w) = host.world_or_tile(name).filter(|w| w.ends.is_none() && w.way() == vox_server::doors::Way::Stopped) else { return };
-        {
-            let mut woken = w.woken.lock().unwrap_or_else(|e| e.into_inner());
-            if woken.is_some_and(|t| t.elapsed() < WAKE_EVERY) {
-                return;
-            }
-            *woken = Some(Instant::now());
-        }
-        self.handle.spawn(async move {
-            if let Err(e) = w.ensure().await {
-                tracing::warn!("vox-host: couldn't wake {}: {e}", w.id);
-            }
-        });
     }
 }
 

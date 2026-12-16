@@ -1,6 +1,10 @@
 //! What the server says: the welcome, chunks, edits, other players, poses, the weather.
 
 use super::*;
+use super::prepared::{prepared_expired, prepared_view};
+pub(super) use super::prepared::take_prepared;
+mod states;
+use states::{apply_state_changes, arrival_marks, burns_in, set_burning_light};
 
 impl WorldClient {
     /// Sends an editor's entity message (a Put, a Remove) through the same link as the rest.
@@ -258,26 +262,6 @@ fn planet_forcing(
     }
 }
 
-/// Apply the server's state changes to the confirmed world. A change is kept only when its chunk is
-/// held: a state for a chunk this client doesn't hold has nothing to sit on, and the chunk's own
-/// states come with the chunk when it arrives. A cell past the world's bounds is kept too: on a
-/// planet tile the ground there is the neighbouring tile's, streamed and drawn like the rest (the
-/// server refuses edits there, not the states). Returns each kept change as (cell, kind, value
-/// before, value after); a kind this build doesn't know is skipped.
-fn apply_state_changes(view: &mut View, changes: &[vox_core::state::StateChange]) -> Vec<(vox_core::world::Cell, vox_core::state::Kind, u16, u16)> {
-    let mut applied = Vec::new();
-    for ch in changes {
-        let Some(kind) = vox_core::state::Kind::from_u8(ch.kind) else { continue };
-        if view.confirmed.chunk(ChunkKey::of(ch.cell)).is_none() {
-            continue;
-        }
-        let old = view.confirmed.state(ch.cell, kind);
-        view.confirmed.apply_state_change(ch);
-        applied.push((ch.cell, kind, old, view.confirmed.state(ch.cell, kind)));
-    }
-    applied
-}
-
 impl WorldClient {
     /// What a Hello or a Promote carries: your name, what you look like, and the token: the
     /// crossing's ticket (good for the world it is for, once) if there is one, else the sign-in
@@ -395,106 +379,6 @@ impl WorldClient {
         }
         burns
     }
-}
-
-/// A cell's light for its burning state: a fire light while it burns; put out, the light its block
-/// is (`block_light`, none for a plain block), so a lamp stays one.
-fn set_burning_light(lights: &mut HashMap<[i32; 3], LightKind>, cell: vox_core::world::Cell, burning: bool, block_light: Option<LightKind>) {
-    lights.remove(&cell);
-    if burning {
-        lights.insert(cell, LightKind::Fire);
-    } else if let Some(k) = block_light {
-        lights.insert(cell, k);
-    }
-}
-
-/// Whether any of these applied changes is a burning state.
-fn burns_in(applied: &[(vox_core::world::Cell, vox_core::state::Kind, u16, u16)]) -> bool {
-    applied.iter().any(|&(_, kind, _, _)| kind == vox_core::state::Kind::Burning)
-}
-
-/// What a chunk's arriving states mean: its burning cells (the fire lights) and whether its mesh
-/// must show them (any char, snow, wet or charged).
-fn arrival_marks(s: &vox_core::state::ChunkStates, key: ChunkKey) -> (Vec<vox_core::world::Cell>, bool) {
-    let mut fire = Vec::new();
-    let mut remesh = false;
-    for (idx, kind, value) in s.iter() {
-        match kind {
-            vox_core::state::Kind::Burning if value > 0 => fire.push(crate::fire_draw::cell_of(key, idx)),
-            vox_core::state::Kind::Char | vox_core::state::Kind::Snow | vox_core::state::Kind::Wet | vox_core::state::Kind::Charged if value > 0 => remesh = true,
-            _ => {}
-        }
-    }
-    (fire, remesh)
-}
-
-/// One thing a prepared world's watcher link brought in. Returns whether the far side said Bye.
-/// "Connected" opens the view and the watch and marks the link up; any other status means the
-/// socket is gone (vox-link redials, and the server makes a new watcher), so the link is not up and
-/// not welcomed until the new watcher's Welcome, though the chunks held stay.
-pub(super) fn take_prepared(p: &mut Prepared, m: Incoming, view: Option<wire::View>, far_cap: Option<usize>) -> bool {
-    match m {
-        Incoming::Status(s) if s == "Connected" => {
-            p.up = true;
-            if let Some(v) = view {
-                p.link.send(wire::encode(&ToServer::View(v)));
-            }
-            p.link.send(wire::encode(&ToServer::Watch { protocol: PROTOCOL }));
-        }
-        Incoming::Status(_) => {
-            p.up = false;
-            p.welcomed = false;
-        }
-        Incoming::Data(b) => {
-            let Ok(msg) = wire::decode::<ToClient>(&b) else { return false };
-            match msg {
-                ToClient::Welcome { palette, bounds, settings, .. } => {
-                    p.world = vox_core::World::new(bounds, palette.len() as u16);
-                    p.names = palette;
-                    p.settings = serde_json::from_str(&settings).unwrap_or(serde_json::Value::Null);
-                    p.welcomed = true;
-                }
-                ToClient::Chunk { key, version, data } if p.welcomed && (p.world.chunk_count() < PREPARED_CHUNKS_MOST || p.world.chunk(key).is_some()) => {
-                    if let Ok(c) = Chunk::decode(&data, version) {
-                        p.world.put_chunk(key, c);
-                        p.chunks += 1;
-                    }
-                }
-                // only for a chunk the prepared world holds: states for ground it does not have
-                // would wait in the store for a chunk that never comes
-                ToClient::ChunkState { key, data } if p.welcomed && p.world.chunk(key).is_some() => {
-                    if let Ok(st) = vox_core::state::ChunkStates::decode(&data) {
-                        p.world.put_states(key, st);
-                    }
-                }
-                // edits and state changes keep the held chunks current: a promoted link's server
-                // does not send them again. For a chunk not held there is nothing to change, and
-                // the chunk comes with the edit in it when it arrives.
-                ToClient::Edits(list) if p.welcomed => {
-                    for a in list {
-                        if p.world.chunk(ChunkKey::of(a.cell)).is_some() {
-                            p.world.set(a.cell, a.block);
-                        }
-                    }
-                }
-                ToClient::State(changes) if p.welcomed && wire::sane_changes(&changes) => {
-                    for ch in &changes {
-                        if p.world.chunk(ChunkKey::of(ch.cell)).is_some() {
-                            p.world.apply_state_change(ch);
-                        }
-                    }
-                }
-                ToClient::FarTile { key, depth, bytes } if p.welcomed => {
-                    if let Some(cap) = far_cap {
-                        let _ = p.far.ingest(key, depth, &bytes, p.names.len() as u16, cap);
-                    }
-                }
-                ToClient::Bye { .. } => return true,
-                _ => {}
-            }
-        }
-    }
-    false
 }
 
 /// What the link's status says. "Connected" opens the view and says hello (or watches). Anything

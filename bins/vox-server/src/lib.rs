@@ -42,6 +42,8 @@ mod neighbours;
 mod shard;
 // content packs: a world's required packs from --packs (docs/design/content-packs.md)
 mod packs;
+mod plot;
+pub use plot::Plot;
 pub mod required;
 // the folder of signed packs and verified loading (signed-packs.md sections 4 and 6). A world
 // opens its signed packs with it (`signed_packs::open_world`) and sends the resolved list in `Welcome`
@@ -648,38 +650,6 @@ pub(crate) struct Trip {
 
 /// Trips waiting for the directory at most; past this a player goes on without a ticket.
 const TRIPS_QUEUED: usize = 256;
-
-/// A claimed area (all heights): only its builders' accounts may change blocks inside.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Plot {
-    pub x0: i32,
-    pub z0: i32,
-    pub x1: i32,
-    pub z1: i32,
-    pub builders: Vec<u64>,
-}
-
-impl Plot {
-    /// The same area as vox-core's rules see it (for the entity checks).
-    fn area(&self) -> vox_core::edit::PlotArea {
-        vox_core::edit::PlotArea { x0: self.x0, z0: self.z0, x1: self.x1, z1: self.z1, builders: self.builders.clone() }
-    }
-
-    fn from_json(v: &serde_json::Value) -> Option<Plot> {
-        let i = |k: &str| v.get(k)?.as_i64().map(|n| n as i32);
-        Some(Plot {
-            x0: i("x0")?,
-            z0: i("z0")?,
-            x1: i("x1")?,
-            z1: i("z1")?,
-            builders: v.get("builders")?.as_array()?.iter().filter_map(|b| b.as_u64()).collect(),
-        })
-    }
-
-    fn holds(&self, cell: [i32; 3]) -> bool {
-        (self.x0..self.x1).contains(&cell[0]) && (self.z0..self.z1).contains(&cell[2])
-    }
-}
 
 /// A running world. Clone it freely; [`Server::shutdown`] saves and stops it.
 #[derive(Clone)]

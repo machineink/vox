@@ -33,6 +33,11 @@ mod hud;
 mod jobs;
 mod link;
 mod palette_map;
+mod prepared;
+pub(crate) use prepared::{id_table, rekey_into};
+use prepared::{Crossing, HELD_FOR, MeshAct, Prepared, VIEW_LEAD_FALL_SHARE, VIEW_LEAD_FROM_M, VIEW_LEAD_MOST, VIEW_LEAD_S, chunk_shift, has_ground};
+#[cfg(test)]
+use prepared::{PREPARED_FOR, prepared_expired, prepared_view};
 use palette_map::{liquid_of, remap_of, water_level_of};
 #[cfg(test)]
 use palette_map::remap_palette;
@@ -135,147 +140,6 @@ pub use session::bye_is_final;
 #[cfg(test)]
 use session::{REDIAL_FIRST_S, REDIAL_MOST};
 use session::{Act, Facts, NO_READY_S, Respawn, Session};
-
-/// How far ahead (seconds) of a crossing the prepared view looks: where you will be by then.
-const PREPARE_LEAD: f32 = 3.0;
-/// A prepared world is dropped this many seconds after its Prepare if no crossing came.
-const PREPARED_FOR: f64 = 20.0;
-/// A crossing keeps you walking on borrowed ground this long (seconds) waiting for the new world's
-/// welcome; after that you wait for it as before.
-const HELD_FOR: f64 = 6.0;
-/// The most chunks a prepared world keeps (its watcher view is bounded far below this).
-const PREPARED_CHUNKS_MOST: usize = 8192;
-
-/// A world watched ahead of a crossing (ADR 0004: prepare early, connect and stream before
-/// crossing). The server's `Prepare` opens a second link as a watcher; the chunks and far tiles it
-/// sends are kept here, in the destination's own coordinates, until you cross (they become your
-/// view), the doorways' echoes use them, or [`PREPARED_FOR`] passes.
-pub(crate) struct Prepared {
-    url: String,
-    /// how that world meets this one (from the Prepare): where its view is centred
-    frame: vox_core::travel::Frame,
-    link: Link,
-    /// the destination's blocks (empty until its welcome)
-    world: vox_core::World,
-    /// the destination's block names, in id order (id = index + 1)
-    names: Vec<String>,
-    settings: serde_json::Value,
-    far: FarStore,
-    /// chunks received, so a doorway's echo can tell when there is more to show
-    chunks: u64,
-    /// when the Prepare came (client seconds)
-    since: f64,
-    welcomed: bool,
-    /// whether the watcher link is connected now: only a link that is up and welcomed is promoted
-    /// at a crossing (a redial makes a new watcher on the server, welcomed again)
-    up: bool,
-}
-
-/// A crossing that keeps what is on screen: the old world's chunks, moved through the frame, stand
-/// for the new world's own until they arrive.
-struct Crossing {
-    /// whether there is ground to stand on in the new frame, so the body keeps moving (not the
-    /// "Loading" pause) while the new link connects
-    held: bool,
-}
-
-/// What the app should do to a chunk mesh entity after a crossing re-keyed the chunks.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum MeshAct {
-    /// move it by this many metres (the chunk's mesh is in the old world's coordinates)
-    Shift(Entity, Vec3),
-    Despawn(Entity),
-}
-
-/// The whole number of chunks a frame moves the world by, when it only moves it (no turn, every
-/// axis a multiple of a chunk): the only frames a chunk's blocks can be carried across unchanged.
-pub(crate) fn chunk_shift(frame: &vox_core::travel::Frame) -> Option<[i32; 3]> {
-    if !frame.valid() || frame.turn.abs() > 1e-6 {
-        return None;
-    }
-    let mut shift = [0; 3];
-    for i in 0..3 {
-        let q = frame.offset[i] / vox_core::CHUNK as f32;
-        if (q - q.round()).abs() > 1e-4 {
-            return None;
-        }
-        shift[i] = q.round() as i32;
-    }
-    Some(shift)
-}
-
-/// The view a watcher of the far side sends: centred where the crossing will put you (where you
-/// will be in [`PREPARE_LEAD`] seconds, carried through `frame`).
-pub(crate) fn prepared_view(at: [f32; 3], velocity: [f32; 3], frame: &vox_core::travel::Frame, radius: u16, rings: u8, budget_kbps: u32) -> vox_core::wire::View {
-    let ahead = [0, 1, 2].map(|i| at[i] + velocity[i] * PREPARE_LEAD);
-    let there = frame.point(ahead);
-    vox_core::wire::View { centre: ChunkKey::of(there.map(|v| v.floor() as i32)), radius, rings, budget_kbps }.sane()
-}
-
-/// How far ahead (seconds) of you the view looks while you walk or fly: the chunks in the way are
-/// asked for first, and the server sends the nearest first (interest.rs sorts by the view's centre).
-const VIEW_LEAD_S: f32 = 1.0;
-/// The most the view's centre leads the body, in chunks. Two chunks is the server's and the client's
-/// `KEEP_BEYOND`, so the body's own chunks stay inside what is kept past the radius.
-const VIEW_LEAD_MOST: f32 = 2.0;
-/// The least horizontal speed, in blocks a second, that leads the view: faster than a run (6 m/s).
-/// A fall leads from the same speed downward, so a jump or a step off a ledge does not.
-const VIEW_LEAD_FROM_M: f32 = 6.5;
-/// The most a fall leads the view down, as a share of the view's radius (and never less than
-/// [`VIEW_LEAD_MOST`]): 4 chunks, 32 m, at the desktop's 16. A fall is up to 60 m/s
-/// (`moves::TERMINAL_FALL`), so the ground below needs more lead than a walk, and chunks above a
-/// falling body are air it has left. A quarter keeps the chunks round the body (three quarters of
-/// the radius) in full detail.
-const VIEW_LEAD_FALL_SHARE: f32 = 0.25;
-
-/// Whether a world prepared at `since` has waited past its time.
-fn prepared_expired(since: f64, now: f64) -> bool {
-    now - since > PREPARED_FOR
-}
-
-/// Block ids of a world with names `from`, as ids in a world with names `to` (index = old id; 0 is
-/// air). A name `to` lacks becomes `fallback`, so solid ground stays solid.
-pub(crate) fn id_table(from: &[String], to: &[String], fallback: u16) -> Vec<u16> {
-    std::iter::once(0)
-        .chain(from.iter().map(|n| to.iter().position(|t| t == n).map_or(fallback, |i| i as u16 + 1)))
-        .collect()
-}
-
-/// `c` with every block id looked up in `table` (an id past it is kept).
-pub(crate) fn translate_chunk(c: &Chunk, table: &[u16]) -> Chunk {
-    let mut out = Chunk::default();
-    let n = vox_core::CHUNK;
-    for y in 0..n {
-        for z in 0..n {
-            for x in 0..n {
-                let id = c.get([x, y, z]);
-                if id != 0 {
-                    out.set([x, y, z], table.get(id as usize).copied().unwrap_or(id));
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Every chunk of `old` (and its states) put into `out` `shift` chunks over, its ids through
-/// `table` if there is one: the same ground seen from the other side of a frame.
-pub(crate) fn rekey_into(old: &vox_core::World, shift: [i32; 3], table: Option<&[u16]>, out: &mut vox_core::World) {
-    for k in old.keys() {
-        let Some(c) = old.chunk(k) else { continue };
-        let nk = ChunkKey([0, 1, 2].map(|i| k.0[i].saturating_add(shift[i])));
-        out.put_chunk(nk, table.map_or_else(|| c.clone(), |t| translate_chunk(c, t)));
-        if let Some(s) = old.states(k) {
-            out.put_states(nk, s.clone());
-        }
-    }
-}
-
-/// Whether `world` has blocks at or below `pos` within three chunks: somewhere to land.
-fn has_ground(world: &vox_core::World, pos: [f32; 3]) -> bool {
-    let k = ChunkKey::of(pos.map(|v| v.floor() as i32));
-    (0..3).any(|d| world.chunk(ChunkKey([k.0[0], k.0[1].saturating_sub(d), k.0[2]])).is_some_and(|c| !c.is_empty()))
-}
 
 /// What a player's pose message carries: where they stand in the world, which way they
 /// face, and the pose itself.
