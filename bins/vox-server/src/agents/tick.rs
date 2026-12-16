@@ -65,6 +65,8 @@ pub(crate) struct AgentWorld {
     pub(crate) talks: BTreeMap<u32, Talk>,
     /// where players stood last tick, for taming (`taming`)
     pub(crate) taming: super::taming::Taming,
+    /// what villagers have been told and will pass on (`gossip`)
+    pub(crate) gossip: super::gossip::Gossip,
 }
 
 /// What a player was last sent about one agent.
@@ -157,6 +159,7 @@ impl AgentWorld {
             memory: Memory::default(),
             talks: BTreeMap::new(),
             taming: Default::default(),
+            gossip: Default::default(),
         }
     }
 
@@ -297,6 +300,7 @@ impl WorldState {
             aw.agents.rebuild_layers(&ground, &mut one);
             built += 1;
         }
+        aw.deliver_gossip(tick);
         aw.agents.check_versions(|k| world.chunk(k).map(|c| c.version));
     }
 }

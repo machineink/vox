@@ -694,6 +694,16 @@ follow and stay (a bubble says which). An account keeps at most 8. Guests cannot
 yet: the Companions page, the nameplate mood, calling an animal from afar, setting one down beside
 an owner who has left (all need wire messages and client pages).
 
+### As built: village gossip (2026-12-16)
+
+A dialogue effect `{"gossip": "helped"}` does what `remember` does, and a minute later (600 ticks)
+every other kind of talker within 32 m of where it was told remembers `heard_helped` about the
+same player (`agents/gossip.rs`; at most 64 items wait; animals, having no dialogue, hear nothing;
+the teller is not told its own news). So a standing spreads at walking pace and a line can wait
+for it with `{"flag": "heard_helped"}`. The yard has a second villager, the Neighbour, who thanks
+whoever weeded the gardener's row. Not built: gossip that fades, bad news that outruns good, or
+a numeric standing with a village.
+
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 
 - `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32

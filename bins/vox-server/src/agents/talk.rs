@@ -219,6 +219,12 @@ impl WorldState {
                 Effect::Remember(f) => self.agents.memory.set(def, who, f, true, now),
                 Effect::Forget(f) => self.agents.memory.set(def, who, f, false, now),
                 Effect::Emote(clip) => self.agents.agents.queue_act(agent, Act::Clip(clip.clone())),
+                Effect::Gossip(f) => {
+                    self.agents.memory.set(def, who, f, true, now);
+                    if let Some((_, _, at)) = self.agents.agents.talk_info(agent) {
+                        self.agents.gossip.tell(def, at, who, f, self.agents.clock_now());
+                    }
+                }
             }
         }
     }

@@ -123,8 +123,8 @@ async fn editor_join_yard() {
     assert!(settings.contains(r#""sky":"earth""#), "{settings}");
     assert!(!settings.contains("portals"), "{settings}");
     let all: Vec<EntityChange> = batches.into_iter().flatten().collect();
-    assert_eq!(all.len(), 12);
-    assert_eq!(all.iter().filter(|c| matches!(c.component, Some(Component::Agent(_)))).count(), 9);
+    assert_eq!(all.len(), 13);
+    assert_eq!(all.iter().filter(|c| matches!(c.component, Some(Component::Agent(_)))).count(), 10);
     let portal = all
         .iter()
         .find_map(|c| match &c.component {
