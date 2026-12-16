@@ -108,6 +108,54 @@ fn crypt_room(name: &str, size: [i32; 3], tags: &[&str], furnish: impl Fn(&mut C
     Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap()
 }
 
+/// A cottage for the town's pool (`town_house`): 9 × 9 × 7 with a stone floor, plank walls, log
+/// corners, a door and two windows on its south side, and a brick gable roof. Its door faces south;
+/// the city turns it to the street.
+pub fn town_cottage() -> Template {
+    let (w, d) = (9, 7);
+    let spec = TemplateSpec {
+        name: "town_cottage".into(),
+        size: [w, 9, d],
+        palette: vec!["cobblestone".into(), "planks".into(), "log".into(), "glass".into(), "bricks".into()],
+        anchors: vec![Anchor { name: "door".into(), kind: AnchorKind::Door, at: [4, 1, d - 1], facing: Facing::South }],
+        tags: vec!["town_house".into()],
+        ground: GroundPolicy::Pad,
+        surround: Surround { radius: 0, mode: SurroundMode::Blend },
+        slots: vec![Slot { name: "wall".into(), block: "planks".into() }],
+    };
+    let mut c = Chunk::default();
+    for x in 0..w {
+        for z in 0..d {
+            c.set([x, 0, z], 1);
+        }
+    }
+    for y in 1..=4 {
+        for x in 0..w {
+            for z in 0..d {
+                if x != 0 && x != w - 1 && z != 0 && z != d - 1 {
+                    continue;
+                }
+                let corner = (x == 0 || x == w - 1) && (z == 0 || z == d - 1);
+                let door = z == d - 1 && x == 4 && y <= 2;
+                let window = y == 2 && z == d - 1 && (x == 2 || x == 6);
+                if door {
+                    continue;
+                }
+                c.set([x, y, z], if corner { 3 } else if window { 4 } else { 2 });
+            }
+        }
+    }
+    // a gable roof along x: each layer one block in from the long sides
+    for j in 0..4 {
+        for x in 0..w {
+            for z in j..d - j {
+                c.set([x, 5 + j, z], 5);
+            }
+        }
+    }
+    Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap()
+}
+
 struct Temp(PathBuf);
 impl Temp {
     fn new(name: &str) -> Temp {
@@ -222,7 +270,7 @@ fn a_spec_places_the_shrine_turned_by_its_seed_with_nothing_growing_inside_it() 
 /// (`VOX_BLESS=1 cargo test` rewrites them). The generated crypt's dungeon draws on them.
 #[test]
 fn the_crypt_templates_in_data_are_what_the_builders_make() {
-    for (name, t) in [("crypt_hall", crypt_hall()), ("crypt_vault", crypt_vault())] {
+    for (name, t) in [("crypt_hall", crypt_hall()), ("crypt_vault", crypt_vault()), ("town_cottage", town_cottage())] {
         let dir = data_dir().join("templates").join(name);
         if std::env::var_os("VOX_BLESS").is_some() {
             t.write_dir(&dir).unwrap();
@@ -289,4 +337,20 @@ fn the_crypt_made_from_the_pools_can_be_walked_from_the_entrance_to_the_altar() 
         }
     }
     assert_eq!(walked, 24);
+}
+
+#[test]
+fn the_town_in_data_reads_and_its_cottages_come_from_the_pool() {
+    use vox_core::generator::{City, CityParams};
+    let level = crate::level::Level::read_dir(&data_dir().join("worlds/town")).unwrap();
+    let Some(Generator::City(params)) = level.file.generator.clone() else { panic!("the sample names a city") };
+    assert_eq!(params.rules, "city");
+    let pools = load_pools(&data_dir().join("templates"));
+    assert_eq!(pools.tagged("town_house").len(), 1);
+    let city = City::new(&params, pools);
+    let houses: Vec<_> = city.plan().buildings.iter().filter(|b| b.role == vox_core::generator::city::Role::House).collect();
+    assert!(!houses.is_empty() && houses.iter().filter(|b| !b.procedural).count() * 2 > houses.len(), "most houses are cottages");
+    let _ = CityParams::default();
+    let made = level.file.generator.as_ref().unwrap().build(None, None, load_pools(&data_dir().join("templates"))).unwrap();
+    assert_eq!((made.name(), made.rules()), ("city", Some("city")));
 }

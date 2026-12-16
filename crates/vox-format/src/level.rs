@@ -475,6 +475,7 @@ impl Level {
         // a dungeon is as big as it says, wherever the file puts the world's edges
         match (&self.file.generator, self.file.bounds) {
             (Some(Generator::Dungeon(p)), None) => Some(p.bounds()),
+            (Some(Generator::City(p)), None) => Some(p.bounds()),
             (_, b) => b,
         }
     }
@@ -759,7 +760,7 @@ impl Level {
         check_file(&file)?;
         let params = match &file.generator {
             Some(Generator::Planet { .. }) => Some(read_params(dir)?),
-            Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_)) | None => None,
+            Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_) | Generator::City(_)) | None => None,
         };
 
         // list the zone files and add up their sizes before reading any, so a folder that is

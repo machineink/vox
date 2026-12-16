@@ -419,6 +419,7 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         generator,
         // templates are stamped by their own layer and settle nothing here, so they are not hashed
         sites: _,
+        cities: _,
     } = &planet.params;
     let mut h = mix(planet.seed ^ 0x5E77_71E5);
     let mut put = |v: u64| h = mix(h ^ v);

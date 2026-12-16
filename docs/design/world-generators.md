@@ -182,6 +182,40 @@ Each step is its own pull request and keeps every earlier golden test passing.
 - **Not yet:** a planet-side entrance to a generated dungeon (a portal in a template), vegetation scatter on a
   planet, a site that crosses a tile edge, and corridor pieces from templates.
 
+## Step 4 as built
+
+![A grid, a radial and an organic town from one seed each. Yellow is the hall, blue shops, red houses, paler squares the plaza, white dots door fronts.](world-generators-city.png)
+
+- **`city` generator.** `generator::City` (`world.ron`'s `City((..))`, `CityParams`): a flat plain with a town on it,
+  centred on the origin of tile `[0, 0]`. The plan (`city::plan::plan`) is made once, whole, from integers only.
+  *Roads* are a bitmap from one of three patterns: `Grid` (streets at a spacing, every third an avenue), `Radial` (rings
+  crossed by six spokes) or `Organic` (the grid bent by smooth integer noise). A plaza is paved at the hub.
+  *Blocks* are the road-free regions; *lots* are cut from them by halving, a free rectangle pulled out of
+  what is left (curved streets), and the rest packed greedily; a lot needs a third of one side within three
+  blocks of a road, and that side is its street.
+- **Buildings.** A lot's role comes from where it is: the largest lot by the plaza is the `hall`, the ring round it
+  `shop`s, the rest `house`s with an odd shop. A building is a template from the pool tagged `<pool>_<role>` (`town_house`,
+  `town_shop`, `town_hall`) that has a `Door` or `Road` anchor which one of the eight transforms can turn to the street,
+  and that fits; otherwise a procedural building is made to fit (`city::house`: floor, plank walls, log corners, windows,
+  a gable roof; the theme's blocks are `CityParams` fields). It is set flush toward the street with a block of margin and slid
+  along it until its door front is within three blocks of a road. `data/templates/town_cottage` is the sample house.
+- **Layers.** `city_layers` gives the three layers that put a plan on any ground: `CityGround` (a `Pad` claim over the whole
+  city at one level, so the ground is flat under it, and the paving at that level), `TemplatePlacements` (the buildings, each
+  claiming its footprint) and `CityDress` (lamp posts at the plaza). The standalone generator puts them on a flat plain.
+- **On a planet.** `planet.ron`'s `cities` lists `(tile, at, city)`; `Planet::set_sites` plans each against the pools, at the
+  planet's height at the city's middle (refused when any corner or the middle is under water, or it leaves its tile), and the
+  planet's layers add the same three. No cities, no change: Home's output is byte-identical.
+- **Markers.** A spawn on the plaza, a `guard` at each side of it, a `shopkeeper` at each shop's door front and a `mayor` at the
+  hall's: the hooks the rules step gives roles to. `lamp` markers are where the posts stand.
+- **Sample.** `data/worlds/town` (a `Grid` town of 256 blocks, rules zone `city`), which the host makes on first open with the
+  pools from `data/templates`; a dungeon-style instance of it takes a seed from its id.
+- **Checks (tests).** Determinism, the roads one network, every lot inside the plan on road-free ground with a building that does not
+  overlap another, door fronts near a road, and, on the real blocks, a walk from the plaza to every building's door cell in all three
+  patterns and with a template pool.
+- **Not yet:** the road pattern's choice by a vocabulary (the planet's settlement `Kind` roles stay hard-coded: switching Home's
+  settlements to this planner would change Home's output, so it needs a generator version or a planet switch of its own), second storeys,
+  walls and gates, rivers and bridges, trees on empty lots, an entrance from the planet to a standalone town.
+
 ## World rules
 
 A world also says what is **allowed in it**: no magic, no violence, a marketplace here and not

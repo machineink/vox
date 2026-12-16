@@ -140,3 +140,23 @@ fn a_generated_dungeon_world_is_made_with_its_spawn_and_objective() {
     // the bounds hold the dungeon
     assert!(a.cfg.bounds.hi[0] >= 160 && a.cfg.bounds.lo[0] <= 0);
 }
+
+/// The generated town (step 4): made on the first open, its spawn on the plaza, standing on paving.
+#[test]
+fn a_generated_town_world_is_made_with_its_spawn_on_the_plaza() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let level = std::sync::Arc::new(Level::read_dir(&root.join("worlds/town")).unwrap());
+    let pools = vox_format::template::load_pools(&root.join("templates"));
+    let state = open_seeded("town", |c| {
+        c.seed_world = Some(level.clone());
+        c.pools = pools.clone();
+    });
+    let spawns: Vec<_> = state.entities.map.values().filter_map(|(_, c)| if let Component::Spawn(s) = c { Some(s.at) } else { None }).collect();
+    assert_eq!(spawns.len(), 1);
+    let at = spawns[0];
+    let cell = |dy: i32| state.world.get([at[0] as i32, at[1] as i32 + dy, at[2] as i32]);
+    assert_eq!(cell(0), 0, "the spawn is in air");
+    let paving = state.cfg.palette.iter().position(|n| n == "cobblestone").unwrap() as u16 + 1;
+    assert_eq!(cell(-1), paving, "on the plaza's paving");
+    assert!(state.world.count() > 100_000, "the town's blocks are made");
+}

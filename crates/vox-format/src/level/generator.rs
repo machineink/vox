@@ -34,6 +34,9 @@ pub enum Generator {
     /// party's copy is the same spec with another seed. Template rooms come from the pools the host
     /// hands [`Generator::build`] (`pools`); with none the rooms are procedural.
     Dungeon(vox_core::generator::DungeonParams),
+    /// Streets, lots and buildings on a flat plain (`vox_core::generator::City`): roads in a grid,
+    /// rings or curves, a plaza, buildings from template pools or made to fit.
+    City(vox_core::generator::CityParams),
 }
 
 impl Generator {
@@ -45,6 +48,7 @@ impl Generator {
             Generator::Place { .. } => "place",
             Generator::Void => "void",
             Generator::Dungeon(_) => "dungeon",
+            Generator::City(_) => "city",
         }
     }
 
@@ -91,6 +95,11 @@ impl Generator {
                 pools,
                 ..Default::default()
             },
+            Generator::City(params) => Args {
+                city: Some(params.clone()),
+                pools,
+                ..Default::default()
+            },
         };
         vox_core::generator::build(self.name(), &args).map_err(Error)
     }
@@ -100,7 +109,7 @@ impl super::Level {
     /// Whether this world's ground is made by a generator other than a planet: the host and the
     /// server run it on a new world ([`Level::generate`]).
     pub fn is_generated(&self) -> bool {
-        matches!(self.file.generator, Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_)))
+        matches!(self.file.generator, Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_) | Generator::City(_)))
     }
 
     /// Makes the ground of a generated world into `world` (over what [`Level::fill`] put, so a
@@ -114,6 +123,7 @@ impl super::Level {
         }
         let spec = match (&self.file.generator, instance) {
             (Some(Generator::Dungeon(p)), Some(key)) => Generator::Dungeon(p.for_instance(key)),
+            (Some(Generator::City(p)), Some(key)) => Generator::City(p.for_instance(key)),
             (Some(g), _) => g.clone(),
             (None, _) => return Ok(Vec::new()),
         };

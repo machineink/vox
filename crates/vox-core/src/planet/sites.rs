@@ -7,15 +7,18 @@
 //! exactly the ground it did before.
 
 use super::{Planet, TILE};
+use crate::generator::city::{CityParams, plan::CityPlan};
 use crate::generator::{Placement, TemplatePools, Transform};
+use std::sync::Arc;
 use crate::terrain::mix;
 use serde::{Deserialize, Serialize};
 
-/// Most sites a planet keeps.
+/// Most sites a planet keeps, and most cities.
 pub const MAX_SITES: usize = 64;
+pub const MAX_CITIES: usize = 8;
 
 /// One template on the planet, in `planet.ron`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SiteSpec {
     /// The template's name (`data/templates/<name>`).
@@ -29,23 +32,38 @@ pub struct SiteSpec {
     pub seed: u64,
 }
 
-impl Default for SiteSpec {
-    fn default() -> Self {
-        SiteSpec {
-            template: String::new(),
-            tile: [0, 0],
-            at: [0, 0],
-            seed: 0,
-        }
-    }
-}
-
 /// A resolved site: the tile and the placement, `at` in the tile's own blocks and `y` at the
 /// planet's ground there.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Site {
     pub tile: [i32; 2],
     pub placement: Placement,
+}
+
+/// One city on the planet, in `planet.ron`: the city generator's numbers, the tile it stands on and
+/// where in the tile its low corner is (`-512..512`). The city must lie inside the tile.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct CitySite {
+    pub tile: [i32; 2],
+    pub at: [i32; 2],
+    pub city: CityParams,
+}
+
+/// A resolved city: its plan, and the ground level it is padded to (the planet's at its middle).
+#[derive(Clone, Debug)]
+pub(super) struct CityPlaced {
+    pub tile: [i32; 2],
+    pub origin: [i64; 2],
+    pub level: i64,
+    pub plan: Arc<CityPlan>,
+    pub params: CityParams,
+}
+
+impl PartialEq for CityPlaced {
+    fn eq(&self, other: &Self) -> bool {
+        (self.tile, self.origin, self.level, &self.params) == (other.tile, other.origin, other.level, &other.params)
+    }
 }
 
 impl Planet {
@@ -61,7 +79,50 @@ impl Planet {
             }
         }
         self.sites = sites;
+        // the cities: planned from the pools, set on the ground at the middle's height
+        let mut cities = Vec::new();
+        for (i, spec) in self.params.cities.clone().iter().enumerate().take(MAX_CITIES) {
+            match self.resolve_city(spec, pools) {
+                Ok(c) => cities.push(c),
+                Err(e) => why.push(format!("city {i}: {e}")),
+            }
+        }
+        self.cities = cities;
         why
+    }
+
+    fn resolve_city(&self, spec: &CitySite, pools: &TemplatePools) -> Result<CityPlaced, String> {
+        if !(0..self.size[0]).contains(&spec.tile[0]) || !(0..self.size[1]).contains(&spec.tile[1]) {
+            return Err("its tile is off the map".into());
+        }
+        let half = i64::from(TILE) / 2;
+        let city = spec.city.sane();
+        let (x, z) = (i64::from(spec.at[0]), i64::from(spec.at[1]));
+        if x < -half || z < -half || x + i64::from(city.size[0]) > half || z + i64::from(city.size[1]) > half {
+            return Err("it is not inside its tile".into());
+        }
+        // the ground at the middle, and dry at the corners and the middle: a city is not built in a lake
+        let at = |dx: i32, dz: i32| self.column(spec.tile[0] * TILE + spec.at[0] + dx, spec.tile[1] * TILE + spec.at[1] + dz);
+        let (w, d) = (city.size[0], city.size[1]);
+        let mid = at(w / 2, d / 2);
+        if [(0, 0), (w - 1, 0), (0, d - 1), (w - 1, d - 1), (w / 2, d / 2)].iter().any(|&(dx, dz)| {
+            let c = at(dx, dz);
+            c.water > c.height
+        }) {
+            return Err("there is water inside it".into());
+        }
+        let plan = Arc::new(crate::generator::city::plan::plan(&city, pools));
+        Ok(CityPlaced { tile: spec.tile, origin: [x, z], level: i64::from(mid.height), plan, params: city })
+    }
+
+    /// The layers of the cities on `tile`.
+    pub(super) fn city_layers_on(&self, tile: [i32; 2], palette: &[String]) -> Vec<Box<dyn crate::generator::Layer>> {
+        let frame = [i64::from(tile[0]) * i64::from(TILE), i64::from(tile[1]) * i64::from(TILE)];
+        self.cities
+            .iter()
+            .filter(|c| c.tile == tile)
+            .flat_map(|c| crate::generator::city::city_layers(&c.plan, &c.params, c.origin, frame, c.level, palette))
+            .collect()
     }
 
     fn resolve(&self, spec: &SiteSpec, pools: &TemplatePools) -> Result<Site, String> {

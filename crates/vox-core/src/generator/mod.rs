@@ -18,13 +18,16 @@
 //! its output is byte-identical to what it was before the layers.
 
 mod claim;
+pub mod city;
 pub mod dungeon;
 mod flat;
 mod marker;
+mod rng;
 mod place;
 mod registry;
 mod template;
 
+pub use city::{City, CityLayout, CityParams};
 pub use claim::{Claim, Footprints, GroundPolicy, Surround, SurroundMode, TERRACE_STEP, ease};
 pub use dungeon::{Dungeon, DungeonParams, Layout, TemplatePools};
 pub use flat::{Flat, Void};
