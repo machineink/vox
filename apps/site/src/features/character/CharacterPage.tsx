@@ -197,8 +197,8 @@ function CastButton({ family, shown, picked, onPick }: { family: Family; shown: 
       p={6}
       style={{
         borderRadius: 10,
-        border: `2px solid ${picked ? "var(--vox-gate)" : "var(--vox-veil)"}`,
-        background: picked ? "#fff" : "rgba(251,252,254,0.6)",
+        border: `2px solid ${picked ? "var(--vox-amber)" : "var(--vox-veil)"}`,
+        background: picked ? "rgba(255,181,71,0.12)" : "rgba(255,255,255,0.04)",
         textAlign: "center",
       }}
     >

@@ -38,7 +38,8 @@ src/
     client.ts            fetch wrapper, errors, helpers (worldUrl, when, num)
     hooks.ts             useLoad, useApi, useSignedIn
     types.ts             what the directory's API returns
-  components/            Shell (Mantine provider, the Void), Page (wordmark and nav),
+  components/            Shell (Mantine provider, the night backdrop), Backdrop (the dusk sky,
+                         moon and blocky hills), Page (wordmark and nav),
                          Wordmark, Glyph (pixel pictures), Portrait, ConfirmButton, Problem,
                          LiveWorld (the front page's live view), Qr, InviteLink (making
                          an invite link, with its QR code)
@@ -54,8 +55,9 @@ src/
     play/                starts the WebAssembly client on a full-window canvas
     invite/              /i/<token>: an invite link (who, to what), sign in, accept, go there
     sessions/            /sessions: sessions you may join, launching a world, inviting to yours
-  styles/global.css      fonts and the Void backdrop
-  theme.ts               Mantine theme: gate blue, ember for errors, moon greys, Atkinson
+  styles/global.css      fonts (Inter, Space Grotesk, OFL), the backdrop, glass panels, nav
+  theme.ts               Mantine theme, matching the game's menus: dark navy, amber for the one
+                         action, ember for errors, moon greys, Space Grotesk and Inter
 public/                  copied into dist/ as is; public/pkg/ is the wasm client (ignored by git)
 ```
 
@@ -68,10 +70,10 @@ public/                  copied into dist/ as is; public/pkg/ is the wasm client
   on the first world the directory lists: no sign-in, no avatar, a camera drifting round the
   spawn. The world server sends watchers everything players see except names, counts them
   apart from players and caps them (`vox-server --max-watchers`, 200 by default). The still
-  Void stays instead on browsers without WebGPU, with reduced motion, on screens under 768 px
+  backdrop stays instead on browsers without WebGPU, with reduced motion, on screens under 768 px
   and with data saver on, and when the world can't be reached.
 - **Content Security Policy.** The directory sends `script-src 'self'` and allows inline styles,
   which is what Mantine needs. Nothing here uses inline scripts, so do not add Mantine's
-  `ColorSchemeScript`; the site is light only (`forceColorScheme="light"`).
+  `ColorSchemeScript`; the site is dark only (`forceColorScheme="dark"`), dressed as the game's menus.
 - **Assets and data** (`/assets/...`, `/data/...`) come from the directory, not from this
   build.

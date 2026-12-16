@@ -44,7 +44,7 @@ function Sessions() {
 
 function SessionCard({ s }: { s: Session }) {
   return (
-    <Card withBorder radius="md" bg="rgba(255,255,255,0.6)">
+    <Card withBorder radius="md" bg="rgba(255,255,255,0.04)">
       <Stack gap="xs">
         <Group justify="space-between" wrap="nowrap">
           <div>
@@ -81,11 +81,11 @@ function WorldCard({ l, onLaunched }: { l: WorldListing; onLaunched: () => void 
     }
   }
   return (
-    <Card withBorder radius="md" bg="rgba(255,255,255,0.6)">
+    <Card withBorder radius="md" bg="rgba(255,255,255,0.04)">
       <Stack gap="xs">
         <Group gap="xs">
           <Text fw={700}>{l.title}</Text>
-          <Badge variant="light" color="moon" tt="none">{l.rating}</Badge>
+          <Badge variant="light" color="gray" tt="none">{l.rating}</Badge>
         </Group>
         {l.summary && <Text fz="sm">{l.summary}</Text>}
         <Group gap="xs">

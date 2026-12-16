@@ -11,19 +11,19 @@ const minutes = (s: number) => Math.max(0, Math.round(s / 60));
 
 export function CrewCard({ c, friends, worlds, act }: { c: Crew; friends: Friend[]; worlds: { id: string; name: string }[]; act: Act }) {
   return (
-    <Card withBorder radius="md" bg="rgba(255,255,255,0.6)">
+    <Card withBorder radius="md" bg="rgba(255,255,255,0.04)">
       <Stack gap="sm">
         <Title order={3} fz="md">
           {c.name}
         </Title>
         <Group gap={6}>
           {c.members.map((m) => (
-            <Badge key={m.name} variant={m.leads ? "filled" : "light"} color={m.leads ? "gate" : "moon"} tt="none">
+            <Badge key={m.name} variant={m.leads ? "filled" : "light"} color={m.leads ? "amber" : "gray"} tt="none">
               {m.leads && c.kind === "party" ? `${m.name}, leading` : m.name}
             </Badge>
           ))}
           {c.invited.map((n) => (
-            <Badge key={n} variant="outline" color="moon" tt="none">
+            <Badge key={n} variant="outline" color="gray" tt="none">
               {n}, invited
             </Badge>
           ))}
@@ -80,7 +80,7 @@ function RaidBox({ c, worlds, act }: { c: Crew; worlds: { id: string; name: stri
   if (r && r.state === "on") {
     const left = minutes(r.ends - Date.now() / 1000);
     return (
-      <Alert color="gate" title={`Raiding ${r.world_name}`}>
+      <Alert color="amber" title={`Raiding ${r.world_name}`}>
         <Stack gap="xs">
           <Text fz="sm">
             {r.together} of {r.needed} minutes together so far; {left} minutes left.

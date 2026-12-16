@@ -1,4 +1,4 @@
-// What every page sits in: Mantine with the Vox theme, notifications, the Void behind, the
+// What every page sits in: Mantine with the Vox theme, notifications, the night behind, the
 // closed alpha's banner on top, and the way to report a problem or suggest something.
 
 import "@mantine/core/styles.css";
@@ -12,18 +12,11 @@ import { createRoot } from "react-dom/client";
 import { captureErrors, reportFromSearch } from "../report/context";
 import { theme } from "../theme";
 import { AlphaBanner } from "./AlphaBanner";
+import { Backdrop } from "./Backdrop";
 import { ReportDialog } from "./ReportDialog";
 
-export function Void() {
-  return (
-    <div className="vox-void" aria-hidden="true">
-      <div className="moon great" />
-      <div className="moon red" />
-      <div className="moon cold" />
-      <div className="floor" />
-    </div>
-  );
-}
+/** The night behind every page (components/Backdrop.tsx). */
+export const Void = Backdrop;
 
 export function Shell({
   children,
@@ -39,7 +32,7 @@ export function Shell({
   const [asked] = useState(() => reportFromSearch(window.location.search));
   const [reporting, setReporting] = useState(asked !== null);
   return (
-    <MantineProvider theme={theme} forceColorScheme="light">
+    <MantineProvider theme={theme} forceColorScheme="dark">
       <Notifications position="top-center" />
       {showVoid && <Void />}
       <AlphaBanner overlay={game} onReport={() => setReporting(true)} />

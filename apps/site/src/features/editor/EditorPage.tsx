@@ -666,7 +666,7 @@ export function EditorPage() {
             ref={canvas}
             tabIndex={0}
             aria-label="The world being edited"
-            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", outline: "none", background: "#f3f5f9" }}
+            style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", outline: "none", background: "#070d1c" }}
           />
           {spot && ready && world && (
             <Box pos="absolute" top={8} right={8} w="min(340px, calc(100% - 16px))" style={{ zIndex: 1, maxHeight: "calc(100% - 16px)", overflowY: "auto" }}>
@@ -702,7 +702,7 @@ export function EditorPage() {
             </Box>
           )}
           {!ready && (
-            <Center pos="absolute" inset={0} bg="#f3f5f9" aria-live="polite">
+            <Center pos="absolute" inset={0} bg="#070d1c" aria-live="polite">
               <Stack align="center" gap="xs" w="min(360px, 80vw)">
                 <Text c="moon.5">{error ?? status}</Text>
                 {error && (

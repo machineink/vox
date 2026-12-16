@@ -285,7 +285,7 @@ export function ReportDialog({
                 {diagBusy || !diag ? "Collecting…" : attachment.trimStart()}
               </Code>
               {over > 0 && (
-                <Text fz="xs" c="ember.6">
+                <Text fz="xs" c="ember.4">
                   To attach diagnostics, shorten what you wrote by {over} characters.
                 </Text>
               )}
@@ -293,7 +293,7 @@ export function ReportDialog({
           )}
           <Text fz="xs" c="moon.5">
             It becomes a public issue on GitHub. Don't put passwords or anything private in it.{" "}
-            <UnstyledButton fz="xs" c="gate.6" fw={700} onClick={() => setShowContext((s) => !s)} aria-expanded={showContext}>
+            <UnstyledButton fz="xs" c="amber.5" fw={700} onClick={() => setShowContext((s) => !s)} aria-expanded={showContext}>
               {showContext ? "Hide" : "Show"} what else is sent
             </UnstyledButton>
           </Text>
