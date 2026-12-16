@@ -425,3 +425,59 @@ fn dungeon_map() {
     }
     std::fs::write(path, out).unwrap();
 }
+
+/// A length of corridor, 5 wide and 6 high and `n` long: floor, side walls and ceiling, a core of air.
+fn piece(name: &str, n: i32, tags: &[&str]) -> Arc<Template> {
+    let spec = TemplateSpec {
+        name: name.into(),
+        size: [5, 6, n],
+        palette: vec!["stone_bricks".into()],
+        anchors: Vec::new(),
+        tags: tags.iter().map(|s| s.to_string()).collect(),
+        ground: GroundPolicy::Ignore,
+        surround: Surround { radius: 0, mode: SurroundMode::Blend },
+        slots: Vec::new(),
+    };
+    let mut c = Chunk::default();
+    for x in 0..5 {
+        for z in 0..n {
+            c.set([x, 0, z], 1);
+            c.set([x, 5, z], 1);
+            if x == 0 || x == 4 {
+                for y in 1..5 {
+                    c.set([x, y, z], 1);
+                }
+            }
+        }
+    }
+    Arc::new(Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap())
+}
+
+#[test]
+fn corridors_are_dressed_with_pieces_when_the_pool_has_them_and_still_walk() {
+    // no pool, no pieces: the dungeon is what it was
+    let plain = Dungeon::new(&params(5, Layout::Rooms), Default::default());
+    assert!(pieces::pieces(plain.plan(), &[], 5).is_empty());
+    // a piece that breaks the contract (a block in the core) is ignored
+    let mut bad = piece("bad", 4, &["crypt_corridor"]);
+    let mut spec = bad.spec.clone();
+    spec.name = "bad".into();
+    let mut c = Chunk::default();
+    c.set([2, 2, 1], 1);
+    bad = Arc::new(Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap());
+    assert!(!pieces::fits(&bad));
+    let pools = TemplatePools::from_templates([piece("run4", 4, &["crypt_corridor"]), piece("run3", 3, &["crypt_corridor"]), bad]);
+    let (mut dressed, mut total) = (0, 0);
+    for layout in [Layout::Rooms, Layout::Bsp] {
+        for seed in 0..20u64 {
+            let d = Dungeon::new(&params(seed, layout), pools.clone());
+            let p = d.plan();
+            let laid = pieces::pieces(p, pools.tagged("crypt_corridor"), seed);
+            total += laid.len();
+            dressed += usize::from(!laid.is_empty());
+            // the blocks, with the pieces stamped, still walk from the spawn to the goal
+            assert!(voxel_walk(&world_of(&d), p), "{layout:?} seed {seed} with corridor pieces\n{}", ascii(p));
+        }
+    }
+    assert!(dressed >= 10 && total >= 20, "{dressed} dungeons dressed, {total} pieces");
+}

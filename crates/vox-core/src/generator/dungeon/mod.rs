@@ -11,6 +11,7 @@
 //! A dungeon is one world of `size` blocks: only tile `[0, 0]` has anything. One party's copy is a
 //! different `seed` (the host derives it from the party; see the design doc).
 
+pub mod pieces;
 pub mod plan;
 
 use super::marker::{Marker, to_components};
@@ -326,7 +327,9 @@ impl Generator for Dungeon {
         }
         let plan = self.plan().clone();
         let blocks = Blocks::new(&self.params, palette);
-        let placements: Vec<_> = plan.rooms.iter().filter_map(|r| r.placement.clone()).collect();
+        let mut placements: Vec<_> = plan.rooms.iter().filter_map(|r| r.placement.clone()).collect();
+        // straight runs of corridor dressed with the `<pool>_corridor` pieces, if the pool has any that fit
+        placements.extend(pieces::pieces(&plan, self.pools.tagged(&format!("{}_corridor", self.params.pool)), self.params.seed));
         let air = plan.air();
         let mut stack: Vec<Box<dyn Layer>> = vec![Box::new(Ground { plan: plan.clone(), blocks, air })];
         if !placements.is_empty() {
