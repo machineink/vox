@@ -204,5 +204,10 @@
             ),
             key: None,
         )),
+        Waypoint((
+            name: "Moon Base",
+            at: (0.5, 0.0, -10.5),
+            yaw: 0.0,
+        )),
     ],
 )

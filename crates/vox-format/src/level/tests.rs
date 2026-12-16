@@ -625,8 +625,13 @@ fn scene_planets_make_with_their_scene_on_the_landing_tile() {
     for (folder, scene, sky, door) in [("ember", "islands", "islands", "islands"), ("lumen", "void", "void", "lumen"), ("moon", "moon_base", "moon", "moon")] {
         let level = Level::read_dir(&worlds.join(folder)).unwrap();
         let (planet, places) = level.planet(&worlds).unwrap_or_else(|e| panic!("{folder}: {e}"));
-        assert_eq!(places.len(), 1, "{folder}");
+        // the scene, then four waypoint shrines (docs/design/waypoints.md, "On the planet")
+        assert_eq!(places.len(), 5, "{folder}");
         assert_eq!(places[0].0.world, scene, "{folder}");
+        for (shrine, _) in &places[1..] {
+            assert!(shrine.name.starts_with("way-") && shrine.world.starts_with(&format!("way_{folder}_")), "{}", shrine.name);
+            assert_eq!(shrine.y, None, "{}", shrine.name);
+        }
         let shape = &planet.places()[0];
         // inside its tile: a tile's blocks run from -512 to 512 round its centre
         assert!(shape.lo.iter().all(|&v| v + shape.at[0].min(shape.at[2]) >= -512), "{folder}: {:?}", shape.lo);

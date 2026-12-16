@@ -4,6 +4,8 @@
 - **Owner's choice (2026-12-12):** of discovered waypoints, map-click drop, paired in-world
   portals and home recall, waypoints you discover come first.
 - **Owner's ask (2026-12-13):** waypoints on the planet, in its major biomes.
+- **Owner's ask (2026-12-16):** waypoints on every planet, and choosing where to spawn by them.
+  Owner's rule: after any arrival, one free trip to a found waypoint within 15 s.
 
 ## What a player sees
 
@@ -49,7 +51,31 @@ correction for half a second.
 Editors place and remove waypoints as any entity (`ToServer::Put`); builders cannot. The web
 editor's page has no waypoint tool yet: a level file or `Put` places them.
 
-The Islands have six, one per island (`tools/assets/build_islands.py`).
+The Islands have six, one per island (`tools/assets/build_islands.py`). Tempest's sea, Orbit, the
+Circle (Lumen's landing, the `void` level) and the Moon's base each have one where a trip from the
+Worlds menu arrives (Tempest Landing, Orbit Deck, The Circle, Moon Base; `tools/assets/build_sea.py`,
+`build_orbit.py`, `build_void.py`, `build_moon_base.py`), so you find it on arrival.
+
+## Choosing where to spawn
+
+The owner's rule (2026-12-16): **after any arrival, one free trip** to a waypoint you found, within
+`vox_core::travel::SPAWN_JUMP_S` (15 s) of joining, from wherever you stand. The server keeps the
+flag per connection (`Found::spawn_jump`, set on join, spent by the trip) and checks it in `GoTo`
+and `GoToFar` when you are not at a waypoint; a trip from a waypoint does not spend it. No ticket
+or sign-in change: it is a trip within the world you just joined, or to another tile of its planet.
+
+What the player sees:
+
+- **In Limbo**, once the respawn wait is over, the Worlds screen's planet cards say "Pick where to
+  spawn" and send you there (`ToServer::GoWorld`, which the server allows from Limbo only after the
+  wait).
+- **Arriving from Limbo** with waypoints found on that planet, the Travel screen opens by itself:
+  "Pick where to start. You get one free trip, right after you arrive." Back closes it and you
+  stay where you are.
+- **Any arrival:** for the same 15 s the pause menu shows Travel away from a waypoint.
+
+The client offers the trip a second early (`WorldClient::spawn_jump`) so one sent at the end is not
+refused; it marks the jump spent on any trip it sends.
 
 ## Map
 
@@ -99,6 +125,18 @@ clear of every settlement (so a shrine moves none).
 | Alpine | (7, 33) | 32 km north-west |
 
 No tile on seed 7 passes those rules for the ash wastes or the beach, so those have none.
+
+Ember, Lumen and the Moon have one or two biomes each, so their shrines are spread round the
+landing instead: `waypoint_find --params <planet.ron as JSON> --sectors N --min-away M` picks, for
+each biome, the nearest passing tile in each of N wedges round the landing, at least M tiles off.
+
+| Planet | Waypoint | Tile | Command |
+| --- | --- | --- | --- |
+| Ember | South Cinders, West Ash, North Ash, Black Peak | (51, 37), (39, 24), (50, 13), (33, 6) | `--seed 11 --size 100x100 --from 51,25 --sectors 3 --min-away 12` |
+| Lumen | East Flats, South Flats, West Flats, North Flats | (33, 22), (39, 32), (15, 23), (29, 8) | `--seed 23 --size 100x100 --from 29,22 --sectors 4 --min-away 14`; East Flats from `--sectors 6` |
+| Moon | East Rocks, South Rocks, West Rocks, North Rocks | (9, 21), (0, 28), (38, 10), (1, 10) | `--seed 31 --size 40x40 --from 0,19 --sectors 4 --min-away 9` |
+
+Ember's islands keep their own six.
 
 A shrine's waypoint faces south (yaw 180), away from its pillar. A trip to another tile turns you
 that way too: the client takes the `Travel` motion's heading only for the crossing that answers its

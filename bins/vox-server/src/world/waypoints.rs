@@ -23,11 +23,14 @@ pub(crate) struct Found {
     pub names: BTreeSet<String>,
     /// when their poses were last checked for a waypoint near them
     pub checked: f64,
+    /// the one trip to a found waypoint from anywhere, allowed for `SPAWN_JUMP_S` after joining
+    /// (choosing where to spawn), not yet taken
+    pub spawn_jump: bool,
 }
 
 impl Found {
     pub(crate) fn new(ids: BTreeSet<EntityId>, names: BTreeSet<String>) -> Found {
-        Found { ids, names, checked: f64::NEG_INFINITY }
+        Found { ids, names, checked: f64::NEG_INFINITY, spawn_jump: true }
     }
 }
 
@@ -219,12 +222,16 @@ impl WorldState {
         let witness = p.witness;
         let Some((_, Component::Waypoint(dest))) = self.entities.map.get(&to) else { return };
         let from = waypoints(&self.entities).find(|(id, w)| w.reaches(at, self.cfg.scale()) && (witness || p.found.ids.contains(id))).map(|(id, _)| id);
-        let Some(from) = from else { return };
-        if from == to || !(witness || p.found.ids.contains(&to)) {
+        // away from a waypoint, only the spawn jump: once, just after arriving
+        let jump = from.is_none() && spawn_jump(p, now);
+        if (from.is_none() && !jump) || from == Some(to) || !(witness || p.found.ids.contains(&to)) {
             return;
         }
         let (arrive, yaw, name) = (dest.at, dest.yaw, dest.name.clone());
         let Some(p) = self.players.get_mut(&conn) else { return };
+        if jump {
+            p.found.spawn_jump = false;
+        }
         p.moves.start(arrive, now);
         p.at = Some(arrive);
         // poses already on their way from where they were are not answered with a Correct (they
@@ -244,11 +251,14 @@ impl WorldState {
     /// stands at a waypoint it found here and found `name` too (a witness goes to any). It is sent
     /// on as through a portal: by ticket to the tile, arriving at the waypoint facing its way.
     /// Anything else is dropped unanswered, as `go_to`'s refusals are.
-    pub(crate) fn go_to_far(&mut self, conn: u64, name: &str) {
+    pub(crate) fn go_to_far(&mut self, conn: u64, name: &str, now: f64) {
         let Some(here) = self.cfg.tile.as_ref().filter(|t| t.planet.is_some()) else { return };
         let Some(p) = self.players.get(&conn) else { return };
         let Some(at) = p.at else { return };
-        if p.dead || !waypoints(&self.entities).any(|(id, w)| w.reaches(at, self.cfg.scale()) && (p.witness || p.found.ids.contains(&id))) {
+        let at_one = waypoints(&self.entities).any(|(id, w)| w.reaches(at, self.cfg.scale()) && (p.witness || p.found.ids.contains(&id)));
+        // away from a waypoint, only the spawn jump: once, just after arriving
+        let jump = !at_one && spawn_jump(p, now);
+        if p.dead || !(at_one || jump) {
             return;
         }
         let Some(dest) = planet_waypoints(&self.cfg).into_iter().find(|w| w.name == name && w.tile != here.at) else { return };
@@ -257,6 +267,10 @@ impl WorldState {
         }
         let url = format!("/w/{}/ws", vox_core::terrain::tile_id(&here.atlas, dest.tile));
         let (account, tx) = (p.account, p.tx.clone());
+        if jump && let Some(p) = self.players.get_mut(&conn) {
+            p.found.spawn_jump = false;
+        }
+        let Some(p) = self.players.get(&conn) else { return };
         tracing::info!("{} travels to the waypoint {name} on tile {:?}", p.name, dest.tile);
         // a waypoint's yaw is the way the camera looks (0: -z); a motion's is the way the body
         // faces, forward `(sin, cos)` (0: +z), so the two are half a turn apart
@@ -265,21 +279,31 @@ impl WorldState {
     }
 
     /// `ToServer::GoWorld`: `conn` travels to the planet `name` from the Worlds menu (menus.md),
-    /// arriving where that planet's doorway from the station leads. Not for the dead, nor from
-    /// Limbo (where you wait to spawn) or a dungeon (a world with an objective: a raid is left by
-    /// finishing it or by respawning), so the menu is no way round either. The trip is asked of the
-    /// directory like a portal's, so a signed-in player gets a ticket and a guest goes without.
-    pub(crate) fn go_world(&mut self, conn: u64, name: &str) {
+    /// arriving where that planet's doorway from the station leads. Not for the dead, nor from a
+    /// dungeon (a world with an objective: a raid is left by finishing it or by respawning). From
+    /// Limbo it is choosing where to spawn, so only once Limbo's wait has passed, as Respawn is.
+    /// The trip is asked of the directory like a portal's, so a signed-in player gets a ticket and
+    /// a guest goes without.
+    pub(crate) fn go_world(&mut self, conn: u64, name: &str, now: f64) {
         let Some(way) = vox_core::travel::planet_way(name) else { return };
-        if is_limbo(&self.applied) || self.objective.is_some() {
+        if self.objective.is_some() {
             return;
         }
         let Some(p) = self.players.get(&conn) else { return };
         if p.dead || p.at.is_none() {
             return;
         }
+        if is_limbo(&self.applied) && now - p.joined_at < respawn_of(&self.applied).wait_s {
+            return;
+        }
         let (account, tx) = (p.account, p.tx.clone());
         tracing::info!("{} travels to {} from the menu", p.name, way.name);
         self.send_on(conn, account, &tx, way.url.to_string(), way.arrive, Motion::still(0.0), Frame::SAME);
     }
+}
+
+/// Whether `p` may still take the spawn jump at `now`: not taken, alive, and within
+/// `SPAWN_JUMP_S` of joining this world.
+fn spawn_jump(p: &Player, now: f64) -> bool {
+    p.found.spawn_jump && !p.dead && now - p.joined_at <= vox_core::travel::SPAWN_JUMP_S
 }

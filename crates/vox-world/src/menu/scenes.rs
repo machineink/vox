@@ -453,6 +453,7 @@ impl Detail {
 pub(super) fn worlds(root: &mut ChildSpawnerCommands, ctx: &Ctx, note: &mut impl FnMut(Entity, Choice)) {
     let style = ctx.style;
     let here = place_name(&ctx.w.world);
+    let ready = spawn_ready(ctx.w);
     let first = PLANETS.iter().position(|p| p.name == here).unwrap_or(0);
     root.spawn(Node {
         width: Val::Percent(100.0),
@@ -467,15 +468,16 @@ pub(super) fn worlds(root: &mut ChildSpawnerCommands, ctx: &Ctx, note: &mut impl
         page.spawn(Node { justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::End, ..default() }).with_children(|head| {
             head.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }).with_children(|t| {
                 t.spawn(line("Worlds", style, Face::Display, 36.0, theme::INK));
-                let say = if travels_from(&here) {
-                    "Pick a planet to go there."
-                } else {
-                    "You can't travel from here. Respawn first."
+                let say = match (here == "Limbo", travels_from(&here, ready)) {
+                    (true, true) => "Pick where to spawn.",
+                    (true, false) => "Wait a moment, then pick where to spawn.",
+                    (false, _) => "Pick a planet to go there.",
                 };
                 t.spawn(line(say, style, Face::Body, 15.0, theme::QUIET));
             });
-            if travels_from(&here) {
-                hints_bar(head, &[(Action::Confirm, "Travel"), (Action::Back, "Back")]);
+            if travels_from(&here, ready) {
+                let go = if here == "Limbo" { "Spawn" } else { "Travel" };
+                hints_bar(head, &[(Action::Confirm, go), (Action::Back, "Back")]);
             } else {
                 hints_bar(head, &[(Action::Back, "Back")]);
             }
@@ -546,24 +548,45 @@ pub(super) fn worlds(root: &mut ChildSpawnerCommands, ctx: &Ctx, note: &mut impl
     });
 }
 
-/// Whether the Worlds menu offers trips from the place called `here` (`place_name`): not from Limbo,
-/// where you wait to spawn. The server holds the same line, and refuses dungeons and the dead too.
-pub fn travels_from(here: &str) -> bool {
-    here != "Limbo"
+/// Whether the Worlds menu offers trips from the place called `here` (`place_name`). From Limbo a
+/// card is where you spawn, once the respawn wait is over (`ready`). The server holds the same
+/// line, and refuses dungeons and the dead too.
+pub fn travels_from(here: &str, ready: bool) -> bool {
+    here != "Limbo" || ready
+}
+
+/// Whether Limbo's respawn wait is over, so a Worlds card spawns you on its planet.
+fn spawn_ready(w: &WorldClient) -> bool {
+    w.limbo.is_some_and(|l| l.may_respawn(w.now()))
 }
 
 /// The planet a Worlds card's choice travels to, from `here`: none for the planet you are on, or
 /// from where no trip goes.
-pub fn trip_to(card: u8, here: &str) -> Option<&'static str> {
+pub fn trip_to(card: u8, here: &str, ready: bool) -> Option<&'static str> {
     let p = PLANETS.get(usize::from(card))?;
-    (travels_from(here) && p.name != here).then_some(p.name)
+    (travels_from(here, ready) && p.name != here).then_some(p.name)
 }
 
 /// A Worlds card chosen: asks for the trip to its planet and closes the menus, when `trip_to` allows.
 pub(super) fn travel(card: u8, w: &mut WorldClient, menus: &mut super::Menus) {
-    if let Some(name) = trip_to(card, &place_name(&w.world)) {
+    if let Some(name) = trip_to(card, &place_name(&w.world), spawn_ready(w)) {
         w.go_world(name);
         menus.close();
+    }
+}
+
+/// Just come from Limbo with waypoints found: opens the Travel screen once, to pick where to start
+/// with the one free trip after an arrival (`vox_core::travel::SPAWN_JUMP_S`). In Limbo, redraws the
+/// Worlds screen when the respawn wait ends, so its cards turn into places to spawn.
+pub(super) fn spawn_pick(mut w: ResMut<WorldClient>, entities: Option<Res<crate::entities::WorldEntities>>, mut menus: ResMut<super::Menus>, mut was_ready: Local<bool>) {
+    let ready = spawn_ready(&w);
+    if ready != std::mem::replace(&mut *was_ready, ready) && menus.top() == Some(super::Screen::Worlds) {
+        menus.dirty = true;
+    }
+    let none = crate::entities::WorldEntities::default();
+    // only a flag changes: other systems need not see the world client as changed every frame
+    if menus.stack.is_empty() && w.bypass_change_detection().take_spawn_pick(entities.as_deref().unwrap_or(&none)) {
+        menus.open(super::Screen::Travel);
     }
 }
 
@@ -623,11 +646,12 @@ mod tests {
     }
 
     #[test]
-    fn a_card_travels_to_its_planet_but_not_from_limbo_or_to_here() {
-        assert_eq!(trip_to(1, "Home"), Some("Tempest"));
-        assert_eq!(trip_to(0, "Home"), None, "already here");
-        assert_eq!(trip_to(1, "Limbo"), None, "Limbo waits for a respawn");
-        assert_eq!(trip_to(99, "Home"), None);
+    fn a_card_travels_to_its_planet_or_spawns_there_from_limbo() {
+        assert_eq!(trip_to(1, "Home", false), Some("Tempest"));
+        assert_eq!(trip_to(0, "Home", false), None, "already here");
+        assert_eq!(trip_to(1, "Limbo", false), None, "Limbo waits for a respawn");
+        assert_eq!(trip_to(1, "Limbo", true), Some("Tempest"), "then a card is where you spawn");
+        assert_eq!(trip_to(99, "Home", false), None);
         // every card names a planet the server knows a way to
         for p in &PLANETS {
             assert!(vox_core::travel::planet_way(p.name).is_some(), "{}", p.name);

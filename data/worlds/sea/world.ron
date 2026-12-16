@@ -226,5 +226,10 @@
             ),
             key: None,
         )),
+        Waypoint((
+            name: "Tempest Landing",
+            at: (8.5, 0.0, 0.5),
+            yaw: 0.0,
+        )),
     ],
 )
