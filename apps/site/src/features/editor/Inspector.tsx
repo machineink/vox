@@ -8,12 +8,14 @@ import { BiomePaintInspector } from "./BiomePaint";
 import { NodeInspector } from "./NodeInspector";
 import { PortalInspector } from "./PortalInspector";
 import { PropInspector } from "./PropInspector";
+import { SaveTemplate } from "./SaveTemplate";
 import {
   BLOCK_M,
   type BoxSpan,
   boxSize,
   type Edits,
   type FillDone,
+  type TemplateForm,
   labelOf,
   type PropEntry,
   type PasteMode,
@@ -48,6 +50,10 @@ interface Props {
   clip: { size: [number, number, number]; solid: number } | null;
   /** sends the box as a copy */
   onCopy: () => void;
+  /** whether the world answered the last template save */
+  templateSaved: boolean;
+  /** sends the clipboard as a template */
+  onSaveTemplate: (form: TemplateForm) => void;
   /** the Paste tool's options, and the setters that send them */
   paste: PasteMode;
   onPasteMode: (paste: PasteMode) => void;
@@ -199,6 +205,8 @@ export function Inspector({
   onFill,
   clip,
   onCopy,
+  templateSaved,
+  onSaveTemplate,
   paste,
   onPasteMode,
   onPaste,
@@ -209,6 +217,7 @@ export function Inspector({
         Inspector
       </Text>
       {tool === "box" && <BoxSection box={box} lastFill={lastFill} onFill={onFill} clip={clip} onCopy={onCopy} />}
+      {tool === "box" && clip !== null && <SaveTemplate size={clip.size} saved={templateSaved} onSave={onSaveTemplate} />}
       {tool === "paste" && (
         <PasteSection clip={clip} paste={paste} lastFill={lastFill} onPasteMode={onPasteMode} onPaste={onPaste} />
       )}

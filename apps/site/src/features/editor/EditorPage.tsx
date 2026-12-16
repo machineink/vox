@@ -57,6 +57,8 @@ import {
   type Spot,
   brushCommand,
   copyCommand,
+  saveTemplateCommand,
+  type TemplateForm,
   fillCommand,
   fillModeCommand,
   type PasteMode,
@@ -294,6 +296,7 @@ export function EditorPage() {
         case "play":
         case "rights":
         case "copy_done":
+        case "template_saved":
           setTools((prev) => toolStateOf(prev, e));
           break;
         default:
@@ -517,6 +520,12 @@ export function EditorPage() {
     const ref = nextRef.current;
     nextRef.current += 1;
     send(copyCommand(ref));
+  };
+  // saves the clipboard as a template: the client answers template_saved with the ref, or refuses it (the banner)
+  const saveTemplate = (form: TemplateForm) => {
+    const ref = nextRef.current;
+    nextRef.current += 1;
+    send(saveTemplateCommand(ref, form));
   };
   const pasteNow = () => {
     const ref = nextRef.current;
@@ -824,6 +833,8 @@ export function EditorPage() {
             onFill={fillBox}
             clip={tools.clip}
             onCopy={copyBox}
+            templateSaved={tools.templateSaved}
+            onSaveTemplate={saveTemplate}
             paste={tools.paste}
             onPasteMode={pickPaste}
             onPaste={pasteNow}

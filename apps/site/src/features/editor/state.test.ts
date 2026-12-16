@@ -23,6 +23,9 @@ import {
   boxSize,
   brushCommand,
   copyCommand,
+  saveTemplateCommand,
+  tagsOf,
+  templateFormProblem,
   fillCommand,
   fillModeCommand,
   pasteCommand,
@@ -969,6 +972,7 @@ describe("box, fill, slice and rights", () => {
       rights: null,
       clip: null,
       paste: { turn: 0, mirror: false, air: false },
+      templateSaved: false,
     });
   });
 
@@ -1204,5 +1208,30 @@ describe("stepAction: what a key for undo or redo does", () => {
     expect(stepAction({ enabled: true, kind: "buy" }, true)).toBe("confirm");
     expect(stepAction({ enabled: true, kind: "take-back" }, true)).toBe("confirm");
     expect(stepAction({ enabled: true, kind: "take-back" }, false)).toBe("ignore");
+  });
+});
+
+describe("saving the clipboard as a template", () => {
+  const form = { name: "market_stall", tags: ["town_shop"], ground: 1, anchors: [{ name: "door", kind: 0, at: [2, 1, 4] as [number, number, number], facing: 2 }] };
+
+  test("the command carries the form and the ref, and the page's own check accepts it", () => {
+    const c = saveTemplateCommand(9, form);
+    expect(c).toEqual({ type: "save_template", name: "market_stall", tags: ["town_shop"], ground: 1, anchors: form.anchors, ref: 9 });
+    expect(isCommand(c)).toBe(true);
+  });
+
+  test("a template_saved event marks it saved, and a new copy clears the mark", () => {
+    let t = toolStateOf(startTools(), { type: "copy_done", ref: 1, size: [4, 2, 4], solid: 5 });
+    t = toolStateOf(t, { type: "template_saved", ref: 9 });
+    expect(t.templateSaved).toBe(true);
+    expect(toolStateOf(t, { type: "copy_done", ref: 2, size: [1, 1, 1], solid: 1 }).templateSaved).toBe(false);
+  });
+
+  test("the form names what is wrong before anything is sent", () => {
+    expect(templateFormProblem(form)).toBeNull();
+    expect(templateFormProblem({ ...form, name: "Market Stall" })).toMatch(/Name/);
+    expect(templateFormProblem({ ...form, tags: ["a b"] })).toMatch(/Tags/);
+    expect(templateFormProblem({ ...form, anchors: [{ ...form.anchors[0]!, name: "" }] })).toMatch(/Anchors/);
+    expect(tagsOf("town_shop, town_house  inn,")).toEqual(["town_shop", "town_house", "inn"]);
   });
 });
