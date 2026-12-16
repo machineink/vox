@@ -18,11 +18,12 @@ const entry = path.join(root, "src/index.html");
 // small ones as data: URLs if it bundled them).
 const fontsSource = path.join(root, "../../assets/fonts");
 const fonts = [
-  "BarlowSemiCondensed-SemiBold.ttf",
-  "BarlowSemiCondensed-Bold.ttf",
-  "BebasNeue-Regular.ttf",
-  "BarlowSemiCondensed-OFL.txt",
-  "BebasNeue-OFL.txt",
+  "Inter-Medium.ttf",
+  "Inter-SemiBold.ttf",
+  "SpaceGrotesk-SemiBold.ttf",
+  "SpaceGrotesk-Bold.ttf",
+  "Inter-OFL.txt",
+  "SpaceGrotesk-OFL.txt",
 ];
 
 // The Vox page's hero picture is the README's yard screenshot. It is copied, not bundled, so the

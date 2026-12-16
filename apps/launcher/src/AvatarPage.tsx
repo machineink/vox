@@ -137,15 +137,14 @@ export function AvatarPage({ active, onError }: Props) {
           position: "relative",
           flex: "none",
           height: 230,
-          backgroundImage: "linear-gradient(180deg, rgba(20,23,34,0.05) 40%, rgba(20,23,34,0.92) 100%)",
-          backgroundColor: "#1d2233",
+          backgroundImage: "linear-gradient(180deg, #0c1632 0%, #1b2450 100%)",
         }}
       >
         <Box style={{ position: "absolute", left: 34, bottom: 22 }}>
-          <Title order={1} ff="heading" fz={48} lh={0.95} style={{ letterSpacing: 2, textShadow: "0 3px 18px rgba(0,0,0,0.5)" }}>
-            VOX AVATAR
+          <Title order={1} ff="heading" fz={44} fw={700} lh={1} style={{ letterSpacing: -0.5, textShadow: "0 3px 18px rgba(0,0,0,0.5)" }}>
+            Vox Avatar
           </Title>
-          <Text c="#c9d0de">Block characters that talk when you talk · separate app, its own updates</Text>
+          <Text c="#a8b5c7">Block characters that talk when you talk · separate app, its own updates</Text>
         </Box>
       </Box>
 
@@ -161,7 +160,7 @@ export function AvatarPage({ active, onError }: Props) {
           )}
           {checks.map((c) => (
             <Group key={c.label} gap="sm" py={4} wrap="nowrap">
-              <Badge color={c.state === "set" || c.state === "on" ? "gate" : c.state === "off" ? "gray" : "ember"} variant="light" miw={74}>
+              <Badge color={c.state === "set" || c.state === "on" ? "amber" : c.state === "off" ? "gray" : "ember"} variant="light" miw={74}>
                 {c.state}
               </Badge>
               <Text size="sm" fw={600}>
@@ -175,7 +174,7 @@ export function AvatarPage({ active, onError }: Props) {
         </Paper>
 
         {settings?.running && (
-          <Alert color="gate" title="Vox Avatar is running">
+          <Alert color="amber" title="Vox Avatar is running">
             Close it to change its settings here, or use its control page at {AVATAR_CONTROL_ADDRESS}.
           </Alert>
         )}

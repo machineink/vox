@@ -44,21 +44,20 @@ export function playStatus(
   return button.label;
 }
 
-/** The big button's look: the mock's gate gradient, Bebas, raised over the bar's top edge. */
+/** The big button's look: amber with dark text, raised over the bar's top edge. */
 const PLAY_STYLE = {
   height: "auto",
   lineHeight: 1,
-  padding: "12px 56px 8px",
-  background: "linear-gradient(#5d63d8, #3a3fb0)",
-  border: "2px solid #8e93ea",
-  borderRadius: 12,
-  boxShadow: "0 10px 30px rgba(58,63,176,0.55)",
-  color: "white",
-  fontFamily: "Bebas, sans-serif",
-  fontSize: 34,
-  fontWeight: 400,
-  letterSpacing: 3,
-  textTransform: "uppercase",
+  padding: "16px 56px",
+  background: "#ffb547",
+  border: "1px solid #ffd27a",
+  borderRadius: 10,
+  boxShadow: "0 10px 30px rgba(255,181,71,0.28)",
+  color: "#1a1205",
+  fontFamily: "'Space Grotesk', Inter, sans-serif",
+  fontSize: 26,
+  fontWeight: 700,
+  letterSpacing: 0.5,
 } as const;
 
 interface Props {
@@ -131,7 +130,7 @@ export function PlayBar({ book, state, button, running, installing, locked, onSe
         flex: "none",
         height: 96,
         background: "var(--mantine-color-dark-8)",
-        borderTop: "1px solid #0c0e15",
+        borderTop: "1px solid rgba(255,255,255,0.12)",
         display: "grid",
         gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
         alignItems: "center",
