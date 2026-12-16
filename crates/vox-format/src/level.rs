@@ -755,7 +755,7 @@ impl Level {
         check_file(&file)?;
         let params = match &file.generator {
             Some(Generator::Planet { .. }) => Some(read_params(dir)?),
-            Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void) | None => None,
+            Some(Generator::Flat { .. } | Generator::Place { .. } | Generator::Void | Generator::Dungeon(_)) | None => None,
         };
 
         // list the zone files and add up their sizes before reading any, so a folder that is

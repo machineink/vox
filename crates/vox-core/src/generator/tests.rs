@@ -193,8 +193,8 @@ fn the_registry_names_every_generator_and_refuses_the_rest() {
     }
     assert!(build("planet", &args).is_err(), "a planet needs its map");
     assert!(build("place", &args).is_err(), "a place needs its template");
-    let err = build("dungeon", &args).err().unwrap();
-    assert!(err.contains("dungeon") && err.contains("planet"), "{err}");
+    let err = build("castle", &args).err().unwrap();
+    assert!(err.contains("castle") && err.contains("planet"), "{err}");
     let f = build(
         "flat",
         &Args {

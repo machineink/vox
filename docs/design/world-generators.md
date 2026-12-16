@@ -131,6 +131,34 @@ Each step is its own pull request and keeps every earlier golden test passing.
   yet); the host reading a `Place` spec's template folder (`Generator::build` takes the template
   from the caller); the editor.
 
+## Step 3 as built
+
+![Four dungeons: two layouts, two seeds each. Green is the spawn, red the goal, paler tones are higher floors.](world-generators-dungeon.png)
+
+- **`dungeon` generator.** `generator::Dungeon` (`world.ron`'s `Dungeon((..))`, `DungeonParams`): rooms and
+  corridors cut from solid rock in one box of `size` blocks, only tile `[0, 0]` has content. Layouts:
+  `Rooms` (dropped at random, a spanning tree plus a few loops) and `Bsp` (the area split, a room per
+  leaf, neighbours joined). Rooms have floors up to six blocks apart; corridors are three wide and four high and
+  ramp one block a step, so a player walks every floor.
+- **Plan first, whole.** `dungeon::plan::plan` makes the rooms, corridors, floors and markers once and the
+  chunks read it. The plan is **checked solvable** (a walk from the spawn to the goal, up one or down three
+  a step, over the air the plan carves) and re-rolled from `seed + attempt` up to `attempts` times; a straight
+  line of rooms is the last resort. Tests walk the real blocks too, for both layouts over many seeds.
+- **Templates.** Rooms are drawn from template pools by tag (`<pool>_entrance`, `<pool>_room`, `<pool>_goal`,
+  `TemplatePools::from_templates`). A template needs a `Corridor` or `Door` anchor; its anchors are the doorways,
+  and the corridor leaves each one straight out for two blocks before turning. Without a pool, or with no usable
+  template, the room is procedural. Corridor pieces are always procedural (the reserved `corridor` tag is not read).
+- **Markers.** `Generator::markers(tile)` returns spawn, goal, loot, mob and light points
+  (`generator::Marker`); `to_components` turns spawn and goal into the world's `Spawn` and `Objective`
+  entities. The goal room gets an altar block.
+- **Rules.** `Generator::rules()` is the rules zone the spec names (`rules: "crypt"`). Carried, not read
+  until the rules step.
+- **Per-party copies.** A copy is the same spec with another `seed`. The host derives it from the party
+  (`mix(base_seed ^ party_id)`), so a party always gets its own layout and the same one on a return; that wiring
+  is step 3b (below). `data/worlds/dungeons/generated` is the sample, beside the hand-built Crypt, which is unchanged.
+- **Not yet (3b):** the host handing a spec its template pools from `data/templates` and its markers to the
+  server as entities, the per-party seed, and the planet entrance.
+
 ## World rules
 
 A world also says what is **allowed in it**: no magic, no violence, a marketplace here and not

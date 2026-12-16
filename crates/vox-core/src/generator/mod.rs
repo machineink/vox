@@ -18,13 +18,17 @@
 //! its output is byte-identical to what it was before the layers.
 
 mod claim;
+pub mod dungeon;
 mod flat;
+mod marker;
 mod place;
 mod registry;
 mod template;
 
 pub use claim::{Claim, Footprints, GroundPolicy, Surround, SurroundMode, TERRACE_STEP, ease};
+pub use dungeon::{Dungeon, DungeonParams, Layout, TemplatePools};
 pub use flat::{Flat, Void};
+pub use marker::{Marker, MarkerKind, to_components};
 pub use place::{PlaceTemplate, Scatter, TemplatePlacements};
 pub use registry::{Args, NAMES, build};
 pub use template::{Anchor, AnchorKind, Facing, Placement, Slot, Template, TemplateError, TemplateSpec, Transform};
@@ -238,6 +242,17 @@ pub trait Generator: Send + Sync {
     fn paint(&self, tile: [i32; 2], key: ChunkKey, palette: &[String]) -> Option<Chunk> {
         let chunk = self.layers(tile, palette, Detail::Full).chunk(key);
         (!chunk.is_empty()).then_some(chunk)
+    }
+
+    /// The markers the generator has for `tile`: spawn, goal, loot, mobs, lights ([`Marker`]).
+    fn markers(&self, _tile: [i32; 2]) -> Vec<Marker> {
+        Vec::new()
+    }
+
+    /// The rules zone the generator says the whole world is, by name (`"crypt"`): data for the
+    /// world's rules, which the generator does not read.
+    fn rules(&self) -> Option<&str> {
+        None
     }
 
     /// Puts `tile`'s chunks that overlap `world.bounds` into `world`.

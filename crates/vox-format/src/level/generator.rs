@@ -30,6 +30,10 @@ pub enum Generator {
     },
     /// Nothing: every chunk is empty (`vox_core::generator::Void`). A world of builders' work.
     Void,
+    /// Rooms and corridors cut from solid rock (`vox_core::generator::Dungeon`), from a seed. One
+    /// party's copy is the same spec with another seed. Template rooms come from the pools the host
+    /// hands [`Generator::build`] (`pools`); with none the rooms are procedural.
+    Dungeon(vox_core::generator::DungeonParams),
 }
 
 impl Generator {
@@ -40,6 +44,7 @@ impl Generator {
             Generator::Flat { .. } => "flat",
             Generator::Place { .. } => "place",
             Generator::Void => "void",
+            Generator::Dungeon(_) => "dungeon",
         }
     }
 
@@ -50,6 +55,7 @@ impl Generator {
         &self,
         planet: Option<std::sync::Arc<vox_core::planet::Planet>>,
         template: Option<std::sync::Arc<vox_core::generator::Template>>,
+        pools: vox_core::generator::TemplatePools,
     ) -> Result<std::sync::Arc<dyn vox_core::generator::Generator>, Error> {
         use vox_core::generator::Args;
         let args = match self {
@@ -79,6 +85,11 @@ impl Generator {
                 ..Default::default()
             },
             Generator::Void => Args::default(),
+            Generator::Dungeon(params) => Args {
+                dungeon: Some(params.clone()),
+                pools,
+                ..Default::default()
+            },
         };
         vox_core::generator::build(self.name(), &args).map_err(Error)
     }
