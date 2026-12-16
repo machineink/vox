@@ -105,6 +105,10 @@ pub struct CityParams {
     /// a `trim` trunk and `leaf` crown.
     pub trees_permille: u16,
     pub leaf: String,
+    /// A river along the city, this many blocks wide (0, none, or 3 to 9); roads cross it as bridges.
+    /// A river that would touch the plaza is not made. Water is the `water` block.
+    pub river: i32,
+    pub water: String,
 }
 
 impl Default for CityParams {
@@ -134,6 +138,8 @@ impl Default for CityParams {
             rampart: 0,
             trees_permille: 0,
             leaf: "leaves".into(),
+            river: 0,
+            water: "water".into(),
         }
     }
 }
@@ -152,6 +158,7 @@ impl CityParams {
             storeys: self.storeys.clamp(1, 2),
             rampart: if self.rampart < 3 { 0 } else { self.rampart.min(8) },
             trees_permille: self.trees_permille.min(300),
+            river: if self.river < 3 { 0 } else { self.river.min(9) },
             ..self.clone()
         }
     }
@@ -206,7 +213,7 @@ pub fn origin_of(size: [i32; 2]) -> [i64; 2] {
 /// `frame` the layers' origin on the map (`[0, 0]` for a world's own tile).
 pub fn city_layers(plan: &Arc<CityPlan>, params: &CityParams, origin: [i64; 2], frame: [i64; 2], level: i64, palette: &[String]) -> Vec<Box<dyn Layer>> {
     let id = |n: &str| palette.iter().position(|x| x == n).map_or(0, |i| i as u16 + 1);
-    let blocks = CityBlocks { street: id(&params.street), paving: id(&params.paving), post: id(&params.post), lamp: id(&params.lamp) };
+    let blocks = CityBlocks { water: id(&params.water), street: id(&params.street), paving: id(&params.paving), post: id(&params.post), lamp: id(&params.lamp) };
     let placements = plan.placements(origin, level);
     let mut layers: Vec<Box<dyn Layer>> = vec![
         Box::new(CityGround { plan: plan.clone(), origin, frame, level, blocks }),
@@ -222,6 +229,7 @@ pub fn city_layers(plan: &Arc<CityPlan>, params: &CityParams, origin: [i64; 2], 
 
 #[derive(Clone, Copy)]
 struct CityBlocks {
+    water: u16,
     street: u16,
     paving: u16,
     post: u16,
@@ -255,11 +263,12 @@ impl Layer for CityGround {
     }
     fn paint(&self, key: ChunkKey, plan: &ColumnPlan, chunk: &mut Chunk) {
         let y0 = i64::from(key.0[1]) * i64::from(CHUNK);
-        if self.level < y0 || self.level >= y0 + i64::from(CHUNK) {
+        let wet = !self.plan.river.is_empty() && self.blocks.water != 0;
+        let in_chunk = |y: i64| (y0..y0 + i64::from(CHUNK)).contains(&y);
+        if !in_chunk(self.level) && !(wet && in_chunk(self.level - 1)) {
             return;
         }
         let [w, d] = self.plan.size;
-        let ly = (self.level - y0) as i32;
         for cz in 0..CHUNK {
             for cx in 0..CHUNK {
                 let (lx, lz) = (i64::from(key.0[0]) * i64::from(CHUNK) + i64::from(cx) - self.origin[0], i64::from(key.0[2]) * i64::from(CHUNK) + i64::from(cz) - self.origin[1]);
@@ -267,14 +276,24 @@ impl Layer for CityGround {
                     continue;
                 }
                 let (x, z) = (lx as i32, lz as i32);
-                if !self.plan.is_road(x, z) {
+                let i = (cz * CHUNK + cx) as usize;
+                // only where the ground reaches the level (a column the pad left lower is not paved over air)
+                let flat = plan.surface.get(i).is_none_or(|&h| h == self.level);
+                if wet && flat && self.plan.is_river(x, z) {
+                    // the channel: water one under the street, the ground over it cleared (a road's deck is a bridge)
+                    if in_chunk(self.level - 1) {
+                        chunk.set([cx, (self.level - 1 - y0) as i32, cz], self.blocks.water);
+                    }
+                    if in_chunk(self.level) && !self.plan.is_road(x, z) {
+                        chunk.set([cx, (self.level - y0) as i32, cz], 0);
+                    }
+                }
+                if !in_chunk(self.level) || !self.plan.is_road(x, z) {
                     continue;
                 }
                 let block = if self.plan.in_plaza(x, z) { self.blocks.paving } else { self.blocks.street };
-                // only where the ground reaches the level (a column the pad left lower is not paved over air)
-                let i = (cz * CHUNK + cx) as usize;
-                if block != 0 && plan.surface.get(i).is_none_or(|&h| h == self.level) {
-                    chunk.set([cx, ly, cz], block);
+                if block != 0 && flat {
+                    chunk.set([cx, (self.level - y0) as i32, cz], block);
                 }
             }
         }

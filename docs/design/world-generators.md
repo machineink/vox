@@ -457,6 +457,15 @@ that does not ask is the same layers and blocks as before):
   asked by scripts through `vox.rules.ask`; actions that do exist (build, break, enter, speak,
   fly) are checked by the server itself.
 
+## City rivers as built
+
+`CityParams::river` (0 off, or 3 to 9 blocks) and `water` (a block): a river runs north to south across the city at a fifth of its width (a
+fifth from the far side, by the seed), swaying with a smooth noise. Its cells (`CityPlan::river`) are water one block under the street's
+level, the ground over them cleared; a road cell in the river is a bridge, its deck at street level over the water, so the roads stay one
+network. Lots touching the river are dropped before buildings are drawn, so none stands in it. A river that would come within three blocks
+of the plaza is not made (the hub is never wet). With `river` 0 the plan has none and the city is what it was. The earlier note that rivers
+are not built stands only for rivers that come from the planet's ground: a city on a planet pads its box flat, and its river is this one.
+
 ## Open questions
 
 - A far (octree) view of a template-built world: templates must be placed in far tiles the same

@@ -17,6 +17,7 @@ fn palette() -> Vec<String> {
         "lantern",
         "stone",
         "leaves",
+        "water",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -283,6 +284,48 @@ fn the_wall_has_gates_where_roads_meet_it_and_the_trees_stand_in_yards() {
             }
         }
     }
+}
+
+#[test]
+fn a_river_is_water_under_bridges_and_no_building_stands_in_it() {
+    let mut rivers = 0;
+    for seed in 1..=8u64 {
+        let p = CityParams { river: 5, ..params(seed, CityLayout::Grid) };
+        let (c, w) = made(&p, Default::default());
+        let plan = c.plan();
+        if plan.river.is_empty() {
+            continue;
+        }
+        rivers += 1;
+        assert!(plan.roads_connected(), "seed {seed}: the bridges join the roads");
+        let (o, level) = (c.origin(), c.params().level);
+        let at = |x: i32, z: i32, y: i32| w.get([o[0] as i32 + x, y, o[1] as i32 + z]);
+        let id = |n: &str| palette().iter().position(|x| x == n).unwrap() as u16 + 1;
+        let (mut water, mut bridge) = (0, 0);
+        for z in 0..plan.size[1] {
+            for x in 0..plan.size[0] {
+                if !plan.is_river(x, z) {
+                    continue;
+                }
+                assert_eq!(at(x, z, level - 1), id("water"), "seed {seed}: water at {x},{z}");
+                water += 1;
+                if plan.is_road(x, z) {
+                    assert_ne!(at(x, z, level), 0, "a bridge deck at {x},{z}");
+                    bridge += 1;
+                } else {
+                    assert_eq!(at(x, z, level), 0, "open water at {x},{z}");
+                }
+            }
+        }
+        assert!(water > 0 && bridge > 0, "seed {seed}: {water} water, {bridge} bridge");
+        for b in &plan.buildings {
+            let l = &plan.lots[b.lot].rect;
+            assert!((l[1]..l[3]).all(|z| (l[0]..l[2]).all(|x| !plan.is_river(x, z))), "seed {seed}: a lot in the river");
+        }
+    }
+    assert!(rivers >= 4, "{rivers} of 8 cities had a river");
+    // no river asked for, none made
+    assert!(City::new(&params(1, CityLayout::Grid), Default::default()).plan().river.is_empty());
 }
 
 #[test]
