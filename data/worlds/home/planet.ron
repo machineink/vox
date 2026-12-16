@@ -32,8 +32,8 @@
         ruin_two: 50,
         ruin_one: 400,
         places: [
-            (name: "town", permille: 30, size: (352, 320), layout: Organic, pool: "town", spread: 28, water: 384),
-            (name: "village", permille: 150, size: (192, 192), layout: Grid, pool: "town", spread: 20, water: 256),
+            (name: "town", permille: 30, size: (352, 320), layout: Organic, pool: "town", spread: 28, water: 384, refuse: [], rules: "city", guards: 2),
+            (name: "village", permille: 150, size: (192, 192), layout: Grid, pool: "town", spread: 20, water: 256, refuse: [], rules: "city", guards: 1),
         ],
     ),
     // the Orbit world as a station in the sky (docs/design/sky-station.md): 250 km up, once round

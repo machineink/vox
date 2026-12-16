@@ -450,6 +450,9 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         }
         put(vocabulary.places.len() as u64);
         for r in &vocabulary.places {
+            for b in r.refuse.iter().chain([&r.rules]).flat_map(|s| s.bytes().chain([0])) {
+                put(u64::from(b));
+            }
             for v in [u64::from(r.permille), r.size[0] as u64, r.size[1] as u64, r.layout as u64, r.spread as u64, r.water as u64] {
                 put(v);
             }

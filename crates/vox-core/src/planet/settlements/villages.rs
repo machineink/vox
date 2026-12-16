@@ -53,6 +53,14 @@ pub struct PlaceRole {
     pub spread: i32,
     /// It must stand within this many blocks of water (the sea, a lake or a river); 0 for any.
     pub water: i32,
+    /// Biomes this role is never set in, by id, besides the ones no place stands in (sea, beach,
+    /// ice, tundra, alpine, ash): a town may refuse a swamp that a village accepts. A name the
+    /// biome table lacks is ignored.
+    pub refuse: Vec<String>,
+    /// The rules preset the place is (`"city"`); its plaza is a `market` zone. Empty for none.
+    pub rules: String,
+    /// How many guards stand in it (the server gives it a mayor and a shopkeeper too).
+    pub guards: u8,
 }
 
 impl Default for PlaceRole {
@@ -65,6 +73,9 @@ impl Default for PlaceRole {
             pool: "town".into(),
             spread: 20,
             water: 256,
+            refuse: Vec::new(),
+            rules: "city".into(),
+            guards: 1,
         }
     }
 }
@@ -102,6 +113,7 @@ impl Default for Vocabulary {
                     layout: CityLayout::Organic,
                     spread: 28,
                     water: 384,
+                    guards: 2,
                     ..PlaceRole::default()
                 },
                 PlaceRole::default(),
@@ -131,6 +143,8 @@ impl Vocabulary {
                     size: r.size.map(|s| (s.clamp(96, 600) / 2) * 2),
                     spread: r.spread.clamp(1, 64),
                     water: r.water.clamp(0, 1000),
+                    refuse: r.refuse.into_iter().take(16).collect(),
+                    guards: r.guards.min(8),
                     ..r
                 })
                 .collect(),
@@ -236,7 +250,9 @@ pub(in crate::planet) fn plan(planet: &Planet, tile: [i32; 2]) -> Vec<Village> {
             {
                 continue;
             }
-            let Some((level, dist)) = fits(planet, role, min, max, &refused) else {
+            let mut role_refused = refused.clone();
+            role_refused.extend(named(&role.refuse.iter().map(String::as_str).collect::<Vec<_>>()));
+            let Some((level, dist)) = fits(planet, role, min, max, &role_refused) else {
                 continue;
             };
             // the nearest water wins; the first candidate on a tie
@@ -387,6 +403,30 @@ pub(in crate::planet) fn contains(planet: &Planet, tile: [i32; 2], x: i32, z: i3
     })
 }
 
+impl Planet {
+    /// The villages' and towns' rules zones on `tile`, in the tile's own blocks: each one's box
+    /// with its role's preset, and its plaza as a `market` (trade is allowed there whatever the
+    /// town says elsewhere). Data for the world's rules, as `Generator::zones` is.
+    pub fn village_zones(&self, tile: [i32; 2]) -> Vec<crate::rules::Zone> {
+        use crate::rules::{Area, Zone};
+        let frame = [i64::from(tile[0]) * i64::from(TILE), i64::from(tile[1]) * i64::from(TILE)];
+        let mut out = Vec::new();
+        for v in plan_cached(self, tile).iter() {
+            let Some(role) = self.params.vocabulary.places.get(v.role) else { continue };
+            if role.rules.is_empty() {
+                continue;
+            }
+            let [x0, z0] = [i64::from(v.min[0]) - frame[0], i64::from(v.min[1]) - frame[1]];
+            let area = Area::Rect { min: [x0, z0], max: [i64::from(v.max[0]) - frame[0], i64::from(v.max[1]) - frame[1]] };
+            out.push(Zone { name: role.name.clone(), area, owners: Vec::new(), preset: Some(role.rules.clone()), laws: Vec::new() });
+            let p = v.placed.plan.plaza;
+            let plaza = Area::Rect { min: [x0 + i64::from(p[0]), z0 + i64::from(p[1])], max: [x0 + i64::from(p[2]), z0 + i64::from(p[3])] };
+            out.push(Zone { name: format!("{} market", role.name), area: plaza, owners: Vec::new(), preset: Some("market".into()), laws: Vec::new() });
+        }
+        out
+    }
+}
+
 /// A planned village or town as the tools see it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VillageInfo {
@@ -397,6 +437,10 @@ pub struct VillageInfo {
     pub max: [i32; 2],
     /// The level the ground is padded to, in blocks.
     pub level: i32,
+    /// The middle of the plaza, in map blocks (where the place's people stand).
+    pub centre: [i32; 2],
+    /// How many guards the role gives it.
+    pub guards: u8,
 }
 
 impl Planet {
@@ -415,6 +459,11 @@ impl Planet {
                 min: v.min,
                 max: v.max,
                 level: v.placed.level as i32,
+                centre: {
+                    let p = v.placed.plan.plaza;
+                    [v.min[0] + (p[0] + p[2]) / 2, v.min[1] + (p[1] + p[3]) / 2]
+                },
+                guards: self.params.vocabulary.places.get(v.role).map_or(0, |r| r.guards),
             })
             .collect()
     }

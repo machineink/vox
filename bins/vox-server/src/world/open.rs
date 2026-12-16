@@ -172,10 +172,16 @@ impl WorldState {
         }
         // what may be done here (`vox_core::rules`): the world file's rules, the generator's
         // preset and places; read at every start, since only the blocks are saved
-        let laws = match &cfg.seed_world {
+        let mut laws = match &cfg.seed_world {
             Some(folder) => folder.world_rules(&cfg.pools, cfg.instance.then_some(cfg.name.as_str())).map_err(|e| format!("{}: {e}", cfg.name))?,
             None => vox_core::rules::Rules::default(),
         };
+        // a planet tile's villages and towns are rules zones (generator 5), planned by the same
+        // function as the ground, so a zone is where the houses are
+        if let Some((planet, at)) = cfg.tile.as_ref().and_then(|t| t.planet.as_ref().map(|p| (p, t.at))) {
+            laws = laws.with_zones(planet.village_zones(at));
+            laws.validate().map_err(|e| format!("{}: {e}", cfg.name))?;
+        }
         // states after the chunks: a chunk put clears its states. A row that doesn't read is
         // logged and left out (it stays in the table), and the open goes on.
         {
@@ -270,6 +276,30 @@ impl WorldState {
                                 tracing::warn!("{}: no entity id is left for place {}'s agents: the rest are not put", cfg.name, shape.name);
                                 break;
                             }
+                        }
+                    }
+                }
+                place_marks.push(mark);
+            }
+        }
+        // a planet's tile puts a mayor, a shopkeeper and guards in each village and town on it, once
+        // (generator 5): the mark is the village's corner, so a person an editor removes stays removed
+        if let Some((planet, at)) = cfg.tile.as_ref().and_then(|t| t.planet.as_ref().map(|p| (p, t.at))) {
+            let frame = [at[0] * vox_core::terrain::TILE, at[1] * vox_core::terrain::TILE];
+            let hand_made = cfg.places.iter().any(|(s, l)| s.tile == at && !l.agents.sources.is_empty());
+            for v in planet.villages_on(at).into_iter().filter(|_| !hand_made) {
+                let mark = format!("village_agents:{}:{}", v.min[0], v.min[1]);
+                if meta(mark.as_str()).is_some() {
+                    continue;
+                }
+                let centre = [(v.centre[0] - frame[0]) as f32 + 0.5, (v.centre[1] - frame[1]) as f32 + 0.5];
+                for agent in crate::agents::stock::village_agents(&v.role, centre, v.level as f32 + 1.0, usize::from(v.guards), 12.0) {
+                    let next = seq + 1;
+                    match ents.put(next, now, "village".into(), None, None, Component::Agent(agent)) {
+                        Some(_) => seq = next,
+                        None => {
+                            tracing::warn!("{}: no entity id is left for the people of {}: the rest are not put", cfg.name, v.role);
+                            break;
                         }
                     }
                 }
@@ -481,7 +511,12 @@ impl WorldState {
             (None, Some(t)) => {
                 let named: Vec<(&str, [i32; 2], &vox_format::level::AgentFiles)> =
                     cfg.places.iter().map(|(s, l)| (s.name.as_str(), s.tile, &l.agents)).collect();
-                crate::agents::places::tile_files(&named, t.at, &cfg.name)
+                let files = crate::agents::places::tile_files(&named, t.at, &cfg.name);
+                // a tile with villages and no hand-made agent files gets the stock people's
+                match t.planet.as_ref() {
+                    Some(p) if files.sources.is_empty() && !p.villages_on(t.at).is_empty() => crate::agents::stock::village_files(),
+                    _ => files,
+                }
             }
             (None, None) => Default::default(),
         };

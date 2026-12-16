@@ -369,6 +369,27 @@ across Home).
   planet does not ask for yet), villages' markers and NPC spawns, roles with their own recipes for cabins and ruins (their buildings are
   still `settlements::recipes`), and a vocabulary per biome (a place is refused in the same biomes for every role).
 
+## Step 8b as built
+
+Villages get law and people (follow-up to step 8; generator 5 only).
+
+1. **Rules zones.** `Planet::village_zones(tile)` returns, for each village or town on a tile, a zone over its box with the role's
+   `rules` preset (`"city"` by default) and a `market` zone over its plaza, in the tile's own blocks. The server adds them to the tile's
+   laws on every open (`world/open.rs`), so the town's no-harm and the plaza's trade are in force where the houses are.
+2. **People.** `agents/stock.rs` holds the stock files of a village (a guard, a shopkeeper, a mayor: defs, three behaviour trees, a walker
+   profile, lines) because a generated place has no world folder. A tile with villages and no hand-made agent files opens with them; each
+   village gets a mayor, a shopkeeper and `guards` guards (2 in a town, 1 in a village: a role field), once, marked in the world's meta
+   (`village_agents:<x>:<z>`) so a person an editor removes stays removed. Their `params` carry `roles` and `factions`, so the laws' `guard`
+   exception and the `hostile` key (step 5b) apply: a guard follows and challenges a wanted player. A tile that also has a hand-made place
+   with agent files keeps those and gets no stock people.
+3. **Per-biome vocabularies.** A role's `refuse` lists biome ids it is never set in (besides sea, beach, ice, tundra, alpine and ash). The
+   ids are hashed into the planet's identity.
+4. `Vocabulary` roles gained `refuse`, `rules` and `guards`; Home's `planet.ron` writes them out. The planner is unchanged, so the pin
+   and the pictures are too.
+
+- **Not built:** dialogue for the stock people, guards that harm (they follow and speak; damage is not an agent action yet), and the
+  per-role recipes for cabins and ruins.
+
 ## World rules
 
 A world also says what is **allowed in it**: no magic, no violence, a marketplace here and not
