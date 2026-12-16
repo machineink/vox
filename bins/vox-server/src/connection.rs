@@ -40,6 +40,9 @@ pub(super) struct Gate {
     /// spawn (a session is joined, not walked into)
     pub tickets_only: bool,
     pub world: String,
+    /// the world secret (`Config::world_secret`): what resume tokens are signed with
+    /// (`vox_core::resume`); none, no resume
+    pub secret: Option<String>,
     /// ticket nonces seen, with when each ticket runs out (forgotten after that)
     pub used: Mutex<HashMap<u64, u64>>,
 }
@@ -116,6 +119,23 @@ pub(super) fn admit(gate: &Gate, name: String, token: Option<&str>, now: u64) ->
         }
         None => Err("this world needs you to sign in first".into()),
     }
+}
+
+/// The resume token a hello brought, if it may be used: this world signs them (a secret), `admitted`
+/// is a signed-in player (not a witness) who came in on a day-long sign-in token (not a ticket), the
+/// world is not `tickets_only`, and the token is this world's, not run out, and the same account's.
+/// Whether it is the newest the world gave that account is the world thread's to say
+/// (`WorldState::accept_resume`). A resume that fails any of this is ignored, never refused: the
+/// player joins at the normal start.
+pub(super) fn resume_of(gate: &Gate, resume: Option<&str>, token: Option<&str>, admitted: &Admitted, now: u64) -> Option<vox_core::resume::ResumeBody> {
+    let (secret, resume, token) = (gate.secret.as_deref()?, resume?, token?);
+    let account = admitted.account?;
+    let day_long = !(vox_core::auth::is_ticket(token) || vox_core::auth::is_witness_ticket(token) || token.trim().starts_with("w1."));
+    if admitted.witness || gate.tickets_only || !day_long {
+        return None;
+    }
+    let body = vox_core::resume::verify(resume, secret, &gate.world, now).ok()?;
+    (body.account == account).then_some(body)
 }
 
 /// Remember a ticket's nonce, so it is used once: a ticket seen before is refused. Player and
@@ -313,14 +333,14 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
         Ok(hello) => hello,
         Err(_) => Err(NoHello::Timeout),
     };
-    let (protocol, name, avatar, token) = match hello {
-        Ok(ToServer::Hello { protocol, name, avatar, token, .. }) => (protocol, name, avatar, token),
+    let (protocol, name, avatar, token, resume) = match hello {
+        Ok(ToServer::Hello { protocol, name, avatar, token, resume }) => (protocol, name, avatar, token, resume),
         Ok(ToServer::Watch { protocol }) => return watch_connection(server, conn, protocol, view, sink, stream).await,
         Ok(other) => return no_hello(&mut sink, conn, opened, NoHello::First(to_server_name(&other))).await,
         Err(why) => return no_hello(&mut sink, conn, opened, why).await,
     };
     // who they are: from their sign-in, when this world checks it
-    let Admitted { name, account, arrive, motion, witness } = match admit(&server.gate, name, token.as_deref(), unix_now()) {
+    let admitted = match admit(&server.gate, name, token.as_deref(), unix_now()) {
         Ok(x) => x,
         Err(why) => {
             let bye = wire::encode(&ToClient::Bye { why });
@@ -328,6 +348,8 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
             return;
         }
     };
+    let resume = resume_of(&server.gate, resume.as_deref(), token.as_deref(), &admitted, unix_now());
+    let Admitted { name, account, arrive, motion, witness } = admitted;
     let (tx, mut rx) = mpsc::channel::<Message>(QUEUE);
     let writer = tokio::spawn(async move {
         while let Some(m) = rx.recv().await {
@@ -338,7 +360,7 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
         let _ = sink.close().await;
     });
     let name = clean(&name, 32);
-    if server.tx.send(Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness }).await.is_err() {
+    if server.tx.send(Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness, resume }).await.is_err() {
         return;
     }
     player_loop(&server, conn, stream, writer).await;
@@ -714,6 +736,7 @@ mod tests {
             no_witness,
             tickets_only: false,
             world: WORLD.into(),
+            secret: None,
             used: Mutex::new(HashMap::new()),
         }
     }
@@ -761,6 +784,48 @@ mod tests {
         assert_eq!(admit(&g, "x".into(), Some(&t1), NOW).map(|a| (a.account, a.arrive)), Ok((Some(7), None)), "in at the spawn");
         let w1 = vox_core::auth::sign_witness(&claims(WITNESS_LIFETIME), &key());
         assert_eq!(admit(&g, "x".into(), Some(&w1), NOW), Ok(sam(true)));
+    }
+
+    fn resume_token(world: &str, account: u64, issued: u64) -> String {
+        let body = vox_core::resume::ResumeBody { world: world.into(), account, name: "Sam".into(), at: [3.0, 4.0, 5.0], motion: vox_core::travel::Motion::still(0.0), issued, nonce: 1 };
+        vox_core::resume::sign(&body, "s3cret")
+    }
+
+    /// What `resume_of` makes of `resume` brought with `token` to `g` (a world with a secret).
+    fn resumed(g: &Gate, resume: &str, token: &str) -> Option<u64> {
+        let admitted = admit(g, "x".into(), Some(token), NOW).ok()?;
+        resume_of(g, Some(resume), Some(token), &admitted, NOW).map(|b| b.nonce)
+    }
+
+    #[test]
+    fn a_resume_is_taken_only_with_a_day_long_token_of_its_account_for_this_world() {
+        let g = Gate { secret: Some("s3cret".into()), ..gate(true, true, &[], false) };
+        let v1 = vox_core::auth::sign(&claims(LIFETIME), &key());
+        assert_eq!(resumed(&g, &resume_token(WORLD, 7, NOW), &v1), Some(1));
+        // another account's, another world's, an old one, one made with another secret, and rubbish
+        assert_eq!(resumed(&g, &resume_token(WORLD, 8, NOW), &v1), None);
+        assert_eq!(resumed(&g, &resume_token("sea", 7, NOW), &v1), None);
+        assert_eq!(resumed(&g, &resume_token(WORLD, 7, NOW - vox_core::resume::LIFE), &v1), None);
+        let body = vox_core::resume::ResumeBody { world: WORLD.into(), account: 7, name: "Sam".into(), at: [0.0; 3], motion: vox_core::travel::Motion::still(0.0), issued: NOW, nonce: 1 };
+        assert_eq!(resumed(&g, &vox_core::resume::sign(&body, "other"), &v1), None);
+        assert_eq!(resumed(&g, "r1.nope", &v1), None);
+        // a ticket or a witness's token is no sign-in for a resume; nor is no token
+        let t1 = vox_core::auth::sign_ticket(&ticket(31), &key());
+        assert_eq!(resumed(&g, &resume_token(WORLD, 7, NOW), &t1), None);
+        let w1 = vox_core::auth::sign_witness(&claims(WITNESS_LIFETIME), &key());
+        assert_eq!(resumed(&g, &resume_token(WORLD, 7, NOW), &w1), None);
+        let guest = admit(&g, "Ann".into(), None, NOW).unwrap();
+        assert_eq!(resume_of(&g, Some(&resume_token(WORLD, 7, NOW)), None, &guest, NOW), None);
+    }
+
+    #[test]
+    fn a_resume_is_ignored_where_the_world_has_no_secret_or_takes_only_tickets() {
+        let v1 = vox_core::auth::sign(&claims(LIFETIME), &key());
+        let none = gate(true, true, &[], false);
+        assert_eq!(resumed(&none, &resume_token(WORLD, 7, NOW), &v1), None);
+        let only = Gate { secret: Some("s3cret".into()), tickets_only: true, ..gate(true, true, &[], false) };
+        let t1 = vox_core::auth::sign_ticket(&ticket(32), &key());
+        assert_eq!(resumed(&only, &resume_token(WORLD, 7, NOW), &t1), None);
     }
 
     #[test]
@@ -834,6 +899,7 @@ mod tests {
             motion: None,
             view: None,
             witness,
+            resume: None,
         };
         let (tx1, mut rx1) = mpsc::channel::<Message>(4096);
         let (tx2, _rx2) = mpsc::channel::<Message>(4096);
@@ -871,6 +937,7 @@ mod admit_tests {
             key: Some(key.verifying_key()),
             guests: true,
             world: "yard".into(),
+            secret: None,
             used: Mutex::new(HashMap::new()),
             witnesses: Vec::new(),
             no_witness: false,

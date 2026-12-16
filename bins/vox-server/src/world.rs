@@ -57,6 +57,8 @@ mod settings_rules;
 use self::settings_rules::*;
 mod voice;
 pub(crate) use self::voice::*;
+mod resume;
+pub(crate) use self::resume::*;
 mod script_view;
 pub(crate) use self::script_view::*;
 mod open;
@@ -127,8 +129,8 @@ impl WorldState {
         let mut publish = Publish::new(published);
         while let Some(ev) = rx.blocking_recv() {
             match ev {
-                Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness } => {
-                    self.admit(conn, tx, protocol, name, avatar, account, arrive, motion, view, witness);
+                Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness, resume } => {
+                    self.admit(conn, tx, protocol, name, avatar, account, arrive, motion, view, witness, resume);
                 }
                 Event::Msg { conn, msg } => self.message(conn, msg),
                 Event::Watch { conn, tx, protocol, view } => self.watch(conn, tx, protocol, view),
@@ -178,6 +180,10 @@ impl WorldState {
                         self.send_held();
                         self.check_prepare();
                         self.check_warm();
+                    }
+                    if self.resume_at.elapsed() >= RESUME_EVERY {
+                        self.resume_at = Instant::now();
+                        self.resume_step();
                     }
                     if self.plan_at.elapsed() >= PLAN_EVERY {
                         self.send_plan();
@@ -370,10 +376,23 @@ impl WorldState {
     /// replaces the other kind (a witness never stands in for a player, nor a player for a witness). A connection on another protocol replaces no one:
     /// it is refused by `join_as`, and must not drop the player it would have displaced.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn admit(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, view: Option<vox_core::wire::View>, witness: bool) {
+    pub(super) fn admit(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, view: Option<vox_core::wire::View>, witness: bool, resume: Option<vox_core::resume::ResumeBody>) {
+        // a resume the world admits starts the player where the token says (resume.rs); the
+        // connection task already made sure it is this account's and this world's
+        let resumed = self.accept_resume(protocol, account, witness, resume);
+        let (arrive, motion) = match &resumed {
+            Some(r) => (Some(r.at), Some(r.motion)),
+            None => (arrive, motion),
+        };
         self.replace_older(protocol, &name, account, witness);
         self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
         self.arrive_moving(conn, motion);
+        if let Some(r) = resumed
+            && self.players.contains_key(&conn)
+        {
+            self.resumes.take(r.account);
+        }
+        self.issue_resume(conn);
     }
 
     /// The `Event::Promote` arm: a watcher's socket becomes a player, replacing whom a join would.
@@ -387,6 +406,7 @@ impl WorldState {
         }
         self.replace_older(protocol, &name, account, witness);
         self.promote(conn, protocol, name, avatar, account, arrive, motion, witness);
+        self.issue_resume(conn);
     }
 
     /// The connections a new one replaces (see [`Self::admit`]), told and dropped.

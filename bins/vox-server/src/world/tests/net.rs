@@ -1666,7 +1666,7 @@ fn a_ticket_starts_the_player_moving_as_it_says() {
 /// event does), so the replacement rule runs.
 fn admit_player(s: &mut WorldState, conn: u64, account: u64) -> mpsc::Receiver<Message> {
     let (tx, rx) = mpsc::channel(16_384);
-    s.admit(conn, tx, PROTOCOL, format!("P{conn}"), vec![], Some(account), Some(AT), None, None, false);
+    s.admit(conn, tx, PROTOCOL, format!("P{conn}"), vec![], Some(account), Some(AT), None, None, false, None);
     rx
 }
 

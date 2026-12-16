@@ -423,7 +423,7 @@ impl Status {
 }
 
 enum Event {
-    Join { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, view: Option<vox_core::wire::View>, witness: bool },
+    Join { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, view: Option<vox_core::wire::View>, witness: bool, resume: Option<vox_core::resume::ResumeBody> },
     Watch { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, view: Option<vox_core::wire::View> },
     /// a watcher's socket becomes a player's (`ToServer::Promote`, admitted as a `Hello` is): it keeps
     /// the chunks and far tiles it was sent
@@ -681,7 +681,7 @@ impl Server {
         // a directory key without an address and secret: no owner check can be made, so Account
         // triggers wait for ever (fail closed); say so once, as the answers never come
         let keyed = cfg.directory.is_some();
-        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, witnesses: cfg.witnesses.clone(), no_witness: cfg.no_witness, tickets_only: cfg.tickets_only, world: cfg.name.clone(), used: Mutex::new(HashMap::new()) });
+        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, witnesses: cfg.witnesses.clone(), no_witness: cfg.no_witness, tickets_only: cfg.tickets_only, world: cfg.name.clone(), secret: cfg.world_secret.clone(), used: Mutex::new(HashMap::new()) });
         let office = match (&cfg.directory_url, &cfg.world_secret) {
             (Some(u), Some(s)) => Some((u.trim_end_matches('/').to_string(), s.clone(), cfg.name.clone())),
             _ => None,
@@ -1103,6 +1103,9 @@ struct WorldState {
     held: Vec<Held>,
     /// when doorways were last checked for the players near them
     doors_at: Instant,
+    /// the newest resume token each account was given, and when tokens were last sent (resume.rs)
+    resumes: ResumeBook,
+    resume_at: Instant,
     /// when a Limbo last looked for players whose automatic respawn is due (once a second)
     limbo_at: Instant,
     /// when player health last regenerated (once a second, `health_step`)

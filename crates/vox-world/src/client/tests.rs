@@ -1190,3 +1190,64 @@ fn edits_and_state_changes_on_the_prepared_link_keep_its_chunks_current() {
     // a Bye is reported
     assert!(receive::take_prepared(&mut p, Incoming::Data(wire::encode(&ToClient::Bye { why: "x".into() })), None, None));
 }
+
+/// A client signed in at `ws://h:7780/w/a/ws` that has been sent a resume token there.
+fn client_with_a_resume_token() -> WorldClient {
+    let mut w = WorldClient::new(Some("ws://h:7780/w/a/ws".into()), "me".into());
+    w.token = Some("v1.a.b".into());
+    w.token_host = Some("h".into());
+    w.resume = w.url.clone().map(|u| (u, "r1.a.b".into()));
+    w
+}
+
+fn the_hello(w: &WorldClient) -> Option<ToServer> {
+    sent_messages(w).into_iter().find(|m| matches!(m, ToServer::Hello { .. }))
+}
+
+#[test]
+fn the_newest_resume_token_is_kept_for_the_world_that_sent_it() {
+    let mut w = WorldClient::new(Some("ws://h:7780/w/a/ws".into()), "me".into());
+    w.resume = None;
+    w.resume = w.url.clone().map(|u| (u, "r1.old".into()));
+    w.resume = w.url.clone().map(|u| (u, "r1.new".into()));
+    assert_eq!(w.resume.as_ref().map(|(u, t)| (u.as_str(), t.as_str())), Some(("ws://h:7780/w/a/ws", "r1.new")));
+}
+
+#[test]
+fn a_redial_of_the_same_world_sends_the_resume_token_once() {
+    let mut w = client_with_a_resume_token();
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    match the_hello(&w) {
+        Some(ToServer::Hello { token, resume, .. }) => assert_eq!((token.as_deref(), resume.as_deref()), (Some("v1.a.b"), Some("r1.a.b"))),
+        other => panic!("no hello: {other:?}"),
+    }
+    assert!(w.resume.is_none(), "it is used up");
+}
+
+#[test]
+fn a_resume_token_is_not_sent_to_another_world_or_with_a_ticket() {
+    // another url (the world changed without a crossing noticing, or a crossing dropped it)
+    let mut w = client_with_a_resume_token();
+    w.url = Some("ws://h:7780/w/b/ws".into());
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    assert!(matches!(the_hello(&w), Some(ToServer::Hello { resume: None, token: Some(_), .. })));
+
+    // a crossing drops it
+    let mut w = client_with_a_resume_token();
+    w.travel("/w/b/ws", w.arrival(Default::default(), 0.0));
+    assert!(w.resume.is_none());
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    assert!(matches!(the_hello(&w), Some(ToServer::Hello { resume: None, .. })));
+
+    // a ticket is the way in, not a sign-in token
+    let mut w = client_with_a_resume_token();
+    w.ticket = Some("t1.a.b".into());
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    assert!(matches!(the_hello(&w), Some(ToServer::Hello { resume: None, .. })));
+
+    // no sign-in token, no resume
+    let mut w = client_with_a_resume_token();
+    w.token = None;
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    assert!(matches!(the_hello(&w), Some(ToServer::Hello { resume: None, .. })));
+}

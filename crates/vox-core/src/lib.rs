@@ -68,6 +68,7 @@ pub mod probes;
 pub mod reaction;
 pub mod ray;
 pub mod relief;
+pub mod resume;
 pub mod rescale;
 pub mod shape;
 pub mod shard;

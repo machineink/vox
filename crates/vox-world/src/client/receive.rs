@@ -283,6 +283,13 @@ impl WorldClient {
         (self.name.clone(), avatar, token)
     }
 
+    /// The resume token for a Hello to this world, once: only the one this same url gave (a
+    /// crossing drops it, see `begin_travel`), so it never goes to another world or host.
+    fn take_resume(&mut self) -> Option<String> {
+        let (url, token) = self.resume.take()?;
+        (self.url.as_deref() == Some(url.as_str())).then_some(token)
+    }
+
     /// The link is up for us (a socket said Connected, or a promoted one took over): the wait for
     /// the world's Ready starts, and what the last connection granted is forgotten.
     fn link_connected(&mut self) {
@@ -418,8 +425,12 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
         w.session.greet();
     } else if s == "Connected" {
         // say hello with what you look like
+        let ticketed = w.ticket.is_some();
         let (name, avatar, token) = w.hello_fields(av);
-        w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token, resume: None });
+        // a redial of the same world says where it left off, with the sign-in token; a crossing's
+        // ticket is for a world that has given no token
+        let resume = if ticketed || token.is_none() { None } else { w.take_resume() };
+        w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token, resume });
         w.session.greet();
         w.stat_event("hello", "");
     } else {
@@ -1067,8 +1078,8 @@ pub fn receive(
                     ToClient::Waypoints(list) => w.waypoints_said(list, &entities),
                     ToClient::Arrived { at, yaw } => w.arrived(at, yaw, &entities),
                     ToClient::FarWaypoints(list) => w.far_waypoints_said(list),
-                    // a resume token for this world (protocol 20): nothing reads it yet, so it is ignored
-                    ToClient::Resume { .. } => {}
+                    // a resume token for this world (protocol 20): the newest replaces the last
+                    ToClient::Resume { token } => w.resume = w.url.clone().map(|u| (u, token)),
                     // a copy's answer (protocol 18, docs/design/copy-paste.md): the box is the editor's
                     // clipboard, and the page hears its size under the copy's ref (edit mode only)
                     ToClient::CopyDone { id, size, solid } => {

@@ -597,6 +597,8 @@ impl WorldState {
             portal_routes: HashMap::new(),
             held: Vec::new(),
             doors_at: Instant::now(),
+            resumes: ResumeBook::default(),
+            resume_at: Instant::now(),
             limbo_at: Instant::now(),
             health_at: Instant::now(),
             refunds_due: Vec::new(),

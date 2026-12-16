@@ -234,6 +234,10 @@ pub struct WorldClient {
     pub token: Option<String>,
     /// the host the sign-in token belongs to (where you started): portals to other hosts get no token
     token_host: Option<String>,
+    /// the newest resume token this world sent (`ToClient::Resume`), with the url it came from;
+    /// sent once, in the Hello of a redial of that same url, and dropped on any crossing
+    /// (docs/design/crossings-and-shards.md section 5)
+    resume: Option<(String, String)>,
     link: Option<Link>,
     /// the connection's timers and counts (redials, the wait for Ready); the rules are in `session`
     session: Session,
@@ -512,6 +516,7 @@ impl Default for WorldClient {
             name: String::new(),
             token: None,
             token_host: None,
+            resume: None,
             link: None,
             status: String::new(),
             you: None,
@@ -1084,6 +1089,8 @@ impl WorldClient {
         self.stat_event("travel-start", path.clone());
         self.cross_times = Some(stats::CrossTimes { path: path.clone(), began: self.now(), open: None, welcome: None, first_chunk: None });
         self.url = Some(url);
+        // a resume token is for the world that gave it, and no other
+        self.resume = None;
         self.back = None;
         self.pack_reset();
         self.session.restart();
