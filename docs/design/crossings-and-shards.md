@@ -162,10 +162,20 @@ follow-up bead, to be tried on Cloudflare itself before it is relied on. With
 
 ## Measurements
 
+Local, before (2026-12-16, commit `f2752d38`: the instrumentation and prerequisites only), on a
+24-thread desktop, the client under Xvfb with `--quality low`, `tools/dev/witness.sh --directory`
+(every crossing by ticket), worlds made fresh each run:
+
 | | Before | After |
 | --- | --- | --- |
-| crossing: Travel → ready (portal-loop, local) | | |
-| crossing: Travel → ready (edge-cross, local) | | |
-| neighbour tile: wake → running (local) | | |
+| portal (Orbit → Home), Travel → open / welcome / first chunk / ready | 21-42 / 45-53 / 106 / 238-340 ms | |
+| edge east, held at the edge waiting for the next tile | 4,906 and 4,926 ms | |
+| next planet tile: wake → running (cold, made on first visit) | 4,545 and 4,576 ms | |
+| landing tile: wake → running | 1,020-1,414 ms | |
+| edge-cross witness | fails at line 35 both runs: status not `In` right after the edge crossing (the new socket still joining) | |
+| portal-loop, orbit-fall witnesses | pass | |
 | vox.fail: Travel → ready | | |
 | vox.fail: wake → running | | |
+
+The edge crossing is the hitch players see: nearly 5 s held at the edge while the next tile starts
+(a `Prepare` 3 s ahead wakes it too late), then a fresh socket and join.
