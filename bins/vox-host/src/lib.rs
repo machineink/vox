@@ -152,6 +152,9 @@ pub struct Options {
     /// holds a world. Set, a doorway's warm request for another shard's world is sent there
     /// (ways.rs); None: it does nothing.
     pub shard_warm: Option<String>,
+    /// The world secret that `--shard-warm` requests carry as a bearer (the receiving shard's
+    /// `Support::secret`). None: a foreign warm does nothing, as without `shard_warm`.
+    pub shard_warm_secret: Option<String>,
 }
 
 /// What the operator's support bundle (`GET /api/host/support-bundle`) is built from: the folder
@@ -491,7 +494,10 @@ impl Host {
         let shard = options.shard;
         // every world (and every tile and instance made later) can ask the host about the
         // others, for what its doorways show; the host is filled in once it exists
-        let foreign = options.shard_warm.as_deref().map(ways::ForeignWarm::new).transpose()?;
+        let foreign = match (options.shard_warm.as_deref(), options.shard_warm_secret) {
+            (Some(base), Some(secret)) => Some(ways::ForeignWarm::new(base, secret)?),
+            _ => None,
+        };
         let ways = Arc::new(HostWays { host: OnceLock::new(), handle: tokio::runtime::Handle::current(), foreign });
         let dyn_ways: Arc<dyn vox_server::doors::Ways> = ways.clone();
         let mut worlds = Worlds::default();
@@ -708,9 +714,16 @@ async fn connect(State(host): State<Host>, Path(name): Path<String>, ws: WebSock
 }
 
 /// Keeps a world warm and starts it if it is stopped, for another shard's doorway (`--shard-warm`):
-/// 204, or 404 for a name this host doesn't hold (another shard's, or none). It needs no sign-in:
-/// opening `/w/<id>/ws` starts the same world, and the lease and the wake's throttle bound the work.
-async fn warm(State(host): State<Host>, Path(name): Path<String>) -> StatusCode {
+/// 204, or 404 for a name this host doesn't hold (another shard's, or none). Guarded by the world
+/// secret as a bearer, like the operator's routes: without one a visitor could keep tiles leased past
+/// `--warm-max`. Without a configured secret, or with a wrong or missing bearer, it is a 404 that
+/// starts nothing.
+async fn warm(State(host): State<Host>, Path(name): Path<String>, h: HeaderMap) -> StatusCode {
+    let Some(sup) = &host.support else { return StatusCode::NOT_FOUND };
+    let given = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    if !given.is_some_and(|g| same(g.trim(), &sup.secret)) {
+        return StatusCode::NOT_FOUND;
+    }
     if valid_id(&name) && host.warm_owned(&name, &tokio::runtime::Handle::current()) {
         StatusCode::NO_CONTENT
     } else {

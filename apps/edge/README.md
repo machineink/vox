@@ -8,8 +8,8 @@ what needs the servers on to them (docs/design/cloudflare-hosting.md).
 | Pages (`/`, `/play`, …), `/chunks/`, `/static/` | The Worker's files (the built site), with the directory's security headers and `no-cache` |
 | `/pkg/` (the browser client) | The Worker's files, in the brotli or gzip copy the browser takes, kept five minutes |
 | `/assets/`, `/data/` | The Worker's files, kept five minutes |
-| `/api/world/…`, `/api/host/…` | `404`: these are for the servers on localhost only |
-| `/api/…`, `/auth/…`, `/w/…` | The servers, in a container run by the Durable Object `VoxServers` (`src/container.ts`): started on the first request, `/w/` to vox-host (7790), the rest to the directory (7700), asleep after 15 idle minutes. When it can't start (530, 502, 504, a 52x), `/api/` answers `503 {"error": "vox is offline …"}`, a sign-in page gets the offline page, and a world socket gets the error |
+| `/api/world/…`, `/api/host/…` | `404`: these are for the servers on localhost only. With `VOX_SHARDS` above 1, `/api/world/…` with `Authorization: Bearer <VOX_WORLD_SECRET>` goes to shard 0's directory (worlds on other shards report through it) |
+| `/api/…`, `/auth/…`, `/w/…` | The servers, in a container run by the Durable Object `VoxServers` (`src/container.ts`): started on the first request, `/w/` to vox-host (7790), the rest to the directory (7700), asleep after 15 idle minutes. With `VOX_SHARDS` above 1 (`wrangler.jsonc`), `/w/<id>/…` goes to the Durable Object of `shardOf(id)` (`src/shard.ts`: `vox` for shard 0, `vox-<n>` for the others, each with its own container) and everything else to `vox` (docs/design/crossings-and-shards.md, section 6). When it can't start (530, 502, 504, a 52x), `/api/` answers `503 {"error": "vox is offline …"}`, a sign-in page gets the offline page, and a world socket gets the error |
 
 The directory's own `503` ("busy") passes through. When the site's API client gets the
 offline answer, it goes to the offline page (`/_offline/offline.html`, from `src/offline.tsx`):

@@ -43,14 +43,16 @@ const FOREIGN_WARM_TIMEOUT: Duration = Duration::from_secs(10);
 /// holds, so a crossing to it finds it running (`POST {base}/w/<name>/warm`).
 pub(crate) struct ForeignWarm {
     base: String,
+    /// the world secret, sent as a bearer: the other shard's warm route answers nobody else
+    secret: String,
     client: reqwest::Client,
     sent: Mutex<HashMap<String, Instant>>,
 }
 
 impl ForeignWarm {
-    pub(crate) fn new(base: &str) -> Result<ForeignWarm, String> {
+    pub(crate) fn new(base: &str, secret: String) -> Result<ForeignWarm, String> {
         let client = reqwest::Client::builder().timeout(FOREIGN_WARM_TIMEOUT).build().map_err(|e| format!("--shard-warm: {e}"))?;
-        Ok(ForeignWarm { base: base.trim_end_matches('/').to_string(), client, sent: Mutex::new(HashMap::new()) })
+        Ok(ForeignWarm { base: base.trim_end_matches('/').to_string(), secret, client, sent: Mutex::new(HashMap::new()) })
     }
 
     /// Whether a request for `name` may go now; if so it is counted as sent.
@@ -128,9 +130,10 @@ impl HostWays {
         }
         let url = format!("{}/w/{name}/warm", foreign.base);
         let client = foreign.client.clone();
+        let secret = foreign.secret.clone();
         let name = name.to_string();
         self.handle.spawn(async move {
-            match client.post(&url).send().await {
+            match client.post(&url).bearer_auth(&secret).send().await {
                 Ok(r) if r.status().is_success() => {}
                 Ok(r) => tracing::warn!("vox-host: asking another shard to warm {name}: {}", r.status()),
                 Err(e) => tracing::warn!("vox-host: asking another shard to warm {name}: {e}"),
@@ -179,7 +182,7 @@ mod tests {
     /// recent names takes no new one.
     #[test]
     fn a_foreign_warm_is_sent_once_a_window_per_name() {
-        let f = ForeignWarm::new("http://127.0.0.1:1/").unwrap();
+        let f = ForeignWarm::new("http://127.0.0.1:1/", "s3cret".into()).unwrap();
         assert_eq!(f.base, "http://127.0.0.1:1", "no trailing slash");
         assert!(f.due("atlas-a-1-1"));
         assert!(!f.due("atlas-a-1-1"), "the same name again within the window");

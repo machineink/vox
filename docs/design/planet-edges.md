@@ -25,7 +25,7 @@ This document settles how each one crosses the edge, what it costs, and in what 
 
 | Question | Decision |
 | --- | --- |
-| Where do players cross the edge | Over the existing neighbour link, as **ghosts**: the sender exports the poses and voice of its players who are near the edge; the receiver shows them to its own players. Your own world is still the only stream you get (gateway.md:66-70). |
+| Where do players cross the edge | Over the existing neighbour link, as **ghosts**: the sender exports the poses and voice of its players who are near the edge; the receiver shows them to its own players. Your own world is still the only stream you get (gateway.md, first draft, "What goes where"). |
 | What a ghost is | A remote player on the receiver, with no rights, no edit order, no place in the player count and no vote in whether the world stays awake. It is never exported again. |
 | How far from the edge | Poses: 128 m (the desktop's full-detail draw distance, chunk-streaming.md:28). Voice: the world's voice radius (16 m by default, `bins/vox-server/src/lib.rs:300`). |
 | Wake a neighbour for ghosts | No. A stopped neighbour has no players to show. The link comes up when it runs (`bins/vox-host/src/lib.rs:650-657`). |
@@ -196,7 +196,7 @@ ghosts × 100 players is 6,400 distance checks every 100 ms.
 Time added by the hop: a pose waits up to one world tick (100 ms) for the sender to export it and up to
 one `STEP` (50 ms) for the link task; the receiver forwards it as the message arrives. Both ends are on one host (`link_base`, ADR 0005's *As built* note), so the network adds
 a loopback WebSocket. That is measured by bead E0a; gateway.md's figure for a different host in a region is
-1 to 5 ms (gateway.md:145-150).
+1 to 5 ms (gateway.md, first draft, "What a hop costs").
 
 ### Corners
 
@@ -271,7 +271,7 @@ chunk is not measured here; bead E0a measures it.
 ### Edits across the line
 
 Seeing is this section. **Making** an edit past the line is `vox-7jh.3` (one owner per cell, forwarded
-by your own world, gateway.md:60-65). Today it is refused with `Why::Outside` (`crates/vox-core/src/world.rs:466`, planet.md
+by your own world, gateway.md, first draft, "What goes where"). Today it is refused with `Why::Outside` (`crates/vox-core/src/world.rs:466`, planet.md
 *As built (vox-pln.5)*). When the owner accepts it, the chunk is dirty in the owner and goes out
 by the paths above; your own world gets it back as a border. Nothing here changes for that bead.
 

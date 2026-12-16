@@ -62,7 +62,9 @@
 //! (the front end that routes `/w/<id>/…` by shard, such as `https://vox.fail`). With it, a doorway's
 //! warm request for another shard's world is sent there as `POST <base-url>/w/<id>/warm` (once per
 //! world every 30 s, nobody waits), so a crossing finds that world running. Without it such a
-//! request does nothing. `POST /w/<id>/warm` is the route a shard answers for its own worlds (204).
+//! request does nothing. `POST /w/<id>/warm` is the route a shard answers for its own worlds (204); it
+//! needs `Authorization: Bearer <VOX_WORLD_SECRET>` (else 404, nothing started), so `--shard-warm`
+//! needs `VOX_WORLD_SECRET` too.
 //!
 //! `--support-bundle <out.zip>` writes a support bundle of the data folder's crash records and this
 //! command line, secrets removed, and stops (the worlds stay closed). With `VOX_WORLD_SECRET` set,
@@ -325,7 +327,13 @@ async fn main() {
         eprintln!("vox-host: --shard-warm takes a base URL (http:// or https://), not {u}");
         std::process::exit(2);
     }
-    let host = Host::start(specs, Options { idle, instances, atlases, shard, shard_warm }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_warm_max(warm_max).with_support(support);
+    // the other shard's warm route answers only the world secret, which a shard always has
+    let shard_warm_secret = support.as_ref().map(|s| s.secret.clone());
+    if shard_warm.is_some() && shard_warm_secret.is_none() {
+        eprintln!("vox-host: --shard-warm needs VOX_WORLD_SECRET, which the other shard's warm route asks for");
+        std::process::exit(2);
+    }
+    let host = Host::start(specs, Options { idle, instances, atlases, shard, shard_warm, shard_warm_secret }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_warm_max(warm_max).with_support(support);
     let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("can't listen on {listen}: {e}"));
     let names = if host.ids().is_empty() { "no worlds yet (an atlas's tiles are made when visited)".to_string() } else { host.ids().join(", ") };
     eprintln!("vox-host: {names} on {listen} (ws://{listen}/w/<id>/ws), saved in {}", data_dir.display());

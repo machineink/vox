@@ -22,13 +22,15 @@ until not travelling 60
 wait 40
 expect not travelling
 expect status In
-# The tiles are one host, so each tile links to its neighbours (the links are up for this run).
+# With one host each tile links to its neighbours; under tools/dev/shards.sh the two tiles may be on
+# different shards, with no link between them.
 # A witness crosses without being exported to them and without its crossing being refused for
 # its position (`over_edge`, world.rs: a witness is not position-checked), so this guards the
 # crossing itself with the links up.
 # Wait for the world to change, not just for `travelling` to read false: right after `edge` the
 # client may not have started the trip yet, and the old world would pass `until not travelling`.
-# 32 m from the east edge (the tile is -512..512 blocks): the warm ring starts the next tile now.
+# 42 blocks (about 10 m) from the east edge (the tile is -512..512 blocks): the warm ring starts the
+# next tile now, and the walk east prepares it.
 land 470 40 0
 wait 12
 look -90 0

@@ -154,6 +154,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// The world secret the test hosts hold.
+    const SECRET: &str = "s3cret-warm";
+
     /// A host of shard 1 of 2 with one atlas, serving its routes on a local port.
     async fn shard_host(name: &str, shard_warm: Option<String>) -> (Host, String, std::path::PathBuf) {
         const BLOCKS: &str = include_str!("../../../data/blocks.json");
@@ -162,8 +165,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let base = crate::hosted_config(":memory:", palette, BLOCKS, &[], "127.0.0.1:7790").unwrap();
         let atlas = crate::Atlas { name: "earth".into(), seed: 1, size: [64, 64], base, data: dir.clone(), snapshots: false, planet: None, places: Vec::new(), landing: None, aliases: Vec::new(), keep: false };
-        let options = crate::Options { idle: Some(std::time::Duration::from_secs(60)), atlases: vec![atlas], shard: Some((1, 2, 16)), shard_warm, ..Default::default() };
-        let host = Host::start(Vec::new(), options).await.unwrap();
+        let options = crate::Options { idle: Some(std::time::Duration::from_secs(60)), atlases: vec![atlas], shard: Some((1, 2, 16)), shard_warm, shard_warm_secret: Some(SECRET.into()), ..Default::default() };
+        let support = crate::Support { data: dir.clone(), secret: SECRET.into(), args: Vec::new() };
+        let host = Host::start(Vec::new(), options).await.unwrap().with_support(Some(support));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let app = host.router();
@@ -181,7 +185,7 @@ mod tests {
         let http = reqwest::Client::new();
         let post = |name: String| {
             let (http, url) = (http.clone(), url.clone());
-            async move { http.post(format!("{url}/w/{name}/warm")).send().await.unwrap().status() }
+            async move { http.post(format!("{url}/w/{name}/warm")).bearer_auth(SECRET).send().await.unwrap().status() }
         };
         assert_eq!(post(mine.clone()).await, 204);
         let w = host.world(&mine).expect("the tile was made");
@@ -201,6 +205,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// Without the world secret as a bearer (none, a wrong one, or no configured secret) the warm
+    /// route answers 404 and neither makes, starts nor leases the tile.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_warm_route_needs_the_world_secret() {
+        let (host, url, dir) = shard_host("warm-secret", None).await;
+        let mine = tile_on(1);
+        let http = reqwest::Client::new();
+        let path = format!("{url}/w/{mine}/warm");
+        assert_eq!(http.post(&path).send().await.unwrap().status(), 404, "no bearer");
+        assert_eq!(http.post(&path).bearer_auth("wrong").send().await.unwrap().status(), 404, "wrong bearer");
+        assert_eq!(http.post(&path).header("authorization", SECRET).send().await.unwrap().status(), 404, "not a bearer");
+        assert!(host.world(&mine).is_none(), "refused requests made no tile");
+        assert_eq!(http.post(&path).bearer_auth(SECRET).send().await.unwrap().status(), 204, "the secret");
+        assert!(host.world(&mine).expect("made").leased());
+        host.shutdown().await;
+
+        // a host with no configured secret has no warm route to answer
+        let _ = std::fs::remove_dir_all(&dir);
+        let (host, _url, dir) = shard_host("warm-nosecret", None).await;
+        let host = host.with_support(None);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url2 = format!("http://{}", listener.local_addr().unwrap());
+        let app = host.router();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        assert_eq!(http.post(format!("{url2}/w/{mine}/warm")).bearer_auth(SECRET).send().await.unwrap().status(), 404);
+        assert!(host.world(&mine).is_none());
+        host.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// With `shard_warm` a doorway's warm of another shard's tile becomes one `POST /w/<id>/warm`
     /// to that address (once, within the throttle); without it nothing is sent.
     #[tokio::test(flavor = "multi_thread")]
@@ -208,10 +242,12 @@ mod tests {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
         let stub = axum::Router::new().route(
             "/w/{name}/warm",
-            axum::routing::post(move |axum::extract::Path(name): axum::extract::Path<String>| {
+            axum::routing::post(move |axum::extract::Path(name): axum::extract::Path<String>, h: axum::http::HeaderMap| {
                 let tx = tx.clone();
                 async move {
-                    let _ = tx.send(name);
+                    // the request carries the world secret, as the real route needs
+                    let bearer = h.get("authorization").and_then(|v| v.to_str().ok()) == Some(&format!("Bearer {SECRET}"));
+                    let _ = tx.send(if bearer { name } else { format!("no bearer: {name}") });
                     axum::http::StatusCode::NO_CONTENT
                 }
             }),

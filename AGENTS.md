@@ -349,10 +349,10 @@ Proposals live in `docs/design/`. Read the relevant one before large changes:
 - [crossings-and-shards.md](docs/design/crossings-and-shards.md) (being built, 2026-12-16): seamless
   crossings: a warm ring of tiles, the prepared socket promoted at a crossing (protocol 20), a world's
   resume token, and shards (`VOX_SHARDS`) with unlinked borders between shards.
-- [gateway.md](docs/design/gateway.md) (superseded in part, 2026-12-16; the per-player gateway is not built): the gateway that holds each player's one
-  connection (ADR 0005 step 3), in `vox-host` rather than the Durable Object; everything still
-  goes through the player's own world (which forwards across borders, as ADR 0005 says); a
-  crossing as a slot swap over one socket; resume tokens MACed with the world secret; cost per hop.
+- [gateway.md](docs/design/gateway.md) (superseded in part, 2026-12-16; the per-player gateway is not built): what was built instead
+  (a promoted prepared socket, a world's resume token, shards; crossings-and-shards.md), and the
+  first draft kept as record: the gateway holding each player's one connection (ADR 0005 step 3) in
+  `vox-host`, a crossing as a slot swap over one socket, its resume tokens, cost per hop.
 - [audit-2026-12-05.md](docs/design/audit-2026-12-05.md) (analysis): the code a week after the
   2026-11-28 audit, the look and its recommendations, and what a creature product (vox.pet) needs.
 - The far field (built, release 0.2): [far-field-octree.md](docs/design/far-field-octree.md)

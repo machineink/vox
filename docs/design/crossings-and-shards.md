@@ -57,9 +57,14 @@ choice below takes the simplest path, with no migration of world data.
   calls `Ways::warm(name)`.
 - **Leases and a budget** (`vox-host`): `warm(name)` starts a stopped tile and sets its lease
   (`warm_until`, 2 minutes, renewed while a player stays near). `stop_if_done` keeps a leased tile.
-  `--warm-max <n>` (default 3: a corner's two edges and its diagonal) caps the running tiles with no players: over it, the warm-only tile
-  whose lease ends soonest is stopped first; tiles with players, watchers or held crossings are
-  never stopped for it.
+  `--warm-max <n>` (default 3: a corner's two edges and its diagonal) is a soft cap on the running tiles with nobody in them: over it, an empty
+  tile with no live lease and unused for 30 s (`WARM_GRACE`) is stopped, the oldest lease first. A
+  tile with players, watchers or witnesses, a live lease, or a use in the last 30 s (a tile just woken
+  for a crossing) is never stopped for it, so the count may stay over the cap while players need the
+  tiles. It runs only with `--idle-stop`.
+- **What changes with one container too.** The warm ring and `--warm-max 3` are on in production
+  whatever `VOX_SHARDS` says: neighbour tiles start while a player is within 64 m of an edge, and
+  empty tiles past three stop after 30 s unused rather than at the 10-minute idle stop.
 - **Progress, not "closed".** While a warmed neighbour starts, players near that edge are told
   `DoorState::Waking` before they reach it, and told `Open` once it runs (`check_edge_doors`
   refreshes `Waking` as well as `Unlinked`). The client waits `HELD_WITHIN` for a waking edge as
@@ -136,7 +141,7 @@ choice below takes the simplest path, with no migration of world data.
   Cloudflare, the proxy locally) a warm of another shard's tile is a `POST <base>/w/<id>/warm`,
   at most once a name every 30 s, which the Worker sends to that shard's Durable Object (starting
   its container if asleep) and that host answers by warming the tile (`204`, or `404` for a world
-  it does not hold). The route needs no secret: opening `/w/<id>/ws` starts a world anyway. A
+  it does not hold). The route needs the world secret as a bearer (`Authorization: Bearer <secret>`; a shard always holds it), so a visitor cannot keep tiles leased past `--warm-max`; without it, or with a wrong one, the host answers `404` and starts nothing. A
   container reaching `https://vox.fail` goes out through its internet egress, not a Worker
   subrequest, so the same-zone limit should not apply (to check on Cloudflare).
   A shard's container holds only the directory's public key and the world secret (plus its R2
@@ -195,8 +200,8 @@ Local, before (2026-12-16, commit `f2752d38`: the instrumentation and prerequisi
 | edge-cross witness | fails at line 35 both runs: status not `In` right after the edge crossing (the new socket still joining) | |
 | portal-loop, orbit-fall witnesses | pass | |
 | local, two shards (`tools/dev/shards.sh --region 8`, Home's 39-154 on shard 0, 40-154 on shard 1): portal-loop, orbit-fall, edge-run | | all pass; edge-run's crossing across shards: open 2,620 ms (no warm across shards), then open 0 / welcome 323 / ready 1,561 ms with `--shard-warm` |
-| vox.fail: Travel → ready | | |
-| vox.fail: wake → running | | |
+| vox.fail: Travel → ready | not measured yet | not measured yet (needs the deploy) |
+| vox.fail: wake → running | not measured yet | not measured yet (needs the deploy) |
 
 The edge crossing is the hitch players see: nearly 5 s held at the edge while the next tile starts
 (a `Prepare` 3 s ahead wakes it too late), then a fresh socket and join.
