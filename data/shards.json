@@ -1,0 +1,30 @@
+{
+  "landing": {
+    "home": [
+      39,
+      154
+    ],
+    "ember": [
+      51,
+      25
+    ],
+    "lumen": [
+      29,
+      22
+    ],
+    "moon": [
+      0,
+      19
+    ]
+  },
+  "aliases": {
+    "7781": "home",
+    "7782": "ember",
+    "7785": "lumen",
+    "7786": "moon",
+    "home": "home",
+    "ember": "ember",
+    "lumen": "lumen",
+    "moon": "moon"
+  }
+}

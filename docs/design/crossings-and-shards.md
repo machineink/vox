@@ -110,15 +110,17 @@ choice below takes the simplest path, with no migration of world data.
 ### 6. Shards
 
 - `VOX_SHARDS` (a Worker var; absent or `1` = one container, as today).
-- `shard_of(world id, shards)`: a pure function in `vox-core::shard` and `apps/edge/src/shard.ts`,
+- `shard_of(world id, shards, region)`: a pure function in `vox-core::shard` and `apps/edge/src/shard.ts`,
   checked against the same table of cases (`data/shard_vectors.json`) by `cargo test` and
-  `bun test`. Shard 0 holds everything that is not a planet tile, every landing tile's region and
-  every legacy port alias. A planet tile `atlas-<name>-<i>-<j>` belongs to its region of
-  `region × region` tiles (`VOX_SHARD_REGION`, default 16: 4 km; `0` = the whole planet, so no
-  tile has a neighbour on another shard); a region is on `fnv1a32("<name>:<ri>:<rj>") % shards`,
-  except landing regions, on 0. The landing tiles and port aliases are one table,
-  `data/shards.json`, read by both (`include_str!` and a bun import), and a test checks it against
-  the planets' `planet.ron`.
+  `bun test`. Shard 0 holds every world that is not a planet tile (Limbo, the Sea, Orbit, dungeon
+  instances, sessions). Every planet's port alias and name (`7781`, `home`) goes where the planet's landing tile goes.
+  A planet tile `atlas-<name>-<i>-<j>` belongs to its region of `region × region` tiles
+  (`VOX_SHARD_REGION`, default 16: 4 km): a landing tile's region is on 0, any other on
+  `fnv1a32("<name>:<ri>:<rj>") % shards`. With `VOX_SHARD_REGION=0` a whole planet is one region, on
+  `fnv1a32("<name>") % shards`, so no tile has a neighbour on another shard. The landing tiles and
+  aliases are one table, `data/shards.json` (Rust reads it with `include_str!`; the Worker embeds a
+  copy its test checks against the file); planet.ron names no landing tile, so the table follows
+  `deploy/docker/directory.args`.
 - **The Worker** sends `/w/<id>/…` to the Durable Object of `shard_of(id)` (`vox` for shard 0,
   `vox-<n>` for the others); `/api/` and `/auth/` always go to shard 0 (the directory).
 - **One container per shard**, from the same image: shard 0 runs the directory and a `vox-host`
