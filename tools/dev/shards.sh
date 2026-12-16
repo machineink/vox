@@ -112,7 +112,7 @@ wait_port "$DIR_PORT" "${pids[-1]}" vox-directory "$run/directory.log"
 for n in 0 1; do
   port="HOST${n}_PORT"; port="${!port}"
   ./target/release/vox-host --listen "127.0.0.1:$port" --data "$run/worlds$n" "${worlds[@]}" \
-    --shard "$n" --shards "$SHARDS" --shard-region "$region" \
+    --shard "$n" --shards "$SHARDS" --shard-region "$region" --shard-warm "$proxy_url" \
     --directory-key "$run/directory.key.pub" --directory-url "$dir_url" > "$run/host$n.log" 2>&1 &
   pids+=($!)
   wait_port "$port" "${pids[-1]}" "vox-host $n" "$run/host$n.log"

@@ -6,7 +6,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { backTo } from "./back";
 import { portFor, toContainer } from "./ports";
-import worker, { encodings, type DlBucket, type Env, type WorldsCache } from "./worker";
+import { shardOfPath } from "./shard";
+import worker, { doName, encodings, type DlBucket, type Env, type WorldsCache } from "./worker";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -1010,6 +1011,24 @@ describe("shards", () => {
     expect(forwarded[0]?.headers.get("x-vox-shard")).toBe("1");
     await worker.fetch(get("/api/me", { "x-vox-shard": "3" }), sharded);
     expect(forwarded[1]?.headers.get("x-vox-shard")).toBe("0");
+  });
+
+  test("POST /w/<tile>/warm goes to its shard's object, not refused as internal, with no credentials", async () => {
+    const seen = servers(204);
+    const warm = (path: string) => new Request(`https://vox.fail${path}`, { method: "POST" });
+    const res = await worker.fetch(warm("/w/atlas-moon-40-19/warm"), sharded);
+    expect(res.status).toBe(204);
+    expect(named).toEqual(["vox-1"]);
+    expect(seen).toEqual(["/w/atlas-moon-40-19/warm"]);
+    expect(forwarded[0]?.method).toBe("POST");
+    expect(forwarded[0]?.headers.get("x-vox-shard")).toBe("1");
+    // a tile of another shard goes to that shard's object
+    named.length = 0;
+    let other = "";
+    for (let i = 0; !other || shardOfPath(other, 4, 16) === 1; i += 16) other = `/w/atlas-home-${i}-10/warm`;
+    const shard = shardOfPath(other, 4, 16);
+    await worker.fetch(warm(other), sharded);
+    expect(named).toEqual([doName(shard)]);
   });
 
   test("/api/world/ with the world secret as bearer goes to the directory; without it or with another, 404", async () => {

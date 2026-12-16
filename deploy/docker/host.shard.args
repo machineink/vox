@@ -21,6 +21,11 @@ https://vox.fail
 --warm-max
 3
 --no-snapshots
+# a doorway's warm request for a world another shard holds goes through the front end (the Worker
+# routes POST /w/<id>/warm to that shard), so a crossing finds the tile already running. Used only
+# when there are several shards (VOX_SHARDS > 1); with one, no world is foreign and it is never sent.
+--shard-warm
+https://vox.fail
 # Caps per world (vox-6iq.5.1): 24 players and 20 watchers. These numbers are an estimate from the
 # code, not a measurement; vox-6iq.1.18's load test replaces them.
 --max-players

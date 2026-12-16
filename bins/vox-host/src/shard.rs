@@ -154,6 +154,97 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// A host of shard 1 of 2 with one atlas, serving its routes on a local port.
+    async fn shard_host(name: &str, shard_warm: Option<String>) -> (Host, String, std::path::PathBuf) {
+        const BLOCKS: &str = include_str!("../../../data/blocks.json");
+        let palette = vox_core::palette_names(BLOCKS).unwrap();
+        let dir = std::env::temp_dir().join(format!("vox-host-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let base = crate::hosted_config(":memory:", palette, BLOCKS, &[], "127.0.0.1:7790").unwrap();
+        let atlas = crate::Atlas { name: "earth".into(), seed: 1, size: [64, 64], base, data: dir.clone(), snapshots: false, planet: None, places: Vec::new(), landing: None, aliases: Vec::new(), keep: false };
+        let options = crate::Options { idle: Some(std::time::Duration::from_secs(60)), atlases: vec![atlas], shard: Some((1, 2, 16)), shard_warm, ..Default::default() };
+        let host = Host::start(Vec::new(), options).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let app = host.router();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        (host, url, dir)
+    }
+
+    /// `POST /w/<tile>/warm` starts the shard's own tile (204) and leases it; another shard's tile,
+    /// a name that is no world, and a name that is no id are 404, and none of them is made.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_warm_route_starts_an_owned_tile_and_refuses_the_rest() {
+        use vox_server::doors::Way;
+        let (host, url, dir) = shard_host("warm-route", None).await;
+        let (mine, theirs) = (tile_on(1), tile_on(0));
+        let http = reqwest::Client::new();
+        let post = |name: String| {
+            let (http, url) = (http.clone(), url.clone());
+            async move { http.post(format!("{url}/w/{name}/warm")).send().await.unwrap().status() }
+        };
+        assert_eq!(post(mine.clone()).await, 204);
+        let w = host.world(&mine).expect("the tile was made");
+        assert!(w.leased(), "the request leases the tile");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while w.way() != Way::Running {
+            assert!(std::time::Instant::now() < deadline, "the warm request didn't start the tile");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(post(mine.clone()).await, 204, "again while it runs");
+        assert_eq!(post(theirs.clone()).await, 404, "another shard's tile");
+        assert_eq!(post("nowhere".into()).await, 404, "no such world");
+        assert_eq!(post("Not-An-Id".into()).await, 404, "not a valid name");
+        assert!(host.world(&theirs).is_none(), "the foreign tile was not made");
+        assert_eq!(host.all().len(), 1);
+        host.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// With `shard_warm` a doorway's warm of another shard's tile becomes one `POST /w/<id>/warm`
+    /// to that address (once, within the throttle); without it nothing is sent.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_foreign_warm_is_posted_to_the_front_end() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        let stub = axum::Router::new().route(
+            "/w/{name}/warm",
+            axum::routing::post(move |axum::extract::Path(name): axum::extract::Path<String>| {
+                let tx = tx.clone();
+                async move {
+                    let _ = tx.send(name);
+                    axum::http::StatusCode::NO_CONTENT
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let front = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, stub).await });
+
+        let (host, _url, dir) = shard_host("warm-foreign", Some(front)).await;
+        let (mine, theirs) = (tile_on(1), tile_on(0));
+        let ways = host.world_or_tile(&mine).unwrap().cfg.ways.clone().expect("the host's ways");
+        ways.warm(&theirs);
+        ways.warm(&theirs);
+        let got = tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv()).await.expect("a request arrived").unwrap();
+        assert_eq!(got, theirs);
+        ways.warm(&theirs);
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(rx.try_recv().is_err(), "the throttle held the repeats back");
+        assert!(host.world(&theirs).is_none(), "nothing was made here");
+        host.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+
+        // without the flag a foreign warm sends nothing and makes nothing
+        let (host, _url, dir) = shard_host("warm-none", None).await;
+        let ways = host.world_or_tile(&mine).unwrap().cfg.ways.clone().expect("the host's ways");
+        ways.warm(&theirs);
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert!(rx.try_recv().is_err());
+        assert!(host.world(&theirs).is_none());
+        host.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     /// A fixed world of another shard is not made by a shard host; without a shard it is.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_shard_does_not_make_a_foreign_world() {

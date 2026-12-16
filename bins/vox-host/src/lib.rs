@@ -148,6 +148,10 @@ pub struct Options {
     pub atlases: Vec<Atlas>,
     /// this host's shard (`--shard`; shard.rs): it holds only the worlds of its shard. None: all.
     pub shard: Option<shard::Shard>,
+    /// `--shard-warm`: the front end's base URL, where `POST /w/<id>/warm` reaches the shard that
+    /// holds a world. Set, a doorway's warm request for another shard's world is sent there
+    /// (ways.rs); None: it does nothing.
+    pub shard_warm: Option<String>,
 }
 
 /// What the operator's support bundle (`GET /api/host/support-bundle`) is built from: the folder
@@ -487,7 +491,8 @@ impl Host {
         let shard = options.shard;
         // every world (and every tile and instance made later) can ask the host about the
         // others, for what its doorways show; the host is filled in once it exists
-        let ways = Arc::new(HostWays { host: OnceLock::new(), handle: tokio::runtime::Handle::current() });
+        let foreign = options.shard_warm.as_deref().map(ways::ForeignWarm::new).transpose()?;
+        let ways = Arc::new(HostWays { host: OnceLock::new(), handle: tokio::runtime::Handle::current(), foreign });
         let dyn_ways: Arc<dyn vox_server::doors::Ways> = ways.clone();
         let mut worlds = Worlds::default();
         // a world of another shard is not made here (shard.rs)
@@ -557,10 +562,10 @@ impl Host {
         Ok(host)
     }
 
-    /// The routes: `/w/<name>/ws`, `/w/<name>/link`, `/w/<name>/`, `GET /` listing the worlds, and (with
+    /// The routes: `/w/<name>/ws`, `/w/<name>/link`, `/w/<name>/warm`, `/w/<name>/`, `GET /` listing the worlds, and (with
     /// instances) `POST /api/host/instance` for the directory.
     pub fn router(&self) -> Router {
-        let mut r = Router::new().route("/", get(list)).route("/w/{name}/", get(status)).route("/w/{name}/ws", get(connect)).route("/w/{name}/link", get(link));
+        let mut r = Router::new().route("/", get(list)).route("/w/{name}/", get(status)).route("/w/{name}/ws", get(connect)).route("/w/{name}/link", get(link)).route("/w/{name}/warm", post(warm));
         if self.instances.is_some() {
             r = r.route("/api/host/instance", post(make_instance)).route("/api/host/release", post(release::pin));
         }
@@ -699,6 +704,17 @@ async fn connect(State(host): State<Host>, Path(name): Path<String>, ws: WebSock
             tracing::warn!("vox-host: can't start {}: {e}", w.id);
             (StatusCode::SERVICE_UNAVAILABLE, "that world can't be opened just now").into_response()
         }
+    }
+}
+
+/// Keeps a world warm and starts it if it is stopped, for another shard's doorway (`--shard-warm`):
+/// 204, or 404 for a name this host doesn't hold (another shard's, or none). It needs no sign-in:
+/// opening `/w/<id>/ws` starts the same world, and the lease and the wake's throttle bound the work.
+async fn warm(State(host): State<Host>, Path(name): Path<String>) -> StatusCode {
+    if valid_id(&name) && host.warm_owned(&name, &tokio::runtime::Handle::current()) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
     }
 }
 

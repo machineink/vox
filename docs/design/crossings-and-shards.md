@@ -132,7 +132,13 @@ choice below takes the simplest path, with no migration of world data.
   its own Litestream prefix (`vox-s<n>`, fresh: no migration) and the directory's public key from
   `VOX_DIRECTORY_PUBKEY`. A host refuses, and never makes, a tile of another shard. For any world
   of another shard its doorways say `Running` (passed on: the other shard's Durable Object wakes it
-  and the client retries the 503), and it neither wakes nor warms it: no warm ring across shards.
+  and the client retries the 503), and it warms it across shards only by asking: with `--shard-warm <base>` (`https://vox.fail` on
+  Cloudflare, the proxy locally) a warm of another shard's tile is a `POST <base>/w/<id>/warm`,
+  at most once a name every 30 s, which the Worker sends to that shard's Durable Object (starting
+  its container if asleep) and that host answers by warming the tile (`204`, or `404` for a world
+  it does not hold). The route needs no secret: opening `/w/<id>/ws` starts a world anyway. A
+  container reaching `https://vox.fail` goes out through its internet egress, not a Worker
+  subrequest, so the same-zone limit should not apply (to check on Cloudflare).
   A shard's container holds only the directory's public key and the world secret (plus its R2
   settings for Litestream): never the directory's signing key nor the sign-in, mail, passkey or
   OAuth secrets (`apps/edge/src/container_env.ts`; `start.sh` also unsets `VOX_DIRECTORY_KEY` there).
@@ -188,6 +194,7 @@ Local, before (2026-12-16, commit `f2752d38`: the instrumentation and prerequisi
 | edge-run witness (walk across: warm, prepared, promoted): held / open / welcome / ready | not run before (edge-walk: held 4,808 ms, open 152 ms) | not held / 0 / 315 / 1,420 ms; ready is the client re-keying and meshing the 10,000 chunks it carried |
 | edge-cross witness | fails at line 35 both runs: status not `In` right after the edge crossing (the new socket still joining) | |
 | portal-loop, orbit-fall witnesses | pass | |
+| local, two shards (`tools/dev/shards.sh --region 8`, Home's 39-154 on shard 0, 40-154 on shard 1): portal-loop, orbit-fall, edge-run | | all pass; edge-run's crossing across shards: open 2,620 ms (no warm across shards), then open 0 / welcome 323 / ready 1,561 ms with `--shard-warm` |
 | vox.fail: Travel → ready | | |
 | vox.fail: wake → running | | |
 

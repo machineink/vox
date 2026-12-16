@@ -58,6 +58,12 @@
 //! worlds and tiles of shard `n` (`vox_core::shard::shard_of`, shard.rs); the others are passed on to
 //! their own host. `N` of 1 or none means no sharding. Several hosts, one per shard, run one planet.
 //!
+//! `--shard-warm <base-url>` (or `VOX_SHARD_WARM`): where a request reaches the host of any shard
+//! (the front end that routes `/w/<id>/…` by shard, such as `https://vox.fail`). With it, a doorway's
+//! warm request for another shard's world is sent there as `POST <base-url>/w/<id>/warm` (once per
+//! world every 30 s, nobody waits), so a crossing finds that world running. Without it such a
+//! request does nothing. `POST /w/<id>/warm` is the route a shard answers for its own worlds (204).
+//!
 //! `--support-bundle <out.zip>` writes a support bundle of the data folder's crash records and this
 //! command line, secrets removed, and stops (the worlds stay closed). With `VOX_WORLD_SECRET` set,
 //! `GET /api/host/support-bundle` (with `Authorization: Bearer <secret>`) returns the same bundle,
@@ -311,7 +317,15 @@ async fn main() {
         eprintln!("vox-host: {e}");
         std::process::exit(2);
     });
-    let host = Host::start(specs, Options { idle, instances, atlases, shard }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_warm_max(warm_max).with_support(support);
+    // the front end that reaches the other shards' hosts: set, a doorway's warm request for their worlds goes there
+    let shard_warm = arg("--shard-warm").or_else(|| std::env::var("VOX_SHARD_WARM").ok()).filter(|u| !u.trim().is_empty());
+    if let Some(u) = &shard_warm
+        && !(u.starts_with("http://") || u.starts_with("https://"))
+    {
+        eprintln!("vox-host: --shard-warm takes a base URL (http:// or https://), not {u}");
+        std::process::exit(2);
+    }
+    let host = Host::start(specs, Options { idle, instances, atlases, shard, shard_warm }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_warm_max(warm_max).with_support(support);
     let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("can't listen on {listen}: {e}"));
     let names = if host.ids().is_empty() { "no worlds yet (an atlas's tiles are made when visited)".to_string() } else { host.ids().join(", ") };
     eprintln!("vox-host: {names} on {listen} (ws://{listen}/w/<id>/ws), saved in {}", data_dir.display());
