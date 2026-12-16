@@ -67,6 +67,30 @@ browser ──► Worker vox-edge (vox.fail/*, apps/edge)
      `curl https://vox.fail/.well-known/oauth-authorization-server` names the issuer
      `https://vox.fail`.
 
+### Shards (off until VOX_SHARDS is raised)
+
+The worlds can run on several containers, one per shard (`docs/design/crossings-and-shards.md`,
+section 6). It is off: `VOX_SHARDS` is `1` in `apps/edge/wrangler.jsonc`, which is one container.
+
+To turn it on:
+
+1. In `apps/edge/wrangler.jsonc`, set `VOX_SHARDS` in `vars` to the number of shards (for example
+   `"2"`). Optionally set `VOX_SHARD_REGION` (default `16`: the side, in tiles, of a region that a
+   shard holds; `0` puts a whole planet on one shard).
+2. Check that `VOX_DIRECTORY_PUBKEY` is set. `deploy/cloudflare-setup.sh` sets it from the directory
+   key when `VOX_DIRECTORY_KEY` is in the environment. A key set by an earlier run can't be read back
+   from Cloudflare, so pass it again for that run.
+3. Deploy, as a release does (`bunx wrangler deploy` in `apps/edge`).
+
+**Alpha caveat:** a tile that moves to shard `n > 0` when `VOX_SHARDS` goes above 1 starts fresh
+there. Its edits stay under shard 0's Litestream prefix, and the tile is generated again on shard `n`. This is accepted for
+the alpha; there is no migration.
+
+**Local test:** `tools/dev/shards.sh --region 8 <script.witness>` starts a directory, two
+`vox-host`s and `tools/dev/shard_proxy.ts`, and runs the witness script through the proxy. The
+witness client opens a window, so run it under `xvfb-run -a -s "-screen 0 1280x720x24"` without a
+display, for example `tools/dev/shards.sh --region 8 tools/witness/edge-run.witness`.
+
 ### Moving the issuer to vox.directory (B1c)
 
 Until this is done vox.fail is the issuer and nothing below applies. The directory's own address
