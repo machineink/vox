@@ -16,6 +16,8 @@ fn palette() -> Vec<String> {
         "glass",
         "lantern",
         "stone",
+        "leaves",
+        "water",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -244,6 +246,130 @@ fn every_building_door_can_be_walked_to_from_the_plaza() {
             );
         }
     }
+}
+
+/// A city with a wall, two storeys and trees: the same streets, plus what it asks for.
+fn grand(seed: u64) -> CityParams {
+    CityParams { storeys: 2, rampart: 5, trees_permille: 300, ..params(seed, CityLayout::Grid) }
+}
+
+#[test]
+fn a_walled_city_with_two_storeys_and_trees_is_still_walkable_to_every_door() {
+    for seed in [1, 2, 3] {
+        check_walkable(&grand(seed), Default::default(), &format!("grand {seed}"));
+    }
+}
+
+#[test]
+fn the_wall_has_gates_where_roads_meet_it_and_the_trees_stand_in_yards() {
+    let p = grand(2);
+    let (c, w) = made(&p, Default::default());
+    let (o, level) = (c.origin(), c.params().level);
+    let [sw, sd] = c.params().size;
+    let at = |x: i32, z: i32, dy: i32| w.get([o[0] as i32 + x, level + dy, o[1] as i32 + z]);
+    let id = |n: &str| palette().iter().position(|x| x == n).unwrap() as u16 + 1;
+    // the wall stands on the corners, and the middle of a side is a gate with a lintel
+    assert_eq!(at(0, 0, 1), id("cobblestone"));
+    assert_eq!(at(sw / 2, 0, 1), 0, "a gate is open");
+    assert_eq!(at(sw / 2, 0, 3), 0, "three blocks of a gate are open");
+    assert_eq!(at(sw / 2, 0, 4), id("cobblestone"), "and the lintel is above");
+    assert_eq!(at(0, sd / 2, 2), 0, "a gate on the other side too");
+    // trees: trunks of `log` and crowns of leaves, none on a road or inside a building
+    let leaves = (0..sd).flat_map(|z| (0..sw).map(move |x| (x, z))).filter(|&(x, z)| at(x, z, 5) == id("leaves")).count();
+    assert!(leaves > 0, "a city with trees has crowns");
+    for z in 0..sd {
+        for x in 0..sw {
+            if c.plan().is_road(x, z) {
+                assert_ne!(at(x, z, 2), id("log"), "no trunk on the road at {x},{z}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_river_is_water_under_bridges_and_no_building_stands_in_it() {
+    let mut rivers = 0;
+    for seed in 1..=8u64 {
+        let p = CityParams { river: 5, ..params(seed, CityLayout::Grid) };
+        let (c, w) = made(&p, Default::default());
+        let plan = c.plan();
+        if plan.river.is_empty() {
+            continue;
+        }
+        rivers += 1;
+        assert!(plan.roads_connected(), "seed {seed}: the bridges join the roads");
+        let (o, level) = (c.origin(), c.params().level);
+        let at = |x: i32, z: i32, y: i32| w.get([o[0] as i32 + x, y, o[1] as i32 + z]);
+        let id = |n: &str| palette().iter().position(|x| x == n).unwrap() as u16 + 1;
+        let (mut water, mut bridge) = (0, 0);
+        for z in 0..plan.size[1] {
+            for x in 0..plan.size[0] {
+                if !plan.is_river(x, z) {
+                    continue;
+                }
+                assert_eq!(at(x, z, level - 1), id("water"), "seed {seed}: water at {x},{z}");
+                water += 1;
+                if plan.is_road(x, z) {
+                    assert_ne!(at(x, z, level), 0, "a bridge deck at {x},{z}");
+                    bridge += 1;
+                } else {
+                    assert_eq!(at(x, z, level), 0, "open water at {x},{z}");
+                }
+            }
+        }
+        assert!(water > 0 && bridge > 0, "seed {seed}: {water} water, {bridge} bridge");
+        for b in &plan.buildings {
+            let l = &plan.lots[b.lot].rect;
+            assert!((l[1]..l[3]).all(|z| (l[0]..l[2]).all(|x| !plan.is_river(x, z))), "seed {seed}: a lot in the river");
+        }
+    }
+    assert!(rivers >= 4, "{rivers} of 8 cities had a river");
+    // no river asked for, none made
+    assert!(City::new(&params(1, CityLayout::Grid), Default::default()).plan().river.is_empty());
+}
+
+#[test]
+fn a_city_that_asks_for_nothing_has_no_extras_layer() {
+    let c = City::new(&params(1, CityLayout::Grid), Default::default());
+    let palette = palette();
+    let plain = city_layers(c.plan(), c.params(), c.origin(), [0, 0], 8, &palette).len();
+    let grand = city_layers(c.plan(), &grand(1), c.origin(), [0, 0], 8, &palette).len();
+    assert_eq!((plain, grand), (3, 4));
+}
+
+#[test]
+fn the_upper_storey_is_reached_by_stairs() {
+    // a procedural house of two storeys: stand on the ground floor and walk up
+    let p = CityParams { storeys: 2, ..params(1, CityLayout::Grid) };
+    let t = house::building("h", [9, 9], Role::House, &p, 0);
+    let mut w = World::new(crate::world::Bounds { lo: [0, 0, 0], hi: [16, 24, 16] }, 10);
+    let mut chunk = crate::world::Chunk::default();
+    for (key, c) in t.chunks() {
+        let _ = key;
+        for x in 0..9 {
+            for y in 0..14 {
+                for z in 0..9 {
+                    let id = c.get([x, y, z]);
+                    if id != 0 {
+                        chunk.set([x, y, z], id);
+                    }
+                }
+            }
+        }
+    }
+    for x in 0..9 {
+        for y in 0..14 {
+            for z in 0..9 {
+                let id = chunk.get([x, y, z]);
+                if id != 0 {
+                    w.set([x, y + 1, z], id);
+                }
+            }
+        }
+    }
+    // the door is south (z = 8), middle x = 4; the floor is y = 1; feet at y = 2
+    let seen = reach(&w, [4, 2, 7]);
+    assert!(seen.iter().any(|c| c[1] >= 7), "the first floor is above the slab: {:?}", seen.iter().map(|c| c[1]).max());
 }
 
 #[test]

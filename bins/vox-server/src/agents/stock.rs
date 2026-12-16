@@ -11,9 +11,9 @@ use vox_core::agent::Agent;
 use vox_format::level::AgentFiles;
 
 const DEFS: &str = r#"{"version":1,"agents":[
- {"id":"town_guard","name":"Guard","look":{"character":"cat_knight"},"profile":"town_walker","brain":"town_guard","speed":1.6},
- {"id":"shopkeeper","name":"Shopkeeper","look":{"character":"cat_chef"},"profile":"town_walker","brain":"shopkeeper","speed":1.2},
- {"id":"mayor","name":"Mayor","look":{"character":"cat_royal"},"profile":"town_walker","brain":"mayor","speed":1.2}]}"#;
+ {"id":"town_guard","name":"Guard","look":{"character":"cat_knight"},"profile":"town_walker","brain":"town_guard","dialogue":"guard_talk","speed":1.6},
+ {"id":"shopkeeper","name":"Shopkeeper","look":{"character":"cat_chef"},"profile":"town_walker","brain":"shopkeeper","dialogue":"shop_talk","speed":1.2},
+ {"id":"mayor","name":"Mayor","look":{"character":"cat_royal"},"profile":"town_walker","brain":"mayor","dialogue":"mayor_talk","speed":1.2}]}"#;
 
 const GUARD: &str = r#"{"brain":"town_guard","version":1,"root":{"selector":[
  {"guard":{"blackboard":["hostile","==",true]},"do":{"sequence":[{"face":"nearest_player"},{"succeed":{"cooldown":10,"do":{"say":"halt"}}},{"strike":2.5},{"follow":"nearest_player","distance":2}]}},
@@ -27,6 +27,33 @@ const SHOPKEEPER: &str = r#"{"brain":"shopkeeper","version":1,"root":{"selector"
 const MAYOR: &str = r#"{"brain":"mayor","version":1,"root":{"selector":[
  {"guard":{"player_near":4},"do":{"sequence":[{"face":"nearest_player"},{"succeed":{"cooldown":30,"do":{"say":"mayor_greet"}}},{"wait":1}]}},
  {"sequence":[{"wander":8},{"wait":6}]}]}}"#;
+
+// What a player hears when they talk to a stock person (`vox_core::dialogue`): authored text, with what
+// the person remembers (`met`, `asked_law`) deciding where a talk begins.
+const GUARD_TALK: &str = r#"{"dialogue":"guard_talk","version":1,"start":["night","again","hello"],"nodes":{
+ "hello":{"line":"Evening, traveller. I keep the gate and the peace, in that order.","do":[{"remember":"met"}],
+  "choices":[{"text":"What are the rules here?","next":"rules"},{"text":"Anything I should know?","next":"watch"},{"text":"Bye."}]},
+ "again":{"if":{"flag":"met"},"line":"You again. Still keeping the peace?","choices":[{"text":"What are the rules here?","next":"rules"},{"text":"Just passing."}]},
+ "night":{"if":{"hours":[21,5]},"line":"The market is shut and so is the gate's patience. Keep your voice down.","choices":[{"text":"Goodnight."}]},
+ "rules":{"line":"Trade where the market is, build only where you may, and leave the lanterns lit. A warning comes first. After that the town keeps a record.","do":[{"remember":"asked_law"}],
+  "choices":[{"text":"Fair enough.","next":"watch"},{"text":"Thanks."}]},
+ "watch":{"line":"If someone is wanted, I will follow them until it is settled. Not you, I hope.","choices":[{"text":"Not me."}]}}}"#;
+
+const SHOP_TALK: &str = r#"{"dialogue":"shop_talk","version":1,"start":["night","again","hello"],"nodes":{
+ "hello":{"line":"Welcome! Everything on the stalls is honest, and so is the price.","do":[{"remember":"met"}],
+  "choices":[{"text":"Where is the market?","next":"market"},{"text":"Who runs the town?","next":"mayor"},{"text":"Bye."}]},
+ "again":{"if":{"flag":"met"},"line":"Back for more? The plaza is where the trading is done.","choices":[{"text":"Where is the market?","next":"market"},{"text":"Just looking."}]},
+ "night":{"if":{"hours":[20,6]},"line":"Shut for the night. Come back with the sun.","choices":[{"text":"Goodnight."}]},
+ "market":{"line":"On the plaza, in the middle of town. Trade is allowed there whatever the rest of the town says.","choices":[{"text":"Thanks."}]},
+ "mayor":{"line":"The mayor, by the hall. Polite, and fond of visitors.","choices":[{"text":"Thanks."}]}}}"#;
+
+const MAYOR_TALK: &str = r#"{"dialogue":"mayor_talk","version":1,"start":["night","again","hello"],"nodes":{
+ "hello":{"line":"Welcome to our town. The streets are public, the houses are not.","do":[{"remember":"met"}],
+  "choices":[{"text":"Tell me about the town.","next":"town"},{"text":"Can I build here?","next":"build"},{"text":"Bye."}]},
+ "again":{"if":{"flag":"met"},"line":"Good to see you again. Is the town treating you well?","choices":[{"text":"Can I build here?","next":"build"},{"text":"Very."}]},
+ "night":{"if":{"hours":[22,5]},"line":"The hall is closed, but a mayor is never quite off duty. What is it?","choices":[{"text":"It can wait."}]},
+ "town":{"line":"A market on the plaza, a guard at the gate, and neighbours who wave. We like it that way.","choices":[{"text":"Can I build here?","next":"build"},{"text":"Lovely."}]},
+ "build":{"line":"Not inside the town's lots; the rules say so and the guards enforce them. Out past the lanes the land is yours.","choices":[{"text":"Understood."}]}}}"#;
 
 const WALKER: &str = r#"{"profile":"town_walker","version":1,"half_width_m":0.3,"height_m":1.8,"step_m":0.525,"drop_m":3.0,
  "swims":false,"opens_doors":true,"flags":{"flame":"never","liquid":"never","burning":"never","slow":2.0},"tags":{"burnable":1.2},
@@ -47,6 +74,9 @@ pub(crate) fn village_files() -> AgentFiles {
         ("agents/brains/shopkeeper.json", SHOPKEEPER),
         ("agents/brains/mayor.json", MAYOR),
         ("agents/profiles/town_walker.json", WALKER),
+        ("agents/dialogue/guard_talk.json", GUARD_TALK),
+        ("agents/dialogue/shop_talk.json", SHOP_TALK),
+        ("agents/dialogue/mayor_talk.json", MAYOR_TALK),
     ]
     .into_iter()
     .map(|(p, t)| (p.to_string(), t.to_string()))
@@ -108,6 +138,19 @@ mod tests {
             assert!(f.defs.defs.contains_key(id), "{id}");
         }
         assert!(!f.sources.is_empty(), "the files parsed");
+    }
+
+    #[test]
+    fn every_stock_person_has_a_dialogue_that_opens_somewhere() {
+        let f = village_files();
+        for (def, talk) in [
+            ("town_guard", "guard_talk"),
+            ("shopkeeper", "shop_talk"),
+            ("mayor", "mayor_talk"),
+        ] {
+            assert_eq!(f.defs.defs[def].dialogue.as_deref(), Some(talk), "{def}");
+            assert!(f.dialogues.contains_key(talk), "{talk} is read");
+        }
     }
 
     #[test]

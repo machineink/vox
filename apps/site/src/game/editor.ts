@@ -317,6 +317,15 @@ export function commandBytes(c: unknown): number {
   return new TextEncoder().encode(JSON.stringify(c)).length;
 }
 
+/** A named point of a saved template (`vox_core::wire::WireAnchor`): `kind` is 0 door, 1 road, 2 corridor, 3 spawn;
+ *  `facing` is 0 north, 1 east, 2 south, 3 west; `at` is in the template's own blocks. */
+export interface TemplateAnchor {
+  name: string;
+  kind: number;
+  at: [number, number, number];
+  facing: number;
+}
+
 /** What the page asks the editor to do (`vox-world::editor::bridge::Command`). */
 export type Command =
   | { type: "tool"; tool: Tool }
@@ -337,6 +346,7 @@ export type Command =
   | { type: "play"; on: boolean }
   | { type: "fill"; ref?: number | null }
   | { type: "copy"; ref?: number | null }
+  | { type: "save_template"; name: string; tags?: string[]; ground?: number; anchors?: TemplateAnchor[]; ref?: number | null }
   | { type: "paste_mode"; turn: number; mirror: boolean; air: boolean }
   | { type: "paste"; ref?: number | null }
   | { type: "put_script"; source: string };
@@ -374,6 +384,7 @@ export type Event =
   | { type: "fill_done"; ref: number | null; changed: number; left: number }
   /** a copy ended: the page's ref for it (null when it sent none), the clipboard's size in blocks, and how many of its cells are not air */
   | { type: "copy_done"; ref: number | null; size: [number, number, number]; solid: number }
+  | { type: "template_saved"; ref: number | null }
   /** the Box tool's box: its corners, its cell count, and the reason the rules refuse it (null: they allow it) */
   | { type: "box"; min: [number, number, number]; max: [number, number, number]; cells: number; why: string | null; reason?: string | null }
   /** the layer slice is at this top layer, or off (null) */
@@ -448,6 +459,16 @@ const isPropBytes = (v: unknown): v is number[] => Array.isArray(v) && v.length 
 const isPropText = (v: unknown): v is string =>
   typeof v === "string" && [...v].length <= 140 && !/\p{Cc}/u.test(v);
 /** A command's optional `ref`: absent, null or a u32. */
+/** A template's name, a tag or an anchor's name: lower-case letters, digits and `_`, 1 to 32 (the server's `name_ok`). */
+const isTemplateName = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9_]{1,32}$/.test(v);
+
+const isTemplateAnchor = (v: unknown): v is TemplateAnchor =>
+  exact(v, ["name", "kind", "at", "facing"]) &&
+  isTemplateName(v.name) &&
+  Number.isInteger(v.kind) && (v.kind as number) >= 0 && (v.kind as number) <= 3 &&
+  Number.isInteger(v.facing) && (v.facing as number) >= 0 && (v.facing as number) <= 3 &&
+  Array.isArray(v.at) && v.at.length === 3 && v.at.every((n) => Number.isInteger(n) && Math.abs(n as number) <= 4096);
+
 const isRef = (v: unknown): boolean => v === undefined || v === null || isU32(v);
 const isTool = (v: unknown): v is Tool => ["select", "blocks", "portal", "prop", "node", "box", "paste"].includes(v as string);
 const isFillChoice = (v: unknown): v is FillChoice => ["solid", "hollow", "walls", "replace", "clear"].includes(v as string);
@@ -750,6 +771,15 @@ export function isCommand(v: unknown): v is Command {
       return exactOr(v, ["type"], ["ref"]) && isRef(v.ref);
     case "copy":
       return exactOr(v, ["type"], ["ref"]) && isRef(v.ref);
+    case "save_template":
+      return (
+        exactOr(v, ["type", "name"], ["tags", "ground", "anchors", "ref"]) &&
+        isTemplateName(v.name) &&
+        (v.tags === undefined || (Array.isArray(v.tags) && v.tags.length <= 8 && v.tags.every(isTemplateName))) &&
+        (v.ground === undefined || (Number.isInteger(v.ground) && (v.ground as number) >= 0 && (v.ground as number) <= 3)) &&
+        (v.anchors === undefined || (Array.isArray(v.anchors) && v.anchors.length <= 32 && v.anchors.every(isTemplateAnchor))) &&
+        isRef(v.ref)
+      );
     case "paste_mode":
       return (
         exact(v, ["type", "turn", "mirror", "air"]) &&
@@ -830,6 +860,8 @@ export function readEvent(v: unknown): Event | null {
       return has(v, ["ref", "changed", "left"]) && isOpt(v.ref, isU32) && isU32(v.changed) && isU32(v.left)
         ? { type: "fill_done", ref: v.ref, changed: v.changed, left: v.left }
         : null;
+    case "template_saved":
+      return has(v, ["ref"]) && isOpt(v.ref, isU32) ? { type: "template_saved", ref: v.ref } : null;
     case "copy_done":
       return has(v, ["ref", "size", "solid"]) && isOpt(v.ref, isU32) && isCopySize(v.size) && isU32(v.solid)
         ? { type: "copy_done", ref: v.ref, size: v.size, solid: v.solid }

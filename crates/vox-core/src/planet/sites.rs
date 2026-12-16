@@ -9,13 +9,14 @@
 use super::{Planet, TILE};
 use crate::generator::city::{CityParams, plan::CityPlan};
 use crate::generator::{Placement, TemplatePools, Transform};
-use std::sync::Arc;
 use crate::terrain::mix;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Most sites a planet keeps, and most cities.
 pub const MAX_SITES: usize = 64;
 pub const MAX_CITIES: usize = 8;
+pub const MAX_ENTRANCES: usize = 16;
 
 /// One template on the planet, in `planet.ron`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +31,40 @@ pub struct SiteSpec {
     pub at: [i32; 2],
     /// Turns the template (a quarter-turn count and a mirror).
     pub seed: u64,
+}
+
+/// A doorway on the planet's ground to a dungeon (`Dest::Dungeon`, the traveller's raid party's own
+/// copy) or to a standalone world such as a town (`Dest::World`, which the directory resolves), in
+/// `planet.ron`. Exactly one of `dungeon` and `world` is named. `at` is the doorway's block in the tile's own coordinates (`-512..512`,
+/// the middle is 0); the doorway stands on the ground there and is not made on water. `arrive` is
+/// where the traveller appears in the dungeon, `yaw` which way the doorway faces.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EntranceSpec {
+    pub tile: [i32; 2],
+    pub at: [i32; 2],
+    pub dungeon: String,
+    pub world: String,
+    pub arrive: [f32; 3],
+    pub yaw: f32,
+}
+
+impl EntranceSpec {
+    /// A name a directory can route (letters, digits, `_`, `-`), a position in the tile and finite numbers.
+    pub fn valid(&self) -> bool {
+        let half = TILE / 2;
+        let ok = |n: &str| {
+            n.len() <= 32
+                && n.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        };
+        let name = self.dungeon.is_empty() != self.world.is_empty()
+            && ok(&self.dungeon)
+            && ok(&self.world);
+        name && self.at.iter().all(|a| (-half..half).contains(a))
+            && self.arrive.iter().all(|a| a.is_finite())
+            && self.yaw.is_finite()
+    }
 }
 
 /// A resolved site: the tile and the placement, `at` in the tile's own blocks and `y` at the
@@ -62,11 +97,66 @@ pub(super) struct CityPlaced {
 
 impl PartialEq for CityPlaced {
     fn eq(&self, other: &Self) -> bool {
-        (self.tile, self.origin, self.level, &self.params) == (other.tile, other.origin, other.level, &other.params)
+        (self.tile, self.origin, self.level, &self.params)
+            == (other.tile, other.origin, other.level, &other.params)
     }
 }
 
 impl Planet {
+    /// The doorways to dungeons and standalone worlds on `tile`, as the world entity each makes
+    /// (`Dest::Dungeon`, `Dest::World`): named `dungeon-<name>-<i>` or `world-<id>-<i>`, standing on the ground at the entrance's block (in the tile's own
+    /// blocks), none where that is water. The tile's open puts each once.
+    pub fn entrances_on(&self, tile: [i32; 2]) -> Vec<crate::entity::Portal> {
+        use crate::entity::{Axis, Dest, Portal};
+        let mut out = Vec::new();
+        for (i, e) in self
+            .params
+            .entrances
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.tile == tile)
+        {
+            let c = self.column(tile[0] * TILE + e.at[0], tile[1] * TILE + e.at[1]);
+            if c.water > c.height {
+                continue;
+            }
+            let at = [
+                e.at[0] as f32 + 0.5,
+                c.height as f32 + 1.0,
+                e.at[1] as f32 + 0.5,
+            ];
+            let (kind, to_name) = if e.world.is_empty() {
+                ("dungeon", &e.dungeon)
+            } else {
+                ("world", &e.world)
+            };
+            out.push(Portal {
+                name: format!("{kind}-{to_name}-{i}"),
+                at,
+                axis: if (e.yaw.rem_euclid(180.0) - 90.0).abs() < 45.0 {
+                    Axis::X
+                } else {
+                    Axis::Z
+                },
+                size: [3.0, 4.0],
+                yaw: e.yaw,
+                level: to_name.clone(),
+                to: if e.world.is_empty() {
+                    Dest::Dungeon {
+                        name: e.dungeon.clone(),
+                        arrive: e.arrive,
+                    }
+                } else {
+                    Dest::World {
+                        world: e.world.clone(),
+                    }
+                },
+                key: None,
+            });
+        }
+        out
+    }
+
     /// Resolves `params.sites` against `pools`, keeping the sites that can stand. Returns one line
     /// for each that cannot (an unknown template, a tile off the map, a footprint outside its
     /// tile, a wet site); the rest are set. Call after the map is made, before the planet is shared.
@@ -81,7 +171,14 @@ impl Planet {
         self.sites = sites;
         // the cities: planned from the pools, set on the ground at the middle's height
         let mut cities = Vec::new();
-        for (i, spec) in self.params.cities.clone().iter().enumerate().take(MAX_CITIES) {
+        for (i, spec) in self
+            .params
+            .cities
+            .clone()
+            .iter()
+            .enumerate()
+            .take(MAX_CITIES)
+        {
             match self.resolve_city(spec, pools) {
                 Ok(c) => cities.push(c),
                 Err(e) => why.push(format!("city {i}: {e}")),
@@ -94,38 +191,73 @@ impl Planet {
     }
 
     fn resolve_city(&self, spec: &CitySite, pools: &TemplatePools) -> Result<CityPlaced, String> {
-        if !(0..self.size[0]).contains(&spec.tile[0]) || !(0..self.size[1]).contains(&spec.tile[1]) {
+        if !(0..self.size[0]).contains(&spec.tile[0]) || !(0..self.size[1]).contains(&spec.tile[1])
+        {
             return Err("its tile is off the map".into());
         }
         let half = i64::from(TILE) / 2;
         let city = spec.city.sane();
         let (x, z) = (i64::from(spec.at[0]), i64::from(spec.at[1]));
-        if x < -half || z < -half || x + i64::from(city.size[0]) > half || z + i64::from(city.size[1]) > half {
+        if x < -half
+            || z < -half
+            || x + i64::from(city.size[0]) > half
+            || z + i64::from(city.size[1]) > half
+        {
             return Err("it is not inside its tile".into());
         }
         // the ground at the middle, and dry at the corners and the middle: a city is not built in a lake
-        let at = |dx: i32, dz: i32| self.column(spec.tile[0] * TILE + spec.at[0] + dx, spec.tile[1] * TILE + spec.at[1] + dz);
+        let at = |dx: i32, dz: i32| {
+            self.column(
+                spec.tile[0] * TILE + spec.at[0] + dx,
+                spec.tile[1] * TILE + spec.at[1] + dz,
+            )
+        };
         let (w, d) = (city.size[0], city.size[1]);
         let mid = at(w / 2, d / 2);
-        if [(0, 0), (w - 1, 0), (0, d - 1), (w - 1, d - 1), (w / 2, d / 2)].iter().any(|&(dx, dz)| {
+        if [
+            (0, 0),
+            (w - 1, 0),
+            (0, d - 1),
+            (w - 1, d - 1),
+            (w / 2, d / 2),
+        ]
+        .iter()
+        .any(|&(dx, dz)| {
             let c = at(dx, dz);
             c.water > c.height
         }) {
             return Err("there is water inside it".into());
         }
         let plan = Arc::new(crate::generator::city::plan::plan(&city, pools));
-        Ok(CityPlaced { tile: spec.tile, origin: [x, z], level: i64::from(mid.height), plan, params: city })
+        Ok(CityPlaced {
+            tile: spec.tile,
+            origin: [x, z],
+            level: i64::from(mid.height),
+            plan,
+            params: city,
+        })
     }
 
     /// The layers of the cities on `tile`.
-    pub(super) fn city_layers_on(&self, tile: [i32; 2], palette: &[String]) -> Vec<Box<dyn crate::generator::Layer>> {
-        let frame = [i64::from(tile[0]) * i64::from(TILE), i64::from(tile[1]) * i64::from(TILE)];
+    pub(super) fn city_layers_on(
+        &self,
+        tile: [i32; 2],
+        palette: &[String],
+    ) -> Vec<Box<dyn crate::generator::Layer>> {
+        let frame = [
+            i64::from(tile[0]) * i64::from(TILE),
+            i64::from(tile[1]) * i64::from(TILE),
+        ];
         let planned = super::settlements::villages::plan_cached(self, tile);
         self.cities
             .iter()
             .chain(planned.iter().map(|v| &v.placed))
             .filter(|c| c.tile == tile)
-            .flat_map(|c| crate::generator::city::city_layers(&c.plan, &c.params, c.origin, frame, c.level, palette))
+            .flat_map(|c| {
+                crate::generator::city::city_layers(
+                    &c.plan, &c.params, c.origin, frame, c.level, palette,
+                )
+            })
             .collect()
     }
 
@@ -142,8 +274,15 @@ impl Planet {
         let s = transform.size(template.spec.size);
         let half = i64::from(TILE) / 2;
         let (x, z) = (i64::from(spec.at[0]), i64::from(spec.at[1]));
-        if x < -half || z < -half || x + i64::from(s[0]) > half || z + i64::from(s[2]) > half {
-            return Err("its footprint is not inside its tile".into());
+        // the low corner is in its tile and the footprint may run on into the next tiles east and
+        // south (each of them stamps its part, `sites_on`); it must stay on the map, which a site
+        // does not wrap round, and be no bigger than a tile
+        let (end_x, end_z) = (i64::from(spec.tile[0]) * i64::from(TILE) + x + i64::from(s[0]) + half, i64::from(spec.tile[1]) * i64::from(TILE) + z + i64::from(s[2]) + half);
+        if x < -half || z < -half || x >= half || z >= half || s[0] > TILE || s[2] > TILE {
+            return Err("its low corner is not inside its tile".into());
+        }
+        if end_x > i64::from(self.size[0]) * i64::from(TILE) || end_z > i64::from(self.size[1]) * i64::from(TILE) {
+            return Err("its footprint runs off the map".into());
         }
         // the ground at the footprint's middle, in map blocks: the template's floor sits on it
         let (mx, mz) = (
@@ -166,12 +305,22 @@ impl Planet {
         })
     }
 
-    /// The placements on `tile`, for its structure layer.
+    /// The placements on `tile`, for its structure layer, in the tile's own blocks. A site stamps
+    /// every tile its footprint and its skirt reach, each from the same placement moved by the
+    /// tiles between, so the tiles agree at their edges.
     pub(super) fn sites_on(&self, tile: [i32; 2]) -> Vec<Placement> {
+        let half = i64::from(TILE) / 2;
         self.sites
             .iter()
-            .filter(|s| s.tile == tile)
-            .map(|s| s.placement.clone())
+            .filter_map(|s| {
+                let shift = [i64::from(s.tile[0] - tile[0]) * i64::from(TILE), i64::from(s.tile[1] - tile[1]) * i64::from(TILE)];
+                let mut p = s.placement.clone();
+                p.at[0] += shift[0];
+                p.at[2] += shift[1];
+                let ([x0, z0], [x1, z1]) = p.footprint();
+                let reach = i64::from(p.template.spec.surround.radius) + 1;
+                (x1 + reach > -half && x0 - reach < half && z1 + reach > -half && z0 - reach < half).then_some(p)
+            })
             .collect()
     }
 }

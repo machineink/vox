@@ -429,6 +429,8 @@ fn identity(planet: &Planet) -> (u64, [i32; 2], u64) {
         // templates are stamped by their own layer and settle nothing here, so they are not hashed
         sites: _,
         cities: _,
+        // a doorway is an entity the tile's open puts; it places nothing
+        entrances: _,
         vocabulary,
         village_skip,
     } = &planet.params;
