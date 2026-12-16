@@ -258,8 +258,7 @@ Rules are `vox_core::rules` (`rules/mod.rs`, the dials in `rules/dials.rs`): eng
 - **The page's side.** The editor bridge has a `SaveTemplate { name, tags, ground, anchors, ref }` command (`vox-world::editor::template`),
   sent whatever tool is held (it needs the clipboard, not a box) and refused to the page with `Nothing` when nothing was copied; the
   page hears `TemplateSaved { ref }` or an ordinary refusal under its `ref`.
-- **Not yet:** the page's "Save as template" button and a gizmo for placing anchors are not built (the command takes anchors as
-  data), and slots (materials a placement may swap) are not saved.
+- **Not yet:** a gizmo in the world for placing anchors, and slots (materials a placement may swap), are not saved (see "Editor additions as built").
 
 ## Step 5b as built
 
@@ -425,6 +424,24 @@ city's market district, a dungeon's boss room) the same way it emits blocks.
 Not decided yet: the verbs' full list; how factions are stored (the directory already has groups);
 whether consequences like `fine` need the economy to exist first; how a preset is versioned when a
 world is edited after expanding it.
+
+## Editor additions as built
+
+- **The page's Save as template form** (`apps/site/src/features/editor/SaveTemplate.tsx`) shows under the Box tool once something is
+  copied: a name, tags (the pools it joins), how the ground meets it (pad, terrace, stilts, ignore) and anchors (name, kind: door,
+  road end, corridor end or spawn, facing, and its block in the template's own coordinates, from the low corner). The page checks the
+  same names the server does (`name_ok`: lower-case letters, digits and `_`, 1 to 32) and sends the bridge's `save_template`; the
+  client answers `template_saved` with the page's ref, or a refusal that goes to the banner. The bridge's samples carry both
+  (`editor.samples.json`, checked by the Rust and the page's tests).
+- **Anchors by form, not by gizmo.** A 3D handle in the world for an anchor is a client-side tool of its own (picking, a ghost that
+  follows the box, undo); the form takes the block coordinates, bounded by the copied box, which is what the command carries either way.
+- **Saved templates reach worlds that start later.** A `vox-host` run with `--templates-out <dir>` reads that folder again each time a
+  world starts (an idle-stopped world's first connection, a raid party's dungeon instance) and adds what it finds to the pools
+  (`TemplatePools::merged`: a saved template replaces one of its name). A world already running keeps the pools it started with,
+  since its generator holds them, and a planet's `sites` and villages are resolved once when the host starts, so those need a restart.
+- **Not built, and why:** the **generator preview on the page**. `Level::preview_ppm` makes the picture on a machine that has the world
+  folder and the pools; the page has no endpoint that returns one (the directory serves files, not generated worlds, and the
+  host's worlds are behind the edge), so a preview is the `vox-convert` example's output until a host endpoint is added.
 
 ## Open questions
 

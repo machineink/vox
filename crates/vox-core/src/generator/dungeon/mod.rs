@@ -134,6 +134,14 @@ impl TemplatePools {
         TemplatePools { by_tag, by_name }
     }
 
+    /// These pools with `newer`'s templates added; one of `newer` replaces the one of its name. For a
+    /// host that reads the templates editors saved since it started (`vox-host`).
+    pub fn merged(&self, newer: &TemplatePools) -> TemplatePools {
+        let mut by_name = self.by_name.clone();
+        by_name.extend(newer.by_name.iter().map(|(k, v)| (k.clone(), v.clone())));
+        TemplatePools::from_templates(by_name.into_values())
+    }
+
     /// The template called `name`, as a `place` spec names it.
     pub fn named(&self, name: &str) -> Option<&Arc<Template>> {
         self.by_name.get(name)
