@@ -3,7 +3,7 @@
 
     pip install praat-parselmouth
     cargo build --release
-    python3 tools/test/eval_voice.py praat demo/*.wav               # pitch + F1/F2 vs Praat, frame by frame
+    python3 tools/test/eval_voice.py praat testdata/speech/*.wav               # pitch + F1/F2 vs Praat, frame by frame
     python3 tools/test/eval_voice.py vowels path/to/fsdd/recordings  # vowel accuracy on the Free Spoken Digit Dataset
     python3 tools/test/eval_voice.py rises your_recording.wav        # pitch rise at each phrase end
 
