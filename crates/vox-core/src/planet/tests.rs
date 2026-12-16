@@ -379,11 +379,13 @@ fn sane_clamps_huge_numbers() {
         cities: vec![Default::default(); 99],
         vocabulary: super::settlements::villages::Vocabulary { places: vec![Default::default(); 20], farmstead: u16::MAX, ..Default::default() },
         village_skip: (0..5000).map(|i| [i, 0]).collect(),
+        entrances: vec![Default::default(); 99],
     };
     let s = huge.sane();
     assert_eq!(s.temp_offset_dc, 600);
     assert_eq!(s.biome_swap.len(), MAX_BIOME_SWAP);
     assert_eq!(s.generator, 5);
+    assert!(s.entrances.is_empty(), "an entrance with no name is dropped");
     assert!(s.vocabulary.places.is_empty(), "a village list too long to keep whole turns the villages off");
     assert_eq!(s.village_skip.len(), 4096);
     assert_eq!(s.vocabulary.farmstead, 1000);
@@ -412,4 +414,16 @@ fn sane_clamps_huge_numbers() {
     let tiny = Params { day_s: 0, year_days: 0, systems: 0, system_days: 0, ..Params::default() }.sane();
     assert_eq!((tiny.day_s, tiny.year_days, tiny.systems, tiny.system_days), (10, 1, 3, 1));
     assert_eq!(Params::default().clone().sane(), Params::default());
+}
+
+#[test]
+fn an_entrance_names_a_dungeon_or_a_world_and_stands_on_dry_ground() {
+    use super::sites::EntranceSpec;
+    let e = |d: &str, w: &str| EntranceSpec { dungeon: d.into(), world: w.into(), ..Default::default() };
+    assert!(e("crypt", "").valid() && e("", "town").valid());
+    assert!(!e("", "").valid() && !e("crypt", "town").valid() && !e("a/b", "").valid());
+    assert!(!EntranceSpec { at: [600, 0], ..e("crypt", "") }.valid());
+    // a planet drops the invalid ones and keeps the ones that can stand
+    let p = Params { entrances: vec![e("crypt", ""), e("", "")], ..Params::default() }.sane();
+    assert_eq!(p.entrances.len(), 1);
 }

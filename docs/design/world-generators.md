@@ -442,6 +442,40 @@ world is edited after expanding it.
 - **Not built, and why:** the **generator preview on the page**. `Level::preview_ppm` makes the picture on a machine that has the world
   folder and the pools; the page has no endpoint that returns one (the directory serves files, not generated worlds, and the
   host's worlds are behind the edge), so a preview is the `vox-convert` example's output until a host endpoint is added.
+## City additions as built
+
+`CityParams` gained four opt-in fields (all off by default, so a city and every generator-5 village
+that does not ask is the same layers and blocks as before):
+
+- `storeys` (1 or 2): a procedural building of two storeys has a floor slab over the first walls,
+  a stairwell and four steps of `trim` climbing the north wall, a second row of windows, and the
+  roof above. A hall stays one storey. A walk test climbs the stairs.
+- `rampart` (0, or 3 to 8): a wall of the `floor` block round the city's edge, toothed on top, with
+  a gate (open three blocks, a lintel above) wherever a road meets it and at the middle of each
+  side. The walk-to-every-door test holds with a wall.
+- `trees_permille` (0 to 300) and `leaf`: trees on the empty ground of lots (a `trim` trunk and a
+  crown of `leaf`), on a four-block grid, two blocks clear of every building and off the road.
+- Not built, and why: **rivers and bridges**. A river is the planet's (it is water the ground
+  layer carves); a city on a plain has none, and a city on a planet pads its whole box flat, so a
+  river through it needs the padding to leave the channel and the road plan to route round it,
+  which is a planner change that moves every city. Left until a vocabulary asks for it.
+
+## Planet entrances as built
+
+- `planet.ron`'s `entrances` lists `(tile, at, dungeon | world, arrive, yaw)`. A tile that holds one
+  puts a doorway on the ground there when it opens, once (the mark `entrance:<name>` is kept, so a
+  doorway an editor removes stays removed). `dungeon` leads to the traveller's raid party's own copy
+  of that dungeon (`Dest::Dungeon`: the directory makes the instance); `world` leads to a
+  standalone world such as a generated town (`Dest::World`). One entrance is invalid if it names
+  both or neither, or stands outside its tile; none is put on water. Not hashed into the planet's
+  identity, so Home and every other planet is unchanged.
+- Not built, and why: **vegetation scatter** under generator 5 (the client already draws plants
+  from the biome; block scatter would double them and change every generator-5 tile for little);
+  a **site across a tile edge** (a site is stamped by its own tile's layers, and a footprint on two
+  tiles needs the neighbour to claim the same ground, which is the neighbour link's work: sites
+  stay inside one tile); **corridor pieces from templates** (the dungeon's corridors are carved
+  from the plan's graph; a template corridor needs the plan to route to its anchors, a larger
+  change than a pool tag).
 
 ## Rules gaps as built
 
