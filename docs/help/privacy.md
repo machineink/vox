@@ -41,8 +41,10 @@ hold.
 
 ## When it is sent
 
-Only when you press **Send** after you have seen what is in it. Vox does not send a bundle by
-itself. Before you send, you can press **Show everything** to read the text of each file (in the game's Send a report
+Only when you press **Send** after you have seen what is in it, unless you turn on **Send reports
+automatically** in the launcher's Settings (Updates & storage). With it on, the launcher sends the
+bundle each time the game stops (when the run crashed or left a performance record), without showing
+it to you first; the game does not open its Send a report screen. It is off until you turn it on. Before you send, you can press **Show everything** to read the text of each file (in the game's Send a report
 screen, one file at a time; in the launcher's support banner, all of them in a list). Read it first, and
 do not send if you see something private.
 

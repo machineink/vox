@@ -522,7 +522,7 @@ fn screenshot(
             _ => None,
         };
         if screen == Some(Screen::Report) {
-            // as the pause menu's Send a report does: the screen asks for its contents
+            // as the screen's one-time opening does: the screen asks for its contents
             menus.support_requests.push(vox_world::menu::SupportRequest::Refresh);
         }
         if let Some(s) = screen.filter(|s| menus.top() != Some(*s)) {
