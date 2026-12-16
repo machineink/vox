@@ -281,3 +281,12 @@ fn a_fine_is_paid_down_and_dropped_at_zero() {
     assert_eq!(s.pay("gold", 1), 0);
     assert_eq!(s.pay("silver", 1), 0);
 }
+
+#[test]
+fn a_guard_is_excepted_where_harm_is_refused_and_nobody_else_is() {
+    let town = Rules { preset: None, zones: vec![Zone { name: "town".into(), area: Area::World, owners: vec![], preset: Some("city".into()), laws: vec![] }] };
+    let as_role = |r: &str| Actor { roles: vec![r.into()], ..Default::default() };
+    assert!(town.check(&Actor::default(), Verb::Harm, [0, 0, 0]).blocks());
+    assert!(town.check(&as_role("shopkeeper"), Verb::Harm, [0, 0, 0]).blocks());
+    assert!(!town.check(&as_role("guard"), Verb::Harm, [0, 0, 0]).blocks());
+}

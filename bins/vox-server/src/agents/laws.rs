@@ -12,6 +12,13 @@ pub(crate) const GUARD_ROLE: &str = "guard";
 /// The blackboard key a guard's behaviour reads.
 pub(crate) const HOSTILE_KEY: &str = "hostile";
 
+/// A blow an agent struck: where it stood, its standing to the laws, and its reach in blocks.
+pub(crate) struct Strike {
+    pub(crate) at: [f32; 3],
+    pub(crate) actor: Actor,
+    pub(crate) reach: f64,
+}
+
 impl Agents {
     /// The actor the live agent `id` is to the laws; None for an agent that is not live.
     #[cfg_attr(not(test), allow(dead_code))]
@@ -33,6 +40,15 @@ impl Agents {
                     .insert(HOSTILE_KEY.to_string(), Value::Bool(wanted));
             }
         }
+    }
+
+    /// The blows agents struck this tick: who, where, as what to the laws, and how far they reach. Taken
+    /// once, so a blow is landed (or refused by the laws) once.
+    pub(crate) fn take_strikes(&mut self) -> Vec<Strike> {
+        self.live
+            .values_mut()
+            .filter_map(|l| Some(Strike { at: l.mover.at(), actor: l.actor.clone(), reach: l.strike.take()? }))
+            .collect()
     }
 
     /// How many live agents have `role`.

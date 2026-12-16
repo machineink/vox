@@ -49,7 +49,15 @@ impl WorldState {
     /// Sends nothing: `health_flush` sends the change once a tick, so a burst of hits is one message.
     /// At 0 they die, once (`health_died`).
     pub(super) fn hurt(&mut self, conn: u64, n: u8) {
-        if !self.damage_here() || self.laws_forbid_harm(conn) {
+        if self.laws_forbid_harm(conn) {
+            return;
+        }
+        self.hurt_now(conn, n);
+    }
+
+    /// `hurt` once the laws have said yes (a guard's blow is asked of the laws as a guard, `agent_strikes`).
+    pub(super) fn hurt_now(&mut self, conn: u64, n: u8) {
+        if !self.damage_here() {
             return;
         }
         let now = self.started.elapsed().as_secs_f64();

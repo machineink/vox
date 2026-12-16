@@ -26,7 +26,7 @@ pub(crate) mod steer;
 pub(crate) mod cache;
 pub(crate) mod ground;
 pub(crate) mod tick;
-mod laws;
+pub(crate) mod laws;
 pub(crate) mod persist;
 pub(crate) mod places;
 pub(crate) mod stock;
@@ -65,6 +65,8 @@ const DT: f32 = 0.1;
 /// The fewest ticks between two lines one agent says (2 s): a `say` in a tree that runs every
 /// tick would otherwise fill the players' screens. A line asked for sooner is not said.
 const SAY_EVERY: u64 = 20;
+/// Ticks between one agent's blows.
+const STRIKE_EVERY: u64 = 10;
 /// The fewest ticks between two clips one agent starts (1 s).
 const CLIP_EVERY: u64 = 10;
 /// A goal that is not standable snaps to the nearest standable cell this many cells away.
@@ -109,6 +111,10 @@ struct Live {
     clipped: Option<u64>,
     /// acts from outside its brain (a dialogue's `emote`), sent with the next tick's
     queued: Vec<Act>,
+    /// the reach of the blow it struck this tick, for the world to land or not (`take_strikes`), and the
+    /// clock when it last struck
+    strike: Option<f64>,
+    struck: Option<u64>,
 }
 
 /// Feet that move less than this many blocks in a tick have not moved: the threshold for a walk,
@@ -343,6 +349,8 @@ impl Agents {
                 hour_seen: None,
                 clipped: None,
                 queued: Vec::new(),
+                strike: None,
+                struck: None,
             };
             self.live.insert(id, live);
         }
@@ -477,6 +485,10 @@ impl Agents {
                     {
                         l.acts.push(Act::Clip(clip.clone()));
                         l.clipped = Some(tick);
+                    }
+                    Intent::Strike(reach) if l.struck.is_none_or(|t| tick >= t + STRIKE_EVERY) => {
+                        l.strike = Some(*reach);
+                        l.struck = Some(tick);
                     }
                     Intent::Face(c) if face.is_none() => face = Some(*c),
                     _ => {}

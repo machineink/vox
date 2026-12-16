@@ -225,6 +225,7 @@ impl WorldState {
     /// nav layers are built (one, more while the agents' time lasts, at most
     /// [`MAX_LAYER_BUILDS`]) and the layers whose blocks changed are marked for rebuilding.
     pub(crate) fn agent_step(&mut self) {
+        self.agent_strikes(); // the blows the last step struck
         let start = cpu_now();
         // rows read at open are checked against the ground, which needs the props first
         let restoring = self.agents.agents.restoring();

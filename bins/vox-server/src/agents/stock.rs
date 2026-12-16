@@ -16,7 +16,7 @@ const DEFS: &str = r#"{"version":1,"agents":[
  {"id":"mayor","name":"Mayor","look":{"character":"cat_royal"},"profile":"town_walker","brain":"mayor","speed":1.2}]}"#;
 
 const GUARD: &str = r#"{"brain":"town_guard","version":1,"root":{"selector":[
- {"guard":{"blackboard":["hostile","==",true]},"do":{"sequence":[{"face":"nearest_player"},{"succeed":{"cooldown":10,"do":{"say":"halt"}}},{"follow":"nearest_player","distance":2}]}},
+ {"guard":{"blackboard":["hostile","==",true]},"do":{"sequence":[{"face":"nearest_player"},{"succeed":{"cooldown":10,"do":{"say":"halt"}}},{"strike":2.5},{"follow":"nearest_player","distance":2}]}},
  {"guard":{"player_near":4},"do":{"sequence":[{"face":"nearest_player"},{"succeed":{"cooldown":30,"do":{"say":"guard_greet"}}},{"wait":1}]}},
  {"sequence":[{"wander":6},{"wait":5}]}]}}"#;
 
@@ -89,6 +89,17 @@ pub(crate) fn village_agents(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_brain_grammar_takes_a_strike_reach_and_refuses_one_out_of_range() {
+        let tree = |reach: &str| {
+            let t = format!(r#"{{"brain":"x","version":1,"root":{{"strike":{reach}}}}}"#);
+            vox_core::brain::Tree::parse(&t)
+        };
+        assert!(tree("2.5").is_ok());
+        assert!(tree("40").is_err());
+        assert!(tree("0").is_err());
+    }
 
     #[test]
     fn the_stock_files_check_and_name_every_def() {

@@ -32,6 +32,7 @@ mod script_upload;
 mod copy_paste;
 mod laws;
 mod villages;
+mod guards;
 mod water;
 mod queue;
 mod light;
