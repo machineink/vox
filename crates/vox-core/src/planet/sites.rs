@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_SITES: usize = 64;
 
 /// One template on the planet, in `planet.ron`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SiteSpec {
     /// The template's name (`data/templates/<name>`).
@@ -27,17 +27,6 @@ pub struct SiteSpec {
     pub at: [i32; 2],
     /// Turns the template (a quarter-turn count and a mirror).
     pub seed: u64,
-}
-
-impl Default for SiteSpec {
-    fn default() -> Self {
-        SiteSpec {
-            template: String::new(),
-            tile: [0, 0],
-            at: [0, 0],
-            seed: 0,
-        }
-    }
 }
 
 /// A resolved site: the tile and the placement, `at` in the tile's own blocks and `y` at the
