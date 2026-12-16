@@ -8,6 +8,7 @@
 //! ground flat under the whole city and paves the roads; the buildings are placed by the template
 //! layer (they claim their own footprints); [`CityDress`] stands lamp posts at the plaza.
 
+pub mod extras;
 pub mod house;
 pub mod plan;
 
@@ -95,6 +96,15 @@ pub struct CityParams {
     pub pool: String,
     /// The rules zone the city is (`"city"`): carried for the world's rules.
     pub rules: String,
+    /// Storeys of a procedural building, 1 or 2 (a second storey has stairs and its own windows).
+    pub storeys: i32,
+    /// Height of a wall round the city, 0 (none) or 3 to 8; it is made of `floor`, with a gate
+    /// wherever a road meets it and at the middle of each side (`extras`).
+    pub rampart: i32,
+    /// Trees on the empty ground of lots, in thousandths of the cells they may stand on (0 to 300):
+    /// a `trim` trunk and `leaf` crown.
+    pub trees_permille: u16,
+    pub leaf: String,
 }
 
 impl Default for CityParams {
@@ -120,6 +130,10 @@ impl Default for CityParams {
             lamp: "lantern".into(),
             pool: "town".into(),
             rules: String::new(),
+            storeys: 1,
+            rampart: 0,
+            trees_permille: 0,
+            leaf: "leaves".into(),
         }
     }
 }
@@ -135,6 +149,9 @@ impl CityParams {
             plaza: (self.plaza.clamp(9, 41)) | 1,
             lot: [lot_lo, self.lot[1].clamp(lot_lo + 4, 60)],
             level: self.level.clamp(1, 200),
+            storeys: self.storeys.clamp(1, 2),
+            rampart: if self.rampart < 3 { 0 } else { self.rampart.min(8) },
+            trees_permille: self.trees_permille.min(300),
             ..self.clone()
         }
     }
@@ -191,11 +208,16 @@ pub fn city_layers(plan: &Arc<CityPlan>, params: &CityParams, origin: [i64; 2], 
     let id = |n: &str| palette.iter().position(|x| x == n).map_or(0, |i| i as u16 + 1);
     let blocks = CityBlocks { street: id(&params.street), paving: id(&params.paving), post: id(&params.post), lamp: id(&params.lamp) };
     let placements = plan.placements(origin, level);
-    vec![
+    let mut layers: Vec<Box<dyn Layer>> = vec![
         Box::new(CityGround { plan: plan.clone(), origin, frame, level, blocks }),
         Box::new(TemplatePlacements::new(&placements, palette, frame)),
         Box::new(CityDress { plan: plan.clone(), origin, level, blocks }),
-    ]
+    ];
+    // a wall and trees only where the city asks, so a city that does not is the layers it was
+    if params.rampart > 0 || params.trees_permille > 0 {
+        layers.push(Box::new(extras::CityExtras::new(plan, params, origin, level, palette)));
+    }
+    layers
 }
 
 #[derive(Clone, Copy)]

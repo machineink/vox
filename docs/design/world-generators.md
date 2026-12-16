@@ -426,6 +426,24 @@ Not decided yet: the verbs' full list; how factions are stored (the directory al
 whether consequences like `fine` need the economy to exist first; how a preset is versioned when a
 world is edited after expanding it.
 
+## City additions as built
+
+`CityParams` gained four opt-in fields (all off by default, so a city and every generator-5 village
+that does not ask is the same layers and blocks as before):
+
+- `storeys` (1 or 2): a procedural building of two storeys has a floor slab over the first walls,
+  a stairwell and four steps of `trim` climbing the north wall, a second row of windows, and the
+  roof above. A hall stays one storey. A walk test climbs the stairs.
+- `rampart` (0, or 3 to 8): a wall of the `floor` block round the city's edge, toothed on top, with
+  a gate (open three blocks, a lintel above) wherever a road meets it and at the middle of each
+  side. The walk-to-every-door test holds with a wall.
+- `trees_permille` (0 to 300) and `leaf`: trees on the empty ground of lots (a `trim` trunk and a
+  crown of `leaf`), on a four-block grid, two blocks clear of every building and off the road.
+- Not built, and why: **rivers and bridges**. A river is the planet's (it is water the ground
+  layer carves); a city on a plain has none, and a city on a planet pads its whole box flat, so a
+  river through it needs the padding to leave the channel and the road plan to route round it,
+  which is a planner change that moves every city. Left until a vocabulary asks for it.
+
 ## Open questions
 
 - A far (octree) view of a template-built world: templates must be placed in far tiles the same
