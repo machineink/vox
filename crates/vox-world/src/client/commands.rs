@@ -98,7 +98,7 @@ pub(super) fn run_command(w: &mut WorldClient, cmd: &str) {
                 w.set_climate(c);
             }
         }
-        "time" | "clouds" | "station" => {
+        "time" | "clouds" | "station" | "storm" | "lightning" => {
             let verb = parts[0].to_string();
             w.sky_cmds.push((verb, parts.get(1).copied().unwrap_or("").to_string()));
         }

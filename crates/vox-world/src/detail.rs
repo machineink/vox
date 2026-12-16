@@ -38,11 +38,15 @@ pub enum Profile {
 }
 
 /// The setting names [`Detail::with_overrides`] accepts (`--far-<key>`, `VOX_FAR_<KEY>`).
-pub const OVERRIDE_KEYS: [&str; 14] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex", "water", "haze"];
+pub const OVERRIDE_KEYS: [&str; 16] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex", "water", "haze", "clouds", "cloud_shadows"];
 
 /// The highest water level (`Detail::water`): 2 is full, 1 lite, 0 flat. Above it the water shader
 /// has no row of its table (docs/design/water.md section 9).
 pub const WATER_MAX: u8 = 2;
+
+/// The highest cloud level (`Detail::clouds`): 0 flat, 1 lite, 2 full, 3 high (`sky.wesl`'s
+/// `cloud_deck`, docs/design/clouds.md).
+pub const CLOUDS_MAX: u8 = 3;
 
 impl Profile {
     /// A profile by name (`desktop`, `browser`, `mobile`), as the page sends it.
@@ -109,6 +113,8 @@ impl Profile {
                 texture_px: 512,
                 water: 2,
                 haze: false,
+                clouds: 2,
+                cloud_shadows: true,
             },
             // measured on a Ryzen 7 9800X3D and an RTX 5080 (docs/design/load-performance.md): the
             // meshing runs on the async compute threads, so the frame's share stays small; 192 m of
@@ -134,6 +140,8 @@ impl Profile {
                 texture_px: 512,
                 water: 2,
                 haze: false,
+                clouds: 3,
+                cloud_shadows: true,
             },
             // a Steam Deck in orbit ran 10 to 20 fps on the desktop profile, with the GPU at 17 ms
             // and frames of over half a second: the far rings' planning and spawning on four slow
@@ -160,6 +168,8 @@ impl Profile {
                 texture_px: 256,
                 water: 1,
                 haze: false,
+                clouds: 1,
+                cloud_shadows: false,
             },
             Profile::Browser => Detail {
                 profile: self,
@@ -180,6 +190,8 @@ impl Profile {
                 texture_px: 256,
                 water: 1,
                 haze: false,
+                clouds: 1,
+                cloud_shadows: false,
             },
             Profile::Mobile => Detail {
                 profile: self,
@@ -200,6 +212,8 @@ impl Profile {
                 texture_px: 128,
                 water: 0,
                 haze: false,
+                clouds: 0,
+                cloud_shadows: false,
             },
         }
     }
@@ -257,6 +271,14 @@ pub struct Detail {
     /// to hide where it ends (`outdoors::earth_falloff`). Weather, biomes and water still thin
     /// the view either way.
     pub haze: bool,
+    /// how much of the clouds the sky shader marches (`sky.wesl`'s `cloud_deck`): 3 high (32 steps,
+    /// 4 light taps), 2 full (22, 3), 1 lite (12 steps, 2 taps, one octave of billows), 0 flat (one
+    /// layer of noise, no march). Desktop 2, `high` 3, the Deck and a browser 1, a phone 0
+    /// (docs/design/clouds.md).
+    pub clouds: u8,
+    /// the clouds' shadows drift over the world's blocks (`block.wesl`). On for the desktop and
+    /// `high`, off elsewhere: one more layer of noise for every block pixel
+    pub cloud_shadows: bool,
 }
 
 impl Default for Detail {
@@ -304,6 +326,8 @@ impl Detail {
                 "far_ambient" => float(value).map(|v| d.far_ambient = v),
                 "water" => whole(value).map(|v| d.water = v),
                 "haze" => flag(value).map(|v| d.haze = v),
+                "clouds" => whole(value).map(|v| d.clouds = v),
+                "cloud_shadows" => flag(value).map(|v| d.cloud_shadows = v),
                 // clamped to a size a pack comes in, so a bad value never reaches the loader
                 "tex" => whole(value).map(|v| d.texture_px = clamp_px(v)),
                 _ => {
@@ -359,6 +383,8 @@ impl Detail {
         }
         // the shader's table has three rows; a bigger level has no row and would draw as full
         self.water = self.water.min(WATER_MAX);
+        // likewise the clouds' table: a bigger level would march like the highest
+        self.clouds = self.clouds.min(CLOUDS_MAX);
         self
     }
 }

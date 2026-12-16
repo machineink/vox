@@ -593,6 +593,8 @@ export const FAR_KEYS = [
   "tex",
   "water",
   "haze",
+  "clouds",
+  "cloud_shadows",
 ];
 
 /**
