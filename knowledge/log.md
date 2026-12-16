@@ -1,3 +1,9 @@
+## 2026-12-16
+* **Update** [2026-12-16T07:42:42Z]: Updated concept `architecture/wire-protocol.md`. — Protocol 19 and 20 (seamless crossings, 2026-12-16)
+* **Relate** [2026-12-16T07:42:00Z]: Linked `architecture/cloudflare-hosting-design.md` to `decisions/seamless-crossings-and-shards.md` (Shards: a Durable Object and container per shard (VOX_SHARDS)).
+* **Relate** [2026-12-16T07:42:00Z]: Linked `architecture/production-scaling-plan.md` to `decisions/seamless-crossings-and-shards.md` (Step 4 (split services/shards) built as VOX_SHARDS by tile region, 2026-12-16).
+* **Creation** [2026-12-16T07:41:56Z]: Documented concept `decisions/seamless-crossings-and-shards.md` (Decision: Promote the Prepared Socket, Warm Neighbour Tiles, Resume Tokens, and Shards by Tile Region).
+
 ## 2026-12-11
 * **Update** [2026-12-11T21:21:14Z]: Updated concept `decisions/launcher-v2.md`. — Character tab with 3D preview; CSP gains blob: in connect-src
 * **Update** [2026-12-11T03:43:19Z]: Updated concept `decisions/desktop-launcher.md`. — Offline start of an installed, never-started version (owner approved 2026-12-10); start refusals the page turns into Update / Not ready

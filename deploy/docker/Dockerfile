@@ -92,7 +92,7 @@ COPY --from=oxen /out/oxen /opt/vox/bin/oxen
 # (docs/design/cloudflare-hosting.md): restore from R2, then the servers under Litestream
 COPY --from=litestream /out/litestream /opt/vox/bin/litestream
 COPY --chmod=755 deploy/docker/start.sh deploy/docker/vox-supervise /opt/vox/bin/
-COPY deploy/docker/litestream.yml deploy/docker/directory.args deploy/docker/host.args /opt/vox/etc/
+COPY deploy/docker/litestream.yml deploy/docker/directory.args deploy/docker/host.args deploy/docker/host.shard.args /opt/vox/etc/
 # A release's image (release.yml passes its tag) names that release to the directory (--release).
 # The site no longer lists the game client's zips: its download buttons go to the launcher
 # (/download/<platform> on the edge Worker, apps/edge/src/worker.ts), which installs the client.

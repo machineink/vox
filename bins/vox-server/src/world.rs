@@ -57,6 +57,8 @@ mod settings_rules;
 use self::settings_rules::*;
 mod voice;
 pub(crate) use self::voice::*;
+mod resume;
+pub(crate) use self::resume::*;
 mod script_view;
 pub(crate) use self::script_view::*;
 mod open;
@@ -127,27 +129,14 @@ impl WorldState {
         let mut publish = Publish::new(published);
         while let Some(ev) = rx.blocking_recv() {
             match ev {
-                Event::Join { conn, tx, protocol, name, avatar, account, arrive, view, witness } => {
-                    // a witness holds one place: a new connection of its account (a guest, of its name)
-                    // replaces the live one, which is told why and dropped; it is never refused
-                    if witness && protocol == PROTOCOL {
-                        let old: Vec<u64> = self
-                            .players
-                            .iter()
-                            .filter(|(_, p)| p.witness && p.account == account && (account.is_some() || p.name == name))
-                            .map(|(c, _)| *c)
-                            .collect();
-                        for c in old {
-                            if let Some(p) = self.players.get(&c) {
-                                let _ = p.tx.try_send(Message::Binary(wire::encode(&ToClient::Bye { why: "you joined again from another place".into() }).into()));
-                            }
-                            self.leave(c);
-                        }
-                    }
-                    self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
+                Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness, resume } => {
+                    self.admit(conn, tx, protocol, name, avatar, account, arrive, motion, view, witness, resume);
                 }
                 Event::Msg { conn, msg } => self.message(conn, msg),
                 Event::Watch { conn, tx, protocol, view } => self.watch(conn, tx, protocol, view),
+                Event::Promote { conn, protocol, name, avatar, account, arrive, motion, witness } => {
+                    self.admit_promoted(conn, protocol, name, avatar, account, arrive, motion, witness);
+                }
                 Event::Leave { conn } => self.leave(conn),
                 Event::Tick => {
                     let tick_at = Instant::now();
@@ -190,6 +179,11 @@ impl WorldState {
                         self.check_doors();
                         self.send_held();
                         self.check_prepare();
+                        self.check_warm();
+                    }
+                    if self.resume_at.elapsed() >= RESUME_EVERY {
+                        self.resume_at = Instant::now();
+                        self.resume_step();
                     }
                     if self.plan_at.elapsed() >= PLAN_EVERY {
                         self.send_plan();
@@ -374,6 +368,75 @@ impl WorldState {
             obj.insert("voice_radius".into(), serde_json::json!(self.cfg.voice_radius));
         }
         s.to_string()
+    }
+
+    /// The `Event::Join` arm: whoever the new connection replaces is told and dropped first, then it
+    /// joins. A witness replaces its account's live witness (a guest's, of its name); a signed-in player
+    /// replaces its account's other player connection, so one account holds one player here. Neither
+    /// replaces the other kind (a witness never stands in for a player, nor a player for a witness). A connection on another protocol replaces no one:
+    /// it is refused by `join_as`, and must not drop the player it would have displaced.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn admit(&mut self, conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, view: Option<vox_core::wire::View>, witness: bool, resume: Option<vox_core::resume::ResumeBody>) {
+        // a resume the world admits starts the player where the token says (resume.rs); the
+        // connection task already made sure it is this account's and this world's
+        let resumed = self.accept_resume(protocol, account, witness, resume);
+        let (arrive, motion) = match &resumed {
+            Some(r) => (Some(r.at), Some(r.motion)),
+            None => (arrive, motion),
+        };
+        self.replace_older(protocol, &name, account, witness);
+        self.join_as(conn, tx, protocol, name, avatar, account, arrive, view, witness);
+        self.arrive_moving(conn, motion);
+        if let Some(r) = resumed
+            && self.players.contains_key(&conn)
+        {
+            self.resumes.take(r.account);
+        }
+        self.issue_resume(conn);
+    }
+
+    /// The `Event::Promote` arm: a watcher's socket becomes a player, replacing whom a join would.
+    /// A connection that is not a watcher (a player already, or none at all) is left alone, and
+    /// replaces no one.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn admit_promoted(&mut self, conn: u64, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, witness: bool) {
+        if !self.watchers.contains_key(&conn) {
+            tracing::debug!("[conn {conn}] promote on a connection that is not a watcher: ignored");
+            return;
+        }
+        self.replace_older(protocol, &name, account, witness);
+        self.promote(conn, protocol, name, avatar, account, arrive, motion, witness);
+        self.issue_resume(conn);
+    }
+
+    /// The connections a new one replaces (see [`Self::admit`]), told and dropped.
+    fn replace_older(&mut self, protocol: u32, name: &str, account: Option<u64>, witness: bool) {
+        if protocol == PROTOCOL {
+            // a witness is never refused: a new connection of its account replaces the live one
+            if witness {
+                let old: Vec<u64> = self
+                    .players
+                    .iter()
+                    .filter(|(_, p)| p.witness && p.account == account && (account.is_some() || p.name == name))
+                    .map(|(c, _)| *c)
+                    .collect();
+                self.replace(old);
+            } else if let Some(a) = account {
+                let old: Vec<u64> = self.players.iter().filter(|(_, p)| !p.witness && p.account == Some(a)).map(|(c, _)| *c).collect();
+                self.replace(old);
+            }
+        }
+    }
+
+    /// Tells each connection in `old` that another connection has replaced it, then drops it. `leave`
+    /// does the rest, as for any leave: `Left` is told to the others and kept builds wait for the account.
+    fn replace(&mut self, old: Vec<u64>) {
+        for c in old {
+            if let Some(p) = self.players.get(&c) {
+                let _ = p.tx.try_send(Message::Binary(wire::encode(&ToClient::Bye { why: "you joined again from another place".into() }).into()));
+            }
+            self.leave(c);
+        }
     }
 
     pub(super) fn leave(&mut self, conn: u64) {

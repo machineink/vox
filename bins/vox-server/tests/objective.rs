@@ -77,7 +77,7 @@ async fn reaching_the_objective() {
     let join = async |account: u64, name: &str| {
         let token = auth::sign(&Claims { account, name: name.into(), character: Character::default(), issued: t, expires: t + 600 }, &key);
         let (mut ws, _) = connect_async(&url).await.unwrap();
-        send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: Some(token) }).await;
+        send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: Some(token), resume: None }).await;
         loop {
             let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.unwrap().unwrap().unwrap();
             if let Message::Binary(b) = m
@@ -243,7 +243,7 @@ async fn run_world(cfg: Config) {
 
 async fn join_guest(url: &str, name: &str) -> Ws {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None, resume: None }).await;
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.unwrap().unwrap().unwrap();
         if let Message::Binary(b) = m

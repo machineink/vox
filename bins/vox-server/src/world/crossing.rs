@@ -206,8 +206,9 @@ impl WorldState {
 
     /// Tells a player again what a crossing shows once the world there is up. A crossing (an edge or
     /// the way down) is not a doorway in the entities, so `check_doors` never looks at it: after a walk
-    /// off, its `Unlinked` would stay, and the client would read the next try as closed. Only an
-    /// `Unlinked` is refreshed, and only to a state that lets through (open, or unknown with no host).
+    /// off, its `Unlinked` would stay, and the client would read the next try as closed. An `Unlinked`
+    /// or a `Waking` (the way a near player was told is opening, `check_warm`) is refreshed, and only
+    /// to a state that lets through (open, or unknown with no host).
     pub(crate) fn check_edge_doors(&mut self) {
         let ways = self.cfg.ways.clone();
         let sign_in = self.cfg.directory.is_some();
@@ -215,7 +216,7 @@ impl WorldState {
         for (conn, p) in self.players.iter() {
             let who = self.who(p.account);
             for (key, state) in p.doors.iter() {
-                if *state != DoorState::Unlinked || !key.starts_with("edge:") {
+                if !matches!(state, DoorState::Unlinked | DoorState::Waking) || !key.starts_with("edge:") {
                     continue;
                 }
                 let Some(dest) = self.edge_dest(key) else { continue };
@@ -246,6 +247,7 @@ impl WorldState {
             let (at, account, tx) = (p.at, p.account, p.tx.clone());
             let way = ways.as_deref().map_or(doors::Way::Running, |w| w.way(&h.name));
             if way == doors::Way::Running {
+                tracing::info!("held {} {} ms", h.door, h.since.elapsed().as_millis());
                 self.send_on(h.conn, account, &tx, h.url, h.arrive, h.motion, h.frame);
                 continue;
             }
@@ -461,6 +463,88 @@ impl WorldState {
             p.prepared.insert(key, Instant::now());
             let _ = Self::send_to(&p.tx, &ToClient::Prepare { url: url.clone(), ticket: None, frame, packs: Vec::new() });
             self.wake_on_host(&url);
+        }
+    }
+
+    /// Warms the tiles across the edges a player is near (`WARM_NEAR_M`), before they reach them: each
+    /// such neighbour is kept started and leased (`Ways::warm`). A player near an edge whose neighbour
+    /// is not running yet is told that way is opening (`Waking`), and `check_edge_doors` shows it open
+    /// once the neighbour is up. Where two edges of a corner are both near, the tile on the corner is
+    /// warmed too, so a walk round it finds that tile up. Run with the door checks, once a second.
+    pub(crate) fn check_warm(&mut self) {
+        let (Some(tile), Some(ways)) = (self.cfg.tile.clone(), self.cfg.ways.clone()) else { return };
+        let near_m = self.blocks(WARM_NEAR_M);
+        let b = self.cfg.bounds;
+        let (lo, hi) = ([b.lo[0] as f32, b.lo[2] as f32], [b.hi[0] as f32, b.hi[2] as f32]);
+        let own = tile.id();
+        // the open edges, read once for this call (the settings are parsed per read), and only when
+        // someone is here. A witness warms too: the lease is short and the warm ring is what its
+        // crossings test (tools/witness/edge-walk.witness); it still never keeps a world awake itself
+        let open_edges: Vec<&'static str> = if !self.players.is_empty() {
+            vox_core::terrain::EDGES.iter().map(|(edge, _)| *edge).filter(|edge| self.edge_open(edge)).collect()
+        } else {
+            Vec::new()
+        };
+        // per player: the near edges that have a neighbour, with its id
+        let mut near_of: Vec<(u64, Vec<(&'static str, String)>)> = Vec::new();
+        let mut warm: Vec<String> = Vec::new();
+        for (conn, p) in self.players.iter() {
+            let Some(at) = p.at else { continue };
+            if !at.iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            // (edge, its step, the neighbour's id), for the edges near this player
+            let mut near: Vec<(&'static str, [i32; 2], String)> = Vec::new();
+            for (edge, d) in vox_core::terrain::EDGES {
+                let dist = match d {
+                    [1, 0] => hi[0] - at[0],
+                    [-1, 0] => at[0] - lo[0],
+                    [0, 1] => hi[1] - at[2],
+                    _ => at[2] - lo[1],
+                };
+                if dist > near_m || !open_edges.contains(&edge) {
+                    continue;
+                }
+                if let Some(next) = tile.next(d) {
+                    near.push((edge, d, next.id()));
+                }
+            }
+            // a corner: two perpendicular near edges (one east or west, one north or south)
+            for (i, a) in near.iter().enumerate() {
+                for other in near.iter().skip(i + 1) {
+                    if (a.1[0] == 0) != (other.1[0] == 0)
+                        && let Some(diag) = tile.next([a.1[0] + other.1[0], a.1[1] + other.1[1]])
+                    {
+                        warm.push(diag.id());
+                    }
+                }
+            }
+            warm.extend(near.iter().map(|(_, _, id)| id.clone()));
+            near_of.push((*conn, near.into_iter().map(|(edge, _, id)| (edge, id)).collect()));
+        }
+        warm.retain(|id| *id != own);
+        warm.sort();
+        warm.dedup();
+        for id in &warm {
+            ways.warm(id);
+        }
+        // told once, until the way is up: a neighbour that is not on this host is Absent, and nothing
+        // is starting for it, so it is not called opening
+        let mut tell: Vec<(u64, String)> = Vec::new();
+        for (conn, edges) in &near_of {
+            for (edge, id) in edges {
+                if matches!(ways.way(id), doors::Way::Running | doors::Way::Absent) {
+                    continue;
+                }
+                let key = format!("edge:{edge}");
+                if self.players.get(conn).is_some_and(|p| p.doors.get(&key) == Some(&DoorState::Waking)) {
+                    continue;
+                }
+                tell.push((*conn, key));
+            }
+        }
+        for (conn, key) in tell {
+            self.tell_door(conn, &key, DoorState::Waking);
         }
     }
 

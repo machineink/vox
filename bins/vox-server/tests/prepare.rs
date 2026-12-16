@@ -87,7 +87,7 @@ async fn send(ws: &mut Ws, m: &ToServer) {
 /// Say hello as a guest and wait until the world is all here.
 async fn join(url: &str) -> Ws {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token: None, resume: None }).await;
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("no ready").unwrap().unwrap();
         if let Message::Binary(b) = m && matches!(wire::decode(&b).unwrap(), ToClient::Ready) {

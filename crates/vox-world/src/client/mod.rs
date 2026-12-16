@@ -33,6 +33,11 @@ mod hud;
 mod jobs;
 mod link;
 mod palette_map;
+mod prepared;
+pub(crate) use prepared::{id_table, rekey_into};
+use prepared::{Crossing, HELD_FOR, MeshAct, Prepared, VIEW_LEAD_FALL_SHARE, VIEW_LEAD_FROM_M, VIEW_LEAD_MOST, VIEW_LEAD_S, chunk_shift, has_ground};
+#[cfg(test)]
+use prepared::{PREPARED_FOR, prepared_expired, prepared_view};
 use palette_map::{liquid_of, remap_of, water_level_of};
 #[cfg(test)]
 use palette_map::remap_palette;
@@ -136,144 +141,6 @@ pub use session::bye_is_final;
 use session::{REDIAL_FIRST_S, REDIAL_MOST};
 use session::{Act, Facts, NO_READY_S, Respawn, Session};
 
-/// How far ahead (seconds) of a crossing the prepared view looks: where you will be by then.
-const PREPARE_LEAD: f32 = 3.0;
-/// A prepared world is dropped this many seconds after its Prepare if no crossing came.
-const PREPARED_FOR: f64 = 20.0;
-/// A crossing keeps you walking on borrowed ground this long (seconds) waiting for the new world's
-/// welcome; after that you wait for it as before.
-const HELD_FOR: f64 = 6.0;
-/// The most chunks a prepared world keeps (its watcher view is bounded far below this).
-const PREPARED_CHUNKS_MOST: usize = 8192;
-
-/// A world watched ahead of a crossing (ADR 0004: prepare early, connect and stream before
-/// crossing). The server's `Prepare` opens a second link as a watcher; the chunks and far tiles it
-/// sends are kept here, in the destination's own coordinates, until you cross (they become your
-/// view), the doorways' echoes use them, or [`PREPARED_FOR`] passes.
-pub(crate) struct Prepared {
-    url: String,
-    /// how that world meets this one (from the Prepare): where its view is centred
-    frame: vox_core::travel::Frame,
-    link: Link,
-    /// the destination's blocks (empty until its welcome)
-    world: vox_core::World,
-    /// the destination's block names, in id order (id = index + 1)
-    names: Vec<String>,
-    settings: serde_json::Value,
-    far: FarStore,
-    /// chunks received, so a doorway's echo can tell when there is more to show
-    chunks: u64,
-    /// when the Prepare came (client seconds)
-    since: f64,
-    welcomed: bool,
-}
-
-/// A crossing that keeps what is on screen: the old world's chunks, moved through the frame, stand
-/// for the new world's own until they arrive.
-struct Crossing {
-    /// whether there is ground to stand on in the new frame, so the body keeps moving (not the
-    /// "Loading" pause) while the new link connects
-    held: bool,
-}
-
-/// What the app should do to a chunk mesh entity after a crossing re-keyed the chunks.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum MeshAct {
-    /// move it by this many metres (the chunk's mesh is in the old world's coordinates)
-    Shift(Entity, Vec3),
-    Despawn(Entity),
-}
-
-/// The whole number of chunks a frame moves the world by, when it only moves it (no turn, every
-/// axis a multiple of a chunk): the only frames a chunk's blocks can be carried across unchanged.
-pub(crate) fn chunk_shift(frame: &vox_core::travel::Frame) -> Option<[i32; 3]> {
-    if !frame.valid() || frame.turn.abs() > 1e-6 {
-        return None;
-    }
-    let mut shift = [0; 3];
-    for i in 0..3 {
-        let q = frame.offset[i] / vox_core::CHUNK as f32;
-        if (q - q.round()).abs() > 1e-4 {
-            return None;
-        }
-        shift[i] = q.round() as i32;
-    }
-    Some(shift)
-}
-
-/// The view a watcher of the far side sends: centred where the crossing will put you (where you
-/// will be in [`PREPARE_LEAD`] seconds, carried through `frame`).
-pub(crate) fn prepared_view(at: [f32; 3], velocity: [f32; 3], frame: &vox_core::travel::Frame, radius: u16, rings: u8, budget_kbps: u32) -> vox_core::wire::View {
-    let ahead = [0, 1, 2].map(|i| at[i] + velocity[i] * PREPARE_LEAD);
-    let there = frame.point(ahead);
-    vox_core::wire::View { centre: ChunkKey::of(there.map(|v| v.floor() as i32)), radius, rings, budget_kbps }.sane()
-}
-
-/// How far ahead (seconds) of you the view looks while you walk or fly: the chunks in the way are
-/// asked for first, and the server sends the nearest first (interest.rs sorts by the view's centre).
-const VIEW_LEAD_S: f32 = 1.0;
-/// The most the view's centre leads the body, in chunks. Two chunks is the server's and the client's
-/// `KEEP_BEYOND`, so the body's own chunks stay inside what is kept past the radius.
-const VIEW_LEAD_MOST: f32 = 2.0;
-/// The least horizontal speed, in blocks a second, that leads the view: faster than a run (6 m/s).
-/// A fall leads from the same speed downward, so a jump or a step off a ledge does not.
-const VIEW_LEAD_FROM_M: f32 = 6.5;
-/// The most a fall leads the view down, as a share of the view's radius (and never less than
-/// [`VIEW_LEAD_MOST`]): 4 chunks, 32 m, at the desktop's 16. A fall is up to 60 m/s
-/// (`moves::TERMINAL_FALL`), so the ground below needs more lead than a walk, and chunks above a
-/// falling body are air it has left. A quarter keeps the chunks round the body (three quarters of
-/// the radius) in full detail.
-const VIEW_LEAD_FALL_SHARE: f32 = 0.25;
-
-/// Whether a world prepared at `since` has waited past its time.
-fn prepared_expired(since: f64, now: f64) -> bool {
-    now - since > PREPARED_FOR
-}
-
-/// Block ids of a world with names `from`, as ids in a world with names `to` (index = old id; 0 is
-/// air). A name `to` lacks becomes `fallback`, so solid ground stays solid.
-pub(crate) fn id_table(from: &[String], to: &[String], fallback: u16) -> Vec<u16> {
-    std::iter::once(0)
-        .chain(from.iter().map(|n| to.iter().position(|t| t == n).map_or(fallback, |i| i as u16 + 1)))
-        .collect()
-}
-
-/// `c` with every block id looked up in `table` (an id past it is kept).
-pub(crate) fn translate_chunk(c: &Chunk, table: &[u16]) -> Chunk {
-    let mut out = Chunk::default();
-    let n = vox_core::CHUNK;
-    for y in 0..n {
-        for z in 0..n {
-            for x in 0..n {
-                let id = c.get([x, y, z]);
-                if id != 0 {
-                    out.set([x, y, z], table.get(id as usize).copied().unwrap_or(id));
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Every chunk of `old` (and its states) put into `out` `shift` chunks over, its ids through
-/// `table` if there is one: the same ground seen from the other side of a frame.
-pub(crate) fn rekey_into(old: &vox_core::World, shift: [i32; 3], table: Option<&[u16]>, out: &mut vox_core::World) {
-    for k in old.keys() {
-        let Some(c) = old.chunk(k) else { continue };
-        let nk = ChunkKey([0, 1, 2].map(|i| k.0[i].saturating_add(shift[i])));
-        out.put_chunk(nk, table.map_or_else(|| c.clone(), |t| translate_chunk(c, t)));
-        if let Some(s) = old.states(k) {
-            out.put_states(nk, s.clone());
-        }
-    }
-}
-
-/// Whether `world` has blocks at or below `pos` within three chunks: somewhere to land.
-fn has_ground(world: &vox_core::World, pos: [f32; 3]) -> bool {
-    let k = ChunkKey::of(pos.map(|v| v.floor() as i32));
-    (0..3).any(|d| world.chunk(ChunkKey([k.0[0], k.0[1].saturating_sub(d), k.0[2]])).is_some_and(|c| !c.is_empty()))
-}
-
 /// What a player's pose message carries: where they stand in the world, which way they
 /// face, and the pose itself.
 #[derive(Serialize, Deserialize)]
@@ -367,6 +234,10 @@ pub struct WorldClient {
     pub token: Option<String>,
     /// the host the sign-in token belongs to (where you started): portals to other hosts get no token
     token_host: Option<String>,
+    /// the newest resume token this world sent (`ToClient::Resume`), with the url it came from;
+    /// sent once, in the Hello of a redial of that same url, and dropped on any crossing
+    /// (docs/design/crossings-and-shards.md section 5)
+    resume: Option<(String, String)>,
     link: Option<Link>,
     /// the connection's timers and counts (redials, the wait for Ready); the rules are in `session`
     session: Session,
@@ -386,6 +257,9 @@ pub struct WorldClient {
     /// (set in `apply_settings`); the server's move check reads the same settings
     pub falling: Falling,
     pub ready: bool,
+    /// a Promote is sent and its Welcome has not come: a `Ready` before it is the prepared watcher's
+    /// (still in flight on the socket), not this world's
+    awaiting_promoted_welcome: bool,
     /// (tests) what `send` took in, in order, whether or not a link was open to take it
     #[cfg(test)]
     sent: std::sync::Mutex<Vec<Vec<u8>>>,
@@ -602,6 +476,8 @@ pub struct WorldClient {
     crossing: Option<Crossing>,
     /// what the link did this second, for the session record (see [`LinkStats`])
     pub stats: LinkStats,
+    /// the times of the crossing in progress, from travel to Ready (logged once; `stats.rs`)
+    pub(crate) cross_times: Option<stats::CrossTimes>,
     /// the waypoints found here and a trip's arrival (`client/waypoints.rs`; reset with each world)
     pub(crate) ways: Ways,
 }
@@ -640,6 +516,7 @@ impl Default for WorldClient {
             name: String::new(),
             token: None,
             token_host: None,
+            resume: None,
             link: None,
             status: String::new(),
             you: None,
@@ -650,6 +527,7 @@ impl Default for WorldClient {
             missing: 1,
             block_size: vox_core::BLOCK_M,
             ready: false,
+            awaiting_promoted_welcome: false,
             session: Session::new(),
             #[cfg(test)]
             sent: std::sync::Mutex::new(Vec::new()),
@@ -758,6 +636,7 @@ impl Default for WorldClient {
             prepared: None,
             crossing: None,
             stats: LinkStats::default(),
+            cross_times: None,
             ways: Ways::default(),
         }
     }
@@ -900,6 +779,8 @@ impl WorldClient {
         }
         if a.go_back {
             self.travel = self.back.take();
+            // the crossing being timed failed: the way back's Ready is not its end
+            self.cross_times = None;
         }
         if let Some(s) = a.status {
             self.status = s;
@@ -1189,6 +1070,13 @@ impl WorldClient {
 
     /// Go through a portal to another world (another server): come out at `a`.
     pub fn travel(&mut self, url: &str, a: Arrival) {
+        self.link = None;
+        self.begin_travel(url, a);
+    }
+
+    /// What a crossing starts, whichever link it goes on: the way back, the timing record, the new
+    /// address, the session afresh. The link is the caller's.
+    fn begin_travel(&mut self, url: &str, a: Arrival) {
         let url = ws_url(&portal_url(self.url.as_deref(), url));
         if let Some(back) = self.url.clone() {
             if self.travel.is_none() {
@@ -1199,10 +1087,12 @@ impl WorldClient {
         let path = url.split_once("://").and_then(|(_, rest)| rest.split_once('/')).map_or(String::new(), |(_, p)| format!("/{p}"));
         crate::note!("[world] through a portal to {path}");
         self.stat_event("travel-start", path.clone());
+        self.cross_times = Some(stats::CrossTimes { path: path.clone(), began: self.now(), open: None, welcome: None, first_chunk: None });
         self.url = Some(url);
+        // a resume token is for the world that gave it, and no other
+        self.resume = None;
         self.back = None;
         self.pack_reset();
-        self.link = None;
         self.session.restart();
         self.status.clear();
         // nothing goes out until the new world has said hello (a pose first would be refused); a
@@ -1376,6 +1266,7 @@ impl WorldClient {
     pub(crate) fn travelled(
         &mut self,
         local: &crate::blocks::Palette,
+        av: &crate::LocalAvatar,
         url: &str,
         ticket: Option<String>,
         arrive: [f32; 3],
@@ -1412,15 +1303,30 @@ impl WorldClient {
         self.ticket = ticket;
         // a world prepared for another address is not the one we're crossing to
         let target = ws_url(&portal_url(self.url.as_deref(), url));
-        let prepared = self.prepared.take().filter(|p| p.welcomed && p.url == target);
+        let mut prepared = self.prepared.take().filter(|p| p.welcomed && p.url == target);
         let mut acts = Vec::new();
         self.crossing = None;
         if let Some(frame) = frame {
-            acts = self.carry_scene(local, &frame, prepared, arrive);
+            acts = self.carry_scene(local, &frame, prepared.as_mut(), arrive);
         }
-        self.travel(url, a);
+        // a prepared link that is up and welcomed becomes the player's link (ToServer::Promote):
+        // its chunks were laid in above, and the server will not send them again. Without a frame
+        // the scene was not carried, so those chunks are not here: the plain way then. A world that
+        // requires packs is dialled too: its chunks would stay meshed before the pack's blocks are named.
+        let promoted = frame.and(prepared).filter(|p| p.up && !p.needs_packs).map(|p| p.link);
+        let is_promoted = promoted.is_some();
+        match promoted {
+            Some(link) => {
+                self.begin_travel(url, a);
+                self.link = Some(link);
+            }
+            None => self.travel(url, a),
+        }
         if self.crossing.as_ref().is_some_and(|c| c.held) {
             self.arrive_held(a);
+        }
+        if is_promoted {
+            self.send_promote(av);
         }
         acts
     }
@@ -1428,7 +1334,7 @@ impl WorldClient {
     /// Carry the scene through `frame`: the old world's chunks, meshes and lights moved by whole
     /// chunks when the frame allows, the prepared world's chunks and far tiles laid over them.
     /// Sets `crossing` when anything is kept; otherwise the world is left as it was.
-    fn carry_scene(&mut self, local: &crate::blocks::Palette, frame: &vox_core::travel::Frame, prepared: Option<Prepared>, arrive: [f32; 3]) -> Vec<MeshAct> {
+    fn carry_scene(&mut self, local: &crate::blocks::Palette, frame: &vox_core::travel::Frame, prepared: Option<&mut Prepared>, arrive: [f32; 3]) -> Vec<MeshAct> {
         let shift = chunk_shift(frame);
         if shift.is_none() && prepared.is_none() {
             return Vec::new();
@@ -1483,7 +1389,7 @@ impl WorldClient {
                     self.dirty.insert(ChunkKey([0, 1, 2].map(|i| k.0[i].saturating_add(d[i]))));
                 }
             }
-            self.far = p.far;
+            self.far = std::mem::take(&mut p.far);
         }
         self.view = View::new(world);
         let held = has_ground(&self.view.confirmed, arrive);
@@ -1534,6 +1440,8 @@ impl WorldClient {
             chunks: 0,
             since: self.now(),
             welcomed: false,
+            up: false,
+            needs_packs: false,
         });
     }
 
@@ -1643,6 +1551,8 @@ impl WorldClient {
             return;
         }
         self.travel = None;
+        // the crossing being timed failed: the way back's Ready is not its end
+        self.cross_times = None;
         // what was carried is of the other world; the one we go back to starts afresh
         self.forget_crossing();
         let a = self.arrival(pos, 0.0);

@@ -39,8 +39,11 @@ mod interest;
 // a planet tile's light as it is made: the sky and block passes over its chunks (light.md 2.3)
 mod light;
 mod neighbours;
+pub mod shard;
 // content packs: a world's required packs from --packs (docs/design/content-packs.md)
 mod packs;
+mod plot;
+pub use plot::Plot;
 pub mod required;
 // the folder of signed packs and verified loading (signed-packs.md sections 4 and 6). A world
 // opens its signed packs with it (`signed_packs::open_world`) and sends the resolved list in `Welcome`
@@ -259,6 +262,9 @@ pub struct Config {
     /// the host is a `vox-host`: a doorway's `":7781"` is the alias of a world on `link_base`
     /// (`/w/7781/link`), not another server on that port of this machine
     pub link_hosted: bool,
+    /// `(n, N, R)` when a `vox-host` shard holds this world (`--shard n --shards N --shard-region R`;
+    /// shard.rs): the neighbours on other shards are not linked or read here. None: not sharded.
+    pub shard: Option<shard::Shard>,
     /// fire (docs/design/block-state.md §3): burning blocks spread and burn out, and a placed
     /// `fire` block lights the blocks round it. Off: no fire at all.
     pub fire: bool,
@@ -370,6 +376,7 @@ impl Config {
             far_cache: None,
             link_base: None,
             link_hosted: false,
+            shard: None,
             fire: true,
             fire_cap: 256,
             snow: true,
@@ -416,8 +423,11 @@ impl Status {
 }
 
 enum Event {
-    Join { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, view: Option<vox_core::wire::View>, witness: bool },
+    Join { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, view: Option<vox_core::wire::View>, witness: bool, resume: Option<vox_core::resume::ResumeBody> },
     Watch { conn: u64, tx: mpsc::Sender<Message>, protocol: u32, view: Option<vox_core::wire::View> },
+    /// a watcher's socket becomes a player's (`ToServer::Promote`, admitted as a `Hello` is): it keeps
+    /// the chunks and far tiles it was sent
+    Promote { conn: u64, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, witness: bool },
     Msg { conn: u64, msg: ToServer },
     Leave { conn: u64 },
     Tick,
@@ -641,38 +651,6 @@ pub(crate) struct Trip {
 /// Trips waiting for the directory at most; past this a player goes on without a ticket.
 const TRIPS_QUEUED: usize = 256;
 
-/// A claimed area (all heights): only its builders' accounts may change blocks inside.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Plot {
-    pub x0: i32,
-    pub z0: i32,
-    pub x1: i32,
-    pub z1: i32,
-    pub builders: Vec<u64>,
-}
-
-impl Plot {
-    /// The same area as vox-core's rules see it (for the entity checks).
-    fn area(&self) -> vox_core::edit::PlotArea {
-        vox_core::edit::PlotArea { x0: self.x0, z0: self.z0, x1: self.x1, z1: self.z1, builders: self.builders.clone() }
-    }
-
-    fn from_json(v: &serde_json::Value) -> Option<Plot> {
-        let i = |k: &str| v.get(k)?.as_i64().map(|n| n as i32);
-        Some(Plot {
-            x0: i("x0")?,
-            z0: i("z0")?,
-            x1: i("x1")?,
-            z1: i("z1")?,
-            builders: v.get("builders")?.as_array()?.iter().filter_map(|b| b.as_u64()).collect(),
-        })
-    }
-
-    fn holds(&self, cell: [i32; 3]) -> bool {
-        (self.x0..self.x1).contains(&cell[0]) && (self.z0..self.z1).contains(&cell[2])
-    }
-}
-
 /// A running world. Clone it freely; [`Server::shutdown`] saves and stops it.
 #[derive(Clone)]
 pub struct Server {
@@ -703,7 +681,7 @@ impl Server {
         // a directory key without an address and secret: no owner check can be made, so Account
         // triggers wait for ever (fail closed); say so once, as the answers never come
         let keyed = cfg.directory.is_some();
-        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, witnesses: cfg.witnesses.clone(), no_witness: cfg.no_witness, tickets_only: cfg.tickets_only, world: cfg.name.clone(), used: Mutex::new(HashMap::new()) });
+        let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, witnesses: cfg.witnesses.clone(), no_witness: cfg.no_witness, tickets_only: cfg.tickets_only, world: cfg.name.clone(), secret: cfg.world_secret.clone(), used: Mutex::new(HashMap::new()) });
         let office = match (&cfg.directory_url, &cfg.world_secret) {
             (Some(u), Some(s)) => Some((u.trim_end_matches('/').to_string(), s.clone(), cfg.name.clone())),
             _ => None,
@@ -1125,6 +1103,9 @@ struct WorldState {
     held: Vec<Held>,
     /// when doorways were last checked for the players near them
     doors_at: Instant,
+    /// the newest resume token each account was given, and when tokens were last sent (resume.rs)
+    resumes: ResumeBook,
+    resume_at: Instant,
     /// when a Limbo last looked for players whose automatic respawn is due (once a second)
     limbo_at: Instant,
     /// when player health last regenerated (once a second, `health_step`)

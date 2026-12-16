@@ -144,7 +144,7 @@ fn source(hash: &str) -> Vec<PackSource> {
 fn through(r: &mut Rig, packs: Vec<PackSource>) {
     let motion = vox_core::travel::Motion { velocity: [0.0; 3], yaw: 0.0 };
     let pal = crate::blocks::Palette::load(&crate::files::base().join("data/blocks.json")).expect("data/blocks.json");
-    let _ = r.w.travelled(&pal, "ws://b.test/w/2/ws", None, [1.0, 2.0, 3.0], motion, vox_core::travel::Frame::SAME, packs);
+    let _ = r.w.travelled(&pal, &crate::LocalAvatar::default(), "ws://b.test/w/2/ws", None, [1.0, 2.0, 3.0], motion, vox_core::travel::Frame::SAME, packs);
 }
 
 #[test]
@@ -193,7 +193,7 @@ fn nothing_but_hello_goes_out_on_a_new_link_until_it_is_greeted() {
     w.ready = true;
     let pose = ToServer::Pose { at: [0.0; 3], blob: Vec::new() };
     let view = ToServer::View(vox_core::wire::View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
-    let hello = ToServer::Hello { protocol: vox_core::wire::PROTOCOL, name: "me".into(), avatar: Vec::new(), token: None };
+    let hello = ToServer::Hello { protocol: vox_core::wire::PROTOCOL, name: "me".into(), avatar: Vec::new(), token: None, resume: None };
     assert!(!w.session.greeted() && !w.may_send(&pose) && !w.may_send(&view) && !w.may_send(&ToServer::Respawn));
     assert!(w.may_send(&hello) && w.may_send(&ToServer::Watch { protocol: vox_core::wire::PROTOCOL }));
     w.session.greet();
@@ -210,7 +210,7 @@ fn nothing_but_hello_goes_out_on_a_new_link_until_it_is_greeted() {
 fn only_hello_and_watch_are_allowed_before_hello() {
     use vox_core::wire::ToServer;
     let view = ToServer::View(vox_core::wire::View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
-    assert!(super::super::allowed_before_hello(&ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None }));
+    assert!(super::super::allowed_before_hello(&ToServer::Hello { protocol: 1, name: "a".into(), avatar: Vec::new(), token: None, resume: None }));
     assert!(super::super::allowed_before_hello(&ToServer::Watch { protocol: 1 }));
     // a Pose, and the second View the server would answer with a Bye, are held back
     assert!(!super::super::allowed_before_hello(&ToServer::Pose { at: [0.0; 3], blob: Vec::new() }));

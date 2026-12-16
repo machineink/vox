@@ -62,7 +62,7 @@ async fn wait_for<T>(ws: &mut Ws, secs: f32, want: impl Fn(ToClient) -> Option<T
 /// Say hello with `token` and wait until the world is all here. Err: the world's goodbye.
 async fn join(url: &str, token: Option<String>) -> Result<Ws, String> {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: "Ann".into(), avatar: vec![], token, resume: None }).await;
     let first = wait_for(&mut ws, 5.0, |m| match m {
         ToClient::Welcome { .. } => Some(Ok(())),
         ToClient::Bye { why } => Some(Err(why)),

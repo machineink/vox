@@ -28,6 +28,7 @@
 //! - [`light`]: a chunk's sky and block light, one byte a cell, run-length encoded and checked on decode.
 //! - [`predict`]: a player's view of the world: confirmed blocks plus their own edits that
 //!   the server hasn't answered yet.
+//! - [`shard`]: which shard (host process) holds a planet's tile, the same in Rust and in the edge Worker.
 //!
 //! Positions in here are in blocks: block (x, y, z) spans x..x+1 etc. A block is [`BLOCK_M`]
 //! metres (a quarter metre); sizes that are really metres (a body, a reach, a plot) are written
@@ -69,8 +70,10 @@ pub mod probes;
 pub mod reaction;
 pub mod ray;
 pub mod relief;
+pub mod resume;
 pub mod rescale;
 pub mod shape;
+pub mod shard;
 pub mod state;
 pub mod sweep;
 pub mod terrain;

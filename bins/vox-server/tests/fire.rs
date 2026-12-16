@@ -193,7 +193,7 @@ impl Watch {
 /// `Ready`.
 async fn join(url: &str, name: &str) -> (Ws, Watch, Vec<ToClient>) {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token: None, resume: None }).await;
     let ToClient::Welcome { bounds, palette, .. } = recv(&mut ws).await else { panic!("no welcome") };
     let mut watch = Watch { world: World::new(bounds, palette.len() as u16), ever_lit: BTreeSet::new(), fire_air: BTreeSet::new(), fire_edits: 0 };
     let mut out = Vec::new();

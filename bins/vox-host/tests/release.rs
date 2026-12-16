@@ -32,7 +32,7 @@ async fn post(addr: &str, path: &str, secret: Option<&str>, body: serde_json::Va
 
 async fn welcomed_by(url: &str) -> String {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None };
+    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None, resume: None };
     ws.send(Message::Binary(wire::encode(&hello).into())).await.unwrap();
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("timed out").unwrap().unwrap();

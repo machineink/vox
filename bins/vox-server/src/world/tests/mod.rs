@@ -37,3 +37,4 @@ mod light_queue;
 mod far_measure;
 mod planet_waypoints;
 mod waypoints;
+mod resume;

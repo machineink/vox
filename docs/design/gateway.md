@@ -1,15 +1,45 @@
 # Design: the gateway
 
-- **Status:** proposed (vox-7jh.6), 2026-11-28
-- **Implements:** [ADR 0005](../decisions/0005-traversing-servers.md) step 3: a gateway holds each
-  player's one connection when worlds span hosts
-- **Builds on:** [ADR 0004](../decisions/0004-seamless-transitions.md) (crossings with motion and a
-  frame, protocol 11); the neighbour links (vox-7jh.1, `bins/vox-server/src/neighbours.rs`); ADR
-  0005 step 2 (the border margin and one owner per cell, vox-7jh.2 and .3);
-  [cloudflare-hosting.md](cloudflare-hosting.md) (the edge Worker, the Durable Object, the one
-  container)
+- **Status:** superseded in part (2026-12-16). The per-player gateway described in the first
+  draft (2026-11-28, vox-7jh.6) is **not built**. What replaced its aims is in
+  [crossings-and-shards.md](crossings-and-shards.md).
+- **Implements:** [ADR 0005](../decisions/0005-traversing-servers.md) step 3 (a gateway holds each
+  player's one connection when worlds span hosts): not done.
+- **Builds on:** [ADR 0004](../decisions/0004-seamless-transitions.md) (make before break);
+  [cloudflare-hosting.md](cloudflare-hosting.md) (the edge Worker, the Durable Object, the containers).
 
-## What it is for
+## What was built instead
+
+The gateway was to give one socket across crossings and one socket across hosts. The first aim is
+met without a gateway, and the second is deferred:
+
+1. **A crossing promotes the prepared watcher socket.** The client keeps the socket it opened to
+   the next world ahead of the crossing and sends `ToServer::Promote` on it, with the ticket, rather
+   than reconnecting. Protocol 20 (crossings-and-shards.md, section 4).
+2. **A world's resume token** lets a player whose socket dropped redial the same world and start
+   where they were (`vox-core::resume`; protocol 20; section 5).
+3. **Worlds are sharded across containers** by tile region. The Worker sends `/w/<id>/…` to the
+   Durable Object of `shard_of(id)`, and each shard's host holds only its own tiles (section 6).
+   A border between two shards is **unlinked**: no neighbour link, so no edits or ghosts cross it.
+   Links through the container's outbound intercept are a follow-up (bead vox-b9h.26).
+
+For the details, measurements and the Cloudflare spike, read
+[crossings-and-shards.md](crossings-and-shards.md).
+
+## What a gateway would still add
+
+One socket across hosts: a player would not reconnect when a world moves to another host. This is
+not needed now, because a crossing is promoted on its prepared socket and shards share one Worker.
+It would come back with gateway links between hosts (ADR 0005 step 3), which need TLS or a session
+key derived from the handshake before they carry player traffic.
+
+## First draft (2026-11-28, not built)
+
+Kept as written, as the design record for ADR 0005 step 3 and ADR 0020; other documents cite its
+envelope, slot swap, resume tokens and hop costs. (The resume token that was built is a world's own,
+`vox-core::resume`, not this gateway's; crossings-and-shards.md section 5.)
+
+### What it is for
 
 Today a player's socket goes straight to one world (`/w/<id>/ws`). Crossing to another world
 means a ticket, a new socket and a new join, even when both worlds run in the same `vox-host`.
@@ -21,7 +51,7 @@ The gateway doesn't replace ADR 0005 step 2. Neighbouring worlds still share the
 their links, and edits across a border are still forwarded to the cell's owner by the player's
 own world. The gateway adds two things: one socket across crossings, and one socket across hosts.
 
-## Where it runs on vox.fail
+### Where it runs on vox.fail
 
 **In the container, inside `vox-host`, not in the Durable Object.**
 
@@ -42,7 +72,7 @@ player traffic. So all hosts that link share one world secret, as they already s
 directory; the resume token's MAC depends on it too. Such a link crosses a network, so it needs TLS, or a session key derived from the
 handshake, before it carries anything (the handshake has no channel binding; see ADR 0005).
 
-## A session
+### A session
 
 A player's session in the gateway holds:
 
@@ -53,7 +83,7 @@ A player's session in the gateway holds:
   second connection, but over the gateway instead of a second socket;
 - **a resume token** (below).
 
-## What goes where
+### What goes where
 
 Everything the player sends goes to **their own world**, as it does today: poses, edits, entity
 changes, `Through`, voice. The gateway doesn't route by cell.
@@ -72,7 +102,7 @@ changes, `Through`, voice. The gateway doesn't route by cell.
 So the gateway reads only what it must: the message kind, to see `Through` and travel answers, and
 its own session messages. Everything else passes through as it came.
 
-## Two worlds at once: a crossing
+### Two worlds at once: a crossing
 
 The only time a player's stream comes from two worlds is during a crossing, which is ADR 0004's
 make-before-break done over one socket:
@@ -92,7 +122,7 @@ ToClient::Close { slot: u8 }
 - **Slot 1's chunks are those the prepared crossing streams** (ADR 0004 decision 2), so it waits on
   streaming (vox-cti.7, .8).
 
-## Moving authority at a crossing
+### Moving authority at a crossing
 
 1. **The old world decides the crossing as now.** The player sends `Through` (or reaches an edge).
    The old world checks it and asks the directory for a ticket, which carries the arrival point and
@@ -112,7 +142,7 @@ ToClient::Close { slot: u8 }
 
 On one host, steps 2 to 4 happen within `vox-host` (vox-7jh.5, "one socket, several worlds").
 
-## Coming back after a dropped socket
+### Coming back after a dropped socket
 
 A ticket can't serve for this: the directory signs tickets (`/api/world/travel`), worlds hold only
 its public key, and a ticket lasts a minute while the container may take two minutes to start
@@ -142,7 +172,7 @@ its public key, and a ticket lasts a minute while the container may take two min
 - **A gateway that restarts with its host** loses its sessions, but not the players' tokens. They
   come back within five minutes to where they were.
 
-## What a hop costs
+### What a hop costs
 
 | Path | Added time |
 | --- | --- |
@@ -154,14 +184,14 @@ its public key, and a ticket lasts a minute while the container may take two min
   What a border costs is in the margin between worlds (ADR 0005 step 2).
 - **Memory.** One session per player, and during a crossing one prepared join.
 
-## What stays visible
+### What stays visible
 
 - **An edit across a border** waits for the owner's answer, through the player's own world.
 - **A neighbour that isn't running** shows its border as unlinked, using the doorway states of ADR
   0004 extended to edges, and edits there are refused as unavailable.
 - **Players on gateways in different regions** see each other with their real delay.
 
-## Rejected
+### Rejected
 
 - **The Durable Object as the gateway**: see the table above.
 - **The gateway routing edits straight to the owner**: it would duplicate ADR 0005's forwarding, and
@@ -172,7 +202,7 @@ its public key, and a ticket lasts a minute while the container may take two min
 - **The client connected to every nearby world**: ADR 0005 rejects this as the end state
   (bandwidth, phones).
 
-## Steps
+### Steps
 
 1. **Prerequisites:**
    - the arriving world reads `Ticket.motion`;

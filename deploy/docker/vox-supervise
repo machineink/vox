@@ -48,8 +48,14 @@ read_args() { # file -> the array named by $2, skipping blank lines and # commen
     out+=("$line")
   done < "$1"
 }
-read_args "$ETC/directory.args" dir_args
-read_args "$ETC/host.args" host_args
+# VOX_ROLE=host: a shard after the first runs vox-host alone, with the directory's public key
+# already in place (start.sh wrote it from VOX_DIRECTORY_PUBKEY)
+if [ "${VOX_ROLE:-}" = host ]; then
+  read_args "$ETC/host.shard.args" host_args
+else
+  read_args "$ETC/directory.args" dir_args
+  read_args "$ETC/host.args" host_args
+fi
 
 pids=()
 stop() {
@@ -61,7 +67,8 @@ stop() {
 }
 trap 'stop 0' TERM INT
 # a key left from an earlier run (a reused folder) would reach vox-host before the new one
-rm -f "$DATA/directory.key.pub"
+# (a shard after the first has just been given its key by start.sh, so it is kept)
+if [ "${VOX_ROLE:-}" != host ]; then rm -f "$DATA/directory.key.pub"; fi
 
 # A signal during a launch is noted and acted on once the pid is in pids (an ignored signal
 # would be inherited by the server, which then couldn't be stopped).
@@ -73,16 +80,20 @@ launch() {
   trap 'stop 0' TERM INT
   [ "$pending" = 0 ] || stop 0
 }
-launch "$BIN/vox-directory" "${dir_args[@]}"
-say "directory started"
+if [ "${VOX_ROLE:-}" != host ]; then
+  launch "$BIN/vox-directory" "${dir_args[@]}"
+  say "directory started"
 
-# vox-host needs the directory's public key, which the directory writes as it starts
-for _ in $(seq 120); do
-  [ -s "$DATA/directory.key.pub" ] && break
-  kill -0 "${pids[0]}" 2>/dev/null || { say "the directory stopped before it was ready"; stop 1; }
-  sleep 0.5
-done
-[ -s "$DATA/directory.key.pub" ] || { say "no directory.key.pub after a minute"; stop 1; }
+  # vox-host needs the directory's public key, which the directory writes as it starts
+  for _ in $(seq 120); do
+    [ -s "$DATA/directory.key.pub" ] && break
+    kill -0 "${pids[0]}" 2>/dev/null || { say "the directory stopped before it was ready"; stop 1; }
+    sleep 0.5
+  done
+  [ -s "$DATA/directory.key.pub" ] || { say "no directory.key.pub after a minute"; stop 1; }
+else
+  [ -s "$DATA/directory.key.pub" ] || { say "no directory.key.pub: start.sh writes it from VOX_DIRECTORY_PUBKEY"; stop 1; }
+fi
 
 launch "$BIN/vox-host" "${host_args[@]}"
 say "vox-host started"

@@ -12,10 +12,19 @@
 http://127.0.0.1:7700
 --idle-stop
 10
+# most worlds that run with nobody in them at once; past that the one whose lease ends first stops
+# (a planet tile is about 1 GB with a player; standard-1 has 4 GiB)
+--warm-max
+3
 --keep
 limbo
 --instances
 --no-snapshots
+# a doorway's warm request for a world another shard holds goes through the front end (the Worker
+# routes POST /w/<id>/warm to that shard), so a crossing finds the tile already running. Used only
+# when there are several shards (VOX_SHARDS > 1); with one, no world is foreign and it is never sent.
+--shard-warm
+https://vox.fail
 --limbo
 :7780
 # Caps per world (vox-6iq.5.1): 24 players and 20 watchers. These numbers are an estimate from the

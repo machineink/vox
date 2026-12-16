@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// One view's walk past a planet tile's bounds (`stream_borrowed`): its centre, its walking heading
+/// (None for a watcher or a player standing still) and the chunks it wants past the bounds.
+type ViewWalk = (ChunkKey, Option<[f32; 2]>, Vec<ChunkKey>);
+
 impl WorldState {
     /// What this world allows a view.
     pub(crate) fn limits(&self) -> interest::Limits {
@@ -213,19 +217,21 @@ impl WorldState {
             return;
         }
         self.read_offline();
-        // one walk per view that needs it: (centre, the chunks it wants past the bounds), or None for
-        // a view that is done. In the same order as the views are visited below.
-        let per_view: Vec<Option<(ChunkKey, Vec<ChunkKey>)>> = self
+        // one walk per view that needs it: (centre, its walking heading, the chunks it wants past the
+        // bounds), or None for a view that is done. In the same order as the views are visited below.
+        // A watcher has no heading; a player's comes from its fresh velocity (`walk_heading`).
+        let now = self.started.elapsed().as_secs_f64();
+        let per_view: Vec<Option<ViewWalk>> = self
             .players
             .values()
-            .filter_map(|p| p.interest.as_ref())
-            .chain(self.watcher_interest.values())
-            .map(|i| (!i.outside_done()).then(|| (i.centre(), i.wanted_outside(bounds))))
+            .filter_map(|p| p.interest.as_ref().map(|i| (i, self.walk_heading(p, now))))
+            .chain(self.watcher_interest.values().map(|i| (i, None)))
+            .map(|(i, h)| (!i.outside_done()).then(|| (i.centre(), h, i.wanted_outside(bounds))))
             .collect();
         if per_view.iter().all(Option::is_none) {
             return;
         }
-        let near = Self::nearest(per_view.iter().flatten().map(|(c, keys)| (*c, keys.as_slice())));
+        let near = Self::nearest(per_view.iter().flatten().map(|(c, h, keys)| (*c, *h, keys.as_slice())));
         let mut need: Vec<(i64, ChunkKey)> =
             near.iter().filter(|&(k, _)| !self.borrowed.contains_key(k)).map(|(k, d)| (*d, *k)).collect();
         need.sort_unstable();
@@ -248,7 +254,7 @@ impl WorldState {
         let borrowed = &self.borrowed;
         let views = self.players.values_mut().filter_map(|p| p.interest.as_mut()).chain(self.watcher_interest.values_mut());
         for (i, entry) in views.zip(per_view) {
-            let Some((_, keys)) = entry else { continue };
+            let Some((_, _, keys)) = entry else { continue };
             let ready: Vec<ChunkKey> = keys.iter().copied().filter(|k| matches!(borrowed.get(k), Some(Some(_)))).collect();
             if !ready.is_empty() {
                 i.queue(ready);
@@ -257,17 +263,33 @@ impl WorldState {
         }
     }
 
-    /// The distance from each chunk to the nearest view that wants it: `views` are each a view's
-    /// centre and the chunks it wants.
-    pub(crate) fn nearest<'a>(views: impl Iterator<Item = (ChunkKey, &'a [ChunkKey])>) -> HashMap<ChunkKey, i64> {
+    /// The order each chunk is made in, from the nearest view that wants it (`front_first_key`):
+    /// `views` are each a view's centre, its walking heading and the chunks it wants.
+    pub(crate) fn nearest<'a>(views: impl Iterator<Item = (ChunkKey, Option<[f32; 2]>, &'a [ChunkKey])>) -> HashMap<ChunkKey, i64> {
         let mut near: HashMap<ChunkKey, i64> = HashMap::new();
-        for (c, keys) in views {
+        for (c, h, keys) in views {
             for k in keys {
-                let d = interest::dist2(*k, c);
+                let d = front_first_key(c, h, *k);
                 near.entry(*k).and_modify(|e| *e = (*e).min(d)).or_insert(d);
             }
         }
         near
+    }
+
+    /// A player's walking heading: the unit direction of its horizontal velocity, from a pose no more
+    /// than `POSE_STALE` old (as `check_prepare` reads it), when it is faster than `STILL_BELOW_M`.
+    /// None for a player standing still or with no fresh pose.
+    pub(crate) fn walk_heading(&self, p: &Player, now: f64) -> Option<[f32; 2]> {
+        match p.last_pose {
+            Some((_, t)) if now - t <= POSE_STALE => {}
+            _ => return None,
+        }
+        let [x, _, z] = p.velocity;
+        let speed = (x * x + z * z).sqrt();
+        if !speed.is_finite() || speed <= self.blocks(STILL_BELOW_M) {
+            return None;
+        }
+        Some([x / speed, z / speed])
     }
 
     /// Every view's wanted chunks past the bounds, with the distance to the nearest view: the set a
@@ -281,7 +303,7 @@ impl WorldState {
             .chain(self.watcher_interest.values())
             .map(|i| (i.centre(), i.wanted_outside(bounds)))
             .collect();
-        Self::nearest(lists.iter().map(|(c, keys)| (*c, keys.as_slice())))
+        Self::nearest(lists.iter().map(|(c, keys)| (*c, None, keys.as_slice())))
     }
 
     /// Drops every borrowed chunk and its encoding: with no view, none is wanted.
@@ -394,5 +416,44 @@ impl WorldState {
         for conn in gone {
             self.leave(conn);
         }
+    }
+}
+
+/// The order borrowed ground is made in (`stream_borrowed`): a chunk's squared distance in chunks from
+/// a view's centre, less `HEAD_BIAS` for each chunk it lies ahead along the view's heading (a unit
+/// vector in x and z), so the ground a walker walks towards is made first. With no heading it is the
+/// plain distance. Whole units, as the sort wants integers.
+pub(crate) fn front_first_key(centre: ChunkKey, heading: Option<[f32; 2]>, k: ChunkKey) -> i64 {
+    let d2 = interest::dist2(k, centre);
+    let Some([hx, hz]) = heading else { return d2 };
+    let ahead = (k.0[0] as f64 - centre.0[0] as f64) * hx as f64 + (k.0[2] as f64 - centre.0[2] as f64) * hz as f64;
+    (d2 as f64 - HEAD_BIAS * ahead).round() as i64
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chunk(x: i32, z: i32) -> ChunkKey {
+        ChunkKey([x, 0, z])
+    }
+
+    #[test]
+    fn front_first_east_heading_makes_the_chunks_ahead_first() {
+        let centre = chunk(0, 0);
+        let east = Some([1.0, 0.0]);
+        // three chunks east of the walker before two chunks west of it
+        assert!(front_first_key(centre, east, chunk(3, 0)) < front_first_key(centre, east, chunk(-2, 0)));
+    }
+
+    #[test]
+    fn front_first_without_heading_is_plain_distance() {
+        let centre = chunk(5, 5);
+        let keys = [chunk(8, 5), chunk(5, 1), chunk(2, 2), chunk(6, 7), chunk(5, 5), chunk(-3, 9)];
+        let mut by_score = keys.to_vec();
+        by_score.sort_by_key(|k| (front_first_key(centre, None, *k), k.0));
+        let mut by_distance = keys.to_vec();
+        by_distance.sort_by_key(|k| (interest::dist2(*k, centre), k.0));
+        assert_eq!(by_score, by_distance);
     }
 }

@@ -357,7 +357,8 @@ impl WorldState {
         for (_, d) in vox_core::terrain::EDGES {
             let Some(n) = tile.next(d) else { continue };
             let id = n.id();
-            if linked.contains(&id) {
+            // another shard's tile has no database here (shard.rs)
+            if linked.contains(&id) || !crate::shard::owned(&id, self.cfg.shard) {
                 continue;
             }
             // the neighbour's margin facing us lies on the far side from `d`; what this tile asked it
@@ -406,7 +407,7 @@ impl WorldState {
             .collect();
         urls.sort();
         urls.dedup();
-        let next = neighbours::plan(&tiles, &urls, base, self.cfg.link_hosted);
+        let next = neighbours::plan(&tiles, &urls, base, self.cfg.link_hosted, self.cfg.shard);
         plan.send_if_modified(|now| {
             let changed = *now != next;
             if changed {

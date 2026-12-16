@@ -66,7 +66,7 @@ async fn send(ws: &mut Ws, m: &ToServer) {
 
 async fn join(url: &str, name: &str, token: Option<String>) -> Player {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token }).await;
+    send(&mut ws, &ToServer::Hello { protocol: PROTOCOL, name: name.into(), avatar: vec![], token, resume: None }).await;
     let ToClient::Welcome { you, .. } = recv(&mut ws).await else { panic!("no welcome") };
     loop {
         if matches!(recv(&mut ws).await, ToClient::Ready) {

@@ -3,7 +3,7 @@ type: Design
 title: "Design (built, not yet live): vox.fail on Cloudflare Containers"
 description: "One basic container (directory and vox-host) behind the edge Worker as a Durable Object, sleeping when idle; SQLite streamed to R2 by Litestream; the Worker serves the site; releases deploy with wrangler. Built 2026-11-27; first deploy waits on Workers Paid."
 tags: [design, deployment, cloudflare, containers, litestream, r2]
-generated: { by: agent/mcp, at: "2026-11-27T17:27:02Z" }
+generated: { by: agent/mcp, at: "2026-12-16T07:42:00Z" }
 status: stable
 ---
 
@@ -35,3 +35,6 @@ Container disks are temporary. Container snapshots (beta) are tied to one image 
 Cold start, memory on the basic instance, and the cost of a real month.
 
 See [[decisions/edge-worker-offline-page]] and [[architecture/deployment]].
+
+# Related Concepts
+- [Decision: Promote the Prepared Socket, Warm Neighbour Tiles, Resume Tokens, and Shards by Tile Region](../decisions/seamless-crossings-and-shards.md): Shards: a Durable Object and container per shard (VOX_SHARDS)

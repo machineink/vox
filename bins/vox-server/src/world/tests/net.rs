@@ -811,6 +811,85 @@ fn open_tile(name: &str) -> WorldState {
 /// A player standing at the east edge of `open_tile`, held there by `Through` on `edge:east`.
 const EAST_EDGE: [f32; 3] = [15.0, 3.0, 8.0];
 
+/// A world on the atlas tile `id` (of `size` tiles), 64 by 8 by 64 blocks, 16 m across. Every edge is
+/// within `WARM_NEAR_M` of a player in it, so each test is about the neighbours it names.
+fn open_small_tile(name: &str, id: &str, size: [i32; 2]) -> WorldState {
+    let dir = std::env::temp_dir().join(format!("vox-net-unit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join(format!("{name}.db"));
+    let _ = std::fs::remove_file(&p);
+    let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into(), "stone".into()]);
+    c.name = "unit".into();
+    c.edit_rate = 1_000_000.0;
+    c.bounds = vox_core::Bounds { lo: [0, 0, 0], hi: [64, 8, 64] };
+    c.tile = vox_core::terrain::Tile::from_id(id, "x", 1, size);
+    WorldState::open(c).unwrap()
+}
+
+/// A player 10 m (40 blocks) from the east edge is near it, so the tile across it is warmed.
+#[test]
+fn a_player_near_an_edge_warms_the_tile_across_it() {
+    let mut s = open_small_tile("warm-east", "atlas-x-0-0", [2, 1]);
+    let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Stopped)]);
+    let _player = join_as(&mut s, 1, 7, [24.5, 3.0, 32.5]);
+    s.check_warm();
+    let woken = host.woken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(woken.iter().any(|n| n == "atlas-x-1-0"), "the tile across the east edge is warmed: {woken:?}");
+}
+
+/// Near the north-east corner of a tile with neighbours on both sides, the tile on the corner is
+/// warmed as well as the two across the edges.
+#[test]
+fn a_player_near_a_corner_warms_the_tile_on_it() {
+    let mut s = open_small_tile("warm-corner", "atlas-x-1-1", [3, 3]);
+    let host = host_with(&mut s, &[]);
+    let _player = join_as(&mut s, 1, 7, [24.5, 3.0, 24.5]);
+    s.check_warm();
+    let woken = host.woken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(woken.iter().any(|n| n == "atlas-x-2-0"), "the tile on the north-east corner is warmed: {woken:?}");
+    assert!(woken.iter().any(|n| n == "atlas-x-2-1"), "the tile across the east edge is warmed: {woken:?}");
+    assert!(woken.iter().any(|n| n == "atlas-x-1-0"), "the tile across the north edge is warmed: {woken:?}");
+}
+
+/// A player near an edge whose tile across it is starting is told the way is opening (`Waking`),
+/// once (not again each second), and shown it open once that tile is up.
+#[test]
+fn a_player_near_an_edge_is_told_it_is_opening_then_open() {
+    let mut s = open_small_tile("warm-told", "atlas-x-0-0", [2, 1]);
+    let host = host_with(&mut s, &[("atlas-x-1-0", doors::Way::Stopped)]);
+    let mut player = join_as(&mut s, 1, 7, [24.5, 3.0, 32.5]);
+    received(&mut player);
+    s.check_warm();
+    let got = received(&mut player);
+    assert!(got.iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Waking)), "told the way east is opening");
+    s.check_warm();
+    assert!(!received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, .. } if portal == "edge:east")), "not told again while it is opening");
+    set_way(&host, "atlas-x-1-0", doors::Way::Running);
+    s.check_edge_doors();
+    assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "edge:east" && *state == DoorState::Open)), "once the tile is up, the edge shows open");
+}
+
+/// A world on tile [1, 1] of a 4 by 3 planet (no places), with the planet tile's own bounds: 512
+/// blocks to each side. A player 32 blocks (8 m) from its east edge warms the tile across it.
+#[test]
+fn a_planet_tile_warms_the_tile_across_its_east_edge() {
+    let planet = Arc::new(vox_core::planet::Planet::new(7, [4, 3], vox_core::planet::Params::default()).unwrap());
+    let tile = vox_core::terrain::Tile::of_planet(&vox_core::terrain::tile_id("earth", [1, 1]), "earth", planet).unwrap();
+    let mut c = Config::new(":memory:", vec!["grass".into(), "stone".into()]);
+    c.name = tile.id();
+    c.tile = Some(tile);
+    c.view_radius_m = 32.0;
+    c.snow = false;
+    c.wet = false;
+    c.fire = false;
+    let mut s = WorldState::open(c).unwrap();
+    let host = host_with(&mut s, &[("atlas-earth-2-1", doors::Way::Stopped)]);
+    let _player = join_as(&mut s, 1, 7, [480.5, 3.0, 0.5]);
+    s.check_warm();
+    let woken = host.woken.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(woken.iter().any(|n| n == "atlas-earth-2-1"), "the planet tile across the east edge is warmed: {woken:?}");
+}
+
 /// At an edge with the next tile still starting, the player is held (told it is opening), and sent
 /// on to that tile once it is up.
 #[test]
@@ -1566,4 +1645,197 @@ fn persist_agents_across_a_restart() {
     assert_eq!(rows(&s), 1, "the gone agent's row was not deleted");
     let kept: i64 = s.db.query_row("SELECT entity FROM agent_state", [], |r| r.get(0)).unwrap();
     assert_eq!(kept, i64::from(id.0));
+}
+
+/// A player who comes through a ticket starts moving as the ticket says, held to the move limits
+/// (`Motion::sane`); a player without a ticket starts still.
+#[test]
+fn a_ticket_starts_the_player_moving_as_it_says() {
+    let mut s = open("arrive-motion");
+    let _walker = join_as(&mut s, 1, 7, AT);
+    let _still = join_as(&mut s, 2, 8, AT);
+    s.arrive_moving(1, Some(Motion { velocity: [500.0, 0.0, 0.0], yaw: 0.0 }));
+    s.arrive_moving(2, None);
+    let held = Motion { velocity: [500.0, 0.0, 0.0], yaw: 0.0 }.sane(s.cfg.block_size).velocity;
+    assert_eq!(s.players.get(&1).unwrap().velocity, held);
+    assert!(held[0] > 0.0 && held[0] < 500.0, "a fast ticket is held to the sideways limit");
+    assert_eq!(s.players.get(&2).unwrap().velocity, [0.0; 3]);
+}
+
+/// A signed-in player on `conn` of `account`, joined through the event loop's `admit` (as the `Join`
+/// event does), so the replacement rule runs.
+fn admit_player(s: &mut WorldState, conn: u64, account: u64) -> mpsc::Receiver<Message> {
+    let (tx, rx) = mpsc::channel(16_384);
+    s.admit(conn, tx, PROTOCOL, format!("P{conn}"), vec![], Some(account), Some(AT), None, None, false, None);
+    rx
+}
+
+/// One account holds one player here: its second connection replaces the first, which is told it
+/// was replaced and is dropped (and the others hear it left). Another account's player stays.
+#[test]
+fn a_second_connection_of_an_account_replaces_the_first() {
+    let mut s = open("account-replace");
+    let mut first = admit_player(&mut s, 1, 7);
+    let mut other = admit_player(&mut s, 2, 8);
+    assert!(s.players.contains_key(&1) && s.players.contains_key(&2), "two accounts both join");
+    received(&mut other);
+
+    let _second = admit_player(&mut s, 3, 7);
+    assert!(received(&mut first).iter().any(|m| matches!(m, ToClient::Bye { .. })), "the replaced connection is told");
+    assert!(!s.players.contains_key(&1), "the replaced connection is no longer a player");
+    assert!(s.players.contains_key(&3), "the new connection is a player");
+    assert!(s.players.contains_key(&2), "a player of another account stays");
+    assert!(received(&mut other).iter().any(|m| matches!(m, ToClient::Left { player: 1 })), "the others hear the replaced one left");
+}
+
+/// A player never replaces a witness of its account (witness.md section 3): the witness stays.
+#[test]
+fn a_player_does_not_replace_a_witness_of_its_account() {
+    let mut s = open("account-witness");
+    let mut witness = join_witness(&mut s, 1, 7, AT);
+    let _player = admit_player(&mut s, 2, 7);
+    assert!(s.players.contains_key(&1), "the witness stays");
+    assert!(s.players.contains_key(&2), "the player joins");
+    assert!(!received(&mut witness).iter().any(|m| matches!(m, ToClient::Bye { .. })), "the witness is not told it was replaced");
+}
+
+/// A watcher round the origin, with a block, its light and a state in its view, sent all that.
+fn watching_a_block(s: &mut WorldState, conn: u64) -> (mpsc::Receiver<Message>, ChunkKey) {
+    s.world.set([5, 0, 5], 1);
+    let k = ChunkKey::of([5, 0, 5]);
+    let v = s.world.chunk(k).unwrap().version;
+    s.light.insert(k, vox_core::light::ChunkLight::uniform(0, 0));
+    s.light_versions.insert(k, v);
+    assert!(s.set_cell_state([5, 0, 5], vox_core::state::Kind::Char, 3));
+    let (tx, rx) = mpsc::channel(16_384);
+    let view = View { centre: ChunkKey([0, 0, 0]), radius: 3, rings: 0, budget_kbps: 0 };
+    s.watch(conn, tx, PROTOCOL, Some(view));
+    (rx, k)
+}
+
+/// A promoted watcher is a player on the same socket: told the world with its real number, sent no
+/// chunk it already held but the light and states of each again, and no longer a watcher.
+#[test]
+fn promote_a_watcher_keeps_its_chunks_and_becomes_a_player() {
+    let mut s = open("promote-keeps");
+    let (mut wrx, k) = watching_a_block(&mut s, 9);
+    let got = received(&mut wrx);
+    assert!(got.iter().any(|m| matches!(m, ToClient::Chunk { key, .. } if *key == k)), "the watcher was sent the chunk");
+    assert!(s.watchers.contains_key(&9) && s.watcher_interest.contains_key(&9) && s.watchers.len() == 1);
+    let mut other = join_as(&mut s, 2, 8, AT);
+    received(&mut other);
+
+    s.admit_promoted(9, PROTOCOL, "Ann".into(), vec![1], Some(7), Some(AT), None, false);
+    let got = received(&mut wrx);
+    assert!(matches!(got.iter().find(|m| matches!(m, ToClient::Welcome { .. })), Some(ToClient::Welcome { you: 9, name, .. }) if name == "Ann"), "welcomed with its real number and name: {got:?}");
+    assert!(!got.iter().any(|m| matches!(m, ToClient::Chunk { key, .. } if *key == k)), "a chunk it held is not sent again");
+    assert!(got.iter().any(|m| matches!(m, ToClient::ChunkLight { key, .. } if *key == k)), "its light is sent again");
+    assert!(got.iter().any(|m| matches!(m, ToClient::ChunkState { key, .. } if *key == k)), "its states are sent again");
+    assert!(got.iter().any(|m| matches!(m, ToClient::Ready)));
+    assert!(!s.watchers.contains_key(&9) && !s.watcher_interest.contains_key(&9) && !s.watcher_far.contains_key(&9), "no longer a watcher");
+    let p = s.players.get(&9).expect("a player now");
+    assert_eq!(p.name, "Ann");
+    assert!(p.interest.as_ref().is_some_and(|i| i.holds(k)), "it keeps the chunk it held");
+    assert!(received(&mut other).iter().any(|m| matches!(m, ToClient::Joined { player: 9, name, .. } if name == "Ann")), "the others are told of it by name");
+}
+
+/// A watcher holding more chunks than the promoted queue has room to resend light for: the rest are
+/// queued to come whole, paced, so every held chunk gets its light before the stream ends.
+#[test]
+fn promote_with_more_held_chunks_than_the_queue_has_room_for_streams_the_rest_with_their_light() {
+    let mut s = open("promote-many");
+    for x in -4..=4 {
+        for z in -4..=4 {
+            let cell = [x * 32 + 1, 0, z * 32 + 1];
+            s.world.set(cell, 1);
+            let k = ChunkKey::of(cell);
+            let v = s.world.chunk(k).unwrap().version;
+            s.light.insert(k, vox_core::light::ChunkLight::uniform(0, 0));
+            s.light_versions.insert(k, v);
+        }
+    }
+    let (tx, mut rx) = mpsc::channel(600);
+    let filler = tx.clone();
+    let view = View { centre: ChunkKey([0, 0, 0]), radius: 5, rings: 0, budget_kbps: 1_000_000 };
+    s.watch(9, tx, PROTOCOL, Some(view));
+    for _ in 0..20 {
+        received(&mut rx);
+        s.stream_step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    received(&mut rx);
+    let held = s.watcher_interest.get(&9).unwrap().held_nearest();
+    assert!(held.len() > 64, "the watcher was sent the chunks of its round view: {}", held.len());
+    // a queue with 320 places free (the reserve is 256, and the view's chunks have light): promote can send the light of only some
+    while filler.capacity() > 320 {
+        filler.try_send(Message::Ping(Vec::new().into())).unwrap();
+    }
+
+    s.admit_promoted(9, PROTOCOL, "Ann".into(), vec![], Some(7), Some(AT), None, false);
+    let queued = s.players.get(&9).and_then(|p| p.interest.as_ref()).map_or(0, |i| i.pending_len());
+    assert!(queued > 0, "the chunks past the reserve are queued again");
+    assert!(queued < held.len(), "the nearest were sent their light at once");
+
+    let mut lit = std::collections::HashSet::new();
+    for _ in 0..50 {
+        for m in received(&mut rx) {
+            if let ToClient::ChunkLight { key, .. } = m {
+                lit.insert(key);
+            }
+        }
+        s.stream_step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for m in received(&mut rx) {
+        if let ToClient::ChunkLight { key, .. } = m {
+            lit.insert(key);
+        }
+    }
+    let missing: Vec<_> = held.iter().filter(|k| !lit.contains(k)).collect();
+    assert!(missing.is_empty(), "{} held chunks never got their light again", missing.len());
+}
+
+/// A promote on a connection that is no watcher (none at all, or a player) does nothing.
+#[test]
+fn promote_on_a_connection_that_is_not_a_watcher_is_harmless() {
+    let mut s = open("promote-unknown");
+    s.admit_promoted(77, PROTOCOL, "Ghost".into(), vec![], Some(5), None, None, false);
+    assert!(s.players.is_empty() && s.watchers.is_empty());
+    let mut rx = join_as(&mut s, 1, 7, AT);
+    received(&mut rx);
+    // the same account on a player's socket replaces no one and tells it nothing
+    s.admit_promoted(1, PROTOCOL, "Ann".into(), vec![], Some(7), None, None, false);
+    assert_eq!(s.players.len(), 1);
+    assert!(received(&mut rx).is_empty());
+}
+
+/// A full world refuses a promotion with a Bye, and the watcher is gone.
+#[test]
+fn promote_into_a_full_world_is_refused_with_bye() {
+    let mut s = open("promote-full");
+    s.cfg.max_players = 1;
+    let _first = join_as(&mut s, 1, 7, AT);
+    let (tx, mut wrx) = mpsc::channel(16_384);
+    s.watch(9, tx, PROTOCOL, None);
+    received(&mut wrx);
+    s.admit_promoted(9, PROTOCOL, "Bea".into(), vec![], Some(8), None, None, false);
+    let got = received(&mut wrx);
+    assert!(got.iter().any(|m| matches!(m, ToClient::Bye { why } if why == "the world is full")), "{got:?}");
+    assert!(!s.players.contains_key(&9) && !s.watchers.contains_key(&9));
+    assert_eq!(s.players.len(), 1);
+}
+
+/// A promotion on another protocol is refused with a Bye, and replaces no one.
+#[test]
+fn promote_on_another_protocol_is_refused_and_replaces_no_one() {
+    let mut s = open("promote-protocol");
+    let mut first = join_as(&mut s, 1, 7, AT);
+    received(&mut first);
+    let (tx, mut wrx) = mpsc::channel(16_384);
+    s.watch(9, tx, PROTOCOL, None);
+    received(&mut wrx);
+    s.admit_promoted(9, PROTOCOL + 1, "Ann".into(), vec![], Some(7), None, None, false);
+    assert!(received(&mut wrx).iter().any(|m| matches!(m, ToClient::Bye { .. })));
+    assert!(s.players.contains_key(&1) && !s.players.contains_key(&9));
+    assert!(received(&mut first).is_empty(), "the player of that account is not replaced");
 }

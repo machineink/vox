@@ -88,8 +88,13 @@ fn round_trips() {
         let back: ToClient = decode(&encode(&m)).unwrap();
         assert_eq!(back, m);
     }
-    let m = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![1], token: Some("w1.a.b".into()) };
+    let m = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![1], token: Some("w1.a.b".into()), resume: Some("r1.a".into()) };
     assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    let m = ToServer::Promote { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![1], token: Some("t1.a.b".into()) };
+    assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    assert_eq!(encode(&m)[0], 26);
+    let m = ToClient::Resume { token: "r1.a".into() };
+    assert_eq!(decode::<ToClient>(&encode(&m)).unwrap(), m);
     let m = ToServer::Through { portal: "yard".into(), side: -1, motion: Motion { velocity: [1.0, -2.0, 3.0], yaw: 0.25 } };
     assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
     let m = ToServer::Edit { id: 1, cell: [1, -2, 3], block: 5 };
@@ -186,7 +191,7 @@ fn voice_valid_rejects_bad_packets() {
 #[test]
 fn old_variants_keep_their_first_byte() {
     // the variant index is the first byte postcard writes; old players rely on it
-    assert_eq!(encode(&ToServer::Hello { protocol: PROTOCOL, name: String::new(), avatar: vec![], token: None })[0], 0);
+    assert_eq!(encode(&ToServer::Hello { protocol: PROTOCOL, name: String::new(), avatar: vec![], token: None, resume: None })[0], 0);
     assert_eq!(encode(&ToServer::Edit { id: 0, cell: [0, 0, 0], block: 0 })[0], 1);
     assert_eq!(encode(&ToServer::Watch { protocol: PROTOCOL })[0], 4);
     assert_eq!(encode(&ToServer::Through { portal: String::new(), side: 1, motion: Motion::default() })[0], 5);
@@ -367,8 +372,8 @@ fn the_largest_packs_message_stays_a_frame() {
 }
 
 #[test]
-fn protocol_is_19_and_welcome_carries_signed_packs() {
-    assert_eq!(PROTOCOL, 19);
+fn protocol_is_20_and_welcome_carries_signed_packs() {
+    assert_eq!(PROTOCOL, 20);
     let pack = |i: usize| PackUse {
         name: format!("pack-{i}"),
         publisher: "ab".repeat(32),

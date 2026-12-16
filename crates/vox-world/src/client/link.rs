@@ -206,7 +206,7 @@ mod tests {
     fn only_a_view_then_a_hello_or_a_watch_goes_out_on_a_new_socket() {
         let view = ToServer::View(View { centre: ChunkKey([0; 3]), radius: 4, rings: 0, budget_kbps: 0 });
         assert_eq!(first_on_socket(&wire::encode(&view)), First::Send);
-        let hello = ToServer::Hello { protocol: PROTOCOL, name: "me".into(), avatar: Vec::new(), token: None };
+        let hello = ToServer::Hello { protocol: PROTOCOL, name: "me".into(), avatar: Vec::new(), token: None, resume: None };
         assert_eq!(first_on_socket(&wire::encode(&hello)), First::Opens);
         assert_eq!(first_on_socket(&wire::encode(&ToServer::Watch { protocol: PROTOCOL })), First::Opens);
         let pose = ToServer::Pose { at: [0.0; 3], blob: Vec::new() };

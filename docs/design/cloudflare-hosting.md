@@ -55,6 +55,23 @@ The owner's choices (2026-11-27):
 - the **basic** instance (¼ vCPU, 1 GiB, 4 GB disk), raised later if needed;
 - the dev server and its tunnel are **retired**.
 
+### Shards (2026-12-16)
+
+The worlds can run on several containers. `VOX_SHARDS` (a Worker var in `apps/edge/wrangler.jsonc`)
+sets how many: unset or `1` is one container, as described here. With more:
+
+- **Durable Objects:** shard 0 is `vox` (the directory and its `vox-host`, as above); shard `n` is
+  `vox-<n>`, and runs `vox-host` only.
+- **Routing:** the Worker sends `/w/<id>/…` to the object of `shard_of(id)`; `/api/` and `/auth/`
+  stay on shard 0. `/api/world/*` (the worlds calling the directory) passes the Worker only with
+  `Authorization: Bearer <VOX_WORLD_SECRET>`. `POST /w/<id>/warm` goes to the shard that holds the
+  tile, with no secret.
+- **Secrets:** a shard's container gets only the directory's public key (`VOX_DIRECTORY_PUBKEY`) and
+  the world secret, plus its R2 settings. Its Litestream prefix is `vox-s<n>`, fresh.
+- **Cost:** each shard is its own standard-1 container (`INSTANCE` in `apps/edge/src/container.ts`),
+  and each costs while it is awake, as the one container does (see Costs and limits).
+- **Details:** [crossings-and-shards.md](crossings-and-shards.md), section 6.
+
 ## What we have today (checked in code)
 
 - **Directory** (`bins/vox-directory`): axum, synchronous `rusqlite`, about 24 tables in

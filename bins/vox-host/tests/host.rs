@@ -30,7 +30,7 @@ async fn serve(host: &Host) -> String {
 /// Join `url` and say which world welcomed us.
 async fn welcomed_by(url: &str) -> String {
     let (mut ws, _) = connect_async(url).await.unwrap();
-    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None };
+    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None, resume: None };
     ws.send(Message::Binary(wire::encode(&hello).into())).await.unwrap();
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("timed out").unwrap().unwrap();
@@ -103,7 +103,7 @@ async fn on_demand() {
 
     // someone comes (by its old port, too): it starts
     let (mut ws, _) = connect_async(format!("ws://{addr}/w/7781/ws")).await.unwrap();
-    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None };
+    let hello = ToServer::Hello { protocol: PROTOCOL, name: "Sam".into(), avatar: vec![], token: None, resume: None };
     ws.send(Message::Binary(wire::encode(&hello).into())).await.unwrap();
     loop {
         let m = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("timed out").unwrap().unwrap();
@@ -207,7 +207,7 @@ async fn tiles_of_an_atlas() {
     let mut base = Config::new(dir.join("atlas-earth.db"), ["grass", "dirt", "stone", "sand", "water"].map(String::from).to_vec());
     base.snapshots = None;
     let earth = Atlas { name: "earth".into(), seed: 7, size: [3, 2], base, data: dir.clone(), snapshots: false, planet: None, places: vec![], landing: None, aliases: vec![], keep: false };
-    let host = Host::start(vec![], Options { idle: None, instances: None, atlases: vec![earth] }).await.unwrap();
+    let host = Host::start(vec![], Options { idle: None, instances: None, atlases: vec![earth], shard: None, shard_warm: None, shard_warm_secret: None }).await.unwrap();
     let addr = serve(&host).await;
     // a tile nobody has been to: there, not made
     let status: serde_json::Value = serde_json::from_str(&http_get(&addr, "/w/atlas-earth-2-1/").await).unwrap();
@@ -246,7 +246,7 @@ async fn a_planets_landing_and_tiles() {
         aliases: vec!["home".into()],
         keep: false,
     };
-    let host = Host::start(vec![], Options { idle: None, instances: None, atlases: vec![home] }).await.unwrap();
+    let host = Host::start(vec![], Options { idle: None, instances: None, atlases: vec![home], shard: None, shard_warm: None, shard_warm_secret: None }).await.unwrap();
     let addr = serve(&host).await;
     // the planet's name is its landing tile's: asking doesn't make it
     let status: serde_json::Value = serde_json::from_str(&http_get(&addr, "/w/home/").await).unwrap();

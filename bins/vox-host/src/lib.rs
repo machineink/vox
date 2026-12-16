@@ -33,7 +33,7 @@ use std::{
     sync::{
         Arc, RwLock, Weak,
         OnceLock,
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -54,6 +54,12 @@ use vox_server::{Config, FarCache, Server};
 
 mod packs;
 mod release;
+pub mod shard;
+mod warm;
+mod ways;
+use ways::{HostWays, WeakHost};
+pub use warm::DEFAULT_WARM_MAX;
+use warm::{busy, stop_over_budget};
 
 /// A world's seed, read from disk: a world folder (`data/worlds/<id>/`) or a JSON level file
 /// (`data/levels/<id>.json`). Where both exist the folder is preferred (ADR 0008 decision 12).
@@ -140,6 +146,15 @@ pub struct Options {
     pub instances: Option<Instances>,
     /// big maps made of tiles, each tile a world made on its first visit
     pub atlases: Vec<Atlas>,
+    /// this host's shard (`--shard`; shard.rs): it holds only the worlds of its shard. None: all.
+    pub shard: Option<shard::Shard>,
+    /// `--shard-warm`: the front end's base URL, where `POST /w/<id>/warm` reaches the shard that
+    /// holds a world. Set, a doorway's warm request for another shard's world is sent there
+    /// (ways.rs); None: it does nothing.
+    pub shard_warm: Option<String>,
+    /// The world secret that `--shard-warm` requests carry as a bearer (the receiving shard's
+    /// `Support::secret`). None: a foreign warm does nothing, as without `shard_warm`.
+    pub shard_warm_secret: Option<String>,
 }
 
 /// What the operator's support bundle (`GET /api/host/support-bundle`) is built from: the folder
@@ -322,11 +337,12 @@ struct World {
     /// when a doorway last woke it: a wake is tried at most every [`WAKE_EVERY`] (players near a
     /// doorway look at it every second)
     woken: std::sync::Mutex<Option<Instant>>,
+    /// unix ms until which a doorway's lease keeps it running (`HostWays::warm`); 0: none
+    warm_until: AtomicU64,
 }
 
 /// The least time between two wakes of one world from its doorways.
 const WAKE_EVERY: Duration = Duration::from_secs(30);
-
 /// Puts a world back to stopped if its start doesn't finish (the connection that started it went
 /// away and its future was dropped mid-start), so doorways don't show it waking for ever.
 struct Starting<'a>(&'a AtomicU8, bool);
@@ -345,7 +361,7 @@ const RUNNING: u8 = 2;
 
 impl World {
     fn new(id: String, aliases: Vec<String>, keep: bool, ends: Option<Instant>, cfg: Config) -> World {
-        World { id, aliases, keep, ends, cfg, slot: Mutex::new(None), gone: AtomicBool::new(false), state: AtomicU8::new(STOPPED), woken: std::sync::Mutex::new(None) }
+        World { id, aliases, keep, ends, cfg, slot: Mutex::new(None), gone: AtomicBool::new(false), state: AtomicU8::new(STOPPED), woken: std::sync::Mutex::new(None), warm_until: AtomicU64::new(0) }
     }
 
     /// What doorways to it show.
@@ -371,6 +387,7 @@ impl World {
         if self.gone.load(Ordering::Acquire) {
             return Err("that instance is over".into());
         }
+        let began = std::time::Instant::now();
         let cfg = self.cfg.clone();
         self.state.store(STARTING, Ordering::Release);
         let mut starting = Starting(&self.state, false);
@@ -380,7 +397,7 @@ impl World {
         let server = tokio::task::spawn_blocking(move || Server::start(cfg)).await.map_err(|e| e.to_string())??;
         self.state.store(RUNNING, Ordering::Release);
         starting.1 = true;
-        tracing::info!("vox-host: started {}", self.id);
+        tracing::info!("vox-host: started {} in {} ms", self.id, began.elapsed().as_millis());
         *slot = Some((server.clone(), Instant::now()));
         Ok(server)
     }
@@ -392,12 +409,12 @@ impl World {
         let Some((server, used)) = slot.as_mut() else { return false };
         let over = self.ends.is_some_and(|e| Instant::now() >= e);
         if !over {
-            let busy = server.status().await.is_none_or(|s| !s.players.is_empty() || s.watchers > 0 || s.witnesses > 0);
-            if busy {
+            if busy(server).await {
                 *used = Instant::now();
                 return false;
             }
-            if used.elapsed() < idle {
+            // a lease keeps an empty world running for its doorways (`HostWays::warm`)
+            if used.elapsed() < idle || self.leased() {
                 return false;
             }
         }
@@ -424,67 +441,6 @@ impl World {
     }
 }
 
-/// The host as its worlds see it, without keeping it alive.
-struct WeakHost {
-    worlds: Weak<RwLock<Worlds>>,
-    instances: Option<Weak<Instances>>,
-    atlases: Weak<Vec<Atlas>>,
-}
-
-/// What a world asks its host about the others (ADR 0004 decision 12): whether a world by that
-/// name is running, starting or stopped, and waking a stopped one.
-struct HostWays {
-    host: OnceLock<WeakHost>,
-    /// worlds ask from their own threads; a wake runs on the host's runtime
-    handle: tokio::runtime::Handle,
-}
-
-impl HostWays {
-    fn host(&self) -> Option<Host> {
-        let h = self.host.get()?;
-        Some(Host {
-            worlds: h.worlds.upgrade()?,
-            instances: match &h.instances {
-                Some(i) => Some(i.upgrade()?),
-                None => None,
-            },
-            atlases: h.atlases.upgrade()?,
-            support: None,
-        })
-    }
-}
-
-impl vox_server::doors::Ways for HostWays {
-    fn way(&self, name: &str) -> vox_server::doors::Way {
-        use vox_server::doors::Way;
-        let Some(host) = self.host() else { return Way::Absent };
-        match host.world(name) {
-            Some(w) => w.way(),
-            // a tile not made yet is made (and started) on its first visit
-            None if host.is_tile(name) => Way::Stopped,
-            None => Way::Absent,
-        }
-    }
-
-    fn wake(&self, name: &str) {
-        let Some(host) = self.host() else { return };
-        // an instance is made only by the directory, for a party; nothing else is woken twice
-        let Some(w) = host.world_or_tile(name).filter(|w| w.ends.is_none() && w.way() == vox_server::doors::Way::Stopped) else { return };
-        {
-            let mut woken = w.woken.lock().unwrap_or_else(|e| e.into_inner());
-            if woken.is_some_and(|t| t.elapsed() < WAKE_EVERY) {
-                return;
-            }
-            *woken = Some(Instant::now());
-        }
-        self.handle.spawn(async move {
-            if let Err(e) = w.ensure().await {
-                tracing::warn!("vox-host: couldn't wake {}: {e}", w.id);
-            }
-        });
-    }
-}
-
 /// The worlds by name (ids and aliases), and in the order they came.
 #[derive(Default)]
 struct Worlds {
@@ -499,6 +455,8 @@ pub struct Host {
     instances: Option<Arc<Instances>>,
     atlases: Arc<Vec<Atlas>>,
     support: Option<Arc<Support>>,
+    warm_max: Arc<AtomicUsize>,
+    shard: Option<shard::Shard>,
 }
 
 impl Host {
@@ -506,6 +464,12 @@ impl Host {
     /// is Some. Set it before [`Host::router`]; the route is not in a router made before.
     pub fn with_support(mut self, support: Option<Support>) -> Host {
         self.support = support.map(Arc::new);
+        self
+    }
+
+    /// Sets the warm budget (`--warm-max`), read at each check, so it may be set after the start.
+    pub fn with_warm_max(self, n: usize) -> Host {
+        self.warm_max.store(n, Ordering::Relaxed);
         self
     }
 
@@ -527,13 +491,20 @@ impl Host {
             }
         }
         let idle = options.idle;
+        let shard = options.shard;
         // every world (and every tile and instance made later) can ask the host about the
         // others, for what its doorways show; the host is filled in once it exists
-        let ways = Arc::new(HostWays { host: OnceLock::new(), handle: tokio::runtime::Handle::current() });
+        let foreign = match (options.shard_warm.as_deref(), options.shard_warm_secret) {
+            (Some(base), Some(secret)) => Some(ways::ForeignWarm::new(base, secret)?),
+            _ => None,
+        };
+        let ways = Arc::new(HostWays { host: OnceLock::new(), handle: tokio::runtime::Handle::current(), foreign });
         let dyn_ways: Arc<dyn vox_server::doors::Ways> = ways.clone();
         let mut worlds = Worlds::default();
-        for mut s in specs {
+        // a world of another shard is not made here (shard.rs)
+        for mut s in specs.into_iter().filter(|s| shard::owned(&s.id, shard)) {
             s.cfg.ways = Some(dyn_ways.clone());
+            s.cfg.shard = shard;
             let w = Arc::new(World::new(s.id, s.aliases, s.keep || idle.is_none(), None, s.cfg));
             for n in std::iter::once(&w.id).chain(&w.aliases) {
                 worlds.names.insert(n.clone(), w.clone());
@@ -550,6 +521,7 @@ impl Host {
         let far_cache = FarCache::host();
         for a in &mut atlases {
             a.base.ways = Some(dyn_ways.clone());
+            a.base.shard = shard;
             a.base.far_cache = Some(far_cache.clone());
             // one sky for a planet's tiles: each tile would otherwise make its own from the planet
             // (`vox_server` world.rs, `planet_sky`); the sky's values are the same either way
@@ -559,16 +531,19 @@ impl Host {
         }
         let instances = options.instances.map(|mut i| {
             i.base.ways = Some(dyn_ways.clone());
+            i.base.shard = shard;
             if let Some(r) = &i.releases {
                 release::forget_all(r);
             }
             Arc::new(i)
         });
-        let host = Host { worlds: Arc::new(RwLock::new(worlds)), instances, atlases: Arc::new(atlases), support: None };
+        let host = Host { worlds: Arc::new(RwLock::new(worlds)), instances, atlases: Arc::new(atlases), support: None, warm_max: Arc::new(AtomicUsize::new(DEFAULT_WARM_MAX)), shard };
         let _ = ways.host.set(WeakHost {
             worlds: Arc::downgrade(&host.worlds),
             instances: host.instances.as_ref().map(Arc::downgrade),
             atlases: Arc::downgrade(&host.atlases),
+            warm_max: host.warm_max.clone(),
+            shard,
         });
         // a planet's landing tile, when it is kept, is made now and kept with the worlds below
         let kept: Vec<String> = host.atlases.iter().filter(|a| a.keep).filter_map(|a| a.landing.map(|at| vox_core::terrain::tile_id(&a.name, at))).collect();
@@ -588,15 +563,15 @@ impl Host {
         }
         if idle.is_some() || host.instances.is_some() {
             let instance_idle = host.instances.as_ref().map(|i| i.idle);
-            tokio::spawn(look_after(Arc::downgrade(&host.worlds), idle, instance_idle));
+            tokio::spawn(look_after(Arc::downgrade(&host.worlds), idle, instance_idle, host.warm_max.clone()));
         }
         Ok(host)
     }
 
-    /// The routes: `/w/<name>/ws`, `/w/<name>/link`, `/w/<name>/`, `GET /` listing the worlds, and (with
+    /// The routes: `/w/<name>/ws`, `/w/<name>/link`, `/w/<name>/warm`, `/w/<name>/`, `GET /` listing the worlds, and (with
     /// instances) `POST /api/host/instance` for the directory.
     pub fn router(&self) -> Router {
-        let mut r = Router::new().route("/", get(list)).route("/w/{name}/", get(status)).route("/w/{name}/ws", get(connect)).route("/w/{name}/link", get(link));
+        let mut r = Router::new().route("/", get(list)).route("/w/{name}/", get(status)).route("/w/{name}/ws", get(connect)).route("/w/{name}/link", get(link)).route("/w/{name}/warm", post(warm));
         if self.instances.is_some() {
             r = r.route("/api/host/instance", post(make_instance)).route("/api/host/release", post(release::pin));
         }
@@ -652,6 +627,10 @@ impl Host {
     /// made here is added to its atlas's list.
     fn world_or_tile(&self, name: &str) -> Option<Arc<World>> {
         let name = self.resolve(name);
+        // a tile of another shard is never made here
+        if !self.owns(&name) {
+            return None;
+        }
         if let Some(w) = self.world(&name) {
             return Some(w);
         }
@@ -680,19 +659,19 @@ impl Host {
     /// Is this the name of an atlas's tile (made or not)?
     fn is_tile(&self, name: &str) -> bool {
         let name = self.resolve(name);
-        self.atlases.iter().any(|a| vox_core::terrain::Tile::from_id(&name, &a.name, a.seed, a.size).is_some())
+        self.owns(&name) && self.atlases.iter().any(|a| vox_core::terrain::Tile::from_id(&name, &a.name, a.seed, a.size).is_some())
     }
 }
 
 /// Every so often: stop what's unused (worlds after `idle`, instances after `instance_idle` or
-/// when their time is up) and forget stopped instances. Ends with the host.
-async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instance_idle: Option<Duration>) {
+/// when their time is up), then hold the warm budget, and forget stopped instances. Ends with the host.
+async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instance_idle: Option<Duration>, warm_max: Arc<AtomicUsize>) {
     let every = [idle, instance_idle].into_iter().flatten().min().unwrap_or(IDLE_CHECK).min(IDLE_CHECK);
     loop {
         tokio::time::sleep(every).await;
         let Some(worlds) = worlds.upgrade() else { break };
         let all = worlds.read().unwrap_or_else(|e| e.into_inner()).order.clone();
-        for w in all {
+        for w in all.iter().cloned() {
             let limit = if w.ends.is_some() { instance_idle } else if w.keep { None } else { idle };
             let Some(limit) = limit else { continue };
             if w.stop_if_done(limit).await && w.ends.is_some() {
@@ -702,6 +681,10 @@ async fn look_after(worlds: Weak<RwLock<Worlds>>, idle: Option<Duration>, instan
                 drop(ws);
                 release::forget(&w.cfg);
             }
+        }
+        // without idle-stop nothing is ever stopped for being unused, so the budget does nothing
+        if idle.is_some() {
+            stop_over_budget(&all, warm_max.load(Ordering::Relaxed)).await;
         }
     }
 }
@@ -727,6 +710,24 @@ async fn connect(State(host): State<Host>, Path(name): Path<String>, ws: WebSock
             tracing::warn!("vox-host: can't start {}: {e}", w.id);
             (StatusCode::SERVICE_UNAVAILABLE, "that world can't be opened just now").into_response()
         }
+    }
+}
+
+/// Keeps a world warm and starts it if it is stopped, for another shard's doorway (`--shard-warm`):
+/// 204, or 404 for a name this host doesn't hold (another shard's, or none). Guarded by the world
+/// secret as a bearer, like the operator's routes: without one a visitor could keep tiles leased past
+/// `--warm-max`. Without a configured secret, or with a wrong or missing bearer, it is a 404 that
+/// starts nothing.
+async fn warm(State(host): State<Host>, Path(name): Path<String>, h: HeaderMap) -> StatusCode {
+    let Some(sup) = &host.support else { return StatusCode::NOT_FOUND };
+    let given = h.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer "));
+    if !given.is_some_and(|g| same(g.trim(), &sup.secret)) {
+        return StatusCode::NOT_FOUND;
+    }
+    if valid_id(&name) && host.warm_owned(&name, &tokio::runtime::Handle::current()) {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
     }
 }
 

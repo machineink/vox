@@ -24,6 +24,10 @@ pub(super) const HOLD_NEAR_M: f32 = 3.0;
 /// Farther than this (blocks) across an edge from where a held player stood at it, they have walked off:
 /// 6 m. Generous on purpose: a step back from the edge is still waiting, and a walk along it is no walk-off.
 pub(super) const EDGE_HOLD_NEAR_M: f32 = 6.0;
+/// How near an edge (metres) a player must be for the tile across it to be warmed (`Ways::warm`), and
+/// told the way is opening: 64 m, so it is ready before they reach it. Read in blocks through
+/// `WorldState::blocks`.
+pub(super) const WARM_NEAR_M: f32 = 64.0;
 
 /// The name a witness is announced under. Others never learn its real name (witness.md section 4):
 /// it is drawn as a ghost, and the real name stays in the log.
@@ -43,7 +47,7 @@ pub(super) const STILL_BELOW_M: f32 = 0.5;
 /// How far beside a doorway's opening (blocks) a player may be and still be heading through it: 2 m.
 pub(super) const PREPARE_SIDE_M: f32 = 2.0;
 /// A crossing stays prepared for a player this long, so someone pacing by it is not sent the same
-/// one again and again. Below the client's `PREPARED_FOR` (20 s, client/mod.rs): a player still
+/// one again and again. Below the client's `PREPARED_FOR` (20 s, crates/vox-world/src/client/prepared.rs): a player still
 /// near the crossing is told again before the client drops the prepared world it holds.
 pub(super) const PREPARE_EVERY: Duration = Duration::from_secs(15);
 /// The shortest span (seconds) a velocity is taken over. Poses closer together than this would read
@@ -127,6 +131,7 @@ pub(super) fn to_server_kind(msg: &ToServer) -> &'static str {
         ToServer::GoToFar { .. } => "GoToFar",
         ToServer::GoWorld { .. } => "GoWorld",
         ToServer::Stamp { .. } => "Stamp",
+        ToServer::Promote { .. } => "Promote",
     }
 }
 
@@ -159,6 +164,9 @@ pub(super) const BUILD_EVERY: Duration = Duration::from_secs(10);
 /// follows paced. Each chunk is up to three messages (the chunk, its light, its states), so this
 /// leaves the connection's queue (`QUEUE`, 2,048) room for the welcome, the entities and the rest.
 pub(super) const JOIN_CHUNKS: usize = 400;
+/// Room a promoted watcher's queue keeps free while its held chunks' light and states are sent
+/// again (`promote`): past this the rest are queued to stream whole, paced, so the connection is never dropped for it.
+pub(super) const PROMOTE_QUEUE_RESERVE: usize = 256;
 /// Blocks a build applies each tick (ticks come every 100 ms), so other players' edits
 /// interleave with a big build.
 pub(super) const BUILD_PER_TICK: usize = 4_096;
@@ -193,6 +201,10 @@ pub(super) const BORROWED_MOST: usize = 8192;
 /// Time a tick may spend making borrowed chunks. A tick is 100 ms and edits wait behind the same
 /// tick, so this stays small; at least one chunk is made each tick, so a view always gets some.
 pub(super) const BORROWED_PER_TICK: Duration = Duration::from_millis(4);
+/// How much a walker's heading pulls the borrowed ground ahead of it first (`front_first_key`): a chunk
+/// one chunk straight ahead sorts as if it were this many chunks squared nearer. With 2, a chunk three
+/// chunks ahead comes before one two chunks behind; with 0 the order is plain distance.
+pub(super) const HEAD_BIAS: f64 = 2.0;
 /// How often a neighbouring tile with no link up has its database read for its margin's edits
 /// (`read_offline`): at most this often, so a tile left stopped is read now and then, not per tick.
 pub(super) const OFFLINE_EVERY: Duration = Duration::from_secs(60);

@@ -930,7 +930,7 @@ fn a_welcome_after_an_aligned_crossing_keeps_the_carried_chunks_and_the_body() {
     w.meshes.insert(ChunkKey([30, 0, 0]), Entity::PLACEHOLDER);
     w.lights.insert([30 * 32 + 1, 2, 3], LightKind::Lamp);
     // across the east edge: the tile you came from is 1024 blocks west there
-    let acts = w.travelled(&pal, "/w/b/ws", None, [-50.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
+    let acts = w.travelled(&pal, &crate::LocalAvatar::default(), "/w/b/ws", None, [-50.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
     assert_eq!(acts, vec![MeshAct::Shift(Entity::PLACEHOLDER, Vec3::new(-1024.0 * w.block_size(), 0.0, 0.0))]);
     assert_eq!(w.url.as_deref(), Some("ws://h:7780/w/b/ws"));
     assert!(w.view.confirmed.chunk(ChunkKey([30, 0, 0])).is_none());
@@ -955,7 +955,7 @@ fn a_welcome_with_other_block_names_translates_the_carried_chunks() {
     use vox_core::travel::{Frame, Motion};
     let pal = palette();
     let mut w = crossing_client(ChunkKey([0, 0, 0]));
-    w.travelled(&pal, "/w/b/ws", None, [1.0, 5.0, 1.0], Motion::default(), Frame::SAME, Vec::new());
+    w.travelled(&pal, &crate::LocalAvatar::default(), "/w/b/ws", None, [1.0, 5.0, 1.0], Motion::default(), Frame::SAME, Vec::new());
     let held = w.take_crossing();
     w.welcome(7, "b".into(), vec!["dirt".into(), "grass".into()], vox_core::BLOCK_M, vox_core::Bounds::default(), [0.5, 8.0, 0.5], &pal, held);
     assert_eq!(w.view.get([1, 2, 3]), 2, "grass is the second block there");
@@ -983,8 +983,10 @@ fn a_prepared_world_is_laid_in_over_the_carried_ground_with_its_palette() {
         chunks: 1,
         since: 0.0,
         welcomed: true,
+        up: false,
+        needs_packs: false,
     });
-    w.travelled(&pal, "/w/b/ws", None, [-50.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
+    w.travelled(&pal, &crate::LocalAvatar::default(), "/w/b/ws", None, [-50.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
     assert!(w.prepared.is_none(), "the prepared world is taken by the crossing");
     assert_eq!(w.names, vec!["dirt".to_string(), "grass".to_string()]);
     assert!(w.view.confirmed.chunk(ChunkKey([30, 0, 0])).is_none());
@@ -1000,12 +1002,12 @@ fn a_crossing_with_no_ground_waits_as_before_and_an_unaligned_one_keeps_nothing(
     let pal = palette();
     // aligned, but nothing under the arrival point: the scene is kept, the body waits
     let mut w = crossing_client(ChunkKey([30, 0, 0]));
-    w.travelled(&pal, "/w/b/ws", None, [500.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
+    w.travelled(&pal, &crate::LocalAvatar::default(), "/w/b/ws", None, [500.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
     assert!(!w.ready);
     assert_eq!(w.take_crossing(), Some(false));
     // the way down: not a whole number of chunks, and nothing prepared: the old way
     let mut w = crossing_client(ChunkKey([30, 0, 0]));
-    let acts = w.travelled(&pal, "/w/b/ws", None, [0.0, 5.0, 0.0], Motion::default(), Frame::moved([0.0, -40060.0, 0.0]), Vec::new());
+    let acts = w.travelled(&pal, &crate::LocalAvatar::default(), "/w/b/ws", None, [0.0, 5.0, 0.0], Motion::default(), Frame::moved([0.0, -40060.0, 0.0]), Vec::new());
     assert!(acts.is_empty() && w.take_crossing().is_none() && !w.ready);
     assert!(w.view.confirmed.chunk(ChunkKey([30, 0, 0])).is_some());
 }
@@ -1077,4 +1079,191 @@ fn a_held_arrival_is_let_go_after_the_most() {
     let start = w.ways.arriving.map(|(_, t)| t).unwrap();
     assert!(w.hold_arrival_at(start + 9.0));
     assert!(!w.hold_arrival_at(start + 10.5));
+}
+
+/// A prepared world for `ws://h:7780/w/b/ws` holding one chunk (its dirt at [1, 2, 3]), as the
+/// crossing tests below find it.
+fn prepared_with_a_chunk(up: bool, welcomed: bool) -> Prepared {
+    let mut next = vox_core::World::new(vox_core::Bounds::default(), 2);
+    let mut c = Chunk::default();
+    c.set([1, 2, 3], 1);
+    next.put_chunk(ChunkKey([5, 0, 0]), c);
+    Prepared {
+        url: "ws://h:7780/w/b/ws".into(),
+        frame: vox_core::travel::Frame::moved([-1024.0, 0.0, 0.0]),
+        link: open_link("ws://127.0.0.1:9/w/b/ws".into()),
+        world: next,
+        names: vec!["dirt".into(), "grass".into()],
+        settings: serde_json::Value::Null,
+        far: FarStore::default(),
+        chunks: 1,
+        since: 0.0,
+        welcomed,
+        up,
+        needs_packs: false,
+    }
+}
+
+/// Crosses to `/w/b/ws` with `ticket`, through the atlas-edge frame the prepared worlds above use.
+fn cross_with_ticket(w: &mut WorldClient) {
+    use vox_core::travel::{Frame, Motion};
+    let pal = palette();
+    w.travelled(&pal, &crate::LocalAvatar::default(), "/w/b/ws", Some("t1.a.b".into()), [-50.0, 5.0, 2.0], Motion::default(), Frame::moved([-1024.0, 0.0, 0.0]), Vec::new());
+}
+
+fn sent_messages(w: &WorldClient) -> Vec<ToServer> {
+    w.sent.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(|b| wire::decode::<ToServer>(b).ok()).collect()
+}
+
+#[test]
+fn a_crossing_keeps_a_prepared_link_that_is_up_and_welcomed_and_promotes_it() {
+    let mut w = crossing_client(ChunkKey([30, 0, 0]));
+    w.prepared = Some(prepared_with_a_chunk(true, true));
+    cross_with_ticket(&mut w);
+    assert!(w.prepared.is_none());
+    // the prepared link is the link now: no dial waits for a connect, and nothing is said but the Promote
+    assert!(w.link.is_some(), "the prepared link was kept");
+    assert!(w.session.greeted() && w.session.connected_at().is_some());
+    assert_eq!(w.status, "Connected");
+    let sent = sent_messages(&w);
+    match sent.first() {
+        Some(ToServer::Promote { protocol, token, .. }) => assert_eq!((*protocol, token.as_deref()), (PROTOCOL, Some("t1.a.b"))),
+        other => panic!("the first message is a Promote: {other:?}"),
+    }
+    assert!(!sent.iter().any(|m| matches!(m, ToServer::Hello { .. })), "no Hello on a promoted link");
+    assert!(w.ticket.is_none(), "the ticket went with the Promote");
+    assert!(w.stats.events.iter().any(|(_, kind, _)| *kind == "promote"));
+    assert!(w.awaiting_promoted_welcome, "a Ready before the promoted Welcome is the watcher's, and is ignored");
+    assert!(w.cross_times.as_ref().is_some_and(|c| c.open.is_some()));
+    // the prepared chunk is the view's
+    assert_eq!(w.view.confirmed.get([5 * 32 + 1, 2, 3]), 1);
+}
+
+#[test]
+fn a_crossing_without_a_link_that_is_up_and_welcomed_dials_as_before() {
+    for (up, welcomed) in [(false, true), (true, false), (false, false)] {
+        let mut w = crossing_client(ChunkKey([30, 0, 0]));
+        w.prepared = Some(prepared_with_a_chunk(up, welcomed));
+        cross_with_ticket(&mut w);
+        assert!(w.prepared.is_none(), "up {up}, welcomed {welcomed}: the prepared world is dropped");
+        assert!(w.link.is_none() && !w.session.greeted(), "up {up}, welcomed {welcomed}: a new socket and Hello follow");
+        assert!(sent_messages(&w).is_empty());
+        assert_eq!(w.ticket.as_deref(), Some("t1.a.b"), "the ticket waits for the Hello");
+        assert!(!w.awaiting_promoted_welcome);
+    }
+}
+
+#[test]
+fn a_prepared_world_that_requires_packs_is_dialled_not_promoted() {
+    let mut p = prepared_with_a_chunk(true, true);
+    let packs = ToClient::Packs { required: vec![wire::PackRef { id: "cave-stone".into(), version: "1.0.0".into(), blake3: "00".repeat(32), offset: 2048, count: 2 }] };
+    assert!(!receive::take_prepared(&mut p, Incoming::Data(wire::encode(&packs)), None, None));
+    assert!(p.needs_packs);
+    let mut w = crossing_client(ChunkKey([30, 0, 0]));
+    w.prepared = Some(p);
+    cross_with_ticket(&mut w);
+    assert!(w.prepared.is_none());
+    assert!(w.link.is_none() && !w.session.greeted(), "a new socket and Hello follow");
+    assert!(sent_messages(&w).is_empty());
+    assert_eq!(w.ticket.as_deref(), Some("t1.a.b"), "the ticket waits for the Hello");
+    // an empty list (a world with no packs) leaves it promotable
+    let mut p = prepared_with_a_chunk(true, true);
+    receive::take_prepared(&mut p, Incoming::Data(wire::encode(&ToClient::Packs { required: Vec::new() })), None, None);
+    assert!(!p.needs_packs);
+}
+
+#[test]
+fn a_status_other_than_connected_on_the_prepared_link_clears_up_and_welcomed() {
+    let mut p = prepared_with_a_chunk(false, true);
+    assert!(!receive::take_prepared(&mut p, Incoming::Status("Connected".into()), None, None));
+    assert!(p.up);
+    for status in ["Reconnecting", "Closed", "Can't reach the world: no"] {
+        p.up = true;
+        p.welcomed = true;
+        assert!(!receive::take_prepared(&mut p, Incoming::Status(status.into()), None, None));
+        assert!(!p.up && !p.welcomed, "{status}");
+        assert!(p.world.chunk(ChunkKey([5, 0, 0])).is_some(), "the chunks stay");
+    }
+}
+
+#[test]
+fn edits_and_state_changes_on_the_prepared_link_keep_its_chunks_current() {
+    use vox_core::wire::Applied;
+    let mut p = prepared_with_a_chunk(true, true);
+    let edits = ToClient::Edits(vec![
+        Applied { seq: 1, player: 9, id: 0, cell: [5 * 32 + 1, 2, 3], block: 2 },
+        // a chunk the prepared world does not hold: nothing to change, no chunk made
+        Applied { seq: 2, player: 9, id: 0, cell: [9 * 32, 0, 0], block: 2 },
+    ]);
+    assert!(!receive::take_prepared(&mut p, Incoming::Data(wire::encode(&edits)), None, None));
+    assert_eq!(p.world.get([5 * 32 + 1, 2, 3]), 2);
+    assert!(p.world.chunk(ChunkKey([9, 0, 0])).is_none());
+    // not welcomed (a new watcher's chunks are still to come): ignored
+    p.welcomed = false;
+    let again = ToClient::Edits(vec![Applied { seq: 3, player: 9, id: 0, cell: [5 * 32 + 1, 2, 3], block: 1 }]);
+    receive::take_prepared(&mut p, Incoming::Data(wire::encode(&again)), None, None);
+    assert_eq!(p.world.get([5 * 32 + 1, 2, 3]), 2);
+    // a Bye is reported
+    assert!(receive::take_prepared(&mut p, Incoming::Data(wire::encode(&ToClient::Bye { why: "x".into() })), None, None));
+}
+
+/// A client signed in at `ws://h:7780/w/a/ws` that has been sent a resume token there.
+fn client_with_a_resume_token() -> WorldClient {
+    let mut w = WorldClient::new(Some("ws://h:7780/w/a/ws".into()), "me".into());
+    w.token = Some("v1.a.b".into());
+    w.token_host = Some("h".into());
+    w.resume = w.url.clone().map(|u| (u, "r1.a.b".into()));
+    w
+}
+
+fn the_hello(w: &WorldClient) -> Option<ToServer> {
+    sent_messages(w).into_iter().find(|m| matches!(m, ToServer::Hello { .. }))
+}
+
+#[test]
+fn the_newest_resume_token_is_kept_for_the_world_that_sent_it() {
+    let mut w = WorldClient::new(Some("ws://h:7780/w/a/ws".into()), "me".into());
+    w.resume = None;
+    w.resume = w.url.clone().map(|u| (u, "r1.old".into()));
+    w.resume = w.url.clone().map(|u| (u, "r1.new".into()));
+    assert_eq!(w.resume.as_ref().map(|(u, t)| (u.as_str(), t.as_str())), Some(("ws://h:7780/w/a/ws", "r1.new")));
+}
+
+#[test]
+fn a_redial_of_the_same_world_sends_the_resume_token_once() {
+    let mut w = client_with_a_resume_token();
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    match the_hello(&w) {
+        Some(ToServer::Hello { token, resume, .. }) => assert_eq!((token.as_deref(), resume.as_deref()), (Some("v1.a.b"), Some("r1.a.b"))),
+        other => panic!("no hello: {other:?}"),
+    }
+    assert!(w.resume.is_none(), "it is used up");
+}
+
+#[test]
+fn a_resume_token_is_not_sent_to_another_world_or_with_a_ticket() {
+    // another url (the world changed without a crossing noticing, or a crossing dropped it)
+    let mut w = client_with_a_resume_token();
+    w.url = Some("ws://h:7780/w/b/ws".into());
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    assert!(matches!(the_hello(&w), Some(ToServer::Hello { resume: None, token: Some(_), .. })));
+
+    // a crossing drops it
+    let mut w = client_with_a_resume_token();
+    w.travel("/w/b/ws", w.arrival(Default::default(), 0.0));
+    assert!(w.resume.is_none());
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    assert!(matches!(the_hello(&w), Some(ToServer::Hello { resume: None, .. })));
+
+    // a ticket is the way in, not a sign-in token
+    let mut w = client_with_a_resume_token();
+    w.ticket = Some("t1.a.b".into());
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    assert!(matches!(the_hello(&w), Some(ToServer::Hello { resume: None, .. })));
+
+    // no sign-in token, no resume
+    let mut w = client_with_a_resume_token();
+    w.token = None;
+    receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
+    assert!(matches!(the_hello(&w), Some(ToServer::Hello { resume: None, .. })));
 }

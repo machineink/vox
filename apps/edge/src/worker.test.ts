@@ -6,7 +6,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { backTo } from "./back";
 import { portFor, toContainer } from "./ports";
-import worker, { encodings, type DlBucket, type Env, type WorldsCache } from "./worker";
+import { shardOfPath } from "./shard";
+import worker, { doName, encodings, type DlBucket, type Env, type WorldsCache } from "./worker";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -972,5 +973,94 @@ describe("page CSP", () => {
     const { siteHeaders, pageCsp } = await import("./worker");
     expect(siteHeaders("/assets/x.png", 200)["content-security-policy"]).not.toContain("nonce-");
     expect(pageCsp()).toContain("nonce-");
+  });
+});
+
+// VOX_SHARDS (docs/design/crossings-and-shards.md, section 6). atlas-moon-40-19 is shard 1 of 4 with
+// the default region (shard.test.ts).
+describe("shards", () => {
+  const TILE = "/w/atlas-moon-40-19/ws";
+  const SECRET = "test-world-secret";
+  const sharded: Env = { ...env, VOX_SHARDS: "4", VOX_WORLD_SECRET: SECRET };
+  const bearer = { authorization: `Bearer ${SECRET}` };
+
+  beforeEach(() => {
+    named.length = 0;
+    forwarded.length = 0;
+  });
+
+  test("with VOX_SHARDS unset a world goes to the one Durable Object, with no x-vox-shard", async () => {
+    servers(200);
+    await worker.fetch(get("/w/atlas-home-200-10/ws", { "x-vox-shard": "9" }), env);
+    expect(named).toEqual(["vox"]);
+    expect(forwarded[0]?.headers.has("x-vox-shard")).toBe(false);
+  });
+
+  test("with VOX_SHARDS set, a tile goes to its shard's object and the directory stays on vox", async () => {
+    servers(200);
+    await worker.fetch(get(TILE), sharded);
+    expect(named).toEqual(["vox-1"]);
+    named.length = 0;
+    await worker.fetch(get("/api/me"), sharded);
+    expect(named).toEqual(["vox"]);
+  });
+
+  test("the shard goes to the object as x-vox-shard, and a visitor's copy is replaced", async () => {
+    servers(200);
+    await worker.fetch(get(TILE, { "x-vox-shard": "9" }), sharded);
+    expect(forwarded[0]?.headers.get("x-vox-shard")).toBe("1");
+    await worker.fetch(get("/api/me", { "x-vox-shard": "3" }), sharded);
+    expect(forwarded[1]?.headers.get("x-vox-shard")).toBe("0");
+  });
+
+  test("POST /w/<tile>/warm goes to its shard's object, not refused as internal, with no credentials", async () => {
+    const seen = servers(204);
+    const warm = (path: string) => new Request(`https://vox.fail${path}`, { method: "POST" });
+    const res = await worker.fetch(warm("/w/atlas-moon-40-19/warm"), sharded);
+    expect(res.status).toBe(204);
+    expect(named).toEqual(["vox-1"]);
+    expect(seen).toEqual(["/w/atlas-moon-40-19/warm"]);
+    expect(forwarded[0]?.method).toBe("POST");
+    expect(forwarded[0]?.headers.get("x-vox-shard")).toBe("1");
+    // a tile of another shard goes to that shard's object
+    named.length = 0;
+    let other = "";
+    for (let i = 0; !other || shardOfPath(other, 4, 16) === 1; i += 16) other = `/w/atlas-home-${i}-10/warm`;
+    const shard = shardOfPath(other, 4, 16);
+    await worker.fetch(warm(other), sharded);
+    expect(named).toEqual([doName(shard)]);
+  });
+
+  test("/api/world/ with the world secret as bearer goes to the directory; without it or with another, 404", async () => {
+    const seen = servers(200);
+    const path = "https://vox.fail/api/world/x";
+    const none = await worker.fetch(new Request(path, { method: "POST" }), sharded);
+    expect(none.status).toBe(404);
+    const wrong = await worker.fetch(new Request(path, { method: "POST", headers: { authorization: "Bearer nope" } }), sharded);
+    expect(wrong.status).toBe(404);
+    expect(seen).toEqual([]);
+    expect(named).toEqual([]);
+    const good = await worker.fetch(new Request(path, { method: "POST", headers: bearer }), sharded);
+    expect(good.status).toBe(200);
+    expect(seen).toEqual(["/api/world/x"]);
+    expect(named).toEqual(["vox"]);
+  });
+
+  test("/api/world/ stays a 404 with one shard, and with no world secret set", async () => {
+    const seen = servers(200);
+    const path = new Request("https://vox.fail/api/world/x", { method: "POST", headers: bearer });
+    expect((await worker.fetch(path, { ...sharded, VOX_SHARDS: "1" })).status).toBe(404);
+    expect((await worker.fetch(path, { ...sharded, VOX_WORLD_SECRET: undefined })).status).toBe(404);
+    expect(seen).toEqual([]);
+  });
+
+  test("/api/host/ and the link stay refused, whatever the bearer and the shards", async () => {
+    const seen = servers(200);
+    for (const path of ["/api/host/instance", "/api/host/support-bundle", "/w/atlas-moon-40-19/link"]) {
+      const r = await worker.fetch(new Request(`https://vox.fail${path}`, { method: "POST", headers: bearer }), sharded);
+      expect(r.status).toBe(404);
+    }
+    expect(seen).toEqual([]);
+    expect(named).toEqual([]);
   });
 });

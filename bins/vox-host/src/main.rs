@@ -14,6 +14,12 @@
 //! start with the host and never stop, such as Limbo. Without `--idle-stop` every world
 //! starts with the host.
 //!
+//! `--warm-max <n>` (3, at least 1; with `--idle-stop`): how many worlds may run with nobody in them
+//! at once. A player near a planet tile's edge keeps the tile across it running for two minutes (a
+//! lease, renewed while they stay near; `HostWays::warm`). Past `n`, the unused world whose lease
+//! ends first is stopped (a world with no lease counts as ended at once), so the tiles nobody has
+//! asked for lately give way first.
+//!
 //! `--instances <folder>`: make private copies of dungeons for raid parties when the directory
 //! asks (`POST /api/host/instance`, with `VOX_WORLD_SECRET`; keep `/api/` off the public
 //! address). A dungeon's level is `<folder>/<name>.json`, `data/levels/dungeons` by default
@@ -46,6 +52,19 @@
 //! place's), and the other tiles are made on their first visit, as with `--atlas`. `--keep <id>`
 //! keeps the landing tile running. The tiles made are listed in `<data>/atlas-<id>.db`;
 //! `vox-host --list-tiles <path.db>` prints that list, one id a line.
+//!
+//! `--shard <n> --shards <N> [--shard-region <R>]` (R 16 by default, 0 for a whole planet; or the env
+//! `VOX_SHARD`, `VOX_SHARDS`, `VOX_SHARD_REGION` when the flags are absent): this host holds only the
+//! worlds and tiles of shard `n` (`vox_core::shard::shard_of`, shard.rs); the others are passed on to
+//! their own host. `N` of 1 or none means no sharding. Several hosts, one per shard, run one planet.
+//!
+//! `--shard-warm <base-url>` (or `VOX_SHARD_WARM`): where a request reaches the host of any shard
+//! (the front end that routes `/w/<id>/…` by shard, such as `https://vox.fail`). With it, a doorway's
+//! warm request for another shard's world is sent there as `POST <base-url>/w/<id>/warm` (once per
+//! world every 30 s, nobody waits), so a crossing finds that world running. Without it such a
+//! request does nothing. `POST /w/<id>/warm` is the route a shard answers for its own worlds (204); it
+//! needs `Authorization: Bearer <VOX_WORLD_SECRET>` (else 404, nothing started), so `--shard-warm`
+//! needs `VOX_WORLD_SECRET` too.
 //!
 //! `--support-bundle <out.zip>` writes a support bundle of the data folder's crash records and this
 //! command line, secrets removed, and stops (the worlds stay closed). With `VOX_WORLD_SECRET` set,
@@ -186,6 +205,8 @@ async fn main() {
         let m: f64 = m.parse().ok().filter(|m: &f64| m.is_finite() && *m >= 1.0).unwrap_or_else(|| panic!("--idle-stop takes minutes, at least 1"));
         std::time::Duration::from_secs_f64(m * 60.0)
     });
+    // the warm budget: how many worlds may run with nobody in them (see the module doc)
+    let warm_max = arg("--warm-max").map_or(vox_host::DEFAULT_WARM_MAX, |v| v.parse().ok().filter(|n: &usize| *n > 0).unwrap_or_else(|| panic!("--warm-max takes a number, at least 1")));
     let mut specs = Vec::new();
     // a planet is a map of tiles (an atlas), not a world: see the module doc
     let mut planets: Vec<Atlas> = Vec::new();
@@ -294,7 +315,25 @@ async fn main() {
             let snapshots = base.snapshots.is_some();
             Atlas { name: name.into(), seed: seed.parse().unwrap_or_else(|_| bad_atlas(a)), size: [n(wd), n(ht)], base, data: data_dir.clone(), snapshots, planet: None, places: Vec::new(), landing: None, aliases: Vec::new(), keep: false }
         }));
-    let host = Host::start(specs, Options { idle, instances, atlases }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_support(support);
+    let shard = vox_host::shard::from_args(&args, |k| std::env::var(k).ok()).unwrap_or_else(|e| {
+        eprintln!("vox-host: {e}");
+        std::process::exit(2);
+    });
+    // the front end that reaches the other shards' hosts: set, a doorway's warm request for their worlds goes there
+    let shard_warm = arg("--shard-warm").or_else(|| std::env::var("VOX_SHARD_WARM").ok()).filter(|u| !u.trim().is_empty());
+    if let Some(u) = &shard_warm
+        && !(u.starts_with("http://") || u.starts_with("https://"))
+    {
+        eprintln!("vox-host: --shard-warm takes a base URL (http:// or https://), not {u}");
+        std::process::exit(2);
+    }
+    // the other shard's warm route answers only the world secret, which a shard always has
+    let shard_warm_secret = support.as_ref().map(|s| s.secret.clone());
+    if shard_warm.is_some() && shard_warm_secret.is_none() {
+        eprintln!("vox-host: --shard-warm needs VOX_WORLD_SECRET, which the other shard's warm route asks for");
+        std::process::exit(2);
+    }
+    let host = Host::start(specs, Options { idle, instances, atlases, shard, shard_warm, shard_warm_secret }).await.unwrap_or_else(|e| panic!("vox-host: {e}")).with_warm_max(warm_max).with_support(support);
     let listener = tokio::net::TcpListener::bind(&listen).await.unwrap_or_else(|e| panic!("can't listen on {listen}: {e}"));
     let names = if host.ids().is_empty() { "no worlds yet (an atlas's tiles are made when visited)".to_string() } else { host.ids().join(", ") };
     eprintln!("vox-host: {names} on {listen} (ws://{listen}/w/<id>/ws), saved in {}", data_dir.display());

@@ -1,6 +1,10 @@
 //! What the server says: the welcome, chunks, edits, other players, poses, the weather.
 
 use super::*;
+use super::prepared::{prepared_expired, prepared_view};
+pub(super) use super::prepared::take_prepared;
+mod states;
+use states::{apply_state_changes, arrival_marks, burns_in, set_burning_light};
 
 impl WorldClient {
     /// Sends an editor's entity message (a Put, a Remove) through the same link as the rest.
@@ -139,6 +143,8 @@ impl WorldClient {
         self.ready = false;
         self.link = None;
         self.session.link_dropped();
+        // a crossing being timed ends here, not at a later Ready
+        self.cross_times = None;
         if self.travel.is_none() {
             self.travel = self.back.take();
         }
@@ -256,27 +262,75 @@ fn planet_forcing(
     }
 }
 
-/// Apply the server's state changes to the confirmed world. A change is kept only when its chunk is
-/// held: a state for a chunk this client doesn't hold has nothing to sit on, and the chunk's own
-/// states come with the chunk when it arrives. A cell past the world's bounds is kept too: on a
-/// planet tile the ground there is the neighbouring tile's, streamed and drawn like the rest (the
-/// server refuses edits there, not the states). Returns each kept change as (cell, kind, value
-/// before, value after); a kind this build doesn't know is skipped.
-fn apply_state_changes(view: &mut View, changes: &[vox_core::state::StateChange]) -> Vec<(vox_core::world::Cell, vox_core::state::Kind, u16, u16)> {
-    let mut applied = Vec::new();
-    for ch in changes {
-        let Some(kind) = vox_core::state::Kind::from_u8(ch.kind) else { continue };
-        if view.confirmed.chunk(ChunkKey::of(ch.cell)).is_none() {
-            continue;
-        }
-        let old = view.confirmed.state(ch.cell, kind);
-        view.confirmed.apply_state_change(ch);
-        applied.push((ch.cell, kind, old, view.confirmed.state(ch.cell, kind)));
-    }
-    applied
-}
-
 impl WorldClient {
+    /// What a Hello or a Promote carries: your name, what you look like, and the token: the
+    /// crossing's ticket (good for the world it is for, once) if there is one, else the sign-in
+    /// token, which only goes where you signed in (a portal can lead to any host).
+    fn hello_fields(&mut self, av: &crate::LocalAvatar) -> (String, Vec<u8>, Option<String>) {
+        let hello = proto::Hello {
+            version: proto::VERSION,
+            name: self.name.clone(),
+            model: av.model.clone(),
+            nodes: self.rig.as_ref().map_or(0, |r| r.1.hash),
+        };
+        let avatar = postcard::to_stdvec(&hello).unwrap_or_default();
+        let here = self.url.as_deref().map(url_host);
+        let token = match self.ticket.take() {
+            Some(t) => Some(t),
+            None if here == self.token_host => self.token.clone(),
+            None => None,
+        };
+        (self.name.clone(), avatar, token)
+    }
+
+    /// The resume token for a Hello to this world, once: only the one this same url gave (a
+    /// crossing drops it, see `begin_travel`), so it never goes to another world or host.
+    fn take_resume(&mut self) -> Option<String> {
+        let (url, token) = self.resume.take()?;
+        (self.url.as_deref() == Some(url.as_str())).then_some(token)
+    }
+
+    /// The link is up for us (a socket said Connected, or a promoted one took over): the wait for
+    /// the world's Ready starts, and what the last connection granted is forgotten.
+    fn link_connected(&mut self) {
+        // the wait for the world's Ready starts now (`no_ready_check`)
+        let now = self.now();
+        if let Some(c) = self.cross_times.as_mut()
+            && c.open.is_none()
+        {
+            c.open = Some(now);
+        }
+        self.session.connected(now);
+        self.granted_radius = None;
+        self.granted_rings = None;
+        // the rights are the last connection's until the server says them again
+        self.rights = None;
+        self.forget_view();
+        // a new connection may be another world: its far tiles are not these (a
+        // crossing's were prepared in its own frame, and stay)
+        if !self.crossing_scene() {
+            self.far.clear();
+        }
+    }
+
+    /// A crossing that kept the prepared watcher's socket (`travelled`): it is up already, so
+    /// there is no Connected to wait for and no Hello to send. Promote it with the ticket, then
+    /// the view (the server takes the Promote first on a watcher's socket). A promoted socket that
+    /// closes or says Bye before its Welcome ends the trip as any refused crossing does.
+    pub(super) fn send_promote(&mut self, av: &crate::LocalAvatar) {
+        self.link_connected();
+        let (name, avatar, token) = self.hello_fields(av);
+        self.status = "Connected".into();
+        self.session.greet();
+        self.awaiting_promoted_welcome = true;
+        self.send(&ToServer::Promote { protocol: PROTOCOL, name, avatar, token });
+        let path = self.cross_times.as_ref().map(|c| c.path.clone()).unwrap_or_default();
+        self.stat_event("promote", path);
+        if let Some(v) = self.stream() {
+            self.send(&ToServer::View(v));
+        }
+    }
+
     /// Take in what the watched far side sends (a second link, see [`WorldClient::prepare`]): its
     /// welcome, chunks, their states and far tiles are kept; everything else is ignored. The
     /// watcher is asked for a view when its link comes up (the world answers a watcher from the
@@ -294,46 +348,7 @@ impl WorldClient {
         p.far.set_centre(vox_core::octree::tile_of(p.frame.point(at).map(|v| v.floor() as i32)));
         let mut bye = false;
         for m in p.link.drain() {
-            match m {
-                Incoming::Status(s) if s == "Connected" => {
-                    if let Some(v) = view {
-                        p.link.send(wire::encode(&ToServer::View(v)));
-                    }
-                    p.link.send(wire::encode(&ToServer::Watch { protocol: PROTOCOL }));
-                }
-                Incoming::Status(_) => {}
-                Incoming::Data(b) => {
-                    let Ok(msg) = wire::decode::<ToClient>(&b) else { continue };
-                    match msg {
-                        ToClient::Welcome { palette, bounds, settings, .. } => {
-                            p.world = vox_core::World::new(bounds, palette.len() as u16);
-                            p.names = palette;
-                            p.settings = serde_json::from_str(&settings).unwrap_or(serde_json::Value::Null);
-                            p.welcomed = true;
-                        }
-                        ToClient::Chunk { key, version, data } if p.welcomed && (p.world.chunk_count() < PREPARED_CHUNKS_MOST || p.world.chunk(key).is_some()) => {
-                            if let Ok(c) = Chunk::decode(&data, version) {
-                                p.world.put_chunk(key, c);
-                                p.chunks += 1;
-                            }
-                        }
-                        // only for a chunk the prepared world holds: states for ground it does not have
-                        // would wait in the store for a chunk that never comes
-                        ToClient::ChunkState { key, data } if p.welcomed && p.world.chunk(key).is_some() => {
-                            if let Ok(st) = vox_core::state::ChunkStates::decode(&data) {
-                                p.world.put_states(key, st);
-                            }
-                        }
-                        ToClient::FarTile { key, depth, bytes } if p.welcomed => {
-                            if let Some(cap) = far_cap {
-                                let _ = p.far.ingest(key, depth, &bytes, p.names.len() as u16, cap);
-                            }
-                        }
-                        ToClient::Bye { .. } => bye = true,
-                        _ => {}
-                    }
-                }
-            }
+            bye |= take_prepared(p, m, view, far_cap);
         }
         if bye {
             self.prepared = None;
@@ -374,37 +389,6 @@ impl WorldClient {
     }
 }
 
-/// A cell's light for its burning state: a fire light while it burns; put out, the light its block
-/// is (`block_light`, none for a plain block), so a lamp stays one.
-fn set_burning_light(lights: &mut HashMap<[i32; 3], LightKind>, cell: vox_core::world::Cell, burning: bool, block_light: Option<LightKind>) {
-    lights.remove(&cell);
-    if burning {
-        lights.insert(cell, LightKind::Fire);
-    } else if let Some(k) = block_light {
-        lights.insert(cell, k);
-    }
-}
-
-/// Whether any of these applied changes is a burning state.
-fn burns_in(applied: &[(vox_core::world::Cell, vox_core::state::Kind, u16, u16)]) -> bool {
-    applied.iter().any(|&(_, kind, _, _)| kind == vox_core::state::Kind::Burning)
-}
-
-/// What a chunk's arriving states mean: its burning cells (the fire lights) and whether its mesh
-/// must show them (any char, snow, wet or charged).
-fn arrival_marks(s: &vox_core::state::ChunkStates, key: ChunkKey) -> (Vec<vox_core::world::Cell>, bool) {
-    let mut fire = Vec::new();
-    let mut remesh = false;
-    for (idx, kind, value) in s.iter() {
-        match kind {
-            vox_core::state::Kind::Burning if value > 0 => fire.push(crate::fire_draw::cell_of(key, idx)),
-            vox_core::state::Kind::Char | vox_core::state::Kind::Snow | vox_core::state::Kind::Wet | vox_core::state::Kind::Charged if value > 0 => remesh = true,
-            _ => {}
-        }
-    }
-    (fire, remesh)
-}
-
 /// What the link's status says. "Connected" opens the view and says hello (or watches). Anything
 /// else means the socket is gone: nothing but a hello goes out until the next "Connected", and the
 /// data held from that socket goes (the world sends its packs again on the new one). Kept out of
@@ -427,19 +411,7 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
         return;
     }
     if s == "Connected" {
-        // the wait for the world's Ready starts now (`no_ready_check`)
-        let now = w.now();
-        w.session.connected(now);
-        w.granted_radius = None;
-        w.granted_rings = None;
-        // the rights are the last connection's until the server says them again
-        w.rights = None;
-        w.forget_view();
-        // a new connection may be another world: its far tiles are not these (a
-        // crossing's were prepared in its own frame, and stay)
-        if !w.crossing_scene() {
-            w.far.clear();
-        }
+        w.link_connected();
         // the one View that goes out ahead of Hello: raw, as `send` holds everything but
         // Hello back until Hello has gone (the server takes one View before its Hello)
         if let Some(v) = w.stream()
@@ -453,23 +425,12 @@ pub(super) fn on_status(w: &mut WorldClient, av: &crate::LocalAvatar, s: String)
         w.session.greet();
     } else if s == "Connected" {
         // say hello with what you look like
-        let hello = proto::Hello {
-            version: proto::VERSION,
-            name: w.name.clone(),
-            model: av.model.clone(),
-            nodes: w.rig.as_ref().map_or(0, |r| r.1.hash),
-        };
-        let avatar = postcard::to_stdvec(&hello).unwrap_or_default();
-        let name = w.name.clone();
-        // a portal can lead to any host: the sign-in token only goes where you signed
-        // in; a ticket goes to the world it's for (it's good nowhere else), once
-        let here = w.url.as_deref().map(url_host);
-        let token = match w.ticket.take() {
-            Some(t) => Some(t),
-            None if here == w.token_host => w.token.clone(),
-            None => None,
-        };
-        w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token });
+        let ticketed = w.ticket.is_some();
+        let (name, avatar, token) = w.hello_fields(av);
+        // a redial of the same world says where it left off, with the sign-in token; a crossing's
+        // ticket is for a world that has given no token
+        let resume = if ticketed || token.is_none() { None } else { w.take_resume() };
+        w.send(&ToServer::Hello { protocol: PROTOCOL, name, avatar, token, resume });
         w.session.greet();
         w.stat_event("hello", "");
     } else {
@@ -633,6 +594,7 @@ pub fn receive(
                             continue;
                         }
                         w.name = name;
+                        w.awaiting_promoted_welcome = false;
                         // a new world (or the same one again): the last one's agents are not in it
                         if let Some(views) = agents.as_mut() {
                             views.clear(&mut commands);
@@ -653,6 +615,12 @@ pub fn receive(
                         // a crossing keeps its chunks and their meshes (moved through its frame
                         // when it came); anything else starts with none
                         w.stat_event("welcome", world.clone());
+                        let now = w.now();
+                        if let Some(c) = w.cross_times.as_mut()
+                            && c.welcome.is_none()
+                        {
+                            c.welcome = Some(now);
+                        }
                         let crossing = w.take_crossing();
                         if crossing.is_none() {
                             for (_, e) in w.meshes.drain() {
@@ -725,6 +693,18 @@ pub fn receive(
                         Ok(c) => {
                             w.stats.chunks_in += 1;
                             w.stats.total.chunks_in += 1;
+                            // the first chunk of a crossing: its time, once, for the crossing's line
+                            let now = w.now();
+                            let first = match w.cross_times.as_mut() {
+                                Some(t) if t.first_chunk.is_none() => {
+                                    t.first_chunk = Some(now);
+                                    true
+                                }
+                                _ => false,
+                            };
+                            if first {
+                                w.stat_event("first-chunk", String::new());
+                            }
                             // note its lamps and fires
                             w.note_chunk_lights(key, &c);
                             w.view.chunk(key, c);
@@ -744,6 +724,9 @@ pub fn receive(
                         }
                         Err(e) => crate::note!("[world] bad chunk {key:?}: {e}"),
                     },
+                    // the prepared watcher's own Ready, still in flight when the socket was promoted: not
+                    // this world's, so it neither takes the crossing's times nor sets the status
+                    ToClient::Ready if w.awaiting_promoted_welcome => {}
                     ToClient::Ready => {
                         w.came_up();
                         w.stat_event("ready", "");
@@ -760,6 +743,11 @@ pub fn receive(
                         w.back = None;
                         w.status = format!("In {}", w.world);
                         crate::note!("[world] in {}: {} blocks", w.world, w.view.confirmed.count());
+                        // a crossing's times, logged once (the record is dropped with it)
+                        if let Some(t) = w.cross_times.take() {
+                            let now = w.now();
+                            crate::note!("{}", t.line(now));
+                        }
                     }
                     ToClient::Edits(list) => {
                         let me = w.you.unwrap_or(u32::MAX);
@@ -910,7 +898,7 @@ pub fn receive(
                     // the signed packs' list stays until the new world's Welcome replaces it: a
                     // trip that fails and goes back to the old world is Welcomed again with it
                     ToClient::Travel { url, ticket, arrive, motion, frame, packs } => {
-                        for act in w.travelled(local, &url, ticket, arrive, motion, frame, packs) {
+                        for act in w.travelled(local, &av, &url, ticket, arrive, motion, frame, packs) {
                             match act {
                                 MeshAct::Shift(e, by) => {
                                     if let Ok(mut t) = chunk_t.get_mut(e) {
@@ -1090,6 +1078,8 @@ pub fn receive(
                     ToClient::Waypoints(list) => w.waypoints_said(list, &entities),
                     ToClient::Arrived { at, yaw } => w.arrived(at, yaw, &entities),
                     ToClient::FarWaypoints(list) => w.far_waypoints_said(list),
+                    // a resume token for this world (protocol 20): the newest replaces the last
+                    ToClient::Resume { token } => w.resume = w.url.clone().map(|u| (u, token)),
                     // a copy's answer (protocol 18, docs/design/copy-paste.md): the box is the editor's
                     // clipboard, and the page hears its size under the copy's ref (edit mode only)
                     ToClient::CopyDone { id, size, solid } => {

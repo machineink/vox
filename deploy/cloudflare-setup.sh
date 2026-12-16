@@ -197,7 +197,31 @@ put() { # name; the value on stdin, sent from a private file and removed
 TMP="$(umask 077 && mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 (umask 077
-  has VOX_DIRECTORY_KEY || openssl rand -hex 32 | put VOX_DIRECTORY_KEY
+  # The directory's public key, for the shards after the first (VOX_ROLE=host in start.sh: they run
+  # no directory, so they verify sign-in tokens with this). It is the Ed25519 key of the 64-hex-digit
+  # seed in VOX_DIRECTORY_KEY, as vox-directory writes it to directory.key.pub: the seed wrapped as a
+  # PKCS#8 key, whose public half openssl prints as hex. A key set in an earlier run can't be read
+  # back from Cloudflare, so for that one, pass it again as VOX_DIRECTORY_KEY in the environment (it
+  # is only read to make the public key); otherwise VOX_DIRECTORY_PUBKEY has to be set by hand.
+  public_key_of() { # the seed's 64 hex digits as $1 -> the public key's 64 hex digits
+    printf '302e020100300506032b657004220420%s' "$1" \
+      | python3 -I -c 'import binascii, sys; sys.stdout.buffer.write(binascii.unhexlify(sys.stdin.read()))' \
+      | openssl pkey -inform DER -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n'
+  }
+  if ! has VOX_DIRECTORY_KEY; then
+    directory_key="$(openssl rand -hex 32)"
+    printf '%s' "$directory_key" | put VOX_DIRECTORY_KEY
+  else
+    directory_key="$(printf '%s' "${VOX_DIRECTORY_KEY:-}" | tr -d '[:space:]')"
+  fi
+  if has VOX_DIRECTORY_PUBKEY; then
+    :
+  elif [[ "$directory_key" =~ ^[0-9a-f]{64}$ ]]; then
+    public_key_of "$directory_key" | put VOX_DIRECTORY_PUBKEY
+  else
+    log "VOX_DIRECTORY_PUBKEY isn't set: pass VOX_DIRECTORY_KEY in the environment to derive it (the shards after the first need it)"
+  fi
+  unset directory_key
   has VOX_WORLD_SECRET || openssl rand -hex 32 | put VOX_WORLD_SECRET
   for s in VOX_DISCORD_CLIENT_ID VOX_DISCORD_CLIENT_SECRET VOX_STEAM_KEY VOX_GITHUB_TOKEN VOX_OAUTH_CLIENTS VOX_OAUTH_RESOURCES VOX_OAUTH_KEYS VOX_OAUTH_INTROSPECT VOX_MAIL_TOKEN VOX_MAIL_CLOUDFLARE_ACCOUNT VOX_MAIL_FROM VOX_PASSKEY_RP; do
     if [ -n "${!s:-}" ]; then printf '%s' "${!s}" | put "$s"; elif ! has "$s"; then log "$s isn't set: pass it in the environment to set it"; fi
