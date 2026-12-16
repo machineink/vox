@@ -566,6 +566,7 @@ edit, so the route is as public as the world's name and the edge passes it with 
 - Tests: `vox-host` `preview::tests` (CRC and PNG shape) and `tests/preview.rs` (the town answers a PNG,
   a plain world and an unknown one answer 404); the page's `GeneratorPreview.test.ts`.
 
+
 ## Planet templates without a restart as built
 
 A planet resolved its `sites`, `cities` and village pools once, when `vox-host` started, so a template an
