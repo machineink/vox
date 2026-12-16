@@ -26,14 +26,20 @@ use crate::{
     input::{
         Action, ActiveDevice, Actions, InputSettings, UiMode,
         bindings::{self, Bindings, Input},
-        hints::{self, Hint, HintStyle, hint_node, pixel_shadow},
+        hints::{self, Hint, HintStyle, hint_node},
     },
     voice::plugin::{VoiceSettings, next_channel},
     emote::EmoteSettings,
 };
 mod blocks;
+mod graphics;
 mod rows;
+mod scenes;
+mod theme;
 mod travel_map;
+pub use graphics::{Gfx, GraphicsFile};
+pub use scenes::{PLANETS, place_name};
+use theme::{BUTTON, BUTTON_FOCUS, CLEAR, EDGE, EDGE_FOCUS, INK, PANEL, QUIET};
 use rows::*;
 pub use rows::step_emote;
 
@@ -52,6 +58,12 @@ pub enum Screen {
     ReportText,
     /// the waypoints you found, to travel to from the one you stand at (docs/design/waypoints.md)
     Travel,
+    /// the title screen, once at a desktop start, over a drawn landscape (docs/design/menus.md)
+    Title,
+    /// the planets, as cards (docs/design/menus.md)
+    Worlds,
+    /// `settings.toml`'s graphics and display defaults, for the next start (desktop only)
+    Graphics,
 }
 
 impl Screen {
@@ -66,6 +78,9 @@ impl Screen {
             Screen::Report => "Send a report",
             Screen::ReportText => "Everything in the report",
             Screen::Travel => "Travel",
+            Screen::Title => "Vox",
+            Screen::Worlds => "Worlds",
+            Screen::Graphics => "Graphics",
         }
     }
 }
@@ -220,6 +235,8 @@ pub struct Menus {
     text_page: usize,
     /// pixels the text is to move (from the Scroll buttons), taken by the scroll system
     text_scroll: f32,
+    /// open the title screen when the player is first in a world (set by vox-client at a desktop start)
+    pub title_once: bool,
 }
 
 impl Menus {
@@ -371,6 +388,10 @@ pub enum Choice {
     TextScroll(i8),
     /// travel to this waypoint (the Travel screen)
     Travel(crate::client::WayId),
+    /// a planet's card on the Worlds screen (its index in `PLANETS`): focusing it shows its page
+    World(u8),
+    /// one step on the Graphics tab
+    Gfx(Gfx),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -408,42 +429,25 @@ struct Seen {
     roster: Vec<(u32, String)>,
 }
 
-const PANEL: Color = Color::srgba(0.06, 0.07, 0.10, 0.92);
-const BUTTON: Color = Color::srgba(1.0, 1.0, 1.0, 0.07);
-const BUTTON_FOCUS: Color = Color::srgba(0.45, 0.48, 0.95, 0.35);
-const EDGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.16);
-const EDGE_FOCUS: Color = Color::srgb(0.62, 0.66, 1.0);
-const INK: Color = Color::srgb(0.96, 0.96, 0.98);
-const QUIET: Color = Color::srgb(0.66, 0.69, 0.78);
 
 /// What the Send a report screen says about consent. It says only what is true: the program removes
 /// what it can, and the player can read every file first.
 const CONSENT: &str = "You can read every file before you send it. We remove what we can (passwords, tokens, addresses, your home folder name); read it and do not send if you see something private.";
 
 fn text(s: impl Into<String>, style: &HintStyle, size: f32, colour: Color) -> impl Bundle {
-    (
-        Text::new(s),
-        TextFont { font: style.font.clone().into(), font_size: bevy::text::FontSize::Px(size), ..default() },
-        TextColor(colour),
-        pixel_shadow(),
-    )
+    theme::line(s, style, theme::Face::Body, size, colour)
 }
 
 /// A screen's title: the condensed display face, big.
 fn title(s: impl Into<String>, style: &HintStyle, size: f32, colour: Color) -> impl Bundle {
-    (
-        Text::new(s),
-        TextFont { font: style.title.clone().into(), font_size: bevy::text::FontSize::Px(size), ..default() },
-        TextColor(colour),
-        pixel_shadow(),
-    )
+    theme::line(s, style, theme::Face::Display, size, colour)
 }
 
 fn button_node() -> Node {
     Node {
         padding: UiRect::axes(Val::Px(14.0), Val::Px(10.0)),
-        border: UiRect::all(Val::Px(2.0)),
-        border_radius: BorderRadius::all(Val::Px(4.0)),
+        border: UiRect::all(Val::Px(1.0)),
+        border_radius: BorderRadius::all(Val::Px(10.0)),
         justify_content: JustifyContent::Center,
         align_items: AlignItems::Center,
         column_gap: Val::Px(8.0),
@@ -498,6 +502,41 @@ pub fn report_items(report: &SupportReport) -> Vec<(&'static str, Choice)> {
     items
 }
 
+/// The settings tabs, in order: the browser has no Graphics tab (no settings file).
+fn tabs() -> &'static [Screen] {
+    if cfg!(target_arch = "wasm32") { &[Screen::Controls, Screen::Settings] } else { &[Screen::Controls, Screen::Settings, Screen::Graphics] }
+}
+
+/// The tab `step` tabs from `s`, round the ends.
+fn next_tab(s: Screen, step: i32) -> Screen {
+    let t = tabs();
+    let at = t.iter().position(|x| *x == s).unwrap_or(0) as i32;
+    t[(at + step).rem_euclid(t.len() as i32) as usize]
+}
+
+/// The pause menu's choices. Send a report is the desktop's only (the browser has no game folder to
+/// read a report from; its errors go with the site's Report form), and Travel shows only while you
+/// stand at a waypoint you found.
+fn pause_items(at_waypoint: bool) -> Vec<(&'static str, Choice)> {
+    [
+        ("Resume", Choice::Resume),
+        ("Travel", Choice::Open(Screen::Travel)),
+        ("Respawn", Choice::Respawn),
+        ("Blocks", Choice::Open(Screen::Inventory)),
+        ("Worlds", Choice::Open(Screen::Worlds)),
+        ("Controls", Choice::Open(Screen::Controls)),
+        ("Emotes", Choice::Open(Screen::Emotes)),
+        ("Voice", Choice::Open(Screen::Voice)),
+        ("Settings", Choice::Open(Screen::Settings)),
+        ("Send a report", Choice::Open(Screen::Report)),
+        ("Leave world", Choice::Leave),
+    ]
+    .into_iter()
+    .filter(|(_, c)| cfg!(not(target_arch = "wasm32")) || !matches!(c, Choice::Open(Screen::Report)))
+    .filter(|(_, c)| at_waypoint || !matches!(c, Choice::Open(Screen::Travel)))
+    .collect()
+}
+
 fn choice(c: Choice, node: Node) -> impl Bundle {
     (node, Hovered::default(), c, AutoDirectionalNavigation::default(), BackgroundColor(BUTTON), BorderColor::all(EDGE))
 }
@@ -522,6 +561,9 @@ pub fn open_close(
     // the Send a report screen counts as shown once it is on screen in a world
     if playing && menus.top() == Some(Screen::Report) {
         menus.report_shown = true;
+    }
+    if playing && menus.stack.is_empty() && std::mem::take(&mut menus.title_once) {
+        menus.open(Screen::Title);
     }
     if !playing {
         if !menus.stack.is_empty() {
@@ -549,8 +591,7 @@ pub fn open_close(
     } else if actions.just_pressed(Action::TabNext) || actions.just_pressed(Action::TabPrev) {
         let step = if actions.just_pressed(Action::TabNext) { 1 } else { -1 };
         match menus.top() {
-            Some(Screen::Controls) => menus.switch(Screen::Settings),
-            Some(Screen::Settings) => menus.switch(Screen::Controls),
+            Some(s @ (Screen::Controls | Screen::Settings | Screen::Graphics)) => menus.switch(next_tab(s, step)),
             Some(Screen::Inventory) => menus.step_group(step),
             _ => {}
         }
@@ -564,7 +605,7 @@ pub fn open_close(
 // ---- drawing
 
 /// The voice and emote settings, the props and the shape families, for `build`: one parameter, to stay within Bevy's sixteen.
-type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>, Option<Res<'w, crate::entities::WorldEntities>>);
+type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>, Option<Res<'w, crate::entities::WorldEntities>>, ResMut<'w, GraphicsFile>);
 
 #[allow(clippy::too_many_arguments)]
 fn build(
@@ -585,7 +626,7 @@ fn build(
     choices: Query<(Entity, &Choice)>,
     mut seen: Local<Seen>,
 ) {
-    let (voice, emotes, mut props, mut shapes, entities) = extra;
+    let (voice, emotes, mut props, mut shapes, entities, mut gfx) = extra;
     // a copy, so the screen's closures do not borrow the menus
     let report = menus.report.clone();
     // the controls screen shows the device in use: redraw when it changes
@@ -644,7 +685,12 @@ fn build(
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.02, 0.02, 0.05, 0.45)),
+            // the title and Worlds hide the world; the rest dim it
+            BackgroundColor(match screen {
+                Screen::Title | Screen::Worlds => theme::NIGHT,
+                Screen::Pause => Color::srgba(0.02, 0.035, 0.08, 0.58),
+                _ => Color::srgba(0.02, 0.035, 0.08, 0.55),
+            }),
             GlobalZIndex(500),
             MenuRoot,
         ))
@@ -655,6 +701,18 @@ fn build(
             wanted = Some(e);
         }
     };
+    if matches!(screen, Screen::Title | Screen::Pause | Screen::Worlds) {
+        let ctx = scenes::Ctx { style: &style, w: &w, pause: pause_items(here.is_some()) };
+        commands.entity(root).with_children(|r| match screen {
+            Screen::Title => scenes::title(r, &ctx, &mut note),
+            Screen::Pause => scenes::pause(r, &ctx, &mut note),
+            _ => scenes::worlds(r, &ctx, &mut note),
+        });
+        if let Some(e) = wanted.or(first) {
+            focus.set(e, FocusCause::Navigated);
+        }
+        return;
+    }
     commands.entity(root).with_children(|r| {
         r.spawn((
             Node {
@@ -663,9 +721,9 @@ fn build(
                 // the Blocks screen packs its rows closer, so the shape families fit under its grid at 720p
                 // and the report screens too, so more of their contents show on a short window
                 row_gap: Val::Px(if matches!(screen, Screen::Inventory | Screen::Report | Screen::ReportText) { 10.0 } else { 14.0 }),
-                padding: UiRect::all(Val::Px(24.0)),
-                border: UiRect::all(Val::Px(2.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
+                padding: UiRect::all(Val::Px(28.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(18.0)),
                 max_width: Val::Percent(94.0),
                 max_height: Val::Percent(94.0),
                 ..default()
@@ -675,36 +733,24 @@ fn build(
         ))
         .with_children(|panel| {
             panel.spawn(title(screen.title(), &style, 34.0, INK));
-            match screen {
-                Screen::Pause => {
-                    for (label, c) in [
-                        ("Resume", Choice::Resume),
-                        ("Travel", Choice::Open(Screen::Travel)),
-                        ("Respawn", Choice::Respawn),
-                        ("Blocks", Choice::Open(Screen::Inventory)),
-                        ("Controls", Choice::Open(Screen::Controls)),
-                        ("Emotes", Choice::Open(Screen::Emotes)),
-                        ("Voice", Choice::Open(Screen::Voice)),
-                        ("Settings", Choice::Open(Screen::Settings)),
-                        ("Send a report", Choice::Open(Screen::Report)),
-                        ("Leave world", Choice::Leave),
-                    ]
-                    .into_iter()
-                    // the browser has no game folder to read a report from (its errors go with the
-                    // site's Report form), so the entry is the desktop's only
-                    .filter(|(_, c)| cfg!(not(target_arch = "wasm32")) || !matches!(c, Choice::Open(Screen::Report)))
-                    // Travel only while you stand at a waypoint you found
-                    .filter(|(_, c)| here.is_some() || !matches!(c, Choice::Open(Screen::Travel)))
-                    {
-                        let e = panel
-                            .spawn(choice(c, Node { width: Val::Px(260.0), ..button_node() }))
-                            .with_children(|b| {
-                                b.spawn(text(label, &style, 18.0, INK));
-                            })
-                            .id();
-                        note(e, c);
+            if tabs().contains(&screen) {
+                panel.spawn(Node { column_gap: Val::Px(6.0), margin: UiRect::bottom(Val::Px(4.0)), ..default() }).with_children(|strip| {
+                    for t in tabs() {
+                        let on = *t == screen;
+                        strip
+                            .spawn((
+                                Node { padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)), border: UiRect::bottom(Val::Px(3.0)), ..default() },
+                                BorderColor::all(if on { theme::ACCENT } else { CLEAR }),
+                            ))
+                            .with_children(|tab| {
+                                tab.spawn(theme::line(t.title(), &style, theme::Face::Strong, 15.0, if on { INK } else { QUIET }));
+                            });
                     }
-                }
+                });
+            }
+            match screen {
+                // drawn on the whole window by `scenes`, above
+                Screen::Title | Screen::Pause | Screen::Worlds => {}
                 Screen::Controls => {
                     panel.spawn(text(
                         if gamepad { "Controller: choose an action, then press its new button" } else { "Keyboard and mouse: choose an action, then press its new key" },
@@ -878,8 +924,15 @@ fn build(
                         }
                     }
                 }
-                Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel => {
-                    let rows: Vec<Row> = if screen == Screen::Travel {
+                Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel | Screen::Graphics => {
+                    let rows: Vec<Row> = if screen == Screen::Graphics {
+                        gfx.load_once();
+                        panel.spawn(text("Saved to settings.toml. These take effect the next time the game starts.", &style, 14.0, QUIET));
+                        if let Some(p) = &gfx.problem {
+                            panel.spawn(text(p.clone(), &style, 14.0, theme::ACCENT));
+                        }
+                        graphics::rows(&gfx.settings, &gfx.display)
+                    } else if screen == Screen::Travel {
                         let ways = w.found_waypoints(entities.as_deref().unwrap_or(&no_entities));
                         let rows = travel_rows(&ways, here, w.feet());
                         panel.spawn(text(travel_line(here.is_some(), rows.is_empty()), &style, 14.0, QUIET));
@@ -985,7 +1038,7 @@ fn build(
                     if screen == Screen::Inventory {
                         bar.spawn((hint_node(), Hint::with_label(Action::Alternate, "Shapes")));
                     }
-                    if matches!(screen, Screen::Controls | Screen::Settings | Screen::Inventory) {
+                    if matches!(screen, Screen::Controls | Screen::Settings | Screen::Graphics | Screen::Inventory) {
                         bar.spawn((hint_node(), Hint::with_label(Action::TabNext, "Next tab")));
                     }
                     bar.spawn((hint_node(), Hint::with_label(Action::Back, "Back")));
@@ -1113,7 +1166,7 @@ fn choose(
     active: Res<ActiveDevice>,
     time: Res<Time<Real>>,
     mut exit: MessageWriter<AppExit>,
-    props: Option<Res<PropMenu>>,
+    (props, mut gfx): (Option<Res<PropMenu>>, ResMut<GraphicsFile>),
 ) {
     if *mode != UiMode::Menu || menus.capture.is_some() {
         return;
@@ -1134,6 +1187,12 @@ fn choose(
     let Some(c) = chosen else { return };
     match c {
         Choice::Resume => menus.close(),
+        // a planet's card shows its page when it has focus; choosing it does nothing more yet
+        Choice::World(_) => {}
+        Choice::Gfx(g) => {
+            gfx.apply(g);
+            menus.dirty = true;
+        }
         Choice::Travel(to) => {
             w.go_to(to);
             menus.close();
@@ -1363,11 +1422,15 @@ fn capture(
 
 /// Focused choices stand out: a bright frame (always with a controller, and with the mouse
 /// over them).
-fn style_focus(focus: Res<InputFocus>, mut q: Query<(Entity, &mut BackgroundColor, &mut BorderColor), With<Choice>>) {
+fn style_focus(focus: Res<InputFocus>, mut q: Query<(Entity, &mut BackgroundColor, &mut BorderColor, Has<theme::Quiet>), With<Choice>>) {
     let f = focus.get();
-    for (e, mut bg, mut border) in &mut q {
+    for (e, mut bg, mut border, quiet) in &mut q {
         let on = Some(e) == f;
-        let (want_bg, want_edge) = if on { (BUTTON_FOCUS, EDGE_FOCUS) } else { (BUTTON, EDGE) };
+        let (want_bg, want_edge) = match (on, quiet) {
+            (true, _) => (BUTTON_FOCUS, EDGE_FOCUS),
+            (false, true) => (CLEAR, CLEAR),
+            (false, false) => (BUTTON, EDGE),
+        };
         if bg.0 != want_bg {
             bg.0 = want_bg;
         }
@@ -1463,12 +1526,12 @@ impl Plugin for MenuPlugin {
         if !app.is_plugin_added::<DirectionalNavigationPlugin>() {
             app.add_plugins(DirectionalNavigationPlugin);
         }
-        app.init_resource::<Menus>().init_resource::<Clicked>().add_observer(clicked).add_systems(
+        app.init_resource::<Menus>().init_resource::<Clicked>().init_resource::<GraphicsFile>().add_observer(clicked).add_systems(
             Update,
             // before the hints: `build` despawns the old menu with its hints, and a hint's redraw
             // queued earlier in the frame would then act on a despawned entity and panic (seen in
             // tools/dev/support_e2e.sh); ordered, the despawn is applied before the hints look
-            (open_close, capture, blocks::keys, build, navigate, choose, style_focus, blocks::detail, travel_map::style_map, report_text_scroll).chain().before(crate::input::hints::update_hints),
+            (open_close, capture, blocks::keys, build, navigate, choose, style_focus, scenes::show_planet, blocks::detail, travel_map::style_map, report_text_scroll).chain().before(crate::input::hints::update_hints),
         );
     }
 }

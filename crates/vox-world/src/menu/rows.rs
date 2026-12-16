@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use bevy::prelude::*;
 
-use super::{Choice, INK, VoiceItem, button_node, choice, text};
+use super::{Choice, INK, VoiceItem, button_node, choice, text, theme};
 use crate::input::hints::HintStyle;
 use crate::client::WayId;
 use vox_core::entity::EntityId;
@@ -35,10 +35,12 @@ pub(super) fn draw_rows(parent: &mut ChildSpawnerCommands, rows: Vec<Row>, style
                             if i == 1 && n == 2 {
                                 right.spawn((text(value.clone(), style, 15.0, INK), Node { min_width: Val::Px(56.0), ..default() }));
                             }
+                            // a row of options marks the one its value names
+                            let chosen = n != 2 && !value.is_empty() && l == value;
                             let e = right
                                 .spawn(choice(c, Node { min_width: Val::Px(56.0), ..button_node() }))
                                 .with_children(|b| {
-                                    b.spawn(text(l, style, 15.0, INK));
+                                    b.spawn(if chosen { theme::line(l, style, theme::Face::Strong, 15.0, theme::ACCENT) } else { theme::line(l, style, theme::Face::Body, 15.0, INK) });
                                 })
                                 .id();
                             note(e, c);
