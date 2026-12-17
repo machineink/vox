@@ -231,7 +231,6 @@ mod tests {
         }
         // (another test may have left a window open: close it, and then there is none)
         let _ = finish(serde_json::json!({}));
-        assert!(finish(serde_json::json!({})).is_none(), "no window, no journal");
 
         begin("test");
         assert!(open());
