@@ -40,6 +40,7 @@ export interface Env {
 export interface SupportBucket {
   put(key: string, value: Uint8Array, opts?: { customMetadata?: Record<string, string> }): Promise<unknown>;
   get(key: string): Promise<{ size: number; body?: ReadableStream | null } | null>;
+  delete(key: string): Promise<unknown>;
 }
 
 /** The part of an R2 object the downloads use (R2's own objects have these fields). */
@@ -84,7 +85,7 @@ const INTERNAL = ["/api/world/", "/api/host/"];
 /** A world's link to its neighbours (`/w/<id>/link`, ADR 0005): between worlds inside the container only. */
 const LINK = /^\/w\/[^/]+\/link\/?$/;
 /** The directory's support answers (the admit and the moderator check): the Worker asks them itself. */
-const SUPPORT_INTERNAL = /^\/api\/support\/(admit|may-read)\/?$/;
+const SUPPORT_INTERNAL = /^\/api\/support\/(admit|may-read|grant)\/?$/;
 const internal = (path: string) => starts(path, INTERNAL) || LINK.test(path) || path === "/link" || SUPPORT_INTERNAL.test(path);
 
 // GET /api/worlds: the directory's list of worlds and downloads, the same for every visitor. The
@@ -608,6 +609,7 @@ async function installer(req: Request, env: Env, platform: string): Promise<Resp
 // pack moderator only: the directory says yes or no before the bucket is touched.
 const SUPPORT_PATH = "/api/support";
 const SUPPORT_READ = /^\/api\/support\/(S-[0-9A-HJKMNP-TV-Z]{8})\/?$/;
+const SUPPORT_GRANT = "x-support-grant";
 const SUPPORT_OFFLINE = "support is offline right now; try again later";
 
 function jsonError(status: number, error: string): Response {
@@ -638,6 +640,9 @@ async function askDirectory(req: Request, env: Env, path: string, body: unknown)
   const headers = new Headers({ "content-type": "application/json", [SHARD_HEADER]: "0" });
   const cookie = req.headers.get("cookie");
   if (cookie) headers.set("cookie", cookie);
+  // the launcher's device credential: a bundle it sends is tied to its account (the directory reads it)
+  const authorization = req.headers.get("authorization");
+  if (authorization) headers.set("authorization", authorization);
   const ip = req.headers.get("cf-connecting-ip");
   if (ip) headers.set("cf-connecting-ip", ip);
   // addressed to the host the visitor used (vox.fail or vox.directory): the container is the same
@@ -694,8 +699,11 @@ async function supportUpload(req: Request, env: Env): Promise<Response> {
   const admitted = await askDirectory(req, env, "/api/support/admit", { size });
   if (!admitted) return jsonError(503, SUPPORT_OFFLINE);
   if (admitted.status !== 200) return refusal(admitted, "support bundles can't be sent just now");
-  const id = ((await admitted.json().catch(() => null)) as { id?: unknown } | null)?.id;
+  const said = (await admitted.json().catch(() => null)) as { id?: unknown; evict?: unknown } | null;
+  const id = said?.id;
   if (typeof id !== "string" || !SUPPORT_ID.test(id)) return jsonError(502, "the directory gave no bundle id");
+  // an account's oldest bundles the directory dropped to make room: their bytes go too
+  const evict = Array.isArray(said?.evict) ? said.evict.filter((e): e is string => typeof e === "string" && SUPPORT_ID.test(e)) : [];
 
   const bytes = await readCapped(req.body, SUPPORT_MAX);
   if (bytes === "long") return jsonError(413, "a support bundle is at most 2 MiB");
@@ -708,18 +716,34 @@ async function supportUpload(req: Request, env: Env): Promise<Response> {
   } catch {
     return jsonError(503, "couldn't keep the bundle just now; try again");
   }
+  for (const old of evict) await env.SUPPORT.delete(old).catch(() => {});
   return Response.json({ id }, { headers: { ...SECURITY, "cache-control": "no-store" } });
 }
 
 /** GET /api/support/<id>: a pack moderator's read of a bundle, as an attachment that is never kept. */
 async function supportRead(req: Request, env: Env, id: string): Promise<Response> {
-  if (req.method !== "GET" && req.method !== "HEAD") {
-    return new Response("method not allowed", { status: 405, headers: { ...SECURITY, allow: "GET, HEAD" } });
+  const deleting = req.method === "DELETE";
+  if (req.method !== "GET" && req.method !== "HEAD" && !deleting) {
+    return new Response("method not allowed", { status: 405, headers: { ...SECURITY, allow: "GET, HEAD, DELETE" } });
   }
   if (!env.SUPPORT) return jsonError(503, "support bundles are not set up");
-  const asked = await askDirectory(req, env, "/api/support/may-read", { id });
+  // an owner's own AI comes with a one-time grant the directory made for this bundle and this
+  // action (it checked the person's token and scope); anyone else is a moderator, by their session
+  const grant = req.headers.get(SUPPORT_GRANT);
+  if (deleting && !grant) return jsonError(403, "deleting a bundle takes its owner's grant");
+  const asked = grant
+    ? await askDirectory(req, env, "/api/support/grant", { grant, id, action: deleting ? "delete" : "get" })
+    : await askDirectory(req, env, "/api/support/may-read", { id });
   if (!asked) return jsonError(503, SUPPORT_OFFLINE);
-  if (asked.status !== 200) return refusal(asked, "only moderators read support bundles");
+  if (asked.status !== 200) return refusal(asked, grant ? "that grant is not good for this" : "only moderators read support bundles");
+  if (deleting) {
+    try {
+      await env.SUPPORT.delete(id);
+    } catch {
+      return jsonError(503, SUPPORT_OFFLINE);
+    }
+    return Response.json({ deleted: id }, { headers: { ...SECURITY, "cache-control": "no-store" } });
+  }
   let obj;
   try {
     obj = await env.SUPPORT.get(id);

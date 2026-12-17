@@ -302,6 +302,14 @@ fn keychain(root: &std::path::Path) -> credfile::WithFile<account::OsKeychain> {
     credfile::WithFile::new(account::OsKeychain, root)
 }
 
+/// The device credential of the signed-in account, for a report to be tied to it. None when nobody
+/// is signed in or the keychain can't be read: the report is then sent as a guest's.
+fn signed_in_credential(app: &AppHandle) -> Option<String> {
+    use account::Keychain;
+    let root = data_dir(app).ok()?;
+    keychain(&root).get().ok().flatten()
+}
+
 fn this_platform() -> Result<Platform, String> {
     Platform::current().ok_or_else(|| "there is no game build for this system".to_string())
 }
@@ -1370,7 +1378,7 @@ fn shown_for_send(shown: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
 #[tauri::command(async)]
 fn support_send(app: AppHandle, time: u64, shown: tauri::State<SupportShown>) -> Result<String, String> {
     let bytes = shown_for_send(shown.0.lock().unwrap_or_else(|e| e.into_inner()).clone())?;
-    let id = game::send_support(&dl::base_url(), &bytes).map_err(|e| fail(&app, "support send", e))?;
+    let id = game::send_support(&dl::base_url(), &bytes, signed_in_credential(&app).as_deref()).map_err(|e| fail(&app, "support send", e))?;
     match game_home(&app).and_then(|home| vox_support::crash::mark_seen(&home, time).map_err(|e| e.to_string())) {
         Ok(()) => {}
         Err(e) => log_line(&app, &scrub(&format!("could not remember the sent record: {e}"))),
@@ -1391,7 +1399,7 @@ fn support_dismiss(app: AppHandle, time: u64, shown: tauri::State<SupportShown>)
 
 /// After a run, with `auto_reports` on: sends the run's report (`prefs::auto_send`) and logs its id.
 fn auto_send_report(app: &AppHandle, started: SystemTime) {
-    let result = game_home(app).and_then(|home| prefs::auto_send(&dl::base_url(), &home, started));
+    let result = game_home(app).and_then(|home| prefs::auto_send(&dl::base_url(), &home, started, signed_in_credential(app).as_deref()));
     match result {
         Ok(Some(id)) => log_line(app, &format!("sent the game's report on its own: {id}")),
         Ok(None) => log_line(app, "the run left no report to send"),

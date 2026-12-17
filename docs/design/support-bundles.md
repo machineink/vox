@@ -683,3 +683,28 @@ bundle holds no player name, home folder or loopback address. Its files go under
 - **Counting on the player's consent** means a player who never sends gives us nothing. The
   launcher's banner and the `--support-bundle` flag are the nudge, and the form's link lets
   a maintainer ask for one by name.
+
+
+## Bundles tied to their sender, and read by their sender's AI (2026-12-17)
+
+The owner's rule: a bundle belongs to the account that sent it, that person's own AI (through the vox MCP server,
+`bins/vox-mcp`) can list, read and delete it, and bundles do not pile up. Built:
+
+- **Tied to the account.** The launcher sends its device credential with the upload (`game::send_support`), and the
+  Worker passes `Authorization` on to the directory. `admit` keeps `(id, account, time, size)` in `support_bundles` for a
+  signed-in sender (cookie or device credential). A guest's bundle is kept nowhere, as before. The bytes stay in the
+  bucket; the row is the only link.
+- **Retention.** Per account: 30 days, at most 20 bundles and 24 MiB together (`support::KEEP_COUNT`, `KEEP_BYTES`);
+  a new bundle that does not fit pushes the oldest out, and `admit` names them (`evict`) so the Worker deletes their
+  bytes. The bucket's 30-day lifecycle rule still covers everyone, guests included.
+- **MCP tools** (scopes `vox:support.read`, `vox:support.delete`): `my_support_bundles`, `support_bundle` (analysed: build and machine, last
+  exit, crashes, frame statistics, capture, end of the logs; or one file's text with `file`), `delete_support_bundle`.
+- **How the bytes are reached.** The MCP server never holds a token's power over the bucket. The directory checks the token and
+  scope, then answers a one-use, one-minute **grant** for one bundle and one action (`oauth/reads.rs`: `support_get`,
+  `support_delete`); the server shows it to the Worker (`GET` or `DELETE /api/support/<id>`, header `x-support-grant`), and
+  the Worker trades it at the directory (`/api/support/grant`, inside the container only) before it reads or deletes.
+  A moderator's read by session is unchanged; a delete takes a grant only.
+- **System information.** The manifest's machine now carries the system's name (`os-release`), installed memory (Linux) and
+  the locale's language beside the OS, architecture and CPUs; a capture adds the adapter, driver, window and settings.
+- **Not done.** The in-game Send a report screen (`vox-client`) still sends as a guest. A bundle row is made at `admit`, before
+  the upload; a failed upload leaves a row whose read says the bundle is gone. Deleting an account does not yet delete its bundles.

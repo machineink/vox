@@ -28,7 +28,13 @@ function bucketStub() {
   const objects = new Map<string, { bytes: Uint8Array; meta: Record<string, string> }>();
   const gets: string[] = [];
   const puts: string[] = [];
+  const deletes: string[] = [];
   const bucket: NonNullable<Env["SUPPORT"]> = {
+    async delete(key) {
+      deletes.push(key);
+      objects.delete(key);
+      return undefined;
+    },
     async put(key, value, opts) {
       puts.push(key);
       objects.set(key, { bytes: value, meta: opts?.customMetadata ?? {} });
@@ -41,7 +47,7 @@ function bucketStub() {
       return { size: o.bytes.byteLength, body: new Response(new Uint8Array(o.bytes)).body };
     },
   };
-  return { objects, gets, puts, bucket };
+  return { objects, gets, puts, deletes, bucket };
 }
 
 const SERVERS: Env["SERVERS"] = {
@@ -482,6 +488,67 @@ describe("GET /api/support/<id>: moderators only", () => {
   });
 });
 
+describe("an owner's own bundle, with a grant from the directory", () => {
+  const id = "S-ABCDEFGH";
+  const grantOk = (seen: { body?: unknown }) => async (req: Request) => {
+    seen.body = await req.clone().json();
+    return Response.json({ ok: true });
+  };
+
+  test("a grant reads the bundle once the directory says it is good for a get", async () => {
+    const seen: { body?: unknown } = {};
+    directory({ "/api/support/grant": (req) => (void grantOk(seen)(req), Response.json({ ok: true })) });
+    const b = bucketStub();
+    b.objects.set(id, { bytes: good(), meta: {} });
+    const r = await worker.fetch(new Request(`https://vox.fail/api/support/${id}`, { headers: { "x-support-grant": "g1" } }), envWith(b.bucket));
+    expect(r.status).toBe(200);
+    expect(b.gets).toEqual([id]);
+  });
+
+  test("a grant the directory refuses reads nothing and deletes nothing", async () => {
+    directory({ "/api/support/grant": () => Response.json({ error: "that grant is not good for this" }, { status: 403 }) });
+    const b = bucketStub();
+    b.objects.set(id, { bytes: good(), meta: {} });
+    const get = await worker.fetch(new Request(`https://vox.fail/api/support/${id}`, { headers: { "x-support-grant": "bad" } }), envWith(b.bucket));
+    expect(get.status).toBe(403);
+    const del = await worker.fetch(new Request(`https://vox.fail/api/support/${id}`, { method: "DELETE", headers: { "x-support-grant": "bad" } }), envWith(b.bucket));
+    expect(del.status).toBe(403);
+    expect(b.gets).toEqual([]);
+    expect(b.deletes).toEqual([]);
+  });
+
+  test("DELETE takes a grant (a moderator's session is not enough) and removes the bytes", async () => {
+    const seen = directory({ "/api/support/grant": () => Response.json({ ok: true }) });
+    const b = bucketStub();
+    b.objects.set(id, { bytes: good(), meta: {} });
+    const none = await worker.fetch(new Request(`https://vox.fail/api/support/${id}`, { method: "DELETE", headers: { cookie: "vox_session=mod" } }), envWith(b.bucket));
+    expect(none.status).toBe(403);
+    expect(b.deletes).toEqual([]);
+    const r = await worker.fetch(new Request(`https://vox.fail/api/support/${id}`, { method: "DELETE", headers: { "x-support-grant": "g2" } }), envWith(b.bucket));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ deleted: id });
+    expect(b.deletes).toEqual([id]);
+    expect(await seen[0]!.json()).toEqual({ grant: "g2", id, action: "delete" });
+  });
+});
+
+describe("a bundle sent with the launcher's credential", () => {
+  test("the credential reaches the directory's admit, and the bundles it drops are deleted from the bucket", async () => {
+    const seen = directory({ "/api/support/admit": () => Response.json({ id: "S-ABCDEFGH", evict: ["S-23456789", "not an id"] }) });
+    const b = bucketStub();
+    b.objects.set("S-23456789", { bytes: good(), meta: {} });
+    const bytes = good();
+    const r = await worker.fetch(
+      new Request("https://vox.fail/api/support", { method: "POST", headers: { "content-type": "application/zip", "content-length": String(bytes.byteLength), authorization: "Bearer vl1_x" }, body: bytes }),
+      envWith(b.bucket),
+    );
+    expect(r.status).toBe(200);
+    expect(seen[0]!.headers.get("authorization")).toBe("Bearer vl1_x");
+    expect(b.deletes).toEqual(["S-23456789"]);
+    expect(b.puts).toEqual(["S-ABCDEFGH"]);
+  });
+});
+
 describe("the directory's support routes are never answered from outside", () => {
   test("admit and may-read are refused (404) and the directory is not asked", async () => {
     const seen = directory({ "/api/support/admit": admitted(), "/api/support/may-read": () => Response.json({ read: true }) });
@@ -491,6 +558,7 @@ describe("the directory's support routes are never answered from outside", () =>
       ["GET", "/api/support/admit"],
       ["POST", "/api/support/may-read"],
       ["POST", "/api/support/may-read/"],
+      ["POST", "/api/support/grant"],
     ] as const) {
       const r = await worker.fetch(new Request(`https://vox.fail${path}`, { method, headers: { "content-type": "application/json" }, body: method === "POST" ? "{}" : undefined }), envWith(b.bucket));
       expect(r.status).toBe(404);

@@ -68,13 +68,13 @@ pub fn worth_sending(home: &Path, started: SystemTime) -> bool {
 /// After a run with `auto_reports` on: builds the support bundle of `home` and sends it to `base`,
 /// then marks the crash records it held as seen, so neither the banner nor the next send shows
 /// them again. Answers with the support id, or `None` when the run left nothing to send.
-pub fn auto_send(base: &str, home: &Path, started: SystemTime) -> Result<Option<String>, String> {
+pub fn auto_send(base: &str, home: &Path, started: SystemTime, credential: Option<&str>) -> Result<Option<String>, String> {
     if !worth_sending(home, started) {
         return Ok(None);
     }
     let newest = vox_support::crash::latest(&vox_support::crash::pending(home)).map(|r| r.time);
     let bytes = crate::game::support_bundle(home)?;
-    let id = crate::game::send_support(base, &bytes)?;
+    let id = crate::game::send_support(base, &bytes, credential)?;
     if let Some(time) = newest {
         vox_support::crash::mark_seen(home, time).map_err(|e| format!("sent {id}, but could not remember it: {e}"))?;
     }
@@ -134,7 +134,7 @@ mod tests {
         let d = dir("nothing");
         let before = SystemTime::now() - Duration::from_secs(60);
         assert!(!worth_sending(&d.0, before));
-        assert_eq!(auto_send("https://vox.fail", &d.0, before), Ok(None));
+        assert_eq!(auto_send("https://vox.fail", &d.0, before, None), Ok(None));
         // a performance record from this run is worth sending; one from before it is not
         std::fs::write(d.0.join(vox_support::bundle::PERF), b"{}").unwrap();
         assert!(worth_sending(&d.0, before));

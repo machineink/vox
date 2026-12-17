@@ -53,6 +53,60 @@ pub struct Machine {
     pub arch: String,
     /// Logical CPUs, as `std::thread::available_parallelism` counts them (1 if it cannot tell).
     pub cpus: u32,
+    /// The system's own name for itself ("Arch Linux", read from `os-release`), where `std` and
+    /// the files can say; empty when not. Added after schema 1: older bundles read as empty.
+    #[serde(default)]
+    pub os_version: String,
+    /// Installed memory, MiB (Linux: `/proc/meminfo`); none where not read.
+    #[serde(default)]
+    pub ram_mb: Option<u32>,
+    /// The language of the locale only (`en`, from `LANG`), never the region or the user's name.
+    #[serde(default)]
+    pub locale: String,
+}
+
+impl Machine {
+    /// This machine, as far as `std` and a few world-readable files say. Best effort: a field it
+    /// cannot read is left empty (or none), as in the browser.
+    pub fn here() -> Machine {
+        Machine {
+            os: std::env::consts::OS.into(),
+            arch: std::env::consts::ARCH.into(),
+            cpus: std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX)),
+            os_version: os_version(),
+            ram_mb: ram_mb(),
+            locale: locale(),
+        }
+    }
+}
+
+fn os_version() -> String {
+    if cfg!(target_arch = "wasm32") {
+        return String::new();
+    }
+    let text = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    text.lines()
+        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+        .map(|v| v.trim().trim_matches('"').chars().filter(|c| !c.is_control()).take(80).collect())
+        .unwrap_or_default()
+}
+
+fn ram_mb() -> Option<u32> {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb: u64 = text.lines().find_map(|l| l.strip_prefix("MemTotal:"))?.trim().trim_end_matches("kB").trim().parse().ok()?;
+    u32::try_from(kb / 1024).ok()
+}
+
+fn locale() -> String {
+    if cfg!(target_arch = "wasm32") {
+        return String::new();
+    }
+    let raw = ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default();
+    let lang: String = raw.chars().take_while(|c| c.is_ascii_alphabetic()).take(3).collect();
+    lang.to_ascii_lowercase()
 }
 
 /// The manifest itself.
@@ -101,7 +155,7 @@ mod tests {
                 profile: "release".into(),
                 steam: false,
             },
-            machine: Machine { os: "linux".into(), arch: "x86_64".into(), cpus: 8 },
+            machine: Machine { os: "linux".into(), arch: "x86_64".into(), cpus: 8, os_version: String::new(), ram_mb: None, locale: String::new() },
             last_exit: LastExit::Panic,
             started: Some(1_799_999_000),
         }

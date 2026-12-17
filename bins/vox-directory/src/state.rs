@@ -129,7 +129,10 @@ impl Directory {
                  expires INTEGER NOT NULL, account INTEGER);
              CREATE TABLE IF NOT EXISTS launcher_devices (
                  id INTEGER PRIMARY KEY, hash TEXT NOT NULL UNIQUE, account INTEGER NOT NULL, name TEXT NOT NULL,
-                 created INTEGER NOT NULL, used INTEGER NOT NULL);",
+                 created INTEGER NOT NULL, used INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS support_bundles (
+                 id TEXT PRIMARY KEY, account INTEGER NOT NULL, created INTEGER NOT NULL, size INTEGER NOT NULL);
+             CREATE INDEX IF NOT EXISTS support_bundles_account ON support_bundles (account, created);",
         )
         .map_err(|e| e.to_string())?;
         // databases made before pairing lack `dest_key`: add it once
@@ -238,6 +241,7 @@ impl Directory {
                 packs_busy: tokio::sync::Mutex::new(()),
                 sent: Mutex::new(reports::Limiter::default()),
                 support_sent: Mutex::new(reports::Limiter::default()),
+                support_grants: Mutex::new(Default::default()),
                 tries: Mutex::new(HashMap::new()),
                 hashing: tokio::sync::Semaphore::new(HASHING_AT_ONCE),
                 dummy: Argon2::default()
@@ -363,6 +367,7 @@ impl Directory {
             .route("/api/report", post(reports::report))
             .route("/api/support/admit", post(support::admit))
             .route("/api/support/may-read", post(support::may_read))
+            .route("/api/support/grant", post(support::use_grant))
             .route("/api/wallet", get(game::wallet))
             .route("/api/send", post(game::send))
             .route("/api/inventory", get(game::inventory))

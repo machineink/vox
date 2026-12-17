@@ -35,7 +35,7 @@ const INVALID_PARAMS: i64 = -32602;
 const HEADER_MISMATCH: i64 = -32020;
 const UNSUPPORTED_VERSION: i64 = -32022;
 
-const INSTRUCTIONS: &str = "Reads the signed-in person's vox account, the workspaces they belong to, and the vox listings (worlds, packs, structures) they may see. Every tool is read-only.";
+const INSTRUCTIONS: &str = "Reads the signed-in person's vox account, the workspaces they belong to, and the vox listings (worlds, packs, structures) they may see, and the support bundles (crash and performance reports) they sent while signed in: list, read analysed, delete. Only delete_support_bundle changes anything.";
 
 fn server_info() -> Value {
     json!({ "name": "vox-mcp", "title": "Vox", "version": env!("CARGO_PKG_VERSION") })

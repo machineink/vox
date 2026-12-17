@@ -125,11 +125,7 @@ fn build_info(steam: bool) -> manifest::Build {
 }
 
 fn machine() -> manifest::Machine {
-    manifest::Machine {
-        os: std::env::consts::OS.into(),
-        arch: std::env::consts::ARCH.into(),
-        cpus: std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX)),
-    }
+    manifest::Machine::here()
 }
 
 /// The end of a log, the most the bundle keeps, or nothing when there is no log yet. Only the end

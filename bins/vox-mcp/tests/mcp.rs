@@ -20,7 +20,7 @@ const SECRET: &str = "the-mcp-servers-own-secret-0123456789";
 const CLIENT: &str = "test-agent";
 const REDIRECT: &str = "https://agent.example.test/callback";
 const VERIFIER: &str = "mcp-test.verifier_0123456789-ABCDEFGHIJKLMNOPQRSTUVWXYZ~";
-const ALL: &str = "vox:profile vox:workspaces.read vox:listings.read";
+const ALL: &str = "vox:profile vox:workspaces.read vox:listings.read vox:support.read vox:support.delete";
 const PAGE: &str = "https://allowed.example.test";
 
 fn root() -> PathBuf {
@@ -69,7 +69,7 @@ async fn serve() -> (String, String, String) {
     let hash: String = Sha256::digest(SECRET.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(d.set_oauth_introspect(&json!({ MCP: hash }).to_string()), Ok(1));
     let dir = listen(d.router()).await;
-    let mcp = Mcp::new(Config { resource: MCP.into(), issuer: ISSUER.into(), directory: dir.clone(), secret: SECRET.into(), origins: vec![PAGE.into()] }).unwrap();
+    let mcp = Mcp::new(Config { resource: MCP.into(), issuer: ISSUER.into(), directory: dir.clone(), bundles: dir.clone(), secret: SECRET.into(), origins: vec![PAGE.into()] }).unwrap();
     let base = listen(mcp.router()).await;
     (dir, format!("{base}/mcp"), base)
 }
@@ -197,7 +197,7 @@ async fn a_client_signs_in_and_reads() {
     let (_, _, v) = legacy(&endpoint, at, json!({"jsonrpc": "2.0", "id": "two", "method": "tools/list"})).await;
     assert_eq!(v["id"], "two");
     let names: Vec<&str> = v["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["whoami", "my_workspaces", "browse_listings"]);
+    assert_eq!(names, ["whoami", "my_workspaces", "browse_listings", "my_support_bundles", "support_bundle", "delete_support_bundle"]);
     assert!(v["result"].get("resultType").is_none(), "{v}");
     let (_, _, v) = legacy(&endpoint, at, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "whoami", "arguments": {}}})).await;
     assert_eq!(v["result"]["isError"], false, "{v}");
@@ -212,7 +212,7 @@ async fn a_client_signs_in_and_reads() {
     assert_eq!(v["result"]["resultType"], "complete");
     assert_eq!(v["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "vox-mcp");
     let (_, _, v) = modern(&endpoint, at, 2, "tools/list", json!({}), &[]).await;
-    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 6);
     assert_eq!((v["result"]["cacheScope"].as_str(), v["result"]["ttlMs"].is_u64()), (Some("public"), true));
     let (_, _, v) = modern(&endpoint, at, 3, "tools/call", json!({"name": "my_workspaces"}), &[]).await;
     let mine = &v["result"]["structuredContent"]["workspaces"];
@@ -409,7 +409,7 @@ async fn the_content_type_and_length_are_checked() {
 
 #[test]
 fn settings_are_checked() {
-    let ok = Config { resource: MCP.into(), issuer: ISSUER.into(), directory: "http://127.0.0.1:7700".into(), secret: SECRET.into(), origins: vec![] };
+    let ok = Config { resource: MCP.into(), issuer: ISSUER.into(), directory: "http://127.0.0.1:7700".into(), bundles: "http://127.0.0.1:7700".into(), secret: SECRET.into(), origins: vec![] };
     assert!(Mcp::new(ok.clone()).is_ok());
     for (bad, says) in [
         (Config { secret: "short".into(), ..ok.clone() }, "at least 32"),
@@ -423,4 +423,117 @@ fn settings_are_checked() {
         assert!(e.contains(says), "{e}");
         assert!(!e.contains(SECRET), "{e}");
     }
+}
+
+/// The Worker, as far as the bundle routes go: a bundle is served or deleted only for a grant the
+/// directory accepts (`/api/support/grant`), as `apps/edge` does.
+async fn stand_in_worker(dir: String, bytes: Vec<u8>, deleted: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    use axum::extract::Path;
+    use axum::http::{HeaderMap, StatusCode};
+    use axum::routing::get;
+    let check = move |dir: String, h: HeaderMap, id: String, action: &'static str| async move {
+        let grant = h.get("x-support-grant").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+        let r = Client::new().post(format!("{dir}/api/support/grant")).json(&json!({"grant": grant, "id": id, "action": action})).send().await.unwrap();
+        r.status().as_u16() == 200
+    };
+    let (d1, d2) = (dir.clone(), dir);
+    let app = axum::Router::new().route(
+        "/api/support/{id}",
+        get(move |Path(id): Path<String>, h: HeaderMap| {
+            let (check, d, bytes) = (check.clone(), d1.clone(), bytes.clone());
+            async move { if check(d, h, id, "get").await { (StatusCode::OK, bytes) } else { (StatusCode::FORBIDDEN, vec![]) } }
+        })
+        .delete(move |Path(id): Path<String>, h: HeaderMap| {
+            let (check, d, deleted) = (check.clone(), d2.clone(), deleted.clone());
+            async move {
+                if check(d, h, id.clone(), "delete").await {
+                    deleted.lock().unwrap().push(id);
+                    StatusCode::OK
+                } else {
+                    StatusCode::FORBIDDEN
+                }
+            }
+        }),
+    );
+    listen(app).await
+}
+
+fn a_bundle() -> Vec<u8> {
+    use vox_support::bundle::{Input, build};
+    use vox_support::manifest::{Build, LastExit, Machine, Manifest};
+    let manifest = Manifest {
+        schema: 1,
+        made: 1_800_000_000,
+        build: Build { version: "0.8.2".into(), commit: "abcdef1".into(), protocol: 20, target: "x86_64-unknown-linux-gnu".into(), profile: "release".into(), steam: true },
+        machine: Machine { os: "linux".into(), arch: "x86_64".into(), cpus: 8, os_version: "SteamOS".into(), ram_mb: Some(15_000), locale: "en".into() },
+        last_exit: LastExit::Clean,
+        started: None,
+    };
+    let input = Input { manifest, crashes: vec![], log: Some("one\ntwo\nthree\n".into()), log_prev: None, homes: Default::default(), perf: None, capture: None, journal: None };
+    build(&input).unwrap()
+}
+
+#[tokio::test]
+async fn a_person_lists_reads_and_deletes_their_own_support_bundles() {
+    let deleted = std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let d = Directory::open(dir_config()).unwrap();
+    let agent = OAuthClient { client_id: CLIENT.into(), name: "Test agent".into(), redirect_uris: vec![REDIRECT.into()], scopes: ALL.split(' ').map(String::from).collect(), session: false };
+    d.set_oauth(ISSUER, vec![agent], vec![MCP.into()]).unwrap();
+    let hash: String = Sha256::digest(SECRET.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    d.set_oauth_introspect(&json!({ MCP: hash }).to_string()).unwrap();
+    let dir = listen(d.router()).await;
+    let store = stand_in_worker(dir.clone(), a_bundle(), deleted.clone()).await;
+    let mcp = Mcp::new(Config { resource: MCP.into(), issuer: ISSUER.into(), directory: dir.clone(), bundles: store, secret: SECRET.into(), origins: vec![] }).unwrap();
+    let endpoint = format!("{}/mcp", listen(mcp.router()).await);
+
+    // Ann sends a bundle while signed in; Bo sends one too; a guest's is tied to nobody
+    let ann = person(&dir, "Ann").await;
+    let bo = person(&dir, "Bobby").await;
+    let admit = |c: Client| {
+        let dir = dir.clone();
+        async move { c.post(format!("{dir}/api/support/admit")).json(&json!({"size": 1000})).send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+    let mine = admit(ann.clone()).await["id"].as_str().unwrap().to_string();
+    let theirs = admit(bo.clone()).await["id"].as_str().unwrap().to_string();
+    let guest = Client::new().post(format!("{dir}/api/support/admit")).json(&json!({"size": 1000})).send().await.unwrap().json::<Value>().await.unwrap();
+    assert!(guest["id"].is_string());
+
+    let at = sign_in(&ann, &dir, MCP, ALL).await["access_token"].as_str().unwrap().to_string();
+    let tool = |id: u64, name: &str, args: Value| {
+        let (endpoint, at, name) = (endpoint.clone(), at.clone(), name.to_string());
+        async move { modern(&endpoint, &at, id, "tools/call", json!({"name": name, "arguments": args}), &[]).await.2 }
+    };
+    // the list holds Ann's own bundle and nobody else's
+    let v = tool(1, "my_support_bundles", json!({})).await;
+    let ids: Vec<&str> = v["result"]["structuredContent"]["bundles"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [mine.as_str()], "{v}");
+    // reading one analyses it
+    let v = tool(2, "support_bundle", json!({"id": mine})).await;
+    assert_eq!(v["result"]["isError"], false, "{v}");
+    let a = &v["result"]["structuredContent"];
+    assert_eq!(a["manifest"]["machine"]["os_version"], "SteamOS");
+    assert!(a["log_tail"].as_str().unwrap().contains("three"), "{a}");
+    let v = tool(3, "support_bundle", json!({"id": mine, "file": "log.txt"})).await;
+    assert!(v["result"]["structuredContent"]["text"].as_str().unwrap().contains("two"), "{v}");
+    // someone else's bundle, a made-up id and a bad file are refused or told apart
+    let v = tool(4, "support_bundle", json!({"id": theirs})).await;
+    assert_eq!(v["result"]["isError"], true, "{v}");
+    let v = tool(5, "support_bundle", json!({"id": "not-an-id"})).await;
+    assert_eq!(v["result"]["isError"], true, "{v}");
+    let v = tool(6, "support_bundle", json!({"id": mine, "file": "../etc/passwd"})).await;
+    assert_eq!(v["result"]["isError"], true, "{v}");
+    let v = tool(7, "delete_support_bundle", json!({"id": theirs})).await;
+    assert_eq!(v["result"]["isError"], true, "{v}");
+    assert!(deleted.lock().unwrap().is_empty());
+    // a read-only token can't delete: it is challenged for the scope
+    let ro = sign_in(&ann, &dir, MCP, "vox:support.read").await["access_token"].as_str().unwrap().to_string();
+    let (st, h, _) = modern(&endpoint, &ro, 8, "tools/call", json!({"name": "delete_support_bundle", "arguments": {"id": mine}}), &[]).await;
+    assert_eq!(st, 403);
+    assert!(www(&h).contains("vox:support.delete"), "{}", www(&h));
+    // deleting her own removes its bytes and its record
+    let v = tool(9, "delete_support_bundle", json!({"id": mine})).await;
+    assert_eq!(v["result"]["isError"], false, "{v}");
+    assert_eq!(*deleted.lock().unwrap(), vec![mine.clone()]);
+    let v = tool(10, "my_support_bundles", json!({})).await;
+    assert_eq!(v["result"]["structuredContent"]["bundles"], json!([]), "{v}");
 }

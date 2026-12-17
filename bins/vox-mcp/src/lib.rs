@@ -20,8 +20,8 @@
 //! It speaks MCP over Streamable HTTP, JSON answers only (no event streams), with no sessions:
 //! the 2026-07-28 revision (`server/discover`, the version in every request's `_meta`) and, for
 //! clients from before it, the older `initialize` handshake (2025-03-26 to 2025-11-25) on the
-//! same endpoint (`rpc`). The tools are read-only (`tools`): who am I, my workspaces, browse
-//! listings. Sessions come with C4; creation tools (C7b) later.
+//! same endpoint (`rpc`). The tools (`tools`): who am I, my workspaces, browse listings, and the
+//! person's own support bundles: list, read analysed, delete (`bundles`). Sessions come with C4; creation tools (C7b) later.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -30,6 +30,7 @@ use axum::Router;
 use axum::routing::get;
 
 mod auth;
+mod bundles;
 mod message;
 mod rpc;
 mod tools;
@@ -49,6 +50,9 @@ pub struct Config {
     /// Where this server reaches the directory (e.g. `http://127.0.0.1:7700` in the container);
     /// the issuer when it is the same. Tokens go there and nowhere else.
     pub directory: String,
+    /// Where the support bundles are served (the Worker, e.g. `https://vox.directory`); the issuer
+    /// when it is the same. Only a one-use grant goes there, never a token.
+    pub bundles: String,
     /// This server's own secret, whose SHA-256 the directory lists for its resource
     /// (`VOX_OAUTH_INTROSPECT`). Never logged.
     pub secret: String,
@@ -95,6 +99,7 @@ impl Mcp {
         let resource = check_url("the resource", &cfg.resource)?;
         check_url("the issuer", &cfg.issuer)?;
         check_url("the directory", &cfg.directory)?;
+        check_url("the bundle store", &cfg.bundles)?;
         if cfg.secret.len() < 32 {
             return Err("the secret must be at least 32 characters".into());
         }
@@ -125,6 +130,11 @@ impl Mcp {
             .route(&format!("/.well-known/oauth-protected-resource{path}"), get(auth::metadata))
             .layer(axum::extract::DefaultBodyLimit::max(rpc::BODY_MOST))
             .with_state(self.clone())
+    }
+
+    /// The bundle store's base URL, without a trailing slash.
+    fn bundles(&self) -> &str {
+        self.0.cfg.bundles.trim_end_matches('/')
     }
 
     /// The directory's base URL, without a trailing slash.

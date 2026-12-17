@@ -99,6 +99,8 @@ fn clean_manifest(m: &Manifest, homes: &Homes) -> Manifest {
     m.build.profile = clean(&m.build.profile);
     m.machine.os = clean(&m.machine.os);
     m.machine.arch = clean(&m.machine.arch);
+    m.machine.os_version = clean(&m.machine.os_version);
+    m.machine.locale = clean(&m.machine.locale);
     let hex = (7..=40).contains(&m.build.commit.len()) && m.build.commit.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
     if !hex && m.build.commit != "unknown" {
         m.build.commit = "unknown".into();
@@ -273,12 +275,25 @@ fn protocol_text(protocol: u32) -> String {
 }
 
 /// The summary, for a person: the build, the machine, how the last run ended and its panic.
+/// The machine on one line: the system, its architecture, CPUs, and the memory and language when known.
+fn machine_text(m: &crate::manifest::Machine) -> String {
+    let os = if m.os_version.is_empty() { m.os.clone() } else { format!("{} ({})", m.os, m.os_version) };
+    let mut s = format!("{os}, {}, {} logical CPUs", m.arch, m.cpus);
+    if let Some(mb) = m.ram_mb {
+        s.push_str(&format!(", {} GiB memory", (mb as f32 / 1024.0).round()));
+    }
+    if !m.locale.is_empty() {
+        s.push_str(&format!(", language {}", m.locale));
+    }
+    s
+}
+
 fn summary_text(m: &Manifest, last: Option<&CrashRecord>) -> String {
     let b = &m.build;
     let steam = if b.steam { ", started by Steam" } else { "" };
     let mut lines = vec![
         format!("Vox {} (commit {}{proto}, {}, {}{steam})", b.version, b.commit, b.target, b.profile, proto = protocol_text(b.protocol)),
-        format!("{}, {}, {} logical CPUs", m.machine.os, m.machine.arch, m.machine.cpus),
+        machine_text(&m.machine),
         format!("Last exit: {}", m.last_exit.word()),
     ];
     if let Some(r) = last {
@@ -494,7 +509,7 @@ mod tests {
                 profile: "release".into(),
                 steam: false,
             },
-            machine: Machine { os: "linux".into(), arch: "x86_64".into(), cpus: 8 },
+            machine: Machine { os: "linux".into(), arch: "x86_64".into(), cpus: 8, os_version: String::new(), ram_mb: None, locale: String::new() },
             last_exit: LastExit::Panic,
             started: None,
         }

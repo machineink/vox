@@ -277,6 +277,8 @@ struct Inner {
     sent: Mutex<reports::Limiter>,
     /// support bundles sent lately, by who sent them (see `support::admit`)
     support_sent: Mutex<reports::Limiter>,
+    /// one-time grants for a person's own bundle (see `support::grant`), by grant
+    support_grants: Mutex<std::collections::HashMap<String, support::Grant>>,
     tries: Mutex<HashMap<String, (u32, Instant)>>,
     /// password hashes being worked out at once (each takes about 19 MB and a core)
     hashing: tokio::sync::Semaphore,
