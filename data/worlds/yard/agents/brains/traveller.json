@@ -1,0 +1,11 @@
+{
+ "brain": "traveller",
+ "version": 1,
+ "root": {
+  "sequence": [
+   {
+    "patrol": "road"
+   }
+  ]
+ }
+}

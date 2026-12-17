@@ -747,6 +747,16 @@ holds `"cell:x,y,z"` (`vox_core::nav::cell_text`; a `"@key"` target reads it). W
 pecker brain says `find` and walks there, so a hen leads you to the next shrine. Say Stay and it
 stops. Found waypoints come from the player's own found sets, on a planet by name.
 
+### As built: travellers and away-simulation (2026-12-17)
+
+An agent whose blackboard names a `route` (`"route": "road"`, a route in `agents/places.json`) is a
+traveller. While a player is near, its brain walks it (the yard's `traveller` patrols `road`). Out
+of range it is not simulated at all, which is what keeps it cheap on the Deck; instead, when it wakes
+after 60 s or more asleep (`AWAY_MIN`), `Live::away` puts it where a walker of its speed circling the
+route since the agents' clock began would be now (`along`: a function of the clock alone, no per-tick
+cost). A short sleep leaves it where it was. Routes are closed loops inside one world; crossing
+tiles and caravans of several agents are not built.
+
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 
 - `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32

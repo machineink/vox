@@ -79,6 +79,13 @@ impl Mover {
         self.progress_at = tick;
     }
 
+    /// Puts the feet at `pos` and drops the walk: an agent that was away turns up there.
+    pub(crate) fn jump_to(&mut self, pos: [f32; 3], tick: u64) {
+        self.body.pos = pos;
+        self.vel_y = 0.0;
+        self.set_path(Vec::new(), tick);
+    }
+
     /// Where the feet are, in blocks.
     pub(crate) fn at(&self) -> [f32; 3] {
         self.body.pos
