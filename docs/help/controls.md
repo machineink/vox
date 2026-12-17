@@ -20,7 +20,7 @@ them in the controls menu (press Esc to open the menu).
 | Lock on, in the emote wheel | Right mouse button |
 | Fly | F |
 | Inventory | E |
-| Performance overlay (compact, full, hidden) | F3 |
+| Performance overlay (full, compact, one line, hidden) | F3 |
 | Change view (first person, behind the shoulder, from above) | F5 |
 | Menu (pause; also backs out of a menu) | Esc |
 | Push to talk (hold to send voice) | V |
@@ -29,8 +29,9 @@ them in the controls menu (press Esc to open the menu).
 In a world with health, such as the Dark Sea, flight is off.
 
 The performance overlay sits at the top right. It starts compact: frames a second, frame time, a
-short graph and the slowest frames. F3 opens the full panel (your CPU and GPU, memory, and what
-the game is loading), F3 again hides it, and once more brings the compact one back.
+short graph and the slowest frames. F3 steps it to one small line (frame rate, frame time, GPU
+time, video and system memory, quality), then hides it, then shows the full panel (your CPU and
+GPU, memory, and what the game is loading), then the compact one again.
 
 You start in first person: look around with the mouse (the first click captures it). The mouse
 wheel cycles the quick blocks. The hotbar at the bottom centre shows the nine of them; the lit slot is the block in your hand.

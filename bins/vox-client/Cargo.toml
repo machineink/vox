@@ -35,10 +35,10 @@ ureq = "3"
 vox-dist = { path = "../../crates/vox-dist" }
 # decodes a pack's block tiles before the game takes them (main.rs `tile_decodes`)
 png.workspace = true
-# the performance journal (journal.rs): Bevy's spans, from its `trace` feature, heard by a tracing layer
+# the performance journal (journal.rs): Bevy's spans, from its `trace` feature, heard by a tracing layer; `debug` keeps the systems' names, so a span says which system it is
 tracing.workspace = true
 tracing-subscriber.workspace = true
-bevy = { workspace = true, features = ["trace"] }
+bevy = { workspace = true, features = ["trace", "debug"] }
 steamworks = { version = "0.13", optional = true }
 
 # the backtrace's frames with their module and offset (applog.rs `capture_frames`)

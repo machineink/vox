@@ -60,6 +60,9 @@ struct Sampler {
     /// this process's utime + stime jiffies, and the total jiffies when it was read
     #[cfg(target_os = "linux")]
     process: Option<(u64, u64)>,
+    /// the heap's counters at the last read, and the highest live size seen
+    heap_last: Option<crate::heap::Heap>,
+    heap_peak: u64,
     /// the GPU card's folder, found once
     #[cfg(target_os = "linux")]
     card: Option<Option<String>>,
@@ -70,6 +73,16 @@ impl Sampler {
         let mut g: Vec<(String, f64)> = Vec::new();
         #[cfg(target_os = "linux")]
         self.read_linux(&mut g);
+        // the game's own heap (counted by `heap`), beside the process's resident size above
+        let heap = crate::heap::now();
+        self.heap_peak = self.heap_peak.max(heap.live);
+        g.push(("heap_mb".into(), heap.live as f64 / 1_048_576.0));
+        g.push(("heap_peak_mb".into(), self.heap_peak as f64 / 1_048_576.0));
+        if let Some(last) = self.heap_last {
+            g.push(("allocs_s".into(), heap.allocs.saturating_sub(last.allocs) as f64));
+            g.push(("frees_s".into(), heap.frees.saturating_sub(last.frees) as f64));
+        }
+        self.heap_last = Some(heap);
         g
     }
 
@@ -103,6 +116,9 @@ impl Sampler {
         if let Some(s) = text("/proc/self/status") {
             put("rss_mb", status_kb(&s, "VmRSS:").map(|k| k / 1024.0));
             put("threads", status_kb(&s, "Threads:"));
+            // the process's highest resident size so far, and what it has in swap
+            put("rss_peak_mb", status_kb(&s, "VmHWM:").map(|k| k / 1024.0));
+            put("proc_swap_mb", status_kb(&s, "VmSwap:").map(|k| k / 1024.0));
         }
         if let Some(m) = text("/proc/meminfo") {
             let total = status_kb(&m, "MemTotal:");

@@ -65,6 +65,68 @@ def table(rows, head):
     return "\n".join(out)
 
 
+def system(r):
+    """The machine, from the journal's `system` record."""
+    if not r:
+        return
+    os_, cpu, mem, gpu = r.get("os", {}), r.get("cpu", {}), r.get("memory", {}), r.get("gpu", {})
+    print(f"system: {os_.get('name') or os_.get('family')} kernel {os_.get('kernel')}, {os_.get('session') or '?'} session{' (gamescope)' if os_.get('gamescope') else ''}")
+    print(f"  cpu: {cpu.get('model')}, {cpu.get('logical')} threads, governor {cpu.get('governor')}, {cpu.get('min_mhz')}-{cpu.get('max_mhz')} MHz")
+    print(f"  memory: {mem.get('ram_mb')} MiB RAM, {mem.get('swap_mb')} MiB swap{', zram' if mem.get('zram') else ''}")
+    lim = gpu.get("limits", {})
+    print(f"  gpu: {gpu.get('name')} {gpu.get('type')} ({gpu.get('backend')}, {gpu.get('driver')} {gpu.get('driver_info')}), vram {gpu.get('vram_total_mb')} MiB, gtt {gpu.get('gtt_total_mb')} MiB, max texture {lim.get('max_texture_2d')}, array layers {lim.get('max_texture_array_layers')}")
+    d = r.get("display", {})
+    mons = ", ".join(f"{m.get('width')}x{m.get('height')}@{m.get('refresh_hz')}" for m in d.get("monitors", []))
+    w = d.get("window") or {}
+    print(f"  display: window {w.get('width')}x{w.get('height')}, ui scale {d.get('ui_scale')}, monitors {mons or '?'}")
+    pw = r.get("power", {})
+    sup = ", ".join(f"{x.get('kind')} {x.get('status') or ('online' if x.get('online') else 'offline')}{' ' + str(x.get('capacity_pct')) + '%' if x.get('capacity_pct') is not None else ''}" for x in pw.get("supplies", []))
+    print(f"  power: {sup or '?'}, profile {pw.get('profile')}")
+    v = r.get("versions", {})
+    print(f"  game {v.get('game')} (bevy {v.get('bevy')}, protocol {v.get('protocol')}), locale {r.get('locale')}")
+    env = r.get("env", {})
+    if env:
+        print("  env: " + " ".join(f"{k}={val}" for k, val in sorted(env.items())))
+    print()
+
+
+def memory(rows, top):
+    """Memory over the run, what the assets hold, and the GPU allocator's largest users."""
+    recs = [r for r in rows if r.get("k") == "memory"]
+    if recs:
+        print("\nmemory (MiB; the heap is the game's own counted allocations, rss includes the driver's):")
+        out = []
+        for r in recs:
+            p, h, a_, v, g = r.get("process", {}), r.get("heap", {}), r.get("assets", {}), r.get("vram", {}), r.get("gpu_allocator", {})
+            img, msh = a_.get("images", {}), a_.get("meshes", {})
+            out.append((r.get("at"), r.get("t"), p.get("rss_mb"), p.get("peak_mb"), p.get("anon_mb"), h.get("live_mb"), img.get("count"), img.get("mb"), f"{msh.get('count')} ({msh.get('gpu_only')} gpu only)", g.get("allocated_mb"), g.get("reserved_mb"), v.get("used_mb"), v.get("gtt_used_mb")))
+        print(table(out, ("at", "t", "rss", "peak", "anon", "heap", "images", "img mb", "meshes", "gpu alloc", "gpu rsvd", "vram used", "gtt used")))
+        if len(recs) > 1:
+            first, last = recs[0], recs[-1]
+            grew = (last.get("heap", {}).get("live_mb") or 0) - (first.get("heap", {}).get("live_mb") or 0)
+            churn = (last.get("heap", {}).get("allocs") or 0) - (first.get("heap", {}).get("allocs") or 0)
+            secs = max((last.get("t") or 0) - (first.get("t") or 0), 1)
+            print(f"  over the run: heap {grew:+.1f} MiB, {churn / secs:,.0f} allocations a second, rss {(last.get('process', {}).get('rss_mb') or 0) - (first.get('process', {}).get('rss_mb') or 0):+.0f} MiB")
+        fm = recs[-1].get("assets", {}).get("images", {}).get("by_format")
+        if fm:
+            print("  images by format: " + ", ".join(f"{f} x{n} {mb} MiB" for f, n, mb in fm[:8]))
+    tex = next((r for r in rows if r.get("k") == "textures"), None)
+    if tex and tex.get("images"):
+        print("\nlargest images (name, w x h x layers, format, mips, MiB):")
+        for n, w, h, l, f, m, mb in tex["images"][: min(top, 12)]:
+            print(f"  {mb:7.1f}  {n[:50]:50} {w}x{h}x{l} {f} mips {m}")
+    if tex and tex.get("meshes"):
+        print("largest meshes held by the game (those on the GPU only are not listed):")
+        for n, v, mb in tex["meshes"][:5]:
+            print(f"  {mb:7.1f}  {n[:50]:50} {v} vertices")
+    al = next((r for r in rows if r.get("k") == "allocator"), None)
+    if al:
+        t = al.get("totals", {})
+        print(f"\ngpu allocator: {t.get('allocated_mb')} MiB allocated in {t.get('allocations')} allocations, {t.get('reserved_mb')} MiB reserved in {t.get('blocks')} blocks; largest by name:")
+        print(table([(n[:60], c, mb) for n, c, mb in al.get("top", [])[: min(top, 15)]], ("name", "count", "MiB")))
+    print()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("path")
@@ -81,6 +143,7 @@ def main():
 
     print(f"run: started by {meta.get('started_by')}, world {meta.get('world')}, spans {'on' if meta.get('spans') else 'off'}")
     print(f"device: {dev.get('adapter')} ({dev.get('backend')}, {dev.get('driver')}), profile {dev.get('profile')}, level {dev.get('level')}, window {dev.get('window')}, {dev.get('cpus')} cpus, {dev.get('ram_mb')} MiB")
+    system(next((r for r in rows if r.get("k") == "system"), None))
     ms = [f["ms"] for f in frames]
     print(f"frames: {len(frames)} kept of {end.get('frames')} ({'truncated' if end.get('truncated') else 'complete'}); {end.get('spans')} spans seen")
     if ms:
@@ -111,6 +174,7 @@ def main():
         order = sorted(passes, key=lambda p: -sum(passes[p]) / len(frames))[: a.top]
         print(table([(p, f"{sum(passes[p])/len(frames):.2f}", f"{pct(passes[p],95):.2f}", f"{max(passes[p]):.2f}") for p in order], ("pass", "avg", "p95", "max")))
 
+    memory(rows, a.top)
     samples = [r for r in rows if r.get("k") == "sample"]
     if samples:
         series = defaultdict(list)

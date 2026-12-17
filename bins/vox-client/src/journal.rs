@@ -117,6 +117,13 @@ pub fn event(frame: u32, what: &str, detail: &str) {
     }
 }
 
+/// A `system`, `memory`, `textures` or `allocator` record for the journal (no-op outside a window).
+pub fn record(kind: &str, body: Value) {
+    if let Some((_, c)) = WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        c.record(kind, body);
+    }
+}
+
 /// The end of frame `n`: its numbers and the render passes' times, `[path, ms]`.
 pub fn end_frame(n: u32, frame: &Frame, passes: &[(String, f32)]) {
     let mut window = WINDOW.lock().unwrap_or_else(|e| e.into_inner());
