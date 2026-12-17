@@ -459,11 +459,16 @@ pub fn app(start: Start, assets: String) -> App {
             .insert_resource(measure::FrameLog::new(config))
             .add_systems(Last, measure::record);
     }
-    // the performance overlay (`vox-hud`), top right: compact at the start, F3 steps it to the full
+    // the performance overlay (`vox-hud`), top right: compact at the start (one line on a Deck), F3 steps it to the full
     // panel, then hidden, then back. GPU pass times need timestamp queries, so not in the browser.
     // Its text is a size smaller than the crate's 13 px, so the full panel leaves the view clear.
     if perf_hud {
-        let mode = if perf_hud_shot.as_deref() == Some("full") { vox_hud::PerfHudMode::Full } else { vox_hud::PerfHudMode::Compact };
+        // the Deck's screen is small: it starts on the one-line overlay (F3 steps on to the others)
+        let mode = match perf_hud_shot.as_deref() {
+            Some("full") => vox_hud::PerfHudMode::Full,
+            _ if profile == vox_world::detail::Profile::Deck => vox_hud::PerfHudMode::Mini,
+            _ => vox_hud::PerfHudMode::Compact,
+        };
         app.add_plugins(vox_hud::PerfHudPlugin {
             config: vox_hud::PerfHudConfig { mode, font_size: PERF_HUD_PX, gpu_timings: !cfg!(target_arch = "wasm32"), ..default() },
         });

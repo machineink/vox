@@ -28,10 +28,10 @@ them in the controls menu (press Esc to open the menu).
 
 In a world with health, such as the Dark Sea, flight is off.
 
-The performance overlay sits at the top right. It starts compact: frames a second, frame time, a
-short graph and the slowest frames. F3 steps it to one small line (frame rate, frame time, GPU
-time, video and system memory, quality), then hides it, then shows the full panel (your CPU and
-GPU, memory, and what the game is loading), then the compact one again.
+The performance overlay sits at the top right. It starts compact (on a Steam Deck, as one line):
+frames a second, frame time, a short graph and the slowest frames. F3 steps it through one small
+line (frame rate, frame time, GPU time, video and system memory, ping, quality), then hidden, then
+the full panel (your CPU and GPU, memory, and what the game is loading), then the compact one.
 
 You start in first person: look around with the mouse (the first click captures it). The mouse
 wheel cycles the quick blocks. The hotbar at the bottom centre shows the nine of them; the lit slot is the block in your hand.
