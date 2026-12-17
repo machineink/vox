@@ -386,6 +386,12 @@ impl WorldState {
     /// checks, once a second.
     pub(crate) fn check_prepare(&mut self) {
         let now = self.started.elapsed().as_secs_f64();
+        self.check_prepare_at(now);
+    }
+
+    /// [`Self::check_prepare`] at `now`, seconds since the world started: the same clock the poses'
+    /// times are on (`message_at`), so a test can step both.
+    pub(crate) fn check_prepare_at(&mut self, now: f64) {
         let settings = serde_json::from_str::<serde_json::Value>(&self.settings_now()).unwrap_or_default();
         let down = down_of(&settings);
         let b = self.cfg.bounds;
@@ -457,10 +463,10 @@ impl WorldState {
         }
         for (conn, key, url, frame) in orders {
             let Some(p) = self.players.get_mut(&conn) else { continue };
-            if p.prepared.get(&key).is_some_and(|t| t.elapsed() < PREPARE_EVERY) {
+            if p.prepared.get(&key).is_some_and(|t| now - t < PREPARE_EVERY.as_secs_f64()) {
                 continue;
             }
-            p.prepared.insert(key, Instant::now());
+            p.prepared.insert(key, now);
             let _ = Self::send_to(&p.tx, &ToClient::Prepare { url: url.clone(), ticket: None, frame, packs: Vec::new() });
             self.wake_on_host(&url);
         }
