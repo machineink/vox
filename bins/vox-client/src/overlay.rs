@@ -85,6 +85,7 @@ fn line_arrives(keys: Option<Res<ButtonInput<KeyCode>>>, mut mini: ResMut<MiniHu
 }
 
 /// Rewrites the line twice a second while it shows, and shows or hides its frame.
+#[allow(clippy::too_many_arguments)]
 fn update_mini(
     mini: Res<MiniHud>,
     real: Res<Time<Real>>,

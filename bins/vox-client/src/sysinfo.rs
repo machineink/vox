@@ -356,7 +356,7 @@ pub fn textures(images: Option<&Assets<Image>>, meshes: Option<&Assets<Mesh>>, s
             imgs.push((bytes, json!([name(id.untyped(), n, "image"), d.size.width, d.size.height, d.size.depth_or_array_layers, format!("{:?}", d.format), d.mip_level_count, mib(bytes)])));
         }
     }
-    imgs.sort_by(|a, b| b.0.cmp(&a.0));
+    imgs.sort_by_key(|x| std::cmp::Reverse(x.0));
     let mut ms: Vec<(u64, Value)> = Vec::new();
     if let Some(meshes) = meshes {
         for (n, (id, m)) in meshes.iter().enumerate() {
@@ -364,7 +364,7 @@ pub fn textures(images: Option<&Assets<Image>>, meshes: Option<&Assets<Mesh>>, s
             ms.push((bytes, json!([name(id.untyped(), n, "mesh"), verts, mib(bytes)])));
         }
     }
-    ms.sort_by(|a, b| b.0.cmp(&a.0));
+    ms.sort_by_key(|x| std::cmp::Reverse(x.0));
     json!({
         "images": imgs.into_iter().take(TOP_IMAGES).map(|(_, v)| v).collect::<Vec<_>>(),
         "images_cols": ["name", "w", "h", "layers", "format", "mips", "mb"],
