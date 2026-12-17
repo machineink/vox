@@ -127,7 +127,7 @@ Press **Settings** in the rail. The sections are:
 
 - **Vox:** **Graphics & detail** (the detail preset, view distance, water, haze, the studio intro, a
   **Display** card with window mode, frame limit and brightness, and the far-field settings),
-  **Controls**, **Voice & audio** and **Packs**. **Haze** is off by default: the air over the planet
+  **Controls**, **Voice & audio** and **Collections**. **Haze** is off by default: the air over the planet
   is clear and only the far edge of the view fades. Turn it on for the older, hazier look (launcher
   0.2.0 and later). The display settings apply to the desktop game only, not to the browser.
   Save and Revert are shared by these sections. They are refused while the game runs, because the game
@@ -141,9 +141,21 @@ Press **Settings** in the rail. The sections are:
 - **Diagnostics** (in the rail, above Settings): the game's crashes and what to do about them, **Send a report now**, the reports sent so far with their `S-` ids, **Send reports automatically**, and **Capture performance on next launch**. Reports go with your account when you are signed in; nothing opens in a browser.
 - **Launcher:** **Updates & storage**: check for launcher updates, and see the launcher's data folder.
 
+## Collections and Wardrobe
+
+A collection adds things to wear, characters and emotes, and can also change tiles, sounds and fonts.
+Under **Collections** (on the Vox page, or in Settings), **Available** lists the collections the
+directory has approved. **Install** adds one and turns it on for the installation you picked.
+Then open **Wardrobe**, pick a character and what to wear in six places (head, face, hand, body, back
+and neck), and save.
+
+Players who have the same collection see your things. Everyone else sees your usual look, and players
+on the web see the built-in things only. Emotes from a collection are seen by everyone, because
+they travel as movement.
+
 ## Resource packs
 
-Under **Packs** (on the Vox page, or in Settings), **Add a pack** opens a file dialog for a `.zip` of at
+Under **Collections**, **Add tiles, sounds or fonts from a file** opens a file dialog for a `.zip` of at
 most 16 MiB. The launcher checks the pack before it unpacks it, and refuses anything else. A resource
 pack can replace block tiles, ambience sounds and fonts. It cannot contain shaders.
 

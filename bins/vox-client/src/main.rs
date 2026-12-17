@@ -132,6 +132,8 @@ fn main() {
     vox_world::files::set_base(root.clone());
     #[cfg(not(target_arch = "wasm32"))]
     vox_world::files::set_overlays(load_packs(&pack_args(&args), &root));
+    #[cfg(not(target_arch = "wasm32"))]
+    load_look_packs(&pack_args(&args));
     // a witness run's script is read before anything connects: a bad script stops the start here
     #[cfg(not(target_arch = "wasm32"))]
     let mut witness = witness_runner(&args);
@@ -437,12 +439,62 @@ fn load_packs(dirs: &[String], root: &std::path::Path) -> Vec<vox_world::files::
     packs
 }
 
+/// The worn items, characters and emotes of the packs given as `--pack` (schema 2, ADR 0022): their
+/// files are served under `lookpack/<hash>/` and their ids are known to `vox_world::looks`. A pack
+/// that fails any check is skipped with a note; the game starts either way.
+#[cfg(not(target_arch = "wasm32"))]
+fn load_look_packs(dirs: &[String]) {
+    let (mut files, mut installed) = (Vec::new(), Vec::new());
+    for d in dirs {
+        match load_look(std::path::Path::new(d)) {
+            Ok(Some((f, i))) => {
+                files.push(f);
+                installed.push(i);
+            }
+            Ok(None) => {}
+            Err(why) => vox_world::note!("[pack] {d}: look parts left out: {why}"),
+        }
+    }
+    vox_world::files::set_look_packs(files);
+    vox_world::looks::set_installed(installed);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_look(dir: &std::path::Path) -> Result<Option<(vox_world::files::LookPackFiles, vox_world::looks::InstalledPack)>, String> {
+    use vox_dist::pack::{CHARACTERS_JSON, EMOTES_JSON, LookPart, Part, WARDROBE_JSON, check_dir, part_of};
+    let bytes = std::fs::read(dir.join("pack.json")).map_err(|e| format!("can't read pack.json: {e}"))?;
+    let (m, hash) = vox_dist::pack::PackManifest::parse(&bytes).map_err(|e| e.to_string())?;
+    let wears = |p: &str| matches!(part_of(p), Some(Part::Look(LookPart::Wardrobe | LookPart::Characters | LookPart::Emotes)));
+    if m.schema != 2 || !m.files.iter().any(|f| wears(&f.path)) {
+        return Ok(None);
+    }
+    if !m.supports(vox_core::wire::PROTOCOL) {
+        return Err(format!("{:?} is not for protocol {}", m.id, vox_core::wire::PROTOCOL));
+    }
+    check_dir(dir, &m).map_err(|e| e.to_string())?;
+    let has = |p: &str| m.files.iter().any(|f| f.path == p);
+    let read = |p: &str| std::fs::read(dir.join(p)).map_err(|e| format!("{p}: {e}"));
+    let mut pack = vox_world::looks::InstalledPack { id: m.id.clone(), hash: hash.clone(), ..Default::default() };
+    if has(WARDROBE_JSON) {
+        pack.items = vox_dist::look::parse_wardrobe(&read(WARDROBE_JSON)?).map_err(|e| e.to_string())?.into_iter().map(|i| (i.id.clone(), i)).collect();
+    }
+    if has(CHARACTERS_JSON) {
+        pack.characters = vox_dist::look::parse_characters(&read(CHARACTERS_JSON)?).map_err(|e| e.to_string())?.into_iter().map(|c| (c.id.clone(), c)).collect();
+    }
+    if has(EMOTES_JSON) {
+        pack.emotes = vox_dist::look::parse_emotes(&read(EMOTES_JSON)?).map_err(|e| e.to_string())?;
+    }
+    let files = m.files.iter().filter(|f| f.path.ends_with(".glb")).map(|f| f.path.clone()).collect();
+    vox_world::note!("[pack] {} {}: {} worn items, {} characters, {} emotes", m.id, m.version, pack.items.len(), pack.characters.len(), pack.emotes.len());
+    Ok(Some((vox_world::files::LookPackFiles { hash, dir: dir.to_path_buf(), files }, pack)))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn load_pack(dir: &std::path::Path, root: &std::path::Path) -> Result<vox_world::files::PackOverlay, String> {
-    use vox_dist::pack::{PackKind, PackManifest, check_dir, resource_path_ok};
+    use vox_dist::pack::{PackKind, PackManifest, asset_path, check_dir};
     let bytes = std::fs::read(dir.join("pack.json")).map_err(|e| format!("can't read pack.json: {e}"))?;
     let (m, _name) = PackManifest::parse(&bytes).map_err(|e| e.to_string())?;
-    if m.kind != PackKind::Resource {
+    if !m.has_look_parts() || (m.schema == 1 && m.kind != PackKind::Resource) {
         return Err(format!("{:?} is not a resource pack", m.id));
     }
     if !m.supports(vox_core::wire::PROTOCOL) {
@@ -452,7 +504,7 @@ fn load_pack(dir: &std::path::Path, root: &std::path::Path) -> Result<vox_world:
     // check_dir reads only a tile's PNG header. A tile with a good header and a broken body would
     // pass it, and the loader reads a pack's tiles over the base's, so one such file would leave
     // the world's blocks without their atlas. Decode every listed tile here, as the loader will.
-    for f in m.files.iter().filter(|f| f.path.starts_with("blocks/tiles/")) {
+    for f in m.files.iter().filter(|f| f.path.starts_with("blocks/tiles/") || f.path.starts_with("look/tiles/")) {
         let bytes = std::fs::read(dir.join(&f.path)).map_err(|e| format!("{}: can't read: {e}", f.path))?;
         if !tile_decodes(&bytes) {
             return Err(format!("{} doesn't decode", f.path));
@@ -462,15 +514,27 @@ fn load_pack(dir: &std::path::Path, root: &std::path::Path) -> Result<vox_world:
     // (the manifest check already holds to that; this keeps the reader safe on its own)
     let assets = root.join("assets");
     let mut files = std::collections::HashSet::new();
+    let mut alias = std::collections::HashMap::new();
     for f in &m.files {
-        if resource_path_ok(&f.path) && assets.join(&f.path).is_file() {
-            files.insert(f.path.clone());
-        } else {
-            vox_world::note!("[pack] {}: {} is not a file the game ships, ignored", m.id, f.path);
+        // a schema 2 pack's world parts are the world's to load, never laid over assets/
+        if m.schema == 2 && !f.path.starts_with("look/") {
+            continue;
+        }
+        // a schema 2 pack keeps its tiles, sounds and fonts under look/; they replace the same file of the base
+        match asset_path(&f.path) {
+            Some(target) if assets.join(&target).is_file() => {
+                if target != f.path {
+                    alias.insert(target.clone(), f.path.clone());
+                }
+                files.insert(target);
+            }
+            // worn items, characters and emotes are read by `load_look`, not laid over assets/
+            _ if m.schema == 2 && f.path.starts_with("look/") => {}
+            _ => vox_world::note!("[pack] {}: {} is not a file the game ships, ignored", m.id, f.path),
         }
     }
     vox_world::note!("[pack] {} {}: {} files over the game's", m.id, m.version, files.len());
-    Ok(vox_world::files::PackOverlay { dir: dir.to_path_buf(), files })
+    Ok(vox_world::files::PackOverlay { dir: dir.to_path_buf(), files, alias })
 }
 
 /// Whether a block tile's PNG decodes. It is read with the same transforms as `blocks.rs`'s

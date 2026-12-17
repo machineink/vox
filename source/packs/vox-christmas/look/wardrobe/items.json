@@ -1,0 +1,56 @@
+{
+ "items": [
+  {
+   "id": "festive-hat",
+   "label": "a festive hat",
+   "slot": "hat",
+   "file": "look/wardrobe/festive_hat.glb",
+   "parent": "Head",
+   "offset": [
+    0.0,
+    0.6,
+    0.0
+   ],
+   "scale": 1.0
+  },
+  {
+   "id": "garland",
+   "label": "a holly garland",
+   "slot": "neck",
+   "file": "look/wardrobe/garland.glb",
+   "parent": "Head",
+   "offset": [
+    0.0,
+    0.02,
+    0.0
+   ],
+   "scale": 1.0
+  },
+  {
+   "id": "jumper",
+   "label": "a knitted jumper",
+   "slot": "body",
+   "file": "look/wardrobe/jumper.glb",
+   "parent": "Hips",
+   "offset": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "scale": 1.0
+  },
+  {
+   "id": "candy-cane",
+   "label": "a candy cane",
+   "slot": "hand",
+   "file": "look/wardrobe/candy_cane.glb",
+   "parent": "LowerArm_R",
+   "offset": [
+    0.0,
+    -0.25,
+    0.05
+   ],
+   "scale": 1.0
+  }
+ ]
+}

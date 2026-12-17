@@ -582,6 +582,27 @@ fn dismiss_not_moved_in(root: &Path, player: Option<&Path>, log: &dyn Fn(&str)) 
     Ok(book)
 }
 
+/// Turns the pack `hash` on in the selected profile, and in every profile that had one of
+/// `replaces` (an older version of it), in that one's place. Packs not installed are left alone
+/// (`load` drops them).
+pub fn enable_pack(root: &Path, hash: &str, replaces: &[String], log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    enable_pack_in(root, player_now().as_deref(), hash, replaces, log)
+}
+
+fn enable_pack_in(root: &Path, player: Option<&Path>, hash: &str, replaces: &[String], log: &dyn Fn(&str)) -> Result<Profiles, String> {
+    let mut book = load_in(root, player, log);
+    let selected = book.selected.clone();
+    for p in &mut book.profiles {
+        let had_old = p.packs.iter().any(|h| replaces.contains(h));
+        p.packs.retain(|h| !replaces.contains(h));
+        if (had_old || p.id == selected) && !p.packs.iter().any(|h| h == hash) {
+            p.packs.push(hash.to_string());
+        }
+    }
+    write(root, &book)?;
+    Ok(book)
+}
+
 /// Removes an installed pack and drops it from every profile.
 pub fn remove_pack(root: &Path, hash: &str, log: &dyn Fn(&str)) -> Result<Profiles, String> {
     remove_pack_in(root, player_now().as_deref(), hash, log)

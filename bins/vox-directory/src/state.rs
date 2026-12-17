@@ -89,6 +89,9 @@ impl Directory {
                  state TEXT NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL, reviewer INTEGER, reviewed INTEGER);
              CREATE INDEX IF NOT EXISTS packs_owner ON packs (owner);
              CREATE INDEX IF NOT EXISTS packs_id ON packs (id, version);
+             CREATE TABLE IF NOT EXISTS pack_look (
+                 blake3 TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, slot TEXT NOT NULL,
+                 label TEXT NOT NULL, PRIMARY KEY (blake3, kind, item));
              CREATE TABLE IF NOT EXISTS pack_blobs (blake3 TEXT PRIMARY KEY, zip BLOB NOT NULL);
              CREATE TABLE IF NOT EXISTS pack_moderators (account INTEGER PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS witnesses (account INTEGER PRIMARY KEY);
@@ -390,6 +393,7 @@ impl Directory {
             // a pack is a zip of up to the pack rules' limit: the body limit is that, not the default
             .route("/api/packs", post(packs::upload).get(packs::mine).layer(DefaultBodyLimit::max(vox_format::pack::ZIP_MAX)))
             .route("/api/packs/review", post(packs::review))
+            .route("/api/collections", get(packs::collections))
             .route("/api/packs/{blake3}", get(packs::show))
             .route("/api/packs/{blake3}/files/{*path}", get(packs::public_file))
             .route("/api/world/pack/{blake3}", get(packs::world_zip))

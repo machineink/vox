@@ -21,7 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use vox_core::trigger::{PackTriggers, is_stem};
-use vox_dist::pack::{PackKind, PackManifest, check_dir, resource_path_ok};
+use vox_dist::pack::{LookPart, Part, PackKind, PackManifest, check_dir, look_file_max, part_of, resource_path_ok};
 use vox_dist::path;
 use zip::ZipArchive;
 
@@ -309,6 +309,12 @@ fn scan(
 /// may hold: for content the paths in docs/design/content-packs.md section i, for a resource
 /// pack the paths `resource_path_ok` accepts.
 fn cap_of(kind: PackKind, name: &str) -> Option<u64> {
+    // schema 2's look parts (ADR 0022). A local zip (a resource unpack) may hold only tiles,
+    // ambience and fonts; the directory's unpack takes the rest, to be approved.
+    if let Some(Part::Look(lp)) = part_of(name) {
+        let sideload = matches!(lp, LookPart::Tiles | LookPart::Ambience | LookPart::Fonts);
+        return (kind == PackKind::Content || sideload).then(|| look_file_max(name));
+    }
     if kind == PackKind::Resource {
         return match name {
             PACK_JSON => Some(PACK_JSON_MAX),
@@ -391,7 +397,15 @@ fn stage(
     let pack_json = read_entry(zip, pj)?;
     let (m, hash) =
         PackManifest::parse(&pack_json).map_err(|e| Error(format!("pack.json: {e}")))?;
-    if m.kind != kind {
+    if m.schema == 2 {
+        // schema 2 has no kind: the content reader (the directory) takes any pack; the resource
+        // reader (a local zip) takes only what may be sideloaded (ADR 0022 decision 1)
+        if kind == PackKind::Resource && !m.sideloadable() {
+            return refuse(
+                "this pack has parts that need the directory's approval (world parts, worn items, characters or emotes); only tiles, ambience and fonts can be added from a file".into(),
+            );
+        }
+    } else if m.kind != kind {
         return refuse(match kind {
             PackKind::Content => {
                 "the pack is a resource pack; the content reader takes content packs only".into()
@@ -633,7 +647,7 @@ fn write_file(staging: &Path, name: &str, bytes: &[u8]) -> Result<(), Error> {
 /// of pack, since the loader expands them. A prop thumbnail is 256 by 256 (its size only). Their
 /// PNG headers are read, not decoded, so a small file cannot stand for a huge picture.
 fn check_image(name: &str, bytes: &[u8]) -> Result<(), Error> {
-    let block_tile = name.starts_with("blocks/tiles/");
+    let block_tile = name.starts_with("blocks/tiles/") || name.starts_with("look/tiles/");
     let map = block_tile && (name.ends_with(".height.png") || name.ends_with(".glow.png"));
     let want = if block_tile {
         TILE_PX

@@ -21,7 +21,7 @@ export function SettingsNav({ section, onSection }: Props) {
       <Item section="graphics" current={section} onSection={onSection} label="Graphics & detail" />
       <Item section="controls" current={section} onSection={onSection} label="Controls" />
       <Item section="voice" current={section} onSection={onSection} label="Voice & audio" />
-      <Item section="packs" current={section} onSection={onSection} label="Packs" />
+      <Item section="packs" current={section} onSection={onSection} label="Collections" />
 
       <Heading>You</Heading>
       <Item section="account" current={section} onSection={onSection} label="Account" />

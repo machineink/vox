@@ -49,6 +49,12 @@ fn is_domain_body(body: &[u8]) -> bool {
     [TICKET_DOMAIN, WITNESS_DOMAIN, WITNESS_TICKET_DOMAIN].iter().any(|d| body.starts_with(d))
 }
 
+/// Most things a character wears: one per slot, six slots (ADR 0022). A token that lists more is
+/// refused, since the list sits in a signed token every server reads.
+pub const WEAR_MAX: usize = 6;
+/// Longest a worn id may be: `<pack id>:<item>@<64 hex>` (32 + 1 + 32 + 1 + 64; the same number as vox_dist::look::WORN_ID_MAX).
+pub const WORN_ID_MAX: usize = 130;
+
 /// What someone looks like in a world.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct Character {
@@ -97,6 +103,9 @@ pub fn verify(token: &str, key: &VerifyingKey, now: u64) -> Result<Claims, Strin
     }
     if claims.issued > now + 300 {
         return Err("this token is from the future".into());
+    }
+    if claims.character.wear.len() > WEAR_MAX || claims.character.wear.iter().any(|w| w.len() > WORN_ID_MAX) {
+        return Err("bad token".into());
     }
     Ok(claims)
 }

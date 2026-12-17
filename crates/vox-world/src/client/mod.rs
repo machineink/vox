@@ -234,6 +234,10 @@ pub struct WorldClient {
     pub token: Option<String>,
     /// the host the sign-in token belongs to (where you started): portals to other hosts get no token
     token_host: Option<String>,
+    /// your character as your sign-in names it, sent in the Hello (a guest's world shows the model;
+    /// a signed-in world builds what others see from the token instead, protocol 21)
+    pub look_model: Option<String>,
+    pub look_wear: Vec<String>,
     /// the newest resume token this world sent (`ToClient::Resume`), with the url it came from;
     /// sent once, in the Hello of a redial of that same url, and dropped on any crossing
     /// (docs/design/crossings-and-shards.md section 5)
@@ -516,6 +520,8 @@ impl Default for WorldClient {
             name: String::new(),
             token: None,
             token_host: None,
+            look_model: None,
+            look_wear: Vec::new(),
             resume: None,
             link: None,
             status: String::new(),
@@ -674,6 +680,13 @@ impl WorldClient {
     /// client refused as expired (`launch::first_good`) is not sent to the world.
     pub fn with_start_token(mut self, token: Option<String>) -> Self {
         self.token = token;
+        self
+    }
+
+    /// Say what you look like: the model id and the worn ids from your sign-in (ADR 0022).
+    pub fn with_look(mut self, model: String, wear: Vec<String>) -> Self {
+        self.look_model = Some(model);
+        self.look_wear = wear;
         self
     }
 

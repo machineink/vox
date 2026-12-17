@@ -218,19 +218,33 @@ impl Catalogue {
         Catalogue { characters, wardrobe, models, slots }
     }
 
-    /// A character as asked for, if it's one you can be.
-    fn check(&self, c: &Character) -> Result<Character, String> {
-        if !self.models.contains(&c.model) {
+    /// A character as asked for, if it's one you can be (ADR 0022). A bare id is one of the game's
+    /// own; `pack:item@hash` is a pack's, and `pack_item` says what the directory knows of it:
+    /// `(pack id, item, pack hash, "wardrobe" | "character")` gives its slot if the pack with that
+    /// hash is approved and holds the item, else `None`. One item per slot, six slots.
+    fn check(&self, c: &Character, pack_item: &dyn Fn(&str, &str, &str, &str) -> Option<String>) -> Result<Character, String> {
+        use vox_dist::look::{WEAR_MAX, WornId};
+        let model_ok = self.models.contains(&c.model)
+            || matches!(WornId::parse(&c.model), Some(WornId::Pack { pack, item, hash }) if pack_item(pack, item, hash, "character").is_some());
+        if !model_ok {
             return Err("pick one of the characters".into());
+        }
+        if c.wear.len() > WEAR_MAX {
+            return Err(format!("you can wear at most {WEAR_MAX} things, one in each place"));
         }
         let mut wear: Vec<String> = Vec::new();
         let mut used = Vec::new();
         for w in &c.wear {
-            let slot = self.slots.get(w).ok_or_else(|| format!("there's nothing called {w} to wear"))?;
-            if used.contains(slot) {
+            let slot = match WornId::parse(w) {
+                Some(WornId::Builtin(id)) => self.slots.get(id).cloned(),
+                Some(WornId::Pack { pack, item, hash }) => pack_item(pack, item, hash, "wardrobe"),
+                None => None,
+            }
+            .ok_or_else(|| "one of the things you picked isn't available".to_string())?;
+            if used.contains(&slot) {
                 return Err(format!("one {slot} at a time"));
             }
-            used.push(slot.clone());
+            used.push(slot);
             wear.push(w.clone());
         }
         Ok(Character { model: c.model.clone(), wear })

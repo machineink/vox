@@ -22,7 +22,7 @@ import {
   type Profiles as Book,
 } from "./api";
 import type { AccountHandle } from "./Account";
-import { Packs } from "./Packs";
+import { Collections } from "./Collections";
 import { draftOf, refreshed, settingsOf, withKeyboard, type Draft } from "./settings/draft";
 import { Graphics } from "./settings/Graphics";
 import { Controls } from "./settings/Controls";
@@ -180,8 +180,8 @@ export function Settings({ book, active, running, onError, packs, protocol, onPa
     if (section === "packs") {
       return (
         <>
-          <Head title="Packs" sub="Every installed resource pack. Which packs an installation turns on, and in what order, is set in Installations." />
-          <Packs packs={packs} protocol={protocol} running={running} onPacks={onPacks} onBook={onBook} onError={onError} />
+          <Head title="Collections" sub="Everything you have installed, and what the directory offers. Which collections an installation turns on, and in what order, is set in Installations." />
+          <Collections packs={packs} protocol={protocol} running={running} onPacks={onPacks} onBook={onBook} onError={onError} />
         </>
       );
     }

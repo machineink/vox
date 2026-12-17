@@ -16,6 +16,7 @@ pub mod credfile;
 pub mod dl;
 pub mod game;
 pub mod notes;
+pub mod collections;
 pub mod packs;
 pub mod prefs;
 pub mod products;
@@ -1713,6 +1714,55 @@ fn remove_pack(
     Ok(book)
 }
 
+/// The collections the directory offers (`GET /api/collections`): approved packs with worn items,
+/// characters or emotes, newest first. Public, so it needs no sign-in.
+#[tauri::command]
+async fn list_collections(app: AppHandle) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(|| collections::offered(&dl::base_url()))
+        .await
+        .map_err(|e| fail(&app, "collections", e))?
+        .map_err(|e| fail(&app, "collections", e))
+}
+
+/// Installs a collection from the directory by its hash, turns it on in the selected profile and
+/// answers the packs, as the page shows them. A newer version of an id that is already installed
+/// takes the older one's place in every profile, and the older one is removed (not while the game
+/// runs: it may be reading it).
+#[tauri::command]
+async fn install_collection(
+    app: AppHandle,
+    launcher: tauri::State<'_, Launcher>,
+    hash: String,
+) -> Result<Vec<packs::PackInfo>, String> {
+    let root = data_dir(&app)?;
+    if launcher.game.is_running() {
+        return Err("close the game before changing collections".to_string());
+    }
+    let (r2, h2) = (root.clone(), hash.clone());
+    let info = tauri::async_runtime::spawn_blocking(move || collections::install(&r2, &dl::base_url(), &h2))
+        .await
+        .map_err(|e| fail(&app, "collections", e))?
+        .map_err(|e| fail(&app, "collections", e))?;
+    let _store = store_lock(&launcher);
+    let older: Vec<String> = packs::list(&root).into_iter().filter(|p| p.id == info.id && p.hash != info.hash).map(|p| p.hash).collect();
+    profiles::enable_pack(&root, &info.hash, &older, &|m| log_line(&app, m)).map_err(|e| fail(&app, "collections", e))?;
+    for old in &older {
+        let _ = packs::remove(&root, old);
+    }
+    log_line(&app, &format!("installed the collection {} {}", info.id, info.version));
+    let mut all = default_packs(&root, &|m| log_line(&app, m));
+    all.extend(packs::list(&root));
+    Ok(all)
+}
+
+/// The worn items, characters and emotes of the installed collections, for the Wardrobe page.
+#[tauri::command]
+fn list_look_parts(app: AppHandle, launcher: tauri::State<Launcher>) -> Result<Vec<packs::LookParts>, String> {
+    let root = data_dir(&app)?;
+    let _store = store_lock(&launcher);
+    Ok(packs::look_parts_all(&root))
+}
+
 /// [`scrub`] for several lines: each line on its own, so line breaks stay.
 fn scrub_text(text: &str) -> String {
     text.lines().map(scrub).collect::<Vec<_>>().join("\n")
@@ -1793,6 +1843,9 @@ pub fn run() {
             list_packs,
             add_pack,
             remove_pack,
+            list_collections,
+            install_collection,
+            list_look_parts,
             account_state,
             sign_in,
             sign_in_with_code,
@@ -1904,6 +1957,9 @@ mod tests {
             "allow-list-packs",
             "allow-add-pack",
             "allow-remove-pack",
+            "allow-list-collections",
+            "allow-install-collection",
+            "allow-list-look-parts",
             "allow-account-state",
             "allow-sign-in",
             "allow-sign-in-with-code",

@@ -23,7 +23,7 @@ use serde::Deserialize;
 use vox_world::{
     KeyLight, Level, LocalAvatar, WorldCamera, WorldRender, blocks, client as world, materials, outdoors, portals, pose,
 };
-use vox_world::wardrobe::{DEFAULT_FIT, Fit, Slot, hat_top, load_bare, load_fits, placement};
+use vox_world::wardrobe::Fit;
 
 /// The studio intro: the one the desktop game plays at its start (`intro::ink_drop`), and the lab
 /// its candidates were made in, each an example (docs/design/studio-intro.md).
@@ -367,6 +367,7 @@ pub fn app(start: Start, assets: String) -> App {
     .add_plugins((vox_world::far_march::FarMarchPlugin, FrameTimeDiagnosticsPlugin::default(), vox_world::input::InputPlugin, vox_world::voice::plugin::VoicePlugin, vox_world::hud::HudPlugin, vox_world::wheel::WheelPlugin, vox_world::menu::MenuPlugin, vox_world::props::PropPlugin, vox_world::fluid::FluidPlugin, vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::works_sound::WorksSoundPlugin))
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
     .add_plugins(vox_world::agents::AgentsPlugin)
+    .add_plugins(vox_world::looks::LooksPlugin)
     .add_plugins(vox_world::talk::TalkPlugin)
     // ground cover from the biome table (docs/design/procgen.md, pgn.19); its own call, the tuple above is at its limit
     .add_plugins(vox_world::cover::CoverPlugin)
@@ -393,10 +394,12 @@ pub fn app(start: Start, assets: String) -> App {
         // `None` here, and must not fall back to the one `new` read from `--token`/`VOX_TOKEN`
         world::WorldClient::new(Some(start.url.clone()), start.name.clone())
             .with_start_token(start.token.clone())
+            .with_look(start.model.clone(), start.wear.clone())
             .watching(start.watch),
     )
     .insert_resource(WorldRender { level, shadows: true, outdoors: false, env_maps: !cfg!(target_arch = "wasm32") })
-    .insert_resource(LocalAvatar { model: start.model.clone(), fallback: "models/blue.glb".into(), ..default() })
+    // a pack's character loads from its pack; one this client lacks is the default look, never an error
+    .insert_resource(LocalAvatar { model: vox_world::looks::model_asset(&start.model).unwrap_or_else(|| "models/blue.glb".into()), fallback: "models/blue.glb".into(), ..default() })
     // watching: nobody to spawn
     .insert_resource(Me { spawned: start.watch, ..default() })
     .insert_resource(start)
@@ -717,9 +720,14 @@ fn load_me(
     assets: Res<AssetServer>,
     gltfs: Res<Assets<Gltf>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
+    pack_emotes: Res<vox_world::looks::PackEmotes>,
     mut commands: Commands,
 ) {
     if me.spawned {
+        return;
+    }
+    // installed packs' emote clips join the graph, so they wait until those files have loaded
+    if !pack_emotes.settled(&assets) {
         return;
     }
     let h = me.gltf.get_or_insert_with(|| assets.load::<Gltf>(local.model.clone())).clone();
@@ -732,7 +740,12 @@ fn load_me(
     for c in &clips {
         me.clips.insert(c.name.clone(), c.node);
     }
-    let names: Vec<&str> = clips.iter().map(|c| c.name.as_str()).collect();
+    let mut names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
+    let taken: std::collections::HashSet<String> = names.iter().cloned().collect();
+    for (name, node) in vox_world::looks::add_pack_emotes(&mut graph, &pack_emotes, &gltfs, &taken) {
+        me.clips.insert(name.clone(), node);
+        names.push(name);
+    }
     me.idle = me.clips.get("Idle").copied();
     me.walk = me.clips.get("Walk").copied();
     me.run = me.clips.get("Run").copied();
@@ -856,6 +869,7 @@ fn walk(
 
 /// Put on what you chose to wear, once your character is there: hats and face pieces on the
 /// head, a held thing in the right hand (data/head_fit.json says where on each head).
+#[allow(clippy::too_many_arguments)] // a Bevy system: its parameters are its queries and resources
 fn dress(
     mut me: ResMut<Me>,
     start: Res<Start>,
@@ -864,6 +878,7 @@ fn dress(
     names: Query<&Name>,
     assets: Res<AssetServer>,
     mut vis: Query<&mut Visibility>,
+    wardrobe: Res<vox_world::looks::Wardrobe>,
     mut commands: Commands,
 ) {
     if me.dressed || !local.ready {
@@ -872,51 +887,33 @@ fn dress(
     let Some(root) = local.root else { return };
     me.dressed = true;
     let file = local.model.rsplit('/').next().unwrap_or("").to_string();
-    let json = |p: &str| {
-        vox_world::files::read_string(&vox_world::files::base().join(p))
-            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-            .unwrap_or_default()
-    };
-    let wardrobe = json("data/wardrobe.json");
-    let fit: Fit = load_fits().get(&file).copied().unwrap_or(DEFAULT_FIT);
-    let bare = load_bare();
-    let bare_top = bare.get(&file).copied();
-    let mut head = None;
-    let mut hand = None;
-    let mut bare_head = None;
+    let fit: Fit = wardrobe.fit_of(&start.model);
+    let bare_top = wardrobe.bare.get(&file).copied();
+    let mut bones: std::collections::HashMap<String, Entity> = std::collections::HashMap::new();
     for e in children.iter_descendants(root) {
-        match names.get(e).map(|n| n.as_str()) {
-            Ok("Head") => head = Some(e),
-            Ok("LowerArm_R") => hand = Some(e),
-            Ok("Head_bare") => bare_head = Some(e),
-            _ => {}
+        if let Ok(n) = names.get(e) {
+            bones.entry(n.as_str().to_string()).or_insert(e);
         }
     }
-    let items = wardrobe.get("items").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-    for id in &start.wear {
-        let Some(it) = items.iter().find(|i| i.get("id").and_then(|v| v.as_str()) == Some(id)) else { continue };
-        let slot = it.get("slot").and_then(|v| v.as_str()).unwrap_or("");
-        let Some(path) = it.get("file").and_then(|v| v.as_str()) else { continue };
-        let scene = assets.load(GltfAssetLabel::Scene(0).from_asset(path.to_string()));
-        let kind = match slot {
-            "hat" => Slot::Hat,
-            "face" => Slot::Face,
-            _ => Slot::Hand,
-        };
-        if let (Slot::Hat, Some(_), Some(b)) = (kind, bare_top, bare_head) {
-            // a character with its own cap takes it off for a hat
-            if let Ok(mut v) = vis.get_mut(b) {
-                *v = Visibility::Inherited;
+    let (head, bare_head) = (bones.get("Head").copied(), bones.get("Head_bare").copied());
+    let plan = vox_world::looks::plan(&start.wear, &fit, bare_top, bare_head.is_some(), &wardrobe.items);
+    let mut hatted = false;
+    for p in &plan {
+        let Some(&parent) = bones.get(&p.parent) else { continue };
+        if p.slot == "hat" {
+            hatted = true;
+            if let (Some(_), Some(b)) = (bare_top, bare_head) {
+                // a character with its own cap takes it off for a hat
+                if let Ok(mut v) = vis.get_mut(b) {
+                    *v = Visibility::Inherited;
+                }
             }
         }
-        let parent = if kind == Slot::Hand { hand } else { head };
-        let placed = Fit { top: hat_top(&fit, bare_top, bare_head.is_some()), ..fit };
-        let (at, scale) = placement(kind, id.as_str(), &placed);
-        let Some(p) = parent else { continue };
-        commands.spawn((WorldAssetRoot(scene), Transform::from_translation(at).with_scale(Vec3::splat(scale)), ChildOf(p))).observe(vox_world::bevel::mark_bevellable);
+        let scene = assets.load(GltfAssetLabel::Scene(0).from_asset(p.asset.clone()));
+        commands.spawn((WorldAssetRoot(scene), Transform::from_translation(p.at).with_scale(Vec3::splat(p.scale)), ChildOf(parent))).observe(vox_world::bevel::mark_bevellable);
     }
     // under a hat, the capped head gives way to the bare one
-    if start.wear.iter().any(|id| items.iter().any(|i| i.get("id").and_then(|v| v.as_str()) == Some(id) && i.get("slot").and_then(|v| v.as_str()) == Some("hat"))) && bare_head.is_some() && bare.get(&file).is_some()
+    if hatted && bare_head.is_some() && wardrobe.bare.contains_key(&file)
         && let Some(h) = head
     {
         for e in children.iter_descendants(h) {

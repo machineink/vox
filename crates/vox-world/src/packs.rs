@@ -533,6 +533,11 @@ impl Loader {
 /// needs to hold the same bytes the pack pins.
 fn content_path_ok(p: &str) -> bool {
     let name = |s: &str| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    // a schema 2 pack's look parts are kept with the rest; the client reads them from its own
+    // installed packs, not from a world's requirement, so here they are only fetched and pinned
+    if matches!(vox_dist::pack::part_of(p), Some(vox_dist::pack::Part::Look(_))) {
+        return true;
+    }
     if let Some(stem) = p.strip_prefix("scripts/").and_then(|r| r.strip_suffix(".luau")) {
         return vox_core::trigger::is_stem(stem);
     }
@@ -645,7 +650,7 @@ pub(crate) mod tests {
         files.extend(tiles.into_iter().map(|(n, b)| (format!("blocks/tiles/{n}.png"), b)));
         let listed: Vec<String> = files.iter().map(|(p, b)| format!(r#"{{"path":"{p}","sha256":"{}","size":{}}}"#, sha256_hex(b), b.len())).collect();
         let pack_json = format!(
-            r#"{{"schema":1,"id":"cave-stone","version":"1.0.0","kind":"content","name":"Cave stone","protocol":{{"min":16,"max":20}},"files":[{}]}}"#,
+            r#"{{"schema":1,"id":"cave-stone","version":"1.0.0","kind":"content","name":"Cave stone","protocol":{{"min":16,"max":21}},"files":[{}]}}"#,
             listed.join(",")
         )
         .into_bytes();
@@ -842,7 +847,7 @@ pub(crate) mod tests {
             let h = vox_dist::pack::pack_hash(&j);
             (Loader::new(vec![want(&h, None)], "https://dir".into(), 0.0).unwrap(), j)
         };
-        let (l, j) = other(r#""min":16,"max":20"#, r#""min":21,"max":21"#);
+        let (l, j) = other(r#""min":16,"max":21"#, r#""min":22,"max":22"#);
         assert!(l.manifest(0, &j).unwrap_err().contains("version of the game"));
         let (l, j) = other("blocks/tiles/rock.png", "shaders/rock.wgsl");
         assert!(l.manifest(0, &j).unwrap_err().contains("not a file"));
@@ -886,7 +891,7 @@ pub(crate) mod tests {
         ];
         let listed: Vec<String> = files.iter().map(|(p, b)| format!(r#"{{"path":"{p}","sha256":"{}","size":{}}}"#, sha256_hex(b), b.len())).collect();
         let pack_json = format!(
-            r#"{{"schema":1,"id":"props-only","version":"1.0.0","kind":"content","name":"Props","protocol":{{"min":16,"max":20}},"files":[{}]}}"#,
+            r#"{{"schema":1,"id":"props-only","version":"1.0.0","kind":"content","name":"Props","protocol":{{"min":16,"max":21}},"files":[{}]}}"#,
             listed.join(",")
         )
         .into_bytes();

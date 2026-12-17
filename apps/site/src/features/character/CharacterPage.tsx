@@ -26,6 +26,9 @@ export function CharacterPage() {
   const cat = useApi<Catalogue>("/api/catalogue");
   const [model, setModel] = useState<string>();
   const [wear, setWear] = useState<Partial<Record<Slot, string>>>({});
+  // Things worn from collections (`pack:item@hash`) or in places this page does not show. The web
+  // player has the built-in things only, but saving here must not take the others off you.
+  const [kept, setKept] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string>();
@@ -36,11 +39,14 @@ export function CharacterPage() {
     const have = me.data.character;
     setModel(have?.model ?? cat.data.characters[0]?.model);
     const w: Partial<Record<Slot, string>> = {};
+    const rest: string[] = [];
     for (const id of have?.wear ?? []) {
       const it = cat.data.wardrobe.find((x) => x.id === id);
-      if (it) w[it.slot] = id;
+      if (it && SLOTS.some(([s]) => s === it.slot) && !w[it.slot]) w[it.slot] = id;
+      else rest.push(id);
     }
     setWear(w);
+    setKept(rest);
   }, [cat.data, me.data, model]);
 
   const who = cat.data?.characters.find((c) => c.model === model);
@@ -57,7 +63,7 @@ export function CharacterPage() {
     setSaving(true);
     setError(undefined);
     try {
-      await api("/api/character", "PUT", { model, wear: SLOTS.flatMap(([s]) => (wear[s] ? [wear[s]] : [])) });
+      await api("/api/character", "PUT", { model, wear: [...SLOTS.flatMap(([s]) => (wear[s] ? [wear[s]] : [])), ...kept] });
       setSaved(true);
       setTimeout(() => (location.href = "/"), 500);
     } catch (err) {
@@ -83,6 +89,11 @@ export function CharacterPage() {
               <div>
                 <Title order={2}>Who are you in Vox?</Title>
                 <Text c="moon.5">Pick someone to be, then something to wear. You can change it whenever you like.</Text>
+                {(kept.length > 0 || (model && !who)) && (
+                  <Text c="moon.5" size="sm">
+                    You also wear things from collections. This page keeps them. Change them in the Vox launcher, in Wardrobe. Players on the web see the built-in things only.
+                  </Text>
+                )}
               </div>
               {GROUPS.map(([g, label]) => {
                 const families = familiesOf(cat.data!.characters.filter((c) => c.group === g));
