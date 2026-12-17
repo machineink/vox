@@ -138,6 +138,7 @@ Press **Settings** in the rail. The sections are:
 - **You:** **Account**: your character, the devices you are signed in on, and a **Privacy** switch.
   Changing your name or password, signing other devices out, and linking Steam or Discord open
   vox.fail in your browser.
+- **Diagnostics** (in the rail, above Settings): the game's crashes and what to do about them, **Send a report now**, the reports sent so far with their `S-` ids, **Send reports automatically**, and **Capture performance on next launch**. Reports go with your account when you are signed in; nothing opens in a browser.
 - **Launcher:** **Updates & storage**: check for launcher updates, and see the launcher's data folder.
 
 ## Resource packs

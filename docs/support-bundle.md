@@ -29,15 +29,17 @@ same bytes. Entry names are fixed: any other name is refused by the Worker and t
 | `journal.jsonl` | 4 MiB | The capture's journal, below. Only in a bundle that has a `capture.json`; the first thing dropped when the zip would be over 2 MiB. |
 | `flags.txt` | 8 KiB | A server's command-line flags, secrets removed. Only in a server's bundle. |
 
-A bundle made by the launcher has the same entries as one made by the game's own report screen: the
-launcher reads the game's Vox folder (`VOX_HOME`) after the run.
+The launcher makes the bundle (the game has no report screen of its own and sends nothing itself;
+`vox-client --support-bundle <file>` writes the same zip by hand): it reads the game's Vox folder
+(`VOX_HOME`) after the run.
 
 ## `journal.jsonl`
 
 One JSON object a line; `k` is the kind. Schema 1 (`vox_support::journal::SCHEMA`). The first line is
 always `meta`; a line of an unknown kind makes the whole file refused. It is written only while a
-capture runs (30 s, started by the player, by `VOX_PERF_CAPTURE`, or 60 s after the world settles
-when the launcher's "Send reports automatically" is on, `VOX_AUTO_REPORT=1`).
+capture runs (30 s, started by `VOX_PERF_CAPTURE`, or 60 s after the world settles when the
+launcher asks with `VOX_AUTO_REPORT=1`: its "Send reports automatically" switch, or "Capture
+performance on next launch", both on its Diagnostics page).
 
 | `k` | How many | Fields |
 | --- | --- | --- |
@@ -68,11 +70,11 @@ own when the game stops. The launcher shows the id and a link where the player c
 These belong to the server side (the "Tie support bundles to users with MCP access" work), and the
 bundle is made so they can be added without changing it:
 
-- **Ownership.** A report sent while signed in is meant to carry the account that sent it, as an
-  `Authorization: Bearer` header the Worker passes to the directory's admit check
-  (`/api/support/admit`), which would record the account's id with the bundle's id. The launcher
-  does not send it yet: how a token travels is for the owner to settle (AGENTS.md, "Merging pull
-  requests"), and the Worker has nothing to check it with. Until then every bundle is anonymous.
+- **Ownership (done, 0.8.4).** A report sent while signed in carries the account that sent it: the
+  launcher sends its device credential as `Authorization: Bearer`, the Worker passes it to the
+  directory's admit check (`/api/support/admit`), which records the account's id with the bundle's id.
+  Signed out, the bundle is a guest's. The game sends nothing itself, so no report is a guest's
+  while signed in.
 - **Reading and deleting through MCP.** Tools on the vox MCP server for a person's own bundles
   (list, read an entry, summarise with the journal summary, delete) and, for the witness, a way to
   fetch a bundle by id. The reader to use is `bundle::read` (`crates/vox-support`), which checks

@@ -259,45 +259,7 @@ export function crashHelpVisible(exit: GameExit | null, running: boolean): boole
   return exit !== null && !running && exit.code !== 0;
 }
 
-/** The newest crash record the player has not seen or dismissed (the support banner's). */
-export interface SupportPending {
-  /** Unix seconds of the record (for a run with no panic, the run's start). */
-  time: number;
-  /** How the run ended: `panic`, `device-lost` or `unknown` (no clean exit and no panic record). */
-  lastExit: string;
-}
-
-/** One file of a support bundle, with its size in bytes. */
-export interface SupportFile {
-  name: string;
-  bytes: number;
-}
-
-/** One file of a support bundle as text, for "Show everything". `cut` means the text stops short (Save and Send keep all of it). */
-export interface SupportFileText {
-  name: string;
-  text: string;
-  cut: boolean;
-}
-
-/** A support bundle as the player is shown it before it is saved or sent. */
-export interface SupportPreview {
-  summary: string;
-  files: SupportFile[];
-  texts: SupportFileText[];
-}
-
-/** The banner's state, or null when there is no record newer than the last dismissal. */
-export function supportPending(): Promise<SupportPending | null> {
-  return invoke<SupportPending | null>("support_pending");
-}
-
-/** Builds the bundle and returns its summary and file list (nothing is written). */
-export function supportPreview(): Promise<SupportPreview> {
-  return invoke<SupportPreview>("support_preview");
-}
-
-/** Writes the bundle to the player's folder; answers with the path of the zip. */
+/** Saves a copy of the bundle a report would send to the player's folder; answers with the zip's path. */
 export function supportSave(): Promise<string> {
   return invoke<string>("support_save");
 }
@@ -307,17 +269,53 @@ export function supportOpenFolder(): Promise<void> {
   return invoke<void>("support_open_folder");
 }
 
-/** Remembers the record the banner shows (its `time`) as seen, so the banner is not shown again for it. */
-export function supportDismiss(time: number): Promise<void> {
-  return invoke<void>("support_dismiss", { time });
+/** One crash record of the game, as the Diagnostics page lists it (Rust `CrashView`). */
+export interface CrashItem {
+  /** Unix seconds (for a run with no panic record, the run's start). */
+  time: number;
+  /** How the run ended: `panic`, `device-lost` or `unknown` (no clean exit and no panic record). */
+  ended: string;
+  commit: string;
+  message: string;
+  location: string;
+  /** Dismissed, or a report was sent after it. */
+  seen: boolean;
 }
 
-/**
- * Sends the bundle the banner last showed to vox.fail, when the player presses Send. Answers with
- * the id. Rust refuses when nothing was shown; the record (`time`) is marked seen after the id.
- */
-export function supportSend(time: number): Promise<string> {
-  return invoke<string>("support_send", { time });
+/** What the Diagnostics page shows (Rust `Diagnostics`). */
+export interface DiagnosticsData {
+  crashes: CrashItem[];
+  sends: SentReport[];
+  signedIn: boolean;
+}
+
+/** The crash records and the sent reports. Reads files only. */
+export function diagnostics(): Promise<DiagnosticsData> {
+  return invoke<DiagnosticsData>("diagnostics");
+}
+
+/** Sends a report now, with the signed-in credential when there is one; answers with its id. No browser opens. */
+export function diagnosticsSend(): Promise<string> {
+  return invoke<string>("diagnostics_send");
+}
+
+/** Dismisses the crash records up to `time` (the newest the page drew). */
+export function diagnosticsDismiss(time: number): Promise<void> {
+  return invoke<void>("diagnostics_dismiss", { time });
+}
+
+/** The window event the Play page raises to open Diagnostics (App listens). */
+export const OPEN_DIAGNOSTICS = "vox-open-diagnostics";
+
+/** How a crash ended, in a few words. A run with no panic record may not have crashed, so it says so. */
+export function describeCrash(c: CrashItem): string {
+  return c.ended === "unknown" ? "Stopped without a clean exit" : c.ended === "device-lost" ? "The graphics device was lost" : "The game panicked";
+}
+
+/** Crash records not yet seen, and whether the latest send failed: what makes the rail ask for a look. */
+export function diagnosticsAttention(d: DiagnosticsData): number {
+  const unseen = d.crashes.filter((c) => !c.seen).length;
+  return unseen + (d.sends[0]?.status === "failed" ? 1 : 0);
 }
 
 /** The launcher's own preferences (`launcher.json`, Rust `prefs`). */
@@ -379,28 +377,13 @@ export function saveLauncherPrefs(prefs: LauncherPrefs): Promise<LauncherPrefs> 
 }
 
 /** The consent line shown beside Send: what the send does, in plain words. */
-export const SUPPORT_CONSENT = "Sends these files to vox.fail. Kept privately for 30 days.";
+export const SUPPORT_CONSENT = "A report holds the game's log and crash records (with names, folders, tokens and addresses taken out), what runs it, and the last performance capture. Kept privately for 30 days, tied to your account when you are signed in.";
 /** The privacy page: apps/site serves docs/help/privacy.md under /help#privacy. */
 export const SUPPORT_PRIVACY_URL = "https://vox.fail/help#privacy";
 
 /** The report form for a sent bundle: the page the player finishes the report on. */
 export function supportReportUrl(id: string): string {
   return `https://vox.fail/?report=bug&support=${id}`;
-}
-
-/**
- * Whether Send may be pressed: the contents were shown, nothing is being sent, and nothing was
- * sent for this bundle yet. Send is never on before the player has seen what it sends.
- */
-export function canSendSupport(shown: boolean, sending: boolean, sentId: string | null): boolean {
-  return shown && !sending && sentId === null;
-}
-
-/** The banner's first line. A run with no panic record may not have crashed, so it says so. */
-export function supportBannerText(pending: SupportPending): string {
-  return pending.lastExit === "unknown"
-    ? "Vox may have stopped unexpectedly last time"
-    : "Vox stopped unexpectedly last time";
 }
 
 /** The last 200 lines of vox.log, in the folder the selected profile uses. */

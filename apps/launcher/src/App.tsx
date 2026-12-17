@@ -8,7 +8,9 @@
 import { Alert, Button, Flex, Box, Group, Paper, Stack, Text } from "@mantine/core";
 import { useCallback, useEffect, useState } from "react";
 import {
+  OPEN_DIAGNOSTICS,
   checkUpdate,
+  diagnosticsAttention,
   describeUpdate,
   describeUpdateProgress,
   friendsInWorld,
@@ -21,6 +23,7 @@ import {
   openSteamKeyboard,
   people,
   selectProfile,
+  type DiagnosticsData,
   type LauncherInfo,
   type PackInfo,
   type People,
@@ -44,6 +47,7 @@ import {
   useGamepadNav,
   type FieldEl,
 } from "./gamepad";
+import { Diagnostics } from "./Diagnostics";
 import { Rail, type View } from "./Rail";
 import { Settings } from "./Settings";
 import type { Section } from "./settings/SettingsNav";
@@ -63,6 +67,15 @@ export function App() {
   const [protocol, setProtocol] = useState<number | null>(null);
   const [running, setRunning] = useState(false);
   const [view, setView] = useState<View>("vox");
+  // the Play page's "Open Diagnostics"
+  useEffect(() => {
+    const open = () => setView("diagnostics");
+    window.addEventListener(OPEN_DIAGNOSTICS, open);
+    return () => window.removeEventListener(OPEN_DIAGNOSTICS, open);
+  }, []);
+  // crash records not seen and failed sends: the rail's Diagnostics badge, set by the page
+  const [attention, setAttention] = useState(0);
+  const onDiagnostics = useCallback((d: DiagnosticsData) => setAttention(diagnosticsAttention(d)), []);
   // The Settings page's section lives here so the Installations tab can open Graphics & detail.
   const [settingsSection, setSettingsSection] = useState<Section>("graphics");
   // The friends, requests, crews and presence switch: read here, for the Friends page, the rail's
@@ -224,6 +237,7 @@ export function App() {
         view={view}
         onView={setView}
         inWorld={friends ? friendsInWorld(friends.friends) : null}
+        attention={attention}
         account={<AccountControl account={account} />}
       />
 
@@ -293,6 +307,11 @@ export function App() {
               onReload={reloadFriends}
               onError={setError}
             />
+          </Box>
+
+          {/* Mounted always, as the other pages are: it reads when the game stops or a send ends, so the rail's badge is right before it is opened */}
+          <Box style={{ display: view === "diagnostics" ? undefined : "none" }}>
+            <Diagnostics onData={onDiagnostics} onError={setError} />
           </Box>
 
           <Box style={{ display: view === "settings" ? undefined : "none" }}>

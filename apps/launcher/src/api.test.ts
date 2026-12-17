@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   describeSentReport,
   accountName,
-  canSendSupport,
-  supportBannerText,
+  describeCrash,
+  diagnosticsAttention,
   supportReportUrl,
   changedSections,
   crashHelpVisible,
@@ -346,28 +346,20 @@ describe("changedSections", () => {
   });
 });
 
-describe("supportBannerText", () => {
-  test("says the run stopped when a panic or a lost device was recorded", () => {
-    expect(supportBannerText({ time: 1, lastExit: "panic" })).toBe("Vox stopped unexpectedly last time");
-    expect(supportBannerText({ time: 1, lastExit: "device-lost" })).toBe("Vox stopped unexpectedly last time");
+describe("diagnostics", () => {
+  const crash = { time: 5, ended: "panic", commit: "abc", message: "boom", location: "", seen: false };
+  test("a crash is described by how the run ended", () => {
+    expect(describeCrash(crash)).toBe("The game panicked");
+    expect(describeCrash({ ...crash, ended: "device-lost" })).toBe("The graphics device was lost");
+    expect(describeCrash({ ...crash, ended: "unknown" })).toBe("Stopped without a clean exit");
   });
-
-  test("says it may have stopped when only a stale run was found", () => {
-    expect(supportBannerText({ time: 1, lastExit: "unknown" })).toBe("Vox may have stopped unexpectedly last time");
+  test("the rail asks for a look at unseen crashes and a failed last send", () => {
+    const send = { id: "", at: 1, version: "0.8.3", how: "automatic", status: "failed", note: "x" } as const;
+    expect(diagnosticsAttention({ crashes: [], sends: [], signedIn: true })).toBe(0);
+    expect(diagnosticsAttention({ crashes: [crash, { ...crash, seen: true }], sends: [], signedIn: true })).toBe(1);
+    expect(diagnosticsAttention({ crashes: [], sends: [send], signedIn: false })).toBe(1);
+    expect(diagnosticsAttention({ crashes: [], sends: [{ ...send, status: "sent" }, send], signedIn: false })).toBe(0);
   });
-});
-
-describe("support send", () => {
-  test("Send is off until the contents are shown", () => {
-    expect(canSendSupport(false, false, null)).toBe(false);
-    expect(canSendSupport(true, false, null)).toBe(true);
-  });
-
-  test("Send is off while a send is on its way and once a bundle has an id", () => {
-    expect(canSendSupport(true, true, null)).toBe(false);
-    expect(canSendSupport(true, false, "S-0123ABCD")).toBe(false);
-  });
-
   test("the report link carries the id the directory kept", () => {
     expect(supportReportUrl("S-0123ABCD")).toBe("https://vox.fail/?report=bug&support=S-0123ABCD");
   });

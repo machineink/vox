@@ -41,12 +41,14 @@ hold.
 
 ## When it is sent
 
-Only when you press **Send** after you have seen what is in it, unless you turn on **Send reports
-automatically** in the launcher's Settings (Updates & storage). With it on, the launcher sends the
-bundle each time the game stops (when the run crashed or left a performance record), without showing
-it to you first; the game does not open its Send a report screen. It is off until you turn it on. Before you send, you can press **Show everything** to read the text of each file (in the game's Send a report
-screen, one file at a time; in the launcher's support banner, all of them in a list). Read it first, and
-do not send if you see something private.
+Only when you turn on **Send reports automatically** or **Capture performance on next launch** on the
+launcher's Diagnostics page, or press **Send a report now** there. With the first, the launcher sends
+the bundle each time the game stops (when the run crashed or left a performance record), without
+showing it to you first; with the second, it sends one captured run. Both are off until you turn them
+on. The game itself sends nothing. When you are signed in, the report is kept under your account (so
+you, and your own AI through the vox MCP server, can list, read and delete it); signed out, it has no
+account. To read what would be sent first, press **Save a copy to read** on the page: it writes the
+same zip to your Vox folder's `support` folder. Do not send if you see something private.
 
 ## What happens after you send it
 
