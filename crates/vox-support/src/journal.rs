@@ -19,6 +19,14 @@
 //!   clocks and temperatures, power, counts; a gauge the machine cannot read is left out).
 //! - `event`: something that happened (`n` frame, `what`, `detail`).
 //! - `slow`: a slow frame's `tree` `[[thread, name, start_us, dur_us], ..]`, `n` and `ms`.
+//! - `system`: once, near the start: the machine and its software (`os`, `cpu`, `memory`, `gpu`,
+//!   `display`, `power`, `versions`, `env`, `locale`), scrubbed of names and addresses.
+//! - `memory`: at the start, the middle and the end of the window, `at` (`start`, `mid`, `end`) and
+//!   `t`: the process (`rss_mb`, `hwm_mb`), the game's heap (`heap_mb`, `heap_peak_mb`, `allocs`,
+//!   `frees`), the assets (`meshes`, `images`, with counts and bytes, `by_format`) and the GPU's
+//!   allocator (`gpu_allocated_mb`, `gpu_reserved_mb`) where the backend reports it.
+//! - `textures`: at the end, the largest images and meshes, `[[name, w, h, layers, format, mips, bytes], ..]`.
+//! - `allocator`: at the end, the GPU allocator's blocks and its largest allocations by name.
 //! - `end`: `frames`, `spans`, `truncated`.
 
 use crate::capture::Frame;
@@ -51,6 +59,12 @@ pub const EVENTS_CAP: usize = 200;
 const TEXT_CAP: usize = 160;
 /// The most render passes a frame line keeps.
 pub const PASSES_CAP: usize = 16;
+/// The most one `system`, `memory`, `textures` or `allocator` line may be (bytes), and how many of
+/// them a journal keeps.
+pub const RECORD_CAP: usize = 48 * 1024;
+pub const RECORDS_MAX: usize = 12;
+/// The kinds [`Collector::record`] writes.
+pub const RECORD_KINDS: [&str; 4] = ["system", "memory", "textures", "allocator"];
 
 /// One span: where it ran, what it was, when it began (microseconds from the window's start) and
 /// how long its running took.
@@ -84,6 +98,7 @@ pub struct Collector {
     slow: Vec<Slow>,
     events: usize,
     samples: usize,
+    records: usize,
     frames: u32,
     span_count: u64,
     truncated: bool,
@@ -110,7 +125,7 @@ impl Collector {
             o.insert("schema".into(), SCHEMA.into());
         }
         let first = line(&meta);
-        Collector { bytes: first.len() + 1, lines: vec![first], sums: HashMap::new(), spans: Vec::new(), slow: Vec::new(), events: 0, samples: 0, frames: 0, span_count: 0, truncated: false }
+        Collector { bytes: first.len() + 1, lines: vec![first], sums: HashMap::new(), spans: Vec::new(), slow: Vec::new(), events: 0, samples: 0, records: 0, frames: 0, span_count: 0, truncated: false }
     }
 
     /// Replaces the `meta` line (the device is known when a run ends, not when it starts).
@@ -151,6 +166,24 @@ impl Collector {
         }
         self.samples += 1;
         let text = line(&json!({"k": "sample", "t": r3(t as f32), "g": g}));
+        self.bytes += text.len() + 1;
+        self.lines.push(text);
+    }
+
+    /// A record of `kind` (one of [`RECORD_KINDS`]): `body`'s fields on a line of their own. Dropped
+    /// when the kind is unknown, the body is not an object, too many are kept or it is over
+    /// [`RECORD_CAP`] bytes (the caller cuts its lists first; this is the last guard).
+    pub fn record(&mut self, kind: &str, body: Value) {
+        let Value::Object(mut o) = body else { return };
+        if !RECORD_KINDS.contains(&kind) || self.records >= RECORDS_MAX {
+            return;
+        }
+        o.insert("k".into(), kind.into());
+        let text = line(&Value::Object(o));
+        if text.len() > RECORD_CAP {
+            return;
+        }
+        self.records += 1;
         self.bytes += text.len() + 1;
         self.lines.push(text);
     }
@@ -269,7 +302,7 @@ pub fn check(text: &str) -> Result<(), Problem> {
     for (i, l) in text.lines().enumerate() {
         let Ok(Value::Object(o)) = serde_json::from_str::<Value>(l) else { return Err(Problem::BadLine(i + 1)) };
         let kind = o.get("k").and_then(Value::as_str).unwrap_or("");
-        if !matches!(kind, "meta" | "frame" | "sample" | "event" | "slow" | "end") {
+        if !matches!(kind, "meta" | "frame" | "sample" | "event" | "slow" | "end" | "system" | "memory" | "textures" | "allocator") {
             return Err(Problem::BadLine(i + 1));
         }
         if i == 0 && (kind != "meta" || o.get("schema").and_then(Value::as_u64) != Some(SCHEMA as u64)) {
@@ -321,6 +354,24 @@ mod tests {
         let samples: Vec<&Value> = rows.iter().filter(|r| r["k"] == "sample").collect();
         assert_eq!(samples.len(), SAMPLES_CAP, "a sample with no finite gauge is not kept, and the rest are capped");
         assert_eq!(samples[0]["g"], json!({"cpu": 12.346, "ram_mb": 800.0}));
+    }
+
+    #[test]
+    fn records_are_kept_by_kind_and_capped() {
+        let mut c = Collector::new(json!({}));
+        c.record("system", json!({"os": "SteamOS"}));
+        c.record("nonsense", json!({"a": 1}));
+        c.record("memory", json!([1, 2]));
+        c.record("textures", json!({"big": "x".repeat(RECORD_CAP)}));
+        for _ in 0..RECORDS_MAX + 3 {
+            c.record("memory", json!({"at": "mid"}));
+        }
+        let text = c.finish();
+        assert_eq!(check(&text), Ok(()));
+        let rows = parse(&text);
+        assert_eq!(rows[1]["k"], "system");
+        assert_eq!(rows.iter().filter(|r| r["k"] == "memory").count(), RECORDS_MAX - 1);
+        assert!(rows.iter().all(|r| r["k"] != "textures" && r["k"] != "nonsense"));
     }
 
     #[test]

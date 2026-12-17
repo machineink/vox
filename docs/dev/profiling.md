@@ -50,6 +50,8 @@ The console app is not part of this repository (install it from the tokio-consol
 
 ## The performance journal (in every release)
 
+Build with `--features system-names` to have the journal's spans name each Bevy system (`system:bevy_render::view::window::prepare_windows`); without it they are all `system` (the feature turns on Bevy's `debug`, which rebuilds every Bevy crate, so it is not in the release build until the CI cache can take it).
+
 A capture (`VOX_PERF_CAPTURE=<s>`, the report screen's Capture performance, or the launcher's automatic
 reports) writes `journal.jsonl` beside `capture.json` in the Vox folder, and a support bundle
 carries it with the capture (`journal.jsonl`, at most 4 MiB unpacked, well under the 2 MiB file once

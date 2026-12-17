@@ -106,6 +106,11 @@ impl PerfCapture {
         true
     }
 
+    /// The run going, if one is: its id (its start time), the seconds since it began at `now` and its length.
+    pub fn progress(&self, now: f64) -> Option<(f64, f64, f64)> {
+        self.run.as_ref().map(|r| (r.started, now - r.started, r.until - r.started))
+    }
+
     pub fn running(&self) -> bool {
         self.run.is_some()
     }
@@ -117,7 +122,7 @@ pub struct CapturePlugin(pub Setup);
 
 impl Plugin for CapturePlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(PerfCapture::new(self.0.clone())).add_systems(Last, record);
+        app.insert_resource(PerfCapture::new(self.0.clone())).add_systems(Last, (crate::sysinfo::probe, record).chain());
     }
 }
 

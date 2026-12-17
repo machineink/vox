@@ -35,6 +35,16 @@ pub mod capture;
 /// The performance journal of a capture window: Bevy's spans and each frame's numbers, as JSONL for the report (native only)
 #[cfg(not(target_arch = "wasm32"))]
 pub mod journal;
+/// The game's heap, counted: a wrapping global allocator (native only)
+#[cfg(not(target_arch = "wasm32"))]
+pub mod heap;
+/// The journal's system, memory, texture and GPU allocator records (native only)
+#[cfg(not(target_arch = "wasm32"))]
+pub mod sysinfo;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[global_allocator]
+static HEAP: heap::Counting = heap::Counting;
 /// The machine's gauges for the journal: CPU, memory, GPU, temperatures, power (native only, Linux reads)
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gauges;

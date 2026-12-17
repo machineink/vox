@@ -50,6 +50,10 @@ libc.workspace = true
 steam = ["dep:steamworks"]
 # Tracy profiler: Bevy's spans and frames go to a Tracy app on this machine (docs/dev/profiling.md). Off in release.
 tracy = ["bevy/trace_tracy"]
+# Bevy's `debug` feature: its spans carry each system's name (otherwise "system"), so the journal says which
+# system cost what. Off in release for now: it changes every Bevy crate's build, which the CI cache cannot take
+# on top of main's (the runner's disk fills); turn it on in the release build with a fresh cache (docs/dev/profiling.md).
+system-names = ["bevy/debug"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["webgpu"] }
