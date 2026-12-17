@@ -1,6 +1,6 @@
 # ADR 0022: One pack format, with world parts and look parts
 
-- **Status:** proposed (oracle review of draft 1 failed; fixes applied)
+- **Status:** accepted and built, except the items under "Not built" (oracle review of draft 1 failed; fixes applied)
 - **Date:** 2026-12-17
 - **Decider:** the owner
 - **Builds on:** [content-packs.md](../design/content-packs.md), [signed-packs.md](../design/signed-packs.md),
@@ -103,3 +103,26 @@ pack's items disappear from accounts.
 
 Follow-ups: unify the signed manifest and `pack.json` (the owner's call: not now); "fetch what you
 see" for web players; pricing and entitlements later (ADR 0013).
+
+## As built
+
+Build steps 1 to 5 are in this change, and step 6's first pack:
+
+- `vox_dist::pack` reads schema 2; `vox_dist::look` checks GLBs and the small JSON files.
+- The directory approves a pack's hash, binds worn ids to it, strips them if it is rejected, and
+  lists approved look packs at `/api/collections`.
+- Protocol 21: the server builds each player's `Look` from the verified token and sends it in `Joined`.
+- The client draws a pack's items only when it has that exact hash, and merges pack emotes into the
+  character's animations.
+- The launcher's Packs tab is Collections (install from the directory) and a Wardrobe tab edits the
+  account's character. The website's Character page keeps ids it does not know.
+- `source/packs/vox-christmas/` (built by `tools/assets/build_collections.py`).
+
+Not built:
+
+- **`vox-wardrobe`** (the built-in wardrobe as an official pack). Hats of the built-in set are placed
+  from each character's head fit (`data/head_fit.json`), which pack items do not use yet; moving
+  them needs that fit in the pack format.
+- **Signing and approval of `vox-christmas`.** The folder is unsigned and unapproved. The owner
+  uploads it to the directory and approves its hash.
+- Playing a pack emote from the emote wheel on the website's player (web players have no packs).

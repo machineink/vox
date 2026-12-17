@@ -338,7 +338,7 @@ Launcher v2 calls a profile an **installation** on the page and takes graphics o
   hand) is dropped from the profiles on load; it does not make the file bad. Writes go to a
   temporary file that is renamed into place.
 - The last profile cannot be deleted. The Vox page has an installation picker beside Play, an
-  Installations tab to edit one (name, channel, world, game folder, packs), and a Packs tab. The page calls `list_profiles`, `save_profile`, `delete_profile` and
+  Installations tab to edit one (name, channel, world, game folder, packs), and a Packs tab (now Collections, with a Wardrobe tab beside it: ADR 0022). The page calls `list_profiles`, `save_profile`, `delete_profile` and
   `select_profile`; none of them needs a plugin permission.
 
 ### Settings files (as built)
