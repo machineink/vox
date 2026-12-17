@@ -1,7 +1,12 @@
 // Which of the container's servers a path goes to: the worlds (vox-host) or the directory.
 export const DIRECTORY_PORT = 7700;
 export const HOST_PORT = 7790;
-export const portFor = (path: string) => (path.startsWith("/w/") ? HOST_PORT : DIRECTORY_PORT);
+/** The vox MCP server (bins/vox-mcp): the person's own AI reads their account and support bundles. */
+export const MCP_PORT = 7710;
+/** Whether `path` is the MCP server's: its endpoint and the RFC 9728 metadata that names it. */
+export const isMcp = (path: string) =>
+  path === "/mcp" || path.startsWith("/mcp/") || path === "/.well-known/oauth-protected-resource" || path.startsWith("/.well-known/oauth-protected-resource/");
+export const portFor = (path: string) => (path.startsWith("/w/") ? HOST_PORT : isMcp(path) ? MCP_PORT : DIRECTORY_PORT);
 
 /**
  * The visitor's request, addressed to the container: the servers inside speak plain HTTP, so a

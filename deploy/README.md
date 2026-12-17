@@ -132,6 +132,24 @@ fetches each document itself, so the container must reach the public internet; i
 addresses that are private, loopback or link-local after DNS. `--oauth-cimd-allow-loopback` is
 for local play only.
 
+### The vox MCP server
+
+`vox-mcp` (a person's own AI lists, reads and deletes their support bundles, and reads their account)
+runs in the same container as the directory, started by `vox-supervise` only when `VOX_MCP_SECRET` is
+set (flags: `deploy/docker/mcp.args`). The Worker sends `/mcp` and
+`/.well-known/oauth-protected-resource` to it (`apps/edge/src/ports.ts`). To turn it on, on the owner's
+computer, with his approval:
+
+1. `VOX_MCP_SECRET="$(openssl rand -hex 32)"`; keep it for step 2 and pass it to `cloudflare-setup.sh`.
+2. Add `https://vox.fail/mcp` to `VOX_OAUTH_RESOURCES`, and
+   `"https://vox.fail/mcp": "<sha256 of the secret>"` to `VOX_OAUTH_INTROSPECT` (see below).
+3. Let the AI apps that may connect sign in: list them in `VOX_OAUTH_CLIENTS` with the scopes
+   `vox:profile vox:workspaces.read vox:listings.read vox:support.read vox:support.delete` (or turn on
+   metadata-document clients with `VOX_OAUTH_CIMD_SCOPES`).
+4. `cloudflare-setup.sh`, then a release (the image carries `vox-mcp`).
+5. Check: `curl https://vox.fail/.well-known/oauth-protected-resource` names the resource and the
+   issuer; `curl -i https://vox.fail/mcp` answers 401 with a `WWW-Authenticate` challenge.
+
 ### Token introspection
 
 APIs that check access tokens themselves (`crates/vox-oauth`) need nothing here. One that can't,

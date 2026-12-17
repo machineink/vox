@@ -1,0 +1,15 @@
+# vox-mcp's flags on Cloudflare, one per line (vox-supervise reads them; it starts vox-mcp only when
+# VOX_MCP_SECRET is set). The edge Worker sends /mcp and /.well-known/oauth-protected-resource to this
+# port (apps/edge/src/ports.ts). VOX_MCP_SECRET stays in the environment, never here.
+# --resource must be one of the directory's VOX_OAUTH_RESOURCES, with this secret's SHA-256 in
+# VOX_OAUTH_INTROSPECT. When the issuer moves to vox.directory (deploy/README.md), both URLs follow it.
+--listen
+0.0.0.0:7710
+--resource
+https://vox.fail/mcp
+--issuer
+https://vox.fail
+--directory
+http://127.0.0.1:7700
+--bundles
+https://vox.fail

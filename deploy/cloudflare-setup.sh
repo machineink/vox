@@ -223,7 +223,7 @@ trap 'rm -rf "$TMP"' EXIT
   fi
   unset directory_key
   has VOX_WORLD_SECRET || openssl rand -hex 32 | put VOX_WORLD_SECRET
-  for s in VOX_DISCORD_CLIENT_ID VOX_DISCORD_CLIENT_SECRET VOX_STEAM_KEY VOX_GITHUB_TOKEN VOX_OAUTH_CLIENTS VOX_OAUTH_RESOURCES VOX_OAUTH_KEYS VOX_OAUTH_INTROSPECT VOX_MAIL_TOKEN VOX_MAIL_CLOUDFLARE_ACCOUNT VOX_MAIL_FROM VOX_PASSKEY_RP; do
+  for s in VOX_DISCORD_CLIENT_ID VOX_DISCORD_CLIENT_SECRET VOX_STEAM_KEY VOX_GITHUB_TOKEN VOX_OAUTH_CLIENTS VOX_OAUTH_RESOURCES VOX_OAUTH_KEYS VOX_OAUTH_INTROSPECT VOX_MCP_SECRET VOX_MAIL_TOKEN VOX_MAIL_CLOUDFLARE_ACCOUNT VOX_MAIL_FROM VOX_PASSKEY_RP; do
     if [ -n "${!s:-}" ]; then printf '%s' "${!s}" | put "$s"; elif ! has "$s"; then log "$s isn't set: pass it in the environment to set it"; fi
   done
   # Litestream's R2 keys: a token that can read and write this bucket only. Its id is the S3

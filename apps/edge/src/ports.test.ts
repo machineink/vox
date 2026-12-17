@@ -6,6 +6,13 @@ describe("ports", () => {
     expect(portFor("/w/7780/ws")).toBe(7790);
     expect(portFor("/api/worlds")).toBe(7700);
   });
+  test("the MCP endpoint and its metadata go to vox-mcp", () => {
+    expect(portFor("/mcp")).toBe(7710);
+    expect(portFor("/.well-known/oauth-protected-resource")).toBe(7710);
+    expect(portFor("/.well-known/oauth-protected-resource/mcp")).toBe(7710);
+    expect(portFor("/mcpx")).toBe(7700);
+    expect(portFor("/.well-known/oauth-authorization-server")).toBe(7700);
+  });
 });
 
 describe("within", () => {
