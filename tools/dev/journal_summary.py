@@ -46,6 +46,18 @@ def pct(values, p):
     return v[min(len(v) - 1, int(round(p / 100 * (len(v) - 1))))]
 
 
+def pearson(xs, ys):
+    n = len(xs)
+    if n < 5:
+        return None
+    mx, my = sum(xs) / n, sum(ys) / n
+    sx = sum((x - mx) ** 2 for x in xs) ** 0.5
+    sy = sum((y - my) ** 2 for y in ys) ** 0.5
+    if sx == 0 or sy == 0:
+        return None
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / (sx * sy)
+
+
 def table(rows, head):
     widths = [max(len(str(x)) for x in col) for col in zip(head, *rows)]
     out = [" ".join(str(x).ljust(w) if i == 0 else str(x).rjust(w) for i, (x, w) in enumerate(zip(head, widths)))]
@@ -98,6 +110,91 @@ def main():
         print("\nrender passes (ms per frame, where timed):")
         order = sorted(passes, key=lambda p: -sum(passes[p]) / len(frames))[: a.top]
         print(table([(p, f"{sum(passes[p])/len(frames):.2f}", f"{pct(passes[p],95):.2f}", f"{max(passes[p]):.2f}") for p in order], ("pass", "avg", "p95", "max")))
+
+    samples = [r for r in rows if r.get("k") == "sample"]
+    if samples:
+        series = defaultdict(list)
+        for r in samples:
+            for k, v in r.get("g", {}).items():
+                series[k].append((r["t"], v))
+        print(f"\ngauges ({len(samples)} samples, one a second; a gauge the machine did not give is not here):")
+        grows = []
+        for k in sorted(series):
+            v = [x for _, x in series[k]]
+            grows.append((k, f"{min(v):.1f}", f"{sum(v)/len(v):.1f}", f"{pct(v,95):.1f}", f"{max(v):.1f}"))
+        print(table(grows, ("gauge", "min", "avg", "p95", "max")))
+        # what moves with the frame rate: each gauge against fps, second by second
+        fps = {t: v for t, v in series.get("fps", [])}
+        if len(fps) >= 5:
+            found = []
+            for k, pts in series.items():
+                if k in ("fps", "frame_ms_max"):
+                    continue
+                xs = [fps[t] for t, _ in pts if t in fps]
+                ys = [v for t, v in pts if t in fps]
+                r = pearson(xs, ys)
+                if r is not None and abs(r) >= 0.5:
+                    found.append((abs(r), k, r))
+            if found:
+                print("\nmoves with fps (|r| >= 0.5 over the seconds of the run; a link, not a cause):")
+                for _, k, r in sorted(found, reverse=True)[:10]:
+                    print(f"  {k:<22} r = {r:+.2f}")
+        # a clock that fell or a part that ran hot
+        flags = []
+        for clk in ("cpu_mhz_avg", "gpu_mhz"):
+            v = [x for _, x in series.get(clk, [])]
+            if len(v) >= 5 and max(v) > 0 and min(v) < 0.75 * max(v):
+                flags.append(f"{clk} fell to {min(v):.0f} from {max(v):.0f} MHz: held down (power, heat, or idle)")
+        for t, limit in (("gpu_temp_c", 85), ("cpu_temp_c", 90)):
+            v = [x for _, x in series.get(t, [])]
+            if v and max(v) >= limit:
+                flags.append(f"{t} reached {max(v):.0f} C")
+        w = [x for _, x in series.get("gpu_power_w", [])]
+        cap = [x for _, x in series.get("gpu_power_cap_w", [])]
+        if w and cap and max(cap) > 0 and pct(w, 95) >= 0.95 * max(cap):
+            flags.append(f"gpu power ran at its cap ({max(cap):.0f} W): the GPU was power-limited")
+        if series.get("battery_discharging") and sum(x for _, x in series["battery_discharging"]) > 0:
+            flags.append("on battery")
+        for k in ("psi_cpu_pct", "psi_mem_pct"):
+            v = [x for _, x in series.get(k, [])]
+            if v and max(v) >= 20:
+                flags.append(f"{k} reached {max(v):.0f}: something waited on it")
+        if flags:
+            print("\nflags:")
+            for f in flags:
+                print("  " + f)
+
+    # slow frames by where they happened: the events the client writes for a frame over 33 ms,
+    # `ms world x y z chunk_x chunk_z speed grounded`, grouped by world and chunk
+    spots = defaultdict(list)
+    for e in events:
+        if e.get("what") != "slow":
+            continue
+        p = e.get("detail", "").split()
+        if len(p) >= 9:
+            try:
+                spots[(p[1], int(float(p[5])), int(float(p[6])))].append((float(p[0]), float(p[7]), p[8] == "1"))
+            except ValueError:
+                pass
+    if spots:
+        print("\nslow frames (over 33 ms) by place (world, chunk of 32 blocks):")
+        rows_ = sorted(spots.items(), key=lambda kv: -len(kv[1]))[: a.top]
+        print(table([(f"{w} ({cx},{cz})", len(v), f"{sum(x[0] for x in v)/len(v):.0f}", f"{max(x[0] for x in v):.0f}", f"{sum(x[1] for x in v)/len(v):.1f}", f"{sum(x[2] for x in v)}/{len(v)}") for (w, cx, cz), v in rows_], ("place", "slow", "avg ms", "max ms", "avg speed", "grounded")))
+    # and where the player was in each second, against that second's frame rate
+    loc = [(r["t"], r["g"]) for r in samples if "chunk_x" in r.get("g", {}) and "fps" in r.get("g", {})]
+    if loc:
+        by = defaultdict(list)
+        for _, g in loc:
+            by[(int(g["chunk_x"]), int(g["chunk_z"]))].append(g["fps"])
+        worst = sorted(by.items(), key=lambda kv: sum(kv[1]) / len(kv[1]))[:5]
+        print("\nchunks by lowest average fps (seconds spent there):")
+        for (cx, cz), v in worst:
+            print(f"  ({cx},{cz})  avg {sum(v)/len(v):.0f} fps over {len(v)} s")
+        speeds = [g.get("speed", 0) for _, g in loc]
+        fp = [g["fps"] for _, g in loc]
+        r = pearson(speeds, fp)
+        if r is not None:
+            print(f"speed vs fps: r = {r:+.2f} (moving fast: ring replans and streaming)")
 
     far = [f for f in frames if f.get("far_meshed") or f.get("far_ms", 0) > 1]
     if far:

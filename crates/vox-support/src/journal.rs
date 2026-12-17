@@ -15,6 +15,8 @@
 //! - `meta`: the run (`schema`, the device, the profile and level, the world).
 //! - `frame`: `n` frame number, `t` seconds, `ms`, `gpu`, the far and mesh counters, `p` the render
 //!   passes' times `[[path, ms], ..]`, `s` the costliest spans `[[name, us, count, max_us], ..]`.
+//! - `sample`: once a second, `t` seconds and `g` an object of gauges (CPU, memory, GPU busy and
+//!   clocks and temperatures, power, counts; a gauge the machine cannot read is left out).
 //! - `event`: something that happened (`n` frame, `what`, `detail`).
 //! - `slow`: a slow frame's `tree` `[[thread, name, start_us, dur_us], ..]`, `n` and `ms`.
 //! - `end`: `frames`, `spans`, `truncated`.
@@ -42,6 +44,8 @@ pub const TREE_MIN_US: u64 = 100;
 const FRAME_SPANS_CAP: usize = 6_000;
 /// The most distinct span names one frame sums.
 const NAMES_CAP: usize = 3_000;
+/// The most sample lines: a ten-minute run at one a second, and a little over.
+pub const SAMPLES_CAP: usize = 700;
 /// The most event lines, and the longest text of a name, a detail and a span name.
 pub const EVENTS_CAP: usize = 200;
 const TEXT_CAP: usize = 160;
@@ -79,6 +83,7 @@ pub struct Collector {
     spans: Vec<Span>,
     slow: Vec<Slow>,
     events: usize,
+    samples: usize,
     frames: u32,
     span_count: u64,
     truncated: bool,
@@ -105,7 +110,7 @@ impl Collector {
             o.insert("schema".into(), SCHEMA.into());
         }
         let first = line(&meta);
-        Collector { bytes: first.len() + 1, lines: vec![first], sums: HashMap::new(), spans: Vec::new(), slow: Vec::new(), events: 0, frames: 0, span_count: 0, truncated: false }
+        Collector { bytes: first.len() + 1, lines: vec![first], sums: HashMap::new(), spans: Vec::new(), slow: Vec::new(), events: 0, samples: 0, frames: 0, span_count: 0, truncated: false }
     }
 
     /// Replaces the `meta` line (the device is known when a run ends, not when it starts).
@@ -133,6 +138,21 @@ impl Collector {
         if dur_us >= TREE_MIN_US && self.spans.len() < FRAME_SPANS_CAP {
             self.spans.push(Span { thread, name: cut(name, TEXT_CAP), start_us, dur_us });
         }
+    }
+
+    /// The gauges at `t` seconds into the window: `(name, value)`. Not-finite values are left out.
+    pub fn sample(&mut self, t: f64, gauges: &[(String, f64)]) {
+        if self.samples >= SAMPLES_CAP {
+            return;
+        }
+        let g: serde_json::Map<String, Value> = gauges.iter().filter(|(_, v)| v.is_finite()).take(80).map(|(k, v)| (cut(k, 40), json!((v * 1000.0).round() / 1000.0))).collect();
+        if g.is_empty() {
+            return;
+        }
+        self.samples += 1;
+        let text = line(&json!({"k": "sample", "t": r3(t as f32), "g": g}));
+        self.bytes += text.len() + 1;
+        self.lines.push(text);
     }
 
     /// Something that happened this frame (the far rings replanned, auto quality stepped down).
@@ -249,7 +269,7 @@ pub fn check(text: &str) -> Result<(), Problem> {
     for (i, l) in text.lines().enumerate() {
         let Ok(Value::Object(o)) = serde_json::from_str::<Value>(l) else { return Err(Problem::BadLine(i + 1)) };
         let kind = o.get("k").and_then(Value::as_str).unwrap_or("");
-        if !matches!(kind, "meta" | "frame" | "event" | "slow" | "end") {
+        if !matches!(kind, "meta" | "frame" | "sample" | "event" | "slow" | "end") {
             return Err(Problem::BadLine(i + 1));
         }
         if i == 0 && (kind != "meta" || o.get("schema").and_then(Value::as_u64) != Some(SCHEMA as u64)) {
@@ -287,6 +307,20 @@ mod tests {
         assert_eq!(f["s"][1][0], "b");
         assert_eq!(f["p"][0][0], "render/main_pass/elapsed_gpu", "the costliest pass first");
         assert_eq!(rows.last().unwrap()["k"], "end");
+    }
+
+    #[test]
+    fn samples_keep_finite_gauges_and_are_capped() {
+        let mut c = Collector::new(json!({}));
+        c.sample(1.0, &[("cpu".into(), 12.34567), ("gpu_temp_c".into(), f64::NAN), ("ram_mb".into(), 800.0)]);
+        c.sample(2.0, &[("x".into(), f64::INFINITY)]);
+        for i in 0..SAMPLES_CAP + 20 {
+            c.sample(i as f64, &[("cpu".into(), 1.0)]);
+        }
+        let rows = parse(&c.finish());
+        let samples: Vec<&Value> = rows.iter().filter(|r| r["k"] == "sample").collect();
+        assert_eq!(samples.len(), SAMPLES_CAP, "a sample with no finite gauge is not kept, and the rest are capped");
+        assert_eq!(samples[0]["g"], json!({"cpu": 12.346, "ram_mb": 800.0}));
     }
 
     #[test]

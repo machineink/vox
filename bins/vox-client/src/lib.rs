@@ -35,6 +35,9 @@ pub mod capture;
 /// The performance journal of a capture window: Bevy's spans and each frame's numbers, as JSONL for the report (native only)
 #[cfg(not(target_arch = "wasm32"))]
 pub mod journal;
+/// The machine's gauges for the journal: CPU, memory, GPU, temperatures, power (native only, Linux reads)
+#[cfg(not(target_arch = "wasm32"))]
+pub mod gauges;
 /// The session's performance record (vox-hdn.8): each second's frame and link numbers, and events.
 pub mod perf;
 /// The performance overlay's text size, logical pixels (the panel's width follows it).

@@ -62,6 +62,20 @@ lists the records).
 - The spans are Bevy's own (`trace`: every system, schedule, render stage and task), heard by a
   tracing layer (`bins/vox-client/src/journal.rs`) only while the window is open. The 24 slowest
   frames also keep a `slow` line with their spans in start order, by thread.
+- A `sample` line each second: gauges of the machine and the game (`bins/vox-client/src/gauges.rs`).
+  On Linux: CPU use (system and the game), clocks (average, lowest and highest core), CPU and GPU
+  temperatures, GPU busy share, clocks, power and its cap, VRAM and GTT use, RAM and swap, pressure
+  stalls (PSI), the battery's draw and whether it is discharging, the Deck's fan, threads and
+  resident memory; and the game's own: fps, slowest frame, bytes and chunks in, far-ring
+  and mesh backlogs, ring entities, mesh and image asset counts. A gauge the machine does not give
+  is left out. Not read: draw calls and triangle counts (the renderer does not report them without a
+  heavier diagnostic), network round-trip time (the link does not time one) and, off Linux, the
+  system gauges.
+- Where the player was: each `sample` also carries position, chunk, velocity and speed, the camera's
+  turn and tilt, flying and grounded, the view the profile draws, the hour and the clouds; a frame
+  over 33 ms writes a `slow` event with the world's id (a planet tile's id says the atlas cell), the
+  position, chunk, speed and whether the player was on the ground. The summary groups slow frames by
+  chunk.
 - Read one with `tools/dev/journal_summary.py journal.jsonl` (or a bundle's `.zip`): the frame times,
   the spans by total and p99 time, the render passes, the far and mesh counters, and the worst frames.
 

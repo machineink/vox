@@ -93,6 +93,16 @@ pub fn begin(started_by: &str) {
     let meta = serde_json::json!({"started_by": started_by, "spans": spans_on()});
     *WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), Collector::new(meta)));
     ON.store(true, Ordering::Release);
+    crate::gauges::start();
+}
+
+/// The gauges at `t` seconds into the window: the machine's (`gauges`) and the game's own, `extra`.
+pub fn sample(t: f64, extra: &[(String, f64)]) {
+    let mut all = crate::gauges::latest();
+    all.extend_from_slice(extra);
+    if let Some((_, c)) = WINDOW.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        c.sample(t, &all);
+    }
 }
 
 /// Whether a window is open.
@@ -123,6 +133,7 @@ pub fn end_frame(n: u32, frame: &Frame, passes: &[(String, f32)]) {
 /// Closes the window and gives the journal, with `meta` (the device and the world) as its first line.
 pub fn finish(meta: Value) -> Option<String> {
     ON.store(false, Ordering::Release);
+    crate::gauges::stop();
     for buffer in BUFFERS.lock().unwrap_or_else(|e| e.into_inner()).iter() {
         buffer.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
@@ -197,6 +208,10 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for JournalLayer {
     }
 }
 
+/// The tests that open a window take this: the window is the process's, and tests run in parallel.
+#[cfg(test)]
+pub(crate) static TEST_WINDOW: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,6 +220,7 @@ mod tests {
     /// One test owns the statics: the window, the buffers and the span switch are the process's.
     #[test]
     fn a_window_collects_named_spans_and_frames() {
+        let _window = TEST_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
         SPANS.store(true, Ordering::Relaxed);
         let subscriber = tracing_subscriber::registry().with(JournalLayer);
         let _guard = tracing::subscriber::set_default(subscriber);
@@ -213,6 +229,8 @@ mod tests {
         {
             let _g = early.enter();
         }
+        // (another test may have left a window open: close it, and then there is none)
+        let _ = finish(serde_json::json!({}));
         assert!(finish(serde_json::json!({})).is_none(), "no window, no journal");
 
         begin("test");

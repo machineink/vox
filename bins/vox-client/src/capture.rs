@@ -74,6 +74,19 @@ struct Run {
     recorder: Recorder,
     /// frames recorded, the number in the journal's lines
     frames: u32,
+    /// the second being summed for the journal's gauges: its frames, its slowest, what came in
+    second: Second,
+}
+
+/// One second of frames, summed for the journal's `sample` line (the machine's gauges come with it).
+#[derive(Default)]
+struct Second {
+    frames: u32,
+    ms_max: f32,
+    ms_sum: f32,
+    bytes_in: u64,
+    chunks_in: u32,
+    far_meshed: u32,
 }
 
 impl PerfCapture {
@@ -86,7 +99,7 @@ impl PerfCapture {
         if self.run.is_some() {
             return false;
         }
-        self.run = Some(Run { started_by, started: now, until: now + seconds, recorder: Recorder::new(), frames: 0 });
+        self.run = Some(Run { started_by, started: now, until: now + seconds, recorder: Recorder::new(), frames: 0, second: Second::default() });
         // the journal's window is the run's: spans and frame lines from here to its end
         crate::journal::begin(started_by);
         self.shown_left = None;
@@ -133,6 +146,9 @@ fn record(
     render: Option<Res<vox_world::WorldRender>>,
     scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
+    meshes: Option<Res<Assets<Mesh>>>,
+    images: Option<Res<Assets<Image>>>,
+    outdoors: Option<Res<vox_world::outdoors::Outdoors>>,
 ) {
     let now = time.elapsed_secs_f64();
     // read every frame, so each frame's share is one frame's increase, whether a run is going or not
@@ -185,6 +201,43 @@ fn record(
         // the journal's line for the frame: its numbers and each render pass's time
         crate::journal::end_frame(run.frames, &frame, &passes(store.as_deref()));
         run.frames = run.frames.saturating_add(1);
+        // a second's worth of frames, and then the gauges: the game's own beside the machine's
+        let sec = &mut run.second;
+        sec.frames += 1;
+        sec.ms_max = sec.ms_max.max(frame.ms);
+        sec.ms_sum += frame.ms;
+        sec.bytes_in += frame.bytes_in;
+        sec.chunks_in += frame.chunks_in;
+        sec.far_meshed += frame.far_meshed;
+        // a slow frame says where it was: the same fields as the second's sample, as an event
+        if frame.ms > SLOW_FRAME_MS {
+            crate::journal::event(run.frames - 1, "slow", &where_text(&w, frame.ms));
+        }
+        if sec.ms_sum >= 1000.0 {
+            let g = |name: &str, v: f64| (name.to_string(), v);
+            let mut gauges = vec![
+                g("fps", f64::from(sec.frames) * 1000.0 / f64::from(sec.ms_sum)),
+                g("frame_ms_max", f64::from(sec.ms_max)),
+                g("net_in_kb", sec.bytes_in as f64 / 1024.0),
+                g("chunks_in", f64::from(sec.chunks_in)),
+                g("far_meshed", f64::from(sec.far_meshed)),
+                g("far_backlog", f64::from(frame.far_backlog)),
+                g("far_missing", f64::from(frame.far_missing)),
+                g("mesh_backlog", f64::from(frame.mesh_backlog)),
+                g("far_rings", stats.rings as f64),
+                g("far_entities", stats.entities as f64),
+                g("far_planned", stats.planned as f64),
+            ];
+            gauges.extend(location_gauges(&w, detail.as_deref(), outdoors.as_deref()));
+            if let Some(m) = meshes.as_deref() {
+                gauges.push(g("mesh_assets", m.len() as f64));
+            }
+            if let Some(i) = images.as_deref() {
+                gauges.push(g("image_assets", i.len() as f64));
+            }
+            crate::journal::sample(frame.t, &gauges);
+            run.second = Second::default();
+        }
     }
 
     if now < until {
@@ -250,6 +303,52 @@ fn save(capture: &Capture, dir: &Path) -> Result<(), String> {
     let part = dir.join(format!("{CAPTURE}.part"));
     let path = dir.join(CAPTURE);
     std::fs::write(&part, capture.to_json().as_bytes()).and_then(|()| std::fs::rename(&part, &path)).map_err(|e| e.to_string())
+}
+
+/// A frame slower than this (about 30 fps) is a slow frame: the journal notes where it happened.
+const SLOW_FRAME_MS: f32 = 33.3;
+
+/// Where the player is and how they move, as numbers for the journal's `sample` lines: position in
+/// blocks, the chunk (32 blocks) and the tile it is in comes with the world's id in `meta`/`slow`,
+/// the speed and its vector, the camera's turn and tilt, flying and grounded, the view the profile
+/// draws, the hour and the clouds.
+fn location_gauges(w: &world::WorldClient, detail: Option<&vox_world::detail::Detail>, outdoors: Option<&vox_world::outdoors::Outdoors>) -> Vec<(String, f64)> {
+    let p = w.body.pos;
+    let v = w.velocity();
+    let g = |name: &str, x: f64| (name.to_string(), x);
+    let mut out = vec![
+        g("pos_x", f64::from(p[0])),
+        g("pos_y", f64::from(p[1])),
+        g("pos_z", f64::from(p[2])),
+        g("chunk_x", f64::from((p[0] / 32.0).floor())),
+        g("chunk_z", f64::from((p[2] / 32.0).floor())),
+        g("vel_x", f64::from(v[0])),
+        g("vel_y", f64::from(v[1])),
+        g("vel_z", f64::from(v[2])),
+        g("speed", f64::from((v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt())),
+        g("cam_yaw", f64::from(w.cam_yaw)),
+        g("cam_pitch", f64::from(w.cam_pitch)),
+        g("flying", f64::from(u8::from(w.fly))),
+        g("grounded", f64::from(u8::from(w.grounded))),
+    ];
+    if let Some(d) = detail {
+        out.push(g("view_m", f64::from(d.view_m)));
+        out.push(g("lod_rings", f64::from(d.lod_rings)));
+    }
+    if let Some(o) = outdoors {
+        out.push(g("hour", f64::from(o.hours)));
+        out.push(g("clouds", f64::from(o.clouds)));
+    }
+    out
+}
+
+/// The location of a slow frame as one text, `ms world x y z chunk_x chunk_z speed grounded`, which
+/// `tools/dev/journal_summary.py` groups by chunk.
+fn where_text(w: &world::WorldClient, ms: f32) -> String {
+    let p = w.body.pos;
+    let v = w.velocity();
+    let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    format!("{ms:.1} {} {:.1} {:.1} {:.1} {} {} {speed:.1} {}", w.world, p[0], p[1], p[2], (p[0] / 32.0).floor(), (p[2] / 32.0).floor(), u8::from(w.grounded))
 }
 
 /// Writes the journal to `dir/journal.jsonl` (its bytes), or removes the last run's when there is none.
@@ -344,6 +443,7 @@ mod tests {
 
     #[test]
     fn a_second_run_does_not_start_over_the_first() {
+        let _window = crate::journal::TEST_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
         let mut c = PerfCapture::new(Setup::default());
         assert!(c.start(10.0, 30.0, "menu"));
         assert!(c.running());
