@@ -108,7 +108,23 @@ impl WorldState {
                 // and the state itself, so the client stops waiting for an answer
                 self.tell_door(conn, &door.name, s);
             }
-            _ => self.send_on(conn, account, &tx, url, arrive, motion.through(&frame), frame),
+            _ => self.send_on_door(conn, account, &tx, Some(&door.name), url, arrive, motion.through(&frame), frame),
+        }
+    }
+
+    /// The directory's answer for a trip: the player goes on (`Travel`), unless it refused them (not a
+    /// party, too many copies, can't open), in which case they stay, hear why, and the doorway they
+    /// asked at shows closed so the client stops waiting at it.
+    pub(crate) fn ticket_answered(&mut self, conn: u64, (url, ticket, arrive, motion, frame): (String, Option<String>, [f32; 3], Motion, Frame), door: Option<String>, refused: Option<String>) {
+        if let (None, Some(text)) = (&ticket, refused) {
+            if let Some(p) = self.players.get(&conn) {
+                let _ = Self::send_to(&p.tx, &ToClient::Notice { text });
+            }
+            if let Some(door) = door {
+                self.tell_door(conn, &door, DoorState::Unlinked);
+            }
+        } else if let Some(p) = self.players.get(&conn) {
+            let _ = Self::send_to(&p.tx, &ToClient::Travel { url, ticket, arrive, motion, frame, packs: Vec::new() });
         }
     }
 
@@ -248,7 +264,7 @@ impl WorldState {
             let way = ways.as_deref().map_or(doors::Way::Running, |w| w.way(&h.name));
             if way == doors::Way::Running {
                 tracing::info!("held {} {} ms", h.door, h.since.elapsed().as_millis());
-                self.send_on(h.conn, account, &tx, h.url, h.arrive, h.motion, h.frame);
+                self.send_on_door(h.conn, account, &tx, Some(&h.door), h.url, h.arrive, h.motion, h.frame);
                 continue;
             }
             if self.walked_off(&h, at) {
@@ -301,7 +317,7 @@ impl WorldState {
                 self.held.retain(|h| h.conn != conn);
                 self.held.push(Held { conn, name, door: portal.to_string(), sill, reach, url, arrive, motion, frame, since: Instant::now() });
             }
-            _ => self.send_on(conn, account, &tx, url, arrive, motion, frame),
+            _ => self.send_on_door(conn, account, &tx, Some(portal), url, arrive, motion, frame),
         }
     }
 

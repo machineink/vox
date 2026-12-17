@@ -450,7 +450,7 @@ enum Event {
     /// and is not applied)
     Rules(Vec<Plot>, Vec<serde_json::Value>, Vec<Vec<u64>>, Option<HashMap<String, doors::Remote>>, Instant),
     /// the directory's answer for a trip: where to go, and the ticket (if it gave one)
-    Ticket { conn: u64, url: String, ticket: Option<String>, arrive: [f32; 3], motion: vox_core::travel::Motion, frame: vox_core::travel::Frame },
+    Ticket { conn: u64, url: String, ticket: Option<String>, arrive: [f32; 3], motion: vox_core::travel::Motion, frame: vox_core::travel::Frame, door: Option<String>, refused: Option<String> },
     /// the directory's answer on whether an account may make advanced edits (None: no answer,
     /// which refuses the edit)
     Editor { conn: u64, account: u64, editor: Option<bool> },
@@ -656,6 +656,8 @@ pub(crate) struct Trip {
     pub arrive: [f32; 3],
     pub motion: vox_core::travel::Motion,
     pub frame: vox_core::travel::Frame,
+    /// the doorway or crossing it is through, so a refusal can show it closed there
+    pub door: Option<String>,
 }
 
 /// Trips waiting for the directory at most; past this a player goes on without a ticket.
