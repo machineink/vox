@@ -28,6 +28,7 @@ impl Plugin for OverlayPlugin {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn refresh(
     real: Res<Time<Real>>,
     perf: Res<PerfRecord>,
