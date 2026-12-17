@@ -4,11 +4,18 @@ use super::*;
 
 impl WorldState {
     pub(crate) fn message(&mut self, conn: u64, msg: ToServer) {
+        let now = self.started.elapsed().as_secs_f64();
+        self.message_at(conn, msg, now);
+    }
+
+    /// [`Self::message`] at `now`, seconds since the world started. The run loop reads the clock;
+    /// a test gives the time itself, so what depends on when a pose came (a velocity, a rate
+    /// bucket) can be stepped without waiting.
+    pub(crate) fn message_at(&mut self, conn: u64, msg: ToServer, now: f64) {
         // the world's laws first (`laws.rs`): a refused message is answered there and goes no further
         if !self.laws_gate(conn, &msg) {
             return;
         }
-        let now = self.started.elapsed().as_secs_f64();
         let Some(p) = self.players.get_mut(&conn) else { return };
         // a witness is a test presence (witness.md section 3): an allow-list, so a message kind not
         // named here is dropped; each kind is counted, and logged on its first drop. A trip to a
