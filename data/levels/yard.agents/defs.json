@@ -58,7 +58,8 @@
    "speed": 0.8,
    "herd": 8,
    "blackboard": {
-    "tame_secs": 15
+    "tame_secs": 15,
+    "finder": true
    }
   }
  ]

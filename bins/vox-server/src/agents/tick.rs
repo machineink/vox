@@ -291,7 +291,19 @@ impl WorldState {
             .filter_map(|(pid, t)| seen.iter().find(|(id, _)| id == pid).map(|(_, at)| (t.agent, *at)))
             .collect();
         let presence: Vec<super::taming::Presence> = players.values().filter_map(|p| Some((p.id, p.at?, p.account))).collect();
-        aw.agents.tame_step(&mut aw.taming, &presence);
+        // the nearest waypoint each signed-in player has not found, for their finder companions
+        let finds: BTreeMap<u64, [f32; 3]> = players
+            .values()
+            .filter_map(|p| {
+                let (at, account) = (p.at?, p.account?);
+                let near = entities.map.iter().filter_map(|(id, (_, c))| match c {
+                    Component::Waypoint(w) if !p.found.ids.contains(id) && !p.found.names.contains(&w.name) => Some(w.at),
+                    _ => None,
+                });
+                near.map(|w| (w, super::dist2(at, w))).filter(|(_, d)| *d <= super::taming::FIND * super::taming::FIND).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(w, _)| (account, w))
+            })
+            .collect();
+        aw.agents.tame_step(&mut aw.taming, &presence, &finds);
         // the step builds one layer itself
         aw.agents.step(&ground, &seen, cost, tick, aw.seed, hour, &talking);
         let mut built = 1;

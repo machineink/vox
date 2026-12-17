@@ -807,5 +807,12 @@ fn rule(profile: &Profile, name: &str, base: &str, entry: Option<&Value>) -> Opt
     })
 }
 
+/// A cell written as `"cell:x,y,z"`: how the server hands a brain a spot that is no named place
+/// (a waypoint its owner has not found), through a blackboard string.
+pub fn cell_text(s: &str) -> Option<crate::world::Cell> {
+    let mut p = s.strip_prefix("cell:")?.split(',');
+    Some([p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?])
+}
+
 #[cfg(test)]
 mod tests;

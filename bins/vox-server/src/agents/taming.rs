@@ -26,6 +26,9 @@ const DRAIN: f64 = 0.02;
 const FRIGHT: f64 = 0.5;
 /// A stranger this close (6 m) to a tame animal is something to warn its owner of.
 const WARN: f32 = 24.0;
+/// A waypoint its owner has not found, within this many blocks (80 m), is something a finder
+/// companion leads them to.
+pub(crate) const FIND: f32 = 320.0;
 /// Most animals one account may keep tame in a world.
 pub(crate) const MAX_TAMED: usize = 8;
 /// An agent tick, in seconds.
@@ -46,6 +49,10 @@ impl Agents {
             Some(Value::Num(n)) => Some(*n),
             _ => None,
         }
+    }
+
+    fn bb_flag(&self, id: EntityId, key: &str) -> bool {
+        matches!(self.live.get(&id).and_then(|l| l.mind.blackboard.get(key)), Some(Value::Bool(true)))
     }
 
     fn bb_set(&mut self, id: EntityId, key: &str, v: Value) {
@@ -77,7 +84,7 @@ impl Agents {
     /// One tick of taming: trust grows for a still player near a wild animal, drains when nobody
     /// is, falls at a rush; at 100 the animal is tame and keeps its owner. Tame animals learn
     /// whether their owner is in the world.
-    pub(crate) fn tame_step(&mut self, taming: &mut Taming, players: &[Presence]) {
+    pub(crate) fn tame_step(&mut self, taming: &mut Taming, players: &[Presence], finds: &BTreeMap<u64, [f32; 3]>) {
         let ids: Vec<EntityId> = self.live.keys().copied().collect();
         let speed = |p: &Presence, last: &BTreeMap<u32, [f32; 3]>| last.get(&p.0).map_or(0.0, |l| dist2(*l, p.1).sqrt());
         for id in ids {
@@ -87,6 +94,17 @@ impl Agents {
                 // a companion warns its owner of strangers: any other player within 6 m
                 let stranger = players.iter().any(|p| p.2 != Some(owner) && dist2(at, p.1) <= WARN * WARN);
                 self.bb_set(id, "stranger", Value::Bool(stranger));
+                // a finder companion (its def says `finder`) is told where the owner's nearest
+                // unfound waypoint is, as a cell its brain can walk to
+                let spot = finds.get(&owner).filter(|_| self.bb_flag(id, "finder"));
+                match spot {
+                    Some(w) => self.bb_set(id, "find", Value::Str(format!("cell:{},{},{}", w[0].floor() as i32, w[1].floor() as i32, w[2].floor() as i32))),
+                    None => {
+                        if let Some(l) = self.live.get_mut(&id) {
+                            l.mind.blackboard.remove("find");
+                        }
+                    }
+                }
                 match here {
                     Some(pid) => self.bb_set(id, "owner_pid", Value::Num(pid)),
                     None => {

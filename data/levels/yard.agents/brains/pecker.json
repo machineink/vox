@@ -60,6 +60,46 @@
       ]
      },
      "do": {
+      "guard": {
+       "blackboard": [
+        "find",
+        "!=",
+        ""
+       ]
+      },
+      "do": {
+       "sequence": [
+        {
+         "say": "find"
+        },
+        {
+         "move_to": "@find"
+        },
+        {
+         "wait": 6
+        }
+       ]
+      }
+     }
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "follow",
+      "==",
+      true
+     ]
+    },
+    "do": {
+     "guard": {
+      "blackboard": [
+       "owner_pid",
+       ">=",
+       0
+      ]
+     },
+     "do": {
       "follow": "@owner_pid",
       "distance": 3
      }
