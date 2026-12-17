@@ -29,7 +29,6 @@ interface Props {
   onProtocol: (protocol: number | null) => void;
   onRunning: (running: boolean) => void;
   onBook: Dispatch<SetStateAction<Book | null>>;
-  onPacks: Dispatch<SetStateAction<PackInfo[]>>;
   onError: (message: string | null) => void;
   /** Opens Settings · Graphics & detail. */
   onGraphics: () => void;
@@ -49,7 +48,6 @@ export function VoxPage({
   onProtocol,
   onRunning,
   onBook,
-  onPacks,
   onError,
   onGraphics,
   steamMode = false,

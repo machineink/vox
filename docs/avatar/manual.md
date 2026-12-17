@@ -259,6 +259,33 @@ Good to know:
 - Some apps that only use Windows' newest camera system may not list DirectShow cameras like this
   one; Zoom, Discord, Chrome-based Meet and Teams do.
 
+## Use it as a webcam (Linux)
+
+On Linux the app writes to a **v4l2loopback** device, the same kernel module OBS's own virtual
+camera uses there. OBS doesn't need to be installed.
+
+1. Install the module once: `sudo apt install v4l2loopback-dkms` (Debian/Ubuntu),
+   `sudo dnf install v4l2loopback` (Fedora, from RPM Fusion) or `sudo pacman -S v4l2loopback-dkms`
+   (Arch).
+2. Load it:
+   ```
+   sudo modprobe v4l2loopback exclusive_caps=1 card_label="Vox Stream"
+   ```
+   `exclusive_caps=1` is what lets Chrome, Meet and Discord list it. To load it at every boot, put
+   `v4l2loopback` in `/etc/modules-load.d/v4l2loopback.conf` and
+   `options v4l2loopback exclusive_caps=1 card_label="Vox Stream"` in
+   `/etc/modprobe.d/v4l2loopback.conf`.
+3. Start the avatar and press **W**. The info line says
+   `Webcam: virtual camera (v4l2loopback) 1280x720 @ 60 fps, sending 60.0`.
+4. In Zoom / Discord / Meet, choose **Vox Stream** as your camera.
+
+The app uses the first loopback device it finds. If you have several (OBS made one too, say),
+pick one with `--webcam-device /dev/video10`. Only one program can write to a device at a time:
+if OBS's virtual camera is on, the info line says the device is in use. Frames go out as YUYV,
+the format real webcams send, so every app reads them. Check it with
+`ffplay -f v4l2 /dev/video10` (use your device's number). Everything under "Good to know" above
+applies here too.
+
 For testing without the driver, `--webcam-dump frames.nv12` writes the frames to a file instead
 (play it with `ffplay -f rawvideo -pix_fmt nv12 -video_size 1280x720 -framerate 60 frames.nv12`).
 

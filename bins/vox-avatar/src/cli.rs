@@ -16,6 +16,8 @@ pub(super) struct Args {
     pub(super) webcam_size: Option<(u32, u32)>,
     pub(super) webcam_fps: Option<u32>,
     pub(super) webcam_dump: Option<String>,
+    /// --webcam-device /dev/videoN: which v4l2loopback device to feed (Linux; default: the one named Vox Stream, else the first)
+    pub(super) webcam_device: Option<String>,
     pub(super) ask_port: Option<u16>,
     pub(super) cohost_wav: Option<String>,
     pub(super) no_browser: bool,
@@ -82,6 +84,7 @@ pub(super) fn parse_args() -> Option<Args> {
         no_browser: a.iter().any(|x| x == "--no-browser")
             || vox_world::files::env_var_renamed("VOX_AVATAR_NO_BROWSER", "BLOCK_AVATAR_NO_BROWSER").is_some(),
         webcam_dump: get("--webcam-dump"),
+        webcam_device: get("--webcam-device"),
         snapshot: get("--snapshot").map(|p| (p, get("--snapshot-set"), get("--snapshot-fx"))),
         snapshot_do: get("--snapshot-do"),
         snapshot_at: get("--snapshot-at").and_then(|t| t.parse().ok()).filter(|t: &f32| t.is_finite() && *t >= 0.0),

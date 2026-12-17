@@ -40,10 +40,12 @@ interface Props {
   /** Reads the people again (App's read). */
   onReload: () => Promise<void>;
   onError: (message: string | null) => void;
+  /** The tab the page opens on (the rail's Crews item opens on "crews"). */
+  startTab?: "friends" | "requests" | "crews";
 }
 
-export function Friends({ people, signedIn, signingIn, onSignIn, book, onBook, onView, onReload, onError }: Props) {
-  const [tab, setTab] = useState<string | null>("friends");
+export function Friends({ people, signedIn, signingIn, onSignIn, book, onBook, onView, onReload, onError, startTab = "friends" }: Props) {
+  const [tab, setTab] = useState<string | null>(startTab);
   const [name, setName] = useState("");
   const [crewName, setCrewName] = useState("");
   const [kind, setKind] = useState<string | null>("group");

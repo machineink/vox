@@ -157,7 +157,7 @@ pub(crate) fn configure(app: &mut App, args: &Args) {
         || saved.get("webcam").is_some_and(|v| v == "true");
     let sink = match args.webcam_dump.clone() {
         Some(p) => webcam::Sink::Dump(p),
-        None => webcam::Sink::ObsVirtualCamera,
+        None => webcam::default_sink(args.webcam_device.clone()),
     };
     let cam = webcam::Webcam::new(won, ww, wh, wfps, sink);
     let state = control::State::default();

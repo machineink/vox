@@ -31,12 +31,12 @@ Vox Avatar is a single desktop program. It shows one of 38 voxel ("block") chara
 | Viewer | Throws things, dresses the host up and votes through chat; records a question with their own voice | Twitch chat, viewer page on port 7778 |
 | Moderator | Bans viewers from questions (follows Twitch bans), types `!clip` | Twitch chat |
 | Co-host | Drives a second character from a second mic or Discord audio | Second audio input |
-| Video meeting attendee | Sees the avatar as a webcam (Windows, through the OBS virtual camera driver) | Zoom, Teams, Meet, Discord |
+| Video meeting attendee | Sees the avatar as a webcam (Windows through the OBS virtual camera driver, Linux through v4l2loopback) | Zoom, Teams, Meet, Discord |
 
 **Outputs.** The app has four outputs:
 
 - **The window.** Green, magenta or studio background, or transparent, for OBS window capture.
-- **A 1280x720 60 fps virtual webcam** (Windows).
+- **A 1280x720 60 fps virtual webcam** (Windows and Linux).
 - **A 9:16 portrait camera** that feeds 1080x1920 MP4 shorts and 4-panel PNG comic strips.
 - **Program audio.** Sound effects, guest audio and gag sounds play on the default output and are mixed into the shorts.
 
@@ -87,7 +87,7 @@ There are about 45 user-facing features in eight areas. Almost all of them can b
 | Backgrounds | Green, magenta, studio, transparent | **B**, `bg` | `main.rs` |
 | Framing | Head and shoulders, waist up, full body; plus raid-wide and punch-in shots | **V**, `frame` | `camera.rs` (`update_camera`) |
 | Retro sprite mode | Palette-snapped pixel art with outline | **Y**, `retro:N` | `main.rs`, `assets/shaders/` |
-| Virtual webcam | 1280x720 at 60 fps into the OBS Virtual Camera driver | **W** (Windows) | `webcam.rs` |
+| Virtual webcam | 1280x720 at 60 fps into the OBS Virtual Camera driver (Windows) or a v4l2loopback device as YUYV (Linux) | **W** | `webcam.rs` |
 | Sets | Six voxel sets (rally, pressroom, diner, hospital, newsroom, night) or auto | `set:` | `show.rs`, `assets/sets/` |
 | Auto-director | Cuts between shots on speech, quiet and events | `director` | `show.rs` |
 
@@ -250,7 +250,7 @@ The app has four external interfaces: the control HTTP API (local only), the vie
 | `GET /state` | JSON of everything the page shows | Polled about once a second by the page |
 | `GET /questions`, `GET /q/<id>.wav` | Question queue JSON; one recording | For private listening |
 | `GET /mics` | `{devices, default}` | Input devices for setup |
-| `GET /checks` | `{items:[{name, ok, optional, note}]}` | OBS virtual camera (Windows), ffmpeg, Whisper, user folder |
+| `GET /checks` | `{items:[{name, ok, optional, note}]}` | Virtual camera (OBS on Windows, v4l2loopback on Linux), ffmpeg, Whisper, user folder |
 | `GET /preview.jpg` | Newest shorts-camera frame, or 404 | Only while recording is on |
 
 Every request passes `allowed(host, fetch_site, port)`. The `Host` header must be empty, or `127.0.0.1`, `localhost` or `[::1]` at this port. `Sec-Fetch-Site` must be empty, `same-origin` or `none`. This blocks DNS rebinding and other websites driving the avatar through the browser. Empty headers are allowed on purpose, for curl, Stream Deck and the OBS dock.
@@ -516,7 +516,7 @@ The largest risk is that the target platform, Windows, has never run the app. Af
 | 12 | Low | Preview | The live preview shows the shorts camera, and only while recording is on | Add a downscaled main-window readback |
 | 13 | Low | Setup | The microphone list shows host device names; on Linux ALSA these can be `null` or `default`. `cpal::Device::name` is deprecated | Use the newer description API; filter pseudo-devices |
 | 14 | Low | Process | Not a git repository, so there is no history or blame | `git init`; commit; push to GitHub so CI can run |
-| 15 | Low | Platforms | macOS never built; hotkeys and webcam are Windows-only | State it in the README; decide whether macOS is in scope |
+| 15 | Low | Platforms | macOS never built; hotkeys are Windows-only; the webcam is Windows and Linux | State it in the README; decide whether macOS is in scope |
 | 16 | Medium | Network | The relay has no accounts or rate limits: anyone who can reach it can register shows (up to 1,000) or watch public ones | Put it behind Cloudflare; add Twitch sign-in and per-address limits before opening it to the public |
 | 17 | Medium | Network | Voice uses IMA ADPCM (8 KB/s per speaker), about twice Opus's size; Opus needs a C library and CMake on Windows | Swap in Opus behind the codec field when the build can take it |
 | 18 | Low | Network | The relay sends the host's messages to the guest too, so a guest also downloads their own forwarded voice and pose (about 15 KB/s wasted) | Have the host tag forwarded guest messages and the relay skip the guest for them |

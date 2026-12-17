@@ -1,7 +1,7 @@
 // The Character tab of the Vox page: who you are in Vox, and what you wear. With no character yet
 // it is a wizard (who, outfit, wear, review); with one it is a single page to change it, and a
 // button starts the wizard again for a new one. Saving writes the account's character (the same
-// one vox.fail/create sets), so the next PLAY uses it; a switch also sets Vox Avatar's model.
+// one vox.fail/create sets), so the next PLAY uses it; a switch also sets Stream's model.
 // `CharacterEditor` is the page with no calls in it (so it can be rendered to markup in a test);
 // `Character` loads and saves.
 
@@ -305,7 +305,7 @@ function AvatarSwitch({ alsoAvatar, onAlsoAvatar }: EditorProps) {
     <Checkbox
       checked={alsoAvatar}
       onChange={(e) => onAlsoAvatar(e.currentTarget.checked)}
-      label="Also use this character in Vox Avatar"
+      label="Also use this character in Stream"
       description="Sets the avatar app's character when you save. Not changed while it is running."
     />
   );
@@ -491,14 +491,14 @@ export function Character({ signedIn, locked, onSignIn, active, onError }: Props
   );
 }
 
-/** Sets Vox Avatar's character to `model`; the answer is the line shown after the save. */
+/** Sets Stream's character to `model`; the answer is the line shown after the save. */
 async function setAvatar(model: string): Promise<string> {
   try {
     const now = await getAvatarSettings();
-    if (now.running) return "Saved. Vox Avatar is running, so its character was not changed.";
+    if (now.running) return "Saved. Stream is running, so its character was not changed.";
     await saveAvatarSettings({ model });
-    return "Saved, and Vox Avatar will use it too.";
+    return "Saved, and Stream will use it too.";
   } catch (e) {
-    return `Saved. Vox Avatar's character was not changed: ${String(e)}`;
+    return `Saved. Stream's character was not changed: ${String(e)}`;
   }
 }

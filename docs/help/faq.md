@@ -59,8 +59,10 @@ is stuck.
 
 ## Can I use a virtual webcam on Linux?
 
-No. The `W` virtual camera is Windows-only. On Linux, use OBS window capture, or OBS's own
-virtual camera. See [Troubleshooting](troubleshooting.md).
+Yes. Install v4l2loopback and load it with
+`sudo modprobe v4l2loopback exclusive_caps=1 card_label="Vox Stream"`, then press `W`. The
+avatar shows up as a camera called "Vox Stream". See the Vox Avatar manual, and
+[Troubleshooting](troubleshooting.md) if it doesn't show up.
 
 ## Will my worlds and characters be kept?
 

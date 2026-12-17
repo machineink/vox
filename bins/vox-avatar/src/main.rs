@@ -13,7 +13,9 @@
 //! Flags: --model <file.glb> --mic <part of device name> --list-mics --transparent --port <n>
 //!        --wav <file.wav>   (drive the mouth from a recording instead of the mic, looped)
 //!        --analyze <in.wav> <out.csv> [mode]   (offline lip-sync test, no window)
-//!        --webcam [--webcam-size 1280x720] [--webcam-fps 60]   (feed OBS Virtual Camera, Windows)
+//!        --webcam [--webcam-size 1280x720] [--webcam-fps 60]   (feed the virtual camera: OBS
+//!            Virtual Camera on Windows, "Vox Stream" (v4l2loopback) on Linux)
+//!        --webcam-device /dev/videoN   (Linux: which v4l2loopback device; default the one named Vox Stream)
 //!        --webcam-dump <file.nv12>   (write the webcam frames to a raw file instead, for testing)
 //!        --ask-port <n>   (viewer question page, default 7778; see ask.rs)
 //!        --cohost-wav <file.wav>   (drive the co-host from a recording, for testing)
