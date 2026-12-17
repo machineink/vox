@@ -390,3 +390,52 @@ fn a_finder_companion_leads_its_owner_to_an_unfound_waypoint() {
     let (at, called) = run(BTreeMap::new());
     assert!(!called && at[0] < 8.0, "with nothing to find it stays by its owner: {at:?}");
 }
+
+/// A traveller that slept a minute or more wakes where a walker circling its route would be, and
+/// one that slept less stays put: nothing runs while it sleeps.
+#[test]
+fn a_traveller_turns_up_along_its_route_after_sleeping() {
+    let route = [[0, 1, 0], [20, 1, 0], [20, 1, 20]];
+    // 10 blocks along the first leg; 25 along is 5 up the second; a lap is 68.28 blocks
+    assert_eq!(super::away::along(&route, 10.0), Some([10.5, 1.0, 0.5]));
+    let p = super::away::along(&route, 25.0).unwrap();
+    assert!((p[0] - 20.5).abs() < 1e-3 && (p[2] - 5.5).abs() < 1e-3, "{p:?}");
+    let lap = super::away::along(&route, 68.2843 + 10.0).unwrap();
+    assert!((lap[0] - 10.5).abs() < 0.6, "past a lap it goes round again: {lap:?}");
+    assert_eq!(super::away::along(&route[..1], 5.0), None);
+    assert_eq!(super::away::along(&route, f32::NAN), None);
+}
+
+/// Woken after a long sleep, a traveller is on its route where the clock puts it, not where it
+/// fell asleep; woken after a short one it is where it was.
+#[test]
+fn a_sleeping_traveller_is_moved_on_by_the_clock() {
+    let mut s = BTreeMap::new();
+    s.insert(
+        "agents/defs.json".to_string(),
+        r#"{"version":1,"agents":[{"id":"villager","name":"V","look":"none","profile":"walker","brain":"trapped","speed":1.5,
+          "blackboard":{"route":"road"}}]}"#
+            .into(),
+    );
+    s.insert("agents/places.json".to_string(), r#"{"version":1,"routes":{"road":[[0,1,0],[40,1,0],[40,1,40]]}}"#.into());
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let mut a = Agents::new(AgentFiles::from_sources(s).expect("the files parse"));
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let placed = [(1, home, villager(home, 200.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let (near, far) = ([(7u32, [2.5, 1.0, 0.5])], [(7u32, [3000.5, 1.0, 0.5])]);
+    let go = |a: &mut Agents, p: &[(u32, [f32; 3])], tick: u64| a.step(&ground, p, |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+    go(&mut a, &near, 1); // awake
+    go(&mut a, &far, 2); // asleep from here
+    go(&mut a, &near, 100); // 10 s later: still there
+    assert!(a.live[&EntityId(1)].mover.at()[0] < 2.0, "a short sleep keeps it where it was");
+    go(&mut a, &far, 101);
+    go(&mut a, &near, 1000); // 90 s asleep
+    let want = super::away::along(&[[0, 1, 0], [40, 1, 0], [40, 1, 40]], 1000.0 * 0.1 * vox_core::in_blocks(1.5)).unwrap();
+    let at = a.live[&EntityId(1)].mover.at();
+    assert!((at[0] - want[0]).abs() < 1.0 && (at[2] - want[2]).abs() < 1.0, "at {at:?}, want {want:?}");
+}

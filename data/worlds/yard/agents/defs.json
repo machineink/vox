@@ -61,6 +61,20 @@
     "tame_secs": 15,
     "finder": true
    }
+  },
+  {
+   "id": "traveller",
+   "name": "Traveller",
+   "look": {
+    "character": "cat_gardener"
+   },
+   "profession": "villager",
+   "brain": "traveller",
+   "profile": "walker",
+   "speed": 1.2,
+   "blackboard": {
+    "route": "road"
+   }
   }
  ]
 }

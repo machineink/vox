@@ -29,6 +29,7 @@ pub(crate) mod tick;
 pub(crate) mod laws;
 pub(crate) mod persist;
 pub(crate) mod places;
+mod away;
 pub(crate) mod stock;
 pub(crate) mod memory;
 pub(crate) mod talk;
@@ -99,6 +100,7 @@ struct Live {
     /// how far it may go from home, in blocks
     leash: f32,
     awake: bool,
+    asleep_since: Option<u64>, // the clock when it last fell asleep (`away.rs`)
     /// what its last step reported to the brain
     last: Option<StepResult>,
     /// its heading, in 256 steps of a turn (`heading`); kept while it does not move
@@ -347,7 +349,7 @@ impl Agents {
                 actor: self.files.actor_of(agent),
                 home: agent.home,
                 leash,
-                awake: false,
+                awake: false, asleep_since: None,
                 last: None,
                 yaw: 0,
                 anim: Anim::Idle,
@@ -392,6 +394,7 @@ impl Agents {
         // wake: the agents nearest a player, up to MAX_AWAKE, ties by id
         let was_awake: BTreeSet<EntityId> = live.values().filter(|l| l.awake).map(|l| l.id).collect();
         for l in live.values_mut() {
+            l.asleep_since = if l.awake { Some(tick) } else { l.asleep_since };
             l.awake = false;
             // a sleeping agent stands still: it is not shown walking
             l.anim = Anim::Idle;
@@ -416,6 +419,7 @@ impl Agents {
                 // what its last step reported belongs to before it slept
                 if !was_awake.contains(id) {
                     l.last = None;
+                    l.away(files, tick);
                 }
             }
         }
