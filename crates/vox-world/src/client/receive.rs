@@ -763,6 +763,7 @@ pub fn receive(
                                 }
                             }
                             if let Some(c) = w.view.applied(&a, me) {
+                                w.guess_light(c);
                                 w.mark(c);
                                 // a top's sky bit reads the 24 blocks above it, so the tops up to 24
                                 // blocks below this edit are in the chunks at its own y - 1 and y - 24

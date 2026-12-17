@@ -48,6 +48,30 @@ fn new_blocks_put_a_chunk_back_to_open() {
 }
 
 #[test]
+fn a_dug_out_cell_is_lit_from_its_neighbours_not_black() {
+    let mut w = WorldClient::new(None, "test".into());
+    let k = ChunkKey([0, 0, 0]);
+    // rock below y 8 (dark), open sky above; the cell (4, 7, 4) was rock and has just been dug out
+    let mut l = vox_core::light::ChunkLight::uniform(15, 0);
+    for y in 0..8 {
+        for z in 0..32 {
+            for x in 0..32 {
+                l.set(vox_core::light::cell_index([x, y, z]), 0, 0);
+            }
+        }
+    }
+    w.chunk_light(k, l);
+    w.view.confirmed.set([4, 7, 4], 0);
+    assert_eq!(w.light_at([4, 7, 4]), (0, 0), "stale rock light");
+    w.guess_light([4, 7, 4]);
+    assert_eq!(w.light_at([4, 7, 4]).0, 15, "open sky above it");
+    // a cell still solid keeps its light
+    w.view.confirmed.set([4, 5, 4], 1);
+    w.guess_light([4, 5, 4]);
+    assert_eq!(w.light_at([4, 5, 4]), (0, 0));
+}
+
+#[test]
 fn a_light_change_for_a_chunk_this_client_hasnt_is_dropped() {
     let mut w = WorldClient::new(None, "test".into());
     let change = vox_core::wire::LightChange { cell: [1, 2, 3], sky: 4, block: 5 };

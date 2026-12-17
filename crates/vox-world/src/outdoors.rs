@@ -2298,6 +2298,9 @@ pub fn update(
     }
 }
 
+/// Above this altitude (km) it doesn't rain or snow on the camera.
+const RAIN_CEILING_KM: f32 = 12.0;
+
 /// The weather made visible: a volume of fog baked from it (High quality), rain or snow round
 /// the camera, flames leaning and water running with the wind, and Limbo's endless floor.
 #[allow(clippy::too_many_arguments)]
@@ -2365,7 +2368,10 @@ pub fn weather_look(
     let planet_here = out.planet_sky.map(|(_, s)| s.here);
     let local_rain = air.map_or(0.0, |a| a.rain);
     let planet_rain = planet_here.map_or(0.0, |s| s.rain);
-    let rain = local_rain.max(planet_rain);
+    // no air up in orbit or on the moon, and the planet's storm doesn't reach the fall from
+    // orbit's upper part: it rains only below the clouds
+    let airless = matches!(look.style, Style::Orbit | Style::Moon) || look.altitude_km > RAIN_CEILING_KM;
+    let rain = if airless { 0.0 } else { local_rain.max(planet_rain) };
     let snow = match (air, planet_here) {
         (_, Some(s)) if planet_rain > local_rain => s.snow,
         (Some(a), _) => a.temperature < 0.5,
