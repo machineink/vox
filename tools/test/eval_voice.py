@@ -12,7 +12,7 @@ Praat's formant ceiling is 5000 Hz for male voices and 5500 Hz for female (pass 
 import csv, math, os, statistics as st, subprocess, sys, tempfile, collections
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-BIN = os.path.join(ROOT, 'target', 'release', 'vox_avatar' + ('.exe' if os.name == 'nt' else ''))
+BIN = os.path.join(ROOT, 'target', 'release', 'vox_stream' + ('.exe' if os.name == 'nt' else ''))
 TMP = tempfile.mkdtemp()
 
 

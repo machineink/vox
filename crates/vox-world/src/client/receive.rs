@@ -464,11 +464,11 @@ pub fn receive(
     mut far_note_at: Local<f64>,
     mut state_note_at: Local<f64>,
     mut fire_dirty: ResMut<crate::fire_draw::FireDirty>,
-    // optional: a client without the pack driver (vox_avatar) has no resource for it
+    // optional: a client without the pack driver (vox_stream) has no resource for it
     mut worlds: Option<ResMut<crate::signed_packs::WorldPacks>>,
     // optional, and one parameter (a system takes at most 16): the working blocks' sounds
     // (works_sound.rs) and the steam of a fire put out in water or of ice a reaction melts
-    // (fire_draw.rs) are a client thing, not vox_avatar's; nothing on the wire
+    // (fire_draw.rs) are a client thing, not vox_stream's; nothing on the wire
     // (and the agents in view, agents.rs: their queue is kept here, nothing on the wire)
     client_fx: (Option<ResMut<crate::works_sound::WorksSounds>>, Option<ResMut<crate::fire_draw::Steam>>, Option<ResMut<crate::agents::AgentViews>>),
     mut chunk_t: Query<&mut Transform, With<ChunkMesh>>,

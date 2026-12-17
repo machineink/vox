@@ -54,10 +54,10 @@ pub fn blend_transform(a: &Transform, b: &Transform, s: f32) -> Transform {
     }
 }
 
-/// With `VOX_AVATAR_NET_DEBUG=1` (or the old `BLOCK_AVATAR_NET_DEBUG=1`), log what arrives (to stderr).
+/// With `VOX_STREAM_NET_DEBUG=1` (or the old `VOX_AVATAR_NET_DEBUG=1`, `BLOCK_AVATAR_NET_DEBUG=1`), log what arrives (to stderr).
 pub fn debug(f: impl FnOnce() -> String) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ON.get_or_init(|| crate::files::env_var_renamed("VOX_AVATAR_NET_DEBUG", "BLOCK_AVATAR_NET_DEBUG").is_some()) {
+    if *ON.get_or_init(|| crate::files::env_var_renamed("VOX_STREAM_NET_DEBUG", "VOX_AVATAR_NET_DEBUG").or_else(|| std::env::var_os("BLOCK_AVATAR_NET_DEBUG")).is_some()) {
         eprintln!("net: {}", f());
     }
 }

@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   DETAILS,
   DETAIL_OPTIONS,
-  avatarStatus,
+  streamStatus,
   detailLabel,
   installStatus,
   isNotReleased,
@@ -47,10 +47,10 @@ const unreachable: VersionsState = {
   compatible: null,
   error: "could not fetch /dl/index.json: error sending request (no offline start: no version is installed)",
 };
-/** What avatar_state answers before the avatar's first release: dl.rs's words for a 404. */
+/** What stream_state answers before the stream's first release: dl.rs's words for a 404. */
 const noIndex: VersionsState = {
   ...unreachable,
-  error: "/dl/avatar/index.json: the server answered 404 Not Found",
+  error: "/dl/stream/index.json: the server answered 404 Not Found",
 };
 
 describe("the install line", () => {
@@ -98,11 +98,11 @@ describe("Stream before its first release", () => {
     expect(isNotReleased(fresh)).toBe(false);
     expect(isNotReleased(null)).toBe(false);
     // a manifest's 404 is a broken release, not a missing one
-    expect(isNotReleased({ ...noIndex, error: "/dl/avatar/manifests/x.json: the server answered 404 Not Found" })).toBe(false);
+    expect(isNotReleased({ ...noIndex, error: "/dl/stream/manifests/x.json: the server answered 404 Not Found" })).toBe(false);
   });
 
   test("says so in place of the server's answer", () => {
-    const line = avatarStatus(noIndex, false, playButton(noIndex, false), false);
+    const line = streamStatus(noIndex, false, playButton(noIndex, false), false);
     expect(line).toBe("Stream has not been released yet.");
     expect(line).not.toContain("404");
   });

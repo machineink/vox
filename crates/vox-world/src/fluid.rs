@@ -8,7 +8,7 @@
 //! damped spring that the jar's acceleration pushes on (the fluid lags a nod or a hop, then rocks
 //! back and forth and settles); small waves and rising bubbles run all the time.
 //!
-//! Shared by the avatar app and the world client; the avatar app's bevel pass leaves fluid alone
+//! Shared by Vox Stream and the world client; Vox Stream's bevel pass leaves fluid alone
 //! ([`crate::NoBevel`]), and [`adopt`] runs before it.
 
 use bevy::{

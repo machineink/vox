@@ -4,7 +4,7 @@
 //!   until you stop.
 //! - **Catchphrase gags**: phrases you choose, heard by the speech-to-text (Whisper, a caption
 //!   file, or the Say box), fire control-page commands: confetti, an emote, a clip, a face, a hat,
-//!   or a sound file of yours. Written in `gags.txt` next to avatar_settings.txt:
+//!   or a sound file of yours. Written in `gags.txt` next to stream_settings.txt:
 //!
 //!       let's go = throw:confetti; emote:hop
 //!       big if true = emote:spin; face:4

@@ -1,22 +1,22 @@
-//! Where Vox Avatar keeps your files, and its log.
+//! Where Vox Stream keeps your files, and its log.
 //!
-//! Vox Avatar uses the Vox folder the game uses (`vox_world::appdir`), in an `Avatar` folder inside
+//! Vox Stream uses the Vox folder the game uses (`vox_world::appdir`), in an `Stream` folder inside
 //! it, so the game's `vox.log` and settings never share a file with the avatar's:
 //! - next to the program when that folder is writable, the install is not managed (a portable
 //!   copy, or running from source) and `VOX_HOME` is not set: the files go there, as before;
-//! - otherwise `%APPDATA%\Vox\Avatar` on Windows, `~/Library/Application Support/Vox/Avatar` on
-//!   macOS, and `$XDG_DATA_HOME/vox/Avatar` (or `~/.local/share/vox/Avatar`) elsewhere.
+//! - otherwise `%APPDATA%\Vox\Stream` on Windows, `~/Library/Application Support/Vox/Stream` on
+//!   macOS, and `$XDG_DATA_HOME/vox/Stream` (or `~/.local/share/vox/Stream`) elsewhere.
 //!
-//! Your settings, questions, clips, gags and sounds live in that folder. `VOX_AVATAR_HOME` overrides
+//! Your settings, questions, clips, gags and sounds live in that folder. `VOX_STREAM_HOME` (or the old `VOX_STREAM_HOME`) overrides
 //! all of these and is the folder itself (the old `BLOCK_AVATAR_HOME` still works). `VOX_HOME`
-//! moves the Vox folder, and so the `Avatar` folder in it, as it does for the game.
+//! moves the Vox folder, and so the `Stream` folder in it, as it does for the game.
 //!
 //! The older Block Avatar folder (`%APPDATA%\Block Avatar`, or `~/.local/share/block-avatar`) is
-//! moved into `Avatar` the first time that folder is chosen and the old one exists (see
+//! moved into `Stream` the first time that folder is chosen and the old one exists (see
 //! `vox_world::appdir::migrate`). A folder that already has files is never written to.
 //!
-//! Everything the app reports goes to `avatar.log` there (the previous run's is kept as
-//! `avatar.prev.log`), so the windowless Windows build still has a record; the latest problems
+//! Everything the app reports goes to `stream.log` there (the previous run's is kept as
+//! `stream.prev.log`), so the windowless Windows build still has a record; the latest problems
 //! are also shown on the control page.
 
 use std::{
@@ -26,7 +26,7 @@ use std::{
 };
 use vox_world::appdir::{self, Migration, Sink};
 
-/// The most `avatar.log` takes before it stops: 8 MB, as the game's log does, so a long session
+/// The most `stream.log` takes before it stops: 8 MB, as the game's log does, so a long session
 /// can't fill the disk.
 const CAP: u64 = 8 * 1024 * 1024;
 
@@ -42,7 +42,7 @@ pub fn user_dir() -> PathBuf {
 
 /// Chooses the folder (once, see [`user_dir`]). Does not log: the log opens through this function.
 fn choose_dir() -> PathBuf {
-    if let Some(h) = vox_world::files::env_var_renamed("VOX_AVATAR_HOME", "BLOCK_AVATAR_HOME") {
+    if let Some(h) = vox_world::files::env_var_renamed("VOX_STREAM_HOME", "VOX_AVATAR_HOME").or_else(|| std::env::var_os("BLOCK_AVATAR_HOME")) {
         let p = PathBuf::from(h);
         let _ = std::fs::create_dir_all(&p);
         return p;
@@ -57,7 +57,17 @@ fn choose_dir() -> PathBuf {
         return base;
     }
     // the Vox folder the game uses, with the avatar's own folder inside it
-    let dir = appdir::vox_dir_from_env(vox_home, &base, managed).join("Avatar");
+    let dir = appdir::vox_dir_from_env(vox_home, &base, managed).join("Stream");
+    // the app's older name: its folder was Avatar/, its settings stream_settings.txt
+    if !dir.exists() {
+        if let Some(old) = dir.parent().map(|p| p.join("Avatar")).filter(|o| o.is_dir()) {
+            let _ = std::fs::rename(old, &dir);
+        }
+    }
+    let (old_settings, new_settings) = (dir.join("stream_settings.txt"), dir.join(crate::SETTINGS_FILE));
+    if old_settings.is_file() && !new_settings.exists() {
+        let _ = std::fs::rename(old_settings, new_settings);
+    }
     let mut chosen = dir.clone();
     if let Some(old) = old_dir() {
         let note = match appdir::migrate(&old, &dir) {
@@ -104,7 +114,7 @@ fn log() -> &'static Mutex<Log> {
     L.get_or_init(|| {
         let dir = user_dir();
         let mut l = Log {
-            sink: appdir::open_in(&dir, "avatar.log", "avatar.prev.log", CAP),
+            sink: appdir::open_in(&dir, "stream.log", "stream.prev.log", CAP),
             problems: VecDeque::new(),
         };
         // user_dir ran just above, so a note from the folder move is ready now
@@ -135,7 +145,7 @@ pub fn write(problem: bool, msg: &str) {
     }
 }
 
-/// Appends one line to `avatar.log`; a problem also goes on the control page's list. The line is
+/// Appends one line to `stream.log`; a problem also goes on the control page's list. The line is
 /// the sink's, so control characters in `msg` (text that can come from the network) are removed.
 fn record(l: &mut Log, problem: bool, msg: &str) {
     let text = if problem { format!("PROBLEM {msg}") } else { msg.to_string() };
@@ -162,7 +172,7 @@ pub fn clear_problems() {
     }
 }
 
-/// Something worth knowing (also in avatar.log).
+/// Something worth knowing (also in stream.log).
 #[macro_export]
 macro_rules! note {
     ($($t:tt)*) => { $crate::applog::write(false, &format!($($t)*)) };

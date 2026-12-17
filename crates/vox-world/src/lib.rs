@@ -1,4 +1,4 @@
-//! vox-world: a Vox world on screen, shared by the desktop app (`vox_avatar --world`)
+//! vox-world: a Vox world on screen, shared by the desktop app (`vox_stream --world`)
 //! and the player client (`vox-client`, on the desktop and in the browser).
 //!
 //! - [`ambience`]: the biome's sound round you (loops of real recordings, blended).
@@ -23,7 +23,7 @@
 //! - [`wardrobe`]: where a hat, a face piece or a held item sits on a character (its head fit).
 //! - [`clips`]: one animation-graph builder for the avatar, the puppets and the game's character.
 //! - [`voice`]: voice chat; `voice::cpal_io` finds and opens the microphone and speaker for the
-//!   game and for Vox Avatar.
+//!   game and for Vox Stream.
 //! - [`appdir`]: the Vox folder both desktop apps keep their files in, and the log's shared sink.
 //!
 //! What the host app provides: a camera marked [`WorldCamera`], a [`LocalAvatar`] describing

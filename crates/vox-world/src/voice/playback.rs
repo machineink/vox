@@ -3,7 +3,7 @@
 //! master volume. Native only; the browser has no voice output yet.
 //!
 //! Voices are decoded at the wire rate (16 kHz) and stepped through at the device's rate with
-//! linear interpolation, the same way Vox Avatar plays its voices.
+//! linear interpolation, the same way Vox Stream plays its voices.
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};

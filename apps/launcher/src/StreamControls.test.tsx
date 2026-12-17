@@ -4,11 +4,11 @@
 import { describe, expect, test } from "bun:test";
 import { MantineProvider } from "@mantine/core";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { AvatarSettings, StreamCamera } from "./api";
+import type { StreamSettings, StreamCamera } from "./api";
 import { StreamControls } from "./StreamControls";
 import { theme } from "./theme";
 
-const settings: AvatarSettings = { found: true, values: {}, vowels: false, running: false };
+const settings: StreamSettings = { found: true, values: {}, vowels: false, running: false };
 
 function page(camera: StreamCamera | null): string {
   return renderToStaticMarkup(

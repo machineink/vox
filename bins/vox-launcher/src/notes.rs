@@ -4,7 +4,7 @@
 //! in the public repository, or, for a release without that file, the GitHub release's own text.
 //! A tag is asked for by name (the version the player's channel offers); with no version (Steam
 //! mode, or the channel could not be read) the newest game release is taken, skipping the
-//! launcher's and the avatar's (`launcher-v*`, `avatar-v*`) and pre-releases.
+//! launcher's and the stream's (`launcher-v*`, `stream-v*`) and pre-releases.
 //!
 //! The last notes read are kept in the data folder (`release-notes.json`), so a launcher without a
 //! network still shows them, marked as such, and a launcher opened again within the hour does not
@@ -323,7 +323,7 @@ mod tests {
             release_page("v0.7.1").as_deref(),
             Some("https://github.com/machineink/vox/releases/tag/v0.7.1")
         );
-        assert_eq!(release_page("avatar-v0.1.0"), None);
+        assert_eq!(release_page("stream-v0.1.0"), None);
     }
 
     #[test]
@@ -336,7 +336,7 @@ mod tests {
             draft,
             pre,
             release("launcher-v0.2.3"),
-            release("avatar-v0.1.0"),
+            release("stream-v0.1.0"),
             release("v0.7.1"),
             release("v0.7.0"),
         ];

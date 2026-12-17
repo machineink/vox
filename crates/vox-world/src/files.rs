@@ -21,7 +21,7 @@ static FETCHED: Mutex<Option<HashMap<String, Vec<u8>>>> = Mutex::new(None);
 static WANTED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// An environment variable under its current name, else under the name it had before a rename
-/// (the avatar app's `VOX_AVATAR_*` were `BLOCK_AVATAR_*`), so setups that use the old name still
+/// (the stream app's `VOX_STREAM_*` were `VOX_AVATAR_*` and, before that, `BLOCK_AVATAR_*`), so setups that use the old name still
 /// work.
 pub fn env_var_renamed(name: &str, old: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name).or_else(|| std::env::var_os(old))

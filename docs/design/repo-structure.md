@@ -1,6 +1,6 @@
 # Design: repository structure
 
-Status: **done** · 2026-11-26 · the avatar app's plugins follow its pipelines (see AGENTS.md), not its folders
+Status: **done** · 2026-11-26 · Vox Stream's plugins follow its pipelines (see AGENTS.md), not its folders
 
 Later: `avatar-voice` was rolled into `vox-voice` (see [voice-crate.md](voice-crate.md)); the
 `avatar-voice` lines below are history.
@@ -10,14 +10,14 @@ Later: `avatar-voice` was rolled into `vox-voice` (see [voice-crate.md](voice-cr
 The repository is hard to navigate:
 
 - **Two products share one root.** The root `Cargo.toml` is both the workspace and the avatar
-  app (`vox_avatar`, formerly `block_avatar`). So a bare `cargo build` builds only the avatar app, not the Vox client
+  app (`vox_stream`, formerly `block_avatar`). So a bare `cargo build` builds only Vox Stream, not the Vox client
   people expect, and the repository root mixes the avatar's `src/` and `build.rs` with
   workspace files.
 - **Crates sit side by side at the top level** (`core/`, `world/`, `client/`, `server/`,
   `directory/`, `relay/`) next to non-code folders (`assets/`, `data/`, `deploy/`, `demo/`,
   `docs/`, `installer/`, `source/`, `testdata/`, `tools/`, `web/`). Nothing says which are
   libraries, which are programs, and which are data.
-- **The avatar app is flat**: 41 modules in `src/`, about 26,000 lines, with no grouping.
+- **Vox Stream is flat**: 41 modules in `src/`, about 26,000 lines, with no grouping.
   `main.rs` is 2,078 lines with a 690-line `main()`; `bevel.rs` is 1,962 lines.
 - **`world/src/client.rs` is 2,029 lines** mixing the network link, message handling, chunk
   meshing, controls, physics, camera, HUD and a command parser.
@@ -55,15 +55,15 @@ bins/
   vox-client/              was client/      the player client (desktop binary + wasm lib)
   vox-server/              was server/      one world server
   vox-directory/           was directory/   accounts, characters, economy, web pages
-  vox-relay/               was relay/       show relay for the avatar app
-  vox-avatar/              was src/, build.rs, installer/   the streaming avatar app (formerly block-avatar)
+  vox-relay/               was relay/       show relay for Vox Stream
+  vox-stream/              was src/, build.rs, installer/   Vox Stream, the streaming app (formerly block-avatar)
 
 crates/
   vox-core/                was core/        rules, wire protocol, auth, weather; no Bevy
-  vox-world/               was world/       a world on screen; shared by vox-client and vox-avatar
+  vox-world/               was world/       a world on screen; shared by vox-client and vox-stream
   vox-link/                new              one WebSocket link for native and wasm (today written
                                             twice, in world/src/client.rs and src/net.rs)
-  avatar-voice/            new              pure-Rust voice analysis from the avatar app: lip sync,
+  avatar-voice/            new              pure-Rust voice analysis from Vox Stream: lip sync,
                                             pitch and formants, laugh and sing detection; no Bevy
   vox-art/, vox-graph/,    new (later)      world graphs, recipes and generated art; see
   vox-library/                              world-graph-and-art.md (plus bins/vox-forge)
@@ -105,12 +105,12 @@ Notes on the choices:
   into `dist/`. The Rust side stays in `bins/vox-client/`.
 - **Rust and Bun are separate workspaces in one repository**: `Cargo.toml` lists `bins/*` and
   `crates/*`; `package.json` lists `apps/*`. Neither tool looks inside the other's folders.
-- `installer/` moves into `bins/vox-avatar/`, because it only packages that app.
+- `installer/` moves into `bins/vox-stream/`, because it only packages that app.
 - No `vox-util` grab-bag crate. Small shared helpers (hex, random tokens, unix time,
   text cleaning) go into a `util` module in `vox-core`, which every Vox crate already
   depends on.
 
-## Inside the avatar app (`bins/vox-avatar/src/`)
+## Inside Vox Stream (`bins/vox-stream/src/`)
 
 Group the 41 flat modules by what they do. Each folder exposes one `Plugin`.
 
@@ -208,13 +208,13 @@ One version of each shared dependency, declared once, so the crates cannot drift
 
 | Place | Change |
 | --- | --- |
-| `bins/vox-avatar/build.rs` | Icon path becomes `../../assets/icon.ico` (or the icon moves into the app) |
-| `asset_base()` in the avatar app, `find_root()` in `vox-client` | Already search the working directory and above the executable; check they still find `assets/` from `target/` |
+| `bins/vox-stream/build.rs` | Icon path becomes `../../assets/icon.ico` (or the icon moves into the app) |
+| `asset_base()` in Vox Stream, `find_root()` in `vox-client` | Already search the working directory and above the executable; check they still find `assets/` from `target/` |
 | `tools/dev/build_web.sh`, `tools/dev/play-local.sh` | `cd` to the repo root instead of `$(dirname $0)/..`; `build_web.sh` writes to `apps/site/public/pkg/` |
 | `vox-directory` | Run with `--web apps/site/dist` (the flag exists; the default `web/` path changes to match) |
 | `tools/test/web_e2e.py` | Point at the built site; later move it into `apps/site` as a Bun test |
-| `.github/workflows/*.yml` | `cargo build -p vox_avatar` (it is no longer the root package), and new paths |
-| `bins/vox-avatar/installer/*.nsi` | Paths to the binary and assets |
+| `.github/workflows/*.yml` | `cargo build -p vox_stream` (it is no longer the root package), and new paths |
+| `bins/vox-stream/installer/*.nsi` | Paths to the binary and assets |
 | `deploy/README.md` | Build with `bun install && bun run build` in `apps/site`, then copy `apps/site/dist/` to `/opt/vox/web/`; Rust builds with `-p` names as now. The server needs Bun only to build, not to run |
 | `README.md`, `AGENTS.md` | New layout and commands |
 | `.gitignore` | `node_modules/`, `apps/*/dist/`, `apps/site/public/pkg/` (replaces `web/pkg/`) |
@@ -226,7 +226,7 @@ Each step is one commit that builds and passes `cargo test --workspace` (and, fr
 
 1. **Workspace dependencies.** Add `[workspace.dependencies]` and switch members to
    `workspace = true`. No moves.
-2. **Virtual root.** Move `src/`, `build.rs` and `installer/` to `bins/vox-avatar/` (formerly `bins/block-avatar/`), and
+2. **Virtual root.** Move `src/`, `build.rs` and `installer/` to `bins/vox-stream/` (formerly `bins/block-avatar/`), and
    make the root manifest workspace-only. Fix `build.rs`, workflows and the installer.
 3. **Move crates.** `core`, `world` to `crates/`; `client`, `server`, `directory`, `relay` to
    `bins/`. Update path dependencies and scripts.
@@ -235,7 +235,7 @@ Each step is one commit that builds and passes `cargo test --workspace` (and, fr
    `dist/`. Pages unchanged; TypeScript comes file by file afterwards.
 5. **Split tools and docs.** `tools/{assets,dev,test}`, `docs/{avatar,vox,design}`, and cut the
    README down to an overview that links to the manuals.
-6. **Avatar app folders.** Group modules into folders with plugins, no behaviour change.
+6. **Vox Stream folders.** Group modules into folders with plugins, no behaviour change.
 7. **`avatar-voice` crate**, with one WAV module.
 8. **Split `vox-world`'s `client.rs`** and extract `vox-link`.
 9. **Split the remaining large files** (`main.rs`, `bevel.rs`, `questions.rs`, `ask.rs`,
@@ -247,11 +247,11 @@ before step 2.
 
 ## Open questions
 
-- Product naming (decided later): the avatar app's window is now titled "Vox". Is the avatar app
+- Product naming (decided later): Vox Stream's window is now titled "Vox". Is Vox Stream
   part of Vox, or a separate product? It is part of Vox: it was renamed from Block Avatar to
-  Vox Avatar (`vox-avatar`).
+  Vox Stream (`vox-stream`).
 - Should the site move to a framework later (server-rendered pages, components), or stay plain
   pages with a Bun build? The layout works for either.
-- Should `relay` stay in this repository? It serves only the avatar app's network shows.
+- Should `relay` stay in this repository? It serves only Vox Stream's network shows.
 - Should the avatar manual live in `docs/avatar/` or stay in the README for people who
   download the Windows installer?

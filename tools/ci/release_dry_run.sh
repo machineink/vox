@@ -17,21 +17,21 @@ pack() { python3 tools/release/pack.py "$@"; }
 
 # fake programs and a fake built site
 mkdir -p "$tmp/bins" "$tmp/site"
-for p in vox-directory vox-server vox-host vox-relay vox_avatar vox-client; do echo "fake $p" > "$tmp/bins/$p"; done
+for p in vox-directory vox-server vox-host vox-relay vox_stream vox-client; do echo "fake $p" > "$tmp/bins/$p"; done
 echo "<!doctype html>" > "$tmp/site/index.html"
 
-tools/release/stage.sh avatar "$tmp/bins/vox_avatar" "$tmp/stage/avatar" >/dev/null
+tools/release/stage.sh stream "$tmp/bins/vox_stream" "$tmp/stage/stream" >/dev/null
 tools/release/stage.sh server "$tmp/bins" "$tmp/site" "$tmp/stage/server" >/dev/null
 bash deploy/steam/stage.sh "$tmp/bins/vox-client" "$tmp/stage/client" >/dev/null
-[[ -x "$tmp/stage/avatar/vox-avatar" ]] || fail "the avatar stage has no vox-avatar program"
+[[ -x "$tmp/stage/stream/vox-stream" ]] || fail "the stream stage has no vox-stream program"
 [[ -x "$tmp/stage/server/bin/vox-host" && -f "$tmp/stage/server/web/index.html" ]] || fail "the server stage is incomplete"
 
 mkdir -p "$tmp/out" "$tmp/again"
-pack pack "$tmp/stage/avatar" "$tmp/out/vox-avatar-ci-linux-x64.tar.gz" >/dev/null
+pack pack "$tmp/stage/stream" "$tmp/out/vox-stream-ci-linux-x64.tar.gz" >/dev/null
 pack pack "$tmp/stage/server" "$tmp/out/vox-server-ci-linux-x64.tar.gz" >/dev/null
 pack pack "$tmp/stage/client" "$tmp/out/vox-client-ci-windows-x64.zip" --exec vox-client >/dev/null
 # again, from the same stages: the bytes must be the same
-pack pack "$tmp/stage/avatar" "$tmp/again/vox-avatar-ci-linux-x64.tar.gz" >/dev/null
+pack pack "$tmp/stage/stream" "$tmp/again/vox-stream-ci-linux-x64.tar.gz" >/dev/null
 pack pack "$tmp/stage/server" "$tmp/again/vox-server-ci-linux-x64.tar.gz" >/dev/null
 pack pack "$tmp/stage/client" "$tmp/again/vox-client-ci-windows-x64.zip" --exec vox-client >/dev/null
 for f in "$tmp"/out/*; do
@@ -46,4 +46,4 @@ pack verify "$tmp/unpacked/vox-server-ci-linux-x64" >/dev/null || fail "the serv
 
 pack sums "$tmp/out/SHA256SUMS" "$tmp"/out/*.tar.gz "$tmp"/out/*.zip >/dev/null
 (cd "$tmp/out" && sha256sum -c --quiet SHA256SUMS) || fail "SHA256SUMS doesn't check"
-echo "release_dry_run: ok (avatar, server and client staged, packed twice alike, verified)"
+echo "release_dry_run: ok (stream, server and client staged, packed twice alike, verified)"

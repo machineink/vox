@@ -7,7 +7,7 @@
 //! The Vox folder is next to the program when that folder is writable (a portable copy, or
 //! running from source). Otherwise it is `%APPDATA%\Vox` on Windows, `~/Library/Application
 //! Support/Vox` on macOS, and `$XDG_DATA_HOME/vox` (or `~/.local/share/vox`) elsewhere. The rule
-//! is shared with Vox Avatar in `vox_world::appdir`, which keeps its files in an `Avatar` folder
+//! is shared with Vox Stream in `vox_world::appdir`, which keeps its files in an `Avatar` folder
 //! inside it.
 //! `VOX_HOME` overrides all of them, and `--data-dir <path>` (see [`set_data_dir`]) overrides that.
 //!
@@ -17,7 +17,7 @@
 //!
 //! Layout: `vox.log` and `vox.prev.log`, then the game's settings (`controls.json`,
 //! `voice.json`, `settings.toml`), saved levels and the saved sign-in code, all in that folder.
-//! The log's writing (the sink, its size cap) is `vox_world::appdir::Sink`, shared with Vox Avatar.
+//! The log's writing (the sink, its size cap) is `vox_world::appdir::Sink`, shared with Vox Stream.
 
 use std::{
     io::{Read, Seek, SeekFrom, Write},

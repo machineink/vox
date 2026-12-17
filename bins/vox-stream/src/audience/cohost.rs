@@ -125,7 +125,7 @@ pub fn update(
             (None, Some(n)) => Some(crate::start_input(Some(n.clone()), false)),
             (None, None) => {
                 c.status =
-                    "Co-host: set cohost_mic= in avatar_settings.txt (or the control page)".into();
+                    "Co-host: set cohost_mic= in stream_settings.txt (or the control page)".into();
                 av.cohost_on = false;
                 return;
             }

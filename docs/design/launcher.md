@@ -12,12 +12,12 @@
 A small desktop app, like Minecraft's launcher. It installs and updates `vox-client`, signs the
 player in, keeps installations (the profiles below: version, world, packs), shows the player's
 settings in one Settings page and starts the game. Since launcher v2 it also installs, updates and
-starts Vox Avatar from its own signed index (`/dl/avatar/`), edits the avatar's settings file, and has a
-Friends page ([launcher-v2.md](launcher-v2.md), "Vox Avatar as a product"). Later it fetches the packs a
+starts Vox Stream from its own signed index (`/dl/stream/`), edits the avatar's settings file, and has a
+Friends page ([launcher-v2.md](launcher-v2.md), "Vox Stream as a product"). Later it fetches the packs a
 world requires.
 
 Since launcher v2 ([launcher-v2.md](launcher-v2.md), "Steam"), Steam builds use it too: the Steam
-depot carries the launcher, the game and Vox Avatar, Steam starts the launcher, and the launcher runs
+depot carries the launcher, the game and Vox Stream, Steam starts the launcher, and the launcher runs
 in Steam mode (no downloads, no self-update). The client still runs without the launcher (running from
 source, `--token`).
 
@@ -63,7 +63,7 @@ a second secret beside the release key (ADR 0007).
 
 Since launcher 0.2.1 the page checks quietly on opening and offers an update at the top of every
 page; the download reports `launcher-update-progress`. `install_update` refuses while the game or
-Vox Avatar runs, and holds the install lock from the download's end to the restart, so neither can
+Vox Stream runs, and holds the install lock from the download's end to the restart, so neither can
 start in between: the restart ends this launcher, and the new one would not know a game is running
 and could install over its files.
 
@@ -98,9 +98,9 @@ packs/<blake3>/         unpacked packs
 profiles.json, launcher.log
 ```
 
-Since launcher v2, Vox Avatar installs beside these under `avatar/` (`versions/<id>/` and `manifests/`),
-from `/dl/avatar/index.json`, and `products.json` keeps its channel ([launcher-v2.md](launcher-v2.md),
-"Vox Avatar as a product").
+Since launcher v2, Vox Stream installs beside these under `avatar/` (`versions/<id>/` and `manifests/`),
+from `/dl/stream/index.json`, and `products.json` keeps its channel ([launcher-v2.md](launcher-v2.md),
+"Vox Stream as a product").
 
 - Objects are read-only (0o444 on unix, the read-only flag on Windows), so a file linked from one can't be changed in place; an object in another mode, from an older store, is copied instead of linked. On Windows a hard link shares the flag with its object, and deleting any link clears it for all, so an install locks again the objects it links, and clearing unused objects locks again those it keeps.
 
@@ -374,7 +374,7 @@ pass it yet.
 ### The launcher's settings tab (as built, 7c; one Settings page since v2)
 
 Since launcher v2 the Settings page has the sections Graphics & detail (with a Display card),
-Controls, Voice & audio, Packs, Stream & OBS (Vox Avatar), Account, and Updates & storage
+Controls, Voice & audio, Packs, Stream & OBS (Vox Stream), Account, and Updates & storage
 ([launcher-v2.md](launcher-v2.md), "As built"). The first three are described here as they were
 built in 7c. The page edits the three files in the folder a profile uses: its `game_dir`, else the
 player's folder (the rule Play uses for `VOX_HOME`). The page calls `get_game_settings(profile_id)` and
@@ -416,7 +416,7 @@ player's folder (the rule Play uses for `VOX_HOME`). The page calls `get_game_se
 
 ### Known gap (launcher v2)
 
-The launcher starts Vox Avatar with `VOX_AVATAR_HOME` set to the folder it edits, so the avatar's
+The launcher starts Vox Stream with `VOX_STREAM_HOME` set to the folder it edits, so the avatar's
 one-time move of an old Block Avatar folder (which runs only on its `VOX_HOME` path) does not run for an avatar the launcher starts outside Steam mode (in Steam mode it does not set the variable)
 ([launcher-v2.md](launcher-v2.md), "Known gaps").
 
@@ -509,7 +509,7 @@ The directory keeps packs, next to `structures`:
 As built (`.github/workflows/launcher.yml`, `bins/vox-launcher/tauri.conf.json`; the workflow ran
 for `launcher-v0.1.0`):
 
-- The workflow runs on `launcher-v*` tags, like `avatar-v*`. The tag must be `launcher-v` plus the
+- The workflow runs on `launcher-v*` tags, like `stream-v*`. The tag must be `launcher-v` plus the
   version in `Cargo.toml`, which must equal `tauri.conf.json`'s.
 - Windows: an NSIS setup.exe. macOS: a dmg of a universal app (`--target universal-apple-darwin`),
   notarised when the Apple secrets `steam.yml` uses are all set, otherwise unsigned. Linux: an

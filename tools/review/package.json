@@ -1,5 +1,5 @@
 {
-  "name": "vox-avatar-review",
+  "name": "vox-stream-review",
   "private": true,
   "description": "Review renders of avatars: tools/review/render_sheet.mjs (see docs/avatar/avatar-workflow.md)",
   "type": "module",

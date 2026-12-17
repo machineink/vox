@@ -53,7 +53,7 @@ browser ──► Worker vox-edge (vox.fail/*, apps/edge)
      banner) files issues on machineink/vox for people without a GitHub account. Make a
      fine-grained token (github.com/settings/personal-access-tokens → only that repository →
      Issues: read and write; nothing else) and pass it as `VOX_GITHUB_TOKEN=…`. Make the labels
-     `alpha`, `bug`, `enhancement`, `avatar` and `prop` in the repository first (an issue is
+     `alpha`, `bug`, `enhancement`, `stream` and `prop` in the repository first (an issue is
      filed without labels if they're missing). Without the token the form says reports are off.
      Reports are limited to 3 an hour (10 a day) per guest address; signed in, 5 an hour (20 a
      day) per account and 10 an hour (30 a day) per address; and 60 an hour (200 a day) in all
@@ -260,13 +260,13 @@ The same tag also builds the self-hosting servers (`.github/workflows/servers.ym
 vox-server, vox-host, vox-relay), `web/`, `assets/`, `data/`, `systemd/` and a README. They are
 built in Debian bookworm, as the image is, so they need glibc 2.36 or newer.
 
-The avatar app ships as **vox-avatar**, with its own tag, so it never shares a release with Vox:
-`git tag avatar-v0.1.0 && git push origin avatar-v0.1.0`. `.github/workflows/avatar.yml` builds
-`vox-avatar-v0.1.0-windows-x64-setup.exe`, `vox-avatar-v0.1.0-windows-x64.zip` and
-`vox-avatar-v0.1.0-linux-x64.tar.gz` and attaches them to the release `avatar-v0.1.0`. A tag of
-`v*` never runs it, and an `avatar-v*` tag never runs `release.yml`, `steam.yml` or `servers.yml`.
-A manual run (Actions → vox-avatar → Run workflow) builds the files as artifacts and attaches
-nothing. Its Steam app: [steam/README.md](steam/README.md#vox-avatar).
+The stream app ships as **vox-stream**, with its own tag, so it never shares a release with Vox:
+`git tag stream-v0.1.0 && git push origin stream-v0.1.0`. `.github/workflows/stream.yml` builds
+`vox-stream-v0.1.0-windows-x64-setup.exe`, `vox-stream-v0.1.0-windows-x64.zip` and
+`vox-stream-v0.1.0-linux-x64.tar.gz` and attaches them to the release `stream-v0.1.0`. A tag of
+`v*` never runs it, and an `stream-v*` tag never runs `release.yml`, `steam.yml` or `servers.yml`.
+A manual run (Actions → vox-stream → Run workflow) builds the files as artifacts and attaches
+nothing. Its Steam app: [steam/README.md](steam/README.md#vox-stream).
 
 **Every download is signed.** Each archive is packed by `tools/release/pack.py`: one top folder,
 a `MANIFEST.sha256` of every file inside, and the same bytes for the same files (fixed order,
@@ -428,7 +428,7 @@ first one. A self-hosted directory can still list other files with `--download "
 (the API returns them; the site no longer shows them). Each `v*` tag attaches the desktop game
 (`vox-client-<tag>-windows-x64.zip`, `vox-client-<tag>-linux-x64.tar.gz`, the macOS build and
 their signed `SHA256SUMS.txt`, from `steam.yml`) and the servers (from `servers.yml`) to its
-GitHub release. Each `avatar-v*` tag attaches vox-avatar (from `avatar.yml`) to its own.
+GitHub release. Each `stream-v*` tag attaches vox-stream (from `stream.yml`) to its own.
 
 ## Pull request gate
 

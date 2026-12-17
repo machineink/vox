@@ -3,12 +3,12 @@
 platform, and a new signed index.json (docs/design/launcher.md, "Formats (as built)").
 
     dl_publish.py --tag vX --protocol N --dest <dest> --vox-dist <vox-dist> [--key <public hex>]
-                  [--released <unix>] [--allow-older-channel] [--product game|avatar]
+                  [--released <unix>] [--allow-older-channel] [--product game|stream]
                   --platform <p>=<folder>:<entry> [--platform ...]
 
-    --product avatar      Vox Avatar's downloads (launcher-v2.md, "Vox Avatar as a product"). The
-                          tag is avatar-vX and the version is vX (protocol 0). Its index and
-                          manifests go under avatar/ (avatar/index.json, avatar/v/vX/<platform>.json);
+    --product stream      Vox Stream's downloads (launcher-v2.md, "Vox Stream as a product"). The
+                          tag is stream-vX and the version is vX (protocol 0). Its index and
+                          manifests go under stream/ (stream/index.json, stream/v/vX/<platform>.json);
                           the objects are the same /o/<sha256> files as the game's.
 
     --dest s3://<bucket>  R2 through the aws CLI: --endpoint-url $R2_ENDPOINT, credentials from
@@ -49,7 +49,7 @@ from pathlib import Path, PurePosixPath
 
 PACK = Path(__file__).resolve().parent / "pack.py"
 TAG_RE = re.compile(r"v[A-Za-z0-9._-]{1,63}")
-AVATAR_TAG_RE = re.compile(r"avatar-(v[A-Za-z0-9._-]{1,63})")
+STREAM_TAG_RE = re.compile(r"stream-(v[A-Za-z0-9._-]{1,63})")
 PUBLIC_RE = re.compile(r"[0-9a-fA-F]{64}")
 PLATFORMS = ("windows-x64", "linux-x64", "macos-universal")
 IMMUTABLE = "public, max-age=31536000, immutable"
@@ -245,14 +245,14 @@ def main():
     ap.add_argument("--key")
     ap.add_argument("--released", type=int, metavar="UNIX")
     ap.add_argument("--allow-older-channel", action="store_true")
-    ap.add_argument("--product", choices=("game", "avatar"), default="game")
+    ap.add_argument("--product", choices=("game", "stream"), default="game")
     ap.add_argument("--platform", action="append", required=True, metavar="P=FOLDER:ENTRY")
     args = ap.parse_args()
 
-    if args.product == "avatar":
-        match = AVATAR_TAG_RE.fullmatch(args.tag)
+    if args.product == "stream":
+        match = STREAM_TAG_RE.fullmatch(args.tag)
         if match is None:
-            fail(f"tag {args.tag!r} is not avatar-v<version> (the avatar's tags)")
+            fail(f"tag {args.tag!r} is not stream-v<version> (the stream's tags)")
         version = match.group(1)
     else:
         version = args.tag
@@ -274,15 +274,15 @@ def main():
     if len(set(names)) != len(names):
         fail("a platform is given twice")
     # refused before anything is uploaded: vox-dist would refuse it only at the index
-    if args.product == "avatar" and "macos-universal" in names:
-        fail("the avatar has no macOS build (its platforms are windows-x64 and linux-x64)")
+    if args.product == "stream" and "macos-universal" in names:
+        fail("the stream has no macOS build (its platforms are windows-x64 and linux-x64)")
     if "VOX_RELEASE_KEY" not in os.environ:
         fail("VOX_RELEASE_KEY is not set (the index is signed with it)")
     store = open_store(args.dest)
     tag = version
-    # the avatar's index and manifests sit under avatar/; its objects are the shared o/ files
-    base = "avatar/" if args.product == "avatar" else ""
-    extra = ["--product", "avatar"] if args.product == "avatar" else []
+    # the stream's index and manifests sit under stream/; its objects are the shared o/ files
+    base = "stream/" if args.product == "stream" else ""
+    extra = ["--product", "stream"] if args.product == "stream" else []
     print(f"publish {tag} ({args.product}, protocol {args.protocol}) to {args.dest}: {', '.join(names)}")
 
     with tempfile.TemporaryDirectory(prefix="dl-publish-") as d:

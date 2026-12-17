@@ -40,13 +40,13 @@ constraints).
 | Command | What it does |
 |---|---|
 | `node tools/review/render_sheet.mjs <id>` | The close-up sheet, `docs/avatar/<id>-poses.png`: standing, each own pose (with its props), Walk and Victory, and eight face animations, from the glTF with three.js in headless Chromium. Once: `cd tools/review && npm ci` (and in CI `npx playwright install chromium`). |
-| `python3 tools/review/ingame.py <id>` | The in-game sheet, `docs/avatar/<id>-ingame.png`: the avatar app's own renderer (snapshot mode), full body on the diner set, standing and in each own pose. Needs a built `vox_avatar` (`--exe target/debug/vox_avatar` for a debug one), a display and Vulkan: `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a -s "-screen 0 1600x1000x24" python3 tools/review/ingame.py <id>` on a machine without them. |
+| `python3 tools/review/ingame.py <id>` | The in-game sheet, `docs/avatar/<id>-ingame.png`: Vox Stream's own renderer (snapshot mode), full body on the diner set, standing and in each own pose. Needs a built `vox_stream` (`--exe target/debug/vox_stream` for a debug one), a display and Vulkan: `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json xvfb-run -a -s "-screen 0 1600x1000x24" python3 tools/review/ingame.py <id>` on a machine without them. |
 | `python3 tools/review/avatar_pr.py info <id>` | Its clips (with the face parts and props each shows), props and catalogue entries, as JSON. |
 | `python3 tools/review/avatar_pr.py check <id> [--body pr.md]` | Whether it's complete (below); with `--body`, whether a pull request description follows the avatar format. Exit 1 with a list if not. |
 | `python3 tools/review/avatar_pr.py audit [--md]` | Every character at once: name, `about`, portrait, voxel source, head fit, surfaces, shared and own clips, face parts, props. Exit 1 with a list (or a table with `--md`) if anything is off. |
 | `python3 tools/review/avatar_pr.py body <id> --sha <commit> [--issue <n>]` | A pull request description in the avatar format, from the model. |
 
-The in-game sheet uses two snapshot flags of the avatar app: `--snapshot-do <command>` (a control
+The in-game sheet uses two snapshot flags of Vox Stream: `--snapshot-do <command>` (a control
 page command sent once the character is ready, such as `play:Hot spring`) and `--snapshot-at
 <seconds>` (the moment every clip is held at).
 
@@ -77,7 +77,7 @@ Label it `avatar`.
 
 **Avatar request bot** (`avatar-request.yml`). A "New avatar" issue (`.github/ISSUE_TEMPLATE/new-avatar.yml`)
 gets `avatar-request`. Nothing runs until a maintainer reads it and adds `avatar-go` (only people
-with triage access can label). Then: it builds the avatar app (for the in-game sheet), runs Pi
+with triage access can label). Then: it builds Vox Stream (for the in-game sheet), runs Pi
 (`pi -p --no-session --skill .agents/skills/new-avatar`, model `anthropic/claude-sonnet-5-5` or the
 `AVATAR_MODEL` variable) with the issue attached, checks the result, commits it to
 `avatar/<id>-issue<n>`, opens a draft pull request labelled `avatar` with the generated

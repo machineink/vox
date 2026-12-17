@@ -5,7 +5,7 @@ A new avatar, <Name>, on the shared block rig.
 
 <img src="https://github.com/machineink/vox/blob/<sha>/assets/portraits/<id>.png?raw=true" width="160" alt="<Name>'s portrait">
 
-**In game:** the avatar app's own renderer, on the diner set, in each of its own poses.
+**In game:** Vox Stream's own renderer, on the diner set, in each of its own poses.
 
 ![<Name> in the app](https://github.com/machineink/vox/blob/<sha>/docs/avatar/<id>-ingame.png?raw=true)
 

@@ -1,10 +1,10 @@
-name: vox-avatar
+name: vox-stream
 
-# vox-avatar, the streaming avatar app (the vox_avatar crate), for its own tag prefix avatar-v*
-# (`git tag avatar-v0.1.0`), so its release is never made by the Vox workflows on v* (release.yml,
+# vox-stream, the streaming stream app (the vox_stream crate), for its own tag prefix stream-v*
+# (`git tag stream-v0.1.0`), so its release is never made by the Vox workflows on v* (release.yml,
 # steam.yml, servers.yml). It builds:
-#   - Windows: the program, the installer (bins/vox-avatar/installer/vox-avatar.nsi) and the
-#     staged folder (tools/release/stage.sh avatar);
+#   - Windows: the program, the installer (bins/vox-stream/installer/vox-stream.nsi) and the
+#     staged folder (tools/release/stage.sh stream);
 #   - Linux: the program, built in the Steam Linux Runtime 3.0 SDK as the game is (steam.yml), so
 #     it runs on old and new distributions alike (glibc 2.31 and up).
 # The release job packs both with tools/release/pack.py (a MANIFEST.sha256 inside, the same bytes
@@ -12,20 +12,20 @@ name: vox-avatar
 # attests all of them (GitHub build provenance), and publishes the release
 # (tools/release/publish.sh). How to check a download: docs/help/verify-downloads.md.
 #
-# The downloads job puts the avatar's files on R2 for the launcher (the /dl/avatar/ paths of
+# The downloads job puts the stream's files on R2 for the launcher (the /dl/stream/ paths of
 # docs/design/launcher-v2.md): each platform's files by hash (the same /dl/o/ objects as the game),
-# a manifest per platform, then the signed index /dl/avatar/index.json. It needs the bucket in
+# a manifest per platform, then the signed index /dl/stream/index.json. It needs the bucket in
 # VOX_DL_BUCKET and the "downloads" environment's keys, the same as steam.yml's downloads job
-# (deploy/steam/README.md, Launcher downloads). The "downloads" environment admits avatar-v* tags
+# (deploy/steam/README.md, Launcher downloads). The "downloads" environment admits stream-v* tags
 # as well as v* ones, or this job cannot start. It doesn't touch the release or Steam.
 #
-# Steam: the avatar is no longer uploaded from here. It is a free tool inside the Vox Steam app: the
-# Windows and Linux depots carry it (steam.yml fetches the release named in deploy/steam/avatar-release.txt).
-# The separate avatar Steam app and its STEAM_AVATAR_* variables are retired (deploy/steam/README.md).
+# Steam: the stream is no longer uploaded from here. It is a free tool inside the Vox Steam app: the
+# Windows and Linux depots carry it (steam.yml fetches the release named in deploy/steam/stream-release.txt).
+# The separate stream Steam app and its STEAM_STREAM_* variables are retired (deploy/steam/README.md).
 
 on:
   push:
-    tags: ["avatar-v*"]
+    tags: ["stream-v*"]
   workflow_dispatch:
 
 permissions:
@@ -46,29 +46,29 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Test
-        run: cargo test --release --locked -p vox_avatar
+        run: cargo test --release --locked -p vox_stream
       - name: Build
-        run: cargo build --release --locked -p vox_avatar
+        run: cargo build --release --locked -p vox_stream
       - name: Installer
         shell: pwsh
         run: |
           choco install nsis -y --no-progress
-          $ver = if ($env:GITHUB_REF -like 'refs/tags/avatar-v*') { $env:GITHUB_REF_NAME.Substring('avatar-v'.Length) } else { '0.1.0' }
-          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /DVERSION=$ver bins\vox-avatar\installer\vox-avatar.nsi
+          $ver = if ($env:GITHUB_REF -like 'refs/tags/stream-v*') { $env:GITHUB_REF_NAME.Substring('stream-v'.Length) } else { '0.1.0' }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /DVERSION=$ver bins\vox-stream\installer\vox-stream.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Stage the download
         shell: bash
-        run: bash tools/release/stage.sh avatar target/release/vox_avatar.exe stage/windows
+        run: bash tools/release/stage.sh stream target/release/vox_stream.exe stage/windows
       - uses: actions/upload-artifact@v4
         with:
-          name: vox-avatar-windows
+          name: vox-stream-windows
           path: stage/windows/
           if-no-files-found: error
           retention-days: 90
       - uses: actions/upload-artifact@v4
         with:
-          name: vox-avatar-installer
-          path: bins/vox-avatar/installer/vox-avatar-*-setup.exe
+          name: vox-stream-installer
+          path: bins/vox-stream/installer/vox-stream-*-setup.exe
           if-no-files-found: error
           retention-days: 90
 
@@ -94,25 +94,25 @@ jobs:
               # the libraries the app links (cpal: ALSA; gilrs: udev; winit: Wayland) come from the runtime
               pkg-config --exists alsa libudev wayland-client || { echo "the SDK image lacks the ALSA, udev or Wayland headers"; exit 1; }
               curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
-              "$CARGO_HOME/bin/cargo" build --release --locked -p vox_avatar
-              { objdump -T target/release/vox_avatar | grep -o "GLIBC_[0-9.]*" | sort -uV | tail -1; } || echo "(could not read the glibc versions)"
-              bash tools/release/stage.sh avatar target/release/vox_avatar stage/linux
+              "$CARGO_HOME/bin/cargo" build --release --locked -p vox_stream
+              { objdump -T target/release/vox_stream | grep -o "GLIBC_[0-9.]*" | sort -uV | tail -1; } || echo "(could not read the glibc versions)"
+              bash tools/release/stage.sh stream target/release/vox_stream stage/linux
               chown -R "$(stat -c %u:%g /src)" stage target .steam-build
             '
       # artifacts don't keep file modes, so the program goes up as a tar to stay executable
       - name: Keep the stage
-        run: tar -C stage -cf vox-avatar-linux.tar linux
+        run: tar -C stage -cf vox-stream-linux.tar linux
       - uses: actions/upload-artifact@v4
         with:
-          name: vox-avatar-linux
-          path: vox-avatar-linux.tar
+          name: vox-stream-linux
+          path: vox-stream-linux.tar
           if-no-files-found: error
           retention-days: 90
 
   release:
-    # only a pushed avatar-v tag makes a release: a manual run builds and keeps the artifacts
+    # only a pushed stream-v tag makes a release: a manual run builds and keeps the artifacts
     needs: [windows, linux]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/avatar-v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/stream-v')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -124,65 +124,65 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: vox-avatar-windows
+          name: vox-stream-windows
           path: stage/windows
       - uses: actions/download-artifact@v4
         with:
-          name: vox-avatar-linux
+          name: vox-stream-linux
       - uses: actions/download-artifact@v4
         with:
-          name: vox-avatar-installer
+          name: vox-stream-installer
           path: installer
       - name: Pack the downloads
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          [[ "$TAG" =~ ^avatar-v[A-Za-z0-9._-]+$ ]] || { echo "odd tag: $TAG"; exit 1; }
-          V="${TAG#avatar-}"
-          tar -C stage -xf vox-avatar-linux.tar
-          test -x stage/linux/vox-avatar && test -f stage/windows/vox-avatar.exe
+          [[ "$TAG" =~ ^stream-v[A-Za-z0-9._-]+$ ]] || { echo "odd tag: $TAG"; exit 1; }
+          V="${TAG#stream-}"
+          tar -C stage -xf vox-stream-linux.tar
+          test -x stage/linux/vox-stream && test -f stage/windows/vox-stream.exe
           SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
           export SOURCE_DATE_EPOCH
           mkdir -p out
-          python3 tools/release/pack.py pack stage/windows "out/vox-avatar-$V-windows-x64.zip" --exec vox-avatar.exe
-          python3 tools/release/pack.py pack stage/linux "out/vox-avatar-$V-linux-x64.tar.gz"
-          mapfile -t setup < <(find installer -type f -name "vox-avatar-$V-windows-x64-setup.exe")
+          python3 tools/release/pack.py pack stage/windows "out/vox-stream-$V-windows-x64.zip" --exec vox-stream.exe
+          python3 tools/release/pack.py pack stage/linux "out/vox-stream-$V-linux-x64.tar.gz"
+          mapfile -t setup < <(find installer -type f -name "vox-stream-$V-windows-x64-setup.exe")
           [[ ${#setup[@]} -eq 1 ]] || { echo "expected one installer named for $V, found ${#setup[@]}" >&2; exit 1; }
           cp "${setup[0]}" out/
-          python3 tools/release/pack.py sums "out/vox-avatar-$V-SHA256SUMS.txt" out/vox-avatar-*.zip out/vox-avatar-*.tar.gz out/vox-avatar-*-setup.exe
+          python3 tools/release/pack.py sums "out/vox-stream-$V-SHA256SUMS.txt" out/vox-stream-*.zip out/vox-stream-*.tar.gz out/vox-stream-*-setup.exe
       - uses: sigstore/cosign-installer@v3
       - name: Sign the checksums (keyless, Sigstore)
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          V="${TAG#avatar-}"
-          cosign sign-blob --yes --bundle "out/vox-avatar-$V-SHA256SUMS.txt.sigstore.json" "out/vox-avatar-$V-SHA256SUMS.txt"
+          V="${TAG#stream-}"
+          cosign sign-blob --yes --bundle "out/vox-stream-$V-SHA256SUMS.txt.sigstore.json" "out/vox-stream-$V-SHA256SUMS.txt"
       - name: Attest where the downloads were built
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
-            out/vox-avatar-*.zip
-            out/vox-avatar-*.tar.gz
-            out/vox-avatar-*-setup.exe
-            out/vox-avatar-*-SHA256SUMS.txt
+            out/vox-stream-*.zip
+            out/vox-stream-*.tar.gz
+            out/vox-stream-*-setup.exe
+            out/vox-stream-*-SHA256SUMS.txt
       - name: Attach to the release and publish it
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: bash tools/release/publish.sh "$TAG" vox-avatar out/*
+        run: bash tools/release/publish.sh "$TAG" vox-stream out/*
 
   downloads:
-    # the launcher's avatar files on R2, next to the release: a failure here costs neither
+    # the launcher's stream files on R2, next to the release: a failure here costs neither
     needs: [windows, linux]
-    if: vars.VOX_DL_BUCKET != '' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/avatar-v')
+    if: vars.VOX_DL_BUCKET != '' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/stream-v')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: downloads
-    # its own queue, apart from the game's: each run reads the avatar's index and writes a new one
+    # its own queue, apart from the game's: each run reads the stream's index and writes a new one
     concurrency:
       # a run waiting behind another is replaced by a newer tag's, as steam.yml's is
-      group: dl-avatar-index
+      group: dl-stream-index
       cancel-in-progress: false
     permissions:
       contents: read
@@ -191,15 +191,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: vox-avatar-windows
+          name: vox-stream-windows
           path: stage/windows
       - uses: actions/download-artifact@v4
         with:
-          name: vox-avatar-linux
+          name: vox-stream-linux
       - name: Unpack the downloads
         run: |
-          tar -C stage -xf vox-avatar-linux.tar
-          test -x stage/linux/vox-avatar && test -f stage/windows/vox-avatar.exe
+          tar -C stage -xf vox-stream-linux.tar
+          test -x stage/linux/vox-stream && test -f stage/windows/vox-stream.exe
       - uses: dtolnay/rust-toolchain@stable
       - name: Build vox-dist
         run: cargo build --release --locked -p vox-dist
@@ -217,13 +217,13 @@ jobs:
           AWS_REQUEST_CHECKSUM_CALCULATION: when_required
           AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
         run: |
-          [[ "$TAG" =~ ^avatar-v[A-Za-z0-9._-]{1,63}$ ]] || { echo "odd tag: $TAG"; exit 1; }
+          [[ "$TAG" =~ ^stream-v[A-Za-z0-9._-]{1,63}$ ]] || { echo "odd tag: $TAG"; exit 1; }
           # the public key is checked against the index on every run; without it nothing is published
           [ -n "$PUBKEY" ] || { echo "the repository has no VOX_RELEASE_PUBKEY variable"; exit 1; }
           [ -n "$VOX_RELEASE_KEY" ] || { echo "the downloads environment has no VOX_RELEASE_KEY secret"; exit 1; }
-          # the avatar speaks no world protocol (protocol 0); its index is avatar/index.json
-          python3 tools/release/dl_publish.py --product avatar --tag "$TAG" --protocol 0 \
+          # the stream speaks no world protocol (protocol 0); its index is stream/index.json
+          python3 tools/release/dl_publish.py --product stream --tag "$TAG" --protocol 0 \
             --dest "s3://$DL_BUCKET" --vox-dist target/release/vox-dist --key "$PUBKEY" \
-            --platform linux-x64=stage/linux:vox-avatar \
-            --platform windows-x64=stage/windows:vox-avatar.exe
+            --platform linux-x64=stage/linux:vox-stream \
+            --platform windows-x64=stage/windows:vox-stream.exe
 

@@ -621,7 +621,7 @@ pub fn controls(
     if av.gait == feel::Gait::Fall && !w.grounded && !w.fly {
         (gait, rate) = (feel::Gait::Fall, 1.0);
     }
-    // `walking` keeps its old meaning (keys held, on foot): the avatar app reads it to loop its walk
+    // `walking` keeps its old meaning (keys held, on foot): Vox Stream reads it to loop its walk
     let walking = moving && !w.fly && av.can_walk;
     if walking != w.moving {
         w.moving = walking;

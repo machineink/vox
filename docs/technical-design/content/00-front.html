@@ -11,7 +11,7 @@ worlds through doorways, written for readers who are not graphics specialists.</
 <div class="band p"><b>Part III · Portals</b>Doorways, echoes, door states, crossings, tickets, tile edges, the fall from orbit</div>
 </div>
 </div>
-<div class="meta">Written from the repository as of 4 December 2026 (branch <span class="mono">refactor/vox-avatar</span>, wire protocol 17, Bevy 0.20.1).
+<div class="meta">Written from the repository as of 4 December 2026 (branch <span class="mono">refactor/vox-stream</span>, wire protocol 17, Bevy 0.20.1).
 Every number in this document was read from the code or the design notes, with the file named beside it.</div>
 </section>
 
@@ -58,14 +58,14 @@ A host (<code>vox-host</code>) runs many worlds in one process on one port.</dd>
 </dl>
 
 <h2 id="overview" class="nonum">The system at a glance</h2>
-<p>Two products share the repository: the Vox Avatar desktop app (not covered here) and Vox, the shared world. Vox is a Cargo workspace of Rust
+<p>Two products share the repository: the Vox Stream desktop app (not covered here) and Vox, the shared world. Vox is a Cargo workspace of Rust
 crates and programs plus a few Bun web apps. {{fig:gen.system}} shows the pieces this document is about and how they talk.</p>
 <figure data-fig="gen.system">The parts of Vox and how they talk. Rules live in <code>vox-core</code>, shared by every program, so the server and every
 client generate and check things the same way. Drawing lives in <code>vox-world</code>.</figure>
 <ul>
 <li><strong><code>vox-core</code></strong> holds the engine-free rules everyone shares: blocks and chunks, the wire protocol, sign-in tokens and tickets, the
 planet generator, biomes, plants, weather, the far-field octree and the 64-tree, doorways and crossings. It has no graphics code, and it compiles to wasm.</li>
-<li><strong><code>vox-world</code></strong> is a world on screen, shared by the game client and the avatar app: meshing, materials, the sky, portals and the far field.
+<li><strong><code>vox-world</code></strong> is a world on screen, shared by the game client and Vox Stream: meshing, materials, the sky, portals and the far field.
 It is built on the Bevy engine.</li>
 <li><strong><code>vox-client</code></strong> is the thin game program around <code>vox-world</code>, built natively and to wasm32.</li>
 <li><strong><code>vox-server</code></strong> runs one world. A single thread owns the blocks, players and edit order. It is reached over a WebSocket and stores

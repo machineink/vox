@@ -82,7 +82,7 @@ pub(super) fn parse_args() -> Option<Args> {
         ask_port: get("--ask-port").and_then(|p| p.parse().ok()),
         cohost_wav: get("--cohost-wav"),
         no_browser: a.iter().any(|x| x == "--no-browser")
-            || vox_world::files::env_var_renamed("VOX_AVATAR_NO_BROWSER", "BLOCK_AVATAR_NO_BROWSER").is_some(),
+            || vox_world::files::env_var_renamed("VOX_STREAM_NO_BROWSER", "VOX_AVATAR_NO_BROWSER").or_else(|| std::env::var_os("BLOCK_AVATAR_NO_BROWSER")).is_some(),
         webcam_dump: get("--webcam-dump"),
         webcam_device: get("--webcam-device"),
         snapshot: get("--snapshot").map(|p| (p, get("--snapshot-set"), get("--snapshot-fx"))),

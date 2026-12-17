@@ -506,10 +506,10 @@ pub fn state(
     let found = index.map_err(String::from).and_then(|index| {
         channel_version(&index, channel, platform).map(|v| (v.id.clone(), v.protocol))
     });
-    // The worlds' protocol is the game's business: Vox Avatar speaks none and is not asked.
+    // The worlds' protocol is the game's business: Vox Stream speaks none and is not asked.
     state.server_protocol = match dirs.product() {
         Product::Game => dl.fetch_protocol().ok(),
-        Product::Avatar => None,
+        Product::Stream => None,
     };
     match found {
         Ok((id, protocol)) => {
@@ -821,10 +821,10 @@ fn tidy(dirs: &Dirs, store: &Store, new_id: &str) -> Result<(), String> {
         }
     }
     // The objects are shared by the products, so every manifest still kept, of either product,
-    // keeps its files: a game install must not remove the avatar's files, or the reverse. The
+    // keeps its files: a game install must not remove the stream's files, or the reverse. The
     // pruning above has just removed this product's manifests it does not keep.
     let mut hashes = HashSet::new();
-    for product in [Product::Game, Product::Avatar] {
+    for product in [Product::Game, Product::Stream] {
         let Ok(entries) = fs::read_dir(product.manifests_dir(dirs.root())) else {
             continue;
         };
@@ -862,7 +862,7 @@ pub const NOT_READY: &str = "does not match the worlds yet";
 
 /// The version of `channel` to start when the index was read, with its kept manifest checked
 /// against that index. Refused with `UPDATE_FIRST` when that version is not installed, and with
-/// `NOT_READY` when the product speaks a world protocol (Vox does; Vox Avatar speaks none) and
+/// `NOT_READY` when the product speaks a world protocol (Vox does; Vox Stream speaks none) and
 /// the worlds speak another. A worlds' protocol that cannot be read does not stop play. Which of
 /// the two is checked first matters: a version that is not here cannot start whatever it speaks,
 /// and installing it is what the player can do.
@@ -1297,25 +1297,25 @@ mod tests {
         );
     }
 
-    /// A file only the avatar's manifest lists, so tidying the game cannot have a reason to keep it.
-    const EXTRA: &[u8] = b"avatar only\n";
+    /// A file only the stream's manifest lists, so tidying the game cannot have a reason to keep it.
+    const EXTRA: &[u8] = b"stream only\n";
 
-    /// The avatar's manifest of the same version: the game's files and one more.
-    fn avatar_manifest_bytes() -> Vec<u8> {
+    /// The stream's manifest of the same version: the game's files and one more.
+    fn stream_manifest_bytes() -> Vec<u8> {
         let (entry_sha, data_sha) = (vox_dist::sha256_hex(ENTRY), vox_dist::sha256_hex(DATA));
         serde_json::to_vec(&serde_json::json!({
             "schema": 1, "version": ID, "platform": "linux-x64", "entry": "vox-client",
             "files": [
                 { "path": "vox-client", "sha256": entry_sha, "size": ENTRY.len(), "exec": true },
                 { "path": "data/blocks.json", "sha256": data_sha, "size": DATA.len(), "exec": false },
-                { "path": "avatar.bin", "sha256": vox_dist::sha256_hex(EXTRA), "size": EXTRA.len(), "exec": false },
+                { "path": "stream.bin", "sha256": vox_dist::sha256_hex(EXTRA), "size": EXTRA.len(), "exec": false },
             ],
         }))
         .unwrap()
     }
 
-    /// The avatar's index: protocol 0 (it speaks no world protocol), one linux-x64 build.
-    fn avatar_index_doc(generated: u64, manifest: &[u8]) -> Vec<u8> {
+    /// The stream's index: protocol 0 (it speaks no world protocol), one linux-x64 build.
+    fn stream_index_doc(generated: u64, manifest: &[u8]) -> Vec<u8> {
         serde_json::to_vec(&serde_json::json!({
             "schema": 1, "generated": generated,
             "channels": { "stable": ID },
@@ -1328,61 +1328,61 @@ mod tests {
         .unwrap()
     }
 
-    /// The game's release tree plus the avatar's, which share their objects by hash.
+    /// The game's release tree plus the stream's, which share their objects by hash.
     fn both_products() -> HashMap<String, Vec<u8>> {
-        let manifest = avatar_manifest_bytes();
-        let index = avatar_index_doc(1795700000, &manifest);
+        let manifest = stream_manifest_bytes();
+        let index = stream_index_doc(1795700000, &manifest);
         let sig = hex(&signing_key().sign(&index).to_bytes());
         let mut routes = tree();
         routes.extend([
-            ("/dl/avatar/index.json".to_string(), index),
-            ("/dl/avatar/index.json.sig".to_string(), sig.into_bytes()),
-            (format!("/dl/avatar/v/{ID}/linux-x64.json"), manifest),
+            ("/dl/stream/index.json".to_string(), index),
+            ("/dl/stream/index.json.sig".to_string(), sig.into_bytes()),
+            (format!("/dl/stream/v/{ID}/linux-x64.json"), manifest),
             (format!("/dl/o/{}", vox_dist::sha256_hex(EXTRA)), EXTRA.to_vec()),
         ]);
         routes
     }
 
     #[test]
-    fn the_avatar_installs_into_its_own_folders_and_shares_objects() {
+    fn the_stream_installs_into_its_own_folders_and_shares_objects() {
         let server = Server::start(both_products());
         let tmp = TempDir::new();
         let game = Dirs::new(tmp.0.clone());
-        let avatar = Dirs::for_product(tmp.0.clone(), Product::Avatar);
+        let stream = Dirs::for_product(tmp.0.clone(), Product::Stream);
         let dl = dl_for(&server);
         install_stable(&dl, &game).unwrap();
-        let index = dl.fetch_index(&avatar).unwrap();
-        let state = state(Ok(&dl), &avatar, "stable", Platform::LinuxX64);
+        let index = dl.fetch_index(&stream).unwrap();
+        let state = state(Ok(&dl), &stream, "stable", Platform::LinuxX64);
         assert_eq!(state.server_protocol, None);
         assert_eq!(state.compatible, None);
         assert_eq!(state.version.map(|v| v.protocol), Some(Some(0)));
-        install_version(&dl, &avatar, &index, ID, Platform::LinuxX64, &|_| {}).unwrap();
-        assert!(install::is_installed(&tmp.0.join("avatar").join("versions"), ID));
-        assert!(tmp.0.join("avatar").join("manifests").join(format!("{ID}.json")).is_file());
+        install_version(&dl, &stream, &index, ID, Platform::LinuxX64, &|_| {}).unwrap();
+        assert!(install::is_installed(&tmp.0.join("stream").join("versions"), ID));
+        assert!(tmp.0.join("stream").join("manifests").join(format!("{ID}.json")).is_file());
         assert!(tmp.0.join("versions").join(ID).is_dir());
-        // The game's two files were fetched once; the avatar's shared ones were not fetched again.
+        // The game's two files were fetched once; the stream's shared ones were not fetched again.
         assert_eq!(server.hits_on("/dl/o/"), 3);
-        let manifest = load_installed(&avatar, &index, ID, Platform::LinuxX64).unwrap();
+        let manifest = load_installed(&stream, &index, ID, Platform::LinuxX64).unwrap();
         assert_eq!(manifest.files.len(), 3);
     }
 
     #[test]
-    fn tidying_the_game_keeps_the_objects_the_avatar_lists() {
+    fn tidying_the_game_keeps_the_objects_the_stream_lists() {
         let server = Server::start(both_products());
         let tmp = TempDir::new();
         let game = Dirs::new(tmp.0.clone());
-        let avatar = Dirs::for_product(tmp.0.clone(), Product::Avatar);
+        let stream = Dirs::for_product(tmp.0.clone(), Product::Stream);
         let dl = dl_for(&server);
-        let index = dl.fetch_index(&avatar).unwrap();
-        install_version(&dl, &avatar, &index, ID, Platform::LinuxX64, &|_| {}).unwrap();
-        // The game installs its own version after the avatar: its tidy must not take the avatar's file.
+        let index = dl.fetch_index(&stream).unwrap();
+        install_version(&dl, &stream, &index, ID, Platform::LinuxX64, &|_| {}).unwrap();
+        // The game installs its own version after the stream: its tidy must not take the stream's file.
         install_stable(&dl, &game).unwrap();
         assert!(
             Store::open(&tmp.0)
                 .unwrap()
                 .has(&vox_dist::sha256_hex(EXTRA), EXTRA.len() as u64)
         );
-        assert!(avatar.manifest_file(ID).exists());
+        assert!(stream.manifest_file(ID).exists());
     }
 
     #[test]

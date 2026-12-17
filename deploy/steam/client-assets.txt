@@ -51,7 +51,7 @@ assets/fonts/SpaceGrotesk-OFL.txt
 assets/fonts/Inter-Medium.ttf
 assets/fonts/Inter-SemiBold.ttf
 assets/fonts/Inter-OFL.txt
-# The pixel font, Vox Avatar's (bins/vox-avatar), with its licence.
+# The pixel font, Vox Stream's (bins/vox-stream), with its licence.
 assets/fonts/PressStart2P-Regular.ttf
 assets/fonts/PressStart2P-OFL.txt
 
@@ -80,7 +80,7 @@ assets/models/*.glb
 
 # Props: the hats and held props that data/wardrobe.json names (the client puts them on a
 # character in bins/vox-client/src/lib.rs). The folder also holds the props that only Block
-# Avatar's clip manifests use; they are small, so the whole folder goes in.
+# Stream's clip manifests use; they are small, so the whole folder goes in.
 assets/props/
 
 # Left out, because the client never loads them (checked by grep of crates/, bins/vox-client/,
@@ -89,13 +89,13 @@ assets/props/
 # assets/models/variants/ (9.3 MB): the lead without props and the stepped-timing twins. Only
 #   tools/assets/build_animals.py reads one (as its rig template); no game code does.
 # assets/models/early/ (1.4 MB): the first voxel versions of the lead, before the rig.
-# assets/sets/ (1.6 MB): Vox Avatar's studio sets (bins/vox-avatar/src/app/startup.rs,
+# assets/sets/ (1.6 MB): Vox Stream's studio sets (bins/vox-stream/src/app/startup.rs,
 #   data/surfaces.json).
-# assets/portraits/ (0.3 MB): the pictures for Vox Avatar's audience picker and the site.
-# assets/ui/ (0.1 MB): Vox Avatar's speech bubbles (bins/vox-avatar/src/scene/bubbles.rs).
+# assets/portraits/ (0.3 MB): the pictures for Vox Stream's audience picker and the site.
+# assets/ui/ (0.1 MB): Vox Stream's speech bubbles (bins/vox-stream/src/scene/bubbles.rs).
 #   The client's emote wheel draws no pictures (crates/vox-world/src/emote.rs: icon: None).
-# assets/icon.png, assets/icon.ico: the site's page icon and Vox Avatar's program icon
-#   (bins/vox-avatar/build.rs). The client has no icon file.
-# assets/sounds/*.wav (the six one-shot effects): Vox Avatar's sound effects, and
+# assets/icon.png, assets/icon.ico: the site's page icon and Vox Stream's program icon
+#   (bins/vox-stream/build.rs). The client has no icon file.
+# assets/sounds/*.wav (the six one-shot effects): Vox Stream's sound effects, and
 #   thud.wav is the client's pressure plate too (below). The client plays the ambience loops above
 #   and the working blocks' sounds below.

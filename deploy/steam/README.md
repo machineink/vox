@@ -20,8 +20,8 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
    sign it in once with steamcmd, and encode its `config.vdf` ([A build account](#a-build-account)).
 7. **GitHub: the environments.** `steam` admits `v*` tags (the upload job runs on `v*` only). Its secrets
    are `STEAM_USERNAME` and `STEAM_CONFIG_VDF` ([GitHub](#github), step 1 and 2). The `downloads`
-   environment, for the `/dl/` jobs of `steam.yml`, `avatar.yml` and `launcher.yml`, admits `v*`,
-   `avatar-v*` and `launcher-v*` tags ([Launcher downloads](#launcher-downloads-dl)).
+   environment, for the `/dl/` jobs of `steam.yml`, `stream.yml` and `launcher.yml`, admits `v*`,
+   `stream-v*` and `launcher-v*` tags ([Launcher downloads](#launcher-downloads-dl)).
 8. **GitHub: repository variables.** `STEAM_APP_ID`, `STEAM_DEPOT_WINDOWS` and
    `STEAM_DEPOT_LINUX`. Set `STEAM_DEPOT_MACOS` only once the macOS build works: until then the
    upload sends Windows and Linux. `STEAM_BRANCH` is optional (`beta` if unset). The launcher build
@@ -33,14 +33,14 @@ run that uploads nothing. The first upload is step 12, the `v*` tag.
 10. **The macOS secrets (only for a Mac build).** See [macOS](#macos).
 11. **A dry run, on your machine.** `tools/ci/steam_dry_run.sh` prints the upload script for three
     fake depots, stages the client, and builds three depots from stand-ins (the launcher, the game and
-    the avatar), and uploads nothing. The stage needs GNU `cp` and `realpath` (on macOS, GNU coreutils). `deploy/steam/fetch_packs.sh --dry-run` prints the
+    the stream), and uploads nothing. The stage needs GNU `cp` and `realpath` (on macOS, GNU coreutils). `deploy/steam/fetch_packs.sh --dry-run` prints the
     official packs' URLs and paths (see [The official signed packs](#the-official-signed-packs)).
 12. **Tag** a `v*` version, as for the release ([Releasing](#releasing)). `steam.yml` builds the
     three depots and uploads them to `beta`.
 13. **Check the build** in Steamworks (SteamPipe → Builds): it is on `beta`, with each depot.
 14. **Play it** from the `beta` branch on Windows, Linux, a Steam Deck and, if its depot is up, a
-    Mac. Check that the launcher starts, that **Play** starts the game and, on the Vox Avatar page, the
-    avatar (not on a Mac), that signing in in the launcher (through the browser) gives you a signed-in game, and
+    Mac. Check that the launcher starts, that **Play** starts the game and, on the Vox Stream page, the
+    stream (not on a Mac), that signing in in the launcher (through the browser) gives you a signed-in game, and
     that `vox.log` is where [Sign-in from the game](#sign-in-from-the-game-and-where-the-client-writes)
     says.
 15. **Promote by hand.** Set the build live on `default` in Steamworks. No script does this.
@@ -68,7 +68,7 @@ upload works: `vox-client-<tag>-windows-x64.zip`, `vox-client-<tag>-linux-x64.ta
 the client, `assets/`, `data/` and `MANIFEST.sha256` (for macOS, `Vox.app` as well). They are also kept as
 the run's artifacts (`vox-client-windows`, `vox-client-linux`, `vox-client-macos`) for 90 days.
 
-vox-avatar (the avatar app) is a free tool inside the Vox Steam app, on Windows and Linux: see [vox-avatar](#vox-avatar).
+vox-stream (the stream app) is a free tool inside the Vox Steam app, on Windows and Linux: see [vox-stream](#vox-stream).
 
 The release is made as a draft, filled, and then published, because a published release refuses
 new files. A tag whose release is already published fails with a message: see
@@ -77,22 +77,22 @@ new files. A tag whose release is already published fails with a message: see
 ## The depot's layout (the launcher is the launch entry)
 
 Each depot holds the Vox Launcher at the top, the game in `game/`, and on Windows and Linux the
-avatar in `avatar/`, with `steam.json` beside the launcher. `deploy/steam/stage_depot.sh` assembles
-it; the upload job runs it after the builds, the launcher and the avatar are in hand.
+stream in `stream/`, with `steam.json` beside the launcher. `deploy/steam/stage_depot.sh` assembles
+it; the upload job runs it after the builds, the launcher and the stream are in hand.
 
 ```
-Windows:  vox-launcher.exe, steam.json, game/ (vox-client.exe, assets/, data/), avatar/ (vox-avatar.exe, ...)
-Linux:    vox-launcher, vox-launcher.sh, lib/, share/, steam.json, game/ (vox-client, ...), avatar/ (vox-avatar, ...)
-macOS:    Vox Launcher.app; game/ and steam.json in its Contents/MacOS (no avatar)
+Windows:  vox-launcher.exe, steam.json, game/ (vox-client.exe, assets/, data/), stream/ (vox-stream.exe, ...)
+Linux:    vox-launcher, vox-launcher.sh, lib/, share/, steam.json, game/ (vox-client, ...), stream/ (vox-stream, ...)
+macOS:    Vox Launcher.app; game/ and steam.json in its Contents/MacOS (no stream)
 ```
 
-- `steam.json` is `{"app_id": <the app id>, "game": "game/<entry>", "avatar": "avatar/<entry>" or null}`.
+- `steam.json` is `{"app_id": <the app id>, "game": "game/<entry>", "stream": "stream/<entry>" or null}`.
   The launcher reads it strictly (`bins/vox-launcher/src/steam_mode.rs`). Its Steam mode starts the
   game from the depot, downloads nothing, and does not update itself.
 - `vox-launcher.sh` (Linux) sets the environment the AppImage's own runner and GTK hook set, with the depot's
   `lib/` and `share/`, and `WEBKIT_DISABLE_DMABUF_RENDERER=1`, then starts `vox-launcher`. It first saves each
-  original value in `VOX_ORIG_<NAME>` (or `__vox_unset__`), and the launcher gives `game/` and `avatar/` that
-  environment back, so the game and Vox Avatar load the Steam runtime's libraries, not the launcher's.
+  original value in `VOX_ORIG_<NAME>` (or `__vox_unset__`), and the launcher gives `game/` and `stream/` that
+  environment back, so the game and Vox Stream load the Steam runtime's libraries, not the launcher's.
 - The launcher is built as `launcher.yml` builds it (Ubuntu 22.04 for Linux; the AppImage's files
   are extracted, FreeType 2.13.3 included), with the updater's artifacts off, so no signing key is
   needed. The macOS app is not signed here. The launcher is built without the `steam` feature, so
@@ -106,10 +106,10 @@ macOS:    Vox Launcher.app; game/ and steam.json in its Contents/MacOS (no avata
   Windows 11 and current Windows 10 have; Tauri's installer would fetch it, the bare program does not. A
   machine without it cannot open the launcher, and there is no other way to start the game (decision 7).
   Adding WebView2 as a Steam redistributable is not done yet.
-- The avatar is the release named in `deploy/steam/avatar-release.txt` (`avatar-v<version>`). The upload
+- The stream is the release named in `deploy/steam/stream-release.txt` (`stream-v<version>`). The upload
   job downloads its Windows and Linux archives, checks `SHA256SUMS` with cosign and then sha256, and
-  stages each archive's top folder as `avatar/`. Until that release is published, the upload fails at
-  the avatar step; the builds still run.
+  stages each archive's top folder as `stream/`. Until that release is published, the upload fails at
+  the stream step; the builds still run.
 
 ## What the depot holds
 
@@ -119,7 +119,7 @@ under bash on Windows and macOS too). It copies the client and the paths listed 
 nothing, or if the folder lacks `data/blocks.json` or `assets/shaders`.
 
 The list is the files the client loads. Each entry's comment names the code that loads it, and
-the comments also say what is left out and why (Vox Avatar's sets, portraits, sounds and
+the comments also say what is left out and why (Vox Stream's sets, portraits, sounds and
 speech bubbles; the lead's early and variant models). Before you add a file to the client, add it
 to the list too, or the depot won't have it.
 
@@ -228,7 +228,7 @@ steamcmd's own logs are kept as the `steam-build-logs` artifact when the upload 
 
 1. **The environment.** Settings → Environments → New environment **`steam`**. Under
    Deployment branches and tags, allow only tags matching `v*`. (The `downloads` environment is
-   separate and admits `v*`, `avatar-v*` and `launcher-v*`: [Launcher downloads](#launcher-downloads-dl).)
+   separate and admits `v*`, `stream-v*` and `launcher-v*`: [Launcher downloads](#launcher-downloads-dl).)
 2. **Its secrets:**
    - `STEAM_USERNAME`: the build account's name.
    - `STEAM_CONFIG_VDF`: the base64 text from step 4 above.
@@ -355,10 +355,10 @@ three client builds, and only when the variable `VOX_DL_BUCKET` is set. It doesn
 the GitHub release. The steps are in `tools/release/dl_publish.py`; `tools/ci/dl_dry_run.sh`
 tries them on a folder (the docs job runs it, with no bucket).
 
-The vox-avatar's files go up the same way, by the `downloads` job in `.github/workflows/avatar.yml`,
-on an `avatar-v*` tag: its index is `/dl/avatar/index.json` (signed with the same key), and its files
+The vox-stream's files go up the same way, by the `downloads` job in `.github/workflows/stream.yml`,
+on an `stream-v*` tag: its index is `/dl/stream/index.json` (signed with the same key), and its files
 are the same `/dl/o/` objects as the game's. The game's `index.json` is not touched by it. The channel
-rules below apply to avatar tags too, with the `avatar-` prefix left off the version.
+rules below apply to stream tags too, with the `stream-` prefix left off the version.
 
 Repository variables:
 
@@ -367,7 +367,7 @@ Repository variables:
   published with it, and the new one, and publishes nothing without it.
 - `R2_ENDPOINT`: the R2 S3 endpoint for the account, passed to the aws CLI as `--endpoint-url`.
 
-Secrets, in the `downloads` environment (set it to admit `v*`, `avatar-v*` and `launcher-v*` tags):
+Secrets, in the `downloads` environment (set it to admit `v*`, `stream-v*` and `launcher-v*` tags):
 
 - `VOX_RELEASE_KEY`: the release seed (64 hex digits). It signs `index.json` and is never printed.
 - `R2_DL_ACCESS_KEY_ID`, `R2_DL_SECRET_ACCESS_KEY`: an R2 API token with Object Read & Write on `vox-dl`
@@ -401,17 +401,17 @@ The objects and manifests go up first, then `index.json`, then `index.json.sig`.
 uploads a launcher can see a new index with the old signature. Its check fails there, and it
 tries again (docs/design/launcher.md).
 
-## vox-avatar
+## vox-stream
 
-vox-avatar, the streaming avatar app (the `vox_avatar` crate), is a free tool inside the Vox Steam
-app. The Windows and Linux depots carry it in `avatar/` (see [The depot's layout](#the-depots-layout-the-launcher-is-the-launch-entry)),
-and the launcher starts it there. Its GitHub release is still built by `.github/workflows/avatar.yml`
-on every `avatar-v*` tag. The avatar's separate Steam app is retired: `avatar.yml` no longer uploads
-to Steam, and the `STEAM_AVATAR_APP_ID`, `STEAM_AVATAR_DEPOT_WINDOWS` and `STEAM_AVATAR_BRANCH`
-variables are no longer read. Nothing else is needed on Steamworks for the avatar.
+vox-stream, the streaming stream app (the `vox_stream` crate), is a free tool inside the Vox Steam
+app. The Windows and Linux depots carry it in `stream/` (see [The depot's layout](#the-depots-layout-the-launcher-is-the-launch-entry)),
+and the launcher starts it there. Its GitHub release is still built by `.github/workflows/stream.yml`
+on every `stream-v*` tag. The stream's separate Steam app is retired: `stream.yml` no longer uploads
+to Steam, and the `STEAM_STREAM_APP_ID`, `STEAM_STREAM_DEPOT_WINDOWS` and `STEAM_STREAM_BRANCH`
+variables are no longer read. Nothing else is needed on Steamworks for the stream.
 
-To ship a new avatar, bump `deploy/steam/avatar-release.txt` to its `avatar-v<version>` tag. The new
-avatar reaches Steam with the next `v*` tag's upload. The upload job fails until the release that file
+To ship a new stream, bump `deploy/steam/stream-release.txt` to its `stream-v<version>` tag. The new
+stream reaches Steam with the next `v*` tag's upload. The upload job fails until the release that file
 names is published.
 
 Not checked:

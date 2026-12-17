@@ -8822,7 +8822,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "vox_avatar"
+name = "vox_hud"
+version = "0.1.0"
+source = "git+https://github.com/machineink/vox-hud?rev=d3bfbf93d7ddb539de339b2cd07fedfb464e6305#d3bfbf93d7ddb539de339b2cd07fedfb464e6305"
+dependencies = [
+ "bevy",
+]
+
+[[package]]
+name = "vox_stream"
 version = "0.8.4"
 dependencies = [
  "ab_glyph",
@@ -8848,14 +8856,6 @@ dependencies = [
  "whisper-rs",
  "windows-sys 0.59.0",
  "winresource",
-]
-
-[[package]]
-name = "vox_hud"
-version = "0.1.0"
-source = "git+https://github.com/machineink/vox-hud?rev=d3bfbf93d7ddb539de339b2cd07fedfb464e6305#d3bfbf93d7ddb539de339b2cd07fedfb464e6305"
-dependencies = [
- "bevy",
 ]
 
 [[package]]

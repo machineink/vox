@@ -1,13 +1,13 @@
-; vox-avatar installer (NSIS 3): the avatar app (the vox_avatar crate), shipped as vox-avatar.
-; Build on Windows after `cargo build --release -p vox_avatar`:
-;   makensis /DVERSION=0.1.0 bins\vox-avatar\installer\vox-avatar.nsi
-; Produces installer\vox-avatar-v<version>-windows-x64-setup.exe, named like the release's other
-; files (.github/workflows/avatar.yml). Your own files (settings, clips, logs, questions, gags.txt,
-; sounds) live in %APPDATA%\Vox\Avatar (the Vox folder the game uses, with an Avatar folder in it)
+; vox-stream installer (NSIS 3): Vox Stream (the vox_stream crate), shipped as vox-stream.
+; Build on Windows after `cargo build --release -p vox_stream`:
+;   makensis /DVERSION=0.1.0 bins\vox-stream\installer\vox-stream.nsi
+; Produces installer\vox-stream-v<version>-windows-x64-setup.exe, named like the release's other
+; files (.github/workflows/stream.yml). Your own files (settings, clips, logs, questions, gags.txt,
+; sounds) live in %APPDATA%\Vox\Stream (the Vox folder the game uses, with a Stream folder in it)
 ; and are kept when you uninstall.
 ; An older Block Avatar install is upgraded in place: this installs over its folder (read from its
 ; old registry key) and removes its old registry keys. The app moves the old Block Avatar folder
-; (%APPDATA%\Block Avatar) into %APPDATA%\Vox\Avatar on its first start; the installer does not move files.
+; (%APPDATA%\Block Avatar) into %APPDATA%\Vox\Stream on its first start; the installer does not move files.
 
 Unicode true
 !ifndef VERSION
@@ -16,19 +16,19 @@ Unicode true
 !ifndef SRC
   !define SRC "..\..\.."
 !endif
-!define APP "vox-avatar"
+!define APP "vox-stream"
 ; what cargo builds, and the name it's installed under
-!define BUILT "vox_avatar.exe"
-!define EXE "vox-avatar.exe"
-; the registry keys this installer writes (named for the app, Vox Avatar)
-!define REGKEY "Software\Vox Avatar"
-!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\VoxAvatar"
+!define BUILT "vox_stream.exe"
+!define EXE "vox-stream.exe"
+; the registry keys this installer writes (named for the app, Vox Stream)
+!define REGKEY "Software\Vox Stream"
+!define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\VoxStream"
 ; the keys of installs from before the rename: an upgrade reads the folder from them, then removes them
 !define OLD_REGKEY "Software\Block Avatar"
 !define OLD_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\BlockAvatar"
 
 Name "${APP}"
-OutFile "vox-avatar-v${VERSION}-windows-x64-setup.exe"
+OutFile "vox-stream-v${VERSION}-windows-x64-setup.exe"
 InstallDir "$PROGRAMFILES64\${APP}"
 InstallDirRegKey HKLM "${REGKEY}" "InstallDir"
 RequestExecutionLevel admin
@@ -103,8 +103,8 @@ Section "${APP} (required)" SecMain
   CreateDirectory "$SMPROGRAMS\${APP}"
   CreateShortcut "$SMPROGRAMS\${APP}\${APP}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\${EXE}" 0
   ; the app's folder; made now so the shortcut works before the first start
-  CreateDirectory "$APPDATA\Vox\Avatar"
-  CreateShortcut "$SMPROGRAMS\${APP}\Your files (clips, logs, settings).lnk" "$APPDATA\Vox\Avatar"
+  CreateDirectory "$APPDATA\Vox\Stream"
+  CreateShortcut "$SMPROGRAMS\${APP}\Your files (clips, logs, settings).lnk" "$APPDATA\Vox\Stream"
   CreateShortcut "$SMPROGRAMS\${APP}\Uninstall ${APP}.lnk" "$INSTDIR\uninstall.exe"
 SectionEnd
 
@@ -138,6 +138,6 @@ Section "Uninstall"
   RMDir "$INSTDIR"
   DeleteRegKey HKLM "${UNINST_KEY}"
   DeleteRegKey HKLM "${REGKEY}"
-  ; %APPDATA%\Vox\Avatar (your clips, settings and logs) is left alone on purpose: uninstalling must
+  ; %APPDATA%\Vox\Stream (your clips, settings and logs) is left alone on purpose: uninstalling must
   ; not delete what you made. The keys above are the new ones; the old ones were removed at install.
 SectionEnd

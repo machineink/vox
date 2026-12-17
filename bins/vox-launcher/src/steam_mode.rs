@@ -1,7 +1,7 @@
 //! Steam mode: the launcher as Steam's launch entry (docs/design/launcher-v2.md, "Steam").
 //!
 //! A `steam.json` beside the launcher's program turns Steam mode on. Steam mode starts the game from
-//! the depot's `game/` folder and Vox Avatar from `avatar/`, downloads no game or avatar version,
+//! the depot's `game/` folder and Vox Stream from `stream/`, downloads no game or stream version,
 //! offers no channel, and does not update the launcher: Steam does those. It writes nothing into
 //! the launcher's folder; its data folder is the usual one. Signing in asks the Steam client for a
 //! Web API ticket when the `steam` feature is built, and otherwise uses the browser as usual.
@@ -24,7 +24,7 @@ use crate::dl::{VersionInfo, VersionsState};
 /// The file beside the launcher's program that turns Steam mode on.
 pub const FILE: &str = "steam.json";
 
-/// The message for a page action that would download or install a game or avatar version.
+/// The message for a page action that would download or install a game or stream version.
 pub const STEAM_FILES: &str = "Steam keeps the game's files up to date in Steam mode: update it in Steam";
 
 /// The message for an update of the launcher itself, which Steam makes in Steam mode.
@@ -36,7 +36,7 @@ const WEBKIT_VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 
 /// The variables the Linux depot's `vox-launcher.sh` sets for the launcher's own libraries (the
 /// AppImage's runner and GTK hook, and WebKit's renderer). The wrapper saves each one's original in
-/// `VOX_ORIG_<NAME>` (`ORIG_PREFIX`), or `UNSET` when there was none, so the game and Vox Avatar
+/// `VOX_ORIG_<NAME>` (`ORIG_PREFIX`), or `UNSET` when there was none, so the game and Vox Stream
 /// can be given the environment Steam gave the launcher. A test keeps this list and the wrapper's
 /// (deploy/steam/stage_depot.sh) the same.
 pub const WRAPPER_VARS: [&str; 12] = [
@@ -67,8 +67,8 @@ pub struct Steam {
     pub app_id: u32,
     /// `game/<entry>`: the game's program, inside the depot's `game/` folder.
     pub game: String,
-    /// `avatar/<entry>`, or None when this platform's depot has no Vox Avatar.
-    pub avatar: Option<String>,
+    /// `stream/<entry>`, or None when this platform's depot has no Vox Stream.
+    pub stream: Option<String>,
 }
 
 /// Steam mode for this launcher: the launcher's own folder, and what its `steam.json` says.
@@ -90,24 +90,24 @@ pub struct Start {
 struct Raw {
     app_id: u32,
     game: String,
-    avatar: Option<String>,
+    stream: Option<String>,
 }
 
 /// Reads `steam.json` text. Unknown keys, an app number of zero, and entries that are not a
-/// relative path inside `game/` (or `avatar/`) are refused.
+/// relative path inside `game/` (or `stream/`) are refused.
 pub fn parse(text: &str) -> Result<Steam, String> {
     let raw: Raw = serde_json::from_str(text).map_err(|e| format!("steam.json is not understood: {e}"))?;
     if raw.app_id == 0 {
         return Err("steam.json: app_id must be the Steam app's number".into());
     }
     entry_in(&raw.game, "game")?;
-    if let Some(avatar) = &raw.avatar {
-        entry_in(avatar, "avatar")?;
+    if let Some(stream) = &raw.stream {
+        entry_in(stream, "stream")?;
     }
     Ok(Steam {
         app_id: raw.app_id,
         game: raw.game,
-        avatar: raw.avatar,
+        stream: raw.stream,
     })
 }
 
@@ -153,7 +153,7 @@ pub fn managed() -> bool {
     here().is_some()
 }
 
-/// The program for `entry` inside `dir`, and its folder (`game` or `avatar`, the entry's first
+/// The program for `entry` inside `dir`, and its folder (`game` or `stream`, the entry's first
 /// name) as the working folder. The entry is checked again here, and the program must exist.
 pub fn start_for(dir: &Path, entry: &str, folder: &str) -> Result<Start, String> {
     let rel = entry_in(entry, folder)?;
@@ -177,7 +177,7 @@ pub fn prepare_env() {
             // reads or writes the environment at the same time.
             unsafe {
                 std::env::set_var(WEBKIT_VAR, "1");
-                // so the game and Vox Avatar do not get it (`restore_with`)
+                // so the game and Vox Stream do not get it (`restore_with`)
                 let key = format!("{ORIG_PREFIX}{WEBKIT_VAR}");
                 if std::env::var_os(&key).is_none() {
                     std::env::set_var(key, UNSET);
@@ -190,7 +190,7 @@ pub fn prepare_env() {
 /// Puts the environment Steam gave the launcher back on a command: each variable the wrapper set
 /// takes its saved original again (or is removed if it had none), and the `VOX_ORIG_` copies are
 /// not passed on. Without the wrapper (no `VOX_ORIG_` variable) nothing changes. `env` is the
-/// launcher's environment. The game and Vox Avatar are built against the Steam runtime's
+/// launcher's environment. The game and Vox Stream are built against the Steam runtime's
 /// libraries, not the launcher's.
 pub fn restore_with(cmd: &mut Command, env: &[(OsString, OsString)]) {
     for name in WRAPPER_VARS {
@@ -207,7 +207,7 @@ pub fn restore_with(cmd: &mut Command, env: &[(OsString, OsString)]) {
     }
 }
 
-/// `restore_with` for the running launcher's environment; used for the game and Vox Avatar in
+/// `restore_with` for the running launcher's environment; used for the game and Vox Stream in
 /// Steam mode.
 pub fn restore_env(cmd: &mut Command) {
     let env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
@@ -220,10 +220,10 @@ pub fn game_state(folder: &Folder) -> VersionsState {
     state_for(&folder.dir, Some(&folder.steam.game), "game")
 }
 
-/// What the page shows for Vox Avatar in Steam mode, as `game_state` does for the game. A depot
-/// with no `avatar/` has none to offer.
-pub fn avatar_state(folder: &Folder) -> VersionsState {
-    state_for(&folder.dir, folder.steam.avatar.as_deref(), "avatar")
+/// What the page shows for Vox Stream in Steam mode, as `game_state` does for the game. A depot
+/// with no `stream/` has none to offer.
+pub fn stream_state(folder: &Folder) -> VersionsState {
+    state_for(&folder.dir, folder.steam.stream.as_deref(), "stream")
 }
 
 /// The channel name Steam mode's answers carry: Steam holds the version, so there is no channel.
@@ -360,22 +360,22 @@ mod tests {
         }
     }
 
-    const GOOD: &str = r#"{"app_id": 4242, "game": "game/vox-client", "avatar": "avatar/vox-avatar"}"#;
+    const GOOD: &str = r#"{"app_id": 4242, "game": "game/vox-client", "stream": "stream/vox-stream"}"#;
 
     #[test]
     fn a_steam_json_names_the_app_and_both_entries() {
         let steam = parse(GOOD).expect("good file");
         assert_eq!(steam.app_id, 4242);
         assert_eq!(steam.game, "game/vox-client");
-        assert_eq!(steam.avatar.as_deref(), Some("avatar/vox-avatar"));
+        assert_eq!(steam.stream.as_deref(), Some("stream/vox-stream"));
     }
 
     #[test]
-    fn a_platform_without_the_avatar_says_null_or_leaves_it_out() {
-        let null = parse(r#"{"app_id": 1, "game": "game/vox-client", "avatar": null}"#).expect("null avatar");
-        assert_eq!(null.avatar, None);
-        let left_out = parse(r#"{"app_id": 1, "game": "game/vox-client"}"#).expect("no avatar key");
-        assert_eq!(left_out.avatar, None);
+    fn a_platform_without_the_stream_says_null_or_leaves_it_out() {
+        let null = parse(r#"{"app_id": 1, "game": "game/vox-client", "stream": null}"#).expect("null stream");
+        assert_eq!(null.stream, None);
+        let left_out = parse(r#"{"app_id": 1, "game": "game/vox-client"}"#).expect("no stream key");
+        assert_eq!(left_out.stream, None);
     }
 
     #[test]
@@ -388,7 +388,7 @@ mod tests {
             ("a negative app id", r#"{"app_id": -1, "game": "game/x"}"#),
             ("no game", r#"{"app_id": 1}"#),
             ("a game outside game/", r#"{"app_id": 1, "game": "vox-client"}"#),
-            ("a game named as the avatar", r#"{"app_id": 1, "game": "avatar/vox-client"}"#),
+            ("a game named as the stream", r#"{"app_id": 1, "game": "stream/vox-client"}"#),
             ("a game with no name after the folder", r#"{"app_id": 1, "game": "game/"}"#),
             ("the folder alone", r#"{"app_id": 1, "game": "game"}"#),
             ("a parent step", r#"{"app_id": 1, "game": "game/../../etc/x"}"#),
@@ -399,8 +399,8 @@ mod tests {
             ("a drive letter", r#"{"app_id": 1, "game": "C:game/x"}"#),
             ("a nul byte", r#"{"app_id": 1, "game": "game/x\u0000"}"#),
             ("an empty entry", r#"{"app_id": 1, "game": ""}"#),
-            ("an avatar outside avatar/", r#"{"app_id": 1, "game": "game/x", "avatar": "game/y"}"#),
-            ("an avatar with a parent step", r#"{"app_id": 1, "game": "game/x", "avatar": "avatar/../x"}"#),
+            ("a stream outside stream/", r#"{"app_id": 1, "game": "game/x", "stream": "game/y"}"#),
+            ("a stream with a parent step", r#"{"app_id": 1, "game": "game/x", "stream": "stream/../x"}"#),
         ] {
             assert!(parse(text).is_err(), "{what} must be refused: {text}");
         }
@@ -440,7 +440,7 @@ mod tests {
         let dir = Dir::new("missing");
         std::fs::create_dir_all(dir.0.join("game")).expect("make game");
         assert!(start_for(&dir.0, "game/vox-client", "game").is_err(), "not in the depot");
-        assert!(start_for(&dir.0, "avatar/vox-avatar", "game").is_err(), "an avatar entry is not the game");
+        assert!(start_for(&dir.0, "stream/vox-stream", "game").is_err(), "a stream entry is not the game");
         assert!(start_for(&dir.0, "game/../vox-client", "game").is_err(), "no parent steps");
     }
 
@@ -462,14 +462,14 @@ mod tests {
         assert_eq!(before, after);
     }
 
-    /// A depot with the game (and, when asked, the avatar) in place, and its `steam.json` read.
-    fn depot(name: &str, avatar: bool) -> (Dir, Folder) {
+    /// A depot with the game (and, when asked, the stream) in place, and its `steam.json` read.
+    fn depot(name: &str, stream: bool) -> (Dir, Folder) {
         let dir = Dir::new(name);
         std::fs::create_dir_all(dir.0.join("game")).expect("make game");
         std::fs::write(dir.0.join("game/vox-client"), b"").expect("write game");
-        if avatar {
-            std::fs::create_dir_all(dir.0.join("avatar")).expect("make avatar");
-            std::fs::write(dir.0.join("avatar/vox-avatar"), b"").expect("write avatar");
+        if stream {
+            std::fs::create_dir_all(dir.0.join("stream")).expect("make stream");
+            std::fs::write(dir.0.join("stream/vox-stream"), b"").expect("write stream");
         }
         std::fs::write(dir.0.join(FILE), GOOD).expect("write steam.json");
         let folder = load_in(&dir.0).expect("readable").expect("present");
@@ -498,18 +498,18 @@ mod tests {
     }
 
     #[test]
-    fn the_avatar_can_be_launched_in_steam_mode_when_the_depot_has_it() {
-        let (_dir, folder) = depot("avatar-state", true);
-        let state = avatar_state(&folder);
+    fn the_stream_can_be_launched_in_steam_mode_when_the_depot_has_it() {
+        let (_dir, folder) = depot("stream-state", true);
+        let state = stream_state(&folder);
         assert_eq!(state.channel, "steam");
         assert!(state.current_installed);
         assert_eq!(state.version.as_ref().map(|v| v.id.as_str()), Some("Steam"));
         assert_eq!(state.error, None);
-        // a depot with no avatar/ folder, or a steam.json that names none, has none to offer
-        let (_dir, mut folder) = depot("avatar-none", false);
-        assert!(!avatar_state(&folder).current_installed);
-        folder.steam.avatar = None;
-        let state = avatar_state(&folder);
+        // a depot with no stream/ folder, or a steam.json that names none, has none to offer
+        let (_dir, mut folder) = depot("stream-none", false);
+        assert!(!stream_state(&folder).current_installed);
+        folder.steam.stream = None;
+        let state = stream_state(&folder);
         assert!(!state.current_installed && state.version.is_none() && state.error.is_some());
     }
 

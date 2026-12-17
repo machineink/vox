@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
 # Assembles one Steam depot: the Vox Launcher at the top, the game under game/, and on Windows and
-# Linux the avatar under avatar/, with steam.json beside the launcher (docs/design/launcher-v2.md,
+# Linux the stream under stream/, with steam.json beside the launcher (docs/design/launcher-v2.md,
 # "Steam (decision 1)"). steam.yml runs it once per platform, after the builds, the launcher and the
-# avatar are in hand. Nothing is downloaded here.
+# stream are in hand. Nothing is downloaded here.
 #
 #   deploy/steam/stage_depot.sh --platform windows --app 4242 \
 #     --launcher steam-launcher/windows/vox-launcher.exe --game steam/windows \
-#     --avatar avatar-stage/windows --out depots/windows
+#     --stream stream-stage/windows --out depots/windows
 #
 #   --platform  windows | linux | macos
 #   --app       the Steam app id (digits); written to steam.json as app_id
 #   --launcher  windows: the program (vox-launcher.exe); linux: a folder with vox-launcher and lib/
 #               (and share/, if the AppImage had one); macos: the launcher's "Vox Launcher.app"
 #   --game      the staged client (the artifact's folder: vox-client(.exe) or Vox.app, assets/, data/)
-#   --avatar    the avatar's staged folder (vox-avatar(.exe), assets/, data/); windows and linux only
+#   --stream    the stream's staged folder (vox-stream(.exe), assets/, data/); windows and linux only
 #   --out       the depot folder; it is wiped first
 #
-# Layout. Windows and Linux: the launcher and its files at the top, game/ and avatar/ beside them,
+# Layout. Windows and Linux: the launcher and its files at the top, game/ and stream/ beside them,
 # steam.json beside the launcher. Linux also gets vox-launcher.sh, which sets the environment the
 # AppImage's own runner and GTK hook set (the spike's squashfs-root: AppRun.wrapped and
 # apprun-hooks/linuxdeploy-plugin-gtk.sh) and then starts vox-launcher. macOS: "Vox Launcher.app" at the top, and
 # game/ and steam.json in its Contents/MacOS, beside the launcher program, which is where the
-# launcher looks for them (no avatar on macOS).
+# launcher looks for them (no stream on macOS).
 #
 # Fails if an entry the launcher starts is missing from its folder. Refuses an out folder that is
 # the repository, holds it, or has a .. in its path: the folder is wiped first.
@@ -30,14 +30,14 @@ cd "$(dirname "$0")/../.."
 
 fail() { echo "stage_depot: $*" >&2; exit 1; }
 
-platform="" app="" launcher="" game="" avatar="" out=""
+platform="" app="" launcher="" game="" stream="" out=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --platform) platform="${2:?}"; shift 2 ;;
     --app) app="${2:?}"; shift 2 ;;
     --launcher) launcher="${2:?}"; shift 2 ;;
     --game) game="${2:?}"; shift 2 ;;
-    --avatar) avatar="${2:?}"; shift 2 ;;
+    --stream) stream="${2:?}"; shift 2 ;;
     --out) out="${2:?}"; shift 2 ;;
     *) fail "unknown argument: $1" ;;
   esac
@@ -52,18 +52,18 @@ if [[ "$target" == "$repo" || "$target" == / || "$repo" == "$target"/* ]]; then
   fail "refusing to stage into '$out': that is the repository or a folder that holds it"
 fi
 
-# the entries the launcher starts, relative to the launcher's folder (steam.json's game and avatar)
+# the entries the launcher starts, relative to the launcher's folder (steam.json's game and stream)
 case "$platform" in
-  windows) game_entry="vox-client.exe"; avatar_entry="vox-avatar.exe" ;;
-  linux) game_entry="vox-client"; avatar_entry="vox-avatar" ;;
-  macos) game_entry="Vox.app/Contents/MacOS/vox-client"; avatar_entry="" ;;
+  windows) game_entry="vox-client.exe"; stream_entry="vox-stream.exe" ;;
+  linux) game_entry="vox-client"; stream_entry="vox-stream" ;;
+  macos) game_entry="Vox.app/Contents/MacOS/vox-client"; stream_entry="" ;;
   *) fail "--platform must be windows, linux or macos, got '$platform'" ;;
 esac
 if [ "$platform" = macos ]; then
-  [ -z "$avatar" ] || fail "macos has no avatar build: leave out --avatar"
+  [ -z "$stream" ] || fail "macos has no stream build: leave out --stream"
 else
-  [ -n "$avatar" ] || fail "--avatar is required for $platform"
-  [ -f "$avatar/$avatar_entry" ] || fail "no $avatar_entry in the avatar folder $avatar"
+  [ -n "$stream" ] || fail "--stream is required for $platform"
+  [ -f "$stream/$stream_entry" ] || fail "no $stream_entry in the stream folder $stream"
 fi
 [ -d "$game" ] || fail "no game folder at $game"
 [ -f "$game/$game_entry" ] || fail "no $game_entry in the game folder $game"
@@ -110,7 +110,7 @@ set -euo pipefail
 here="$(dirname "$(readlink -f "$0")")"
 # These settings are for the launcher alone. Before they are made, each variable's original value
 # is saved in VOX_ORIG_<NAME> (or "__vox_unset__" when it had none), and the launcher gives the
-# game and Vox Avatar that environment back: they are built against the Steam runtime's own
+# game and Vox Stream that environment back: they are built against the Steam runtime's own
 # libraries, not the AppImage's. bins/vox-launcher/src/steam_mode.rs (WRAPPER_VARS) names the same
 # variables, and a test there keeps the two lists equal.
 save_originals() {
@@ -147,13 +147,13 @@ WRAP
     ;;
 esac
 
-# the launcher's folder: the game, the avatar and steam.json beside the program
+# the launcher's folder: the game, the stream and steam.json beside the program
 cp -a -- "$game" "$dir/game"
-if [ -n "$avatar" ]; then cp -a -- "$avatar" "$dir/avatar"; fi
-if [ -n "$avatar_entry" ]; then
-  printf '{\n  "app_id": %s,\n  "game": "game/%s",\n  "avatar": "avatar/%s"\n}\n' "$app" "$game_entry" "$avatar_entry" > "$dir/steam.json"
+if [ -n "$stream" ]; then cp -a -- "$stream" "$dir/stream"; fi
+if [ -n "$stream_entry" ]; then
+  printf '{\n  "app_id": %s,\n  "game": "game/%s",\n  "stream": "stream/%s"\n}\n' "$app" "$game_entry" "$stream_entry" > "$dir/steam.json"
 else
-  printf '{\n  "app_id": %s,\n  "game": "game/%s",\n  "avatar": null\n}\n' "$app" "$game_entry" > "$dir/steam.json"
+  printf '{\n  "app_id": %s,\n  "game": "game/%s",\n  "stream": null\n}\n' "$app" "$game_entry" > "$dir/steam.json"
 fi
 
 # the file must parse, and the entries it names must be there
@@ -162,11 +162,11 @@ import json, os, sys
 folder, platform = sys.argv[1], sys.argv[2]
 with open(os.path.join(folder, "steam.json")) as f:
     s = json.load(f)
-assert set(s) == {"app_id", "game", "avatar"}, s
+assert set(s) == {"app_id", "game", "stream"}, s
 assert isinstance(s["app_id"], int) and s["app_id"] > 0
 assert os.path.isfile(os.path.join(folder, s["game"]))
-if s["avatar"] is not None:
-    assert os.path.isfile(os.path.join(folder, s["avatar"]))
+if s["stream"] is not None:
+    assert os.path.isfile(os.path.join(folder, s["stream"]))
 PY
 
 echo "staged the $platform depot into $out: $(du -sh "$out" | cut -f1)"

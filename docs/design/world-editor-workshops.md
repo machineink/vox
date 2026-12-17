@@ -49,7 +49,7 @@ restorable and shared the way worlds already are.
   world closed. There is no restore while a world runs.
 - **Commands**: the client already takes `world:` commands as text (`place`, `remove`, `goto`,
   `look`, `fly`, `camera`, `time`, `weather`, ...) in `client/commands.rs`, and reports its
-  state as JSON. Vox Avatar's control page drives it this way.
+  state as JSON. Vox Stream's control page drives it this way.
 - **The browser client** is started by the play page (`apps/site/src/features/play`) through
   its one export, `start(config)`, and reports back through `window.vox_status`, `vox_ready`
   and `vox_error`. Nothing else crosses between page and client.

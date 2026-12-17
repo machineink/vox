@@ -1,5 +1,5 @@
 //! Microphone analysis and the lip-sync styles. Pure Rust, no Bevy, so it can be unit-tested and
-//! run offline on a WAV file (`vox_avatar --analyze in.wav out.csv [mode]`).
+//! run offline on a WAV file (`vox_stream --analyze in.wav out.csv [mode]`).
 //!
 //! Analysis, per 10 ms window of mono audio:
 //!   level      RMS envelope, fast attack (15 ms) / slower release (120 ms), in dBFS

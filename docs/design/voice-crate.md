@@ -2,7 +2,7 @@
 
 Status: **built (0.5.0)** · owner's request: "roll avatar-voice into vox-voice and
 integrate/reuse/abstract where possible". Each bead below is sized for `vox-writer` (see
-[AGENTS.md](../../AGENTS.md), "Models and subagents"). Related: [the code Vox Avatar and the game
+[AGENTS.md](../../AGENTS.md), "Models and subagents"). Related: [the code Vox Stream and the game
 share](avatar-and-game-shared-code.md) (rows 13, 14 and 16 are the voice parts).
 
 As built: `avatar-voice` is gone and `vox-voice` has its eleven modules. Kept on purpose: the
@@ -47,15 +47,15 @@ with the module names unchanged so users change only the crate name:
 Choices:
 
 - **Flat, not `codec::` and `analysis::`.** Grouping would change every `use` line for no gain.
-  `vox_avatar` already does `use avatar_voice::{detect, lipsync, voice}`
-  (`bins/vox-avatar/src/main.rs:45`) and then writes `crate::lipsync`, `crate::detect`,
+  `vox_stream` already does `use avatar_voice::{detect, lipsync, voice}`
+  (`bins/vox-stream/src/main.rs:45`) and then writes `crate::lipsync`, `crate::detect`,
   `crate::voice`; changing that one line to `vox_voice::{...}` keeps every other path.
 - **`voice` keeps its name** (`vox_voice::voice` reads oddly, but renaming touches
-  `bins/vox-avatar/src/main.rs:88` and more for nothing).
+  `bins/vox-stream/src/main.rs:88` and more for nothing).
 - **No cargo feature.** Neither half pulls a dependency, and both already build for wasm32, so
   there is nothing to switch off. An unused module costs nothing at link time.
 - **Still no dependencies and no Bevy.** `pcm` and `synth` use only `core` and `std`.
-- **`synth` is `pub`, not `#[cfg(test)]`,** because `vox_avatar`'s tests use it from another crate, so it
+- **`synth` is `pub`, not `#[cfg(test)]`,** because `vox_stream`'s tests use it from another crate, so it
   ships in release and wasm builds. It is a few lines; it carries `#[doc(hidden)]` so it stays out
   of the crate's docs.
 - **`lib.rs` doc** lists all eleven modules (the nine above plus `pcm` and `synth`) in two groups; the crate description in `Cargo.toml`
@@ -90,9 +90,9 @@ game's capture already does (`docs/design/avatar-and-game-shared-code.md`, row 1
   (`crates/vox-world/src/voice/cpal_io.rs:108-110`). Replace with `pcm::i16_to_f32`.
 - Float to 16-bit, clamp, times 32767, truncate: the packetizer (`crates/vox-voice/src/packet.rs:147`),
   the speaker stream (`crates/vox-world/src/voice/playback.rs:213`, a saturating `as i16` with no
-  clamp), the guest voice's speaker stream (`bins/vox-avatar/src/audience/guest/voice.rs:147`, the
+  clamp), the guest voice's speaker stream (`bins/vox-stream/src/audience/guest/voice.rs:147`, the
   same unclamped `as i16`), and two test copies (`crates/vox-voice/src/adpcm.rs:137`,
-  `bins/vox-avatar/src/sound/netvoice.rs:183`). Replace with `pcm::f32_to_i16`. Only
+  `bins/vox-stream/src/sound/netvoice.rs:183`). Replace with `pcm::f32_to_i16`. Only
   `packet.rs:147` clamps today; the test copies and the two speaker streams do not. The test tones
   peak at 0.55, so their bits do not change. For the two speaker streams only a sample below -1.0
   changes (now -32767, not -32768; +1.0 saturates the same, NaN is 0 either way): one step at
@@ -127,11 +127,11 @@ module has no codec dependency" (`crates/vox-world/src/voice/lipsync.rs:18-20`).
 stale: `vox-world` already depends on `vox-voice` (`crates/vox-world/Cargo.toml:21`) and the same
 file imports it in its test (`:206`). Use `vox_voice::RATE`.
 
-**D7. Test signals** (in `synth`, public because `vox_avatar`'s tests need one):
+**D7. Test signals** (in `synth`, public because `vox_stream`'s tests need one):
 
 - The "voice-ish" tone, four identical copies of `tone(n, rate)` in
   `crates/vox-voice/src/adpcm.rs:122`, `crates/vox-voice/src/resample.rs:74`,
-  `crates/vox-voice/src/uplink.rs:68` and `bins/vox-avatar/src/sound/netvoice.rs:169`.
+  `crates/vox-voice/src/uplink.rs:68` and `bins/vox-stream/src/sound/netvoice.rs:169`.
   Replace with `synth::voice_tone(n, rate)`.
 - The xorshift32 generator (`13, 17, 5`) written three times: `offset_hiss`
   (`crates/vox-voice/src/packet.rs:199-210`), `noise` (`crates/avatar-voice/src/lipsync.rs:554-565`)
@@ -151,12 +151,12 @@ file imports it in its test (`:206`). Use `vox_voice::RATE`.
   `packet.rs:167` and `lipsync.rs:549` differ in how they compute the phase, so merging them would
   change the test signals.
 - `u16_to_f32` and `i32_to_f32` in `cpal_io.rs:112-120` have no second copy.
-- The question upload's block level (`bins/vox-avatar/src/audience/questions/audio.rs:23-26`) is
+- The question upload's block level (`bins/vox-stream/src/audience/questions/audio.rs:23-26`) is
   10 log10 of a mean square with a 1e-12 floor, taken over chunks of any length. It is not
   `pcm::rms` and not `level_db` (20 log10, 1e-5 floor), and its only twin is the test at
   `voice.rs:717`, which has another floor. Merging would change the numbers, so it stays.
 - The WAV reader is already single: `ambience.rs:94`, `works_sound.rs:82` and the avatar's question
-  upload (`bins/vox-avatar/src/audience/questions/audio.rs:11`) all call it.
+  upload (`bins/vox-stream/src/audience/questions/audio.rs:11`) all call it.
 
 ## Migration
 
@@ -167,20 +167,20 @@ on its own.
 **Kept: the `lipsync` re-export.** `crates/avatar-voice/src/lipsync.rs:543` has
 `pub use crate::wav::{decode_wav_mono, parse_wav, read_wav};`. It moves with the file and stays
 (V1 and V6 must not remove it). These users reach the WAV functions through `lipsync` and need no
-edit beyond what the table says for their crate name: `bins/vox-avatar/src/scene/fx.rs:46`,
+edit beyond what the table says for their crate name: `bins/vox-stream/src/scene/fx.rs:46`,
 `sound/voicefx.rs:252`, `sound/audio.rs:79`, `scene/bubbles.rs:706`, `cli.rs:106` (all under
-`bins/vox-avatar/src/`) and `crates/vox-world/src/voice/lipsync.rs:205`. They go through
+`bins/vox-stream/src/`) and `crates/vox-world/src/voice/lipsync.rs:205`. They go through
 `crate::lipsync` or `vox_voice::lipsync`, so they are unchanged.
 
 | File | Line | Change |
 | --- | --- | --- |
 | `Cargo.toml` | 18 | delete the `avatar-voice` workspace dependency |
 | `crates/vox-world/Cargo.toml` | 24 | delete `avatar-voice.workspace = true` |
-| `bins/vox-avatar/Cargo.toml` | 11 | same |
+| `bins/vox-stream/Cargo.toml` | 11 | same |
 | `bins/vox-server/Cargo.toml` | 37-38 | delete `avatar-voice.workspace = true` (a dev-dependency); its comment ("the end-to-end voice test plays a real recording through the server") moves to the `vox-voice.workspace = true` line below it |
-| `bins/vox-avatar/src/main.rs` | 45 | `use vox_voice::{detect, lipsync, voice};` |
-| `bins/vox-avatar/src/audience/questions/audio.rs` | 10-11 | `pub use vox_voice::wav::{...}`; fix the comment |
-| `bins/vox-avatar/src/sound/mod.rs` | 2 | comment names `vox-voice` |
+| `bins/vox-stream/src/main.rs` | 45 | `use vox_voice::{detect, lipsync, voice};` |
+| `bins/vox-stream/src/audience/questions/audio.rs` | 10-11 | `pub use vox_voice::wav::{...}`; fix the comment |
+| `bins/vox-stream/src/sound/mod.rs` | 2 | comment names `vox-voice` |
 | `bins/vox-server/tests/voice_e2e.rs` | 113 | `vox_voice::wav::read_wav` (then D5) |
 | `crates/vox-world/src/client/avatar.rs` | 107 | `vox_voice::lipsync::Mouth::Rest` |
 | `crates/vox-world/src/voice/lipsync.rs` | 2, 13, 205 | `vox_voice::lipsync`, `vox_voice::wav::decode_wav_mono` |
@@ -245,10 +245,10 @@ Run `cargo check --workspace` first in each bead and quote the real output.
 - Acceptance: `cargo test -p vox-world voice` passes; `cargo check -p vox-client --target
   wasm32-unknown-unknown`; `grep -rn 'avatar_voice' crates/vox-world` prints nothing.
 
-**V3. Switch `vox-avatar` and `vox-server`.** Depends on: V2. (Not parallel with V2: both edit
+**V3. Switch `vox-stream` and `vox-server`.** Depends on: V2. (Not parallel with V2: both edit
 `Cargo.lock`, and V3's workspace check can fail while V2 is half done.)
 - Read: the table rows for these two; `bins/vox-server/tests/voice_e2e.rs:108-122`.
-- Change: `bins/vox-avatar/Cargo.toml`, `src/main.rs`, `src/audience/questions/audio.rs`,
+- Change: `bins/vox-stream/Cargo.toml`, `src/main.rs`, `src/audience/questions/audio.rs`,
   `src/sound/mod.rs`; `bins/vox-server/Cargo.toml`, `tests/voice_e2e.rs`.
 - Acceptance: `cargo check --workspace` and `cargo test -p vox-server voice_e2e`;
   `grep -rn 'avatar_voice' bins` prints nothing.
@@ -262,11 +262,11 @@ Run `cargo check --workspace` first in each bead and quote the real output.
   `grep -rn 'avatar_voice\|avatar-voice' crates bins Cargo.toml Cargo.lock .github --include=* -I` prints nothing.
 
 **V5. The `pcm` module.** Depends on: V4.
-- Read: `crates/vox-voice/src/lib.rs`, `crates/vox-voice/src/uplink.rs:1-25,86-112`, `bins/vox-avatar/src/sound/audio.rs:36-48`, `crates/vox-world/src/voice/capture.rs:10-16`.
+- Read: `crates/vox-voice/src/lib.rs`, `crates/vox-voice/src/uplink.rs:1-25,86-112`, `bins/vox-stream/src/sound/audio.rs:36-48`, `crates/vox-world/src/voice/capture.rs:10-16`.
 - Change: new `crates/vox-voice/src/pcm.rs` (`mean`, `downmix`, `rms`, `level_db`, `i16_to_f32`,
   `f32_to_i16`, `f32_to_i16_round`, each with the old-formula test); `lib.rs` (declare `pcm`,
   `pub use pcm::downmix` in place of the `uplink` one); `uplink.rs` (call `pcm::downmix`, move its
-  three downmix tests to `pcm.rs`); `bins/vox-avatar/src/sound/audio.rs:43` (`vox_voice::downmix`);
+  three downmix tests to `pcm.rs`); `bins/vox-stream/src/sound/audio.rs:43` (`vox_voice::downmix`);
   `crates/vox-world/src/voice/capture.rs:13` (`use vox_voice::{Uplink, downmix}`).
 - Acceptance: `cargo test -p vox-voice pcm`; `cargo check --workspace`.
 
@@ -295,12 +295,12 @@ Run `cargo check --workspace` first in each bead and quote the real output.
 
 **V9. Shared helpers in the other crates (D2, D5, D7).** Depends on: V7, V8.
 - Read: `bins/vox-server/tests/voice_e2e.rs:108-122`, `crates/vox-world/src/voice/lipsync.rs:204-216`,
-  `bins/vox-avatar/src/sound/netvoice.rs:165-190`, `crates/vox-voice/src/wav.rs:50-70`,
-  `bins/vox-avatar/src/audience/guest/voice.rs:140-150`.
+  `bins/vox-stream/src/sound/netvoice.rs:165-190`, `crates/vox-voice/src/wav.rs:50-70`,
+  `bins/vox-stream/src/audience/guest/voice.rs:140-150`.
 - Change: `wav.rs` (add `decode_wav_wire` with a test: same samples as read, mono, resample by hand);
   `voice_e2e.rs` and `vox-world`'s `voice/lipsync.rs` call it; `netvoice.rs` uses `synth::voice_tone`
-  and `pcm::f32_to_i16`; `bins/vox-avatar/src/audience/guest/voice.rs:147` calls `pcm::f32_to_i16`.
-- Acceptance: `cargo test -p vox-server voice_e2e`; `cargo test -p vox-world voice`; `cargo test -p vox_avatar netvoice`.
+  and `pcm::f32_to_i16`; `bins/vox-stream/src/audience/guest/voice.rs:147` calls `pcm::f32_to_i16`.
+- Acceptance: `cargo test -p vox-server voice_e2e`; `cargo test -p vox-world voice`; `cargo test -p vox_stream netvoice`.
 
 **V10. Docs.** Depends on: V9. The `lib.rs` doc and the AGENTS row say eleven modules.
 - Read: the doc lines listed under "Docs that name `avatar-voice`".

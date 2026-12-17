@@ -1,4 +1,4 @@
-//! The Vox folder: where the two desktop apps (the game, `vox-client`, and Vox Avatar) keep
+//! The Vox folder: where the two desktop apps (the game, `vox-client`, and Vox Stream) keep
 //! their files, and the move of an older Block Avatar folder into it.
 //!
 //! One rule for both apps, so a player finds their files in one place:
@@ -10,7 +10,7 @@
 //! `VOX_HOME` overrides both. A managed install (a Steam depot, or a macOS app bundle) never uses
 //! the program's folder, because Steam replaces the depot on an update and a bundle is signed.
 //!
-//! Vox Avatar keeps its files in an `Avatar` folder inside the Vox folder, so the game's
+//! Vox Stream keeps its files in an `Avatar` folder inside the Vox folder, so the game's
 //! `vox.log` and settings never share a file with the avatar's. [`migrate`] moves the older Block
 //! Avatar folder there, once.
 //!

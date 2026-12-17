@@ -8,8 +8,8 @@
 # index (both versions, the channels), vox-dist verify, that the shared file is one object, and
 # that every object is named by the SHA-256 of its bytes. Then the channel rule: an older tag
 # (v0.0.0, released before both) is refused and uploads nothing; with --allow-older-channel it
-# is listed and moves the channels back, with a warning, in a copy of the folder. Then Vox Avatar's
-# downloads (--product avatar): its index under avatar/, its files in the shared objects, the game's
+# is listed and moves the channels back, with a warning, in a copy of the folder. Then Vox Stream's
+# downloads (--product stream): its index under stream/, its files in the shared objects, the game's
 # index and manifests unchanged, a macOS build refused, and a pre-release moving only beta. Uploads nothing.
 #
 # Needs bash, python3, cargo (to build vox-dist), GNU sed and awk.
@@ -132,49 +132,49 @@ assert index["channels"] == {"stable": "v0.0.0", "beta": "v0.0.0"}, index["chann
 PY
 echo "publish: --allow-older-channel listed v0.0.0 and warned; the channels moved back"
 
-# Vox Avatar's downloads (--product avatar, protocol 0): its own index under avatar/, its files in
+# Vox Stream's downloads (--product stream, protocol 0): its own index under stream/, its files in
 # the same o/ folder as the game's, and the game's index and manifests left as they were.
-stage_avatar() {  # stage_avatar <folder> <version>
+stage_stream() {  # stage_stream <folder> <version>
   local dir=$1 version=$2
   mkdir -p "$dir/linux/data" "$dir/windows/data"
   printf '{}\n' | tee "$dir/linux/data/blocks.json" "$dir/windows/data/blocks.json" >/dev/null
-  echo "fake linux avatar $version" > "$dir/linux/vox-avatar"
-  echo "fake windows avatar $version" > "$dir/windows/vox-avatar.exe"
+  echo "fake linux stream $version" > "$dir/linux/vox-stream"
+  echo "fake windows stream $version" > "$dir/windows/vox-stream.exe"
 }
-avatar_publish() {  # avatar_publish <tag> <folder> <released-unix> <dest-folder> [extra dl_publish.py flags]
+stream_publish() {  # stream_publish <tag> <folder> <released-unix> <dest-folder> [extra dl_publish.py flags]
   local tag=$1 folder=$2 released=$3 dest=$4
   shift 4
-  python3 tools/release/dl_publish.py --product avatar --tag "$tag" --protocol 0 --dest "dir:$dest" \
+  python3 tools/release/dl_publish.py --product stream --tag "$tag" --protocol 0 --dest "dir:$dest" \
     --vox-dist "$vox" --key "$public" --released "$released" "$@" \
-    --platform "linux-x64=$folder/linux:vox-avatar" \
-    --platform "windows-x64=$folder/windows:vox-avatar.exe"
+    --platform "linux-x64=$folder/linux:vox-stream" \
+    --platform "windows-x64=$folder/windows:vox-stream.exe"
 }
 
 cp "$dl/index.json" "$tmp/game-index.before"
 cp "$dl/index.json.sig" "$tmp/game-index.sig.before"
 (cd "$dl" && find v -type f | sort) > "$tmp/game-v.before"
 
-stage_avatar "$tmp/stage-avatar-1" v0.0.1
-avatar_publish avatar-v0.0.1 "$tmp/stage-avatar-1" 1700000200 "$dl" > "$tmp/avatar1.log" 2>&1 \
-  || { cat "$tmp/avatar1.log" >&2; fail "dl_publish.py failed for avatar-v0.0.1"; }
-cat "$tmp/avatar1.log"
-grep -qF "avatar/index.json: uploaded" "$tmp/avatar1.log" || fail "the avatar's index was not written under avatar/"
-grep -qE "^object [0-9a-f]{12}: already there$" "$tmp/avatar1.log" || fail "the avatar sent the shared data/blocks.json again"
-"$vox" verify "$dl/avatar/index.json" "$dl/avatar/index.json.sig" --key "$public" --product avatar || fail "vox-dist verify failed for the avatar's index"
-cmp -s "$dl/index.json" "$tmp/game-index.before" || fail "the avatar publish changed the game's index.json"
-cmp -s "$dl/index.json.sig" "$tmp/game-index.sig.before" || fail "the avatar publish changed the game's index.json.sig"
-(cd "$dl" && find v -type f | sort) | cmp -s - "$tmp/game-v.before" || fail "the avatar publish added or changed game manifests"
+stage_stream "$tmp/stage-stream-1" v0.0.1
+stream_publish stream-v0.0.1 "$tmp/stage-stream-1" 1700000200 "$dl" > "$tmp/stream1.log" 2>&1 \
+  || { cat "$tmp/stream1.log" >&2; fail "dl_publish.py failed for stream-v0.0.1"; }
+cat "$tmp/stream1.log"
+grep -qF "stream/index.json: uploaded" "$tmp/stream1.log" || fail "the stream's index was not written under stream/"
+grep -qE "^object [0-9a-f]{12}: already there$" "$tmp/stream1.log" || fail "the stream sent the shared data/blocks.json again"
+"$vox" verify "$dl/stream/index.json" "$dl/stream/index.json.sig" --key "$public" --product stream || fail "vox-dist verify failed for the stream's index"
+cmp -s "$dl/index.json" "$tmp/game-index.before" || fail "the stream publish changed the game's index.json"
+cmp -s "$dl/index.json.sig" "$tmp/game-index.sig.before" || fail "the stream publish changed the game's index.json.sig"
+(cd "$dl" && find v -type f | sort) | cmp -s - "$tmp/game-v.before" || fail "the stream publish added or changed game manifests"
 
-python3 - "$dl" "v0.0.1" <<'PY' || fail "the avatar's index or objects are not as expected"
+python3 - "$dl" "v0.0.1" <<'PY' || fail "the stream's index or objects are not as expected"
 import hashlib, json, pathlib, sys
 
 root = pathlib.Path(sys.argv[1])
 want = sys.argv[2]
-index = json.loads((root / "avatar" / "index.json").read_text())
+index = json.loads((root / "stream" / "index.json").read_text())
 ids = sorted(v["id"] for v in index["versions"])
 assert ids == [want], ids
 assert index["channels"] == {"stable": want, "beta": want}, index["channels"]
-manifests = sorted((root / "avatar" / "v").glob("*/*.json"))
+manifests = sorted((root / "stream" / "v").glob("*/*.json"))
 names = sorted(p.parent.name + "/" + p.name for p in manifests)
 assert names == [f"{want}/linux-x64.json", f"{want}/windows-x64.json"], names
 entries = []
@@ -184,36 +184,36 @@ for f in entries:
     assert hashlib.sha256((root / "o" / f["sha256"]).read_bytes()).hexdigest() == f["sha256"], f["path"]
 blocks = hashlib.sha256(b"{}\n").hexdigest()
 assert sum(1 for f in entries if f["sha256"] == blocks) == 2, "the shared file is named by both platforms"
-print("avatar: index lists", ids, "| every file is an object in the shared o/ folder")
+print("stream: index lists", ids, "| every file is an object in the shared o/ folder")
 PY
 
-# a macOS build is refused for the avatar before anything is uploaded
-if python3 tools/release/dl_publish.py --product avatar --tag avatar-v0.0.2 --protocol 0 --dest "dir:$dl" \
+# a macOS build is refused for the stream before anything is uploaded
+if python3 tools/release/dl_publish.py --product stream --tag stream-v0.0.2 --protocol 0 --dest "dir:$dl" \
   --vox-dist "$vox" --key "$public" --released 1700000300 \
-  --platform "linux-x64=$tmp/stage-avatar-1/linux:vox-avatar" \
-  --platform "macos-universal=$tmp/stage-avatar-1/linux:vox-avatar" > "$tmp/avatar-mac.log" 2>&1; then
-  cat "$tmp/avatar-mac.log" >&2
-  fail "the avatar publish accepted a macOS build"
+  --platform "linux-x64=$tmp/stage-stream-1/linux:vox-stream" \
+  --platform "macos-universal=$tmp/stage-stream-1/linux:vox-stream" > "$tmp/stream-mac.log" 2>&1; then
+  cat "$tmp/stream-mac.log" >&2
+  fail "the stream publish accepted a macOS build"
 fi
-grep -qF "the avatar has no macOS build" "$tmp/avatar-mac.log" || { cat "$tmp/avatar-mac.log" >&2; fail "the macOS refusal did not say why"; }
-[[ ! -e "$dl/avatar/v/v0.0.2" ]] || fail "a refused avatar publish uploaded manifests"
-echo "avatar: a macOS build was refused; nothing uploaded"
+grep -qF "the stream has no macOS build" "$tmp/stream-mac.log" || { cat "$tmp/stream-mac.log" >&2; fail "the macOS refusal did not say why"; }
+[[ ! -e "$dl/stream/v/v0.0.2" ]] || fail "a refused stream publish uploaded manifests"
+echo "stream: a macOS build was refused; nothing uploaded"
 
-# a pre-release tag moves only the avatar's beta channel
-stage_avatar "$tmp/stage-avatar-2" v0.0.2-rc1
-avatar_publish avatar-v0.0.2-rc1 "$tmp/stage-avatar-2" 1700000400 "$dl" > "$tmp/avatar2.log" 2>&1 \
-  || { cat "$tmp/avatar2.log" >&2; fail "dl_publish.py failed for avatar-v0.0.2-rc1"; }
-cat "$tmp/avatar2.log"
-"$vox" verify "$dl/avatar/index.json" "$dl/avatar/index.json.sig" --key "$public" --product avatar || fail "vox-dist verify failed for the avatar's index after rc1"
-python3 - "$dl" <<'PY' || fail "the avatar's rc1 publish did not move only beta"
+# a pre-release tag moves only the stream's beta channel
+stage_stream "$tmp/stage-stream-2" v0.0.2-rc1
+stream_publish stream-v0.0.2-rc1 "$tmp/stage-stream-2" 1700000400 "$dl" > "$tmp/stream2.log" 2>&1 \
+  || { cat "$tmp/stream2.log" >&2; fail "dl_publish.py failed for stream-v0.0.2-rc1"; }
+cat "$tmp/stream2.log"
+"$vox" verify "$dl/stream/index.json" "$dl/stream/index.json.sig" --key "$public" --product stream || fail "vox-dist verify failed for the stream's index after rc1"
+python3 - "$dl" <<'PY' || fail "the stream's rc1 publish did not move only beta"
 import json, pathlib, sys
 root = pathlib.Path(sys.argv[1])
-index = json.loads((root / "avatar" / "index.json").read_text())
+index = json.loads((root / "stream" / "index.json").read_text())
 ids = sorted(v["id"] for v in index["versions"])
 assert ids == ["v0.0.1", "v0.0.2-rc1"], ids
 assert index["channels"] == {"stable": "v0.0.1", "beta": "v0.0.2-rc1"}, index["channels"]
 PY
-cmp -s "$dl/index.json" "$tmp/game-index.before" || fail "the avatar's rc1 publish changed the game's index.json"
-echo "avatar: rc1 moved beta only; stable stays v0.0.1; the game's index is unchanged"
+cmp -s "$dl/index.json" "$tmp/game-index.before" || fail "the stream's rc1 publish changed the game's index.json"
+echo "stream: rc1 moved beta only; stable stays v0.0.1; the game's index is unchanged"
 
 echo "dl_dry_run: ok"

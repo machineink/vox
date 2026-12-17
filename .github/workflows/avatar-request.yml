@@ -48,8 +48,8 @@ jobs:
             mesa-vulkan-drivers xvfb python3-numpy python3-pil
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build the avatar app (for the in-game sheet)
-        run: cargo build --release -p vox_avatar
+      - name: Build Vox Stream (for the in-game sheet)
+        run: cargo build --release -p vox_stream
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -91,7 +91,7 @@ jobs:
           the close-up sheet and look at it, fix and rebuild until it reads well, the rest of the
           pipeline (keeping only the new avatar's generated changes), the in-game sheet with
           `xvfb-run -a -s "-screen 0 1600x1000x24" python3 tools/review/ingame.py <id>` (the app is
-          built at target/release/vox_avatar), and the manual row and character counts.
+          built at target/release/vox_stream), and the manual row and character counts.
           `python3 tools/review/avatar_pr.py check <id>` must pass.
 
           Don't commit, push or open a pull request: the workflow does that. When you're done, write

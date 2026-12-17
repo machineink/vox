@@ -1,5 +1,5 @@
 //! The channel each product the launcher installs follows, kept in `products.json` in the
-//! launcher's data folder (launcher-v2.md, "Vox Avatar as a product"): `{"vox-avatar": {"channel":
+//! launcher's data folder (launcher-v2.md, "Vox Stream as a product"): `{"vox-stream": {"channel":
 //! "stable"}}`. Vox's own channel stays in the installation's profile, as before. A missing file or
 //! a missing entry means `stable`. The file is written whole and atomically, and only over a file
 //! that reads as the right shape: a damaged file is reported, not replaced, so no other entry is
@@ -13,8 +13,8 @@ use crate::dl;
 
 /// The file's name in the launcher's data folder.
 pub const FILE: &str = "products.json";
-/// Vox Avatar's key in the file.
-pub const AVATAR: &str = "vox-avatar";
+/// Vox Stream's key in the file.
+pub const STREAM: &str = "vox-stream";
 /// The channel a product follows until the player picks another.
 pub const DEFAULT_CHANNEL: &str = "stable";
 
@@ -87,17 +87,17 @@ mod tests {
     #[test]
     fn a_missing_file_or_entry_means_stable() {
         let tmp = TempDir::new();
-        assert_eq!(channel(&tmp.0, AVATAR).unwrap(), "stable");
+        assert_eq!(channel(&tmp.0, STREAM).unwrap(), "stable");
         std::fs::write(tmp.0.join(FILE), br#"{"other": {"channel": "beta"}}"#).unwrap();
-        assert_eq!(channel(&tmp.0, AVATAR).unwrap(), "stable");
+        assert_eq!(channel(&tmp.0, STREAM).unwrap(), "stable");
     }
 
     #[test]
     fn a_channel_is_set_and_read_back_keeping_the_other_entries() {
         let tmp = TempDir::new();
         std::fs::write(tmp.0.join(FILE), br#"{"other": {"channel": "beta"}}"#).unwrap();
-        set_channel(&tmp.0, AVATAR, "beta").unwrap();
-        assert_eq!(channel(&tmp.0, AVATAR).unwrap(), "beta");
+        set_channel(&tmp.0, STREAM, "beta").unwrap();
+        assert_eq!(channel(&tmp.0, STREAM).unwrap(), "beta");
         let text = std::fs::read_to_string(tmp.0.join(FILE)).unwrap();
         let map: Map<String, Value> = serde_json::from_str(&text).unwrap();
         assert_eq!(map["other"]["channel"], "beta");
@@ -106,24 +106,24 @@ mod tests {
     #[test]
     fn a_bad_channel_is_refused_and_not_written() {
         let tmp = TempDir::new();
-        assert!(set_channel(&tmp.0, AVATAR, "../x").is_err());
+        assert!(set_channel(&tmp.0, STREAM, "../x").is_err());
         assert!(!tmp.0.join(FILE).exists());
         std::fs::write(
             tmp.0.join(FILE),
-            br#"{"vox-avatar": {"channel": "Stable!"}}"#,
+            br#"{"vox-stream": {"channel": "Stable!"}}"#,
         )
         .unwrap();
-        assert!(channel(&tmp.0, AVATAR).is_err());
+        assert!(channel(&tmp.0, STREAM).is_err());
     }
 
     #[test]
     fn a_damaged_file_is_reported_and_kept() {
         let tmp = TempDir::new();
         std::fs::write(tmp.0.join(FILE), b"{not json").unwrap();
-        assert!(channel(&tmp.0, AVATAR).is_err());
-        assert!(set_channel(&tmp.0, AVATAR, "stable").is_err());
+        assert!(channel(&tmp.0, STREAM).is_err());
+        assert!(set_channel(&tmp.0, STREAM, "stable").is_err());
         assert_eq!(std::fs::read(tmp.0.join(FILE)).unwrap(), b"{not json");
         std::fs::write(tmp.0.join(FILE), b"[1, 2]").unwrap();
-        assert!(set_channel(&tmp.0, AVATAR, "stable").is_err());
+        assert!(set_channel(&tmp.0, STREAM, "stable").is_err());
     }
 }

@@ -42,7 +42,7 @@ pub(super) fn url_host(url: &str) -> String {
 
 /// The websocket form of an address: `http://` becomes `ws://`, `https://` becomes `wss://`, an
 /// existing `ws://` or `wss://` stays as it is, and a bare host gets `ws://`. Nothing is trimmed;
-/// the caller does that. Shared by the game and the avatar app, so the rewrite lives in one place
+/// the caller does that. Shared by the game and Vox Stream, so the rewrite lives in one place
 /// (vox-link is native-only and this runs in the browser too).
 pub fn ws_scheme(url: &str) -> String {
     if let Some(r) = url.strip_prefix("http://") {
