@@ -869,6 +869,7 @@ fn walk(
 
 /// Put on what you chose to wear, once your character is there: hats and face pieces on the
 /// head, a held thing in the right hand (data/head_fit.json says where on each head).
+#[allow(clippy::too_many_arguments)] // a Bevy system: its parameters are its queries and resources
 fn dress(
     mut me: ResMut<Me>,
     start: Res<Start>,
@@ -912,7 +913,7 @@ fn dress(
         commands.spawn((WorldAssetRoot(scene), Transform::from_translation(p.at).with_scale(Vec3::splat(p.scale)), ChildOf(parent))).observe(vox_world::bevel::mark_bevellable);
     }
     // under a hat, the capped head gives way to the bare one
-    if hatted && bare_head.is_some() && wardrobe.bare.get(&file).is_some()
+    if hatted && bare_head.is_some() && wardrobe.bare.contains_key(&file)
         && let Some(h) = head
     {
         for e in children.iter_descendants(h) {

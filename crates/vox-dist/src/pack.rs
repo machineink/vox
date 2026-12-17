@@ -132,10 +132,8 @@ pub fn asset_path(p: &str) -> Option<String> {
         format!("blocks/tiles/{r}")
     } else if let Some(r) = p.strip_prefix("look/ambience/") {
         format!("sounds/ambience/{r}")
-    } else if let Some(r) = p.strip_prefix("look/fonts/") {
-        format!("fonts/{r}")
     } else {
-        return None;
+        format!("fonts/{}", p.strip_prefix("look/fonts/")?)
     };
     legacy_resource_path_ok(&mapped).then_some(mapped)
 }
@@ -578,8 +576,8 @@ fn check_file(full: &Path, f: &PackFile, m: &PackManifest) -> Result<(), Error> 
     if tile {
         check_tile(&bytes, &f.path)?;
     }
-    if m.schema == 2 {
-        if let Some(Part::Look(lp)) = part_of(&f.path) {
+    if let (2, Some(Part::Look(lp))) = (m.schema, part_of(&f.path)) {
+        {
             if f.size > look_file_max(&f.path) {
                 return Err(Error::Limit(format!(
                     "{:?} is {} bytes, the limit for it is {}",

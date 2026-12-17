@@ -484,7 +484,7 @@ async fn approved_packs_files_are_public() {
 fn hat_glb() -> Vec<u8> {
     let json = br#"{"asset":{"version":"2.0"},"nodes":[{"name":"hat","mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"accessors":[{"componentType":5126,"count":4,"type":"VEC3","min":[-0.2,0,-0.2],"max":[0.2,0.3,0.2]},{"componentType":5123,"count":6,"type":"SCALAR"}]}"#;
     let mut j = json.to_vec();
-    while j.len() % 4 != 0 {
+    while !j.len().is_multiple_of(4) {
         j.push(b' ');
     }
     let mut v = b"glTF".to_vec();
