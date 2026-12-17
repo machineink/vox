@@ -208,19 +208,19 @@ fn a_patient_player_tames_a_cow_which_then_follows() {
     let cow = EntityId(1);
     // a guest standing there for ages wins nothing
     for _ in 0..300 {
-        a.tame_step(&mut taming, &[(8, [10.5, 1.0, 0.5], None)]);
+        a.tame_step(&mut taming, &[(8, [10.5, 1.0, 0.5], None)], &Default::default());
     }
     assert_eq!(a.owner(cow), None);
     // 5 s of standing still at 2 m: tame
     for tick in 0..60u64 {
-        a.tame_step(&mut taming, &me([10.5, 1.0, 0.5]));
+        a.tame_step(&mut taming, &me([10.5, 1.0, 0.5]), &Default::default());
         a.step(&ground, &[(7u32, [10.5, 1.0, 0.5])], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
     }
     assert_eq!(a.owner(cow), Some(42), "tame after 5 s of patience: trust {:?} at {:?}", a.bb_num(cow, "trust"), a.live[&cow].mover.at());
     // the owner walks 40 blocks away: the cow follows
     let far = [40.5, 1.0, 0.5];
     for tick in 60..900u64 {
-        a.tame_step(&mut taming, &me(far));
+        a.tame_step(&mut taming, &me(far), &Default::default());
         a.step(&ground, &[(7u32, far)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
     }
     assert!(dist2(a.live[&cow].mover.at(), far).sqrt() < 14.0, "it should have followed to {far:?}, at {:?}", a.live[&cow].mover.at());
@@ -229,7 +229,7 @@ fn a_patient_player_tames_a_cow_which_then_follows() {
     assert_eq!(a.toggle_follow(cow, 43), None, "only the owner commands it");
     let stay = a.live[&cow].mover.at();
     for tick in 900..1100u64 {
-        a.tame_step(&mut taming, &me(home));
+        a.tame_step(&mut taming, &me(home), &Default::default());
         a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
     }
     assert!(dist2(a.live[&cow].mover.at(), stay).sqrt() < 2.0, "it stayed put");
@@ -320,7 +320,7 @@ fn a_companion_warns_its_owner_of_a_stranger() {
     // the owner (account 42) stands 10 blocks off; a stranger (guest) 8 blocks from the animal
     let both: Vec<Presence> = vec![(7, [10.5, 1.0, 0.5], Some(42)), (8, [0.5, 1.0, 8.5], None)];
     for tick in 0..40u64 {
-        a.tame_step(&mut taming, &both);
+        a.tame_step(&mut taming, &both, &Default::default());
         a.step(&ground, &[(7u32, both[0].1), (8u32, both[1].1)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
         warned |= said(&a);
     }
@@ -340,8 +340,53 @@ fn a_companion_warns_its_owner_of_a_stranger() {
     let mut t2 = Taming::default();
     let me: Vec<Presence> = vec![(7, [10.5, 1.0, 0.5], Some(42))];
     for tick in 0..40u64 {
-        quiet.tame_step(&mut t2, &me);
+        quiet.tame_step(&mut t2, &me, &Default::default());
         quiet.step(&ground, &[(7u32, me[0].1)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
         assert!(!said(&quiet), "no stranger, no warning");
     }
+}
+
+/// A finder companion walks to the nearest waypoint its owner has not found, and calls out; with
+/// nothing to find it stays with its owner.
+#[test]
+fn a_finder_companion_leads_its_owner_to_an_unfound_waypoint() {
+    use super::taming::{Presence, Taming};
+    let read = |p: &str| std::fs::read_to_string(format!("{}/../../data/levels/yard.agents/{p}", env!("CARGO_MANIFEST_DIR"))).expect(p);
+    let build = || {
+        let mut s = BTreeMap::new();
+        s.insert(
+            "agents/defs.json".to_string(),
+            r#"{"version":1,"agents":[{"id":"villager","name":"V","look":"none","profile":"walker","brain":"pecker","speed":1.5,
+              "blackboard":{"tame_secs":5,"owner":42,"follow":true,"finder":true}}]}"#
+                .into(),
+        );
+        s.insert("agents/lines.json".to_string(), read("lines.json"));
+        s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+        s.insert("agents/brains/pecker.json".to_string(), read("brains/pecker.json"));
+        s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+        s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+        Agents::new(AgentFiles::from_sources(s).expect("the files parse"))
+    };
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let placed = [(1, home, villager(home, 64.0))];
+    let owner: Vec<Presence> = vec![(7, [3.5, 1.0, 0.5], Some(42))];
+    let run = |finds: BTreeMap<u64, [f32; 3]>| {
+        let mut a = build();
+        a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+        let mut taming = Taming::default();
+        let mut called = false;
+        for tick in 0..120u64 {
+            a.tame_step(&mut taming, &owner, &finds);
+            a.step(&ground, &[(7u32, owner[0].1)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+            called |= a.live[&EntityId(1)].acts.iter().any(|x| matches!(x, Act::Say(t) if t.contains("Over here")));
+        }
+        (a.live[&EntityId(1)].mover.at(), called)
+    };
+    let (at, called) = run(BTreeMap::from([(42, [14.5, 1.0, 0.5])]));
+    assert!(called, "it called out");
+    assert!(at[0] > 9.0, "it walked toward the waypoint, ended at {at:?}");
+    let (at, called) = run(BTreeMap::new());
+    assert!(!called && at[0] < 8.0, "with nothing to find it stays by its owner: {at:?}");
 }

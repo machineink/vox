@@ -576,3 +576,10 @@ fn a_palette_too_big_for_u16_is_refused() {
     let names = vec!["stone".to_string(); 65_536];
     assert!(CostTable::from_palette(&walker(), &names, REAL_BLOCKS).is_err());
 }
+
+#[test]
+fn cell_text_reads_a_cell_and_refuses_the_rest() {
+    assert_eq!(super::cell_text("cell:1,-2,30"), Some([1, -2, 30]));
+    assert_eq!(super::cell_text("cell:1,2"), None);
+    assert_eq!(super::cell_text("garden"), None);
+}

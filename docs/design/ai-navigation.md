@@ -737,7 +737,15 @@ A tame animal (taming, above) keeps a `stranger` key on its blackboard: true whi
 not its owner stands within 6 m. The yard's grazer and pecker brains answer it, while the owner is
 in the world, by saying the `alert` line and waiting a few seconds (`agents/lines.json`), so a
 companion tells you someone is near you before you see them. Still to come in this step: a companion
-that carries and one that finds.
+that carries.
+
+### As built: a companion that finds (2026-12-17)
+
+A def whose blackboard says `finder: true` (the yard's chicken) is told, each tick its owner is in
+the world, where the owner's nearest waypoint they have not found is within 80 m: the `find` key
+holds `"cell:x,y,z"` (`vox_core::nav::cell_text`; a `"@key"` target reads it). While it follows, the
+pecker brain says `find` and walks there, so a hen leads you to the next shrine. Say Stay and it
+stops. Found waypoints come from the player's own found sets, on a planet by name.
 
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 

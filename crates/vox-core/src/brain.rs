@@ -1639,7 +1639,7 @@ impl<'a, S: Senses> Walker<'a, S> {
             Target::Cell(c) => Some(*c),
             Target::Place(name) => self.senses.place(name),
             Target::Key(key) => match self.mind.blackboard.get(key) {
-                Some(Value::Str(name)) => self.senses.place(name),
+                Some(Value::Str(name)) => self.senses.place(name).or_else(|| crate::nav::cell_text(name)),
                 _ => None,
             },
         }
