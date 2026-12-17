@@ -80,3 +80,28 @@ impl Agents {
             .count()
     }
 }
+
+/// What a def's roles and factions add to a placed agent's own (a profession's roles reach every
+/// agent of it; the placed params may add more, and nothing is listed twice).
+pub(crate) trait ActorOf {
+    fn actor_of(&self, agent: &vox_core::agent::Agent) -> Actor;
+}
+
+impl ActorOf for vox_format::level::AgentFiles {
+    fn actor_of(&self, agent: &vox_core::agent::Agent) -> Actor {
+        let mut a = Actor::from_params(&agent.params);
+        if let Some(def) = self.defs.defs.get(&agent.def) {
+            for r in &def.roles {
+                if !a.roles.contains(r) {
+                    a.roles.push(r.clone());
+                }
+            }
+            for f in &def.factions {
+                if !a.factions.contains(f) {
+                    a.factions.push(f.clone());
+                }
+            }
+        }
+        a
+    }
+}

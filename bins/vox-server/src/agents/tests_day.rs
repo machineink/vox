@@ -262,3 +262,28 @@ fn a_place_node_asks_the_world_for_a_block_at_its_pace() {
     }
     assert!((4..=6).contains(&asked), "one every 20 ticks over 100: {asked}");
 }
+
+/// A def that names a profession gets the profession's brain, speed and roles; an agent's own
+/// params add to the roles and nothing is listed twice; a profession nobody holds is refused.
+#[test]
+fn a_profession_gives_its_agents_a_brain_and_roles() {
+    use super::laws::ActorOf;
+    let mut s = BTreeMap::new();
+    s.insert(
+        "agents/professions/guard.json".to_string(),
+        r#"{"profession":"guard","version":1,"profile":"walker","brain":"wander","speed":2.0,"roles":["guard"],"factions":["town"]}"#.into(),
+    );
+    s.insert("agents/defs.json".to_string(), r#"{"version":1,"agents":[{"id":"rex","name":"Rex","look":"none","profession":"guard"}]}"#.into());
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/wander.json".to_string(), r#"{"brain":"wander","version":1,"root":{"wait":1}}"#.into());
+    let files = AgentFiles::from_sources(s.clone()).expect("the files parse");
+    assert_eq!(files.defs.defs["rex"].speed, 2.0);
+    let mut a = villager([0.5, 1.0, 0.5], 4.0);
+    a.def = "rex".into();
+    a.params = r#"{"roles":["guard","night"]}"#.into();
+    let actor = files.actor_of(&a);
+    assert_eq!(actor.roles, vec!["guard".to_string(), "night".to_string()]);
+    assert_eq!(actor.factions, vec!["town".to_string()]);
+    s.remove("agents/professions/guard.json");
+    assert!(AgentFiles::from_sources(s).is_err(), "a def naming a profession no file holds");
+}

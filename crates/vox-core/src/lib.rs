@@ -36,6 +36,7 @@
 
 pub mod agent;
 pub mod agent_needs;
+pub mod agent_professions;
 pub mod agent_places;
 pub mod auth;
 pub mod biome;

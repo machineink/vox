@@ -79,6 +79,9 @@ pub struct AgentDef {
     pub needs: crate::agent_needs::Needs,
     /// a JSON object as text: its starting values, at most [`MAX_BLACKBOARD`] bytes
     pub blackboard: String,
+    /// who it is to the world's laws, beside what its placed params say (from a profession, or its own)
+    pub roles: Vec<String>,
+    pub factions: Vec<String>,
 }
 
 /// The agent definitions of one defs file, by id.
@@ -93,6 +96,12 @@ impl AgentDefs {
     /// "speed", "blackboard"? } ] }`. Refuses unknown keys, duplicate ids and every value out of
     /// its cap; the text is refused before it is parsed when it is over [`MAX_DEFS_TEXT`].
     pub fn parse(text: &str) -> Result<AgentDefs, String> {
+        Self::parse_with(text, &crate::agent_professions::Professions::default())
+    }
+
+    /// As [`AgentDefs::parse`], with the world's professions: a def naming one takes what it does not
+    /// set from it (`agent_professions`).
+    pub fn parse_with(text: &str, professions: &crate::agent_professions::Professions) -> Result<AgentDefs, String> {
         if text.len() > MAX_DEFS_TEXT {
             return Err(format!("agents/defs.json is over {MAX_DEFS_TEXT} bytes"));
         }
@@ -109,7 +118,11 @@ impl AgentDefs {
         let mut defs = BTreeMap::new();
         for (i, v) in list.iter().enumerate() {
             let path = format!("agents[{i}]");
-            let def = parse_def(v, &path)?;
+            let merged = match v.as_object() {
+                Some(o) => serde_json::Value::Object(professions.merge(o, &path)?),
+                None => v.clone(),
+            };
+            let def = parse_def(&merged, &path)?;
             if defs.contains_key(&def.id) {
                 return Err(format!("{path}: duplicate id {}", def.id));
             }
@@ -177,7 +190,7 @@ impl Lines {
 
 fn parse_def(v: &serde_json::Value, path: &str) -> Result<AgentDef, String> {
     let obj = v.as_object().ok_or_else(|| format!("{path}: expected an object"))?;
-    only_keys(obj, &["id", "name", "look", "profile", "brain", "dialogue", "speed", "herd", "needs", "moods", "blackboard"], path)?;
+    only_keys(obj, &["id", "name", "look", "profile", "brain", "dialogue", "speed", "herd", "needs", "moods", "blackboard", "roles", "factions"], path)?;
     let id = string(obj, "id", path)?;
     if !is_id(&id) {
         return Err(format!("{path}.id: an id is 1 to {MAX_ID} of a-z, 0-9, _ and -, with at most one ':' between a pack and a name"));
@@ -210,7 +223,18 @@ fn parse_def(v: &serde_json::Value, path: &str) -> Result<AgentDef, String> {
             text
         }
     };
-    Ok(AgentDef { id, name, look, profile, brain, dialogue, speed, herd_m, needs, blackboard })
+    let (roles, factions) = (names(obj, "roles", path)?, names(obj, "factions", path)?);
+    Ok(AgentDef { id, name, look, profile, brain, dialogue, speed, herd_m, needs, blackboard, roles, factions })
+}
+
+/// A list of at most 8 role or faction names (a-z, 0-9, _; 1 to 24 bytes each); none when absent.
+fn names(obj: &serde_json::Map<String, serde_json::Value>, key: &str, path: &str) -> Result<Vec<String>, String> {
+    let Some(v) = obj.get(key) else { return Ok(Vec::new()) };
+    let bad = || format!("{path}.{key}: at most 8 names of a-z, 0-9 and _, 1 to 24 characters");
+    let list = v.as_array().filter(|l| l.len() <= 8).ok_or_else(bad)?;
+    list.iter()
+        .map(|n| n.as_str().filter(|s| (1..=24).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')).map(str::to_string).ok_or_else(bad))
+        .collect()
 }
 
 fn parse_look(v: &serde_json::Value, path: &str) -> Result<Look, String> {
