@@ -431,7 +431,8 @@ async fn editor_put_changing_the_settings_sky_reaches_a_second_player() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn editor_put_a_dungeon_doorway_travels_by_name() {
-    // no directory here: a trip is answered at once, without a ticket
+    // the stub directory has no dungeon host: its refusal keeps Ann here and says so, and the bare
+    // address `dungeon:crypt` is never sent on for her to dial
     let dir = directory(Arc::new(AtomicUsize::new(0))).await;
     let (_server, url) = serve(asking(&dir)).await;
     let mut a = join(&url, "Ann", Some(token(7, "Ann"))).await;
@@ -440,13 +441,18 @@ async fn editor_put_a_dungeon_doorway_travels_by_name() {
     send(&mut a.ws, &ToServer::Put { id: 1, entity: None, expect: None, component: portal("crypt", [2.5, 0.0, 2.5], to) }).await;
     assert_eq!(next_entities(&mut a.ws).await.len(), 1);
     send(&mut a.ws, &ToServer::Through { portal: "crypt".into(), side: 1, motion: Motion::default() }).await;
-    let (url_got, ticket, _arrive) = until(&mut a.ws, |m| match m {
-        ToClient::Travel { url, ticket, arrive, .. } => Some((url, ticket, arrive)),
+    let mut travelled = false;
+    let door = until(&mut a.ws, |m| match m {
+        ToClient::Travel { .. } => {
+            travelled = true;
+            None
+        }
+        ToClient::DoorState { portal, state } if portal == "crypt" && state == vox_core::travel::DoorState::Unlinked => Some(()),
         _ => None,
     })
     .await;
-    assert_eq!(url_got, "dungeon:crypt");
-    assert_eq!(ticket, None);
+    assert_eq!(door, ());
+    assert!(!travelled, "a refused dungeon trip was sent on bare");
 }
 
 #[tokio::test(flavor = "multi_thread")]
