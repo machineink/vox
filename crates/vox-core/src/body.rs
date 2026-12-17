@@ -243,6 +243,46 @@ impl Body {
         self.travel_shaped(|c: Cell| cube(solid(c)), delta, step_up)
     }
 
+    /// A body that ends up inside solid boxes (a floor or a row built under its feet by a fill, a
+    /// drag or a stamp, which the server accepts without looking at the builder's box) is lifted
+    /// to the nearest height above them where it fits, at most `max_up` blocks. Without this it
+    /// is stuck: [`Body::reach`] gives a box it already overlaps no room at all. Returns whether
+    /// it moved. A body with no room above (a ceiling) stays where it is.
+    pub fn pop_out<'a>(&mut self, boxes: impl Fn(Cell) -> Option<&'a [Box16]>, max_up: f32) -> bool {
+        if !self.blocked_in(&boxes, self.pos) {
+            return false;
+        }
+        let (lo, hi) = self.lo_hi(self.pos);
+        let a = lo.map(|v| v.floor() as i32);
+        let b = hi.map(|v| v.floor() as i32);
+        // the heights the feet could rest at: on top of a box the body overlaps now
+        let mut tops = Vec::new();
+        for x in a[0]..=b[0] {
+            for y in a[1]..=b[1] {
+                for z in a[2]..=b[2] {
+                    let cell = [x, y, z];
+                    for bx in boxes(cell).into_iter().flatten() {
+                        if overlaps(lo, hi, cell, bx) {
+                            tops.push(box_extent(cell, bx).1[1] + EPS);
+                        }
+                    }
+                }
+            }
+        }
+        tops.sort_by(f32::total_cmp);
+        for y in tops {
+            if y - self.pos[1] > max_up {
+                break;
+            }
+            let at = [self.pos[0], y, self.pos[2]];
+            if !self.blocked_in(&boxes, at) {
+                self.pos = at;
+                return true;
+            }
+        }
+        false
+    }
+
     /// Is there ground just under the feet?
     pub fn on_ground(&self, solid: impl Fn(Cell) -> bool) -> bool {
         self.on_ground_shaped(|c: Cell| cube(solid(c)))
@@ -595,6 +635,39 @@ mod tests {
         b.travel(|p| w.solid(p), [0.0, 0.0, 5.0], 1.05);
         assert!(b.pos[1].abs() < 0.01);
         assert!(b.pos[2] < 3.0);
+    }
+
+    #[test]
+    fn a_body_with_a_floor_built_under_its_feet_is_lifted_onto_it() {
+        let mut w = world();
+        let mut b = player();
+        b.pos = [0.5, 0.0, 0.5];
+        // a one-thick floor built through the body's feet, as a fill under the builder does
+        for x in -3..=3 {
+            for z in -3..=3 {
+                w.set([x, 0, z], 1);
+            }
+        }
+        assert!(b.blocked(&|c| w.solid(c), b.pos));
+        assert!(b.pop_out(|c| cube(w.solid(c)), 8.0));
+        assert!(!b.blocked(&|c| w.solid(c), b.pos));
+        assert!(b.pos[1] >= 1.0 && b.pos[1] < 1.01, "{:?}", b.pos);
+        // and it is no longer stuck: it can walk
+        let c = b.travel(|p| w.solid(p), [1.0, 0.0, 0.0], 0.0);
+        assert!(!c.hit[0] && b.pos[0] > 1.0, "{:?}", b.pos);
+    }
+
+    #[test]
+    fn a_body_walled_in_with_no_room_above_stays_put() {
+        let mut w = world();
+        let mut b = player();
+        b.pos = [0.5, 0.0, 0.5];
+        for y in 0..40 {
+            w.set([0, y, 0], 1);
+        }
+        let before = b.pos;
+        assert!(!b.pop_out(|c| cube(w.solid(c)), 4.0));
+        assert_eq!(b.pos, before);
     }
 
     #[test]
