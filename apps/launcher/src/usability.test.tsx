@@ -1,5 +1,5 @@
 // The launcher usability review's quick wins (2026-12-10): what the page says while it installs,
-// the detail picker's names, Vox Avatar before its first release, the sign-in buttons on the pages
+// the detail picker's names, Stream before its first release, the sign-in buttons on the pages
 // that need an account, and the placeholders that are gone until there is something to show.
 
 import { describe, expect, test } from "bun:test";
@@ -91,7 +91,7 @@ describe("the detail picker", () => {
   });
 });
 
-describe("Vox Avatar before its first release", () => {
+describe("Stream before its first release", () => {
   test("is told apart from other failures by the index's 404", () => {
     expect(isNotReleased(noIndex)).toBe(true);
     expect(isNotReleased(unreachable)).toBe(false);
@@ -103,7 +103,7 @@ describe("Vox Avatar before its first release", () => {
 
   test("says so in place of the server's answer", () => {
     const line = avatarStatus(noIndex, false, playButton(noIndex, false), false);
-    expect(line).toBe("Vox Avatar has not been released yet.");
+    expect(line).toBe("Stream has not been released yet.");
     expect(line).not.toContain("404");
   });
 });

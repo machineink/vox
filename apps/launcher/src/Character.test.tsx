@@ -69,7 +69,7 @@ describe("the Character tab", () => {
     expect(html).toContain("New character");
     expect(html).toContain("Save character");
     expect(html).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>).)*Save character/);
-    expect(html).toContain("Also use this character in Vox Avatar");
+    expect(html).toContain("Also use this character in Stream");
   });
 
   test("the wizard goes one step at a time, and the outfit step only for a character with outfits", () => {

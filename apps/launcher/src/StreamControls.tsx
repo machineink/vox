@@ -1,86 +1,33 @@
-// Settings · Stream & OBS (mock 7): the allow-listed keys of Vox Avatar's settings file. Each control
-// saves when it changes (the mock has no Save button). Rust checks every value and refuses the save
-// on a bad one; the page shows the reason. Editing is off while the avatar runs: its control page
-// is the way to change settings then.
+// The Stream page's controls: the allow-listed keys of the avatar's settings file, as cards. Each
+// control saves when it changes (no Save button). Rust checks every value and refuses the save on a
+// bad one; the page shows the reason. Editing is off while Stream runs: the file is Stream's own
+// then, and its control page is the way to change things (the page has a button for it).
+// AvatarPage.tsx owns the reading and saving; this draws them.
 
-import { Alert, Group, Slider, SegmentedControl, Stack, Switch, Text, TextInput } from "@mantine/core";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Group, Slider, SegmentedControl, Stack, Switch, Text, TextInput } from "@mantine/core";
+import { useEffect, useState, type KeyboardEvent } from "react";
 import {
   AVATAR_BACKGROUNDS,
-  AVATAR_CONTROL_ADDRESS,
   AVATAR_CONTROL_URL,
+  AVATAR_WEBCAM_FPS,
+    webcamSizeOptions,
   AVATAR_FRAMINGS,
   AVATAR_GATE,
   AVATAR_LIP_MODES,
   flagOn,
   fileNumber,
-  getAvatarSettings,
-  saveAvatarSettings,
   type AvatarSettings,
-} from "../api";
-import { Card, Head, Row, useTwoColumns } from "./parts";
+} from "./api";
+import { Card, Row, useTwoColumns } from "./settings/parts";
 
 interface Props {
-  /** Whether the Settings page is the one shown: the file is read again each time it is. */
-  active: boolean;
-  onError: (message: string | null) => void;
+  s: AvatarSettings;
+  /** Resolves to whether the file took the change. */
+  save: (changes: Record<string, string>) => Promise<boolean>;
 }
 
-export function AvatarSection({ active, onError }: Props) {
-  const [s, setS] = useState<AvatarSettings | null>(null);
+export function StreamControls({ s, save }: Props) {
   const twoColumns = useTwoColumns();
-  // Each read and save takes a number; only the newest request may set the page. Without this a
-  // slow older answer could overwrite a newer one.
-  const latest = useRef(0);
-
-  const read = useCallback(() => {
-    const id = ++latest.current;
-    getAvatarSettings()
-      .then((next) => {
-        if (id === latest.current) setS(next);
-      })
-      .catch((e: unknown) => onError(String(e)));
-  }, [onError]);
-
-  useEffect(() => {
-    if (active) read();
-  }, [active, read]);
-
-  // Resolves to whether the file took the change. A refused save shows its reason and the file is
-  // read again, so the page shows what the file holds.
-  const save = useCallback(
-    (changes: Record<string, string>): Promise<boolean> => {
-      onError(null);
-      const id = ++latest.current;
-      return saveAvatarSettings(changes).then(
-        (next) => {
-          if (id === latest.current) setS(next);
-          return true;
-        },
-        (e: unknown) => {
-          onError(String(e));
-          // The save's error is the one shown, so a failed re-read is not reported here.
-          getAvatarSettings()
-            .then((next) => {
-              if (id === latest.current) setS(next);
-            })
-            .catch(() => undefined);
-          return false;
-        },
-      );
-    },
-    [onError],
-  );
-
-  if (!s) {
-    return (
-      <>
-        <Head title="Stream & OBS" sub="Vox Avatar's settings file (avatar_settings.txt)." />
-        <Text c="dimmed">Reading the settings.</Text>
-      </>
-    );
-  }
-
   const v = s.values;
   const off = s.running;
   // The avatar shows its HUD unless the file says hud=false (configure.rs).
@@ -88,16 +35,7 @@ export function AvatarSection({ active, onError }: Props) {
 
   return (
     <Stack gap="md">
-      <Head
-        title="Stream & OBS"
-        sub="Vox Avatar's settings file (avatar_settings.txt), edited here while it is closed. Keys the launcher doesn't edit are left as they are."
-      />
-      {off && (
-        <Alert color="amber" title="Vox Avatar is running">
-          Close it to change these settings, or use its control page at {AVATAR_CONTROL_ADDRESS}.
-        </Alert>
-      )}
-      {!s.found && <Text size="sm" c="dimmed">There is no settings file yet. Saving a setting here creates it.</Text>}
+      {!s.found && <Text size="sm" c="dimmed">There is no settings file yet. Saving a setting here makes it.</Text>}
 
       <div style={{ display: "grid", gridTemplateColumns: twoColumns ? "minmax(0, 1fr) minmax(0, 1fr)" : "minmax(0, 1fr)", gap: 16, alignItems: "start" }}>
         <Stack gap="md" style={{ minWidth: 0 }}>
@@ -120,13 +58,36 @@ export function AvatarSection({ active, onError }: Props) {
                 onChange={(value) => save({ framing: value })}
               />
             </Row>
-            <Row label="Webcam output" hint="Windows only: a virtual camera">
+            <Row label="Webcam output" hint="Windows only. Sends the picture to OBS's virtual camera.">
               <Switch
                 aria-label="Webcam output"
                 disabled={off}
                 checked={flagOn(v, "webcam", false)}
                 onChange={(e) => save({ webcam: String(e.currentTarget.checked) })}
               />
+            </Row>
+            <Row stacked label="Camera size" hint="How big the picture is">
+              <SegmentedControl
+                aria-label="Camera size"
+                disabled={off}
+                data={webcamSizeOptions(v.webcam_size)}
+                value={v.webcam_size ?? "1280x720"}
+                onChange={(value) => save({ webcam_size: value })}
+              />
+            </Row>
+            <Row stacked label="Camera speed" hint="Frames a second">
+              <SegmentedControl
+                aria-label="Camera speed"
+                disabled={off}
+                data={AVATAR_WEBCAM_FPS}
+                value={v.webcam_fps ?? "60"}
+                onChange={(value) => save({ webcam_fps: value })}
+              />
+            </Row>
+            <Row label="Camera name" hint="OBS names the camera. Start its virtual camera in OBS.">
+              <Text size="sm" fw={600}>
+                OBS Virtual Camera
+              </Text>
             </Row>
             <Row label="Hide on-screen info" hint="Before going live">
               <Switch

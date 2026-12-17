@@ -34,6 +34,8 @@
     "allow-avatar-state",
     "allow-install-avatar",
     "allow-start-avatar",
+    "allow-stop-avatar",
+    "allow-open-stream-control",
     "allow-list-packs",
     "allow-add-pack",
     "allow-remove-pack",

@@ -139,6 +139,8 @@ struct Shared {
     /// Counts the games started. A pump left open from an earlier game (see `Game::start`) checks
     /// it, so its late lines do not land in the next game's output.
     generation: u64,
+    /// The running child's process id, for `Game::stop`; none when nothing runs.
+    pid: Option<u32>,
 }
 
 fn lock(shared: &Mutex<Shared>) -> std::sync::MutexGuard<'_, Shared> {
@@ -161,6 +163,35 @@ impl Game {
         lock(&self.shared).lines.iter().cloned().collect()
     }
 
+    /// Asks the running program to close (SIGTERM; on Windows `taskkill` without force, which
+    /// closes its windows). The exit event arrives as for any other exit. An error when nothing runs.
+    pub fn stop(&self) -> Result<(), String> {
+        let pid = lock(&self.shared).pid.ok_or_else(|| "nothing is running".to_string())?;
+        #[cfg(unix)]
+        let mut cmd = {
+            let mut c = Command::new("kill");
+            c.arg(pid.to_string());
+            c
+        };
+        #[cfg(windows)]
+        let mut cmd = {
+            let mut c = Command::new("taskkill");
+            c.args(["/PID", &pid.to_string(), "/T"]);
+            c
+        };
+        let status = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| format!("could not ask it to close: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err("it did not accept the request to close".to_string())
+        }
+    }
+
     /// Starts `cmd` with its output piped, unless a game is already running. `sink` gets each
     /// line and the exit, from other threads; lines are scrubbed first.
     pub fn start(
@@ -179,6 +210,7 @@ impl Game {
             .spawn()
             .map_err(|e| format!("could not start the game: {e}"))?;
         state.running = true;
+        state.pid = Some(child.id());
         state.lines.clear();
         state.generation += 1;
         let generation = state.generation;
@@ -199,7 +231,11 @@ impl Game {
             // Wait for the exit first: the page must not wait on the pipes.
             let code = child.wait().ok().and_then(|status| status.code());
             // Not running before the exit event, so a page that starts again on it is not refused.
-            lock(&shared).running = false;
+            {
+                let mut state = lock(&shared);
+                state.running = false;
+                state.pid = None;
+            }
             sink(Event::Exit(Exit { code }));
             // Disconnects at once when the pumps have all ended; otherwise waits PUMP_WAIT.
             let _ = pumps_done.recv_timeout(PUMP_WAIT);

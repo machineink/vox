@@ -47,6 +47,8 @@ enum Check {
     Number(f64, f64),
     /// Printable text of at most [`TEXT_MAX`] characters; empty means the default.
     Text,
+    /// `<width>x<height>`, each from 160 to 4096 (the webcam's size).
+    Size,
     /// A Twitch login (letters, digits, underscores), or empty for off.
     Twitch,
     /// A Kick channel name (letters, digits, `_` and `-`) or a chatroom number, or empty for off.
@@ -75,6 +77,9 @@ const KEYS: &[(&str, Check)] = &[
     ("hud", Check::Flag),
     ("webcam", Check::Flag),
     ("sleep_after", Check::Number(0.0, 600.0)),
+    // The avatar reads both from the file when the command line gives none (configure.rs).
+    ("webcam_size", Check::Size),
+    ("webcam_fps", Check::Number(5.0, 120.0)),
     ("mic", Check::Text),
     ("twitch_channel", Check::Twitch),
     ("kick_channel", Check::Kick),
@@ -150,6 +155,20 @@ fn check_value(check: Check, value: &str) -> Result<String, String> {
                 Ok(value.to_string())
             } else {
                 Err(format!("must be at most {TEXT_MAX} characters"))
+            }
+        }
+        Check::Size => {
+            let ok = value.split_once('x').is_some_and(|(w, h)| {
+                let side = |t: &str| {
+                    t.bytes().all(|b| b.is_ascii_digit())
+                        && t.parse::<u32>().is_ok_and(|n| (160..=4096).contains(&n))
+                };
+                side(w) && side(h)
+            });
+            if ok {
+                Ok(value.to_string())
+            } else {
+                Err("must look like 1280x720 (160 to 4096 each way)".into())
             }
         }
         Check::Twitch => {
@@ -310,7 +329,7 @@ pub fn save(dir: &Path, changes: &BTreeMap<String, String>, running: bool) -> Re
     static WRITE: Mutex<()> = Mutex::new(());
     let _one = WRITE.lock().unwrap_or_else(|e| e.into_inner());
     if running {
-        return Err("close Vox Avatar to change its settings, or use its control page".into());
+        return Err("close Stream to change its settings, or use its control page".into());
     }
     let (_, text) = read_text(dir)?;
     let next = edit(&text, changes)?;
@@ -409,6 +428,15 @@ mod tests {
             ("hud", "true", true),
             ("hud", "yes", false),
             ("webcam", "1", false),
+            ("webcam_size", "1280x720", true),
+            ("webcam_size", "160x4096", true),
+            ("webcam_size", "159x720", false),
+            ("webcam_size", "1280x4097", false),
+            ("webcam_size", "1280", false),
+            ("webcam_size", "-1280x720", false),
+            ("webcam_fps", "60", true),
+            ("webcam_fps", "4", false),
+            ("webcam_fps", "121", false),
             ("reactions", "false", true),
             ("bop", "TRUE", false),
             ("auto_talk", "false", true),

@@ -31,6 +31,8 @@ fn main() {
             "avatar_state",
             "install_avatar",
             "start_avatar",
+            "stop_avatar",
+            "open_stream_control",
             "list_packs",
             "add_pack",
             "remove_pack",
