@@ -21,7 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 use vox_core::trigger::{PackTriggers, is_stem};
-use vox_dist::pack::{PackKind, PackManifest, check_dir, resource_path_ok};
+use vox_dist::pack::{LookPart, Part, PackKind, PackManifest, check_dir, look_file_max, part_of, resource_path_ok};
 use vox_dist::path;
 use zip::ZipArchive;
 
@@ -309,6 +309,12 @@ fn scan(
 /// may hold: for content the paths in docs/design/content-packs.md section i, for a resource
 /// pack the paths `resource_path_ok` accepts.
 fn cap_of(kind: PackKind, name: &str) -> Option<u64> {
+    // schema 2's look parts (ADR 0022). A local zip (a resource unpack) may hold only tiles,
+    // ambience and fonts; the directory's unpack takes the rest, to be approved.
+    if let Some(Part::Look(lp)) = part_of(name) {
+        let sideload = matches!(lp, LookPart::Tiles | LookPart::Ambience | LookPart::Fonts);
+        return (kind == PackKind::Content || sideload).then(|| look_file_max(name));
+    }
     if kind == PackKind::Resource {
         return match name {
             PACK_JSON => Some(PACK_JSON_MAX),

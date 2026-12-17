@@ -19,6 +19,7 @@
 
 pub mod index;
 pub mod install;
+pub mod look;
 pub mod manifest;
 pub mod pack;
 pub mod path;
