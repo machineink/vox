@@ -31,7 +31,7 @@ pub enum Profile {
     High,
     /// the desktop app on a handheld PC (the Steam Deck: four Zen 2 cores and a small RDNA 2 GPU
     /// sharing about 15 W, a 1280x800 screen). Between the desktop and a browser: three rings
-    /// (1 km of far field), 96 m of full detail, a smaller main-thread mesh budget and 256 px
+    /// (1 km of far field), 64 m of full detail, a smaller main-thread mesh budget and 256 px
     /// tiles, because there the frame is lost on the CPU (planning and spawning the far rings)
     /// as much as on the GPU. Picked by itself when Steam sets `SteamDeck=1`, or `--detail deck`
     Deck,
@@ -146,10 +146,13 @@ impl Profile {
             // a Steam Deck in orbit ran 10 to 20 fps on the desktop profile, with the GPU at 17 ms
             // and frames of over half a second: the far rings' planning and spawning on four slow
             // cores. One ring fewer is a quarter of the ring chunks (the outer ring is the biggest),
-            // and 96 m of full detail is under half the chunks of 128 m
+            // and 96 m of full detail is under half the chunks of 128 m. Then a capture on the deck profile
+            // (GPU timed, Low level, the yard) read 4.4 ms of GPU a frame and 64 m of full detail took
+            // it to 3.0 (96 m: 4.3; the clouds' level or the water's: under 0.3 ms each): the blocks'
+            // and rings' fill is what a GPU a quarter the size cannot spare, so 64 m, as a browser has
             Profile::Deck => Detail {
                 profile: self,
-                view_m: 96.0,
+                view_m: 64.0,
                 lod_rings: 3,
                 echo_m: 48.0,
                 mesh_budget_ms: 4,
@@ -492,7 +495,7 @@ mod tests {
         assert_eq!(Profile::pick(Some("toaster"), Some("1")), Profile::pick(None, Some("1")), "a bad name is none");
         let (k, problems) = Profile::Deck.detail().with_overrides(&[]);
         assert!(problems.is_empty());
-        assert_eq!((k.view_m, k.lod_rings, k.texture_px), (96.0, 3, 256), "inside the clamps");
+        assert_eq!((k.view_m, k.lod_rings, k.texture_px), (64.0, 3, 256), "inside the clamps");
     }
 
     #[test]
