@@ -192,6 +192,31 @@ fn a_trip_to_a_planet_from_the_menu_goes_where_its_doorway_does() {
     assert_eq!(travel(&received(&mut rx)), None, "dead");
 }
 
+/// A planet that is asleep on the host is woken and waited for, as a doorway waits for it: the trip
+/// from the menu is held (told the way is opening), then sent on once the world is up. Sent at once
+/// it would meet a world still starting, and the client would give up first.
+#[test]
+fn a_trip_from_the_menu_to_a_sleeping_planet_waits_for_it_to_wake() {
+    let mut s = open_at(&db("go-world-wake"));
+    let host = std::sync::Arc::new(doors::tests::FakeHost::default());
+    host.worlds.lock().unwrap().insert("7782".into(), doors::Way::Stopped);
+    s.cfg.ways = Some(host.clone());
+    let mut rx = join(&mut s, 1, Some(7));
+    pose(&mut s, 1, AT);
+    received(&mut rx);
+    let trips = |got: &[ToClient]| got.iter().filter(|m| matches!(m, ToClient::Travel { .. })).count();
+    s.message(1, ToServer::GoWorld { name: "Ember".into() });
+    let got = received(&mut rx);
+    assert_eq!(trips(&got), 0, "not sent into a world that is not up");
+    assert!(got.iter().any(|m| matches!(m, ToClient::Notice { .. })), "told the way is opening");
+    assert_eq!(host.woken.lock().unwrap().as_slice(), ["7782".to_string()], "the planet was woken");
+    s.send_held();
+    assert_eq!(trips(&received(&mut rx)), 0, "still starting");
+    host.worlds.lock().unwrap().insert("7782".into(), doors::Way::Running);
+    s.send_held();
+    assert_eq!(trips(&received(&mut rx)), 1, "sent on once it is up");
+}
+
 /// Choosing where to spawn (the owner's rule, 2026-12-16): just after arriving, one trip to a found
 /// waypoint from anywhere; then only from a waypoint, as before.
 #[test]

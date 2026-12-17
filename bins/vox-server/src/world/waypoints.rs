@@ -296,9 +296,12 @@ impl WorldState {
         if is_limbo(&self.applied) && now - p.joined_at < respawn_of(&self.applied).wait_s {
             return;
         }
-        let (account, tx) = (p.account, p.tx.clone());
+        let Some(at) = p.at else { return };
         tracing::info!("{} travels to {} from the menu", p.name, way.name);
-        self.send_on(conn, account, &tx, way.url.to_string(), way.arrive, Motion::still(0.0), Frame::SAME);
+        // as a doorway does: a world that is stopped is woken and the player held (a few blocks
+        // round where they stand) until it is up, so a planet that takes a while to start is
+        // waited for by the server rather than given up on by the client's shorter wait
+        self.cross(conn, way.name, (at, self.blocks(HOLD_NEAR_M)), (way.url.to_string(), way.arrive, Motion::still(0.0), Frame::SAME));
     }
 }
 
