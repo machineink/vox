@@ -267,13 +267,9 @@ impl WorldClient {
     /// crossing's ticket (good for the world it is for, once) if there is one, else the sign-in
     /// token, which only goes where you signed in (a portal can lead to any host).
     fn hello_fields(&mut self, av: &crate::LocalAvatar) -> (String, Vec<u8>, Option<String>) {
-        let hello = proto::Hello {
-            version: proto::VERSION,
-            name: self.name.clone(),
-            model: av.model.clone(),
-            nodes: self.rig.as_ref().map_or(0, |r| r.1.hash),
-        };
-        let avatar = postcard::to_stdvec(&hello).unwrap_or_default();
+        // what you look like is the server's to say (from your sign-in); a guest's world takes
+        // only the model from this (protocol 21, ADR 0022)
+        let avatar = vox_core::wire::Look { model: self.look_model.clone().unwrap_or_else(|| av.model.clone()), wear: self.look_wear.clone() }.encode();
         let here = self.url.as_deref().map(url_host);
         let token = match self.ticket.take() {
             Some(t) => Some(t),
@@ -795,14 +791,16 @@ pub fn receive(
                         w.notice(why.to_string());
                     }
                     ToClient::Joined { player, name, avatar } => {
-                        let model = postcard::from_bytes::<proto::Hello>(&avatar)
-                            .ok()
-                            .map(|h| h.model)
-                            .filter(|m| m.ends_with(".glb") && !m.contains("..") && !m.starts_with('/'))
+                        // the server built this look from the player's sign-in; a pack's character
+                        // or item shows only if this client has that exact pack (looks.rs)
+                        let look = vox_core::wire::Look::decode(&avatar).unwrap_or_default();
+                        let model = crate::looks::model_asset(&look.model)
+                            .filter(|m| !m.is_empty() && !look.model.is_empty())
                             .unwrap_or_else(|| av.fallback.clone());
                         let e = commands
                             .spawn((
                                 Remote::world_player(model.clone(), assets.load::<Gltf>(model)),
+                                crate::looks::Wearing(look.wear),
                                 Transform::from_translation(Vec3::new(0.0, -1000.0, 0.0)),
                                 Visibility::default(),
                                 Name::new(format!("player {name}")),

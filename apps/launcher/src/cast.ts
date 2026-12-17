@@ -18,12 +18,30 @@ export const SLOTS: [Slot, string][] = [
   ["hand", "In your hand"],
 ];
 
+/** Every place something can be worn (the Wardrobe page); the game's own wardrobe fills only the first three. */
+export const ALL_SLOTS: [Slot, string][] = [
+  ...SLOTS,
+  ["body", "On your body"],
+  ["back", "On your back"],
+  ["neck", "Around your neck"],
+];
+
 export type Wear = Partial<Record<Slot, string>>;
 
 /** What is being edited: the character's model and one item (or none) per slot. */
 export interface Pick {
   model: string;
   wear: Wear;
+  /**
+   * Worn ids this editor does not know (a collection's items, as `pack:item@hash`). They stay worn
+   * and are sent back as they were, so editing the rest never takes them off.
+   */
+  kept?: string[];
+}
+
+/** Whether an id is a collection's (`pack:item@hash`), not one of the game's own. */
+export function isPackId(id: string): boolean {
+  return id.includes("@");
 }
 
 /** Characters grouped by family, in catalogue order: a character without one is a family of one. */
@@ -57,12 +75,12 @@ export function wearFromIds(ids: readonly string[], wardrobe: readonly WardrobeI
 
 /** The ids to send: in slot order, none for an empty slot. */
 export function wearIds(wear: Wear): string[] {
-  return SLOTS.flatMap(([slot]) => (wear[slot] ? [wear[slot] as string] : []));
+  return ALL_SLOTS.flatMap(([slot]) => (wear[slot] ? [wear[slot] as string] : []));
 }
 
-/** The body of `PUT /api/character`. */
+/** The body of `PUT /api/character`: what is picked, then what the editor kept. */
 export function saveBody(pick: Pick): { model: string; wear: string[] } {
-  return { model: pick.model, wear: wearIds(pick.wear) };
+  return { model: pick.model, wear: [...wearIds(pick.wear), ...(pick.kept ?? [])] };
 }
 
 /** What the account holds as a pick, or the first character of the catalogue with nothing worn. */
@@ -70,8 +88,13 @@ export function startingPick(
   catalogue: Catalogue,
   saved: { model: string; wear: readonly string[] } | null,
 ): Pick | null {
-  if (saved && catalogue.characters.some((c) => c.model === saved.model)) {
-    return { model: saved.model, wear: wearFromIds(saved.wear, catalogue.wardrobe) };
+  // a collection's character is kept as it is; the catalogue does not list it
+  if (saved && (catalogue.characters.some((c) => c.model === saved.model) || isPackId(saved.model))) {
+    const known = new Set(catalogue.wardrobe.map((w) => w.id));
+    const wear = wearFromIds(saved.wear, catalogue.wardrobe);
+    // an id the editor does not know stays worn, and so does a second item in a slot it already filled
+    const kept = saved.wear.filter((id) => !known.has(id));
+    return kept.length > 0 ? { model: saved.model, wear, kept } : { model: saved.model, wear };
   }
   const first = catalogue.characters[0];
   return first ? { model: first.model, wear: {} } : null;
@@ -79,7 +102,7 @@ export function startingPick(
 
 /** Whether two picks are the same character wearing the same things. */
 export function samePick(a: Pick, b: Pick): boolean {
-  return a.model === b.model && wearIds(a.wear).join() === wearIds(b.wear).join();
+  return a.model === b.model && wearIds(a.wear).join() === wearIds(b.wear).join() && (a.kept ?? []).join() === (b.kept ?? []).join();
 }
 
 /** The steps of the new-character wizard. "outfit" is left out for a character with one outfit. */

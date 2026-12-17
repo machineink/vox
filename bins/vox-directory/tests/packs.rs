@@ -570,3 +570,22 @@ async fn a_world_cannot_require_a_pack_that_only_changes_how_things_look() {
     assert_eq!(st, 200, "the report itself is processed: {v}");
     assert!(v["packs_refused"].as_str().unwrap_or("").contains("only changes how things look"), "{v}");
 }
+
+#[tokio::test]
+async fn approved_look_packs_are_listed_as_collections() {
+    let s = serve("collections").await;
+    let (ann, moll) = (P::new(&s.base, "Ann").await, P::new(&s.base, "Moll").await);
+    s.d.add_pack_moderator("Moll").unwrap();
+    let hash = ann.upload(look_zip("santa-hats", "1", "santa", "hat")).await.1["blake3"].as_str().unwrap().to_string();
+    let list = |c: Client| {
+        let url = format!("{}/api/collections", s.base);
+        async move { c.get(url).send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+    assert_eq!(list(Client::new()).await["collections"], json!([]), "pending packs are not offered");
+    assert_eq!(moll.review(&hash, "approved").await, 200);
+    let v = list(Client::new()).await;
+    let c = &v["collections"][0];
+    assert_eq!((c["id"].as_str(), c["name"].as_str(), c["items"].as_i64(), c["look_only"].as_bool()), (Some("santa-hats"), Some("Hats"), Some(1), Some(true)), "{v}");
+    assert_eq!(moll.review(&hash, "rejected").await, 200);
+    assert_eq!(list(Client::new()).await["collections"], json!([]));
+}

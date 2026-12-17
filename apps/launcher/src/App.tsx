@@ -1,6 +1,6 @@
 // The launcher's one window: a left rail (Rail.tsx) with the games and the launcher's pages, and
 // the page on the right. The Vox page (VoxPage.tsx) has Play (Play.tsx), Installations
-// (Profiles.tsx) and Packs (Packs.tsx). The Settings page (Settings.tsx) has a column of sections:
+// (Profiles.tsx) and Collections (Collections.tsx). The Settings page (Settings.tsx) has a column of sections:
 // the game's graphics, controls and voice, the packs, the account and the launcher's updates and
 // storage (settings/). The Vox Avatar page (AvatarPage.tsx) is the avatar's own. The pages stay
 // mounted, so a game that runs keeps its output.

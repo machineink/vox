@@ -91,6 +91,6 @@ describe("the default packs on the Installations tab", () => {
       wrap(<Profiles book={book} packs={[shipped]} protocol={null} running={false} onBook={noop} onError={noop} onGraphics={noop} />),
     );
     expect(html).not.toContain("Vox (default)");
-    expect(html).toContain("No packs are installed. Add one in Packs.");
+    expect(html).toContain("No packs are installed. Add one in Collections.");
   });
 });

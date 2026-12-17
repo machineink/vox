@@ -178,6 +178,10 @@ fn look_rows(dir: &std::path::Path) -> Result<Vec<LookRow>, String> {
     let bytes = std::fs::read(dir.join("pack.json")).map_err(|e| e.to_string())?;
     let (m, _) = PackManifest::parse(&bytes).map_err(|e| e.to_string())?;
     let mut rows = Vec::new();
+    // a pack with look parts is a collection the launcher offers; its season is for display only
+    if m.has_look_parts() {
+        rows.push(LookRow { kind: "collection", item: "-".into(), slot: m.season.clone().unwrap_or_default(), label: m.name.clone() });
+    }
     // a pack with look parts only is marked, so that no world can require it (ADR 0022, 3)
     if !m.has_world_parts() {
         rows.push(LookRow { kind: "lookonly", item: "-".into(), slot: String::new(), label: String::new() });
@@ -202,6 +206,35 @@ fn look_rows(dir: &std::path::Path) -> Result<Vec<LookRow>, String> {
         }
     }
     Ok(rows)
+}
+
+/// `GET /api/collections`: the approved packs with look parts, for the launcher's Collections
+/// page. Public: approved packs are public (their files are served to anyone). Newest first.
+pub(crate) async fn collections(State(d): State<Directory>) -> Res<Json<Value>> {
+    let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    let mut st = db
+        .prepare(
+            "SELECT p.blake3, p.id, p.version, p.size, p.created, c.label, c.slot,
+                    (SELECT COUNT(*) FROM pack_look l WHERE l.blake3 = p.blake3 AND l.kind = 'wardrobe'),
+                    (SELECT COUNT(*) FROM pack_look l WHERE l.blake3 = p.blake3 AND l.kind = 'character'),
+                    (SELECT COUNT(*) FROM pack_look l WHERE l.blake3 = p.blake3 AND l.kind = 'emote'),
+                    EXISTS (SELECT 1 FROM pack_look l WHERE l.blake3 = p.blake3 AND l.kind = 'lookonly')
+             FROM packs p JOIN pack_look c ON c.blake3 = p.blake3 AND c.kind = 'collection'
+             WHERE p.state = 'approved' ORDER BY p.created DESC, p.blake3 LIMIT 200",
+        )
+        .map_err(oops)?;
+    let rows = st
+        .query_map([], |r| {
+            Ok(json!({
+                "blake3": r.get::<_, String>(0)?, "id": r.get::<_, String>(1)?, "version": r.get::<_, String>(2)?,
+                "size": r.get::<_, i64>(3)?, "created": r.get::<_, i64>(4)?, "name": r.get::<_, String>(5)?,
+                "season": r.get::<_, String>(6)?,
+                "items": r.get::<_, i64>(7)?, "characters": r.get::<_, i64>(8)?, "emotes": r.get::<_, i64>(9)?,
+                "look_only": r.get::<_, i64>(10)? != 0,
+            }))
+        })
+        .map_err(oops)?;
+    Ok(Json(json!({ "collections": rows.flatten().collect::<Vec<_>>() })))
 }
 
 /// What an account may wear from a pack: the slot of `item` (`wardrobe`), or a non-empty string

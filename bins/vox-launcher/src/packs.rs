@@ -36,6 +36,20 @@ pub struct PackInfo {
     pub protocol_max: u32,
     /// A default pack the game ships with (see [`builtin`]): always on, and not removable.
     pub builtin: bool,
+    /// A season it belongs to (`christmas`), from `pack.json`'s display-only `season` (schema 2).
+    pub season: Option<String>,
+    /// What it carries: worn items, characters and emotes (schema 2 look parts), and whether it
+    /// has world parts (blocks, props, scripts) too.
+    pub looks: LookCounts,
+    pub world_parts: bool,
+}
+
+/// How many worn items, characters and emotes a pack carries.
+#[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct LookCounts {
+    pub items: usize,
+    pub characters: usize,
+    pub emotes: usize,
 }
 
 /// 64 lowercase hex digits: a pack's folder name.
@@ -53,10 +67,16 @@ fn read_info(dir: &Path, hash: &str) -> Option<PackInfo> {
         .read_to_end(&mut bytes)
         .ok()?;
     let (m, found) = PackManifest::parse(&bytes).ok()?;
-    if found != hash || m.kind != PackKind::Resource {
+    // a schema 1 resource pack, or a schema 2 pack with look parts (a collection)
+    let ok = if m.schema == 1 { m.kind == PackKind::Resource } else { m.has_look_parts() };
+    if found != hash || !ok {
         return None;
     }
+    let looks = look_parts(dir).map(|l| LookCounts { items: l.items.len(), characters: l.characters.len(), emotes: l.emotes.len() }).unwrap_or_default();
     Some(PackInfo {
+        season: m.season.clone(),
+        looks,
+        world_parts: m.has_world_parts(),
         hash: hash.to_string(),
         id: m.id,
         version: m.version,
@@ -131,6 +151,9 @@ fn builtin_with(game_dir: &Path, trusted: impl Fn(&[u8; 32]) -> bool, log: &dyn 
                     protocol_min: 0,
                     protocol_max: u32::MAX,
                     builtin: true,
+                    season: None,
+                    looks: LookCounts::default(),
+                    world_parts: false,
                 }),
                 Err(e) => {
                     log(&format!("skipped a default pack that does not verify: {e}"));
@@ -149,6 +172,100 @@ pub fn check_not_builtin(builtin: &[PackInfo], hash: &str) -> Result<(), String>
         return Err("the default pack comes with the game and cannot be removed".to_string());
     }
     Ok(())
+}
+
+/// A pack's worn items, characters and emotes, as the Wardrobe page lists them.
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct LookParts {
+    pub hash: String,
+    pub id: String,
+    pub name: String,
+    pub items: Vec<vox_dist::look::WardrobeItemInfo>,
+    pub characters: Vec<vox_dist::look::PackCharacterInfo>,
+    pub emotes: Vec<vox_dist::look::PackEmoteInfo>,
+}
+
+/// The look parts of the pack in `dir` (`pack.json` and its three look files, read as the game
+/// reads them). `None` if the pack has none or a file does not check.
+pub fn look_parts(dir: &Path) -> Option<LookParts> {
+    use vox_dist::pack::{CHARACTERS_JSON, EMOTES_JSON, WARDROBE_JSON};
+    let bytes = fs::read(dir.join("pack.json")).ok()?;
+    let (m, hash) = PackManifest::parse(&bytes).ok()?;
+    if m.schema != 2 {
+        return None;
+    }
+    let has = |p: &str| m.files.iter().any(|f| f.path == p);
+    let read = |p: &str| fs::read(dir.join(p)).ok();
+    let mut out = LookParts { hash, id: m.id.clone(), name: m.name.clone(), ..LookParts::default() };
+    if has(WARDROBE_JSON) {
+        out.items = vox_dist::look::parse_wardrobe(&read(WARDROBE_JSON)?).ok()?.iter().map(Into::into).collect();
+    }
+    if has(CHARACTERS_JSON) {
+        out.characters = vox_dist::look::parse_characters(&read(CHARACTERS_JSON)?).ok()?.iter().map(Into::into).collect();
+    }
+    if has(EMOTES_JSON) {
+        out.emotes = vox_dist::look::parse_emotes(&read(EMOTES_JSON)?).ok()?.iter().map(Into::into).collect();
+    }
+    (!out.items.is_empty() || !out.characters.is_empty() || !out.emotes.is_empty()).then_some(out)
+}
+
+/// What the Wardrobe page shows of every installed collection.
+pub fn look_parts_all(root: &Path) -> Vec<LookParts> {
+    list(root).iter().filter_map(|p| look_parts(&packs_dir(root).join(&p.hash))).collect()
+}
+
+/// Install the pack `hash` from the directory, file by file: `get(path)` returns a file's bytes
+/// (`pack.json` first). The name must be the BLAKE3 of `pack.json`; each file is checked against
+/// the size and SHA-256 `pack.json` pins before it is written, in a staging folder that is checked
+/// whole (`check_dir`) and then renamed into place. A refusal leaves nothing behind. Only packs
+/// with look parts are taken here; a pack with world parts is the game's to fetch when a world
+/// needs it.
+pub fn install_from(root: &Path, hash: &str, get: &dyn Fn(&str, u64) -> Result<Vec<u8>, String>) -> Result<PackInfo, String> {
+    use vox_dist::pack::{PACK_JSON_MAX, PACK_TOTAL_MAX, check_dir};
+    if !valid_hash(hash) {
+        return Err("that is not a collection".into());
+    }
+    let dest = packs_dir(root);
+    if dest.join(hash).is_dir() {
+        return read_info(&dest.join(hash), hash).ok_or_else(|| "that collection is installed but cannot be read".to_string());
+    }
+    let pack_json = get("pack.json", PACK_JSON_MAX as u64)?;
+    let (m, found) = PackManifest::parse(&pack_json).map_err(|e| e.to_string())?;
+    if found != hash {
+        return Err("the directory sent a different pack than the one you picked".into());
+    }
+    if m.schema != 2 || !m.has_look_parts() {
+        return Err("that is not a collection".into());
+    }
+    let total: u64 = m.files.iter().map(|f| f.size).sum();
+    if total > PACK_TOTAL_MAX {
+        return Err("that collection is too big".into());
+    }
+    fs::create_dir_all(&dest).map_err(|e| format!("could not make the packs folder: {e}"))?;
+    let staging = dest.join(format!(".stage-{hash}"));
+    let _ = fs::remove_dir_all(&staging);
+    let result = (|| -> Result<(), String> {
+        fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+        fs::write(staging.join("pack.json"), &pack_json).map_err(|e| e.to_string())?;
+        for f in &m.files {
+            let bytes = get(&f.path, f.size)?;
+            if bytes.len() as u64 != f.size || vox_dist::sha256_hex(&bytes) != f.sha256 {
+                return Err(format!("{} did not arrive as the collection says", f.path));
+            }
+            let full = staging.join(&f.path);
+            if let Some(parent) = full.parent() {
+                fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            fs::write(&full, &bytes).map_err(|e| e.to_string())?;
+        }
+        check_dir(&staging, &m).map_err(|e| e.to_string())?;
+        fs::rename(&staging, dest.join(hash)).map_err(|e| format!("could not install: {e}"))
+    })();
+    if let Err(e) = result {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e);
+    }
+    read_info(&dest.join(hash), hash).ok_or_else(|| "the installed collection could not be read".to_string())
 }
 
 /// The installed packs, by name. A missing folder is an empty list.
@@ -179,7 +296,9 @@ pub fn installed(root: &Path) -> Vec<String> {
     list(root).into_iter().map(|p| p.hash).collect()
 }
 
-/// Checks and unpacks a zip's bytes as a resource pack.
+/// Checks and unpacks a zip's bytes as a resource pack: tiles, ambience and fonts only (schema 1,
+/// or schema 2 under `look/`). Worn items, characters and emotes come from the directory, as
+/// collections: a file is not a way around the review (ADR 0022).
 pub fn add_bytes(root: &Path, zip: &[u8]) -> Result<PackInfo, String> {
     let dest = packs_dir(root);
     let (hash, dir) =
@@ -299,6 +418,25 @@ pub(crate) mod tests {
         fs::write(&big, vec![0u8; ZIP_MAX + 1]).unwrap();
         assert!(add_file(&root, &big).unwrap_err().contains("over 16 MiB"));
         assert!(add_file(&root, &root.join("missing.zip")).is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_collection_install_refuses_a_bad_hash_a_swapped_pack_and_a_tiles_only_pack() {
+        let root = scratch("collection");
+        let get = |_: &str, _: u64| -> Result<Vec<u8>, String> { Err("unreachable".into()) };
+        assert!(install_from(&root, "../x", &get).unwrap_err().contains("not a collection"));
+        // the directory answers with a pack whose hash is not the one asked for
+        let json = serde_json::to_vec(&serde_json::json!({
+            "schema": 2, "id": "swapped", "version": "1", "name": "Swapped",
+            "protocol": { "min": 21, "max": 21 }, "files": [],
+        }))
+        .unwrap();
+        let other = "b".repeat(64);
+        let sent = |_: &str, _: u64| -> Result<Vec<u8>, String> { Ok(json.clone()) };
+        assert!(install_from(&root, &other, &sent).unwrap_err().contains("different pack"));
+        // nothing was kept
+        assert!(list(&root).is_empty());
         let _ = fs::remove_dir_all(&root);
     }
 

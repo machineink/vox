@@ -168,7 +168,7 @@ export function Profiles({ book, packs, protocol, running, onBook, onError, onGr
           </Text>
           {toggles.length === 0 && (
             <Text size="sm" c="dimmed">
-              No packs are installed. Add one in Packs.
+              No packs are installed. Add one in Collections.
             </Text>
           )}
           {enabled.map((pack, i) => (

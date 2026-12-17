@@ -372,8 +372,8 @@ fn the_largest_packs_message_stays_a_frame() {
 }
 
 #[test]
-fn protocol_is_20_and_welcome_carries_signed_packs() {
-    assert_eq!(PROTOCOL, 20);
+fn protocol_is_21_and_welcome_carries_signed_packs() {
+    assert_eq!(PROTOCOL, 21);
     let pack = |i: usize| PackUse {
         name: format!("pack-{i}"),
         publisher: "ab".repeat(32),
@@ -564,4 +564,38 @@ fn a_view_and_a_far_tile_from_the_network_are_held_to_limits() {
     assert!(!far_tile_ok(MAX_FAR_DEPTH + 1, &[]));
     assert!(!far_tile_ok(4, &vec![0; MAX_MESSAGE + 1]));
     assert_eq!(FAR_TILE, 1024, "256 m of quarter-metre blocks");
+}
+
+#[test]
+fn a_look_round_trips_and_refuses_what_breaks_its_rules() {
+    let hash = "a".repeat(64);
+    let l = Look { model: "models/blue.glb".into(), wear: vec!["cowboy".into(), format!("vox-christmas:santa@{hash}")] };
+    assert_eq!(Look::decode(&l.encode()), Some(l.clone()));
+    let bad = |m: &str, wear: Vec<String>| Look::decode(&Look { model: m.into(), wear }.encode());
+    assert!(bad("../x.glb", vec![]).is_none());
+    assert!(bad("/etc/passwd.glb", vec![]).is_none());
+    assert!(bad("models/blue.png", vec![]).is_none());
+    assert!(bad("models/blue.glb", vec!["a".into(); 7]).is_none(), "seven worn");
+    assert!(bad("models/blue.glb", vec!["x".repeat(200)]).is_none());
+    assert!(bad("models/blue.glb", vec!["a\nb".into()]).is_none());
+    assert!(bad("models/blue.glb", vec![String::new()]).is_none());
+    assert!(Look::decode(&[0xff; 40]).is_none());
+    assert!(Look::decode(&vec![0; LOOK_MAX + 1]).is_none());
+    // a pack's character is allowed as the model
+    assert!(bad(&format!("elf-pack:elf@{hash}"), vec![]).is_some());
+}
+
+#[test]
+fn a_guests_look_keeps_the_model_and_nothing_worn() {
+    let hash = "b".repeat(64);
+    let sent = Look { model: "models/dog.glb".into(), wear: vec!["crown".into()] }.encode();
+    assert_eq!(Look::from_guest(&sent), Look { model: "models/dog.glb".into(), wear: vec![] });
+    let pack = Look { model: format!("elf-pack:elf@{hash}"), wear: vec![] }.encode();
+    assert_eq!(Look::from_guest(&pack), Look::default(), "nothing vouches for a pack's character");
+    assert_eq!(Look::from_guest(b"junk"), Look::default());
+}
+
+#[test]
+fn the_protocol_is_21_with_server_built_looks() {
+    assert_eq!(PROTOCOL, 21);
 }

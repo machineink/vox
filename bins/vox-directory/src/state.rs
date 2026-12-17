@@ -393,6 +393,7 @@ impl Directory {
             // a pack is a zip of up to the pack rules' limit: the body limit is that, not the default
             .route("/api/packs", post(packs::upload).get(packs::mine).layer(DefaultBodyLimit::max(vox_format::pack::ZIP_MAX)))
             .route("/api/packs/review", post(packs::review))
+            .route("/api/collections", get(packs::collections))
             .route("/api/packs/{blake3}", get(packs::show))
             .route("/api/packs/{blake3}/files/{*path}", get(packs::public_file))
             .route("/api/world/pack/{blake3}", get(packs::world_zip))

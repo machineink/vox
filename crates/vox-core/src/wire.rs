@@ -69,7 +69,57 @@ use serde::{Deserialize, Serialize};
 /// 20: crossings keep the prepared socket (`ToServer::Promote`) and a world's resume token
 /// (`ToClient::Resume`, `Hello`'s `resume`); docs/design/crossings-and-shards.md. `Hello` changes
 /// encoding, so this is a hard bump.
-pub const PROTOCOL: u32 = 20;
+/// 21: the server builds each player's look. The `avatar` bytes of `ToClient::Joined` (and of a
+/// ghost's intro) are a [`Look`] made from the verified token's character, not what the client's
+/// `Hello` said (ADR 0022 decision 6). A 20 client would read them as its old hello and show no one.
+pub const PROTOCOL: u32 = 21;
+
+/// What a player looks like to others: the model and what they wear, built by the server from
+/// the sign-in token ([`crate::auth::Character`]) and sent as the opaque `avatar` bytes of
+/// [`ToClient::Joined`]. Ids are the game's own (`models/blue.glb`, `cowboy`) or a pack's
+/// (`<pack>:<item>@<pack hash>`); a client draws a pack's only if it has that exact pack.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct Look {
+    pub model: String,
+    pub wear: Vec<String>,
+}
+
+/// An encoded [`Look`] is at most this many bytes (below the ghost intro's `GHOST_AVATAR`).
+pub const LOOK_MAX: usize = 960;
+
+impl Look {
+    pub fn of(c: &crate::auth::Character) -> Look {
+        Look { model: c.model.clone(), wear: c.wear.clone() }
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        postcard::to_stdvec(self).unwrap_or_default()
+    }
+
+    /// A look from bytes of the network, or `None` if they are not one or break a rule: a model
+    /// that is not a `.glb` under the assets folder (no `..`, no leading `/`) or a pack's id, more
+    /// than [`crate::auth::WEAR_MAX`] worn ids, or an id over [`crate::auth::WORN_ID_MAX`] bytes
+    /// or with a control character.
+    pub fn decode(bytes: &[u8]) -> Option<Look> {
+        if bytes.len() > LOOK_MAX {
+            return None;
+        }
+        let l: Look = postcard::from_bytes(bytes).ok()?;
+        let id_ok = |s: &str| s.len() <= crate::auth::WORN_ID_MAX && !s.chars().any(char::is_control);
+        let model_ok = id_ok(&l.model)
+            && (l.model.contains('@') || (l.model.ends_with(".glb") && !l.model.contains("..") && !l.model.starts_with('/') && !l.model.contains('\\')));
+        (model_ok && l.wear.len() <= crate::auth::WEAR_MAX && l.wear.iter().all(|w| id_ok(w) && !w.is_empty())).then_some(l)
+    }
+
+    /// What a world without sign-in may show of a player who sent `bytes` in their hello: the
+    /// model they named, if it is allowed, and nothing worn (nothing vouches for the rest).
+    pub fn from_guest(bytes: &[u8]) -> Look {
+        match Look::decode(bytes) {
+            Some(l) if !l.model.contains('@') => Look { model: l.model, wear: Vec::new() },
+            _ => Look::default(),
+        }
+    }
+}
 
 /// The player number of the edits fire makes (a block burnt, a leaf gone to air). No real player
 /// has it, so a client never takes such an edit for its own confirmation; it is logged as "fire".

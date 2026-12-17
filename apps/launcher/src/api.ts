@@ -660,6 +660,51 @@ export interface PackInfo {
   protocol_max: number;
   /** A default pack the game ships with: always on, listed first, and not removable. */
   builtin: boolean;
+  /** A season it belongs to (`christmas`), shown only. */
+  season?: string | null;
+  /** What a collection carries (schema 2 look parts). */
+  looks?: { items: number; characters: number; emotes: number };
+  /** The pack also has world parts (blocks, props, scripts). */
+  world_parts?: boolean;
+}
+
+/** A collection the directory offers (`GET /api/collections`). */
+export interface Collection {
+  blake3: string;
+  id: string;
+  version: string;
+  name: string;
+  /** `christmas`, or an empty string. */
+  season: string;
+  size: number;
+  items: number;
+  characters: number;
+  emotes: number;
+}
+
+/** The worn items, characters and emotes of one installed collection. */
+export interface LookParts {
+  hash: string;
+  id: string;
+  name: string;
+  items: { id: string; label: string; slot: string }[];
+  characters: { id: string; label: string }[];
+  emotes: { id: string; label: string }[];
+}
+
+/** The collections the directory offers. */
+export function listCollections(): Promise<{ collections: Collection[] }> {
+  return invoke<{ collections: Collection[] }>("list_collections");
+}
+
+/** Installs a collection by its hash and turns it on in the selected installation. */
+export function installCollection(hash: string): Promise<PackInfo[]> {
+  return invoke<PackInfo[]>("install_collection", { hash });
+}
+
+/** What the installed collections carry, for the Wardrobe page. */
+export function listLookParts(): Promise<LookParts[]> {
+  return invoke<LookParts[]>("list_look_parts");
 }
 
 export function listProfiles(): Promise<Profiles> {
@@ -1155,7 +1200,7 @@ export interface CastMember {
   outfit?: string;
 }
 
-export type Slot = "hat" | "face" | "hand";
+export type Slot = "hat" | "face" | "hand" | "body" | "back" | "neck";
 
 export interface WardrobeItem {
   id: string;

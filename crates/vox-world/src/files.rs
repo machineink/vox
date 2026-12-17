@@ -16,6 +16,7 @@ use std::{
 static BASE: OnceLock<PathBuf> = OnceLock::new();
 static USER: OnceLock<PathBuf> = OnceLock::new();
 static OVERLAYS: OnceLock<Vec<PackOverlay>> = OnceLock::new();
+static LOOK_PACKS: OnceLock<Vec<LookPackFiles>> = OnceLock::new();
 static LOGGER: OnceLock<fn(&str)> = OnceLock::new();
 static FETCHED: Mutex<Option<HashMap<String, Vec<u8>>>> = Mutex::new(None);
 static WANTED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
@@ -78,10 +79,13 @@ fn plain(p: PathBuf) -> PathBuf {
 
 /// A resource pack's folder and the paths, relative to `assets/`, it replaces. Only those paths are
 /// served from it: the folder's other contents are never looked at.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct PackOverlay {
     pub dir: PathBuf,
     pub files: HashSet<String>,
+    /// where in the pack a replaced path's file is, when it is not the same path: a schema 2 pack
+    /// keeps `look/tiles/x.png` for `blocks/tiles/x.png` (`vox_dist::pack::asset_path`)
+    pub alias: HashMap<String, String>,
 }
 
 /// Put resource packs over `assets/`, in the order they were given (the last one wins). Set once,
@@ -90,20 +94,50 @@ pub fn set_overlays(packs: Vec<PackOverlay>) {
     let _ = OVERLAYS.set(packs);
 }
 
+/// The look parts of an installed pack (ADR 0022): its models and worn items, read from its
+/// folder under the asset path `lookpack/<hash>/<path>` and nowhere else. Only listed files are
+/// served, so nothing else in the folder is reachable.
+#[derive(Clone, Debug)]
+pub struct LookPackFiles {
+    /// the pack's name: the BLAKE3 of its `pack.json`
+    pub hash: String,
+    pub dir: PathBuf,
+    /// the pack's own paths, like `look/wardrobe/santa.glb`
+    pub files: HashSet<String>,
+}
+
+/// The asset path a look pack's file is loaded under.
+pub fn look_asset_path(hash: &str, rel: &str) -> String {
+    format!("lookpack/{hash}/{rel}")
+}
+
+/// Make installed packs' look files loadable. Set once, before anything reads a file.
+pub fn set_look_packs(packs: Vec<LookPackFiles>) {
+    let _ = LOOK_PACKS.set(packs);
+}
+
+/// Where `lookpack/<hash>/<path>` is read from, if an installed pack lists that file.
+fn look_pack_path(rel: &str) -> Option<PathBuf> {
+    let rest = rel.strip_prefix("lookpack/")?;
+    let (hash, path) = rest.split_once('/')?;
+    LOOK_PACKS.get()?.iter().find(|p| p.hash == hash && p.files.contains(path)).map(|p| p.dir.join(path))
+}
+
 /// Whether any pack is in use (the asset server's reader is only replaced when one is).
 pub fn has_overlays() -> bool {
-    OVERLAYS.get().is_some_and(|o| !o.is_empty())
+    OVERLAYS.get().is_some_and(|o| !o.is_empty()) || LOOK_PACKS.get().is_some_and(|o| !o.is_empty())
 }
 
 /// Where `rel` (a path under `assets/`, with `/`, like `blocks/tiles/grass_top.png`) is read from
-/// when a pack replaces it: the last pack that lists it. `None` means the base file.
+/// when a pack replaces it: the last pack that lists it. `None` means the base file. A path
+/// `lookpack/<hash>/<path>` is a look pack's own file.
 pub fn overlay_path(rel: &str) -> Option<PathBuf> {
-    lookup(OVERLAYS.get()?, rel)
+    look_pack_path(rel).or_else(|| lookup(OVERLAYS.get()?, rel))
 }
 
 /// [`overlay_path`] over a given list. Exact match on the listed path, so `..` never gets through.
 fn lookup(packs: &[PackOverlay], rel: &str) -> Option<PathBuf> {
-    packs.iter().rev().find(|p| p.files.contains(rel)).map(|p| p.dir.join(rel))
+    packs.iter().rev().find(|p| p.files.contains(rel)).map(|p| p.dir.join(p.alias.get(rel).map_or(rel, String::as_str)))
 }
 
 /// `p` relative to `assets/`, if it is under the base's `assets/` folder.
@@ -281,7 +315,7 @@ mod tests {
     }
 
     fn pack(dir: &str, files: &[&str]) -> PackOverlay {
-        PackOverlay { dir: PathBuf::from(dir), files: files.iter().map(|f| f.to_string()).collect() }
+        PackOverlay { dir: PathBuf::from(dir), files: files.iter().map(|f| f.to_string()).collect(), ..Default::default() }
     }
 
     #[test]

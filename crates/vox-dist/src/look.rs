@@ -445,6 +445,44 @@ struct ItemsFile {
     items: Vec<WardrobeItem>,
 }
 
+/// What a page shows of a worn item, a character or an emote (ids and names, no files).
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct WardrobeItemInfo {
+    pub id: String,
+    pub label: String,
+    pub slot: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PackCharacterInfo {
+    pub id: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct PackEmoteInfo {
+    pub id: String,
+    pub label: String,
+}
+
+impl From<&WardrobeItem> for WardrobeItemInfo {
+    fn from(i: &WardrobeItem) -> Self {
+        WardrobeItemInfo { id: i.id.clone(), label: i.label.clone(), slot: i.slot.clone() }
+    }
+}
+
+impl From<&PackCharacter> for PackCharacterInfo {
+    fn from(c: &PackCharacter) -> Self {
+        PackCharacterInfo { id: c.id.clone(), label: c.label.clone() }
+    }
+}
+
+impl From<&PackEmote> for PackEmoteInfo {
+    fn from(e: &PackEmote) -> Self {
+        PackEmoteInfo { id: e.id.clone(), label: e.label.clone() }
+    }
+}
+
 /// Most items one pack lists.
 pub const ITEMS_MAX: usize = 200;
 
