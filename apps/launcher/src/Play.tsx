@@ -409,7 +409,7 @@ function packWarnings(enabled: string[], packs: PackInfo[], protocol: number | n
  * The banner for a crash record the player has not dismissed. The player sees what the bundle
  * holds before anything is saved or sent. Save writes the zip to the player's folder. Send is
  * enabled only after the contents show; it uploads those same bytes (step S3 of
- * docs/design/support-bundles.md) and opens the report form with the id.
+ * docs/design/support-bundles.md) and shows the id; it does not open a browser.
  */
 function SupportBanner({
   pending,
@@ -446,8 +446,9 @@ function SupportBanner({
     setSending(true);
     try {
       const id = await supportSend(pending.time);
+      // the bundle is uploaded and has its id: the player is signed in and stays here, the
+      // report form in the browser is theirs to open (the link below)
       setSent(id);
-      await openReport(id);
     } catch (e) {
       onError(String(e));
     } finally {
@@ -516,7 +517,7 @@ function SupportBanner({
         )}
         {sent !== null && (
           <Text size="sm">
-            Sent: {sent}. Your report page should open in your browser. If it does not, open {supportReportUrl(sent)}
+            Sent: {sent}. That is all that is needed. To add a note to it, open {supportReportUrl(sent)}
           </Text>
         )}
         <Group>

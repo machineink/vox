@@ -429,11 +429,11 @@ pub fn app(start: Start, assets: String) -> App {
     // settles. A run the environment asks for times the GPU's passes too, as measurement mode does
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let env_seconds = capture::env_seconds();
+        let (env_seconds, delay_s) = capture::plan();
         if env_seconds.is_some() && frame_log.is_none() {
             app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
         }
-        app.add_plugins(capture::CapturePlugin(capture::Setup { overrides: far_overrides, auto_quality: auto_quality_on, env_seconds }));
+        app.add_plugins(capture::CapturePlugin(capture::Setup { overrides: far_overrides, auto_quality: auto_quality_on, env_seconds, delay_s }));
     }
     // measurement mode is native only (`measure` is not built for the browser)
     #[cfg(not(target_arch = "wasm32"))]

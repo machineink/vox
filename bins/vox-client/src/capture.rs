@@ -28,6 +28,25 @@ pub struct Setup {
     pub auto_quality: bool,
     /// the run `VOX_PERF_CAPTURE` asks for, in seconds, started once the world settles
     pub env_seconds: Option<f64>,
+    /// seconds the world must have been settled before that run starts: 0 for `VOX_PERF_CAPTURE`,
+    /// `AUTO_DELAY_S` for the run the launcher's automatic reports ask for
+    pub delay_s: f64,
+}
+
+/// With the launcher's automatic reports on (`VOX_AUTO_REPORT=1`) and no `VOX_PERF_CAPTURE` of the
+/// player's own, the game captures its performance once, this long after the world settles, so the
+/// run is play and not a load, and the launcher sends the capture with the report when the game
+/// stops. Nothing is shown or asked.
+pub const AUTO_DELAY_S: f64 = 60.0;
+
+/// The run to start and when: `VOX_PERF_CAPTURE`'s, else the automatic one (30 s after
+/// [`AUTO_DELAY_S`]) when the launcher sends reports on its own.
+pub fn plan() -> (Option<f64>, f64) {
+    match env_seconds() {
+        Some(s) => (Some(s), 0.0),
+        None if std::env::var_os("VOX_AUTO_REPORT").is_some_and(|v| v == "1") => (Some(vox_support::capture::SECONDS_DEFAULT), AUTO_DELAY_S),
+        None => (None, 0.0),
+    }
 }
 
 /// The capture: the run going, if one is, and what the device part needs.
@@ -42,6 +61,8 @@ pub struct PerfCapture {
     /// the resident memory last read, MiB, and the frames since
     rss_mb: u32,
     rss_age: u32,
+    /// when the world first settled, for `Setup::delay_s`
+    settled_at: Option<f64>,
 }
 
 /// A run under way.
@@ -118,9 +139,13 @@ fn record(
     if let Some(seconds) = capture.setup.env_seconds
         && w.settled()
     {
-        capture.setup.env_seconds = None;
-        if capture.start(now, seconds, "env") {
-            vox_world::note!("[capture] started by VOX_PERF_CAPTURE, {seconds:.0} s");
+        let since = *capture.settled_at.get_or_insert(now);
+        if now - since >= capture.setup.delay_s {
+            capture.setup.env_seconds = None;
+            let by = if capture.setup.delay_s > 0.0 { "auto" } else { "env" };
+            if capture.start(now, seconds, by) {
+                vox_world::note!("[capture] started by {}, {seconds:.0} s, in world {}", if by == "auto" { "the launcher's automatic reports" } else { "VOX_PERF_CAPTURE" }, w.world);
+            }
         }
     }
     let Some(run) = capture.run.as_ref() else {
