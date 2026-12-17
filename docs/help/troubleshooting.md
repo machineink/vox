@@ -59,13 +59,20 @@ world you came from.
 **Fix:** the destination is probably down or not running. Try again later. Developers can
 check the world's port and its `url` in the level file.
 
-## Linux has no virtual webcam output
+## The Linux webcam doesn't show up
 
-**Cause:** the `W` virtual camera is Windows-only. It writes to OBS's DirectShow queue, and
-Linux has no such queue.
+**Cause:** one of these:
 
-**Fix:** use OBS window capture to show the app. If you need a camera device, use OBS's own
-virtual camera.
+- v4l2loopback isn't loaded. The info line says `no Linux virtual camera found`.
+- It was loaded without `exclusive_caps=1`, so Chrome, Meet and Discord don't list it.
+- OBS's virtual camera is writing to the same device. The info line says it is in use.
+- You can't open `/dev/videoN`. The info line says `no permission`.
+
+**Fix:** load the module with
+`sudo modprobe v4l2loopback exclusive_caps=1 card_label="Vox Stream"` (reload it with
+`sudo modprobe -r v4l2loopback` first if it was loaded without that option). Stop OBS's virtual
+camera, or point the avatar at another device with `--webcam-device /dev/videoN`. For
+permission errors, run `sudo usermod -aG video $USER` and log in again. Then press `W`.
 
 ## Nobody hears me
 

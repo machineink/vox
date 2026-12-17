@@ -49,7 +49,7 @@ export function checkUpdate(): Promise<UpdateInfo | null> {
 
 /**
  * Downloads and installs the update, then the launcher restarts. Rejects if that fails, and while
- * the game or Vox Avatar runs. Progress arrives as `launcher-update-progress`.
+ * the game or Stream runs. Progress arrives as `launcher-update-progress`.
  */
 export function installUpdate(): Promise<void> {
   return invoke<void>("install_update");
@@ -514,7 +514,7 @@ export function playButton(state: VersionsState | null, running: boolean): PlayB
 }
 
 /**
- * True when the product's index is not on the server: nothing has been released yet (Vox Avatar
+ * True when the product's index is not on the server: nothing has been released yet (Stream
  * before its first release). Rust's words for it are "<path>: the server answered 404 Not Found"
  * (dl.rs), kept in `error` with no version.
  */
@@ -522,16 +522,16 @@ export function isNotReleased(state: VersionsState | null): boolean {
   return state !== null && state.version === null && /index\.json: the server answered 404\b/.test(state.error ?? "");
 }
 
-/** Rust's refusal when this system has no Vox Avatar build (avatar_platform in lib.rs). */
-const NO_AVATAR_BUILD = "there is no Vox Avatar build for this system";
+/** Rust's refusal when this system has no Stream build (avatar_platform in lib.rs). */
+const NO_AVATAR_BUILD = "there is no Stream build for this system";
 
-/** True when avatarState's rejection says this system has no Vox Avatar build (macOS). */
+/** True when avatarState's rejection says this system has no Stream build (macOS). */
 export function isNoAvatarBuild(error: unknown): boolean {
   return String(error).includes(NO_AVATAR_BUILD);
 }
 
 /**
- * The line under LAUNCH on the Vox Avatar page. Its own words: the game's playStatus says "game".
+ * The line under LAUNCH on the Stream page. Its own words: the game's playStatus says "game".
  * Pure: it makes no calls.
  */
 export function avatarStatus(
@@ -541,8 +541,8 @@ export function avatarStatus(
   unavailable: boolean,
 ): string {
   if (unavailable) return "Not available on this system";
-  if (running) return "Vox Avatar is running.";
-  if (isNotReleased(state)) return "Vox Avatar has not been released yet.";
+  if (running) return "Stream is running.";
+  if (isNotReleased(state)) return "Stream has not been released yet.";
   if (!state) return "Checking for the latest version…";
   if (state.offline) return "Offline";
   if (button.action === "install" && state.version) {
@@ -972,24 +972,50 @@ export function settingsFarValueOk(value: string): boolean {
   return /^[0-9A-Za-z.]{1,16}$/.test(value);
 }
 
-// ---- Vox Avatar (bins/vox-launcher/src/lib.rs, avatar_settings.rs, products.rs)
+// ---- Stream (bins/vox-launcher/src/lib.rs, avatar_settings.rs, products.rs)
 
 /** Where the avatar's control page listens (avatar_settings::CONTROL_PORT, 7777 by default). */
 export const AVATAR_CONTROL_ADDRESS = "127.0.0.1:7777";
 /** The control page's address for the OBS dock and the page. */
 export const AVATAR_CONTROL_URL = `http://${AVATAR_CONTROL_ADDRESS}/`;
 
-/** Vox Avatar's version the launcher offers and has on disk: the same answer as versionsState. */
+/** Stream's version the launcher offers and has on disk: the same answer as versionsState. */
 export function avatarState(): Promise<VersionsState> {
   return invoke<VersionsState>("avatar_state");
 }
 
-/** Installs the version Vox Avatar's channel points at. Progress arrives as `avatar-install-progress`. */
+/** Installs the version Stream's channel points at. Progress arrives as `avatar-install-progress`. */
 export function installAvatar(): Promise<void> {
   return invoke<void>("install_avatar");
 }
 
-/** Starts the installed Vox Avatar. Resolves to the version's id when it was started without the index, else null. */
+/** What stream_camera answers: the virtual camera on this system. */
+export interface StreamCamera {
+  /** The name apps list; null where Stream has no camera. */
+  name: string | null;
+  /** The camera is there now. */
+  ready: boolean;
+  /** One plain sentence for the page. */
+  note: string;
+  /** A command to run once (Linux), when there is one. */
+  command: string | null;
+}
+
+export function streamCamera(): Promise<StreamCamera> {
+  return invoke<StreamCamera>("stream_camera");
+}
+
+/** Asks the Stream this launcher started to close. Rejects when it was not started here. */
+export function stopAvatar(): Promise<void> {
+  return invoke<void>("stop_avatar");
+}
+
+/** Opens Stream's control page (the fixed address above) in the system browser. */
+export function openStreamControl(): Promise<void> {
+  return invoke<void>("open_stream_control");
+}
+
+/** Starts the installed Stream. Resolves to the version's id when it was started without the index, else null. */
 export function startAvatar(): Promise<string | null> {
   return invoke<string | null>("start_avatar");
 }
@@ -1043,6 +1069,19 @@ export const AVATAR_FRAMINGS = [
   { value: "1", label: "Waist" },
   { value: "2", label: "Full" },
 ];
+
+/** The camera speeds Stream takes (frames a second). */
+export const AVATAR_WEBCAM_FPS = [
+  { value: "30", label: "30" },
+  { value: "60", label: "60" },
+];
+
+/** The camera sizes the page offers; a size the file holds that is not one of them is added. */
+export function webcamSizeOptions(current: string | undefined): { value: string; label: string }[] {
+  const sizes = ["854x480", "1280x720", "1920x1080"];
+  if (current && !sizes.includes(current)) sizes.push(current);
+  return sizes.map((value) => ({ value, label: value.replace("x", " × ") }));
+}
 
 /** The lip-sync styles the avatar takes, spelt as the file spells them. */
 export const AVATAR_LIP_MODES = ["Visemes", "Detailed", "Flap", "Volume", "Chatter"];

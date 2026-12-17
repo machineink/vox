@@ -591,7 +591,7 @@ fn mics_json() -> String {
     serde_json::json!({"devices": devices, "default": default}).to_string()
 }
 
-/// What the setup page checks: OBS's virtual camera, ffmpeg, Whisper, and where your files go.
+/// What the setup page checks: the virtual camera (OBS's on Windows, "Vox Stream" on Linux), ffmpeg, Whisper, and where your files go.
 fn checks_json() -> String {
     let mut items = vec![];
     if cfg!(windows) {
@@ -602,13 +602,20 @@ fn checks_json() -> String {
         items.push(serde_json::json!({"name": "OBS virtual camera (for the W webcam mode)", "ok": ok,
             "note": if ok { "installed" } else { "install OBS Studio and start its Virtual Camera once" }}));
     }
+    #[cfg(target_os = "linux")]
+    {
+        let dev = crate::webcam::v4l2_out::find_loopback();
+        let ok = dev.is_some();
+        items.push(serde_json::json!({"name": "Virtual camera \"Vox Stream\" (for the W webcam mode)", "ok": ok, "optional": true,
+            "note": match dev { Some(d) => format!("found at {d}"), None => "install v4l2loopback, then run once: sudo modprobe v4l2loopback exclusive_caps=1 card_label=\"Vox Stream\"".into() }}));
+    }
     let ff = std::process::Command::new("ffmpeg")
         .arg("-version")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success());
-    items.push(serde_json::json!({"name": "ffmpeg (for saving shorts as videos)", "ok": ff, "note": if ff { "found" } else { "winget install Gyan.FFmpeg, then restart the app" }}));
+    items.push(serde_json::json!({"name": "ffmpeg (for saving shorts as videos)", "ok": ff, "note": if ff { "found" } else if cfg!(windows) { "winget install Gyan.FFmpeg, then restart the app" } else { "install ffmpeg with your package manager, then restart the app" }}));
     let model = crate::whisper_model(None);
     let whisper = cfg!(feature = "whisper") && model.exists();
     items.push(serde_json::json!({"name": "Speech-to-text (bubbles, gags, question text)", "ok": whisper, "optional": !cfg!(feature = "whisper"),

@@ -191,7 +191,7 @@ fn refuse_update_while_running(launcher: &Launcher) -> Result<(), String> {
         return Err("close the game before updating the launcher".to_string());
     }
     if launcher.avatar.is_running() {
-        return Err("close Vox Avatar before updating the launcher".to_string());
+        return Err("close Stream before updating the launcher".to_string());
     }
     Ok(())
 }
@@ -508,14 +508,14 @@ fn start_steam_avatar(
         .steam
         .avatar
         .as_deref()
-        .ok_or("Vox Avatar is not in this build")?;
+        .ok_or("Stream is not in this build")?;
     let start = steam_mode::start_for(&folder.dir, entry, "avatar")?;
     let mut cmd = std::process::Command::new(&start.program);
     cmd.current_dir(&start.cwd);
     // Vox Avatar is built against the Steam runtime too (`start_steam_game`)
     steam_mode::restore_env(&mut cmd);
     launcher.avatar.start(cmd, avatar_sink(handle))?;
-    log_line(handle, "started Vox Avatar from Steam's folder");
+    log_line(handle, "started Stream from Steam's folder");
     Ok(None)
 }
 
@@ -525,8 +525,8 @@ fn avatar_sink(handle: &AppHandle) -> Arc<dyn Fn(game::Event) + Send + Sync> {
     Arc::new(move |event| {
         if let game::Event::Exit(exit) = event {
             match exit.code {
-                Some(code) => log_line(&events, &format!("Vox Avatar exited with code {code}")),
-                None => log_line(&events, "Vox Avatar was ended by a signal"),
+                Some(code) => log_line(&events, &format!("Stream exited with code {code}")),
+                None => log_line(&events, "Stream was ended by a signal"),
             }
         }
     })
@@ -631,7 +631,7 @@ fn resolve_version(
 fn avatar_platform() -> Result<Platform, String> {
     Platform::current()
         .filter(|p| Product::Avatar.platforms().contains(p))
-        .ok_or_else(|| "there is no Vox Avatar build for this system".to_string())
+        .ok_or_else(|| "there is no Stream build for this system".to_string())
 }
 
 /// Vox Avatar's folders under the launcher's data folder, and the channel it follows.
@@ -687,21 +687,21 @@ async fn install_avatar(app: AppHandle) -> Result<(), String> {
         let launcher = handle.state::<Launcher>();
         let _one_at_a_time = install_lock(&launcher)?;
         if launcher.avatar.is_running() {
-            return Err("close Vox Avatar before installing".to_string());
+            return Err("close Stream before installing".to_string());
         }
         let config = dl::config()?;
         let index = config.fetch_index(&dirs)?;
         let id = dl::channel_version(&index, &channel, platform)?.id.clone();
         log_line(
             &handle,
-            &format!("installing Vox Avatar {id} for {}", platform.as_str()),
+            &format!("installing Stream {id} for {}", platform.as_str()),
         );
         let note = dl::install_version(&config, &dirs, &index, &id, platform, &|progress| {
             let _ = handle.emit("avatar-install-progress", progress);
         })?;
         match note {
             Some(note) => log_line(&handle, &format!("installed {id}; tidying failed: {note}")),
-            None => log_line(&handle, &format!("installed Vox Avatar {id}")),
+            None => log_line(&handle, &format!("installed Stream {id}")),
         }
         Ok(())
     })
@@ -724,7 +724,7 @@ async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
         let launcher = handle.state::<Launcher>();
         let _one_at_a_time = install_lock(&launcher)?;
         if launcher.avatar.is_running() {
-            return Err("Vox Avatar is already running".to_string());
+            return Err("Stream is already running".to_string());
         }
         if let Some(folder) = steam_mode::here() {
             return start_steam_avatar(&launcher, &folder?, &handle);
@@ -745,12 +745,40 @@ async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
             log(&format!("could not record the started version: {e}"));
         }
         launcher.avatar.start(cmd, avatar_sink(&handle))?;
-        log(&format!("started Vox Avatar {id}"));
+        log(&format!("started Stream {id}"));
         Ok(offline.then_some(id))
     })
     .await
-    .map_err(|e| fail(&app, "start Vox Avatar", e))?
-    .map_err(|e| fail(&app, "start Vox Avatar", e))
+    .map_err(|e| fail(&app, "start Stream", e))?
+    .map_err(|e| fail(&app, "start Stream", e))
+}
+
+/// What the Stream page says about the virtual camera on this system (its name, whether it is
+/// there, and the one-time command on Linux).
+#[tauri::command]
+async fn stream_camera() -> avatar_settings::CameraView {
+    tauri::async_runtime::spawn_blocking(|| {
+        avatar_settings::camera_view(std::env::consts::OS, Path::new("/sys"))
+    })
+    .await
+    .unwrap_or_else(|_| avatar_settings::camera_view("", Path::new("/sys")))
+}
+
+/// Asks the avatar this launcher started to close. Only one it started can be stopped here.
+#[tauri::command]
+fn stop_avatar(app: AppHandle) -> Result<(), String> {
+    let launcher = app.state::<Launcher>();
+    launcher.avatar.stop().map_err(|e| fail(&app, "stop Stream", e))
+}
+
+/// The avatar's control address, the only link `open_stream_control` opens.
+const STREAM_CONTROL_URL: &str = "http://127.0.0.1:7777/";
+
+/// Opens the running avatar's control page in the system browser. The page has no opener
+/// permission, so the link is opened here, and only this fixed address can be.
+#[tauri::command]
+fn open_stream_control(app: AppHandle) -> Result<(), String> {
+    open_link(&app, STREAM_CONTROL_URL).map_err(|e| fail(&app, "open the control page", e))
 }
 
 /// Whether a credential is kept, and the account's name.
@@ -1759,6 +1787,9 @@ pub fn run() {
             avatar_state,
             install_avatar,
             start_avatar,
+            stop_avatar,
+            stream_camera,
+            open_stream_control,
             list_packs,
             add_pack,
             remove_pack,
@@ -1900,6 +1931,9 @@ mod tests {
             "allow-diagnostics",
             "allow-diagnostics-send",
             "allow-diagnostics-dismiss",
+            "allow-stop-avatar",
+            "allow-stream-camera",
+            "allow-open-stream-control",
         ];
         want.sort_unstable();
         assert_eq!(got, want);
@@ -2193,6 +2227,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn stop_closes_the_running_program_and_refuses_when_nothing_runs() {
+        let launcher = Launcher::default();
+        assert!(launcher.avatar.stop().is_err());
+        let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(|_| {});
+        let mut cmd = std::process::Command::new("sh");
+        cmd.args(["-c", "sleep 30"]);
+        launcher.avatar.start(cmd, sink).unwrap();
+        assert!(launcher.avatar.stop().is_ok());
+        for _ in 0..100 {
+            if !launcher.avatar.is_running() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("it was still running after stop");
+    }
+
     #[test]
     fn the_launcher_is_not_updated_while_a_game_runs() {
         let launcher = Launcher::default();
@@ -2202,7 +2255,7 @@ mod tests {
         cmd.args(["-c", "sleep 1"]);
         launcher.avatar.start(cmd, sink.clone()).unwrap();
         let err = refuse_update_while_running(&launcher).unwrap_err();
-        assert!(err.contains("Vox Avatar"), "{err}");
+        assert!(err.contains("Stream"), "{err}");
         let mut cmd = std::process::Command::new("sh");
         cmd.args(["-c", "sleep 1"]);
         launcher.game.start(cmd, sink).unwrap();

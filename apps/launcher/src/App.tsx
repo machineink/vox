@@ -1,8 +1,9 @@
-// The launcher's one window: a left rail (Rail.tsx) with the games and the launcher's pages, and
-// the page on the right. The Vox page (VoxPage.tsx) has Play (Play.tsx), Installations
-// (Profiles.tsx) and Packs (Packs.tsx). The Settings page (Settings.tsx) has a column of sections:
+// The launcher's one window: a left rail (Rail.tsx) with Vox, Stream, Character, Crews, Packs,
+// Editor (a placeholder), Diagnostics and Settings, and the page on the right. The Vox page
+// (VoxPage.tsx) has Play (Play.tsx) and Installations (Profiles.tsx); Character (Character.tsx),
+// Crews (Friends.tsx) and Packs (Packs.tsx) are pages of their own. The Settings page (Settings.tsx) has a column of sections:
 // the game's graphics, controls and voice, the packs, the account and the launcher's updates and
-// storage (settings/). The Vox Avatar page (AvatarPage.tsx) is the avatar's own. The pages stay
+// storage (settings/). The Stream page (AvatarPage.tsx, Vox Avatar) is the avatar's own. The pages stay
 // mounted, so a game that runs keeps its output.
 
 import { Alert, Button, Flex, Box, Group, Paper, Stack, Text } from "@mantine/core";
@@ -33,7 +34,10 @@ import {
 } from "./api";
 import { AccountControl, useAccount } from "./Account";
 import { AvatarPage } from "./AvatarPage";
+import { Character } from "./Character";
+import { Editor } from "./Editor";
 import { Friends } from "./Friends";
+import { Packs } from "./Packs";
 import {
   GAMEPAD_CSS,
   dialogOpen,
@@ -107,7 +111,7 @@ export function App() {
   }, [signedIn, reloadFriends]);
   // The Friends page is read again each time it is shown, so a friend who came online shows.
   useEffect(() => {
-    if (view === "friends" && signedIn) void reloadFriends();
+    if (view === "crews" && signedIn) void reloadFriends();
   }, [view, signedIn, reloadFriends]);
 
   useEffect(() => {
@@ -284,18 +288,33 @@ export function App() {
               onProtocol={setProtocol}
               onRunning={setRunning}
               onBook={setBook}
-              onPacks={setPacks}
               onError={setError}
               onGraphics={openGraphics}
               steamMode={steamMode}
             />
           </Box>
 
-          <Box style={{ display: view === "avatar" ? undefined : "none" }}>
-            <AvatarPage active={view === "avatar"} onError={setError} />
+          <Box style={{ display: view === "stream" ? undefined : "none" }}>
+            <AvatarPage active={view === "stream"} onError={setError} />
           </Box>
 
-          <Box style={{ display: view === "friends" ? undefined : "none" }}>
+          <Box style={{ display: view === "character" ? undefined : "none" }}>
+            <Character
+              signedIn={account.signedIn}
+              locked={account.signingIn}
+              onSignIn={() => void account.start()}
+              active={view === "character"}
+              onError={setError}
+            />
+          </Box>
+
+          <Box p="xl" style={{ display: view === "packs" ? undefined : "none" }}>
+            <Packs packs={packs} protocol={protocol} running={running} onPacks={setPacks} onBook={setBook} onError={setError} />
+          </Box>
+
+          {view === "editor" && <Editor />}
+
+          <Box style={{ display: view === "crews" ? undefined : "none" }}>
             <Friends
               people={friends}
               signedIn={signedIn}
@@ -304,6 +323,7 @@ export function App() {
               book={book}
               onBook={setBook}
               onView={setView}
+              startTab="crews"
               onReload={reloadFriends}
               onError={setError}
             />

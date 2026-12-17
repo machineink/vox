@@ -1,7 +1,6 @@
 // The Vox game's page (mock 1): tabs across the top, then the page for the tab. Play (Play.tsx) is
-// the hero picture, the news panel and the bottom bar with PLAY; Character (Character.tsx) is the
-// character editor and its new-character wizard; Installations (Profiles.tsx) and
-// Packs (Packs.tsx) are the same panels as before; Patch notes (PatchNotes.tsx) shows the release
+// the hero picture, the news panel and the bottom bar with PLAY; Installations (Profiles.tsx) is
+// the same panel as before. Character and Packs have their own pages in the rail (App.tsx). Patch notes (PatchNotes.tsx) shows the release
 // notes for the version the channel offers. Worlds comes in a later bead. The tabs are kept
 // mounted so the game's output and the install's progress survive a change of tab. Above the tabs,
 // a note lists the installations whose graphics the move did not take, until the player dismisses it.
@@ -9,8 +8,6 @@
 import { Alert, Tabs, Text } from "@mantine/core";
 import { useState, type Dispatch, type SetStateAction } from "react";
 import { dismissNotMoved, type PackInfo, type Profiles as Book } from "./api";
-import { Character } from "./Character";
-import { Packs } from "./Packs";
 import { PatchNotes } from "./PatchNotes";
 import { Play } from "./Play";
 import { Profiles } from "./Profiles";
@@ -28,7 +25,6 @@ interface Props {
   onProtocol: (protocol: number | null) => void;
   onRunning: (running: boolean) => void;
   onBook: Dispatch<SetStateAction<Book | null>>;
-  onPacks: Dispatch<SetStateAction<PackInfo[]>>;
   onError: (message: string | null) => void;
   /** Opens Settings · Graphics & detail. */
   onGraphics: () => void;
@@ -48,7 +44,6 @@ export function VoxPage({
   onProtocol,
   onRunning,
   onBook,
-  onPacks,
   onError,
   onGraphics,
   steamMode = false,
@@ -81,14 +76,8 @@ export function VoxPage({
           <Tabs.Tab value="play" fz="sm" fw={700} tt="uppercase">
             Play
           </Tabs.Tab>
-          <Tabs.Tab value="character" fz="sm" fw={700} tt="uppercase">
-            Character
-          </Tabs.Tab>
           <Tabs.Tab value="installations" fz="sm" fw={700} tt="uppercase">
             Installations
-          </Tabs.Tab>
-          <Tabs.Tab value="packs" fz="sm" fw={700} tt="uppercase">
-            Packs
           </Tabs.Tab>
           <Tabs.Tab value="notes" fz="sm" fw={700} tt="uppercase">
             Patch notes
@@ -109,16 +98,10 @@ export function VoxPage({
             onNotes={() => setTab("notes")}
           />
         </Tabs.Panel>
-        <Tabs.Panel value="character">
-          <Character signedIn={signedIn} locked={locked} onSignIn={onSignIn} active={tab === "character"} onError={onError} />
-        </Tabs.Panel>
         <Tabs.Panel value="installations" p="xl">
           {book && (
             <Profiles book={book} packs={packs} protocol={protocol} running={running} onBook={onBook} onError={onError} onGraphics={onGraphics} steamMode={steamMode} />
           )}
-        </Tabs.Panel>
-        <Tabs.Panel value="packs" p="xl">
-          <Packs packs={packs} protocol={protocol} running={running} onPacks={onPacks} onBook={onBook} onError={onError} />
         </Tabs.Panel>
         <Tabs.Panel value="notes">
           <PatchNotes version={version} active={tab === "notes"} />

@@ -1,4 +1,4 @@
-// Vox Avatar's page and settings helpers (api.ts): how a switch reads the file, what the
+// Stream's page and settings helpers (api.ts): how a switch reads the file, what the
 // Before-you-launch checklist says, and the names the page shows. The avatar's own defaults are the
 // ones configure.rs uses when a key is absent.
 
@@ -19,6 +19,7 @@ import {
   type AvatarSettings,
   type PlayButton,
   type VersionsState,
+  webcamSizeOptions,
 } from "./api";
 
 function settings(values: Record<string, string>, extra: Partial<AvatarSettings> = {}): AvatarSettings {
@@ -83,7 +84,7 @@ describe("the settings file's numbers", () => {
   });
 });
 
-describe("the Vox Avatar page's pins", () => {
+describe("the Stream page's pins", () => {
   test("the lists match the names avatar_settings.rs checks (its KEYS list)", () => {
     expect(AVATAR_BACKGROUNDS.map((b) => b.value)).toEqual(["green", "magenta", "studio", "transparent"]);
     expect(AVATAR_FRAMINGS.map((f) => f.value)).toEqual(["0", "1", "2"]);
@@ -97,7 +98,7 @@ describe("the Vox Avatar page's pins", () => {
   });
 
   test("an unavailable system is recognised from Rust's refusal, and nothing else", () => {
-    expect(isNoAvatarBuild("there is no Vox Avatar build for this system")).toBe(true);
+    expect(isNoAvatarBuild("there is no Stream build for this system")).toBe(true);
     expect(isNoAvatarBuild(new Error("an install is running"))).toBe(false);
   });
 
@@ -107,7 +108,7 @@ describe("the Vox Avatar page's pins", () => {
     const install: PlayButton = { label: "Install", action: "install", note: null };
     const up = { offline: false, version: { id: "0.5.1" } } as VersionsState;
     expect(avatarStatus(null, false, none, true)).toBe("Not available on this system");
-    expect(avatarStatus(up, true, { label: "Playing", action: "none", note: null }, false)).toBe("Vox Avatar is running.");
+    expect(avatarStatus(up, true, { label: "Playing", action: "none", note: null }, false)).toBe("Stream is running.");
     expect(avatarStatus(null, false, none, false)).toBe("Checking for the latest version…");
     expect(avatarStatus({ offline: true } as VersionsState, false, play, false)).toBe("Offline");
     expect(avatarStatus(up, false, play, false)).toBe("Up to date");
@@ -128,5 +129,13 @@ describe("names the page shows", () => {
     expect(backgroundLabel(undefined)).toBe("not set");
     expect(framingLabel("2")).toBe("Full");
     expect(framingLabel(undefined)).toBe("not set");
+  });
+});
+
+describe("the camera size choices", () => {
+  test("offers three sizes and keeps a size the file holds", () => {
+    expect(webcamSizeOptions(undefined).map((o) => o.value)).toEqual(["854x480", "1280x720", "1920x1080"]);
+    expect(webcamSizeOptions("1280x720")).toHaveLength(3);
+    expect(webcamSizeOptions("1024x576").map((o) => o.value)).toContain("1024x576");
   });
 });
