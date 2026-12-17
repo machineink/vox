@@ -18,6 +18,34 @@
    {
     "guard": {
      "blackboard": [
+      "stranger",
+      "==",
+      true
+     ]
+    },
+    "do": {
+     "guard": {
+      "blackboard": [
+       "owner_pid",
+       ">=",
+       0
+      ]
+     },
+     "do": {
+      "sequence": [
+       {
+        "say": "alert"
+       },
+       {
+        "wait": 8
+       }
+      ]
+     }
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
       "follow",
       "==",
       true

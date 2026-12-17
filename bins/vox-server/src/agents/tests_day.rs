@@ -287,3 +287,61 @@ fn a_profession_gives_its_agents_a_brain_and_roles() {
     s.remove("agents/professions/guard.json");
     assert!(AgentFiles::from_sources(s).is_err(), "a def naming a profession no file holds");
 }
+
+/// A tame animal warns its owner when a stranger comes within 6 m: the `stranger` key turns on, and
+/// its brain says the "alert" line. No stranger, no warning.
+#[test]
+fn a_companion_warns_its_owner_of_a_stranger() {
+    use super::taming::{Presence, Taming};
+    let brain = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/levels/yard.agents/brains/grazer.json")).expect("brain");
+    let lines = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/levels/yard.agents/lines.json")).expect("lines");
+    let mut s = BTreeMap::new();
+    s.insert(
+        "agents/defs.json".to_string(),
+        r#"{"version":1,"agents":[{"id":"villager","name":"V","look":"none","profile":"walker","brain":"grazer","speed":1.5,
+          "blackboard":{"tame_secs":5,"owner":42,"follow":true}}]}"#
+            .into(),
+    );
+    s.insert("agents/lines.json".to_string(), lines);
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/grazer.json".to_string(), brain);
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let files = AgentFiles::from_sources(s).expect("the files parse");
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(files);
+    let placed = [(1, home, villager(home, 64.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let mut taming = Taming::default();
+    let said = |a: &Agents| a.live[&EntityId(1)].acts.iter().any(|x| matches!(x, Act::Say(t) if t.contains("Careful")));
+    let mut warned = false;
+    // the owner (account 42) stands 10 blocks off; a stranger (guest) 8 blocks from the animal
+    let both: Vec<Presence> = vec![(7, [10.5, 1.0, 0.5], Some(42)), (8, [0.5, 1.0, 8.5], None)];
+    for tick in 0..40u64 {
+        a.tame_step(&mut taming, &both);
+        a.step(&ground, &[(7u32, both[0].1), (8u32, both[1].1)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        warned |= said(&a);
+    }
+    assert!(warned, "it warned of the stranger");
+    // alone with its owner it stays quiet
+    let mut quiet = Agents::new(AgentFiles::from_sources({
+        let mut s = BTreeMap::new();
+        s.insert("agents/defs.json".to_string(), r#"{"version":1,"agents":[{"id":"villager","name":"V","look":"none","profile":"walker","brain":"grazer","speed":1.5,"blackboard":{"tame_secs":5,"owner":42,"follow":true}}]}"#.into());
+        s.insert("agents/lines.json".to_string(), std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/levels/yard.agents/lines.json")).unwrap());
+        s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+        s.insert("agents/brains/grazer.json".to_string(), std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/levels/yard.agents/brains/grazer.json")).unwrap());
+        s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+        s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+        s
+    }).unwrap());
+    quiet.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let mut t2 = Taming::default();
+    let me: Vec<Presence> = vec![(7, [10.5, 1.0, 0.5], Some(42))];
+    for tick in 0..40u64 {
+        quiet.tame_step(&mut t2, &me);
+        quiet.step(&ground, &[(7u32, me[0].1)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        assert!(!said(&quiet), "no stranger, no warning");
+    }
+}
