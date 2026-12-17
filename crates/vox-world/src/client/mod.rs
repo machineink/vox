@@ -1973,6 +1973,36 @@ impl WorldClient {
         dropped
     }
 
+    /// A block that was solid is gone from `cell`: until the server's light for it arrives, the
+    /// cell holds what the rock held (0), and every face round the hole is drawn black. Give it the
+    /// light its neighbours would spread into it (sky straight down from full sky stays full, else
+    /// one less than the brightest side), never less than it already has.
+    pub(crate) fn guess_light(&mut self, cell: [i32; 3]) {
+        if self.view.solid(cell) {
+            return;
+        }
+        let k = ChunkKey::of(cell);
+        if !self.light.contains_key(&k) {
+            return; // no light held: the chunk is open
+        }
+        let (mut sky, mut block) = (0u8, 0u8);
+        for (axis, step) in [(0, 1), (0, -1), (1, 1), (1, -1), (2, 1), (2, -1)] {
+            let mut n = cell;
+            n[axis] += step;
+            let (s, b) = self.light_at(n);
+            let down_from_open = axis == 1 && step == 1 && s == 15;
+            sky = sky.max(if down_from_open { 15 } else { s.saturating_sub(1) });
+            block = block.max(b.saturating_sub(1));
+        }
+        let i = vox_core::light::cell_index(cell);
+        let Some(l) = self.light.get_mut(&k) else { return };
+        let (s0, b0) = l.get(i);
+        let (sky, block) = (sky.max(s0), block.max(b0));
+        if (sky, block) != (s0, b0) {
+            std::sync::Arc::make_mut(l).set(i, sky, block);
+        }
+    }
+
     /// A chunk's blocks were replaced: its light is no longer that chunk's, so it goes back to open
     /// until the server sends the new one (`broadcast_chunk` sends light only when it is current).
     pub(crate) fn chunk_replaced(&mut self, k: ChunkKey) {
@@ -2019,6 +2049,7 @@ impl WorldClient {
         match self.view.edit(cell, block) {
             Ok(id) => {
                 self.send(&ToServer::Edit { id, cell, block });
+                self.guess_light(cell);
                 self.mark(cell);
                 self.edits += 1;
             }
