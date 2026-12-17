@@ -28,8 +28,8 @@ WORKDIR /src
 COPY . .
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --release --locked -p vox-server -p vox-host -p vox-directory \
-    && mkdir -p /out && cp target/release/vox-server target/release/vox-host target/release/vox-directory /out/
+    cargo build --release --locked -p vox-server -p vox-host -p vox-directory -p vox-mcp \
+    && mkdir -p /out && cp target/release/vox-server target/release/vox-host target/release/vox-directory target/release/vox-mcp /out/
 
 # ---- the browser client (WebAssembly), into apps/site/public/pkg
 FROM rust:${RUST_VERSION}-${DEBIAN} AS client
@@ -92,7 +92,7 @@ COPY --from=oxen /out/oxen /opt/vox/bin/oxen
 # (docs/design/cloudflare-hosting.md): restore from R2, then the servers under Litestream
 COPY --from=litestream /out/litestream /opt/vox/bin/litestream
 COPY --chmod=755 deploy/docker/start.sh deploy/docker/vox-supervise /opt/vox/bin/
-COPY deploy/docker/litestream.yml deploy/docker/directory.args deploy/docker/host.args deploy/docker/host.shard.args /opt/vox/etc/
+COPY deploy/docker/litestream.yml deploy/docker/directory.args deploy/docker/mcp.args deploy/docker/host.args deploy/docker/host.shard.args /opt/vox/etc/
 # A release's image (release.yml passes its tag) names that release to the directory (--release).
 # The site no longer lists the game client's zips: its download buttons go to the launcher
 # (/download/<platform> on the edge Worker, apps/edge/src/worker.ts), which installs the client.

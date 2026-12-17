@@ -97,9 +97,20 @@ fi
 
 launch "$BIN/vox-host" "${host_args[@]}"
 say "vox-host started"
+# the servers whose stopping ends the container; vox-mcp is not one (a dead MCP server loses /mcp, not the worlds)
+core=("${pids[@]}")
+
+# The vox MCP server (bins/vox-mcp): only on the first container, and only once its secret is set
+# (the directory must list the same secret's SHA-256, deploy/README.md "The vox MCP server"). Without
+# it nothing changes: /mcp answers like any unknown path.
+if [ "${VOX_ROLE:-}" != host ] && [ -n "${VOX_MCP_SECRET:-}" ] && [ -f "$ETC/mcp.args" ]; then
+  read_args "$ETC/mcp.args" mcp_args
+  launch "$BIN/vox-mcp" "${mcp_args[@]}"
+  say "vox-mcp started"
+fi
 
 # whichever stops first, stop the other
-wait -n "${pids[@]}"
+wait -n "${core[@]}"
 code=$?
 say "a server stopped (exit $code)"
 stop "$code"

@@ -7,6 +7,7 @@
 
 import { SUPPORT_ID, SUPPORT_MAX, checkZip } from "./support";
 import { shardOfPath } from "./shard";
+import { isMcp } from "./ports";
 
 export interface Env {
   /** The site's files (dist/: the pages, pkg/, assets/, data/, _offline/). */
@@ -785,7 +786,7 @@ export default {
       const me = await signedOutMe(req, env, url);
       if (me) return me;
     }
-    if (starts(path, DYNAMIC) || path === OAUTH_METADATA) return toServers(req, env, url);
+    if (starts(path, DYNAMIC) || path === OAUTH_METADATA || isMcp(path)) return toServers(req, env, url);
 
     // the site's files
     if (req.method !== "GET" && req.method !== "HEAD") {
