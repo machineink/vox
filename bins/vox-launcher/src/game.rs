@@ -288,11 +288,7 @@ pub fn support_bundle(home: &Path) -> Result<Vec<u8>, String> {
             profile: if cfg!(debug_assertions) { "debug" } else { "release" }.into(),
             steam: std::env::var_os("SteamAppId").is_some(),
         },
-        machine: manifest::Machine {
-            os: std::env::consts::OS.into(),
-            arch: std::env::consts::ARCH.into(),
-            cpus: std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX)),
-        },
+        machine: manifest::Machine::here(),
         last_exit: latest.map_or(manifest::LastExit::Clean, |r| r.kind.last_exit()),
         started: None,
     };
@@ -359,8 +355,10 @@ pub fn support_answer(status: u16, body: &[u8]) -> Result<String, String> {
 }
 
 /// Sends the bundle the page was shown to `<base>/api/support` (design section 6): the zip as the
-/// body, `Content-Type: application/zip`, a 30 second limit. Answers with the id.
-pub fn send_support(base: &str, bytes: &[u8]) -> Result<String, String> {
+/// body, `Content-Type: application/zip`, a 30 second limit. Answers with the id. With a device
+/// credential the bundle is tied to that account (so its owner's AI can list, read and delete it);
+/// with none it is sent as a guest's.
+pub fn send_support(base: &str, bytes: &[u8], credential: Option<&str>) -> Result<String, String> {
     let url = support_send_url(base)?;
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(SEND_TIMEOUT)
@@ -368,9 +366,11 @@ pub fn send_support(base: &str, bytes: &[u8]) -> Result<String, String> {
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| format!("http client: {e}"))?;
-    let mut response = client
-        .post(url)
-        .header(reqwest::header::CONTENT_TYPE, "application/zip")
+    let mut request = client.post(url).header(reqwest::header::CONTENT_TYPE, "application/zip");
+    if let Some(credential) = credential {
+        request = request.header(reqwest::header::AUTHORIZATION, format!("Bearer {credential}"));
+    }
+    let mut response = request
         .body(bytes.to_vec())
         .send()
         .map_err(|e| format!("could not reach vox.fail: {e}"))?;

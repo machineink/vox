@@ -8695,6 +8695,7 @@ dependencies = [
  "vox-core",
  "vox-directory",
  "vox-oauth",
+ "vox-support",
 ]
 
 [[package]]

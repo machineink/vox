@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::Mcp;
+use crate::{Mcp, bundles};
 
 /// One tool.
 pub(crate) struct Tool {
@@ -15,6 +15,8 @@ pub(crate) struct Tool {
     pub(crate) scope: &'static str,
     /// The directory's read (`/api/oauth/reads/<read>`).
     read: &'static str,
+    /// Whether it changes or removes something.
+    destructive: bool,
 }
 
 pub(crate) const TOOLS: &[Tool] = &[
@@ -24,6 +26,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         description: "The vox account you are signed in as: its URN, name and name tag.",
         scope: "vox:profile",
         read: "me",
+        destructive: false,
     },
     Tool {
         name: "my_workspaces",
@@ -31,6 +34,7 @@ pub(crate) const TOOLS: &[Tool] = &[
         description: "The vox workspaces you are a member of, with your roles in each (owner, admin, content_manager, builder).",
         scope: "vox:workspaces.read",
         read: "workspaces",
+        destructive: false,
     },
     Tool {
         name: "browse_listings",
@@ -38,11 +42,36 @@ pub(crate) const TOOLS: &[Tool] = &[
         description: "Worlds, packs and structures listed on vox that you may see (public, or shared with you, and within your age), featured first, then the newest.",
         scope: "vox:listings.read",
         read: "listings",
+        destructive: false,
+    },
+    Tool {
+        name: "my_support_bundles",
+        title: "My support bundles",
+        description: "The support bundles (crash and performance reports from the launcher or game) you sent while signed in to vox: id, when sent (unix seconds) and size, newest first. They are kept 30 days, at most 20 and 24 MiB.",
+        scope: "vox:support.read",
+        read: "support_list",
+        destructive: false,
+    },
+    Tool {
+        name: "support_bundle",
+        title: "Read a support bundle",
+        description: "One of your support bundles, analysed: the build and machine, how the last run ended, crash records, frame-time statistics, the capture, and the end of the logs. Give `file` to get one file's text instead (log.txt, journal.jsonl, perf.json, capture.json, crash/<n>.json...).",
+        scope: "vox:support.read",
+        read: "support_get",
+        destructive: false,
+    },
+    Tool {
+        name: "delete_support_bundle",
+        title: "Delete a support bundle",
+        description: "Deletes one of your support bundles, its record and its bytes, for good.",
+        scope: "vox:support.delete",
+        read: "support_delete",
+        destructive: true,
     },
 ];
 
 /// Every scope a tool needs, for the metadata and the sign-in challenge.
-pub(crate) const SCOPES: &[&str] = &["vox:profile", "vox:workspaces.read", "vox:listings.read"];
+pub(crate) const SCOPES: &[&str] = &["vox:profile", "vox:workspaces.read", "vox:listings.read", "vox:support.read", "vox:support.delete"];
 
 /// The kinds of listing.
 const KINDS: &[&str] = &["world", "pack", "structure"];
@@ -62,6 +91,12 @@ fn schema(t: &Tool) -> Value {
             },
             "additionalProperties": false,
         })
+    } else if matches!(t.name, "support_bundle" | "delete_support_bundle") {
+        let mut p = json!({ "id": { "type": "string", "pattern": "^S-[0-9A-HJKMNP-TV-Z]{8}$", "description": "The bundle's id, from my_support_bundles." } });
+        if t.name == "support_bundle" {
+            p["file"] = json!({ "type": "string", "description": "A file of the bundle to read as text (its last 64 KiB), instead of the analysis." });
+        }
+        json!({ "type": "object", "properties": p, "required": ["id"], "additionalProperties": false })
     } else {
         json!({ "type": "object", "properties": {}, "additionalProperties": false })
     }
@@ -77,7 +112,7 @@ pub(crate) fn list() -> Vec<Value> {
                 "title": t.title,
                 "description": t.description,
                 "inputSchema": schema(t),
-                "annotations": { "title": t.title, "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
+                "annotations": { "title": t.title, "readOnlyHint": !t.destructive, "destructiveHint": t.destructive, "idempotentHint": true, "openWorldHint": false },
             })
         })
         .collect()
@@ -101,7 +136,12 @@ pub(crate) enum Fail {
 
 /// The form fields for a call's arguments, checked.
 fn fields(t: &Tool, args: &Map<String, Value>) -> Result<Vec<(&'static str, String)>, Fail> {
-    let allowed: &[&str] = if t.name == "browse_listings" { &["kind", "limit", "offset"] } else { &[] };
+    let allowed: &[&str] = match t.name {
+        "browse_listings" => &["kind", "limit", "offset"],
+        "support_bundle" => &["id", "file"],
+        "delete_support_bundle" => &["id"],
+        _ => &[],
+    };
     if let Some(k) = args.keys().find(|k| !allowed.contains(&k.as_str())) {
         let k: String = k.chars().take(40).collect();
         return Err(Fail::Arguments(format!("{} takes no argument named {k:?}", t.name)));
@@ -129,9 +169,28 @@ const ANSWER_MOST: usize = 2 * 1024 * 1024;
 
 /// Runs a tool for the token's person: one of the directory's reads, with this server's secret.
 pub(crate) async fn call(m: &Mcp, t: &Tool, token: &str, args: &Map<String, Value>) -> Result<Value, Fail> {
-    let mut form = fields(t, args)?;
+    match t.name {
+        "my_support_bundles" => {
+            fields(t, args)?;
+            bundles::list(m, token).await
+        }
+        "support_bundle" => {
+            fields(t, args)?;
+            bundles::get(m, token, args).await
+        }
+        "delete_support_bundle" => {
+            fields(t, args)?;
+            bundles::delete(m, token, args).await
+        }
+        _ => read(m, t.read, token, fields(t, args)?).await,
+    }
+}
+
+/// One of the directory's reads for a person (`/api/oauth/reads/<what>`), with these form fields.
+pub(crate) async fn read(m: &Mcp, what: &str, token: &str, mut form: Vec<(&'static str, String)>) -> Result<Value, Fail> {
+    let scope = TOOLS.iter().find(|t| t.read == what).map_or("vox:profile", |t| t.scope);
     form.push(("token", token.to_string()));
-    let url = format!("{}/api/oauth/reads/{}", m.directory(), t.read);
+    let url = format!("{}/api/oauth/reads/{}", m.directory(), what);
     let r = m.0.http.post(url).bearer_auth(&m.0.cfg.secret).form(&form).send().await.map_err(|e| {
         tracing::warn!("can't reach the directory: {}", e.without_url());
         Fail::Said("vox.directory can't be reached just now; try again shortly".into())
@@ -146,7 +205,7 @@ pub(crate) async fn call(m: &Mcp, t: &Tool, token: &str, args: &Map<String, Valu
         200 => Ok(v),
         401 if v["error"] == "invalid_token" => Err(Fail::Token),
         // only a scope this server knows goes into its challenge header
-        403 if v["error"] == "insufficient_scope" => Err(Fail::Scope(v["scope"].as_str().filter(|s| SCOPES.contains(s)).unwrap_or(t.scope).to_string())),
+        403 if v["error"] == "insufficient_scope" => Err(Fail::Scope(v["scope"].as_str().filter(|s| SCOPES.contains(s)).unwrap_or(scope).to_string())),
         429 => Err(Fail::Said("too many requests for now; wait a few minutes".into())),
         401 => {
             // the directory doesn't know this server's secret: the operators' setup, not the person's

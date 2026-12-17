@@ -8,6 +8,16 @@
 //! visitor's address (guests) or by the account (signed in), and keeps no address or account id
 //! beyond the window. `POST /api/support/may-read` (inside the container too; the Worker forwards
 //! the visitor's cookie) answers yes only for a pack moderator, the same people who review packs.
+//!
+//! A bundle sent while signed in (the site's cookie, or the launcher's device credential) is tied
+//! to that account: `admit` keeps its id, the account and its size and time in `support_bundles`
+//! (a guest's is kept nowhere, as before). Its owner's own AI may then list, read and delete it
+//! through the vox MCP server. The bytes stay in the Worker's bucket, so the directory hands the
+//! server a one-minute, one-use **grant** for one bundle and one action (`oauth/reads.rs`:
+//! `support_get`, `support_delete`, which check the token and its scope); the Worker trades the
+//! grant back at `POST /api/support/grant` (inside the container only) before it serves or
+//! deletes anything, and a delete's grant also drops the row. A bundle's row is dropped after 30
+//! days with its bytes (the bucket's lifecycle).
 
 use super::*;
 
@@ -81,7 +91,9 @@ pub(crate) async fn admit(
         return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, "a support bundle is 1 byte to 2 MiB".into()));
     }
     let mut keys = vec![("support:everyone".to_string(), EVERYONE)];
-    match d.account(&h) {
+    // the site's cookie, or the launcher's device credential: a bundle is tied to either one's account
+    let owner = d.account_or_device(&h);
+    match owner.clone() {
         Some((id, _)) => keys.push((format!("support:account:{id}"), ACCOUNT)),
         None => keys.push((format!("support:guest:{}", guest_key(&d.visitor(addr, &h))), GUEST)),
     }
@@ -89,7 +101,126 @@ pub(crate) async fn admit(
         return Err(ApiError(StatusCode::TOO_MANY_REQUESTS, "that's a lot of reports: try again later".into()));
     }
     let id = new_id().map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "no random numbers just now".into()))?;
-    Ok(Json(json!({ "id": id })))
+    let mut evict: Vec<String> = vec![];
+    if let Some((account, _)) = owner {
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        let t = now() as i64;
+        let _ = db.execute("DELETE FROM support_bundles WHERE created < ?1", params![t - KEEP as i64]);
+        evict = make_room(&db, account, a.size);
+        db.execute("INSERT INTO support_bundles (id, account, created, size) VALUES (?1, ?2, ?3, ?4)", params![id, account as i64, t, a.size as i64])
+            .map_err(|_| ApiError(StatusCode::INTERNAL_SERVER_ERROR, "couldn't note the bundle just now".into()))?;
+    }
+    Ok(Json(json!({ "id": id, "evict": evict })))
+}
+
+/// The most bundles one account keeps at once (the oldest go when a new one comes).
+pub const KEEP_COUNT: usize = 20;
+/// The most bytes one account's bundles hold together.
+pub const KEEP_BYTES: u64 = 24 * 1024 * 1024;
+
+/// Drops the oldest of `account`'s bundles until one of `size` bytes fits under the count and byte
+/// caps; answers the ids dropped, for the Worker to delete from the bucket.
+fn make_room(db: &Connection, account: u64, size: u64) -> Vec<String> {
+    let Ok(mut q) = db.prepare("SELECT id, size FROM support_bundles WHERE account = ?1 ORDER BY created ASC, rowid ASC") else {
+        return vec![];
+    };
+    let rows: Vec<(String, u64)> = q
+        .query_map(params![account as i64], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?.max(0) as u64)))
+        .map(|r| r.filter_map(Result::ok).collect())
+        .unwrap_or_default();
+    let (mut count, mut bytes) = (rows.len(), rows.iter().map(|r| r.1).sum::<u64>());
+    let mut out = vec![];
+    for (id, n) in rows {
+        if count < KEEP_COUNT && bytes + size <= KEEP_BYTES {
+            break;
+        }
+        let _ = db.execute("DELETE FROM support_bundles WHERE id = ?1", params![id]);
+        count -= 1;
+        bytes -= n;
+        out.push(id);
+    }
+    out
+}
+
+/// How long a bundle's row is kept, s: the bucket's 30 days.
+const KEEP: u64 = 30 * 24 * 3600;
+/// How long a grant lasts, s.
+const GRANT_LIFETIME: u64 = 60;
+/// Grants held at once; past it the oldest are dropped.
+const GRANTS_MOST: usize = 256;
+
+/// What a grant lets one bundle's owner's AI do.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Grant {
+    pub id: String,
+    pub action: &'static str,
+    pub expires: u64,
+}
+
+/// A person's bundles, newest first, for the vox MCP server's list.
+pub(crate) fn of_account(db: &Connection, account: u64) -> Vec<Value> {
+    let Ok(mut q) = db.prepare("SELECT id, created, size FROM support_bundles WHERE account = ?1 AND created >= ?2 ORDER BY created DESC LIMIT 100") else {
+        return vec![];
+    };
+    let rows = q.query_map(params![account as i64, now().saturating_sub(KEEP) as i64], |r| {
+        Ok(json!({ "id": r.get::<_, String>(0)?, "sent": r.get::<_, i64>(1)?, "bytes": r.get::<_, i64>(2)? }))
+    });
+    rows.map(|r| r.filter_map(Result::ok).collect()).unwrap_or_default()
+}
+
+/// A grant for `account`'s own bundle `id` to be read (`support_get`) or deleted
+/// (`support_delete`). The same answer for a bundle that is not theirs and one that isn't there.
+pub(crate) fn grant(d: &Directory, db: &Connection, account: u64, read: &str, id: Option<&String>) -> Result<Value, (StatusCode, String)> {
+    let id = id.map(String::as_str).unwrap_or_default();
+    if !id_ok(id) {
+        return Err((StatusCode::BAD_REQUEST, "id is a support bundle id, like S-ABCD1234".into()));
+    }
+    let owned: Option<i64> =
+        db.query_row("SELECT account FROM support_bundles WHERE id = ?1 AND created >= ?2", params![id, now().saturating_sub(KEEP) as i64], |r| r.get(0)).optional().ok().flatten();
+    if owned != Some(account as i64) {
+        return Err((StatusCode::NOT_FOUND, "no such bundle of yours (it may have expired)".into()));
+    }
+    let mut raw = [0u8; 16];
+    getrandom::fill(&mut raw).map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "no random numbers just now".to_string()))?;
+    let grant: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+    let action = if read == "support_delete" { "delete" } else { "get" };
+    let t = now();
+    let mut held = d.0.support_grants.lock().unwrap_or_else(|e| e.into_inner());
+    held.retain(|_, g| g.expires > t);
+    if held.len() >= GRANTS_MOST {
+        return Err((StatusCode::TOO_MANY_REQUESTS, "too many requests for now; wait a minute".into()));
+    }
+    held.insert(grant.clone(), Grant { id: id.to_string(), action, expires: t + GRANT_LIFETIME });
+    Ok(json!({ "grant": grant, "id": id, "action": action, "expires_in": GRANT_LIFETIME }))
+}
+
+#[derive(Deserialize)]
+pub struct UseGrant {
+    pub grant: String,
+    pub id: String,
+    pub action: String,
+}
+
+/// `POST /api/support/grant`: the Worker's check before it serves or deletes a bundle for a
+/// grant. 200 once, only for that bundle and that action while it lasts; a delete also drops the
+/// row. Anything else is the same 403.
+pub(crate) async fn use_grant(State(d): State<Directory>, h: HeaderMap, Json(u): Json<UseGrant>) -> Res<Json<Value>> {
+    json_only(&h)?;
+    let no = || ApiError(StatusCode::FORBIDDEN, "that grant is not good for this".into());
+    let mut held = d.0.support_grants.lock().unwrap_or_else(|e| e.into_inner());
+    let g = held.get(&u.grant).cloned().ok_or_else(no)?;
+    if g.expires <= now() || g.id != u.id || g.action != u.action {
+        // a wrong ask spends the grant too: it is for one thing, once
+        held.remove(&u.grant);
+        return Err(no());
+    }
+    held.remove(&u.grant);
+    drop(held);
+    if g.action == "delete" {
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = db.execute("DELETE FROM support_bundles WHERE id = ?1", params![g.id]);
+    }
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
@@ -116,6 +247,33 @@ pub(crate) async fn may_read(State(d): State<Directory>, h: HeaderMap, Json(r): 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bundles(rows: &[(&str, i64, i64)]) -> Connection {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE support_bundles (id TEXT PRIMARY KEY, account INTEGER NOT NULL, created INTEGER NOT NULL, size INTEGER NOT NULL);").unwrap();
+        for (id, at, size) in rows {
+            db.execute("INSERT INTO support_bundles VALUES (?1, 7, ?2, ?3)", params![id, at, size]).unwrap();
+        }
+        db
+    }
+
+    #[test]
+    fn the_oldest_bundles_go_when_the_count_or_the_bytes_are_over() {
+        let many: Vec<(String, i64, i64)> = (0..KEEP_COUNT as i64).map(|i| (format!("S-{i:08}"), 100 + i, 1000)).collect();
+        let rows: Vec<(&str, i64, i64)> = many.iter().map(|(a, b, c)| (a.as_str(), *b, *c)).collect();
+        let db = bundles(&rows);
+        assert_eq!(make_room(&db, 7, 1000), vec!["S-00000000".to_string()], "the twenty-first pushes out the oldest");
+        assert!(make_room(&db, 8, 1000).is_empty(), "another account has room");
+        // by bytes: two big ones and a small one; a 2 MiB newcomer under 24 MiB drops from the oldest
+        let big = 11 * 1024 * 1024;
+        let db = bundles(&[("S-AAAAAAAA", 1, big), ("S-BBBBBBBB", 2, big), ("S-CCCCCCCC", 3, 10)]);
+        assert_eq!(make_room(&db, 7, 2 * 1024 * 1024), vec!["S-AAAAAAAA".to_string()]);
+        assert_eq!(of_account_all(&db), 2, "the dropped one's row is gone");
+    }
+
+    fn of_account_all(db: &Connection) -> i64 {
+        db.query_row("SELECT count(*) FROM support_bundles", [], |r| r.get(0)).unwrap()
+    }
 
     #[test]
     fn ids_have_the_shape_we_make_and_no_other() {

@@ -16,6 +16,9 @@
 //! | `me` | `vox:profile` | `{"urn", "name", "tag"}` |
 //! | `workspaces` | `vox:workspaces.read` | `{"workspaces": [...]}`, as `GET /api/workspaces` |
 //! | `listings` | `vox:listings.read` | `{"listings": [...]}`, as `GET /api/listings` for that person |
+//! | `support_list` | `vox:support.read` | `{"bundles": [{id, sent, bytes}]}`: the support bundles sent while signed in as them |
+//! | `support_get` | `vox:support.read` | with `id`: `{"grant"}` to read that bundle of theirs once (support.rs) |
+//! | `support_delete` | `vox:support.delete` | with `id`: `{"grant"}` to delete that bundle of theirs once |
 //!
 //! A token that isn't live answers 401 `{"error": "invalid_token"}`; one without the read's
 //! scope answers 403 `{"error": "insufficient_scope", "scope": ...}`, so the API can pass the
@@ -26,7 +29,11 @@ use super::*;
 use axum::extract::Path;
 
 /// The reads, each with the scope it needs.
-pub(crate) const READS: &[(&str, &str)] = &[("me", "vox:profile"), ("workspaces", "vox:workspaces.read"), ("listings", "vox:listings.read")];
+pub(crate) const READS: &[(&str, &str)] = &[("me", "vox:profile"), ("workspaces", "vox:workspaces.read"), ("listings", "vox:listings.read"),
+    ("support_list", "vox:support.read"),
+    ("support_get", "vox:support.read"),
+    ("support_delete", "vox:support.delete"),
+];
 
 /// Reads for one person, per API, in `WINDOW`: far above what a chat asks for.
 const READS_PER_PERSON: u32 = 300;
@@ -89,6 +96,8 @@ pub(crate) async fn read(State(d): State<Directory>, ConnectInfo(addr): ConnectI
             "tag": crate::names::tag_of(&db, l.account),
         })),
         "workspaces" => crate::workspaces::of_account(&db, l.account).map(|w| json!({ "workspaces": w })),
+        "support_list" => Ok(json!({ "bundles": crate::support::of_account(&db, l.account) })),
+        "support_get" | "support_delete" => crate::support::grant(&d, &db, l.account, &what, f.get("id")).map_err(|(s, m)| ApiError(s, m)),
         _ => crate::listings::browse_for(&db, Some(l.account), kind.as_deref(), limit, offset).map(|l| json!({ "listings": l })),
     };
     match said {
