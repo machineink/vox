@@ -498,6 +498,20 @@ pub fn controls(
     let dt = frame / steps.max(1) as f32;
     let mut jump = jump;
     let before = w.body.pos;
+    // a floor, row or stamp built through the body (the server takes a fill without looking at the
+    // builder's box) would hold it fast: lift it onto what was built
+    if steps > 0 && !w.fly {
+        let mut body = w.body;
+        let popped = {
+            let wr: &WorldClient = &w;
+            let boxes = walk_boxes(&body, block_boxes(wr, pal), occupancy, trunks);
+            body.pop_out(boxes, w.player().height + 1.0)
+        };
+        if popped {
+            w.body = body;
+            w.vy = w.vy.max(0.0);
+        }
+    }
     // a walk is slowed where the body stands in a crown or cover (not while flying, which passes
     // through them)
     let slow = if w.fly { 1.0 } else { w.body.slow(slow_at) };
