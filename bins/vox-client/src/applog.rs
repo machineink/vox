@@ -342,6 +342,7 @@ pub fn support_bytes(dir: &Path) -> Result<Vec<u8>, String> {
         homes: scrub::Homes::from_env(dir, &std::env::temp_dir()),
         perf: bundle::read_perf(dir),
         capture: bundle::read_capture(dir),
+        journal: bundle::read_journal(dir),
     };
     bundle::build(&input).map_err(|e| e.to_string())
 }

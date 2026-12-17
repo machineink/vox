@@ -46,6 +46,12 @@ pub const PERF_CAP: usize = crate::perf::JSON_CAP;
 pub const CAPTURE: &str = "capture.json";
 /// The most `capture.json` may be: the capture's own cap, 64 KiB.
 pub const CAPTURE_CAP: usize = crate::capture::JSON_CAP;
+/// The performance journal of a capture window, one JSON object a line (`crate::journal`): where the
+/// time went. Written beside `capture.json`; the bundle takes it only with a capture.
+pub const JOURNAL: &str = "journal.jsonl";
+/// The most `journal.jsonl` may be unpacked: the journal's own cap, 4 MiB (it deflates well under
+/// the 2 MiB of the file).
+pub const JOURNAL_CAP: usize = crate::journal::JOURNAL_CAP;
 
 /// What a bundle is built from. The log texts may be any length: only their ends are kept.
 pub struct Input {
@@ -64,6 +70,9 @@ pub struct Input {
     /// The text of `capture.json`, when the folder has one (see [`read_capture`]). Left out when it
     /// is over [`CAPTURE_CAP`] or does not read back as a capture.
     pub capture: Option<String>,
+    /// The text of `journal.jsonl`, when the folder has one (see [`read_journal`]). Left out when it
+    /// is over [`JOURNAL_CAP`] or does not check (`journal::check`).
+    pub journal: Option<String>,
 }
 
 /// Builds the bundle's zip file. The file stays within [`MAX_FILE`]: when it would not, the
@@ -134,6 +143,21 @@ pub fn read_capture(dir: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&text).into_owned())
 }
 
+/// The text of `journal.jsonl` as the bundle keeps it: scrubbed and checked; `None` when it is over
+/// the cap or does not check.
+fn journal_text(text: Option<&str>, homes: &Homes) -> Option<String> {
+    crate::journal::clean(text?, homes).ok()
+}
+
+/// The performance journal in `dir` (`journal.jsonl`), read as the bundle takes it: at most one byte
+/// more than [`JOURNAL_CAP`]. `None` when there is no such file or it cannot be read.
+pub fn read_journal(dir: &Path) -> Option<String> {
+    let file = std::fs::File::open(dir.join(JOURNAL)).ok()?;
+    let mut text = Vec::new();
+    file.take(JOURNAL_CAP as u64 + 1).read_to_end(&mut text).ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+
 fn build_parts(input: &Input, flags: Option<&str>) -> io::Result<Vec<u8>> {
     let manifest_value = clean_manifest(&input.manifest, &input.homes);
     let manifest = manifest_value.to_json();
@@ -162,12 +186,17 @@ fn build_parts(input: &Input, flags: Option<&str>) -> io::Result<Vec<u8>> {
     let mut perf = perf_text(input.perf.as_deref(), &input.homes);
     // a few KiB, and what a performance report is for: it goes last of all
     let mut capture = capture_text(input.capture.as_deref(), &input.homes);
+    // the journal goes with a capture (it is that run's detail), and is the first thing to give way
+    // when the file is over its size
+    let mut journal = capture.as_ref().and(journal_text(input.journal.as_deref(), &input.homes));
     loop {
-        let bytes = assemble(&manifest, &summary, flags, Extras { perf: perf.as_deref(), capture: capture.as_deref() }, &crashes, log.as_deref(), prev.as_deref())?;
+        let bytes = assemble(&manifest, &summary, flags, Extras { perf: perf.as_deref(), capture: capture.as_deref(), journal: journal.as_deref() }, &crashes, log.as_deref(), prev.as_deref())?;
         if bytes.len() <= MAX_FILE {
             return Ok(bytes);
         }
-        if prev.is_some() {
+        if journal.is_some() {
+            journal = None;
+        } else if prev.is_some() {
             prev = None;
         } else if let Some(text) = log.as_ref().filter(|t| t.len() > 1024) {
             let keep = tail_text(text, text.len() / 2).to_string();
@@ -190,6 +219,7 @@ fn build_parts(input: &Input, flags: Option<&str>) -> io::Result<Vec<u8>> {
 struct Extras<'a> {
     perf: Option<&'a str>,
     capture: Option<&'a str>,
+    journal: Option<&'a str>,
 }
 
 /// The zip of the given entries, in order.
@@ -220,6 +250,9 @@ fn assemble(
     }
     if let Some(text) = extras.capture {
         put(&mut w, CAPTURE, text.as_bytes())?;
+    }
+    if let Some(text) = extras.journal {
+        put(&mut w, JOURNAL, text.as_bytes())?;
     }
     for (name, bytes) in crashes {
         put(&mut w, name, bytes)?;
@@ -285,10 +318,10 @@ pub fn last_lines(text: &str, n: usize) -> Vec<String> {
     lines[lines.len().saturating_sub(n)..].iter().map(|l| l.to_string()).collect()
 }
 
-/// Whether `name` is one of the fixed entry names: the fixed files (manifest, summary, flags, perf, capture, the logs), or `crash/<time>.json` (or
+/// Whether `name` is one of the fixed entry names: the fixed files (manifest, summary, flags, perf, capture, journal, the logs), or `crash/<time>.json` (or
 /// `crash/<time>-<n>.json`, digits only). Anything else, a folder or a path, is refused.
 pub fn allowed_name(name: &str) -> bool {
-    if matches!(name, MANIFEST | SUMMARY | FLAGS | PERF | CAPTURE | LOG | LOG_PREV) {
+    if matches!(name, MANIFEST | SUMMARY | FLAGS | PERF | CAPTURE | JOURNAL | LOG | LOG_PREV) {
         return true;
     }
     let Some(stem) = name.strip_prefix("crash/").and_then(|s| s.strip_suffix(".json")) else {
@@ -482,7 +515,7 @@ mod tests {
     }
 
     fn input(log: Option<String>) -> Input {
-        Input { manifest: manifest(), crashes: vec![crash(1_800_000_000)], log, log_prev: None, homes: Homes::default(), perf: None, capture: None }
+        Input { manifest: manifest(), crashes: vec![crash(1_800_000_000)], log, log_prev: None, homes: Homes::default(), perf: None, capture: None, journal: None }
     }
 
     /// Pseudo-random printable text with a line break about every 80 bytes: a log that does not
@@ -526,7 +559,7 @@ mod tests {
         m.build.commit = "C:\\Users\\jo\\x".into();
         m.build.target = "x86_64 from 203.0.113.7".into();
         m.machine.os = "linux /home/jo".into();
-        let input = Input { manifest: m, crashes: Vec::new(), log: None, log_prev: None, homes: Homes::default(), perf: None, capture: None };
+        let input = Input { manifest: m, crashes: Vec::new(), log: None, log_prev: None, homes: Homes::default(), perf: None, capture: None, journal: None };
         let back = read(&build(&input).unwrap()).unwrap().manifest().unwrap();
         assert_eq!(back.build.commit, "unknown", "a commit that is not hex is not written");
         assert!(!back.build.target.contains("203.0.113.7"), "{}", back.build.target);
@@ -747,6 +780,44 @@ mod tests {
         assert!(read(&build(&inp).unwrap()).unwrap().get(CAPTURE).is_none());
         inp.capture = Some(" ".repeat(CAPTURE_CAP + 1));
         assert!(read(&build(&inp).unwrap()).unwrap().get(CAPTURE).is_none());
+    }
+
+    /// A journal as the client writes it: a window of frames with spans.
+    fn journal_text_for_tests() -> String {
+        let mut c = crate::journal::Collector::new(serde_json::json!({"profile": "deck"}));
+        for n in 0..300u32 {
+            c.span(1, "extract_meshes", 10, 400 + u64::from(n));
+            c.end_frame(n, &crate::capture::Frame { t: f64::from(n) / 60.0, ms: 16.6, ..Default::default() }, &[("render/main/elapsed_gpu".into(), 2.0)]);
+        }
+        c.finish()
+    }
+
+    #[test]
+    fn a_bundle_carries_the_journal_with_its_capture_only() {
+        let mut inp = input(None);
+        inp.capture = Some(capture_json());
+        inp.journal = Some(journal_text_for_tests());
+        let bytes = build(&inp).unwrap();
+        assert!(bytes.len() <= MAX_FILE);
+        let back = read(&bytes).unwrap();
+        let text = std::str::from_utf8(back.get(JOURNAL).expect("journal.jsonl")).unwrap();
+        assert_eq!(crate::journal::check(text), Ok(()));
+        assert!(preview(&bytes).unwrap().files.iter().any(|f| f.name == JOURNAL));
+        // the journal is that run's detail: without its capture it is not sent
+        inp.capture = None;
+        assert!(read(&build(&inp).unwrap()).unwrap().get(JOURNAL).is_none());
+        // a journal that does not check is left out, and so is one over its cap
+        inp.capture = Some(capture_json());
+        inp.journal = Some("not a journal\n".into());
+        assert!(read(&build(&inp).unwrap()).unwrap().get(JOURNAL).is_none());
+        inp.journal = Some(" ".repeat(JOURNAL_CAP + 1));
+        assert!(read(&build(&inp).unwrap()).unwrap().get(JOURNAL).is_none());
+    }
+
+    #[test]
+    fn journal_jsonl_is_a_name_a_bundle_holds() {
+        assert!(allowed_name(JOURNAL));
+        assert!(!allowed_name("journal.jsonl.gz"));
     }
 
     #[test]

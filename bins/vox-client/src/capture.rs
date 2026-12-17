@@ -12,7 +12,7 @@
 use std::path::Path;
 
 use bevy::{diagnostic::DiagnosticsStore, prelude::*, render::renderer::RenderAdapterInfo, ui::UiScale, window::PrimaryWindow};
-use vox_support::bundle::CAPTURE;
+use vox_support::bundle::{CAPTURE, JOURNAL};
 use vox_support::capture::{Capture, Device, Frame, Recorder, SECONDS_DEFAULT};
 use vox_world::client::{self as world, FarStats, LinkTotals};
 use vox_world::menu::{Menus, Screen, SupportRequest};
@@ -72,6 +72,8 @@ struct Run {
     started: f64,
     until: f64,
     recorder: Recorder,
+    /// frames recorded, the number in the journal's lines
+    frames: u32,
 }
 
 impl PerfCapture {
@@ -84,7 +86,9 @@ impl PerfCapture {
         if self.run.is_some() {
             return false;
         }
-        self.run = Some(Run { started_by, started: now, until: now + seconds, recorder: Recorder::new() });
+        self.run = Some(Run { started_by, started: now, until: now + seconds, recorder: Recorder::new(), frames: 0 });
+        // the journal's window is the run's: spans and frame lines from here to its end
+        crate::journal::begin(started_by);
         self.shown_left = None;
         true
     }
@@ -178,6 +182,9 @@ fn record(
     };
     if let Some(run) = capture.run.as_mut() {
         run.recorder.push(frame);
+        // the journal's line for the frame: its numbers and each render pass's time
+        crate::journal::end_frame(run.frames, &frame, &passes(store.as_deref()));
+        run.frames = run.frames.saturating_add(1);
     }
 
     if now < until {
@@ -193,6 +200,7 @@ fn record(
     }
 
     let Some(run) = capture.run.take() else { return };
+    let run_started_by = run.started_by;
     let window = windows.single().ok();
     let device = device(&capture.setup, adapter.as_deref(), detail.as_deref(), render.as_deref(), window, scale.0);
     let homes = crate::perf::homes();
@@ -200,6 +208,17 @@ fn record(
     let headline = result.headline();
     vox_world::note!("[capture] {headline}");
     let saved = crate::perf::folder().map(|dir| save(&result, dir));
+    // the journal of the run, beside the capture; an older run's journal does not stay to be sent
+    // with this one's numbers
+    let meta = serde_json::json!({"started_by": run_started_by, "device": &result.device, "world": w.world, "spans": crate::journal::spans_on()});
+    let journal = crate::journal::finish(meta);
+    if let Some(dir) = crate::perf::folder() {
+        match save_journal(journal.as_deref(), dir) {
+            Ok(Some(bytes)) => vox_world::note!("[capture] journal: {bytes} bytes"),
+            Ok(None) => {}
+            Err(e) => vox_world::note!("[capture] the journal could not be written: {e}"),
+        }
+    }
     menus.report.capturing = false;
     menus.report.capture = Some(match saved {
         Some(Ok(())) => format!("Performance captured: {headline}. It is in the report as {CAPTURE}."),
@@ -231,6 +250,32 @@ fn save(capture: &Capture, dir: &Path) -> Result<(), String> {
     let part = dir.join(format!("{CAPTURE}.part"));
     let path = dir.join(CAPTURE);
     std::fs::write(&part, capture.to_json().as_bytes()).and_then(|()| std::fs::rename(&part, &path)).map_err(|e| e.to_string())
+}
+
+/// Writes the journal to `dir/journal.jsonl` (its bytes), or removes the last run's when there is none.
+fn save_journal(journal: Option<&str>, dir: &Path) -> Result<Option<usize>, String> {
+    let path = dir.join(JOURNAL);
+    let Some(text) = journal.filter(|t| t.len() <= vox_support::journal::JOURNAL_CAP) else {
+        let _ = std::fs::remove_file(&path);
+        return Ok(None);
+    };
+    let part = dir.join(format!("{JOURNAL}.part"));
+    std::fs::write(&part, text.as_bytes()).and_then(|()| std::fs::rename(&part, &path)).map_err(|e| e.to_string())?;
+    Ok(Some(text.len()))
+}
+
+/// The render passes' times this frame, `[path, ms]`: every `render/<pass>/elapsed_gpu` and
+/// `elapsed_cpu` the renderer's diagnostics hold (none when they are off).
+fn passes(store: Option<&DiagnosticsStore>) -> Vec<(String, f32)> {
+    let Some(store) = store else { return Vec::new() };
+    store
+        .iter()
+        .filter_map(|d| {
+            let path = d.path().as_str();
+            let timed = path.starts_with("render/") && (path.ends_with("/elapsed_gpu") || path.ends_with("/elapsed_cpu"));
+            d.value().filter(|v| timed && v.is_finite() && *v > 0.0).map(|v| (path.to_string(), v as f32))
+        })
+        .collect()
 }
 
 /// The device part: the adapter, the machine, Steam's variables, the window and the detail chosen.

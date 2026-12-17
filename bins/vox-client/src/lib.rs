@@ -32,6 +32,9 @@ pub mod intro;
 /// Capture performance: a timed run of every frame, into `capture.json` for the report (native only)
 #[cfg(not(target_arch = "wasm32"))]
 pub mod capture;
+/// The performance journal of a capture window: Bevy's spans and each frame's numbers, as JSONL for the report (native only)
+#[cfg(not(target_arch = "wasm32"))]
+pub mod journal;
 /// The session's performance record (vox-hdn.8): each second's frame and link numbers, and events.
 pub mod perf;
 /// The performance overlay's text size, logical pixels (the panel's width follows it).
@@ -314,7 +317,8 @@ pub fn app(start: Start, assets: String) -> App {
             // no asset has a .meta file: looking for one would cost a request per asset in the
             // browser (each a 404 in the console)
             .set(AssetPlugin { file_path: assets, meta_check: bevy::asset::AssetMetaCheck::Never, ..default() })
-            .set(TaskPluginThreads::plugin()),
+            .set(TaskPluginThreads::plugin())
+            .set(journal_log()),
     )
     .add_plugins((
         MaterialPlugin::<blocks::BlockMaterial>::default(),
@@ -1677,3 +1681,16 @@ impl TaskPluginThreads {
 /// (`WgpuSettingsPriority::Functionality`), so nothing is forced here.
 #[cfg(not(target_arch = "wasm32"))]
 mod measure;
+
+/// The log plugin: Bevy's defaults, and on the desktop the journal's layer and span filter
+/// (`journal.rs`).
+fn journal_log() -> bevy::log::LogPlugin {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        bevy::log::LogPlugin { filter: journal::log_filter(), custom_layer: journal::custom_layer, ..default() }
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        bevy::log::LogPlugin::default()
+    }
+}

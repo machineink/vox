@@ -8,6 +8,7 @@
 
 pub mod capture;
 pub mod crash;
+pub mod journal;
 pub mod manifest;
 pub mod perf;
 pub mod scrub;

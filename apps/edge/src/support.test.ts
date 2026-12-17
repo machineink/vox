@@ -509,7 +509,7 @@ describe("the names and caps are the ones crates/vox-support/src/bundle.rs holds
       if (expr.startsWith('"')) consts.set(m[1]!, expr.slice(1, -1));
       else consts.set(m[1]!, expr.split("*").map((x) => Number(x.trim())).reduce((a, b) => a * b, 1));
     }
-    expect([consts.get("MANIFEST"), consts.get("SUMMARY"), consts.get("LOG"), consts.get("LOG_PREV"), consts.get("PERF"), consts.get("CAPTURE")]).toEqual([...FIXED_NAMES]);
+    expect([consts.get("MANIFEST"), consts.get("SUMMARY"), consts.get("LOG"), consts.get("LOG_PREV"), consts.get("PERF"), consts.get("CAPTURE"), consts.get("JOURNAL")]).toEqual([...FIXED_NAMES]);
     expect(consts.get("MAX_FILE")).toBe(SUPPORT_MAX);
     expect(consts.get("MAX_UNPACKED")).toBe(SUPPORT_UNPACKED_MAX);
     expect(consts.get("MAX_ENTRIES")).toBe(SUPPORT_ENTRIES_MAX);
