@@ -1,4 +1,4 @@
-//! vox-voice: the voice codecs shared by the world's voice chat and Vox Avatar, with no engine in it.
+//! vox-voice: the voice codecs shared by the world's voice chat and Vox Stream, with no engine in it.
 //!
 //! - [`adpcm`]: IMA ADPCM, 4 bits a sample, decoded from data the network sent (so it never panics).
 //! - [`resample`]: a linear resampler to the wire rate.
@@ -6,7 +6,7 @@
 //! - [`packet`]: cuts audio into 20 ms ADPCM packets behind a silence gate, and checks packets it gets.
 //! - [`uplink`]: the microphone's way to the wire: a downmix, then the resampler, then the packetizer.
 //!
-//! Vox Avatar's voice analysis is here too, so both halves share one crate:
+//! Vox Stream's voice analysis is here too, so both halves share one crate:
 //!
 //! - [`lipsync`]: the microphone's analysis frames and the lip-sync styles (mouth shapes).
 //! - [`voice`]: pitch (for body language) and the first two formants (for vowels).

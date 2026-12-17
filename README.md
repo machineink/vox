@@ -5,7 +5,7 @@ and step into worlds you build together. The same game runs on the desktop and i
 so the person you send the link to is standing next to you seconds later. It is live at
 https://vox.fail.
 
-This repository also holds **Vox Avatar**, an app that turns your voice into a moving block
+This repository also holds **Vox Stream**, an app that turns your voice into a moving block
 character for live streams. It uses the same characters and blocks, so a stream's audience can
 follow the streamer into a world.
 
@@ -76,7 +76,7 @@ world can also require content packs that add blocks, props and scripts, and the
 what you lack before you join ([help: scripting](docs/help/scripting.md)). Editors write and
 keep scripts, and place triggers, in the editor's Scripts panel.
 
-**A launcher for the desktop games.** The Vox launcher installs, updates and starts Vox and Vox Avatar,
+**A launcher for the desktop games.** The Vox launcher installs, updates and starts Vox and Vox Stream,
 signs you in through your browser, keeps installations (channel, start world, packs; graphics, controls
 and voice are shared settings) and has a Friends page. On Steam it is the launch entry
 ([help: the launcher](docs/help/launcher.md)).
@@ -114,16 +114,16 @@ about 76 kbit/s each. Only real voices: no made-up voices and no voice changers.
 
 ![Falling from the station, 2 km above Home's coast](docs/screenshots/fall.png)
 
-**Vox Avatar, for streams.** A desktop app that moves a block character from your microphone
+**Vox Stream, for streams.** A desktop app that moves a block character from your microphone
 (lip sync, laughter and singing, reactions), takes Twitch chat and recorded questions from
 viewers, and shows in OBS. The characters are the same ones that walk in Vox worlds.
 
-<img src="testdata/visual/ref/studio_dog.png" alt="A Vox Avatar character in the studio" width="320">
+<img src="testdata/visual/ref/studio_dog.png" alt="A Vox Stream character in the studio" width="320">
 
 The pictures are made by the game itself: `tools/dev/screenshots.sh` starts each world (the
 planet, Limbo and the station together on one `vox-host`, the way vox.fail runs them) and has the
 real game draw it from a set view into `docs/screenshots/`. Run it when
-the look of the game changes and commit the pictures with that change. (The Vox Avatar picture
+the look of the game changes and commit the pictures with that change. (The Vox Stream picture
 is a visual-test reference, refreshed with `tools/test/visual_test.py --update`.)
 
 ## Where it stands
@@ -181,25 +181,25 @@ If a port is taken by a leftover server, `pkill vox-server`.
 | `crates/vox-world` | A world on screen (Bevy): drawing blocks near and far (photo materials), sky, doorways, signed packs, the link to the server, input, the on-screen display, menus, voice, the editor's in-world side |
 | `crates/vox-format` | How a world is saved: compressed pieces named by their contents, grouped into areas; snapshots kept a week, in a folder or in Oxen |
 | `crates/vox-art`, `crates/vox-graph` | Building things from recipes with no game engine: props, plants and structures; a world laid out as a graph of parts that expand into blocks |
-| `crates/vox-voice` | Voice chat's sound coding and packets; Vox Avatar's voice analysis (lip sync, laughter, singing) |
+| `crates/vox-voice` | Voice chat's sound coding and packets; Vox Stream's voice analysis (lip sync, laughter, singing) |
 | `crates/vox-link` | A connection between servers that reconnects by itself |
 | `bins/vox-client` | The game, on the desktop and (as WebAssembly) in the browser |
 | `bins/vox-server` | One world's server |
 | `bins/vox-host` | Many worlds in one program, started when needed; raid parties' dungeon copies; generated map tiles |
 | `bins/vox-directory` | Accounts, characters, the economy, and what the web pages ask for |
-| `bins/vox-relay` | Passes network shows along for the avatar app |
+| `bins/vox-relay` | Passes network shows along for Vox Stream |
 | `bins/vox-props` | Builds the accepted props from their recipes |
-| `bins/vox-launcher`, `apps/launcher` | The desktop launcher (Tauri; its own Cargo workspace) and its page: installs and updates Vox and Vox Avatar, signs in, keeps installations, shows friends |
+| `bins/vox-launcher`, `apps/launcher` | The desktop launcher (Tauri; its own Cargo workspace) and its page: installs and updates Vox and Vox Stream, signs in, keeps installations, shows friends |
 | `crates/vox-dist`, `crates/vox-settings` | The launcher's downloads and installs, with no game engine; the player's settings files |
 | `crates/vox-support` | Support bundles: the crash record, the scrubber and the capped zip, with no game engine |
 | `bins/vox-pack` | Builds, signs and checks signed packs; prints the upload commands (it never uploads) |
-| `bins/vox-avatar` | The streaming avatar app |
+| `bins/vox-stream` | Vox Stream, the streaming app |
 | `apps/site` | The vox.fail pages (React, Mantine, Bun), including the editor |
 | `apps/edge` | vox.fail's front door on Cloudflare: serves the pages and wakes the servers when someone needs them |
 | `assets/`, `data/` | Models, props, sets, sounds, fonts, shaders, block materials; blocks, shapes, working blocks, circuits, reactions, signed packs, characters, wardrobe, kinds of land, plants, levels |
 | `tools/assets`, `tools/dev`, `tools/test`, `tools/review` | Asset builders; dev scripts (local play, the browser build, this page's pictures); test drivers; avatar review |
 | `deploy/` | vox.fail on Cloudflare; files for hosting it yourself (systemd, a container image, a Helm chart); the desktop game on Steam (`deploy/steam`) |
-| `docs/` | `help/` (player help), `vox/` (playing and running worlds), `avatar/` (the avatar app's manual), `design/` (design documents), `decisions/` (decision records), `screenshots/` (the pictures above) |
+| `docs/` | `help/` (player help), `vox/` (playing and running worlds), `avatar/` (Vox Stream's manual), `design/` (design documents), `decisions/` (decision records), `screenshots/` (the pictures above) |
 
 ## Building
 
@@ -229,7 +229,7 @@ contributors and AI agents, and where the project's long-term notes are kept, is
   editor, worlds, voice, accounts, troubleshooting, FAQ. Also on the site at /help.
 - [docs/vox](docs/vox/README.md): running worlds, the directory, signing in, Authority, plots,
   doorways, raids.
-- [docs/avatar/manual.md](docs/avatar/manual.md): Vox Avatar, the streaming app.
+- [docs/avatar/manual.md](docs/avatar/manual.md): Vox Stream, the streaming app.
 - [deploy/README.md](deploy/README.md): how vox.fail is deployed.
 - [docs/design](docs/design): the larger plans: big worlds, how worlds are saved, worlds joined
   by doorways, the far view, kinds of land, props, the editor, controls, hosting.

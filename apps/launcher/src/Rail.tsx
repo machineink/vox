@@ -1,4 +1,4 @@
-// The left rail: Vox, Stream (Vox Avatar), Character, Crews, Packs and Editor (not built: a
+// The left rail: Vox, Stream (Vox Stream), Character, Crews, Packs and Editor (not built: a
 // disabled item marked Soon), a divider, then Diagnostics and Settings, and the signed-in account at
 // the bottom.
 

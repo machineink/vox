@@ -339,12 +339,12 @@ async function poll(){
       ownBtns.forEach(b=>b.remove());ownBtns=st.own.map(c=>mk($('char'),c,'play:'+encodeURIComponent(c)));
     }
     clipList();
-  }catch(e){$('now').textContent='Avatar app not reachable';}
+  }catch(e){$('now').textContent='Vox Stream not reachable';}
 }
 document.addEventListener('click',async e=>{const c=e.target.dataset&&e.target.dataset.c;if(c===undefined||c.startsWith('ask:text:'))return;
- try{const r=await fetch('/cmd/'+c);$('s').textContent=r.ok?'Sent: '+decodeURIComponent(c):'Error '+r.status;}catch(err){$('s').textContent='Avatar app not reachable';}
+ try{const r=await fetch('/cmd/'+c);$('s').textContent=r.ok?'Sent: '+decodeURIComponent(c):'Error '+r.status;}catch(err){$('s').textContent='Vox Stream not reachable';}
  setTimeout(()=>{poll();qver=-1;qpoll();},120);});
-const send=async c=>{try{await fetch('/cmd/'+c);$('s').textContent='Sent: '+decodeURIComponent(c);}catch(e){$('s').textContent='Avatar app not reachable';}setTimeout(poll,150);};
+const send=async c=>{try{await fetch('/cmd/'+c);$('s').textContent='Sent: '+decodeURIComponent(c);}catch(e){$('s').textContent='Vox Stream not reachable';}setTimeout(poll,150);};
 $('saygo').onclick=()=>{const v=$('say').value.trim();if(v){send('say:'+encodeURIComponent(v));$('say').value='';}};
 $('say').addEventListener('keydown',e=>{if(e.key==='Enter')$('saygo').click();});
 $('twgo').onclick=()=>send('twitch:'+encodeURIComponent($('tw').value.trim()));

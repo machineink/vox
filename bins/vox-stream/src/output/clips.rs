@@ -9,7 +9,7 @@
 //!   a gag, a poll result, the start of a song, and every viewer question with your answer.
 //! - **Comic strips**: each saved moment also becomes a 4-panel strip (PNG).
 //!
-//! Everything lands in `clips/` next to avatar_settings.txt. Videos are put together by ffmpeg
+//! Everything lands in `clips/` next to stream_settings.txt. Videos are put together by ffmpeg
 //! (install it once: `winget install Gyan.FFmpeg`); without it the frames and sound are saved in
 //! a folder with the one command that joins them.
 
@@ -966,7 +966,7 @@ mod tests {
                 .unwrap();
             frames.push((i as f64 / 10.0, Arc::new(out)));
         }
-        let dir = std::env::temp_dir().join(format!("avatar-comic-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("stream-comic-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("c.png");
         comic(

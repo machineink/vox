@@ -103,7 +103,7 @@ pub fn hud(
     mut texts: Query<&mut Text, With<WorldHud>>,
     mut crosshairs: Query<&mut Visibility, With<Crosshair>>,
     pixel: Option<Res<crate::hud::PixelHud>>,
-    // the UI face, when the app has one (vox_avatar does not, so it keeps the default font)
+    // the UI face, when the app has one (vox_stream does not, so it keeps the default font)
     style: Option<Res<crate::input::hints::HintStyle>>,
     biome: Option<Res<crate::biomes::BiomeHere>>,
     entities: Option<Res<crate::entities::WorldEntities>>,

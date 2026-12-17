@@ -3,7 +3,7 @@
 // (VoxPage.tsx) has Play (Play.tsx) and Installations (Profiles.tsx); Character (Character.tsx),
 // Crews (Friends.tsx) and Packs (Packs.tsx) are pages of their own. The Settings page (Settings.tsx) has a column of sections:
 // the game's graphics, controls and voice, the packs, the account and the launcher's updates and
-// storage (settings/). The Stream page (AvatarPage.tsx, Vox Avatar) is the avatar's own. The pages stay
+// storage (settings/). The Stream page (StreamPage.tsx, Vox Stream) is the stream's own. The pages stay
 // mounted, so a game that runs keeps its output.
 
 import { Alert, Button, Flex, Box, Group, Paper, Stack, Text } from "@mantine/core";
@@ -33,7 +33,7 @@ import {
   type UpdateProgress,
 } from "./api";
 import { AccountControl, useAccount } from "./Account";
-import { AvatarPage } from "./AvatarPage";
+import { StreamPage } from "./StreamPage";
 import { Character } from "./Character";
 import { Editor } from "./Editor";
 import { Friends } from "./Friends";
@@ -295,7 +295,7 @@ export function App() {
           </Box>
 
           <Box style={{ display: view === "stream" ? undefined : "none" }}>
-            <AvatarPage active={view === "stream"} onError={setError} />
+            <StreamPage active={view === "stream"} onError={setError} />
           </Box>
 
           <Box style={{ display: view === "character" ? undefined : "none" }}>

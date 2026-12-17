@@ -1,6 +1,6 @@
-# Vox Avatar: the manual
+# Vox Stream: the manual
 
-The streaming avatar app in `bins/vox-avatar`. For the repository as a whole see the
+Vox Stream, the streaming app in `bins/vox-stream`. For the repository as a whole see the
 [README](../../README.md); for Vox's worlds see [docs/vox](../vox/README.md).
 
 Your block-style characters as a live, mic-driven avatar for streams and videos, built on Bevy.
@@ -55,7 +55,7 @@ Your block-style characters as a live, mic-driven avatar for streams and videos,
 
 | Path | What |
 |---|---|
-| `bins/vox-avatar/src/` | The avatar app (Bevy 0.20.1): lip sync, reactions, emotes, control page, webcam output |
+| `bins/vox-stream/src/` | Vox Stream (Bevy 0.20.1): lip sync, reactions, emotes, control page, webcam output |
 | `assets/models/` | The 65 playable characters (Blue, the lead, 25 cast, 4 animals, 25 cats, peanut, 6 roasted peanuts, the Brain, Pub); the app loads these |
 | `assets/models/variants/` | Lead without props, and the stepped-timing twins |
 | `assets/models/early/` | The first three voxel versions of the lead, before the rig |
@@ -66,7 +66,7 @@ Your block-style characters as a live, mic-driven avatar for streams and videos,
 | `docs/avatar/` | This manual, line-ups, turnarounds and the props catalogue (images) |
 | `assets/props/wardrobe/`, `assets/sets/` | Dress-up hats and face pieces, and the six stage sets (built by `tools/assets/build_wardrobe.py`, `tools/assets/build_sets.py`) |
 | `assets/sounds/`, `assets/portraits/` | Sound effects (real CC0 recordings, credits inside) and a head-and-shoulders picture of every character (`tools/assets/make_portraits.py`), used on the viewer question page and the shorts' title cards |
-| `bins/vox-avatar/installer/`, `.github/workflows/` | The Windows installer script (NSIS) and the build that makes it |
+| `bins/vox-stream/installer/`, `.github/workflows/` | The Windows installer script (NSIS) and the build that makes it |
 | `assets/ui/`, `assets/fonts/`, `assets/shaders/` | Speech-bubble art, the Press Start 2P pixel font (SIL Open Font License, licence file alongside), the retro shader |
 | `testdata/speech/` | Real speech recordings (LibriSpeech) for driving the mouth without a mic; `testdata/speech/questions/` has real recorded questions (CMU ARCTIC) for trying the question queue |
 | `testdata/real/` | Real-voice test recordings used by `cargo test`, including real laughs and a cappella singing for the laugh and sing detectors |
@@ -75,7 +75,7 @@ Everything is listed in [Models](#models) below.
 
 ## Install (Windows)
 
-The app is released as **vox-avatar**. Run `vox-avatar-v<version>-windows-x64-setup.exe`. It installs to Program Files with a Start-menu shortcut
+The app is released as **vox-stream**. Run `vox-stream-v<version>-windows-x64-setup.exe`. It installs to Program Files with a Start-menu shortcut
 (and, if you tick it, a desktop shortcut and a firewall rule for the viewer question page). The
 first time the app starts, the control page opens on a five-step setup: pick your microphone
 (the bar moves when you talk), pick your character, tune the mouth to your voice, add your Twitch
@@ -83,14 +83,14 @@ channel, and see what's missing (OBS virtual camera, ffmpeg, Whisper). It never 
 it any time at `http://127.0.0.1:7777/?setup`.
 
 Installing over an older install upgrades it in place; your files move on the first start (see
-[Upgrading from Block Avatar](#upgrading-from-block-avatar)). Without installing, unpack `vox-avatar-v<version>-windows-x64.zip`, or on
-Linux `vox-avatar-v<version>-linux-x64.tar.gz`, and run `vox-avatar` from the folder; the Linux
+[Upgrading from Block Avatar](#upgrading-from-block-avatar)). Without installing, unpack `vox-stream-v<version>-windows-x64.zip`, or on
+Linux `vox-stream-v<version>-linux-x64.tar.gz`, and run `vox-stream` from the folder; the Linux
 build has no virtual webcam. How to check a download is genuine:
 [Checking a download](https://github.com/machineink/vox/blob/main/docs/help/verify-downloads.md).
 
-The files are built by `.github/workflows/avatar.yml` on every `avatar-v*` tag, or by hand on
-Windows: `cargo build --release -p vox_avatar`, then
-`makensis /DVERSION=0.1.0 bins\vox-avatar\installer\vox-avatar.nsi`.
+The files are built by `.github/workflows/stream.yml` on every `stream-v*` tag, or by hand on
+Windows: `cargo build --release -p vox_stream`, then
+`makensis /DVERSION=0.1.0 bins\vox-stream\installer\vox-stream.nsi`.
 
 ### Your files
 
@@ -105,7 +105,7 @@ the `Avatar` folder of the shared Vox folder, the same Vox folder the game uses:
 
 The Start menu has a "Your files" shortcut; uninstalling leaves the folder alone. A portable copy
 (a zip you unpacked into a folder you can write to) and a run from a source folder keep them next
-to the program instead. `VOX_HOME` moves the Vox folder, and `VOX_AVATAR_HOME` puts the avatar's
+to the program instead. `VOX_HOME` moves the Vox folder, and `VOX_STREAM_HOME` puts the avatar's
 files in any folder you name.
 
 `avatar.log` in that folder records what happened this run (the last run is kept as `avatar.prev.log`);
@@ -114,8 +114,8 @@ Attach the log when you report a problem.
 
 ### Upgrading from Block Avatar
 
-The app was renamed from Block Avatar to Vox Avatar. The installer upgrades an older install in
-place. The first time Vox Avatar starts, it moves your files from the old folder into the
+The app was renamed from Block Avatar to Vox Stream. The installer upgrades an older install in
+place. The first time Vox Stream starts, it moves your files from the old folder into the
 `Avatar` folder above, and writes a line about it in `avatar.log`. If the new folder already has
 files, nothing moves and the old one is left alone.
 
@@ -129,9 +129,9 @@ If the move fails, the app keeps using the old folder and says why on the contro
 
 The variables with the old name still work:
 
-- `BLOCK_AVATAR_HOME` (old name of `VOX_AVATAR_HOME`).
-- `BLOCK_AVATAR_NO_BROWSER` (old name of `VOX_AVATAR_NO_BROWSER`).
-- `BLOCK_AVATAR_NET_DEBUG` (old name of `VOX_AVATAR_NET_DEBUG`).
+- `BLOCK_AVATAR_HOME` (old name of `VOX_STREAM_HOME`).
+- `BLOCK_AVATAR_NO_BROWSER` (old name of `VOX_STREAM_NO_BROWSER`).
+- `BLOCK_AVATAR_NET_DEBUG` (old name of `VOX_STREAM_NET_DEBUG`).
 
 ## Run it from source
 
@@ -176,7 +176,7 @@ All 65 characters are in `assets/models/`. Press **Tab** to cycle them, or start
 | H | Hide the on-screen info (do this before going live) |
 
 Settings (character, face, lip style, background, framing, gate, reactions, bop) are saved to
-`avatar_settings.txt`. `sleep_after=30` in that file sets how many quiet seconds before it dozes off; `vowels=` holds your
+`stream_settings.txt`. `sleep_after=30` in that file sets how many quiet seconds before it dozes off; `vowels=` holds your
 calibrated vowels and `formants=false` turns formant reading off.
 
 ## Calibrate your vowels (once)
@@ -381,12 +381,12 @@ last words. It shows in the window and in the virtual camera. Three ways to feed
    - Download a model from huggingface.co/ggerganov/whisper.cpp (the `ggml-*.bin` files):
      `ggml-base.en.bin` (142 MB) is a good start, `ggml-small.en.bin` is more accurate but needs a
      faster CPU, `ggml-tiny.en.bin` is the fastest. Put it in the `whisper` folder inside your files folder (see "Your files" below), or in `assets/models/whisper/`, or point
-     `whisper_model=` in avatar_settings.txt at it.
+     `whisper_model=` in stream_settings.txt at it.
    - The info line then says `Bubbles: on (Whisper (ggml-base.en.bin))`. Words appear about a
      second after you say them and are corrected as the sentence goes on.
 2. **A caption file.** Any captioning tool that writes its latest line to a .txt or .srt file works,
    for example the OBS plugin LocalVocal (which also runs Whisper) with file output switched on. Set
-   `caption_file:` on the control page (or `caption_file=` in avatar_settings.txt); the app checks
+   `caption_file:` on the control page (or `caption_file=` in stream_settings.txt); the app checks
    the file 5 times a second and shows its last line.
 3. **Typed.** The control page's "Say" box, or `GET /cmd/say:Hello%20chat` from a Stream Deck
    button. Handy for canned lines.
@@ -427,7 +427,7 @@ answered and press **Done**.
 
 1. **Twitch sign-in for viewers.** Go to dev.twitch.tv/console, *Register Your Application*:
    any name, OAuth Redirect URL `http://localhost`, category *Other*, **Client Type: Public**.
-   Copy the Client ID into avatar_settings.txt as `twitch_client_id=...`. No secret is needed:
+   Copy the Client ID into stream_settings.txt as `twitch_client_id=...`. No secret is needed:
    viewers sign in with a code at twitch.tv/activate, the app reads their username once and throws
    the token away. (No Twitch? `ask_names=true`, or the **Allow typed names** button, lets
    viewers type a name instead; those show as *unverified*.)
@@ -468,7 +468,7 @@ answered and press **Done**.
 
 Other settings: `ask_title=` (the page heading), `ask_characters=Dog,Cat,Peanut` (limit the choice;
 default all), `ask_port=` / `--ask-port` (default 7778). Questions survive a restart: they're in
-`questions/` next to avatar_settings.txt.
+`questions/` next to stream_settings.txt.
 
 ## The show
 
@@ -675,7 +675,7 @@ Blinks, wide or squinting eyes, looking around, brows (up, worried, angry) and m
 tilt move the character's head. Your voice still decides how open the mouth is, so lip sync stays
 tight; with the mic quiet, opening your jaw opens the mouth. If the head turns the wrong way,
 **Mirror head turn** (`facecap:mirror`) flips it. Other ports: `facecap_vmc_port`,
-`facecap_ifm_port` in avatar_settings.txt.
+`facecap_ifm_port` in stream_settings.txt.
 
 ### YouTube and Kick chat
 
@@ -684,7 +684,7 @@ alongside it or instead of it. Set them up under **YouTube and Kick chat** on th
 - **YouTube** needs your own YouTube Data API key (Google Cloud console: create a project, enable
   "YouTube Data API v3", create an API key) and the live stream's link. Every check for new
   messages uses some of the free daily quota, so the app checks every 8 seconds, which is roughly
-  a 4-hour stream a day; set `youtube_poll_s` in avatar_settings.txt to change it. Super Chats
+  a 4-hour stream a day; set `youtube_poll_s` in stream_settings.txt to change it. Super Chats
   count as bits (one dollar = 100 bits), new members as subs.
 - Bans and timeouts from YouTube and Kick moderators work like Twitch ones (the crowd shows them
   out; their messages are ignored for the timeout).
@@ -706,7 +706,7 @@ celebrates and the loser falls over. From a Stream Deck: `/cmd/poll:start:60:Bes
   speech recordings or the singing.
 - **Sing:** a microphone appears in its hand, music notes float off its head and it sways, until
   you stop. It listens for held notes, which speech rarely has; it notices within about 2 s.
-- **Catchphrase gags:** write `gags.txt` next to avatar_settings.txt (one is made for you):
+- **Catchphrase gags:** write `gags.txt` next to stream_settings.txt (one is made for you):
 
   ```
   let's go = throw:confetti; emote:hop
@@ -739,10 +739,10 @@ beside you with their own character, face and voice.
    and give everyone the `https://` address. `http://<relay>:7779/` lists the live shows.
 2. **Go live:** control page, **Go live**: type the relay address, **Use relay**, then **Stream
    to the relay**. The status line shows the join code and the watch link.
-3. **Watch:** `vox_avatar --watch http://<relay>:7779/<session id>` (add `--code ABC123` for a
+3. **Watch:** `vox_stream --watch http://<relay>:7779/<session id>` (add `--code ABC123` for a
    private show). Your own mic and reactions are switched off; the host's scene, character and
    camera take over, 100 ms behind.
-4. **Be a guest:** `vox_avatar --join http://<relay>:7779/<session id> --code ABC123 --name
+4. **Be a guest:** `vox_stream --join http://<relay>:7779/<session id> --code ABC123 --name
    Sam`. You keep your own character, mic and face capture and stand on the host's left; the
    host clicks **Let guest on**. Viewers see you both.
 
@@ -750,7 +750,7 @@ Voices go as they are (no voice changing), 16 kHz, about 8 KB/s each, and only w
 talking. **Use headphones**: a voice from your speakers would reach your mic and echo back. To
 send the other voices to OBS, set `net_output=` to part of an output device's name (a virtual
 cable). Settings: `relay_url=`, `net_output=`. Testing a bad network: run the relay with
-`--simulate-delay 200 --simulate-loss 0.05`. `VOX_AVATAR_NET_DEBUG=1` logs what arrives.
+`--simulate-delay 200 --simulate-loss 0.05`. `VOX_STREAM_NET_DEBUG=1` logs what arrives.
 
 ### Sets, auto-director, press conference
 
@@ -820,7 +820,7 @@ recording, looped; there are two male readers in `testdata/speech/` too (all Lib
 `cargo run --release -- --analyze in.wav out.csv Flap` writes the mouth shape for every 1/60 s in
 any style, which is handy for tuning or for lip-syncing a pre-recorded video. The CSV also has pitch,
 F1/F2 and the body-language events (`beat`, `question`), and uses your calibrated vowels if
-`avatar_settings.txt` has them. Add `--no-formants` to compare against tone-only vowels.
+`stream_settings.txt` has them. Add `--no-formants` to compare against tone-only vowels.
 The best test is your own voice: record yourself on your streaming mic (any WAV), then run it
 through `--analyze` or `--wav`.
 
@@ -953,7 +953,7 @@ the app). Animals have a `Tail` joint that sways in every clip. The face kit sit
 lip sync works the same. Sources in `source/vox/characters/`; poses in `docs/avatar/animals-poses.png`
 (making a new one, and its review: `docs/avatar/avatar-workflow.md`; the capybara's poses, with its
 props and faces, in `docs/avatar/capybara-poses.png`, and in the app itself
-in `docs/avatar/capybara-ingame.png`: `vox_avatar --snapshot out.png --model models/capybara.glb
+in `docs/avatar/capybara-ingame.png`: `vox_stream --snapshot out.png --model models/capybara.glb
 --snapshot-do "play:Hot spring" --snapshot-at 1.6`).
 
 | File | Character | Own clips |

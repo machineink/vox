@@ -1,7 +1,7 @@
 #![recursion_limit = "256"]
 // The Windows release build is a windowed app: no console window behind the avatar.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-//! Vox Avatar: drive the block-style characters from your microphone, for streaming (OBS).
+//! Vox Stream: drive the block-style characters from your microphone, for streaming (OBS).
 //!
 //! The mic moves the mouth (five lip-sync styles, see lipsync.rs), the eyes blink on their own,
 //! the head nods with your voice, and the body switches between Idle and Talk as you speak.
@@ -89,9 +89,9 @@ use lipsync::{
 };
 use voice::{Prosody, VowelCalibrator, VowelRefs};
 
-const SETTINGS_FILE: &str = "avatar_settings.txt";
+const SETTINGS_FILE: &str = "stream_settings.txt";
 
-/// avatar_settings.txt, in your folder (applog.rs explains where that is).
+/// stream_settings.txt, in your folder (applog.rs explains where that is).
 fn settings_path() -> std::path::PathBuf {
     applog::user_dir().join(SETTINGS_FILE)
 }

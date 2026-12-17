@@ -213,7 +213,7 @@ mod tests {
         auth_base: &str,
         open_names: bool,
     ) -> (AskServer, Arc<Mutex<Queue>>) {
-        let dir = std::env::temp_dir().join(format!("avatar-ask-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("stream-ask-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut q = Queue::load(dir);
         q.open = true;

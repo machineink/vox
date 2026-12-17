@@ -1,8 +1,8 @@
 [package]
-name = "vox_avatar"
+name = "vox_stream"
 version.workspace = true
 edition.workspace = true
-description = "Vox Avatar: a mic-driven block-style avatar for streaming (OBS)"
+description = "Vox Stream: a mic-driven block-style avatar for streaming (OBS)"
 
 [dependencies]
 bevy.workspace = true

@@ -33,7 +33,7 @@ pub struct Index {
 pub struct Version {
     pub id: String,
     /// The wire protocol this build speaks; the launcher starts only a matching one. 0 for a
-    /// product that speaks none (Vox Avatar); see [`Product::takes_protocol`].
+    /// product that speaks none (Vox Stream); see [`Product::takes_protocol`].
     pub protocol: u32,
     /// Seconds since 1970.
     pub released: u64,
@@ -416,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn avatar_index_takes_protocol_zero_and_its_two_platforms() {
+    fn stream_index_takes_protocol_zero_and_its_two_platforms() {
         let json = format!(
             r#"{{ "schema": 1, "generated": 1795700000,
               "channels": {{ "stable": "v0.1.0" }},
@@ -429,10 +429,10 @@ mod tests {
         let bytes = with(&json);
         let sig = sig_for(&bytes);
         let vk = key().verifying_key();
-        let index = Index::parse_verified_for(&bytes, &sig, &vk, Product::Avatar).unwrap();
+        let index = Index::parse_verified_for(&bytes, &sig, &vk, Product::Stream).unwrap();
         let v = index.channel("stable").unwrap();
         assert_eq!(v.protocol, 0);
-        assert_eq!(v.platforms.len(), 2, "the avatar has no macOS build");
+        assert_eq!(v.platforms.len(), 2, "the stream has no macOS build");
         assert!(v.platform(Platform::MacosUniversal).is_none());
         assert_eq!(v.platform(Platform::LinuxX64).unwrap().size, 11);
         // the game takes no protocol 0, and it keeps the macOS entry
@@ -440,8 +440,8 @@ mod tests {
     }
 
     #[test]
-    fn avatar_refuses_a_world_protocol_and_game_keeps_macos() {
-        assert!(Index::parse_unverified_for(&with(&good_json()), Product::Avatar).is_err());
+    fn stream_refuses_a_world_protocol_and_game_keeps_macos() {
+        assert!(Index::parse_unverified_for(&with(&good_json()), Product::Stream).is_err());
         let json = good_json().replace("\"linux-x64\"", "\"macos-universal\"");
         let game = Index::parse_unverified(&with(&json)).unwrap();
         assert!(

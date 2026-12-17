@@ -12,7 +12,7 @@ export interface LauncherInfo {
   data_dir: string;
   /** false until the build has a real updater key (the placeholder turns updates off). */
   updates: boolean;
-  /** Started beside a steam.json: the depot's game and avatar, no downloads or updates. */
+  /** Started beside a steam.json: the depot's game and stream, no downloads or updates. */
   steam_mode: boolean;
   /** Started by Steam (SteamGameId is in the environment): Game Mode, where Steam's keyboard may open. */
   steam_launched: boolean;
@@ -124,7 +124,7 @@ export interface VersionsState {
   offline: boolean;
 }
 
-/** The channel name versions_state and avatar_state carry in Steam mode (steam_mode.rs, CHANNEL). */
+/** The channel name versions_state and stream_state carry in Steam mode (steam_mode.rs, CHANNEL). */
 export const STEAM_CHANNEL = "steam";
 
 /** True when the state came from the Steam depot: no channel, nothing to install, Steam updates it. */
@@ -522,19 +522,19 @@ export function isNotReleased(state: VersionsState | null): boolean {
   return state !== null && state.version === null && /index\.json: the server answered 404\b/.test(state.error ?? "");
 }
 
-/** Rust's refusal when this system has no Stream build (avatar_platform in lib.rs). */
-const NO_AVATAR_BUILD = "there is no Stream build for this system";
+/** Rust's refusal when this system has no Stream build (stream_platform in lib.rs). */
+const NO_STREAM_BUILD = "there is no Stream build for this system";
 
-/** True when avatarState's rejection says this system has no Stream build (macOS). */
-export function isNoAvatarBuild(error: unknown): boolean {
-  return String(error).includes(NO_AVATAR_BUILD);
+/** True when streamState's rejection says this system has no Stream build (macOS). */
+export function isNoStreamBuild(error: unknown): boolean {
+  return String(error).includes(NO_STREAM_BUILD);
 }
 
 /**
  * The line under LAUNCH on the Stream page. Its own words: the game's playStatus says "game".
  * Pure: it makes no calls.
  */
-export function avatarStatus(
+export function streamStatus(
   state: VersionsState | null,
   running: boolean,
   button: PlayButton,
@@ -1017,21 +1017,21 @@ export function settingsFarValueOk(value: string): boolean {
   return /^[0-9A-Za-z.]{1,16}$/.test(value);
 }
 
-// ---- Stream (bins/vox-launcher/src/lib.rs, avatar_settings.rs, products.rs)
+// ---- Stream (bins/vox-launcher/src/lib.rs, stream_settings.rs, products.rs)
 
-/** Where the avatar's control page listens (avatar_settings::CONTROL_PORT, 7777 by default). */
-export const AVATAR_CONTROL_ADDRESS = "127.0.0.1:7777";
+/** Where the stream's control page listens (stream_settings::CONTROL_PORT, 7777 by default). */
+export const STREAM_CONTROL_ADDRESS = "127.0.0.1:7777";
 /** The control page's address for the OBS dock and the page. */
-export const AVATAR_CONTROL_URL = `http://${AVATAR_CONTROL_ADDRESS}/`;
+export const STREAM_CONTROL_URL = `http://${STREAM_CONTROL_ADDRESS}/`;
 
 /** Stream's version the launcher offers and has on disk: the same answer as versionsState. */
-export function avatarState(): Promise<VersionsState> {
-  return invoke<VersionsState>("avatar_state");
+export function streamState(): Promise<VersionsState> {
+  return invoke<VersionsState>("stream_state");
 }
 
-/** Installs the version Stream's channel points at. Progress arrives as `avatar-install-progress`. */
-export function installAvatar(): Promise<void> {
-  return invoke<void>("install_avatar");
+/** Installs the version Stream's channel points at. Progress arrives as `stream-install-progress`. */
+export function installStream(): Promise<void> {
+  return invoke<void>("install_stream");
 }
 
 /** What stream_camera answers: the virtual camera on this system. */
@@ -1051,8 +1051,8 @@ export function streamCamera(): Promise<StreamCamera> {
 }
 
 /** Asks the Stream this launcher started to close. Rejects when it was not started here. */
-export function stopAvatar(): Promise<void> {
-  return invoke<void>("stop_avatar");
+export function stopStream(): Promise<void> {
+  return invoke<void>("stop_stream");
 }
 
 /** Opens Stream's control page (the fixed address above) in the system browser. */
@@ -1061,37 +1061,37 @@ export function openStreamControl(): Promise<void> {
 }
 
 /** Starts the installed Stream. Resolves to the version's id when it was started without the index, else null. */
-export function startAvatar(): Promise<string | null> {
-  return invoke<string | null>("start_avatar");
+export function startStream(): Promise<string | null> {
+  return invoke<string | null>("start_stream");
 }
 
-export function onAvatarInstallProgress(handler: (p: InstallProgress) => void): Promise<UnlistenFn> {
-  return listen<InstallProgress>("avatar-install-progress", (e) => handler(e.payload));
+export function onStreamInstallProgress(handler: (p: InstallProgress) => void): Promise<UnlistenFn> {
+  return listen<InstallProgress>("stream-install-progress", (e) => handler(e.payload));
 }
 
-/** What get_avatar_settings and save_avatar_settings return. */
-export interface AvatarSettings {
-  /** The settings file exists in the avatar's folder. */
+/** What get_stream_settings and save_stream_settings return. */
+export interface StreamSettings {
+  /** The settings file exists in the stream's folder. */
   found: boolean;
   /** The allow-listed keys the file sets, as the file spells them. An absent key is not here. */
   values: Record<string, string>;
   /** `vowels=` has a value: the microphone's vowels are calibrated. */
   vowels: boolean;
-  /** The avatar is running, so the page must not save. */
+  /** The stream is running, so the page must not save. */
   running: boolean;
 }
 
-export function getAvatarSettings(): Promise<AvatarSettings> {
-  return invoke<AvatarSettings>("get_avatar_settings");
+export function getStreamSettings(): Promise<StreamSettings> {
+  return invoke<StreamSettings>("get_stream_settings");
 }
 
 /** Saves the keys given (Rust checks each value and refuses the whole save on one bad value). */
-export function saveAvatarSettings(changes: Record<string, string>): Promise<AvatarSettings> {
-  return invoke<AvatarSettings>("save_avatar_settings", { changes });
+export function saveStreamSettings(changes: Record<string, string>): Promise<StreamSettings> {
+  return invoke<StreamSettings>("save_stream_settings", { changes });
 }
 
 /**
- * A switch's value from the file, read as the avatar reads it: `!= "false"` for a flag that is on
+ * A switch's value from the file, read as the stream reads it: `!= "false"` for a flag that is on
  * by default, `== "true"` for one that is off by default. `dflt` is used when the key is absent.
  */
 export function flagOn(values: Record<string, string>, key: string, dflt: boolean): boolean {
@@ -1100,23 +1100,23 @@ export function flagOn(values: Record<string, string>, key: string, dflt: boolea
   return dflt ? v !== "false" : v === "true";
 }
 
-/** The background names the avatar takes, with the labels the page shows ("transparent" is Clear). */
-export const AVATAR_BACKGROUNDS = [
+/** The background names the stream takes, with the labels the page shows ("transparent" is Clear). */
+export const STREAM_BACKGROUNDS = [
   { value: "green", label: "Green" },
   { value: "magenta", label: "Magenta" },
   { value: "studio", label: "Studio" },
   { value: "transparent", label: "Clear" },
 ];
 
-/** The framings by index (the avatar's `framing`): head and shoulders, waist up, full body. */
-export const AVATAR_FRAMINGS = [
+/** The framings by index (the stream's `framing`): head and shoulders, waist up, full body. */
+export const STREAM_FRAMINGS = [
   { value: "0", label: "Head" },
   { value: "1", label: "Waist" },
   { value: "2", label: "Full" },
 ];
 
 /** The camera speeds Stream takes (frames a second). */
-export const AVATAR_WEBCAM_FPS = [
+export const STREAM_WEBCAM_FPS = [
   { value: "30", label: "30" },
   { value: "60", label: "60" },
 ];
@@ -1128,15 +1128,15 @@ export function webcamSizeOptions(current: string | undefined): { value: string;
   return sizes.map((value) => ({ value, label: value.replace("x", " × ") }));
 }
 
-/** The lip-sync styles the avatar takes, spelt as the file spells them. */
-export const AVATAR_LIP_MODES = ["Visemes", "Detailed", "Flap", "Volume", "Chatter"];
+/** The lip-sync styles the stream takes, spelt as the file spells them. */
+export const STREAM_LIP_MODES = ["Visemes", "Detailed", "Flap", "Volume", "Chatter"];
 
 /**
- * The noise gate range the page offers (the avatar's own start-up clamp, cli.rs). Rust accepts a
- * wider range on save (avatar_settings.rs, gate_db -80 to -10); a file value outside this one is
+ * The noise gate range the page offers (the stream's own start-up clamp, cli.rs). Rust accepts a
+ * wider range on save (stream_settings.rs, gate_db -80 to -10); a file value outside this one is
  * shown clamped to it.
  */
-export const AVATAR_GATE = { min: -70, max: -20 };
+export const STREAM_GATE = { min: -70, max: -20 };
 
 /**
  * A number read from the settings file: null when the key is absent, empty or not a finite number
@@ -1151,30 +1151,30 @@ export function fileNumber(value: string | undefined): number | null {
 /** The label for a background name in the file; an absent or unknown one is shown as it is. */
 export function backgroundLabel(value: string | undefined): string {
   if (value === undefined) return "not set";
-  return AVATAR_BACKGROUNDS.find((b) => b.value === value)?.label ?? value;
+  return STREAM_BACKGROUNDS.find((b) => b.value === value)?.label ?? value;
 }
 
 /** The label for a framing index in the file. */
 export function framingLabel(value: string | undefined): string {
   if (value === undefined) return "not set";
-  return AVATAR_FRAMINGS.find((f) => f.value === value)?.label ?? value;
+  return STREAM_FRAMINGS.find((f) => f.value === value)?.label ?? value;
 }
 
-/** A model's name as the page shows it: `models/brain.glb` is `brain`. Absent is the avatar's first model. */
+/** A model's name as the page shows it: `models/brain.glb` is `brain`. Absent is the stream's first model. */
 export function modelLabel(value: string | undefined): string {
   if (value === undefined) return "the first model";
   return value.replace(/^models\//, "").replace(/\.glb$/, "");
 }
 
 /** One line of the Before-you-launch checklist (mock 2). `state` is the chip's word. */
-export interface AvatarCheck {
+export interface StreamCheck {
   label: string;
   state: "set" | "not set" | "on" | "off";
   detail: string;
 }
 
-/** The checklist, read from the settings file before the avatar starts. Pure: it makes no calls. */
-export function avatarChecklist(s: AvatarSettings): AvatarCheck[] {
+/** The checklist, read from the settings file before the stream starts. Pure: it makes no calls. */
+export function streamChecklist(s: StreamSettings): StreamCheck[] {
   const v = s.values;
   const mic = v.mic ?? "";
   const gate = v.gate_db !== undefined ? `gate ${v.gate_db} dB` : "no gate saved";

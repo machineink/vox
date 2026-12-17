@@ -1,28 +1,28 @@
-// The Stream page's controls: the allow-listed keys of the avatar's settings file, as cards. Each
+// The Stream page's controls: the allow-listed keys of the stream's settings file, as cards. Each
 // control saves when it changes (no Save button). Rust checks every value and refuses the save on a
 // bad one; the page shows the reason. Editing is off while Stream runs: the file is Stream's own
 // then, and its control page is the way to change things (the page has a button for it).
-// AvatarPage.tsx owns the reading and saving; this draws them.
+// StreamPage.tsx owns the reading and saving; this draws them.
 
 import { Alert, Code, Group, Slider, SegmentedControl, Stack, Switch, Text, TextInput } from "@mantine/core";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import {
-  AVATAR_BACKGROUNDS,
-  AVATAR_CONTROL_URL,
-  AVATAR_WEBCAM_FPS,
+  STREAM_BACKGROUNDS,
+  STREAM_CONTROL_URL,
+  STREAM_WEBCAM_FPS,
     webcamSizeOptions,
-  AVATAR_FRAMINGS,
-  AVATAR_GATE,
-  AVATAR_LIP_MODES,
+  STREAM_FRAMINGS,
+  STREAM_GATE,
+  STREAM_LIP_MODES,
   flagOn,
   fileNumber,
-  type AvatarSettings,
+  type StreamSettings,
   type StreamCamera,
 } from "./api";
 import { Card, Row, useTwoColumns } from "./settings/parts";
 
 interface Props {
-  s: AvatarSettings;
+  s: StreamSettings;
   /** Resolves to whether the file took the change. */
   save: (changes: Record<string, string>) => Promise<boolean>;
   /** The virtual camera on this system; null until it is read. */
@@ -33,7 +33,7 @@ export function StreamControls({ s, save, camera }: Props) {
   const twoColumns = useTwoColumns();
   const v = s.values;
   const off = s.running;
-  // The avatar shows its HUD unless the file says hud=false (configure.rs).
+  // The stream shows its HUD unless the file says hud=false (configure.rs).
   const hudShown = flagOn(v, "hud", true);
 
   return (
@@ -47,7 +47,7 @@ export function StreamControls({ s, save, camera }: Props) {
               <SegmentedControl
                 aria-label="Background"
                 disabled={off}
-                data={AVATAR_BACKGROUNDS}
+                data={STREAM_BACKGROUNDS}
                 value={v.background ?? "green"}
                 onChange={(value) => save({ background: value })}
               />
@@ -56,7 +56,7 @@ export function StreamControls({ s, save, camera }: Props) {
               <SegmentedControl
                 aria-label="Framing"
                 disabled={off}
-                data={AVATAR_FRAMINGS}
+                data={STREAM_FRAMINGS}
                 value={v.framing ?? "0"}
                 onChange={(value) => save({ framing: value })}
               />
@@ -92,7 +92,7 @@ export function StreamControls({ s, save, camera }: Props) {
               <SegmentedControl
                 aria-label="Camera speed"
                 disabled={off}
-                data={AVATAR_WEBCAM_FPS}
+                data={STREAM_WEBCAM_FPS}
                 value={v.webcam_fps ?? "60"}
                 onChange={(value) => save({ webcam_fps: value })}
               />
@@ -124,8 +124,8 @@ export function StreamControls({ s, save, camera }: Props) {
               <Dial
                 label="Noise gate"
                 value={fileNumber(v.gate_db)}
-                min={AVATAR_GATE.min}
-                max={AVATAR_GATE.max}
+                min={STREAM_GATE.min}
+                max={STREAM_GATE.max}
                 step={1}
                 show={(n) => `${n} dB`}
                 disabled={off}
@@ -136,7 +136,7 @@ export function StreamControls({ s, save, camera }: Props) {
               <SegmentedControl
                 aria-label="Lip-sync style"
                 disabled={off}
-                data={AVATAR_LIP_MODES}
+                data={STREAM_LIP_MODES}
                 value={v.lip_mode ?? "Visemes"}
                 onChange={(value) => save({ lip_mode: value })}
               />
@@ -215,7 +215,7 @@ export function StreamControls({ s, save, camera }: Props) {
           </Card>
 
           <Card title="In OBS">
-            <Row first label="Control page" hint={AVATAR_CONTROL_URL} />
+            <Row first label="Control page" hint={STREAM_CONTROL_URL} />
           </Card>
         </Stack>
       </div>

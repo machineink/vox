@@ -3,7 +3,7 @@
 //!
 //! Where the words come from (any or all):
 //! * built-in Whisper speech-to-text, when built with `--features whisper` and given a model
-//!   (`whisper_model=` in avatar_settings.txt);
+//!   (`whisper_model=` in stream_settings.txt);
 //! * a caption text file another program keeps updating (`caption_file=`), for example the OBS
 //!   plugin LocalVocal or any captioning tool that writes its latest line to a .txt or .srt;
 //! * the control page or anything that can send `GET /cmd/say:<text>`.

@@ -76,7 +76,7 @@ crates/
       scale.rs             Scale (character, prop, world) and grid sizes
       grid.rs              VoxelGrid: sparse chunks of palette indices, bounds, iteration
       palette.rs           the project palette and named materials; style limits
-      rng.rs               one seeded RNG (replaces the copies in the avatar app and bevel)
+      rng.rs               one seeded RNG (replaces the copies in Vox Stream and bevel)
       recipe/
         mod.rs             Recipe, Op (serde + JSON Schema), versioning
         ops/               one file per operation: box, extrude, roof, cut, openings,
@@ -243,7 +243,7 @@ scope for recipes at first; it stays a separate tool until there is a reason to 
 - **Check tests**: known-bad recipes (outside the footprint, floating roof, unreachable door) fail
   with the expected reasons.
 - **Visual tests**: rendered builds compared against approved images, using the visual test
-  setup the avatar app already has.
+  setup Vox Stream already has.
 
 ## Phases
 

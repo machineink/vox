@@ -16,7 +16,7 @@ roll, `"colour"` how dark the water is, `"opacity"` how much of the seabed shows
 Coordinates are half-metre units (the file is written at quarter-metre blocks, twice these
 numbers, by rescale_level.py). Everything is built as if the sea's surface were the
 top of y = -3 and the Landing's the top of y = 1 (two metres up: the crests come close), then lowered by `DROP` so that you walk at
-y = 0 like every other level (the avatar app stands its character at the origin).
+y = 0 like every other level (Vox Stream stands its character at the origin).
 """
 import json
 import math

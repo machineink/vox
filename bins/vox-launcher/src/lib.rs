@@ -5,12 +5,12 @@
 //! Rust only, so the page never reaches the network itself. The downloads are in `dl`, the game
 //! process in `game`, the sign-in, the keychain and `vox://` links in `account`, the profiles
 //! that decide how the game starts in `profiles`, the game's own settings files in `settings`, the
-//! avatar's settings file in `avatar_settings`, the resource packs in `packs` (the file dialog that
+//! stream's settings file in `stream_settings`, the resource packs in `packs` (the file dialog that
 //! adds one is opened from Rust here, so the page needs no dialog permission), and the AppImage's
 //! install on this computer in `selfinstall`.
 
 pub mod account;
-pub mod avatar_settings;
+pub mod stream_settings;
 pub mod character;
 pub mod credfile;
 pub mod dl;
@@ -54,7 +54,7 @@ pub struct LauncherInfo {
     pub platform: String,
     pub data_dir: String,
     pub updates: bool,
-    /// Started beside a `steam.json`: the depot's game and avatar, no downloads and no updates.
+    /// Started beside a `steam.json`: the depot's game and stream, no downloads and no updates.
     pub steam_mode: bool,
     /// Started by Steam (it sets `SteamGameId` for what it launches, a non-Steam shortcut in Game
     /// Mode included): the page may ask Steam for its on-screen keyboard.
@@ -191,7 +191,7 @@ fn refuse_update_while_running(launcher: &Launcher) -> Result<(), String> {
     if launcher.game.is_running() {
         return Err("close the game before updating the launcher".to_string());
     }
-    if launcher.avatar.is_running() {
+    if launcher.stream.is_running() {
         return Err("close Stream before updating the launcher".to_string());
     }
     Ok(())
@@ -285,8 +285,8 @@ async fn install_update(app: AppHandle) -> Result<(), String> {
 struct Launcher {
     install: Mutex<()>,
     game: game::Game,
-    /// Vox Avatar, when this launcher started it (`avatar_settings` edits only while it is not running).
-    avatar: game::Game,
+    /// Vox Stream, when this launcher started it (`stream_settings` edits only while it is not running).
+    stream: game::Game,
     store: Mutex<()>,
 }
 
@@ -497,31 +497,31 @@ fn start_steam_game(
     Ok(None)
 }
 
-/// Steam mode's Vox Avatar start (what `start_avatar` does in Steam mode): `avatar/<entry>` from the
-/// depot, in its own folder. As in `start_avatar` there is no profile and no token; nothing is
+/// Steam mode's Vox Stream start (what `start_stream` does in Steam mode): `stream/<entry>` from the
+/// depot, in its own folder. As in `start_stream` there is no profile and no token; nothing is
 /// downloaded or recorded.
-fn start_steam_avatar(
+fn start_steam_stream(
     launcher: &Launcher,
     folder: &steam_mode::Folder,
     handle: &AppHandle,
 ) -> Result<Option<String>, String> {
     let entry = folder
         .steam
-        .avatar
+        .stream
         .as_deref()
         .ok_or("Stream is not in this build")?;
-    let start = steam_mode::start_for(&folder.dir, entry, "avatar")?;
+    let start = steam_mode::start_for(&folder.dir, entry, "stream")?;
     let mut cmd = std::process::Command::new(&start.program);
     cmd.current_dir(&start.cwd);
-    // Vox Avatar is built against the Steam runtime too (`start_steam_game`)
+    // Vox Stream is built against the Steam runtime too (`start_steam_game`)
     steam_mode::restore_env(&mut cmd);
-    launcher.avatar.start(cmd, avatar_sink(handle))?;
+    launcher.stream.start(cmd, stream_sink(handle))?;
     log_line(handle, "started Stream from Steam's folder");
     Ok(None)
 }
 
-/// What happens when Vox Avatar exits, for both of its start paths: its exit code goes to the log.
-fn avatar_sink(handle: &AppHandle) -> Arc<dyn Fn(game::Event) + Send + Sync> {
+/// What happens when Vox Stream exits, for both of its start paths: its exit code goes to the log.
+fn stream_sink(handle: &AppHandle) -> Arc<dyn Fn(game::Event) + Send + Sync> {
     let events = handle.clone();
     Arc::new(move |event| {
         if let game::Event::Exit(exit) = event {
@@ -628,21 +628,21 @@ fn resolve_version(
     }
 }
 
-/// Vox Avatar's platform: this system's, if the avatar has a build for it.
-fn avatar_platform() -> Result<Platform, String> {
+/// Vox Stream's platform: this system's, if the stream has a build for it.
+fn stream_platform() -> Result<Platform, String> {
     Platform::current()
-        .filter(|p| Product::Avatar.platforms().contains(p))
+        .filter(|p| Product::Stream.platforms().contains(p))
         .ok_or_else(|| "there is no Stream build for this system".to_string())
 }
 
-/// Vox Avatar's folders under the launcher's data folder, and the channel it follows.
-fn avatar_dirs(app: &AppHandle) -> Result<(dl::Dirs, String), String> {
+/// Vox Stream's folders under the launcher's data folder, and the channel it follows.
+fn stream_dirs(app: &AppHandle) -> Result<(dl::Dirs, String), String> {
     let root = data_dir(app)?;
-    let channel = products::channel(&root, products::AVATAR)?;
-    Ok((dl::Dirs::for_product(root, Product::Avatar), channel))
+    let channel = products::channel(&root, products::STREAM)?;
+    Ok((dl::Dirs::for_product(root, Product::Stream), channel))
 }
 
-/// The one install lock, as the Vox Avatar commands take it. `install_channel` and `start_game`
+/// The one install lock, as the Vox Stream commands take it. `install_channel` and `start_game`
 /// take the same lock inline, with their own refusal wording.
 fn install_lock(launcher: &Launcher) -> Result<std::sync::MutexGuard<'_, ()>, String> {
     match launcher.install.try_lock() {
@@ -652,15 +652,15 @@ fn install_lock(launcher: &Launcher) -> Result<std::sync::MutexGuard<'_, ()>, St
     }
 }
 
-/// What the Vox Avatar page shows: the version its channel offers and what is installed.
+/// What the Vox Stream page shows: the version its channel offers and what is installed.
 #[tauri::command]
-async fn avatar_state(app: AppHandle) -> Result<dl::VersionsState, String> {
-    let platform = avatar_platform()?;
+async fn stream_state(app: AppHandle) -> Result<dl::VersionsState, String> {
+    let platform = stream_platform()?;
     // Steam mode answers from the depot, as `versions_state` does.
     if let Some(folder) = steam_mode::here() {
-        return Ok(steam_mode::avatar_state(&folder?));
+        return Ok(steam_mode::stream_state(&folder?));
     }
-    let (dirs, channel) = avatar_dirs(&app)?;
+    let (dirs, channel) = stream_dirs(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let config = dl::config();
         dl::state(
@@ -671,23 +671,23 @@ async fn avatar_state(app: AppHandle) -> Result<dl::VersionsState, String> {
         )
     })
     .await
-    .map_err(|e| fail(&app, "avatar check", e))
+    .map_err(|e| fail(&app, "stream check", e))
 }
 
-/// Installs the version Vox Avatar's channel points at. Like `install_channel`: one install at a
-/// time, and none while the avatar runs, since an install replaces the files it is using.
+/// Installs the version Vox Stream's channel points at. Like `install_channel`: one install at a
+/// time, and none while the stream runs, since an install replaces the files it is using.
 #[tauri::command]
-async fn install_avatar(app: AppHandle) -> Result<(), String> {
+async fn install_stream(app: AppHandle) -> Result<(), String> {
     if steam_mode::managed() {
         return Err(steam_mode::STEAM_FILES.to_string());
     }
-    let platform = avatar_platform()?;
-    let (dirs, channel) = avatar_dirs(&app)?;
+    let platform = stream_platform()?;
+    let (dirs, channel) = stream_dirs(&app)?;
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
         let launcher = handle.state::<Launcher>();
         let _one_at_a_time = install_lock(&launcher)?;
-        if launcher.avatar.is_running() {
+        if launcher.stream.is_running() {
             return Err("close Stream before installing".to_string());
         }
         let config = dl::config()?;
@@ -698,7 +698,7 @@ async fn install_avatar(app: AppHandle) -> Result<(), String> {
             &format!("installing Stream {id} for {}", platform.as_str()),
         );
         let note = dl::install_version(&config, &dirs, &index, &id, platform, &|progress| {
-            let _ = handle.emit("avatar-install-progress", progress);
+            let _ = handle.emit("stream-install-progress", progress);
         })?;
         match note {
             Some(note) => log_line(&handle, &format!("installed {id}; tidying failed: {note}")),
@@ -707,45 +707,45 @@ async fn install_avatar(app: AppHandle) -> Result<(), String> {
         Ok(())
     })
     .await
-    .map_err(|e| fail(&app, "avatar install", e))?
-    .map_err(|e| fail(&app, "avatar install", e))
+    .map_err(|e| fail(&app, "stream install", e))?
+    .map_err(|e| fail(&app, "stream install", e))
 }
 
-/// Starts the installed Vox Avatar version of its channel, in its version folder. The checks are
+/// Starts the installed Vox Stream version of its channel, in its version folder. The checks are
 /// those of `start_game` (the index is read and checked, the kept manifest matches its pin), but
-/// there is no profile, no launch token and no protocol check: the avatar speaks no world protocol.
-/// Its settings are in its own folder (`avatar_settings`). Answers the id started without the index
+/// there is no profile, no launch token and no protocol check: the stream speaks no world protocol.
+/// Its settings are in its own folder (`stream_settings`). Answers the id started without the index
 /// (offline), if that is how it went.
 #[tauri::command]
-async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
-    let platform = avatar_platform()?;
-    let (dirs, channel) = avatar_dirs(&app)?;
+async fn start_stream(app: AppHandle) -> Result<Option<String>, String> {
+    let platform = stream_platform()?;
+    let (dirs, channel) = stream_dirs(&app)?;
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<String>, String> {
         let launcher = handle.state::<Launcher>();
         let _one_at_a_time = install_lock(&launcher)?;
-        if launcher.avatar.is_running() {
+        if launcher.stream.is_running() {
             return Err("Stream is already running".to_string());
         }
         if let Some(folder) = steam_mode::here() {
-            return start_steam_avatar(&launcher, &folder?, &handle);
+            return start_steam_stream(&launcher, &folder?, &handle);
         }
         let config = dl::config()?;
         let log = |m: &str| log_line(&handle, m);
         let (id, manifest, offline) = resolve_version(&config, &dirs, &channel, platform, &log)?;
         let program = install::entry_path(&dirs.versions(), &manifest)
             .map_err(|e| format!("the entry is refused: {e}"))?;
-        // The folder the avatar's settings page edits (`avatar_settings::folder`). It is made here
-        // so the avatar finds it on its first start; the version folder is never the avatar's.
-        let home = avatar_settings::folder()?;
+        // The folder the stream's settings page edits (`stream_settings::folder`). It is made here
+        // so the stream finds it on its first start; the version folder is never the stream's.
+        let home = stream_settings::folder()?;
         std::fs::create_dir_all(&home)
-            .map_err(|e| format!("could not make the avatar's folder: {e}"))?;
-        let cmd = game::avatar_command(&program, &dirs.versions().join(&id), &home);
+            .map_err(|e| format!("could not make the stream's folder: {e}"))?;
+        let cmd = game::stream_command(&program, &dirs.versions().join(&id), &home);
         // Recorded before the start, as for the game: the next install keeps this version.
         if let Err(e) = dl::record_started(&dirs, &channel, &id) {
             log(&format!("could not record the started version: {e}"));
         }
-        launcher.avatar.start(cmd, avatar_sink(&handle))?;
+        launcher.stream.start(cmd, stream_sink(&handle))?;
         log(&format!("started Stream {id}"));
         Ok(offline.then_some(id))
     })
@@ -757,25 +757,25 @@ async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
 /// What the Stream page says about the virtual camera on this system (its name, whether it is
 /// there, and the one-time command on Linux).
 #[tauri::command]
-async fn stream_camera() -> avatar_settings::CameraView {
+async fn stream_camera() -> stream_settings::CameraView {
     tauri::async_runtime::spawn_blocking(|| {
-        avatar_settings::camera_view(std::env::consts::OS, Path::new("/sys"))
+        stream_settings::camera_view(std::env::consts::OS, Path::new("/sys"))
     })
     .await
-    .unwrap_or_else(|_| avatar_settings::camera_view("", Path::new("/sys")))
+    .unwrap_or_else(|_| stream_settings::camera_view("", Path::new("/sys")))
 }
 
-/// Asks the avatar this launcher started to close. Only one it started can be stopped here.
+/// Asks the stream this launcher started to close. Only one it started can be stopped here.
 #[tauri::command]
-fn stop_avatar(app: AppHandle) -> Result<(), String> {
+fn stop_stream(app: AppHandle) -> Result<(), String> {
     let launcher = app.state::<Launcher>();
-    launcher.avatar.stop().map_err(|e| fail(&app, "stop Stream", e))
+    launcher.stream.stop().map_err(|e| fail(&app, "stop Stream", e))
 }
 
-/// The avatar's control address, the only link `open_stream_control` opens.
+/// The stream's control address, the only link `open_stream_control` opens.
 const STREAM_CONTROL_URL: &str = "http://127.0.0.1:7777/";
 
-/// Opens the running avatar's control page in the system browser. The page has no opener
+/// Opens the running stream's control page in the system browser. The page has no opener
 /// permission, so the link is opened here, and only this fixed address can be.
 #[tauri::command]
 fn open_stream_control(app: AppHandle) -> Result<(), String> {
@@ -1576,39 +1576,39 @@ fn save_settings_in(
     settings::save(dir, changed)
 }
 
-/// The avatar's settings the launcher edits (the allow-list), from its folder. Secrets and other
+/// The stream's settings the launcher edits (the allow-list), from its folder. Secrets and other
 /// lines are not in the answer. Async: the running probe and the file read block.
 #[tauri::command]
-async fn get_avatar_settings(app: AppHandle) -> Result<avatar_settings::View, String> {
+async fn get_stream_settings(app: AppHandle) -> Result<stream_settings::View, String> {
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || -> Result<avatar_settings::View, String> {
-        let dir = avatar_settings::folder()?;
-        // True while the avatar this launcher started runs, before its control page answers.
-        let started_here = handle.state::<Launcher>().avatar.is_running();
-        avatar_settings::load(&dir, avatar_settings::is_running(started_here))
+    tauri::async_runtime::spawn_blocking(move || -> Result<stream_settings::View, String> {
+        let dir = stream_settings::folder()?;
+        // True while the stream this launcher started runs, before its control page answers.
+        let started_here = handle.state::<Launcher>().stream.is_running();
+        stream_settings::load(&dir, stream_settings::is_running(started_here))
     })
     .await
-    .map_err(|e| fail(&app, "avatar settings", e))?
+    .map_err(|e| fail(&app, "stream settings", e))?
 }
 
-/// Checks and saves the avatar settings the page edited, then answers with the file read back.
-/// Async, as `get_avatar_settings`: the probe and the write block.
+/// Checks and saves the stream settings the page edited, then answers with the file read back.
+/// Async, as `get_stream_settings`: the probe and the write block.
 #[tauri::command]
-async fn save_avatar_settings(
+async fn save_stream_settings(
     app: AppHandle,
     changes: std::collections::BTreeMap<String, String>,
-) -> Result<avatar_settings::View, String> {
+) -> Result<stream_settings::View, String> {
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || -> Result<avatar_settings::View, String> {
-        let dir = avatar_settings::folder()?;
-        // See `get_avatar_settings`.
-        let running = avatar_settings::is_running(handle.state::<Launcher>().avatar.is_running());
-        avatar_settings::save(&dir, &changes, running)
-            .map_err(|e| fail(&handle, "save avatar settings", e))?;
-        avatar_settings::load(&dir, running)
+    tauri::async_runtime::spawn_blocking(move || -> Result<stream_settings::View, String> {
+        let dir = stream_settings::folder()?;
+        // See `get_stream_settings`.
+        let running = stream_settings::is_running(handle.state::<Launcher>().stream.is_running());
+        stream_settings::save(&dir, &changes, running)
+            .map_err(|e| fail(&handle, "save stream settings", e))?;
+        stream_settings::load(&dir, running)
     })
     .await
-    .map_err(|e| fail(&app, "save avatar settings", e))?
+    .map_err(|e| fail(&app, "save stream settings", e))?
 }
 
 /// The default packs the game ships with, for what the launcher starts. Steam mode: the depot's
@@ -1832,12 +1832,12 @@ pub fn run() {
             dismiss_not_moved,
             get_game_settings,
             save_game_settings,
-            get_avatar_settings,
-            save_avatar_settings,
-            avatar_state,
-            install_avatar,
-            start_avatar,
-            stop_avatar,
+            get_stream_settings,
+            save_stream_settings,
+            stream_state,
+            install_stream,
+            start_stream,
+            stop_stream,
             stream_camera,
             open_stream_control,
             list_packs,
@@ -1949,11 +1949,11 @@ mod tests {
             "allow-select-profile",
             "allow-get-game-settings",
             "allow-save-game-settings",
-            "allow-get-avatar-settings",
-            "allow-save-avatar-settings",
-            "allow-avatar-state",
-            "allow-install-avatar",
-            "allow-start-avatar",
+            "allow-get-stream-settings",
+            "allow-save-stream-settings",
+            "allow-stream-state",
+            "allow-install-stream",
+            "allow-start-stream",
             "allow-list-packs",
             "allow-add-pack",
             "allow-remove-pack",
@@ -1987,7 +1987,7 @@ mod tests {
             "allow-diagnostics",
             "allow-diagnostics-send",
             "allow-diagnostics-dismiss",
-            "allow-stop-avatar",
+            "allow-stop-stream",
             "allow-stream-camera",
             "allow-open-stream-control",
         ];
@@ -2150,7 +2150,7 @@ mod tests {
             steam: steam_mode::Steam {
                 app_id: 1,
                 game: "game/vox-client".into(),
-                avatar: None,
+                stream: None,
             },
         };
         let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(|_| {});
@@ -2179,7 +2179,7 @@ mod tests {
             steam: steam_mode::Steam {
                 app_id: 1,
                 game: "game/vox-client".into(),
-                avatar: None,
+                stream: None,
             },
         };
         let launcher = Launcher::default();
@@ -2287,14 +2287,14 @@ mod tests {
     #[test]
     fn stop_closes_the_running_program_and_refuses_when_nothing_runs() {
         let launcher = Launcher::default();
-        assert!(launcher.avatar.stop().is_err());
+        assert!(launcher.stream.stop().is_err());
         let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(|_| {});
         let mut cmd = std::process::Command::new("sh");
         cmd.args(["-c", "sleep 30"]);
-        launcher.avatar.start(cmd, sink).unwrap();
-        assert!(launcher.avatar.stop().is_ok());
+        launcher.stream.start(cmd, sink).unwrap();
+        assert!(launcher.stream.stop().is_ok());
         for _ in 0..100 {
-            if !launcher.avatar.is_running() {
+            if !launcher.stream.is_running() {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -2309,7 +2309,7 @@ mod tests {
         let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(|_| {});
         let mut cmd = std::process::Command::new("sh");
         cmd.args(["-c", "sleep 1"]);
-        launcher.avatar.start(cmd, sink.clone()).unwrap();
+        launcher.stream.start(cmd, sink.clone()).unwrap();
         let err = refuse_update_while_running(&launcher).unwrap_err();
         assert!(err.contains("Stream"), "{err}");
         let mut cmd = std::process::Command::new("sh");

@@ -7,12 +7,12 @@ four downloads:
 - **vox-client**: the desktop game. Releases tagged `v…`.
 - **vox-server**: the servers, for running Vox yourself (Linux, x64 and arm64). Releases tagged
   `v…`.
-- **vox-avatar**: the streaming avatar app, for Windows and Linux. Releases tagged `avatar-v…`.
+- **vox-stream**: Vox Stream, the streaming app, for Windows and Linux. Releases tagged `avatar-v…`.
 - **vox-launcher**: the desktop launcher, for Windows, macOS and Linux. Releases tagged `launcher-v…`.
 
 Each release has, for each download:
 
-- the files: a `.zip` (Windows), a `.tar.gz` (Linux and macOS), and for vox-avatar a
+- the files: a `.zip` (Windows), a `.tar.gz` (Linux and macOS), and for vox-stream a
   `-setup.exe` installer; for vox-launcher a `-setup.exe`, a `.dmg`, an AppImage and a `.deb`;
 - `<name>-<version>-SHA256SUMS.txt`: the SHA-256 checksum of each of those files;
 - `<name>-<version>-SHA256SUMS.txt.sigstore.json`: the signature on that list.

@@ -137,14 +137,14 @@ impl Platform {
 
 /// A product the launcher installs. Each has its own signed index and manifests under its own
 /// path on the site, and its own folders under the launcher's data folder (launcher-v2.md,
-/// "Vox Avatar as a product"). The files themselves (`/dl/o/<sha256>`) are shared.
+/// "Vox Stream as a product"). The files themselves (`/dl/o/<sha256>`) are shared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Product {
     /// Vox, the game. Index and manifests under `/dl/`, folders directly under the data folder.
     Game,
-    /// Vox Avatar. Index and manifests under `/dl/avatar/`, folders under `avatar/`. It speaks
+    /// Vox Stream. Index and manifests under `/dl/stream/`, folders under `stream/`. It speaks
     /// no world protocol, so its versions carry protocol 0, and it has no macOS build.
-    Avatar,
+    Stream,
 }
 
 impl Product {
@@ -152,7 +152,7 @@ impl Product {
     pub fn base_path(self) -> &'static str {
         match self {
             Product::Game => "/dl/",
-            Product::Avatar => "/dl/avatar/",
+            Product::Stream => "/dl/stream/",
         }
     }
 
@@ -164,27 +164,27 @@ impl Product {
                 Platform::LinuxX64,
                 Platform::MacosUniversal,
             ],
-            Product::Avatar => &[Platform::WindowsX64, Platform::LinuxX64],
+            Product::Stream => &[Platform::WindowsX64, Platform::LinuxX64],
         }
     }
 
     /// Whether a version of this product may carry `protocol`. The game speaks a world protocol
-    /// (never 0); the avatar speaks none, so its protocol is 0 and the launcher skips the check.
+    /// (never 0); the stream speaks none, so its protocol is 0 and the launcher skips the check.
     pub fn takes_protocol(self, protocol: u32) -> bool {
         match self {
             Product::Game => protocol != 0,
-            Product::Avatar => protocol == 0,
+            Product::Stream => protocol == 0,
         }
     }
 
     /// The folder for this product's versions under the launcher's data folder `data`:
-    /// `versions/` for the game, `avatar/versions/` for the avatar.
+    /// `versions/` for the game, `stream/versions/` for the stream.
     pub fn versions_dir(self, data: &Path) -> PathBuf {
         self.under(data, "versions")
     }
 
     /// The folder for this product's pinned manifests under `data`: `manifests/` for the game,
-    /// `avatar/manifests/` for the avatar.
+    /// `stream/manifests/` for the stream.
     pub fn manifests_dir(self, data: &Path) -> PathBuf {
         self.under(data, "manifests")
     }
@@ -192,7 +192,7 @@ impl Product {
     fn under(self, data: &Path, leaf: &str) -> PathBuf {
         match self {
             Product::Game => data.join(leaf),
-            Product::Avatar => data.join("avatar").join(leaf),
+            Product::Stream => data.join("stream").join(leaf),
         }
     }
 }
@@ -319,14 +319,14 @@ mod tests {
     #[test]
     fn products_have_their_own_paths_and_platforms() {
         assert_eq!(Product::Game.base_path(), "/dl/");
-        assert_eq!(Product::Avatar.base_path(), "/dl/avatar/");
+        assert_eq!(Product::Stream.base_path(), "/dl/stream/");
         assert_eq!(
-            Product::Avatar.platforms(),
+            Product::Stream.platforms(),
             &[Platform::WindowsX64, Platform::LinuxX64]
         );
         assert_eq!(Product::Game.platforms().len(), 3);
-        assert!(Product::Avatar.takes_protocol(0));
-        assert!(!Product::Avatar.takes_protocol(18));
+        assert!(Product::Stream.takes_protocol(0));
+        assert!(!Product::Stream.takes_protocol(18));
         assert!(Product::Game.takes_protocol(18));
         assert!(!Product::Game.takes_protocol(0));
         let data = Path::new("data");
@@ -336,12 +336,12 @@ mod tests {
             Path::new("data/manifests")
         );
         assert_eq!(
-            Product::Avatar.versions_dir(data),
-            Path::new("data/avatar/versions")
+            Product::Stream.versions_dir(data),
+            Path::new("data/stream/versions")
         );
         assert_eq!(
-            Product::Avatar.manifests_dir(data),
-            Path::new("data/avatar/manifests")
+            Product::Stream.manifests_dir(data),
+            Path::new("data/stream/manifests")
         );
     }
 }

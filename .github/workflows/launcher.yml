@@ -2,7 +2,7 @@ name: vox-launcher
 
 # The desktop launcher (bins/vox-launcher, a Tauri app; the page is apps/launcher), for its own tag
 # prefix launcher-v* (`git tag launcher-v0.1.0`), so its release is never made by the Vox
-# workflows on v* (release.yml, steam.yml, servers.yml) or by avatar.yml. It builds:
+# workflows on v* (release.yml, steam.yml, servers.yml) or by stream.yml. It builds:
 #   - Windows: an NSIS installer (x64);
 #   - macOS: a dmg of a universal app (arm64 and x64), and the app's tar.gz the updater reads;
 #   - Linux: an AppImage and a deb (x64), built on Ubuntu 22.04 so they run on older systems.

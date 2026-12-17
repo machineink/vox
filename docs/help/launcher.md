@@ -1,15 +1,15 @@
 # The Vox launcher
 
-The Vox launcher installs and updates Vox and Vox Avatar, signs you in, keeps your settings in one
+The Vox launcher installs and updates Vox and Vox Stream, signs you in, keeps your settings in one
 place, and starts both. If you get Vox through Steam, Steam starts the launcher for you: Steam
 installs and updates the launcher and both games, and the launcher only starts them
 ([Steam](#on-steam)).
 
 ## What is in it
 
-- **The rail on the left** lists the games, **Vox** and **Vox Avatar**, then **Friends** and
+- **The rail on the left** lists the games, **Vox** and **Vox Stream**, then **Friends** and
   **Settings**. Your account is at the bottom: **Sign in**, or your name and **Sign out**.
-- **Each game has a page** with a big button at the bottom: **Play** on the Vox page, **Launch** on the Vox Avatar page.
+- **Each game has a page** with a big button at the bottom: **Play** on the Vox page, **Launch** on the Vox Stream page.
 - **Settings** is one page for everything: [Settings](#settings).
 
 ## Getting it
@@ -35,7 +35,7 @@ The Windows installer is not signed with a Windows certificate yet, so SmartScre
 The launcher updates itself. It looks for a new version each time it opens and, when there is one,
 shows it at the top of the page with an **Install** button; **Check for launcher updates** (in
 Settings, Updates & storage) looks again. **Install** with its number downloads it, showing how far
-it has got, installs it and restarts the launcher. Close the game and Vox Avatar first: the update
+it has got, installs it and restarts the launcher. Close the game and Vox Stream first: the update
 waits until neither is running. The Windows installer, the Mac app and the AppImage are
 updated this way. A `.deb` has no update file, so install a newer `.deb` from the releases page.
 
@@ -110,11 +110,11 @@ Settings. If an older launcher gave an installation its own graphics, the launch
 shared settings the first time it started, wherever the settings had no value. When a folder already
 had other graphics, the Vox page says once that those installations now share them.
 
-## Vox Avatar
+## Vox Stream
 
-The **Vox Avatar** page installs, updates and starts [Vox Avatar](avatar.md), the app that moves a block
+The **Vox Stream** page installs, updates and starts [Vox Stream](stream.md), the app that moves a block
 character with your voice for streaming. Its button is **Launch**, and it installs and updates as Vox's
-Play button does. Vox Avatar has a Windows and a Linux build; on a Mac the page says there is no build.
+Play button does. Vox Stream has a Windows and a Linux build; on a Mac the page says there is no build.
 The avatar always follows the stable channel; there is no channel picker for it, and Vox's channel does
 not change it. The page lists what is set in the avatar before you launch: the
 microphone and its calibrated vowels, the picture (background and framing), your Twitch channel and the
@@ -132,7 +132,7 @@ Press **Settings** in the rail. The sections are:
   0.2.0 and later). The display settings apply to the desktop game only, not to the browser.
   Save and Revert are shared by these sections. They are refused while the game runs, because the game
   writes the same files.
-- **Vox Avatar:** **Stream & OBS**: picture, microphone, behaviour and chat. It is refused while the
+- **Vox Stream:** **Stream & OBS**: picture, microphone, behaviour and chat. It is refused while the
   avatar runs; use the avatar's control page then. Lines the launcher does not edit, secret keys
   included, are kept and never shown.
 - **You:** **Account**: your character, the devices you are signed in on, and a **Privacy** switch.
@@ -173,7 +173,7 @@ the Vox page; press **Play** to go.
 
 Friends see which world you are in only if you turn on **Friends see which world you are in** under
 Settings · Account. It is **off** until you do. A world's name comes from the worlds' own reports, so a
-friend who is in the launcher or in Vox Avatar shows as not in a world, and one in a dungeon shows as in a
+friend who is in the launcher or in Vox Stream shows as not in a world, and one in a dungeon shows as in a
 dungeon with no Join.
 
 ## Controller and on-screen keyboard
@@ -195,7 +195,7 @@ When Steam starts the launcher it is in **Steam mode**:
   not update itself, so there are no channel, Install or Update buttons: Play starts the game from the
   files Steam keeps, and says Steam keeps it up to date.
 - Packs are added from a file, as outside Steam.
-- Vox Avatar is part of the Steam app on Windows and Linux. There is no avatar build for a Mac.
+- Vox Stream is part of the Steam app on Windows and Linux. There is no avatar build for a Mac.
 - You sign in through your browser, as above.
 
 ## On SteamOS and the Steam Deck, without Steam's copy
@@ -222,7 +222,7 @@ Steam shows them after it restarts (in Game Mode, **Power**, **Restart Steam**).
 slots, so art you chose yourself, from SteamGridDB or Decky, stays; **Remove from this computer**
 takes out only the images that are still the launcher's own.
 
-In Game Mode you drive it with the controller (above). It installs and updates Vox and Vox Avatar from
+In Game Mode you drive it with the controller (above). It installs and updates Vox and Vox Stream from
 vox.fail, and updates itself.
 
 **Where the sign-in is kept on SteamOS.** Desktop Mode has KDE's wallet as the system keychain; Game
@@ -242,7 +242,7 @@ permission prompt for vox.fail, allow it. If the launcher still waits, send `lau
 - **The game's folder:** the installation's **Game folder**, or your own Vox folder when it is empty.
   It holds `vox.log`, your key bindings and `settings.toml`. [Troubleshooting](troubleshooting.md#where-is-the-log)
   says where your Vox folder is on each system.
-- **Vox Avatar's folder:** where its settings file, `avatar_settings.txt`, is. [Vox Avatar](avatar.md)
+- **Vox Stream's folder:** where its settings file, `stream_settings.txt`, is. [Vox Stream](stream.md)
   says where.
 
 ## When something breaks

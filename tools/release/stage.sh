@@ -2,9 +2,9 @@
 # Stages a release download into one folder, ready for tools/release/pack.py. The desktop game
 # has its own (deploy/steam/stage.sh, which Steam's depots use too); this does the other two.
 #
-#   tools/release/stage.sh avatar <vox_avatar binary> <folder>
-#       vox-avatar: the program (renamed vox-avatar / vox-avatar.exe), assets/ and data/ beside it
-#       (asset_base in bins/vox-avatar/src/main.rs looks there), and the manual as README.md.
+#   tools/release/stage.sh stream <vox_stream binary> <folder>
+#       vox-stream: the program (renamed vox-stream / vox-stream.exe), assets/ and data/ beside it
+#       (asset_base in bins/vox-stream/src/main.rs looks there), and the manual as README.md.
 #   tools/release/stage.sh server <folder with the four server programs> <site folder> <folder>
 #       vox-server: bin/ (vox-directory, vox-server, vox-host, vox-relay), web/ (the built site,
 #       with the browser client), assets/, data/, systemd/ (the units in deploy/) and README.md.
@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 fail() { echo "stage: $*" >&2; exit 1; }
-usage() { fail "usage: stage.sh avatar <binary> <folder> | stage.sh server <bin folder> <site folder> <folder>"; }
+usage() { fail "usage: stage.sh stream <binary> <folder> | stage.sh server <bin folder> <site folder> <folder>"; }
 
 fresh() { # the folder, checked and emptied
   local out="$1" repo target
@@ -33,13 +33,13 @@ fresh() { # the folder, checked and emptied
 
 kind="${1:-}"
 case "$kind" in
-  avatar)
+  stream)
     [[ $# -eq 3 ]] || usage
     bin="$2" out="$3"
     [[ -f "$bin" ]] || fail "no program at $bin"
     fresh "$out"
-    name=vox-avatar
-    [[ "$bin" == *.exe ]] && name=vox-avatar.exe
+    name=vox-stream
+    [[ "$bin" == *.exe ]] && name=vox-stream.exe
     cp -- "$bin" "$out/$name"
     chmod 755 "$out/$name"
     cp -r assets data "$out/"

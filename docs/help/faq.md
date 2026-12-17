@@ -61,7 +61,7 @@ is stuck.
 
 Yes. Install v4l2loopback and load it with
 `sudo modprobe v4l2loopback exclusive_caps=1 card_label="Vox Stream"`, then press `W`. The
-avatar shows up as a camera called "Vox Stream". See the Vox Avatar manual, and
+avatar shows up as a camera called "Vox Stream". See the Vox Stream manual, and
 [Troubleshooting](troubleshooting.md) if it doesn't show up.
 
 ## Will my worlds and characters be kept?

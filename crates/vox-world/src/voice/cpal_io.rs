@@ -1,4 +1,4 @@
-//! Audio devices for the game's voice and for Vox Avatar: finding a microphone or a speaker by
+//! Audio devices for the game's voice and for Vox Stream: finding a microphone or a speaker by
 //! the name a player saved, and opening an input stream whatever sample format the device has.
 //! Native only; the browser has no voice devices. [`super::capture`] and [`super::playback`]
 //! build on it.

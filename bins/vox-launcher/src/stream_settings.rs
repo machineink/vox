@@ -1,15 +1,15 @@
-//! The avatar's settings file (`avatar_settings.txt`), read and changed by the launcher for the
-//! Settings · Vox Avatar section.
+//! The stream's settings file (`stream_settings.txt`), read and changed by the launcher for the
+//! Settings · Vox Stream section.
 //!
 //! The launcher edits only an allow-list of keys, each with its own check (the design's list,
 //! docs/design/launcher-v2.md). Every other line, secrets such as `youtube_key` included, is kept
 //! as it is and is never sent to the page. A save keeps the file's other lines in their order,
 //! strips control characters from keys and values, refuses the whole save on the first bad value,
-//! and is written with `vox_settings::write_atomic`: the avatar rewrites the same file from its
+//! and is written with `vox_settings::write_atomic`: the stream rewrites the same file from its
 //! control page, and a crash mid-write must not leave it cut short.
 //!
-//! A save is refused while the avatar runs: one the launcher started, or anything that answers on
-//! its control port. The control page is how to change settings then, because the avatar keeps
+//! A save is refused while the stream runs: one the launcher started, or anything that answers on
+//! its control port. The control page is how to change settings then, because the stream keeps
 //! its own values in memory and would write them back over a launcher's change.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,9 +22,9 @@ use serde::Serialize;
 
 use crate::game;
 
-/// The settings file, in the avatar's folder.
-pub const FILE: &str = "avatar_settings.txt";
-/// The avatar's control page (its `--port`, 7777 by default).
+/// The settings file, in the stream's folder.
+pub const FILE: &str = "stream_settings.txt";
+/// The stream's control page (its `--port`, 7777 by default).
 pub const CONTROL_PORT: u16 = 7777;
 /// The longest a text value may be, in characters (the microphone's name).
 const TEXT_MAX: usize = 128;
@@ -34,12 +34,12 @@ const TWITCH_MAX: usize = 25;
 /// How one allow-listed key is checked.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Check {
-    /// A model name: `models/<name>.glb` or `<name>.glb`, in the form the avatar's own list takes
+    /// A model name: `models/<name>.glb` or `<name>.glb`, in the form the stream's own list takes
     /// (`find_models`). Only the name's form is checked; the file is not looked up.
     Model,
-    /// One of these names, spelt as the avatar writes them.
+    /// One of these names, spelt as the stream writes them.
     Name(&'static [&'static str]),
-    /// An index from 0 to the given number (the avatar's framings).
+    /// An index from 0 to the given number (the stream's framings).
     Index(usize),
     /// `true` or `false`.
     Flag,
@@ -67,7 +67,7 @@ const KEYS: &[(&str, Check)] = &[
         "lip_mode",
         Check::Name(&["Visemes", "Detailed", "Flap", "Volume", "Chatter"]),
     ),
-    // The avatar's own control clamps the gate to -80..-10 (controls/commands.rs), and a file it
+    // The stream's own control clamps the gate to -80..-10 (controls/commands.rs), and a file it
     // wrote must load and save here.
     ("gate_db", Check::Number(-80.0, -10.0)),
     ("reactions", Check::Flag),
@@ -77,7 +77,7 @@ const KEYS: &[(&str, Check)] = &[
     ("hud", Check::Flag),
     ("webcam", Check::Flag),
     ("sleep_after", Check::Number(0.0, 600.0)),
-    // The avatar reads both from the file when the command line gives none (configure.rs).
+    // The stream reads both from the file when the command line gives none (configure.rs).
     ("webcam_size", Check::Size),
     ("webcam_fps", Check::Number(5.0, 120.0)),
     ("mic", Check::Text),
@@ -95,12 +95,12 @@ pub struct View {
     pub values: BTreeMap<String, String>,
     /// `vowels=` has a value: the microphone's vowels are calibrated.
     pub vowels: bool,
-    /// The avatar is running, so the page must not save.
+    /// The stream is running, so the page must not save.
     pub running: bool,
 }
 
 /// Removes control characters (a newline would write extra keys into the file) and surrounding
-/// spaces. The avatar's own `save_keys` strips the same characters from values.
+/// spaces. The stream's own `save_keys` strips the same characters from values.
 fn clean(s: &str) -> String {
     s.chars()
         .filter(|c| !c.is_control())
@@ -113,7 +113,7 @@ fn clean(s: &str) -> String {
 fn check_value(check: Check, value: &str) -> Result<String, String> {
     match check {
         Check::Model => {
-            // the avatar's own list (`find_models`): `.glb` files, minus two it hides
+            // the stream's own list (`find_models`): `.glb` files, minus two it hides
             let name = value.strip_prefix("models/").unwrap_or(value);
             let ok = name.ends_with(".glb")
                 && name.len() > ".glb".len()
@@ -125,7 +125,7 @@ fn check_value(check: Check, value: &str) -> Result<String, String> {
             if ok {
                 Ok(value.to_string())
             } else {
-                Err("not a model the avatar lists".into())
+                Err("not a model the stream lists".into())
             }
         }
         Check::Name(names) => {
@@ -172,7 +172,7 @@ fn check_value(check: Check, value: &str) -> Result<String, String> {
             }
         }
         Check::Twitch => {
-            // the avatar drops a leading '#' (`Chat::connect`)
+            // the stream drops a leading '#' (`Chat::connect`)
             let login = value.trim_start_matches('#');
             let ok = login.len() <= TWITCH_MAX
                 && login
@@ -185,7 +185,7 @@ fn check_value(check: Check, value: &str) -> Result<String, String> {
             }
         }
         Check::Kick => {
-            // the avatar drops a leading '@'; a chatroom number is a u64 (`kick_chatroom`)
+            // the stream drops a leading '@'; a chatroom number is a u64 (`kick_chatroom`)
             let name = value.trim_start_matches('@');
             let number = !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit());
             let ok = if number {
@@ -245,7 +245,7 @@ pub fn edit(text: &str, changes: &BTreeMap<String, String>) -> Result<String, St
 }
 
 /// The page's view of the file's text. The last line for a key is the one that counts, as the
-/// avatar reads it.
+/// stream reads it.
 fn view_of(found: bool, text: &str, running: bool) -> View {
     let mut values = BTreeMap::new();
     let mut vowels = false;
@@ -268,39 +268,58 @@ fn view_of(found: bool, text: &str, running: bool) -> View {
     }
 }
 
-/// The folder for the avatar's files, by the avatar's own rule (`applog::choose_dir`):
-/// `VOX_AVATAR_HOME` (or the old `BLOCK_AVATAR_HOME`) is the folder; else `Avatar/` in the Vox
+/// The folder for the stream's files, by the stream's own rule (`applog::choose_dir`):
+/// `VOX_STREAM_HOME` (or the old `VOX_STREAM_HOME`, `BLOCK_AVATAR_HOME`) is the folder; else `Stream/` in the Vox
 /// folder, which is `VOX_HOME` or the player's folder. The program's own folder is never used, so
 /// a portable copy is not edited. A relative path is ignored, as `game::player_dir_from` does:
-/// the avatar would resolve it against its own working folder. Pure: `player` is asked only when
+/// the stream would resolve it against its own working folder. Pure: `player` is asked only when
 /// the others are unset.
 pub fn folder_from(
-    avatar_home: Option<PathBuf>,
+    stream_home: Option<PathBuf>,
     vox_home: Option<PathBuf>,
     player: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
     let absolute = |p: Option<PathBuf>| p.filter(|p| p.is_absolute());
-    if let Some(home) = absolute(avatar_home) {
+    if let Some(home) = absolute(stream_home) {
         return Some(home);
     }
     absolute(vox_home)
         .or_else(player)
-        .map(|vox| vox.join("Avatar"))
+        .map(|vox| vox.join("Stream"))
 }
 
-/// The avatar's folder in this environment.
+/// The stream's folder in this environment.
 pub fn folder() -> Result<PathBuf, String> {
     let var = |name: &str| {
         std::env::var_os(name)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    let avatar_home = var("VOX_AVATAR_HOME").or_else(|| var("BLOCK_AVATAR_HOME"));
-    folder_from(avatar_home, var("VOX_HOME"), || game::player_dir().ok())
-        .ok_or_else(|| "could not find the avatar's folder".to_string())
+    let stream_home = var("VOX_STREAM_HOME").or_else(|| var("VOX_AVATAR_HOME")).or_else(|| var("BLOCK_AVATAR_HOME"));
+    let dir = folder_from(stream_home, var("VOX_HOME"), || game::player_dir().ok())
+        .ok_or_else(|| "could not find the stream's folder".to_string())?;
+    migrate_old_names(&dir);
+    Ok(dir)
 }
 
-/// Whether the avatar runs: `started_here` for one the launcher started, or anything answering on
+/// The stream was Vox Stream before it was named: its folder was `Avatar/` and its settings
+/// file `stream_settings.txt`. Move them to the new names when only the old ones exist.
+/// Best effort: a failure leaves the old files where they were.
+pub fn migrate_old_names(dir: &Path) {
+    if !dir.exists() {
+        if let Some(old) = dir.parent().map(|p| p.join("Avatar")).filter(|o| o.is_dir()) {
+            if dir.file_name().is_some_and(|n| n == "Stream") {
+                let _ = std::fs::rename(old, dir);
+            }
+        }
+    }
+    let (old, new) = (dir.join("stream_settings.txt"), dir.join(FILE));
+    if old.is_file() && !new.exists() {
+        let _ = std::fs::rename(old, new);
+    }
+}
+
+/// Whether the stream runs: `started_here` for one the launcher started, or anything answering on
 /// the control port (the connection is accepted; the page itself is not read).
 pub fn is_running(started_here: bool) -> bool {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, CONTROL_PORT));
@@ -322,7 +341,7 @@ pub fn load(dir: &Path, running: bool) -> Result<View, String> {
     Ok(view_of(found, &text, running))
 }
 
-/// Saves the changes into `dir`'s settings file. Refused while the avatar runs. A file is written
+/// Saves the changes into `dir`'s settings file. Refused while the stream runs. A file is written
 /// only when its text changed.
 pub fn save(dir: &Path, changes: &BTreeMap<String, String>, running: bool) -> Result<(), String> {
     // one save at a time: each reads the file it then writes
@@ -429,14 +448,14 @@ mod tests {
 
     fn scratch(name: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("vox-launcher-avatar-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("vox-launcher-stream-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }
 
     #[test]
-    fn avatar_settings_keeps_other_lines_order_and_secrets() {
+    fn stream_settings_keeps_other_lines_order_and_secrets() {
         let text = "model=models/dog.glb\nyoutube_key=SECRET\n# a note\nmic=Old\nunknown line\nlip_mode=Flap\n";
         let out = edit(text, &changes(&[("mic", "New"), ("hud", "false")])).unwrap();
         assert_eq!(
@@ -446,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    fn avatar_settings_view_never_sends_secrets_or_unknown_lines() {
+    fn stream_settings_view_never_sends_secrets_or_unknown_lines() {
         let text = "youtube_key=SECRET\nmic=Desk\nwhatever=1\nvowels=0.1,0.2\n";
         let view = view_of(true, text, false);
         assert_eq!(view.values.get("mic").map(String::as_str), Some("Desk"));
@@ -459,19 +478,19 @@ mod tests {
     }
 
     #[test]
-    fn avatar_settings_vowels_need_a_value() {
+    fn stream_settings_vowels_need_a_value() {
         assert!(!view_of(true, "vowels=\n", false).vowels);
         assert!(!view_of(false, "", false).vowels);
     }
 
     #[test]
-    fn avatar_settings_strips_control_characters_from_keys_and_values() {
+    fn stream_settings_strips_control_characters_from_keys_and_values() {
         let out = edit("", &changes(&[("mi\u{7}c", "a\nb\u{1b}c")])).unwrap();
         assert_eq!(out, "mic=abc\n");
     }
 
     #[test]
-    fn avatar_settings_refuses_a_key_it_does_not_edit() {
+    fn stream_settings_refuses_a_key_it_does_not_edit() {
         assert!(edit("", &changes(&[("youtube_key", "x")])).is_err());
         assert!(edit("", &changes(&[("unknown", "x")])).is_err());
         // a control character cannot make an allowed key out of a secret
@@ -479,12 +498,12 @@ mod tests {
     }
 
     #[test]
-    fn avatar_settings_refuses_two_spellings_of_one_key() {
+    fn stream_settings_refuses_two_spellings_of_one_key() {
         assert!(edit("", &changes(&[("mic", "a"), ("mi\u{7}c", "b")])).is_err());
     }
 
     #[test]
-    fn avatar_settings_checks_each_key_at_its_limits() {
+    fn stream_settings_checks_each_key_at_its_limits() {
         let long = "x".repeat(TEXT_MAX + 1);
         let ok_text = "x".repeat(TEXT_MAX);
         let twenty_five = "a".repeat(25);
@@ -550,7 +569,7 @@ mod tests {
     }
 
     #[test]
-    fn avatar_settings_refuses_the_whole_save_on_one_bad_value() {
+    fn stream_settings_refuses_the_whole_save_on_one_bad_value() {
         let dir = scratch("whole");
         let bad = changes(&[("hud", "false"), ("gate_db", "-5")]);
         assert!(save(&dir, &bad, false).is_err());
@@ -559,7 +578,7 @@ mod tests {
     }
 
     #[test]
-    fn avatar_settings_save_writes_once_and_leaves_no_temporary_file() {
+    fn stream_settings_save_writes_once_and_leaves_no_temporary_file() {
         let dir = scratch("write");
         std::fs::write(dir.join(FILE), "model=models/dog.glb\nyoutube_key=SECRET\n").unwrap();
         save(&dir, &changes(&[("mic", "Desk")]), false).unwrap();
@@ -576,7 +595,7 @@ mod tests {
     }
 
     #[test]
-    fn avatar_settings_refused_while_the_avatar_runs() {
+    fn stream_settings_refused_while_the_stream_runs() {
         let dir = scratch("running");
         let c = changes(&[("mic", "Desk")]);
         let err = save(&dir, &c, true).unwrap_err();
@@ -588,33 +607,33 @@ mod tests {
     }
 
     #[test]
-    fn avatar_settings_folder_follows_the_avatars_rule() {
-        let avatar = PathBuf::from("/a/avatar-home");
+    fn stream_settings_folder_follows_the_streams_rule() {
+        let stream = PathBuf::from("/a/stream-home");
         let vox = PathBuf::from("/v/vox");
         let player = PathBuf::from("/p/vox");
         assert_eq!(
-            folder_from(Some(avatar.clone()), Some(vox.clone()), || Some(
+            folder_from(Some(stream.clone()), Some(vox.clone()), || Some(
                 player.clone()
             )),
-            Some(avatar)
+            Some(stream)
         );
         assert_eq!(
             folder_from(None, Some(vox.clone()), || Some(player.clone())),
-            Some(vox.join("Avatar"))
+            Some(vox.join("Stream"))
         );
         assert_eq!(
             folder_from(None, None, || Some(player.clone())),
-            Some(player.join("Avatar"))
+            Some(player.join("Stream"))
         );
         assert_eq!(folder_from(None, None, || None), None);
         // a relative path is ignored, as in game::player_dir_from
         assert_eq!(
             folder_from(Some(PathBuf::from("rel")), Some(vox.clone()), || None),
-            Some(vox.join("Avatar"))
+            Some(vox.join("Stream"))
         );
         assert_eq!(
             folder_from(None, Some(PathBuf::from("rel")), || Some(player.clone())),
-            Some(player.join("Avatar"))
+            Some(player.join("Stream"))
         );
         assert_eq!(folder_from(Some(PathBuf::from("rel")), None, || None), None);
     }

@@ -28,7 +28,7 @@ getrandom.workspace = true
 vox-link.workspace = true
 # fetches a missing content pack from the directory (`packs`); the browser's page does it there
 ureq = "3"
-# Same version as vox_avatar, so both share one ALSA/CoreAudio/WASAPI backend.
+# Same version as vox_stream, so both share one ALSA/CoreAudio/WASAPI backend.
 cpal = "0.17"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -1,16 +1,16 @@
-# Vox Avatar — Project and Product Document
+# Vox Stream — Project and Product Document
 
 Nov 22, 2026 · @John Bellone
 
 ## How to use this document
 
-This is the reference for an independent review of Vox Avatar: a Rust/Bevy desktop app that turns a streamer's voice and Twitch chat into an animated voxel character. Read it alongside the source in `vox-avatar.zip`. Every claim here should be checkable against a file named in the text.
+This is the reference for an independent review of Vox Stream: a Rust/Bevy desktop app that turns a streamer's voice and Twitch chat into an animated voxel character. Read it alongside the source in `vox-stream.zip`. Every claim here should be checkable against a file named in the text.
 
 **What the reviewer is asked to do**
 
 1. Check the design for correctness, security and maintainability, using the architecture and module sections.
 2. Read the security section and the HTTP surfaces in `src/control.rs` and `src/ask.rs`. These are the only parts reachable from outside the machine.
-3. Check the Windows-only code (`src/hotkeys.rs`, `src/applog.rs`, `installer/`, `.github/workflows/avatar.yml`). It has been type-checked but never run.
+3. Check the Windows-only code (`src/hotkeys.rs`, `src/applog.rs`, `installer/`, `.github/workflows/stream.yml`). It has been type-checked but never run.
 4. Answer the questions in the review checklist, and add any risks the known-issues list misses.
 
 **Conventions.** Paths are relative to the project root. "Command" means a control-page command string such as `throw:tomato`. "User folder" means where settings, clips and logs are written (see Build and distribution). Line counts and test counts are as of the date above.
@@ -19,9 +19,9 @@ This is the reference for an independent review of Vox Avatar: a Rust/Bevy deskt
 
 ## Product overview
 
-Vox Avatar is a single desktop program. It shows one of 38 voxel ("block") characters that talks when you talk, reacts to your voice and to Twitch chat, and records its best moments as vertical shorts. It is aimed at solo streamers and video makers who want a characterful on-screen persona without a face camera, a VTuber rig or a production crew.
+Vox Stream is a single desktop program. It shows one of 38 voxel ("block") characters that talks when you talk, reacts to your voice and to Twitch chat, and records its best moments as vertical shorts. It is aimed at solo streamers and video makers who want a characterful on-screen persona without a face camera, a VTuber rig or a production crew.
 
-**The problem it solves.** VTuber tools need a webcam for face tracking, a 2D or 3D rig, and OBS plug-ins wired together by hand. Vox Avatar needs only a microphone. The mouth, head, brows and gestures come from the voice signal. Audience interaction (throws, dress-up, polls, raids, recorded viewer questions) is built in rather than bolted on through bots.
+**The problem it solves.** VTuber tools need a webcam for face tracking, a 2D or 3D rig, and OBS plug-ins wired together by hand. Vox Stream needs only a microphone. The mouth, head, brows and gestures come from the voice signal. Audience interaction (throws, dress-up, polls, raids, recorded viewer questions) is built in rather than bolted on through bots.
 
 **Who uses it**
 
@@ -122,11 +122,11 @@ There are about 45 user-facing features in eight areas. Almost all of them can b
 | Global hotkeys | System-wide key combos run commands (Windows) | Hotkeys tab, `hotkey:` | `hotkeys.rs` |
 | Loading card and preload | No blank frames; everything else loads in the background | Auto | `startup.rs` |
 | Log and problems | `avatar.log`, previous run kept, problems shown on the page | Auto | `applog.rs` |
-| Installer | NSIS installer and portable zip built by GitHub Actions | `avatar-v*` tag | `installer/`, `.github/` |
+| Installer | NSIS installer and portable zip built by GitHub Actions | `stream-v*` tag | `installer/`, `.github/` |
 
 ## Architecture
 
-Vox Avatar is one Rust process (about 12,800 lines in 26 files) built on Bevy 0.20.1 (0.19.1 until 2026-11-27). The Bevy ECS main loop owns all state. Named worker threads do the blocking work (mic, wav feeder, IRC, control server, viewer server, Whisper, question transcription, clip encoder, short export, ffmpeg check, webcam, audio playback, hotkeys), and they talk to the main loop only through `Arc<Mutex<_>>` shared state and `mpsc` channels. No async runtime is used.
+Vox Stream is one Rust process (about 12,800 lines in 26 files) built on Bevy 0.20.1 (0.19.1 until 2026-11-27). The Bevy ECS main loop owns all state. Named worker threads do the blocking work (mic, wav feeder, IRC, control server, viewer server, Whisper, question transcription, clip encoder, short export, ffmpeg check, webcam, audio playback, hotkeys), and they talk to the main loop only through `Arc<Mutex<_>>` shared state and `mpsc` channels. No async runtime is used.
 
 ![Architecture: 6 inputs, 1 main loop, 4 outputs](architecture.png)
 
@@ -290,7 +290,7 @@ Every request passes `allowed(host, fetch_site, port)`. The `Host` header must b
 | `POST /api/ask` | Upload a WAV question with the chosen character |
 | `GET /api/mine`, `POST /api/withdraw` | The viewer's own questions; withdraw one |
 
-### Settings (`avatar_settings.txt`)
+### Settings (`stream_settings.txt`)
 
 The settings file is `key=value`, one per line, in the user folder. Its absence means first run. The app writes changes back with `save_keys`, which updates the given keys and keeps the others. Keys read by the app (59): `ask_characters ask_max_secs ask_names ask_open ask_per_viewer ask_port ask_title auto_shorts auto_talk background body_language bop bubbles caption_file chat_throws clips cohost_mic cohost_model cohost_on comics director dressup_chat dressup_minutes dressup_who expression formants framing gags gate_db guest_mutes_host guest_output hud laugh lip_mode mic model press raid_crowd reactions retro retro_scale set setup_done sfx sfx_volume short_cards sing sleep_after sub_party twitch_auth_url twitch_channel twitch_client_id twitch_irc twitch_scopes vowels webcam webcam_fps webcam_size whisper_model`.
 
@@ -298,7 +298,7 @@ The settings file is `key=value`, one per line, in the user folder. Its absence 
 
 | Path | Written by | Contents |
 | --- | --- | --- |
-| `avatar_settings.txt` | `main.rs` | Settings |
+| `stream_settings.txt` | `main.rs` | Settings |
 | `avatar.log`, `avatar.prev.log` | `applog.rs` | This run's log; the previous run's |
 | `hotkeys.txt` | `hotkeys.rs` | Global hotkeys (made with defaults on first start) |
 | `gags.txt`, `sounds/` | `voicefx.rs`, user | Catchphrase gags; the user's gag sounds and sound-effect overrides |
@@ -306,11 +306,11 @@ The settings file is `key=value`, one per line, in the user folder. Its absence 
 | `clips/` | `clips.rs` | MP4 shorts and PNG comics (or frame folders with `MAKE_VIDEO.txt` when ffmpeg is missing) |
 | `whisper/` | user | Optional `ggml-*.bin` model |
 
-The folder is chosen in this order: `VOX_AVATAR_HOME` (the old `BLOCK_AVATAR_HOME` still works), then the program folder if it is writable and the install is not managed (source or portable use), then the `Avatar` folder inside the shared Vox folder: `%APPDATA%\Vox\Avatar`, `~/Library/Application Support/Vox/Avatar`, or `$XDG_DATA_HOME/vox/Avatar` (`~/.local/share/vox/Avatar`). The first start moves the old `%APPDATA%\Block Avatar` or `~/.local/share/block-avatar` folder there (the app was renamed from Block Avatar).
+The folder is chosen in this order: `VOX_STREAM_HOME` (the old `BLOCK_AVATAR_HOME` still works), then the program folder if it is writable and the install is not managed (source or portable use), then the `Avatar` folder inside the shared Vox folder: `%APPDATA%\Vox\Avatar`, `~/Library/Application Support/Vox/Avatar`, or `$XDG_DATA_HOME/vox/Avatar` (`~/.local/share/vox/Avatar`). The first start moves the old `%APPDATA%\Block Avatar` or `~/.local/share/block-avatar` folder there (the app was renamed from Block Avatar).
 
 ### Command-line flags
 
-`--model`, `--mic`, `--list-mics`, `--transparent`, `--port`, `--ask-port`, `--wav <file>` (drive the mouth from a recording), `--analyze <in.wav> <out.csv> [mode]` (offline lip-sync test, no window), `--webcam`, `--webcam-size`, `--webcam-fps`, `--webcam-dump <file>`, `--cohost-wav <file>`, `--no-browser` (also env `VOX_AVATAR_NO_BROWSER`), `--watch <url> [--code]`, `--join <url> --code <code> [--name]`, `--world ws://host:7780 [--name]`.
+`--model`, `--mic`, `--list-mics`, `--transparent`, `--port`, `--ask-port`, `--wav <file>` (drive the mouth from a recording), `--analyze <in.wav> <out.csv> [mode]` (offline lip-sync test, no window), `--webcam`, `--webcam-size`, `--webcam-fps`, `--webcam-dump <file>`, `--cohost-wav <file>`, `--no-browser` (also env `VOX_STREAM_NO_BROWSER`), `--watch <url> [--code]`, `--join <url> --code <code> [--name]`, `--world ws://host:7780 [--name]`.
 
 ## Content and assets
 
@@ -377,7 +377,7 @@ Both servers bind `127.0.0.1` only. The control page trusts any local process an
 
 ### Findings to review
 
-1. **Firewall rule is pointless (defect, introduced in P1).** The installer offers to open TCP 7778 inbound, but the viewer server binds `127.0.0.1`, so the rule has no effect except widening the attack surface if the bind ever changes. Recommendation: remove the section from `installer/vox-avatar.nsi`, or make the bind address a deliberate setting.
+1. **Firewall rule is pointless (defect, introduced in P1).** The installer offers to open TCP 7778 inbound, but the viewer server binds `127.0.0.1`, so the rule has no effect except widening the attack surface if the bind ever changes. Recommendation: remove the section from `installer/vox-stream.nsi`, or make the bind address a deliberate setting.
 2. **Client address trust.** `client_ip()` trusts `CF-Connecting-IP` or the first `X-Forwarded-For` entry when the peer is loopback. Cloudflare overwrites `CF-Connecting-IP`, so cloudflared is safe. With a tunnel that only appends `X-Forwarded-For`, a viewer can choose their own address, which defeats the per-address rate limits and typed-name bans. Recommendation: honour `X-Forwarded-For` only behind a setting naming the tunnel.
 3. **Control page has no authentication.** Any local process can drive the avatar, read question recordings through `/q/<id>.wav`, and open folders. This is accepted for a single-user desktop tool, but should be stated in the README.
 4. **Typed names are unverified.** They are labelled "unverified" everywhere, and are off by default.
@@ -418,25 +418,25 @@ Profiles: dev builds the crate at `opt-level=1` and dependencies at 3. Release u
 ### Windows packaging
 
 - `#![windows_subsystem = "windows"]` in release builds, so no console window appears. `--list-mics` attaches to the parent console when it is run from a terminal (`applog::attach_console_for_cli`).
-- **`installer/vox-avatar.nsi`** (NSIS 3, MUI2):
-  - installs the exe, README and `assets/` to `%ProgramFiles%\vox-avatar`;
+- **`installer/vox-stream.nsi`** (NSIS 3, MUI2):
+  - installs the exe, README and `assets/` to `%ProgramFiles%\vox-stream`;
   - adds Start-menu shortcuts (the app, "Your files", uninstall) and an optional desktop shortcut;
   - offers an optional firewall rule, which is pointless (see Security finding 1);
   - registers uninstall information. The uninstaller leaves `%APPDATA%\Vox\Avatar` alone.
   - It was compiled with `makensis` on Linux against a stub exe, with no warnings; the output was about 2.5 MB.
-- **`.github/workflows/avatar.yml`:** runs on `avatar-v*` tags or by hand. The app ships as **vox-avatar**. On `windows-latest` it runs `cargo test --release`, `cargo build --release`, builds the NSIS installer (`vox-avatar-v<version>-windows-x64-setup.exe`) and stages the portable folder; on Linux it builds in the Steam Linux Runtime SDK. On a pushed tag, the `release` job packs `vox-avatar-v<version>-windows-x64.zip` and `…-linux-x64.tar.gz` (`tools/release/pack.py`, a `MANIFEST.sha256` inside), signs their `SHA256SUMS` with cosign, attests them, and publishes the release. The separate avatar Steam app is retired; Vox Avatar ships inside the Vox Steam app, and `deploy/steam/avatar-release.txt` names the release it takes.
+- **`.github/workflows/stream.yml`:** runs on `stream-v*` tags or by hand. The app ships as **vox-stream**. On `windows-latest` it runs `cargo test --release`, `cargo build --release`, builds the NSIS installer (`vox-stream-v<version>-windows-x64-setup.exe`) and stages the portable folder; on Linux it builds in the Steam Linux Runtime SDK. On a pushed tag, the `release` job packs `vox-stream-v<version>-windows-x64.zip` and `…-linux-x64.tar.gz` (`tools/release/pack.py`, a `MANIFEST.sha256` inside), signs their `SHA256SUMS` with cosign, attests them, and publishes the release. The separate avatar Steam app is retired; Vox Stream ships inside the Vox Steam app, and `deploy/steam/stream-release.txt` names the release it takes.
 - **Code signing:** no Authenticode signature (downloads are signed with Sigstore and attested, which proves where they came from but doesn't satisfy SmartScreen). Windows SmartScreen will warn on first run. An Authenticode certificate is needed before public distribution.
 - **Type-checking Windows code on Linux:** `RUSTFLAGS="--cfg winchk" cargo check` compiles the `#[cfg(any(windows, winchk))]` paths against `windows-sys`. It passes with no errors or warnings. It cannot catch runtime behaviour or link errors.
 
 ### First run, user folder and logging
 
-- First run is detected by the absence of `avatar_settings.txt` in the user folder. The browser opens `http://127.0.0.1:7777/?setup` unless `--no-browser` is given or `VOX_AVATAR_NO_BROWSER` is set. The setup steps also appear whenever `/state` reports `setup_done=false`.
+- First run is detected by the absence of `stream_settings.txt` in the user folder. The browser opens `http://127.0.0.1:7777/?setup` unless `--no-browser` is given or `VOX_STREAM_NO_BROWSER` is set. The setup steps also appear whenever `/state` reports `setup_done=false`.
 - `applog::user_dir()` picks the folder (see Interfaces). Clips, questions, gags, sounds, hotkeys, Whisper models and the log all live there. Installed copies therefore never write into Program Files.
 - **Logging:** `note!` and `problem!` macros replace `println!` and `eprintln!`. Each line is timestamped into `avatar.log`; the previous run moves to `avatar.prev.log`. Problems are also kept in memory and shown in the red box on the control page until the user clears them.
 
 ### Repository packaging
 
-The project is not yet a git repository. It is delivered as `vox-avatar.zip` (about 23.6 MB), containing `Cargo.toml`, `Cargo.lock`, `README.md`, `build.rs`, `src`, `assets`, `source`, `testdata`, `docs`, `tools`, `demo`, `data`, `installer` and `.github`. Runtime files are removed before zipping.
+The project is not yet a git repository. It is delivered as `vox-stream.zip` (about 23.6 MB), containing `Cargo.toml`, `Cargo.lock`, `README.md`, `build.rs`, `src`, `assets`, `source`, `testdata`, `docs`, `tools`, `demo`, `data`, `installer` and `.github`. Runtime files are removed before zipping.
 
 ## Testing and verification
 
@@ -631,7 +631,7 @@ Please work through these in order and report each as confirmed, refuted or uncl
 The next milestone is a first Windows release candidate (v0.1.0). It is gated on a real Windows run and on fixing the High and Medium security items. Feature work comes after that.
 
 1. **Release candidate v0.1.0**
-   - Put the project in git and push to GitHub; tag `avatar-v0.1.0` so the workflow builds the installer.
+   - Put the project in git and push to GitHub; tag `stream-v0.1.0` so the workflow builds the installer.
    - Fix risks 2, 3 and 4: hotkey defaults, firewall section, forwarded-address trust.
    - Test on a clean Windows 11 VM: install, first-run setup, mic, OBS window capture, virtual camera in Zoom or Discord, hotkeys while a game has focus, a short with sound, uninstall.
    - Live Twitch test with a second account: throws, dress-up, raid, sub, bits, viewer question through cloudflared, ban carry-over.

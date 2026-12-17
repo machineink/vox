@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts a release's files on its GitHub release, and publishes it once every product it should
-# hold is there. Run by the release workflows (steam.yml and servers.yml for v* tags, avatar.yml
-# for avatar-v* tags, launcher.yml for launcher-v* tags).
+# hold is there. Run by the release workflows (steam.yml and servers.yml for v* tags, stream.yml
+# for stream-v* tags, launcher.yml for launcher-v* tags).
 #
 #   tools/release/publish.sh <tag> "<product> ..." <file>...
 #   e.g. tools/release/publish.sh v0.4.0 "vox-client vox-server" out/*
@@ -9,8 +9,8 @@
 #
 # A release on this repository is immutable once published (new files are refused, HTTP 422), so
 # it is made as a draft, filled, and published only when each named product's
-# <product>-<version>-SHA256SUMS.txt is on it. The version is the tag without its avatar- or launcher-
-# prefix (avatar-v0.1.0 -> v0.1.0), as every file of a release is named. Two workflows filling one tag both name both
+# <product>-<version>-SHA256SUMS.txt is on it. The version is the tag without its stream- or launcher-
+# prefix (stream-v0.1.0 -> v0.1.0), as every file of a release is named. Two workflows filling one tag both name both
 # products: the first leaves the draft, the second publishes. Their release jobs share a
 # concurrency group (release-files-<tag>), so they never run this at the same moment.
 #
@@ -129,10 +129,10 @@ EOF
   chmod +x "$tmp/bin/gh"
   for t in vox-server-v9.9.9-linux-x64.tar.gz vox-server-v9.9.9-SHA256SUMS.txt \
            vox-client-v9.9.9-linux-x64.tar.gz vox-client-v9.9.9-SHA256SUMS.txt \
-           vox-avatar-v0.1.0-linux-x64.tar.gz vox-avatar-v0.1.0-SHA256SUMS.txt; do
+           vox-stream-v0.1.0-linux-x64.tar.gz vox-stream-v0.1.0-SHA256SUMS.txt; do
     echo "$t" > "$tmp/files/$t"
   done
-  local servers=("$tmp"/files/vox-server-*) clients=("$tmp"/files/vox-client-*) avatar=("$tmp"/files/vox-avatar-*)
+  local servers=("$tmp"/files/vox-server-*) clients=("$tmp"/files/vox-client-*) stream=("$tmp"/files/vox-stream-*)
   local both="vox-client vox-server" other='{"tag_name": "v9.9.8", "draft": false, "name": "v9.9.8", "assets": []}'
 
   reset() { echo "{\"calls\": [], \"releases\": [$other${1:+, $1}]}" > "$tmp/state.json"; }
@@ -185,13 +185,13 @@ sys.exit(0 if eval(sys.argv[3]) else 1)' "$tmp/state.json" "$1" "$2" || { cat "$
   ! run v9.9.9 "$both" "${clients[@]}" || fail "self-test: two releases with one tag must fail"
   grep -q "2 releases have the tag" "$tmp/out" || fail "self-test: two releases with one tag must be named"
 
-  # one product on its own tag (avatar-v0.1.0 holds v0.1.0 files): published at once
+  # one product on its own tag (stream-v0.1.0 holds v0.1.0 files): published at once
   reset
-  run avatar-v0.1.0 vox-avatar "${avatar[@]}" || fail "self-test: the avatar release failed"
-  is avatar-v0.1.0 'not r["draft"] and len(r["assets"]) == 2 and r["name"] == "avatar-v0.1.0"' "a one-product release must publish at once"
+  run stream-v0.1.0 vox-stream "${stream[@]}" || fail "self-test: the stream release failed"
+  is stream-v0.1.0 'not r["draft"] and len(r["assets"]) == 2 and r["name"] == "stream-v0.1.0"' "a one-product release must publish at once"
 
   # odd input
-  ! run 'v1;x' vox-avatar "${avatar[@]}" || fail "self-test: an odd tag must fail"
+  ! run 'v1;x' vox-stream "${stream[@]}" || fail "self-test: an odd tag must fail"
   ! run v9.9.9 "$both" "$tmp/files/none" || fail "self-test: a missing file must fail"
   echo "publish: self-test passed"
 }
@@ -204,11 +204,11 @@ fi
 [[ $# -ge 3 ]] || fail "usage: publish.sh <tag> \"<product> ...\" <file>..."
 tag="$1" need="$2"
 shift 2
-[[ "$tag" =~ ^((avatar|launcher)-)?v[A-Za-z0-9._-]+$ ]] || fail "odd tag: $tag"
+[[ "$tag" =~ ^((stream|launcher)-)?v[A-Za-z0-9._-]+$ ]] || fail "odd tag: $tag"
 [[ "$need" =~ ^[a-z0-9-]+(\ [a-z0-9-]+)*$ ]] || fail "odd products: $need"
 [[ -n "${GH_REPO:-}" ]] || fail "GH_REPO is not set"
 for f in "$@"; do [[ -f "$f" ]] || fail "no file $f"; done
-version="${tag#avatar-}"
+version="${tag#stream-}"
 version="${version#launcher-}"
 
 info="$(release_state "$tag")" || fail "can't read the releases of $GH_REPO"

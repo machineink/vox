@@ -26,8 +26,8 @@ import {
   accountCatalogue,
   accountProfile,
   accountSetCharacter,
-  getAvatarSettings,
-  saveAvatarSettings,
+  getStreamSettings,
+  saveStreamSettings,
   type CastMember,
   type Catalogue,
 } from "./api";
@@ -65,8 +65,8 @@ interface EditorProps {
   saving: boolean;
   /** A line after a save ("Saved."), or null. */
   status: string | null;
-  alsoAvatar: boolean;
-  onAlsoAvatar: (on: boolean) => void;
+  alsoStream: boolean;
+  onAlsoStream: (on: boolean) => void;
   onSave: () => void;
   /** Edit: start the wizard. Wizard: leave it, back to editing. */
   onSwitch: () => void;
@@ -129,7 +129,7 @@ export function CharacterEditor(p: EditorProps) {
                 </Text>
               )}
             </Group>
-            <AvatarSwitch {...p} />
+            <StreamSwitch {...p} />
           </>
         ) : (
           <>
@@ -143,7 +143,7 @@ export function CharacterEditor(p: EditorProps) {
                   {who?.outfit ? ` (${who.outfit})` : ""}.
                 </Text>
                 <WornList pick={pick} catalogue={catalogue} />
-                <AvatarSwitch {...p} />
+                <StreamSwitch {...p} />
               </Stack>
             )}
             <Group>
@@ -300,13 +300,13 @@ function Wear({ catalogue, pick, onPick }: EditorProps) {
   );
 }
 
-function AvatarSwitch({ alsoAvatar, onAlsoAvatar }: EditorProps) {
+function StreamSwitch({ alsoStream, onAlsoStream }: EditorProps) {
   return (
     <Checkbox
-      checked={alsoAvatar}
-      onChange={(e) => onAlsoAvatar(e.currentTarget.checked)}
+      checked={alsoStream}
+      onChange={(e) => onAlsoStream(e.currentTarget.checked)}
       label="Also use this character in Stream"
-      description="Sets the avatar app's character when you save. Not changed while it is running."
+      description="Sets the stream app's character when you save. Not changed while it is running."
     />
   );
 }
@@ -394,7 +394,7 @@ export function Character({ signedIn, locked, onSignIn, active, onError }: Props
   const [step, setStep] = useState<Step>("who");
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  const [alsoAvatar, setAlsoAvatar] = useState(false);
+  const [alsoStream, setAlsoStream] = useState(false);
   // Edits in progress are kept when the tab is shown again; only a first load or a sign-in reads.
   const [loaded, setLoaded] = useState(false);
 
@@ -434,7 +434,7 @@ export function Character({ signedIn, locked, onSignIn, active, onError }: Props
       setHasCharacter(true);
       setMode("edit");
       setStep("who");
-      setStatus(alsoAvatar ? await setAvatar(pick.model) : "Saved.");
+      setStatus(alsoStream ? await setStream(pick.model) : "Saved.");
     } catch (e) {
       onError(String(e));
     } finally {
@@ -477,8 +477,8 @@ export function Character({ signedIn, locked, onSignIn, active, onError }: Props
       dirty={!samePick(pick, saved)}
       saving={saving}
       status={status}
-      alsoAvatar={alsoAvatar}
-      onAlsoAvatar={setAlsoAvatar}
+      alsoStream={alsoStream}
+      onAlsoStream={setAlsoStream}
       onSave={() => void save()}
       onSwitch={() => {
         // Editing starts the wizard from what you are; leaving it drops what it changed.
@@ -492,11 +492,11 @@ export function Character({ signedIn, locked, onSignIn, active, onError }: Props
 }
 
 /** Sets Stream's character to `model`; the answer is the line shown after the save. */
-async function setAvatar(model: string): Promise<string> {
+async function setStream(model: string): Promise<string> {
   try {
-    const now = await getAvatarSettings();
+    const now = await getStreamSettings();
     if (now.running) return "Saved. Stream is running, so its character was not changed.";
-    await saveAvatarSettings({ model });
+    await saveStreamSettings({ model });
     return "Saved, and Stream will use it too.";
   } catch (e) {
     return `Saved. Stream's character was not changed: ${String(e)}`;

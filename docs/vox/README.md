@@ -13,7 +13,7 @@ A Vox world is a shared block space that stays: what people build is kept.
    world.db`. A new database starts as **Limbo** (the default seed; `--seed data/levels/yard.json` for the
    yard, or any level); after that it's whatever was built. Ctrl-C saves.
    `http://<server>:7780/` says who's in.
-2. **Join:** `vox_avatar --world ws://<server>:7780 --name Sam`.
+2. **Join:** `vox_stream --world ws://<server>:7780 --name Sam`.
 
 **Voice:** `--voice-radius <blocks>` (default 64 blocks, which is 16 m) sets how far nearby voice carries. The server
 decides who hears each voice: players within that radius, and raid party members in the same

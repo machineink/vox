@@ -163,7 +163,7 @@ def body(cid, sha, issue=None):
 
 <img src="{img(f'assets/portraits/{cid}.png')}" width="160" alt="{name}'s portrait">
 
-**In game:** the avatar app's own renderer, on the diner set, in each of its own poses.
+**In game:** Vox Stream's own renderer, on the diner set, in each of its own poses.
 
 ![{name} in the app]({img(f'docs/avatar/{cid}-ingame.png')})
 

@@ -134,7 +134,7 @@ still close the view in. If you prefer a hazier look, turn on **Haze** in the la
 settings (launcher 0.2.0 and later), or start the game with `--far-haze on`. On sunny days, warm ground sends air up that builds cumulus clouds about a kilometre
 up; their shadows drift with the wind, and the biggest bring showers.
 
-The weather commands below are typed into the Vox Avatar app's control page when it is
+The weather commands below are typed into the Vox Stream app's control page when it is
 joined to a world (see [the avatar manual](../avatar/manual.md)); the Vox client has no
 command box.
 

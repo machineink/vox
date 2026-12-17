@@ -48,7 +48,7 @@ impl CrossTimes {
 /// What the link did since the desktop client last folded it into its performance record
 /// (`bins/vox-client/src/perf.rs`): bytes and messages in, mesh work, and the session's events.
 /// The counters are bumped by `receive` and `chunks::remesh`; the reader resets them each second.
-/// The avatar app never reads them: its events stop at the cap and the counters just add up.
+/// Vox Stream never reads them: its events stop at the cap and the counters just add up.
 /// Event times are `WorldClient::now()`, which may differ slightly from the reader's own clock.
 #[derive(Default)]
 pub struct LinkStats {

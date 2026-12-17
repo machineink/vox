@@ -1,7 +1,7 @@
 //! Where a worn item sits on a character: the head fit each model was measured with
 //! (`data/head_fit.json`), the bare head some models carry under a hat (`data/bare_heads.json`),
 //! and the placement of hats, face pieces and held things. The game's dress-up (`vox-client`) and
-//! Vox Avatar's chat dress-up both place items with these, so an item sits the same in both.
+//! Vox Stream's chat dress-up both place items with these, so an item sits the same in both.
 
 use std::collections::HashMap;
 

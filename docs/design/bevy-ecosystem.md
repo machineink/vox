@@ -23,7 +23,7 @@ editor tools, UI, file formats and the ECS; GPU plumbing, geometry, noise and co
   and costs a shader migration (below). Upgrading is the owner's call; the owner has said it is
   not ruled out.
 - **Use directly** (eleven, on 0.19.1): bevy_seedling (audio), bevy_mod_outline,
-  bevy_vector_shapes, bevy_firework (if its look fits), bevy_hanabi (avatar app only),
+  bevy_vector_shapes, bevy_firework (if its look fits), bevy_hanabi (Vox Stream only),
   bevy_lookup_curve (optional), bevy_egui and transform-gizmo-bevy (editor builds only),
   big_space (when worlds outgrow a few kilometres), `bevy_reflect` alone (in `vox-format`) and
   bytemuck (already in the tree). The core of rerecast, which has no Bevy, comes later, in the
@@ -55,7 +55,7 @@ smaller than the table below feared:
   decompresses `Vertex`.
 - **Tonemapping**: `Tonemapping::None` became `Linear` to keep the look.
 
-The worlds screenshot the same as on 0.19.1, the avatar app passes all 12 visual tests against
+The worlds screenshot the same as on 0.19.1, Vox Stream passes all 12 visual tests against
 0.19.1 references, there are 290 tests and the same clippy warnings as before, and the browser
 client type-checks. The six crates below without 0.20 releases weren't adopted, so nothing was
 lost; adopting them now waits on their releases. The original analysis follows.
@@ -67,7 +67,7 @@ lost; adopting them now waits on their releases. The original analysis follows.
 | Cost | none | all 9 shaders in `assets/shaders/` use naga_oil's `#import`, `#ifdef` and `#{MATERIAL_BIND_GROUP}`, which 0.20 replaces with WESL (`import …;`, `@if`, `constants::…`); `bevy_pbr` module paths moved (`bevy_pbr::forward_io` to `bevy_pbr::render::forward_io` and so on); wgpu and naga 29 to 30; text and fonts (`TextFont` defaults, `FontSource`), pointer events, weak ordering of built-in schedules, several mesh and reflection renames |
 | What 0.20 brings | | mesh shaders (voxels named as a use; **not on the web**), the scene notation (BSN) stabilised, better texture compression, a pan-orbit camera, UI widgets, Solari path tracing |
 
-Where it touches us: Bevy is used in `vox-world` (17 files, about 9,000 lines), the avatar app (31
+Where it touches us: Bevy is used in `vox-world` (17 files, about 9,000 lines), Vox Stream (31
 files, about 24,000 lines) and the client. The server, the directory, `vox-core` and
 `vox-format` don't use Bevy and are untouched.
 
@@ -90,14 +90,14 @@ Bevy column: the release that supports 0.19 / the newest Bevy the crate supports
 | Rhai | not Bevy | MIT/Apache | yes | **Watch** | The best language if one is ever needed, and then only for trusted tools (`vox-forge` macros), with limits on and `unchecked` off |
 | Rune | not Bevy | MIT/Apache | partial | **Skip** | Pre-1.0, fewer safety limits than Rhai |
 | mlua | not Bevy | MIT | awkward (C) | **Skip** | C dependency; sandbox for Luau only |
-| bevy_console | 0.18 / 0.20 | MIT | maybe | **Copy the pattern** | Adds egui and clap. Merge the avatar app's and the client's commands into one typed command table with help, parsed the same from HTTP, chat and a debug overlay |
+| bevy_console | 0.18 / 0.20 | MIT | maybe | **Copy the pattern** | Adds egui and clap. Merge Vox Stream's and the client's commands into one typed command table with help, parsed the same from HTTP, chat and a debug overlay |
 | bevy_proto | none / 0.11 | MIT/Apache | | **Copy the pattern** | Dead since 2023, and keyed on Rust type paths. Copy template inheritance for PropDef variants and creature defs, resolved when the pack is built |
 
 ### Audio, animation, curves
 
 | Crate | Bevy | Licence | wasm | Verdict | Where, and why |
 | --- | --- | --- | --- | --- | --- |
-| bevy_seedling (Firewheel) | 0.8 / 0.20 | MIT/Apache | yes (cpal); the better web backend needs threaded wasm | **Use directly** | The audio standard for worlds and the avatar app: buses (props, ambience, voice), sampler pools, spatial audio, custom nodes (an ADPCM voice node from `vox-voice`). Replaces `bevy_audio` in one change. Measure browser latency first |
+| bevy_seedling (Firewheel) | 0.8 / 0.20 | MIT/Apache | yes (cpal); the better web backend needs threaded wasm | **Use directly** | The audio standard for worlds and Vox Stream: buses (props, ambience, voice), sampler pools, spatial audio, custom nodes (an ADPCM voice node from `vox-voice`). Replaces `bevy_audio` in one change. Measure browser latency first |
 | bevy_kira_audio | 0.26 / 0.20 | MIT/Apache | yes | **Skip** | Weak spatial audio; seedling covers more |
 | bevy_animation_graph | 0.11 / 0.19 (0.20 on git) | MIT/Apache | ? | **Copy the pattern** | One maintainer, assets may break between versions. Keep Bevy's own `AnimationGraph`; add a RON state table and `AnimationMask` for wave-while-walking |
 | bevy_lookup_curve | 0.12 / 0.20 | MIT/Apache | likely | **Use directly** (optional) | Hand-made curves as RON assets: door overshoot, portal sweep timing, gusts. Implements Bevy's `Curve<f32>` |
@@ -129,9 +129,9 @@ The browser client is WebGPU-only (`bins/vox-client/Cargo.toml` enables `webgpu`
 | --- | --- | --- | --- | --- | --- |
 | bevy_materialize | 0.11 / 0.20 | MIT/Apache | likely | **Copy the pattern** | One material per block would break the atlas `BlockMaterial`. Copy inheritance and typed properties into the pack's material schema |
 | bevy_feronia | git only / 0.19 | MIT/Apache | risky (compute culling) | **Copy the pattern** | Wind sway weighted by height, one wind uniform from `vox-core::weather`, for pines, reeds, kelp, banners and grass |
-| bevy_firework | 0.10 / 0.19 | MIT/Apache | yes (WebGL too) | **Use directly** (if the look fits) | The CPU particle layer for worlds: rain, snow, spray, embers, sparks. Else grow the avatar app's own particles into a shared module |
+| bevy_firework | 0.10 / 0.19 | MIT/Apache | yes (WebGL too) | **Use directly** (if the look fits) | The CPU particle layer for worlds: rain, snow, spray, embers, sparks. Else grow Vox Stream's own particles into a shared module |
 | bevy_enoki | 0.7 / 0.20 | **MIT** | yes | **Copy the pattern** | 2D only; copy its RON effect files with hot reload as the format for our particle descriptors |
-| bevy_hanabi | 0.19 / 0.20 | MIT/Apache | WebGPU only (compute) | **Use directly** (avatar app); **Watch** (worlds) | GPU particles for the stream's confetti and fireworks; in worlds only behind a compute check with a CPU fallback |
+| bevy_hanabi | 0.19 / 0.20 | MIT/Apache | WebGPU only (compute) | **Use directly** (Vox Stream); **Watch** (worlds) | GPU particles for the stream's confetti and fireworks; in worlds only behind a compute check with a CPU fallback |
 | bevy_mod_outline | 0.13.1 / 0.20.1 | MIT/Apache | WebGPU yes | **Use directly** | Prop and avatar outlines (hover, selection, stream readability). Blocks keep their own cube highlight (the packed vertex has no normals for extrusion) |
 | bevy_svg | 0.19 / 0.19 | MIT/Apache | ? | **Skip** | The HUD is pixel art; rasterise SVG button hints to atlases at build time |
 | bevy_vector_shapes | 0.13.1 / 0.20 | MIT/Apache | yes | **Use directly** | The quick wheel, cooldown and health arcs, portal rings, plot borders; draw through its low-resolution canvas with nearest sampling to keep the pixel look |
@@ -145,7 +145,7 @@ The browser client is WebGPU-only (`bins/vox-client/Cargo.toml` enables `webgpu`
 | bevy_egui | 0.42 / 0.20 | MIT | yes | **Use directly** (dev and editor features) | Inspectors, budget readouts, a snapshot browser, editor panels. Players keep the pixel HUD and menus |
 | dot_vox | not Bevy | MIT | yes | **Copy the pattern** (tools only) | Props' Lane B reads files from players: write our own hardened `.vox` reader (sizes, a voxel cap, no recursion), fuzzed and tested on the 143 existing files; dot_vox as the test oracle and in `vox-forge` |
 | bevy_vox_scene (`vox_bake`) | 0.22 / 0.20 | MIT | ? | **Skip** (read it) | Its PBR atlases conflict with the palette rule; read its meshing; watch `vox_bake` |
-| glTF, OBJ, FBX and other loaders | | | | **Skip** | Bevy's glTF loader serves the avatar app; the rest aren't needed |
+| glTF, OBJ, FBX and other loaders | | | | **Skip** | Bevy's glTF loader serves Vox Stream; the rest aren't needed |
 | `bevy_ecs` / `bevy_reflect` alone | 0.19.1 | MIT/Apache | yes | **Use `bevy_reflect` alone** in `vox-format` | For the component types, stable names (`#[reflect(type_path = "vox::Portal")]`) and a limited registry. Not `bevy_world_serialization`. The server stays without an ECS for now |
 
 ### GPU plumbing, geometry, noise, compression
@@ -218,7 +218,7 @@ scheme as snapshots, not a glTF or Bevy scene; `.vox` and `.glb` are only ways i
 
 - wasm builds of most crates (only some say so in their documentation), and browser audio
   latency.
-- Whether Firewheel's cpal matches the avatar app's `cpal` 0.17.
+- Whether Firewheel's cpal matches Vox Stream's `cpal` 0.17.
 - meshopt and basis-universal on `wasm32-unknown-unknown`; whether cubecl can share Bevy's wgpu
   device.
 - The exact 0.20 module paths for every `bevy_pbr` import our shaders use, and whether any
@@ -236,5 +236,5 @@ history (GitHub, or Codeberg for big-brain); docs.rs for `bevy_ecs` 0.19.1 and i
 [arewegameyet's 3D format loaders](https://arewegameyet.rs/ecosystem/3dformatloaders/); the Rhai
 book's wasm and safety pages; the Rune book's sandboxing page; hanabi's `docs/wasm.md`; and, in
 this repository, `Cargo.lock`, `Cargo.toml`, `bins/vox-client/Cargo.toml`, `assets/shaders/`,
-`crates/vox-core/src/weather.rs`, `crates/vox-world/src/outdoors.rs` and the avatar app's sound
+`crates/vox-core/src/weather.rs`, `crates/vox-world/src/outdoors.rs` and Vox Stream's sound
 code.

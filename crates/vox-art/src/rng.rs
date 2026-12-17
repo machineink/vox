@@ -1,6 +1,6 @@
 //! One small seeded random generator (splitmix64), the same on every target.
 //!
-//! It replaces the separate copies that used to live in the avatar app and the bevel code.
+//! It replaces the separate copies that used to live in Vox Stream and the bevel code.
 //! The state is a plain `u64` (never `usize`), so wasm32 and native give the same numbers.
 
 /// A deterministic generator: the same seed always gives the same sequence.

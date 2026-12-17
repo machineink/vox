@@ -10,7 +10,7 @@ against the list that came in the download.
 - `bin/vox-directory`: accounts, characters, sign-in tokens, and this site (`web/`).
 - `bin/vox-server`: one world.
 - `bin/vox-host`: many worlds on one port.
-- `bin/vox-relay`: lists and relays the avatar app's network shows.
+- `bin/vox-relay`: lists and relays the stream app's network shows.
 - `web/`: the site, with the browser client.
 - `assets/`, `data/`: the game's files. The programs find them, and `web/`, one folder above
   `bin/`, so keep the folder together.

@@ -41,8 +41,8 @@ function editor(mode: "edit" | "wizard", step: Step, model = "models/cat.glb", h
       dirty={false}
       saving={false}
       status={null}
-      alsoAvatar={false}
-      onAlsoAvatar={noop}
+      alsoStream={false}
+      onAlsoStream={noop}
       onSave={noop}
       onSwitch={noop}
     />,

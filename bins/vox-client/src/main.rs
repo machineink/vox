@@ -62,7 +62,7 @@
 //! start only and not saved (the desktop launcher passes its codes this way). An expired code is
 //! ignored and the next source is tried.
 
-// a release build on Windows opens no console window beside the game (as vox_avatar)
+// a release build on Windows opens no console window beside the game (as vox_stream)
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 // the log file, crash records and support bundles: the desktop's only (the browser runs the

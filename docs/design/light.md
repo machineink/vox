@@ -140,7 +140,7 @@ for nothing.
   the values and a comment saying why.
 - `tools/dev/screenshots.sh` run before and after, every world, same spots, committed under
   `docs/screenshots/` as the script does, and both sets attached to the PR for the owner.
-- The avatar app is untouched: it has its own lighting (`bins/vox-avatar/src/scene/lighting.rs`),
+- Vox Stream is untouched: it has its own lighting (`bins/vox-stream/src/scene/lighting.rs`),
   and its visual suite must not change.
 
 ---
@@ -172,7 +172,7 @@ future proposal to make more blocks glow should be refused unless the block has 
 
 ## 1.3 Depth of field
 
-A near-plane defocus only, weak, off at Low. It reads as a camera being present. The avatar app
+A near-plane defocus only, weak, off at Low. It reads as a camera being present. Vox Stream
 already solves DOF per set (`architecture/rendering-and-output`); the game's is simpler and need
 not share code.
 
@@ -632,7 +632,7 @@ either way.
 
 - The client keeps the light beside the chunk and hands it to the mesher as a closure, as `mood`
   is handed in today (`mesh_cells(cells, get, mood, ..)`, `blocks.rs:1154`). The closure's return
-  widens from `u8` to `u16`. **The avatar app calls the same mesher** (`bins/vox-avatar`
+  widens from `u8` to `u16`. **Vox Stream calls the same mesher** (`bins/vox-stream`
   re-exports `vox-world::blocks`) and passes `|_| 0`: its stage sets have no light field and keep
   today's look. That is part of the vertex bead, not a separate one.
 - **The vertex.** `ATTRIBUTE_BLOCK_FACE` is full: face 0-2, wet 3-4, shaped 5, charged 6, shading
@@ -801,7 +801,7 @@ real field.
 | Scripts (`SCRIPT_PLAYER`, `ScriptBuckets`) | Script edits spend from the same light queue and the same per-tick drain; a script cannot buy more light work than a player |
 | The far field (`ToClient::FarTile`, the march) | Far tiles keep today's shading in 0.5. The near field is lit and the far field is not, and the seam lives inside the fog. Lighting the far tiles is a later release, named here so nobody is surprised |
 | Props (`data/props`) | A prop samples the light of the cell it stands in and shades uniformly by it. Per-voxel light inside a prop is not in this release |
-| The avatar app | Passes `|_| 0` for light and keeps its own lighting; its visual suite must not change |
+| Vox Stream | Passes `|_| 0` for light and keeps its own lighting; its visual suite must not change |
 | Planet tile borders (`vox-server::neighbours`) | Light stops at the tile's bounds. A sky-light difference across a border is hidden by the fog at that distance; an edge exchange is a later release |
 | Snapshots and `--restore-at` | A zone at version 1, 2 or 3 restores on a 3 server; a restored old zone is lit by the background pre-pass like any other |
 | The browser | Same storage shape, expected a few MiB in view, hard worst case 32 MiB; the fallback is one nibble a cell |
@@ -844,7 +844,7 @@ real field.
 | 10c | Part 2: `ChunkLight` sent on join and after a fill settles | 10b | the same |
 | 10d | Part 2: `Light` batching and its per-tick cap | 10c | the same |
 | 11 | Part 2: the client stores light and hands it to the mesher | 10a | `cargo test -p vox-world` |
-| 12a | Part 2: the vertex packing (and the avatar's `|_| 0`) | 11, 6 | `cargo test -p vox-world`, `cargo test -p vox_avatar` |
+| 12a | Part 2: the vertex packing (and the avatar's `|_| 0`) | 11, 6 | `cargo test -p vox-world`, `cargo test -p vox_stream` |
 | 12b | Part 2: the shaders read it | 12a | the wasm32 check, screenshots |
 | 13 | Release 0.5.0: notes, README, okf, the measured numbers | all | the release workflow |
 

@@ -30,7 +30,7 @@ the browser expands a prop the same way the desktop does. No Python.
 
 ## Where things are today
 
-- **143 props** for the avatar app in `assets/props/` (held items, set furniture, effects):
+- **143 props** for Vox Stream in `assets/props/` (held items, set furniture, effects):
   `.glb` files with 5 cm voxels, one palette image, greedy-merged meshes (12 to 130 triangles
   each), origin at the grip. Sources are MagicaVoxel `.vox` in `source/vox/props/`; the builders
   are Python (`tools/assets/build_roasted.py`'s `write_prop` and `build_animals.py`'s `Vox`).
@@ -189,7 +189,7 @@ recorded override.
 lawnchair, pine, brick, can, burger, ball, book, binoculars, bag, paper, phone, rake, hammer,
 mic, coffee, notepad, pen, gavel, flag stand, podium and more) come in through Lane B from
 `source/vox/props/`, so the first library is not empty. The politically specific ones (placards,
-vote cards, rally signs) stay with the avatar app until the open product question in
+vote cards, rally signs) stay with Vox Stream until the open product question in
 `project/characters-and-content` is settled.
 
 ### Normalise and evaluate
@@ -259,7 +259,7 @@ and reference images, as `world-graph-and-art.md` plans for builds.
 - **Versions**: an instance pins a hash. Changing a prop makes a new version; old ones stay as
   long as any world refers to them. The palette only grows (`palette_version`), so old props
   stay valid.
-- **The avatar app** keeps reading `.glb`: `vox-art`'s exporter writes the same GLB the Python
+- **Vox Stream** keeps reading `.glb`: `vox-art`'s exporter writes the same GLB the Python
   builders do today, so the two apps share one source and one library, and the Python builders
   retire as each prop is ported (the porting plan in `world-graph-and-art.md`).
 
@@ -365,7 +365,7 @@ types and none able to run code or touch files outside the project:
   are refused, as zones' are.
 - **Server tests**: placement refused for each rule above, state changes and sitting, caps, and
   that a restore brings props back.
-- **Visual tests**: contact sheets compared against approved ones, with the setup the avatar app
+- **Visual tests**: contact sheets compared against approved ones, with the setup Vox Stream
   already has.
 
 ## Phases

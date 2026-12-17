@@ -1,7 +1,7 @@
-// The Stream page: the control page for Stream (the avatar app). The hero, then Stream's settings
+// The Stream page: the control page for Stream (the stream app). The hero, then Stream's settings
 // as cards (StreamControls.tsx), and the bottom bar with LAUNCH or STOP. Install, start and stop go
-// through Rust (avatar_state, install_avatar, start_avatar, stop_avatar); the settings file is read
-// and saved here (get_avatar_settings, save_avatar_settings) and drawn by StreamControls. The file
+// through Rust (stream_state, install_stream, start_stream, stop_stream); the settings file is read
+// and saved here (get_stream_settings, save_stream_settings) and drawn by StreamControls. The file
 // is Stream's own while it runs, so the controls are off then and a button opens Stream's own
 // control page. The page reads again each time it is shown. Before the first release the index is
 // not on the server: the page then says "Not released yet", not the server's answer. Stop only
@@ -11,27 +11,27 @@ import { Alert, Box, Button, Group, Progress, Stack, Text, Title } from "@mantin
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StreamControls } from "./StreamControls";
 import {
-  AVATAR_CONTROL_ADDRESS,
-  avatarState,
-  avatarStatus,
-  getAvatarSettings,
-  installAvatar,
+  STREAM_CONTROL_ADDRESS,
+  streamState,
+  streamStatus,
+  getStreamSettings,
+  installStream,
   openStreamControl,
-  saveAvatarSettings,
-  stopAvatar,
+  saveStreamSettings,
+  stopStream,
   installStatus,
-  isNoAvatarBuild,
+  isNoStreamBuild,
   isNotReleased,
   modelLabel,
   offlineNote,
-  onAvatarInstallProgress,
+  onStreamInstallProgress,
   percent,
   playButton,
   versionLabel,
-  startAvatar,
+  startStream,
   streamCamera,
   type StreamCamera,
-  type AvatarSettings,
+  type StreamSettings,
   type InstallProgress,
   type PlayButton,
   type VersionsState,
@@ -43,32 +43,32 @@ interface Props {
   onError: (message: string | null) => void;
 }
 
-export function AvatarPage({ active, onError }: Props) {
+export function StreamPage({ active, onError }: Props) {
   const [state, setState] = useState<VersionsState | null>(null);
-  const [settings, setSettings] = useState<AvatarSettings | null>(null);
+  const [settings, setSettings] = useState<StreamSettings | null>(null);
   const [camera, setCamera] = useState<StreamCamera | null>(null);
   const [installing, setInstalling] = useState<InstallProgress | null>(null);
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState<string | null>(null);
-  // No Vox Avatar build for this system (macOS): shown as not available, not as an error.
+  // No Vox Stream build for this system (macOS): shown as not available, not as an error.
   const [unavailable, setUnavailable] = useState(false);
   const running = settings?.running ?? false;
 
   const refresh = useCallback(() => {
-    avatarState()
+    streamState()
       .then((s) => {
         setState(s);
         setUnavailable(false);
       })
       .catch((e: unknown) => {
-        if (isNoAvatarBuild(e)) {
+        if (isNoStreamBuild(e)) {
           setState(null);
           setUnavailable(true);
         } else {
           onError(String(e));
         }
       });
-    getAvatarSettings()
+    getStreamSettings()
       .then(setSettings)
       .catch((e: unknown) => onError(String(e)));
     streamCamera()
@@ -87,14 +87,14 @@ export function AvatarPage({ active, onError }: Props) {
     (changes: Record<string, string>): Promise<boolean> => {
       onError(null);
       const id = ++latest.current;
-      return saveAvatarSettings(changes).then(
+      return saveStreamSettings(changes).then(
         (next) => {
           if (id === latest.current) setSettings(next);
           return true;
         },
         (e: unknown) => {
           onError(String(e));
-          getAvatarSettings()
+          getStreamSettings()
             .then((next) => {
               if (id === latest.current) setSettings(next);
             })
@@ -110,7 +110,7 @@ export function AvatarPage({ active, onError }: Props) {
     onError(null);
     setBusy(true);
     try {
-      await stopAvatar();
+      await stopStream();
     } catch (e) {
       onError(String(e));
     } finally {
@@ -119,14 +119,14 @@ export function AvatarPage({ active, onError }: Props) {
     refresh();
   }
 
-  // Rust does not announce the avatar's exit (the game has game-exit), so while the page shows it
+  // Rust does not announce the stream's exit (the game has game-exit), so while the page shows it
   // running, read the file again every few seconds: LAUNCH comes back when the player closes it.
-  // Only the file is read here: avatar_state fetches the index, which is too much for a poll. A
+  // Only the file is read here: stream_state fetches the index, which is too much for a poll. A
   // failed read is tried again on the next tick and is not shown (the page shows the last state).
   useEffect(() => {
     if (!active || !running) return;
     const id = window.setInterval(() => {
-      getAvatarSettings()
+      getStreamSettings()
         .then(setSettings)
         .catch(() => undefined);
     }, 2500);
@@ -134,7 +134,7 @@ export function AvatarPage({ active, onError }: Props) {
   }, [active, running]);
 
   useEffect(() => {
-    const unlisten = onAvatarInstallProgress(setInstalling);
+    const unlisten = onStreamInstallProgress(setInstalling);
     return () => {
       void unlisten.then((off) => off());
     };
@@ -154,7 +154,7 @@ export function AvatarPage({ active, onError }: Props) {
       setInstalling({ version: state?.version?.id ?? "", done_bytes: 0, total_bytes: 0 });
       setBusy(true);
       try {
-        await installAvatar();
+        await installStream();
       } catch (e) {
         onError(String(e));
       } finally {
@@ -164,14 +164,14 @@ export function AvatarPage({ active, onError }: Props) {
     } else if (button.action === "play") {
       setBusy(true);
       try {
-        setOffline(offlineNote(await startAvatar()));
+        setOffline(offlineNote(await startStream()));
       } catch (e) {
         onError(String(e));
       } finally {
         setBusy(false);
       }
     }
-    // Once more after the press: the install's version and whether the avatar now runs.
+    // Once more after the press: the install's version and whether the stream now runs.
     refresh();
   }
 
@@ -253,9 +253,9 @@ export function AvatarPage({ active, onError }: Props) {
           </Button>
         )}
         <Text size="sm" c="dimmed" style={{ flex: 1, minWidth: 0 }}>
-          {avatarStatus(state, running, button, unavailable)}
-          {/* The control page is the running avatar's: an address to nothing helps no one before it is installed. */}
-          {(running || button.action === "play") && ` · control page at ${AVATAR_CONTROL_ADDRESS}`}
+          {streamStatus(state, running, button, unavailable)}
+          {/* The control page is the running stream's: an address to nothing helps no one before it is installed. */}
+          {(running || button.action === "play") && ` · control page at ${STREAM_CONTROL_ADDRESS}`}
         </Text>
       </Group>
     </Stack>

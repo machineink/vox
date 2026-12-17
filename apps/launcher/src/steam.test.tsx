@@ -1,4 +1,4 @@
-// The page in Steam mode: versions_state and avatar_state answer from the depot (steam_mode.rs), so
+// The page in Steam mode: versions_state and stream_state answer from the depot (steam_mode.rs), so
 // the main button is Play with no install, no channel is offered, and the launcher's own update
 // check is not shown. These tests use the answers Rust gives (the channel "steam", version "Steam").
 
@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   asksSteamKeyboard,
-  avatarStatus,
+  streamStatus,
   isSteamState,
   playButton,
   upToDateNote,
@@ -68,7 +68,7 @@ describe("Play in Steam mode", () => {
 
   test("says Steam keeps it up to date", () => {
     expect(playStatus(depot, false, playButton(depot, false))).toBe("Steam keeps it up to date");
-    expect(avatarStatus(depot, false, playButton(depot, false), false)).toBe("Steam keeps it up to date");
+    expect(streamStatus(depot, false, playButton(depot, false), false)).toBe("Steam keeps it up to date");
     expect(upToDateNote({ ...depot, channel: "stable" })).toBe("Up to date");
   });
 

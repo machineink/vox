@@ -1,4 +1,4 @@
-# Design: the code Vox Avatar and the Vox game share
+# Design: the code Vox Stream and the Vox game share
 
 Status: **proposed** · 2026-12-03 · bead vox-9xt.7 · analysis only, nothing in it is built yet. Each
 step in the FILE MAP is sized as one bead for `vox-writer` (see [AGENTS.md](../../AGENTS.md),
@@ -8,13 +8,13 @@ described in section 2, row 12); re-check them before you edit.
 
 ## 1. Summary
 
-The avatar app (`bins/vox-avatar`, crate `vox_avatar`) already sits on the game's libraries more
+Vox Stream (`bins/vox-stream`, crate `vox_stream`) already sits on the game's libraries more
 than the layout table suggests. It uses `vox-world` for block meshing, fluids, biomes, plants,
-portals, the world client and input actions (`bins/vox-avatar/src/app/plugins.rs:178-212`,
-`bins/vox-avatar/src/main.rs:58-59,348-350,377-378`); the pose format and playback
-(`bins/vox-avatar/src/network/net.rs:37`); `vox-link` for its relay socket
-(`bins/vox-avatar/src/network/net.rs:69,282`); `vox-voice` for the codec
-(`bins/vox-avatar/src/sound/netvoice.rs:23`); and `vox-voice::lipsync` for lip sync, which the game's voice
+portals, the world client and input actions (`bins/vox-stream/src/app/plugins.rs:178-212`,
+`bins/vox-stream/src/main.rs:58-59,348-350,377-378`); the pose format and playback
+(`bins/vox-stream/src/network/net.rs:37`); `vox-link` for its relay socket
+(`bins/vox-stream/src/network/net.rs:69,282`); `vox-voice` for the codec
+(`bins/vox-stream/src/sound/netvoice.rs:23`); and `vox-voice::lipsync` for lip sync, which the game's voice
 chat also calls (`crates/vox-world/src/voice/lipsync.rs:1-9`). Those are **already REUSE**; nothing
 below touches them.
 
@@ -22,23 +22,23 @@ What is left is **copy-and-paste at the edges**, found by comparing function bod
 
 - **Five copies** of the code that turns a `Meshes` value into glass, water, flame and solid mesh
   entities (`crates/vox-world/src/client/chunks.rs:353-398`, `.../far_rings.rs:283-327`,
-  `.../portals.rs:620-638`, `bins/vox-avatar/src/scene/sets.rs:35-62`, and, for flames only,
+  `.../portals.rs:620-638`, `bins/vox-stream/src/scene/sets.rs:35-62`, and, for flames only,
   `.../fire_draw.rs:133-145`). They have drifted: the avatar and the portal echo keep a CPU copy of
   glass, water and flame and skip the bounds the chunk code sets.
 - **Two copies** of where a hat, a face piece or a held thing goes on a head, with the same magic
-  numbers (`bins/vox-avatar/src/character/wardrobe.rs:565-612`,
+  numbers (`bins/vox-stream/src/character/wardrobe.rs:565-612`,
   `bins/vox-client/src/lib.rs:588-625`), and **three** of "glTF animations into an animation graph"
-  (`bins/vox-client/src/lib.rs:472-499`, `bins/vox-avatar/src/model.rs:68-125`,
-  `bins/vox-avatar/src/character/puppet.rs:70-96`).
+  (`bins/vox-client/src/lib.rs:472-499`, `bins/vox-stream/src/model.rs:68-125`,
+  `bins/vox-stream/src/character/puppet.rs:70-96`).
 - **Three to five** copies of the audio-device code: finding a device by name, building an input or
   output stream per sample format, linear stepping from the wire rate, and mono → 16 kHz → packets
-  (`bins/vox-avatar/src/sound/audio.rs:119-241`, `.../netvoice.rs:69-130,160-205`,
+  (`bins/vox-stream/src/sound/audio.rs:119-241`, `.../netvoice.rs:69-130,160-205`,
   `.../audience/guest/voice.rs:99-`, `crates/vox-world/src/voice/capture.rs:42-205`,
   `.../playback.rs:20-61,172-258`).
 - **The same lattice hash and value noise** twice (`crates/vox-core/src/weather.rs:326-352`,
   `crates/vox-world/src/outdoors.rs:974-993`) and **four xorshift generators** in the avatar and
   client, next to the one the repo already has (`crates/vox-art/src/rng.rs`, whose own doc says it
-  replaces "the separate copies that used to live in the avatar app and the bevel code").
+  replaces "the separate copies that used to live in Vox Stream and the bevel code").
 - **Two log writers**, where the game's is better (size cap, control characters stripped) and the
   avatar's has the problem list the game lacks.
 - **Two "find the app's folder"** functions, a non-atomic settings write, and a small URL helper
@@ -47,9 +47,9 @@ What is left is **copy-and-paste at the edges**, found by comparing function bod
 Two opportunities are bigger than clean-up, because the avatar already has something the game lacks:
 
 - **Auto quality**: the avatar steps its quality down when the frame rate falls; the game fixes the
-  level at start (`bins/vox-avatar/src/scene/lighting.rs:573-596`, `bins/vox-client/src/lib.rs:197`).
+  level at start (`bins/vox-stream/src/scene/lighting.rs:573-596`, `bins/vox-client/src/lib.rs:197`).
 - **Bevelled characters**: the avatar draws its voxel characters with painted bevels, stubble, hair
-  and cloth detail (`bins/vox-avatar/src/character/bevel/mod.rs:1-30`); the game draws the same
+  and cloth detail (`bins/vox-stream/src/character/bevel/mod.rs:1-30`); the game draws the same
   `.glb` models flat, because nothing in `vox-world` or `vox-client` does bevels (only the
   `NoBevel` marker lives there, `crates/vox-world/src/lib.rs:69-70`).
 
@@ -72,33 +72,33 @@ mean difference under 2 of 255 and under 1% of pixels changed by more than 40,
 
 | # | Area | Avatar files | Game files | Verdict | Why | Risk | Verify |
 |---|---|---|---|---|---|---|---|
-| 1 | Block-mesh entities (opaque, glass, water, flame) | `bins/vox-avatar/src/scene/sets.rs:35-62` | `crates/vox-world/src/client/chunks.rs:353-398`; `.../client/far_rings.rs:283-327`; `.../portals.rs:620-638`; `.../fire_draw.rs:133-145` | **ABSTRACT** (S5, S6) | Five near-copies of "mesh → `Mesh3d` + material + `NoBevel` + bounds (+ `NotShadowCaster` for water)". The avatar's and the portal's glass, water and flame use `into_mesh` (CPU copy kept, no bounds: `sets.rs:49`, `portals.rs:634`); the chunk code uses `into_gpu_mesh` and sets bounds (`crates/vox-world/src/blocks.rs:877-935`). One helper fixes the drift. `fire_draw.rs:133-145` is the fifth copy (flames, already GPU-only with bounds); S5 moves it too. | Low. Chunk meshing is the game's hot path: the helper must add no allocation. | `cargo test -p vox-world`; `cargo check -p vox-client --target wasm32-unknown-unknown --locked`; visual (cases `yard_blocks`, `block_gallery`, `tools/test/visual_test.py:44-45`) |
+| 1 | Block-mesh entities (opaque, glass, water, flame) | `bins/vox-stream/src/scene/sets.rs:35-62` | `crates/vox-world/src/client/chunks.rs:353-398`; `.../client/far_rings.rs:283-327`; `.../portals.rs:620-638`; `.../fire_draw.rs:133-145` | **ABSTRACT** (S5, S6) | Five near-copies of "mesh → `Mesh3d` + material + `NoBevel` + bounds (+ `NotShadowCaster` for water)". The avatar's and the portal's glass, water and flame use `into_mesh` (CPU copy kept, no bounds: `sets.rs:49`, `portals.rs:634`); the chunk code uses `into_gpu_mesh` and sets bounds (`crates/vox-world/src/blocks.rs:877-935`). One helper fixes the drift. `fire_draw.rs:133-145` is the fifth copy (flames, already GPU-only with bounds); S5 moves it too. | Low. Chunk meshing is the game's hot path: the helper must add no allocation. | `cargo test -p vox-world`; `cargo check -p vox-client --target wasm32-unknown-unknown --locked`; visual (cases `yard_blocks`, `block_gallery`, `tools/test/visual_test.py:44-45`) |
 | 2 | Value noise and lattice hash | none | `crates/vox-core/src/weather.rs:326-352` (`hash`, `noise`, -1..1); `crates/vox-world/src/outdoors.rs:974-993` (`tiled_noise`, 0..1, used at `:1015`) | **ABSTRACT** (S1) | Same three constants, same two mixing steps, same lattice interpolation order; only the output range differs. AGENTS.md "Known gaps" lists it. | Low if bit-identical (golden values taken first). Weather runs on server and client, so a change would desync them. | `cargo test -p vox-core`; `cargo test -p vox-world outdoors`; golden test in the new module |
-| 3 | Random generators | `bins/vox-avatar/src/main.rs:288-293` (xorshift64 `rand01`, 18 lines call it in seven files: blinks and eye darts `character/face.rs:402-467`, `frame.rs:80,193`, `audience/chat/throws.rs:175-208`, `controls/commands.rs:596`, `model.rs:265`, `scene/lighting.rs:681`); `.../scene/particles.rs:226-234` (xorshift32 `r`, `range`); `.../character/bevel/mod.rs:126-139` (xorshift32 `Rng`) | `bins/vox-client/src/intro/mod.rs:276-293` (xorshift64* `Rng`); `crates/vox-art/src/rng.rs:1-40` (splitmix64, the shared one) | **MERGE** into `vox_art::Rng` (S2, S3, S4) | `vox-art::Rng` is deterministic, wasm-safe and already says it replaces these copies (`crates/vox-art/src/rng.rs:1-4`). It lacks `range(a, b)`, which two of the copies have. | Medium. Different sequences change *which* confetti and which stubble pattern you get, not their statistics. They also change the blink and eye-dart state in any snapshot, so S2 runs the whole visual suite, not one case. The visual test tolerates this only if the look is statistically the same. Reference pictures may be regenerated with `--update` only in S2, S3 and S4, only when the diff in `report.html` is explained by the random pattern, and the commit message says so (lead's ruling). | `cargo test -p vox-art`; `cargo test -p vox_avatar bevel`; the full visual suite (`tools/test/visual_test.py`, all cases) |
-| 4 | Stateless scatter hashes | `bins/vox-avatar/src/settings.rs:79-85` (`hash01`, 12 callers); `.../character/bevel/mod.rs:141-150` (`hash3`) | `crates/vox-art/src/grow.rs:281-284` (`hash3`) | **LEAVE** | They hash different inputs on purpose (an index and a time's bits; a voxel and a face) so a result does not depend on draw order. Replacing them would change every placed confetti piece and every voxel's wobble for no gain. | n/a | n/a |
-| 5 | Character lighting: `Level`, key/fill/rim lights | `bins/vox-avatar/src/scene/lighting.rs:36-39`; `:62-84` (`Studio`) | `crates/vox-world/src/lib.rs:72-104` (`KeyLight`, `FillLight`, `RimLight`, `Level`); `crates/vox-world/src/outdoors.rs:60` | **REUSE** (already done) | `Level` and the three light markers already live in `vox-world`. The avatar's `Studio` keeps the studio rig and hands over to `outdoors` when a world lights the scene (`lighting.rs:618-621,650`). | none | none |
-| 6 | Auto quality | `bins/vox-avatar/src/scene/lighting.rs:573-596` (5 s windows, after 12 s, under 45 fps, one step down) | `bins/vox-client/src/lib.rs:197,268` (fixed `Level`: `High` on desktop, `Medium` on wasm) | **ABSTRACT** the rule (S17, into `vox-world`'s `detail.rs`), **MERGE** into the game (S18) | The rule is a pure function of `(level, fps, elapsed)`. The game gets the same safety net on weak desktops, off by default so its budgets do not move. | Medium: a game that steps down by itself changes what players see. Mitigated by opt-in and step-down only. In the game `Level` governs little at runtime (section 3.13). | `cargo test -p vox-world`; `cargo test -p vox_avatar lighting`; `VOX_FRAME_LOG` run (`bins/vox-client/src/lib.rs:1337-1342`) |
-| 7 | Set particles (confetti, fireworks, hearts, weather) | `bins/vox-avatar/src/scene/particles.rs:20-120,238-245,322-720` | none: `rg -i particle` finds nothing in `crates/vox-world` or `bins/vox-client`. The game's flame is a shader on meshes (`crates/vox-world/src/fire_draw.rs:120-145`) and its rain a material (`crates/vox-world/src/outdoors.rs:183-200`). | **LEAVE** | There is nothing to share. The avatar's particles are show effects driven by chat and sets. See section 6 for rain over a world. | n/a | n/a |
-| 8 | Character bevel vs block meshing | `bins/vox-avatar/src/character/bevel/` (5 files, about 2,000 lines); `bins/vox-avatar/src/scene/sets.rs:41-59` marks levels `NoBevel` | `crates/vox-world/src/lib.rs:69-70` (`NoBevel` only); `crates/vox-world/src/client/chunks.rs:364-390` | **ABSTRACT** (S19), then **MERGE** (S20, off by default; S20b turns it on for desktop) | The bevel pass belongs to the *characters*, which both apps load from the same `.glb` files (`assets/models`). Blocks already opt out. Moving it into `vox-world` lets the game draw its players with bevels, stubble, hair and cloth. | **High** for the game: it adds an atlas image, a mesh rebuild per distinct mesh, and a `PostUpdate` query. Meshes are cached by `AssetId`, so players sharing a model rebuild once (`bevel/mod.rs:175`, `bevel/apply.rs:150-162`). Must be opt-in by marker in the game, because many game meshes carry no `NoBevel`; the marker goes on the mesh entities, not the scene root (section 3.14). | `cargo test -p vox_avatar`; `cargo test -p vox-world bevel`; visual (all cases; `bevels_off` too, no reference changes in S19); `VOX_FRAME_LOG` mean, p99 and max before and after (S20) |
-| 9 | Wardrobe placement | `bins/vox-avatar/src/character/wardrobe.rs:229-236` (`Fit`), `:238-244` (`load_bare`), `:291-315` (`load_fits`), `:565-612` (default fit and placement) | `bins/vox-client/src/lib.rs:583-625` (`dress`) | **ABSTRACT** (S7) | The same constants and branches twice: defaults 0.62, 0.7, 0.31, 0.25, 0.07; `head_scale = (width / 0.62).clamp(0.85, 1.35)`; moustache `mouth_y + 0.06`; clown the mean of eye and mouth; hand `(0, -0.25, 0.05)`. Both read `data/head_fit.json` and `data/bare_heads.json`. | Low. The avatar animates hats on top of the placement; only the placement moves. Two loader differences are handled in section 3.4: a missing field's default, and when the bare head's top is used. | `cargo test -p vox_avatar wardrobe`; `cargo test -p vox-world wardrobe`; manual: wear `cowboy`, `moustache`, `clown` in each app |
-| 10 | Wardrobe item table | `bins/vox-avatar/src/character/wardrobe.rs:56-172` (`ITEMS`) | `data/wardrobe.json`, read at `bins/vox-client/src/lib.rs:588,603-607` | **LEAVE** (add a drift test in S7) | `data/wardrobe.json` is generated *from* the Rust table by `tools/assets/build_catalogue.py:95-100` (a regex over `wardrobe.rs`), so the two agree. Flipping the source of truth would touch five call sites (`net.rs:390`, `commands.rs:436`, `startup.rs:107`, `voicefx.rs:202`) for no behaviour gain. | n/a | test that every `ITEMS` id is in `data/wardrobe.json` |
-| 11 | Animation graph from a glTF | `bins/vox-avatar/src/model.rs:68-125`; `bins/vox-avatar/src/character/puppet.rs:70-96` | `bins/vox-client/src/lib.rs:472-499` (`load_me`) | **ABSTRACT** (S8) | Three loops over `gltf.named_animations` calling `graph.add_clip(h, 1.0, graph.root)`. The avatar also needs file order and a `Face: ` filter (`model.rs:85-103`), so the helper returns them in file order, with each clip's file index, and takes a filter. | Low. `clip_order` and the "own clips from index 100" rule (`model.rs:101-103`) must not change. | `cargo test -p vox_avatar`; visual (`studio_dog`, `green_peanut`) |
-| 12 | Log files and the app folder | `bins/vox-avatar/src/app/applog.rs` at HEAD: `user_dir` `:28-58`, `log` `:60-72`, `write` `:82-105`, `problems` `:107-112`, macros `:122-130` | `bins/vox-client/src/applog.rs` at HEAD: `choose_dir` `:62-86`, `Sink` `:135-173`, `format_line` `:175-179`, `open_in` `:181-185`, `write` `:200-208` | **ABSTRACT** the sink (S13); folder choice is **in flight** | Another bead is moving the folder choice (`choose_dir`, managed installs, the older-folder move) into `crates/vox-world/src/appdir.rs` (uncommitted; both applog files are being edited). What remains: the game's `Sink` caps the file at 8 MB and strips control characters from messages "that can carry text from the network" (`bins/vox-client/src/applog.rs:170-173` at HEAD). The avatar writes chat text to its log with neither protection (`bins/vox-avatar/src/app/applog.rs:82-105` at HEAD). The avatar keeps its 12-line problem list for the control page. | Low. | `cargo test -p vox_avatar`; `cargo test -p vox-world appdir`; run each app once and read `avatar.log` and `vox.log` |
-| 13 | Voice: lip sync and codec | `bins/vox-avatar/src/sound/netvoice.rs:7-9,23`; `bins/vox-avatar/src/app/startup.rs` | `crates/vox-world/src/voice/lipsync.rs:1-9`; `crates/vox-voice/src/lib.rs:1-20` | **REUSE** (already done) | `vox-voice::lipsync` and `vox-voice` are the shared engines. | none | none |
-| 14 | Voice: mono → 16 kHz → packets | `bins/vox-avatar/src/sound/audio.rs:37-56` (`send_tap` downmix); `.../netvoice.rs:170-205` (`Sender`) | `crates/vox-world/src/voice/capture.rs:81-91` (`downmix`), `:103-131` (`Feed`) | **ABSTRACT** (S9) | Both downmix, resample with a `Resampler`, then `Packetizer::push`. The avatar rebuilds the resampler when the mic's rate changes; the game fixes it per stream. One `vox-voice` type does both. The avatar's downmix keeps a partial last frame, the game's drops it (`capture.rs:81-91`); the shared one drops it, as the game does. | Low. Voice tests use real recordings. | `cargo test -p vox-voice`; `cargo test -p vox-world voice`; `cargo test -p vox_avatar netvoice` |
-| 15 | Audio devices (cpal) | `bins/vox-avatar/src/sound/audio.rs:71-75,119-241,243-263` (mic, F32/I16/I32/U16, `device_name`, `list_mics`); `.../netvoice.rs:69-130` (output); `.../audience/guest/voice.rs:99-165` (output); `.../controls/control.rs:582-585` (device list) | `crates/vox-world/src/voice/capture.rs:42-77,135-205`; `crates/vox-world/src/voice/playback.rs:164-258`; `crates/vox-world/src/voice/device.rs:44-70` (device thread) | **ABSTRACT** (S10, S11, S12) | Five copies of "find a device whose name contains `want`", "build a stream per sample format", "step through wire-rate samples with linear interpolation". The avatar also supports `I32` input, which the game lacks. The avatar falls back to the default mic when a named one is missing (`audio.rs:124-148`); the game refuses (`capture.rs:64-77`: "a player who picked a mic should not get another"). Both rules stay, as a flag. | Medium on Windows: WASAPI behaviour differs by sample format; cannot be tested in CI. Saved device names (`mic=`, `net_output=` in `avatar_settings.txt`, and `voice.json`) must keep matching: the game matches inputs by `description().name()` (`voice/capture.rs:41-44`), its playback by the deprecated `name()` (`voice/playback.rs:166-180`), and the avatar uses `name()` throughout (`audio.rs:68-70`, `netvoice.rs:72-79`, `control.rs:584`). The shared finders match `want` against both forms (section 3.7). | `cargo test -p vox-world voice`; `cargo test -p vox_avatar`; `RUSTFLAGS="--cfg winchk" cargo check -p vox_avatar`; manual: `--list-mics`, speak, hear a guest |
-| 16 | Voice playback and mixing | `bins/vox-avatar/src/sound/netvoice.rs:26-130` (`Player`: two `Jitter`s, a sum, `unsafe impl Send`) | `crates/vox-world/src/voice/playback.rs:20-146` (`Playback`: up to 16 speakers, per-voice gains, device on its own thread) | **MERGE** (S12) | `Player` is a `Playback` with two speakers and gains (1, 1). Using `Playback` removes `unsafe impl Send/Sync` (`netvoice.rs:39-40`), because the stream lives on the device thread (`device.rs:44-70`), and gives the avatar master volume and bounded speakers. | Medium: the avatar's net voices must still play on the named `net_output` device (a virtual cable for OBS, `netvoice.rs:11-14`) and hold about 120 ms (`crates/vox-voice/src/lib.rs:17-18`, `PREBUFFER`). | `cargo test -p vox-world playback`; `cargo test -p vox_avatar netvoice`; manual two-instance show with the relay |
-| 17 | Sound effects | `bins/vox-avatar/src/scene/fx.rs:1-30` (a stream per effect through `guest::Playback::quiet`); `.../sound/voicefx.rs` | `crates/vox-world/src/works_sound.rs:158`, `ambience.rs:176` (Bevy `AudioPlayer`) | **LEAVE** | The avatar's effects must also feed the shorts' soundtrack (`fx.rs:1-5`, `guest/voice.rs:38-47`: `clips::program_play`), which Bevy's player cannot give. S12 changes only the device lookup in `guest/voice.rs`; this design does not change. | n/a | n/a |
-| 18 | Networking | `bins/vox-avatar/src/network/net.rs:238-247` (`ws_url`), `:281-327` (`RelayDial`); `bins/vox-avatar/src/network/net.rs:37` | `crates/vox-world/src/client/link.rs:43-55` (`ws_url`); `crates/vox-link/src/lib.rs` (`spawn`, `Dial`) | Transport and poses **REUSE** (done). The scheme rewrite is **ABSTRACT** (S16), into `vox-world`'s `client/link.rs`, not `vox-link`, which is a native-only dependency of `vox-world` while `client/link.rs` also builds for wasm32. The protocols are **LEAVE**. | Both already dial through `vox_link::spawn` and apply poses with `vox_world::pose`. The relay's messages (`Msg`, session create over HTTP, `net.rs:249-270`) and the world's `ToServer`/`ToClient` are different protocols with different trust. Only the `http→ws`, `https→wss` rewrite is a copy. | Low. | `cargo test -p vox-world link`; `cargo test -p vox_avatar urls`; `cargo check -p vox-client --target wasm32-unknown-unknown --locked` |
-| 19 | Settings files | `bins/vox-avatar/src/settings.rs:9-45` (key=value, `std::fs::write`); `bins/vox-avatar/src/controls/hotkeys.rs:140-155` (`hotkeys.txt`, plain `fs::write` at `:209,235`) | `crates/vox-settings/src/lib.rs:62-71` (`write_atomic`, private); `:140-199` (TOML) | **ABSTRACT** the atomic write only (S14); formats **LEAVE** | The avatar rewrites `avatar_settings.txt` and `hotkeys.txt` often with a plain `fs::write`; a crash can truncate them. `write_atomic` is the fix and already exists. The formats differ on purpose: the avatar's is a hand-edited `key=value` file the control page also writes, the game's are TOML and JSON read by the launcher. | Low. | `cargo test -p vox-settings`; `cargo test -p vox_avatar` |
-| 20 | Assets, files, the app root | `bins/vox-avatar/src/main.rs:296-311` (`asset_base`), `:348-350`; reads with `std::fs` at `character/wardrobe.rs:238-244,291-315`, `character/bevel/mod.rs:223`, `scene/stage.rs:261,276` | `bins/vox-client/src/main.rs:295-308` (`find_root`); `crates/vox-world/src/files.rs:25-58,148-` (`base`, `read_string`, overlays) | **ABSTRACT** the root search (S15); **REUSE** `files::read_string` for data JSON (in S7 and S19) | Two walks from the working folder and the executable's ancestors, with different markers (avatar: `assets/models`; client: `data/blocks.json` and `assets/`). Reading game data through `files::read_string` makes resource-pack overlays and the browser's fetched files work in both. | Low. The avatar's search goes eight levels up and falls back to the executable's folder (installed copies); keep that. The client builds for wasm32, so `find_root` is `#[cfg(not(target_arch = "wasm32"))]`, and the client keeps its `canonicalize` (`main.rs:306`). | `cargo test -p vox-world files`; run each from `target/release` and from the repo root |
-| 21 | Input and hotkeys | `bins/vox-avatar/src/controls/commands.rs:111` (`handle_input`); `bins/vox-avatar/src/controls/hotkeys.rs:1-30,241-260,331-360` (global, Windows) | `crates/vox-world/src/input/` (actions, bindings); used by the avatar at `plugins.rs:190` | **REUSE** (done) for world walking and building; stage keys and global hotkeys **LEAVE** | A streamer's hotkeys must work while a game has focus (`RegisterHotKey`), which the game's action layer does not do. | n/a | n/a |
-| 22 | Cameras | `bins/vox-avatar/src/scene/camera.rs:1-55` (framings, two-shot, shake) | `crates/vox-world/src/client/camera.rs:28`; `bins/vox-client/src/lib.rs:444-460` | **LEAVE** | The avatar frames a character for a stream; the game follows a body. In a world the avatar runs both: `update_camera` then `world::camera` (`plugins.rs:194`). The camera spawns differ on purpose (transparent window, webcam target, depth of field: `lighting.rs:189-246`). | n/a | n/a |
-| 23 | Weather and sky | `bins/vox-avatar/src/scene/particles.rs:22-52` (set weather); `bins/vox-avatar/src/app/configure.rs:488` | `crates/vox-world/src/outdoors.rs` (sky, rain, fog); `crates/vox-core/src/weather.rs` | **REUSE** (done) for worlds | In a world the avatar runs `outdoors::update` and lets it light the scene (`plugins.rs:199`, `lighting.rs:618`). Set weather particles are a separate show effect (row 7). | n/a | n/a |
-| 24 | Fonts, HUD, bubbles | `bins/vox-avatar/src/scene/bubbles.rs:174`, `crowd.rs:161`, `output/cards.rs:104` (Press Start 2P); `bins/vox-avatar/src/model.rs:30-45` (text HUD) | `crates/vox-world/src/ui_fonts.rs:1-30`; `crates/vox-world/src/hud.rs:1-8` | **LEAVE** | The game's HUD is the pixel hotbar and button hints (`hud.rs:1-8`); without `HudPlugin` the world client shows a text line, which is what the avatar uses. Speech bubbles and cards exist only in the avatar. The game does not use Press Start 2P (no match in its Rust). | n/a | n/a |
-| 25 | `world_glue.rs` | `bins/vox-avatar/src/world_glue.rs:1-47` | `crates/vox-world/src/lib.rs:106-140` (`WorldRender`, `LocalAvatar`) | **LEAVE** | It is the bridge itself, 47 lines, and it only fills the fields the avatar needs. It never sets `LocalAvatar.clips` or consumes `.emote` because the avatar adds no wheel (`plugins.rs:186-205`, `main.rs:377-378`). | n/a | n/a |
-| 26 | `--cfg winchk` Windows code | `bins/vox-avatar/Cargo.toml:33-37`; `controls/hotkeys.rs:241,254,331,353`; `app/applog.rs:166-179`; `controls/control.rs:554-570`; `output/webcam.rs:513-560` | none: `windows-sys` appears only in the avatar's `Cargo.toml` (outside the launcher) | **LEAVE** | The webcam (OBS DirectShow shared memory), global hotkeys and console attach have no game counterpart. `winchk` exists to type-check them on Linux (`docs/avatar/PROJECT.md:429`). It must keep passing after every bead that touches `bins/vox-avatar`. | The `cfg(windows)` blocks at `webcam.rs:522` and `control.rs:554` are not under `winchk`, so Linux checking does not cover them. Existing gap, not widened. | `RUSTFLAGS="--cfg winchk" cargo check -p vox_avatar` |
-| 27 | Poses, rig, face parts, remote players | `bins/vox-avatar/src/network/net.rs:37,737-799`; `bins/vox-avatar/src/character/face.rs:6` | `crates/vox-world/src/pose.rs:1-322`; `crates/vox-world/src/proto.rs` | **REUSE** (done) | `Rig`, `Stream`, `Playout`, `capture`, `put`, `FACE_PARTS`, `HZ` and `DELAY` are all `vox-world`'s (`net.rs:37`, `sim.rs:18`, `face.rs:6`). | none | none |
+| 3 | Random generators | `bins/vox-stream/src/main.rs:288-293` (xorshift64 `rand01`, 18 lines call it in seven files: blinks and eye darts `character/face.rs:402-467`, `frame.rs:80,193`, `audience/chat/throws.rs:175-208`, `controls/commands.rs:596`, `model.rs:265`, `scene/lighting.rs:681`); `.../scene/particles.rs:226-234` (xorshift32 `r`, `range`); `.../character/bevel/mod.rs:126-139` (xorshift32 `Rng`) | `bins/vox-client/src/intro/mod.rs:276-293` (xorshift64* `Rng`); `crates/vox-art/src/rng.rs:1-40` (splitmix64, the shared one) | **MERGE** into `vox_art::Rng` (S2, S3, S4) | `vox-art::Rng` is deterministic, wasm-safe and already says it replaces these copies (`crates/vox-art/src/rng.rs:1-4`). It lacks `range(a, b)`, which two of the copies have. | Medium. Different sequences change *which* confetti and which stubble pattern you get, not their statistics. They also change the blink and eye-dart state in any snapshot, so S2 runs the whole visual suite, not one case. The visual test tolerates this only if the look is statistically the same. Reference pictures may be regenerated with `--update` only in S2, S3 and S4, only when the diff in `report.html` is explained by the random pattern, and the commit message says so (lead's ruling). | `cargo test -p vox-art`; `cargo test -p vox_stream bevel`; the full visual suite (`tools/test/visual_test.py`, all cases) |
+| 4 | Stateless scatter hashes | `bins/vox-stream/src/settings.rs:79-85` (`hash01`, 12 callers); `.../character/bevel/mod.rs:141-150` (`hash3`) | `crates/vox-art/src/grow.rs:281-284` (`hash3`) | **LEAVE** | They hash different inputs on purpose (an index and a time's bits; a voxel and a face) so a result does not depend on draw order. Replacing them would change every placed confetti piece and every voxel's wobble for no gain. | n/a | n/a |
+| 5 | Character lighting: `Level`, key/fill/rim lights | `bins/vox-stream/src/scene/lighting.rs:36-39`; `:62-84` (`Studio`) | `crates/vox-world/src/lib.rs:72-104` (`KeyLight`, `FillLight`, `RimLight`, `Level`); `crates/vox-world/src/outdoors.rs:60` | **REUSE** (already done) | `Level` and the three light markers already live in `vox-world`. The avatar's `Studio` keeps the studio rig and hands over to `outdoors` when a world lights the scene (`lighting.rs:618-621,650`). | none | none |
+| 6 | Auto quality | `bins/vox-stream/src/scene/lighting.rs:573-596` (5 s windows, after 12 s, under 45 fps, one step down) | `bins/vox-client/src/lib.rs:197,268` (fixed `Level`: `High` on desktop, `Medium` on wasm) | **ABSTRACT** the rule (S17, into `vox-world`'s `detail.rs`), **MERGE** into the game (S18) | The rule is a pure function of `(level, fps, elapsed)`. The game gets the same safety net on weak desktops, off by default so its budgets do not move. | Medium: a game that steps down by itself changes what players see. Mitigated by opt-in and step-down only. In the game `Level` governs little at runtime (section 3.13). | `cargo test -p vox-world`; `cargo test -p vox_stream lighting`; `VOX_FRAME_LOG` run (`bins/vox-client/src/lib.rs:1337-1342`) |
+| 7 | Set particles (confetti, fireworks, hearts, weather) | `bins/vox-stream/src/scene/particles.rs:20-120,238-245,322-720` | none: `rg -i particle` finds nothing in `crates/vox-world` or `bins/vox-client`. The game's flame is a shader on meshes (`crates/vox-world/src/fire_draw.rs:120-145`) and its rain a material (`crates/vox-world/src/outdoors.rs:183-200`). | **LEAVE** | There is nothing to share. The avatar's particles are show effects driven by chat and sets. See section 6 for rain over a world. | n/a | n/a |
+| 8 | Character bevel vs block meshing | `bins/vox-stream/src/character/bevel/` (5 files, about 2,000 lines); `bins/vox-stream/src/scene/sets.rs:41-59` marks levels `NoBevel` | `crates/vox-world/src/lib.rs:69-70` (`NoBevel` only); `crates/vox-world/src/client/chunks.rs:364-390` | **ABSTRACT** (S19), then **MERGE** (S20, off by default; S20b turns it on for desktop) | The bevel pass belongs to the *characters*, which both apps load from the same `.glb` files (`assets/models`). Blocks already opt out. Moving it into `vox-world` lets the game draw its players with bevels, stubble, hair and cloth. | **High** for the game: it adds an atlas image, a mesh rebuild per distinct mesh, and a `PostUpdate` query. Meshes are cached by `AssetId`, so players sharing a model rebuild once (`bevel/mod.rs:175`, `bevel/apply.rs:150-162`). Must be opt-in by marker in the game, because many game meshes carry no `NoBevel`; the marker goes on the mesh entities, not the scene root (section 3.14). | `cargo test -p vox_stream`; `cargo test -p vox-world bevel`; visual (all cases; `bevels_off` too, no reference changes in S19); `VOX_FRAME_LOG` mean, p99 and max before and after (S20) |
+| 9 | Wardrobe placement | `bins/vox-stream/src/character/wardrobe.rs:229-236` (`Fit`), `:238-244` (`load_bare`), `:291-315` (`load_fits`), `:565-612` (default fit and placement) | `bins/vox-client/src/lib.rs:583-625` (`dress`) | **ABSTRACT** (S7) | The same constants and branches twice: defaults 0.62, 0.7, 0.31, 0.25, 0.07; `head_scale = (width / 0.62).clamp(0.85, 1.35)`; moustache `mouth_y + 0.06`; clown the mean of eye and mouth; hand `(0, -0.25, 0.05)`. Both read `data/head_fit.json` and `data/bare_heads.json`. | Low. The avatar animates hats on top of the placement; only the placement moves. Two loader differences are handled in section 3.4: a missing field's default, and when the bare head's top is used. | `cargo test -p vox_stream wardrobe`; `cargo test -p vox-world wardrobe`; manual: wear `cowboy`, `moustache`, `clown` in each app |
+| 10 | Wardrobe item table | `bins/vox-stream/src/character/wardrobe.rs:56-172` (`ITEMS`) | `data/wardrobe.json`, read at `bins/vox-client/src/lib.rs:588,603-607` | **LEAVE** (add a drift test in S7) | `data/wardrobe.json` is generated *from* the Rust table by `tools/assets/build_catalogue.py:95-100` (a regex over `wardrobe.rs`), so the two agree. Flipping the source of truth would touch five call sites (`net.rs:390`, `commands.rs:436`, `startup.rs:107`, `voicefx.rs:202`) for no behaviour gain. | n/a | test that every `ITEMS` id is in `data/wardrobe.json` |
+| 11 | Animation graph from a glTF | `bins/vox-stream/src/model.rs:68-125`; `bins/vox-stream/src/character/puppet.rs:70-96` | `bins/vox-client/src/lib.rs:472-499` (`load_me`) | **ABSTRACT** (S8) | Three loops over `gltf.named_animations` calling `graph.add_clip(h, 1.0, graph.root)`. The avatar also needs file order and a `Face: ` filter (`model.rs:85-103`), so the helper returns them in file order, with each clip's file index, and takes a filter. | Low. `clip_order` and the "own clips from index 100" rule (`model.rs:101-103`) must not change. | `cargo test -p vox_stream`; visual (`studio_dog`, `green_peanut`) |
+| 12 | Log files and the app folder | `bins/vox-stream/src/app/applog.rs` at HEAD: `user_dir` `:28-58`, `log` `:60-72`, `write` `:82-105`, `problems` `:107-112`, macros `:122-130` | `bins/vox-client/src/applog.rs` at HEAD: `choose_dir` `:62-86`, `Sink` `:135-173`, `format_line` `:175-179`, `open_in` `:181-185`, `write` `:200-208` | **ABSTRACT** the sink (S13); folder choice is **in flight** | Another bead is moving the folder choice (`choose_dir`, managed installs, the older-folder move) into `crates/vox-world/src/appdir.rs` (uncommitted; both applog files are being edited). What remains: the game's `Sink` caps the file at 8 MB and strips control characters from messages "that can carry text from the network" (`bins/vox-client/src/applog.rs:170-173` at HEAD). The avatar writes chat text to its log with neither protection (`bins/vox-stream/src/app/applog.rs:82-105` at HEAD). The avatar keeps its 12-line problem list for the control page. | Low. | `cargo test -p vox_stream`; `cargo test -p vox-world appdir`; run each app once and read `avatar.log` and `vox.log` |
+| 13 | Voice: lip sync and codec | `bins/vox-stream/src/sound/netvoice.rs:7-9,23`; `bins/vox-stream/src/app/startup.rs` | `crates/vox-world/src/voice/lipsync.rs:1-9`; `crates/vox-voice/src/lib.rs:1-20` | **REUSE** (already done) | `vox-voice::lipsync` and `vox-voice` are the shared engines. | none | none |
+| 14 | Voice: mono → 16 kHz → packets | `bins/vox-stream/src/sound/audio.rs:37-56` (`send_tap` downmix); `.../netvoice.rs:170-205` (`Sender`) | `crates/vox-world/src/voice/capture.rs:81-91` (`downmix`), `:103-131` (`Feed`) | **ABSTRACT** (S9) | Both downmix, resample with a `Resampler`, then `Packetizer::push`. The avatar rebuilds the resampler when the mic's rate changes; the game fixes it per stream. One `vox-voice` type does both. The avatar's downmix keeps a partial last frame, the game's drops it (`capture.rs:81-91`); the shared one drops it, as the game does. | Low. Voice tests use real recordings. | `cargo test -p vox-voice`; `cargo test -p vox-world voice`; `cargo test -p vox_stream netvoice` |
+| 15 | Audio devices (cpal) | `bins/vox-stream/src/sound/audio.rs:71-75,119-241,243-263` (mic, F32/I16/I32/U16, `device_name`, `list_mics`); `.../netvoice.rs:69-130` (output); `.../audience/guest/voice.rs:99-165` (output); `.../controls/control.rs:582-585` (device list) | `crates/vox-world/src/voice/capture.rs:42-77,135-205`; `crates/vox-world/src/voice/playback.rs:164-258`; `crates/vox-world/src/voice/device.rs:44-70` (device thread) | **ABSTRACT** (S10, S11, S12) | Five copies of "find a device whose name contains `want`", "build a stream per sample format", "step through wire-rate samples with linear interpolation". The avatar also supports `I32` input, which the game lacks. The avatar falls back to the default mic when a named one is missing (`audio.rs:124-148`); the game refuses (`capture.rs:64-77`: "a player who picked a mic should not get another"). Both rules stay, as a flag. | Medium on Windows: WASAPI behaviour differs by sample format; cannot be tested in CI. Saved device names (`mic=`, `net_output=` in `stream_settings.txt`, and `voice.json`) must keep matching: the game matches inputs by `description().name()` (`voice/capture.rs:41-44`), its playback by the deprecated `name()` (`voice/playback.rs:166-180`), and the avatar uses `name()` throughout (`audio.rs:68-70`, `netvoice.rs:72-79`, `control.rs:584`). The shared finders match `want` against both forms (section 3.7). | `cargo test -p vox-world voice`; `cargo test -p vox_stream`; `RUSTFLAGS="--cfg winchk" cargo check -p vox_stream`; manual: `--list-mics`, speak, hear a guest |
+| 16 | Voice playback and mixing | `bins/vox-stream/src/sound/netvoice.rs:26-130` (`Player`: two `Jitter`s, a sum, `unsafe impl Send`) | `crates/vox-world/src/voice/playback.rs:20-146` (`Playback`: up to 16 speakers, per-voice gains, device on its own thread) | **MERGE** (S12) | `Player` is a `Playback` with two speakers and gains (1, 1). Using `Playback` removes `unsafe impl Send/Sync` (`netvoice.rs:39-40`), because the stream lives on the device thread (`device.rs:44-70`), and gives the avatar master volume and bounded speakers. | Medium: the avatar's net voices must still play on the named `net_output` device (a virtual cable for OBS, `netvoice.rs:11-14`) and hold about 120 ms (`crates/vox-voice/src/lib.rs:17-18`, `PREBUFFER`). | `cargo test -p vox-world playback`; `cargo test -p vox_stream netvoice`; manual two-instance show with the relay |
+| 17 | Sound effects | `bins/vox-stream/src/scene/fx.rs:1-30` (a stream per effect through `guest::Playback::quiet`); `.../sound/voicefx.rs` | `crates/vox-world/src/works_sound.rs:158`, `ambience.rs:176` (Bevy `AudioPlayer`) | **LEAVE** | The avatar's effects must also feed the shorts' soundtrack (`fx.rs:1-5`, `guest/voice.rs:38-47`: `clips::program_play`), which Bevy's player cannot give. S12 changes only the device lookup in `guest/voice.rs`; this design does not change. | n/a | n/a |
+| 18 | Networking | `bins/vox-stream/src/network/net.rs:238-247` (`ws_url`), `:281-327` (`RelayDial`); `bins/vox-stream/src/network/net.rs:37` | `crates/vox-world/src/client/link.rs:43-55` (`ws_url`); `crates/vox-link/src/lib.rs` (`spawn`, `Dial`) | Transport and poses **REUSE** (done). The scheme rewrite is **ABSTRACT** (S16), into `vox-world`'s `client/link.rs`, not `vox-link`, which is a native-only dependency of `vox-world` while `client/link.rs` also builds for wasm32. The protocols are **LEAVE**. | Both already dial through `vox_link::spawn` and apply poses with `vox_world::pose`. The relay's messages (`Msg`, session create over HTTP, `net.rs:249-270`) and the world's `ToServer`/`ToClient` are different protocols with different trust. Only the `http→ws`, `https→wss` rewrite is a copy. | Low. | `cargo test -p vox-world link`; `cargo test -p vox_stream urls`; `cargo check -p vox-client --target wasm32-unknown-unknown --locked` |
+| 19 | Settings files | `bins/vox-stream/src/settings.rs:9-45` (key=value, `std::fs::write`); `bins/vox-stream/src/controls/hotkeys.rs:140-155` (`hotkeys.txt`, plain `fs::write` at `:209,235`) | `crates/vox-settings/src/lib.rs:62-71` (`write_atomic`, private); `:140-199` (TOML) | **ABSTRACT** the atomic write only (S14); formats **LEAVE** | The avatar rewrites `stream_settings.txt` and `hotkeys.txt` often with a plain `fs::write`; a crash can truncate them. `write_atomic` is the fix and already exists. The formats differ on purpose: the avatar's is a hand-edited `key=value` file the control page also writes, the game's are TOML and JSON read by the launcher. | Low. | `cargo test -p vox-settings`; `cargo test -p vox_stream` |
+| 20 | Assets, files, the app root | `bins/vox-stream/src/main.rs:296-311` (`asset_base`), `:348-350`; reads with `std::fs` at `character/wardrobe.rs:238-244,291-315`, `character/bevel/mod.rs:223`, `scene/stage.rs:261,276` | `bins/vox-client/src/main.rs:295-308` (`find_root`); `crates/vox-world/src/files.rs:25-58,148-` (`base`, `read_string`, overlays) | **ABSTRACT** the root search (S15); **REUSE** `files::read_string` for data JSON (in S7 and S19) | Two walks from the working folder and the executable's ancestors, with different markers (avatar: `assets/models`; client: `data/blocks.json` and `assets/`). Reading game data through `files::read_string` makes resource-pack overlays and the browser's fetched files work in both. | Low. The avatar's search goes eight levels up and falls back to the executable's folder (installed copies); keep that. The client builds for wasm32, so `find_root` is `#[cfg(not(target_arch = "wasm32"))]`, and the client keeps its `canonicalize` (`main.rs:306`). | `cargo test -p vox-world files`; run each from `target/release` and from the repo root |
+| 21 | Input and hotkeys | `bins/vox-stream/src/controls/commands.rs:111` (`handle_input`); `bins/vox-stream/src/controls/hotkeys.rs:1-30,241-260,331-360` (global, Windows) | `crates/vox-world/src/input/` (actions, bindings); used by the avatar at `plugins.rs:190` | **REUSE** (done) for world walking and building; stage keys and global hotkeys **LEAVE** | A streamer's hotkeys must work while a game has focus (`RegisterHotKey`), which the game's action layer does not do. | n/a | n/a |
+| 22 | Cameras | `bins/vox-stream/src/scene/camera.rs:1-55` (framings, two-shot, shake) | `crates/vox-world/src/client/camera.rs:28`; `bins/vox-client/src/lib.rs:444-460` | **LEAVE** | The avatar frames a character for a stream; the game follows a body. In a world the avatar runs both: `update_camera` then `world::camera` (`plugins.rs:194`). The camera spawns differ on purpose (transparent window, webcam target, depth of field: `lighting.rs:189-246`). | n/a | n/a |
+| 23 | Weather and sky | `bins/vox-stream/src/scene/particles.rs:22-52` (set weather); `bins/vox-stream/src/app/configure.rs:488` | `crates/vox-world/src/outdoors.rs` (sky, rain, fog); `crates/vox-core/src/weather.rs` | **REUSE** (done) for worlds | In a world the avatar runs `outdoors::update` and lets it light the scene (`plugins.rs:199`, `lighting.rs:618`). Set weather particles are a separate show effect (row 7). | n/a | n/a |
+| 24 | Fonts, HUD, bubbles | `bins/vox-stream/src/scene/bubbles.rs:174`, `crowd.rs:161`, `output/cards.rs:104` (Press Start 2P); `bins/vox-stream/src/model.rs:30-45` (text HUD) | `crates/vox-world/src/ui_fonts.rs:1-30`; `crates/vox-world/src/hud.rs:1-8` | **LEAVE** | The game's HUD is the pixel hotbar and button hints (`hud.rs:1-8`); without `HudPlugin` the world client shows a text line, which is what the avatar uses. Speech bubbles and cards exist only in the avatar. The game does not use Press Start 2P (no match in its Rust). | n/a | n/a |
+| 25 | `world_glue.rs` | `bins/vox-stream/src/world_glue.rs:1-47` | `crates/vox-world/src/lib.rs:106-140` (`WorldRender`, `LocalAvatar`) | **LEAVE** | It is the bridge itself, 47 lines, and it only fills the fields the avatar needs. It never sets `LocalAvatar.clips` or consumes `.emote` because the avatar adds no wheel (`plugins.rs:186-205`, `main.rs:377-378`). | n/a | n/a |
+| 26 | `--cfg winchk` Windows code | `bins/vox-stream/Cargo.toml:33-37`; `controls/hotkeys.rs:241,254,331,353`; `app/applog.rs:166-179`; `controls/control.rs:554-570`; `output/webcam.rs:513-560` | none: `windows-sys` appears only in the avatar's `Cargo.toml` (outside the launcher) | **LEAVE** | The webcam (OBS DirectShow shared memory), global hotkeys and console attach have no game counterpart. `winchk` exists to type-check them on Linux (`docs/avatar/PROJECT.md:429`). It must keep passing after every bead that touches `bins/vox-stream`. | The `cfg(windows)` blocks at `webcam.rs:522` and `control.rs:554` are not under `winchk`, so Linux checking does not cover them. Existing gap, not widened. | `RUSTFLAGS="--cfg winchk" cargo check -p vox_stream` |
+| 27 | Poses, rig, face parts, remote players | `bins/vox-stream/src/network/net.rs:37,737-799`; `bins/vox-stream/src/character/face.rs:6` | `crates/vox-world/src/pose.rs:1-322`; `crates/vox-world/src/proto.rs` | **REUSE** (done) | `Rig`, `Stream`, `Playout`, `capture`, `put`, `FACE_PARTS`, `HZ` and `DELAY` are all `vox-world`'s (`net.rs:37`, `sim.rs:18`, `face.rs:6`). | none | none |
 | 28 | Voice chat in a world, from the avatar | none | `crates/vox-world/src/voice/plugin.rs`; added by the client at `bins/vox-client/src/lib.rs:250` | **LEAVE** (deferred: a new feature with privacy implications; no bead) | The avatar can join a world (`--world`) but has no voice chat there. Sending a streamer's mic to other players is a new feature, not clean-up, and it needs its own owner decision (lead's ruling). If it is ever built, it would start after S9 to S12 and take packets from the avatar's mic through the shared `Uplink`, so two streams never share one mic. | **High**: privacy (a mic that sends to strangers), and the avatar's mic gate and noise floor. | n/a |
 
 ## 3. Targets and order dependencies
@@ -130,7 +130,7 @@ Order: none. Nothing else depends on it.
 - S2 adds `pub fn range(&mut self, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * self.unit() }` to
   `crates/vox-art/src/rng.rs` (the copies have it: `particles.rs:232-234`, `bevel/mod.rs:136-138`,
   `intro/mod.rs:293-296`), and adds `vox-art = { path = "../../crates/vox-art" }` to
-  `bins/vox-avatar/Cargo.toml` (it is not a dependency today; `bins/vox-avatar/Cargo.toml:6-30`).
+  `bins/vox-stream/Cargo.toml` (it is not a dependency today; `bins/vox-stream/Cargo.toml:6-30`).
   Then `Particles.rng: u32` (`particles.rs:126,182`) becomes a `vox_art::Rng`, with `r()` as `unit()`;
   `Avatar.rng: u64` (`main.rs:196`, init at `app/configure.rs:136`) becomes a `vox_art::Rng` and
   `rand01` calls `unit()`. `rand01` keeps its signature, so its 18 call lines need no edit:
@@ -291,7 +291,7 @@ pub fn open_input(dev: &cpal::Device, on: impl FnMut(&[f32], u32, usize) + Send 
                   on_err: impl FnMut(cpal::StreamError) + Send + 'static) -> Result<(cpal::Stream, u32, usize), String>
 ```
 
-- Name matching. Saved settings (`mic=`, `net_output=` in `avatar_settings.txt`, and `voice.json`) hold
+- Name matching. Saved settings (`mic=`, `net_output=` in `stream_settings.txt`, and `voice.json`) hold
   device name strings written by the old code. The game matches inputs by `description().name()`
   (`capture.rs:41-44`) and lists outputs with the deprecated `name()` (`playback.rs:166-180`); the
   avatar uses `name()` everywhere. If the two forms differ on WASAPI, a streamer's virtual cable would
@@ -317,7 +317,7 @@ S12 (avatar playback and guest output), which can run in either order; S16 follo
 
 ### 3.8 Avatar `Player` becomes a `Playback` (row 16, bead S12)
 
-`bins/vox-avatar/src/sound/netvoice.rs:26-130` (`Mix`, `Player`, `open_stream`) goes. In its place
+`bins/vox-stream/src/sound/netvoice.rs:26-130` (`Mix`, `Player`, `open_stream`) goes. In its place
 `Player` wraps `vox_world::voice::playback::Playback::start(net_output)` and its `hear` calls
 `Playback::hear(who as u32, &from_wire(v), (1.0, 1.0))` (`playback.rs:108`). `to_wire`/`from_wire`
 (`netvoice.rs:135-158`) and the relay's `proto::Voice` stay. The status line comes from
@@ -340,7 +340,7 @@ pub fn open_in(dir: &Path, file: &str, prev: &str, cap: u64) -> Sink   // :181-1
 ```
 
 The client's `open_in` hard-codes `vox.log` and `vox.prev.log`; the avatar needs `avatar.log` and
-`avatar.prev.log` (`bins/vox-avatar/src/app/applog.rs:60-72` at HEAD), so the names become
+`avatar.prev.log` (`bins/vox-stream/src/app/applog.rs:60-72` at HEAD), so the names become
 arguments. The avatar's `write` pushes through `Sink::push` (gaining the cap and the control-character
 strip) and keeps its `problems` ring (`:82-105` at HEAD). `crate::note!` and `crate::problem!` stay as
 the avatar's macros (AGENTS.md, "Conventions").
@@ -350,7 +350,7 @@ the avatar's macros (AGENTS.md, "Conventions").
 Make `crates/vox-settings/src/lib.rs:63` `pub`. The avatar's `save_keys` (`settings.rs:39-45`) calls
 it with `settings_path()`'s parent and file name, and keeps its one-line-per-key control-character
 strip (`settings.rs:30-37`). `hotkeys.txt` is also written non-atomically (`hotkeys.rs:209,235`);
-both writes go through `write_atomic` in the same bead. `bins/vox-avatar/Cargo.toml` gains
+both writes go through `write_atomic` in the same bead. `bins/vox-stream/Cargo.toml` gains
 `vox-settings.workspace = true` (`Cargo.toml:22` names it in the workspace table).
 
 ### 3.11 `vox_world::files::find_root` (row 20, bead S15)
@@ -410,7 +410,7 @@ In the game, `Level` controls little at runtime, so S18 says what each step save
 
 ### 3.14 `vox_world::bevel` (row 8, beads S19, S20, S20b)
 
-S19 is a move with `git mv` of `bins/vox-avatar/src/character/bevel/{mod,atlas,mesh,apply,tests}.rs`
+S19 is a move with `git mv` of `bins/vox-stream/src/character/bevel/{mod,atlas,mesh,apply,tests}.rs`
 to `crates/vox-world/src/bevel/`, then fixing the imports. Its only avatar dependencies are:
 
 - `crate::asset_base()` (`bevel/mod.rs:223`) → `vox_world::files::base()` and `files::read_string`.
@@ -478,12 +478,12 @@ See section 6. The reasons are in the rows above; section 6 collects them.
 Each bead: **deps**, **read** (at most eight, with ranges), **change**, **do**, **accept**. AGENTS.md
 says never to run two writers on the same files at once, so the dependencies below are chosen so that
 no two beads that edit the same file can run together: the files shared between beads are
-`bins/vox-avatar/Cargo.toml` and `src/main.rs` (S2, S14, S15, S19), `bins/vox-client/src/main.rs`
+`bins/vox-stream/Cargo.toml` and `src/main.rs` (S2, S14, S15, S19), `bins/vox-client/src/main.rs`
 (S15, S18, S20), `bins/vox-client/src/lib.rs` (S7, S8, S18, S20, S20b),
-`bins/vox-avatar/src/network/net.rs` (S12, S16), `bins/vox-avatar/src/scene/lighting.rs` (S17, S19) and
+`bins/vox-stream/src/network/net.rs` (S12, S16), `bins/vox-stream/src/scene/lighting.rs` (S17, S19) and
 `crates/vox-world/src/lib.rs` (the in-flight `appdir` bead, S7, S8, S19). `winchk` means
-`RUSTFLAGS="--cfg winchk" cargo check -p vox_avatar`; run it after every bead that changes
-`bins/vox-avatar`.
+`RUSTFLAGS="--cfg winchk" cargo check -p vox_stream`; run it after every bead that changes
+`bins/vox-stream`.
 
 Two rules apply to the beads they name.
 
@@ -491,7 +491,7 @@ Two rules apply to the beads they name.
   S4 (RNG swaps), only when the diff in `report.html` is explained by the random pattern, and the
   commit message must say so. S5 to S8 and S19 must pass with no reference changes.
 - **Windows-only audio paths** (WASAPI, the OBS virtual cable: S9 to S12). The bead's acceptance is
-  `RUSTFLAGS="--cfg winchk" cargo check -p vox_avatar` plus unit tests of the pure parts. The manual
+  `RUSTFLAGS="--cfg winchk" cargo check -p vox_stream` plus unit tests of the pure parts. The manual
   Windows check is the owner's, listed in section 7.
 
 ### S1. Shared value noise (vox-core)
@@ -511,19 +511,19 @@ Two rules apply to the beads they name.
 
 ### S2. `vox_art::Rng::range`; the avatar's particle and `rand01` generators
 
-- deps: none. (First on `bins/vox-avatar/Cargo.toml` and `src/main.rs`.)
-- read: `crates/vox-art/src/rng.rs:1-60`; `bins/vox-avatar/src/scene/particles.rs:112-135,176-184,222-236`;
-  `bins/vox-avatar/src/main.rs:190-200,284-294`; `bins/vox-avatar/src/app/configure.rs:130-138`;
-  `bins/vox-avatar/Cargo.toml:6-30`.
-- change: `crates/vox-art/src/rng.rs`; `bins/vox-avatar/Cargo.toml`;
-  `bins/vox-avatar/src/scene/particles.rs`; `bins/vox-avatar/src/main.rs`;
-  `bins/vox-avatar/src/app/configure.rs`.
+- deps: none. (First on `bins/vox-stream/Cargo.toml` and `src/main.rs`.)
+- read: `crates/vox-art/src/rng.rs:1-60`; `bins/vox-stream/src/scene/particles.rs:112-135,176-184,222-236`;
+  `bins/vox-stream/src/main.rs:190-200,284-294`; `bins/vox-stream/src/app/configure.rs:130-138`;
+  `bins/vox-stream/Cargo.toml:6-30`.
+- change: `crates/vox-art/src/rng.rs`; `bins/vox-stream/Cargo.toml`;
+  `bins/vox-stream/src/scene/particles.rs`; `bins/vox-stream/src/main.rs`;
+  `bins/vox-stream/src/app/configure.rs`.
 - do: (1) add `range` and a test (`range(2.0, 3.0)` stays in `[2, 3)` over 1,000 draws). (2) Add the
   `vox-art` path dependency. (3) Replace `Particles.rng: u32` with `vox_art::Rng` (seed
   `0x2545_f491`), `r()` calling `unit()`, `range` calling `Rng::range`; keep the call sites
   unchanged. (4) Replace `Avatar.rng: u64` with `vox_art::Rng` (seed `0x9E3779B97F4A7C15`) and
   `rand01` with `unit()`.
-- accept: `cargo test -p vox-art && cargo test -p vox_avatar` -> pass; `winchk`; then the **full**
+- accept: `cargo test -p vox-art && cargo test -p vox_stream` -> pass; `winchk`; then the **full**
   visual suite, `python3 tools/test/visual_test.py` (all cases, not one), because `rand01` has 18
   call lines in seven files (blinks and eye darts, throws, commands, frame, lighting, model) and
   any snapshot's blink state can change -> within tolerance. If a case fails only because a random
@@ -534,14 +534,14 @@ Two rules apply to the beads they name.
 ### S3. Bevel uses the shared generator
 
 - deps: S2.
-- read: `bins/vox-avatar/src/character/bevel/mod.rs:120-150`;
-  `bins/vox-avatar/src/character/bevel/atlas.rs:10-50,195-255`;
-  `bins/vox-avatar/src/character/bevel/tests.rs:195-260`; `crates/vox-art/src/rng.rs:1-45`.
-- change: `bins/vox-avatar/src/character/bevel/mod.rs`; `bins/vox-avatar/src/character/bevel/atlas.rs`.
+- read: `bins/vox-stream/src/character/bevel/mod.rs:120-150`;
+  `bins/vox-stream/src/character/bevel/atlas.rs:10-50,195-255`;
+  `bins/vox-stream/src/character/bevel/tests.rs:195-260`; `crates/vox-art/src/rng.rs:1-45`.
+- change: `bins/vox-stream/src/character/bevel/mod.rs`; `bins/vox-stream/src/character/bevel/atlas.rs`.
 - do: delete `struct Rng(u32)` (`mod.rs:126-139`); at the four use sites (`atlas.rs:16,43,200,248`)
   build `vox_art::Rng::new(<the same seed expression> as u64)` and call `unit()` / `range()`. Keep
   `hash3` (row 4).
-- accept: `cargo test -p vox_avatar bevel` -> pass; then the full visual suite (`python3
+- accept: `cargo test -p vox_stream bevel` -> pass; then the full visual suite (`python3
   tools/test/visual_test.py`) -> pass. `--update` only for cases whose diff in `report.html` is the
   stubble or cloth pattern from the new generator, with that said in the commit message.
 
@@ -579,13 +579,13 @@ Two rules apply to the beads they name.
 ### S6. Portals and the avatar's stage sets use `insert_part`
 
 - deps: S5.
-- read: `crates/vox-world/src/portals.rs:606-645`; `bins/vox-avatar/src/scene/sets.rs:1-65`;
+- read: `crates/vox-world/src/portals.rs:606-645`; `bins/vox-stream/src/scene/sets.rs:1-65`;
   `crates/vox-world/src/blocks.rs` (the `insert_part` from S5).
-- change: `crates/vox-world/src/portals.rs`; `bins/vox-avatar/src/scene/sets.rs`.
+- change: `crates/vox-world/src/portals.rs`; `bins/vox-stream/src/scene/sets.rs`.
 - do: replace `portals.rs:622-638` and `sets.rs:38-53` with calls (portals first spawns with
   `Transform::from_translation(o)` and `layer.clone()`; the avatar adds `Name::new("level")`,
   `"level glass"`, `"level water"`, `"level fire"` after). Keep the sky and the `s.spawned` list.
-- accept: `cargo test -p vox-world && cargo test -p vox_avatar` -> pass; `winchk`;
+- accept: `cargo test -p vox-world && cargo test -p vox_stream` -> pass; `winchk`;
   `python3 tools/test/visual_test.py --only yard_blocks` and `--only block_gallery` -> pass, with no
   reference changes.
 
@@ -593,11 +593,11 @@ Two rules apply to the beads they name.
 
 - deps: the in-flight `appdir` bead is committed (it edits `crates/vox-world/src/lib.rs` too).
   Do not start before.
-- read: `bins/vox-avatar/src/character/wardrobe.rs:225-320,520-640,655-765`;
+- read: `bins/vox-stream/src/character/wardrobe.rs:225-320,520-640,655-765`;
   `bins/vox-client/src/lib.rs:560-650`; `crates/vox-world/src/files.rs:25-58,145-160`;
   `data/head_fit.json` (first 12 lines); `tools/assets/build_catalogue.py:95-100`.
 - change: new `crates/vox-world/src/wardrobe.rs`; `crates/vox-world/src/lib.rs`;
-  `bins/vox-avatar/src/character/wardrobe.rs`; `bins/vox-client/src/lib.rs`.
+  `bins/vox-stream/src/character/wardrobe.rs`; `bins/vox-client/src/lib.rs`.
 - do: write `Fit`, `load_fits`, `load_bare`, `hat_top`, `Slot`, `placement` (section 3.4) with tests
   for the moustache, clown, default-fit and bare-head cases. First check that every entry in
   `data/head_fit.json` has all five keys (so the per-field default is behaviour-neutral) and say so
@@ -606,17 +606,17 @@ Two rules apply to the beads they name.
   `files::read_string`. Port the two avatar tests that read the JSON
   (`wardrobe.rs:733-765`) to use the shared loaders, and add the `ITEMS` vs `data/wardrobe.json`
   test.
-- accept: `cargo test -p vox-world wardrobe && cargo test -p vox_avatar wardrobe` -> pass; `winchk`;
+- accept: `cargo test -p vox-world wardrobe && cargo test -p vox_stream wardrobe` -> pass; `winchk`;
   the visual suite passes with no reference changes; manual: in each app wear `cowboy`, `moustache` and `clown` on `blue.glb` and `dog.glb` and compare
   with HEAD screenshots (hats and face pieces are not in the visual cases).
 
 ### S8. `vox_world::clips`: one animation-graph builder
 
 - deps: S7 (shared `crates/vox-world/src/lib.rs` and `bins/vox-client/src/lib.rs`).
-- read: `bins/vox-avatar/src/model.rs:60-130`; `bins/vox-avatar/src/character/puppet.rs:10-35,66-100`;
+- read: `bins/vox-stream/src/model.rs:60-130`; `bins/vox-stream/src/character/puppet.rs:10-35,66-100`;
   `bins/vox-client/src/lib.rs:466-502`; `crates/vox-world/src/lib.rs:25-60`.
 - change: new `crates/vox-world/src/clips.rs`; `crates/vox-world/src/lib.rs`;
-  `bins/vox-avatar/src/model.rs`; `bins/vox-avatar/src/character/puppet.rs`;
+  `bins/vox-stream/src/model.rs`; `bins/vox-stream/src/character/puppet.rs`;
   `bins/vox-client/src/lib.rs`.
 - do: write `add_clips` (section 3.5) with a unit test that builds a `Gltf`-free case by passing
   the filter a list of names (split the name-resolution so it can be tested without a glTF: a pure
@@ -625,7 +625,7 @@ Two rules apply to the beads they name.
   result differs from the file index). `ClipNode` has `index` (section 3.5). Replace the three
   loops; keep `av.clip_order`, `av.own_clips` (file index >= 100, taken from `ClipNode::index`) and
   the `Face: ` filter in the avatar.
-- accept: `cargo test -p vox_avatar && cargo test -p vox-world clips` -> pass; `winchk`;
+- accept: `cargo test -p vox_stream && cargo test -p vox-world clips` -> pass; `winchk`;
   `python3 tools/test/visual_test.py --only studio_dog` and `--only green_peanut` -> pass, with no
   reference changes;
   `cargo check -p vox-client --target wasm32-unknown-unknown --locked` -> ok.
@@ -635,16 +635,16 @@ Two rules apply to the beads they name.
 - deps: none.
 - read: `crates/vox-voice/src/lib.rs`; `crates/vox-voice/src/resample.rs:1-60`;
   `crates/vox-voice/src/packet.rs:60-130`; `crates/vox-world/src/voice/capture.rs:78-135,206-250`;
-  `bins/vox-avatar/src/sound/netvoice.rs:160-212`; `bins/vox-avatar/src/sound/audio.rs:28-56`.
+  `bins/vox-stream/src/sound/netvoice.rs:160-212`; `bins/vox-stream/src/sound/audio.rs:28-56`.
 - change: new `crates/vox-voice/src/uplink.rs`; `crates/vox-voice/src/lib.rs`;
-  `crates/vox-world/src/voice/capture.rs`; `bins/vox-avatar/src/sound/netvoice.rs`;
-  `bins/vox-avatar/src/sound/audio.rs`.
+  `crates/vox-world/src/voice/capture.rs`; `bins/vox-stream/src/sound/netvoice.rs`;
+  `bins/vox-stream/src/sound/audio.rs`.
 - do: write `downmix` and `Uplink` (section 3.6; `Uplink::push` takes the caller's `&mut Packetizer`);
   tests: a 48 kHz tone gives the same packets as resampling and packetizing by hand; a rate change
   mid-stream rebuilds the resampler. Make `Feed` call them (keep the gain and its shared
   `Mutex<Packetizer>`) and `Sender::start` call `Uplink::push`; `send_tap`'s downmix calls
   `downmix`.
-- accept: `cargo test -p vox-voice && cargo test -p vox-world voice && cargo test -p vox_avatar
+- accept: `cargo test -p vox-voice && cargo test -p vox-world voice && cargo test -p vox_stream
   netvoice` -> pass; `winchk`; `cargo check -p vox-client --target wasm32-unknown-unknown --locked` -> ok.
   Windows-only audio rule (section 5): `winchk` plus the unit tests of the pure parts is the
   acceptance; the manual Windows check is the owner's (section 7).
@@ -654,7 +654,7 @@ Two rules apply to the beads they name.
 - deps: S9.
 - read: `crates/vox-world/src/voice/capture.rs:40-80,135-210`;
   `crates/vox-world/src/voice/playback.rs:160-260`; `crates/vox-world/src/voice/device.rs:1-75`;
-  `crates/vox-world/src/voice/mod.rs`; `bins/vox-avatar/src/sound/audio.rs:60-75,119-215`.
+  `crates/vox-world/src/voice/mod.rs`; `bins/vox-stream/src/sound/audio.rs:60-75,119-215`.
 - change: new `crates/vox-world/src/voice/cpal_io.rs`; `crates/vox-world/src/voice/mod.rs`;
   `crates/vox-world/src/voice/capture.rs`; `crates/vox-world/src/voice/playback.rs`.
 - do: write `device_name`, `device_matches`, `input_names`, `find_input`, `find_output` and
@@ -673,14 +673,14 @@ Two rules apply to the beads they name.
 ### S11. The avatar's microphone uses `cpal_io`
 
 - deps: S10.
-- read: `bins/vox-avatar/src/sound/audio.rs:1-30,60-262`; `bins/vox-avatar/src/controls/control.rs:575-600`;
+- read: `bins/vox-stream/src/sound/audio.rs:1-30,60-262`; `bins/vox-stream/src/controls/control.rs:575-600`;
   `crates/vox-world/src/voice/cpal_io.rs`.
-- change: `bins/vox-avatar/src/sound/audio.rs`; `bins/vox-avatar/src/controls/control.rs`.
+- change: `bins/vox-stream/src/sound/audio.rs`; `bins/vox-stream/src/controls/control.rs`.
 - do: replace `start_input`'s device search and its four-format `match` with `find_input(want,
   fallback)` and `open_input`, keeping the thread, `MicShared`, the error slot and the `running`
   flag; `list_mics` and the control page's device list use `input_names`/`device_name`. Keep `--wav`
   (`start_wav`, `audio.rs:77-117`) untouched.
-- accept: `cargo test -p vox_avatar` -> pass; `RUSTFLAGS="--cfg winchk" cargo check -p vox_avatar`
+- accept: `cargo test -p vox_stream` -> pass; `RUSTFLAGS="--cfg winchk" cargo check -p vox_stream`
   -> ok. Windows-only audio rule (section 5): that, plus the unit tests of the pure parts (the sample
   conversions, the name match), is the acceptance. The manual Windows check (`--list-mics` lists
   the same devices as at HEAD; a `mic=` saved at HEAD still selects the same device; the mouth follows
@@ -689,19 +689,19 @@ Two rules apply to the beads they name.
 ### S12. The avatar's playback uses `Playback`
 
 - deps: S10 (and, through S10, S9, which also edits `netvoice.rs`).
-- read: `bins/vox-avatar/src/sound/netvoice.rs:1-160,205-262`;
-  `bins/vox-avatar/src/audience/guest/voice.rs:95-165`;
+- read: `bins/vox-stream/src/sound/netvoice.rs:1-160,205-262`;
+  `bins/vox-stream/src/audience/guest/voice.rs:95-165`;
   `crates/vox-world/src/voice/playback.rs:60-160`; `crates/vox-world/src/voice/device.rs:10-40`;
-  `bins/vox-avatar/src/network/net.rs:600-620`.
-- change: `bins/vox-avatar/src/sound/netvoice.rs`; `bins/vox-avatar/src/audience/guest/voice.rs`;
-  `bins/vox-avatar/src/network/net.rs`.
+  `bins/vox-stream/src/network/net.rs:600-620`.
+- change: `bins/vox-stream/src/sound/netvoice.rs`; `bins/vox-stream/src/audience/guest/voice.rs`;
+  `bins/vox-stream/src/network/net.rs`.
 - do: replace `Mix`, `Player`'s body and `open_stream` with a wrapper over `Playback` (section 3.8);
   remove the `unsafe impl Send/Sync`; adapt the call at `net.rs:610-611` to the status enum, which
   now names the device actually opened; map a failed open and a stream error from `Playback` onto
   `crate::problem!` so they reach the control page's problem list. Make `open_output` use
   `find_output`. The two tests at `netvoice.rs:227-262` keep passing unchanged.
-- accept: `cargo test -p vox_avatar && cargo test -p vox-world playback` -> pass;
-  `RUSTFLAGS="--cfg winchk" cargo check -p vox_avatar` -> ok. Windows-only audio rule (section 5):
+- accept: `cargo test -p vox_stream && cargo test -p vox-world playback` -> pass;
+  `RUSTFLAGS="--cfg winchk" cargo check -p vox_stream` -> ok. Windows-only audio rule (section 5):
   that plus the unit tests of the pure parts is the acceptance. The manual check (host a show and
   join it from a second instance on one machine; both voices play on the chosen `net_output`; a
   `net_output` saved at HEAD still selects the same device; no echo through the other instance's
@@ -711,36 +711,36 @@ Two rules apply to the beads they name.
 
 - deps: the in-flight `appdir` bead is committed. Do not start before.
 - read: `crates/vox-world/src/appdir.rs` (as committed); `bins/vox-client/src/applog.rs` (as committed);
-  `bins/vox-avatar/src/app/applog.rs` (as committed); `bins/vox-client/src/main.rs` (the `applog::init`
+  `bins/vox-stream/src/app/applog.rs` (as committed); `bins/vox-client/src/main.rs` (the `applog::init`
   call).
 - change: `crates/vox-world/src/appdir.rs` (add to it; do not add a module, so `crates/vox-world/src/lib.rs`
-  is not touched); `bins/vox-client/src/applog.rs`; `bins/vox-avatar/src/app/applog.rs`.
+  is not touched); `bins/vox-client/src/applog.rs`; `bins/vox-stream/src/app/applog.rs`.
 - do: move `Sink`, `format_line` and `open_in` there (section 3.9), with their existing tests; make the
   avatar's `write` call `Sink::push`; keep the problem list, the 12-line limit, `open_url`,
   `open_folder` and `attach_console_for_cli` in the avatar.
-- accept: `cargo test -p vox-world && cargo test -p vox_avatar && cargo test -p vox-client` -> pass;
+- accept: `cargo test -p vox-world && cargo test -p vox_stream && cargo test -p vox-client` -> pass;
   `winchk`; manual: put a line containing `\x1b[31m` through the control page's chat inject and read
   that `avatar.log` shows no escape character.
 
 ### S14. Atomic settings write; lock hygiene
 
-- deps: S2 (both edit `bins/vox-avatar/Cargo.toml`).
-- read: `bins/vox-avatar/src/settings.rs:1-70`; `crates/vox-settings/src/lib.rs:55-75`;
-  `bins/vox-avatar/Cargo.toml:6-30`; `bins/vox-avatar/src/controls/hotkeys.rs:330-345`.
-- change: `crates/vox-settings/src/lib.rs`; `bins/vox-avatar/Cargo.toml`;
-  `bins/vox-avatar/src/settings.rs`; `bins/vox-avatar/src/controls/hotkeys.rs`.
+- deps: S2 (both edit `bins/vox-stream/Cargo.toml`).
+- read: `bins/vox-stream/src/settings.rs:1-70`; `crates/vox-settings/src/lib.rs:55-75`;
+  `bins/vox-stream/Cargo.toml:6-30`; `bins/vox-stream/src/controls/hotkeys.rs:330-345`.
+- change: `crates/vox-settings/src/lib.rs`; `bins/vox-stream/Cargo.toml`;
+  `bins/vox-stream/src/settings.rs`; `bins/vox-stream/src/controls/hotkeys.rs`.
 - do: make `write_atomic` `pub`; add `vox-settings.workspace = true`; `save_keys` calls
   `write_atomic(dir, name, &text)`; in `hotkeys.rs` route both `hotkeys.txt` writes (`:209,235`)
   through `write_atomic` too, and replace the one `.lock().unwrap()` (`:338-339`) with
   `lock().unwrap_or_else(|e| e.into_inner())` (AGENTS.md "Conventions").
-- accept: `cargo test -p vox-settings && cargo test -p vox_avatar` -> pass; `winchk`.
+- accept: `cargo test -p vox-settings && cargo test -p vox_stream` -> pass; `winchk`.
 
 ### S15. One root-finding function
 
-- deps: S2 (both edit `bins/vox-avatar/src/main.rs`).
-- read: `bins/vox-avatar/src/main.rs:296-312`; `bins/vox-client/src/main.rs:295-310`;
+- deps: S2 (both edit `bins/vox-stream/src/main.rs`).
+- read: `bins/vox-stream/src/main.rs:296-312`; `bins/vox-client/src/main.rs:295-310`;
   `crates/vox-world/src/files.rs:20-60`.
-- change: `crates/vox-world/src/files.rs`; `bins/vox-avatar/src/main.rs`; `bins/vox-client/src/main.rs`.
+- change: `crates/vox-world/src/files.rs`; `bins/vox-stream/src/main.rs`; `bins/vox-client/src/main.rs`.
 - do: add `find_root` (section 3.11, `#[cfg(not(target_arch = "wasm32"))]`) with tests on a temporary
   folder tree; call it from both. Keep the avatar's fall back to the executable's folder and the
   client's `canonicalize` (`main.rs:306`).
@@ -750,14 +750,14 @@ Two rules apply to the beads they name.
 
 ### S16. `ws_scheme`
 
-- deps: S12 (both edit `bins/vox-avatar/src/network/net.rs`).
+- deps: S12 (both edit `bins/vox-stream/src/network/net.rs`).
 - read: `crates/vox-world/src/client/link.rs:38-60`; `crates/vox-world/src/client/mod.rs:25-45`;
-  `bins/vox-avatar/src/network/net.rs:236-248,888-902`.
-- change: `crates/vox-world/src/client/link.rs`; `bins/vox-avatar/src/network/net.rs`. (Not
+  `bins/vox-stream/src/network/net.rs:236-248,888-902`.
+- change: `crates/vox-world/src/client/link.rs`; `bins/vox-stream/src/network/net.rs`. (Not
   `vox-link`: section 3.12.)
 - do: add `pub fn ws_scheme` in `client/link.rs` with tests for the five forms in section 3.12; make
   `ws_url` there and the avatar's `ws_url` in `net.rs` use it (`vox_world::client::ws_scheme`).
-- accept: `cargo test -p vox-world link && cargo test -p vox_avatar urls` -> pass; `winchk`;
+- accept: `cargo test -p vox-world link && cargo test -p vox_stream urls` -> pass; `winchk`;
   `cargo check -p vox-client --target wasm32-unknown-unknown --locked` -> ok (this is the check that
   would have failed with the helper in `vox-link`).
 
@@ -766,12 +766,12 @@ Two rules apply to the beads they name.
 - deps: none. (`auto_level` goes in `detail.rs`, so this bead does not edit
   `crates/vox-world/src/lib.rs` and is not in that chain.)
 - read: `crates/vox-world/src/lib.rs:78-104`; `crates/vox-world/src/detail.rs:1-60`;
-  `bins/vox-avatar/src/scene/lighting.rs:536-600,770-800`.
-- change: `crates/vox-world/src/detail.rs`; `bins/vox-avatar/src/scene/lighting.rs`.
+  `bins/vox-stream/src/scene/lighting.rs:536-600,770-800`.
+- change: `crates/vox-world/src/detail.rs`; `bins/vox-stream/src/scene/lighting.rs`.
 - do: add the constants and `auto_level` (section 3.13), with tests for: `High` at 30 fps after 20 s
   goes to `Medium`; `Medium` goes to `Low`; `Low` stays; 30 fps at 5 s does nothing; 60 fps does
   nothing. Replace the inline test at `lighting.rs:581-596`.
-- accept: `cargo test -p vox-world && cargo test -p vox_avatar lighting` -> pass; `winchk`.
+- accept: `cargo test -p vox-world && cargo test -p vox_stream lighting` -> pass; `winchk`.
 
 ### S18. The game can run on `quality auto` (opt-in)
 
@@ -793,19 +793,19 @@ Two rules apply to the beads they name.
 
 - deps: S3, S8, S15, S17 (S8 for `crates/vox-world/src/lib.rs`; S15 for the avatar's `main.rs`; S17
   for `lighting.rs`).
-- read: `bins/vox-avatar/src/character/bevel/mod.rs:1-60,160-301`;
-  `bins/vox-avatar/src/character/bevel/apply.rs:55-165`; `crates/vox-world/src/lib.rs:25-70`;
-  `bins/vox-avatar/src/app/plugins.rs:128-140`; `bins/vox-avatar/src/app/configure.rs:405-445`;
-  `bins/vox-avatar/src/scene/lighting.rs:30-40`.
-- change: `git mv` the five files in `bins/vox-avatar/src/character/bevel/` to
-  `crates/vox-world/src/bevel/`; `crates/vox-world/src/lib.rs`; `bins/vox-avatar/src/main.rs`;
-  `bins/vox-avatar/src/character/mod.rs`; `bins/vox-avatar/src/scene/lighting.rs` (a system that
+- read: `bins/vox-stream/src/character/bevel/mod.rs:1-60,160-301`;
+  `bins/vox-stream/src/character/bevel/apply.rs:55-165`; `crates/vox-world/src/lib.rs:25-70`;
+  `bins/vox-stream/src/app/plugins.rs:128-140`; `bins/vox-stream/src/app/configure.rs:405-445`;
+  `bins/vox-stream/src/scene/lighting.rs:30-40`.
+- change: `git mv` the five files in `bins/vox-stream/src/character/bevel/` to
+  `crates/vox-world/src/bevel/`; `crates/vox-world/src/lib.rs`; `bins/vox-stream/src/main.rs`;
+  `bins/vox-stream/src/character/mod.rs`; `bins/vox-stream/src/scene/lighting.rs` (a system that
   fills `BevelInputs`).
 - do: fix imports; add `BevelInputs` and the `Bevellable` marker, and make `apply` generic over a
   query filter, `apply::<F: QueryFilter>` (section 3.14; the avatar uses `()`); move `CORNER_AO` and
   `ROUGHNESS` (the avatar's `lighting.rs` re-exports them); replace `crate::asset_base` with
   `files::base`. No behaviour change in the avatar.
-- accept: `cargo test -p vox-world bevel && cargo test -p vox_avatar` -> pass (the bevel tests moved
+- accept: `cargo test -p vox-world bevel && cargo test -p vox_stream` -> pass (the bevel tests moved
   with the code); `winchk`; `cargo check -p vox-client --target wasm32-unknown-unknown --locked` -> ok
   (this is the check that matters most: the module is Bevy-only, but it reads files, so use
   `files::read_string`); `python3 tools/test/visual_test.py` (all cases) -> pass with **no**
@@ -864,12 +864,12 @@ Two rules apply to the beads they name.
 ### S22. Docs: AGENTS.md and the module list say what is now shared
 
 - deps: S1 to S20b (every other bead; run it last, so the text matches the tree).
-- read: `AGENTS.md` (the `vox-world`, `vox-core`, `vox-voice` and `vox-avatar` (formerly `block-avatar`) rows of the layout
+- read: `AGENTS.md` (the `vox-world`, `vox-core`, `vox-voice` and `vox-stream` (formerly `block-avatar`) rows of the layout
   table, line 61 and the "Duplicated helpers" item under "Known gaps", about line 400);
   `crates/vox-world/src/lib.rs:1-25` (the `//!` module list); `docs/avatar/PROJECT.md` (the line that
   names `bevel`, about line 222, and the lines near 616 and 623).
 - change: `AGENTS.md`; `crates/vox-world/src/lib.rs` (only the `//!` doc); `docs/avatar/PROJECT.md`.
-- do: (1) in AGENTS.md, replace the `vox-avatar` (formerly `block-avatar`) row's "its own `bevel`, `lighting` and `particles`
+- do: (1) in AGENTS.md, replace the `vox-stream` (formerly `block-avatar`) row's "its own `bevel`, `lighting` and `particles`
   are different systems, not copies" with what is true after the beads (the bevel pass is now
   `vox-world::bevel`; `lighting` and `particles` stay the avatar's own). (2) Under "Known gaps",
   remove from "Duplicated helpers" the items that were fixed (the xorshift generators, value noise,
@@ -884,7 +884,7 @@ Two rules apply to the beads they name.
 ## 6. What stays separate, and why
 
 - **The studio light rig** (key/fill/rim presets per set, event lights, drop shadow, blur): a stage,
-  not a world (`bins/vox-avatar/src/scene/lighting.rs:1-34,248-370`). It already yields to
+  not a world (`bins/vox-stream/src/scene/lighting.rs:1-34,248-370`). It already yields to
   `outdoors` in a world (`lighting.rs:618,650`).
 - **Set particles**: no game counterpart (row 7). One edge: `particles::step` does not look at
   `Studio.outdoors` (`particles.rs:378-400`), so `weather:rain` over a world would draw the avatar's
@@ -895,7 +895,7 @@ Two rules apply to the beads they name.
   follows a body and draws pixel hints (rows 22, 24).
 - **The relay protocol, the control page, the audience features** (Twitch chat, questions, polls, the
   `tiny_http` ask page, clips and cards): avatar only; no game code does them
-  (`bins/vox-avatar/Cargo.toml:14-26`).
+  (`bins/vox-stream/Cargo.toml:14-26`).
 - **Windows code and `winchk`**: avatar only, and it has to stay type-checkable on Linux (row 26).
 - **Sound effects**: they must reach the shorts' soundtrack (row 17).
 - **The wardrobe item table, chat commands and hat bounce**: the table is the source of the JSON the
@@ -935,7 +935,7 @@ rulings.
    unit tests of the pure parts. **Manual Windows check, for the owner**, on a Windows machine with
    OBS, before S11 and S12 are accepted as done:
    - `--list-mics` lists the same devices as at HEAD;
-   - a `mic=` and a `net_output=` saved at HEAD in `avatar_settings.txt` still select the same
+   - a `mic=` and a `net_output=` saved at HEAD in `stream_settings.txt` still select the same
      devices (and a game `voice.json` saved at HEAD does too);
    - a misspelt `net_output` shows the device actually in use, and the problem appears on the control
      page;
@@ -957,7 +957,7 @@ rulings.
    prose. Section 5 lists the shared files and every bead's deps follow from them. `auto_level` lives
    in `detail.rs`, which takes S17 out of the `lib.rs` chain.
 10. **Wire and file formats do not change.** No bead touches `vox_core::wire`, the relay's messages or
-    `data/*.json`. The device names saved in `avatar_settings.txt` and `voice.json` are effectively a
+    `data/*.json`. The device names saved in `stream_settings.txt` and `voice.json` are effectively a
     file format and must keep matching (section 3.7). If a writer finds it must change a format, it
     stops and asks.
 

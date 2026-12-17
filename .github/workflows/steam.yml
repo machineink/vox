@@ -12,9 +12,9 @@ name: Steam
 # depot is a universal Vox.app beside assets/ and data/ (deploy/steam/macos/make-app.sh).
 #
 # The depot the upload sends is not the build's folder: the launcher job builds Vox Launcher for each
-# platform (launcher.yml's way, updater artifacts off), the upload job fetches the avatar release named in
-# deploy/steam/avatar-release.txt (cosign, then sha256), and deploy/steam/stage_depot.sh puts the launcher
-# at the top, the client in game/, the avatar in avatar/, and steam.json beside the launcher. The launch
+# platform (launcher.yml's way, updater artifacts off), the upload job fetches the stream release named in
+# deploy/steam/stream-release.txt (cosign, then sha256), and deploy/steam/stage_depot.sh puts the launcher
+# at the top, the client in game/, the stream in stream/, and steam.json beside the launcher. The launch
 # option names the launcher (deploy/steam/README.md, step 3).
 #
 # Every v* tag also attaches the builds to its GitHub release (the release job), whatever happens
@@ -31,7 +31,7 @@ name: Steam
 # (STEAM_APP_ID, STEAM_DEPOT_WINDOWS, STEAM_DEPOT_LINUX, optional STEAM_DEPOT_MACOS and
 # STEAM_BRANCH) are the repository's: a job's `if` can't see an environment's. The macOS depot is
 # uploaded only when STEAM_DEPOT_MACOS is set. The secrets (STEAM_USERNAME, STEAM_CONFIG_VDF) are
-# in the "steam" environment, limited to v* and avatar-v* tags (the upload job runs on v* only). The macOS signing secrets (MACOS_CERT_P12,
+# in the "steam" environment, limited to v* and stream-v* tags (the upload job runs on v* only). The macOS signing secrets (MACOS_CERT_P12,
 # MACOS_CERT_PASSWORD, APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD) are the repository's: the macOS
 # job signs and notarises only when all five are set (see make-app.sh).
 #
@@ -323,7 +323,7 @@ jobs:
           # An immutable release takes no files once published (HTTP 422), so the release is made
           # as a draft, filled, and only then published. steam.yml and servers.yml both fill a v*
           # tag's release: whichever comes first makes the draft, and each publishes only once
-          # the other's files are on it (tools/release/publish.sh). avatar.yml takes avatar-v*.
+          # the other's files are on it (tools/release/publish.sh). stream.yml takes stream-v*.
           bash tools/release/publish.sh "$TAG" "vox-client vox-server" out/*
 
   launcher:
@@ -488,7 +488,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: steam
-    # the steam environment admits v* tags (the avatar no longer uploads to Steam), and this job runs on v* only, so a manual run from a branch builds and stops
+    # the steam environment admits v* tags (the stream no longer uploads to Steam), and this job runs on v* only, so a manual run from a branch builds and stops
     if: vars.STEAM_APP_ID != '' && startsWith(github.ref, 'refs/tags/v')
     steps:
       - uses: actions/checkout@v4
@@ -528,42 +528,42 @@ jobs:
             && test -f steam-launcher/linux/lib/libfontconfig.so.1 && test -f steam-launcher/linux/lib/libharfbuzz.so.0
           test -d "steam-launcher/macos/Vox Launcher.app"
       - uses: sigstore/cosign-installer@v3
-      - name: Fetch the avatar release (the Windows and Linux depots' avatar/)
-        # the avatar's release files, checked as docs/help/verify-downloads.md says: the signed SHA256SUMS first, then the files
+      - name: Fetch the stream release (the Windows and Linux depots' stream/)
+        # the stream's release files, checked as docs/help/verify-downloads.md says: the signed SHA256SUMS first, then the files
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          tag="$(grep -v '^#' deploy/steam/avatar-release.txt | sed 's/[[:space:]]*$//' | grep . | head -1)"
-          [[ "$tag" =~ ^avatar-v[0-9][A-Za-z0-9._-]*$ ]] || { echo "deploy/steam/avatar-release.txt has no avatar-v<version> line"; exit 1; }
-          V="${tag#avatar-}"
-          mkdir -p avatar-dl
-          gh release download "$tag" --dir avatar-dl \
-            --pattern "vox-avatar-$V-SHA256SUMS.txt" --pattern "vox-avatar-$V-SHA256SUMS.txt.sigstore.json" \
-            --pattern "vox-avatar-$V-windows-x64.zip" --pattern "vox-avatar-$V-linux-x64.tar.gz"
-          cd avatar-dl
+          tag="$(grep -v '^#' deploy/steam/stream-release.txt | sed 's/[[:space:]]*$//' | grep . | head -1)"
+          [[ "$tag" =~ ^stream-v[0-9][A-Za-z0-9._-]*$ ]] || { echo "deploy/steam/stream-release.txt has no stream-v<version> line"; exit 1; }
+          V="${tag#stream-}"
+          mkdir -p stream-dl
+          gh release download "$tag" --dir stream-dl \
+            --pattern "vox-stream-$V-SHA256SUMS.txt" --pattern "vox-stream-$V-SHA256SUMS.txt.sigstore.json" \
+            --pattern "vox-stream-$V-windows-x64.zip" --pattern "vox-stream-$V-linux-x64.tar.gz"
+          cd stream-dl
           # the certificate names the repository this workflow runs in, which is the one the release is in
-          # and the tag it was signed for must be this release's, not any avatar-v tag
+          # and the tag it was signed for must be this release's, not any stream-v tag
           repo_re="$(printf '%s' "$GH_REPO" | sed 's/\./\\./g')"
           tag_re="$(printf '%s' "$tag" | sed 's/\./\\./g')"
-          cosign verify-blob "vox-avatar-$V-SHA256SUMS.txt" \
-            --bundle "vox-avatar-$V-SHA256SUMS.txt.sigstore.json" \
-            --certificate-identity-regexp '^https://github\.com/'"$repo_re"'/\.github/workflows/avatar\.yml@refs/tags/'"$tag_re"'$' \
+          cosign verify-blob "vox-stream-$V-SHA256SUMS.txt" \
+            --bundle "vox-stream-$V-SHA256SUMS.txt.sigstore.json" \
+            --certificate-identity-regexp '^https://github\.com/'"$repo_re"'/\.github/workflows/stream\.yml@refs/tags/'"$tag_re"'$' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com
           # both archives must be listed: --ignore-missing alone passes when one of them is not
-          for f in "vox-avatar-$V-windows-x64.zip" "vox-avatar-$V-linux-x64.tar.gz"; do
-            awk -v f="$f" '{ n = $2; sub(/^\*/, "", n); if (n == f) found = 1 } END { exit !found }' "vox-avatar-$V-SHA256SUMS.txt" \
+          for f in "vox-stream-$V-windows-x64.zip" "vox-stream-$V-linux-x64.tar.gz"; do
+            awk -v f="$f" '{ n = $2; sub(/^\*/, "", n); if (n == f) found = 1 } END { exit !found }' "vox-stream-$V-SHA256SUMS.txt" \
               || { echo "$f is not listed in its SHA256SUMS"; exit 1; }
           done
-          sha256sum -c --ignore-missing "vox-avatar-$V-SHA256SUMS.txt"
-          # each archive's top folder (pack.py's, named for the version with its leading v) is the avatar/ folder
-          mkdir -p ../avatar-stage/windows ../avatar-stage/linux win lin
-          unzip -q "vox-avatar-$V-windows-x64.zip" -d win
-          tar -xzf "vox-avatar-$V-linux-x64.tar.gz" -C lin
-          cp -a "win/vox-avatar-$V-windows-x64/." ../avatar-stage/windows/
-          cp -a "lin/vox-avatar-$V-linux-x64/." ../avatar-stage/linux/
-          test -f ../avatar-stage/windows/vox-avatar.exe && test -f ../avatar-stage/linux/vox-avatar
+          sha256sum -c --ignore-missing "vox-stream-$V-SHA256SUMS.txt"
+          # each archive's top folder (pack.py's, named for the version with its leading v) is the stream/ folder
+          mkdir -p ../stream-stage/windows ../stream-stage/linux win lin
+          unzip -q "vox-stream-$V-windows-x64.zip" -d win
+          tar -xzf "vox-stream-$V-linux-x64.tar.gz" -C lin
+          cp -a "win/vox-stream-$V-windows-x64/." ../stream-stage/windows/
+          cp -a "lin/vox-stream-$V-linux-x64/." ../stream-stage/linux/
+          test -f ../stream-stage/windows/vox-stream.exe && test -f ../stream-stage/linux/vox-stream
       - name: Build vox-pack (checks the official packs)
         run: cargo build --release --locked -p vox-pack
       - name: Fetch the official packs into the depots
@@ -576,8 +576,8 @@ jobs:
           # the macOS depot is uploaded only when its id is set (see Upload to Steam below)
           if [ -n "$DEPOT_MACOS" ]; then folders+=(steam/macos); fi
           deploy/steam/fetch_packs.sh "${folders[@]}"
-      - name: Stage the depots (launcher, game/, avatar/, steam.json)
-        # deploy/steam/stage_depot.sh: the depot folders the upload sends. The macOS depot has no avatar.
+      - name: Stage the depots (launcher, game/, stream/, steam.json)
+        # deploy/steam/stage_depot.sh: the depot folders the upload sends. The macOS depot has no stream.
         env:
           APP: ${{ vars.STEAM_APP_ID }}
           DEPOT_MACOS: ${{ vars.STEAM_DEPOT_MACOS }}
@@ -585,10 +585,10 @@ jobs:
           set -euo pipefail
           deploy/steam/stage_depot.sh --platform windows --app "$APP" \
             --launcher steam-launcher/windows/vox-launcher.exe --game steam/windows \
-            --avatar avatar-stage/windows --out depots/windows
+            --stream stream-stage/windows --out depots/windows
           deploy/steam/stage_depot.sh --platform linux --app "$APP" \
             --launcher steam-launcher/linux --game steam/linux \
-            --avatar avatar-stage/linux --out depots/linux
+            --stream stream-stage/linux --out depots/linux
           if [ -n "$DEPOT_MACOS" ]; then
             deploy/steam/stage_depot.sh --platform macos --app "$APP" \
               --launcher "steam-launcher/macos/Vox Launcher.app" --game steam/macos --out depots/macos

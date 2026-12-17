@@ -104,12 +104,12 @@ pub fn command(
     cmd
 }
 
-/// The command that starts Vox Avatar, run from its version folder `cwd`. `home` is
-/// `VOX_AVATAR_HOME`, the folder `avatar_settings::folder` names, so the avatar keeps its settings
+/// The command that starts Vox Stream, run from its version folder `cwd`. `home` is
+/// `VOX_STREAM_HOME`, the folder `stream_settings::folder` names, so the stream keeps its settings
 /// and log there and never in the version folder, which an update replaces wholesale.
-pub fn avatar_command(program: &Path, cwd: &Path, home: &Path) -> Command {
+pub fn stream_command(program: &Path, cwd: &Path, home: &Path) -> Command {
     let mut cmd = Command::new(program);
-    cmd.current_dir(cwd).env("VOX_AVATAR_HOME", home);
+    cmd.current_dir(cwd).env("VOX_STREAM_HOME", home);
     cmd
 }
 
@@ -551,18 +551,18 @@ mod tests {
     }
 
     #[test]
-    fn the_avatar_command_runs_from_its_version_folder_and_keeps_its_files_out_of_it() {
-        let cwd = Path::new("/d/avatar/versions/1.2.0");
-        let home = Path::new("/home/a/vox/Avatar");
-        let cmd = avatar_command(&cwd.join("vox_avatar"), cwd, home);
-        assert_eq!(cmd.get_program(), cwd.join("vox_avatar").as_os_str());
+    fn the_stream_command_runs_from_its_version_folder_and_keeps_its_files_out_of_it() {
+        let cwd = Path::new("/d/stream/versions/1.2.0");
+        let home = Path::new("/home/a/vox/Stream");
+        let cmd = stream_command(&cwd.join("vox_stream"), cwd, home);
+        assert_eq!(cmd.get_program(), cwd.join("vox_stream").as_os_str());
         assert_eq!(cmd.get_args().count(), 0);
         assert_eq!(cmd.get_current_dir(), Some(cwd));
         let env: Vec<_> = cmd.get_envs().collect();
         let get = |k: &str| env.iter().find(|(n, _)| *n == k).and_then(|(_, v)| *v);
-        assert_eq!(get("VOX_AVATAR_HOME"), Some(home.as_os_str()));
+        assert_eq!(get("VOX_STREAM_HOME"), Some(home.as_os_str()));
         assert_eq!(get("VOX_TOKEN"), None);
-        assert!(!home.starts_with(cwd), "the avatar's folder must not be the version folder");
+        assert!(!home.starts_with(cwd), "the stream's folder must not be the version folder");
     }
 
     #[test]

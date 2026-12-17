@@ -1,6 +1,6 @@
 //! Mouths from voice: each speaker's decoded voice goes through the same analysis and mouth
-//! picker that Vox Avatar uses ([`vox_voice::lipsync`]), and the mouth it picks is shown
-//! as one of the character's face parts (the same names Vox Avatar uses, see
+//! picker that Vox Stream uses ([`vox_voice::lipsync`]), and the mouth it picks is shown
+//! as one of the character's face parts (the same names Vox Stream uses, see
 //! [`crate::pose::FACE_PARTS`]).
 //!
 //! Remote players are fed from the voice packets the server sends; you are fed from the packets
@@ -26,8 +26,8 @@ pub const IDLE_S: f64 = 10.0;
 /// One analysis frame, in seconds (the analyzer's 10 ms window).
 const FRAME_S: f32 = 0.01;
 
-/// The face part for each mouth, by [`Mouth::slot`]: the same table Vox Avatar uses for its
-/// Neutral expression (`bins/vox-avatar/src/character/face.rs`). `Rest` is `None`: the pose's
+/// The face part for each mouth, by [`Mouth::slot`]: the same table Vox Stream uses for its
+/// Neutral expression (`bins/vox-stream/src/character/face.rs`). `Rest` is `None`: the pose's
 /// own mouth stays.
 const MOUTH_PARTS: [Option<&str>; 7] = [
     None,

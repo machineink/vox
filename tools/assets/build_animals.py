@@ -84,7 +84,7 @@ class Out:
 class Vox:
     """Integer voxel grid for one body part, relative to the joint: 5 cm units, or 5 / `res` cm for
     a finer part (the Brain's head and shirt use res=4, 1.25 cm voxels). One part, one grid: the
-    avatar app's bevel pass finds each mesh's grid from its quads."""
+    Vox Stream's bevel pass finds each mesh's grid from its quads."""
 
     def __init__(self, res=1):
         self.v = {}
@@ -166,7 +166,7 @@ class Palette:
 def greedy(faces, s, inset=0.0):
     """Merges same-coloured faces in one plane into rectangles. `faces` maps (direction, voxel) to
     a palette uv; the result is (positions, normals, uvs, indices). For the see-through glass and
-    fluid of a finer part, where per-voxel faces would only make the file bigger (the avatar app's
+    fluid of a finer part, where per-voxel faces would only make the file bigger (Vox Stream's
     bevel pass splits the glass back into voxel faces anyway)."""
     pos, nrm, uv, idx = [], [], [], []
     for d in DIRS:
@@ -210,7 +210,7 @@ def mesh_vox(vox, pal, translucent=False):
     pos, nrm, uv, idx = [], [], [], []
     s = V / vox.res
     if vox.res > 1:
-        # a finer part is merged into rectangles (the file stays small; the avatar app's bevel pass
+        # a finer part is merged into rectangles (the file stays small; Vox Stream's bevel pass
         # splits them back into voxel faces). That pass finds a mesh's grid from its quads' sides,
         # and takes 5 cm when half of them are multiples of it: check a merged part can't pass
         faces = {}

@@ -267,7 +267,7 @@ server and chunk keys:
   radius.
 - **Watchers** (the front page) ask for a small radius round the spawn.
 - Protocol 12 (11 went to ADR 0004's crossings). Until a client sends `View`, a world sends everything, as today. That helps
-  tests and the avatar app, which shares `vox-world`.
+  tests and Vox Stream, which shares `vox-world`.
 
 ### 4. Draw distance
 

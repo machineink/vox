@@ -10,7 +10,7 @@ import blocksAndCircuits from "../../../../../docs/help/blocks-and-circuits.md" 
 import worlds from "../../../../../docs/help/worlds.md" with { type: "text" };
 import scripting from "../../../../../docs/help/scripting.md" with { type: "text" };
 import accounts from "../../../../../docs/help/accounts.md" with { type: "text" };
-import avatar from "../../../../../docs/help/avatar.md" with { type: "text" };
+import stream from "../../../../../docs/help/stream.md" with { type: "text" };
 import launcher from "../../../../../docs/help/launcher.md" with { type: "text" };
 import troubleshooting from "../../../../../docs/help/troubleshooting.md" with { type: "text" };
 import faq from "../../../../../docs/help/faq.md" with { type: "text" };
@@ -46,7 +46,7 @@ export const pages: HelpDoc[] = [
   doc("worlds.md", "worlds", worlds),
   doc("scripting.md", "scripting", scripting),
   doc("accounts.md", "accounts", accounts),
-  doc("avatar.md", "avatar", avatar),
+  doc("stream.md", "stream", stream),
   doc("launcher.md", "launcher", launcher),
   doc("troubleshooting.md", "troubleshooting", troubleshooting),
   doc("faq.md", "faq", faq),

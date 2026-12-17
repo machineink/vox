@@ -1656,7 +1656,7 @@ pub fn fog_visibility(vis: f32, view_m: f32, lod_rings: u8, far: bool) -> f32 {
 /// How much farther the game sees through the planet's haze than the authored look says (520 m by
 /// day, 260 m at night, times the biome's factor). The authored haze was 68 per cent fog at 200 m;
 /// six times as far leaves the ground crisp to a few hundred metres, and the far field's reach
-/// (`fog_visibility`) still caps it. The avatar app keeps the authored haze.
+/// (`fog_visibility`) still caps it. Vox Stream keeps the authored haze.
 pub const EARTH_HAZE_THIN: f32 = 6.0;
 
 /// Where the clear air's fog starts, as a share of where it is full (`earth_falloff`). The last 40
@@ -1685,7 +1685,7 @@ pub fn earth_falloff(vis: f32, weather: f32, edge: bool) -> FogFalloff {
 pub struct FrameExtras<'w> {
     prop_cache: Option<Res<'w, PropCache>>,
     entities: Option<Res<'w, WorldEntities>>,
-    /// the app's own Detail; the avatar app has none, so the haze is not capped there
+    /// the app's own Detail; Vox Stream has none, so the haze is not capped there
     detail: Option<Res<'w, Detail>>,
     /// the far rings' progress: the planet's map stays below you until they are built
     far_stats: Option<Res<'w, crate::client::FarStats>>,
@@ -1739,7 +1739,7 @@ type GradedCameras<'w, 's> =
     Query<'w, 's, (&'static mut bevy::camera::Exposure, Option<&'static mut bevy::render::view::ColorGrading>), (With<SkyGrade>, With<crate::WorldCamera>)>;
 
 /// Marks a camera whose exposure and colour grade follow the sky ([`exposure_ev100`], [`grade_for`]).
-/// The avatar app's camera does not carry it, so its look does not change.
+/// Vox Stream's camera does not carry it, so its look does not change.
 #[derive(Component, Debug, Default)]
 pub struct SkyGrade;
 
@@ -2181,11 +2181,11 @@ pub fn update(
         Style::Earth => look.light * (1.0 - look.night) * 0.4,
     };
     let air_vis = w.air().map_or(f32::INFINITY, |a| a.visibility);
-    // the game's planet haze is thinned (the avatar app, with no Detail, keeps the authored one)
+    // the game's planet haze is thinned (Vox Stream, with no Detail, keeps the authored one)
     let detail = extras.detail.as_deref();
     let base = if look.style == Style::Earth && detail.is_some() { look.visibility * EARTH_HAZE_THIN } else { look.visibility };
     let mut vis = if volumetric { base.max(220.0) } else { base.min(air_vis.max(25.0)) };
-    // the app's own Detail (the avatar app has none: no cap there), from the view the world granted:
+    // the app's own Detail (Vox Stream has none: no cap there), from the view the world granted:
     // fewer rings than the device asks for end the far field sooner
     if let Some(d) = detail {
         let view = w.view_now();
@@ -2218,7 +2218,7 @@ pub fn update(
         directional_light_exponent: if look.style == Style::Earth { 24.0 } else { 6.0 },
         // the other styles' fog closes in like a wall; earth's is clear air with fog at the far
         // edge, or the haze that thickens gently with distance (`Detail::haze`, and always in the
-        // avatar app and under water)
+        // Vox Stream and under water)
         falloff: if look.style == Style::Earth {
             let edge = detail.is_some_and(|d| !d.haze) && under.is_none();
             earth_falloff(vis, weather, edge)

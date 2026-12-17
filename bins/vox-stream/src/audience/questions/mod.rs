@@ -8,7 +8,7 @@
 //! words list, and clean-up (audio is deleted once a question is finished; everything older
 //! than a day is dropped).
 //!
-//! Files, in `questions/` next to avatar_settings.txt:
+//! Files, in `questions/` next to stream_settings.txt:
 //!   index.tsv          the queue (one question per line), so a restart keeps it
 //!   <id>.wav           the levelled recording (16-bit mono), deleted when finished
 //!   banned.txt         banned accounts, one per line ("tw:login", or "name:x<TAB>address" for
@@ -183,7 +183,7 @@ mod tests {
     use super::*;
 
     fn tmpdir(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("avatar-q-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("stream-q-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

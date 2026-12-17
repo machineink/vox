@@ -1,15 +1,15 @@
 //! Snapshot mode for visual regression tests: load a character (and a set), let everything
 //! settle, freeze time, save one picture of the window and quit.
 //!
-//!     vox_avatar --snapshot out.png --model models/dog.glb --snapshot-set diner
-//!     vox_avatar --snapshot out.png --snapshot-set diner --snapshot-fx confetti
-//!     vox_avatar --snapshot out.png --model models/capybara.glb --snapshot-do "play:Hot spring" --snapshot-at 1.6
+//!     vox_stream --snapshot out.png --model models/dog.glb --snapshot-set diner
+//!     vox_stream --snapshot out.png --snapshot-set diner --snapshot-fx confetti
+//!     vox_stream --snapshot out.png --model models/capybara.glb --snapshot-do "play:Hot spring" --snapshot-at 1.6
 //!
 //! `--snapshot-do` sends one control-page command once the character is ready (playing a clip,
 //! say), and `--snapshot-at` is the moment every clip is held at (0.5 s by default): a picture of
 //! a pose, for reviewing a character.
 //!
-//!     vox_avatar --snapshot out.png --model models/brain.glb --snapshot-do "emote:hop" --snapshot-film 60
+//!     vox_stream --snapshot out.png --model models/brain.glb --snapshot-do "emote:hop" --snapshot-film 60
 //!
 //! `--snapshot-film <n>` keeps the clock and the clips running and saves `n` pictures, one every
 //! third frame (20 a second of simulated time): `out_000.png`, `out_001.png`, ... for things

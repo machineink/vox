@@ -12,7 +12,7 @@ Player help for Vox: how to get in, play, build and get out of trouble.
   doorways between them.
 - [Scripting a world](scripting.md): triggers in Luau, for world owners and pack authors.
 - [Accounts](accounts.md): sign-in, characters and your launch code.
-- [Avatar](avatar.md): the streaming avatar app.
+- [Stream](stream.md): Vox Stream, the streaming app.
 - [Launcher](launcher.md): installing and starting Vox outside Steam, signing in and profiles.
 - [Troubleshooting](troubleshooting.md): when something does not start or connect.
 - [Checking a download](verify-downloads.md): that a release file is genuine and unchanged.

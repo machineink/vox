@@ -22,10 +22,10 @@ const USAGE: &str = "usage:
   vox-dist keygen                         new seed and public key (run on Linux or macOS)
   vox-dist public                         public key of VOX_RELEASE_KEY
   vox-dist sign <file> [--out <path>]     sign a file's bytes with VOX_RELEASE_KEY
-  vox-dist verify <index.json> <index.json.sig> --key <public hex> [--product game|avatar]
+  vox-dist verify <index.json> <index.json.sig> --key <public hex> [--product game|stream]
   vox-dist index --out <path> [--old <index.json>] --add <id> --protocol <n>
                  --platform <p>=<manifest.json>... [--channel <name>]...
-                 [--released <unix>] [--generated <unix>] [--product game|avatar]
+                 [--released <unix>] [--generated <unix>] [--product game|stream]
   (--product: which product's index; game when the flag is left out)";
 
 /// Exit 2 for a bad command line, exit 1 for a failure.
@@ -157,13 +157,13 @@ fn run(args: &[String]) -> Result<String, CliError> {
     }
 }
 
-/// `--product game|avatar`: the product whose index a command reads or writes. The game is the
+/// `--product game|stream`: the product whose index a command reads or writes. The game is the
 /// default, so a command without the flag handles the launcher's own index.
 fn product_of(a: &Args) -> Result<Product, CliError> {
     match a.single("product")? {
         None | Some("game") => Ok(Product::Game),
-        Some("avatar") => Ok(Product::Avatar),
-        Some(other) => usage(format!("--product takes game or avatar, not {other:?}")),
+        Some("stream") => Ok(Product::Stream),
+        Some(other) => usage(format!("--product takes game or stream, not {other:?}")),
     }
 }
 
@@ -670,23 +670,23 @@ mod tests {
     }
 
     #[test]
-    fn avatar_index_takes_protocol_zero_and_its_own_platforms() {
+    fn stream_index_takes_protocol_zero_and_its_own_platforms() {
         let new = new_version("v0.1.0", 0, 100, &[Platform::WindowsX64]);
         let (bytes, _) =
-            build_index(Product::Avatar, None, &new, &chans(&["stable"]), 100).unwrap();
+            build_index(Product::Stream, None, &new, &chans(&["stable"]), 100).unwrap();
         let sig = sign_text(&SEED, &bytes);
-        let index = verify_index(Product::Avatar, &bytes, &sig, &public_hex(&SEED)).unwrap();
+        let index = verify_index(Product::Stream, &bytes, &sig, &public_hex(&SEED)).unwrap();
         assert_eq!(index.channel("stable").unwrap().id, "v0.1.0");
-        // the game's checks refuse the avatar's protocol 0
+        // the game's checks refuse the stream's protocol 0
         assert!(verify_index(Product::Game, &bytes, &sig, &public_hex(&SEED)).is_err());
     }
 
     #[test]
-    fn avatar_index_refuses_a_game_protocol_and_a_macos_build() {
+    fn stream_index_refuses_a_game_protocol_and_a_macos_build() {
         let game_protocol = new_version("v0.1.0", 14, 100, &[Platform::WindowsX64]);
-        assert!(build_index(Product::Avatar, None, &game_protocol, &[], 100).is_err());
+        assert!(build_index(Product::Stream, None, &game_protocol, &[], 100).is_err());
         let mac = new_version("v0.1.0", 0, 100, &[Platform::MacosUniversal]);
-        let err = build_index(Product::Avatar, None, &mac, &[], 100).unwrap_err();
+        let err = build_index(Product::Stream, None, &mac, &[], 100).unwrap_err();
         assert!(err.contains("macos-universal"), "{err}");
     }
 
@@ -697,7 +697,7 @@ mod tests {
     }
 
     #[test]
-    fn product_flag_defaults_to_the_game_and_takes_avatar() {
+    fn product_flag_defaults_to_the_game_and_takes_stream() {
         let args =
             |flags: &[&str]| -> Vec<String> { flags.iter().map(|s| s.to_string()).collect() };
         let parsed = |flags: &[&str]| -> Result<Product, ()> {
@@ -706,8 +706,8 @@ mod tests {
         };
         assert_eq!(parsed(&[]), Ok(Product::Game));
         assert_eq!(parsed(&["--product", "game"]), Ok(Product::Game));
-        assert_eq!(parsed(&["--product", "avatar"]), Ok(Product::Avatar));
-        assert!(parsed(&["--product", "Avatar"]).is_err());
-        assert!(parsed(&["--product", "avatar", "--product", "game"]).is_err());
+        assert_eq!(parsed(&["--product", "stream"]), Ok(Product::Stream));
+        assert!(parsed(&["--product", "Stream"]).is_err());
+        assert!(parsed(&["--product", "stream", "--product", "game"]).is_err());
     }
 }

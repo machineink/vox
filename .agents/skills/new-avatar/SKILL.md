@@ -1,7 +1,7 @@
 ---
 name: new-avatar
-description: Make a new avatar (an animal or creature on the shared block rig) for vox.fail and the avatar app, with its own poses, facial animations and props, then render its review sheets and open a pull request in the avatar format for review. Use for "make a <creature> avatar", an avatar request issue, or reviewing an avatar pull request.
-compatibility: Python 3 with numpy and Pillow; Node 22 with tools/review's packages (three, playwright); for the in-game sheet a built vox_avatar, a display (or xvfb-run) and Vulkan (Mesa's lavapipe works).
+description: Make a new avatar (an animal or creature on the shared block rig) for vox.fail and Vox Stream, with its own poses, facial animations and props, then render its review sheets and open a pull request in the avatar format for review. Use for "make a <creature> avatar", an avatar request issue, or reviewing an avatar pull request.
+compatibility: Python 3 with numpy and Pillow; Node 22 with tools/review's packages (three, playwright); for the in-game sheet a built vox_stream, a display (or xvfb-run) and Vulkan (Mesa's lavapipe works).
 ---
 
 # New avatar
@@ -62,13 +62,13 @@ pokes through the body, and the poses read at a glance. Three or four rounds is 
 2. `tools/assets/build_catalogue.py`: add it to `GROUPS` (`"Animals"`) and an `ABOUT` line.
 3. `python3 tools/assets/make_portraits.py`, then `python3 tools/assets/build_catalogue.py`.
 4. `python3 tools/assets/build_wardrobe.py` for `data/head_fit.json` (and any new wardrobe items:
-   add to `HATS`/`FACE`/`HANDS` and to `bins/vox-avatar/src/character/wardrobe.rs`).
+   add to `HATS`/`FACE`/`HANDS` and to `bins/vox-stream/src/character/wardrobe.rs`).
 5. **Keep only the new avatar's changes.** These scripts regenerate every character's portrait,
    props and fit; on another machine those can come out different. `git status`, then
    `git checkout --` everything that isn't the new avatar's (and re-add just its entries to
    `data/head_fit.json` and `data/surfaces.json`, in place).
 6. The in-game sheet (`docs/avatar/<id>-ingame.png`), with a built app:
-   `xvfb-run -a -s "-screen 0 1600x1000x24" python3 tools/review/ingame.py <id> --exe target/debug/vox_avatar`
+   `xvfb-run -a -s "-screen 0 1600x1000x24" python3 tools/review/ingame.py <id> --exe target/debug/vox_stream`
    (with `VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json` on a machine without a GPU).
 7. Docs: a row in `docs/avatar/manual.md`'s animals table (file, look, own clips), and the
    character counts (`grep -rn "characters" docs | grep -E "[0-9]+ characters"`).

@@ -1,28 +1,28 @@
 // Stream's page and settings helpers (api.ts): how a switch reads the file, what the
-// Before-you-launch checklist says, and the names the page shows. The avatar's own defaults are the
+// Before-you-launch checklist says, and the names the page shows. The stream's own defaults are the
 // ones configure.rs uses when a key is absent.
 
 import { describe, expect, test } from "bun:test";
 import {
-  AVATAR_BACKGROUNDS,
-  AVATAR_FRAMINGS,
-  AVATAR_GATE,
-  AVATAR_LIP_MODES,
-  avatarChecklist,
-  avatarStatus,
+  STREAM_BACKGROUNDS,
+  STREAM_FRAMINGS,
+  STREAM_GATE,
+  STREAM_LIP_MODES,
+  streamChecklist,
+  streamStatus,
   backgroundLabel,
   fileNumber,
   flagOn,
   framingLabel,
-  isNoAvatarBuild,
+  isNoStreamBuild,
   modelLabel,
-  type AvatarSettings,
+  type StreamSettings,
   type PlayButton,
   type VersionsState,
   webcamSizeOptions,
 } from "./api";
 
-function settings(values: Record<string, string>, extra: Partial<AvatarSettings> = {}): AvatarSettings {
+function settings(values: Record<string, string>, extra: Partial<StreamSettings> = {}): StreamSettings {
   return { found: true, values, vowels: false, running: false, ...extra };
 }
 
@@ -42,7 +42,7 @@ describe("flagOn", () => {
 
 describe("the checklist (mock 2)", () => {
   test("an empty file says what is not set and that the webcam is off", () => {
-    const rows = avatarChecklist(settings({}));
+    const rows = streamChecklist(settings({}));
     expect(rows.map((r) => [r.label, r.state])).toEqual([
       ["Microphone", "not set"],
       ["Picture", "not set"],
@@ -53,7 +53,7 @@ describe("the checklist (mock 2)", () => {
   });
 
   test("a set microphone shows its gate and calibrated vowels", () => {
-    const rows = avatarChecklist(settings({ mic: "Blue Yeti", gate_db: "-42" }, { vowels: true }));
+    const rows = streamChecklist(settings({ mic: "Blue Yeti", gate_db: "-42" }, { vowels: true }));
     expect(rows[0]).toEqual({
       label: "Microphone",
       state: "set",
@@ -62,14 +62,14 @@ describe("the checklist (mock 2)", () => {
   });
 
   test("the picture needs both background and framing", () => {
-    expect(avatarChecklist(settings({ background: "green" }))[1]?.state).toBe("not set");
-    expect(avatarChecklist(settings({ background: "", framing: "0" }))[1]?.state).toBe("not set");
-    const rows = avatarChecklist(settings({ background: "green", framing: "0" }));
+    expect(streamChecklist(settings({ background: "green" }))[1]?.state).toBe("not set");
+    expect(streamChecklist(settings({ background: "", framing: "0" }))[1]?.state).toBe("not set");
+    const rows = streamChecklist(settings({ background: "green", framing: "0" }));
     expect(rows[1]).toEqual({ label: "Picture", state: "set", detail: "Green background, Head framing" });
   });
 
   test("the webcam row is on when the file says so", () => {
-    expect(avatarChecklist(settings({ webcam: "true" }))[3]?.state).toBe("on");
+    expect(streamChecklist(settings({ webcam: "true" }))[3]?.state).toBe("on");
   });
 });
 
@@ -85,34 +85,34 @@ describe("the settings file's numbers", () => {
 });
 
 describe("the Stream page's pins", () => {
-  test("the lists match the names avatar_settings.rs checks (its KEYS list)", () => {
-    expect(AVATAR_BACKGROUNDS.map((b) => b.value)).toEqual(["green", "magenta", "studio", "transparent"]);
-    expect(AVATAR_FRAMINGS.map((f) => f.value)).toEqual(["0", "1", "2"]);
-    expect(AVATAR_LIP_MODES).toEqual(["Visemes", "Detailed", "Flap", "Volume", "Chatter"]);
+  test("the lists match the names stream_settings.rs checks (its KEYS list)", () => {
+    expect(STREAM_BACKGROUNDS.map((b) => b.value)).toEqual(["green", "magenta", "studio", "transparent"]);
+    expect(STREAM_FRAMINGS.map((f) => f.value)).toEqual(["0", "1", "2"]);
+    expect(STREAM_LIP_MODES).toEqual(["Visemes", "Detailed", "Flap", "Volume", "Chatter"]);
   });
 
   test("the slider's range lies inside the range Rust accepts on save (gate_db -80 to -10)", () => {
-    expect(AVATAR_GATE.min).toBeGreaterThanOrEqual(-80);
-    expect(AVATAR_GATE.max).toBeLessThanOrEqual(-10);
-    expect(AVATAR_GATE.min).toBeLessThan(AVATAR_GATE.max);
+    expect(STREAM_GATE.min).toBeGreaterThanOrEqual(-80);
+    expect(STREAM_GATE.max).toBeLessThanOrEqual(-10);
+    expect(STREAM_GATE.min).toBeLessThan(STREAM_GATE.max);
   });
 
   test("an unavailable system is recognised from Rust's refusal, and nothing else", () => {
-    expect(isNoAvatarBuild("there is no Stream build for this system")).toBe(true);
-    expect(isNoAvatarBuild(new Error("an install is running"))).toBe(false);
+    expect(isNoStreamBuild("there is no Stream build for this system")).toBe(true);
+    expect(isNoStreamBuild(new Error("an install is running"))).toBe(false);
   });
 
-  test("the status line speaks of the avatar, not the game", () => {
+  test("the status line speaks of the stream, not the game", () => {
     const none: PlayButton = { label: "Not available", action: "none", note: null };
     const play: PlayButton = { label: "Play", action: "play", note: null };
     const install: PlayButton = { label: "Install", action: "install", note: null };
     const up = { offline: false, version: { id: "0.5.1" } } as VersionsState;
-    expect(avatarStatus(null, false, none, true)).toBe("Not available on this system");
-    expect(avatarStatus(up, true, { label: "Playing", action: "none", note: null }, false)).toBe("Stream is running.");
-    expect(avatarStatus(null, false, none, false)).toBe("Checking for the latest version…");
-    expect(avatarStatus({ offline: true } as VersionsState, false, play, false)).toBe("Offline");
-    expect(avatarStatus(up, false, play, false)).toBe("Up to date");
-    expect(avatarStatus(up, false, install, false)).toBe("Install 0.5.1");
+    expect(streamStatus(null, false, none, true)).toBe("Not available on this system");
+    expect(streamStatus(up, true, { label: "Playing", action: "none", note: null }, false)).toBe("Stream is running.");
+    expect(streamStatus(null, false, none, false)).toBe("Checking for the latest version…");
+    expect(streamStatus({ offline: true } as VersionsState, false, play, false)).toBe("Offline");
+    expect(streamStatus(up, false, play, false)).toBe("Up to date");
+    expect(streamStatus(up, false, install, false)).toBe("Install 0.5.1");
   });
 });
 

@@ -1,4 +1,4 @@
-//! Test signals that the tests of several modules (and of `vox_avatar`) share: a voice-ish tone
+//! Test signals that the tests of several modules (and of `vox_stream`) share: a voice-ish tone
 //! and a deterministic noise. They are `pub` so another crate's tests can use them, and hidden
 //! from the docs. Only `core` and `std` are used.
 
