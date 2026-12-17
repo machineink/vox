@@ -1,0 +1,58 @@
+{
+ "schema": 2,
+ "id": "vox-christmas",
+ "version": "1.0.0",
+ "name": "Christmas",
+ "season": "christmas",
+ "protocol": {
+  "min": 21,
+  "max": 21
+ },
+ "files": [
+  {
+   "path": "look/emotes/carol.glb",
+   "sha256": "d790911476fee208b1c382d893c26da5d70df9f2390647cde9533acef39687b0",
+   "size": 2092
+  },
+  {
+   "path": "look/emotes/cheer.glb",
+   "sha256": "0ccd68d23fa829716392711cbac72db7fbed17d9904857c6c2591a8aeaa4796f",
+   "size": 1672
+  },
+  {
+   "path": "look/emotes/emotes.json",
+   "sha256": "8e9cb31d7fb1b8cfbbd6149673bc0351130b32e16ddef642b16850e2132fb5f4",
+   "size": 332
+  },
+  {
+   "path": "look/emotes/jingle.glb",
+   "sha256": "891f93105109de1177f050c098f76839e3c283bf51f5b70fa9e2c57b4aacb839",
+   "size": 1816
+  },
+  {
+   "path": "look/wardrobe/candy_cane.glb",
+   "sha256": "8f406073d75916d13398102cef8713673b9cfe174d9f1ed4e36fa9099bc5f20a",
+   "size": 18760
+  },
+  {
+   "path": "look/wardrobe/festive_hat.glb",
+   "sha256": "b9d869a6f2801d3bea1cfd2210adf7862d4ceef7f97608956a27aa2436aeb02b",
+   "size": 109992
+  },
+  {
+   "path": "look/wardrobe/garland.glb",
+   "sha256": "7eb529ad60bcf5f37104967eaea5da5c2fc72348d1004e95c8787e9733c96f0d",
+   "size": 88420
+  },
+  {
+   "path": "look/wardrobe/items.json",
+   "sha256": "2922095e513801fb0298d4e914932c0576a159b833ea0f03c43666f8ca6dc9f1",
+   "size": 847
+  },
+  {
+   "path": "look/wardrobe/jumper.glb",
+   "sha256": "a624e27ac046adbb8727eacc3e0355f18d9e754ac7168d8f55668226a4ca75ec",
+   "size": 63768
+  }
+ ]
+}

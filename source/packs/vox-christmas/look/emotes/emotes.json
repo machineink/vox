@@ -1,0 +1,22 @@
+{
+ "emotes": [
+  {
+   "id": "jingle",
+   "label": "Jingle",
+   "file": "look/emotes/jingle.glb",
+   "clip": "jingle"
+  },
+  {
+   "id": "cheer",
+   "label": "Cheer",
+   "file": "look/emotes/cheer.glb",
+   "clip": "cheer"
+  },
+  {
+   "id": "carol",
+   "label": "Carol",
+   "file": "look/emotes/carol.glb",
+   "clip": "carol"
+  }
+ ]
+}
