@@ -144,6 +144,10 @@ pub struct Start {
     /// steps down while the frame rate stays low (`auto_quality`); unset means the platform's level
     #[serde(default)]
     pub quality: Option<String>,
+    /// the share of the window's size the surface is drawn at, 0.25 to 1 (`--render-scale`, or
+    /// `VOX_RENDER_SCALE`); unset keeps the window as the platform gives it, except on the Deck,
+    /// where it is the panel's 1280x800 (`display::window_resolution`)
+    pub render_scale: Option<String>,
     /// overrides of the far-field numbers, each `key=value` (keys and rules in
     /// vox_world::detail). The desktop fills them from `--far-<key>` flags and `VOX_FAR_<KEY>`
     /// environment variables; the page may send them too. Bad pairs are logged and ignored.
@@ -270,14 +274,32 @@ pub fn app(start: Start, assets: String) -> App {
         vox_world::note!("[detail] deck profile, {} quality{}", level.name(), if auto_quality_on { ", auto" } else { "" });
     }
     // screenshots at a set size (`VOX_SCREENSHOT_SIZE=960x540`), so pictures stay comparable
-    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
-    let mut window = bevy::window::WindowResolution::default();
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some((w, h)) = std::env::var("VOX_SCREENSHOT_SIZE").ok().and_then(|s| {
+    let screenshot_size: Option<(u32, u32)> = std::env::var("VOX_SCREENSHOT_SIZE").ok().and_then(|s| {
         let (w, h) = s.split_once('x')?;
         Some((w.trim().parse::<u32>().ok()?.clamp(320, 3840), h.trim().parse::<u32>().ok()?.clamp(240, 2160)))
-    }) {
-        window = bevy::window::WindowResolution::new(w, h);
+    });
+    #[cfg(target_arch = "wasm32")]
+    let screenshot_size: Option<(u32, u32)> = None;
+    // the render scale: the flag, else the environment; pictures and measurement runs keep the
+    // window they ask for (they are compared with others')
+    #[cfg(not(target_arch = "wasm32"))]
+    let render_scale = if screenshot_size.is_some() || std::env::var_os("VOX_FRAME_LOG").is_some() {
+        None
+    } else {
+        display::render_scale(start.render_scale.as_deref().or(std::env::var("VOX_RENDER_SCALE").ok().as_deref()))
+    };
+    #[cfg(target_arch = "wasm32")]
+    let render_scale: Option<f32> = None;
+    // the browser's canvas follows the page: only a desktop window is sized here
+    let deck_window = profile == vox_world::detail::Profile::Deck && !cfg!(target_arch = "wasm32") && screenshot_size.is_none();
+    let window = if cfg!(target_arch = "wasm32") {
+        bevy::window::WindowResolution::default()
+    } else {
+        display::window_resolution(deck_window, screenshot_size, render_scale)
+    };
+    if let Some(scale) = render_scale {
+        vox_world::note!("[display] render scale {scale}");
     }
     // measurement mode (native only, `VOX_FRAME_LOG`): frames are timed, so vsync must not cap them
     #[cfg(not(target_arch = "wasm32"))]

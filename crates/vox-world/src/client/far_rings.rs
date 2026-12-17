@@ -410,6 +410,8 @@ pub struct FarState {
     cover_reset: bool,
     /// the `WorldClient::chunk_frame` the covers are keyed in
     frame: Option<u32>,
+    /// the frame count when the plan was last made ([`Detail::replan_frames`] spaces replans)
+    replanned: Option<u32>,
 }
 
 impl FarState {
@@ -553,6 +555,7 @@ pub fn far_rings(
 ) {
     let started = Instant::now();
     let d = Detail::of(detail.as_deref());
+    let frame_no = frame.as_deref().map(|f| f.0);
     let switched_off = draw.as_deref().is_some_and(|f| f.rings_off);
     // the handover's bookkeeping is ours alone: other systems reading the client need not see a change
     let w: &mut WorldClient = client.bypass_change_detection();
@@ -589,7 +592,14 @@ pub fn far_rings(
             }
     };
 
-    if needs_replan(st.plan.inputs, inputs, far_changed) {
+    // a replan marks stale every ring over a changed tile, which on four slow cores is a frame's
+    // worth of work on its own: where the profile asks, it waits out `replan_frames` since the last
+    // (the first plan, and a camera that left its chunks behind, are never held)
+    let held = d.replan_frames > 0
+        && matches!((st.replanned, frame_no), (Some(then), Some(now)) if now.wrapping_sub(then) < d.replan_frames)
+        && st.plan.inputs.is_some_and(|last| last.radius_chunks == inputs.radius_chunks && last.rings == inputs.rings && last.y == inputs.y);
+    if !held && needs_replan(st.plan.inputs, inputs, far_changed) {
+        st.replanned = frame_no;
         let lost = !changes_complete(st.version, version);
         let changed: Vec<TileKey> = if lost { Vec::new() } else { w.far.changed_since(st.version) };
         let wr: &WorldClient = w;
@@ -654,7 +664,7 @@ pub fn far_rings(
     }
     let mut meshed = 0;
     let mut shown = 0;
-    while shown == 0 || started.elapsed() < left {
+    while shown == 0 || (started.elapsed() < left && shown < d.far_show_max) {
         let Some((k, made)) = st.done.pop_front() else { break };
         shown += 1;
         if !st.planned.contains(&k) {
@@ -696,7 +706,7 @@ pub fn far_rings(
     // jobs for the rings waiting, nearest first
     let most = ring_jobs_most();
     let mut begun = 0;
-    while st.running.len() < most && (begun == 0 || started.elapsed() < left) {
+    while st.running.len() < most && (begun == 0 || (started.elapsed() < left && begun < d.far_start_max)) {
         let Some(k) = st.backlog.pop_front() else { break };
         begun += 1;
         st.plan.stale.remove(&k);

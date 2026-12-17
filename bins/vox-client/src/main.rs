@@ -9,6 +9,8 @@
 //! On a Steam Deck (Steam sets `SteamDeck=1`) the client takes `--detail deck` by itself: three far
 //! rings, 96 m of full detail, no multisampling, and Medium quality with `auto` on; naming another
 //! `--detail` or `--quality` overrides it.
+//! `--render-scale <0.25 to 1>` draws the window's surface at that share of its size (`VOX_RENDER_SCALE`
+//! too); on the Deck the window is its panel's 1280x800 whatever the compositor's scale factor.
 //! `--quality <low|medium|high|auto>` sets the draw level; `auto` steps down by itself while the
 //! frame rate stays low, and never up. `--bevel on` draws the characters bevelled (the block
 //! rig's bevels, `vox_world::bevel`); off by default, and `--bevel off` says so outright.
@@ -153,6 +155,7 @@ fn main() {
         detail: arg("--detail").or_else(|| graphics.detail.clone()),
         // `low`, `medium`, `high` or `auto` (vox_client `auto_quality`); unset keeps the platform's level
         quality: arg("--quality"),
+        render_scale: arg("--render-scale"),
         far: far_with_defaults(&graphics, far_overrides(&args)),
         bevel: bevel_flag(arg("--bevel").as_deref()),
         intro: intro_on(args.iter().any(|a| a == "--no-intro" || a == "--witness"), std::env::var("VOX_NO_INTRO").ok().as_deref(), graphics.intro),
