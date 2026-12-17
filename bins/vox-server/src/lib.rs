@@ -923,8 +923,8 @@ struct Player {
     /// their velocity from their last two accepted poses, blocks a second (`check_prepare` reads it
     /// while the pose is fresh)
     velocity: [f32; 3],
-    /// when each crossing was last prepared for them, by target (`check_prepare`)
-    prepared: HashMap<String, Instant>,
+    /// when (seconds since the world started) each crossing was last prepared for them, by target (`check_prepare`)
+    prepared: HashMap<String, f64>,
     /// half-hearts, in a world with damage on (`world.rs` `damage_here`); None for a witness and
     /// in a world where damage is off
     health: Option<vox_core::health::Health>,
