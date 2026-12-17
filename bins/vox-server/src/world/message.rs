@@ -101,6 +101,7 @@ impl WorldState {
             // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`
             ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
             // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
+            ToServer::Order { agent, order } => self.order_agent(conn, now, agent, order),
             ToServer::SaveTemplate { id, name, tags, ground, anchors } => self.save_template(conn, id, name, tags, ground, anchors),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
             ToServer::Paste { id, at, turn, mirror, air } => self.start_paste(conn, id, at, turn, mirror, air, None, false),

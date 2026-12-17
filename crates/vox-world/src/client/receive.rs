@@ -853,6 +853,13 @@ pub fn receive(
                             views.talkable.extend(v);
                         }
                     }
+                    ToClient::Companions(v) => {
+                        if v.len() <= wire::MAX_COMPANIONS
+                            && let Some(views) = agents.as_mut()
+                        {
+                            views.companions = v;
+                        }
+                    }
                     ToClient::Dialogue { agent, line, choices } => {
                         if wire::sane_dialogue(&line, &choices)
                             && let Some(views) = agents.as_mut()

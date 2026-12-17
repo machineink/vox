@@ -757,6 +757,17 @@ route since the agents' clock began would be now (`along`: a function of the clo
 cost). A short sleep leaves it where it was. Routes are closed loops inside one world; crossing
 tiles and caravans of several agents are not built.
 
+### As built: orders to companions (2026-12-17, server half)
+
+There is no chat in the game, so orders are fixed words sent as a number (the owner chose "fixed
+order words, no AI"). `ToServer::Order { agent, order }` (appended to protocol 20) takes `ORDER_STAY`,
+`ORDER_FOLLOW` or `ORDER_SCOUT` (a finder's lead-to-waypoints, on or off). The server drops it unless
+the animal is the sender's own tame animal within 48 m, the word is known, and the player's use rate
+allows it; the animal says "Staying." or "Coming!" (so a follow order is a call from afar). Every two
+seconds each signed-in player is sent `ToClient::Companions` (their tame animals with name, follow and
+scout), only when it changed. The client keeps the list in `AgentViews::companions`; **the orders panel
+that shows it is not built** (it needs a screen to check, with the Companions page).
+
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 
 - `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32

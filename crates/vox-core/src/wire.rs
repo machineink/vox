@@ -475,6 +475,10 @@ pub enum ToServer {
     /// 3 ignore; `anchors` are placed inside the box, in its own blocks. Answered with
     /// [`ToClient::TemplateSaved`] under `id`, or [`ToClient::EntityRefused`]. Added last.
     SaveTemplate { id: u32, name: String, tags: Vec<String>, ground: u8, anchors: Vec<WireAnchor> },
+    /// An order to a tame animal the sender owns ([`ORDER_STAY`], [`ORDER_FOLLOW`], [`ORDER_SCOUT`]):
+    /// dropped unless the animal is theirs and within [`ORDER_REACH_M`], and rate limited like a talk.
+    /// Answered by a fresh [`ToClient::Companions`]. Added last.
+    Order { agent: u32, order: u8 },
 }
 
 /// A named point in a saved template (see [`ToServer::SaveTemplate`]): `kind` is 0 door, 1 road,
@@ -682,6 +686,9 @@ pub enum ToClient {
     Resume { token: String },
     /// The template asked for by [`ToServer::SaveTemplate`] under `id` is written. Added last.
     TemplateSaved { id: u32 },
+    /// The tame animals the player owns here, at most [`MAX_COMPANIONS`], sent when the list or
+    /// a state changes (docs/design/ai-navigation.md, orders). Added last.
+    Companions(Vec<Companion>),
 }
 /// Most waypoints a [`ToClient::Waypoints`] lists.
 pub const MAX_WAYPOINTS: usize = 256;

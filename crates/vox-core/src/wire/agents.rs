@@ -11,6 +11,28 @@ use super::{MAX_MESSAGE, ToClient, encode};
 /// (At most 64 bytes of model and 32 characters of name a change, so this stays under [`MAX_MESSAGE`](super::MAX_MESSAGE).)
 pub const MAX_AGENT_CHANGES: usize = 256;
 
+/// Orders for [`ToServer::Order`](super::ToServer::Order): stay where it is, follow its owner,
+/// and turn its scouting (leading its owner to waypoints not yet found) on or off.
+pub const ORDER_STAY: u8 = 0;
+pub const ORDER_FOLLOW: u8 = 1;
+pub const ORDER_SCOUT: u8 = 2;
+/// An order reaches an animal this far from its owner, in metres.
+pub const ORDER_REACH_M: f32 = 48.0;
+/// Most animals one [`ToClient::Companions`](super::ToClient::Companions) lists (as many as one account may tame).
+pub const MAX_COMPANIONS: usize = 8;
+
+/// One tame animal its owner can give orders to.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Companion {
+    /// the agent's entity id (`EntityId.0`)
+    pub agent: u32,
+    pub name: String,
+    /// it follows its owner (false: it stays)
+    pub follow: bool,
+    /// it leads its owner to waypoints they have not found (only a finder can)
+    pub scout: bool,
+}
+
 /// Units of an agent's position: `at` is in 1/16 of a block.
 pub const AGENT_UNITS: i32 = 16;
 
