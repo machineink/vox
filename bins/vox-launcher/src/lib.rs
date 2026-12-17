@@ -1931,6 +1931,9 @@ mod tests {
             "allow-diagnostics",
             "allow-diagnostics-send",
             "allow-diagnostics-dismiss",
+            "allow-stop-avatar",
+            "allow-stream-camera",
+            "allow-open-stream-control",
         ];
         want.sort_unstable();
         assert_eq!(got, want);
