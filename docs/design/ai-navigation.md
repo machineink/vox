@@ -718,6 +718,19 @@ finds gone. Not built: breaking blocks, reading a block (so tending a crop to ri
 blocks themselves (a new block set in the catalogue), and trade (no items yet). The yard's
 villagers do not use it yet; it waits for those blocks.
 
+### As built: professions (2026-12-17)
+
+A profession is a def's fields kept as data (`vox_core::agent_professions`): a file
+`agents/professions/<id>.json` with `"profession": "<id>"`, `"version": 1` and any of `profile`,
+`brain`, `dialogue`, `speed`, `herd`, `needs`, `moods`, `blackboard`, `roles` and `factions`
+(never `id`, `name` or `look`). A def that says `"profession": "<id>"` takes every field it does not
+set from it; the merge is done on the JSON, so a merged def passes every check a hand-written one
+does, and a profession cannot name another. A def's `roles` and `factions` join those of a placed
+agent's params when the laws ask who it is (`Agents::actor_of`), so every guard of a profession is a
+guard to the town's laws. The yard's two villagers are the "villager" profession plus a name, a look
+and a dialogue each. A pack ships professions in its agents folder like any agent file; the
+folder reader and writer carry the new folder, capped at 64 files of 16 KiB.
+
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 
 - `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32

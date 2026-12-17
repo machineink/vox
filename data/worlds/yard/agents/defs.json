@@ -7,39 +7,8 @@
    "look": {
     "character": "cat_gardener"
    },
-   "profile": "walker",
-   "brain": "villager_day",
    "dialogue": "gardener",
-   "speed": 1.5,
-   "needs": {
-    "hunger": {
-     "rise": 9,
-     "start": 20
-    },
-    "energy": {
-     "rise": 6
-    },
-    "social": {
-     "rise": 10
-    }
-   },
-   "moods": [
-    {
-     "mood": "tired",
-     "key": "energy",
-     "over": 75
-    },
-    {
-     "mood": "hungry",
-     "key": "hunger",
-     "over": 70
-    },
-    {
-     "mood": "lonely",
-     "key": "social",
-     "over": 70
-    }
-   ]
+   "profession": "villager"
   },
   {
    "id": "neighbour",
@@ -47,39 +16,8 @@
    "look": {
     "character": "cat_gardener"
    },
-   "profile": "walker",
-   "brain": "villager_day",
    "dialogue": "neighbour",
-   "speed": 1.5,
-   "needs": {
-    "hunger": {
-     "rise": 9,
-     "start": 20
-    },
-    "energy": {
-     "rise": 6
-    },
-    "social": {
-     "rise": 10
-    }
-   },
-   "moods": [
-    {
-     "mood": "tired",
-     "key": "energy",
-     "over": 75
-    },
-    {
-     "mood": "hungry",
-     "key": "hunger",
-     "over": 70
-    },
-    {
-     "mood": "lonely",
-     "key": "social",
-     "over": 70
-    }
-   ]
+   "profession": "villager"
   },
   {
    "id": "cow",

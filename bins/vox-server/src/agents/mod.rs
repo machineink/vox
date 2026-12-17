@@ -37,6 +37,7 @@ pub(crate) mod gossip;
 
 use cache::{Cached, NavCache};
 use steer::{Mover, StepResult};
+use laws::ActorOf;
 
 /// An agent wakes when a player is within this many blocks (64 m).
 const WAKE_RADIUS: f32 = in_blocks(64.0);
@@ -316,7 +317,7 @@ impl Agents {
                     // an editor moved its home or changed its leash: the next goal heeds them
                     l.home = agent.home;
                     l.leash = in_blocks(agent.leash_m);
-                    l.actor = vox_core::rules::Actor::from_params(&agent.params);
+                    l.actor = self.files.actor_of(agent);
                     continue;
                 }
                 // another def is another agent: it starts afresh below
@@ -343,7 +344,7 @@ impl Agents {
                 goal: None,
                 pending: false,
                 partial: false,
-                actor: vox_core::rules::Actor::from_params(&agent.params),
+                actor: self.files.actor_of(agent),
                 home: agent.home,
                 leash,
                 awake: false,
