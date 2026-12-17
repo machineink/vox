@@ -35,6 +35,7 @@
     "allow-install-avatar",
     "allow-start-avatar",
     "allow-stop-avatar",
+    "allow-stream-camera",
     "allow-open-stream-control",
     "allow-list-packs",
     "allow-add-pack",

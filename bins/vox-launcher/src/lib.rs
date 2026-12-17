@@ -753,6 +753,17 @@ async fn start_avatar(app: AppHandle) -> Result<Option<String>, String> {
     .map_err(|e| fail(&app, "start Stream", e))
 }
 
+/// What the Stream page says about the virtual camera on this system (its name, whether it is
+/// there, and the one-time command on Linux).
+#[tauri::command]
+async fn stream_camera() -> avatar_settings::CameraView {
+    tauri::async_runtime::spawn_blocking(|| {
+        avatar_settings::camera_view(std::env::consts::OS, Path::new("/sys"))
+    })
+    .await
+    .unwrap_or_else(|_| avatar_settings::camera_view("", Path::new("/sys")))
+}
+
 /// Asks the avatar this launcher started to close. Only one it started can be stopped here.
 #[tauri::command]
 fn stop_avatar(app: AppHandle) -> Result<(), String> {
@@ -1777,6 +1788,7 @@ pub fn run() {
             install_avatar,
             start_avatar,
             stop_avatar,
+            stream_camera,
             open_stream_control,
             list_packs,
             add_pack,

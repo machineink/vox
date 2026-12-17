@@ -339,6 +339,83 @@ pub fn save(dir: &Path, changes: &BTreeMap<String, String>, running: bool) -> Re
     vox_settings::write_atomic(dir, FILE, &next).map_err(|e| format!("could not write {FILE}: {e}"))
 }
 
+/// The one-time command that makes the Linux camera (needs the v4l2loopback package).
+pub const LINUX_CAMERA_COMMAND: &str = "sudo modprobe v4l2loopback exclusive_caps=1 card_label=\"Vox Stream\"";
+/// The camera name apps list on Linux (`card_label=`).
+const LINUX_CAMERA_NAME: &str = "Vox Stream";
+
+/// What the Stream page says about the virtual camera on this system.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct CameraView {
+    /// The name apps list, or none where there is no camera.
+    pub name: Option<String>,
+    /// The camera is there now (on Windows, OBS's cannot be checked here, so it counts as there).
+    pub ready: bool,
+    /// One plain sentence for the page.
+    pub note: String,
+    /// A command to run once, when there is one.
+    pub command: Option<String>,
+}
+
+/// The cameras the system lists: the names in `<sysfs>/class/video4linux/*/name`.
+fn linux_camera_names(sysfs: &Path) -> Vec<String> {
+    let mut names = Vec::new();
+    if let Ok(dir) = std::fs::read_dir(sysfs.join("class/video4linux")) {
+        for entry in dir.flatten() {
+            if let Ok(text) = std::fs::read_to_string(entry.path().join("name")) {
+                names.push(text.trim().to_string());
+            }
+        }
+    }
+    names
+}
+
+/// The camera view for `os` (`std::env::consts::OS`); `sysfs` is `/sys`. Pure, so each answer is
+/// tested.
+pub fn camera_view(os: &str, sysfs: &Path) -> CameraView {
+    match os {
+        "linux" => {
+            let names = linux_camera_names(sysfs);
+            let loaded = sysfs.join("module/v4l2loopback").exists();
+            let command = Some(LINUX_CAMERA_COMMAND.to_string());
+            let named = names.iter().any(|n| n == LINUX_CAMERA_NAME);
+            let (ready, note, command) = if named {
+                (true, "Ready. Apps list a camera called Vox Stream.", None)
+            } else if loaded {
+                (
+                    false,
+                    "A virtual camera is loaded, but it is not called Vox Stream. Unload it (sudo modprobe -r v4l2loopback), then run this:",
+                    command,
+                )
+            } else {
+                (
+                    false,
+                    "There is no Vox Stream camera yet. Install the v4l2loopback package, then run this once:",
+                    command,
+                )
+            };
+            CameraView {
+                name: Some(LINUX_CAMERA_NAME.to_string()),
+                ready,
+                note: note.to_string(),
+                command,
+            }
+        }
+        "windows" => CameraView {
+            name: Some("OBS Virtual Camera".to_string()),
+            ready: true,
+            note: "Windows uses the camera that OBS Studio installs. Turn off OBS's own virtual camera while Stream runs.".to_string(),
+            command: None,
+        },
+        _ => CameraView {
+            name: None,
+            ready: false,
+            note: "This system has no virtual camera for Stream yet.".to_string(),
+            command: None,
+        },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,5 +617,33 @@ mod tests {
             Some(player.join("Avatar"))
         );
         assert_eq!(folder_from(Some(PathBuf::from("rel")), None, || None), None);
+    }
+
+    #[test]
+    fn camera_view_says_what_each_system_has() {
+        let dir = scratch("camera");
+        let video = dir.join("class/video4linux/video10");
+        std::fs::create_dir_all(&video).unwrap();
+        // nothing loaded
+        let v = camera_view("linux", &dir);
+        assert!(!v.ready);
+        assert_eq!(v.command.as_deref(), Some(LINUX_CAMERA_COMMAND));
+        assert!(v.note.contains("no Vox Stream camera"));
+        // loaded under another name
+        std::fs::write(video.join("name"), "Dummy video device\n").unwrap();
+        std::fs::create_dir_all(dir.join("module/v4l2loopback")).unwrap();
+        let v = camera_view("linux", &dir);
+        assert!(!v.ready);
+        assert!(v.note.contains("not called Vox Stream"));
+        // named right
+        std::fs::write(video.join("name"), "Vox Stream\n").unwrap();
+        let v = camera_view("linux", &dir);
+        assert!(v.ready);
+        assert_eq!(v.name.as_deref(), Some("Vox Stream"));
+        assert_eq!(v.command, None);
+        // the other systems
+        assert_eq!(camera_view("windows", &dir).name.as_deref(), Some("OBS Virtual Camera"));
+        assert!(!camera_view("macos", &dir).ready);
+        assert_eq!(camera_view("macos", &dir).name, None);
     }
 }

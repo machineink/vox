@@ -4,7 +4,7 @@
 // then, and its control page is the way to change things (the page has a button for it).
 // AvatarPage.tsx owns the reading and saving; this draws them.
 
-import { Group, Slider, SegmentedControl, Stack, Switch, Text, TextInput } from "@mantine/core";
+import { Alert, Code, Group, Slider, SegmentedControl, Stack, Switch, Text, TextInput } from "@mantine/core";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import {
   AVATAR_BACKGROUNDS,
@@ -17,6 +17,7 @@ import {
   flagOn,
   fileNumber,
   type AvatarSettings,
+  type StreamCamera,
 } from "./api";
 import { Card, Row, useTwoColumns } from "./settings/parts";
 
@@ -24,9 +25,11 @@ interface Props {
   s: AvatarSettings;
   /** Resolves to whether the file took the change. */
   save: (changes: Record<string, string>) => Promise<boolean>;
+  /** The virtual camera on this system; null until it is read. */
+  camera: StreamCamera | null;
 }
 
-export function StreamControls({ s, save }: Props) {
+export function StreamControls({ s, save, camera }: Props) {
   const twoColumns = useTwoColumns();
   const v = s.values;
   const off = s.running;
@@ -58,7 +61,17 @@ export function StreamControls({ s, save }: Props) {
                 onChange={(value) => save({ framing: value })}
               />
             </Row>
-            <Row label="Webcam output" hint="Windows only. Sends the picture to OBS's virtual camera.">
+            {camera && !camera.ready && (
+              <Alert color="amber" title="No camera yet" my="sm" style={{ minWidth: 0 }}>
+                <Text size="sm">{camera.note}</Text>
+                {camera.command && (
+                  <Code block mt="xs" style={{ whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+                    {camera.command}
+                  </Code>
+                )}
+              </Alert>
+            )}
+            <Row label="Webcam output" hint={camera?.name ? `Sends the picture to the camera called ${camera.name}.` : "Sends the picture to a virtual camera."}>
               <Switch
                 aria-label="Webcam output"
                 disabled={off}
@@ -84,9 +97,9 @@ export function StreamControls({ s, save }: Props) {
                 onChange={(value) => save({ webcam_fps: value })}
               />
             </Row>
-            <Row label="Camera name" hint="OBS names the camera. Start its virtual camera in OBS.">
+            <Row label="Camera name" hint={camera && camera.ready ? camera.note : "The name apps list for Stream's camera."}>
               <Text size="sm" fw={600}>
-                OBS Virtual Camera
+                {camera?.name ?? "None"}
               </Text>
             </Row>
             <Row label="Hide on-screen info" hint="Before going live">

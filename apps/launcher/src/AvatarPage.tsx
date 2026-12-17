@@ -29,6 +29,8 @@ import {
   playButton,
   versionLabel,
   startAvatar,
+  streamCamera,
+  type StreamCamera,
   type AvatarSettings,
   type InstallProgress,
   type PlayButton,
@@ -44,6 +46,7 @@ interface Props {
 export function AvatarPage({ active, onError }: Props) {
   const [state, setState] = useState<VersionsState | null>(null);
   const [settings, setSettings] = useState<AvatarSettings | null>(null);
+  const [camera, setCamera] = useState<StreamCamera | null>(null);
   const [installing, setInstalling] = useState<InstallProgress | null>(null);
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState<string | null>(null);
@@ -68,6 +71,9 @@ export function AvatarPage({ active, onError }: Props) {
     getAvatarSettings()
       .then(setSettings)
       .catch((e: unknown) => onError(String(e)));
+    streamCamera()
+      .then(setCamera)
+      .catch(() => setCamera(null));
   }, [onError]);
 
   useEffect(() => {
@@ -192,7 +198,7 @@ export function AvatarPage({ active, onError }: Props) {
 
       <Stack gap="xs" px="xl" pt="sm" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {settings ? (
-          <StreamControls s={settings} save={save} />
+          <StreamControls s={settings} save={save} camera={camera} />
         ) : (
           <Text size="sm" c="dimmed">
             Reading the settings.

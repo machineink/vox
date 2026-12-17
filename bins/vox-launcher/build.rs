@@ -32,6 +32,7 @@ fn main() {
             "install_avatar",
             "start_avatar",
             "stop_avatar",
+            "stream_camera",
             "open_stream_control",
             "list_packs",
             "add_pack",

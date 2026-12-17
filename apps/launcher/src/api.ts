@@ -989,6 +989,22 @@ export function installAvatar(): Promise<void> {
   return invoke<void>("install_avatar");
 }
 
+/** What stream_camera answers: the virtual camera on this system. */
+export interface StreamCamera {
+  /** The name apps list; null where Stream has no camera. */
+  name: string | null;
+  /** The camera is there now. */
+  ready: boolean;
+  /** One plain sentence for the page. */
+  note: string;
+  /** A command to run once (Linux), when there is one. */
+  command: string | null;
+}
+
+export function streamCamera(): Promise<StreamCamera> {
+  return invoke<StreamCamera>("stream_camera");
+}
+
 /** Asks the Stream this launcher started to close. Rejects when it was not started here. */
 export function stopAvatar(): Promise<void> {
   return invoke<void>("stop_avatar");
