@@ -1,6 +1,8 @@
 //! The launcher's own preferences, `launcher.json` in its data folder: what the player chose on the
-//! Settings page that is about the launcher, not one profile's game. Today that is one switch:
-//! send the game's error and performance reports without asking (`auto_reports`).
+//! Settings page that is about the launcher, not one profile's game. Two things: send
+//! the game's error and performance reports without asking (`auto_reports`), and capture one
+//! performance report on the next launch (`capture_next`, which clears itself when the game starts,
+//! so it is one run).
 //!
 //! With `auto_reports` on, the launcher starts the game with `VOX_AUTO_REPORT=1`, so the game never
 //! opens its Send a report screen, and when the game stops the launcher builds the support bundle
@@ -24,6 +26,17 @@ pub const AUTO_REPORT_ENV: &str = "VOX_AUTO_REPORT";
 pub struct Prefs {
     /// send error and performance reports when the game stops, without asking
     pub auto_reports: bool,
+    /// capture performance on the next launch only, and send it when the game stops, without
+    /// asking: the game gets the same `VOX_AUTO_REPORT=1`, so it captures on its own after the world
+    /// settles. Cleared once the game has started ([`consume_capture`])
+    pub capture_next: bool,
+}
+
+impl Prefs {
+    /// Whether the run to start is one the launcher sends the report of.
+    pub fn sends(&self) -> bool {
+        self.auto_reports || self.capture_next
+    }
 }
 
 fn path(root: &Path) -> PathBuf {
@@ -49,9 +62,19 @@ pub fn save(root: &Path, prefs: &Prefs) -> Result<(), String> {
 
 /// Tells the game, through its environment, that the launcher sends its reports.
 pub fn apply(cmd: &mut Command, prefs: &Prefs) {
-    if prefs.auto_reports {
+    if prefs.sends() {
         cmd.env(AUTO_REPORT_ENV, "1");
     }
+}
+
+/// Turns `capture_next` off once the run it was for has started. A failure is only logged by the
+/// caller: the worst case is one more captured run.
+pub fn consume_capture(root: &Path) -> Result<(), String> {
+    let now = load(root);
+    if !now.capture_next {
+        return Ok(());
+    }
+    save(root, &Prefs { capture_next: false, ..now })
 }
 
 /// Whether a run that started at `started` left something worth sending in the game's folder
@@ -104,7 +127,7 @@ mod tests {
         let d = dir("round");
         assert_eq!(load(&d.0), Prefs::default());
         assert!(!load(&d.0).auto_reports);
-        save(&d.0, &Prefs { auto_reports: true }).unwrap();
+        save(&d.0, &Prefs { auto_reports: true, ..Prefs::default() }).unwrap();
         assert!(load(&d.0).auto_reports);
         assert!(!d.0.join(format!(".{FILE}.tmp")).exists());
     }
@@ -126,7 +149,17 @@ mod tests {
             cmd.get_envs().any(|(k, v)| k == AUTO_REPORT_ENV && v == Some("1".as_ref()))
         };
         assert!(!env(Prefs::default()));
-        assert!(env(Prefs { auto_reports: true }));
+        assert!(env(Prefs { auto_reports: true, ..Prefs::default() }));
+        assert!(env(Prefs { capture_next: true, ..Prefs::default() }), "a capture asks the game for it too");
+    }
+
+    #[test]
+    fn a_capture_is_one_run() {
+        let d = dir("capture");
+        save(&d.0, &Prefs { capture_next: true, auto_reports: true }).unwrap();
+        consume_capture(&d.0).unwrap();
+        assert_eq!(load(&d.0), Prefs { auto_reports: true, capture_next: false }, "only the capture is cleared");
+        consume_capture(&d.0).unwrap();
     }
 
     #[test]

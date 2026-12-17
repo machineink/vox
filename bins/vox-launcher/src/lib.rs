@@ -20,6 +20,7 @@ pub mod packs;
 pub mod prefs;
 pub mod products;
 pub mod profiles;
+pub mod reports;
 pub mod selfinstall;
 pub mod settings;
 pub mod steam_art;
@@ -394,6 +395,9 @@ async fn start_game(app: AppHandle) -> Result<Option<String>, String> {
         let launcher = handle.state::<Launcher>();
         let events = handle.clone();
         let started = SystemTime::now();
+        // decided before the start, from what the player has set now: a capture asked for is this
+        // run's, and the run is sent whatever the automatic switch says
+        let (sends_run, how) = run_sends(&root);
         let sink: Arc<dyn Fn(game::Event) + Send + Sync> = Arc::new(move |event| match event {
             game::Event::Line(line) => {
                 let _ = events.emit("game-line", line);
@@ -405,9 +409,9 @@ async fn start_game(app: AppHandle) -> Result<Option<String>, String> {
                 }
                 // Send a report without asking, when the player chose that (Settings, Updates &
                 // storage). Off this thread: the send may wait up to 30 s for vox.fail.
-                if data_dir(&events).is_ok_and(|root| prefs::load(&root).auto_reports) {
+                if sends_run {
                     let app = events.clone();
-                    std::thread::spawn(move || auto_send_report(&app, started));
+                    std::thread::spawn(move || auto_send_report(&app, started, how));
                 }
                 let _ = events.emit("game-exit", exit);
             }
@@ -480,9 +484,14 @@ fn start_steam_game(
     let token = token()?;
     let mut command = game::command(&start.program, &start.cwd, &home, token.as_deref(), &args);
     prefs::apply(&mut command, &prefs::load(root));
+    // the Steam copy's version is not named here: the entries say `unknown`
+    reports::note_started("");
     // the game is built against the Steam runtime, not the launcher's libraries
     steam_mode::restore_env(&mut command);
     launcher.game.start(command, sink)?;
+    if let Err(e) = prefs::consume_capture(root) {
+        log(&scrub(&format!("could not clear the capture request: {e}")));
+    }
     log("started the game from Steam's folder");
     Ok(None)
 }
@@ -570,12 +579,16 @@ fn start_channel(
     let token = token()?;
     let mut command = game::command(&program, &cwd, &home, token.as_deref(), &args);
     prefs::apply(&mut command, &prefs::load(dirs.root()));
+    reports::note_started(&id);
     // Recorded before the start, so the next install keeps this version for rollback. A failure
     // here does not stop the game: the record only decides what an install keeps.
     if let Err(e) = dl::record_started(dirs, &profile.channel, &id) {
         log(&format!("could not record the started version: {e}"));
     }
     launcher.game.start(command, sink)?;
+    if let Err(e) = prefs::consume_capture(dirs.root()) {
+        log(&scrub(&format!("could not clear the capture request: {e}")));
+    }
     log(&format!("started {id}"));
     Ok(offline_id)
 }
@@ -1378,7 +1391,9 @@ fn shown_for_send(shown: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
 #[tauri::command(async)]
 fn support_send(app: AppHandle, time: u64, shown: tauri::State<SupportShown>) -> Result<String, String> {
     let bytes = shown_for_send(shown.0.lock().unwrap_or_else(|e| e.into_inner()).clone())?;
-    let id = game::send_support(&dl::base_url(), &bytes, signed_in_credential(&app).as_deref()).map_err(|e| fail(&app, "support send", e))?;
+    let sent = game::send_support(&dl::base_url(), &bytes, signed_in_credential(&app).as_deref());
+    keep_report(&app, &sent.clone().map_err(|e| scrub(&e)), reports::How::Manual);
+    let id = sent.map_err(|e| fail(&app, "support send", e))?;
     match game_home(&app).and_then(|home| vox_support::crash::mark_seen(&home, time).map_err(|e| e.to_string())) {
         Ok(()) => {}
         Err(e) => log_line(&app, &scrub(&format!("could not remember the sent record: {e}"))),
@@ -1397,14 +1412,52 @@ fn support_dismiss(app: AppHandle, time: u64, shown: tauri::State<SupportShown>)
     vox_support::crash::mark_seen(&home, time).map_err(|e| format!("could not remember the dismissal: {e}"))
 }
 
-/// After a run, with `auto_reports` on: sends the run's report (`prefs::auto_send`) and logs its id.
-fn auto_send_report(app: &AppHandle, started: SystemTime) {
+/// Whether the run about to start is sent when it stops, and as what: with `auto_reports` on, or a
+/// capture asked for on the next launch (`prefs`).
+fn run_sends(root: &Path) -> (bool, reports::How) {
+    let p = prefs::load(root);
+    (p.sends(), if p.capture_next { reports::How::Capture } else { reports::How::Automatic })
+}
+
+/// After a run the launcher sends the report of: sends it (`prefs::auto_send`), logs its id and
+/// keeps it in the list Settings shows (`reports`), so the id is not only in the log. Tells the
+/// page, which refreshes that list.
+fn auto_send_report(app: &AppHandle, started: SystemTime, how: reports::How) {
     let result = game_home(app).and_then(|home| prefs::auto_send(&dl::base_url(), &home, started, signed_in_credential(app).as_deref()));
-    match result {
-        Ok(Some(id)) => log_line(app, &format!("sent the game's report on its own: {id}")),
-        Ok(None) => log_line(app, "the run left no report to send"),
-        Err(e) => log_line(app, &scrub(&format!("could not send the game's report: {e}"))),
+    let outcome = match result {
+        Ok(Some(id)) => {
+            log_line(app, &format!("sent the game's report on its own: {id}"));
+            Some(Ok(id))
+        }
+        Ok(None) => {
+            log_line(app, "the run left no report to send");
+            None
+        }
+        Err(e) => {
+            let e = scrub(&format!("could not send the game's report: {e}"));
+            log_line(app, &e);
+            Some(Err(e))
+        }
+    };
+    if let Some(outcome) = outcome {
+        keep_report(app, &outcome, how);
     }
+}
+
+/// Puts a send's outcome in the list, and tells the page.
+fn keep_report(app: &AppHandle, outcome: &Result<String, String>, how: reports::How) {
+    if let Ok(root) = data_dir(app) {
+        if let Err(e) = reports::record(&root, reports::entry(outcome, how, game::now_secs())) {
+            log_line(app, &scrub(&format!("could not keep the report in the list: {e}")));
+        }
+    }
+    let _ = app.emit("reports-changed", ());
+}
+
+/// The reports sent from here, newest first (`reports`).
+#[tauri::command]
+fn list_sent_reports(app: AppHandle) -> Result<Vec<reports::Entry>, String> {
+    Ok(reports::load(&data_dir(&app)?))
 }
 
 /// The launcher's own preferences (`prefs`).
@@ -1418,7 +1471,10 @@ fn get_launcher_prefs(app: AppHandle) -> Result<prefs::Prefs, String> {
 fn save_launcher_prefs(app: AppHandle, prefs: prefs::Prefs) -> Result<prefs::Prefs, String> {
     let root = data_dir(&app)?;
     prefs::save(&root, &prefs)?;
-    log_line(&app, &format!("auto reports {}", if prefs.auto_reports { "on" } else { "off" }));
+    log_line(
+        &app,
+        &format!("auto reports {}, capture on the next launch {}", if prefs.auto_reports { "on" } else { "off" }, if prefs.capture_next { "on" } else { "off" }),
+    );
     Ok(prefs::load(&root))
 }
 
@@ -1730,6 +1786,7 @@ pub fn run() {
             open_report,
             get_launcher_prefs,
             save_launcher_prefs,
+            list_sent_reports,
             list_profiles,
             save_profile,
             delete_profile,
@@ -1883,6 +1940,7 @@ mod tests {
             "allow-remove-self-install",
             "allow-get-launcher-prefs",
             "allow-save-launcher-prefs",
+            "allow-list-sent-reports",
         ];
         want.sort_unstable();
         assert_eq!(got, want);

@@ -6,6 +6,7 @@ import { Alert, Box, Button, Code, Group, Paper, Progress, ScrollArea, Stack, Te
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Hero } from "./Hero";
 import { PlayBar } from "./PlayBar";
+import { SentNote } from "./SentNote";
 import {
   crashHelpVisible,
   describeExit,
@@ -327,6 +328,7 @@ export function Play({ signedIn, locked, onSignIn, book, packs, onSelect, onProt
         )}
         {state?.error && state.version && <Text size="sm" c="ember">{state.error}</Text>}
         {support && <SupportBanner pending={support} onDone={() => setSupport(null)} onError={setError} />}
+        <SentNote />
         {error && (
           <Alert color="ember" title="Something went wrong" withCloseButton closeButtonLabel="Dismiss" onClose={() => setError(null)}>
             {error}

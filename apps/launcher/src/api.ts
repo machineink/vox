@@ -324,6 +324,48 @@ export function supportSend(time: number): Promise<string> {
 export interface LauncherPrefs {
   /** Send the game's error and performance reports when it stops, without asking. */
   auto_reports: boolean;
+  /** Capture performance on the next launch only, and send it when the game stops. */
+  capture_next: boolean;
+}
+
+/** One report this launcher sent (Rust `reports::Entry`), newest first in the list. */
+export interface SentReport {
+  /** `S-` and eight letters; empty when the send failed. */
+  id: string;
+  /** Unix seconds. */
+  at: number;
+  version: string;
+  how: "manual" | "automatic" | "capture";
+  status: "sent" | "failed";
+  note: string;
+}
+
+/** The reports sent from this launcher, newest first. */
+export function listSentReports(): Promise<SentReport[]> {
+  return invoke<SentReport[]>("list_sent_reports");
+}
+
+/** Called when a report was sent or failed (the launcher's `reports-changed` event). */
+export function onReportsChanged(handler: () => void): Promise<UnlistenFn> {
+  return listen("reports-changed", () => handler());
+}
+
+const HOW_WORDS: Record<SentReport["how"], string> = {
+  manual: "sent by you",
+  automatic: "sent automatically",
+  capture: "performance capture",
+};
+
+/** A sent report in a line: its id, how it was sent and the version, or why it failed. */
+export function describeSentReport(r: SentReport): string {
+  const version = r.version && r.version !== "unknown" ? ` · ${r.version}` : "";
+  if (r.status !== "sent") return `Not sent (${HOW_WORDS[r.how]}${version})${r.note ? `: ${r.note}` : ""}`;
+  return `${r.id} (${HOW_WORDS[r.how]}${version})`;
+}
+
+/** The time of a report, as the player's own clock shows it. */
+export function reportTime(at: number): string {
+  return new Date(at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
 /** The launcher's own preferences. */

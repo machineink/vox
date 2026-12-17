@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  describeSentReport,
   accountName,
   canSendSupport,
   supportBannerText,
@@ -369,5 +370,18 @@ describe("support send", () => {
 
   test("the report link carries the id the directory kept", () => {
     expect(supportReportUrl("S-0123ABCD")).toBe("https://vox.fail/?report=bug&support=S-0123ABCD");
+  });
+});
+
+describe("sent reports", () => {
+  const r = { id: "S-ABCDEFGH", at: 1_800_000_000, version: "0.8.3", how: "capture", status: "sent", note: "" } as const;
+  test("a sent report names its id, how and the version", () => {
+    expect(describeSentReport(r)).toBe("S-ABCDEFGH (performance capture · 0.8.3)");
+    expect(describeSentReport({ ...r, how: "automatic", version: "unknown" })).toBe("S-ABCDEFGH (sent automatically)");
+  });
+  test("a failed one says why and has no id", () => {
+    expect(describeSentReport({ ...r, id: "", status: "failed", note: "could not reach vox.fail" })).toBe(
+      "Not sent (performance capture · 0.8.3): could not reach vox.fail",
+    );
   });
 });

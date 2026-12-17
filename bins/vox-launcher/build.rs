@@ -19,6 +19,7 @@ fn main() {
             "support_send",
             "get_launcher_prefs",
             "save_launcher_prefs",
+            "list_sent_reports",
             "open_report",
             "list_profiles",
             "save_profile",

@@ -8,12 +8,17 @@ import {
   describeUpdate,
   describeUpdateProgress,
   getLauncherPrefs,
+  describeSentReport,
   installSelf,
+  listSentReports,
+  onReportsChanged,
+  reportTime,
   removeSelfInstall,
   saveLauncherPrefs,
   selfInstallState,
   type LauncherInfo,
   type LauncherPrefs,
+  type SentReport,
   type SelfInstall,
   type UpdateInfo,
   type UpdateProgress,
@@ -42,6 +47,7 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
   const [selfNote, setSelfNote] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<LauncherPrefs | null>(null);
   const [prefsNote, setPrefsNote] = useState<string | null>(null);
+  const [sent, setSent] = useState<SentReport[] | null>(null);
 
   useEffect(() => {
     getLauncherPrefs()
@@ -49,10 +55,23 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
       .catch((e: unknown) => setPrefsNote(String(e)));
   }, []);
 
-  async function setAutoReports(on: boolean) {
+  // the list of sent reports, read again whenever the launcher sends one
+  useEffect(() => {
+    const read = () =>
+      listSentReports()
+        .then(setSent)
+        .catch((e: unknown) => setPrefsNote(String(e)));
+    read();
+    const off = onReportsChanged(read);
+    return () => {
+      void off.then((f) => f());
+    };
+  }, []);
+
+  async function setPref(change: Partial<LauncherPrefs>) {
     setPrefsNote(null);
     try {
-      setPrefs(await saveLauncherPrefs({ ...(prefs ?? { auto_reports: false }), auto_reports: on }));
+      setPrefs(await saveLauncherPrefs({ ...(prefs ?? { auto_reports: false, capture_next: false }), ...change }));
     } catch (e) {
       setPrefsNote(String(e));
     }
@@ -173,10 +192,48 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
             aria-label="Send reports automatically"
             checked={prefs?.auto_reports ?? false}
             disabled={prefs === null}
-            onChange={(e) => void setAutoReports(e.currentTarget.checked)}
+            onChange={(e) => void setPref({ auto_reports: e.currentTarget.checked })}
+          />
+        </Row>
+        <Row
+          label="Capture performance on next launch"
+          hint="The next time you start the game, it records about 30 seconds of how it runs once the world has settled, and the launcher sends that when the game stops. Nothing opens. It switches itself off after that one run."
+        >
+          <Switch
+            aria-label="Capture performance on next launch"
+            checked={prefs?.capture_next ?? false}
+            disabled={prefs === null}
+            onChange={(e) => void setPref({ capture_next: e.currentTarget.checked })}
           />
         </Row>
         {prefsNote && <Text size="sm">{prefsNote}</Text>}
+      </Card>
+      <Card title="Sent reports">
+        {sent === null ? (
+          <Text size="sm" c="dimmed">
+            Reading the list.
+          </Text>
+        ) : sent.length === 0 ? (
+          <Text size="sm" c="dimmed">
+            Nothing sent from this launcher yet.
+          </Text>
+        ) : (
+          <Stack gap={6} pt="xs">
+            {sent.map((r, i) => (
+              <Flex key={`${r.at}-${i}`} gap="sm" wrap="wrap" justify="space-between">
+                <Text size="sm" ff={r.status === "sent" ? "monospace" : undefined}>
+                  {describeSentReport(r)}
+                </Text>
+                <Text size="sm" c="dimmed">
+                  {reportTime(r.at)}
+                </Text>
+              </Flex>
+            ))}
+            <Text size="xs" c="dimmed">
+              Quote an id to add a note to its report. Reports are kept privately for 30 days.
+            </Text>
+          </Stack>
+        )}
       </Card>
       <Card title="Storage">
         <Row first label="Data folder" hint={info ? info.data_dir : "Reading the folder."} />

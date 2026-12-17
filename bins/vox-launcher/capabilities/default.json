@@ -22,6 +22,7 @@
     "allow-support-send",
     "allow-get-launcher-prefs",
     "allow-save-launcher-prefs",
+    "allow-list-sent-reports",
     "allow-open-report",
     "allow-list-profiles",
     "allow-save-profile",
