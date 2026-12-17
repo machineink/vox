@@ -142,9 +142,9 @@ export function AvatarPage({ active, onError }: Props) {
       >
         <Box style={{ position: "absolute", left: 34, bottom: 22 }}>
           <Title order={1} ff="heading" fz={44} fw={700} lh={1} style={{ letterSpacing: -0.5, textShadow: "0 3px 18px rgba(0,0,0,0.5)" }}>
-            Vox Avatar
+            Stream
           </Title>
-          <Text c="#a8b5c7">Block characters that talk when you talk · separate app, its own updates</Text>
+          <Text c="#a8b5c7">Vox Avatar: block characters that talk when you talk · separate app, its own updates</Text>
         </Box>
       </Box>
 

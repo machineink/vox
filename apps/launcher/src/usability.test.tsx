@@ -135,7 +135,6 @@ describe("signed out", () => {
             onProtocol={noop}
             onRunning={noop}
             onBook={noop}
-            onPacks={noop}
             onError={noop}
             onGraphics={noop}
           />,
@@ -158,6 +157,9 @@ describe("the rail", () => {
     const html = renderToStaticMarkup(wrap(<Rail view="vox" onView={noop} inWorld={null} account={null} />));
     expect(html).toContain("Settings");
     expect(html).not.toContain("What&#x27;s new");
-    expect(html).not.toContain("disabled");
+    // Editor is the one item not built: disabled and marked Soon; the others are links.
+    expect(html.match(/data-disabled/g)?.length ?? 0).toBeGreaterThan(0);
+    for (const label of ["Vox", "Stream", "Character", "Crews", "Packs", "Diagnostics"]) expect(html).toContain(label);
+    expect(html).toContain("Build it, script it, share it.");
   });
 });

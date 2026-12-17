@@ -1,18 +1,18 @@
-// The left rail: the games (Vox, Vox Avatar), the launcher's pages (Friends, Settings) and the
-// signed-in account at the bottom. What's new (launcher-v2.md) is not listed until the launcher can
-// read the notes: a disabled item led nowhere.
+// The left rail: Vox, Stream (Vox Avatar), Character, Crews, Packs and Editor (not built: a
+// disabled item marked Soon), a divider, then Diagnostics and Settings, and the signed-in account at
+// the bottom.
 
-import { Badge, Box, Flex, NavLink, Text } from "@mantine/core";
+import { Badge, Box, Divider, Flex, NavLink, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { inWorldChip } from "./api";
 
-/** The pages the rail can show. */
-export type View = "vox" | "avatar" | "friends" | "diagnostics" | "settings";
+/** The pages the rail can show. "editor" is a placeholder page; its item is not yet a link. */
+export type View = "vox" | "stream" | "character" | "crews" | "packs" | "editor" | "diagnostics" | "settings";
 
 interface Props {
   view: View;
   onView: (view: View) => void;
-  /** Friends who are in a world (the chip); null while they are not read. */
+  /** Friends who are in a world (the chip on Crews); null while they are not read. */
   inWorld: number | null;
   /** Crash records not seen and failed sends (the Diagnostics badge); 0 shows none. */
   attention?: number;
@@ -20,87 +20,93 @@ interface Props {
   account: ReactNode;
 }
 
+/** One rail item: a button, so the keyboard reaches it (a NavLink without an href is not focusable). */
+function Item(p: {
+  view: View;
+  to: View;
+  onView: (view: View) => void;
+  label: string;
+  description?: string;
+  right?: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <NavLink
+      component="button"
+      type="button"
+      active={p.view === p.to}
+      disabled={p.disabled}
+      onClick={() => p.onView(p.to)}
+      label={p.label}
+      description={p.description}
+      rightSection={p.right}
+      mx="xs"
+      style={{ borderRadius: 10 }}
+    />
+  );
+}
+
 export function Rail({ view, onView, inWorld, attention = 0, account }: Props) {
+  const item = { view, onView };
   return (
     <Flex direction="column" w={232} miw={232} bg="dark.8" style={{ borderRight: "1px solid rgba(255,255,255,0.12)" }}>
-      <Flex align="center" gap={10} px="md" pt="lg" pb="md">
-        <Mark />
-        <Text ff="heading" fz={24} fw={700} lh={1} style={{ letterSpacing: 1 }}>
-          VOX
+      <Box px="md" pt="lg" pb="md">
+        <Flex align="center" gap={10}>
+          <Mark />
+          <Text ff="heading" fz={24} fw={700} lh={1} style={{ letterSpacing: 1 }}>
+            VOX
+          </Text>
+        </Flex>
+        <Text size="xs" c="dimmed" mt={6}>
+          Build it, script it, share it.
         </Text>
-      </Flex>
+      </Box>
 
-      <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="md" pt="sm" pb={6} style={{ letterSpacing: 1.5 }}>
-        Games
-      </Text>
-      {/* Buttons, so the keyboard reaches them (a NavLink without an href is not focusable). */}
-      <NavLink
-        component="button"
-        type="button"
-        active={view === "vox"}
-        onClick={() => onView("vox")}
-        label="Vox"
-        description="vox.fail"
-        leftSection={<GameTile letter="V" />}
-        mx="xs"
-        style={{ borderRadius: 10 }}
-      />
-      <NavLink
-        component="button"
-        type="button"
-        active={view === "avatar"}
-        onClick={() => onView("avatar")}
-        label="Vox Avatar"
-        description="for streaming"
-        leftSection={<GameTile letter="A" />}
-        mx="xs"
-        style={{ borderRadius: 10 }}
-      />
-
-      <Text size="xs" fw={700} c="dimmed" tt="uppercase" px="md" pt="md" pb={6} style={{ letterSpacing: 1.5 }}>
-        Launcher
-      </Text>
-      <NavLink
-        component="button"
-        type="button"
-        active={view === "friends"}
-        onClick={() => onView("friends")}
-        label="Friends"
-        rightSection={
+      <Item {...item} to="vox" label="Vox" description="Play the game" />
+      <Item {...item} to="stream" label="Stream" description="Talk as a block character" />
+      <Item {...item} to="character" label="Character" description="Who you are, what you wear" />
+      <Item
+        {...item}
+        to="crews"
+        label="Crews"
+        description="Your friends and groups"
+        right={
           inWorld ? (
             <Badge color="green" variant="light" size="sm">
               {inWorldChip(inWorld)}
             </Badge>
           ) : undefined
         }
-        mx="xs"
-        style={{ borderRadius: 8 }}
       />
-      <NavLink
-        component="button"
-        type="button"
-        active={view === "diagnostics"}
-        onClick={() => onView("diagnostics")}
+      <Item {...item} to="packs" label="Packs" description="Add looks and sounds" />
+      <Item
+        {...item}
+        to="editor"
+        label="Editor"
+        description="Build worlds on your desk"
+        disabled
+        right={
+          <Badge color="gray" variant="light" size="sm">
+            Soon
+          </Badge>
+        }
+      />
+
+      <Divider my="sm" mx="md" color="rgba(255,255,255,0.12)" />
+
+      <Item
+        {...item}
+        to="diagnostics"
         label="Diagnostics"
-        rightSection={
+        right={
           attention > 0 ? (
             <Badge color="red" variant="light" size="sm">
               {attention}
             </Badge>
           ) : undefined
         }
-        mx="xs"
-        style={{ borderRadius: 8 }}
       />
-      <NavLink
-        component="button"
-        type="button"
-        active={view === "settings"}
-        onClick={() => onView("settings")}
-        label="Settings"
-        mx="xs"
-        style={{ borderRadius: 8 }}
-      />
+      <Item {...item} to="settings" label="Settings" />
 
       <Box mt="auto" p="md" style={{ borderTop: "1px solid rgba(255,255,255,0.12)" }}>
         {account}
@@ -118,15 +124,6 @@ function Mark() {
       <Box style={{ ...block, opacity: 0.55 }} />
       <Box style={{ ...block, opacity: 0.8 }} />
       <Box style={block} />
-    </Box>
-  );
-}
-
-/** A game's square mark until the games' pictures are in the bundle. */
-function GameTile({ letter }: { letter: string }) {
-  return (
-    <Box w={38} h={38} bg="amber.6" c="#1a1205" ff="heading" fz={20} fw={700} style={{ borderRadius: 8, display: "grid", placeItems: "center" }}>
-      {letter}
     </Box>
   );
 }
