@@ -7,18 +7,20 @@ import type { ReactNode } from "react";
 import { inWorldChip } from "./api";
 
 /** The pages the rail can show. */
-export type View = "vox" | "avatar" | "friends" | "settings";
+export type View = "vox" | "avatar" | "friends" | "diagnostics" | "settings";
 
 interface Props {
   view: View;
   onView: (view: View) => void;
   /** Friends who are in a world (the chip); null while they are not read. */
   inWorld: number | null;
+  /** Crash records not seen and failed sends (the Diagnostics badge); 0 shows none. */
+  attention?: number;
   /** The account control, shown at the bottom of the rail. */
   account: ReactNode;
 }
 
-export function Rail({ view, onView, inWorld, account }: Props) {
+export function Rail({ view, onView, inWorld, attention = 0, account }: Props) {
   return (
     <Flex direction="column" w={232} miw={232} bg="dark.8" style={{ borderRight: "1px solid rgba(255,255,255,0.12)" }}>
       <Flex align="center" gap={10} px="md" pt="lg" pb="md">
@@ -68,6 +70,22 @@ export function Rail({ view, onView, inWorld, account }: Props) {
           inWorld ? (
             <Badge color="green" variant="light" size="sm">
               {inWorldChip(inWorld)}
+            </Badge>
+          ) : undefined
+        }
+        mx="xs"
+        style={{ borderRadius: 8 }}
+      />
+      <NavLink
+        component="button"
+        type="button"
+        active={view === "diagnostics"}
+        onClick={() => onView("diagnostics")}
+        label="Diagnostics"
+        rightSection={
+          attention > 0 ? (
+            <Badge color="red" variant="light" size="sm">
+              {attention}
             </Badge>
           ) : undefined
         }

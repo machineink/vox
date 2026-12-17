@@ -124,15 +124,15 @@ the worlds and portals you went through.
 
 ## The game is slow or stutters
 
-**Fix:** measure it and send us the numbers. Turn on **Send reports automatically** in the
-launcher's Settings (Updates & storage): each time the game stops, the launcher sends its
+**Fix:** measure it and send us the numbers. Turn on **Send reports automatically** on the
+launcher's Diagnostics page (above Settings): each time the game stops, the launcher sends its
 performance record (frame times a second at a time, what happened in the session, your graphics
 card and settings) to vox.fail.
 
-To measure one run only, turn on **Capture performance on next launch** in the same place. The next
+To measure one run only, turn on **Capture performance on next launch** on that page. The next
 time you start the game from the launcher it records about 30 seconds once the world has settled and
 the launcher sends them when the game stops; nothing opens, and the switch turns itself off after that
-run. **Sent reports**, below those switches, lists what the launcher sent (the `S-` id, the time, the
+run. **Sent reports**, on that page, lists what the launcher sent (the `S-` id, the time, the
 game version, and whether it got through), so you can quote an id when you add a note to it. The
 Deck's Game Mode runs the launcher too, so this works there.
 

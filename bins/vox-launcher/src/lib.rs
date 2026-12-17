@@ -1263,103 +1263,98 @@ fn game_log_tail(app: AppHandle) -> Result<String, String> {
     game::log_tail(&home, game::LOG_LINES).map(|text| scrub_text(&text))
 }
 
-/// The banner's state: the newest crash record the player has not seen or dismissed, and how that
-/// run ended. `None` when there is nothing to show.
+/// One crash record as the Diagnostics page lists it: when, how the run ended, the build, and the
+/// record's message and place, scrubbed of the player's names and folders.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SupportPending {
+struct CrashView {
     time: u64,
-    last_exit: &'static str,
+    /// how the run ended, in the words the report uses (`last_exit`)
+    ended: &'static str,
+    commit: String,
+    message: String,
+    location: String,
+    /// the player dismissed it, or a report was sent after it
+    seen: bool,
 }
 
-/// The bundle the page was last shown, as its bytes. Save writes these, so the file is what the
-/// player read; a send later sends them too.
-#[derive(Default)]
-struct SupportShown(Mutex<Option<Vec<u8>>>);
-
-/// The commands below that build or write a bundle, or open a folder, are `async`: a sync command
-/// runs on the main thread, and reading the logs and scrubbing them would stall the window.
-#[tauri::command(async)]
-fn support_pending(app: AppHandle, shown: tauri::State<SupportShown>) -> Result<Option<SupportPending>, String> {
-    // a new look at what waits: bytes shown for an earlier record must not be saved for this one
-    *shown.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    // the launcher sends reports itself when the player chose that, so there is nothing to ask
-    if prefs::load(&data_dir(&app)?).auto_reports {
-        return Ok(None);
-    }
-    let home = game_home(&app)?;
-    let unseen = vox_support::crash::unseen(&home);
-    Ok(vox_support::crash::latest(&unseen).map(|r| SupportPending {
-        time: r.time,
-        last_exit: r.kind.last_exit().word(),
-    }))
-}
-
-/// Largest text the page is sent per file for "Show everything". A log is kept to 256 KiB
-/// (`bundle::LOG_CAP`), so this only bounds what a damaged bundle could send over the bridge.
-const TEXT_CAP: usize = 1024 * 1024;
-
-/// One file of the bundle as text, for "Show everything". `cut` says the text stops at `TEXT_CAP`;
-/// Save and Send still carry the whole file.
+/// What the Diagnostics page shows: the game's crash records (newest first), the reports this
+/// launcher sent or failed to send, and whether a report would carry the signed-in account.
 #[derive(serde::Serialize)]
-struct FileText {
-    name: String,
-    text: String,
-    cut: bool,
+#[serde(rename_all = "camelCase")]
+struct Diagnostics {
+    crashes: Vec<CrashView>,
+    sends: Vec<reports::Entry>,
+    signed_in: bool,
 }
 
-/// What the page is shown before anything is saved or sent: the preview (summary and file sizes)
-/// and each file's text, all read from the same bytes.
-#[derive(serde::Serialize)]
-struct SupportView {
-    #[serde(flatten)]
-    preview: vox_support::bundle::Preview,
-    texts: Vec<FileText>,
-}
+/// The most crash records the page lists.
+const CRASHES_SHOWN: usize = 30;
+/// The longest crash message shown, in characters.
+const MESSAGE_SHOWN: usize = 400;
 
-/// Each file of `bytes` as text, read back with the checked reader.
-fn file_texts(bytes: &[u8]) -> Result<Vec<FileText>, String> {
-    let bundle = vox_support::bundle::read(bytes).map_err(|e| format!("the support bundle does not read back: {e:?}"))?;
-    Ok(bundle
-        .entries
+/// The crash records of the game folder `home`, newest first, scrubbed.
+fn crash_views(home: &Path) -> Vec<CrashView> {
+    let seen_until = vox_support::crash::seen_until(home);
+    let homes = vox_support::scrub::Homes::from_env(home, &std::env::temp_dir());
+    let mut records = vox_support::crash::pending(home);
+    records.sort_by_key(|r| std::cmp::Reverse(r.time));
+    records
         .into_iter()
-        .map(|(name, data)| {
-            let (text, cut) = capped_text(&data, TEXT_CAP);
-            FileText { name, text, cut }
+        .take(CRASHES_SHOWN)
+        .map(|r| {
+            let r = r.scrubbed(&homes);
+            CrashView {
+                time: r.time,
+                ended: r.kind.last_exit().word(),
+                commit: r.commit.chars().take(12).collect(),
+                message: scrub(&r.message).chars().take(MESSAGE_SHOWN).collect(),
+                location: scrub(&r.location),
+                seen: r.time <= seen_until,
+            }
         })
-        .collect())
+        .collect()
 }
 
-/// The first `cap` bytes of `bytes` as text (a byte that is not UTF-8 shows as the replacement
-/// character), and whether anything was left out.
-fn capped_text(bytes: &[u8], cap: usize) -> (String, bool) {
-    let cut = bytes.len() > cap;
-    (String::from_utf8_lossy(&bytes[..bytes.len().min(cap)]).into_owned(), cut)
-}
-
-/// Builds the support bundle and answers with what it holds (the summary, each file with its
-/// size, and each file's text), so the page shows it before anything is saved.
+/// The Diagnostics page's data. Reads files only; sends nothing.
 #[tauri::command(async)]
-fn support_preview(app: AppHandle, shown: tauri::State<SupportShown>) -> Result<SupportView, String> {
+fn diagnostics(app: AppHandle) -> Result<Diagnostics, String> {
+    let root = data_dir(&app)?;
+    Ok(Diagnostics { crashes: game_home(&app).map(|h| crash_views(&h)).unwrap_or_default(), sends: reports::load(&root), signed_in: signed_in_credential(&app).is_some() })
+}
+
+/// Sends a report now, from the Diagnostics page: the bundle of the game's folder, with the
+/// signed-in credential when there is one (so it is tied to the account), and answers with its id.
+/// The crash records it held are marked seen, and the outcome joins the list either way. No browser
+/// opens. A command is `async` since reading and scrubbing the logs would stall the window.
+#[tauri::command(async)]
+fn diagnostics_send(app: AppHandle) -> Result<String, String> {
+    let home = game_home(&app)?;
+    let newest = vox_support::crash::latest(&vox_support::crash::pending(&home)).map(|r| r.time);
+    let sent = game::support_bundle(&home).and_then(|bytes| game::send_support(&dl::base_url(), &bytes, signed_in_credential(&app).as_deref()));
+    keep_report(&app, &sent.clone().map_err(|e| scrub(&e)), reports::How::Manual);
+    let id = sent.map_err(|e| fail(&app, "support send", e))?;
+    if let Some(time) = newest {
+        if let Err(e) = vox_support::crash::mark_seen(&home, time) {
+            log_line(&app, &scrub(&format!("could not remember the sent record: {e}")));
+        }
+    }
+    Ok(id)
+}
+
+/// Dismisses crash records up to `time` (the newest the page drew): they are remembered as seen.
+#[tauri::command(async)]
+fn diagnostics_dismiss(app: AppHandle, time: u64) -> Result<(), String> {
+    let home = game_home(&app)?;
+    vox_support::crash::mark_seen(&home, time).map_err(|e| format!("could not remember the dismissal: {e}"))
+}
+
+/// Saves a copy of the bundle a report would send to `support/vox-support-<time>.zip` in the
+/// player's folder, to read first or to keep, and answers with that path.
+#[tauri::command(async)]
+fn support_save(app: AppHandle) -> Result<String, String> {
     let home = game_home(&app)?;
     let bytes = game::support_bundle(&home)?;
-    let preview = vox_support::bundle::preview(&bytes).map_err(|e| format!("the support bundle does not read back: {e:?}"))?;
-    let texts = file_texts(&bytes)?;
-    *shown.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(bytes);
-    Ok(SupportView { preview, texts })
-}
-
-/// Saves the support bundle to `support/vox-support-<time>.zip` in the player's folder, and
-/// answers with that path.
-#[tauri::command(async)]
-fn support_save(app: AppHandle, shown: tauri::State<SupportShown>) -> Result<String, String> {
-    let home = game_home(&app)?;
-    // the bytes the page showed; a fresh build only when it showed none
-    let shown_bytes = shown.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let bytes = match shown_bytes {
-        Some(bytes) => bytes,
-        None => game::support_bundle(&home)?,
-    };
     let path = game::support_path(&home, game::now_secs());
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -1377,39 +1372,6 @@ fn support_open_folder(app: AppHandle) -> Result<(), String> {
     app.opener()
         .open_path(dir.display().to_string(), None::<&str>)
         .map_err(|e| e.to_string())
-}
-
-/// The bundle to send: only the bytes the page was last shown. Nothing is sent that the player has
-/// not read, so no shown bytes is an error and the send does not build a fresh bundle.
-fn shown_for_send(shown: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
-    shown.ok_or_else(|| "Open the contents first. Nothing has been shown to send.".to_string())
-}
-
-/// Sends the bundle the page showed to vox.fail (design section 6), when the player presses Send,
-/// and answers with its id. The record the banner showed (`time`) is then marked seen; a failure
-/// to mark it is logged, since the bundle is already kept.
-#[tauri::command(async)]
-fn support_send(app: AppHandle, time: u64, shown: tauri::State<SupportShown>) -> Result<String, String> {
-    let bytes = shown_for_send(shown.0.lock().unwrap_or_else(|e| e.into_inner()).clone())?;
-    let sent = game::send_support(&dl::base_url(), &bytes, signed_in_credential(&app).as_deref());
-    keep_report(&app, &sent.clone().map_err(|e| scrub(&e)), reports::How::Manual);
-    let id = sent.map_err(|e| fail(&app, "support send", e))?;
-    match game_home(&app).and_then(|home| vox_support::crash::mark_seen(&home, time).map_err(|e| e.to_string())) {
-        Ok(()) => {}
-        Err(e) => log_line(&app, &scrub(&format!("could not remember the sent record: {e}"))),
-    }
-    Ok(id)
-}
-
-/// Dismisses the banner: the record the page shows (its `time`) is remembered as seen, so it is not
-/// shown again for that record or any older one. The page gives the time it drew, so a record that
-/// arrived after the banner was drawn is not dismissed unseen.
-#[tauri::command(async)]
-fn support_dismiss(app: AppHandle, time: u64, shown: tauri::State<SupportShown>) -> Result<(), String> {
-    // the shown bundle goes with the banner it belonged to
-    *shown.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    let home = game_home(&app)?;
-    vox_support::crash::mark_seen(&home, time).map_err(|e| format!("could not remember the dismissal: {e}"))
 }
 
 /// Whether the run about to start is sent when it stops, and as what: with `auto_reports` on, or a
@@ -1742,7 +1704,6 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Launcher::default())
         .manage(account::Account::default())
-        .manage(SupportShown::default())
         .setup(|app| {
             use tauri_plugin_deep_link::DeepLinkExt;
             // An unbundled debug run has no installed scheme handler of its own.
@@ -1777,12 +1738,11 @@ pub fn run() {
             install_channel,
             start_game,
             game_log_tail,
-            support_pending,
-            support_preview,
+            diagnostics,
+            diagnostics_send,
+            diagnostics_dismiss,
             support_save,
             support_open_folder,
-            support_dismiss,
-            support_send,
             open_report,
             get_launcher_prefs,
             save_launcher_prefs,
@@ -1896,12 +1856,8 @@ mod tests {
             "allow-install-channel",
             "allow-start-game",
             "allow-game-log-tail",
-            "allow-support-pending",
-            "allow-support-preview",
             "allow-support-save",
             "allow-support-open-folder",
-            "allow-support-dismiss",
-            "allow-support-send",
             "allow-open-report",
             "allow-list-profiles",
             "allow-save-profile",
@@ -1941,6 +1897,9 @@ mod tests {
             "allow-get-launcher-prefs",
             "allow-save-launcher-prefs",
             "allow-list-sent-reports",
+            "allow-diagnostics",
+            "allow-diagnostics-send",
+            "allow-diagnostics-dismiss",
         ];
         want.sort_unstable();
         assert_eq!(got, want);
@@ -2274,29 +2233,32 @@ mod tests {
     }
 
     #[test]
-    fn the_text_cap_cuts_and_says_so() {
-        assert_eq!(capped_text(b"abc", 2), ("ab".to_string(), true));
-        assert_eq!(capped_text(b"abc", 3), ("abc".to_string(), false));
-    }
-
-    #[test]
-    fn the_shown_texts_are_the_bundle_files_as_text() {
-        let home = std::env::temp_dir().join(format!("vox-launcher-texts-{}", std::process::id()));
+    fn the_diagnostics_list_crashes_newest_first_scrubbed_and_marks_the_seen() {
+        use vox_support::crash::{CrashRecord, Kind};
+        let home = std::env::temp_dir().join(format!("vox-launcher-diag-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
-        std::fs::write(home.join("vox.log"), "10:00:00 started\n").unwrap();
-        let texts = file_texts(&game::support_bundle(&home).unwrap()).unwrap();
-        let log = texts.iter().find(|t| t.name == "log.txt").expect("the log is in the bundle");
-        assert_eq!(log.text, "10:00:00 started\n");
-        assert!(!log.cut);
-        assert!(texts.iter().any(|t| t.name == "manifest.json" && t.text.starts_with('{')));
+        let record = |time: u64, message: String| CrashRecord {
+            kind: Kind::Panic,
+            time,
+            commit: "0123456789abcdef".into(),
+            thread: "main".into(),
+            message,
+            location: String::new(),
+            frames: Vec::new(),
+            backtrace: String::new(),
+            log_tail: Vec::new(),
+        };
+        vox_support::crash::write_record(&home, &record(100, "old".into())).unwrap();
+        vox_support::crash::write_record(&home, &record(200, format!("failed in {}/x ?token=abc", home.display()))).unwrap();
+        vox_support::crash::mark_seen(&home, 100).unwrap();
+        let views = crash_views(&home);
+        assert_eq!(views.iter().map(|v| v.time).collect::<Vec<_>>(), vec![200, 100], "newest first");
+        assert_eq!(views.iter().map(|v| v.seen).collect::<Vec<_>>(), vec![false, true]);
+        assert_eq!(views[0].commit.len(), 12);
+        assert!(!views[0].message.contains(&home.display().to_string()), "the folder is taken out: {}", views[0].message);
+        assert!(!views[0].message.contains("token=abc"));
         let _ = std::fs::remove_dir_all(&home);
-    }
-
-    #[test]
-    fn nothing_is_sent_before_the_bundle_was_shown() {
-        assert!(shown_for_send(None).is_err());
-        assert_eq!(shown_for_send(Some(b"zip".to_vec())).unwrap(), b"zip".to_vec());
     }
 
     #[test]

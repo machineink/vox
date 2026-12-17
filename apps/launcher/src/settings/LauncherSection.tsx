@@ -3,22 +3,14 @@
 // checked and installed by the App (api.ts); this only shows them. The install is this section's own.
 
 import { useEffect, useState } from "react";
-import { Button, Flex, Stack, Switch, Text } from "@mantine/core";
+import { Button, Flex, Stack, Text } from "@mantine/core";
 import {
   describeUpdate,
   describeUpdateProgress,
-  getLauncherPrefs,
-  describeSentReport,
   installSelf,
-  listSentReports,
-  onReportsChanged,
-  reportTime,
   removeSelfInstall,
-  saveLauncherPrefs,
   selfInstallState,
   type LauncherInfo,
-  type LauncherPrefs,
-  type SentReport,
   type SelfInstall,
   type UpdateInfo,
   type UpdateProgress,
@@ -45,37 +37,6 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
   const [askReplace, setAskReplace] = useState(false);
   const [selfBusy, setSelfBusy] = useState(false);
   const [selfNote, setSelfNote] = useState<string | null>(null);
-  const [prefs, setPrefs] = useState<LauncherPrefs | null>(null);
-  const [prefsNote, setPrefsNote] = useState<string | null>(null);
-  const [sent, setSent] = useState<SentReport[] | null>(null);
-
-  useEffect(() => {
-    getLauncherPrefs()
-      .then(setPrefs)
-      .catch((e: unknown) => setPrefsNote(String(e)));
-  }, []);
-
-  // the list of sent reports, read again whenever the launcher sends one
-  useEffect(() => {
-    const read = () =>
-      listSentReports()
-        .then(setSent)
-        .catch((e: unknown) => setPrefsNote(String(e)));
-    read();
-    const off = onReportsChanged(read);
-    return () => {
-      void off.then((f) => f());
-    };
-  }, []);
-
-  async function setPref(change: Partial<LauncherPrefs>) {
-    setPrefsNote(null);
-    try {
-      setPrefs(await saveLauncherPrefs({ ...(prefs ?? { auto_reports: false, capture_next: false }), ...change }));
-    } catch (e) {
-      setPrefsNote(String(e));
-    }
-  }
 
   useEffect(() => {
     selfInstallState()
@@ -183,57 +144,9 @@ export function LauncherSection({ launcher }: { launcher: LauncherPanel }) {
         </Card>
       )}
       <Card title="Reports">
-        <Row
-          first
-          label="Send reports automatically"
-          hint="When the game stops, send its error and performance report to vox.fail without asking. Kept privately for 30 days."
-        >
-          <Switch
-            aria-label="Send reports automatically"
-            checked={prefs?.auto_reports ?? false}
-            disabled={prefs === null}
-            onChange={(e) => void setPref({ auto_reports: e.currentTarget.checked })}
-          />
-        </Row>
-        <Row
-          label="Capture performance on next launch"
-          hint="The next time you start the game, it records about 30 seconds of how it runs once the world has settled, and the launcher sends that when the game stops. Nothing opens. It switches itself off after that one run."
-        >
-          <Switch
-            aria-label="Capture performance on next launch"
-            checked={prefs?.capture_next ?? false}
-            disabled={prefs === null}
-            onChange={(e) => void setPref({ capture_next: e.currentTarget.checked })}
-          />
-        </Row>
-        {prefsNote && <Text size="sm">{prefsNote}</Text>}
-      </Card>
-      <Card title="Sent reports">
-        {sent === null ? (
-          <Text size="sm" c="dimmed">
-            Reading the list.
-          </Text>
-        ) : sent.length === 0 ? (
-          <Text size="sm" c="dimmed">
-            Nothing sent from this launcher yet.
-          </Text>
-        ) : (
-          <Stack gap={6} pt="xs">
-            {sent.map((r, i) => (
-              <Flex key={`${r.at}-${i}`} gap="sm" wrap="wrap" justify="space-between">
-                <Text size="sm" ff={r.status === "sent" ? "monospace" : undefined}>
-                  {describeSentReport(r)}
-                </Text>
-                <Text size="sm" c="dimmed">
-                  {reportTime(r.at)}
-                </Text>
-              </Flex>
-            ))}
-            <Text size="xs" c="dimmed">
-              Quote an id to add a note to its report. Reports are kept privately for 30 days.
-            </Text>
-          </Stack>
-        )}
+        <Text size="sm" pt="xs">
+          Reports, the capture switch and the list of what was sent are on the Diagnostics page, above Settings.
+        </Text>
       </Card>
       <Card title="Storage">
         <Row first label="Data folder" hint={info ? info.data_dir : "Reading the folder."} />

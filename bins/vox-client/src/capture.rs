@@ -13,9 +13,8 @@ use std::path::Path;
 
 use bevy::{diagnostic::DiagnosticsStore, prelude::*, render::renderer::RenderAdapterInfo, ui::UiScale, window::PrimaryWindow};
 use vox_support::bundle::{CAPTURE, JOURNAL};
-use vox_support::capture::{Capture, Device, Frame, Recorder, SECONDS_DEFAULT};
+use vox_support::capture::{Capture, Device, Frame, Recorder};
 use vox_world::client::{self as world, FarStats, LinkTotals};
-use vox_world::menu::{Menus, Screen, SupportRequest};
 
 /// Resident memory is read once in this many frames: it reads a file, and moves slowly.
 const RSS_EVERY: u32 = 15;
@@ -56,8 +55,6 @@ pub struct PerfCapture {
     run: Option<Run>,
     /// the link's totals as the last frame saw them, so each frame's share is a difference
     seen: LinkTotals,
-    /// the last whole second left shown on the report screen, so it is redrawn once a second
-    shown_left: Option<u32>,
     /// the resident memory last read, MiB, and the frames since
     rss_mb: u32,
     rss_age: u32,
@@ -102,7 +99,6 @@ impl PerfCapture {
         self.run = Some(Run { started_by, started: now, until: now + seconds, recorder: Recorder::new(), frames: 0, second: Second::default() });
         // the journal's window is the run's: spans and frame lines from here to its end
         crate::journal::begin(started_by);
-        self.shown_left = None;
         true
     }
 
@@ -126,24 +122,14 @@ impl Plugin for CapturePlugin {
     }
 }
 
-/// The Send a report screen's Capture performance, taken from the requests vox-client's report
-/// work drains (`applog::support_report`): a run of the default length, from now.
-pub fn start_from_menu(capture: &mut PerfCapture, w: &mut world::WorldClient, now: f64) {
-    if capture.start(now, SECONDS_DEFAULT, "menu") {
-        w.notice(format!("Capturing performance for {SECONDS_DEFAULT:.0} s. Play as usual."));
-        vox_world::note!("[capture] started from the menu, {SECONDS_DEFAULT:.0} s");
-    }
-}
-
 /// Each frame: starts the run `VOX_PERF_CAPTURE` asked for once the world settles, records the
-/// frame of a run going, shows the seconds left on the report screen, and ends the run when its time
+/// frame of a run going, and ends the run when its time
 /// is up.
 #[allow(clippy::too_many_arguments)]
 fn record(
     time: Res<Time<Real>>,
     mut capture: ResMut<PerfCapture>,
     mut w: ResMut<world::WorldClient>,
-    mut menus: ResMut<Menus>,
     far: Option<Res<FarStats>>,
     store: Option<Res<DiagnosticsStore>>,
     adapter: Option<Res<RenderAdapterInfo>>,
@@ -246,14 +232,6 @@ fn record(
     }
 
     if now < until {
-        // the seconds left, on the report screen (seen if the player opens it while the run goes)
-        let left = (until - now).ceil() as u32;
-        if capture.shown_left != Some(left) {
-            capture.shown_left = Some(left);
-            menus.report.capturing = true;
-            menus.report.capture = Some(format!("Capturing performance: {left} s left."));
-            menus.changed();
-        }
         return;
     }
 
@@ -277,26 +255,14 @@ fn record(
             Err(e) => vox_world::note!("[capture] the journal could not be written: {e}"),
         }
     }
-    menus.report.capturing = false;
-    menus.report.capture = Some(match saved {
-        Some(Ok(())) => format!("Performance captured: {headline}. It is in the report as {CAPTURE}."),
-        Some(Err(e)) => format!("Performance captured ({headline}), but it could not be written: {e}"),
-        None => format!("Performance captured: {headline}."),
-    });
-    // the launcher sends the report when the game stops, when the player chose that (its
-    // Settings); the capture is in it then, and nothing is asked here
-    if std::env::var_os("VOX_AUTO_REPORT").is_some_and(|v| v == "1") {
-        w.notice("Performance captured. It goes with the report the launcher sends.");
-        menus.changed();
-        return;
+    match saved {
+        Some(Ok(())) => vox_world::note!("[capture] saved as {CAPTURE}"),
+        Some(Err(e)) => vox_world::note!("[capture] could not be written: {e}"),
+        None => {}
     }
-    w.notice("Performance captured. The report is open: read it, save it or send it.");
-    // the report again, built afresh so it carries capture.json; on top of whatever is open
-    if menus.top() != Some(Screen::Report) {
-        menus.open(Screen::Report);
-    }
-    menus.support_requests.push(SupportRequest::Refresh);
-    menus.changed();
+    // the launcher sends the report when the game stops (its Settings, or a capture asked for on
+    // the next launch); the game opens nothing and asks nothing
+    w.notice("Performance captured. The launcher sends it when the game stops.");
 }
 
 fn count(n: usize) -> u32 {

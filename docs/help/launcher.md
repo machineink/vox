@@ -138,6 +138,7 @@ Press **Settings** in the rail. The sections are:
 - **You:** **Account**: your character, the devices you are signed in on, and a **Privacy** switch.
   Changing your name or password, signing other devices out, and linking Steam or Discord open
   vox.fail in your browser.
+- **Diagnostics** (in the rail, above Settings): the game's crashes and what to do about them, **Send a report now**, the reports sent so far with their `S-` ids, **Send reports automatically**, and **Capture performance on next launch**. Reports go with your account when you are signed in; nothing opens in a browser.
 - **Launcher:** **Updates & storage**: check for launcher updates, and see the launcher's data folder.
 
 ## Resource packs
@@ -236,7 +237,7 @@ permission prompt for vox.fail, allow it. If the launcher still waits, send `lau
 
 1. Find `launcher.log` in the launcher's folder, and `vox.log` in the game's folder. After the game
    stops with an error, the Play panel shows the end of `vox.log`: **Copy log** copies what is shown,
-   **Report this** opens the Report form on vox.fail in your browser, and **Show vox.log** reads the
+   **Open Diagnostics** goes to the page that sends a report from the launcher, and **Show vox.log** reads the
    log again.
 2. Send `launcher.log` and `vox.log` with **Report / Suggest**, in the bottom right corner of any
    page. If the problem happened before you started the game again, send `vox.prev.log` too.
