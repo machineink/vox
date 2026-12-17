@@ -646,9 +646,8 @@ pub(crate) struct Asking {
     pub account: u64,
 }
 
-/// A trip through a portal to ask the directory a ticket for: who, where to (the portal's
-/// url), arriving where, moving how (in the arriving world's frame), and how the two worlds
-/// meet.
+/// A trip through a portal to ask the directory a ticket for: who, where to (the portal's url),
+/// arriving where, moving how (arriving world's frame), how the worlds meet, and the doorway it is through.
 pub(crate) struct Trip {
     pub conn: u64,
     pub account: u64,
@@ -656,7 +655,6 @@ pub(crate) struct Trip {
     pub arrive: [f32; 3],
     pub motion: vox_core::travel::Motion,
     pub frame: vox_core::travel::Frame,
-    /// the doorway or crossing it is through, so a refusal can show it closed there
     pub door: Option<String>,
 }
 
