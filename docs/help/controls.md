@@ -28,10 +28,10 @@ them in the controls menu (press Esc to open the menu).
 
 In a world with health, such as the Dark Sea, flight is off.
 
-The performance overlay sits at the top right. It starts compact: frames a second, frame time, a
-short graph and the slowest frames. F3 steps it to one small line (frame rate, frame time, GPU
-time, video and system memory, quality), then hides it, then shows the full panel (your CPU and
-GPU, memory, and what the game is loading), then the compact one again.
+The performance overlay sits at the top right. It starts compact (on a Steam Deck, as one line):
+frames a second, frame time, a short graph and the slowest frames. F3 steps it through one small
+line (frame rate, frame time, GPU time, video and system memory, ping, quality), then hidden, then
+the full panel (your CPU and GPU, memory, and what the game is loading), then the compact one.
 
 You start in first person: look around with the mouse (the first click captures it). The mouse
 wheel cycles the quick blocks. The hotbar at the bottom centre shows the nine of them; the lit slot is the block in your hand.
@@ -128,6 +128,10 @@ and West; the arrows for the left stick; Z undoes.
 ## Steam Deck
 
 On a Steam Deck (or any window of 1280 x 800 or less) the HUD and menus are drawn a quarter larger.
+On a Deck the window is the panel's 1280 x 800 whatever scale the screen reports (it used to open at
+2773 x 1560, four times the pixels the panel has), and the far ground is meshed a few pieces a frame, so
+a frame is never spent catching up. `--render-scale 0.75` (or `VOX_RENDER_SCALE=0.75`, 0.25 to 1) draws
+the window's surface smaller still and lets the display scale it up; the HUD stays sharp.
 Every action is on a button. The block wheel is off for now, so it has no button. Steam's on-screen keyboard is not wired in yet.
 
 ## Menus

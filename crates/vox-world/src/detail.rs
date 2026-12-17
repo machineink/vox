@@ -96,6 +96,9 @@ impl Profile {
                 lod_rings: 4,
                 echo_m: 64.0,
                 mesh_budget_ms: 8,
+                far_start_max: u32::MAX,
+                far_show_max: u32::MAX,
+                replan_frames: 0,
                 // off until the march beats the rings on the target GPUs (docs/design/far-bench-2026-11-28.md)
                 far: true,
                 march: false,
@@ -127,6 +130,9 @@ impl Profile {
                 lod_rings: 4,
                 echo_m: 64.0,
                 mesh_budget_ms: 6,
+                far_start_max: u32::MAX,
+                far_show_max: u32::MAX,
+                replan_frames: 0,
                 far: true,
                 march: false,
                 march_m: 1536.0,
@@ -156,6 +162,9 @@ impl Profile {
                 lod_rings: 3,
                 echo_m: 48.0,
                 mesh_budget_ms: 4,
+                far_start_max: 4,
+                far_show_max: 4,
+                replan_frames: 15,
                 far: true,
                 march: false,
                 march_m: 512.0,
@@ -180,6 +189,9 @@ impl Profile {
                 lod_rings: 3,
                 echo_m: 48.0,
                 mesh_budget_ms: 5,
+                far_start_max: u32::MAX,
+                far_show_max: u32::MAX,
+                replan_frames: 0,
                 far: true,
                 march: false,
                 march_m: 512.0,
@@ -202,6 +214,9 @@ impl Profile {
                 lod_rings: 2,
                 echo_m: 24.0,
                 mesh_budget_ms: 3,
+                far_start_max: u32::MAX,
+                far_show_max: u32::MAX,
+                replan_frames: 0,
                 far: true,
                 march: false,
                 march_m: 0.0,
@@ -234,6 +249,16 @@ pub struct Detail {
     pub echo_m: f32,
     /// meshing may take this long each frame (at least one chunk always goes)
     pub mesh_budget_ms: u32,
+    /// most far-ring meshing jobs started in a frame (`u32::MAX`: no cap). The Deck's far-ring
+    /// backlog stayed near 8,000 and its main thread paid for every start and every hand-over, so
+    /// there the work is spread over frames; a frame that does little drains the backlog slower but
+    /// never at the cost of the frame
+    pub far_start_max: u32,
+    /// most finished far rings put on screen in a frame (`u32::MAX`: no cap)
+    pub far_show_max: u32,
+    /// fewest frames between two replans of the far rings, which re-mark every ring over a changed
+    /// tile as stale (0: replan as soon as something changed)
+    pub replan_frames: u32,
     /// far-field tiles are kept and drawn as mesh rings
     pub far: bool,
     /// the ray-march pass draws the far field
@@ -704,6 +729,16 @@ mod tests {
         let (d, problems) = Profile::Mobile.detail().with_overrides(&ov(&["far_ambient=NaN"]));
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert_eq!(d.far_ambient, 0.5, "a NaN is ignored, so the profile's value stays");
+    }
+
+    #[test]
+    fn only_the_deck_spreads_the_far_rings_over_frames() {
+        let k = Profile::Deck.detail();
+        assert!(k.far_start_max <= 8 && k.far_show_max <= 8 && k.replan_frames >= 10, "the Deck's far work is capped a frame");
+        for p in [Profile::High, Profile::Desktop, Profile::Browser, Profile::Mobile] {
+            let d = p.detail();
+            assert_eq!((d.far_start_max, d.far_show_max, d.replan_frames), (u32::MAX, u32::MAX, 0), "{p:?} is as it was");
+        }
     }
 
     #[test]
