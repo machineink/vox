@@ -107,7 +107,7 @@ impl Look {
         let l: Look = postcard::from_bytes(bytes).ok()?;
         let id_ok = |s: &str| s.len() <= crate::auth::WORN_ID_MAX && !s.chars().any(char::is_control);
         let model_ok = id_ok(&l.model)
-            && (l.model.contains('@') || (l.model.ends_with(".glb") && !l.model.contains("..") && !l.model.starts_with('/') && !l.model.contains('\\')));
+            && (pack_model_ok(&l.model) || (l.model.ends_with(".glb") && !l.model.contains("..") && !l.model.starts_with('/') && !l.model.contains('\\')));
         (model_ok && l.wear.len() <= crate::auth::WEAR_MAX && l.wear.iter().all(|w| id_ok(w) && !w.is_empty())).then_some(l)
     }
 
@@ -721,3 +721,12 @@ pub fn decode<'a, T: Deserialize<'a>>(b: &'a [u8]) -> Result<T, String> {
 
 #[cfg(test)]
 mod tests;
+
+/// A model named `<pack>:<item>@<64 hex>`: letters, digits, `_` and `-` around the `:`, and a
+/// BLAKE3 hash. Anything else with an `@` in it is not a pack model (and is never a path).
+fn pack_model_ok(m: &str) -> bool {
+    let Some((name, hash)) = m.rsplit_once('@') else { return false };
+    let Some((pack, item)) = name.split_once(':') else { return false };
+    let word = |s: &str| (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-');
+    word(pack) && word(item) && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}

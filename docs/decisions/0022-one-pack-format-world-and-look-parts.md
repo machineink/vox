@@ -126,3 +126,16 @@ Not built:
 - **Signing and approval of `vox-christmas`.** The folder is unsigned and unapproved. The owner
   uploads it to the directory and approves its hash.
 - Playing a pack emote from the emote wheel on the website's player (web players have no packs).
+
+Found by the independent review and not fixed here (each is a follow-up):
+
+- A collection the directory later rejects stays installed in the launcher, and its emotes keep
+  playing; issued tokens (a day) still carry stripped ids until they expire.
+- Updating a collection leaves `wear` naming the old hash; nothing moves it to the new one.
+- The website and the launcher can send a kept pack id and a new pick for the same slot, and the
+  directory answers 400.
+- Remote players' pack characters use the default head fit.
+- Fonts from community collections are not refused yet (decision 9); ambience length is read from
+  the WAV header, not the hardened reader; emote channels match bones by name only.
+- A mixed pack (world and look parts) a world requires is fetched whole but its look parts are not
+  turned on by joining; that rule is not implemented, only not reachable.

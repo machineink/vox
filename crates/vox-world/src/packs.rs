@@ -533,6 +533,11 @@ impl Loader {
 /// needs to hold the same bytes the pack pins.
 fn content_path_ok(p: &str) -> bool {
     let name = |s: &str| (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    // a schema 2 pack's look parts are kept with the rest; the client reads them from its own
+    // installed packs, not from a world's requirement, so here they are only fetched and pinned
+    if matches!(vox_dist::pack::part_of(p), Some(vox_dist::pack::Part::Look(_))) {
+        return true;
+    }
     if let Some(stem) = p.strip_prefix("scripts/").and_then(|r| r.strip_suffix(".luau")) {
         return vox_core::trigger::is_stem(stem);
     }

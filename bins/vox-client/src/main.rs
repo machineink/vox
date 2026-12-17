@@ -132,6 +132,7 @@ fn main() {
     vox_world::files::set_base(root.clone());
     #[cfg(not(target_arch = "wasm32"))]
     vox_world::files::set_overlays(load_packs(&pack_args(&args), &root));
+    #[cfg(not(target_arch = "wasm32"))]
     load_look_packs(&pack_args(&args));
     // a witness run's script is read before anything connects: a bad script stops the start here
     #[cfg(not(target_arch = "wasm32"))]

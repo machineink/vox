@@ -599,3 +599,13 @@ fn a_guests_look_keeps_the_model_and_nothing_worn() {
 fn the_protocol_is_21_with_server_built_looks() {
     assert_eq!(PROTOCOL, 21);
 }
+
+#[test]
+fn a_pack_model_is_a_name_and_a_hash_never_a_path() {
+    let hash = "a".repeat(64);
+    let look = |m: &str| Look { model: m.into(), wear: vec![] }.encode();
+    assert!(Look::decode(&look(&format!("vox-christmas:elf@{hash}"))).is_some());
+    assert!(Look::decode(&look("../../x@.glb")).is_none());
+    assert!(Look::decode(&look(&format!("/abs:x@{hash}"))).is_none());
+    assert!(Look::decode(&look("models/blue.glb")).is_some());
+}

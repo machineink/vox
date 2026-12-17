@@ -482,17 +482,26 @@ async fn approved_packs_files_are_public() {
 
 /// A minimal good hat as a binary glTF.
 fn hat_glb() -> Vec<u8> {
-    let json = br#"{"asset":{"version":"2.0"},"nodes":[{"name":"hat","mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"accessors":[{"componentType":5126,"count":4,"type":"VEC3","min":[-0.2,0,-0.2],"max":[0.2,0.3,0.2]},{"componentType":5123,"count":6,"type":"SCALAR"}]}"#;
+    let json = br#"{"asset":{"version":"2.0"},"nodes":[{"name":"hat","mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48}],"buffers":[{"byteLength":48}],"accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.2,0,-0.2],"max":[0.2,0.3,0.2]},{"componentType":5123,"count":6,"type":"SCALAR"}]}"#;
     let mut j = json.to_vec();
     while !j.len().is_multiple_of(4) {
         j.push(b' ');
     }
+    let mut bin = Vec::new();
+    for p in [[-0.2f32, 0.0, -0.2], [0.2, 0.3, 0.2], [-0.2, 0.3, -0.2], [0.2, 0.0, 0.2]] {
+        for c in p {
+            bin.extend_from_slice(&c.to_le_bytes());
+        }
+    }
     let mut v = b"glTF".to_vec();
     v.extend_from_slice(&2u32.to_le_bytes());
-    v.extend_from_slice(&((12 + 8 + j.len()) as u32).to_le_bytes());
+    v.extend_from_slice(&((12 + 8 + j.len() + 8 + bin.len()) as u32).to_le_bytes());
     v.extend_from_slice(&(j.len() as u32).to_le_bytes());
     v.extend_from_slice(&0x4E4F534Au32.to_le_bytes());
     v.extend_from_slice(&j);
+    v.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+    v.extend_from_slice(&0x004E4942u32.to_le_bytes());
+    v.extend_from_slice(&bin);
     v
 }
 

@@ -271,6 +271,28 @@ pub fn check_glb(bytes: &[u8], role: GlbRole) -> Result<GlbReport, Error> {
         Ok(out)
     };
 
+    // nodes: a model is drawn as it is built. A matrix, or a scale far from 1, would undo the bounds.
+    if role != GlbRole::Emote {
+        for n in nodes {
+            if n.get("matrix").is_some() {
+                return Err(bad("a node uses a matrix; use translation, rotation and scale"));
+            }
+            if let Some(sc) = n.get("scale") {
+                let ok = f32s(sc, 3).is_some_and(|v| v.iter().all(|x| x.is_finite() && (0.5..=2.0).contains(x)));
+                // the game's own models hide parts (face swaps) with a scale of 0
+                let hidden = f32s(sc, 3).is_some_and(|v| v.iter().all(|x| *x == 0.0));
+                if !ok && !(hidden && role == GlbRole::Wardrobe) {
+                    return Err(bad("a node's scale must be between 0.5 and 2"));
+                }
+            }
+            if let Some(t) = n.get("translation") {
+                if !f32s(t, 3).is_some_and(|v| v.iter().all(|x| x.is_finite() && x.abs() <= 2.0)) {
+                    return Err(bad("a node's translation must be within 2 m"));
+                }
+            }
+        }
+    }
+
     // meshes: triangles and bounds
     let mut report = GlbReport { nodes: nodes.len(), joints, ..GlbReport::default() };
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -284,10 +306,19 @@ pub fn check_glb(bytes: &[u8], role: GlbRole) -> Result<GlbReport, Error> {
             let pos = usize_of(p.get("attributes").and_then(|a| a.get("POSITION")).unwrap_or(&Value::Null))
                 .and_then(|i| accessors.get(i))
                 .ok_or_else(|| bad("a mesh has no POSITION"))?;
-            let (mn, mx) = (f32s(pos.get("min").unwrap_or(&Value::Null), 3), f32s(pos.get("max").unwrap_or(&Value::Null), 3));
-            let (Some(mn), Some(mx)) = (mn, mx) else {
-                return Err(bad("POSITION must give min and max"));
-            };
+            // the bounds come from the vertices themselves: a declared min and max prove nothing
+            let pi = usize_of(p.get("attributes").and_then(|a| a.get("POSITION")).unwrap_or(&Value::Null)).unwrap_or(usize::MAX);
+            let verts = read_floats(pi, 3)?;
+            if verts.is_empty() {
+                return Err(bad("a mesh has no vertices"));
+            }
+            let (mut mn, mut mx) = ([f32::MAX; 3], [f32::MIN; 3]);
+            for v in verts.chunks_exact(3) {
+                for k in 0..3 {
+                    mn[k] = mn[k].min(v[k]);
+                    mx[k] = mx[k].max(v[k]);
+                }
+            }
             for k in 0..3 {
                 if !mn[k].is_finite() || !mx[k].is_finite() || mn[k] > mx[k] {
                     return Err(bad("POSITION bounds are not numbers"));
@@ -687,15 +718,26 @@ pub(crate) mod tests {
     }
 
     fn hat(extra_material: &str, max: &str) -> Vec<u8> {
+        let hi: Vec<f32> = serde_json::from_str(max).unwrap();
+        let lo = [-0.2f32, 0.0, -0.2];
+        let mut bin = Vec::new();
+        // four vertices: the two corners that give the bounds, and two between them
+        for p in [lo, [hi[0], hi[1], hi[2]], [lo[0], hi[1], lo[2]], [hi[0], lo[1], hi[2]]] {
+            for c in p {
+                bin.extend_from_slice(&c.to_le_bytes());
+            }
+        }
         glb(
             &format!(
                 r#"{{"asset":{{"version":"2.0"}},"nodes":[{{"name":"hat","mesh":0}}],
                 "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],
                 "materials":[{{{extra_material}}}],
-                "accessors":[{{"componentType":5126,"count":4,"type":"VEC3","min":[-0.2,0,-0.2],"max":{max}}},
+                "bufferViews":[{{"buffer":0,"byteOffset":0,"byteLength":48}}],
+                "buffers":[{{"byteLength":48}}],
+                "accessors":[{{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-0.2,0,-0.2],"max":{max}}},
                              {{"componentType":5123,"count":6,"type":"SCALAR"}}]}}"#
             ),
-            &[],
+            &bin,
         )
     }
 
@@ -704,6 +746,21 @@ pub(crate) mod tests {
         let r = check_glb(&hat("", "[0.2,0.3,0.2]"), GlbRole::Wardrobe).unwrap();
         assert_eq!(r.triangles, 2);
         assert!((r.extent[1] - 0.3).abs() < 1e-6);
+    }
+
+    #[test]
+    fn declared_bounds_must_match_the_vertices_and_nodes_cannot_rescale() {
+        // a header that claims a small hat over big vertices is measured by its vertices
+        let mut lying = hat("", "[0.2,9.0,0.2]");
+        let text = String::from_utf8_lossy(&lying).replace("[0.2,9.0,0.2]", "[0.2,0.3,0.2]");
+        lying = text.into_bytes();
+        assert!(check_glb(&lying, GlbRole::Wardrobe).is_err());
+        let scaled = |n: &str| {
+            let g = hat("", "[0.2,0.3,0.2]");
+            String::from_utf8_lossy(&g).replace(r#""name":"hat""#, &format!(r#""name":"hat",{n}"#)).into_bytes()
+        };
+        assert!(check_glb(&scaled(r#""scale":[1000,1000,1000]"#), GlbRole::Wardrobe).is_err());
+        assert!(check_glb(&scaled(r#""matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]"#), GlbRole::Wardrobe).is_err());
     }
 
     #[test]
