@@ -25,7 +25,7 @@ pub const SLOTS: [&str; 6] = ["hat", "face", "hand", "body", "back", "neck"];
 /// Most items a character wears at once: one per slot.
 pub const WEAR_MAX: usize = SLOTS.len();
 /// Longest a worn id may be, in bytes (`<pack>:<item>@<64 hex>`). The list sits in a signed token.
-pub const WORN_ID_MAX: usize = 32 + 1 + 64 + 1 + 64;
+pub const WORN_ID_MAX: usize = 32 + 1 + 32 + 1 + 64;
 
 /// The joints of the game's character rig (read from `assets/models/*.glb`), the only nodes an
 /// item may hang on or an emote may move.

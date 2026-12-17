@@ -163,6 +163,86 @@ fn row_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
 
 const COLUMNS: &str = "p.blake3, p.id, p.version, p.state, p.size, p.created, a.name";
 
+/// One thing a pack adds to how players look, as the directory keeps it (`pack_look`).
+struct LookRow {
+    kind: &'static str,
+    item: String,
+    slot: String,
+    label: String,
+}
+
+/// The wardrobe items, characters and emotes the unpacked pack in `dir` carries, from its three
+/// look files (the pack has passed `check_dir`, which has already read and checked them).
+fn look_rows(dir: &std::path::Path) -> Result<Vec<LookRow>, String> {
+    use vox_dist::pack::{CHARACTERS_JSON, EMOTES_JSON, PackManifest, WARDROBE_JSON};
+    let bytes = std::fs::read(dir.join("pack.json")).map_err(|e| e.to_string())?;
+    let (m, _) = PackManifest::parse(&bytes).map_err(|e| e.to_string())?;
+    let mut rows = Vec::new();
+    // a pack with look parts only is marked, so that no world can require it (ADR 0022, 3)
+    if !m.has_world_parts() {
+        rows.push(LookRow { kind: "lookonly", item: "-".into(), slot: String::new(), label: String::new() });
+    }
+    let has = |p: &str| m.files.iter().any(|f| f.path == p);
+    if has(WARDROBE_JSON) {
+        let b = std::fs::read(dir.join(WARDROBE_JSON)).map_err(|e| e.to_string())?;
+        for i in vox_dist::look::parse_wardrobe(&b).map_err(|e| e.to_string())? {
+            rows.push(LookRow { kind: "wardrobe", item: i.id, slot: i.slot, label: i.label });
+        }
+    }
+    if has(CHARACTERS_JSON) {
+        let b = std::fs::read(dir.join(CHARACTERS_JSON)).map_err(|e| e.to_string())?;
+        for c in vox_dist::look::parse_characters(&b).map_err(|e| e.to_string())? {
+            rows.push(LookRow { kind: "character", item: c.id, slot: String::new(), label: c.label });
+        }
+    }
+    if has(EMOTES_JSON) {
+        let b = std::fs::read(dir.join(EMOTES_JSON)).map_err(|e| e.to_string())?;
+        for e in vox_dist::look::parse_emotes(&b).map_err(|e| e.to_string())? {
+            rows.push(LookRow { kind: "emote", item: e.id, slot: String::new(), label: e.label });
+        }
+    }
+    Ok(rows)
+}
+
+/// What an account may wear from a pack: the slot of `item` (`wardrobe`), or a non-empty string
+/// for a `character`, if the pack `pack` with exactly this hash is approved and holds it. A
+/// sideloaded pack that claims the same ids has another hash and gets nothing here (ADR 0022,
+/// decision 5).
+pub(crate) fn look_slot(db: &Connection, pack: &str, item: &str, hash: &str, kind: &str) -> Option<String> {
+    if !hash_ok(hash) {
+        return None;
+    }
+    db.query_row(
+        "SELECT l.slot FROM pack_look l JOIN packs p ON p.blake3 = l.blake3
+         WHERE l.blake3 = ?1 AND p.id = ?2 AND l.kind = ?3 AND l.item = ?4 AND p.state = 'approved'",
+        params![hash, pack, kind, item],
+        |r| r.get::<_, String>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .map(|s| if s.is_empty() { "character".to_string() } else { s })
+}
+
+/// A pack was rejected: take its items off every account that wears them, and put back the
+/// default character for anyone who is one of its characters.
+fn strip_rejected(db: &Connection, hash: &str) -> rusqlite::Result<()> {
+    let mark = format!("@{hash}");
+    let mut st = db.prepare("SELECT account, model, wear FROM characters WHERE wear LIKE ?1 OR model LIKE ?1")?;
+    let rows: Vec<(i64, String, String)> =
+        st.query_map(params![format!("%{mark}%")], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.flatten().collect();
+    for (account, model, wear) in rows {
+        let wear: Vec<String> = serde_json::from_str(&wear).unwrap_or_default();
+        let kept: Vec<&String> = wear.iter().filter(|w| !w.ends_with(&mark)).collect();
+        let model = if model.ends_with(&mark) { "models/blue.glb".to_string() } else { model };
+        db.execute(
+            "UPDATE characters SET model = ?1, wear = ?2 WHERE account = ?3",
+            params![model, serde_json::to_string(&kept).unwrap_or_default(), account],
+        )?;
+    }
+    Ok(())
+}
+
 /// Remove what an upload left on disk (a refused pack's folder).
 fn discard(dir: &std::path::Path, hash: &str) {
     let _ = std::fs::remove_dir_all(dir.join(hash));
@@ -171,7 +251,7 @@ fn discard(dir: &std::path::Path, hash: &str) {
 /// Put an unpacked pack in the registry as pending, or say it already is (the same account sent
 /// it again), with its zip in `pack_blobs` in the same transaction. Refuses a pack id someone
 /// else holds, a version already taken, and a long queue.
-fn register(d: &Directory, me: u64, hash: &str, meta: &Meta, zip: &[u8]) -> Res<Value> {
+fn register(d: &Directory, me: u64, hash: &str, meta: &Meta, zip: &[u8], look: &[LookRow]) -> Res<Value> {
     let mut db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     let tx = db.transaction().map_err(oops)?;
     let known: Option<i64> = tx.query_row("SELECT owner FROM packs WHERE blake3 = ?1", params![hash], |r| r.get(0)).optional().map_err(oops)?;
@@ -204,6 +284,13 @@ fn register(d: &Directory, me: u64, hash: &str, meta: &Meta, zip: &[u8]) -> Res<
         )
         .map_err(oops)?;
         crate::urn::of(&tx, "pack", hash).ok_or_else(|| oops(()))?;
+        for r in look {
+            tx.execute(
+                "INSERT OR IGNORE INTO pack_look (blake3, kind, item, slot, label) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![hash, r.kind, r.item, r.slot, r.label],
+            )
+            .map_err(oops)?;
+        }
     }
     // also for a pack sent again: the same hash unpacks to the same files, so the blob that is there stays
     tx.execute("INSERT OR IGNORE INTO pack_blobs (blake3, zip) VALUES (?1, ?2)", params![hash, zip]).map_err(oops)?;
@@ -244,7 +331,8 @@ pub(crate) async fn upload(State(d): State<Directory>, req: Request) -> Res<Json
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .ok_or_else(|| no(StatusCode::INTERNAL_SERVER_ERROR, "something went wrong: try again"))?;
-    let done = register(&d, me, &hash, &meta, &body);
+    let look = look_rows(&path).map_err(|e| bad(format!("that pack is refused: {e}")))?;
+    let done = register(&d, me, &hash, &meta, &body, &look);
     if done.is_err() {
         let known = {
             let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
@@ -329,6 +417,9 @@ pub(crate) async fn review(State(d): State<Directory>, h: HeaderMap, Json(r): Js
         return Err(no(StatusCode::FORBIDDEN, "you can't review your own pack"));
     }
     db.execute("UPDATE packs SET state = ?1, reviewer = ?2, reviewed = ?3 WHERE blake3 = ?4", params![r.state, me as i64, now() as i64, r.blake3]).map_err(oops)?;
+    if r.state == "rejected" {
+        strip_rejected(&db, &r.blake3).map_err(oops)?;
+    }
     let out = db
         .query_row(&format!("SELECT {COLUMNS} FROM packs p JOIN accounts a ON a.id = p.owner WHERE p.blake3 = ?1"), params![r.blake3], row_json)
         .map_err(oops)?;
@@ -364,6 +455,14 @@ pub(crate) fn gate(d: &Directory, db: &Connection, world: &str, reqs: &[PackReq]
         };
         if id != q.id || version != q.version {
             return Err(bad(format!("{} version {} isn't the pack with that hash", q.id, q.version)));
+        }
+        let look_only: bool = db
+            .query_row("SELECT 1 FROM pack_look WHERE blake3 = ?1 AND kind = 'lookonly'", params![q.blake3], |_| Ok(()))
+            .optional()
+            .map_err(oops)?
+            .is_some();
+        if look_only {
+            return Err(bad(format!("{} only changes how things look, so a world can't require it", q.id)));
         }
         let allowed = match state.as_str() {
             "approved" => true,

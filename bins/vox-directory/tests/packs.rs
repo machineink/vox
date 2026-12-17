@@ -477,3 +477,96 @@ async fn approved_packs_files_are_public() {
     assert_eq!(moll.review(&hash, "rejected").await, 200);
     assert_eq!(c.get(url(&hash, "pack.json")).send().await.unwrap().status().as_u16(), 404);
 }
+
+// ---- look parts (ADR 0022)
+
+/// A minimal good hat as a binary glTF.
+fn hat_glb() -> Vec<u8> {
+    let json = br#"{"asset":{"version":"2.0"},"nodes":[{"name":"hat","mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],"accessors":[{"componentType":5126,"count":4,"type":"VEC3","min":[-0.2,0,-0.2],"max":[0.2,0.3,0.2]},{"componentType":5123,"count":6,"type":"SCALAR"}]}"#;
+    let mut j = json.to_vec();
+    while j.len() % 4 != 0 {
+        j.push(b' ');
+    }
+    let mut v = b"glTF".to_vec();
+    v.extend_from_slice(&2u32.to_le_bytes());
+    v.extend_from_slice(&((12 + 8 + j.len()) as u32).to_le_bytes());
+    v.extend_from_slice(&(j.len() as u32).to_le_bytes());
+    v.extend_from_slice(&0x4E4F534Au32.to_le_bytes());
+    v.extend_from_slice(&j);
+    v
+}
+
+/// A schema 2 pack with one hat, `item` in the `slot` the items file names.
+fn look_zip(id: &str, version: &str, item: &str, slot: &str) -> Vec<u8> {
+    let items = format!(
+        r#"{{"items":[{{"id":"{item}","label":"a hat","slot":"{slot}","file":"look/wardrobe/{item}.glb","parent":"Head","offset":[0,0.6,0]}}]}}"#
+    );
+    let glb_name = format!("look/wardrobe/{item}.glb");
+    let files: Vec<(String, Vec<u8>)> = vec![("look/wardrobe/items.json".into(), items.into_bytes()), (glb_name, hat_glb())];
+    let pinned: Vec<Value> = files.iter().map(|(p, b)| json!({"path": p, "sha256": sha256(b), "size": b.len()})).collect();
+    let manifest = serde_json::to_vec(&json!({
+        "schema": 2, "id": id, "version": version, "name": "Hats", "protocol": {"min": 18, "max": 18}, "files": pinned,
+    }))
+    .unwrap();
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default().unix_permissions(0o644);
+    for (name, bytes) in std::iter::once(("pack.json".to_string(), &manifest)).chain(files.iter().map(|(n, b)| (n.clone(), b))) {
+        w.start_file(name, opts).unwrap();
+        w.write_all(bytes).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn worn_ids_are_bound_to_an_approved_pack_and_go_when_it_is_rejected() {
+    let s = serve("look").await;
+    let (ann, bob, moll) = (P::new(&s.base, "Ann").await, P::new(&s.base, "Bob").await, P::new(&s.base, "Moll").await);
+    s.d.add_pack_moderator("Moll").unwrap();
+    let (st, v) = ann.upload(look_zip("santa-hats", "1", "santa", "hat")).await;
+    assert_eq!(st, 200, "{v}");
+    let hash = v["blake3"].as_str().unwrap().to_string();
+    let worn = format!("santa-hats:santa@{hash}");
+    let put = |p: &P, wear: Value| {
+        let c = p.c.clone();
+        let url = format!("{}/api/character", p.base);
+        async move { c.put(url).json(&json!({"model": "models/blue.glb", "wear": wear})).send().await.unwrap().status().as_u16() }
+    };
+    // pending: not wearable yet, by its uploader or anyone
+    assert_eq!(put(&ann, json!([worn])).await, 400);
+    assert_eq!(moll.review(&hash, "approved").await, 200);
+    assert_eq!(put(&bob, json!([worn])).await, 200, "approved packs are open to everyone");
+    // another pack's hash, a made-up item, a bare pack id without its hash: all refused
+    assert_eq!(put(&bob, json!([format!("santa-hats:santa@{}", "a".repeat(64))])).await, 400);
+    assert_eq!(put(&bob, json!([format!("santa-hats:nothing@{hash}")])).await, 400);
+    assert_eq!(put(&bob, json!(["santa-hats:santa"])).await, 400);
+    // one per slot, and a built-in hat clashes with the pack's hat
+    assert_eq!(put(&bob, json!([worn, "cowboy"])).await, 400);
+    assert_eq!(put(&bob, json!([worn, "shades"])).await, 200);
+    // at most six
+    assert_eq!(put(&bob, json!(["cowboy", "shades", "a", "b", "c", "d", "e"])).await, 400);
+    // rejecting the pack takes the hat off Bob and leaves what is not the pack's
+    assert_eq!(moll.review(&hash, "rejected").await, 200);
+    let db = rusqlite::Connection::open(&s.db).unwrap();
+    let wear: String = db.query_row("SELECT wear FROM characters WHERE account = ?1", rusqlite::params![bob.id as i64], |r| r.get(0)).unwrap();
+    assert_eq!(wear, r#"["shades"]"#);
+}
+
+#[tokio::test]
+async fn a_look_pack_with_a_bad_glb_or_a_bad_slot_is_refused() {
+    let s = serve("lookbad").await;
+    let ann = P::new(&s.base, "Ann").await;
+    assert_eq!(ann.upload(look_zip("santa-hats", "1", "santa", "tail")).await.0, 400);
+    assert_eq!(ann.upload(look_zip("santa-hats", "2", "santa", "neck")).await.0, 200, "neck is a slot");
+}
+
+#[tokio::test]
+async fn a_world_cannot_require_a_pack_that_only_changes_how_things_look() {
+    let s = serve("lookgate").await;
+    let (ann, moll) = (P::new(&s.base, "Ann").await, P::new(&s.base, "Moll").await);
+    s.d.add_pack_moderator("Moll").unwrap();
+    let p = ann.upload(look_zip("santa-hats", "1", "santa", "hat")).await.1;
+    assert_eq!(moll.review(p["blake3"].as_str().unwrap(), "approved").await, 200);
+    let (st, v) = world_report(&s.base, report("yard", json!([req(&p)]))).await;
+    assert_eq!(st, 200, "the report itself is processed: {v}");
+    assert!(v["packs_refused"].as_str().unwrap_or("").contains("only changes how things look"), "{v}");
+}

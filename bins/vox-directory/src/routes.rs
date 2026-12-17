@@ -329,8 +329,8 @@ pub(super) async fn catalogue(State(d): State<Directory>) -> Json<Value> {
 pub(super) async fn set_character(State(d): State<Directory>, h: HeaderMap, Json(c): Json<Character>) -> Res<Json<Value>> {
     json_only(&h)?;
     let (id, _) = d.who_allowed(&h)?;
-    let c = d.0.catalogue.check(&c).map_err(bad)?;
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    let c = d.0.catalogue.check(&c, &|pack, item, hash, kind| crate::packs::look_slot(&db, pack, item, hash, kind)).map_err(bad)?;
     db.execute(
         "INSERT INTO characters (account, model, wear, updated) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(account) DO UPDATE SET model = ?2, wear = ?3, updated = ?4",

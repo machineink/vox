@@ -12,6 +12,7 @@ vox-core.workspace = true
 # the panic hook's crash records and --support-bundle (docs/design/support-bundles.md, S5)
 vox-support = { path = "../../crates/vox-support" }
 vox-format.workspace = true
+vox-dist = { path = "../../crates/vox-dist" }
 axum.workspace = true
 tower-http = { version = "0.6", features = ["fs"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync"] }

@@ -89,6 +89,9 @@ impl Directory {
                  state TEXT NOT NULL, size INTEGER NOT NULL, created INTEGER NOT NULL, reviewer INTEGER, reviewed INTEGER);
              CREATE INDEX IF NOT EXISTS packs_owner ON packs (owner);
              CREATE INDEX IF NOT EXISTS packs_id ON packs (id, version);
+             CREATE TABLE IF NOT EXISTS pack_look (
+                 blake3 TEXT NOT NULL, kind TEXT NOT NULL, item TEXT NOT NULL, slot TEXT NOT NULL,
+                 label TEXT NOT NULL, PRIMARY KEY (blake3, kind, item));
              CREATE TABLE IF NOT EXISTS pack_blobs (blake3 TEXT PRIMARY KEY, zip BLOB NOT NULL);
              CREATE TABLE IF NOT EXISTS pack_moderators (account INTEGER PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS witnesses (account INTEGER PRIMARY KEY);
