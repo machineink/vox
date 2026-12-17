@@ -240,11 +240,7 @@ impl WorldState {
                         }
                     }
                 }
-                Event::Ticket { conn, url, ticket, arrive, motion, frame } => {
-                    if let Some(p) = self.players.get(&conn) {
-                        let _ = Self::send_to(&p.tx, &ToClient::Travel { url, ticket, arrive, motion, frame, packs: Vec::new() });
-                    }
-                }
+                Event::Ticket { conn, url, ticket, arrive, motion, frame, door, refused } => self.ticket_answered(conn, (url, ticket, arrive, motion, frame), door, refused),
                 Event::Editor { conn, account, editor } => self.editor_answer(conn, account, editor),
                 Event::Owner { account, editor } => self.owner_answer(account, editor),
                 Event::Portal { conn, account, id, call, status, body } => self.portal_answer(conn, account, id, call, status, body),

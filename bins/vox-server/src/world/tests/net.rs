@@ -1839,3 +1839,20 @@ fn promote_on_another_protocol_is_refused_and_replaces_no_one() {
     assert!(s.players.contains_key(&1) && !s.players.contains_key(&9));
     assert!(received(&mut first).is_empty(), "the player of that account is not replaced");
 }
+
+/// The directory refusing a trip (a dungeon for a party they are not in) keeps the player where they
+/// are, tells them why, and shows the doorway closed; a trip it gave a ticket for goes on.
+#[test]
+fn a_refused_trip_keeps_the_player_and_says_why() {
+    let mut s = open("refused-trip");
+    gate(&mut s, SILL, "dungeon:crypt", [9.0, 3.0, 9.0]);
+    let mut player = join_as(&mut s, 1, 7, SILL);
+    let motion = Motion::still(0.0);
+    s.ticket_answered(1, ("dungeon:crypt".into(), None, SILL, motion, Frame::SAME), Some("gate".into()), Some("dungeons are for raid parties: go with yours".into()));
+    let got = received(&mut player);
+    assert!(trips_in(&got).is_empty(), "no trip to a bare dungeon address");
+    assert!(got.iter().any(|m| matches!(m, ToClient::Notice { text } if text.contains("raid parties"))), "{got:?}");
+    assert!(got.iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "gate" && *state == DoorState::Unlinked)), "{got:?}");
+    s.ticket_answered(1, ("/w/crypt-1/ws".into(), Some("t".into()), SILL, motion, Frame::SAME), Some("gate".into()), None);
+    assert_eq!(trips_in(&received(&mut player)).len(), 1, "a ticket goes on");
+}

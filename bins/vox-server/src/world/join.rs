@@ -332,14 +332,27 @@ impl WorldState {
     /// world's frame) through `frame`: with a ticket from the directory when there is one.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn send_on(&self, conn: u64, account: Option<u64>, tx: &mpsc::Sender<Message>, url: String, arrive: [f32; 3], motion: Motion, frame: Frame) {
+        self.send_on_door(conn, account, tx, None, url, arrive, motion, frame)
+    }
+
+    /// `send_on` through the doorway or crossing `door`: if the directory refuses the trip, that one is
+    /// told closed, so the client stops waiting at it.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn send_on_door(&self, conn: u64, account: Option<u64>, tx: &mpsc::Sender<Message>, door: Option<&str>, url: String, arrive: [f32; 3], motion: Motion, frame: Frame) {
         // (turned into the far frame it may have grown past a limit by rounding: held again)
         let motion = motion.sane(self.cfg.block_size);
         match (&self.trips, account) {
             (Some(trips), Some(account)) => {
-                let trip = Trip { conn, account, to: url.clone(), arrive, motion, frame };
+                let trip = Trip { conn, account, to: url.clone(), arrive, motion, frame, door: door.map(String::from) };
                 if trips.try_send(trip).is_err() {
-                    // the directory is far behind: go on without a ticket
-                    let _ = Self::send_to(tx, &ToClient::Travel { url, ticket: None, arrive, motion, frame, packs: Vec::new() });
+                    // the directory is far behind: go on without a ticket (a dungeon's address is no place to dial)
+                    let m = if url.starts_with("dungeon:") { ToClient::Notice { text: "The way is closed".into() } } else { ToClient::Travel { url, ticket: None, arrive, motion, frame, packs: Vec::new() } };
+                    let _ = Self::send_to(tx, &m);
+                } else if let (Some(door), true) = (door, url.starts_with("dungeon:")) {
+                    // a dungeon's copy may be made and started for this trip, which takes longer than a client
+                    // waits for an answer: it is told the way is opening, and waits as at a waking doorway
+                    let _ = Self::send_to(tx, &ToClient::DoorState { portal: door.to_string(), state: DoorState::Waking });
+                    let _ = Self::send_to(tx, &ToClient::Notice { text: DoorState::Waking.line(door).unwrap_or_default() });
                 }
             }
             // no directory here, or a guest: no ticket to be had

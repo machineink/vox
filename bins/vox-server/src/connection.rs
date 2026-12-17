@@ -571,23 +571,44 @@ pub(super) async fn ticket_office(tx: mpsc::Sender<Event>, mut trips: mpsc::Rece
         // one at a time would hold everyone up behind a slow answer
         tokio::spawn(async move {
             let body = serde_json::json!({ "world": world, "account": trip.account, "to": trip.to, "arrive": trip.arrive, "motion": trip.motion });
-            let got = http.post(format!("{url}/api/world/travel")).bearer_auth(&secret).json(&body).send().await;
+            // a dungeon's copy is made and started for the trip: more time than a ticket takes
+            let wait = Duration::from_secs(if trip.to.starts_with("dungeon:") { 30 } else { 5 });
+            let got = http.post(format!("{url}/api/world/travel")).timeout(wait).bearer_auth(&secret).json(&body).send().await;
+            let mut refused = None;
             let answer = match got {
                 Ok(r) if r.status().is_success() => r.json::<serde_json::Value>().await.ok(),
                 Ok(r) => {
-                    tracing::warn!("the directory gave no ticket to {} ({})", trip.to, r.status());
+                    let status = r.status();
+                    tracing::warn!("the directory gave no ticket to {} ({status})", trip.to);
+                    let why = r.json::<serde_json::Value>().await.ok().and_then(|v| v["error"].as_str().map(String::from));
+                    refused = refusal(status.as_u16(), &trip.to, why);
                     None
                 }
                 Err(e) => {
                     tracing::warn!("can't reach the directory for a ticket: {e}");
+                    // a dungeon's address means nothing without the directory's ticket and url
+                    refused = refusal(0, &trip.to, None);
                     None
                 }
             };
             let ticket = answer.as_ref().and_then(|a| a["ticket"].as_str()).map(String::from);
             let to = answer.as_ref().and_then(|a| a["url"].as_str()).map_or(trip.to, String::from);
-            let _ = tx.send(Event::Ticket { conn: trip.conn, url: to, ticket, arrive: trip.arrive, motion: trip.motion, frame: trip.frame }).await;
+            let _ = tx.send(Event::Ticket { conn: trip.conn, url: to, ticket, arrive: trip.arrive, motion: trip.motion, frame: trip.frame, door: trip.door, refused }).await;
         });
     }
+}
+
+/// What a player is told when the directory gave no ticket, or None to go on as before (an address
+/// the directory does not know, or a directory that can't be reached, is tried without a ticket, as
+/// local play does). A raid party's door, a party at its limit and a directory that can't open the
+/// dungeon are refusals the player must hear; a dungeon's own address (`dungeon:<name>`) is no place
+/// to dial, so it is never sent on bare.
+fn refusal(status: u16, to: &str, why: Option<String>) -> Option<String> {
+    let dungeon = to.starts_with("dungeon:");
+    if !dungeon && !matches!(status, 403 | 429 | 503) {
+        return None;
+    }
+    Some(why.filter(|w| !w.trim().is_empty()).map_or_else(|| if status == 0 || status == 503 { "The way is not ready: try again" } else { "The way is closed" }.to_string(), |w| clean(&w, 120)))
 }
 
 /// Asking the directory whether an account may make advanced edits here. Each question runs on
@@ -680,6 +701,21 @@ mod tests {
         assert_eq!(to_server_name(&ToServer::Pose { at: [0.0; 3], blob: Vec::new() }), "Pose");
         let view = vox_core::wire::View { centre: vox_core::world::ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
         assert_eq!(to_server_name(&ToServer::View(view)), "View");
+    }
+
+    #[test]
+    fn a_refused_trip_says_why_and_a_bare_dungeon_address_is_never_dialled() {
+        use super::refusal;
+        let why = Some("dungeons are for raid parties: go with yours".to_string());
+        assert_eq!(refusal(403, "dungeon:crypt", why.clone()).as_deref(), Some("dungeons are for raid parties: go with yours"));
+        assert_eq!(refusal(429, "dungeon:crypt", None).as_deref(), Some("The way is closed"));
+        assert_eq!(refusal(0, "dungeon:crypt", None).as_deref(), Some("The way is not ready: try again"));
+        // a dungeon with no answer at all (the directory down) is still no address to dial
+        assert!(refusal(0, "dungeon:crypt", None).is_some());
+        // an ordinary world the directory does not know, or cannot be asked about, is tried bare as before
+        assert_eq!(refusal(404, "/w/yard/ws", None), None);
+        assert_eq!(refusal(0, "/w/yard/ws", None), None);
+        assert!(refusal(503, "/w/yard/ws", why).is_some());
     }
 
     #[test]

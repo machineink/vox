@@ -450,7 +450,7 @@ enum Event {
     /// and is not applied)
     Rules(Vec<Plot>, Vec<serde_json::Value>, Vec<Vec<u64>>, Option<HashMap<String, doors::Remote>>, Instant),
     /// the directory's answer for a trip: where to go, and the ticket (if it gave one)
-    Ticket { conn: u64, url: String, ticket: Option<String>, arrive: [f32; 3], motion: vox_core::travel::Motion, frame: vox_core::travel::Frame },
+    Ticket { conn: u64, url: String, ticket: Option<String>, arrive: [f32; 3], motion: vox_core::travel::Motion, frame: vox_core::travel::Frame, door: Option<String>, refused: Option<String> },
     /// the directory's answer on whether an account may make advanced edits (None: no answer,
     /// which refuses the edit)
     Editor { conn: u64, account: u64, editor: Option<bool> },
@@ -646,9 +646,8 @@ pub(crate) struct Asking {
     pub account: u64,
 }
 
-/// A trip through a portal to ask the directory a ticket for: who, where to (the portal's
-/// url), arriving where, moving how (in the arriving world's frame), and how the two worlds
-/// meet.
+/// A trip through a portal to ask the directory a ticket for: who, where to (the portal's url),
+/// arriving where, moving how (arriving world's frame), how the worlds meet, and the doorway it is through.
 pub(crate) struct Trip {
     pub conn: u64,
     pub account: u64,
@@ -656,6 +655,7 @@ pub(crate) struct Trip {
     pub arrive: [f32; 3],
     pub motion: vox_core::travel::Motion,
     pub frame: vox_core::travel::Frame,
+    pub door: Option<String>,
 }
 
 /// Trips waiting for the directory at most; past this a player goes on without a ticket.
