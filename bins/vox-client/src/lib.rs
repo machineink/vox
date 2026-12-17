@@ -570,29 +570,16 @@ fn screenshot(
             Ok("controls") => Some(Screen::Controls),
             Ok("settings") => Some(Screen::Settings),
             Ok("emotes-screen") => Some(Screen::Emotes),
-            Ok("report") => Some(Screen::Report),
             Ok("title") => Some(Screen::Title),
             Ok("worlds") => Some(Screen::Worlds),
             Ok("graphics") => Some(Screen::Graphics),
             _ => None,
         };
-        if screen == Some(Screen::Report) {
-            // as the screen's one-time opening does: the screen asks for its contents
-            menus.support_requests.push(vox_world::menu::SupportRequest::Refresh);
-        }
         if let Some(s) = screen.filter(|s| menus.top() != Some(*s)) {
             menus.open(s);
         }
         now
     });
-    // VOX_SCREENSHOT_MENU=report-text: the Send a report screen's Show everything, once the
-    // one-time report screen is up with its files read
-    if std::env::var("VOX_SCREENSHOT_MENU").as_deref() == Ok("report-text")
-        && menus.top() == Some(Screen::Report)
-        && !menus.report.texts.is_empty()
-    {
-        menus.open_text();
-    }
     match shot.taken {
         None if now - ready >= shot.after => {
             commands.spawn(Screenshot::primary_window()).observe(save_to_disk(shot.path.clone()));

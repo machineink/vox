@@ -7,7 +7,7 @@
 //! mouse works on the same screens: hovering focuses, clicking chooses. While a menu is open
 //! [`UiMode::Menu`] tells the game to leave the input alone.
 
-use std::{collections::{HashMap, HashSet}, sync::Arc};
+use std::collections::{HashMap, HashSet};
 
 use bevy::{
     input::gamepad::Gamepad,
@@ -52,10 +52,6 @@ pub enum Screen {
     Settings,
     Voice,
     Emotes,
-    /// Send a report: the support bundle's summary and files, Save, and (later) Send
-    Report,
-    /// Show everything: one file of the report's text at a time, in a scroll area
-    ReportText,
     /// the waypoints you found, to travel to from the one you stand at (docs/design/waypoints.md)
     Travel,
     /// the title screen, once at a desktop start, over a drawn landscape (docs/design/menus.md)
@@ -75,8 +71,6 @@ impl Screen {
             Screen::Settings => "Settings",
             Screen::Voice => "Voice",
             Screen::Emotes => "Emotes",
-            Screen::Report => "Send a report",
-            Screen::ReportText => "Everything in the report",
             Screen::Travel => "Travel",
             Screen::Title => "Vox",
             Screen::Worlds => "Worlds",
@@ -85,119 +79,10 @@ impl Screen {
     }
 }
 
-/// What the Send a report screen shows. The menu cannot build a bundle (it does not know the
-/// game's folder or logs), so vox-client fills this in from [`SupportRequest`]s.
-#[derive(Default, Clone, Debug, PartialEq, Eq)]
-pub struct SupportReport {
-    /// the bundle's summary, as the player reads it
-    pub summary: String,
-    /// each file of the bundle and its size in bytes
-    pub files: Vec<(String, usize)>,
-    /// where Save wrote the zip, once it has
-    pub saved: Option<String>,
-    /// what went wrong with the last build or Save
-    pub error: Option<String>,
-    /// open the screen once, at the start, because a crash record is waiting
-    pub once: bool,
-    /// the bytes behind the summary are shown, so Send may send them (set with the summary)
-    pub shown: bool,
-    /// a send is on its way
-    pub sending: bool,
-    /// the directory kept the bundle: its id, and the page to finish the report on
-    pub sent: Option<SupportSent>,
-    /// each file's name and text, read back from the bytes the screen shows (Show everything)
-    pub texts: Arc<Vec<(String, String)>>,
-    /// the performance capture's line: the seconds left while one runs, else the last one's
-    /// headline (filled in by vox-client; none before the first)
-    pub capture: Option<String>,
-    /// a performance capture is running, so Capture performance is not offered again
-    pub capturing: bool,
-}
-
-/// A bundle the directory kept: its id, and the page the player finishes the report on.
-#[derive(Default, Clone, Debug, PartialEq, Eq)]
-pub struct SupportSent {
-    pub id: String,
-    pub page: String,
-}
-
-/// Whether Send may be pressed: the bundle the screen shows is there, nothing is being sent, and
-/// nothing was sent for it yet. Send is never on before the player has seen the contents.
-pub fn can_send(report: &SupportReport) -> bool {
-    report.shown && !report.sending && report.sent.is_none()
-}
-
-/// Columns a long line is wrapped at on the Show everything screen.
-pub const WRAP_COLUMNS: usize = 100;
-/// Rows one page of a file's text shows. A page is the most the screen draws at once, so a long log
-/// costs no more to draw than a short one; the page buttons move between pages.
-pub const PAGE_ROWS: usize = 200;
-/// How far one wheel notch or one Scroll button moves the Show everything text, in pixels.
-const SCROLL_STEP: f32 = 48.0;
-
-/// One page of a file's text, as the Show everything screen draws it.
-#[derive(Debug, PartialEq, Eq)]
-pub struct TextPage {
-    /// the page's rows, long lines already wrapped
-    pub rows: Vec<String>,
-    /// which page this is, counted from 0 (a page past the last is the last one)
-    pub page: usize,
-    /// how many pages the text has (at least one, even for an empty text)
-    pub pages: usize,
-}
-
-/// The page `page` of `text`: every line wrapped at [`WRAP_COLUMNS`] characters (by characters, so a
-/// multi-byte character is never cut in two), cut into pages of [`PAGE_ROWS`] rows.
-pub fn text_page(text: &str, page: usize) -> TextPage {
-    let rows: Vec<String> = text.lines().flat_map(wrap_line).collect();
-    let pages = rows.len().div_ceil(PAGE_ROWS).max(1);
-    let page = page.min(pages - 1);
-    let rows = rows.into_iter().skip(page * PAGE_ROWS).take(PAGE_ROWS).collect();
-    TextPage { rows, page, pages }
-}
-
-/// A line as rows of at most [`WRAP_COLUMNS`] characters. An empty line is one empty row.
-fn wrap_line(line: &str) -> Vec<String> {
-    let chars: Vec<char> = line.chars().collect();
-    if chars.is_empty() {
-        return vec![String::new()];
-    }
-    chars.chunks(WRAP_COLUMNS).map(|c| c.iter().collect()).collect()
-}
-
 /// `at` moved by `step`, kept within the `count` items there are (an empty list keeps 0).
 pub fn step_within(at: usize, step: i32, count: usize) -> usize {
     let last = count.saturating_sub(1) as i64;
     (at as i64 + i64::from(step)).clamp(0, last) as usize
-}
-
-/// The wheel and the Scroll buttons move the Show everything screen's text, and the wheel the Send a
-/// report screen's contents. The scroll area is rebuilt with each page, so its position starts at
-/// the top of every page.
-fn report_text_scroll(actions: Res<Actions>, mut menus: ResMut<Menus>, mut views: Query<&mut ScrollPosition, With<TextScroll>>) {
-    let wheel = if actions.scroll.is_finite() && actions.scroll != 0.0 { -actions.scroll.signum() * SCROLL_STEP } else { 0.0 };
-    let by = std::mem::take(&mut menus.text_scroll) + wheel;
-    if by == 0.0 || !matches!(menus.top(), Some(Screen::ReportText | Screen::Report)) {
-        return;
-    }
-    for mut at in &mut views {
-        at.0.y = (at.0.y + by).max(0.0);
-    }
-}
-
-/// Work the menu asks vox-client to do with the game's folder (see [`SupportReport`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SupportRequest {
-    /// the screen opened: build the summary and file list again
-    Refresh,
-    /// Save to file
-    Save,
-    /// Send the bundle the screen showed to vox.fail (only after the player pressed Send)
-    Send,
-    /// the screen was left: the records it showed are seen
-    Seen,
-    /// Capture performance: time the next frames, then open this screen again with `capture.json`
-    Capture,
 }
 
 /// The open screens (the top one shows) and what they're in the middle of.
@@ -223,44 +108,11 @@ pub struct Menus {
     print_main: HashMap<usize, u16>,
     /// the group (tab) the Blocks screen shows; any number, wrapped to the groups there are when drawn
     block_group: i32,
-    /// the Send a report screen's contents, filled in by vox-client
-    pub report: SupportReport,
-    /// requests for vox-client, taken by it each frame
-    pub support_requests: Vec<SupportRequest>,
-    /// the Send a report screen has been on screen while the player was in a world
-    report_shown: bool,
-    /// the file the Show everything screen shows (an index into `report.texts`)
-    text_file: usize,
-    /// the page of that file the Show everything screen shows
-    text_page: usize,
-    /// pixels the text is to move (from the Scroll buttons), taken by the scroll system
-    text_scroll: f32,
     /// open the title screen when the player is first in a world (set by vox-client at a desktop start)
     pub title_once: bool,
 }
 
 impl Menus {
-    /// Leaving the Send a report screen says the records it showed are seen. That needs the player
-    /// to leave it (`by_player`) and the screen to have been on screen in a world: a screen closed
-    /// while the world loads was never shown. Going Back from Show everything to the report also
-    /// counts (the player has read the files); a second `Seen` on leaving the report after that is
-    /// harmless, as nothing is left unseen.
-    fn report_left(&mut self, by_player: bool) {
-        let shown = std::mem::take(&mut self.report_shown);
-        if by_player && shown && matches!(self.top(), Some(Screen::Report | Screen::ReportText)) {
-            self.support_requests.push(SupportRequest::Seen);
-        }
-    }
-    /// Opens the Send a report screen once, when a crash record is waiting and the player is in a
-    /// world. Until then the request waits, so the screen is not opened over the loading screen.
-    pub fn take_report_once(&mut self, in_world: bool) -> bool {
-        if in_world && std::mem::take(&mut self.report.once) {
-            self.open(Screen::Report);
-            true
-        } else {
-            false
-        }
-    }
     /// Redraws the top screen after vox-client changed what it shows.
     pub fn changed(&mut self) {
         self.dirty = true;
@@ -270,13 +122,11 @@ impl Menus {
         self.dirty = true;
     }
     pub fn back(&mut self) {
-        self.report_left(true);
         self.stack.pop();
         self.capture = None;
         self.dirty = true;
     }
     pub fn close(&mut self) {
-        self.report_left(true);
         self.stack.clear();
         self.capture = None;
         self.dirty = true;
@@ -284,7 +134,6 @@ impl Menus {
     /// Closes every screen because the player is not in a world (loading, or watching). That is
     /// not the player leaving, so it marks no record seen.
     fn close_unplayed(&mut self) {
-        self.report_left(false);
         self.stack.clear();
         self.capture = None;
         self.dirty = true;
@@ -298,17 +147,6 @@ impl Menus {
             *t = s;
             self.dirty = true;
         }
-    }
-    /// Opens the Show everything screen at the first file's first page.
-    pub fn open_text(&mut self) {
-        self.text_file = 0;
-        self.text_page = 0;
-        self.open(Screen::ReportText);
-    }
-    /// How many pages the file the Show everything screen shows has.
-    fn text_pages(&self) -> usize {
-        let file = self.text_file.min(self.report.texts.len().saturating_sub(1));
-        self.report.texts.get(file).map_or(1, |(_, body)| text_page(body, 0).pages)
     }
     /// Step the Blocks screen's group tab by `step`, back to its first page.
     fn step_group(&mut self, step: i32) {
@@ -372,20 +210,6 @@ pub enum Choice {
     Slot(usize),
     /// step the emote in this slot of the emote wheel through the character's clips
     Emote(usize, i8),
-    /// ask vox-client to save the support bundle to a file (the Send a report screen)
-    SupportSave,
-    /// ask vox-client to send the support bundle to vox.fail (the Send a report screen)
-    SupportSend,
-    /// open the Show everything screen (the Send a report screen)
-    TextShow,
-    /// start a performance capture (the Send a report screen); the menu closes while it runs
-    PerfCapture,
-    /// the next or previous file on the Show everything screen, by this step
-    TextFile(i8),
-    /// the next or previous page of the file on the Show everything screen, by this step
-    TextPage(i8),
-    /// scroll the Show everything text by this many Scroll steps (down is positive)
-    TextScroll(i8),
     /// travel to this waypoint (the Travel screen)
     Travel(crate::client::WayId),
     /// a planet's card on the Worlds screen (its index in `PLANETS`): focusing it shows its page
@@ -415,9 +239,6 @@ pub enum VoiceItem {
 
 #[derive(Component)]
 struct MenuRoot;
-/// The scroll area of the Show everything screen's text, moved by the wheel and the Scroll buttons.
-#[derive(Component)]
-struct TextScroll;
 #[derive(Component)]
 struct CaptureNote;
 
@@ -428,11 +249,6 @@ struct Seen {
     /// the other players, on the Voice screen only
     roster: Vec<(u32, String)>,
 }
-
-
-/// What the Send a report screen says about consent. It says only what is true: the program removes
-/// what it can, and the player can read every file first.
-const CONSENT: &str = "Read every file before you send it. We take out passwords, tokens, addresses and your home folder name. If you still see something private, don't send it.";
 
 fn text(s: impl Into<String>, style: &HintStyle, size: f32, colour: Color) -> impl Bundle {
     theme::line(s, style, theme::Face::Body, size, colour)
@@ -453,53 +269,6 @@ fn button_node() -> Node {
         column_gap: Val::Px(8.0),
         ..default()
     }
-}
-
-/// The Send a report screen's contents: as wide as the panel lets them be, and the one part of the
-/// screen that gives up height (it scrolls) when the window is short.
-fn report_body() -> Node {
-    Node {
-        flex_direction: FlexDirection::Column,
-        align_items: AlignItems::Center,
-        row_gap: Val::Px(8.0),
-        width: Val::Percent(100.0),
-        max_width: Val::Px(1100.0),
-        min_height: Val::Px(48.0),
-        flex_shrink: 1.0,
-        overflow: Overflow::scroll_y(),
-        ..default()
-    }
-}
-
-/// A row of buttons that wraps onto a second row when the panel is narrow, and never gives up its
-/// height to the rows above it, so the buttons stay on screen.
-fn button_bar() -> Node {
-    Node {
-        flex_direction: FlexDirection::Row,
-        flex_wrap: FlexWrap::Wrap,
-        justify_content: JustifyContent::Center,
-        column_gap: Val::Px(12.0),
-        row_gap: Val::Px(8.0),
-        width: Val::Percent(100.0),
-        flex_shrink: 0.0,
-        ..default()
-    }
-}
-
-/// The Send a report screen's buttons: Save, Show everything once there is something to show,
-/// Capture performance unless one is running, and Send while the bundle shown may be sent.
-pub fn report_items(report: &SupportReport) -> Vec<(&'static str, Choice)> {
-    let mut items: Vec<(&str, Choice)> = vec![("Save to file", Choice::SupportSave)];
-    if !report.texts.is_empty() {
-        items.push(("Show everything", Choice::TextShow));
-    }
-    if !report.capturing {
-        items.push(("Capture performance", Choice::PerfCapture));
-    }
-    if report.sent.is_none() && !report.sending && can_send(report) {
-        items.push(("Send to vox.fail", Choice::SupportSend));
-    }
-    items
 }
 
 /// The settings tabs, in order: the browser has no Graphics tab (no settings file).
@@ -558,10 +327,6 @@ pub fn open_close(
 ) {
     if crate::talk::talking(views.as_deref()) { return } // an open talk has the input (talk.rs)
     let playing = in_world(&w);
-    // the Send a report screen counts as shown once it is on screen in a world
-    if playing && menus.top() == Some(Screen::Report) {
-        menus.report_shown = true;
-    }
     if playing && menus.stack.is_empty() && std::mem::take(&mut menus.title_once) {
         menus.open(Screen::Title);
     }
@@ -628,7 +393,6 @@ fn build(
 ) {
     let (voice, emotes, mut props, mut shapes, entities, mut gfx) = extra;
     // a copy, so the screen's closures do not borrow the menus
-    let report = menus.report.clone();
     // the controls screen shows the device in use: redraw when it changes
     let device_changed = seen.device != Some(active.generation);
     seen.device = Some(active.generation);
@@ -720,7 +484,7 @@ fn build(
                 align_items: AlignItems::Center,
                 // the Blocks screen packs its rows closer, so the shape families fit under its grid at 720p
                 // and the report screens too, so more of their contents show on a short window
-                row_gap: Val::Px(if matches!(screen, Screen::Inventory | Screen::Report | Screen::ReportText) { 10.0 } else { 14.0 }),
+                row_gap: Val::Px(if matches!(screen, Screen::Inventory) { 10.0 } else { 14.0 }),
                 padding: UiRect::all(Val::Px(28.0)),
                 border: UiRect::all(Val::Px(1.0)),
                 border_radius: BorderRadius::all(Val::Px(18.0)),
@@ -802,127 +566,6 @@ fn build(
                         })
                         .id();
                     note(e, Choice::ResetAll);
-                }
-                Screen::Report => {
-                    // the contents scroll inside what the window leaves them and the buttons stay
-                    // below, so the screen fits however short the window is: a Steam Deck's
-                    // 1280 x 800 at UI scale 1.25 is 640 high, a 960 x 540 window 432
-                    panel
-                        .spawn((report_body(), ScrollPosition::default(), TextScroll))
-                        .with_children(|body| {
-                            if report.summary.is_empty() {
-                                body.spawn(text("Reading the game's folder...", &style, 16.0, QUIET));
-                            }
-                            for line in report.summary.lines() {
-                                body.spawn(text(line, &style, 14.0, QUIET));
-                            }
-                            if !report.files.is_empty() {
-                                let files: Vec<String> = report.files.iter().map(|(name, bytes)| format!("{name} ({bytes} bytes)")).collect();
-                                body.spawn(text(files.join("   "), &style, 13.0, QUIET));
-                            }
-                            body.spawn(text(CONSENT, &style, 13.0, QUIET));
-                            body.spawn(text("Sends these files to vox.fail. We keep them private for 30 days. Privacy: https://vox.fail/help#privacy", &style, 13.0, QUIET));
-                        });
-                    // what just happened stays above the buttons, outside the scrolling part, so a
-                    // short window never hides a sent report's id or an error
-                    let mut status: Vec<(String, f32, Color)> = Vec::new();
-                    if let Some(line) = &report.capture {
-                        status.push((line.clone(), 14.0, INK));
-                    }
-                    if let Some(path) = &report.saved {
-                        status.push((format!("Saved to {path}"), 15.0, INK));
-                    }
-                    if let Some(err) = &report.error {
-                        status.push((err.clone(), 15.0, INK));
-                    }
-                    if let Some(sent) = &report.sent {
-                        status.push((format!("Sent: {}", sent.id), 15.0, INK));
-                        status.push((format!("To finish your report, open {} in a browser.", sent.page), 14.0, QUIET));
-                    } else if report.sending {
-                        status.push(("Sending...".into(), 15.0, QUIET));
-                    } else if !can_send(&report) {
-                        status.push(("Send (after the contents show)".into(), 16.0, QUIET));
-                    }
-                    for (line, size, colour) in status {
-                        panel.spawn((text(line, &style, size, colour), Node { flex_shrink: 0.0, ..default() }));
-                    }
-                    panel.spawn(button_bar()).with_children(|bar| {
-                        for (label, c) in report_items(&report) {
-                            let e = bar
-                                .spawn(choice(c, Node { width: Val::Px(210.0), ..button_node() }))
-                                .with_children(|b| {
-                                    b.spawn(text(label, &style, 17.0, INK));
-                                })
-                                .id();
-                            note(e, c);
-                        }
-                    });
-                }
-                Screen::ReportText => {
-                    // one file at a time; the file and page are kept within what there is
-                    let count = report.texts.len();
-                    let file = menus.text_file.min(count.saturating_sub(1));
-                    match report.texts.get(file) {
-                        None => {
-                            panel.spawn(text("Nothing to show. Go back and make the report again.", &style, 16.0, QUIET));
-                        }
-                        Some((name, body)) => {
-                            let page = text_page(body, menus.text_page);
-                            panel.spawn(text(
-                                format!("File {} of {count}: {name}. Page {} of {}; lines longer than {WRAP_COLUMNS} characters wrap.", file + 1, page.page + 1, page.pages),
-                                &style,
-                                14.0,
-                                INK,
-                            ));
-                            // the rows scroll inside what the window leaves them, never wider than
-                            // the panel, so a page of them never takes the screen or the buttons
-                            panel
-                                .spawn((
-                                    Node {
-                                        flex_direction: FlexDirection::Column,
-                                        width: Val::Percent(100.0),
-                                        max_width: Val::Px(860.0),
-                                        max_height: Val::Vh(56.0),
-                                        min_height: Val::Px(48.0),
-                                        flex_shrink: 1.0,
-                                        overflow: Overflow::scroll_y(),
-                                        padding: UiRect::right(Val::Px(10.0)),
-                                        ..default()
-                                    },
-                                    ScrollPosition::default(),
-                                    TextScroll,
-                                ))
-                                .with_children(|rows| {
-                                    if page.rows.is_empty() {
-                                        rows.spawn(text("(empty)", &style, 13.0, QUIET));
-                                    }
-                                    for row in &page.rows {
-                                        rows.spawn(text(row.as_str(), &style, 13.0, QUIET));
-                                    }
-                                });
-                            let mut items: Vec<(&str, Choice)> = vec![
-                                ("Previous file", Choice::TextFile(-1)),
-                                ("Next file", Choice::TextFile(1)),
-                                ("Scroll up", Choice::TextScroll(-1)),
-                                ("Scroll down", Choice::TextScroll(1)),
-                            ];
-                            if page.pages > 1 {
-                                items.extend([("Previous page", Choice::TextPage(-1)), ("Next page", Choice::TextPage(1))]);
-                            }
-                            // one row that wraps: two rows of two on a narrow window, one of four on a wide one
-                            panel.spawn(button_bar()).with_children(|bar| {
-                                for (label, c) in items {
-                                    let e = bar
-                                        .spawn(choice(c, Node { width: Val::Px(170.0), ..button_node() }))
-                                        .with_children(|b| {
-                                            b.spawn(text(label, &style, 16.0, INK));
-                                        })
-                                        .id();
-                                    note(e, c);
-                                }
-                            });
-                        }
-                    }
                 }
                 Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel | Screen::Graphics => {
                     let rows: Vec<Row> = if screen == Screen::Graphics {
@@ -1202,30 +845,9 @@ fn choose(
             menus.close();
         }
         Choice::Open(s) => {
-            if s == Screen::Report {
-                menus.support_requests.push(SupportRequest::Refresh);
-            }
             menus.open(s);
         }
         Choice::Leave => leave(&mut exit),
-        Choice::SupportSave => menus.support_requests.push(SupportRequest::Save),
-        Choice::SupportSend => menus.support_requests.push(SupportRequest::Send),
-        Choice::TextShow => menus.open_text(),
-        Choice::PerfCapture => {
-            // the run times play, not this screen: vox-client opens it again when the run ends
-            menus.support_requests.push(SupportRequest::Capture);
-            menus.close();
-        }
-        Choice::TextFile(d) => {
-            menus.text_file = step_within(menus.text_file, i32::from(d), menus.report.texts.len());
-            menus.text_page = 0;
-            menus.changed();
-        }
-        Choice::TextPage(d) => {
-            menus.text_page = step_within(menus.text_page, i32::from(d), menus.text_pages());
-            menus.changed();
-        }
-        Choice::TextScroll(d) => menus.text_scroll += f32::from(d) * SCROLL_STEP,
         Choice::Bind(a) => {
             menus.capture = Some(Capture { action: a, gamepad: active.is_gamepad(), armed: false, started: time.elapsed_secs() });
         }
@@ -1531,7 +1153,7 @@ impl Plugin for MenuPlugin {
             // before the hints: `build` despawns the old menu with its hints, and a hint's redraw
             // queued earlier in the frame would then act on a despawned entity and panic (seen in
             // tools/dev/support_e2e.sh); ordered, the despawn is applied before the hints look
-            (open_close, scenes::spawn_pick, capture, blocks::keys, build, navigate, choose, style_focus, scenes::show_planet, blocks::detail, travel_map::style_map, report_text_scroll).chain().before(crate::input::hints::update_hints),
+            (open_close, scenes::spawn_pick, capture, blocks::keys, build, navigate, choose, style_focus, scenes::show_planet, blocks::detail, travel_map::style_map).chain().before(crate::input::hints::update_hints),
         );
     }
 }
@@ -1674,135 +1296,6 @@ mod tests {
         assert!(choices.contains(&Choice::VoiceStep(VoiceItem::OutGain, -1)));
         assert!(choices.contains(&Choice::VoiceToggle(VoiceItem::Ptt)));
         assert!(choices.contains(&Choice::VoiceToggle(VoiceItem::Channel)));
-    }
-
-    #[test]
-    fn leaving_the_report_screen_says_its_records_are_seen() {
-        let mut menus = Menus::default();
-        menus.open(Screen::Pause);
-        menus.open(Screen::Report);
-        // open_close marks the screen shown once it is on screen in a world
-        menus.report_shown = true;
-        menus.back();
-        assert_eq!(menus.support_requests, vec![SupportRequest::Seen]);
-        // closing from the report says so too, once
-        menus.open(Screen::Report);
-        menus.report_shown = true;
-        menus.close();
-        assert_eq!(menus.support_requests, vec![SupportRequest::Seen, SupportRequest::Seen]);
-        // leaving another screen says nothing
-        menus.open(Screen::Pause);
-        menus.back();
-        assert_eq!(menus.support_requests.len(), 2);
-    }
-
-    #[test]
-    fn a_report_closed_while_loading_is_not_seen() {
-        let mut menus = Menus::default();
-        // opened and closed before the player was in a world: never shown, never seen
-        menus.open(Screen::Report);
-        menus.close_unplayed();
-        assert_eq!(menus.top(), None);
-        menus.open(Screen::Report);
-        menus.back();
-        assert!(menus.support_requests.is_empty());
-        // shown, then the world is lost: that is not the player leaving, so nothing is marked
-        menus.open(Screen::Report);
-        menus.report_shown = true;
-        menus.close_unplayed();
-        assert!(menus.support_requests.is_empty());
-    }
-
-    #[test]
-    fn a_report_waiting_for_a_record_opens_only_in_a_world() {
-        let mut menus = Menus::default();
-        menus.report.once = true;
-        // not ready yet: nothing opens, the request waits and no record is marked
-        assert!(!menus.take_report_once(false));
-        assert_eq!(menus.top(), None);
-        assert!(menus.report.once);
-        assert!(menus.support_requests.is_empty());
-        // in a world it opens, once
-        assert!(menus.take_report_once(true));
-        assert_eq!(menus.top(), Some(Screen::Report));
-        assert!(!menus.take_report_once(true));
-        assert_eq!(menus.stack.len(), 1);
-    }
-
-    #[test]
-    fn send_is_off_until_the_contents_show_and_once_only() {
-        let mut report = SupportReport::default();
-        assert!(!can_send(&report));
-        // a summary alone is not the bytes: Send waits for the shown flag
-        report.summary = "Vox\n".into();
-        assert!(!can_send(&report));
-        report.shown = true;
-        assert!(can_send(&report));
-        // not again while a send is on its way, or after it has an id
-        report.sending = true;
-        assert!(!can_send(&report));
-        report.sending = false;
-        report.sent = Some(SupportSent { id: "S-0123ABCD".into(), page: "https://vox.fail/?report=bug&support=S-0123ABCD".into() });
-        assert!(!can_send(&report));
-    }
-
-    #[test]
-    fn capture_performance_is_offered_unless_a_run_is_going() {
-        let mut report = SupportReport::default();
-        let names = |r: &SupportReport| report_items(r).into_iter().map(|(_, c)| c).collect::<Vec<_>>();
-        assert_eq!(names(&report), vec![Choice::SupportSave, Choice::PerfCapture]);
-        report.summary = "Vox\n".into();
-        report.shown = true;
-        report.texts = Arc::new(vec![("manifest.json".into(), "{}".into())]);
-        assert_eq!(names(&report), vec![Choice::SupportSave, Choice::TextShow, Choice::PerfCapture, Choice::SupportSend]);
-        report.capturing = true;
-        assert!(!names(&report).contains(&Choice::PerfCapture), "not twice at once");
-    }
-
-    #[test]
-    fn the_report_screen_has_its_title() {
-        assert_eq!(Screen::Report.title(), "Send a report");
-    }
-
-    #[test]
-    fn a_long_text_pages_by_rows_and_wraps_long_lines() {
-        assert_eq!(text_page("one\ntwo", 0), TextPage { rows: vec!["one".into(), "two".into()], page: 0, pages: 1 });
-        // a 250-character line is three rows; with 199 one-row lines that is 202 rows: two pages
-        let long = format!("{}\n{}", "x".repeat(250), vec!["y"; 199].join("\n"));
-        let first = text_page(&long, 0);
-        assert_eq!((first.pages, first.rows.len()), (2, PAGE_ROWS));
-        assert_eq!(first.rows[2].len(), 50);
-        let last = text_page(&long, 1);
-        assert_eq!((last.page, last.rows.len()), (1, 2));
-        // a page past the last one is the last one
-        assert_eq!(text_page(&long, 9).page, 1);
-    }
-
-    #[test]
-    fn wrapping_never_cuts_a_character_and_an_empty_text_is_one_page() {
-        let page = text_page(&"é".repeat(150), 0);
-        assert_eq!((page.pages, page.rows.len()), (1, 2));
-        assert_eq!(page.rows[0].chars().count(), WRAP_COLUMNS);
-        assert_eq!(text_page("", 0), TextPage { rows: Vec::new(), page: 0, pages: 1 });
-    }
-
-    #[test]
-    fn stepping_stays_within_the_list() {
-        assert_eq!(step_within(0, -1, 3), 0);
-        assert_eq!(step_within(1, 1, 3), 2);
-        assert_eq!(step_within(2, 1, 3), 2);
-        assert_eq!(step_within(0, 1, 0), 0);
-    }
-
-    #[test]
-    fn leaving_the_contents_screen_says_the_records_are_seen() {
-        let mut menus = Menus::default();
-        menus.open(Screen::Report);
-        menus.report_shown = true;
-        menus.open_text();
-        menus.report_shown = true;
-        menus.close();
-        assert_eq!(menus.support_requests, vec![SupportRequest::Seen]);
     }
 
     #[test]

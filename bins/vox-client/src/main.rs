@@ -174,9 +174,6 @@ fn main() {
     let mut app = vox_client::app(start, root.join("assets").to_string_lossy().into_owned());
     #[cfg(not(target_arch = "wasm32"))]
     steam::add_presence(&mut app, presence);
-    // the Send a report screen's work in the game's folder (applog::support_report)
-    #[cfg(not(target_arch = "wasm32"))]
-    app.add_systems(bevy::prelude::Update, applog::support_report);
     #[cfg(not(target_arch = "wasm32"))]
     let outcome = witness.map(|runner| vox_client::witness_app(&mut app, runner));
     let exit = app.run();
