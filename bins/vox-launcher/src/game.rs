@@ -306,6 +306,7 @@ pub fn support_bundle(home: &Path) -> Result<Vec<u8>, String> {
         perf: bundle::read_perf(home),
         // and its last performance capture (vox-client capture.rs), when it made one
         capture: bundle::read_capture(home),
+        journal: bundle::read_journal(home),
     };
     bundle::build(&input).map_err(|e| format!("could not build the support bundle: {e}"))
 }

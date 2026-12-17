@@ -1,7 +1,7 @@
 # Profiling builds
 
 Two developer builds for finding where time goes. Both are opt-in Cargo features and are off by
-default. Neither is in a release, the servers' image or any workflow.
+default. Neither is in a release, the servers' image or any workflow. (The performance journal below is in every client.)
 
 | Build | Feature | For | Looks at |
 | --- | --- | --- | --- |
@@ -47,6 +47,32 @@ The console app is not part of this repository (install it from the tokio-consol
 - The same feature works for `vox-server` and `vox-directory`: `cargo run -p vox-server --features console -- ...`.
 - Logging is unchanged: `RUST_LOG` still filters the log on stderr. The console layer gets all
   events, so `RUST_LOG` does not limit what the console shows.
+
+## The performance journal (in every release)
+
+A capture (`VOX_PERF_CAPTURE=<s>`, the report screen's Capture performance, or the launcher's automatic
+reports) writes `journal.jsonl` beside `capture.json` in the Vox folder, and a support bundle
+carries it with the capture (`journal.jsonl`, at most 4 MiB unpacked, well under the 2 MiB file once
+deflated). It is where the time went: one JSON object a line (`crates/vox-support/src/journal.rs`
+lists the records).
+
+- A `frame` line for every frame of the window: its time, the GPU time, the far-ring and mesh
+  counters, each render pass's GPU and CPU time (`render/<pass>/elapsed_gpu`), and its 16 costliest
+  spans (name, microseconds in total, calls, longest).
+- The spans are Bevy's own (`trace`: every system, schedule, render stage and task), heard by a
+  tracing layer (`bins/vox-client/src/journal.rs`) only while the window is open. The 24 slowest
+  frames also keep a `slow` line with their spans in start order, by thread.
+- Read one with `tools/dev/journal_summary.py journal.jsonl` (or a bundle's `.zip`): the frame times,
+  the spans by total and p99 time, the render passes, the far and mesh counters, and the worst frames.
+
+What it costs. Spans exist only in a run started with `VOX_AUTO_REPORT=1` (the launcher's automatic
+reports) or `VOX_PERF_CAPTURE`; any other run turns Bevy's span-heavy crates down to `warn`, so a
+capture started from the menu in a plain run has frames and render passes but no spans.
+`VOX_JOURNAL_SPANS=0` keeps them off in a run that would have them. With the spans on, the window's
+frames carry the cost of recording them (a few milliseconds of CPU a frame on a 24-thread desktop,
+more on four cores), so read a journal's frame times as slightly slower than the player's.
+
+The servers are traced with tokio-console, not this journal.
 
 ## Not in production
 
