@@ -35,10 +35,10 @@ ureq = "3"
 vox-dist = { path = "../../crates/vox-dist" }
 # decodes a pack's block tiles before the game takes them (main.rs `tile_decodes`)
 png.workspace = true
-# the performance journal (journal.rs): Bevy's spans, from its `trace` feature, heard by a tracing layer; `debug` keeps the systems' names, so a span says which system it is
+# the performance journal (journal.rs): Bevy's spans, from its `trace` feature, heard by a tracing layer
 tracing.workspace = true
 tracing-subscriber.workspace = true
-bevy = { workspace = true, features = ["trace", "debug"] }
+bevy = { workspace = true, features = ["trace"] }
 steamworks = { version = "0.13", optional = true }
 
 # the backtrace's frames with their module and offset (applog.rs `capture_frames`)
@@ -50,6 +50,10 @@ libc.workspace = true
 steam = ["dep:steamworks"]
 # Tracy profiler: Bevy's spans and frames go to a Tracy app on this machine (docs/dev/profiling.md). Off in release.
 tracy = ["bevy/trace_tracy"]
+# Bevy's `debug` feature: its spans carry each system's name (otherwise "system"), so the journal says which
+# system cost what. Off in release for now: it changes every Bevy crate's build, which the CI cache cannot take
+# on top of main's (the runner's disk fills); turn it on in the release build with a fresh cache (docs/dev/profiling.md).
+system-names = ["bevy/debug"]
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 bevy = { workspace = true, features = ["webgpu"] }
