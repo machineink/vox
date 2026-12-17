@@ -2,7 +2,8 @@
 //! `tame_secs` is won over by a signed-in player who stands still and unhurried within 3 m of it
 //! for that long. What it keeps lives on the agent's own blackboard, so it is saved with the agent
 //! and needs no table of its own: `trust` (0 to 100) while wild, then `owner` (an account id) and
-//! `follow` (true: it walks after its owner; false: it stays). `owner_pid` is the owner's player
+//! `follow` (true: it walks after its owner; false: it stays), and `stranger` (true while another
+//! player is within 6 m: a companion's brain warns its owner by it). `owner_pid` is the owner's player
 //! id this tick, set only while they are in the world; the brain follows `@owner_pid`.
 //! Guests cannot tame (they have no account to keep the animal under).
 
@@ -23,6 +24,8 @@ const RUSH: f32 = 1.0;
 const DRAIN: f64 = 0.02;
 /// Trust lost for a rush at the animal.
 const FRIGHT: f64 = 0.5;
+/// A stranger this close (6 m) to a tame animal is something to warn its owner of.
+const WARN: f32 = 24.0;
 /// Most animals one account may keep tame in a world.
 pub(crate) const MAX_TAMED: usize = 8;
 /// An agent tick, in seconds.
@@ -81,6 +84,9 @@ impl Agents {
             let Some(at) = self.live.get(&id).map(|l| l.mover.at()) else { continue };
             if let Some(owner) = self.owner(id) {
                 let here = players.iter().find(|p| p.2 == Some(owner)).map(|p| f64::from(p.0));
+                // a companion warns its owner of strangers: any other player within 6 m
+                let stranger = players.iter().any(|p| p.2 != Some(owner) && dist2(at, p.1) <= WARN * WARN);
+                self.bb_set(id, "stranger", Value::Bool(stranger));
                 match here {
                     Some(pid) => self.bb_set(id, "owner_pid", Value::Num(pid)),
                     None => {

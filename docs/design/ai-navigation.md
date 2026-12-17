@@ -731,6 +731,14 @@ guard to the town's laws. The yard's two villagers are the "villager" profession
 and a dialogue each. A pack ships professions in its agents folder like any agent file; the
 folder reader and writer carry the new folder, capped at 64 files of 16 KiB.
 
+### As built: a companion that warns (2026-12-17)
+
+A tame animal (taming, above) keeps a `stranger` key on its blackboard: true while a player who is
+not its owner stands within 6 m. The yard's grazer and pecker brains answer it, while the owner is
+in the world, by saying the `alert` line and waiting a few seconds (`agents/lines.json`), so a
+companion tells you someone is near you before you see them. Still to come in this step: a companion
+that carries and one that finds.
+
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 
 - `vox_core::nav_route::find_route` replaces the block search on the server. Within a chunk (32
