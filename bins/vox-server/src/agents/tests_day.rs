@@ -473,3 +473,36 @@ fn an_owner_orders_a_companion_and_nobody_else_can() {
     assert!(a.order(hen, 42, home, ORDER_SCOUT));
     assert!(!a.companions_of(42)[0].scout);
 }
+
+/// The yard's farmer sows, grows, ripens and harvests one bed with blocks the world already has:
+/// it asks for moss, then leaves, then a straw bale, then moss again, in that order, and says its lines.
+#[test]
+fn a_farmer_tends_its_bed_through_the_seasons() {
+    let read = |f: &str| std::fs::read_to_string(format!("{}/../../data/levels/yard.agents/{f}", env!("CARGO_MANIFEST_DIR"))).expect(f);
+    let mut s = BTreeMap::new();
+    s.insert("agents/defs.json".to_string(), DEFS.replace("\"brain\":\"wander\",\"speed\":1.5", "\"brain\":\"farmer\",\"speed\":1.5,\"blackboard\":{\"crop\":0}"));
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/farmer.json".to_string(), read("brains/farmer.json"));
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    s.insert("agents/lines.json".to_string(), read("lines.json"));
+    s.insert("agents/places.json".to_string(), r#"{"version":1,"places":{"garden":[4,1,0],"bed":[2,1,2]}}"#.into());
+    let files = AgentFiles::from_sources(s).expect("the files parse");
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(files);
+    let placed = [(1, home, villager(home, 16.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let mut seen: Vec<String> = Vec::new();
+    for tick in 0..2600u64 {
+        a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        for p in a.take_places() {
+            assert_eq!(p.cell, [2, 1, 2], "always the bed");
+            if seen.last() != Some(&p.block) {
+                seen.push(p.block);
+            }
+        }
+    }
+    assert_eq!(seen[..4], ["moss", "leaves", "straw_bale", "moss"], "the bed's seasons: {seen:?}");
+}

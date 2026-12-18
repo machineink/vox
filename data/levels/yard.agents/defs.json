@@ -75,6 +75,20 @@
    "blackboard": {
     "route": "road"
    }
+  },
+  {
+   "id": "farmer",
+   "name": "Farmer",
+   "look": {
+    "character": "cat_gardener"
+   },
+   "profession": "villager",
+   "brain": "farmer",
+   "profile": "walker",
+   "speed": 1.0,
+   "blackboard": {
+    "crop": 0
+   }
   }
  ]
 }

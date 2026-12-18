@@ -1,0 +1,144 @@
+{
+ "brain": "farmer",
+ "version": 1,
+ "root": {
+  "selector": [
+   {
+    "guard": {
+     "blackboard": [
+      "crop",
+      "==",
+      0
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "move_to": "garden"
+      },
+      {
+       "place": [
+        "bed",
+        "moss"
+       ]
+      },
+      {
+       "say": "sow"
+      },
+      {
+       "wait": 40
+      },
+      {
+       "set": [
+        "crop",
+        1
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "crop",
+      "==",
+      1
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "move_to": "garden"
+      },
+      {
+       "place": [
+        "bed",
+        "leaves"
+       ]
+      },
+      {
+       "wait": 60
+      },
+      {
+       "set": [
+        "crop",
+        2
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "crop",
+      "==",
+      2
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "move_to": "garden"
+      },
+      {
+       "place": [
+        "bed",
+        "straw_bale"
+       ]
+      },
+      {
+       "say": "ripe"
+      },
+      {
+       "wait": 40
+      },
+      {
+       "set": [
+        "crop",
+        3
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "guard": {
+     "blackboard": [
+      "crop",
+      "==",
+      3
+     ]
+    },
+    "do": {
+     "sequence": [
+      {
+       "move_to": "garden"
+      },
+      {
+       "place": [
+        "bed",
+        "moss"
+       ]
+      },
+      {
+       "say": "harvest"
+      },
+      {
+       "wait": 20
+      },
+      {
+       "set": [
+        "crop",
+        0
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "wait": 5
+   }
+  ]
+ }
+}
