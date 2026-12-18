@@ -36,6 +36,7 @@ mod graphics;
 mod rows;
 mod scenes;
 mod theme;
+mod companions;
 mod travel_map;
 pub use graphics::{Gfx, GraphicsFile};
 pub use scenes::{PLANETS, place_name};
@@ -54,6 +55,8 @@ pub enum Screen {
     Emotes,
     /// the waypoints you found, to travel to from the one you stand at (docs/design/waypoints.md)
     Travel,
+    /// the tame animals you can order, from the pause menu (docs/design/ai-navigation.md)
+    Companions,
     /// the title screen, once at a desktop start, over a drawn landscape (docs/design/menus.md)
     Title,
     /// the planets, as cards (docs/design/menus.md)
@@ -72,6 +75,7 @@ impl Screen {
             Screen::Voice => "Voice",
             Screen::Emotes => "Emotes",
             Screen::Travel => "Travel",
+            Screen::Companions => "Companions",
             Screen::Title => "Vox",
             Screen::Worlds => "Worlds",
             Screen::Graphics => "Graphics",
@@ -212,6 +216,8 @@ pub enum Choice {
     Emote(usize, i8),
     /// travel to this waypoint (the Travel screen)
     Travel(crate::client::WayId),
+    /// give this animal (its agent id) this order (`vox_core::wire::ORDER_*`; the Companions screen)
+    Order(u32, u8),
     /// a planet's card on the Worlds screen (its index in `PLANETS`): focusing it shows its page
     World(u8),
     /// one step on the Graphics tab
@@ -248,6 +254,8 @@ struct Seen {
     device: Option<u32>,
     /// the other players, on the Voice screen only
     roster: Vec<(u32, String)>,
+    /// the animals the Companions screen lists, to redraw when an order changes one
+    companions: Vec<vox_core::wire::Companion>,
 }
 
 fn text(s: impl Into<String>, style: &HintStyle, size: f32, colour: Color) -> impl Bundle {
@@ -286,10 +294,11 @@ fn next_tab(s: Screen, step: i32) -> Screen {
 /// The pause menu's choices. Send a report is the desktop's only (the browser has no game folder to
 /// read a report from; its errors go with the site's Report form), and Travel shows only while you
 /// stand at a waypoint you found.
-fn pause_items(at_waypoint: bool) -> Vec<(&'static str, Choice)> {
+fn pause_items(at_waypoint: bool, companions: bool) -> Vec<(&'static str, Choice)> {
     [
         ("Resume", Choice::Resume),
         ("Travel", Choice::Open(Screen::Travel)),
+        ("Companions", Choice::Open(Screen::Companions)),
         ("Respawn", Choice::Respawn),
         ("Blocks", Choice::Open(Screen::Inventory)),
         ("Worlds", Choice::Open(Screen::Worlds)),
@@ -303,6 +312,7 @@ fn pause_items(at_waypoint: bool) -> Vec<(&'static str, Choice)> {
     // no Send a report entry: reports go from the launcher (sent on their own when its setting
     // says so), and the screen still opens once after a crash
     .filter(|(_, c)| at_waypoint || !matches!(c, Choice::Open(Screen::Travel)))
+    .filter(|(_, c)| companions || !matches!(c, Choice::Open(Screen::Companions)))
     .collect()
 }
 
@@ -370,7 +380,7 @@ pub fn open_close(
 // ---- drawing
 
 /// The voice and emote settings, the props and the shape families, for `build`: one parameter, to stay within Bevy's sixteen.
-type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>, Option<Res<'w, crate::entities::WorldEntities>>, ResMut<'w, GraphicsFile>);
+type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>, Option<Res<'w, crate::entities::WorldEntities>>, ResMut<'w, GraphicsFile>, Option<Res<'w, crate::agents::AgentViews>>);
 
 #[allow(clippy::too_many_arguments)]
 fn build(
@@ -391,7 +401,7 @@ fn build(
     choices: Query<(Entity, &Choice)>,
     mut seen: Local<Seen>,
 ) {
-    let (voice, emotes, mut props, mut shapes, entities, mut gfx) = extra;
+    let (voice, emotes, mut props, mut shapes, entities, mut gfx, views) = extra;
     // a copy, so the screen's closures do not borrow the menus
     // the controls screen shows the device in use: redraw when it changes
     let device_changed = seen.device != Some(active.generation);
@@ -403,8 +413,15 @@ fn build(
     if roster_changed {
         seen.roster = roster.clone();
     }
+    let on_companions = menus.top() == Some(Screen::Companions);
+    let companions = if on_companions { views.as_deref().map(|v| v.companions.clone()).unwrap_or_default() } else { Vec::new() };
+    let companions_changed = on_companions && companions != seen.companions;
+    if companions_changed {
+        seen.companions = companions.clone();
+    }
     let redraw = menus.dirty
         || roster_changed
+        || companions_changed
         || (device_changed && menus.top() == Some(Screen::Controls) && menus.capture.is_none())
         || (bindings.is_changed() && menus.top() == Some(Screen::Controls))
         || (settings.is_changed() && menus.top() == Some(Screen::Settings))
@@ -466,7 +483,7 @@ fn build(
         }
     };
     if matches!(screen, Screen::Title | Screen::Pause | Screen::Worlds) {
-        let ctx = scenes::Ctx { style: &style, w: &w, pause: pause_items(here.is_some() || w.spawn_jump()) };
+        let ctx = scenes::Ctx { style: &style, w: &w, pause: pause_items(here.is_some() || w.spawn_jump(), views.as_deref().is_some_and(|v| !v.companions.is_empty())) };
         commands.entity(root).with_children(|r| match screen {
             Screen::Title => scenes::title(r, &ctx, &mut note),
             Screen::Pause => scenes::pause(r, &ctx, &mut note),
@@ -567,8 +584,11 @@ fn build(
                         .id();
                     note(e, Choice::ResetAll);
                 }
-                Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel | Screen::Graphics => {
-                    let rows: Vec<Row> = if screen == Screen::Graphics {
+                Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel | Screen::Companions | Screen::Graphics => {
+                    let rows: Vec<Row> = if screen == Screen::Companions {
+                        panel.spawn(text(companions::line(companions.is_empty()), &style, 14.0, QUIET));
+                        companions::rows(&companions)
+                    } else if screen == Screen::Graphics {
                         gfx.load_once();
                         panel.spawn(text("Saved. Restart the game to see changes.", &style, 14.0, QUIET));
                         if let Some(p) = &gfx.problem {
@@ -840,6 +860,8 @@ fn choose(
             w.go_to(to);
             menus.close();
         }
+        // an order stays on the page: the next Companions list shows it taken
+        Choice::Order(agent, order) => w.send(&vox_core::wire::ToServer::Order { agent, order }),
         Choice::Respawn => {
             w.respawn();
             menus.close();

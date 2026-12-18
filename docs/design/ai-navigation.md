@@ -757,6 +757,13 @@ route since the agents' clock began would be now (`along`: a function of the clo
 cost). A short sleep leaves it where it was. Routes are closed loops inside one world; crossing
 tiles and caravans of several agents are not built.
 
+### As built: the Companions page (2026-12-18)
+
+Pause menu, Companions (shown only while you have a tame animal): one row per animal from
+`ToClient::Companions`, with what it does now and buttons Come, Stay and, for a finder, Lead to shrines
+(`Choice::Order`, sent as `ToServer::Order`; `menu/companions.rs`). `Companion` gained `can_scout`. The page
+stays open after an order and redraws when the list changes. Never seen in a real client.
+
 ### As built: a farmer (2026-12-18)
 
 The yard has a `farmer` (brain `farmer`, `data/levels/yard.agents/brains/`) who tends one bed, the place `bed`, with
