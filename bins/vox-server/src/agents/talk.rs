@@ -28,8 +28,8 @@ pub(crate) const TALK_LEAVE: f32 = in_blocks(6.0);
 pub(crate) struct Talk {
     pub(crate) agent: EntityId,
     /// the node shown, and the indices in it of the choices offered, in the order sent
-    node: String,
-    offered: Vec<u8>,
+    pub(crate) node: String,
+    pub(crate) offered: Vec<u8>,
 }
 
 /// What a dialogue sees of the world for one player and one agent def.
@@ -106,14 +106,12 @@ impl WorldState {
             return;
         }
         if dialogue.is_none() {
-            // an animal: its owner's press toggles follow and stay (animals.md 6a)
+            // an animal: its owner gets the orders panel (taming.rs); anyone else, nothing
             let Who::Account(account) = who else { return };
-            if !self.players.get_mut(&conn).is_some_and(|p| p.uses.take(now)) {
+            if self.agents.agents.owner(agent) != Some(account) || !self.players.get_mut(&conn).is_some_and(|p| p.uses.take(now)) {
                 return;
             }
-            if let Some(follows) = self.agents.agents.toggle_follow(agent, account) {
-                self.agents.agents.queue_act(agent, Act::Say(if follows { "Coming!" } else { "Staying." }.into()));
-            }
+            self.orders_show(conn, pid, agent);
             return;
         }
         let def = def.to_string();
@@ -136,6 +134,10 @@ impl WorldState {
         let Some(talk) = self.agents.talks.get(&pid).filter(|t| t.agent == agent).cloned() else { return };
         let Some(&index) = talk.offered.get(usize::from(pick)) else { return };
         if !self.players.get_mut(&conn).is_some_and(|p| p.uses.take(now)) {
+            return;
+        }
+        if talk.node == super::taming::ORDERS_NODE {
+            self.orders_choose(conn, pid, who, agent, index);
             return;
         }
         let Some((def, Some(d), _)) = self.agents.agents.talk_info(agent) else {
@@ -171,7 +173,7 @@ impl WorldState {
         for (&pid, t) in &self.agents.talks {
             let conn = self.players.iter().find(|(_, p)| p.id == pid).map(|(c, p)| (*c, p.at));
             let near = match (conn, self.agents.agents.talk_info(t.agent)) {
-                (Some((_, Some(at))), Some((_, Some(_), feet))) => dist2(at, feet) <= TALK_LEAVE * TALK_LEAVE,
+                (Some((_, Some(at))), Some((_, _, feet))) => dist2(at, feet) <= TALK_LEAVE * TALK_LEAVE,
                 _ => false,
             };
             if !near {
