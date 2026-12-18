@@ -215,6 +215,12 @@
             params: "{}",
         )),
         Agent((
+            def: "farmer",
+            home: (-29.5, 0.0, 13.5),
+            leash_m: 12.0,
+            params: "{}",
+        )),
+        Agent((
             def: "cow",
             home: (-24.5, 0.0, 14.5),
             leash_m: 8.0,

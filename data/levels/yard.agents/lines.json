@@ -12,6 +12,9 @@
   "sleepy": "Phew. I'll sit a minute.",
   "lonely_wait": "Anybody about? I'll wait by the path.",
   "alert": "Careful! Someone's close.",
-  "find": "Bawk! Over here!"
+  "find": "Bawk! Over here!",
+  "sow": "Sowing time.",
+  "ripe": "Ripe already!",
+  "harvest": "Good crop this year."
  }
 }

@@ -757,6 +757,15 @@ route since the agents' clock began would be now (`along`: a function of the clo
 cost). A short sleep leaves it where it was. Routes are closed loops inside one world; crossing
 tiles and caravans of several agents are not built.
 
+### As built: a farmer (2026-12-18)
+
+The yard has a `farmer` (brain `farmer`, `data/levels/yard.agents/brains/`) who tends one bed, the place `bed`, with
+the `place` node and blocks the world already has: moss is sown, leaves grow, a straw bale is ripe, and
+the harvest puts moss back. Each stage is a guarded sequence on the blackboard number `crop` (0 to 3);
+`crop` changes only after the stage's wait, because a guard that turns false would cut the wait short.
+There is no way to clear a cell (`air` is not in a palette), so the cycle only ever overwrites. Real crop
+blocks (new art, and a pack re-sign) are the next step; a brain then just names them.
+
 ### As built: orders to companions (2026-12-17)
 
 There is no chat in the game, so orders are fixed words sent as a number (the owner chose "fixed
