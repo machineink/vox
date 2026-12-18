@@ -67,6 +67,8 @@ pub(crate) struct AgentWorld {
     pub(crate) taming: super::taming::Taming,
     /// what villagers have been told and will pass on (`gossip`)
     pub(crate) gossip: super::gossip::Gossip,
+    /// what each player was last told of their tame animals, by player id (`send_companions`)
+    pub(crate) companions: BTreeMap<u32, Vec<vox_core::wire::Companion>>,
 }
 
 /// What a player was last sent about one agent.
@@ -160,6 +162,7 @@ impl AgentWorld {
             talks: BTreeMap::new(),
             taming: Default::default(),
             gossip: Default::default(),
+            companions: BTreeMap::new(),
         }
     }
 
@@ -336,6 +339,13 @@ impl WorldState {
     /// message is queued. A player whose queue cannot take it is dropped, as `broadcast` drops one:
     /// an `Appear` or `Gone` lost would leave their view wrong for good. Watchers are not sent any.
     pub(crate) fn agent_send(&mut self) {
+        // every two seconds each signed-in player is told their tame animals, if that changed
+        if self.agents.tick % 20 == 0 && self.agents.agents.len() > 0 {
+            let conns: Vec<u64> = self.players.keys().copied().collect();
+            for c in conns {
+                self.send_companions(c);
+            }
+        }
         let WorldState { agents: aw, players, .. } = self;
         let AgentWorld { agents, told, tick, .. } = aw;
         let clock = *tick;

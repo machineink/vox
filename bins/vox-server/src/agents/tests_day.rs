@@ -439,3 +439,37 @@ fn a_sleeping_traveller_is_moved_on_by_the_clock() {
     let at = a.live[&EntityId(1)].mover.at();
     assert!((at[0] - want[0]).abs() < 1.0 && (at[2] - want[2]).abs() < 1.0, "at {at:?}, want {want:?}");
 }
+
+/// Orders: only the owner, only in reach, only known words; stay and follow set the animal's
+/// `follow`, scout flips a finder's flag, and the owner's list shows all of it.
+#[test]
+fn an_owner_orders_a_companion_and_nobody_else_can() {
+    use vox_core::wire::{ORDER_FOLLOW, ORDER_SCOUT, ORDER_STAY};
+    let mut s = BTreeMap::new();
+    s.insert(
+        "agents/defs.json".to_string(),
+        r#"{"version":1,"agents":[{"id":"villager","name":"Hen","look":"none","profile":"walker","brain":"trapped","speed":1.5,
+          "blackboard":{"owner":42,"follow":true,"finder":true}}]}"#
+            .into(),
+    );
+    s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/brains/trapped.json".to_string(), TRAPPED.to_string());
+    s.insert("agents/brains/skyward.json".to_string(), SKYWARD.to_string());
+    let mut a = Agents::new(AgentFiles::from_sources(s).expect("the files parse"));
+    let home = [0.5, 1.0, 0.5];
+    let placed = [(1, home, villager(home, 64.0))];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let hen = EntityId(1);
+    let list = a.companions_of(42);
+    assert_eq!((list.len(), list[0].name.as_str(), list[0].follow, list[0].scout), (1, "Hen", true, true));
+    assert!(a.companions_of(7).is_empty(), "nobody else's list shows it");
+    assert!(!a.order(hen, 7, home, ORDER_STAY), "not theirs");
+    assert!(!a.order(hen, 42, [400.0, 1.0, 0.5], ORDER_STAY), "out of reach");
+    assert!(!a.order(hen, 42, home, 9), "unknown order");
+    assert!(a.order(hen, 42, home, ORDER_STAY));
+    assert!(!a.companions_of(42)[0].follow);
+    assert!(a.order(hen, 42, home, ORDER_FOLLOW));
+    assert!(a.companions_of(42)[0].follow);
+    assert!(a.order(hen, 42, home, ORDER_SCOUT));
+    assert!(!a.companions_of(42)[0].scout);
+}

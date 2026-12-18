@@ -306,6 +306,7 @@ fn to_server_name(msg: &ToServer) -> &'static str {
         ToServer::GoToFar { .. } => "GoToFar",
         ToServer::GoWorld { .. } => "GoWorld",
         ToServer::Promote { .. } => "Promote",
+        ToServer::Order { .. } => "Order",
         ToServer::Stamp { .. } => "Stamp",
     }
 }

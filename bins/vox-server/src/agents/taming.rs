@@ -11,8 +11,11 @@ use std::collections::BTreeMap;
 
 use vox_core::brain::Value;
 use vox_core::entity::EntityId;
+use vox_core::in_blocks;
+use vox_core::wire::{Companion, MAX_COMPANIONS, ORDER_FOLLOW, ORDER_REACH_M, ORDER_SCOUT, ORDER_STAY, ToClient};
 
 use super::{Agents, dist2};
+use crate::WorldState;
 
 /// A player within this many blocks (3 m) of an animal can win it.
 const NEAR: f32 = 12.0;
@@ -146,5 +149,76 @@ impl Agents {
             }
         }
         taming.last = players.iter().map(|p| (p.0, p.1)).collect();
+    }
+}
+
+impl Agents {
+    /// The tame animals `account` keeps, for their order list (at most [`MAX_COMPANIONS`]).
+    pub(crate) fn companions_of(&self, account: u64) -> Vec<Companion> {
+        let flag = |id: EntityId, k: &str| self.bb_flag(id, k);
+        self.live
+            .keys()
+            .filter(|id| self.owner(**id) == Some(account))
+            .take(MAX_COMPANIONS)
+            .map(|id| Companion {
+                agent: id.0,
+                name: self.live.get(id).and_then(|l| self.files.defs.defs.get(&l.def)).map_or_else(String::new, |d| d.name.clone()),
+                follow: flag(*id, "follow"),
+                scout: flag(*id, "finder"),
+            })
+            .collect()
+    }
+
+    /// An order from `account` to the animal `id`, standing at `from`: false when it is not theirs,
+    /// not live, farther than [`ORDER_REACH_M`], or the order is unknown. A `scout` order only
+    /// means something to an animal whose def lets it find (`finder` on its blackboard at all).
+    pub(crate) fn order(&mut self, id: EntityId, account: u64, from: [f32; 3], order: u8) -> bool {
+        let Some(at) = self.live.get(&id).map(|l| l.mover.at()) else { return false };
+        let reach = in_blocks(ORDER_REACH_M);
+        if self.owner(id) != Some(account) || dist2(at, from) > reach * reach {
+            return false;
+        }
+        match order {
+            ORDER_STAY | ORDER_FOLLOW => self.bb_set(id, "follow", Value::Bool(order == ORDER_FOLLOW)),
+            ORDER_SCOUT => {
+                let Some(l) = self.live.get_mut(&id) else { return false };
+                match l.mind.blackboard.get("finder") {
+                    Some(Value::Bool(on)) => {
+                        let on = !*on;
+                        l.mind.blackboard.insert("finder".into(), Value::Bool(on));
+                    }
+                    _ => return false,
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
+impl WorldState {
+    /// `ToServer::Order`: the checks are `Agents::order`'s, and a player's use rate pays for it.
+    pub(crate) fn order_agent(&mut self, conn: u64, now: f64, agent: u32, order: u8) {
+        let Some((account, at)) = self.players.get(&conn).and_then(|p| Some((p.account?, p.at?))) else { return };
+        if !self.players.get_mut(&conn).is_some_and(|p| p.uses.take(now)) {
+            return;
+        }
+        if self.agents.agents.order(EntityId(agent), account, at, order) {
+            self.agents.agents.queue_act(EntityId(agent), vox_core::wire::Act::Say(if order == ORDER_STAY { "Staying." } else { "Coming!" }.into()));
+            self.send_companions(conn);
+        }
+    }
+
+    /// Tells `conn` which animals it can order (`ToClient::Companions`), and notes what it was told.
+    pub(crate) fn send_companions(&mut self, conn: u64) {
+        let Some(p) = self.players.get(&conn) else { return };
+        let Some(account) = p.account else { return };
+        let list = self.agents.agents.companions_of(account);
+        if self.agents.companions.get(&p.id) == Some(&list) || (list.is_empty() && !self.agents.companions.contains_key(&p.id)) {
+            return;
+        }
+        let id = p.id;
+        let _ = Self::send_to(&p.tx, &ToClient::Companions(list.clone()));
+        self.agents.companions.insert(id, list);
     }
 }
