@@ -506,3 +506,29 @@ fn a_farmer_tends_its_bed_through_the_seasons() {
     }
     assert_eq!(seen[..4], ["moss", "leaves", "straw_bale", "moss"], "the bed's seasons: {seen:?}");
 }
+
+/// A village's farmer gets its field from its params (`stand` and `bed` cells on the blackboard) and
+/// works it with the stock brain: moss, leaves, a straw bale, moss, always at the bed.
+#[test]
+fn a_village_farmer_works_the_field_its_params_name() {
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut farmer = super::stock::village_farmer("town", 1.0, 0.0, 1.0);
+    farmer.home = home;
+    farmer.leash_m = 16.0;
+    let mut a = Agents::new(super::stock::village_files());
+    let placed = [(1, home, farmer)];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    let mut seen: Vec<String> = Vec::new();
+    for tick in 0..2600u64 {
+        a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        for p in a.take_places() {
+            assert_eq!(p.cell, [4, 1, 0], "the bed named in the params");
+            if seen.last() != Some(&p.block) {
+                seen.push(p.block);
+            }
+        }
+    }
+    assert_eq!(seen[..4], ["moss", "leaves", "straw_bale", "moss"], "{seen:?}");
+}

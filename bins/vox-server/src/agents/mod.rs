@@ -325,14 +325,13 @@ impl Agents {
                 // another def is another agent: it starts afresh below
                 self.live.remove(&id);
             }
-            if self.live.len() >= MAX_PLACED {
-                continue;
-            }
+            if self.live.len() >= MAX_PLACED { continue; }
             let Some(def) = self.files.defs.defs.get(&agent.def) else { continue };
             let Some(profile) = self.files.profiles.get(&def.profile) else { continue };
             let size = profile.size();
             let mut mind = Mind::default();
             mind.blackboard = blackboard(&def.blackboard);
+            mind.blackboard.extend(laws::params_blackboard(&agent.params));
             let mut body = Body { pos, half: size.half_width, height: size.height };
             let leash = in_blocks(agent.leash_m);
             if let Some(saved) = self.restore.remove(&id).filter(|r| r.def == agent.def) {

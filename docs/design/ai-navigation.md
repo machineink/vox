@@ -757,6 +757,16 @@ route since the agents' clock began would be now (`along`: a function of the clo
 cost). A short sleep leaves it where it was. Routes are closed loops inside one world; crossing
 tiles and caravans of several agents are not built.
 
+### As built: village farmers (2026-12-18)
+
+Each generated village (generator 5, Home) gets a `farmer` from the stock files (`agents/stock.rs`), put once
+per village under its own mark `village_farmer:<x>:<z>`, so villages made earlier get one too. It stands two blocks east
+of the village's box and sows the cell beside that, through the stock `farmhand` brain (the yard farmer's year:
+moss, leaves, a straw bale, moss). The spots reach the brain through an agent's params, `{"blackboard": {"stand":
+"cell:x,y,z", "bed": "cell:x,y,z"}}`, merged over its def's blackboard (`laws::params_blackboard`). The bed sits at the
+pad's level, a block or two off the natural ground in places; nothing checks what the cell held (laws still apply where
+a world has them). Not seen in a client.
+
 ### As built: the Companions page (2026-12-18)
 
 Pause menu, Companions (shown only while you have a tame animal): one row per animal from

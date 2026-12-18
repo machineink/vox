@@ -105,3 +105,10 @@ impl ActorOf for vox_format::level::AgentFiles {
         a
     }
 }
+
+/// The blackboard keys an agent's params add to its def's (`{"blackboard": {"bed": "cell:1,2,3"}}`): how
+/// a generated place hands its people spots that are no named place (a farmer's field).
+pub(super) fn params_blackboard(params: &str) -> std::collections::BTreeMap<String, vox_core::brain::Value> {
+    let Ok(serde_json::Value::Object(p)) = serde_json::from_str::<serde_json::Value>(params) else { return Default::default() };
+    p.get("blackboard").map(|b| super::blackboard(&b.to_string())).unwrap_or_default()
+}
