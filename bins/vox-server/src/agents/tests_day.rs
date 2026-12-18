@@ -225,8 +225,8 @@ fn a_patient_player_tames_a_cow_which_then_follows() {
     }
     assert!(dist2(a.live[&cow].mover.at(), far).sqrt() < 14.0, "it should have followed to {far:?}, at {:?}", a.live[&cow].mover.at());
     // told to stay, it stays when they walk back
-    assert_eq!(a.toggle_follow(cow, 42), Some(false));
-    assert_eq!(a.toggle_follow(cow, 43), None, "only the owner commands it");
+    assert!(a.order(cow, 42, far, vox_core::wire::ORDER_STAY));
+    assert!(!a.order(cow, 43, far, vox_core::wire::ORDER_FOLLOW), "only the owner commands it");
     let stay = a.live[&cow].mover.at();
     for tick in 900..1100u64 {
         a.tame_step(&mut taming, &me(home), &Default::default());

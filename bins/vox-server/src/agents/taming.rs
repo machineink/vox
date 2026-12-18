@@ -15,6 +15,8 @@ use vox_core::in_blocks;
 use vox_core::wire::{Companion, MAX_COMPANIONS, ORDER_FOLLOW, ORDER_REACH_M, ORDER_SCOUT, ORDER_STAY, ToClient};
 
 use super::{Agents, dist2};
+use super::memory::Who;
+use super::talk::Talk;
 use crate::WorldState;
 
 /// A player within this many blocks (3 m) of an animal can win it.
@@ -32,6 +34,9 @@ const WARN: f32 = 24.0;
 /// A waypoint its owner has not found, within this many blocks (80 m), is something a finder
 /// companion leads them to.
 pub(crate) const FIND: f32 = 320.0;
+/// The `Talk::node` of an orders panel, and the code of its closing choice.
+pub(crate) const ORDERS_NODE: &str = "@orders";
+const END: u8 = 255;
 /// Most animals one account may keep tame in a world.
 pub(crate) const MAX_TAMED: usize = 8;
 /// An agent tick, in seconds.
@@ -72,16 +77,6 @@ impl Agents {
     /// How many animals the account owns.
     pub(crate) fn tamed_by(&self, account: u64) -> usize {
         self.live.keys().filter(|id| self.owner(**id) == Some(account)).count()
-    }
-
-    /// Toggles a tame animal between following and staying; false when `account` is not its owner.
-    pub(crate) fn toggle_follow(&mut self, id: EntityId, account: u64) -> Option<bool> {
-        if self.owner(id) != Some(account) {
-            return None;
-        }
-        let now = !matches!(self.live.get(&id)?.mind.blackboard.get("follow"), Some(Value::Bool(true)));
-        self.bb_set(id, "follow", Value::Bool(now));
-        Some(now)
     }
 
     /// One tick of taming: trust grows for a still player near a wild animal, drains when nobody
@@ -169,6 +164,11 @@ impl Agents {
             .collect()
     }
 
+    /// Whether the animal's def lets it scout (it has a `finder` flag at all).
+    pub(crate) fn can_scout(&self, id: EntityId) -> bool {
+        matches!(self.live.get(&id).and_then(|l| l.mind.blackboard.get("finder")), Some(Value::Bool(_)))
+    }
+
     /// An order from `account` to the animal `id`, standing at `from`: false when it is not theirs,
     /// not live, farther than [`ORDER_REACH_M`], or the order is unknown. A `scout` order only
     /// means something to an animal whose def lets it find (`finder` on its blackboard at all).
@@ -197,6 +197,39 @@ impl Agents {
 }
 
 impl WorldState {
+    /// Shows the orders panel for the owner's animal: the talk panel with a line and the orders it
+    /// understands (no dialogue file: the choices are made here). An order code of `END` closes it.
+    pub(crate) fn orders_show(&mut self, conn: u64, pid: u32, agent: EntityId) {
+        let Some(c) = self.players.get(&conn).and_then(|p| p.account).and_then(|a| self.agents.agents.companions_of(a).into_iter().find(|c| c.agent == agent.0)) else { return };
+        let mut offered = vec![if c.follow { ORDER_STAY } else { ORDER_FOLLOW }];
+        let mut choices = vec![if c.follow { "Stay here" } else { "Come with me" }.to_string()];
+        if self.agents.agents.can_scout(agent) {
+            offered.push(ORDER_SCOUT);
+            choices.push(if c.scout { "Stop leading me to shrines" } else { "Lead me to shrines" }.to_string());
+        }
+        offered.push(END);
+        choices.push("Goodbye".to_string());
+        let line = format!("{}: {}.", c.name, if c.follow { "coming with you" } else { "staying here" });
+        self.agents.talks.insert(pid, Talk { agent, node: ORDERS_NODE.to_string(), offered });
+        if let Some(p) = self.players.get(&conn) {
+            let _ = Self::send_to(&p.tx, &ToClient::Dialogue { agent: agent.0, line, choices });
+        }
+    }
+
+    /// A choice on the orders panel: an order (then the panel shows the new state) or the end.
+    pub(crate) fn orders_choose(&mut self, conn: u64, pid: u32, who: Who, agent: EntityId, code: u8) {
+        let (Who::Account(account), Some(at)) = (who, self.players.get(&conn).and_then(|p| p.at)) else { return };
+        if code == END {
+            self.agents.talks.remove(&pid);
+            let _ = self.players.get(&conn).map(|p| Self::send_to(&p.tx, &ToClient::DialogueEnd { agent: agent.0 }));
+            return;
+        }
+        if self.agents.agents.order(agent, account, at, code) {
+            self.agents.agents.queue_act(agent, vox_core::wire::Act::Say(if code == ORDER_STAY { "Staying." } else { "Coming!" }.into()));
+        }
+        self.orders_show(conn, pid, agent);
+    }
+
     /// `ToServer::Order`: the checks are `Agents::order`'s, and a player's use rate pays for it.
     pub(crate) fn order_agent(&mut self, conn: u64, now: f64, agent: u32, order: u8) {
         let Some((account, at)) = self.players.get(&conn).and_then(|p| Some((p.account?, p.at?))) else { return };
