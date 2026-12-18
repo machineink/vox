@@ -31,6 +31,8 @@ pub struct Companion {
     pub follow: bool,
     /// it leads its owner to waypoints they have not found (only a finder can)
     pub scout: bool,
+    /// its def lets it scout at all (the Companions page offers the order only then)
+    pub can_scout: bool,
 }
 
 /// Units of an agent's position: `at` is in 1/16 of a block.

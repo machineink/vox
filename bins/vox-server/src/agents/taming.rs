@@ -160,6 +160,7 @@ impl Agents {
                 name: self.live.get(id).and_then(|l| self.files.defs.defs.get(&l.def)).map_or_else(String::new, |d| d.name.clone()),
                 follow: flag(*id, "follow"),
                 scout: flag(*id, "finder"),
+                can_scout: self.can_scout(*id),
             })
             .collect()
     }
