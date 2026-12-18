@@ -1,4 +1,4 @@
-// The left rail: Vox, Stream (Vox Stream), Character, Crews, Packs and Editor (not built: a
+// The left rail: Vox, Stream (Vox Stream), Character, Crews, Collections and Editor (not built: a
 // disabled item marked Soon), a divider, then Diagnostics and Settings, and the signed-in account at
 // the bottom.
 
@@ -78,7 +78,7 @@ export function Rail({ view, onView, inWorld, attention = 0, account }: Props) {
           ) : undefined
         }
       />
-      <Item {...item} to="packs" label="Packs" description="Add looks and sounds" />
+      <Item {...item} to="packs" label="Collections" description="Add looks and sounds" />
       <Item
         {...item}
         to="editor"

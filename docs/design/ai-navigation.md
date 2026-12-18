@@ -757,7 +757,7 @@ route since the agents' clock began would be now (`along`: a function of the clo
 cost). A short sleep leaves it where it was. Routes are closed loops inside one world; crossing
 tiles and caravans of several agents are not built.
 
-### As built: orders to companions (2026-12-17, server half)
+### As built: orders to companions (2026-12-17)
 
 There is no chat in the game, so orders are fixed words sent as a number (the owner chose "fixed
 order words, no AI"). `ToServer::Order { agent, order }` (appended to protocol 20) takes `ORDER_STAY`,
@@ -765,8 +765,13 @@ order words, no AI"). `ToServer::Order { agent, order }` (appended to protocol 2
 the animal is the sender's own tame animal within 48 m, the word is known, and the player's use rate
 allows it; the animal says "Staying." or "Coming!" (so a follow order is a call from afar). Every two
 seconds each signed-in player is sent `ToClient::Companions` (their tame animals with name, follow and
-scout), only when it changed. The client keeps the list in `AgentViews::companions`; **the orders panel
-that shows it is not built** (it needs a screen to check, with the Companions page).
+scout), only when it changed. The client keeps the list in `AgentViews::companions`. The panel is the talk panel already on
+screen: pressing Talk on your own animal (it has no dialogue file) opens it with the animal's name and
+state and the orders it understands (Come with me or Stay here; Lead me to shrines on or off, for a
+finder; Goodbye), built in `agents/taming.rs` (`orders_show`, `orders_choose`) and sent as an ordinary
+`ToClient::Dialogue`, so no new client screen was needed. Choices ride the same `Choose` message and
+the same owner and reach checks. Pressing Talk on someone else's animal does nothing. Still unbuilt: a
+Companions page listing all your animals at once (the list message is ready for it).
 
 ### As built: long routes (2026-12-13, N4 without portals in the layers)
 
