@@ -77,6 +77,9 @@ export function placeFor(item: Worn, fit: HeadFit, bare: number | undefined): Pl
     }
     case "hand":
       return { part: "hand", position: [0, -0.25, 0.05], scale: 1 };
+    default:
+      // body, back and neck have no tuned place yet: just under the mouth, on the head's frame
+      return { part: "head", position: [0, fit.mouth_y - 0.1, 0], scale };
   }
 }
 

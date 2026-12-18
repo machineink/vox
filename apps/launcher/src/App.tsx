@@ -1,7 +1,7 @@
-// The launcher's one window: a left rail (Rail.tsx) with Vox, Stream, Character, Crews, Packs,
+// The launcher's one window: a left rail (Rail.tsx) with Vox, Stream, Character, Crews, Collections,
 // Editor (a placeholder), Diagnostics and Settings, and the page on the right. The Vox page
 // (VoxPage.tsx) has Play (Play.tsx) and Installations (Profiles.tsx); Character (Character.tsx),
-// Crews (Friends.tsx) and Packs (Packs.tsx) are pages of their own. The Settings page (Settings.tsx) has a column of sections:
+// Crews (Friends.tsx) and Collections (Collections.tsx) are pages of their own. The Settings page (Settings.tsx) has a column of sections:
 // the game's graphics, controls and voice, the packs, the account and the launcher's updates and
 // storage (settings/). The Stream page (StreamPage.tsx, Vox Stream) is the stream's own. The pages stay
 // mounted, so a game that runs keeps its output.
@@ -37,7 +37,7 @@ import { StreamPage } from "./StreamPage";
 import { Character } from "./Character";
 import { Editor } from "./Editor";
 import { Friends } from "./Friends";
-import { Packs } from "./Packs";
+import { Collections } from "./Collections";
 import {
   GAMEPAD_CSS,
   dialogOpen,
@@ -287,6 +287,7 @@ export function App() {
               onSelect={select}
               onProtocol={setProtocol}
               onRunning={setRunning}
+              onPacks={setPacks}
               onBook={setBook}
               onError={setError}
               onGraphics={openGraphics}
@@ -309,7 +310,7 @@ export function App() {
           </Box>
 
           <Box p="xl" style={{ display: view === "packs" ? undefined : "none" }}>
-            <Packs packs={packs} protocol={protocol} running={running} onPacks={setPacks} onBook={setBook} onError={setError} />
+            <Collections packs={packs} protocol={protocol} running={running} onPacks={setPacks} onBook={setBook} onError={setError} active={view === "packs"} />
           </Box>
 
           {view === "editor" && <Editor />}
