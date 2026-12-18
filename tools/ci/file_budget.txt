@@ -25,4 +25,3 @@ crates/vox-world/src/editor/mod.rs 1451
 bins/vox-server/src/lib.rs 1384
 bins/vox-server/src/neighbours.rs 1311
 bins/vox-server/src/ghosts.rs 1299
-crates/vox-format/src/pack.rs 1289
