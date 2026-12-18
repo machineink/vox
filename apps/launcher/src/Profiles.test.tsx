@@ -59,6 +59,7 @@ describe("the Vox page", () => {
           onSelect={noop}
           onProtocol={noop}
           onRunning={noop}
+          onPacks={noop}
           onBook={noop}
           onError={noop}
           onGraphics={noop}

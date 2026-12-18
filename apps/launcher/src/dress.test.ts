@@ -24,8 +24,8 @@ describe("wardrobe logic", () => {
   test("a collection's items join the game's own, in their places", () => {
     const o = wearables(catalogue, parts);
     expect(o.hat.map((w) => w.id)).toEqual(["cowboy", packId("vox-christmas", "santa-hat", hash)]);
-    expect(o.neck[0].from).toBe("Christmas");
-    expect(o.hat[0].label).toBe("cowboy hat");
+    expect(o.neck[0]?.from).toBe("Christmas");
+    expect(o.hat[0]?.label).toBe("cowboy hat");
   });
 
   test("characters from a collection are named by pack, item and hash", () => {
