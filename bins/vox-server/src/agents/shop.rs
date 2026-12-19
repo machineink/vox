@@ -104,10 +104,10 @@ impl WorldState {
         self.with_bag(|db| {
             let held = coins(db, a);
             let mut items = Vec::new();
-            if let Ok(mut q) = db.prepare("SELECT item, count FROM player_bag WHERE account = ?1 AND item != ?2 AND count > 0 ORDER BY item") {
-                if let Ok(rows) = q.query_map(params![a, COIN_ITEM], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))) {
-                    items = rows.filter_map(Result::ok).map(|(i, n)| (i, u32::try_from(n).unwrap_or(0))).collect();
-                }
+            if let Ok(mut q) = db.prepare("SELECT item, count FROM player_bag WHERE account = ?1 AND item != ?2 AND count > 0 ORDER BY item")
+                && let Ok(rows) = q.query_map(params![a, COIN_ITEM], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))
+            {
+                items = rows.filter_map(Result::ok).map(|(i, n)| (i, u32::try_from(n).unwrap_or(0))).collect();
             }
             (held, items)
         })
