@@ -30,14 +30,14 @@ pub(crate) fn items() -> &'static Items {
     ITEMS.get_or_init(|| Items::from_json(include_str!("../../../../data/items.json")).expect("data/items.json checks"))
 }
 
-fn held(l: &Live, key: &str) -> u32 {
+pub(super) fn held(l: &Live, key: &str) -> u32 {
     match l.mind.blackboard.get(key) {
         Some(Value::Num(n)) if *n >= 1.0 => (*n as u32).min(u32::from(MAX_BAG)),
         _ => 0,
     }
 }
 
-fn put(l: &mut Live, key: &str, n: u32) {
+pub(super) fn put(l: &mut Live, key: &str, n: u32) {
     l.mind.blackboard.insert(key.to_string(), Value::Num(f64::from(n.min(u32::from(MAX_BAG)))));
 }
 
@@ -80,3 +80,40 @@ pub(super) fn settle(live: &mut BTreeMap<EntityId, Live>, sales: Vec<(EntityId, 
     }
     done
 }
+
+impl super::Agents {
+    /// How many of `key` (`item_<id>`) the live agent carries; 0 when it is not live.
+    pub(crate) fn bag_count(&self, id: EntityId, key: &str) -> u32 {
+        self.live.get(&id).map_or(0, |l| held(l, key))
+    }
+
+    /// Sets how many of `key` the live agent carries.
+    pub(crate) fn bag_put(&mut self, id: EntityId, key: &str, n: u32) {
+        if let Some(l) = self.live.get_mut(&id) {
+            put(l, key, n);
+        }
+    }
+
+    /// Whether the live agent's roles include `role`.
+    pub(crate) fn has_role(&self, id: EntityId, role: &str) -> bool {
+        self.live.get(&id).is_some_and(|l| l.actor.roles.iter().any(|r| r == role))
+    }
+}
+
+/// What a shopkeeper asks for an item, in copper coins: the value and a quarter, rounded up.
+pub(crate) fn shop_price(value: u32) -> u32 {
+    (value * 125).div_ceil(100).max(1)
+}
+
+/// What a producer (a farmer) asks for an item it carries: 70 per cent of its value, at least one coin.
+pub(crate) fn farm_price(value: u32) -> u32 {
+    (value * 70 / 100).max(1)
+}
+
+/// What a shopkeeper pays a player for an item: the same as it pays an agent.
+pub(crate) fn pay_price(value: u32) -> u32 {
+    (value * PAY_PERCENT / 100).max(1)
+}
+
+/// The role that buys from players.
+pub(crate) const SHOP_ROLE: &str = BUYER_ROLE;

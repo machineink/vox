@@ -36,7 +36,7 @@ const WARN: f32 = 24.0;
 pub(crate) const FIND: f32 = 320.0;
 /// The `Talk::node` of an orders panel, and the code of its closing choice.
 pub(crate) const ORDERS_NODE: &str = "@orders";
-const END: u8 = 255;
+pub(crate) const END: u8 = 255;
 /// Most animals one account may keep tame in a world.
 pub(crate) const MAX_TAMED: usize = 8;
 /// An agent tick, in seconds.

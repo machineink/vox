@@ -306,3 +306,24 @@ async fn a_player_talks_to_a_villager_which_remembers_them_for_the_visit() {
     let got = until(&mut ann, 1.0, |g| !dialogue(g).is_empty()).await;
     assert!(dialogue(&got).is_empty(), "a talk started from 10 m away");
 }
+
+/// A shopkeeper whose dialogue opens its shop: a guest has no bag, so the shop says to sign in and
+/// offers only the way out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guest_at_a_shop_is_told_to_sign_in() {
+    const DEFS: &str = r#"{"version":1,"agents":[{"id":"villager","name":"Shopkeeper","look":"none",
+      "profile":"walker","brain":"wander","dialogue":"shop","speed":1.5}]}"#;
+    const SHOP: &str = r#"{ "dialogue": "shop", "version": 1, "start": ["hello"],
+      "nodes": { "hello": { "line": "Welcome!", "choices": [{ "text": "Let's trade.", "do": [{ "shop": "open" }] }, { "text": "Bye." }] } } }"#;
+    let (_server, url) = start(level_files(DEFS, WANDER, &[("agents/dialogue/shop.json", SHOP)])).await;
+    let mut ann = join(&url, "Ann").await;
+    send(&mut ann, &ToServer::Pose { at: [HOME[0] + 4.0, 1.0, HOME[2]], blob: vec![] }).await;
+    let got = until(&mut ann, 3.0, |g| g.iter().any(|m| matches!(m, ToClient::Talkable(_)))).await;
+    let id = got.iter().find_map(|m| if let ToClient::Talkable(v) = m { v.first().copied() } else { None }).expect("talkable");
+    send(&mut ann, &ToServer::Talk { agent: id }).await;
+    let got = until(&mut ann, 3.0, |g| !dialogue(g).is_empty()).await;
+    assert_eq!(dialogue(&got)[0].as_ref().map(|d| d.0.as_str()), Some("Welcome!"));
+    send(&mut ann, &ToServer::Choose { agent: id, choice: 0 }).await;
+    let got = until(&mut ann, 3.0, |g| !dialogue(g).is_empty()).await;
+    assert_eq!(dialogue(&got), vec![Some(("Sign in to buy and sell.".into(), vec!["Goodbye".into()]))]);
+}

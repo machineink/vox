@@ -58,7 +58,7 @@ pub(crate) fn planet_db_path(cfg: &Config) -> Option<PathBuf> {
 
 /// Opens the planet's database with the found names' table. Opened for each use (a join or a
 /// find, both rare) rather than held: the host and the other tiles write it too.
-fn open_planet(cfg: &Config) -> Option<Connection> {
+pub(crate) fn open_planet(cfg: &Config) -> Option<Connection> {
     let db = Connection::open(planet_db_path(cfg)?).map_err(|e| tracing::warn!("{}: the planet's database: {e}", cfg.name)).ok()?;
     // another tile may be writing: wait a little rather than lose the find
     let _ = db.busy_timeout(std::time::Duration::from_secs(1));

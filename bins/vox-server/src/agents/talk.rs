@@ -136,6 +136,10 @@ impl WorldState {
         if !self.players.get_mut(&conn).is_some_and(|p| p.uses.take(now)) {
             return;
         }
+        if talk.node == super::shop::SHOP_NODE {
+            self.shop_choose(conn, pid, who, agent, index);
+            return;
+        }
         if talk.node == super::taming::ORDERS_NODE {
             self.orders_choose(conn, pid, who, agent, index);
             return;
@@ -148,6 +152,10 @@ impl WorldState {
         let Some(choice) = d.choice(&talk.node, index) else { return };
         let (effects, next) = (choice.effects.clone(), choice.next.clone());
         self.talk_effects(&def, who, agent, &effects);
+        if effects.contains(&Effect::Shop) {
+            self.shop_show(conn, pid, agent, None);
+            return;
+        }
         match next {
             Some(n) => self.talk_show(conn, pid, who, agent, &def, Some(&n)),
             None => self.talk_end(conn, pid, agent),
@@ -221,6 +229,8 @@ impl WorldState {
                 Effect::Remember(f) => self.agents.memory.set(def, who, f, true, now),
                 Effect::Forget(f) => self.agents.memory.set(def, who, f, false, now),
                 Effect::Emote(clip) => self.agents.agents.queue_act(agent, Act::Clip(clip.clone())),
+                // opened by `talk_choose` once the effects are done: a shop replaces the next node
+                Effect::Shop => {}
                 Effect::Gossip(f) => {
                     self.agents.memory.set(def, who, f, true, now);
                     if let Some((_, _, at)) = self.agents.agents.talk_info(agent) {

@@ -31,6 +31,7 @@ pub(crate) mod persist;
 pub(crate) mod places;
 mod away;
 pub(crate) mod trade;
+pub(crate) mod shop;
 pub(crate) mod stock;
 pub(crate) mod memory;
 pub(crate) mod talk;
