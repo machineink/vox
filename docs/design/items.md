@@ -40,3 +40,17 @@ A villager's trade table is data (profession pack): what it buys and sells, pric
 margin, paid in coins. A deal is one server-checked message (`ToServer::Trade`): both stacks are checked, then
 swapped at once, so a modified client cannot mint items. Prices drift with what the village holds (a farmer
 who has too much wheat pays less), which makes the farmers' fields matter.
+
+
+## Players buying and selling (2026-12-19, built)
+
+A dialogue choice with the effect `{"shop": "open"}` turns the talk into the agent's shop (`agents/shop.rs`),
+shown in the ordinary talk panel: "You have N coins." and a choice for each thing to buy or sell, one item at
+a time (three of each at most). No new wire message. A player's bag is the table `player_bag(account, item,
+count)`, coins being the item `coin_copper`, kept in the planet's database on a planet tile and in the world's
+own otherwise; a new account starts with 100 coins and a guest has no bag. A shopkeeper sells what it carries
+at 125 per cent of an item's value and buys at 80 per cent from its own purse. A farmer (village farmers
+now talk, `farm_talk`) sells what it carries at 70 per cent and buys nothing, so wheat bought at the farm
+and sold at the shop earns a small profit until the farm's stock runs out. Every trade is checked on the
+server and moves coins and items in one step. Not built: a bag panel on the client (the bag shows only as the
+coin count), paging past three offers, players trading with players, ways to earn items other than buying.

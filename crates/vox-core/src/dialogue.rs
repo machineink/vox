@@ -71,6 +71,9 @@ pub enum Effect {
     /// the agent remembers this about the player, and after a while the other talkers near it hear
     /// of it and remember `heard_<flag>` (village gossip, ai-navigation.md section 5)
     Gossip(String),
+    /// the talk becomes the agent's shop, on the server (agents/shop.rs): the player may buy what
+    /// the agent carries and sell it what it buys; the value after `shop` is only a name
+    Shop,
 }
 
 /// One answer the player may give.
@@ -288,13 +291,14 @@ fn effects(v: Option<&Json>, path: &str) -> Result<Vec<Effect>, String> {
         .enumerate()
         .map(|(i, e)| {
             let p = format!("{path}[{i}]");
-            let obj = e.as_object().filter(|o| o.len() == 1).ok_or_else(|| format!("{p}: one of remember, forget, emote or gossip"))?;
+            let obj = e.as_object().filter(|o| o.len() == 1).ok_or_else(|| format!("{p}: one of remember, forget, emote, gossip or shop"))?;
             let (k, v) = obj.iter().next().ok_or_else(|| format!("{p}: empty"))?;
             let n = name(Some(v), &format!("{p}.{k}"))?;
             match k.as_str() {
                 "remember" => Ok(Effect::Remember(n)),
                 "forget" => Ok(Effect::Forget(n)),
                 "emote" => Ok(Effect::Emote(n)),
+                "shop" => Ok(Effect::Shop),
                 "gossip" if n.len() + GOSSIP_PREFIX.len() <= MAX_NAME => Ok(Effect::Gossip(n)),
                 "gossip" => Err(format!("{p}.gossip: at most {} characters", MAX_NAME - GOSSIP_PREFIX.len())),
                 _ => Err(format!("{p}: unknown effect {k:?}")),
@@ -456,4 +460,12 @@ mod tests {
         assert_eq!(d.id, "gardener");
     }
 
+
+    #[test]
+    fn a_shop_effect_parses_and_a_bad_one_does_not() {
+        let ok = r#"{"dialogue":"s","version":1,"start":["a"],"nodes":{"a":{"line":"Hi","choices":[{"text":"Trade","do":[{"shop":"open"}]}]}}}"#;
+        let d = Dialogue::parse(ok).unwrap();
+        assert_eq!(d.choice("a", 0).unwrap().effects, vec![Effect::Shop]);
+        assert!(Dialogue::parse(&ok.replace("open", "Not A Name")).is_err());
+    }
 }

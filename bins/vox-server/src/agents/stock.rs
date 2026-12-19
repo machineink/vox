@@ -14,7 +14,7 @@ const DEFS: &str = r#"{"version":1,"agents":[
  {"id":"town_guard","name":"Guard","look":{"character":"cat_knight"},"profile":"town_walker","brain":"town_guard","dialogue":"guard_talk","speed":1.6},
  {"id":"shopkeeper","name":"Shopkeeper","look":{"character":"cat_chef"},"profile":"town_walker","brain":"shopkeeper","dialogue":"shop_talk","speed":1.2,"blackboard":{"item_coin_copper":400}},
  {"id":"mayor","name":"Mayor","look":{"character":"cat_royal"},"profile":"town_walker","brain":"mayor","dialogue":"mayor_talk","speed":1.2},
- {"id":"farmer","name":"Farmer","look":{"character":"cat_gardener"},"profile":"town_walker","brain":"farmhand","speed":1.0,"blackboard":{"crop":0,"item_wheat":0}}]}"#;
+ {"id":"farmer","name":"Farmer","look":{"character":"cat_gardener"},"profile":"town_walker","brain":"farmhand","dialogue":"farm_talk","speed":1.0,"blackboard":{"crop":0,"item_wheat":0}}]}"#;
 
 const GUARD: &str = r#"{"brain":"town_guard","version":1,"root":{"selector":[
  {"guard":{"blackboard":["hostile","==",true]},"do":{"sequence":[{"face":"nearest_player"},{"succeed":{"cooldown":10,"do":{"say":"halt"}}},{"strike":2.5},{"follow":"nearest_player","distance":2}]}},
@@ -54,11 +54,16 @@ const GUARD_TALK: &str = r#"{"dialogue":"guard_talk","version":1,"start":["night
 
 const SHOP_TALK: &str = r#"{"dialogue":"shop_talk","version":1,"start":["night","again","hello"],"nodes":{
  "hello":{"line":"Welcome! Everything on the stalls is honest, and so is the price.","do":[{"remember":"met"}],
-  "choices":[{"text":"Where is the market?","next":"market"},{"text":"Who runs the town?","next":"mayor"},{"text":"Bye."}]},
- "again":{"if":{"flag":"met"},"line":"Back for more? The plaza is where the trading is done.","choices":[{"text":"Where is the market?","next":"market"},{"text":"Just looking."}]},
+  "choices":[{"text":"Where is the market?","next":"market"},{"text":"Who runs the town?","next":"mayor"},{"text":"Let's trade.","do":[{"shop":"open"}]},{"text":"Bye."}]},
+ "again":{"if":{"flag":"met"},"line":"Back for more? The plaza is where the trading is done.","choices":[{"text":"Let's trade.","do":[{"shop":"open"}]},{"text":"Where is the market?","next":"market"},{"text":"Just looking."}]},
  "night":{"if":{"hours":[20,6]},"line":"Shut for the night. Come back with the sun.","choices":[{"text":"Goodnight."}]},
  "market":{"line":"On the plaza, in the middle of town. Trade is allowed there whatever the rest of the town says.","choices":[{"text":"Thanks."}]},
  "mayor":{"line":"The mayor, by the hall. Polite, and fond of visitors.","choices":[{"text":"Thanks."}]}}}"#;
+
+const FARM_TALK: &str = r#"{"dialogue":"farm_talk","version":1,"start":["night","hello"],"nodes":{
+ "hello":{"line":"Good soil, good weather. I bring my wheat to the shop when the sacks are full.","choices":[{"text":"Can I buy some?","do":[{"shop":"open"}]},{"text":"How does it grow?","next":"grow"},{"text":"Bye."}]},
+ "night":{"if":{"hours":[20,6]},"line":"Shh. The wheat is asleep, and so should I be.","choices":[{"text":"Goodnight."}]},
+ "grow":{"line":"Sprout, stalk, ripe. A few days, and then the sickle.","choices":[{"text":"Thanks."}]}}}"#;
 
 const MAYOR_TALK: &str = r#"{"dialogue":"mayor_talk","version":1,"start":["night","again","hello"],"nodes":{
  "hello":{"line":"Welcome to our town. The streets are public, the houses are not.","do":[{"remember":"met"}],
@@ -92,6 +97,7 @@ pub(crate) fn village_files() -> AgentFiles {
         ("agents/dialogue/guard_talk.json", GUARD_TALK),
         ("agents/dialogue/shop_talk.json", SHOP_TALK),
         ("agents/dialogue/mayor_talk.json", MAYOR_TALK),
+        ("agents/dialogue/farm_talk.json", FARM_TALK),
     ]
     .into_iter()
     .map(|(p, t)| (p.to_string(), t.to_string()))
@@ -188,6 +194,7 @@ mod tests {
     fn a_village_farmer_has_its_spots_and_a_brain_that_reads_them() {
         let f = village_files();
         assert!(f.defs.defs.contains_key("farmer"));
+        assert!(f.dialogues.contains_key("farm_talk"), "a farmer sells its wheat");
         let a = village_farmer("town", 100.0, 40.0, 11.0, [50.0, 40.0]);
         let bb = super::super::laws::params_blackboard(&a.params);
         assert_eq!(bb.get("stand"), Some(&vox_core::brain::Value::Str("cell:102,11,40".into())));
