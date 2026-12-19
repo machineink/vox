@@ -322,7 +322,7 @@ impl WorldState {
                     continue;
                 }
                 let (x, z) = ((v.max[0] - frame[0]) as f32, ((v.min[1] + v.max[1]) / 2 - frame[1]) as f32);
-                let farmer = crate::agents::stock::village_farmer(&v.role, x, z, v.level as f32 + 1.0);
+                let farmer = crate::agents::stock::village_farmer(&v.role, x, z, v.level as f32 + 1.0, [(v.centre[0] - frame[0]) as f32, (v.centre[1] - frame[1]) as f32]);
                 let next = seq + 1;
                 match ents.put(next, now, "village".into(), None, None, Component::Agent(farmer)) {
                     Some(_) => seq = next,

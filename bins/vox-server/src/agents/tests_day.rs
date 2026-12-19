@@ -514,7 +514,7 @@ fn a_village_farmer_works_the_field_its_params_name() {
     let (world, props) = (floor_world(), Occupancy::default());
     let ground = Ground { world: &world, water: None, floor: None, props: &props };
     let home = [0.5, 1.0, 0.5];
-    let mut farmer = super::stock::village_farmer("town", 1.0, 0.0, 1.0);
+    let mut farmer = super::stock::village_farmer("town", 1.0, 0.0, 1.0, [0.0, 0.0]);
     farmer.home = home;
     farmer.leash_m = 16.0;
     let mut a = Agents::new(super::stock::village_files());
@@ -531,4 +531,60 @@ fn a_village_farmer_works_the_field_its_params_name() {
         }
     }
     assert_eq!(seen[..4], ["moss", "leaves", "straw_bale", "moss"], "{seen:?}");
+}
+
+/// A farmer's wheat goes to the shopkeeper beside it: the farmer carries it in its bag (`item_wheat`),
+/// the shopkeeper pays 80% of its value in copper coins from its own purse, and no coin is made or lost.
+#[test]
+fn a_farmer_sells_carried_wheat_to_the_shopkeeper_for_coins() {
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(super::stock::village_files());
+    let mut farmer = super::stock::village_farmer("town", 1.0, 0.0, 1.0, [0.0, 0.0]);
+    farmer.home = home;
+    farmer.leash_m = 16.0;
+    let mut shop = super::stock::village_agents("town", [home[0] + 1.0, home[2]], 1.0, 0, 16.0).remove(1);
+    shop.leash_m = 16.0;
+    let placed = [(1, home, farmer), (2, [home[0] + 1.0, 1.0, home[2]], shop)];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    a.live.get_mut(&EntityId(1)).unwrap().mind.blackboard.insert("item_wheat".into(), Value::Num(9.0));
+    let coins = |a: &Agents, i: u32| match a.live[&EntityId(i)].mind.blackboard.get("item_coin_copper") {
+        Some(Value::Num(n)) => *n,
+        _ => 0.0,
+    };
+    let before = coins(&a, 1) + coins(&a, 2);
+    for tick in 0..600u64 {
+        a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+    }
+    // wheat is worth 2: 80% rounds down to 1 coin each, and the farmer had 9, so 8 were offered
+    let wheat = |i: u32| a.live[&EntityId(i)].mind.blackboard.get("item_wheat").cloned();
+    assert_eq!(wheat(1), Some(Value::Num(1.0)), "it sold 8 of its 9");
+    assert_eq!(wheat(2), Some(Value::Num(8.0)), "the shopkeeper holds them");
+    assert_eq!(coins(&a, 1), 8.0, "paid 1 each");
+    assert_eq!(coins(&a, 1) + coins(&a, 2), before, "no coin appears or vanishes");
+}
+
+/// With no coins a shopkeeper buys nothing, and a sale never goes to a seller's own pocket.
+#[test]
+fn a_broke_shopkeeper_buys_nothing() {
+    let (world, props) = (floor_world(), Occupancy::default());
+    let ground = Ground { world: &world, water: None, floor: None, props: &props };
+    let home = [0.5, 1.0, 0.5];
+    let mut a = Agents::new(super::stock::village_files());
+    let mut farmer = super::stock::village_farmer("town", 1.0, 0.0, 1.0, [0.0, 0.0]);
+    farmer.home = home;
+    farmer.leash_m = 16.0;
+    let mut shop = super::stock::village_agents("town", [home[0] + 1.0, home[2]], 1.0, 0, 16.0).remove(1);
+    shop.leash_m = 16.0;
+    let placed = [(1, home, farmer), (2, [home[0] + 1.0, 1.0, home[2]], shop)];
+    a.sync(placed.iter().map(|(id, p, ag)| (EntityId(*id), *p, ag)), &|_| false, 0);
+    a.live.get_mut(&EntityId(1)).unwrap().mind.blackboard.insert("item_wheat".into(), Value::Num(9.0));
+    a.live.get_mut(&EntityId(2)).unwrap().mind.blackboard.insert("item_coin_copper".into(), Value::Num(0.0));
+    for tick in 0..100u64 {
+        a.step(&ground, &[(7u32, home)], |_, _| Some(1.0), tick, 9, 12.0, &BTreeMap::new());
+        // the shopkeeper's own refill (+20 every 10 s) would pay for 20 wheat: keep the purse empty
+        a.live.get_mut(&EntityId(2)).unwrap().mind.blackboard.insert("item_coin_copper".into(), Value::Num(0.0));
+    }
+    assert_eq!(a.live[&EntityId(1)].mind.blackboard.get("item_wheat"), Some(&Value::Num(9.0)), "nothing sold");
 }
