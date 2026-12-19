@@ -13,7 +13,8 @@ use vox_format::level::AgentFiles;
 const DEFS: &str = r#"{"version":1,"agents":[
  {"id":"town_guard","name":"Guard","look":{"character":"cat_knight"},"profile":"town_walker","brain":"town_guard","dialogue":"guard_talk","speed":1.6},
  {"id":"shopkeeper","name":"Shopkeeper","look":{"character":"cat_chef"},"profile":"town_walker","brain":"shopkeeper","dialogue":"shop_talk","speed":1.2},
- {"id":"mayor","name":"Mayor","look":{"character":"cat_royal"},"profile":"town_walker","brain":"mayor","dialogue":"mayor_talk","speed":1.2}]}"#;
+ {"id":"mayor","name":"Mayor","look":{"character":"cat_royal"},"profile":"town_walker","brain":"mayor","dialogue":"mayor_talk","speed":1.2},
+ {"id":"farmer","name":"Farmer","look":{"character":"cat_gardener"},"profile":"town_walker","brain":"farmhand","speed":1.0,"blackboard":{"crop":0}}]}"#;
 
 const GUARD: &str = r#"{"brain":"town_guard","version":1,"root":{"selector":[
  {"guard":{"blackboard":["hostile","==",true]},"do":{"sequence":[{"face":"nearest_player"},{"succeed":{"cooldown":10,"do":{"say":"halt"}}},{"strike":2.5},{"follow":"nearest_player","distance":2}]}},
@@ -23,6 +24,16 @@ const GUARD: &str = r#"{"brain":"town_guard","version":1,"root":{"selector":[
 const SHOPKEEPER: &str = r#"{"brain":"shopkeeper","version":1,"root":{"selector":[
  {"guard":{"player_near":4},"do":{"sequence":[{"face":"nearest_player"},{"succeed":{"cooldown":30,"do":{"say":"shop_greet"}}},{"wait":1}]}},
  {"sequence":[{"wander":2},{"wait":8}]}]}}"#;
+
+/// The farmer's year on one bed (the yard's `farmer` brain, with its spots read from the blackboard: `stand`
+/// is where it works from, `bed` the cell it sows). A stage changes `crop` only after its wait, since a
+/// guard that turns false would cut the wait short. Blocks are the ones every world has.
+const FARMHAND: &str = r#"{"brain":"farmhand","version":1,"root":{"selector":[
+ {"guard":{"blackboard":["crop","==",0]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","moss"]},{"say":"sow"},{"wait":40},{"set":["crop",1]}]}},
+ {"guard":{"blackboard":["crop","==",1]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","leaves"]},{"wait":60},{"set":["crop",2]}]}},
+ {"guard":{"blackboard":["crop","==",2]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","straw_bale"]},{"say":"ripe"},{"wait":40},{"set":["crop",3]}]}},
+ {"guard":{"blackboard":["crop","==",3]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","moss"]},{"say":"harvest"},{"wait":20},{"set":["crop",0]}]}},
+ {"wait":5}]}}"#;
 
 const MAYOR: &str = r#"{"brain":"mayor","version":1,"root":{"selector":[
  {"guard":{"player_near":4},"do":{"sequence":[{"face":"nearest_player"},{"succeed":{"cooldown":30,"do":{"say":"mayor_greet"}}},{"wait":1}]}},
@@ -63,7 +74,8 @@ const LINES: &str = r#"{"version":1,"lines":{
  "halt":"Stop right there. The watch has a word for you.",
  "guard_greet":"Keep to the roads and we'll get along.",
  "shop_greet":"Welcome! Look around, the market is open.",
- "mayor_greet":"Welcome to our town. Make yourself at home."}}"#;
+ "mayor_greet":"Welcome to our town. Make yourself at home.",
+ "sow":"Sowing time.","ripe":"Ripe already!","harvest":"Good crop this year."}}"#;
 
 /// The files of a village's people. Built once per tile open; they parse, or the tile has none.
 pub(crate) fn village_files() -> AgentFiles {
@@ -73,6 +85,7 @@ pub(crate) fn village_files() -> AgentFiles {
         ("agents/brains/town_guard.json", GUARD),
         ("agents/brains/shopkeeper.json", SHOPKEEPER),
         ("agents/brains/mayor.json", MAYOR),
+        ("agents/brains/farmhand.json", FARMHAND),
         ("agents/profiles/town_walker.json", WALKER),
         ("agents/dialogue/guard_talk.json", GUARD_TALK),
         ("agents/dialogue/shop_talk.json", SHOP_TALK),
@@ -116,6 +129,22 @@ pub(crate) fn village_agents(
     out
 }
 
+/// A village's farmer, with a field just east of the village's box: it stands two blocks outside and
+/// sows the cell beside that. `max` is the box's far corner and `z` its middle row (map blocks, made
+/// tile-local by the caller), `y` the pad's level plus one (feet). Its home is its stand, on a short
+/// leash, so it keeps to its field.
+pub(crate) fn village_farmer(town: &str, max_x: f32, z: f32, y: f32) -> Agent {
+    let stand = [max_x + 2.0, y, z];
+    let bed = [stand[0] + 1.0, y, z];
+    let cell = |p: [f32; 3]| format!("cell:{},{},{}", p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32);
+    Agent {
+        def: "farmer".into(),
+        home: [stand[0] + 0.5, y, z + 0.5],
+        leash_m: 4.0,
+        params: serde_json::json!({"roles": ["farmer"], "factions": [town], "blackboard": {"stand": cell(stand), "bed": cell(bed)}}).to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,6 +180,17 @@ mod tests {
             assert_eq!(f.defs.defs[def].dialogue.as_deref(), Some(talk), "{def}");
             assert!(f.dialogues.contains_key(talk), "{talk} is read");
         }
+    }
+
+    #[test]
+    fn a_village_farmer_has_its_spots_and_a_brain_that_reads_them() {
+        let f = village_files();
+        assert!(f.defs.defs.contains_key("farmer"));
+        let a = village_farmer("town", 100.0, 40.0, 11.0);
+        let bb = super::super::laws::params_blackboard(&a.params);
+        assert_eq!(bb.get("stand"), Some(&vox_core::brain::Value::Str("cell:102,11,40".into())));
+        assert_eq!(bb.get("bed"), Some(&vox_core::brain::Value::Str("cell:103,11,40".into())));
+        assert!(a.params.contains("town"));
     }
 
     #[test]

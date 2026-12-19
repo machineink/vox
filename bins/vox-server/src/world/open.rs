@@ -311,6 +311,26 @@ impl WorldState {
                 place_marks.push(mark);
             }
         }
+        // and a farmer to tend a field east of each, once (its own mark, so villages made before the farmer
+        // existed get one too)
+        if let Some((planet, at)) = cfg.tile.as_ref().and_then(|t| t.planet.as_ref().map(|p| (p, t.at))) {
+            let frame = [at[0] * vox_core::terrain::TILE, at[1] * vox_core::terrain::TILE];
+            let hand_made = cfg.places.iter().any(|(s, l)| s.tile == at && !l.agents.sources.is_empty());
+            for v in planet.villages_on(at).into_iter().filter(|_| !hand_made) {
+                let mark = format!("village_farmer:{}:{}", v.min[0], v.min[1]);
+                if meta(mark.as_str()).is_some() {
+                    continue;
+                }
+                let (x, z) = ((v.max[0] - frame[0]) as f32, ((v.min[1] + v.max[1]) / 2 - frame[1]) as f32);
+                let farmer = crate::agents::stock::village_farmer(&v.role, x, z, v.level as f32 + 1.0);
+                let next = seq + 1;
+                match ents.put(next, now, "village".into(), None, None, Component::Agent(farmer)) {
+                    Some(_) => seq = next,
+                    None => tracing::warn!("{}: no entity id is left for the farmer of {}", cfg.name, v.role),
+                }
+                place_marks.push(mark);
+            }
+        }
         // a planet's tile puts the doorways to dungeons set on it (`planet.ron` `entrances`), once each:
         // the mark is the doorway's name, so one an editor removes stays removed
         if let Some((planet, at)) = cfg.tile.as_ref().and_then(|t| t.planet.as_ref().map(|p| (p, t.at))) {

@@ -73,6 +73,7 @@ fn a_village_tile_has_zones_and_its_people_once() {
                 && people.iter().any(|a| a.def == "shopkeeper")
                 && people.iter().any(|a| a.def == "town_guard")
         );
+        assert_eq!(people.iter().filter(|a| a.def == "farmer").count(), n, "a farmer for each village");
     }
     // opened again from its saved state: the same people, not twice as many
     let before = agents_in(&open(&p, t, &db)).len();
