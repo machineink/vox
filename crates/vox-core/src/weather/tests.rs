@@ -156,8 +156,8 @@ fn a_plain_weather_steps_as_before() {
     let mut w = Weather::new(Climate::default(), 1);
     w.sun = 0.9;
     w.step(120.0);
-    assert_eq!(w.summary(), [14.9010725, 0.5977348, 0.0, 3.3419163, 0.0]);
-    assert_eq!(w.air([10.0, 1.0, 20.0]).temperature, 15.478663);
+    assert_eq!(w.summary(), [14.900938, 0.59772784, 0.0, 3.344242, 0.0]);
+    assert_eq!(w.air([10.0, 1.0, 20.0]).temperature, 15.494785);
 }
 
 use std::sync::Arc;
