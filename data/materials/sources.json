@@ -2927,6 +2927,82 @@
       "retrieved": "2026-12-02",
       "source": "variant",
       "tileable": true
+    },
+    {
+      "asset_id": "dirt_earth",
+      "files": [],
+      "licence": "CC0-1.0",
+      "licence_url": "https://docs.ambientcg.com/license/",
+      "name": "soil_tilled",
+      "normal_convention": "gl",
+      "notes": "Crop block soil_tilled: the dirt_earth photo with a tint (no new texture layer).",
+      "of": "dirt_earth",
+      "overlay": null,
+      "retrieved": "2026-12-19",
+      "source": "variant",
+      "tileable": true,
+      "tint": [
+        0.5,
+        0.42,
+        0.36
+      ]
+    },
+    {
+      "asset_id": "moss_thick",
+      "files": [],
+      "licence": "CC0-1.0",
+      "licence_url": "https://docs.ambientcg.com/license/",
+      "name": "crop_sprout",
+      "normal_convention": "gl",
+      "notes": "Crop block crop_sprout: the moss_thick photo with a tint (no new texture layer).",
+      "of": "moss_thick",
+      "overlay": null,
+      "retrieved": "2026-12-19",
+      "source": "variant",
+      "tileable": true,
+      "tint": [
+        0.75,
+        1.25,
+        0.55
+      ]
+    },
+    {
+      "asset_id": "straw_woven",
+      "files": [],
+      "licence": "CC0-1.0",
+      "licence_url": "https://docs.ambientcg.com/license/",
+      "name": "crop_green",
+      "normal_convention": "gl",
+      "notes": "Crop block crop_green: the straw_woven photo with a tint (no new texture layer).",
+      "of": "straw_woven",
+      "overlay": null,
+      "retrieved": "2026-12-19",
+      "source": "variant",
+      "tileable": true,
+      "tint": [
+        0.62,
+        0.9,
+        0.32
+      ]
+    },
+    {
+      "asset_id": "straw_woven",
+      "files": [],
+      "licence": "CC0-1.0",
+      "licence_url": "https://docs.ambientcg.com/license/",
+      "name": "crop_ripe",
+      "normal_convention": "gl",
+      "notes": "Crop block crop_ripe: the straw_woven photo with a tint (no new texture layer).",
+      "of": "straw_woven",
+      "overlay": null,
+      "retrieved": "2026-12-19",
+      "source": "variant",
+      "tileable": true,
+      "tint": [
+        1.2,
+        0.95,
+        0.42
+      ]
     }
   ],
   "version": 1

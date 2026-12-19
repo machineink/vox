@@ -54,3 +54,27 @@ now talk, `farm_talk`) sells what it carries at 70 per cent and buys nothing, so
 and sold at the shop earns a small profit until the farm's stock runs out. Every trade is checked on the
 server and moves coins and items in one step. Not built: a bag panel on the client (the bag shows only as the
 coin count), paging past three offers, players trading with players, ways to earn items other than buying.
+
+
+## Crop blocks (2026-12-19, built; waiting for the pack to be signed)
+
+Four blocks at the end of `data/blocks.json`: `farmland`, `wheat_sprout`, `wheat_green`, `wheat_ripe`. They are
+full cubes with materials that are tinted variants of photos the pack already has (`soil_tilled` of
+`dirt_earth`, `crop_sprout` of `moss_thick`, `crop_green` and `crop_ripe` of `straw_woven`; the manifest's
+`variant` source), so no texture layer is added and `vox-textures` does not change. The farmers' brains
+(the yard's and the villages') now cycle sprout, green, ripe, farmland in place of moss, leaves, straw bale, moss.
+
+They are real blocks, but not drawn as plants: a cube of colour. A cross-shaped or half-height plant needs
+new meshing; this keeps the work to data. Burning and walking are as for moss and straw.
+
+**Why it waits.** `data/blocks.json` and `data/materials.json` are named by hash in the official signed pack,
+`data/packs/vox.signed` (now version 6). Until a new version is signed, a client that uses the old pack does not
+know the four names. The pack also holds the 80 items' files (`data/items/`), which version 6 lacks.
+Only the owner's key can sign it. Run, with your key file:
+
+    tools/assets/sign_official.sh --key <key file>
+
+It builds `build/packs/vox` (version 7), signs it, checks it against the official key, writes the pack id into
+`bins/vox-client/src/lib.rs`, and prints the upload commands (`vox-pack upload --dry-run`; run those yourself).
+Then commit `data/packs/vox.signed` and `bins/vox-client/src/lib.rs`, push, and merge. Deploy as for 0.5.0:
+the pack's files go to R2 first, the servers after.

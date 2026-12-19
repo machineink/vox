@@ -62,6 +62,9 @@ All the block materials here are CC0 1.0 (no rights reserved). Each row names wh
 | concrete_grey | ambientcg | Concrete016 | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
 | copper_ore | own | made by tools/assets/build_materials.py from noise | CC0-1.0 | [https://creativecommons.org/publicdomain/zero/1.0/](https://creativecommons.org/publicdomain/zero/1.0/) |
 | copper_plate | ambientcg | Metal047A | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
+| crop_green | variant | straw_woven | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
+| crop_ripe | variant | straw_woven | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
+| crop_sprout | variant | moss_thick | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
 | crystal_ice | ambientcg | Ice002 | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
 | diamond_block | variant | marble_white | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
 | diamond_ore | own | made by tools/assets/build_materials.py from noise | CC0-1.0 | [https://creativecommons.org/publicdomain/zero/1.0/](https://creativecommons.org/publicdomain/zero/1.0/) |
@@ -118,6 +121,7 @@ All the block materials here are CC0 1.0 (no rights reserved). Each row names wh
 | sandstone_red | ambientcg | Rock029 | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
 | slate_dark | ambientcg | Rock031 | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
 | snow_fresh | ambientcg | Snow010A | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
+| soil_tilled | variant | dirt_earth | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
 | spruce_bark | ambientcg | Bark004 | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
 | spruce_leaves | ambientcg | Moss004 | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |
 | spruce_planks | ambientcg | Planks021 | CC0-1.0 | [https://docs.ambientcg.com/license/](https://docs.ambientcg.com/license/) |

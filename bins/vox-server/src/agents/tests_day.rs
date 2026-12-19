@@ -475,7 +475,7 @@ fn an_owner_orders_a_companion_and_nobody_else_can() {
 }
 
 /// The yard's farmer sows, grows, ripens and harvests one bed with blocks the world already has:
-/// it asks for moss, then leaves, then a straw bale, then moss again, in that order, and says its lines.
+/// it asks for a sprout, then green wheat, then ripe wheat, then bare farmland, in that order, and says its lines.
 #[test]
 fn a_farmer_tends_its_bed_through_the_seasons() {
     let read = |f: &str| std::fs::read_to_string(format!("{}/../../data/levels/yard.agents/{f}", env!("CARGO_MANIFEST_DIR"))).expect(f);
@@ -504,11 +504,11 @@ fn a_farmer_tends_its_bed_through_the_seasons() {
             }
         }
     }
-    assert_eq!(seen[..4], ["moss", "leaves", "straw_bale", "moss"], "the bed's seasons: {seen:?}");
+    assert_eq!(seen[..4], ["wheat_sprout", "wheat_green", "wheat_ripe", "farmland"], "the bed's seasons: {seen:?}");
 }
 
 /// A village's farmer gets its field from its params (`stand` and `bed` cells on the blackboard) and
-/// works it with the stock brain: moss, leaves, a straw bale, moss, always at the bed.
+/// works it with the stock brain: sprout, green, ripe, farmland, always at the bed.
 #[test]
 fn a_village_farmer_works_the_field_its_params_name() {
     let (world, props) = (floor_world(), Occupancy::default());
@@ -530,7 +530,7 @@ fn a_village_farmer_works_the_field_its_params_name() {
             }
         }
     }
-    assert_eq!(seen[..4], ["moss", "leaves", "straw_bale", "moss"], "{seen:?}");
+    assert_eq!(seen[..4], ["wheat_sprout", "wheat_green", "wheat_ripe", "farmland"], "{seen:?}");
 }
 
 /// A farmer's wheat goes to the shopkeeper beside it: the farmer carries it in its bag (`item_wheat`),
