@@ -48,6 +48,7 @@ pub mod dialogue;
 pub mod edit;
 pub mod entitle;
 pub mod entity;
+pub mod item;
 pub mod flow;
 pub mod generator;
 pub mod health;

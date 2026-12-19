@@ -1,0 +1,292 @@
+{
+ "def": {
+  "id": "bowl",
+  "name": "Bowl",
+  "tags": [
+   "item",
+   "household"
+  ],
+  "pivot": [
+   4,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   3,
+   8
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      6,
+      0,
+      6
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      6,
+      1,
+      1
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      1,
+      1,
+      6
+     ],
+     "to": [
+      6,
+      1,
+      6
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      1,
+      1,
+      2
+     ],
+     "to": [
+      1,
+      1,
+      5
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p4",
+     "from": [
+      6,
+      1,
+      2
+     ],
+     "to": [
+      6,
+      1,
+      5
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p5",
+     "from": [
+      1,
+      2,
+      1
+     ],
+     "to": [
+      6,
+      2,
+      1
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p6",
+     "from": [
+      1,
+      2,
+      6
+     ],
+     "to": [
+      6,
+      2,
+      6
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p7",
+     "from": [
+      1,
+      2,
+      2
+     ],
+     "to": [
+      1,
+      2,
+      5
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p8",
+     "from": [
+      6,
+      2,
+      2
+     ],
+     "to": [
+      6,
+      2,
+      5
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p9",
+     "from": [
+      0,
+      2,
+      0
+     ],
+     "to": [
+      7,
+      2,
+      0
+     ],
+     "mat": "clay",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p10",
+     "from": [
+      0,
+      2,
+      7
+     ],
+     "to": [
+      7,
+      2,
+      7
+     ],
+     "mat": "clay",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p11",
+     "from": [
+      0,
+      2,
+      1
+     ],
+     "to": [
+      0,
+      2,
+      6
+     ],
+     "mat": "clay",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p12",
+     "from": [
+      7,
+      2,
+      1
+     ],
+     "to": [
+      7,
+      2,
+      6
+     ],
+     "mat": "clay",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p13",
+     "from": [
+      2,
+      1,
+      2
+     ],
+     "to": [
+      5,
+      1,
+      5
+     ],
+     "mat": "brown",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

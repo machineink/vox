@@ -1,0 +1,147 @@
+{
+ "def": {
+  "id": "bread",
+  "name": "Bread",
+  "tags": [
+   "item",
+   "food"
+  ],
+  "pivot": [
+   6,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   12,
+   6,
+   7
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      11,
+      3,
+      6
+     ],
+     "mat": "crust",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      4,
+      1
+     ],
+     "to": [
+      10,
+      4,
+      5
+     ],
+     "mat": "crust",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      3,
+      4,
+      1
+     ],
+     "to": [
+      3,
+      4,
+      5
+     ],
+     "mat": "crust",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      6,
+      4,
+      1
+     ],
+     "to": [
+      6,
+      4,
+      5
+     ],
+     "mat": "crust",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p4",
+     "from": [
+      9,
+      4,
+      1
+     ],
+     "to": [
+      9,
+      4,
+      5
+     ],
+     "mat": "crust",
+     "tone": 0
+    }
+   }
+  ]
+ }
+}

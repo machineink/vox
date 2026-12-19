@@ -1,0 +1,93 @@
+{
+ "def": {
+  "id": "feather",
+  "name": "Feather",
+  "tags": [
+   "item",
+   "animal"
+  ],
+  "pivot": [
+   2,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 3
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   4,
+   12,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      1,
+      5,
+      1
+     ],
+     "mat": "bone",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      0,
+      3,
+      1
+     ],
+     "to": [
+      2,
+      10,
+      1
+     ],
+     "mat": "white",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      1,
+      11,
+      1
+     ],
+     "to": [
+      1,
+      11,
+      1
+     ],
+     "mat": "white",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

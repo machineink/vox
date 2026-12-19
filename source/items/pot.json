@@ -1,0 +1,326 @@
+{
+ "def": {
+  "id": "pot",
+  "name": "Pot",
+  "tags": [
+   "item",
+   "household"
+  ],
+  "pivot": [
+   4,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   9,
+   6,
+   9
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      7,
+      0,
+      7
+     ],
+     "mat": "iron",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      7,
+      4,
+      1
+     ],
+     "mat": "iron",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      1,
+      1,
+      7
+     ],
+     "to": [
+      7,
+      4,
+      7
+     ],
+     "mat": "iron",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      1,
+      1,
+      2
+     ],
+     "to": [
+      1,
+      4,
+      6
+     ],
+     "mat": "iron",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p4",
+     "from": [
+      7,
+      1,
+      2
+     ],
+     "to": [
+      7,
+      4,
+      6
+     ],
+     "mat": "iron",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p5",
+     "from": [
+      1,
+      5,
+      1
+     ],
+     "to": [
+      7,
+      5,
+      1
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p6",
+     "from": [
+      1,
+      5,
+      7
+     ],
+     "to": [
+      7,
+      5,
+      7
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p7",
+     "from": [
+      1,
+      5,
+      2
+     ],
+     "to": [
+      1,
+      5,
+      6
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p8",
+     "from": [
+      7,
+      5,
+      2
+     ],
+     "to": [
+      7,
+      5,
+      6
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p9",
+     "from": [
+      0,
+      5,
+      0
+     ],
+     "to": [
+      8,
+      5,
+      0
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p10",
+     "from": [
+      0,
+      5,
+      8
+     ],
+     "to": [
+      8,
+      5,
+      8
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p11",
+     "from": [
+      0,
+      5,
+      1
+     ],
+     "to": [
+      0,
+      5,
+      7
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p12",
+     "from": [
+      8,
+      5,
+      1
+     ],
+     "to": [
+      8,
+      5,
+      7
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p13",
+     "from": [
+      0,
+      2,
+      3
+     ],
+     "to": [
+      0,
+      3,
+      5
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p14",
+     "from": [
+      8,
+      2,
+      3
+     ],
+     "to": [
+      8,
+      3,
+      5
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p15",
+     "from": [
+      2,
+      4,
+      2
+     ],
+     "to": [
+      6,
+      4,
+      6
+     ],
+     "mat": "brown",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

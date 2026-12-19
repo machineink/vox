@@ -1,0 +1,93 @@
+{
+ "def": {
+  "id": "glass_bottle",
+  "name": "Glass bottle",
+  "tags": [
+   "item",
+   "material"
+  ],
+  "pivot": [
+   2,
+   0,
+   2
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   5,
+   10,
+   5
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      3,
+      5,
+      3
+     ],
+     "mat": "glass",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      2,
+      6,
+      2
+     ],
+     "to": [
+      2,
+      8,
+      2
+     ],
+     "mat": "glass",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      9,
+      2
+     ],
+     "to": [
+      2,
+      9,
+      2
+     ],
+     "mat": "wood",
+     "tone": 2
+    }
+   }
+  ]
+ }
+}

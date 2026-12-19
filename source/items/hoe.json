@@ -1,0 +1,97 @@
+{
+ "def": {
+  "id": "hoe",
+  "name": "Hoe",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   3,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 3
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   6,
+   14,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      1,
+      12,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      12,
+      1
+     ],
+     "to": [
+      5,
+      12,
+      1
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      5,
+      10,
+      1
+     ],
+     "to": [
+      5,
+      11,
+      1
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

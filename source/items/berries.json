@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "berries",
+  "name": "Berries",
+  "tags": [
+   "item",
+   "fruit"
+  ],
+  "pivot": [
+   4,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   3,
+   8
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      6,
+      0,
+      6
+     ],
+     "mat": "leaf",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      2,
+      2,
+      2
+     ],
+     "mat": "purple",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      4,
+      1,
+      2
+     ],
+     "to": [
+      5,
+      2,
+      3
+     ],
+     "mat": "purple",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      2,
+      1,
+      4
+     ],
+     "to": [
+      3,
+      2,
+      5
+     ],
+     "mat": "purple",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

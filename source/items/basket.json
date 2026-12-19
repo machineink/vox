@@ -1,0 +1,190 @@
+{
+ "def": {
+  "id": "basket",
+  "name": "Basket",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   5,
+   0,
+   5
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     -1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   8,
+   10
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      8,
+      0,
+      8
+     ],
+     "mat": "wood",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      8,
+      3,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      1,
+      1,
+      8
+     ],
+     "to": [
+      8,
+      3,
+      8
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      1,
+      1,
+      2
+     ],
+     "to": [
+      1,
+      3,
+      7
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p4",
+     "from": [
+      8,
+      1,
+      2
+     ],
+     "to": [
+      8,
+      3,
+      7
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p5",
+     "from": [
+      1,
+      4,
+      4
+     ],
+     "to": [
+      1,
+      6,
+      5
+     ],
+     "mat": "wood",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p6",
+     "from": [
+      8,
+      4,
+      4
+     ],
+     "to": [
+      8,
+      6,
+      5
+     ],
+     "mat": "wood",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p7",
+     "from": [
+      1,
+      7,
+      4
+     ],
+     "to": [
+      8,
+      7,
+      5
+     ],
+     "mat": "wood",
+     "tone": 2
+    }
+   }
+  ]
+ }
+}

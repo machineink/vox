@@ -1,0 +1,93 @@
+{
+ "def": {
+  "id": "shovel",
+  "name": "Shovel",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   2,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 3
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   5,
+   14,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      3,
+      3,
+      1
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      2,
+      4,
+      1
+     ],
+     "to": [
+      2,
+      12,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      1,
+      13,
+      1
+     ],
+     "to": [
+      3,
+      13,
+      1
+     ],
+     "mat": "wood",
+     "tone": 0
+    }
+   }
+  ]
+ }
+}

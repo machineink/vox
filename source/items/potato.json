@@ -1,0 +1,80 @@
+{
+ "def": {
+  "id": "potato",
+  "name": "Potato",
+  "tags": [
+   "item",
+   "crop"
+  ],
+  "pivot": [
+   4,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   5,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      6,
+      3,
+      4
+     ],
+     "mat": "brown",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      2,
+      4,
+      2
+     ],
+     "to": [
+      5,
+      4,
+      3
+     ],
+     "mat": "brown",
+     "tone": 2
+    }
+   }
+  ]
+ }
+}

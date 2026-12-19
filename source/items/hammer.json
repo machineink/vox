@@ -1,0 +1,97 @@
+{
+ "def": {
+  "id": "hammer",
+  "name": "Hammer",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   3,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 3
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   7,
+   12,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      3,
+      0,
+      1
+     ],
+     "to": [
+      3,
+      8,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      9,
+      0
+     ],
+     "to": [
+      6,
+      11,
+      2
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      1,
+      9,
+      0
+     ],
+     "to": [
+      1,
+      11,
+      2
+     ],
+     "mat": "iron",
+     "tone": 0
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,88 @@
+{
+ "def": {
+  "id": "clay_brick",
+  "name": "Clay brick",
+  "tags": [
+   "item",
+   "material"
+  ],
+  "pivot": [
+   5,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   5,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      9,
+      3,
+      5
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      4,
+      1
+     ],
+     "to": [
+      8,
+      4,
+      4
+     ],
+     "mat": "clay",
+     "tone": 2
+    }
+   }
+  ]
+ }
+}

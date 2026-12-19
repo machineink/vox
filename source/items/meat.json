@@ -1,0 +1,97 @@
+{
+ "def": {
+  "id": "meat",
+  "name": "Meat",
+  "tags": [
+   "item",
+   "food"
+  ],
+  "pivot": [
+   5,
+   0,
+   2
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   7,
+   5
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      2,
+      2
+     ],
+     "to": [
+      3,
+      2,
+      2
+     ],
+     "mat": "bone",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      4,
+      0,
+      1
+     ],
+     "to": [
+      8,
+      4,
+      3
+     ],
+     "mat": "meat",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      5,
+      4,
+      2
+     ],
+     "to": [
+      7,
+      4,
+      2
+     ],
+     "mat": "meat",
+     "tone": 0
+    }
+   }
+  ]
+ }
+}

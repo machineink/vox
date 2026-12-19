@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "pear",
+  "name": "Pear",
+  "tags": [
+   "item",
+   "fruit"
+  ],
+  "pivot": [
+   3,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   7,
+   9,
+   7
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      5,
+      3,
+      5
+     ],
+     "mat": "lime",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      2,
+      4,
+      2
+     ],
+     "to": [
+      4,
+      6,
+      4
+     ],
+     "mat": "lime",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      3,
+      7,
+      3
+     ],
+     "to": [
+      3,
+      7,
+      3
+     ],
+     "mat": "wood",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      4,
+      7,
+      3
+     ],
+     "to": [
+      4,
+      7,
+      3
+     ],
+     "mat": "leaf",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

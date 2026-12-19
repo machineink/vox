@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "coal",
+  "name": "Coal",
+  "tags": [
+   "item",
+   "material"
+  ],
+  "pivot": [
+   4,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   6,
+   8
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      4,
+      2,
+      4
+     ],
+     "mat": "coal",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      4,
+      0,
+      3
+     ],
+     "to": [
+      6,
+      3,
+      6
+     ],
+     "mat": "coal",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      3,
+      2
+     ],
+     "to": [
+      3,
+      3,
+      3
+     ],
+     "mat": "coal",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      5,
+      4,
+      4
+     ],
+     "to": [
+      5,
+      4,
+      4
+     ],
+     "mat": "coal",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

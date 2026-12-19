@@ -1,0 +1,93 @@
+{
+ "def": {
+  "id": "stick",
+  "name": "Stick",
+  "tags": [
+   "item",
+   "material"
+  ],
+  "pivot": [
+   1,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   3,
+   10,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      1,
+      9,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      2,
+      4,
+      1
+     ],
+     "to": [
+      2,
+      4,
+      1
+     ],
+     "mat": "wood",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      0,
+      6,
+      1
+     ],
+     "to": [
+      0,
+      6,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

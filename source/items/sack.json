@@ -1,0 +1,114 @@
+{
+ "def": {
+  "id": "sack",
+  "name": "Sack",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   4,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   9,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      6,
+      5,
+      4
+     ],
+     "mat": "cloth",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      2,
+      6,
+      1
+     ],
+     "to": [
+      5,
+      7,
+      4
+     ],
+     "mat": "cloth",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      7,
+      1
+     ],
+     "to": [
+      5,
+      7,
+      4
+     ],
+     "mat": "wood",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      1,
+      8,
+      1
+     ],
+     "to": [
+      6,
+      8,
+      4
+     ],
+     "mat": "cloth",
+     "tone": 2
+    }
+   }
+  ]
+ }
+}

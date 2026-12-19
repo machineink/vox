@@ -1,0 +1,131 @@
+{
+ "def": {
+  "id": "amulet",
+  "name": "Amulet",
+  "tags": [
+   "item",
+   "valuable"
+  ],
+  "pivot": [
+   4,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 3
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   12,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      2,
+      1,
+      0
+     ],
+     "to": [
+      5,
+      5,
+      1
+     ],
+     "mat": "gold",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      3,
+      2,
+      2
+     ],
+     "to": [
+      4,
+      3,
+      2
+     ],
+     "mat": "blue",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      6,
+      1
+     ],
+     "to": [
+      2,
+      11,
+      1
+     ],
+     "mat": "silver",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      5,
+      6,
+      1
+     ],
+     "to": [
+      5,
+      11,
+      1
+     ],
+     "mat": "silver",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p4",
+     "from": [
+      2,
+      11,
+      1
+     ],
+     "to": [
+      5,
+      11,
+      1
+     ],
+     "mat": "silver",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,88 @@
+{
+ "def": {
+  "id": "ingot_iron",
+  "name": "Iron ingot",
+  "tags": [
+   "item",
+   "material"
+  ],
+  "pivot": [
+   5,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   4,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      9,
+      1,
+      5
+     ],
+     "mat": "iron",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      2,
+      1
+     ],
+     "to": [
+      8,
+      2,
+      4
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

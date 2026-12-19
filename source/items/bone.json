@@ -1,0 +1,101 @@
+{
+ "def": {
+  "id": "bone",
+  "name": "Bone",
+  "tags": [
+   "item",
+   "animal"
+  ],
+  "pivot": [
+   6,
+   0,
+   2
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   12,
+   4,
+   4
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      2,
+      1,
+      1
+     ],
+     "to": [
+      9,
+      2,
+      2
+     ],
+     "mat": "bone",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      2,
+      3,
+      3
+     ],
+     "mat": "bone",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      9,
+      0,
+      0
+     ],
+     "to": [
+      11,
+      3,
+      3
+     ],
+     "mat": "bone",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

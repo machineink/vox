@@ -1,0 +1,156 @@
+{
+ "def": {
+  "id": "cheese",
+  "name": "Cheese",
+  "tags": [
+   "item",
+   "food"
+  ],
+  "pivot": [
+   4,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   9,
+   4,
+   8
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      8,
+      3,
+      1
+     ],
+     "mat": "cheese",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      0,
+      0,
+      2
+     ],
+     "to": [
+      6,
+      3,
+      3
+     ],
+     "mat": "cheese",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      0,
+      0,
+      4
+     ],
+     "to": [
+      4,
+      3,
+      5
+     ],
+     "mat": "cheese",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      0,
+      0,
+      6
+     ],
+     "to": [
+      2,
+      3,
+      7
+     ],
+     "mat": "cheese",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p4",
+     "from": [
+      3,
+      3,
+      0
+     ],
+     "to": [
+      3,
+      3,
+      0
+     ],
+     "mat": "cheese",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p5",
+     "from": [
+      2,
+      3,
+      3
+     ],
+     "to": [
+      2,
+      3,
+      3
+     ],
+     "mat": "cheese",
+     "tone": 0
+    }
+   }
+  ]
+ }
+}

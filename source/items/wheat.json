@@ -1,0 +1,93 @@
+{
+ "def": {
+  "id": "wheat",
+  "name": "Wheat",
+  "tags": [
+   "item",
+   "crop"
+  ],
+  "pivot": [
+   3,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   7,
+   10,
+   7
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      3,
+      0,
+      3
+     ],
+     "to": [
+      3,
+      7,
+      3
+     ],
+     "mat": "yellow",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      2,
+      7,
+      2
+     ],
+     "to": [
+      4,
+      9,
+      4
+     ],
+     "mat": "yellow",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      3,
+      5,
+      2
+     ],
+     "to": [
+      3,
+      6,
+      2
+     ],
+     "mat": "yellow",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

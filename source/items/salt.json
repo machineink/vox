@@ -1,0 +1,93 @@
+{
+ "def": {
+  "id": "salt",
+  "name": "Salt",
+  "tags": [
+   "item",
+   "material"
+  ],
+  "pivot": [
+   3,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   6,
+   7,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      4,
+      4,
+      4
+     ],
+     "mat": "white",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      5,
+      1
+     ],
+     "to": [
+      4,
+      5,
+      4
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      6,
+      2
+     ],
+     "to": [
+      3,
+      6,
+      3
+     ],
+     "mat": "iron",
+     "tone": 0
+    }
+   }
+  ]
+ }
+}

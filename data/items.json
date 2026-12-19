@@ -1,0 +1,565 @@
+{
+ "version": 1,
+ "items": [
+  {
+   "id": "wheat",
+   "name": "Wheat",
+   "group": "crop",
+   "stack": 64,
+   "value": 2
+  },
+  {
+   "id": "carrot",
+   "name": "Carrot",
+   "group": "crop",
+   "stack": 64,
+   "value": 2
+  },
+  {
+   "id": "potato",
+   "name": "Potato",
+   "group": "crop",
+   "stack": 64,
+   "value": 2
+  },
+  {
+   "id": "tomato",
+   "name": "Tomato",
+   "group": "crop",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "pumpkin",
+   "name": "Pumpkin",
+   "group": "crop",
+   "stack": 64,
+   "value": 8
+  },
+  {
+   "id": "cabbage",
+   "name": "Cabbage",
+   "group": "crop",
+   "stack": 64,
+   "value": 4
+  },
+  {
+   "id": "corn",
+   "name": "Corn",
+   "group": "crop",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "beet",
+   "name": "Beet",
+   "group": "crop",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "onion",
+   "name": "Onion",
+   "group": "crop",
+   "stack": 64,
+   "value": 2
+  },
+  {
+   "id": "apple",
+   "name": "Apple",
+   "group": "fruit",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "pear",
+   "name": "Pear",
+   "group": "fruit",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "berries",
+   "name": "Berries",
+   "group": "fruit",
+   "stack": 64,
+   "value": 2
+  },
+  {
+   "id": "mushroom",
+   "name": "Mushroom",
+   "group": "crop",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "bread",
+   "name": "Bread",
+   "group": "food",
+   "stack": 32,
+   "value": 5
+  },
+  {
+   "id": "egg",
+   "name": "Egg",
+   "group": "food",
+   "stack": 32,
+   "value": 2
+  },
+  {
+   "id": "honey",
+   "name": "Honey",
+   "group": "food",
+   "stack": 32,
+   "value": 12
+  },
+  {
+   "id": "cheese",
+   "name": "Cheese",
+   "group": "food",
+   "stack": 32,
+   "value": 10
+  },
+  {
+   "id": "fish",
+   "name": "Fish",
+   "group": "food",
+   "stack": 32,
+   "value": 6
+  },
+  {
+   "id": "meat",
+   "name": "Meat",
+   "group": "food",
+   "stack": 32,
+   "value": 8
+  },
+  {
+   "id": "pie",
+   "name": "Pie",
+   "group": "food",
+   "stack": 32,
+   "value": 15
+  },
+  {
+   "id": "wheat_seed",
+   "name": "Wheat seeds",
+   "group": "seed",
+   "stack": 64,
+   "value": 1
+  },
+  {
+   "id": "carrot_seed",
+   "name": "Carrot seeds",
+   "group": "seed",
+   "stack": 64,
+   "value": 1
+  },
+  {
+   "id": "tomato_seed",
+   "name": "Tomato seeds",
+   "group": "seed",
+   "stack": 64,
+   "value": 1
+  },
+  {
+   "id": "pumpkin_seed",
+   "name": "Pumpkin seeds",
+   "group": "seed",
+   "stack": 64,
+   "value": 1
+  },
+  {
+   "id": "wool",
+   "name": "Wool",
+   "group": "animal",
+   "stack": 64,
+   "value": 6
+  },
+  {
+   "id": "feather",
+   "name": "Feather",
+   "group": "animal",
+   "stack": 64,
+   "value": 2
+  },
+  {
+   "id": "milk",
+   "name": "Milk",
+   "group": "animal",
+   "stack": 64,
+   "value": 4
+  },
+  {
+   "id": "leather",
+   "name": "Leather",
+   "group": "animal",
+   "stack": 64,
+   "value": 10
+  },
+  {
+   "id": "bone",
+   "name": "Bone",
+   "group": "animal",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "scute",
+   "name": "Scute",
+   "group": "animal",
+   "stack": 64,
+   "value": 12
+  },
+  {
+   "id": "hoe",
+   "name": "Hoe",
+   "group": "tool",
+   "stack": 1,
+   "value": 25
+  },
+  {
+   "id": "shears",
+   "name": "Shears",
+   "group": "tool",
+   "stack": 1,
+   "value": 30
+  },
+  {
+   "id": "bucket",
+   "name": "Bucket",
+   "group": "tool",
+   "stack": 1,
+   "value": 20
+  },
+  {
+   "id": "scythe",
+   "name": "Scythe",
+   "group": "tool",
+   "stack": 1,
+   "value": 35
+  },
+  {
+   "id": "watering_can",
+   "name": "Watering can",
+   "group": "tool",
+   "stack": 1,
+   "value": 25
+  },
+  {
+   "id": "basket",
+   "name": "Basket",
+   "group": "tool",
+   "stack": 1,
+   "value": 15
+  },
+  {
+   "id": "sack",
+   "name": "Sack",
+   "group": "tool",
+   "stack": 1,
+   "value": 8
+  },
+  {
+   "id": "lead",
+   "name": "Lead",
+   "group": "tool",
+   "stack": 1,
+   "value": 10
+  },
+  {
+   "id": "axe",
+   "name": "Axe",
+   "group": "tool",
+   "stack": 1,
+   "value": 30
+  },
+  {
+   "id": "pickaxe",
+   "name": "Pickaxe",
+   "group": "tool",
+   "stack": 1,
+   "value": 35
+  },
+  {
+   "id": "shovel",
+   "name": "Shovel",
+   "group": "tool",
+   "stack": 1,
+   "value": 25
+  },
+  {
+   "id": "hammer",
+   "name": "Hammer",
+   "group": "tool",
+   "stack": 1,
+   "value": 25
+  },
+  {
+   "id": "saw",
+   "name": "Saw",
+   "group": "tool",
+   "stack": 1,
+   "value": 30
+  },
+  {
+   "id": "fishing_rod",
+   "name": "Fishing rod",
+   "group": "tool",
+   "stack": 1,
+   "value": 30
+  },
+  {
+   "id": "knife",
+   "name": "Knife",
+   "group": "tool",
+   "stack": 1,
+   "value": 15
+  },
+  {
+   "id": "lantern",
+   "name": "Lantern",
+   "group": "tool",
+   "stack": 1,
+   "value": 40
+  },
+  {
+   "id": "stick",
+   "name": "Stick",
+   "group": "material",
+   "stack": 64,
+   "value": 1
+  },
+  {
+   "id": "rope",
+   "name": "Rope",
+   "group": "material",
+   "stack": 64,
+   "value": 4
+  },
+  {
+   "id": "cloth",
+   "name": "Cloth",
+   "group": "material",
+   "stack": 64,
+   "value": 8
+  },
+  {
+   "id": "thread",
+   "name": "Thread",
+   "group": "material",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "clay_brick",
+   "name": "Clay brick",
+   "group": "material",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "ingot_iron",
+   "name": "Iron ingot",
+   "group": "material",
+   "stack": 64,
+   "value": 25
+  },
+  {
+   "id": "ingot_copper",
+   "name": "Copper ingot",
+   "group": "material",
+   "stack": 64,
+   "value": 20
+  },
+  {
+   "id": "coal",
+   "name": "Coal",
+   "group": "material",
+   "stack": 64,
+   "value": 4
+  },
+  {
+   "id": "flour",
+   "name": "Flour",
+   "group": "material",
+   "stack": 64,
+   "value": 5
+  },
+  {
+   "id": "salt",
+   "name": "Salt",
+   "group": "material",
+   "stack": 64,
+   "value": 6
+  },
+  {
+   "id": "glass_bottle",
+   "name": "Glass bottle",
+   "group": "material",
+   "stack": 64,
+   "value": 6
+  },
+  {
+   "id": "candle",
+   "name": "Candle",
+   "group": "material",
+   "stack": 64,
+   "value": 4
+  },
+  {
+   "id": "paper",
+   "name": "Paper",
+   "group": "material",
+   "stack": 64,
+   "value": 3
+  },
+  {
+   "id": "ink",
+   "name": "Ink",
+   "group": "material",
+   "stack": 64,
+   "value": 8
+  },
+  {
+   "id": "coin_copper",
+   "name": "Copper coin",
+   "group": "valuable",
+   "stack": 99,
+   "value": 1
+  },
+  {
+   "id": "coin_silver",
+   "name": "Silver coin",
+   "group": "valuable",
+   "stack": 99,
+   "value": 10
+  },
+  {
+   "id": "coin_gold",
+   "name": "Gold coin",
+   "group": "valuable",
+   "stack": 99,
+   "value": 100
+  },
+  {
+   "id": "gem_red",
+   "name": "Ruby",
+   "group": "valuable",
+   "stack": 16,
+   "value": 120
+  },
+  {
+   "id": "gem_blue",
+   "name": "Sapphire",
+   "group": "valuable",
+   "stack": 16,
+   "value": 100
+  },
+  {
+   "id": "gem_green",
+   "name": "Emerald",
+   "group": "valuable",
+   "stack": 16,
+   "value": 140
+  },
+  {
+   "id": "ring",
+   "name": "Ring",
+   "group": "valuable",
+   "stack": 1,
+   "value": 80
+  },
+  {
+   "id": "amulet",
+   "name": "Amulet",
+   "group": "valuable",
+   "stack": 1,
+   "value": 200
+  },
+  {
+   "id": "key",
+   "name": "Key",
+   "group": "valuable",
+   "stack": 1,
+   "value": 25
+  },
+  {
+   "id": "map_scroll",
+   "name": "Map scroll",
+   "group": "valuable",
+   "stack": 1,
+   "value": 60
+  },
+  {
+   "id": "cup",
+   "name": "Cup",
+   "group": "household",
+   "stack": 16,
+   "value": 4
+  },
+  {
+   "id": "bowl",
+   "name": "Bowl",
+   "group": "household",
+   "stack": 16,
+   "value": 4
+  },
+  {
+   "id": "pot",
+   "name": "Pot",
+   "group": "household",
+   "stack": 16,
+   "value": 18
+  },
+  {
+   "id": "plate",
+   "name": "Plate",
+   "group": "household",
+   "stack": 16,
+   "value": 4
+  },
+  {
+   "id": "jug",
+   "name": "Jug",
+   "group": "household",
+   "stack": 16,
+   "value": 10
+  },
+  {
+   "id": "book",
+   "name": "Book",
+   "group": "household",
+   "stack": 16,
+   "value": 30
+  },
+  {
+   "id": "torch",
+   "name": "Torch",
+   "group": "tool",
+   "stack": 16,
+   "value": 3
+  },
+  {
+   "id": "compass",
+   "name": "Compass",
+   "group": "valuable",
+   "stack": 1,
+   "value": 70
+  },
+  {
+   "id": "bell",
+   "name": "Bell",
+   "group": "valuable",
+   "stack": 1,
+   "value": 50
+  },
+  {
+   "id": "whistle",
+   "name": "Whistle",
+   "group": "tool",
+   "stack": 1,
+   "value": 8
+  }
+ ]
+}

@@ -1,0 +1,93 @@
+{
+ "def": {
+  "id": "thread",
+  "name": "Thread",
+  "tags": [
+   "item",
+   "material"
+  ],
+  "pivot": [
+   3,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   6,
+   7,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      4,
+      0,
+      4
+     ],
+     "mat": "wood",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      4,
+      5,
+      4
+     ],
+     "mat": "red",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      1,
+      6,
+      1
+     ],
+     "to": [
+      4,
+      6,
+      4
+     ],
+     "mat": "wood",
+     "tone": 2
+    }
+   }
+  ]
+ }
+}

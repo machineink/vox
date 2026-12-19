@@ -1,0 +1,271 @@
+{
+ "def": {
+  "id": "fishing_rod",
+  "name": "Fishing rod",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   6,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   13,
+   11,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      1
+     ],
+     "to": [
+      1,
+      0,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      2,
+      1,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      2,
+      1
+     ],
+     "to": [
+      3,
+      2,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      3,
+      3,
+      1
+     ],
+     "to": [
+      4,
+      3,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p4",
+     "from": [
+      4,
+      4,
+      1
+     ],
+     "to": [
+      5,
+      4,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p5",
+     "from": [
+      5,
+      5,
+      1
+     ],
+     "to": [
+      6,
+      5,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p6",
+     "from": [
+      6,
+      6,
+      1
+     ],
+     "to": [
+      7,
+      6,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p7",
+     "from": [
+      7,
+      7,
+      1
+     ],
+     "to": [
+      8,
+      7,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p8",
+     "from": [
+      8,
+      8,
+      1
+     ],
+     "to": [
+      9,
+      8,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p9",
+     "from": [
+      9,
+      9,
+      1
+     ],
+     "to": [
+      10,
+      9,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p10",
+     "from": [
+      11,
+      9,
+      1
+     ],
+     "to": [
+      11,
+      9,
+      1
+     ],
+     "mat": "wood",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p11",
+     "from": [
+      11,
+      3,
+      1
+     ],
+     "to": [
+      11,
+      8,
+      1
+     ],
+     "mat": "white",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p12",
+     "from": [
+      11,
+      2,
+      1
+     ],
+     "to": [
+      11,
+      2,
+      1
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,114 @@
+{
+ "def": {
+  "id": "whistle",
+  "name": "Whistle",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   5,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   4,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      7,
+      2,
+      2
+     ],
+     "mat": "wood",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      8,
+      0,
+      0
+     ],
+     "to": [
+      9,
+      1,
+      2
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      4,
+      2,
+      0
+     ],
+     "to": [
+      5,
+      2,
+      2
+     ],
+     "mat": "dark",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      0,
+      3,
+      1
+     ],
+     "to": [
+      0,
+      3,
+      1
+     ],
+     "mat": "brown",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

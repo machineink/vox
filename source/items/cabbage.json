@@ -1,0 +1,105 @@
+{
+ "def": {
+  "id": "cabbage",
+  "name": "Cabbage",
+  "tags": [
+   "item",
+   "crop"
+  ],
+  "pivot": [
+   4,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   7,
+   8
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      6,
+      3,
+      6
+     ],
+     "mat": "green",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      2,
+      4,
+      2
+     ],
+     "to": [
+      5,
+      5,
+      5
+     ],
+     "mat": "green",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      3,
+      6,
+      3
+     ],
+     "to": [
+      4,
+      6,
+      4
+     ],
+     "mat": "green",
+     "tone": 2
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,110 @@
+{
+ "def": {
+  "id": "candle",
+  "name": "Candle",
+  "tags": [
+   "item",
+   "material"
+  ],
+  "pivot": [
+   2,
+   0,
+   2
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   5,
+   9,
+   5
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      4,
+      0,
+      4
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      3,
+      6,
+      3
+     ],
+     "mat": "white",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      7,
+      2
+     ],
+     "to": [
+      2,
+      7,
+      2
+     ],
+     "mat": "dark",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      2,
+      8,
+      2
+     ],
+     "to": [
+      2,
+      8,
+      2
+     ],
+     "mat": "glow",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "book",
+  "name": "Book",
+  "tags": [
+   "item",
+   "household"
+  ],
+  "pivot": [
+   3,
+   0,
+   5
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     -1
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     -1
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   7,
+   4,
+   10
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      6,
+      0,
+      9
+     ],
+     "mat": "blue",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      6,
+      2,
+      8
+     ],
+     "mat": "white",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      0,
+      3,
+      0
+     ],
+     "to": [
+      6,
+      3,
+      9
+     ],
+     "mat": "blue",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      0,
+      1,
+      0
+     ],
+     "to": [
+      0,
+      2,
+      9
+     ],
+     "mat": "blue",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}
