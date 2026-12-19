@@ -1227,7 +1227,7 @@ impl Weather {
                 let x = ox + (i as f32 + 0.5) * self.cell[0] - wu * t;
                 let z = oz + (k as f32 + 0.5) * self.cell[2] - wv * t;
                 let v = cloud_noise(x, t, z, self.seed);
-                self.shade[k * nx + i] = smoothstep(th - 0.03, th + 0.03, v);
+                self.shade[k * nx + i] = smoothstep(th - 0.07, th + 0.07, v);
             }
         }
     }
