@@ -60,7 +60,7 @@ const KINDS: &[&str] = &[
     "sequence", "selector", "parallel", "random", "utility", "invert", "succeed", "repeat",
     "cooldown", "timeout", "guard", "player_near", "player_in_sight", "at", "time_of_day",
     "blackboard", "chance", "prop_state", "health_below", "stuck", "move_to", "wander", "patrol",
-    "follow", "flee", "return_home", "face", "wait", "animate", "emote", "say", "set", "use_prop",
+    "follow", "flee", "return_home", "face", "wait", "animate", "emote", "say", "set", "add", "sell", "use_prop",
     "subtree", "strike", "place",
 ];
 
@@ -199,6 +199,10 @@ pub enum Node {
     /// put the named block at a place in reach, if the world's laws let this agent build there
     Place { at: Target, block: String },
     Set { key: String, value: Value },
+    /// add `delta` to a number on the blackboard (a missing key counts as 0), kept within 0 to [`MAX_BAG`]
+    Add { key: String, delta: f64 },
+    /// offer up to `count` of an item the agent carries (`item_<id>` on its blackboard) to a buyer beside it
+    Sell { item: String, count: u16 },
     UseProp(u32),
     Subtree(String),
 }
@@ -486,6 +490,14 @@ fn body(
             let pair = list(v, 2, 2, path)?;
             Node::Set { key: key_of(&pair[0], path)?, value: bb_value(&pair[1], path)? }
         }
+        "add" => {
+            let pair = list(v, 2, 2, path)?;
+            Node::Add { key: key_of(&pair[0], path)?, delta: in_range(&pair[1], path, -f64::from(MAX_BAG), f64::from(MAX_BAG))? }
+        }
+        "sell" => {
+            let pair = list(v, 2, 2, path)?;
+            Node::Sell { item: name(&pair[0], path)?, count: int_in::<u16>(&pair[1], path, 1, i64::from(MAX_BAG))? }
+        }
         "use_prop" => Node::UseProp(int_in::<u32>(v, path, 0, i64::from(u32::MAX))?),
         "subtree" => Node::Subtree(name(v, path)?),
         _ => return Err(format!("{path}: unknown node kind {kind:?}")),
@@ -623,159 +635,11 @@ fn sense(kind: &str, v: &Json, map: &Map<String, Json>, path: &str) -> Result<Se
     })
 }
 
-/// Reads a target: a cell, or `"@key"`.
-fn target(v: &Json, path: &str) -> Result<Target, String> {
-    if let Some(s) = v.as_str() {
-        return Ok(match s.strip_prefix('@') {
-            Some(k) => Target::Key(key_str(k, path)?),
-            None => Target::Place(name(v, path)?),
-        });
-    }
-    Ok(Target::Cell(cell(v, path)?))
-}
-
-/// Reads `"nearest_player"` or `"@key"`.
-fn who(v: &Json, path: &str) -> Result<Who, String> {
-    if v.as_str() == Some("nearest_player") {
-        return Ok(Who::NearestPlayer);
-    }
-    match v.as_str().and_then(|s| s.strip_prefix('@')) {
-        Some(k) => Ok(Who::Key(key_str(k, path)?)),
-        None => Err(format!("{path}: expected \"nearest_player\" or \"@key\"")),
-    }
-}
-
-/// Reads what a face node turns to: `"nearest_player"`, or a target.
-fn facing(v: &Json, path: &str) -> Result<Facing, String> {
-    if v.as_str() == Some("nearest_player") {
-        Ok(Facing::NearestPlayer)
-    } else {
-        Ok(Facing::Target(target(v, path)?))
-    }
-}
-
-/// Reads a cell: three integers, each within [`MAX_TRIGGER_COORD`] of the origin.
-fn cell(v: &Json, path: &str) -> Result<[i32; 3], String> {
-    let parts = list(v, 3, 3, path)?;
-    let mut out = [0i32; 3];
-    for (o, c) in out.iter_mut().zip(parts) {
-        *o = c
-            .as_i64()
-            .and_then(|n| i32::try_from(n).ok())
-            .filter(|n| (-MAX_TRIGGER_COORD..=MAX_TRIGGER_COORD).contains(n))
-            .ok_or_else(|| format!("{path}: a cell coordinate is an integer within {MAX_TRIGGER_COORD}"))?;
-    }
-    Ok(out)
-}
-
-/// Reads a distance in metres from the object's `distance` key, or `default` when absent.
-fn distance(map: &Map<String, Json>, default: f64, path: &str) -> Result<f64, String> {
-    match map.get("distance") {
-        None => Ok(default),
-        Some(d) => in_range(d, path, 0.0, MAX_DISTANCE_M),
-    }
-}
-
-/// Reads a blackboard value: a boolean, a finite number, or a string of at most
-/// [`MAX_STATE_STR`] bytes.
-fn bb_value(v: &Json, path: &str) -> Result<Value, String> {
-    match v {
-        Json::Bool(b) => Ok(Value::Bool(*b)),
-        Json::Number(_) => Ok(Value::Num(finite(v, path)?)),
-        Json::String(s) if s.len() <= MAX_STATE_STR => Ok(Value::Str(s.clone())),
-        Json::String(_) => Err(format!("{path}: a string of at most {MAX_STATE_STR} bytes")),
-        _ => Err(format!("{path}: expected a boolean, a number or a string")),
-    }
-}
-
-/// A name a pack gives (a brain, line, animation, emote or route): `[a-z0-9_]`, 1 to
-/// [`MAX_NAME`] bytes.
-fn name(v: &Json, path: &str) -> Result<String, String> {
-    name_str(v.as_str().ok_or_else(|| format!("{path}: expected a name"))?, path)
-}
-
-fn name_str(s: &str, path: &str) -> Result<String, String> {
-    if (1..=MAX_NAME).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
-        Ok(s.to_string())
-    } else {
-        Err(format!("{path}: a name is 1 to {MAX_NAME} of a-z, 0-9 and _"))
-    }
-}
-
-/// A blackboard key: a Luau identifier of at most [`MAX_FUNC`] characters.
-fn key_of(v: &Json, path: &str) -> Result<String, String> {
-    key_str(v.as_str().ok_or_else(|| format!("{path}: expected a blackboard key"))?, path)
-}
-
-fn key_str(s: &str, path: &str) -> Result<String, String> {
-    if s.len() <= MAX_FUNC && is_key(s) {
-        Ok(s.to_string())
-    } else {
-        Err(format!("{path}: a blackboard key is a Luau identifier of at most {MAX_FUNC} characters"))
-    }
-}
-
-/// The Luau identifier rule: a letter or underscore, then letters, digits or underscores. Copied
-/// from `trigger::is_func` (private there) so the two rules cannot drift apart unnoticed.
-pub(crate) fn is_key(s: &str) -> bool {
-    let mut b = s.bytes();
-    matches!(b.next(), Some(c) if c.is_ascii_alphabetic() || c == b'_') && b.all(|c| c.is_ascii_alphanumeric() || c == b'_')
-}
-
-/// The field `k` of an object, or an error naming the path.
-fn field<'a>(m: &'a Map<String, Json>, k: &str, path: &str) -> Result<&'a Json, String> {
-    m.get(k).ok_or_else(|| format!("{path}: missing {k:?}"))
-}
-
-/// A JSON list of between `lo` and `hi` items.
-fn list<'a>(v: &'a Json, lo: usize, hi: usize, path: &str) -> Result<&'a [Json], String> {
-    let items = v.as_array().map(Vec::as_slice).ok_or_else(|| format!("{path}: expected a list"))?;
-    if (lo..=hi).contains(&items.len()) {
-        Ok(items)
-    } else {
-        Err(format!("{path}: a list of {lo} to {hi} items"))
-    }
-}
-
-/// A finite JSON number. serde_json already refuses numbers out of `f64` range, but a NaN can
-/// never come from JSON, so this is the one place the finite rule is checked.
-fn finite(v: &Json, path: &str) -> Result<f64, String> {
-    v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| format!("{path}: expected a finite number"))
-}
-
-/// A finite number from `lo` to `hi`, both included.
-fn in_range(v: &Json, path: &str, lo: f64, hi: f64) -> Result<f64, String> {
-    let x = finite(v, path)?;
-    if (lo..=hi).contains(&x) {
-        Ok(x)
-    } else {
-        Err(format!("{path}: must be from {lo} to {hi}"))
-    }
-}
-
-/// A finite number above zero and at most `hi`.
-fn positive_to(v: &Json, path: &str, hi: f64) -> Result<f64, String> {
-    let x = finite(v, path)?;
-    if x > 0.0 && x <= hi {
-        Ok(x)
-    } else {
-        Err(format!("{path}: must be above 0 and at most {hi}"))
-    }
-}
-
-/// An integer from `lo` to `hi`, both included, as the type `T`.
-fn int_in<T: TryFrom<i64>>(v: &Json, path: &str, lo: i64, hi: i64) -> Result<T, String> {
-    let n = v
-        .as_i64()
-        .filter(|n| (lo..=hi).contains(n))
-        .ok_or_else(|| format!("{path}: expected an integer from {lo} to {hi}"))?;
-    T::try_from(n).map_err(|_| format!("{path}: integer out of range"))
-}
-
-// ---- The interpreter -------------------------------------------------------------------------
-
 /// A player, as the world numbers them.
 pub type PlayerId = u32;
+
+/// The most one blackboard number an `add` makes, and the most a `sell` offers: a bag's count.
+pub const MAX_BAG: u16 = 9999;
 
 /// Ticks per second: a tick is 100 ms.
 const TICKS_PER_SECOND: f64 = 10.0;
@@ -831,6 +695,7 @@ pub enum Intent {
     Face(Cell),
     Say(String),
     Strike(f64), // blocks of reach; the server decides if it lands
+    Sell { item: String, count: u16 }, // the server finds a buyer within reach and settles
     Place { cell: Cell, block: String }, // the server decides if it is in reach and the laws allow it
     Animate(String),
     Emote(String),
@@ -1191,6 +1056,15 @@ impl<'a, S: Senses> Walker<'a, S> {
             },
             Node::UseProp(prop) => self.fire(Intent::UseProp(*prop)),
             Node::Set { key, value } => self.write_key(key, value),
+            Node::Add { key, delta } => {
+                let have = match self.mind.blackboard.get(key) {
+                    Some(Value::Num(n)) => *n,
+                    None => 0.0,
+                    Some(_) => return Status::Failure,
+                };
+                self.write_key(key, &Value::Num((have + delta).clamp(0.0, f64::from(MAX_BAG))))
+            }
+            Node::Sell { item, count } => self.fire(Intent::Sell { item: item.clone(), count: *count }),
             Node::Subtree(id) => {
                 // The tree's root runs under this node's own path, so the same tree used in two
                 // places keeps two states.
@@ -1684,6 +1558,10 @@ fn compare(have: Option<&Value>, op: Op, want: &Value) -> bool {
         _ => eq(false),
     }
 }
+
+mod parse;
+use parse::*;
+pub(crate) use parse::is_key;
 
 #[cfg(test)]
 mod tests;

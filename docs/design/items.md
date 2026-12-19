@@ -27,11 +27,11 @@ a growth ladder per crop (seeds, sprout, young, ripe), with the ripe stage dropp
 Blocks need materials (photo textures in `data/materials`), entries in `data/blocks.json` and the official
 signed pack to be re-signed, so the owner signs that release. Until then the farmer cycles existing blocks.
 
-## 3. Carrying (then)
+## 3. Carrying (agents built 2026-12-19; players next)
 
 The server keeps an inventory per player and per agent: slots of an item id and a count, checked by the same
 rules as edits (`ToClient::Inventory`, `ToServer::MoveItem`, `ToServer::UseAgent`; animals.md section 5).
-Agents carry a small bag: a farmer fills a basket at harvest, a companion with a `carries` flag takes items
+Agents carry a bag (built: see ai-navigation.md, "carrying and selling"; items sit on the blackboard as `item_<id>`): a farmer fills a basket at harvest, a companion with a `carries` flag takes items
 from its owner. Drops are item entities (`Component::Drop`), capped like props.
 
 ## 4. Trade (last)

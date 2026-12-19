@@ -90,6 +90,8 @@ fn composites_and_actions_parse() {
         r#"{"stuck":true}"#,
         r#"{"return_home":true}"#,
         r#"{"use_prop":12}"#,
+        r#"{"add":["item_wheat",4]}"#,
+        r#"{"sell":["wheat",8]}"#,
         r#"{"subtree":"guard"}"#,
     ];
     for text in texts {
@@ -676,4 +678,30 @@ fn a_place_node_reads_a_target_and_a_block_and_refuses_the_rest() {
     assert!(matches!(parse_root(r#"{"place":["bed","dirt"]}"#).unwrap().root, Node::Place { at: Target::Place(_), .. }));
     assert!(parse_root(r#"{"place":[[2,1,0]]}"#).is_err(), "a block is needed");
     assert!(parse_root(r#"{"place":[[2,1,0],"Bad Name"]}"#).is_err(), "block names are names");
+}
+
+/// `add` counts a bag up and down from a missing key, never below 0 or past the cap, refuses a key that
+/// holds something else, and a `sell` node offers the item as an intent.
+#[test]
+fn add_counts_within_bounds_and_sell_offers_an_item() {
+    let world = Fake::default();
+    let mut mind = Mind::default();
+    let up = brains_of(&tree_text("t", r#"{"add":["item_wheat",4]}"#));
+    assert_eq!(run_tree(&up, "t", &mut mind, &world, 0).0, Status::Success);
+    assert_eq!(run_tree(&up, "t", &mut mind, &world, 1).0, Status::Success);
+    assert_eq!(mind.blackboard.get("item_wheat"), Some(&Value::Num(8.0)));
+    let down = brains_of(&tree_text("t", r#"{"add":["item_wheat",-9]}"#));
+    run_tree(&down, "t", &mut mind, &world, 2);
+    assert_eq!(mind.blackboard.get("item_wheat"), Some(&Value::Num(0.0)), "never below 0");
+    let big = brains_of(&tree_text("t", r#"{"add":["item_wheat",9999]}"#));
+    run_tree(&big, "t", &mut mind, &world, 3);
+    run_tree(&big, "t", &mut mind, &world, 4);
+    assert_eq!(mind.blackboard.get("item_wheat"), Some(&Value::Num(9999.0)), "capped");
+    mind.blackboard.insert("flag".into(), Value::Bool(true));
+    let odd = brains_of(&tree_text("t", r#"{"add":["flag",1]}"#));
+    assert_eq!(run_tree(&odd, "t", &mut mind, &world, 5).0, Status::Failure, "not a number");
+    let sell = brains_of(&tree_text("t", r#"{"sell":["wheat",8]}"#));
+    let (_, intents) = run_tree(&sell, "t", &mut mind, &world, 6);
+    assert_eq!(intents, vec![Intent::Sell { item: "wheat".into(), count: 8 }]);
+    assert!(parse_root(r#"{"sell":["wheat",0]}"#).is_err() && parse_root(r#"{"add":["k"]}"#).is_err());
 }

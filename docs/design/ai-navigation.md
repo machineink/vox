@@ -757,6 +757,18 @@ route since the agents' clock began would be now (`along`: a function of the clo
 cost). A short sleep leaves it where it was. Routes are closed loops inside one world; crossing
 tiles and caravans of several agents are not built.
 
+### As built: carrying and selling (2026-12-19)
+
+An agent's bag is its blackboard: `item_<id>` counts an item (ids from `data/items.json`, [items.md](items.md)) and
+`item_coin_copper` its coins, so a bag is saved with the mind and tested with the ordinary `blackboard` guard. Two
+brain nodes: `{"add": [key, n]}` (a number up or down, kept within 0 and 9,999) and `{"sell": [item, n]}`, which fires
+`Intent::Sell`. The server settles it in `agents/trade.rs`: the buyer is the nearest agent with the role `shopkeeper`
+within 3 m; it pays 80% of the item's value in copper coins from its own purse (at least 1 each), never more than it
+has, and coins only move, so none appear or vanish. The stock shopkeeper starts with 400 coins and refills 20 every 10 s
+below 400. The village farmer adds 4 wheat at each harvest and, at 8, walks to the plaza (`market`) and sells them.
+Not built: buying, players in a trade, prices that move with stock. `brain.rs` shed its parsing helpers to `brain/parse.rs`
+and `agents/mod.rs` its tests to `agents/tests.rs` to stay inside the file budget.
+
 ### As built: village farmers (2026-12-18)
 
 Each generated village (generator 5, Home) gets a `farmer` from the stock files (`agents/stock.rs`), put once
