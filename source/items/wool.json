@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "wool",
+  "name": "Wool",
+  "tags": [
+   "item",
+   "animal"
+  ],
+  "pivot": [
+   4,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   6,
+   8
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      6,
+      0,
+      6
+     ],
+     "mat": "white",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      6,
+      2,
+      6
+     ],
+     "mat": "white",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      3,
+      2
+     ],
+     "to": [
+      5,
+      4,
+      5
+     ],
+     "mat": "white",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      3,
+      5,
+      3
+     ],
+     "to": [
+      4,
+      5,
+      4
+     ],
+     "mat": "white",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

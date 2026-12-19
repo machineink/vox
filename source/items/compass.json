@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "compass",
+  "name": "Compass",
+  "tags": [
+   "item",
+   "valuable"
+  ],
+  "pivot": [
+   4,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   5,
+   8
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      0
+     ],
+     "to": [
+      6,
+      2,
+      7
+     ],
+     "mat": "gold",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      0,
+      0,
+      1
+     ],
+     "to": [
+      7,
+      2,
+      6
+     ],
+     "mat": "gold",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      3,
+      2
+     ],
+     "to": [
+      5,
+      3,
+      5
+     ],
+     "mat": "white",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      3,
+      4,
+      2
+     ],
+     "to": [
+      3,
+      4,
+      5
+     ],
+     "mat": "red",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

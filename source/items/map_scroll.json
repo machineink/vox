@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "map_scroll",
+  "name": "Map scroll",
+  "tags": [
+   "item",
+   "valuable"
+  ],
+  "pivot": [
+   5,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   4,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      8,
+      3,
+      4
+     ],
+     "mat": "paper",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      0,
+      3,
+      5
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      9,
+      0,
+      0
+     ],
+     "to": [
+      9,
+      3,
+      5
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      4,
+      0,
+      1
+     ],
+     "to": [
+      5,
+      3,
+      4
+     ],
+     "mat": "red",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

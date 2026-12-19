@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "pie",
+  "name": "Pie",
+  "tags": [
+   "item",
+   "food"
+  ],
+  "pivot": [
+   5,
+   0,
+   5
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     -1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   5,
+   10
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      9,
+      0,
+      9
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      8,
+      2,
+      8
+     ],
+     "mat": "crust",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      3,
+      2
+     ],
+     "to": [
+      7,
+      3,
+      7
+     ],
+     "mat": "crust",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      4,
+      3,
+      4
+     ],
+     "to": [
+      5,
+      3,
+      5
+     ],
+     "mat": "crust",
+     "tone": 0
+    }
+   }
+  ]
+ }
+}

@@ -1,0 +1,139 @@
+{
+ "def": {
+  "id": "plate",
+  "name": "Plate",
+  "tags": [
+   "item",
+   "household"
+  ],
+  "pivot": [
+   4,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   8,
+   2,
+   8
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      7,
+      0,
+      7
+     ],
+     "mat": "clay",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      1,
+      1
+     ],
+     "to": [
+      6,
+      1,
+      1
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      1,
+      1,
+      6
+     ],
+     "to": [
+      6,
+      1,
+      6
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      1,
+      1,
+      2
+     ],
+     "to": [
+      1,
+      1,
+      5
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p4",
+     "from": [
+      6,
+      1,
+      2
+     ],
+     "to": [
+      6,
+      1,
+      5
+     ],
+     "mat": "clay",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

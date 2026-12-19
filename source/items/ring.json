@@ -1,0 +1,127 @@
+{
+ "def": {
+  "id": "ring",
+  "name": "Ring",
+  "tags": [
+   "item",
+   "valuable"
+  ],
+  "pivot": [
+   3,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   6,
+   2,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      4,
+      0,
+      1
+     ],
+     "mat": "gold",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      0,
+      4
+     ],
+     "to": [
+      4,
+      0,
+      4
+     ],
+     "mat": "gold",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      1,
+      0,
+      2
+     ],
+     "to": [
+      1,
+      0,
+      3
+     ],
+     "mat": "gold",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      4,
+      0,
+      2
+     ],
+     "to": [
+      4,
+      0,
+      3
+     ],
+     "mat": "gold",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p4",
+     "from": [
+      2,
+      1,
+      1
+     ],
+     "to": [
+      3,
+      1,
+      1
+     ],
+     "mat": "red",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

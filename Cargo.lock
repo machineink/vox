@@ -8725,6 +8725,7 @@ dependencies = [
  "serde",
  "serde_json",
  "vox-art",
+ "vox-core",
  "vox-format",
 ]
 

@@ -1,0 +1,110 @@
+{
+ "def": {
+  "id": "wheat_seed",
+  "name": "Wheat seeds",
+  "tags": [
+   "item",
+   "seed"
+  ],
+  "pivot": [
+   3,
+   0,
+   2
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   6,
+   7,
+   5
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      4,
+      4,
+      3
+     ],
+     "mat": "white",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      2,
+      5,
+      2
+     ],
+     "to": [
+      3,
+      5,
+      2
+     ],
+     "mat": "brown",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      2,
+      0
+     ],
+     "to": [
+      3,
+      3,
+      0
+     ],
+     "mat": "yellow",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      1,
+      4,
+      1
+     ],
+     "to": [
+      4,
+      4,
+      3
+     ],
+     "mat": "yellow",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

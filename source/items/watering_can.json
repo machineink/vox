@@ -1,0 +1,118 @@
+{
+ "def": {
+  "id": "watering_can",
+  "name": "Watering can",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   6,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 2
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   12,
+   9,
+   6
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      6,
+      5,
+      4
+     ],
+     "mat": "blue",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      7,
+      2,
+      2
+     ],
+     "to": [
+      9,
+      2,
+      2
+     ],
+     "mat": "blue",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      10,
+      2,
+      2
+     ],
+     "to": [
+      10,
+      3,
+      2
+     ],
+     "mat": "blue",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      1,
+      6,
+      2
+     ],
+     "to": [
+      5,
+      6,
+      2
+     ],
+     "mat": "blue",
+     "tone": 0
+    }
+   }
+  ]
+ }
+}

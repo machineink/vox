@@ -1,0 +1,97 @@
+{
+ "def": {
+  "id": "scythe",
+  "name": "Scythe",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   5,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 3
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   14,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      1,
+      12,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      12,
+      1
+     ],
+     "to": [
+      7,
+      12,
+      1
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      6,
+      11,
+      1
+     ],
+     "to": [
+      8,
+      11,
+      1
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

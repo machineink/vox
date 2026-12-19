@@ -110,3 +110,25 @@ fn a_bad_recipe_writes_nothing() {
     assert!(!out.exists());
     let _ = fs::remove_dir_all(&src);
 }
+
+/// The 80 items: every id in `data/items.json` has a model in the built catalogue and the other way
+/// round, and `data/items` is what the tool makes from `source/items`, byte for byte.
+#[test]
+fn the_items_have_their_models_and_data_items_is_in_step() {
+    let items = vox_core::item::Items::from_json(&fs::read_to_string(root().join("data/items.json")).unwrap()).expect("items.json checks");
+    let out = temp("items");
+    let report = vox_props::build(&root().join("source/items"), &out).expect("the item models build");
+    assert_eq!(report.props, items.len());
+    let catalogue = Catalogue::decode(&fs::read(out.join("catalogue.json")).unwrap()).expect("catalogue decodes");
+    let ids: Vec<&str> = catalogue.props.keys().map(String::as_str).collect();
+    let listed: Vec<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, listed, "a model for every item and an item for every model");
+    let committed = root().join("data/items");
+    let mut made: Vec<String> = fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    made.sort();
+    for name in &made {
+        assert_eq!(fs::read(out.join(name)).unwrap(), fs::read(committed.join(name)).unwrap_or_default(), "data/items/{name} is out of step: run tools/assets/build_items.py and vox-props");
+    }
+    assert_eq!(fs::read_dir(&committed).unwrap().count(), made.len(), "data/items holds no other files");
+    let _ = fs::remove_dir_all(&out);
+}

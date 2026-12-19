@@ -1,0 +1,105 @@
+{
+ "def": {
+  "id": "cloth",
+  "name": "Cloth",
+  "tags": [
+   "item",
+   "material"
+  ],
+  "pivot": [
+   5,
+   0,
+   4
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     0
+    ],
+    [
+     -1,
+     1
+    ],
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   4,
+   8
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      0,
+      0,
+      0
+     ],
+     "to": [
+      9,
+      1,
+      7
+     ],
+     "mat": "blue",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      2,
+      1
+     ],
+     "to": [
+      8,
+      2,
+      6
+     ],
+     "mat": "blue",
+     "tone": 2
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      2,
+      3,
+      2
+     ],
+     "to": [
+      7,
+      3,
+      5
+     ],
+     "mat": "blue",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

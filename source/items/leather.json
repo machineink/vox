@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "leather",
+  "name": "Leather",
+  "tags": [
+   "item",
+   "animal"
+  ],
+  "pivot": [
+   5,
+   0,
+   5
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     -1,
+     -1
+    ],
+    [
+     -1,
+     0
+    ],
+    [
+     0,
+     -1
+    ],
+    [
+     0,
+     0
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   10,
+   3,
+   10
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      8,
+      0,
+      8
+     ],
+     "mat": "leather",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      0,
+      0,
+      3
+     ],
+     "to": [
+      0,
+      0,
+      6
+     ],
+     "mat": "leather",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      9,
+      0,
+      3
+     ],
+     "to": [
+      9,
+      0,
+      5
+     ],
+     "mat": "leather",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      3,
+      1,
+      3
+     ],
+     "to": [
+      6,
+      1,
+      6
+     ],
+     "mat": "leather",
+     "tone": 2
+    }
+   }
+  ]
+ }
+}

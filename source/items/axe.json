@@ -1,0 +1,97 @@
+{
+ "def": {
+  "id": "axe",
+  "name": "Axe",
+  "tags": [
+   "item",
+   "tool"
+  ],
+  "pivot": [
+   4,
+   0,
+   1
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     1,
+     0
+    ]
+   ],
+   "height": 3
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   9,
+   13,
+   3
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      3,
+      0,
+      1
+     ],
+     "to": [
+      3,
+      11,
+      1
+     ],
+     "mat": "wood",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      4,
+      9,
+      0
+     ],
+     "to": [
+      6,
+      11,
+      2
+     ],
+     "mat": "iron",
+     "tone": 0
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      7,
+      8,
+      0
+     ],
+     "to": [
+      7,
+      12,
+      2
+     ],
+     "mat": "iron",
+     "tone": 1
+    }
+   }
+  ]
+ }
+}

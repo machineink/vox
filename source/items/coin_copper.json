@@ -1,0 +1,122 @@
+{
+ "def": {
+  "id": "coin_copper",
+  "name": "Copper coin",
+  "tags": [
+   "item",
+   "valuable"
+  ],
+  "pivot": [
+   3,
+   0,
+   3
+  ],
+  "place": {
+   "on": [
+    "floor",
+    "table"
+   ],
+   "footprint": [
+    [
+     0,
+     0
+    ],
+    [
+     0,
+     1
+    ],
+    [
+     1,
+     0
+    ],
+    [
+     1,
+     1
+    ]
+   ],
+   "height": 1
+  },
+  "collide": "none",
+  "palette_version": 1
+ },
+ "recipe": {
+  "version": 1,
+  "scale": "prop",
+  "seed": 1,
+  "size": [
+   7,
+   3,
+   7
+  ],
+  "ops": [
+   {
+    "part": {
+     "name": "p0",
+     "from": [
+      2,
+      0,
+      0
+     ],
+     "to": [
+      4,
+      1,
+      6
+     ],
+     "mat": "copper",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p1",
+     "from": [
+      1,
+      0,
+      1
+     ],
+     "to": [
+      5,
+      1,
+      5
+     ],
+     "mat": "copper",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p2",
+     "from": [
+      0,
+      0,
+      2
+     ],
+     "to": [
+      6,
+      1,
+      4
+     ],
+     "mat": "copper",
+     "tone": 1
+    }
+   },
+   {
+    "part": {
+     "name": "p3",
+     "from": [
+      3,
+      2,
+      3
+     ],
+     "to": [
+      3,
+      2,
+      3
+     ],
+     "mat": "copper",
+     "tone": 0
+    }
+   }
+  ]
+ }
+}
