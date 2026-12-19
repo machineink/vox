@@ -31,10 +31,10 @@ const SHOPKEEPER: &str = r#"{"brain":"shopkeeper","version":1,"root":{"selector"
 /// guard that turns false would cut the wait short. Blocks are the ones every world has.
 const FARMHAND: &str = r#"{"brain":"farmhand","version":1,"root":{"selector":[
  {"guard":{"blackboard":["item_wheat",">=",8]},"do":{"cooldown":90,"do":{"sequence":[{"move_to":"@market"},{"sell":["wheat",8]},{"say":"sold"},{"wait":2}]}}},
- {"guard":{"blackboard":["crop","==",0]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","moss"]},{"say":"sow"},{"wait":40},{"set":["crop",1]}]}},
- {"guard":{"blackboard":["crop","==",1]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","leaves"]},{"wait":60},{"set":["crop",2]}]}},
- {"guard":{"blackboard":["crop","==",2]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","straw_bale"]},{"say":"ripe"},{"wait":40},{"set":["crop",3]}]}},
- {"guard":{"blackboard":["crop","==",3]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","moss"]},{"say":"harvest"},{"add":["item_wheat",4]},{"wait":20},{"set":["crop",0]}]}},
+ {"guard":{"blackboard":["crop","==",0]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","wheat_sprout"]},{"say":"sow"},{"wait":40},{"set":["crop",1]}]}},
+ {"guard":{"blackboard":["crop","==",1]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","wheat_green"]},{"wait":60},{"set":["crop",2]}]}},
+ {"guard":{"blackboard":["crop","==",2]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","wheat_ripe"]},{"say":"ripe"},{"wait":40},{"set":["crop",3]}]}},
+ {"guard":{"blackboard":["crop","==",3]},"do":{"sequence":[{"move_to":"@stand"},{"place":["@bed","farmland"]},{"say":"harvest"},{"add":["item_wheat",4]},{"wait":20},{"set":["crop",0]}]}},
  {"wait":5}]}}"#;
 
 const MAYOR: &str = r#"{"brain":"mayor","version":1,"root":{"selector":[

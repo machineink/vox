@@ -175,6 +175,10 @@
         "water_6",
         "water_7",
         "water_8",
+        "farmland",
+        "wheat_sprout",
+        "wheat_green",
+        "wheat_ripe",
     ],
     settings: {
         "build": false,

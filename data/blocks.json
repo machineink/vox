@@ -169,6 +169,10 @@
     { "name": "water_5", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 5, "tags": ["liquid", "conducts"] },
     { "name": "water_6", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 6, "tags": ["liquid", "conducts"] },
     { "name": "water_7", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 7, "tags": ["liquid", "conducts"] },
-    { "name": "water_8", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 8, "tags": ["liquid", "conducts"] }
+    { "name": "water_8", "material": "water_clear", "top": "water", "roughness": 0.04, "bump": 0.3, "liquid": true, "hidden": true, "level": 8, "tags": ["liquid", "conducts"] },
+    { "name": "farmland", "material": "soil_tilled", "top": "soil_tilled", "roughness": 0.95, "bump": 1.1, "relief": 0.8, "soak": 0.6, "group": "natural" },
+    { "name": "wheat_sprout", "material": "crop_sprout", "top": "crop_sprout", "roughness": 0.9, "bump": 0.8, "relief": 0.8, "soak": 0.6, "burn": { "ticks": 24, "spread": 140, "leaves": "air" }, "group": "natural", "tags": ["burnable"] },
+    { "name": "wheat_green", "material": "crop_green", "top": "crop_green", "roughness": 0.9, "bump": 0.9, "burn": { "ticks": 24, "spread": 140, "leaves": "air" }, "group": "natural", "tags": ["burnable"] },
+    { "name": "wheat_ripe", "material": "crop_ripe", "top": "crop_ripe", "roughness": 0.9, "bump": 1.0, "burn": { "ticks": 24, "spread": 140, "leaves": "air" }, "group": "natural", "tags": ["burnable"] }
   ]
 }

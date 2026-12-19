@@ -3028,6 +3028,90 @@
         1.0,
         1.0
       ]
+    },
+    {
+      "average": [
+        0.099817,
+        0.059329,
+        0.030163
+      ],
+      "bump": 1.1,
+      "glow": 0.0,
+      "layer": 1,
+      "metallic": 0.0,
+      "name": "soil_tilled",
+      "of": "dirt_earth",
+      "relief": 0.8,
+      "slot": 148,
+      "soak": 0.6,
+      "tint": [
+        0.5,
+        0.42,
+        0.36
+      ]
+    },
+    {
+      "average": [
+        0.052235,
+        0.166542,
+        0.00544
+      ],
+      "bump": 0.8,
+      "glow": 0.0,
+      "layer": 40,
+      "metallic": 0.0,
+      "name": "crop_sprout",
+      "of": "moss_thick",
+      "relief": 0.8,
+      "slot": 149,
+      "soak": 0.6,
+      "tint": [
+        0.75,
+        1.25,
+        0.55
+      ]
+    },
+    {
+      "average": [
+        0.216258,
+        0.220753,
+        0.047263
+      ],
+      "bump": 0.9,
+      "glow": 0.0,
+      "layer": 68,
+      "metallic": 0.0,
+      "name": "crop_green",
+      "of": "straw_woven",
+      "relief": 0.0,
+      "slot": 150,
+      "soak": 0.0,
+      "tint": [
+        0.62,
+        0.9,
+        0.32
+      ]
+    },
+    {
+      "average": [
+        0.418564,
+        0.233017,
+        0.062033
+      ],
+      "bump": 1.0,
+      "glow": 0.0,
+      "layer": 68,
+      "metallic": 0.0,
+      "name": "crop_ripe",
+      "of": "straw_woven",
+      "relief": 0.0,
+      "slot": 151,
+      "soak": 0.0,
+      "tint": [
+        1.2,
+        0.95,
+        0.42
+      ]
     }
   ],
   "version": 1
