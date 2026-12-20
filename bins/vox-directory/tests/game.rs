@@ -449,6 +449,27 @@ async fn tickets_for_portals() {
 }
 
 #[tokio::test]
+async fn instances_per_hour_setting_raises_the_cap() {
+    // a stand-in host that makes any dungeon it is asked for
+    let host = axum::Router::new().route("/api/host/instance", axum::routing::post(|| async { axum::Json(json!({})) }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host_url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, host).await.unwrap() });
+    let (d, base) = serve_with(Some(host_url)).await;
+    d.set_instances_per_hour(5);
+
+    // a party of one is still a party
+    let ann = P::new(&base, "Ann").await;
+    assert_eq!(ann.post("/api/crews", json!({"kind": "party", "name": "Solo"})).await.0, 200);
+    let trip = |to: &str| json!({ "world": "void", "account": ann.id, "to": to, "arrive": [0.0, 0.0, 4.0] });
+    // five new dungeons open (the default would stop at three), the sixth is refused
+    for n in 1..=5 {
+        assert_eq!(travel(&base, SECRET, trip(&format!("dungeon:d{n}"))).await.0, 200, "open {n}");
+    }
+    assert_eq!(travel(&base, SECRET, trip("dungeon:d6")).await.0, 429);
+}
+
+#[tokio::test]
 async fn dungeons_for_parties() {
     // a stand-in host: it makes any dungeon but the tomb, holds what it made, and can be told
     // to let one go (as the real one does when an instance has been empty a while)

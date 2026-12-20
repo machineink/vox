@@ -1706,7 +1706,7 @@ async fn instance_for(d: &Directory, account: u64, template: &str) -> Res<String
         let opened: i64 = db
             .query_row("SELECT count(*) FROM instance_opens WHERE party = ?1 AND at > ?2", params![party, t - 3600], |r| r.get(0))
             .map_err(oops)?;
-        if opened >= INSTANCES_PER_HOUR {
+        if opened >= d.0.instances_per_hour.load(std::sync::atomic::Ordering::Relaxed) {
             return Err(no(StatusCode::TOO_MANY_REQUESTS, "your party has opened enough dungeons for now: try again later"));
         }
     }
