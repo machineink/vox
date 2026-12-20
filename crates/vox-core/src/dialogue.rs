@@ -2,8 +2,9 @@
 //! talks to it, and the answers the player may give. A level's or pack's
 //! `agents/dialogue/<id>.json` is a graph of named nodes, each a line and up to [`MAX_CHOICES`]
 //! choices; lines and choices may carry a condition (what the agent remembers about this player,
-//! the time of day, a chance) and effects (remember or forget something about the player, play a
-//! clip). This module reads a file into typed values, refusing anything outside the grammar, checks
+//! the time of day, a chance, a quest's step or whether it is done, an item the player carries) and
+//! effects (remember or forget something about the player, play a clip, start or advance a quest,
+//! give or take items). This module reads a file into typed values, refusing anything outside the grammar, checks
 //! that every `next` names a node, and walks the graph against [`Facts`]; keeping the conversations
 //! and the memory is the world server's job.
 //!
@@ -21,6 +22,13 @@
 //! `start` lists nodes in order: the first whose `if` holds is where a talk begins. A choice with
 //! no `next` ends the talk; so does a node with no choices, once the player closes it. Lines are
 //! authored text, never generated, and shown as plain text.
+//!
+//! Quests and items are named in the file and answered by [`Facts`]: a condition `{"quest_step":
+//! "crypt_heart:return"}` (quest and step), `{"quest_done": "crypt_heart"}` and `{"has_item":
+//! "ring"}` or `{"has_item": "ring:2"}` (an item and a count, 1 to [`crate::item::MAX_STACK`]); the
+//! effects `{"start_quest": "crypt_heart"}`, `{"quest_advance": "crypt_heart"}`, `{"give_item":
+//! "ring:2"}` and `{"take_item": "ring"}`. This module only reads them; the world server acts on
+//! them.
 
 use std::collections::BTreeMap;
 
@@ -54,6 +62,12 @@ pub struct Condition {
     pub hours: Option<(f64, f64)>,
     /// the agent is in this mood (`tired`, `hungry`: a def's `moods`, vox_core::agent_needs)
     pub mood: Option<String>,
+    /// the player is on this step (the second name) of this quest (the first)
+    pub quest_step: Option<(String, String)>,
+    /// the player has finished this quest
+    pub quest_done: Option<String>,
+    /// the player carries at least this many of this item, 1 to [`crate::item::MAX_STACK`]
+    pub has_item: Option<(String, u16)>,
     /// a draw in 0..1 falls below this
     pub chance: Option<f64>,
 }
@@ -74,6 +88,14 @@ pub enum Effect {
     /// the talk becomes the agent's shop, on the server (agents/shop.rs): the player may buy what
     /// the agent carries and sell it what it buys; the value after `shop` is only a name
     Shop,
+    /// the player starts this quest
+    StartQuest(String),
+    /// the player's step of this quest moves on to the next
+    QuestAdvance(String),
+    /// the player is given this many of this item (1 to [`crate::item::MAX_STACK`])
+    GiveItem(String, u16),
+    /// this many of this item are taken from the player (1 to [`crate::item::MAX_STACK`])
+    TakeItem(String, u16),
 }
 
 /// One answer the player may give.
@@ -115,6 +137,18 @@ pub trait Facts {
     fn mood(&self) -> Option<&str> {
         None
     }
+    /// Is the player on step `step` of quest `quest`? A world with no quests says no.
+    fn quest_step(&self, _quest: &str, _step: &str) -> bool {
+        false
+    }
+    /// Has the player finished quest `quest`?
+    fn quest_done(&self, _quest: &str) -> bool {
+        false
+    }
+    /// Does the player carry at least `count` of `item`?
+    fn has_item(&self, _item: &str, _count: u16) -> bool {
+        false
+    }
 }
 
 /// A node as shown to a player: its line, the choices offered (each with its index in the node,
@@ -128,10 +162,16 @@ pub struct Shown<'a> {
 }
 
 impl Condition {
-    /// Does it hold? Parts are checked in order (flags, hours, mood, chance), so a chance is drawn only
-    /// when the rest hold.
+    /// Does it hold? Parts are checked in order (flags, quests and items, hours, mood, chance), so a
+    /// chance is drawn only when the rest hold.
     pub fn holds(&self, facts: &mut dyn Facts) -> bool {
         if self.flag.as_deref().is_some_and(|f| !facts.flag(f)) || self.not_flag.as_deref().is_some_and(|f| facts.flag(f)) {
+            return false;
+        }
+        if self.quest_step.as_ref().is_some_and(|(q, s)| !facts.quest_step(q, s))
+            || self.quest_done.as_deref().is_some_and(|q| !facts.quest_done(q))
+            || self.has_item.as_ref().is_some_and(|(i, n)| !facts.has_item(i, *n))
+        {
             return false;
         }
         if let Some((from, to)) = self.hours {
@@ -256,7 +296,7 @@ fn choice(v: &Json, path: &str) -> Result<Choice, String> {
 fn condition(v: Option<&Json>, path: &str) -> Result<Condition, String> {
     let Some(v) = v else { return Ok(Condition::default()) };
     let obj = v.as_object().ok_or_else(|| format!("{path}: expected an object"))?;
-    only(obj, &["flag", "not_flag", "hours", "mood", "chance"], path)?;
+    only(obj, &["flag", "not_flag", "hours", "mood", "chance", "quest_step", "quest_done", "has_item"], path)?;
     let hours = match obj.get("hours") {
         None => None,
         Some(h) => {
@@ -277,6 +317,9 @@ fn condition(v: Option<&Json>, path: &str) -> Result<Condition, String> {
         not_flag: obj.get("not_flag").map(|f| name(Some(f), &format!("{path}.not_flag"))).transpose()?,
         hours,
         mood: obj.get("mood").map(|f| name(Some(f), &format!("{path}.mood"))).transpose()?,
+        quest_step: obj.get("quest_step").map(|q| quest_step(q, &format!("{path}.quest_step"))).transpose()?,
+        quest_done: obj.get("quest_done").map(|q| name(Some(q), &format!("{path}.quest_done"))).transpose()?,
+        has_item: obj.get("has_item").map(|i| item_count(i, &format!("{path}.has_item"))).transpose()?,
         chance,
     })
 }
@@ -291,10 +334,20 @@ fn effects(v: Option<&Json>, path: &str) -> Result<Vec<Effect>, String> {
         .enumerate()
         .map(|(i, e)| {
             let p = format!("{path}[{i}]");
-            let obj = e.as_object().filter(|o| o.len() == 1).ok_or_else(|| format!("{p}: one of remember, forget, emote, gossip or shop"))?;
+            let obj = e.as_object().filter(|o| o.len() == 1).ok_or_else(|| {
+                format!("{p}: one of remember, forget, emote, gossip, shop, start_quest, quest_advance, give_item or take_item")
+            })?;
             let (k, v) = obj.iter().next().ok_or_else(|| format!("{p}: empty"))?;
+            // item effects carry a count, so their value is not a bare name
+            match k.as_str() {
+                "give_item" => return item_count(v, &format!("{p}.{k}")).map(|(i, n)| Effect::GiveItem(i, n)),
+                "take_item" => return item_count(v, &format!("{p}.{k}")).map(|(i, n)| Effect::TakeItem(i, n)),
+                _ => {}
+            }
             let n = name(Some(v), &format!("{p}.{k}"))?;
             match k.as_str() {
+                "start_quest" => Ok(Effect::StartQuest(n)),
+                "quest_advance" => Ok(Effect::QuestAdvance(n)),
                 "remember" => Ok(Effect::Remember(n)),
                 "forget" => Ok(Effect::Forget(n)),
                 "emote" => Ok(Effect::Emote(n)),
@@ -313,6 +366,31 @@ fn name(v: Option<&Json>, path: &str) -> Result<String, String> {
         Some(s) if is_name(s) => Ok(s.to_string()),
         _ => Err(format!("{path}: a name is 1 to {MAX_NAME} of a-z, 0-9 and _")),
     }
+}
+
+/// A quest's step, `quest:step`: two names.
+fn quest_step(v: &Json, path: &str) -> Result<(String, String), String> {
+    // a name has no colon, so a third part fails the second name's check
+    match v.as_str().and_then(|s| s.split_once(':')) {
+        Some((q, s)) if is_name(q) && is_name(s) => Ok((q.to_string(), s.to_string())),
+        _ => Err(format!("{path}: quest:step, two names of 1 to {MAX_NAME} of a-z, 0-9 and _")),
+    }
+}
+
+/// An item and how many, `item` or `item:n` (n is 1 to [`crate::item::MAX_STACK`]; none means 1).
+fn item_count(v: &Json, path: &str) -> Result<(String, u16), String> {
+    let bad = || format!("{path}: item or item:n, a name and a count of 1 to {}", crate::item::MAX_STACK);
+    let s = v.as_str().ok_or_else(bad)?;
+    let (item, count) = match s.split_once(':') {
+        None => (s, 1),
+        // digits only: `parse` alone would accept a leading +
+        Some((i, n)) if !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) => (i, n.parse::<u16>().map_err(|_| bad())?),
+        Some(_) => return Err(bad()),
+    };
+    if !is_name(item) || !(1..=crate::item::MAX_STACK).contains(&count) {
+        return Err(bad());
+    }
+    Ok((item.to_string(), count))
 }
 
 /// What a listener's flag starts with when it heard of a [`Effect::Gossip`].
@@ -467,5 +545,121 @@ mod tests {
         let d = Dialogue::parse(ok).unwrap();
         assert_eq!(d.choice("a", 0).unwrap().effects, vec![Effect::Shop]);
         assert!(Dialogue::parse(&ok.replace("open", "Not A Name")).is_err());
+    }
+
+    /// Quests and items, for the facts below.
+    struct Journal;
+
+    impl Facts for Journal {
+        fn flag(&self, _: &str) -> bool {
+            false
+        }
+        fn hour(&self) -> f64 {
+            12.0
+        }
+        fn roll(&mut self) -> f64 {
+            0.5
+        }
+        fn quest_step(&self, quest: &str, step: &str) -> bool {
+            (quest, step) == ("crypt_heart", "return")
+        }
+        fn quest_done(&self, quest: &str) -> bool {
+            quest == "old_debt"
+        }
+        fn has_item(&self, item: &str, count: u16) -> bool {
+            item == "ring" && count <= 2
+        }
+    }
+
+    fn one_if(cond: &str) -> Result<Dialogue, String> {
+        Dialogue::parse(&format!(r#"{{"dialogue":"q","version":1,"start":["a"],"nodes":{{"a":{{"if":{cond},"line":"Hi"}}}}}}"#))
+    }
+
+    fn one_do(effect: &str) -> Result<Dialogue, String> {
+        Dialogue::parse(&format!(r#"{{"dialogue":"q","version":1,"start":["a"],"nodes":{{"a":{{"line":"Hi","do":[{effect}]}}}}}}"#))
+    }
+
+    #[test]
+    fn dialogue_quest_and_item_conditions_parse() {
+        let c = one_if(r#"{"quest_step":"crypt_heart:return"}"#).unwrap().nodes["a"].when.clone();
+        assert_eq!(c.quest_step, Some(("crypt_heart".into(), "return".into())));
+        let c = one_if(r#"{"quest_done":"old_debt"}"#).unwrap().nodes["a"].when.clone();
+        assert_eq!(c.quest_done.as_deref(), Some("old_debt"));
+        let c = one_if(r#"{"has_item":"ring"}"#).unwrap().nodes["a"].when.clone();
+        assert_eq!(c.has_item, Some(("ring".into(), 1)));
+        let c = one_if(r#"{"has_item":"ring:2"}"#).unwrap().nodes["a"].when.clone();
+        assert_eq!(c.has_item, Some(("ring".into(), 2)));
+        assert_eq!(one_if(r#"{"has_item":"ring:99"}"#).unwrap().nodes["a"].when.has_item, Some(("ring".into(), 99)));
+    }
+
+    #[test]
+    fn dialogue_quest_and_item_effects_parse() {
+        let fx = |e: &str| one_do(e).unwrap().nodes["a"].effects.clone();
+        assert_eq!(fx(r#"{"start_quest":"crypt_heart"}"#), vec![Effect::StartQuest("crypt_heart".into())]);
+        assert_eq!(fx(r#"{"quest_advance":"crypt_heart"}"#), vec![Effect::QuestAdvance("crypt_heart".into())]);
+        assert_eq!(fx(r#"{"give_item":"ring"}"#), vec![Effect::GiveItem("ring".into(), 1)]);
+        assert_eq!(fx(r#"{"give_item":"ring:3"}"#), vec![Effect::GiveItem("ring".into(), 3)]);
+        assert_eq!(fx(r#"{"take_item":"ring:2"}"#), vec![Effect::TakeItem("ring".into(), 2)]);
+        // four effects are still the most
+        let four = r#"{"remember":"a"},{"start_quest":"q"},{"give_item":"ring"},{"take_item":"ring"}"#;
+        assert_eq!(one_do(four).unwrap().nodes["a"].effects.len(), MAX_EFFECTS);
+        assert!(one_do(&format!(r#"{four},{{"quest_advance":"q"}}"#)).unwrap_err().contains("at most"));
+    }
+
+    #[test]
+    fn dialogue_bad_quest_and_item_forms_are_refused_with_a_path() {
+        for bad in [
+            r#"{"quest_step":"a:b:c"}"#,
+            r#"{"quest_step":"crypt_heart"}"#,
+            r#"{"quest_step":"Crypt:return"}"#,
+            r#"{"quest_step":":return"}"#,
+            r#"{"quest_done":"Old Debt"}"#,
+            r#"{"quest_done":"a:b"}"#,
+            r#"{"has_item":"ring:0"}"#,
+            r#"{"has_item":"ring:100"}"#,
+            r#"{"has_item":"ring:+2"}"#,
+            r#"{"has_item":"ring:"}"#,
+            r#"{"has_item":"ring:2:3"}"#,
+            r#"{"has_item":"Ring"}"#,
+            r#"{"has_item":2}"#,
+        ] {
+            let e = one_if(bad).unwrap_err();
+            assert!(e.contains("nodes.a.if.") && (e.contains("has_item") || e.contains("quest_")), "{bad}: {e}");
+        }
+        for bad in [
+            r#"{"start_quest":"a:b"}"#,
+            r#"{"start_quest":"Crypt"}"#,
+            r#"{"quest_advance":"a b"}"#,
+            r#"{"give_item":"ring:0"}"#,
+            r#"{"give_item":"ring:100"}"#,
+            r#"{"take_item":"Ring:2"}"#,
+            r#"{"take_item":"a:b:c"}"#,
+            r#"{"take_item":5}"#,
+        ] {
+            let e = one_do(bad).unwrap_err();
+            assert!(e.contains("nodes.a.do[0]."), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn dialogue_quest_and_item_conditions_hold_against_the_facts() {
+        let holds = |c: &str| Dialogue::parse(&format!(r#"{{"dialogue":"q","version":1,"start":["a"],"nodes":{{"a":{{"if":{c},"line":"Hi"}}}}}}"#)).unwrap().start(&mut Journal).is_some();
+        assert!(holds(r#"{"quest_step":"crypt_heart:return"}"#));
+        assert!(!holds(r#"{"quest_step":"crypt_heart:enter"}"#));
+        assert!(!holds(r#"{"quest_step":"other:return"}"#));
+        assert!(holds(r#"{"quest_done":"old_debt"}"#));
+        assert!(!holds(r#"{"quest_done":"crypt_heart"}"#));
+        assert!(holds(r#"{"has_item":"ring"}"#));
+        assert!(holds(r#"{"has_item":"ring:2"}"#));
+        assert!(!holds(r#"{"has_item":"ring:3"}"#));
+        assert!(!holds(r#"{"has_item":"coin"}"#));
+        // every part must hold
+        assert!(holds(r#"{"quest_done":"old_debt","has_item":"ring"}"#));
+        assert!(!holds(r#"{"quest_done":"old_debt","has_item":"coin"}"#));
+        // a world that knows no quests or items (the default methods) holds none of them
+        let d = one_if(r#"{"quest_done":"old_debt"}"#).unwrap();
+        assert!(d.start(&mut world(&[], 12.0)).is_none());
+        assert!(!Condition { has_item: Some(("ring".into(), 1)), ..Default::default() }.holds(&mut world(&[], 12.0)));
+        assert!(!Condition { quest_step: Some(("a".into(), "b".into())), ..Default::default() }.holds(&mut world(&[], 12.0)));
     }
 }
