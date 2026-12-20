@@ -21,7 +21,7 @@ pub const MAX_PROFESSIONS: usize = 64;
 /// Most bytes of one profession file, refused before it is parsed.
 pub const MAX_PROFESSION_TEXT: usize = 16 * 1024;
 /// The keys a profession may set: a def's, but not who it is or how it looks.
-const KEYS: &[&str] = &["profession", "version", "profile", "brain", "dialogue", "speed", "herd", "needs", "moods", "blackboard", "roles", "factions"];
+const KEYS: &[&str] = &["profession", "version", "profile", "brain", "dialogue", "speed", "herd", "needs", "moods", "blackboard", "roles", "factions", "combat"];
 
 /// The professions of a world, by id: each one's fields as a JSON object, ready to merge.
 #[derive(Clone, Debug, Default, PartialEq)]
