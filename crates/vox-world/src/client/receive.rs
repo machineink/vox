@@ -32,6 +32,7 @@ impl WorldClient {
             let tick = p.pose.tick;
             let at = Vec3::from(p.at) + o.offset;
             o.stream.push(p.pose, now);
+            o.last_pose_at = now;
             let i = o.places.partition_point(|q| q.0 < tick);
             o.places.insert(i, (tick, at, p.yaw));
             while o.places.len() > 120 {

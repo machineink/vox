@@ -414,7 +414,7 @@ fn voice_positions_are_in_blocks_and_the_listener_follows_the_camera() {
     // one block away from the listener: poses are in metres, so scale the listener's place
     let m = vox_core::BLOCK_M;
     places.push_back((1, Vec3::new(101.0 * m, 0.0, 100.0 * m), 0.0));
-    w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places, ghost: false, offset: Vec3::ZERO });
+    w.others.insert(7, Other { name: "Ann".into(), entity: None, stream: Stream::default(), places, ghost: false, offset: Vec3::ZERO, last_pose_at: 0.0 });
     assert_eq!(w.place_of(7), Some([101.0, 0.0, 100.0]));
     assert_eq!(w.place_of(8), None);
     let (at, yaw) = w.listener();
