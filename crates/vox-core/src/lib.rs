@@ -55,6 +55,7 @@ pub mod health;
 pub mod icicle;
 pub mod level;
 pub mod light;
+pub mod movement;
 pub mod moves;
 pub mod nav;
 pub mod nav_route;
