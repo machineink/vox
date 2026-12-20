@@ -1642,7 +1642,8 @@ pub const DUNGEON: &str = "dungeon:";
 /// How long an instance lasts, s: as long as a raid.
 pub const INSTANCE_LENGTH: u64 = RAID_LENGTH;
 /// Copies of dungeons a party may have made in an hour, new or afresh (so it can't roll copies,
-/// reset one by leaving it, or fill the host).
+/// reset one by leaving it, or fill the host): the default; `Directory::set_instances_per_hour`
+/// and `--instances-per-hour` change it.
 pub const INSTANCES_PER_HOUR: i64 = 3;
 
 /// The instance of dungeon `template` for `account`'s party: the one it has (made again on the
