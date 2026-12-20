@@ -52,8 +52,9 @@ pub const MAX_SECONDS: f64 = 3600.0;
 pub const MAX_NAME: usize = 32;
 /// Highest state a `prop_state` sense may name.
 pub const MAX_PROP_STATE: i64 = 7;
-/// Highest health a `health_below` sense may name.
-pub const MAX_HEALTH: i64 = 20;
+/// Highest health a `health_below` sense may name. It is read on the scale of an agent's
+/// `max_hp` (up to 255); a player's `hp` is in half-hearts and stays within 20.
+pub const MAX_HEALTH: i64 = 255;
 
 /// Every node kind in version 1; one outside it is refused (the list grows only with code).
 const KINDS: &[&str] = &[
@@ -61,7 +62,7 @@ const KINDS: &[&str] = &[
     "cooldown", "timeout", "guard", "player_near", "player_in_sight", "at", "time_of_day",
     "blackboard", "chance", "prop_state", "health_below", "stuck", "move_to", "wander", "patrol",
     "follow", "flee", "return_home", "face", "wait", "animate", "emote", "say", "set", "add", "sell", "use_prop",
-    "subtree", "strike", "place",
+    "subtree", "strike", "ability", "place",
 ];
 
 /// The kinds that are senses: usable as a node, and as keys of a condition.
@@ -196,6 +197,7 @@ pub enum Node {
     Emote(String),
     Say(String),
     Strike(f64), // blocks of reach: the world lands it, if its laws let this agent
+    Ability(String), // an ability id: its data says melee or ranged; the world decides if it lands
     /// put the named block at a place in reach, if the world's laws let this agent build there
     Place { at: Target, block: String },
     Set { key: String, value: Value },
@@ -482,6 +484,7 @@ fn body(
         "emote" => Node::Emote(name(v, path)?),
         "say" => Node::Say(name(v, path)?),
         "strike" => Node::Strike(in_range(v, path, 0.5, 6.0)?),
+        "ability" => Node::Ability(name(v, path)?),
         "place" => {
             let pair = list(v, 2, 2, path)?;
             Node::Place { at: target(&pair[0], path)?, block: name(&pair[1], path)? }
@@ -695,6 +698,7 @@ pub enum Intent {
     Face(Cell),
     Say(String),
     Strike(f64), // blocks of reach; the server decides if it lands
+    Ability(String), // an ability id; the server looks it up and decides if it lands
     Sell { item: String, count: u16 }, // the server finds a buyer within reach and settles
     Place { cell: Cell, block: String }, // the server decides if it is in reach and the laws allow it
     Animate(String),
@@ -897,6 +901,7 @@ impl<'a, S: Senses> Walker<'a, S> {
             Node::Emote(name) => self.fire(Intent::Emote(name.clone())),
             Node::Say(line) => self.fire(Intent::Say(line.clone())),
             Node::Strike(reach) => self.fire(Intent::Strike(*reach)),
+            Node::Ability(id) => self.fire(Intent::Ability(id.clone())),
             Node::Place { at, block } => match self.target_cell(at) {
                 Some(cell) => self.fire(Intent::Place { cell, block: block.clone() }),
                 None => Status::Failure,
