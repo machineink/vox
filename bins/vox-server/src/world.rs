@@ -198,7 +198,8 @@ impl WorldState {
                     }
                     // the tick's time up to here: the stats are made at its end, so this is the work above
                     let sim_ms = tick_at.elapsed().as_secs_f32() * 1000.0;
-                    publish.step(Instant::now(), || self.stats(sim_ms));
+                    publish.record(sim_ms);
+                    publish.step(Instant::now(), |window| self.stats(sim_ms, window));
                 }
                 Event::Status(reply) => {
                     let players = self.player_names();
