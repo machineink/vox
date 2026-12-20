@@ -5,7 +5,7 @@ crates/vox-world/src/outdoors.rs 2818
 crates/vox-core/src/tree64.rs 2603
 crates/vox-world/src/client/mod.rs 2385
 bins/vox-server/src/scripting.rs 2359
-crates/vox-core/src/brain.rs 1567
+crates/vox-core/src/brain.rs 1420
 bins/vox-server/src/sim.rs 2213
 crates/vox-core/src/shape.rs 2201
 bins/vox-server/src/far.rs 2190
