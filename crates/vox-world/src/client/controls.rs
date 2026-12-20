@@ -153,10 +153,12 @@ fn push_from_others(me: [f32; 3], my_id: u32, others: &[(u32, [f32; 3])], scale:
 
 /// Walking, flying, looking, choosing and building.
 ///
-/// Diablo camera (the default): WASD or the left stick walk relative to the screen, a left
-/// click (or holding it) walks to the point under the mouse, the wheel zooms, Q and E turn the
-/// view, right click builds where the mouse points, Shift + right click takes a block away.
-/// Behind camera (V switches): the mouse looks round once captured and the crosshair builds.
+/// Diablo camera (the default, except in a witness, script, measurement or picture run, which
+/// starts in first person; `--camera first|behind|diablo` chooses): WASD or the left stick walk
+/// relative to the screen, a left click (or holding it) walks to the point under the mouse, the
+/// wheel zooms, Q and R turn the view, right click builds where the mouse points, Shift + right
+/// click takes a block away. F5 (the View action) goes round the views: first person, behind, from above.
+/// Behind camera: the mouse looks round once captured and the crosshair builds.
 ///
 /// Walking, looking and building, from [`crate::input::Actions`] (keyboard and mouse or a
 /// gamepad, whichever is in use). Held break and place repeat, as in a creative world.
