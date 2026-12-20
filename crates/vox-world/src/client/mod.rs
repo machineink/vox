@@ -574,7 +574,7 @@ impl Default for WorldClient {
             weather_task: None,
             floor: None,
             pick_top: None,
-            cam_mode: CamMode::First,
+            cam_mode: CamMode::Diablo,
             zoom: 13.0,
             zoom_now: 13.0,
             focus: None,
@@ -657,7 +657,8 @@ impl WorldClient {
             .filter(|t| !t.trim().is_empty());
         let url = url.map(|u| ws_url(&u));
         let token_host = url.as_deref().map(url_host);
-        WorldClient { url, name, token, token_host, ..default() }
+        let cam_mode = camera_modes::start_camera(&std::env::args().collect::<Vec<_>>(), &|k| std::env::var_os(k).is_some());
+        WorldClient { url, name, token, token_host, cam_mode, ..default() }
     }
 
     /// Watch instead of play: see [`WorldClient::watch`].
