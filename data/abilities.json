@@ -1,1 +1,88 @@
-{"version":1,"abilities":[],"kits":[]}
+{
+  "version": 1,
+  "abilities": [
+    {
+      "id": "cleave",
+      "name": "Cleave",
+      "style": "melee",
+      "cost": { "stamina": 20 },
+      "time": { "cast": 0, "recover": 0.6, "cooldown": 0.8 },
+      "shape": { "arc": { "deg": 100, "reach_m": 2.5 } },
+      "effects": [
+        { "damage": { "min": 3, "max": 4 } },
+        { "knockback": { "metres": 1 } }
+      ]
+    },
+    {
+      "id": "shield_bash",
+      "name": "Shield bash",
+      "style": "melee",
+      "cost": { "stamina": 25 },
+      "time": { "cast": 0, "recover": 0, "cooldown": 6 },
+      "shape": { "target": { "reach_m": 1.8 } },
+      "effects": [
+        { "damage": { "min": 1, "max": 2 } },
+        { "knockback": { "metres": 2 } },
+        { "slow": { "factor": 0.5, "secs": 2 } }
+      ]
+    },
+    {
+      "id": "slam",
+      "name": "Slam",
+      "style": "melee",
+      "cost": { "stamina": 35 },
+      "time": { "cast": 0.4, "recover": 0.8, "cooldown": 10 },
+      "shape": { "arc": { "deg": 360, "reach_m": 3 } },
+      "effects": [
+        { "damage": { "min": 2, "max": 3 } },
+        { "knockback": { "metres": 1.5 } }
+      ]
+    },
+    {
+      "id": "shoot",
+      "name": "Shoot",
+      "style": "ranged",
+      "cost": { "stamina": 12 },
+      "time": { "cast": 0, "recover": 0.35, "cooldown": 0.2 },
+      "shape": { "projectile": { "speed_mps": 28, "radius_m": 0.15, "range_m": 40, "gravity_mps2": 9.8 } },
+      "effects": [
+        { "damage": { "min": 2, "max": 3 } }
+      ]
+    },
+    {
+      "id": "power_shot",
+      "name": "Power shot",
+      "style": "ranged",
+      "cost": { "stamina": 30 },
+      "time": { "cast": 0.6, "recover": 0, "cooldown": 8 },
+      "shape": { "projectile": { "speed_mps": 40, "radius_m": 0.15, "range_m": 50, "gravity_mps2": 9.8 } },
+      "effects": [
+        { "damage": { "min": 5, "max": 6 } }
+      ]
+    },
+    {
+      "id": "snare",
+      "name": "Snare",
+      "style": "ranged",
+      "cost": { "stamina": 20 },
+      "time": { "cast": 0, "recover": 0, "cooldown": 12 },
+      "shape": { "projectile": { "speed_mps": 20, "radius_m": 0.15, "range_m": 40, "gravity_mps2": 9.8 } },
+      "effects": [
+        { "damage": { "min": 1, "max": 1 } },
+        { "slow": { "factor": 0.4, "secs": 3 } }
+      ]
+    }
+  ],
+  "kits": [
+    {
+      "id": "warrior",
+      "name": "Warrior",
+      "abilities": ["cleave", "shield_bash", "slam"]
+    },
+    {
+      "id": "ranger",
+      "name": "Ranger",
+      "abilities": ["shoot", "power_shot", "snare"]
+    }
+  ]
+}

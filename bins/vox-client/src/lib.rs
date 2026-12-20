@@ -978,7 +978,7 @@ fn queue_admits(count: usize, bytes: usize, size: usize) -> bool {
 /// hex digits). The test `the_official_pack_is_the_committed_signed_file` checks it against that file,
 /// so a new signed file (signed-packs.md, R6.2) changes this with it.
 #[cfg(any(target_arch = "wasm32", test))]
-const OFFICIAL_VOX_PACK: &str = "a5e2260dca6907f67094060a37832bc34389ab4d6b9aebeacff57cd57ca13a34";
+const OFFICIAL_VOX_PACK: &str = "dcc33f0e1820ccf21c0bb070ff1c854178fcbf63a03a6cff560f28796f12b101";
 
 /// The entry of the manifest `m` for `path`, if the pack holds that file. Its hash names where the
 /// file is fetched from. The pack's paths drop `assets/` (tools/assets/pack_official.sh), so
