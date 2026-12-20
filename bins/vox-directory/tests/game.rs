@@ -450,12 +450,7 @@ async fn tickets_for_portals() {
 
 #[tokio::test]
 async fn instances_per_hour_setting_raises_the_cap() {
-    // a stand-in host that makes any dungeon it is asked for
-    let host = axum::Router::new().route("/api/host/instance", axum::routing::post(|| async { axum::Json(json!({})) }));
-    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let host_url = format!("http://{}", l.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(l, host).await.unwrap() });
-    let (d, base) = serve_with(Some(host_url)).await;
+    let (d, base) = serve_with(Some(solo_host().await)).await;
     d.set_instances_per_hour(5);
 
     // a party of one is still a party

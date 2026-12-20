@@ -5,7 +5,9 @@
 //! finished (an item handed in that was never granted, a last step that is not back at the
 //! giver). Every error names its path, such as `quests[0].steps[2].goal`.
 //!
-//! The file (M1's grammar; reputation, waypoints and unlocks are not in it yet):
+//! The file (M1's grammar; reputation, waypoints and unlocks are not in it yet, nor are
+//! use-a-block or entity goals, finish-a-campaign-stage goals, script-flag goals, branches and
+//! failure, or scope; docs/design/campaigns-and-quests.md section 3.1):
 //!
 //! ```json
 //! { "version": 1, "quests": [ { "quest": "crypt_heart", "title": "The Crypt's Heart",
@@ -24,8 +26,8 @@
 //! A step's goal is one of `reach` (a world, by name prefix, and optionally a place `[x, y, z,
 //! radius]`), `talk`, `kill`, `collect`, `deliver` or `objective`. `items` names the quest's own
 //! items; `grants` are added to what the player holds when a step is done, and a `deliver` takes
-//! them back. Reward item ids are checked against the item table by the server's loader, not
-//! here.
+//! them back. Reward item ids are not checked against the item table here: the world server's
+//! quest loader must do that, and `tests/quest_data.rs` checks the shipped file.
 //!
 //! The world reports what happened as a [`QuestEvent`]; [`QuestDef::apply`] moves a
 //! [`QuestState`] and says what changed. Nothing here grants a reward or reads a clock: that is
@@ -113,7 +115,7 @@ pub struct Step {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rewards {
     pub coins: u32,
-    /// item id and count; the ids are checked by the server's loader
+    /// item id and count; the world server's quest loader must check the ids against the item table
     pub items: Vec<(String, u32)>,
     pub flags: Vec<String>,
 }
@@ -450,6 +452,15 @@ impl QuestState {
             return None;
         }
         if st.held.keys().any(|k| !def.items.contains_key(k)) || (st.paid && !st.done) || (st.done && usize::from(st.step) + 1 != def.steps.len()) {
+            return None;
+        }
+        // A count only means something on a counting step, and short of its goal: `apply` clears
+        // it when a step is done, so a stored count at or past `n` would finish the step early.
+        let count_ok = match &def.steps[usize::from(st.step)].goal {
+            Goal::Kill { n, .. } | Goal::Collect { n, .. } => st.count < *n,
+            _ => st.count == 0,
+        };
+        if !count_ok {
             return None;
         }
         Some(st)
@@ -888,6 +899,51 @@ mod tests {
         }
         let big = format!(r#"{{"step":0,"count":0,"held":{{}},"done":false,"paid":false}}{}"#, " ".repeat(MAX_STATE_BYTES));
         assert_eq!(QuestState::decode(&big, q), None);
+    }
+
+    #[test]
+    fn quest_state_count_is_checked_against_the_step() {
+        let set = sample();
+        let q = set.get("crypt_heart").unwrap();
+        let at = |step: u8, count: u32| format!(r#"{{"step":{step},"count":{count},"held":{{}},"done":false,"paid":false}}"#);
+        // step 1 is `kill n:1`: only a count of 0 is short of the goal
+        assert!(QuestState::decode(&at(1, 0), q).is_some());
+        assert_eq!(QuestState::decode(&at(1, 1), q), None);
+        assert_eq!(QuestState::decode(&at(1, 998), q), None);
+        // steps 0 (reach) and 3 (deliver) do not count
+        assert_eq!(QuestState::decode(&at(0, 1), q), None);
+        assert_eq!(QuestState::decode(&at(3, 1), q), None);
+
+        // a collect step of 3 allows 0 to 2
+        let doc = r#"{"version":1,"quests":[{"quest":"q","title":"T","giver":"g","items":{"x":"X"},"steps":[
+            {"id":"c","text":"c","goal":{"collect":{"item":"x","n":3}}},
+            {"id":"d","text":"d","goal":{"talk":{"to":"g"}}}]}]}"#;
+        let c = QuestSet::from_json(doc).unwrap();
+        let c = c.get("q").unwrap();
+        assert!(QuestState::decode(&at(0, 2), c).is_some());
+        assert_eq!(QuestState::decode(&at(0, 3), c), None);
+    }
+
+    #[test]
+    fn quest_hostile_json_is_refused() {
+        let nested = "[".repeat(10_000);
+        assert!(nested.len() < MAX_QUEST_BYTES);
+        let step = |goal: &str, extra: &str| {
+            format!(r#"{{"version":1,"quests":[{{"quest":"q","title":"T","giver":"g","steps":[{{"id":"a","text":"a","goal":{goal}{extra}}}]}}]}}"#)
+        };
+        for bad in [
+            "null".to_string(),
+            "[]".to_string(),
+            "not json".to_string(),
+            r#"{"version":1,"quests":[1]}"#.to_string(),
+            step("5", ""),
+            step(r#"{"talk":{"to":"g"}}"#, r#","marker":5"#),
+            step(r#"{"talk":{"to":"g"},"kill":{"def":"d","n":1}}"#, ""),
+            nested,
+        ] {
+            let head: String = bad.chars().take(60).collect();
+            assert!(QuestSet::from_json(&bad).is_err(), "{head}");
+        }
     }
 
     #[test]
