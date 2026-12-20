@@ -19,7 +19,7 @@
       {
        "place": [
         "bed",
-        "moss"
+        "wheat_sprout"
        ]
       },
       {
@@ -53,7 +53,7 @@
       {
        "place": [
         "bed",
-        "leaves"
+        "wheat_green"
        ]
       },
       {
@@ -84,7 +84,7 @@
       {
        "place": [
         "bed",
-        "straw_bale"
+        "wheat_ripe"
        ]
       },
       {
@@ -118,7 +118,7 @@
       {
        "place": [
         "bed",
-        "moss"
+        "farmland"
        ]
       },
       {
