@@ -831,7 +831,8 @@ pub fn update(
             .fold(f32::INFINITY, f32::min);
         let near = (nearest * 0.97).max(0.05);
         if let Projection::Perspective(mp) = cam_proj {
-            let want = PerspectiveProjection { near, ..mp.clone() };
+            // the far plane is the full one: the other side's ground may lie lower than this side's
+            let want = PerspectiveProjection { near, far: crate::client::FAR_FULL, ..mp.clone() };
             match &mut *ep {
                 Projection::Perspective(e) if e.fov == want.fov && (e.near - near).abs() < 1e-3 => {}
                 _ => *ep = Projection::Perspective(want),
