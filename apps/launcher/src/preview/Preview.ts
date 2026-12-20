@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { catalogueFile } from "../api";
-import { bareTop, fitFor, placeFor, type HeadFit, type Worn } from "./placement";
+import { OUTFIT_JOINTS, bareTop, fitFor, outfitFile, placeFor, shapeFor, type HeadFit, type Worn } from "./placement";
 
 export class Preview {
   private readonly cache = new Map<string, Promise<GLTF>>();
@@ -29,6 +29,7 @@ export class Preview {
     private readonly canvas: HTMLCanvasElement,
     private readonly fits: Record<string, HeadFit> = {},
     private readonly bare: Record<string, number> = {},
+    private readonly shapes: Record<string, string> = {},
   ) {
     const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -105,17 +106,19 @@ export class Preview {
   async show(model: string, worn: Worn[]) {
     const ticket = ++this.want;
     const gltf = await this.load(model);
-    // an item that cannot be had is left off: the character still shows
+    // an item that cannot be had is left off: the character still shows. A body item is the file
+    // for this character's body shape.
     const got = await Promise.all(
-      worn.map((w) =>
-        this.load(w.file).then(
+      worn.map((w) => {
+        const file = w.slot === "body" ? outfitFile(w.files, shapeFor(this.shapes, model), w.file) : w.file;
+        return this.load(file).then(
           (g) => ({ ...w, g }),
           (err: unknown) => {
-            console.warn("no 3D model for", w.file, err);
+            console.warn("no 3D model for", file, err);
             return null;
           },
-        ),
-      ),
+        );
+      }),
     );
     const items = got.filter((x) => x !== null);
     if (ticket !== this.want || this.gone) return;
@@ -139,6 +142,19 @@ export class Preview {
       head.material = m;
     }
     for (const it of items) {
+      if (it.slot === "body") {
+        // one scene per joint, each on its own bone at the origin. The Head scene is left off: the
+        // head's things are the hat and face pieces, placed apart.
+        it.g.scenes.forEach((scene, i) => {
+          const joint = OUTFIT_JOINTS[i];
+          const bone = joint && i !== 1 ? body.getObjectByName(joint) : undefined;
+          if (!bone) return;
+          const layer = scene.clone(true);
+          castShadows(layer);
+          bone.add(layer);
+        });
+        continue;
+      }
       const place = placeFor(it, fit, bare?.visible ? top : undefined);
       const part = place.part === "head" ? head : hand;
       if (!part) continue;

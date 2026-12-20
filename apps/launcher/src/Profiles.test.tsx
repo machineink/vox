@@ -90,7 +90,9 @@ describe("the default packs on the Installations tab", () => {
     const html = renderToStaticMarkup(
       wrap(<Profiles book={book} packs={[shipped]} protocol={null} running={false} onBook={noop} onError={noop} onGraphics={noop} />),
     );
-    expect(html).not.toContain("Vox (default)");
-    expect(html).toContain("No packs are installed. Add one in Collections.");
+    // The Collections section below lists the default pack (with its badge), but no checkbox offers it.
+    expect(html).not.toContain('type="checkbox"');
+    expect(html).toContain("No collections are installed. Add one below.");
+    expect(html).toContain("Collections in this installation");
   });
 });

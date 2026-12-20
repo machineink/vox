@@ -62,10 +62,11 @@ describe("collections the directory offers", () => {
     expect(action(offered, [{ ...own, id: "vox-christmas", hash: offered.blake3 }])).toBe("installed");
   });
 
-  test("the page names itself and says what to do", () => {
+  test("the section names itself and says what to do", () => {
     const html = page([]);
     expect(html).toContain("Collections");
     expect(html).toContain("Add tiles, sounds or fonts from a file");
-    expect(html).toContain("wear it in");
+    expect(html).toContain("Install one here, then turn it on");
+    expect(html).toContain("Wear what it adds on the Character page.");
   });
 });

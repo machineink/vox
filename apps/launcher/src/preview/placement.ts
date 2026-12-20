@@ -17,16 +17,32 @@ export interface HeadFit {
 /** What a character without an entry in the table gets. */
 export const DEFAULT_FIT: HeadFit = { top: 0.62, width: 0.7, front: 0.31, eye_y: 0.25, mouth_y: 0.07 };
 
-/** One worn thing: where it goes (`slot`), which it is (`id`) and its model's path. */
+/** The joints of an outfit GLB, one scene each, in this order (tools/assets/build_animals.py JOINTS). */
+export const OUTFIT_JOINTS = ["Hips", "Head", "UpperArm_L", "LowerArm_L", "UpperArm_R", "LowerArm_R", "UpperLeg_L", "LowerLeg_L", "UpperLeg_R", "LowerLeg_R"] as const;
+
+/** A body shape: the rig's three builds (data/body_fit.json). */
+export type Shape = "standard" | "wide" | "peanut";
+
+const SHAPES: readonly Shape[] = ["standard", "wide", "peanut"];
+
+/** One worn thing: where it goes (`slot`), which it is (`id`), its model's path, and for a fitted body item its file per shape. */
 export interface Worn {
   slot: Slot;
   id: string;
   file: string;
+  files?: Partial<Record<Shape, string>>;
 }
 
 /** The file name of a model path: `models/cat.glb` is `cat.glb`, the key of both tables. */
 export function fileOf(model: string): string {
   return model.split("/").pop() ?? model;
+}
+
+/** The body shape of a model, from its file name's entry in the table; anything else is standard. */
+export function shapeFor(shapes: Record<string, string>, model: string): Shape {
+  const f = fileOf(model);
+  const s = Object.prototype.hasOwnProperty.call(shapes, f) ? shapes[f] : undefined;
+  return SHAPES.find((x) => x === s) ?? "standard";
 }
 
 /** The fit for a model, or the default; a table entry with a bad number is not used. */
@@ -94,6 +110,22 @@ export function cleanFits(raw: unknown): Record<string, HeadFit> {
     }
   }
   return out;
+}
+
+/** The shapes table as the page reads it: only entries naming a known shape are kept. */
+export function cleanShapes(raw: unknown): Record<string, Shape> {
+  const out: Record<string, Shape> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const s = SHAPES.find((x) => x === v);
+    if (s) out[k] = s;
+  }
+  return out;
+}
+
+/** The file of a fitted body item for `shape`, or its standard file, or the item's own file. */
+export function outfitFile(files: Partial<Record<Shape, string>> | undefined, shape: Shape, fallback: string): string {
+  return files?.[shape] ?? files?.standard ?? fallback;
 }
 
 export function cleanBare(raw: unknown): Record<string, number> {

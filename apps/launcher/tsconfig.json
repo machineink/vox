@@ -14,5 +14,5 @@
     "isolatedModules": true,
     "types": ["bun"]
   },
-  "include": ["src", "build.ts"]
+  "include": ["src", "build.ts", "prototype.ts"]
 }
