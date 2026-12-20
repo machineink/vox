@@ -134,13 +134,17 @@ runs the directory and every world (`wss://vox.fail/w/<port>/ws`), asleep when n
 playing, with its databases kept in R2. `deploy/README.md` has the steps, and how to host Vox
 yourself instead. The desktop client goes to vox.fail by default.
 
-**Moving and building:** you start from above, where the mouse points at things. **F5** changes
-the view: from above, then first person (looking around with the mouse), then behind your shoulder.
-From above, **left click** walks to the point under the pointer, **right click** places a block, **Shift + right click**
-removes one, and the **wheel** zooms. **1–9** choose a quick block (there is no hotbar; **Tab** holds the block wheel, **G** the emote wheel). Some places have a fixed
-camera that takes over while you're there. A controller: left stick walks, right stick looks,
-South jumps, D-pad down flies, RT breaks, LT places, the left bumper holds the block wheel and
-the right bumper the emote wheel. The
+**Moving and building:** you start from above, where the mouse points at things (witness,
+script, measurement and picture runs start in first person; `--camera first|behind|diablo` chooses). **F5**
+changes the view: from above, then first person, then behind your shoulder. From above, **left
+click** walks to the point under the pointer, **right click** places a block, **Shift + right
+click** removes one, the **wheel** zooms and **Q** and **R** turn the view. In first person and
+behind, a click captures the mouse to look round, **left click** breaks a block, **right click**
+places one and the **wheel** steps through the quick blocks. **1–9** choose a quick block. The
+block wheel is off for now, so it has no button; hold **B** for the emote wheel. Some places have
+a fixed camera that takes over while you're there. A controller: left stick walks, right stick
+looks, South jumps, D-pad down flies, RT breaks, LT places, **LB** and **RB** step through the
+quick blocks (they wrap) and **D-pad left** holds the emote wheel. The
 show's hotkeys are off while you're in a world. Others appear as their own characters, moving as
 they move. Every control is listed in [the player help](../help/controls.md).
 
