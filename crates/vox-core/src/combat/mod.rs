@@ -1,6 +1,7 @@
 //! Combat's state as rules with no engine: who a fighter is, a stamina pool, cooldowns, the lock
 //! while a swing plays, status effects (a slow, a knock-back), and the abilities and kits read
-//! from `data/abilities.json` (`ability`).
+//! from `data/abilities.json` (`ability`), the hit tests (`geom`) and the function that turns an
+//! ability into hits (`resolve`).
 //!
 //! Like [`crate::health`] none of it reads a clock: the caller passes `now` (seconds, the
 //! server's clock) into every call. Every number here is a starting value, kept in one place so
@@ -9,11 +10,15 @@
 use serde::{Deserialize, Serialize};
 
 pub mod ability;
+pub mod geom;
 pub mod pool;
+pub mod resolve;
 pub mod status;
 
 pub use ability::{Abilities, AbilityDef, Cost, Effect, Kit, Shape, Style, Timing};
+pub use geom::Body;
 pub use pool::{Cooldowns, Pool, Swing};
+pub use resolve::{Aim, Caster, Hit, MAX_HITS, ShotSpawn, launch, resolve_instant};
 pub use status::Status;
 
 /// Full stamina, in points. A starting value.
