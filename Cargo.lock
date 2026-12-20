@@ -8530,6 +8530,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "vox-bots"
+version = "0.8.5"
+dependencies = [
+ "axum 0.8.9",
+ "futures-util",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tracing",
+ "tracing-subscriber",
+ "vox-art",
+ "vox-core",
+ "vox-server",
+]
+
+[[package]]
 name = "vox-client"
 version = "0.8.5"
 dependencies = [
