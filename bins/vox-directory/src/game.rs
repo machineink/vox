@@ -34,7 +34,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
 };
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::witness::is_witness;
@@ -393,24 +393,12 @@ pub(crate) async fn inventory(State(d): State<Directory>, h: HeaderMap) -> Res<J
     Ok(Json(json!({ "items": items, "bag": bag })))
 }
 
-#[derive(Serialize)]
-struct HostBagRequest {
-    account: u64,
-}
-
 /// A player's bag as the host reads it, or `None` when there is no host or it can't answer in
 /// time. The inventory's items are shown either way.
 async fn host_bag(d: &Directory, account: u64) -> Option<Value> {
     let host = d.0.instance_host.clone()?;
     let secret = d.0.world_secret.clone()?;
-    let r = d.0.http
-        .post(format!("{host}/api/host/bag"))
-        .json(&HostBagRequest { account })
-        .bearer_auth(&secret)
-        .timeout(BAG_WAIT)
-        .send()
-        .await
-        .ok()?;
+    let r = d.0.http.get(format!("{host}/api/host/bag/{account}")).bearer_auth(&secret).timeout(BAG_WAIT).send().await.ok()?;
     if r.status().as_u16() != 200 {
         return None;
     }
