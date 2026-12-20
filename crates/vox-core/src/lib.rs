@@ -69,6 +69,7 @@ pub mod plants;
 pub mod portal;
 pub mod predict;
 pub mod probes;
+pub mod quest;
 pub mod reaction;
 pub mod rules;
 pub mod ray;
