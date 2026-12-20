@@ -87,6 +87,17 @@ impl Profile {
         }
     }
 
+    /// How far full detail reaches from above, metres: what the screen shows of the ground at the
+    /// farthest zoom (audit 5.8: phone 32, browser and Deck 48, desktop 64, `high` 96).
+    pub fn topdown_view_m(self) -> f32 {
+        match self {
+            Profile::Mobile => 32.0,
+            Profile::Browser | Profile::Deck => 48.0,
+            Profile::Desktop => 64.0,
+            Profile::High => 96.0,
+        }
+    }
+
     pub fn detail(self) -> Detail {
         match self {
             Profile::Desktop => Detail {
@@ -118,6 +129,8 @@ impl Profile {
                 haze: false,
                 clouds: 2,
                 cloud_shadows: true,
+                volumetric_fog: true,
+                depth_of_field: true,
             },
             // measured on a Ryzen 7 9800X3D and an RTX 5080 (docs/design/load-performance.md): the
             // meshing runs on the async compute threads, so the frame's share stays small; 192 m of
@@ -148,6 +161,8 @@ impl Profile {
                 haze: false,
                 clouds: 3,
                 cloud_shadows: true,
+                volumetric_fog: true,
+                depth_of_field: true,
             },
             // a Steam Deck in orbit ran 10 to 20 fps on the desktop profile, with the GPU at 17 ms
             // and frames of over half a second: the far rings' planning and spawning on four slow
@@ -182,6 +197,8 @@ impl Profile {
                 haze: false,
                 clouds: 1,
                 cloud_shadows: false,
+                volumetric_fog: true,
+                depth_of_field: true,
             },
             Profile::Browser => Detail {
                 profile: self,
@@ -207,6 +224,8 @@ impl Profile {
                 haze: false,
                 clouds: 1,
                 cloud_shadows: false,
+                volumetric_fog: true,
+                depth_of_field: true,
             },
             Profile::Mobile => Detail {
                 profile: self,
@@ -232,6 +251,8 @@ impl Profile {
                 haze: false,
                 clouds: 0,
                 cloud_shadows: false,
+                volumetric_fog: true,
+                depth_of_field: true,
             },
         }
     }
@@ -307,6 +328,13 @@ pub struct Detail {
     /// the clouds' shadows drift over the world's blocks (`block.wesl`). On for the desktop and
     /// `high`, off elsewhere: one more layer of noise for every block pixel
     pub cloud_shadows: bool,
+    /// the camera may draw the fog volume (still only at the `High` level, and only where the
+    /// weather is foggy: `outdoors::weather_look`). Off from above: a top-down pixel is far from
+    /// the fog's box, and the pass costs the frame what it cannot show there
+    pub volumetric_fog: bool,
+    /// the camera may keep its near-plane defocus (`vox-client`'s `near_focus`). Off from above,
+    /// where it softens the character under the cursor for nothing
+    pub depth_of_field: bool,
 }
 
 impl Default for Detail {
@@ -319,6 +347,25 @@ impl Detail {
     /// The resource if the app has one, else the platform's default.
     pub fn of(d: Option<&Detail>) -> Detail {
         d.copied().unwrap_or_default()
+    }
+
+    /// The rows for the camera (docs/design/audit-2026-12-19-engine-rendering.md, 5.8).
+    /// `from_above` is the view from above ([`crate::client::WorldClient::topdown_view`]): there
+    /// the far rings are off, full detail reaches only as far as the screen does, and volumetric
+    /// fog and depth of field are off: the rings' 10,000 entities and shadow casters cost the
+    /// frame more than a view of the ground near you can use. The radius only ever shrinks, so a
+    /// smaller `view_m` the player set is kept. Any other camera gets the profile's own rows.
+    pub fn for_camera(self, from_above: bool) -> Detail {
+        if !from_above {
+            return self;
+        }
+        Detail {
+            view_m: self.view_m.min(self.profile.topdown_view_m()),
+            lod_rings: 0,
+            volumetric_fog: false,
+            depth_of_field: false,
+            ..self
+        }
     }
 
     /// This profile's numbers with `key=value` overrides applied, in order (a later pair wins).
@@ -602,6 +649,36 @@ mod tests {
         assert_eq!(m.far_depth, 6);
         assert_eq!(m.far_kbps, 384);
         assert_eq!(m.far_mb, 8);
+    }
+
+    #[test]
+    fn for_camera_from_above_has_no_rings_and_a_smaller_view() {
+        for p in [Profile::Desktop, Profile::High, Profile::Deck, Profile::Browser, Profile::Mobile] {
+            let d = p.detail();
+            let top = d.for_camera(true);
+            assert_eq!(top.lod_rings, 0, "{p:?}");
+            assert!(!top.volumetric_fog && !top.depth_of_field, "{p:?}");
+            assert_eq!(top.view_m, d.view_m.min(p.topdown_view_m()), "{p:?}");
+            assert!(top.view_m <= d.view_m, "{p:?}");
+            // the rest is the profile's own
+            assert_eq!(Detail { view_m: d.view_m, lod_rings: d.lod_rings, volumetric_fog: true, depth_of_field: true, ..top }, d, "{p:?}");
+        }
+        assert_eq!(Profile::Desktop.detail().for_camera(true).view_m, 64.0);
+        assert_eq!(Profile::High.detail().for_camera(true).view_m, 96.0);
+    }
+
+    #[test]
+    fn for_camera_leaves_the_other_views_alone() {
+        for p in [Profile::Desktop, Profile::High, Profile::Deck, Profile::Browser, Profile::Mobile] {
+            assert_eq!(p.detail().for_camera(false), p.detail(), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn for_camera_keeps_a_view_the_player_made_smaller() {
+        let (d, problems) = Profile::Desktop.detail().with_overrides(&ov(&["view_m=40"]));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(d.for_camera(true).view_m, 40.0);
     }
 
     #[test]

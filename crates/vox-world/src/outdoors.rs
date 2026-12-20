@@ -376,6 +376,11 @@ pub struct Outdoors {
     drift_at: f64,
     /// how much a flash lights the land this frame (0-1), nearer flashes more
     flash_light: f32,
+    /// the camera's depth of field while the view is from above and it is taken off ([`topdown_look`])
+    dof_held: Option<bevy::post_process::dof::DepthOfField>,
+    /// the dome is drawing the planet's map below you this frame (set by [`update`]); the sky
+    /// must not be hidden then
+    map_shown: bool,
 }
 
 impl Default for Outdoors {
@@ -423,6 +428,8 @@ impl Default for Outdoors {
             drift: Vec2::ZERO,
             drift_at: 0.0,
             flash_light: 0.0,
+            dof_held: None,
+            map_shown: false,
         }
     }
 }
@@ -1653,6 +1660,25 @@ pub fn fog_visibility(vis: f32, view_m: f32, lod_rings: u8, far: bool) -> f32 {
     vis.min(reach)
 }
 
+/// How far below the horizon the camera must look before the sky is not drawn, degrees. The
+/// default lens is 45 degrees tall, so at 30 its top edge still looks 7.5 degrees down: no sky
+/// is on the screen, and the dome's cloud march is paid for nothing.
+pub const TOPDOWN_PITCH_DEG: f32 = 30.0;
+
+/// Whether the camera looks down steeply enough (`dir_y` is its forward direction's up part, so
+/// -0.5 is 30 degrees down) for the dome to be hidden and the clear colour to stand in for the
+/// sky. Never where the dome draws something the ground does not: `keeps_dome` is true in orbit, on
+/// the moon, in the fall from space (planet and stars) and while the planet's map is drawn below.
+pub fn topdown_sky(dir_y: f32, keeps_dome: bool) -> bool {
+    dir_y.is_finite() && !keeps_dome && -dir_y > TOPDOWN_PITCH_DEG.to_radians().sin()
+}
+
+/// Whether the dome draws the planet's map below you: a planet hangs under this world and you are
+/// above [`TILE_MAP_GONE_M`] over its ground (`agl_m`; None is the descent world, which always does).
+pub fn map_below_shown(has_map: bool, agl_m: Option<f32>) -> bool {
+    has_map && agl_m.is_none_or(|a| a > TILE_MAP_GONE_M)
+}
+
 /// How much farther the game sees through the planet's haze than the authored look says (520 m by
 /// day, 260 m at night, times the biome's factor). The authored haze was 68 per cent fog at 200 m;
 /// six times as far leaves the ground crisp to a few hundred metres, and the far field's reach
@@ -1922,6 +1948,7 @@ pub fn update(
         }
         _ => None,
     };
+    out.map_shown = map_below_shown(out.below.is_some(), agl_m);
     let mut look = out.sky();
     // the biome you're in tints the sky and the haze, and changes the light and how far you see
     if let Some(b) = biome.as_deref() {
@@ -2190,7 +2217,10 @@ pub fn update(
     if let Some(d) = detail {
         let view = w.view_now();
         let view_m = f32::from(view.radius) * vox_core::world::CHUNK as f32 * vox_core::BLOCK_M;
-        vis = fog_visibility(vis, view_m, view.rings, d.far);
+        // from above the camera is tens of metres from you, and the fog is measured from it: it
+        // ends at the view radius round you, not round the camera
+        let back = if w.topdown_view() { cam_t.translation.distance(Vec3::from(w.body.pos) * w.block_size()) } else { 0.0 };
+        vis = fog_visibility(vis, view_m + back, view.rings, d.far);
     }
     // a storm or a blizzard overhead cuts how far you see, after the cap: the clear-air view is
     // often the far field's whole reach, and a storm must still close in on it
@@ -2298,6 +2328,59 @@ pub fn update(
     }
 }
 
+/// The world camera with the parts [`topdown_look`] reads: where it looks, its fog, its defocus.
+type LensCameras<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, &'static Transform, Option<&'static DistanceFog>, Option<&'static bevy::post_process::dof::DepthOfField>),
+    With<crate::WorldCamera>,
+>;
+
+/// The view from above's sky and lens: while the camera looks steeply down ([`topdown_sky`]) the
+/// dome is hidden and the clear colour is the fog's, so the ground's far edge fades into the colour
+/// behind it; and in the rows `Detail::for_camera` gives the view from above the near-plane
+/// defocus is taken off the camera (kept here and put back when the view leaves it). Runs after
+/// [`update`], which sets the fog.
+#[allow(clippy::too_many_arguments)]
+pub fn topdown_look(
+    mut out: ResMut<Outdoors>,
+    w: Res<WorldClient>,
+    studio: Res<Studio>,
+    detail: Option<Res<Detail>>,
+    mut clear: ResMut<ClearColor>,
+    cams: LensCameras,
+    mut domes: Query<&mut Visibility, With<SkyDome>>,
+    mut commands: Commands,
+) {
+    if !w.active() || !w.ready {
+        return;
+    }
+    let Ok((cam, cam_t, fog, dof)) = cams.single() else { return };
+    let look = out.sky();
+    let keeps_dome = matches!(look.style, Style::Orbit | Style::Moon) || look.altitude_km > RAIN_CEILING_KM || out.map_shown;
+    let top = detail.is_some() && w.topdown_view() && topdown_sky(cam_t.forward().y, keeps_dome);
+    for mut v in &mut domes {
+        let want = if top { Visibility::Hidden } else { Visibility::Inherited };
+        if *v != want {
+            *v = want;
+        }
+    }
+    if top && let Some(f) = fog {
+        clear.0 = f.color;
+    }
+    let lens = w.detail_now(detail.as_deref()).depth_of_field;
+    if !lens && let Some(d) = dof {
+        out.dof_held = Some(*d);
+        commands.entity(cam).remove::<bevy::post_process::dof::DepthOfField>();
+    } else if lens && dof.is_none() && let Some(d) = out.dof_held.take() {
+        // the level may have dropped the passes while it was held (auto quality): put it back only
+        // where the camera still carries them
+        if studio.level >= crate::Level::Medium {
+            commands.entity(cam).insert(d);
+        }
+    }
+}
+
 /// Above this altitude (km) it doesn't rain or snow on the camera.
 const RAIN_CEILING_KM: f32 = 12.0;
 
@@ -2371,6 +2454,9 @@ pub fn weather_look(
     // no air up in orbit or on the moon, and the planet's storm doesn't reach the fall from
     // orbit's upper part: it rains only below the clouds
     let airless = matches!(look.style, Style::Orbit | Style::Moon) || look.altitude_km > RAIN_CEILING_KM;
+    // from above the rain and the fog box stand where you are, at the ground, not under a camera
+    // that is tens of metres up and back
+    let at = if detail.is_some() && w.topdown_view() { Vec3::from(w.body.pos) * size } else { cam_t.translation };
     let rain = if airless { 0.0 } else { local_rain.max(planet_rain) };
     let snow = match (air, planet_here) {
         (_, Some(s)) if planet_rain > local_rain => s.snow,
@@ -2384,7 +2470,7 @@ pub fn weather_look(
             .spawn((
                 Mesh3d(meshes.add(rain_mesh())),
                 MeshMaterial3d(mat.clone()),
-                Transform::from_translation(cam_t.translation),
+                Transform::from_translation(at),
                 NotShadowCaster,
                 NotShadowReceiver,
                 RainRig,
@@ -2408,7 +2494,7 @@ pub fn weather_look(
                 t.translation = Vec3::new(cam_t.translation.x, f as f32 * size, cam_t.translation.z);
             }
         } else if rig {
-            t.translation = cam_t.translation;
+            t.translation = at;
         }
     }
     // ---- flames lean and water runs with the wind (four times a second)
@@ -2460,10 +2546,10 @@ pub fn weather_look(
     // ---- the fog volume, baked from the weather twice a second (High quality)
     let Some(wx) = w.weather.as_ref() else { return };
     let foggy = !matches!(out.style, Style::Earth | Style::Orbit | Style::Moon) || air.is_some_and(|a| a.visibility < 3000.0 || a.humidity > 0.9);
-    let want = foggy && studio.level == crate::Level::High;
+    let want = foggy && studio.level == crate::Level::High && w.detail_now(detail.as_deref()).volumetric_fog;
     let span = FOG_BOX;
-    let floor_y = wx.climate.ground.max(cam_t.translation.y - 8.0);
-    let centre = Vec3::new(cam_t.translation.x, floor_y + span.y * 0.5, cam_t.translation.z);
+    let floor_y = wx.climate.ground.max(at.y - 8.0);
+    let centre = Vec3::new(at.x, floor_y + span.y * 0.5, at.z);
     // the texture was baked round where the box was then; slide it so the fog stays put
     let offset = (centre - out.baked_at) / span;
     // the fog shines by the light it scatters (Bevy's fog takes no light from the sky, so

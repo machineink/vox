@@ -1152,6 +1152,21 @@ impl WorldClient {
         vox_core::wire::View { centre: ChunkKey::of(at.map(|v| v.floor() as i32)), radius, rings, budget_kbps: self.far_budget_kbps }
     }
 
+    /// Whether the camera on the screen is the one from above: the Diablo view, not the watcher's
+    /// drift, the editor's orbit or a fixed shot (those look from elsewhere, so they keep the
+    /// profile's rings and the sky). The one test behind [`crate::detail::Detail::for_camera`] and
+    /// the sky and rain's top-down changes.
+    pub fn topdown_view(&self) -> bool {
+        self.cam_mode == CamMode::Diablo && !self.watch && self.view_from.is_none() && self.shot.is_none() && self.forced_shot.is_none() && self.shot_blend < 0.001
+    }
+
+    /// The detail rows in force for the camera: `detail` as the profile gives them, or from above
+    /// the top-down rows. Vox Stream has no `Detail` and keeps the defaults it always had.
+    pub fn detail_now(&self, detail: Option<&crate::detail::Detail>) -> crate::detail::Detail {
+        let d = crate::detail::Detail::of(detail);
+        if detail.is_some() { d.for_camera(self.topdown_view()) } else { d }
+    }
+
     /// `at` moved ahead by the body's horizontal velocity for [`VIEW_LEAD_S`], at most
     /// [`VIEW_LEAD_MOST`] chunks, and down by a fall's for the same time, at most
     /// [`VIEW_LEAD_FALL_SHARE`] of `radius` (chunks). Standing still it is `at` itself.

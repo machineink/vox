@@ -750,3 +750,42 @@ fn the_water_shader_knows_where_the_sea_is() {
     let v: f32 = line.trim_start_matches("const SEA_SURFACE: f32 = ").trim_end_matches(';').parse().unwrap();
     assert_eq!(v, SEA as f32 + 0.88);
 }
+
+#[test]
+fn topdown_sky_hides_the_dome_only_below_thirty_degrees_of_pitch() {
+    let down = |deg: f32| -deg.to_radians().sin();
+    // Diablo's own tilts: 38 degrees close in, 62 far out
+    assert!(topdown_sky(down(38.0), false));
+    assert!(topdown_sky(down(62.0), false));
+    assert!(topdown_sky(down(90.0), false));
+    // shallower than 30 degrees, level, or looking up: the sky is on the screen
+    assert!(!topdown_sky(down(29.0), false));
+    assert!(!topdown_sky(down(0.0), false));
+    assert!(!topdown_sky(down(-20.0), false));
+}
+
+#[test]
+fn topdown_sky_keeps_the_dome_where_it_draws_the_planet_and_on_bad_input() {
+    let steep = -0.9;
+    assert!(!topdown_sky(steep, true), "orbit, the moon and the fall from space keep their dome");
+    assert!(!topdown_sky(f32::NAN, false));
+    assert!(!topdown_sky(f32::NEG_INFINITY, false));
+}
+
+#[test]
+fn topdown_sky_keeps_the_dome_while_the_planets_map_is_drawn() {
+    // a planet tile draws its map below you only above TILE_MAP_GONE_M
+    assert!(map_below_shown(true, Some(TILE_MAP_GONE_M + 1.0)));
+    assert!(!map_below_shown(true, Some(TILE_MAP_GONE_M)));
+    assert!(!map_below_shown(true, Some(2.0)));
+    // the descent world has no ground height and always draws it
+    assert!(map_below_shown(true, None));
+    // no planet below: nothing to keep
+    assert!(!map_below_shown(false, None));
+    assert!(!map_below_shown(false, Some(1000.0)));
+    // so a steep camera keeps the dome exactly then
+    let steep = -0.9;
+    assert!(!topdown_sky(steep, map_below_shown(true, None)));
+    assert!(!topdown_sky(steep, map_below_shown(true, Some(500.0))));
+    assert!(topdown_sky(steep, map_below_shown(true, Some(50.0))));
+}
