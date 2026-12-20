@@ -24,7 +24,6 @@
 
 mod agents;
 mod air;
-// a player's bag in slots (wearable-outfits.md, section 6): read and arranged by the host's bag route
 pub mod bag;
 mod connection;
 pub mod doors;
@@ -59,8 +58,7 @@ mod scripting;
 // the event index of the scripts' triggers (scripting.md, How events are found); pure, not yet
 // wired into the world (B10b1)
 mod triggers;
-// the fire rules and the scheduler's core (docs/design/block-state.md §3 and §4), run by the world
-// thread (`world::sim_step`)
+// the fire rules and the scheduler's core (block-state.md §3 and §4), run by `world::sim_step`
 mod sim;
 // snow on the tops of blocks and plants (docs/design/block-state.md §2), read by the world's sim tick
 mod snow;
