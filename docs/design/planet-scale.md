@@ -19,16 +19,43 @@ The rule throughout: **the engine supports it; each realm chooses whether to use
 | Settlements are planned per tile, each inside one tile, 32 blocks clear of its edge | `planet/settlements/mod.rs:27` |
 | Positions on the wire and in meshes are tile-local `f32` | `vox-core::wire`, `vox-core::body` |
 
-Earth is about 40,075 km round: about 156,500 tiles round and 78,000 from pole to pole, about 12
-billion tiles. Map-block coordinates at Earth size (about 160 million blocks round) still fit
-`i32`; "or larger" does not.
+Earth is about 40,075 km round and 510 million km² of surface: about 7.8 billion tiles of 256 m (a
+cube-sphere of Earth's size, with six faces of about 39,000 tiles a side, is about 9 billion).
+Map-block coordinates at Earth size (about 160 million blocks round) still fit `i32`; "or larger"
+does not.
 
 ## 2. Coordinates
 
-- Map-block coordinates in generation, addressing, tile ids and shards become `i64`.
+- A tile is addressed `(face, i, j)` on a cube-sphere (section 2a); map-block coordinates within a
+  face, and everything derived from them in generation, addressing, tile ids and shards, become `i64`.
 - Bodies, the wire and meshes stay local to a tile or region, in `f32`. No whole-planet floats, ever.
 - The size cap rises to what `i64` addressing and the tile id format allow; the tile id parser
   (`terrain.rs`, 6 digits a side today) widens.
+
+## 2a. The globe: a cube-sphere (the owner's choice)
+
+- **Faces and tiles.** Six faces, each an N x N grid of 256 m tiles. A face point maps to the
+  sphere through an area-balancing warp (equal-area or tangent-adjusted; a spike picks one by how
+  close tile sizes stay to each other and how cheap the inverse is).
+- **Flat tiles, local down.** Each tile is flat with its own up vector. At Earth's radius a 256 m
+  tile's surface drops about 5 mm across it (`256² / 2R`), so flat tiles are exact enough; a
+  realm's minimum radius keeps the drop small on small planets.
+- **Generation on the sphere.** Continents, plates, climate and noise are sampled on the sphere in
+  3D (`planet/noise3.rs` exists), so faces join without seams and there are real poles. The global
+  map becomes a sphere grid (six face grids) instead of today's one rectangle; erosion and rivers
+  flow across face edges.
+- **Edges and corners.** Moving between faces rotates directions by 0, 90, 180 or 270 degrees:
+  tickets, crossings, neighbour links, edge ghosts and border margins carry the rotation. At the
+  eight cube corners three tiles meet instead of four; the generator and the links handle the
+  corner as a special case, tested on its own.
+- **Regions and shards** are per face (a region never straddles a face edge).
+- **The sky.** Sun and moons follow the tile's real latitude and longitude; the up vector of the
+  tile is the camera's up.
+- **Cost.** More work than the cylinder: the rotated crossings and the corners touch the links,
+  the warm ring, the ghosts and the generator's map layers. It is phase work of its own, with a
+  spike first (the warp, a corner walk, a crossing across a face edge).
+- **Cylinders** stay supported for planets already made on them (vox.fail's Home) until their
+  realm moves them.
 
 ## 3. Hierarchical generation
 
@@ -87,7 +114,7 @@ Order of magnitude, from the repo's numbers (a far-tile column about 7 s of CPU,
 | --- | --- | --- | --- |
 | Home (51 x 51 km) | 40,000 | about 78 CPU-hours | 4 to 100 GB |
 | A continent (2,000 x 2,000 km) | about 61 million | about 13 CPU-years | 6 to 150 TB |
-| Earth | about 12 billion | about 2,700 CPU-years | 1 to 30 PB |
+| Earth (a cube-sphere) | about 8 to 9 billion | about 1,700 to 2,000 CPU-years | 1 to 23 PB |
 
 Guidance (not a rule): bake where people play; let the client generate the wilderness.
 
@@ -128,15 +155,19 @@ nodes, waypoint shrines, roads. Each has a density that can be 0. Identical on e
   edited), replacing the far-ring entities.
 - Planet size does not change the client's cost; the view does.
 
-## 10. Frozen
+## 10. Archived (research track)
 
 The orbit fall, the sky station, re-entry and orbit views, the far march and the 64-tree's GPU
-use, ADR 0021's probes. Kept buildable; no new work.
+use, and ADR 0021's probes leave the mainline engine (the owner, 2026-12-19): tagged, moved out of
+the engine's crates into a research area outside the workspace's default members, and kept as a
+research track for gameplay ideas. Nothing in the engine depends on them.
 
 ## 11. Build order
 
-1. The client-side generation spike; a measured bake of Home.
-2. `i64` map coordinates; the wider size cap and tile ids.
+1. The client-side generation spike; a measured bake of Home; the cube-sphere spike (warp,
+   corner walk, a crossing across a face edge).
+2. `(face, i, j)` addressing and `i64` map coordinates; the wider size cap and tile ids.
+2a. Rotated crossings, links and ghosts across face edges; the corner rule.
 3. Regions as the world thread's unit; region storage.
 4. The regional generation layer.
 5. Ground sources per zone and the hash check; client-side ground.

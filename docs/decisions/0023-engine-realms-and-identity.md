@@ -56,7 +56,8 @@ a line between who you are and what you have.
    or more `(iss, sub)` pairs (adding one needs a fresh sign-in with an already linked one).
    Characters belong to the realm account.
 
-5. **Realms trust an explicit list of issuers** by default, with sign-up limits per issuer. A realm
+5. **Realms trust an explicit list of issuers** by default (vox.fail starts with vox.directory,
+   Google, Apple and others; the owner, 2026-12-19), with sign-up limits per issuer. A realm
    that trusts any issuer cannot make a ban stick. Bans are by realm account, optionally by issuer.
 
 6. **World servers never see OIDC tokens.** The realm signs short-lived tickets for its worlds as

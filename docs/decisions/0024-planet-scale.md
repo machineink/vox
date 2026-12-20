@@ -7,7 +7,7 @@
 - **Amends:** [0008](0008-the-planet-and-limbo.md) (the planet: size cap, server unit, the orbit fall's status)
 - **Related:** [0023](0023-engine-realms-and-identity.md) (realms), [0020](0020-one-world-portals-and-instances.md)
   (instances), [0005](0005-traversing-servers.md) (neighbour links), [0021](0021-indirect-light-probes-through-the-64-tree.md)
-  (probes, parked here)
+  (probes, archived here)
 
 ## Context
 
@@ -22,22 +22,31 @@ As built (`crates/vox-core/src/planet/`): a planet is a grid of 256 m tiles (1,0
 erosion, rivers, lakes and climate (`mod.rs:24-25`); ground is generated on every open and only
 edits are stored; each tile is one world on its own thread; shards split regions of tiles across
 hosts. Positions on the wire and in meshes are tile-local `f32`. Earth is about 156,500 tiles
-round.
+round and about 7.8 billion tiles in area.
 
 ## Decision
 
-1. **Earth size or larger.** Map-block coordinates in generation and addressing become `i64`; the
+1. **Earth size or larger.** Tiles are addressed `(face, i, j)` (decision 3); map-block coordinates
+   in generation and addressing become `i64`; the
    size cap is raised accordingly. Positions in bodies, on the wire and in meshes stay local to a
    tile or region and `f32`. Nothing uses whole-planet floats.
 
 2. **Hierarchical generation.** A global map (plates, continents, climate, great rivers; today's
-   coarse grid), regional maps refined on demand (erosion, rivers, lakes, coasts, ranges at a few
+   coarse grid, made spherical: six face grids), regional maps refined on demand (erosion, rivers, lakes, coasts, ranges at a few
    hundred metres a cell, constrained at their edges by the global map so neighbours agree), and
    tile layers (today's landforms, caves, cover, settlements, sites). Integer-only and
    deterministic as now; regional maps are a cache, never a source of truth.
 
-3. **The shape stays a cylinder** (wrapping east to west, ice caps). A cube-sphere changes
-   addressing, edges, shards and crossings for nothing a 52 m top-down view shows.
+3. **The planet is a globe: a cube-sphere** (the owner, 2026-12-19). Six faces, each a square grid
+   of tiles; a tile is `(face, i, j)`. Faces map to the sphere through an area-balancing warp so
+   tiles stay close in size (the warp is chosen by a spike). Each tile is flat locally, with its
+   own down: at Earth's radius a 256 m tile drops about 5 mm across its width (`256² / 2R`), so
+   flat tiles are exact enough; a minimum radius keeps that drop small on small planets. Crossings
+   between faces carry a rotation (0, 90, 180 or 270 degrees); at the eight cube corners three
+   tiles meet instead of four, and the corner rule is the generator's and the links' to handle.
+   Ground and climate are sampled on the sphere (3D noise, `planet/noise3.rs` exists), so faces
+   join without seams and there are real poles. The cylinder (wrapping east to west, ice caps) is
+   kept only for planets already made on it, such as vox.fail's Home, until their realm moves them.
 
 4. **Regions are the server's unit.** A world thread owns a region of tiles (configurable;
    default 8 x 8 tiles, 2 km), not one 256 m tile, so crossings between threads are rare. Tiles
@@ -63,9 +72,12 @@ round.
    laws, factions and economy. Placing on land with stored edits refuses unless forced; a forced
    placement takes a snapshot first.
 
-9. **Frozen, not deleted:** the orbit fall, the sky station, re-entry and orbit views, the
-   ray-marched far field (`far_march`) and the 64-tree's GPU use, and ADR 0021's probes (they trace
-   through that tree). They cost nothing on the ground and stay buildable.
+9. **Archived, out of the mainline engine** (the owner, 2026-12-19): the orbit fall, the sky
+   station, re-entry and orbit views, the ray-marched far field (`far_march`, the 64-tree's GPU
+   use) and ADR 0021's probes. The current state is tagged, the code moves out of the engine's
+   crates into a research area outside the workspace's default members (as `bins/vox-launcher` is
+   outside it today), and it becomes a research track for gameplay ideas. ADR 0021 is archived
+   with it.
 
 10. **The first-person horizon** comes from the client's own generator as a coarse height mesh
     (with baked far tiles where a world is edited or baked), replacing the far-ring entities
@@ -85,7 +97,10 @@ round.
 
 - **Keep one 2,048-cell map at any size.** At Earth size a cell is about 20 km: blocky rivers and
   coasts. Rejected.
-- **Bake everything.** An Earth is about 12 billion tiles; at today's far-tile build cost that is
+- **Bake everything.** An Earth is about 8 to 9 billion tiles; at today's far-tile build cost that is
   thousands of CPU-years (planet-scale.md, "Baking"). Supported, not required.
 - **One shared planet split among operators.** Every border becomes a trust boundary. Deferred to
   signed, revocable region grants, off by default (ADR 0023).
+- **Keep the cylinder for new planets.** Cheaper (no faces, no corners, no rotated crossings), and
+  the top-down view cannot tell. The owner chose the globe: real poles, a world that is round.
+  The cost is in section 3 of planet-scale.md.

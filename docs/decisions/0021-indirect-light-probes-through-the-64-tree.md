@@ -1,6 +1,7 @@
 # ADR 0021: Indirect light from probes traced through the 64-tree; the light field stays the baseline; Solari not now
 
-- **Status:** proposed
+- **Status:** archived (2026-12-19): moved out of the mainline engine with the far march and the
+  64-tree's GPU use, as a research track ([ADR 0024](0024-planet-scale.md) decision 9)
 - **Date:** 2026-12-07
 - **Decider:** the owner
 - **Builds on:** [light.md](../design/light.md) part 2 (sky light and block light, shipped in 0.5.0);

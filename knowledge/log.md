@@ -1,4 +1,5 @@
 ## 2026-12-20
+* **Update** [2026-12-20T03:11:47Z]: Updated concept `decisions/engine-realms-and-planet-scale.md`. — Owner's answers: globe, PvP zones both ways, issuers, archive
 * **Relate** [2026-12-20T03:04:04Z]: Linked `project/product-family.md` to `decisions/engine-realms-and-planet-scale.md` (2026-12-19: the project is an engine; vox.fail is one realm.). — engine vision links
 * **Relate** [2026-12-20T03:04:04Z]: Linked `status/engine-rendering-audit-2026-12-19.md` to `decisions/engine-realms-and-planet-scale.md` (The vision that supersedes this audit's freeze list in part.). — engine vision links
 * **Relate** [2026-12-20T03:04:04Z]: Linked `decisions/engine-realms-and-planet-scale.md` to `project/product-family.md` (The products this vision reframes: vox.fail becomes one realm.). — engine vision links

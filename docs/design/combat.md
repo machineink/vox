@@ -51,7 +51,9 @@ Pure, wasm-safe, tested rules in the style of `health.rs` and `moves.rs`.
 | Netcode | prediction, rewind, latency hiding | the server checks each action |
 | Fits | open worlds, dungeons, PvP | campaign stages, bosses, phones, small self-hosted realms |
 
-Chosen per world, instance, campaign stage or zone. **Encounter bubbles** (turn-based around a fight
+Chosen per world, instance, campaign stage or zone. PvP is by zone too, both ways: opt-in zones
+(PvP only where turned on) and opt-out zones (PvP everywhere except where turned off), off by
+default in a fresh realm. **Encounter bubbles** (turn-based around a fight
 inside a real-time open world) are later: joining, fleeing and timing at a bubble's edge are hard and
 exploitable in a shared world. Turn-based ships first where the party is the whole world.
 

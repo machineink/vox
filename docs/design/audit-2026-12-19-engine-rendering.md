@@ -983,8 +983,9 @@ claims come from code reading and AGENTS.md's own estimate.
 ### 6.7 Keep, drop, freeze
 
 **Superseded in part (2026-12-19, the owner):** the planet stays and grows to Earth size or larger
-([ADR 0024](../decisions/0024-planet-scale.md), [planet-scale.md](planet-scale.md)); only the orbit
-fall, the station, the far march and the probes are frozen. The far field is off in the top-down
+([ADR 0024](../decisions/0024-planet-scale.md), [planet-scale.md](planet-scale.md)); the orbit
+fall, the station, the far march and the probes are archived out of the mainline engine as a
+research track. The far field is off in the top-down
 profile and replaced in first person by a generated horizon. The project is now an engine with
 realms ([ADR 0023](../decisions/0023-engine-realms-and-identity.md)). The table below is the
 original recommendation.
