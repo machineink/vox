@@ -86,6 +86,17 @@ impl Mover {
         self.set_path(Vec::new(), tick);
     }
 
+    /// Shoves the body by `delta` blocks (a knock-back) through the same collision as a step: it
+    /// stops at a wall and climbs what a walk would. A non-finite shove does nothing. The stuck
+    /// count is told the tick so a shove is not mistaken for a stall.
+    pub(crate) fn push(&mut self, solid: impl Fn(Cell) -> bool, delta: [f32; 3], tick: u64) {
+        if delta.iter().any(|v| !v.is_finite()) {
+            return;
+        }
+        self.body.travel(solid, delta, STEP_UP);
+        self.progress_at = tick;
+    }
+
     /// Where the feet are, in blocks.
     pub(crate) fn at(&self) -> [f32; 3] {
         self.body.pos
