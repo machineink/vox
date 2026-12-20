@@ -855,6 +855,7 @@ pub fn receive(
                         }
                     }
                     ToClient::Combat(_) | ToClient::Shots(_) => {}
+                    ToClient::Inventory { .. } | ToClient::Drops(_) => {}
                     ToClient::Companions(v) => {
                         if v.len() <= wire::MAX_COMPANIONS
                             && let Some(views) = agents.as_mut()

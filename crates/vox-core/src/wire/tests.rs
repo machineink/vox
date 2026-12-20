@@ -707,3 +707,102 @@ fn the_last_older_variants_keep_their_numbers() {
     assert_eq!(combat[0], companions[0] + 1);
     assert_eq!(shots[0], companions[0] + 2);
 }
+
+fn drops() -> Vec<DropChange> {
+    vec![
+        DropChange::Appear { drop: 7, item: "bone".into(), count: 3, at: [1.5, -2.0, 30.25] },
+        DropChange::Gone { drop: 7 },
+    ]
+}
+
+#[test]
+fn item_messages_round_trip() {
+    let msgs = [
+        ToServer::EquipItem { item: "iron_sword".into() },
+        ToServer::UnequipItem { slot: 2 },
+        ToServer::UseItem { item: "bread".into() },
+        ToServer::DropItem { item: "bone".into(), count: 5 },
+        ToServer::Pickup { drop: 9 },
+    ];
+    for m in msgs {
+        assert_eq!(decode::<ToServer>(&encode(&m)).unwrap(), m);
+    }
+    let bag = vec![ItemStack { id: "bone".into(), count: 2 }, ItemStack { id: "iron_sword".into(), count: 1 }];
+    let equipped = vec![(0u8, "iron_sword".to_string())];
+    assert!(sane_inventory(&bag, &equipped));
+    let inv = ToClient::Inventory { coins: 120, bag, equipped };
+    assert_eq!(decode::<ToClient>(&encode(&inv)).unwrap(), inv);
+    let empty = ToClient::Inventory { coins: 0, bag: vec![], equipped: vec![] };
+    assert_eq!(decode::<ToClient>(&encode(&empty)).unwrap(), empty);
+
+    assert!(sane_drops(&drops()));
+    let d = ToClient::Drops(drops());
+    assert_eq!(decode::<ToClient>(&encode(&d)).unwrap(), d);
+}
+
+#[test]
+fn an_inventory_over_the_caps_is_refused() {
+    let stack = ItemStack { id: "bone".into(), count: 1 };
+    assert!(sane_inventory(&vec![stack.clone(); MAX_BAG_STACKS], &[]));
+    assert!(!sane_inventory(&vec![stack; MAX_BAG_STACKS + 1], &[]));
+    let slot = (0u8, "bone".to_string());
+    assert!(sane_inventory(&[], &vec![slot.clone(); MAX_EQUIPPED]));
+    assert!(!sane_inventory(&[], &vec![slot; MAX_EQUIPPED + 1]));
+}
+
+#[test]
+fn an_inventory_needs_clean_ids_and_counts_above_zero() {
+    let bag = |id: &str, count: u32| [ItemStack { id: id.into(), count }];
+    assert!(sane_inventory(&bag("a_1", 1), &[]));
+    assert!(sane_inventory(&bag(&"a".repeat(MAX_ITEM_ID), 1), &[]));
+    assert!(!sane_inventory(&bag(&"a".repeat(MAX_ITEM_ID + 1), 1), &[]));
+    assert!(!sane_inventory(&bag("", 1), &[]));
+    assert!(!sane_inventory(&bag("Bone", 1), &[]));
+    assert!(!sane_inventory(&bag("bo\nne", 1), &[]));
+    assert!(!sane_inventory(&bag("bo\u{0}ne", 1), &[]));
+    assert!(!sane_inventory(&bag("bone", 0), &[]));
+    assert!(!sane_inventory(&[], &[(1, "bad id".to_string())]));
+    assert!(!sane_inventory(&[], &[(1, "\u{7}".to_string())]));
+    assert!(sane_item_id("bone"));
+    assert!(!sane_item_id("bo-ne"));
+}
+
+#[test]
+fn a_drop_list_is_checked() {
+    let appear = |item: &str, count: u16, at: [f32; 3]| [DropChange::Appear { drop: 1, item: item.into(), count, at }];
+    assert!(sane_drops(&appear("bone", 1, [0.0; 3])));
+    assert!(!sane_drops(&appear("bone", 0, [0.0; 3])));
+    assert!(!sane_drops(&appear("bone", 1, [f32::NAN, 0.0, 0.0])));
+    assert!(!sane_drops(&appear("bone", 1, [0.0, f32::INFINITY, 0.0])));
+    assert!(!sane_drops(&appear("bone", 1, [0.0, 0.0, f32::NEG_INFINITY])));
+    assert!(!sane_drops(&appear("", 1, [0.0; 3])));
+    assert!(!sane_drops(&appear("Bone", 1, [0.0; 3])));
+    assert!(!sane_drops(&appear("bo\tne", 1, [0.0; 3])));
+    assert!(!sane_drops(&appear(&"a".repeat(MAX_ITEM_ID + 1), 1, [0.0; 3])));
+    let gone = DropChange::Gone { drop: 1 };
+    assert!(sane_drops(&vec![gone.clone(); MAX_DROP_CHANGES]));
+    assert!(!sane_drops(&vec![gone; MAX_DROP_CHANGES + 1]));
+}
+
+#[test]
+fn item_messages_are_not_droppable() {
+    // an `Appear` or `Gone` that is not sent again would leave a drop wrong for good
+    assert!(!ToClient::Drops(drops()).droppable());
+    assert!(!ToClient::Inventory { coins: 0, bag: vec![], equipped: vec![] }.droppable());
+}
+
+#[test]
+fn the_item_variants_come_after_the_combat_ones() {
+    // pinned: `EquipItem` through `Pickup` follow `Ability`, `Inventory` and `Drops` follow `Shots`
+    let ability = encode(&ToServer::Ability { id: String::new(), aim: [0.0; 3], target: None, seq: 0 });
+    let shots = encode(&ToClient::Shots(vec![]));
+    let inv = encode(&ToClient::Inventory { coins: 0, bag: vec![], equipped: vec![] });
+    let drops = encode(&ToClient::Drops(vec![]));
+    assert_eq!(encode(&ToServer::EquipItem { item: String::new() })[0], ability[0] + 1);
+    assert_eq!(encode(&ToServer::UnequipItem { slot: 0 })[0], ability[0] + 2);
+    assert_eq!(encode(&ToServer::UseItem { item: String::new() })[0], ability[0] + 3);
+    assert_eq!(encode(&ToServer::DropItem { item: String::new(), count: 1 })[0], ability[0] + 4);
+    assert_eq!(encode(&ToServer::Pickup { drop: 0 })[0], ability[0] + 5);
+    assert_eq!(inv[0], shots[0] + 1);
+    assert_eq!(drops[0], shots[0] + 2);
+}

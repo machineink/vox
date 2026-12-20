@@ -483,6 +483,20 @@ pub enum ToServer {
     /// is an agent id for an ability that needs one; `seq` is echoed in the answering
     /// [`CombatEvent::Refused`]. Checked with [`sane_ability`]. Added last.
     Ability { id: String, aim: [f32; 3], target: Option<u32>, seq: u16 },
+    /// Put the bag's item `item` on (into its slot). Dropped unless the bag holds it and it can be
+    /// worn or held; answered by a fresh [`ToClient::Inventory`]. `item` is checked with
+    /// [`sane_item_id`]. Added last.
+    EquipItem { item: String },
+    /// Take off what is in equipment slot `slot`. Answered by a fresh [`ToClient::Inventory`]. Added last.
+    UnequipItem { slot: u8 },
+    /// Use one of the bag's items `item` (eat, drink, ...). Answered by a fresh [`ToClient::Inventory`].
+    /// `item` is checked with [`sane_item_id`]. Added last.
+    UseItem { item: String },
+    /// Drop `count` of the bag's items `item` in front of the sender; `count` must be above zero.
+    /// `item` is checked with [`sane_item_id`]. Added last.
+    DropItem { item: String, count: u16 },
+    /// Pick up the drop `drop`, if it is near enough. Added last.
+    Pickup { drop: u32 },
 }
 
 /// A named point in a saved template (see [`ToServer::SaveTemplate`]): `kind` is 0 door, 1 road,
@@ -699,6 +713,13 @@ pub enum ToClient {
     /// The shots in flight near the player; at most [`MAX_SHOTS_SENT`], checked with
     /// [`sane_shots`]. Droppable: the next list replaces it. Added last.
     Shots(Vec<ShotState>),
+    /// What the player has: a full snapshot, sent on joining and after every change. `equipped`
+    /// pairs a slot with an item id; checked with [`sane_inventory`] (one that fails is refused
+    /// whole). Added last.
+    Inventory { coins: u32, bag: Vec<ItemStack>, equipped: Vec<(u8, String)> },
+    /// Drops near the player appearing and going; at most [`MAX_DROP_CHANGES`], checked with
+    /// [`sane_drops`]. Not droppable: a missed `Appear` or `Gone` is not sent again. Added last.
+    Drops(Vec<DropChange>),
 }
 /// Most waypoints a [`ToClient::Waypoints`] lists.
 pub const MAX_WAYPOINTS: usize = 256;
@@ -707,6 +728,8 @@ mod agents;
 pub use agents::*;
 mod combat;
 pub use combat::*;
+mod items;
+pub use items::*;
 
 /// Whether a far tile from the network is one to read: not too deep, and no bigger than a frame.
 pub fn far_tile_ok(depth: u8, bytes: &[u8]) -> bool {
