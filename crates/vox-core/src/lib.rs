@@ -59,6 +59,7 @@ pub mod icicle;
 pub mod inventory;
 pub mod level;
 pub mod light;
+pub mod loot;
 pub mod movement;
 pub mod moves;
 pub mod nav;

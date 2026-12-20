@@ -354,7 +354,7 @@ fn is_token_byte(c: u8) -> bool {
 
 /// An agent id: `[pack:]name`, each part of [`is_token_byte`] characters, at most [`MAX_ID`]
 /// bytes in all. A `:` is allowed once, between two non-empty parts.
-fn is_id(s: &str) -> bool {
+pub(crate) fn is_id(s: &str) -> bool {
     if !(1..=MAX_ID).contains(&s.len()) {
         return false;
     }
