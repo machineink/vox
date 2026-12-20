@@ -423,9 +423,6 @@ pub(crate) async fn set_bag(State(d): State<Directory>, h: HeaderMap, Json(body)
     let (Some(host), Some(secret)) = (d.0.instance_host.clone(), d.0.world_secret.clone()) else {
         return Err(no(StatusCode::NOT_FOUND, "there are no bags here"));
     };
-    if !host.starts_with("https://") {
-        return Err(no(StatusCode::BAD_GATEWAY, "the bag can't be reached securely just now"));
-    }
     if !body.is_object() {
         return Err(bad("an arrangement is an object"));
     }
