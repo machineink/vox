@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "tables": [
+    {
+      "id": "crypt_mob",
+      "rolls": [1, 2],
+      "entries": [
+        { "item": "coin_copper", "weight": 50, "count": [1, 6] },
+        { "item": "arrow", "weight": 35, "count": [2, 8] },
+        { "item": "healing_potion", "weight": 5, "count": [1, 1] }
+      ],
+      "always": []
+    },
+    {
+      "id": "crypt_chest",
+      "rolls": [2, 3],
+      "entries": [
+        { "item": "coin_copper", "weight": 50, "count": [5, 20] },
+        { "item": "healing_potion", "weight": 30, "count": [1, 2] },
+        { "item": "iron_sword", "weight": 4, "count": [1, 1] },
+        { "item": "hunting_bow", "weight": 4, "count": [1, 1] }
+      ],
+      "always": []
+    },
+    {
+      "id": "crypt_boss",
+      "rolls": [1, 1],
+      "entries": [
+        { "item": "iron_sword", "weight": 1, "count": [1, 1] },
+        { "item": "hunting_bow", "weight": 1, "count": [1, 1] }
+      ],
+      "always": [
+        { "item": "coin_copper", "count": [40, 60] }
+      ]
+    }
+  ],
+  "agents": {
+    "crypt_skeleton": "crypt_mob",
+    "crypt_archer": "crypt_mob",
+    "crypt_lord": "crypt_boss"
+  },
+  "chests": {
+    "crypt_room": "crypt_chest"
+  }
+}
