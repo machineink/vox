@@ -52,6 +52,15 @@
     "leash_m": 14
    },
    {
+    "def": "warden",
+    "at": [
+     4.5,
+     0,
+     0.5
+    ],
+    "leash_m": 2.0
+   },
+   {
     "def": "traveller",
     "at": [
      -14.5,
