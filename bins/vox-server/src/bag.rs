@@ -23,6 +23,7 @@ const COIN_ITEM: &str = "coin_copper";
 
 /// Where each item sits. Slots, hand and belt hold item ids; `None` is empty.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+#[serde(deny_unknown_fields)]
 pub struct Layout {
     pub slots: Vec<Option<String>>,
     pub hand: Option<String>,
