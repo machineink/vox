@@ -479,6 +479,10 @@ pub enum ToServer {
     /// dropped unless the animal is theirs and within [`ORDER_REACH_M`], and rate limited like a talk.
     /// Answered by a fresh [`ToClient::Companions`]. Added last.
     Order { agent: u32, order: u8 },
+    /// Use the ability `id` (docs/design/combat.md): `aim` is the point aimed at, in blocks; `target`
+    /// is an agent id for an ability that needs one; `seq` is echoed in the answering
+    /// [`CombatEvent::Refused`]. Checked with [`sane_ability`]. Added last.
+    Ability { id: String, aim: [f32; 3], target: Option<u32>, seq: u16 },
 }
 
 /// A named point in a saved template (see [`ToServer::SaveTemplate`]): `kind` is 0 door, 1 road,
@@ -689,12 +693,20 @@ pub enum ToClient {
     /// The tame animals the player owns here, at most [`MAX_COMPANIONS`], sent when the list or
     /// a state changes (docs/design/ai-navigation.md, orders). Added last.
     Companions(Vec<Companion>),
+    /// What happened in a fight, in order; at most [`MAX_COMBAT_EVENTS`], checked with
+    /// [`sane_combat`] (a list that fails is refused whole). Added last.
+    Combat(Vec<CombatEvent>),
+    /// The shots in flight near the player; at most [`MAX_SHOTS_SENT`], checked with
+    /// [`sane_shots`]. Droppable: the next list replaces it. Added last.
+    Shots(Vec<ShotState>),
 }
 /// Most waypoints a [`ToClient::Waypoints`] lists.
 pub const MAX_WAYPOINTS: usize = 256;
 
 mod agents;
 pub use agents::*;
+mod combat;
+pub use combat::*;
 
 /// Whether a far tile from the network is one to read: not too deep, and no bigger than a frame.
 pub fn far_tile_ok(depth: u8, bytes: &[u8]) -> bool {
@@ -714,7 +726,7 @@ impl ToClient {
     /// May be dropped when a player can't keep up (a newer one will follow).
     pub fn droppable(&self) -> bool {
         // (a missed weather keyframe is made up by the next one)
-        matches!(self, ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Voice { .. } | ToClient::AgentActs(_))
+        matches!(self, ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Voice { .. } | ToClient::AgentActs(_) | ToClient::Shots(_))
     }
 }
 

@@ -853,6 +853,7 @@ pub fn receive(
                             views.talkable.extend(v);
                         }
                     }
+                    ToClient::Combat(_) | ToClient::Shots(_) => {}
                     ToClient::Companions(v) => {
                         if v.len() <= wire::MAX_COMPANIONS
                             && let Some(views) = agents.as_mut()
