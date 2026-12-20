@@ -148,12 +148,57 @@ async fn a_view_past_the_tile_edge_gets_the_next_tiles_ground_with_its_place() {
     // a client starts at the spawn (the origin), and its view is centred there when it joins: a
     // join ignores the view's centre, which is where the player starts (`join` in world.rs)
     let spawn = View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+
+    // what the view past the edge should be sent, made once here, before the socket is read, so
+    // the slow in-process generation does not hold up reading while the server streams
+    let mut want: HashMap<ChunkKey, Option<Vec<u8>>> = HashMap::new();
+    let mut made = Duration::ZERO;
+    for x in 16..=19 {
+        for y in -4..=4 {
+            for z in -4..=4 {
+                // inside the view's sphere: 4 chunks of the centre (15, 0, 0)
+                if (x - 15) * (x - 15) + y * y + z * z > 16 {
+                    continue;
+                }
+                let k = ChunkKey([x, y, z]);
+                let began = Instant::now();
+                let bytes = expected(&planet, &shape, &level, k);
+                made += began.elapsed();
+                want.insert(k, bytes);
+            }
+        }
+    }
     let (mut ws, mut got) = join(&url, spawn).await;
     // then it walks to the east edge: the centre is 15 chunks east of the tile's middle, so the
     // tile's own chunks end at 15 and the view reaches 4 chunks, 16 to 19 past the edge
     let east = View { centre: ChunkKey([15, 0, 0]), ..spawn };
     send(&mut ws, &ToServer::View(east)).await;
-    got.extend(gather(&mut ws, 4.0).await);
+    // The borrowed chunks are made on the world thread, nearest first, about 4 ms of work per
+    // 100 ms tick (at least one chunk), so on a slow runner they can take many seconds. Wait until
+    // every chunk the view wants has come, or 30 s pass.
+    let mut missing: Vec<ChunkKey> = want.iter().filter(|(_, b)| b.is_some()).map(|(k, _)| *k).collect();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        got.extend(gather(&mut ws, 0.5).await);
+        missing.retain(|k| !got.iter().any(|m| matches!(m, ToClient::Chunk { key, .. } if key == k)));
+        if missing.is_empty() || Instant::now() >= deadline {
+            break;
+        }
+    }
+    assert!(missing.is_empty(), "chunks past the edge not sent within 30 s: {missing:?}");
+    // Anything the view does not want comes after what it wants (nearest first), so keep listening
+    // until 2 s pass with no new chunk past the edge, under the same deadline.
+    let past_edge = |got: &[ToClient]| got.iter().filter(|m| matches!(m, ToClient::Chunk { key, .. } if key.0[0] >= 16)).count();
+    let mut quiet_since = Instant::now();
+    let mut seen = past_edge(&got);
+    while quiet_since.elapsed() < Duration::from_secs(2) && Instant::now() < deadline {
+        got.extend(gather(&mut ws, 0.5).await);
+        let now = past_edge(&got);
+        if now != seen {
+            seen = now;
+            quiet_since = Instant::now();
+        }
+    }
 
     let bounds = got
         .iter()
@@ -176,26 +221,13 @@ async fn a_view_past_the_tile_edge_gets_the_next_tiles_ground_with_its_place() {
     // (b) each of them is what tile [2, 1] makes there, and each chunk in the view with blocks is
     // sent (the view wants the same set the server queues)
     let mut wanted = 0;
-    let mut made = Duration::ZERO;
-    for x in 16..=19 {
-        for y in -4..=4 {
-            for z in -4..=4 {
-                // inside the view's sphere: 4 chunks of the centre (15, 0, 0)
-                if (x - 15) * (x - 15) + y * y + z * z > 16 {
-                    continue;
-                }
-                let k = ChunkKey([x, y, z]);
-                let began = Instant::now();
-                let want = expected(&planet, &shape, &level, k);
-                made += began.elapsed();
-                match want {
-                    Some(bytes) => {
-                        wanted += 1;
-                        assert_eq!(sent.get(&k), Some(&bytes), "chunk {:?} is not the neighbour's", k.0);
-                    }
-                    None => assert!(!sent.contains_key(&k), "an empty chunk {:?} was sent", k.0),
-                }
+    for (k, bytes) in &want {
+        match bytes {
+            Some(bytes) => {
+                wanted += 1;
+                assert_eq!(sent.get(k), Some(bytes), "chunk {:?} is not the neighbour's", k.0);
             }
+            None => assert!(!sent.contains_key(k), "an empty chunk {:?} was sent", k.0),
         }
     }
     assert!(wanted > 0, "the view past the edge has no ground in it");
