@@ -34,6 +34,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
+      # The workspace's debug build and tests outgrew the runner's free disk ("No space left on
+      # device" in rustc and in the runner's own log): drop toolchains this job never uses first.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
       - uses: actions/checkout@v4
         with:
           # Full history: the clippy check diffs against the base branch.
