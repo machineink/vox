@@ -1,0 +1,33 @@
+{
+ "version": 1,
+ "gear": [
+  {
+   "item": "iron_sword",
+   "kind": "weapon",
+   "slot": "weapon",
+   "class": "warrior",
+   "damage": [3, 5],
+   "ability": "cleave"
+  },
+  {
+   "item": "hunting_bow",
+   "kind": "weapon",
+   "slot": "weapon",
+   "class": "ranger",
+   "damage": [2, 4],
+   "range_m": 18.0,
+   "ammo": "arrow",
+   "ability": "shoot"
+  },
+  {
+   "item": "arrow",
+   "kind": "ammo",
+   "slot": "ammo"
+  },
+  {
+   "item": "healing_potion",
+   "kind": "consumable",
+   "heal": 10
+  }
+ ]
+}
