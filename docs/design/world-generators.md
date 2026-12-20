@@ -173,7 +173,7 @@ Each step is its own pull request and keeps every earlier golden test passing.
   (`VOX_BLESS=1 cargo test` rewrites them), and the generated crypt now uses them.
 - **One dungeon per party.** A raid instance of a generated dungeon is the spec with a seed mixed from the
   instance's id (`DungeonParams::for_instance`): a party's copy has its own layout, and the same one for as long as
-  the instance lives.
+  the instance lives. A party may open three copies an hour; the directory's `--instances-per-hour <n>` raises that for testing.
 - **Templates on a planet.** `planet.ron`'s `sites` lists `(template, tile, at, seed)`; `Planet::set_sites`
   resolves them against the pools (a site that cannot stand, such as an unknown template, a footprint off its
   tile or ground under water, is refused with a line in the host's log) and the planet's layers stamp them with the same structure layer a

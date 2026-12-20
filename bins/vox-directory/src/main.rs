@@ -4,7 +4,8 @@
 //! [--public-url https://vox.fail] [--steam] [--instances-at http://127.0.0.1:7790]
 //! [--release v0.3.0] [--packs-dir packs] [--pack-moderator "Sam Hill"]...`. With
 //! `--instances-at`, portals to `dungeon:<name>` lead to raid parties' instances, made by that
-//! `vox-host --instances`. `--publishers <file>` serves the signed publisher list at
+//! `vox-host --instances`; `--instances-per-hour <n>` (1 to 1000, default 3) is how many copies a
+//! party may open in an hour. `--publishers <file>` serves the signed publisher list at
 //! `/api/signed-packs/publishers`, checked with the built-in official key before it starts;
 //! `--signed-packs-official-key <hex>` replaces that key (tests and local play).
 //! `--support-bundle <out.zip>` writes a support bundle of the crash records beside the database
@@ -244,6 +245,13 @@ async fn main() {
         dir.load_publishers(bytes, Some(official)).unwrap_or_else(|e| refuse(&e));
     }
     dir.set_packs_dir(packs_dir);
+    // the dungeon copies a party may open in an hour (default 3; the M1 test rig raises it)
+    if let Some(v) = arg("--instances-per-hour") {
+        match v.parse::<i64>() {
+            Ok(n) if (1..=1000).contains(&n) => dir.set_instances_per_hour(n),
+            _ => refuse(&format!("--instances-per-hour {v}: a whole number from 1 to 1000")),
+        }
+    }
     // mail (B2): a webhook the operators run, Cloudflare Email Service, or (local play) the log;
     // none: the email routes answer 503
     let cloudflare_mail = arg("--mail-cloudflare").or_else(|| env("VOX_MAIL_CLOUDFLARE_ACCOUNT"));

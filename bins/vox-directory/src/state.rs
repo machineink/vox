@@ -238,6 +238,7 @@ impl Directory {
                 mailer: std::sync::OnceLock::new(),
                 oauth: std::sync::OnceLock::new(),
                 passkeys: std::sync::OnceLock::new(),
+                instances_per_hour: std::sync::atomic::AtomicI64::new(crate::game::INSTANCES_PER_HOUR),
                 witness_tiles: Mutex::new(Vec::new()),
                 presence: Mutex::new(HashMap::new()),
                 packs_dir: std::sync::OnceLock::new(),
