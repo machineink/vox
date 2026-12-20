@@ -3,9 +3,9 @@ type: Architecture
 title: "Vox Avatar Runtime: Bevy Schedule, Threads and State"
 description: "How the streaming app is organised: the ordered Bevy system chains, worker threads, shared state, and the 120 Hz fixed simulation."
 tags: [architecture, bevy, vox-avatar, threads, schedule]
-generated: { by: agent/mcp, at: "2026-12-04T08:21:26Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
-code_refs: [bins/vox-avatar/src/main.rs, bins/vox-avatar/src/app/sim.rs, bins/vox-avatar/src/character/jiggle.rs]
+code_refs: [bins/vox-stream/src/main.rs, bins/vox-stream/src/app/sim.rs, bins/vox-stream/src/character/jiggle.rs]
 ---
 
 # Vox Avatar Runtime: Bevy Plugins, Threads and State

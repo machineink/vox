@@ -1,3 +1,40 @@
+## 2026-12-20
+* **Relate** [2026-12-20T05:54:43Z]: Linked `status/m1-plan-2026-12-20.md` to `status/engine-rendering-audit-2026-12-19.md` (The audit whose render beads M1 reuses.). — M1 plan links
+* **Relate** [2026-12-20T05:54:43Z]: Linked `decisions/engine-realms-and-planet-scale.md` to `status/m1-plan-2026-12-20.md` (M1, the first milestone, planned as epic vox-1eg.16.). — M1 plan links
+* **Relate** [2026-12-20T05:54:43Z]: Linked `status/m1-plan-2026-12-20.md` to `decisions/engine-realms-and-planet-scale.md` (The vision M1 is the first slice of.). — M1 plan links
+* **Creation** [2026-12-20T05:54:43Z]: Documented concept `status/m1-plan-2026-12-20.md` (M1 Plan (2026-12-20): The First Playable Slice as Beads); set stale_after 2027-01-19. — M1 planned as beads; opus PASS
+* **Update** [2026-12-20T03:11:47Z]: Updated concept `decisions/engine-realms-and-planet-scale.md`. — Owner's answers: globe, PvP zones both ways, issuers, archive
+* **Relate** [2026-12-20T03:04:04Z]: Linked `project/product-family.md` to `decisions/engine-realms-and-planet-scale.md` (2026-12-19: the project is an engine; vox.fail is one realm.). — engine vision links
+* **Relate** [2026-12-20T03:04:04Z]: Linked `status/engine-rendering-audit-2026-12-19.md` to `decisions/engine-realms-and-planet-scale.md` (The vision that supersedes this audit's freeze list in part.). — engine vision links
+* **Relate** [2026-12-20T03:04:04Z]: Linked `decisions/engine-realms-and-planet-scale.md` to `project/product-family.md` (The products this vision reframes: vox.fail becomes one realm.). — engine vision links
+* **Relate** [2026-12-20T03:04:04Z]: Linked `decisions/engine-realms-and-planet-scale.md` to `status/engine-rendering-audit-2026-12-19.md` (The audit and measurements that started the conversation.). — engine vision links
+* **Update** [2026-12-20T03:04:04Z]: Updated concept `status/engine-rendering-audit-2026-12-19.md`. — Superseded in part by the engine vision
+* **Creation** [2026-12-20T03:04:04Z]: Documented concept `decisions/engine-realms-and-planet-scale.md` (Decision (proposed): The Engine Is the Product, Realms Own Play, Planets of Earth Size). — Owner's 2026-12-19 vision recorded (ADRs 0023, 0024)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `convention/hard-constraints.md`. — code_refs: dropped demo/ (the folder no longer exists)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `technologies/windows-integration.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `architecture/voice-and-lipsync.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `architecture/viewer-questions.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `architecture/testing-and-ci.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `architecture/show-networking.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `architecture/rendering-and-output.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `architecture/deployment.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `architecture/control-surfaces.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `architecture/avatar-app-runtime.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Update** [2026-12-20T01:04:59Z]: Updated concept `architecture/audience-interaction.md`. — code_refs: bins/vox-avatar renamed to bins/vox-stream (avatar.yml to stream.yml, the installer to vox-stream.nsi)
+* **Relate** [2026-12-20T01:04:54Z]: Linked `status/project-audit-2026-12-05.md` to `status/engine-rendering-audit-2026-12-19.md` (The follow-up audit (2026-12-19) for the top-down MORPG direction.). — 2026-12-19 audit links
+* **Relate** [2026-12-20T01:04:54Z]: Linked `status/topdown-frame-measurements-2026-12-19.md` to `status/render-hot-path.md` (The earlier meshing measurements; this adds whole-frame and per-pixel numbers.). — 2026-12-19 audit links
+* **Relate** [2026-12-20T01:04:54Z]: Linked `status/engine-rendering-audit-2026-12-19.md` to `status/orbit-fall-capture-2026-12-09.md` (The earlier ring-entity capture; the top-down camera pays for rings it cannot see.). — 2026-12-19 audit links
+* **Relate** [2026-12-20T01:04:54Z]: Linked `status/engine-rendering-audit-2026-12-19.md` to `project/product-family.md` (The product direction the audit was judged against.). — 2026-12-19 audit links
+* **Relate** [2026-12-20T01:04:54Z]: Linked `status/engine-rendering-audit-2026-12-19.md` to `status/player-capacity-estimate.md` (The capacity estimate the MORPG gap analysis re-confirmed.). — 2026-12-19 audit links
+* **Relate** [2026-12-20T01:04:53Z]: Linked `status/engine-rendering-audit-2026-12-19.md` to `status/project-audit-2026-12-05.md` (The previous audit; its open graphics items (browser post stack, MSAA) recur here.). — 2026-12-19 audit links
+* **Relate** [2026-12-20T01:04:53Z]: Linked `status/topdown-frame-measurements-2026-12-19.md` to `status/engine-rendering-audit-2026-12-19.md` (The audit these numbers were taken for; its recommendations are epic vox-p2k.). — 2026-12-19 audit links
+* **Relate** [2026-12-20T01:04:53Z]: Linked `status/engine-rendering-audit-2026-12-19.md` to `status/topdown-frame-measurements-2026-12-19.md` (The measurements this audit's ranking rests on.). — 2026-12-19 audit links
+* **Update** [2026-12-20T01:04:53Z]: Updated concept `status/render-hot-path.md`. — Marked stale parts; pointer to 2026-12-19 measurements
+* **Update** [2026-12-20T01:04:53Z]: Updated concept `status/player-capacity-estimate.md`. — 2026-12-19 audit: pose broadcast and missing load test still true; follow-up beads
+* **Update** [2026-12-20T01:04:53Z]: Updated concept `project/product-family.md`. — Owner's 2026-12-19 direction: a top-down or orbit action MORPG played like a MUD
+* **Creation** [2026-12-20T01:04:38Z]: Documented concept `status/engine-rendering-audit-2026-12-19.md` (Engine and Rendering Audit (2026-12-19): A Top-down MORPG Built Like a MUD); set stale_after 2027-02-18. — Engine and rendering audit for the top-down MORPG direction
+* **Creation** [2026-12-20T01:04:38Z]: Documented concept `status/topdown-frame-measurements-2026-12-19.md` (Frame Times for the Top-down Camera, 2026-12-19 (Radeon 890M)); set stale_after 2027-03-20. — Measurements taken for the 2026-12-19 engine audit
+
 ## 2026-12-16
 * **Update** [2026-12-16T15:05:00Z]: Updated concept `status/roadmap.md`. — 0.8.0: crossings and shards built; next steps
 * **Update** [2026-12-16T15:04:53Z]: Updated concept `status/current-state.md`. — 0.7.x and 0.8.0 (seamless crossings, shards off, protocol 20)

@@ -3,9 +3,9 @@ type: Architecture
 title: "Deployment: vox.fail on Cloudflare Tunnel, and Windows Packaging"
 description: "How vox.fail is hosted (one Linux box, systemd, Cloudflare Tunnel with no open ports) and how Vox Avatar is packaged for Windows."
 tags: [deployment, cloudflare, systemd, windows, installer]
-generated: { by: agent/mcp, at: "2026-12-01T04:41:01Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
-code_refs: [deploy/, bins/vox-avatar/installer/vox-avatar.nsi, .github/workflows/avatar.yml]
+code_refs: [deploy/, bins/vox-stream/installer/vox-stream.nsi, .github/workflows/stream.yml]
 ---
 
 # Deployment

@@ -3,7 +3,7 @@ type: Analysis
 title: "Project Audit (2026-12-05): A Week On, the Look, and What vox.pet Needs"
 description: "A code-read audit of main at f3912f87 (0.4.3): the pull-request gate and three bugs fixed, the code doubled with practice lagging (13k-line world.rs, no lint or supply-chain policy, blind servers), a flat picture on a nearly idle GPU, and no creature of any kind; recommendations are for after release 0.5.0, filed as epic vox-21n."
 tags: [status, audit, analysis, engineering, rendering, shaders, light, characters, vox-pet, recommendations]
-generated: { by: agent/mcp, at: "2026-12-06T03:51:26Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:54Z" }
 status: draft
 stale_after: 2027-02-04
 ---
@@ -81,3 +81,4 @@ Whether tests pass today; anything played or profiled; the site and editor pages
 - [Render Hot Path: Measured Meshing Costs and Follow-ups (2026-11-27)](render-hot-path.md): The measured meshing costs behind the rule that new work should be GPU or baked work.
 - [Decision: The Cat Family (25 Cats, Shared Cat Props and Emotes)](../decisions/cat-family.md): The cat family is the nearest thing to pet content the audit found.
 - [Decision (proposed): vox.directory as the Platform (ADRs 0009-0017)](../decisions/vox-directory-platform.md): URNs and entitlements are the mechanism suggested for a creature that travels between products.
+- [Engine and Rendering Audit (2026-12-19): A Top-down MORPG Built Like a MUD](engine-rendering-audit-2026-12-19.md): The follow-up audit (2026-12-19) for the top-down MORPG direction.

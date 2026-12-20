@@ -3,7 +3,7 @@ type: Analysis
 title: "Player Capacity: An Estimate from the Code (2026-11-28)"
 description: "About 25 to 40 players a world on a full core as built, because every pose goes to every player; 150 to 300 with pose interest filtering; thousands across an atlas; nothing load-tested."
 tags: [status, analysis, scaling, performance, vox-server, networking]
-generated: { by: agent/mcp, at: "2026-11-29T04:06:37Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:53Z" }
 status: draft
 stale_after: 2027-01-28
 ---
@@ -11,6 +11,9 @@ stale_after: 2027-01-28
 # Player Capacity: An Estimate from the Code (2026-11-28)
 
 Arithmetic from the code, not a measurement. There is no load test in the repository; writing one (`vox-6iq.1.17`) comes before trusting any number here.
+
+## Update (2026-12-19)
+Re-read for `status/engine-rendering-audit-2026-12-19`: poses are still relayed to every other player and watcher with no interest filter (now at `bins/vox-server/src/world/message.rs:312`), and there is still no load tester. The follow-ups are `vox-p2k.3` (bot load tester, with `vox-6iq.1.17`) and `vox-p2k.14` (poses by interest, with `vox-6iq.1.16`). The line numbers below are from 2026-11-28.
 
 ## As built
 About **25 to 40 players in one world on a full core**, and about **10 to 20 across the whole live site** on the container the hosting design calls for.

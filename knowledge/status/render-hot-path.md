@@ -3,7 +3,7 @@ type: Status
 title: "Render Hot Path: Measured Meshing Costs and Follow-ups (2026-11-27)"
 description: "Where chunk meshing time, memory and entities go on the sea, islands and Void; what was read in the render path; and the follow-up beads filed (vox-cti.28 to .34)."
 tags: [status, performance, rendering, meshing]
-generated: { by: agent/mcp, at: "2026-11-28T06:33:37Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:53Z" }
 status: stable
 ---
 
@@ -24,6 +24,9 @@ Full write-up: `docs/design/render-hot-path.md`. Reproduce: `MESH_PROFILE_LEVELS
 .28 water faces and CPU copies; .29 mesh_cells data structures (binary greedy); .30 fewer entities and parts for far chunks; .31 remesh priority queue; .32 fold remap and gather into the copy; .33 far pass early-out and half-res march; .34 far pass slab uploads.
 
 GPU frame times are taken by the harness bead vox-cti.24; wasm timings are unmeasured.
+
+## Update (2026-12-19)
+Parts of this are out of date: meshing now runs as jobs with a priority heap (`crates/vox-world/src/client/chunks.rs`), the opaque vertex is 24 bytes with the light word, and `vox-cti.28` and `.30` are closed. The 2026-12-19 measurements (`status/topdown-frame-measurements-2026-12-19`) show that on an integrated GPU the frame is GPU-bound in passes the frame log does not time, so the main opaque pass alone is not the frame.
 
 # Related Concepts
 - [Decision: Far Field as a Sparse Voxel Octree, Ray-Marched Through a 64-tree](../decisions/far-field-svo-and-raymarch.md): why this was measured

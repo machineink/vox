@@ -3,9 +3,9 @@ type: Architecture
 title: "Shows over the Network: Relay, Host, Guest and Viewers"
 description: How the avatar app streams a live show through vox-relay so viewers and a remote guest see and hear the same scene.
 tags: [architecture, networking, relay, voice, protocol]
-generated: { by: agent/cli, at: "2026-11-26T23:26:41Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
-code_refs: [bins/vox-relay/src/, bins/vox-avatar/src/network/net.rs, bins/vox-avatar/src/sound/netvoice.rs, crates/vox-world/src/proto.rs, crates/vox-world/src/pose.rs]
+code_refs: [bins/vox-relay/src/, bins/vox-stream/src/network/net.rs, bins/vox-stream/src/sound/netvoice.rs, crates/vox-world/src/proto.rs, crates/vox-world/src/pose.rs]
 ---
 
 # Shows over the Network

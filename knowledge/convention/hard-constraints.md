@@ -3,10 +3,10 @@ type: Requirement
 title: Hard Constraints Set by the Owner
 description: "Non-negotiable content, platform and licensing rules; breaking any one of them is a defect."
 tags: [constraints, content, legal, governance]
-generated: { by: agent/mcp, at: "2026-12-05T22:56:37Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
 governance: constraint
-code_refs: [Cargo.toml, assets/, source/vox/, testdata/, demo/, data/characters.json, tools/]
+code_refs: [Cargo.toml, assets/, source/vox/, testdata/, data/characters.json, tools/]
 ---
 
 # Hard Constraints
