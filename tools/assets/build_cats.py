@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""The cat family: the classic grey tabby and twenty-four more cats, each with its own coat and
-outfit, on the shared block rig (so the 100 body clips and 24 face clips work on every one).
+"""The cat family: the classic grey tabby and twenty-four more cats, each its own coat, on the shared
+block rig. Their outfits are wearables any character can put on (build_outfits.py); each cat
+keeps the two emotes of the outfit it was first made in. The rig is shared, so the 100 body clips
+and 24 face clips work on every cat.
 
 Every cat carries the same cat props (a can of tuna, a fish, a ball of yarn, a cardboard box, a
 laser dot and a catnip mouse) and plays the same six cat emotes with them (Tuna snack, Catch a
@@ -13,6 +15,7 @@ own props, so a cat has eight own clips (the most an avatar has; F9-F12 play the
 
 All designs are original: ordinary coats and costumes, no characters from anywhere else.
 """
+import copy
 import io
 import math
 import sys
@@ -23,6 +26,7 @@ import build_animals as B  # noqa: E402
 import build_roasted as R  # noqa: E402
 from build_animals import Vox, standard_body, env, osc, face, WHITE, BLACK, GRIP, ball  # noqa: E402
 from build_roasted import walk, kneel, both_knees, merge, prop  # noqa: E402
+from clothing import disc, add, shirt, pants, shoes, gloves, front, back, collar  # noqa: E402
 
 ROOT = B.ROOT
 V = B.V
@@ -38,25 +42,6 @@ def ramp(t, a, b):
     """0 before a, 1 after b, smooth between"""
     u = clamp01((t - a) / (b - a))
     return u * u * (3 - 2 * u)
-
-
-def disc(r, y0, y1, c, hollow=None, cx=0.0, cz=0.0):
-    """a flat cylinder round the y axis, centred half a voxel off the grid; `hollow` cuts its middle"""
-    v = Vox()
-    R_ = int(r) + 1
-    for x in range(-R_ - 1, R_ + 1):
-        for z in range(-R_ - 1, R_ + 1):
-            d = (x + 0.5 - cx) ** 2 + (z + 0.5 - cz) ** 2
-            if d <= r * r and (hollow is None or d > hollow * hollow):
-                for y in range(y0, y1):
-                    v.v[(x, y, z)] = c
-    return v
-
-
-def add(v, *others):
-    for o in others:
-        v.v.update(o.v)
-    return v
 
 
 # ---------------------------------------------------------------------------------------- coats
@@ -257,50 +242,6 @@ def cat_body(coat):
     paint_coat(p, coat)
     light_face(p["Head"])
     return p
-
-
-# ------------------------------------------------------------------------------- clothing helpers
-def shirt(p, c, sleeves="long", y0=2):
-    p["Hips"].paint(lambda x, y, z: y >= y0, c)
-    for s in ("L", "R"):
-        if sleeves in ("long", "short"):
-            p[f"UpperArm_{s}"].paint(lambda *_: True, c)
-        if sleeves == "long":
-            p[f"LowerArm_{s}"].paint(lambda x, y, z: y > -4, c)
-
-
-def pants(p, c, shorts=False, y1=2):
-    p["Hips"].paint(lambda x, y, z: y < y1, c)
-    for s in ("L", "R"):
-        p[f"UpperLeg_{s}"].paint(lambda *_: True, c)
-        if not shorts:
-            p[f"LowerLeg_{s}"].paint(lambda x, y, z: y > -5, c)
-
-
-def shoes(p, c):
-    for s in ("L", "R"):
-        p[f"LowerLeg_{s}"].paint(lambda x, y, z: y <= -5, c)
-
-
-def gloves(p, c):
-    for s in ("L", "R"):
-        p[f"LowerArm_{s}"].paint(lambda x, y, z: y <= -4, c)
-    p["_hand"] = c
-
-
-def front(p, pred, c):
-    """paint the torso's front face where pred(x, y)"""
-    p["Hips"].paint(lambda x, y, z: z == 3 and pred(x, y), c)
-
-
-def back(p, pred, c):
-    p["Hips"].paint(lambda x, y, z: z == -3 and pred(x, y), c)
-
-
-def collar(p, c, bell=None):
-    p["Hips"].box(-5, 5, 10, 11, -3, 4, c)
-    if bell:
-        p["Hips"].box(-1, 1, 8, 10, 4, 5, bell)
 
 
 # ---------------------------------------------------------------------------- shared cat props
@@ -1514,23 +1455,41 @@ COAT_WORDS = {
 SHARED_ORDER = ["Catch a fish", "Yarn ball", "If I fits", "Laser chase", "Catnip"]
 
 
+# the coat's name in the picker: "<name> cat" (the classic grey tabby is just "Cat")
+COAT_NAMES = {
+    "grey_tabby": "Grey tabby", "orange_tabby": "Orange tabby", "black": "Black", "white": "White", "calico": "Calico",
+    "russian_blue": "Blue-grey", "tortie": "Tortoiseshell", "smoke": "Smoke", "cream": "Cream longhair", "tuxedo": "Tuxedo",
+    "red_van": "Ginger-crowned", "chocolate": "Chocolate", "bengal": "Spotted", "lilac": "Lilac", "dilute_calico": "Soft calico",
+    "seal_point": "Seal-point", "grey_white": "Grey-and-white", "cinnamon": "Cinnamon", "flame_point": "Flame-point",
+    "silver_tabby": "Silver tabby", "lucky": "Lucky", "abyssinian": "Ticked", "sphynx": "Sphynx", "maine_coon": "Maine Coon",
+    "tabby_white": "Tabby-and-white",
+}
+
+
 def spec_for(entry):
-    cid, name, outfit, coat_id, fn = entry
+    """A cat: its bare coat (the outfit is a wearable now, build_outfits.py), its eight clips and
+    their props. The outfit function still runs, on a copy, for the two emotes and props it gives."""
+    cid, _name, outfit, coat_id, fn = entry
     coat = COATS[coat_id]
     p = cat_body(coat)
-    props, own, look = fn(p)
+    props, own, _look = fn(copy.deepcopy(p))
     shared = shared_clips()
     # F9-F12 play the first four: the tuna, then the outfit's two, then the fish
     clips = [shared["Tuna snack"]] + own + [shared[n] for n in SHARED_ORDER]
+    coat_name = COAT_NAMES[coat_id]
+    label = "Cat" if cid == "cat" else f"{coat_name} cat"
     if cid == "cat":
         about = "Grey tabby cat: striped back and crown, white chest and socks, pink nose, whiskers, tall tail."
     else:
         words = COAT_WORDS[coat_id]
-        about = f"{name}: {'an' if words[0] in 'aeiou' else 'a'} {words} cat {look}."
+        about = f"{label}: {'an' if words[0] in 'aeiou' else 'a'} {words} cat."
+        if words.lower() == coat_name.lower():
+            about = f"{label}."
+        about += f" Its own two emotes are from the {outfit} outfit, which any character can wear."
     about += " Like every cat, it snacks on tuna, catches a fish, bats a ball of yarn, squeezes into a box, chases a laser dot and goes wild for catnip."
     sway = dict(axis="z", amp=14, period=1.8)
-    return dict(name=cid, label=name, parts=p, props=shared_props() + props, clips=clips, mouth=(0, -0.03, 0.05), tail_at=(0.0, 0.1, -0.15),
-                tail_sway=sway, note=about, outfit=outfit)
+    return dict(name=cid, label=label, parts=p, props=shared_props() + props, clips=clips, mouth=(0, -0.03, 0.05), tail_at=(0.0, 0.1, -0.15),
+                tail_sway=sway, note=about, outfit=outfit, coat=coat_name)
 
 
 def write_shared_props(pal_img):
