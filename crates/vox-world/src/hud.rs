@@ -356,7 +356,7 @@ fn update(
     mut shown: Local<Shown>,
     mut root: Query<&mut Visibility, (With<HotbarRoot>, Without<HotbarIcon>, Without<HintRow>)>,
     mut rows: Query<(&mut Visibility, &mut Node, Has<HintRowAbove>), (With<HintRow>, Without<HotbarIcon>, Without<HotbarRoot>)>,
-    mut slots: Query<(&HotbarSlot, &mut Node, &mut BackgroundColor)>,
+    mut slots: Query<(&HotbarSlot, &mut Node, &mut BackgroundColor), Without<HintRow>>,
     mut pics: Query<(&HotbarIcon, &mut ImageNode, &mut Visibility), (Without<HotbarRoot>, Without<HintRow>)>,
     mut names: Query<&mut Text, With<HotbarName>>,
 ) {
@@ -927,6 +927,15 @@ mod tests {
         assert_eq!(mic_text(true, true, VOICE_PARTY), "MIC Party");
         assert_eq!(mic_text(false, true, VOICE_PARTY), "", "voice off shows nothing");
         assert_eq!(mic_text(true, false, VOICE_PARTY), "", "silent shows nothing");
+    }
+
+    #[test]
+    fn hud_update_queries_do_not_conflict() {
+        // Bevy refuses two queries that can both reach one entity's `&mut Node` (B0001) when the
+        // system is initialised: the hotbar slots and the hint rows must stay disjoint
+        let mut world = World::new();
+        let mut sys = IntoSystem::into_system(update);
+        sys.initialize(&mut world);
     }
 
     #[test]
