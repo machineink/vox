@@ -176,6 +176,8 @@ struct Other {
     /// where this player's tile is from this one, in metres (`ToClient::Elsewhere`; zero on
     /// this tile): added to each pose's position (planet-edges.md)
     offset: Vec3,
+    /// when (`WorldClient::now`) the newest pose came; drives `Other::silent` (avatar.rs)
+    last_pose_at: f64,
 }
 
 /// The notice for a player who has joined. A witness's is taken back when its `Ghost` comes.
@@ -1706,7 +1708,7 @@ impl WorldClient {
     /// the emote wheel's targets.
     pub fn others_at(&self) -> Vec<(u32, Vec3)> {
         let size = if self.block_size > 0.0 { self.block_size } else { vox_core::BLOCK_M };
-        self.others.iter().filter(|(_, o)| !o.ghost).filter_map(|(id, o)| o.places.back().map(|(_, at, _)| (*id, *at / size))).collect()
+        self.others.iter().filter(|(_, o)| !o.ghost && !o.silent(self.now())).filter_map(|(id, o)| o.places.back().map(|(_, at, _)| (*id, *at / size))).collect()
     }
 
     /// A stick's direction (x right, y up the screen) on the ground, as walking reads it: up
@@ -1818,7 +1820,7 @@ impl WorldClient {
     /// A test's other player, by number and name (no entity, no poses).
     #[cfg(test)]
     pub(crate) fn add_other_for_test(&mut self, player: u32, name: &str) {
-        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
+        self.others.insert(player, Other { name: name.into(), entity: None, stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO, last_pose_at: 0.0 });
     }
 
     /// A test's world with the expanded base blocks and pack `cave-stone`'s two (`rock` and `vein`,
@@ -1848,7 +1850,7 @@ impl WorldClient {
     /// any) for the caller to despawn.
     pub(crate) fn joined(&mut self, player: u32, name: String, entity: Entity) -> Option<Entity> {
         self.notice(here_text(&name));
-        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO });
+        let old = self.others.insert(player, Other { name, entity: Some(entity), stream: Stream::default(), places: VecDeque::new(), ghost: false, offset: Vec3::ZERO, last_pose_at: 0.0 });
         old.and_then(|o| o.entity)
     }
 
