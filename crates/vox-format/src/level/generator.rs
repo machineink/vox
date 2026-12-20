@@ -121,15 +121,37 @@ impl super::Level {
         if !self.is_generated() {
             return Ok(Vec::new());
         }
-        let spec = match (&self.file.generator, instance) {
-            (Some(Generator::Dungeon(p)), Some(key)) => Generator::Dungeon(p.for_instance(key)),
-            (Some(Generator::City(p)), Some(key)) => Generator::City(p.for_instance(key)),
-            (Some(g), _) => g.clone(),
-            (None, _) => return Ok(Vec::new()),
+        let Some(spec) = self.instance_spec(instance) else {
+            return Ok(Vec::new());
         };
         let made = spec.build(None, None, pools.clone())?;
         made.fill(world, [0, 0], palette, vox_core::generator::Detail::Full);
         Ok(vox_core::generator::to_components(&made.markers([0, 0])))
+    }
+
+    /// The generator as one copy of the world runs it: a dungeon's or a city's spec has a seed
+    /// mixed from `instance`, any other is as the file has it. The one place that rule lives, for
+    /// the ground, the markers and the rules to agree. `None` for a world with no generator.
+    fn instance_spec(&self, instance: Option<&str>) -> Option<Generator> {
+        Some(match (self.file.generator.as_ref()?, instance) {
+            (Generator::Dungeon(p), Some(key)) => Generator::Dungeon(p.for_instance(key)),
+            (Generator::City(p), Some(key)) => Generator::City(p.for_instance(key)),
+            (g, _) => g.clone(),
+        })
+    }
+
+    /// The markers of a generated world (spawn, goal, loot, mobs, lights; tile-local, in blocks),
+    /// for the same `instance` as [`Level::generate`] takes: what [`Level::generate`] turns into
+    /// entities is these, and the rest (loot, mobs) is for the server's encounter planning. Empty
+    /// for a world with no generator of this kind.
+    pub fn markers(&self, pools: &vox_core::generator::TemplatePools, instance: Option<&str>) -> Result<Vec<vox_core::generator::Marker>, Error> {
+        if !self.is_generated() {
+            return Ok(Vec::new());
+        }
+        let Some(spec) = self.instance_spec(instance) else {
+            return Ok(Vec::new());
+        };
+        Ok(spec.build(None, None, pools.clone())?.markers([0, 0]))
     }
 
     /// The world's rules: what `world.ron` says, with the generator's preset when the file names
@@ -137,12 +159,7 @@ impl super::Level {
     /// does not exist is an error. Cheap for a world with neither.
     pub fn world_rules(&self, pools: &vox_core::generator::TemplatePools, instance: Option<&str>) -> Result<vox_core::rules::Rules, Error> {
         let mut rules = self.file.rules.clone().unwrap_or_default();
-        if self.is_generated() && let Some(spec) = &self.file.generator {
-            let spec = match (spec, instance) {
-                (Generator::Dungeon(p), Some(key)) => Generator::Dungeon(p.for_instance(key)),
-                (Generator::City(p), Some(key)) => Generator::City(p.for_instance(key)),
-                _ => spec.clone(),
-            };
+        if self.is_generated() && let Some(spec) = self.instance_spec(instance) {
             let made = spec.build(None, None, pools.clone())?;
             rules = rules.with_preset(made.rules().unwrap_or("")).with_zones(made.zones([0, 0]));
         }

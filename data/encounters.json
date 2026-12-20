@@ -1,0 +1,16 @@
+{
+  "_doc": "Encounter numbers per dungeon pool tag (vox_core::generator::Encounters). leash_m and activate_m are in METRES (Agent.leash_m is metres; the boss's leash is 2 x leash_m). Marker cells are in BLOCKS, so whoever wakes a room converts activate_m with the world's scale (cfg.scale().blocks(activate_m)). per_extra_player is mobs added per Mob marker for each player past the first; hp_scale_per_extra is added to the params 'scale' per extra player; chest_prop is a catalogue prop; a chest's loot table comes from the Loot marker's tag through data/loot.json's chests. max_per_room caps a room's mobs (boss and minions not counted).",
+  "crypt": {
+    "mobs": [
+      {"def": "crypt_skeleton", "weight": 3},
+      {"def": "crypt_archer", "weight": 1}
+    ],
+    "boss": {"def": "crypt_lord", "minions": ["crypt_skeleton", "crypt_skeleton"]},
+    "chest_prop": "crate",
+    "per_extra_player": 0.5,
+    "max_per_room": 6,
+    "hp_scale_per_extra": 0.5,
+    "activate_m": 24,
+    "leash_m": 12
+  }
+}

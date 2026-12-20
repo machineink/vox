@@ -806,6 +806,35 @@ fn the_generated_crypt_in_data_reads_and_builds_a_solvable_dungeon() {
     assert!(made.markers([1, 0]).is_empty(), "only tile [0, 0] has a dungeon");
 }
 
+/// `Level::markers` is what `generate` makes its entities from, for the plain world and for a copy,
+/// and it carries the mobs and loot the entities leave out.
+#[test]
+fn level_markers_match_what_generate_sees_and_keep_mobs_and_loot() {
+    use vox_core::generator::{MarkerKind, to_components};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/worlds/dungeons/generated");
+    let level = Level::read_dir(&dir).unwrap();
+    let bounds = level.bounds().expect("the sample has bounds from its generator");
+    let pal = level.file.palette.clone();
+    let pools = Default::default();
+    for instance in [None, Some("party-1"), Some("party-2")] {
+        let marks = level.markers(&pools, instance).unwrap();
+        assert!(marks.iter().any(|m| m.kind == MarkerKind::Mob) && marks.iter().any(|m| m.kind == MarkerKind::Loot));
+        let mut world = vox_core::World::new(bounds, pal.len() as u16);
+        let comps = level.generate(&mut world, &pal, &pools, instance).unwrap();
+        assert_eq!(comps, to_components(&marks), "{instance:?}");
+        assert_eq!(marks, level.markers(&pools, instance).unwrap(), "the same copy is the same markers");
+    }
+    assert_ne!(level.markers(&pools, Some("party-1")).unwrap(), level.markers(&pools, Some("party-2")).unwrap());
+    assert_ne!(level.markers(&pools, None).unwrap(), level.markers(&pools, Some("party-1")).unwrap());
+}
+
+/// A world with no generator has no markers.
+#[test]
+fn level_markers_are_empty_without_a_generator() {
+    let level = Level::read_dir(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/worlds/limbo")).unwrap();
+    assert!(level.markers(&Default::default(), None).unwrap().is_empty());
+}
+
 /// Home's doorway to the Generated Crypt (planet.ron `entrances`): the landing tile puts one on dry
 /// ground beside the hand-built Crypt's gate, and no other tile does.
 #[test]
