@@ -609,3 +609,101 @@ fn a_pack_model_is_a_name_and_a_hash_never_a_path() {
     assert!(Look::decode(&look(&format!("/abs:x@{hash}"))).is_none());
     assert!(Look::decode(&look("models/blue.glb")).is_some());
 }
+
+fn combat_events() -> Vec<CombatEvent> {
+    use crate::combat::Who;
+    vec![
+        CombatEvent::Hit { from: Who::Player(1), to: Who::Agent(9), amount: 3, kill: true, at: [16, -32, 48] },
+        CombatEvent::AgentHp { id: 9, hp: 4, max: 10 },
+        CombatEvent::Resources { stamina: 80, max: 100 },
+        CombatEvent::Cooldown { id: "slash".into(), secs_x10: 15 },
+        CombatEvent::Started { who: Who::Agent(9), id: "heavy_swing".into(), cast_x10: 6 },
+        CombatEvent::Telegraph { shot_or_zone: 5, shape: TelegraphShape::Arc { deg: 90, reach_x4: 12 }, at: [1, 2, 3], yaw: 128, secs_x10: 8 },
+        CombatEvent::Telegraph { shot_or_zone: 6, shape: TelegraphShape::Circle { r_x4: 20 }, at: [1, 2, 3], yaw: 0, secs_x10: 8 },
+        CombatEvent::Telegraph { shot_or_zone: 7, shape: TelegraphShape::Line { len_x4: 40, w_x4: 4 }, at: [1, 2, 3], yaw: 64, secs_x10: 8 },
+        CombatEvent::ShotGone { id: 3, at: [10, 20, 30], hit: true },
+        CombatEvent::Refused { seq: 77, why: 2 },
+        CombatEvent::Loot { item: "bone".into(), count: 2 },
+        CombatEvent::Down { id: 9 },
+        CombatEvent::Up { id: 9 },
+    ]
+}
+
+#[test]
+fn combat_messages_round_trip() {
+    let ability = ToServer::Ability { id: "arrow".into(), aim: [1.5, 2.0, -3.0], target: Some(12), seq: 9 };
+    assert_eq!(decode::<ToServer>(&encode(&ability)).unwrap(), ability);
+    let none = ToServer::Ability { id: "slash".into(), aim: [0.0; 3], target: None, seq: 0 };
+    assert_eq!(decode::<ToServer>(&encode(&none)).unwrap(), none);
+
+    let events = combat_events();
+    assert!(sane_combat(&events));
+    for e in &events {
+        let m = ToClient::Combat(vec![e.clone()]);
+        assert_eq!(decode::<ToClient>(&encode(&m)).unwrap(), m);
+    }
+    let all = ToClient::Combat(events);
+    assert_eq!(decode::<ToClient>(&encode(&all)).unwrap(), all);
+
+    let shots = vec![ShotState { id: 1, ability_kind: 0, at: [16, 32, 48], vel: [-5, 0, 9] }, ShotState { id: 2, ability_kind: 1, at: [0, 0, 0], vel: [i16::MIN, i16::MAX, 0] }];
+    assert!(sane_shots(&shots));
+    let m = ToClient::Shots(shots);
+    assert_eq!(decode::<ToClient>(&encode(&m)).unwrap(), m);
+}
+
+#[test]
+fn a_combat_list_over_the_cap_is_refused() {
+    let hp = CombatEvent::AgentHp { id: 1, hp: 1, max: 1 };
+    assert!(sane_combat(&vec![hp.clone(); MAX_COMBAT_EVENTS]));
+    assert!(!sane_combat(&vec![hp; MAX_COMBAT_EVENTS + 1]));
+    let shot = ShotState { id: 1, ability_kind: 0, at: [0; 3], vel: [0; 3] };
+    assert!(sane_shots(&vec![shot; MAX_SHOTS_SENT]));
+    assert!(!sane_shots(&vec![shot; MAX_SHOTS_SENT + 1]));
+}
+
+#[test]
+fn combat_ids_and_agent_ids_are_checked() {
+    let cd = |id: &str| [CombatEvent::Cooldown { id: id.into(), secs_x10: 1 }];
+    assert!(sane_combat(&cd("a_1")));
+    assert!(sane_combat(&cd(&"a".repeat(MAX_COMBAT_ID))));
+    assert!(!sane_combat(&cd(&"a".repeat(MAX_COMBAT_ID + 1))));
+    assert!(!sane_combat(&cd("")));
+    assert!(!sane_combat(&cd("Slash")));
+    assert!(!sane_combat(&cd("a b")));
+    assert!(!sane_combat(&[CombatEvent::Loot { item: "bad-id".into(), count: 1 }]));
+    assert!(!sane_combat(&[CombatEvent::Down { id: 0 }]));
+    assert!(!sane_combat(&[CombatEvent::Up { id: 0 }]));
+}
+
+#[test]
+fn an_ability_needs_a_clean_id_and_a_finite_aim() {
+    assert!(sane_ability("slash", &[1.0, 2.0, 3.0]));
+    assert!(!sane_ability("slash", &[f32::NAN, 0.0, 0.0]));
+    assert!(!sane_ability("slash", &[0.0, f32::INFINITY, 0.0]));
+    assert!(!sane_ability("slash", &[0.0, 0.0, f32::NEG_INFINITY]));
+    assert!(!sane_ability("", &[0.0; 3]));
+    assert!(!sane_ability("Slash", &[0.0; 3]));
+    assert!(!sane_ability(&"a".repeat(MAX_COMBAT_ID + 1), &[0.0; 3]));
+}
+
+#[test]
+fn only_shots_of_the_combat_messages_may_be_dropped() {
+    assert!(ToClient::Shots(vec![]).droppable());
+    assert!(!ToClient::Combat(vec![]).droppable());
+}
+
+#[test]
+fn the_last_older_variants_keep_their_numbers() {
+    // pinned from the tree before `Ability`, `Combat` and `Shots` were appended: the variant's
+    // index (postcard varint) is the first byte
+    let order = encode(&ToServer::Order { agent: 5, order: 1 });
+    let companions = encode(&ToClient::Companions(vec![]));
+    let ability = encode(&ToServer::Ability { id: String::new(), aim: [0.0; 3], target: None, seq: 0 });
+    let combat = encode(&ToClient::Combat(vec![]));
+    let shots = encode(&ToClient::Shots(vec![]));
+    assert_eq!(order, [28, 5, 1]);
+    assert_eq!(companions, [42, 0]);
+    assert_eq!(ability[0], order[0] + 1);
+    assert_eq!(combat[0], companions[0] + 1);
+    assert_eq!(shots[0], companions[0] + 2);
+}
