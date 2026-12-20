@@ -216,6 +216,11 @@ impl Directory {
         if catalogue.characters.is_empty() {
             return Err(format!("no characters in {}/characters.json (tools/assets/build_catalogue.py makes it)", cfg.data.display()));
         }
+        // the cats in outfits put their outfit on once, now the wardrobe is known (docs/design/wearable-outfits.md 4.4)
+        let outfitted = crate::outfits::migrate(&db, &catalogue.wardrobe)?;
+        if outfitted > 0 {
+            tracing::info!("vox-directory: {outfitted} characters given their cat's outfit");
+        }
         Ok(Directory(
             Arc::new(Inner {
                 db: Mutex::new(db),
@@ -374,6 +379,7 @@ impl Directory {
             .route("/api/wallet", get(game::wallet))
             .route("/api/send", post(game::send))
             .route("/api/inventory", get(game::inventory))
+            .route("/api/inventory/bag", put(game::set_bag))
             .route("/api/feats", get(game::feats))
             .route("/api/feats/plot", post(game::claim_plot))
             .route("/api/feats/portal", post(game::open_portal))
