@@ -379,7 +379,7 @@ impl Directory {
             .route("/api/wallet", get(game::wallet))
             .route("/api/send", post(game::send))
             .route("/api/inventory", get(game::inventory))
-            .route("/api/inventory/bag", put(game::set_bag))
+            .route("/api/inventory/bag", put(crate::bag::set_bag))
             .route("/api/feats", get(game::feats))
             .route("/api/feats/plot", post(game::claim_plot))
             .route("/api/feats/portal", post(game::open_portal))
