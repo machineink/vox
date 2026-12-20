@@ -37,18 +37,20 @@ On the start page, under your name, press **Change your name**. Type the new nam
   lasts one day. Copy a new code to play under the new name.
 - A world's edit history keeps the name you had when you made each edit.
 
-## Pick your character
+## Your character
 
-Choose who you are from the list. The first one is Blue, Vox's main character.
+The **Character** page (on vox.fail and in the launcher) has three tabs across the top.
 
-Then choose what you wear. You can pick:
+- **Who**: choose who you are. The first one is Blue, Vox's main character. The cats are one
+  family: pick the cat, then its coat.
+- **Wardrobe**: choose what you wear in six places: an **Outfit**, and something on your **Head**,
+  **Face**, **Neck**, **Back** and in your **Hand**. Any outfit fits anyone, a dog, a cat or a person:
+  it is cut to their body. An outfit that comes with a hat offers **Wear the set**.
+- **Inventory**: what you have (see below).
 
-- a hat,
-- something on your face,
-- something in your hand.
-
-You see your choices on a turntable before you save. Press **Save character** to keep them.
-Then press **Play** to go in.
+You see your choices on a turntable before you save. **Save this look** keeps the look on this
+computer, to put back on in one go. Press **Save character** to keep it on your account, then
+press **Play** to go in.
 
 The browser needs WebGPU. Current Chrome, Edge, Safari and Firefox have it.
 
@@ -88,6 +90,15 @@ its managers give roles.
 
 ## Inventory
 
-The **Inventory** page holds your coins, deeds, portal keys, banners, trophies and wardrobe
-items. You can filter by kind and by world, search, and sort. The page also lists your feats
-and a ledger of every coin you have moved.
+The Character page's **Inventory** tab shows, side by side:
+
+- **Holdings**: your coins, deeds, portal keys, banners and trophies, kept by your account in every
+  world. Pick one to see it, send coins or share a plot. Your authority, feats and the ledger of
+  every coin you have moved are on the tab too.
+- **You**, with the six places you wear things round you (press one to change it), **In hand** (a
+  tool from your bag) and the **belt** (four things kept to hand).
+- Your **Bag**: what you carry in the worlds, such as crops, food and tools, with your copper
+  coins. Drag things between the bag, your hand and your belt, then press **Save arrangement**.
+  You can't arrange the bag while you are in a world.
+
+The old **Inventory** page address takes you to this tab.

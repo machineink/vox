@@ -52,7 +52,8 @@ Every account route the new pages use reads the browser's `vox_session` cookie (
 
 - **New:** the directory accepts the device credential, as well as the cookie, on an allow-list of
   routes that cannot take over the account: `GET /api/me`, `PUT /api/character`, `GET /api/people`,
-  `/api/friends*`, `/api/crews*`, `GET /api/launcher/devices` and `POST /api/privacy` (below). Every
+  `/api/friends*`, `/api/crews*`, `GET /api/launcher/devices`, `POST /api/privacy` (below), and since
+  the Character page took in the inventory, `GET /api/inventory` and `PUT /api/inventory/bag`. Every
   other route still needs the cookie. A bearer header is never sent by a browser on its own, so this
   adds no cross-site request path.
 - **Kept on the site (cookie only):** setting or changing the password, changing the name, and signing

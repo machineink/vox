@@ -141,13 +141,17 @@ Press **Settings** in the rail. The sections are:
 - **Diagnostics** (in the rail, above Settings): the game's crashes and what to do about them, **Send a report now**, the reports sent so far with their `S-` ids, **Send reports automatically**, and **Capture performance on next launch**. Reports go with your account when you are signed in; nothing opens in a browser.
 - **Launcher:** **Updates & storage**: check for launcher updates, and see the launcher's data folder.
 
-## Collections and Wardrobe
+## Character and collections
+
+**Character** (in the rail) is the same page as vox.fail's: **Who**, **Wardrobe** and **Inventory**
+tabs (see [Accounts and your character](accounts.md)). In the launcher it also offers what your
+collections add: things to wear, characters and emotes.
 
 A collection adds things to wear, characters and emotes, and can also change tiles, sounds and fonts.
-Under **Collections** (on the Vox page, or in Settings), **Available** lists the collections the
-directory has approved. **Install** adds one and turns it on for the installation you picked.
-Then open **Wardrobe**, pick a character and what to wear in six places (head, face, hand, body, back
-and neck), and save.
+On the Vox page's **Installations** tab, below the installation, **Collections** lists those you have
+and those the directory has approved. **Install** adds one and turns it on for the installation; the
+installation's own list turns each on or off, in order. Then open **Character**, pick what to wear, and
+save.
 
 Players who have the same collection see your things. Everyone else sees your usual look, and players
 on the web see the built-in things only. Emotes from a collection are seen by everyone, because
@@ -155,7 +159,7 @@ they travel as movement.
 
 ## Resource packs
 
-Under **Collections**, **Add tiles, sounds or fonts from a file** opens a file dialog for a `.zip` of at
+Under **Collections** (Vox · Installations, or Settings), **Add tiles, sounds or fonts from a file** opens a file dialog for a `.zip` of at
 most 16 MiB. The launcher checks the pack before it unpacks it, and refuses anything else. A resource
 pack can replace block tiles, ambience sounds and fonts. It cannot contain shaders.
 
