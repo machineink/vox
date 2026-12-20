@@ -560,6 +560,34 @@
    "group": "tool",
    "stack": 1,
    "value": 8
+  },
+  {
+   "id": "iron_sword",
+   "name": "Iron sword",
+   "group": "weapon",
+   "stack": 1,
+   "value": 60
+  },
+  {
+   "id": "hunting_bow",
+   "name": "Hunting bow",
+   "group": "weapon",
+   "stack": 1,
+   "value": 60
+  },
+  {
+   "id": "arrow",
+   "name": "Arrow",
+   "group": "ammo",
+   "stack": 99,
+   "value": 1
+  },
+  {
+   "id": "healing_potion",
+   "name": "Healing potion",
+   "group": "consumable",
+   "stack": 20,
+   "value": 25
   }
  ]
 }

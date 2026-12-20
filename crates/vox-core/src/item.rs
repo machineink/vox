@@ -15,7 +15,7 @@ pub const MAX_JSON: usize = 1 << 20;
 /// Most that fit in one slot, whatever the file says.
 pub const MAX_STACK: u16 = 99;
 /// The groups an item may be in.
-pub const GROUPS: [&str; 9] = ["crop", "fruit", "food", "seed", "animal", "tool", "material", "valuable", "household"];
+pub const GROUPS: [&str; 12] = ["crop", "fruit", "food", "seed", "animal", "tool", "material", "valuable", "household", "weapon", "ammo", "consumable"];
 
 /// One kind of item.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,7 +123,7 @@ mod tests {
     fn bad_files_are_refused_with_the_item_named() {
         let bad = |from: &str, to: &str| Items::from_json(&ONE.replace(from, to)).unwrap_err();
         assert!(bad("\"apple\"", "\"Apple\"").contains("id"));
-        assert!(bad("fruit", "weapon").contains("group"));
+        assert!(bad("fruit", "quest").contains("group"));
         assert!(bad("\"stack\":64", "\"stack\":100").contains("stack"));
         assert!(bad("\"value\":3", "\"value\":0").contains("value"));
         assert!(bad("\"version\":1", "\"version\":2").contains("version"));
@@ -131,10 +131,22 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_catalogue_has_eighty_checked_items() {
+    fn item_weapon_ammo_and_consumable_groups_parse() {
+        let text = r#"{"version":1,"items":[
+            {"id":"iron_sword","name":"Iron sword","group":"weapon","stack":1,"value":60},
+            {"id":"arrow","name":"Arrow","group":"ammo","stack":99,"value":1},
+            {"id":"healing_potion","name":"Healing potion","group":"consumable","stack":20,"value":25}]}"#;
+        let items = Items::from_json(text).unwrap();
+        assert_eq!(items.get("iron_sword").unwrap().group, "weapon");
+        assert_eq!(items.get("arrow").unwrap().group, "ammo");
+        assert_eq!(items.get("healing_potion").unwrap().group, "consumable");
+    }
+
+    #[test]
+    fn the_shipped_catalogue_has_its_checked_items() {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/items.json")).expect("data/items.json");
         let items = Items::from_json(&text).expect("the shipped file checks");
-        assert_eq!(items.len(), 80);
+        assert_eq!(items.len(), 84);
         assert_eq!(items.get("coin_copper").unwrap().value, 1, "the copper coin is the unit");
     }
 }

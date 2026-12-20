@@ -182,6 +182,12 @@ item("compass", "Compass", "valuable", (8, 5, 8), [b(1, 0, 0, 6, 2, 7, "gold", 1
 item("bell", "Bell", "valuable", (8, 8, 8), [b(1, 0, 1, 6, 0, 6, "gold", 1), b(1, 1, 1, 6, 3, 6, "gold", 1), b(2, 4, 2, 5, 5, 5, "gold", 2), b(3, 6, 3, 4, 6, 4, "gold", 2), b(3, 7, 3, 4, 7, 4, "gold", 1)])
 item("whistle", "Whistle", "tool", (10, 4, 3), [b(0, 0, 0, 7, 2, 2, "wood", 2), b(8, 0, 0, 9, 1, 2, "wood", 1), b(4, 2, 0, 5, 2, 2, "dark", 0), b(0, 3, 1, 0, 3, 1, "brown", 1)])
 
+# ---- weapons, ammo and potions
+item("iron_sword", "Iron sword", "weapon", (4, 13, 2), [b(1, 4, 0, 2, 11, 0, "iron", 1), b(1, 12, 0, 1, 12, 0, "iron", 0), b(0, 3, 0, 3, 3, 0, "iron", 0), b(1, 0, 0, 2, 2, 0, "wood", 1)])
+item("hunting_bow", "Hunting bow", "weapon", (5, 13, 2), [b(3, 0, 0, 4, 0, 0, "wood", 1), b(2, 1, 0, 3, 2, 0, "wood", 1), b(1, 3, 0, 2, 4, 0, "wood", 1), b(0, 5, 0, 1, 8, 0, "wood", 2), b(1, 9, 0, 2, 10, 0, "wood", 1), b(2, 11, 0, 3, 11, 0, "wood", 1), b(3, 12, 0, 4, 12, 0, "wood", 1), b(3, 1, 1, 3, 11, 1, "white", 1)])
+item("arrow", "Arrow", "ammo", (3, 14, 1), [b(1, 2, 0, 1, 11, 0, "wood", 1), b(1, 12, 0, 1, 13, 0, "iron", 1), b(0, 1, 0, 0, 3, 0, "white", 1), b(2, 1, 0, 2, 3, 0, "white", 1)])
+item("healing_potion", "Healing potion", "consumable", (6, 9, 6), [b(1, 0, 1, 4, 4, 4, "glass", 0), b(1, 0, 1, 4, 2, 4, "red", 1), b(2, 5, 2, 3, 6, 2, "glass", 1), b(2, 7, 2, 3, 7, 3, "wood", 2)])
+
 # copper coins one of each is worth, and how many a slot holds (the rules; the art is above)
 VALUE = {
     "wheat": 2, "carrot": 2, "potato": 2, "tomato": 3, "pumpkin": 8, "cabbage": 4, "corn": 3, "beet": 3, "onion": 2,
@@ -194,12 +200,12 @@ VALUE = {
     "glass_bottle": 6, "candle": 4, "paper": 3, "ink": 8, "coin_copper": 1, "coin_silver": 10, "coin_gold": 100,
     "gem_red": 120, "gem_blue": 100, "gem_green": 140, "ring": 80, "amulet": 200, "key": 25, "map_scroll": 60,
     "cup": 4, "bowl": 4, "pot": 18, "plate": 4, "jug": 10, "book": 30, "torch": 3, "compass": 70, "bell": 50,
-    "whistle": 8,
+    "whistle": 8, "iron_sword": 60, "hunting_bow": 60, "arrow": 1, "healing_potion": 25,
 }
-STACK = {"crop": 64, "fruit": 64, "seed": 64, "material": 64, "animal": 64, "food": 32, "tool": 1, "household": 16, "valuable": 1}
+STACK = {"crop": 64, "fruit": 64, "seed": 64, "material": 64, "animal": 64, "food": 32, "tool": 1, "household": 16, "valuable": 1, "weapon": 1, "ammo": 99, "consumable": 20}
 STACK_OF = {"torch": 16, "coin_copper": 99, "coin_silver": 99, "coin_gold": 99, "gem_red": 16, "gem_blue": 16, "gem_green": 16}
 
-assert len(ITEMS) == 80, len(ITEMS)
+assert len(ITEMS) == 84, len(ITEMS)
 assert set(VALUE) == set(ITEMS), set(VALUE) ^ set(ITEMS)
 for _id, (_n, _g, _s, _boxes, _t) in ITEMS.items():
     for _x in _boxes:
