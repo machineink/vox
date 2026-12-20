@@ -1,4 +1,8 @@
 ## 2026-12-20
+* **Relate** [2026-12-20T05:54:43Z]: Linked `status/m1-plan-2026-12-20.md` to `status/engine-rendering-audit-2026-12-19.md` (The audit whose render beads M1 reuses.). — M1 plan links
+* **Relate** [2026-12-20T05:54:43Z]: Linked `decisions/engine-realms-and-planet-scale.md` to `status/m1-plan-2026-12-20.md` (M1, the first milestone, planned as epic vox-1eg.16.). — M1 plan links
+* **Relate** [2026-12-20T05:54:43Z]: Linked `status/m1-plan-2026-12-20.md` to `decisions/engine-realms-and-planet-scale.md` (The vision M1 is the first slice of.). — M1 plan links
+* **Creation** [2026-12-20T05:54:43Z]: Documented concept `status/m1-plan-2026-12-20.md` (M1 Plan (2026-12-20): The First Playable Slice as Beads); set stale_after 2027-01-19. — M1 planned as beads; opus PASS
 * **Update** [2026-12-20T03:11:47Z]: Updated concept `decisions/engine-realms-and-planet-scale.md`. — Owner's answers: globe, PvP zones both ways, issuers, archive
 * **Relate** [2026-12-20T03:04:04Z]: Linked `project/product-family.md` to `decisions/engine-realms-and-planet-scale.md` (2026-12-19: the project is an engine; vox.fail is one realm.). — engine vision links
 * **Relate** [2026-12-20T03:04:04Z]: Linked `status/engine-rendering-audit-2026-12-19.md` to `decisions/engine-realms-and-planet-scale.md` (The vision that supersedes this audit's freeze list in part.). — engine vision links

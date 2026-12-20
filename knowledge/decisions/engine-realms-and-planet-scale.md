@@ -3,7 +3,7 @@ type: Decision
 title: "Decision (proposed): The Engine Is the Product, Realms Own Play, Planets of Earth Size"
 description: "The owner's 2026-12-19 vision and answers: the project is a self-hostable engine for a top-down or first-person action MORPG played like a MUD; accounts are OIDC providers, realms own characters and progression and federate by identity, packs and portals; planets are cube-sphere globes of Earth size or larger, generated, bakeable, with placed cities and campaigns; the orbit fall and far march are archived; vox.fail is one realm (ADRs 0023, 0024; epic vox-1eg)."
 tags: [decision, proposed, vision, engine, realms, identity, oidc, federation, planet, combat, quests, campaigns]
-generated: { by: agent/mcp, at: "2026-12-20T03:11:47Z" }
+generated: { by: agent/mcp, at: "2026-12-20T05:54:43Z" }
 status: stable
 ---
 
@@ -40,3 +40,6 @@ Records: `docs/decisions/0023-engine-realms-and-identity.md`, `docs/decisions/00
 9. Repository split under realms/vox.fail/, its own epic after the ADRs are accepted.
 10. Orbit fall, station, far march, probes: archived out of the mainline engine; research track.
 11. First milestone: one realm, a generated planet, the top-down camera, one generated dungeon, real-time melee and ranged, items and loot, one quest chain.
+
+# Related Concepts
+- [M1 Plan (2026-12-20): The First Playable Slice as Beads](../status/m1-plan-2026-12-20.md): M1, the first milestone, planned as epic vox-1eg.16.
