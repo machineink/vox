@@ -231,6 +231,8 @@ impl WorldState {
                 Effect::Emote(clip) => self.agents.agents.queue_act(agent, Act::Clip(clip.clone())),
                 // opened by `talk_choose` once the effects are done: a shop replaces the next node
                 Effect::Shop => {}
+                // acted on in D5
+                Effect::StartQuest(_) | Effect::QuestAdvance(_) | Effect::GiveItem(..) | Effect::TakeItem(..) => {}
                 Effect::Gossip(f) => {
                     self.agents.memory.set(def, who, f, true, now);
                     if let Some((_, _, at)) = self.agents.agents.talk_info(agent) {
