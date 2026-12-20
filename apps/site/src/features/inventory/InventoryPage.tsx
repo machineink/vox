@@ -1,3 +1,5 @@
+// Kept for its parts: Standing and Ledger are shown on the Character page's Inventory tab
+// (features/character), and /inventory now redirects there; the page component below is no longer mounted.
 // The inventory explorer: everything you hold (coins, deeds, keys, banners, trophies, the
 // wardrobe), your authority, the feats it buys, and the ledger.
 
@@ -154,7 +156,7 @@ export function InventoryPage() {
   );
 }
 
-function Standing({ wallet }: { wallet: Wallet }) {
+export function Standing({ wallet }: { wallet: Wallet }) {
   const auth = wallet.balances.find((b) => b.code === "AUTH");
   const e = wallet.earning;
   return (
@@ -205,7 +207,7 @@ function ItemTile({ i, picked, onPick }: { i: Item; picked: boolean; onPick: () 
   );
 }
 
-function Ledger({ wallet }: { wallet: Wallet }) {
+export function Ledger({ wallet }: { wallet: Wallet }) {
   if (!wallet.ledger.length) return <Text c="moon.5">Nothing yet.</Text>;
   return (
     <Stack gap="xs" component="ul" p={0} m={0} style={{ listStyle: "none" }}>
