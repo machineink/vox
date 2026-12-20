@@ -1291,3 +1291,34 @@ fn a_resume_token_is_not_sent_to_another_world_or_with_a_ticket() {
     receive::on_status(&mut w, &crate::LocalAvatar::default(), "Connected".into());
     assert!(matches!(the_hello(&w), Some(ToServer::Hello { resume: None, .. })));
 }
+
+#[test]
+fn topdown_view_is_the_follow_camera_from_above_only() {
+    let mut w = WorldClient { cam_mode: CamMode::Diablo, ..Default::default() };
+    assert!(w.topdown_view());
+    w.cam_mode = CamMode::Behind;
+    assert!(!w.topdown_view());
+    w.cam_mode = CamMode::Diablo;
+    w.watch = true;
+    assert!(!w.topdown_view(), "the watcher's drift");
+    w.watch = false;
+    w.view_from = Some([0.0, 0.0, 0.0]);
+    assert!(!w.topdown_view(), "the editor's orbit");
+    w.view_from = None;
+    w.shot = Some(0);
+    assert!(!w.topdown_view(), "a fixed shot");
+    w.shot = None;
+    w.forced_shot = Some(0);
+    assert!(!w.topdown_view(), "a forced shot");
+}
+
+#[test]
+fn detail_now_keeps_the_old_rows_without_a_detail() {
+    let w = WorldClient { cam_mode: CamMode::Diablo, ..Default::default() };
+    // Vox Stream has no Detail resource
+    assert_eq!(w.detail_now(None), crate::detail::Detail::default());
+    let d = crate::detail::Profile::Desktop.detail();
+    assert_eq!(w.detail_now(Some(&d)).lod_rings, 0);
+    let behind = WorldClient { cam_mode: CamMode::Behind, ..Default::default() };
+    assert_eq!(behind.detail_now(Some(&d)), d);
+}

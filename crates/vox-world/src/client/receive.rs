@@ -472,7 +472,8 @@ pub fn receive(
 ) {
     let (mut works, mut steam, mut agents) = client_fx;
     // how far this device sees (its profile can change: the page picks one for a phone)
-    let d = crate::detail::Detail::of(detail.as_deref());
+    // the rows for the camera we are in: from above there are no rings and a shorter reach
+    let d = w.detail_now(detail.as_deref());
     let radius = super::stream_radius(d.view_m);
     if w.stream_radius != radius {
         w.stream_radius = radius;
