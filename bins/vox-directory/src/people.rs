@@ -249,6 +249,35 @@ pub(crate) async fn new_crew(State(d): State<Directory>, h: HeaderMap, Json(c): 
     Ok(Json(json!({ "id": crew, "urn": urn, "kind": c.kind, "name": name })))
 }
 
+/// The party of one made for an account with no party that enters a dungeon alone
+/// (`--solo-dungeons`); without the flag, the refusal dungeons have always given. It is made
+/// with no raid `target`, so reaching a dungeon's objective finishes no raid and pays nothing.
+/// The caller holds the database lock (`db`), so the party and its member appear together.
+pub(crate) fn solo_party(d: &Directory, db: &Connection, account: u64) -> Res<i64> {
+    if !d.0.solo_dungeons.load(std::sync::atomic::Ordering::Relaxed) {
+        return Err(ApiError(StatusCode::FORBIDDEN, "dungeons are for raid parties: go with yours".into()));
+    }
+    let name: String = db
+        .query_row("SELECT name FROM accounts WHERE id = ?1", params![account as i64], |r| r.get(0))
+        .optional()
+        .map_err(oops)?
+        .ok_or_else(|| bad("there's no such account"))?;
+    let tx = db.unchecked_transaction().map_err(oops)?;
+    // the same per-person limit as every other way into a crew
+    let count: i64 = tx.query_row("SELECT COUNT(*) FROM crew_members WHERE account = ?1", params![account as i64], |r| r.get(0)).map_err(oops)?;
+    if count >= CREWS_EACH {
+        return Err(bad(format!("{CREWS_EACH} groups and parties is the most")));
+    }
+    let t = now() as i64;
+    tx.execute("INSERT INTO crews (kind, name, leader, created) VALUES ('party', ?1, ?2, ?3)", params![format!("{name}'s party"), account as i64, t]).map_err(oops)?;
+    let crew = tx.last_insert_rowid();
+    tx.execute("INSERT INTO crew_members (crew, account, joined) VALUES (?1, ?2, ?3)", params![crew, account as i64, t]).map_err(oops)?;
+    // the URN is what the crew's other routes show; minted here as `new_crew` does
+    crate::urn::of(&tx, "crew", &crew.to_string()).ok_or_else(|| oops(()))?;
+    tx.commit().map_err(oops)?;
+    Ok(crew)
+}
+
 /// Adds `account` to `crew`, as an accepted invite link does (C5): within the crew's size and the
 /// person's number of crews. False when they were in it already.
 pub(crate) fn join_crew(db: &Connection, crew: i64, account: u64) -> Res<bool> {

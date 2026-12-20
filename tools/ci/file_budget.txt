@@ -14,7 +14,6 @@ bins/vox-client/src/lib.rs 2049
 crates/vox-core/src/signed_pack.rs 1984
 crates/vox-world/src/menu.rs 1901
 crates/vox-world/src/signed_packs.rs 1804
-bins/vox-client/src/witness.rs 1789
 crates/vox-core/src/octree.rs 1781
 crates/vox-world/src/materials.rs 1770
 bins/vox-directory/src/game.rs 1757

@@ -1656,15 +1656,18 @@ async fn instance_for(d: &Directory, account: u64, template: &str) -> Res<String
     let t = now() as i64;
     let (party, id, ends, new) = {
         let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-        let party: i64 = db
+        let found: Option<i64> = db
             .query_row(
                 "SELECT c.id FROM crews c JOIN crew_members m ON m.crew = c.id WHERE m.account = ?1 AND c.kind = 'party' ORDER BY m.joined DESC LIMIT 1",
                 params![account as i64],
                 |r| r.get(0),
             )
             .optional()
-            .map_err(oops)?
-            .ok_or_else(|| no(StatusCode::FORBIDDEN, "dungeons are for raid parties: go with yours"))?;
+            .map_err(oops)?;
+        let party = match found {
+            Some(p) => p,
+            None => crate::people::solo_party(d, &db, account)?,
+        };
         let have: Option<(String, i64)> = db
             .query_row(
                 "SELECT id, ends FROM instances WHERE party = ?1 AND template = ?2 AND ends > ?3 ORDER BY created DESC LIMIT 1",
