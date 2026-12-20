@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "quests": [
+    {
+      "quest": "crypt_heart",
+      "title": "The Crypt's Heart",
+      "giver": "warden",
+      "about": "The Warden wants what the Crypt's lord guards.",
+      "items": {
+        "crypt_heart": "Heart of the Crypt"
+      },
+      "steps": [
+        {
+          "id": "enter",
+          "text": "Go through the Crypt's doorway east of the yard.",
+          "goal": { "reach": { "world": "generated" } },
+          "marker": { "portal": "dungeon:generated" }
+        },
+        {
+          "id": "boss",
+          "text": "Defeat the Crypt Lord.",
+          "goal": { "kill": { "def": "crypt_lord", "n": 1 } },
+          "grants": { "crypt_heart": 1 },
+          "marker": { "objective": {} }
+        },
+        {
+          "id": "exit",
+          "text": "Leave through the door where you came in.",
+          "goal": { "reach": { "world": "atlas-home" } },
+          "marker": { "portal": "exit" }
+        },
+        {
+          "id": "return",
+          "text": "Bring the heart to the Warden.",
+          "goal": { "deliver": { "item": "crypt_heart", "n": 1, "to": "warden" } },
+          "marker": { "agent": "warden" }
+        }
+      ],
+      "rewards": {
+        "coins": 150,
+        "items": [{ "item": "ring", "n": 1 }],
+        "flags": ["crypt_cleared"]
+      }
+    }
+  ]
+}

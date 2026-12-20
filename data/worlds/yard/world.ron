@@ -213,6 +213,12 @@
             params: "{}",
         )),
         Agent((
+            def: "warden",
+            home: (4.5, 0.0, 0.5),
+            leash_m: 2.0,
+            params: "{}",
+        )),
+        Agent((
             def: "traveller",
             home: (-14.5, 0.0, 7.5),
             leash_m: 60.0,
