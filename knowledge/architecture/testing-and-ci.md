@@ -3,9 +3,9 @@ type: Process
 title: Testing and Continuous Integration
 description: "What the tests cover, how to run them (unit, integration, visual, browser end-to-end) and what CI does."
 tags: [process, testing, ci, github-actions]
-generated: { by: agent/mcp, at: "2026-12-01T04:41:01Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
-code_refs: [.github/workflows/visual.yml, .github/workflows/avatar.yml, tools/test/visual_test.py, tools/test/web_e2e.py, testdata/]
+code_refs: [.github/workflows/visual.yml, .github/workflows/stream.yml, tools/test/visual_test.py, tools/test/web_e2e.py, testdata/]
 ---
 
 # Testing and CI

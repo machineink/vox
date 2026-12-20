@@ -3,9 +3,9 @@ type: Architecture
 title: "Avatar Control Surfaces: Control API, Commands, Settings and Files"
 description: "The local control page and HTTP API, the single text command language shared by keys, hotkeys and bots, the settings file and the user folder."
 tags: [architecture, control, api, commands, settings]
-generated: { by: agent/mcp, at: "2026-11-26T15:57:58Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
-code_refs: [bins/vox-avatar/src/controls/control.rs, bins/vox-avatar/src/controls/commands.rs, bins/vox-avatar/src/controls/hotkeys.rs, bins/vox-avatar/src/app/applog.rs]
+code_refs: [bins/vox-stream/src/controls/control.rs, bins/vox-stream/src/controls/commands.rs, bins/vox-stream/src/controls/hotkeys.rs, bins/vox-stream/src/app/applog.rs]
 ---
 
 # Control Surfaces

@@ -3,9 +3,9 @@ type: Architecture
 title: Voice Analysis and Lip Sync
 description: "How the microphone signal becomes mouth shapes, vowels, pitch-based body language and laugh/sing events, with measured accuracy."
 tags: [architecture, audio, dsp, lipsync, voice]
-generated: { by: agent/cli, at: "2026-11-26T23:26:41Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
-code_refs: [crates/vox-voice/src/lipsync.rs, crates/vox-voice/src/voice.rs, crates/vox-voice/src/detect.rs, bins/vox-avatar/src/sound/audio.rs, crates/vox-voice/src/tests_real.rs]
+code_refs: [crates/vox-voice/src/lipsync.rs, crates/vox-voice/src/voice.rs, crates/vox-voice/src/detect.rs, bins/vox-stream/src/sound/audio.rs, crates/vox-voice/src/tests_real.rs]
 ---
 
 # Voice Analysis and Lip Sync

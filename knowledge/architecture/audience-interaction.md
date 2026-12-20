@@ -3,9 +3,9 @@ type: Architecture
 title: "Audience Interaction: Chat, Dress-up, Polls, Crowd and Moments"
 description: "How chat from Twitch, YouTube and Kick reaches the avatar and what viewers can do, with the limits that keep spam watchable."
 tags: [architecture, chat, twitch, audience]
-generated: { by: agent/mcp, at: "2026-11-26T15:57:58Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
-code_refs: [bins/vox-avatar/src/audience/chat/, bins/vox-avatar/src/audience/streamchat.rs, bins/vox-avatar/src/character/wardrobe.rs, bins/vox-avatar/src/audience/poll.rs, bins/vox-avatar/src/scene/crowd.rs, bins/vox-avatar/src/audience/events.rs, bins/vox-avatar/src/character/puppet.rs]
+code_refs: [bins/vox-stream/src/audience/chat/, bins/vox-stream/src/audience/streamchat.rs, bins/vox-stream/src/character/wardrobe.rs, bins/vox-stream/src/audience/poll.rs, bins/vox-stream/src/scene/crowd.rs, bins/vox-stream/src/audience/events.rs, bins/vox-stream/src/character/puppet.rs]
 ---
 
 # Audience Interaction

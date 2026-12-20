@@ -3,9 +3,9 @@ type: Technology
 title: "Windows Integration: Hotkeys, OBS Virtual Camera, Installer"
 description: "The Windows-only pieces, how they work, and the fact that none of them has run on Windows."
 tags: [technology, windows, obs, nsis, installer]
-generated: { by: agent/mcp, at: "2026-12-01T04:41:01Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
-code_refs: [bins/vox-avatar/src/controls/hotkeys.rs, bins/vox-avatar/src/output/webcam.rs, bins/vox-avatar/build.rs, bins/vox-avatar/installer/vox-avatar.nsi]
+code_refs: [bins/vox-stream/src/controls/hotkeys.rs, bins/vox-stream/src/output/webcam.rs, bins/vox-stream/build.rs, bins/vox-stream/installer/vox-stream.nsi]
 ---
 
 # Windows Integration

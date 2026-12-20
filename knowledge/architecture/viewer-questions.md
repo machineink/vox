@@ -3,10 +3,10 @@ type: Architecture
 title: "Viewer Questions: Ask Page, Queue and Moderation"
 description: "How viewers record a question on the public page, how the streamer reviews and airs it in the viewer's own voice, and the security controls on that page."
 tags: [architecture, security, viewer-questions, moderation]
-generated: { by: agent/mcp, at: "2026-11-26T15:57:58Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
 governance: constraint
-code_refs: [bins/vox-avatar/src/audience/ask/, bins/vox-avatar/src/audience/questions/, bins/vox-avatar/src/audience/guest/]
+code_refs: [bins/vox-stream/src/audience/ask/, bins/vox-stream/src/audience/questions/, bins/vox-stream/src/audience/guest/]
 ---
 
 # Viewer Questions

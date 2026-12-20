@@ -3,9 +3,9 @@ type: Architecture
 title: "Rendering, Cameras and Outputs (Avatar App)"
 description: "How the avatar app renders to the window, the virtual webcam and the portrait shorts camera, plus lighting, bevels and retro mode."
 tags: [architecture, rendering, webcam, shorts, lighting]
-generated: { by: agent/mcp, at: "2026-12-04T08:21:05Z" }
+generated: { by: agent/mcp, at: "2026-12-20T01:04:59Z" }
 status: stable
-code_refs: [bins/vox-avatar/src/scene/stage.rs, bins/vox-avatar/src/scene/lighting.rs, crates/vox-world/src/bevel/, bins/vox-avatar/src/output/webcam.rs, bins/vox-avatar/src/output/clips.rs, bins/vox-avatar/src/output/cards.rs, bins/vox-avatar/src/scene/camera.rs]
+code_refs: [bins/vox-stream/src/scene/stage.rs, bins/vox-stream/src/scene/lighting.rs, crates/vox-world/src/bevel/, bins/vox-stream/src/output/webcam.rs, bins/vox-stream/src/output/clips.rs, bins/vox-stream/src/output/cards.rs, bins/vox-stream/src/scene/camera.rs]
 ---
 
 # Rendering, Cameras and Outputs
