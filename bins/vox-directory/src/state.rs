@@ -182,6 +182,7 @@ impl Directory {
         crate::sessions::migrate(&db)?;
         crate::invites::migrate(&db)?;
         crate::reviews::migrate(&db)?;
+        crate::quests::migrate(&db)?;
         crate::alpha::migrate(&db)?;
         crate::passkeys::migrate(&db)?;
         // accounts' presence switch (off for every account that exists now)
@@ -418,6 +419,7 @@ impl Directory {
             .route("/api/worlds/editors", post(editors::change).get(editors::list))
             .route("/api/worlds/workspace", post(editors::move_to))
             .route("/api/world/{id}/editor", get(editors::check))
+            .route("/api/world/quests", get(quests::list).put(quests::put))
             .route("/api/world/{id}/rules", get(game::rules))
             .route("/.well-known/oauth-authorization-server", get(oauth::metadata))
             .route("/auth/oauth/authorize", get(oauth::authorize))
