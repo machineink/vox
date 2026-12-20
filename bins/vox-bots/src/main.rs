@@ -30,8 +30,8 @@ use vox_server::{Config, Server};
 
 /// The size of a real client's pose blob (`Placed` plus the packed skeleton), in bytes.
 const POSE_BLOB_LEN: usize = 233;
-/// Where in the blob the send time goes. Bytes 0..12 are the client's `Placed.at`, which an
-/// authoritative world overwrites, so the stamp must not live there.
+/// Where in the blob the send time goes. Bytes 0..12 are the client's `Placed.at`, which a world
+/// may overwrite, so the stamp must not live there.
 const STAMP_AT: usize = 12;
 /// The client's pose rate (`proto::POSE_HZ`) as a tick length.
 const POSE_EVERY: Duration = Duration::from_millis(33);
@@ -221,6 +221,8 @@ fn csv_row(r: &Row) -> String {
 
 /// Everything the bots count, shared with the reporter. Counts only go up.
 struct Shared {
+    /// bumped when measuring starts, so a bot drops the ages it held from before
+    measure_gen: AtomicU64,
     rx_bytes: AtomicU64,
     rx_msgs: AtomicU64,
     poses: AtomicU64,
@@ -240,6 +242,7 @@ impl Shared {
     fn new() -> Shared {
         let col = || (0..256).map(|_| AtomicU64::new(0)).collect();
         Shared {
+            measure_gen: AtomicU64::new(0),
             rx_bytes: AtomicU64::new(0),
             rx_msgs: AtomicU64::new(0),
             poses: AtomicU64::new(0),
@@ -315,6 +318,11 @@ async fn join(i: usize, cfg: &Cfg, sh: &Shared) -> Result<(Ws, [f32; 3]), String
         .await
         .map_err(|_| "connect timed out".to_string())?
         .map_err(|e| e.to_string())?;
+    // The real client sends with no delay (`vox-link`); without it Nagle's batching of small
+    // writes would be counted as pose age.
+    if let tokio_tungstenite::MaybeTlsStream::Plain(s) = ws.get_mut() {
+        let _ = s.set_nodelay(true);
+    }
     if let Some(r) = cfg.view_chunks {
         send(&mut ws, &view(ChunkKey([0; 3]), r)).await?;
     }
@@ -378,8 +386,17 @@ async fn play(
     let mut tick = tokio::time::interval(POSE_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (mut last, mut ticks, mut local) = (Instant::now(), 0u32, Hist::new());
-    let flush = |local: &mut Hist| {
-        sh.ages.lock().unwrap_or_else(|e| e.into_inner()).merge(local);
+    let mut seen_gen = sh.measure_gen.load(Relaxed);
+    let mut flush = |local: &mut Hist| {
+        // ages taken before measuring began are not part of it
+        // the generation is read under the lock the reset holds, so no old sample slips in
+        let mut ages = sh.ages.lock().unwrap_or_else(|e| e.into_inner());
+        let g = sh.measure_gen.load(Relaxed);
+        if g == seen_gen {
+            ages.merge(local);
+        }
+        drop(ages);
+        seen_gen = g;
         *local = Hist::new();
     };
     loop {
@@ -550,16 +567,31 @@ fn init_logging() -> Arc<AtomicU64> {
     warns
 }
 
+/// How often the world publishes stats (`PUBLISH_EVERY` in its `stats.rs`), in seconds.
+const STATS_EVERY_S: u64 = 10;
+
+/// Whether a published window belongs in the sim columns. It must be new (a different `uptime_s`
+/// from the last one counted) and must have begun after measuring did: it ends at `uptime_s` and
+/// is at least [`STATS_EVERY_S`] long, so one second is allowed for a late tick and for the
+/// seconds being whole. `world_age_at_start` is the world's age in seconds when measuring began.
+fn sim_window_counts(uptime_s: u64, last_up: Option<u64>, world_age_at_start: f64) -> bool {
+    Some(uptime_s) != last_up && uptime_s as f64 - (STATS_EVERY_S + 1) as f64 >= world_age_at_start
+}
+
 async fn run(a: Args, warns: Arc<AtomicU64>) -> Result<bool, String> {
+    // Taken before the world starts, so it is never younger than the world and the check above errs
+    // towards skipping a window.
+    let world_born = Instant::now();
     let (server, url) = match &a.world {
         Some(u) => (None, u.clone()),
         None => {
             let (s, u) = local_world(&a).await?;
-            // starting without a pack folder logs a warning that is not a loss
-            warns.store(0, Relaxed);
             (Some(s), u)
         }
     };
+    // Opening the world logs a warning that is not a loss (no pack folder), so what is already
+    // counted is a baseline, and only later warnings count against the run.
+    let warns_at_start = warns.load(Relaxed);
     let cfg = Arc::new(Cfg {
         url,
         spread_m: a.spread_m,
@@ -590,12 +622,15 @@ async fn run(a: Args, warns: Arc<AtomicU64>) -> Result<bool, String> {
     // The joins' chunk burst is not the load being measured: the window starts here.
     let (start, mut last_at) = (Instant::now(), Instant::now());
     let (mut last_mark, start_mark) = (mark(&sh), mark(&sh));
-    sh.ages.lock().unwrap_or_else(|e| e.into_inner()).counts.fill(0);
-    sh.ages.lock().unwrap_or_else(|e| e.into_inner()).n = 0;
+    {
+        let mut ages = sh.ages.lock().unwrap_or_else(|e| e.into_inner());
+        sh.measure_gen.fetch_add(1, Relaxed);
+        *ages = Hist::new();
+    }
+    let world_age_at_start = world_born.elapsed().as_secs_f64();
     let (mut total_ages, mut sim_sum, mut sim_n, mut sim_max) = (Hist::new(), 0.0, 0u32, None::<f64>);
-    // Stats are published every ten seconds, so a row may see the window it saw before. The window
-    // already published when measuring starts covers the joins and is skipped; the first window
-    // counted may still include the end of the join burst.
+    // Stats are published every ten seconds, so a row may see the window it saw before. A window
+    // counts only if it began after measuring did (`sim_window_counts`), so the joins are out.
     let mut last_up = server.as_ref().and_then(|s| s.stats()).map(|s| s.uptime_s);
     loop {
         let left = a.seconds - start.elapsed().as_secs_f64();
@@ -604,7 +639,10 @@ async fn run(a: Args, warns: Arc<AtomicU64>) -> Result<bool, String> {
         }
         tokio::time::sleep(Duration::from_secs_f64(left.min(ROW_EVERY))).await;
         let taken = std::mem::replace(&mut *sh.ages.lock().unwrap_or_else(|e| e.into_inner()), Hist::new());
-        let fresh = server.as_ref().and_then(|s| s.stats()).filter(|s| Some(s.uptime_s) != last_up);
+        let fresh = server
+            .as_ref()
+            .and_then(|s| s.stats())
+            .filter(|s| sim_window_counts(s.uptime_s, last_up, world_age_at_start));
         let sim = match fresh {
             Some(s) => {
                 last_up = Some(s.uptime_s);
@@ -625,6 +663,12 @@ async fn run(a: Args, warns: Arc<AtomicU64>) -> Result<bool, String> {
         total_ages.merge(&taken);
         (last_mark, last_at) = (mark(&sh), Instant::now());
     }
+    // A bot that never finished joining is a lost bot too; counted before the total row is made.
+    let unsettled = (a.bots as u64).saturating_sub(sh.settled.load(Relaxed));
+    if unsettled > 0 {
+        eprintln!("{unsettled} bots never finished joining");
+        sh.dropped.fetch_add(unsettled, Relaxed);
+    }
     let sim = (if sim_n > 0 { Some(sim_sum / f64::from(sim_n)) } else { None }, sim_max);
     let total = make_row(&sh, start_mark, start.elapsed().as_secs_f64(), &total_ages, sim);
     println!("{}", table_row("total", &total));
@@ -642,8 +686,8 @@ async fn run(a: Args, warns: Arc<AtomicU64>) -> Result<bool, String> {
             println!("  {k:#04x} {name:<7} {m:>10} msgs {b:>12} bytes");
         }
     }
-    let (dropped, warned) = (sh.dropped.load(Relaxed), warns.load(Relaxed));
-    println!("server warnings: {warned}");
+    let (dropped, warned) = (sh.dropped.load(Relaxed), warns.load(Relaxed).saturating_sub(warns_at_start));
+    println!("server warnings: {warned} (not counting {warns_at_start} logged while the world opened)");
     // loadtest.sh reads this line for its status, so a warning must change it
     if warned == 0 {
         println!("dropped: {dropped}");
@@ -705,6 +749,16 @@ mod tests {
         assert_eq!(blob_stamp(&b), Some(123_456_789));
         assert_eq!(f32::from_le_bytes(b[0..4].try_into().unwrap()), 1.0);
         assert_eq!(blob_stamp(&b[..10]), None);
+    }
+
+    #[test]
+    fn a_sim_window_counts_only_if_it_began_after_measuring() {
+        // measuring began 1.5 s into the world: the 10 s window holds the joins, the 20 s one does not
+        assert!(!sim_window_counts(0, None, 1.5));
+        assert!(!sim_window_counts(10, Some(0), 1.5));
+        assert!(sim_window_counts(20, Some(10), 1.5));
+        // the same window twice counts once
+        assert!(!sim_window_counts(20, Some(20), 1.5));
     }
 
     #[test]
