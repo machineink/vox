@@ -4,16 +4,39 @@ use std::path::PathBuf;
 use bevy::{
     app::AppExit,
     diagnostic::{DiagnosticPath, DiagnosticsStore},
+    ecs::system::SystemParam,
     prelude::*,
 };
-use vox_world::{client as world, far_tree::FarTreeData};
+use vox_world::{
+    client as world,
+    client::{ChunkMesh, FarRing, Walker},
+    far_tree::FarTreeData,
+    pose::Remote,
+};
 
 /// The CSV's header; [`csv_row`] writes its columns in this order.
-pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb,mesh_ms,mesh_backlog,chunks_in,bytes_in,light_in,y_m,vy_mps,far_stale,ring_covered,far_planned,far_missing";
+pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb,mesh_ms,mesh_backlog,chunks_in,bytes_in,light_in,y_m,vy_mps,far_stale,ring_covered,far_planned,far_missing,gpu_shadow_ms,gpu_bloom_ms,gpu_dof_ms,gpu_tonemapping_ms,gpu_lightprobe_ms,gpu_volumetric_fog_ms,n_mesh3d,n_chunk_parts,n_rings,n_plants,n_characters";
 
 /// Frames over these, in ms: 60 and 30 frames a second.
 const OVER_60FPS_MS: f64 = 16.7;
 const OVER_30FPS_MS: f64 = 33.3;
+
+/// The render spans the frame log times beyond the three main passes, as `RenderDiagnosticsPlugin`
+/// names them (Bevy 0.20.1): the directional shadow passes, then bloom, depth of field,
+/// tonemapping and volumetric fog. The env-map filter has five (`LIGHTPROBE_SPANS`).
+const SHADOW_SPAN: &str = "per_view_shadow_pass";
+const BLOOM_SPAN: &str = "bloom";
+const DOF_SPAN: &str = "depth_of_field";
+const TONEMAPPING_SPAN: &str = "tonemapping";
+const VOLUMETRIC_FOG_SPAN: &str = "volumetric_lighting";
+/// The passes that filter an environment map (`lightprobe_*`); the column is their sum.
+const LIGHTPROBE_SPANS: [&str; 5] = [
+    "lightprobe_copy",
+    "lightprobe_downsampling_first_pass",
+    "lightprobe_downsampling_second_pass",
+    "lightprobe_radiance_map",
+    "lightprobe_irradiance_map",
+];
 
 /// What a measurement run does, from the environment.
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +127,23 @@ pub struct Row {
     /// where the ground is still missing
     pub far_planned: usize,
     pub far_missing: usize,
+    /// GPU times of the passes the three above leave out, each summed over every camera and view
+    /// that ran it this frame (NaN when the pass did not run this frame or was not timed):
+    /// directional (per-view) shadow passes (point and spot shadows are not timed by Bevy), bloom,
+    /// depth of field, tonemapping, the env-map filter (`lightprobe_*`, summed) and volumetric fog
+    pub gpu_shadow_ms: f64,
+    pub gpu_bloom_ms: f64,
+    pub gpu_dof_ms: f64,
+    pub gpu_tonemapping_ms: f64,
+    pub gpu_lightprobe_ms: f64,
+    pub gpu_volumetric_fog_ms: f64,
+    /// what the renderer is given: every `Mesh3d`, the parts under chunk entities, the far rings,
+    /// plants and characters (remote players and the one you walk as)
+    pub n_mesh3d: usize,
+    pub n_chunk_parts: usize,
+    pub n_rings: usize,
+    pub n_plants: usize,
+    pub n_characters: usize,
 }
 
 /// When the world was first ready and first settled, in seconds from the app's start; None
@@ -179,6 +219,17 @@ pub fn csv_row(r: &Row) -> String {
         r.ring_covered.to_string(),
         r.far_planned.to_string(),
         r.far_missing.to_string(),
+        cell(r.gpu_shadow_ms),
+        cell(r.gpu_bloom_ms),
+        cell(r.gpu_dof_ms),
+        cell(r.gpu_tonemapping_ms),
+        cell(r.gpu_lightprobe_ms),
+        cell(r.gpu_volumetric_fog_ms),
+        r.n_mesh3d.to_string(),
+        r.n_chunk_parts.to_string(),
+        r.n_rings.to_string(),
+        r.n_plants.to_string(),
+        r.n_characters.to_string(),
     ]
     .join(",")
 }
@@ -260,6 +311,12 @@ pub fn summary(config: &Config, rows: &[Row], times: &Times) -> String {
         ("gpu_main_opaque_ms", column(|r| r.gpu_main_opaque_ms)),
         ("gpu_far_march_ms", column(|r| r.gpu_far_march_ms)),
         ("gpu_main_transparent_ms", column(|r| r.gpu_main_transparent_ms)),
+        ("gpu_shadow_ms", column(|r| r.gpu_shadow_ms)),
+        ("gpu_bloom_ms", column(|r| r.gpu_bloom_ms)),
+        ("gpu_dof_ms", column(|r| r.gpu_dof_ms)),
+        ("gpu_tonemapping_ms", column(|r| r.gpu_tonemapping_ms)),
+        ("gpu_lightprobe_ms", column(|r| r.gpu_lightprobe_ms)),
+        ("gpu_volumetric_fog_ms", column(|r| r.gpu_volumetric_fog_ms)),
         ("far_ms", column(|r| r.far_ms)),
         ("mesh_ms", column(|r| r.mesh_ms)),
     ];
@@ -275,6 +332,17 @@ pub fn summary(config: &Config, rows: &[Row], times: &Times) -> String {
     let frame = &series[0].1;
     let _ = writeln!(out, "frames over {OVER_60FPS_MS} ms: {}", count_over(frame, OVER_60FPS_MS));
     let _ = writeln!(out, "frames over {OVER_30FPS_MS} ms: {}", count_over(frame, OVER_30FPS_MS));
+    // entity counts: how much the renderer is given, as a level over the run
+    let counts: [(&str, Vec<f64>); 5] = [
+        ("n_mesh3d", rows.iter().map(|r| r.n_mesh3d as f64).collect()),
+        ("n_chunk_parts", rows.iter().map(|r| r.n_chunk_parts as f64).collect()),
+        ("n_rings", rows.iter().map(|r| r.n_rings as f64).collect()),
+        ("n_plants", rows.iter().map(|r| r.n_plants as f64).collect()),
+        ("n_characters", rows.iter().map(|r| r.n_characters as f64).collect()),
+    ];
+    for (name, values) in &counts {
+        let _ = writeln!(out, "{name}: median {:.0} max {:.0}", median(values), max(values));
+    }
     let _ = writeln!(out, "far build_ms max: {}", shown(max(&column(|r| r.far_build_ms))));
     let _ = writeln!(out, "rss_kb max: {}", rows.iter().map(|r| r.rss_kb).max().unwrap_or(0));
     let _ = writeln!(out, "mesh_backlog max: {}", rows.iter().map(|r| r.mesh_backlog).max().unwrap_or(0));
@@ -313,6 +381,46 @@ fn gpu_ms(store: &DiagnosticsStore, span: &str) -> f64 {
     store.get(&DiagnosticPath::new(format!("render/{span}/elapsed_gpu"))).and_then(|d| d.value()).unwrap_or(f64::NAN)
 }
 
+/// One frame's time for a span from its measurements, oldest first, as (time, ms) pairs: the sum
+/// of every measurement stamped with the latest one's time. Bevy stamps all the spans closed in one
+/// frame (early and late passes, one per camera or view) with the same `Instant`, and adds them to
+/// the path in turn, so the latest value alone is only the last span of the frame. NaN when there
+/// is none, or when the latest is older than `newest` (the pass did not run this frame; the store
+/// would otherwise repeat its last figure in every later row).
+fn frame_sum<T: PartialOrd + Copy>(measurements: impl Iterator<Item = (T, f64)>, newest: Option<T>) -> f64 {
+    let all: Vec<(T, f64)> = measurements.collect();
+    let Some(&(latest, _)) = all.last() else { return f64::NAN };
+    if newest.is_some_and(|n| n > latest) {
+        return f64::NAN;
+    }
+    all.iter().filter(|(t, _)| *t == latest).map(|(_, v)| v).sum()
+}
+
+/// The time of the newest GPU span measurement of any pass: what "this frame" means for
+/// [`gpu_frame_ms`].
+fn newest_gpu_time(store: &DiagnosticsStore) -> Option<std::time::Instant> {
+    store
+        .iter()
+        .filter(|d| d.path().as_str().starts_with("render/") && d.path().as_str().ends_with("/elapsed_gpu"))
+        .filter_map(|d| d.measurements().last().map(|m| m.time))
+        .max()
+}
+
+/// A render span's GPU time over this frame, summed over its views (see [`frame_sum`]).
+fn gpu_frame_ms(store: &DiagnosticsStore, span: &str, newest: Option<std::time::Instant>) -> f64 {
+    let path = DiagnosticPath::new(format!("render/{span}/elapsed_gpu"));
+    match store.get(&path) {
+        Some(d) => frame_sum(d.measurements().map(|m| (m.time, m.value)), newest),
+        None => f64::NAN,
+    }
+}
+
+/// The sum of [`gpu_frame_ms`] over `spans`; NaN when none of them ran this frame.
+fn gpu_frame_ms_sum(store: &DiagnosticsStore, spans: &[&str], newest: Option<std::time::Instant>) -> f64 {
+    let times: Vec<f64> = spans.iter().map(|s| gpu_frame_ms(store, s, newest)).filter(|t| t.is_finite()).collect();
+    if times.is_empty() { f64::NAN } else { times.iter().sum() }
+}
+
 /// The `VmRSS:` figure (kB) in the text of `/proc/self/status`.
 fn parse_vmrss(status: &str) -> Option<u64> {
     status.lines().find_map(|l| l.strip_prefix("VmRSS:")).and_then(|v| v.split_whitespace().next()).and_then(|n| n.parse().ok())
@@ -330,10 +438,24 @@ pub(crate) fn resident_kb() -> u64 {
     }
 }
 
+/// Remote players and the one you walk as.
+type CharacterFilter = Or<(With<Remote>, With<Walker>)>;
+
+/// The queries behind the entity counts, in one parameter (a `Name` is the only mark a plant has).
+#[derive(SystemParam)]
+pub struct EntityCounts<'w, 's> {
+    meshes: Query<'w, 's, (), With<Mesh3d>>,
+    chunks: Query<'w, 's, &'static Children, With<ChunkMesh>>,
+    rings: Query<'w, 's, (), With<FarRing>>,
+    names: Query<'w, 's, &'static Name>,
+    characters: Query<'w, 's, (), CharacterFilter>,
+}
+
 /// Runs in `Last`. Once the world settles it queues the `VOX_MEASURE_DO` commands; after the
 /// warm-up it records a row each frame (and walks, if asked); when the rows are in it writes
 /// the files and quits. Reading in `Last` sees the render work of the frame before, which is
 /// when the GPU times of this frame are synced.
+#[allow(clippy::too_many_arguments)] // a Bevy system: one parameter per resource it reads
 pub fn record(
     mut log: ResMut<FrameLog>,
     mut w: ResMut<world::WorldClient>,
@@ -341,6 +463,7 @@ pub fn record(
     time: Res<Time<Real>>,
     stats: Res<world::FarStats>,
     tree: Option<Res<FarTreeData>>,
+    counts: EntityCounts,
     mut exit: MessageWriter<AppExit>,
 ) {
     if log.done {
@@ -386,6 +509,7 @@ pub fn record(
 
     let empty = FarTreeData::default();
     let tree: &FarTreeData = tree.as_deref().unwrap_or(&empty);
+    let newest = newest_gpu_time(&diagnostics);
     let row = Row {
         frame: log.rows.len() + 1,
         frame_ms: time.delta_secs_f64() * 1000.0,
@@ -411,6 +535,17 @@ pub fn record(
         ring_covered: w.ring_covered(),
         far_planned: stats.planned,
         far_missing: stats.missing,
+        gpu_shadow_ms: gpu_frame_ms(&diagnostics, SHADOW_SPAN, newest),
+        gpu_bloom_ms: gpu_frame_ms(&diagnostics, BLOOM_SPAN, newest),
+        gpu_dof_ms: gpu_frame_ms(&diagnostics, DOF_SPAN, newest),
+        gpu_tonemapping_ms: gpu_frame_ms(&diagnostics, TONEMAPPING_SPAN, newest),
+        gpu_lightprobe_ms: gpu_frame_ms_sum(&diagnostics, &LIGHTPROBE_SPANS, newest),
+        gpu_volumetric_fog_ms: gpu_frame_ms(&diagnostics, VOLUMETRIC_FOG_SPAN, newest),
+        n_mesh3d: counts.meshes.iter().count(),
+        n_chunk_parts: counts.chunks.iter().map(|c| c.len()).sum(),
+        n_rings: counts.rings.iter().count(),
+        n_plants: counts.names.iter().filter(|n| n.as_str() == "plant").count(),
+        n_characters: counts.characters.iter().count(),
     };
     log.rows.push(row);
     if log.rows.len() < log.config.frames {
@@ -492,11 +627,15 @@ mod tests {
             gpu_main_transparent_ms: f64::NAN,
             far_words: 42,
             rss_kb: 1000,
+            gpu_shadow_ms: 1.5,
+            gpu_bloom_ms: f64::NAN,
+            n_mesh3d: 900,
+            n_characters: 2,
             ..Row::default()
         };
         let line = csv_row(&row);
         assert_eq!(line.split(',').count(), CSV_HEADER.split(',').count());
-        assert_eq!(line, "3,16.500,0.250,,,0.000,0,0,0,0,42,0.000,1000,0.000,0,0,0,0,0.000,0.000,0,0,0,0");
+        assert_eq!(line, "3,16.500,0.250,,,0.000,0,0,0,0,42,0.000,1000,0.000,0,0,0,0,0.000,0.000,0,0,0,0,1.500,,0.000,0.000,0.000,0.000,900,0,0,0,2");
     }
 
     #[test]
@@ -511,6 +650,10 @@ mod tests {
                 gpu_far_march_ms: 1.0,
                 gpu_main_opaque_ms: f64::NAN,
                 gpu_main_transparent_ms: f64::NAN,
+                gpu_shadow_ms: 0.5,
+                gpu_bloom_ms: f64::NAN,
+                n_mesh3d: 1000 + i,
+                n_plants: 7,
                 ..Row::default()
             })
             .collect();
@@ -528,6 +671,48 @@ mod tests {
         assert!(text.contains("frames over 33.3 ms: 1\n"), "{text}");
         assert!(text.contains("gpu_far_march_ms: median 1.000 p95 1.000 max 1.000\n"), "{text}");
         assert!(text.contains("gpu_main_opaque_ms: median n/a p95 n/a max n/a\n"), "{text}");
+        assert!(text.contains("gpu_shadow_ms: median 0.500 p95 0.500 max 0.500\n"), "{text}");
+        assert!(text.contains("gpu_bloom_ms: median n/a p95 n/a max n/a\n"), "{text}");
+        assert!(text.contains("n_mesh3d: median 1001 max 1002\n"), "{text}");
+        assert!(text.contains("n_plants: median 7 max 7\n"), "{text}");
+    }
+
+    #[test]
+    fn frame_sum_adds_the_spans_of_the_latest_frame_only() {
+        // two spans in the latest frame (an early and a late pass), one in an older frame
+        let m = [(1u32, 9.0), (2, 0.5), (2, 0.25)];
+        assert_eq!(frame_sum(m.iter().copied(), Some(2)), 0.75);
+        assert_eq!(frame_sum(m.iter().copied(), None), 0.75);
+        // a pass that did not run this frame: something else is newer
+        assert!(frame_sum(m.iter().copied(), Some(3)).is_nan());
+        assert!(frame_sum(std::iter::empty::<(u32, f64)>(), Some(3)).is_nan());
+    }
+
+    #[test]
+    fn gpu_frame_ms_reads_a_store() {
+        use bevy::diagnostic::{Diagnostic, DiagnosticMeasurement};
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let t1 = t0 + Duration::from_millis(16);
+        let mut store = DiagnosticsStore::default();
+        let mut add = |span: &str, list: &[(Instant, f64)]| {
+            let mut d = Diagnostic::new(DiagnosticPath::new(format!("render/{span}/elapsed_gpu")));
+            for &(time, value) in list {
+                d.add_measurement(DiagnosticMeasurement { time, value });
+            }
+            store.add(d);
+        };
+        add("per_view_shadow_pass", &[(t0, 1.0), (t1, 2.0), (t1, 0.01)]);
+        add("lightprobe_copy", &[(t1, 0.25)]);
+        add("lightprobe_radiance_map", &[(t1, 0.5)]);
+        add("bloom", &[(t0, 0.7)]);
+        let newest = newest_gpu_time(&store);
+        assert_eq!(newest, Some(t1));
+        assert_eq!(gpu_frame_ms(&store, SHADOW_SPAN, newest), 2.01);
+        assert_eq!(gpu_frame_ms_sum(&store, &LIGHTPROBE_SPANS, newest), 0.75);
+        assert!(gpu_frame_ms(&store, BLOOM_SPAN, newest).is_nan(), "bloom last ran a frame ago");
+        assert!(gpu_frame_ms(&store, DOF_SPAN, newest).is_nan(), "never ran");
+        assert!(gpu_frame_ms_sum(&store, &["depth_of_field"], newest).is_nan());
     }
 
     #[test]

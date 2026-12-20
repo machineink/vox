@@ -281,11 +281,14 @@ pub fn app(start: Start, assets: String) -> App {
     });
     #[cfg(target_arch = "wasm32")]
     let screenshot_size: Option<(u32, u32)> = None;
-    // the render scale: the flag, else the environment; pictures and measurement runs keep the
-    // window they ask for (they are compared with others')
+    // the render scale: the flag, else the environment; pictures keep the window they ask for, and
+    // a measurement run takes the flag only (a stray `VOX_RENDER_SCALE` must not move numbers that
+    // are compared with others'; the flag is how a run asks for a scale on purpose)
     #[cfg(not(target_arch = "wasm32"))]
-    let render_scale = if screenshot_size.is_some() || std::env::var_os("VOX_FRAME_LOG").is_some() {
+    let render_scale = if screenshot_size.is_some() {
         None
+    } else if std::env::var_os("VOX_FRAME_LOG").is_some() {
+        display::render_scale(start.render_scale.as_deref())
     } else {
         display::render_scale(start.render_scale.as_deref().or(std::env::var("VOX_RENDER_SCALE").ok().as_deref()))
     };

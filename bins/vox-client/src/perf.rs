@@ -28,7 +28,7 @@ const SECOND: f64 = 1.0;
 #[cfg(not(target_arch = "wasm32"))]
 const SAVE_EVERY: f64 = 60.0;
 
-/// The render passes whose GPU times the frame log reads (`measure` in lib.rs). Their sum is the
+/// The three main passes the frame log also reads (`measure` in lib.rs). Their sum is the
 /// GPU time the record keeps: an approximation, since the passes are not all the frame.
 const RENDER_SPANS: [&str; 3] = ["main_opaque_pass_3d", "far_march_pass", "main_transparent_pass_3d"];
 
