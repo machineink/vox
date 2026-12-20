@@ -603,3 +603,74 @@ async fn tickets_between_tiles() {
     assert_eq!(travel(&base, SECRET, trip("atlas-earth-2-1", "/w/atlas-earth-3-1/ws")).await.0, 404);
     assert_eq!(travel(&base, SECRET, trip("atlas-earth-9-9", ":7780")).await.0, 400);
 }
+
+/// A stand-in host that answers 200 to every instance request, whatever it asks for, and holds nothing.
+async fn solo_host() -> String {
+    let host = axum::Router::new().route("/api/host/instance", axum::routing::post(|| async { axum::Json(json!({})) }));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, host).await.unwrap() });
+    url
+}
+
+#[tokio::test]
+async fn solo_dungeon_makes_a_party_of_one_and_reuses_it() {
+    let (d, base) = serve_with(Some(solo_host().await)).await;
+    d.set_solo_dungeons(true);
+    let ann = P::new(&base, "Ann").await;
+    let trip = |to: &str| json!({ "world": "void", "account": ann.id, "to": to, "arrive": [0.0, 0.0, 4.0] });
+    let (st, v) = travel(&base, SECRET, trip("dungeon:crypt")).await;
+    assert_eq!(st, 200, "{v}");
+    let id = v["world"].as_str().unwrap().to_string();
+    assert!(id.starts_with("crypt-"), "{id}");
+    // the party is hers alone, named for her
+    let crews = ann.get("/api/people").await.to_string();
+    assert!(crews.contains("Ann's party"), "{crews}");
+    // one member, and no raid started on it
+    let people = ann.get("/api/people").await;
+    let mine = &people["crews"][0];
+    assert_eq!((mine["members"].as_array().map(|m| m.len()), &mine["raid"]), (Some(1), &Value::Null), "{people}");
+    // a second trip reuses it: the same instance, and no second party
+    let (st, v) = travel(&base, SECRET, trip("dungeon:crypt")).await;
+    assert_eq!((st, v["world"].as_str()), (200, Some(id.as_str())));
+    assert_eq!(ann.get("/api/people").await.to_string().matches("Ann's party").count(), 1);
+}
+
+#[tokio::test]
+async fn solo_off_keeps_the_refusal() {
+    let (_d, base) = serve_with(Some(solo_host().await)).await;
+    let ann = P::new(&base, "Ann").await;
+    let trip = json!({ "world": "void", "account": ann.id, "to": "dungeon:crypt", "arrive": [0.0, 0.0, 4.0] });
+    assert_eq!(travel(&base, SECRET, trip).await.0, 403);
+    assert!(!ann.get("/api/people").await.to_string().contains("Ann's party"));
+}
+
+#[tokio::test]
+async fn solo_still_stops_at_three_opens_an_hour() {
+    let (d, base) = serve_with(Some(solo_host().await)).await;
+    d.set_solo_dungeons(true);
+    let ann = P::new(&base, "Ann").await;
+    let trip = |to: &str| json!({ "world": "void", "account": ann.id, "to": to, "arrive": [0.0, 0.0, 4.0] });
+    for n in 1..=3 {
+        assert_eq!(travel(&base, SECRET, trip(&format!("dungeon:d{n}"))).await.0, 200, "open {n}");
+    }
+    assert_eq!(travel(&base, SECRET, trip("dungeon:d4")).await.0, 429);
+}
+
+#[tokio::test]
+async fn solo_objective_is_not_a_raid() {
+    let (d, base) = serve_with(Some(solo_host().await)).await;
+    d.set_solo_dungeons(true);
+    let ann = P::new(&base, "Ann").await;
+    let (st, v) = travel(&base, SECRET, json!({ "world": "void", "account": ann.id, "to": "dungeon:crypt", "arrive": [0.0, 0.0, 4.0] })).await;
+    assert_eq!(st, 200, "{v}");
+    let id = v["world"].as_str().unwrap().to_string();
+    let before = ann.authority().await;
+    let inv_before = ann.get("/api/inventory").await;
+    let r = Client::new().post(format!("{base}/api/world/objective")).bearer_auth(SECRET).json(&json!({ "world": id, "players": [ann.id] })).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    assert_eq!(r.json::<Value>().await.unwrap(), json!({ "raid": false }));
+    // nothing was paid and no trophy was given
+    assert_eq!(ann.authority().await, before);
+    assert_eq!(ann.get("/api/inventory").await, inv_before);
+}

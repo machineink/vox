@@ -239,6 +239,7 @@ impl Directory {
                 oauth: std::sync::OnceLock::new(),
                 passkeys: std::sync::OnceLock::new(),
                 instances_per_hour: std::sync::atomic::AtomicI64::new(crate::game::INSTANCES_PER_HOUR),
+                solo_dungeons: std::sync::atomic::AtomicBool::new(false),
                 witness_tiles: Mutex::new(Vec::new()),
                 presence: Mutex::new(HashMap::new()),
                 packs_dir: std::sync::OnceLock::new(),

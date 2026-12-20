@@ -257,6 +257,12 @@ impl Directory {
     pub fn set_instances_per_hour(&self, n: i64) {
         self.0.instances_per_hour.store(n.clamp(1, 1000), std::sync::atomic::Ordering::Relaxed);
     }
+
+    /// Whether an account with no party gets a one-member party when it enters a dungeon
+    /// (`--solo-dungeons`). Off unless set: dungeons are for raid parties.
+    pub fn set_solo_dungeons(&self, on: bool) {
+        self.0.solo_dungeons.store(on, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 struct Inner {
@@ -289,6 +295,8 @@ struct Inner {
     passkeys: std::sync::OnceLock<passkeys::Passkeys>,
     /// copies of dungeons a party may open in an hour (`set_instances_per_hour`); a test rig raises it
     instances_per_hour: std::sync::atomic::AtomicI64,
+    /// a lone account entering a dungeon gets a party of one (`set_solo_dungeons`); off by default
+    solo_dungeons: std::sync::atomic::AtomicBool,
     /// the tiles the operators let witnesses into (`--witness-tile`), set at start (`witness.rs`)
     witness_tiles: Mutex<Vec<String>>,
     /// each account's last world from the worlds' reports, for friends to see (`presence.rs`)
