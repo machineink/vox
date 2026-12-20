@@ -134,9 +134,9 @@ runs the directory and every world (`wss://vox.fail/w/<port>/ws`), asleep when n
 playing, with its databases kept in R2. `deploy/README.md` has the steps, and how to host Vox
 yourself instead. The desktop client goes to vox.fail by default.
 
-**Moving and building:** you start in first person, looking around with the mouse. **V** or **F5**
-changes the view: first person, behind your shoulder, then from above. From above, **left click**
-walks to the point under the pointer, **right click** places a block, **Shift + right click**
+**Moving and building:** you start from above, where the mouse points at things. **F5** changes
+the view: from above, then first person (looking around with the mouse), then behind your shoulder.
+From above, **left click** walks to the point under the pointer, **right click** places a block, **Shift + right click**
 removes one, and the **wheel** zooms. **1–9** choose a quick block (there is no hotbar; **Tab** holds the block wheel, **G** the emote wheel). Some places have a fixed
 camera that takes over while you're there. A controller: left stick walks, right stick looks,
 South jumps, D-pad down flies, RT breaks, LT places, the left bumper holds the block wheel and

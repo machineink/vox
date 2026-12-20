@@ -33,13 +33,15 @@ frames a second, frame time, a short graph and the slowest frames. F3 steps it t
 line (frame rate, frame time, GPU time, video and system memory, ping, quality), then hidden, then
 the full panel (your CPU and GPU, memory, and what the game is loading), then the compact one.
 
-You start in first person: look around with the mouse (the first click captures it). The mouse
-wheel cycles the quick blocks. The hotbar at the bottom centre shows the nine of them; the lit slot is the block in your hand.
+You start in the view from above. The mouse is a pointer there, and the wheel zooms. In first
+person or behind the shoulder the mouse looks round (the first click captures it) and the mouse
+wheel cycles the quick blocks. The hotbar at the bottom centre shows the nine of them; the lit slot is the block in
+your hand.
 
 ### From above
 
-Press F5 to change the view: first person, behind the shoulder, then from above. From
-above, the mouse is a pointer instead:
+Press F5 to change the view. It cycles: from above, then first person, then behind the shoulder.
+From above, the mouse is a pointer:
 
 - Left click walks to the point under the pointer.
 - Right click places a block; Shift + right click removes one.
