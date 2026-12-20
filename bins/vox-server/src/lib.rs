@@ -24,6 +24,8 @@
 
 mod agents;
 mod air;
+// a player's bag in slots (wearable-outfits.md, section 6): read and arranged by the host's bag route
+pub mod bag;
 mod connection;
 pub mod doors;
 mod entities;

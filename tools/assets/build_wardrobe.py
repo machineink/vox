@@ -290,7 +290,7 @@ def main():
             fit[p.name] = head_fit(p)
         except StopIteration:
             pass
-    (ROOT / "data/head_fit.json").write_text(json.dumps(fit, indent=1))
+    (ROOT / "data/head_fit.json").write_text(json.dumps(fit, indent=1) + "\n")
     print(f"{len(HATS)} hats, {len(FACE)} face pieces, {len(HANDS)} to hold; head fit for {len(fit)} characters")
     for k in ["scene_all.glb", "dog.glb", "peanut.glb", "president.glb", "roasted_riot.glb"]:
         print(" ", k, fit.get(k))

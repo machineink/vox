@@ -868,7 +868,8 @@ fn walk(
 }
 
 /// Put on what you chose to wear, once your character is there: hats and face pieces on the
-/// head, a held thing in the right hand (data/head_fit.json says where on each head).
+/// head, a held thing in the right hand (data/head_fit.json says where on each head), and an
+/// outfit a piece per joint, cut to your body shape (data/body_fit.json).
 #[allow(clippy::too_many_arguments)] // a Bevy system: its parameters are its queries and resources
 fn dress(
     mut me: ResMut<Me>,
@@ -896,7 +897,7 @@ fn dress(
         }
     }
     let (head, bare_head) = (bones.get("Head").copied(), bones.get("Head_bare").copied());
-    let plan = vox_world::looks::plan(&start.wear, &fit, bare_top, bare_head.is_some(), &wardrobe.items);
+    let plan = vox_world::looks::plan(&start.wear, wardrobe.shape_of(&start.model), &fit, bare_top, bare_head.is_some(), &wardrobe.items);
     let mut hatted = false;
     for p in &plan {
         let Some(&parent) = bones.get(&p.parent) else { continue };
@@ -909,7 +910,7 @@ fn dress(
                 }
             }
         }
-        let scene = assets.load(GltfAssetLabel::Scene(0).from_asset(p.asset.clone()));
+        let scene = assets.load(GltfAssetLabel::Scene(p.scene).from_asset(p.asset.clone()));
         commands.spawn((WorldAssetRoot(scene), Transform::from_translation(p.at).with_scale(Vec3::splat(p.scale)), ChildOf(parent))).observe(vox_world::bevel::mark_bevellable);
     }
     // under a hat, the capped head gives way to the bare one
@@ -975,7 +976,7 @@ fn queue_admits(count: usize, bytes: usize, size: usize) -> bool {
 /// hex digits). The test `the_official_pack_is_the_committed_signed_file` checks it against that file,
 /// so a new signed file (signed-packs.md, R6.2) changes this with it.
 #[cfg(any(target_arch = "wasm32", test))]
-const OFFICIAL_VOX_PACK: &str = "a5e2260dca6907f67094060a37832bc34389ab4d6b9aebeacff57cd57ca13a34";
+const OFFICIAL_VOX_PACK: &str = "8932829d8faef885c9aba0e8600a39ecea4b7c1234017c01b5fd71bb3d125c44";
 
 /// The entry of the manifest `m` for `path`, if the pack holds that file. Its hash names where the
 /// file is fetched from. The pack's paths drop `assets/` (tools/assets/pack_official.sh), so
@@ -1472,7 +1473,7 @@ mod web {
             let _ = get("data/blocks.json").await;
             // the shape variants (Palette::load reads them beside blocks.json); a missing file is none
             let _ = get("data/shapes.json").await;
-            for f in ["data/head_fit.json", "data/bare_heads.json", "data/wardrobe.json"] {
+            for f in ["data/head_fit.json", "data/bare_heads.json", "data/wardrobe.json", "data/body_fit.json"] {
                 let _ = get(f).await;
             }
             // the fallback material arrays (blocks::setup) read the same PNGs per row of the index as
@@ -1589,7 +1590,7 @@ mod tests {
         let key = official_key();
         let v = verify(signed, |k| *k == key).expect("the committed manifest verifies");
         // the files the browser names at start-up are in it, so they come by hash
-        for p in ["data/blocks.json", "data/materials.json", "data/head_fit.json", "data/bare_heads.json", "data/wardrobe.json", "assets/blocks/tiles/ash.png", "assets/blocks/materials/acacia_bark.colour.png"] {
+        for p in ["data/blocks.json", "data/materials.json", "data/head_fit.json", "data/bare_heads.json", "data/wardrobe.json", "data/body_fit.json", "assets/blocks/tiles/ash.png", "assets/blocks/materials/acacia_bark.colour.png"] {
             assert!(entry_for(&v.manifest, p).is_some(), "{p} is in the official pack");
         }
         // and what it holds is what the repository holds: the browser takes these files from the

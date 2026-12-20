@@ -541,3 +541,24 @@ async fn a_paired_sign_in_needs_the_verifier_and_can_be_refused() {
     assert_eq!(post(&phone, format!("{base}/api/launcher/pair/look"), json!({"user_code": "BCDFGHJK"})).await.0, 400);
     assert_eq!(post(&phone, format!("{base}/api/launcher/pair/look"), json!({"user_code": "nope"})).await.0, 400);
 }
+
+#[tokio::test]
+async fn the_credential_reads_the_inventory_and_reaches_the_bag() {
+    let (_d, base) = serve().await;
+    let c = client();
+    signed_up_with_character(&base, &c, "bagger").await;
+    let cred = signed_in_launcher(&base, &c, VERIFIER).await;
+    let r = reqwest::Client::new().get(format!("{base}/api/inventory")).header("authorization", format!("Bearer {cred}")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 200);
+    let v: Value = r.json().await.unwrap();
+    assert!(v["items"].is_array());
+    // no worlds' host here: the bag cannot be arranged, but the credential is not refused (not 401)
+    let r = reqwest::Client::new()
+        .put(format!("{base}/api/inventory/bag"))
+        .header("authorization", format!("Bearer {cred}"))
+        .json(&json!({"slots": [], "hand": null, "belt": []}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(r.status().as_u16(), 404);
+}

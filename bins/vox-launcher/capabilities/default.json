@@ -52,6 +52,8 @@
     "allow-account-profile",
     "allow-account-catalogue",
     "allow-account-set-character",
+    "allow-account-inventory",
+    "allow-account-set-bag",
     "allow-catalogue-portrait",
     "allow-catalogue-file",
     "allow-account-devices",

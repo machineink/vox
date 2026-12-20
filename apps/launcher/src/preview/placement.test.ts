@@ -1,5 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_FIT, bareTop, cleanBare, cleanFits, fileOf, fitFor, headScale, placeFor, type HeadFit, type Worn } from "./placement";
+import {
+  DEFAULT_FIT,
+  OUTFIT_JOINTS,
+  bareTop,
+  cleanBare,
+  cleanFits,
+  cleanShapes,
+  fileOf,
+  fitFor,
+  headScale,
+  outfitFile,
+  placeFor,
+  shapeFor,
+  type HeadFit,
+  type Worn,
+} from "./placement";
 
 const fit: HeadFit = { top: 0.6, width: 0.75, front: 0.306, eye_y: 0.25, mouth_y: 0.07 };
 const hat: Worn = { slot: "hat", id: "crown", file: "props/wardrobe/crown.glb" };
@@ -51,5 +66,41 @@ describe("where things sit", () => {
     expect(cleanFits("no")).toEqual({});
     expect(cleanBare({ "a.glb": 0.5, "b.glb": "x", "c.glb": Number.POSITIVE_INFINITY })).toEqual({ "a.glb": 0.5 });
     expect(cleanBare(undefined)).toEqual({});
+  });
+});
+
+describe("which body shape a character has", () => {
+  test("the outfit's scenes are in the rig's joint order, the head second", () => {
+    expect(OUTFIT_JOINTS.length).toBe(10);
+    expect(OUTFIT_JOINTS[0]).toBe("Hips");
+    expect(OUTFIT_JOINTS[1]).toBe("Head");
+    expect(OUTFIT_JOINTS[9]).toBe("LowerLeg_R");
+  });
+
+  test("a model's shape comes from its file name, and anything unknown is standard", () => {
+    const shapes = { "capybara.glb": "wide", "peanut.glb": "peanut" };
+    expect(shapeFor(shapes, "models/capybara.glb")).toBe("wide");
+    expect(shapeFor(shapes, "models/peanut.glb")).toBe("peanut");
+    expect(shapeFor(shapes, "models/blue.glb")).toBe("standard");
+    expect(shapeFor({ "blue.glb": "tall" }, "models/blue.glb")).toBe("standard");
+    expect(shapeFor({}, "models/constructor.glb")).toBe("standard");
+    expect(shapeFor({}, "models/__proto__")).toBe("standard");
+  });
+
+  test("a shapes table keeps only entries that name a shape", () => {
+    expect(cleanShapes({ "a.glb": "wide", "b.glb": "tall", "c.glb": 3, "d.glb": "peanut" })).toEqual({
+      "a.glb": "wide",
+      "d.glb": "peanut",
+    });
+    expect(cleanShapes(null)).toEqual({});
+    expect(cleanShapes("no")).toEqual({});
+  });
+
+  test("a fitted outfit's file is its shape's, else its standard, else the item's own", () => {
+    const files = { standard: "s.glb", wide: "w.glb" };
+    expect(outfitFile(files, "wide", "x.glb")).toBe("w.glb");
+    expect(outfitFile(files, "peanut", "x.glb")).toBe("s.glb");
+    expect(outfitFile({ wide: "w.glb" }, "peanut", "x.glb")).toBe("x.glb");
+    expect(outfitFile(undefined, "wide", "x.glb")).toBe("x.glb");
   });
 });

@@ -160,7 +160,9 @@ describe("the rail", () => {
     expect(html).not.toContain("What&#x27;s new");
     // Editor is the one item not built: disabled and marked Soon; the others are links.
     expect(html.match(/data-disabled/g)?.length ?? 0).toBeGreaterThan(0);
-    for (const label of ["Vox", "Stream", "Character", "Crews", "Collections", "Diagnostics"]) expect(html).toContain(label);
+    for (const label of ["Vox", "Stream", "Character", "Crews", "Diagnostics"]) expect(html).toContain(label);
+    // Collections are a section of Installations, not a rail item.
+    expect(html).not.toContain("Collections");
     expect(html).toContain("Build it, script it, share it.");
   });
 });

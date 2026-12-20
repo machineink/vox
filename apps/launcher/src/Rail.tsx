@@ -1,13 +1,13 @@
-// The left rail: Vox, Stream (Vox Stream), Character, Crews, Collections and Editor (not built: a
-// disabled item marked Soon), a divider, then Diagnostics and Settings, and the signed-in account at
-// the bottom.
+// The left rail: Vox, Stream (Vox Stream), Character, Crews and Editor (not built: a disabled item
+// marked Soon), a divider, then Diagnostics and Settings, and the signed-in account at the bottom.
+// Collections are not on the rail: they are a section of Vox's Installations tab.
 
 import { Badge, Box, Divider, Flex, NavLink, Text } from "@mantine/core";
 import type { ReactNode } from "react";
 import { inWorldChip } from "./api";
 
 /** The pages the rail can show. "editor" is a placeholder page; its item is not yet a link. */
-export type View = "vox" | "stream" | "character" | "crews" | "packs" | "editor" | "diagnostics" | "settings";
+export type View = "vox" | "stream" | "character" | "crews" | "editor" | "diagnostics" | "settings";
 
 interface Props {
   view: View;
@@ -78,7 +78,6 @@ export function Rail({ view, onView, inWorld, attention = 0, account }: Props) {
           ) : undefined
         }
       />
-      <Item {...item} to="packs" label="Collections" description="Add looks and sounds" />
       <Item
         {...item}
         to="editor"

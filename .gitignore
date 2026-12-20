@@ -12,6 +12,7 @@ testdata/visual/out/
 __pycache__/
 node_modules/
 apps/*/dist/
+apps/launcher/dist-prototype/
 apps/site/public/pkg/
 
 # Beads / Dolt files (added by bd init)

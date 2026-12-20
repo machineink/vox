@@ -684,7 +684,10 @@ mod tests {
             assert_eq!(e["slot"].as_str(), Some(i.slot.name()), "{}", i.name);
             assert_eq!(e["file"].as_str(), Some(i.file), "{}", i.name);
         }
-        assert_eq!(listed.len(), ITEMS.len());
+        // the outfits and their pieces (tools/assets/build_outfits.py) are the game's only: chat
+        // dress-up does not offer them
+        let ours = listed.iter().filter(|e| !e["file"].as_str().is_some_and(|f| f.starts_with("props/outfits/"))).count();
+        assert_eq!(ours, ITEMS.len());
     }
 
     #[test]

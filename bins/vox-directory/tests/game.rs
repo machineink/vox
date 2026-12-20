@@ -582,3 +582,10 @@ async fn tickets_between_tiles() {
     assert_eq!(travel(&base, SECRET, trip("atlas-earth-2-1", "/w/atlas-earth-3-1/ws")).await.0, 404);
     assert_eq!(travel(&base, SECRET, trip("atlas-earth-9-9", ":7780")).await.0, 400);
 }
+
+// The wardrobe and bag tests ride in this binary (each file in tests/ is its own binary, and CI
+// runners are short of disk): docs/design/wearable-outfits.md.
+#[path = "wear/bag.rs"]
+mod bag;
+#[path = "wear/outfits.rs"]
+mod outfits;

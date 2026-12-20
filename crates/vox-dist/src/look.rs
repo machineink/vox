@@ -576,6 +576,9 @@ pub struct PackCharacter {
     pub file: String,
     #[serde(default)]
     pub fit: Option<HeadFit>,
+    /// the body shape outfits are fitted to: standard, wide or peanut; none is standard
+    #[serde(default)]
+    pub shape: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -601,6 +604,11 @@ pub fn parse_characters(bytes: &[u8]) -> Result<Vec<PackCharacter>, Error> {
         }
         if !c.file.starts_with("look/characters/") || !c.file.ends_with(".glb") {
             return Err(bad(format!("character {:?}: file must be look/characters/<name>.glb", c.id)));
+        }
+        if let Some(shape) = &c.shape
+            && !matches!(shape.as_str(), "standard" | "wide" | "peanut")
+        {
+            return Err(bad(format!("character {:?}: shape must be standard, wide or peanut", c.id)));
         }
         if let Some(fit) = &c.fit {
             for v in [fit.top, fit.width, fit.front, fit.eye_y, fit.mouth_y].into_iter().flatten() {
@@ -868,6 +876,15 @@ pub(crate) mod tests {
         let e = r#"{"emotes":[{"id":"jingle","label":"Jingle","file":"look/emotes/jingle.glb","clip":"Jingle"}]}"#;
         assert_eq!(parse_emotes(e.as_bytes()).unwrap().len(), 1);
         assert!(parse_emotes(e.replace("look/emotes", "look/x").as_bytes()).is_err());
+    }
+
+    #[test]
+    fn character_shape_is_standard_wide_or_peanut() {
+        let w = r#"{"characters":[{"id":"elf","label":"An elf","file":"look/characters/elf.glb","shape":"wide"}]}"#;
+        assert_eq!(parse_characters(w.as_bytes()).unwrap()[0].shape.as_deref(), Some("wide"));
+        let plain = r#"{"characters":[{"id":"elf","label":"An elf","file":"look/characters/elf.glb"}]}"#;
+        assert_eq!(parse_characters(plain.as_bytes()).unwrap()[0].shape, None);
+        assert!(parse_characters(w.replace("wide", "huge").as_bytes()).is_err());
     }
 
     #[test]

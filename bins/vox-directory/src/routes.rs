@@ -323,7 +323,7 @@ pub(super) async fn set_password(
 }
 
 pub(super) async fn catalogue(State(d): State<Directory>) -> Json<Value> {
-    Json(json!({ "characters": d.0.catalogue.characters, "wardrobe": d.0.catalogue.wardrobe }))
+    Json(json!({ "characters": d.0.catalogue.characters, "wardrobe": d.0.catalogue.wardrobe, "body_fit": d.0.catalogue.body_fit }))
 }
 
 pub(super) async fn set_character(State(d): State<Directory>, h: HeaderMap, Json(c): Json<Character>) -> Res<Json<Value>> {

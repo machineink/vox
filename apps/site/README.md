@@ -1,6 +1,6 @@
 # apps/site: the vox.fail pages
 
-The pages people see at vox.fail: sign in, make your character, the inventory, friends and
+The pages people see at vox.fail: sign in, make your character (with the inventory as one of its tabs), friends and
 raids, and playing in the browser. React 19 and Mantine 9, built with Bun. It replaces the
 hand-written pages in `web/`; the URLs and the API it talks to are the same.
 
@@ -32,7 +32,7 @@ WebAssembly client with `tools/dev/build_web.sh` (see below).
 ```
 build.ts                 Bun.build over src/pages/*.html into dist/, then copies public/
 src/
-  pages/*.html           one HTML entry per URL: index (/), create, play, inventory, friends, help
+  pages/*.html           one HTML entry per URL: index (/), create, play, inventory (now a redirect to create#inventory), friends, help
   entries/*.tsx          each page's script: mount(<ThePage />)
   api/
     client.ts            fetch wrapper, errors, helpers (worldUrl, when, num)
@@ -48,7 +48,7 @@ src/
   features/
     home/                sign in or up (Steam, Discord, name and password); signed-in door
     character/           cast and wardrobe pickers; Three.js turntable (preview.ts)
-    inventory/           explorer (model.ts holds the filtering rules, with tests),
+    inventory/           the holdings' filters, detail, feats and ledger, shown on the Character page's Inventory tab (model.ts holds the filtering rules, with tests),
                          item detail, feats, ledger
     friends/             friends, groups, raid parties
     help/                the help pages: docs/help/*.md, imported as text (pages.ts)
