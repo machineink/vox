@@ -1,5 +1,5 @@
 //! The world's stats for the operator: who is connected and what each is still owed (chunks, far
-//! tiles), the light's queues, and how long the last sim tick took. Made on the world thread and
+//! tiles), the light's queues, and how long the sim ticks took (the last, and the average and worst of the window). Made on the world thread and
 //! published every ten seconds for readers on other threads (`Server::stats`, `vox-host`'s
 //! `/api/host/stats`), with one log line of the totals a minute. A player is named by its connection
 //! number and player id only: no names, no accounts.
@@ -20,6 +20,12 @@ pub struct Stats {
     pub uptime_s: u64,
     /// how long the last sim tick took, in milliseconds
     pub sim_ms: f32,
+    /// the average sim tick time over the window since the last publish, in milliseconds (0 when no tick ran)
+    pub sim_ms_avg: f32,
+    /// the longest sim tick in that window, in milliseconds
+    pub sim_ms_max: f32,
+    /// how many sim ticks ran in that window
+    pub ticks: u32,
     /// connections playing (witnesses included)
     pub players: usize,
     /// connections watching without playing
@@ -74,6 +80,9 @@ impl Stats {
             "world": self.world,
             "uptime_s": self.uptime_s,
             "sim_ms": self.sim_ms,
+            "sim_ms_avg": self.sim_ms_avg,
+            "sim_ms_max": self.sim_ms_max,
+            "ticks": self.ticks,
             "players": self.players,
             "watchers": self.watchers,
             "light": {
@@ -88,8 +97,9 @@ impl Stats {
 }
 
 impl WorldState {
-    /// The world's stats now. `sim_ms` is the last sim tick's time, which the run loop measures.
-    pub(super) fn stats(&self, sim_ms: f32) -> Stats {
+    /// The world's stats now. `sim_ms` is the last sim tick's time, which the run loop measures;
+    /// `window` is the ticks since the last publish.
+    pub(super) fn stats(&self, sim_ms: f32, window: TickWindow) -> Stats {
         let now = self.started.elapsed().as_secs_f64();
         let mut per_player: Vec<PlayerStats> = self
             .players
@@ -109,6 +119,9 @@ impl WorldState {
             world: self.cfg.name.clone(),
             uptime_s: self.started.elapsed().as_secs(),
             sim_ms,
+            sim_ms_avg: window.avg(),
+            sim_ms_max: window.max,
+            ticks: window.n,
             players: self.players.len(),
             watchers: self.watchers.len(),
             light: LightStats { edits_waiting, whole_chunks_waiting, light_sends: self.light_sends.len(), edit_sends: self.relights.edit_sends.len() },
@@ -117,9 +130,26 @@ impl WorldState {
     }
 }
 
+/// The sim ticks' times since the last publish: their sum, the longest and how many. A load test
+/// needs these, because the last tick alone says little about ten seconds of them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct TickWindow {
+    sum: f32,
+    max: f32,
+    n: u32,
+}
+
+impl TickWindow {
+    /// The average tick time in milliseconds; 0 with no ticks.
+    fn avg(&self) -> f32 {
+        if self.n == 0 { 0.0 } else { self.sum / self.n as f32 }
+    }
+}
+
 /// Publishes the stats from the world thread on a timer, and logs their totals once a minute.
 pub(crate) struct Publish {
     out: Arc<Mutex<Option<Stats>>>,
+    window: TickWindow,
     next: Instant,
     next_log: Instant,
 }
@@ -128,21 +158,29 @@ impl Publish {
     pub(crate) fn new(out: Arc<Mutex<Option<Stats>>>) -> Publish {
         // the first stats go out at the first tick, so a reader is not kept waiting ten seconds
         let now = Instant::now();
-        Publish { out, next: now, next_log: now + LOG_EVERY }
+        Publish { out, window: TickWindow::default(), next: now, next_log: now + LOG_EVERY }
     }
 
-    /// Makes and publishes the stats when one is due at `now`; `make` is not called otherwise.
-    pub(crate) fn step(&mut self, now: Instant, make: impl FnOnce() -> Stats) {
+    /// Adds one sim tick's time, in milliseconds, to the window being collected.
+    pub(crate) fn record(&mut self, sim_ms: f32) {
+        self.window.sum += sim_ms;
+        self.window.max = self.window.max.max(sim_ms);
+        self.window.n = self.window.n.saturating_add(1);
+    }
+
+    /// Makes and publishes the stats when one is due at `now`; `make` is not called otherwise. It is
+    /// given the window of ticks since the last publish, and the window starts again after it.
+    pub(crate) fn step(&mut self, now: Instant, make: impl FnOnce(TickWindow) -> Stats) {
         if now < self.next {
             return;
         }
-        let s = make();
+        let s = make(std::mem::take(&mut self.window));
         if now >= self.next_log {
             self.next_log = now + LOG_EVERY;
             let chunks: usize = s.per_player.iter().map(|p| p.chunks_pending).sum();
             let far: usize = s.per_player.iter().map(|p| p.far_pending).sum();
             tracing::info!(
-                "stats {}: {} players, {} watchers, {} chunks waiting to send, {} far tiles owed, {} edits and {} whole chunks waiting for light, {} light sends, {} edit sends, last tick {:.1} ms",
+                "stats {}: {} players, {} watchers, {} chunks waiting to send, {} far tiles owed, {} edits and {} whole chunks waiting for light, {} light sends, {} edit sends, last tick {:.1} ms, {:.1} ms on average and {:.1} ms at most over {} ticks",
                 s.world,
                 s.players,
                 s.watchers,
@@ -153,6 +191,9 @@ impl Publish {
                 s.light.light_sends,
                 s.light.edit_sends,
                 s.sim_ms,
+                s.sim_ms_avg,
+                s.sim_ms_max,
+                s.ticks,
             );
         }
         self.next = now + PUBLISH_EVERY;
@@ -169,6 +210,9 @@ mod tests {
             world: "unit".into(),
             uptime_s: 7,
             sim_ms: 1.5,
+            sim_ms_avg: 1.25,
+            sim_ms_max: 3.0,
+            ticks: 8,
             players: 1,
             watchers: 2,
             light: LightStats { edits_waiting: 3, whole_chunks_waiting: 4, light_sends: 5, edit_sends: 6 },
@@ -199,7 +243,7 @@ mod tests {
         all.dedup();
         assert_eq!(
             all,
-            ["chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "light", "light_sends", "per_player", "player", "players", "sim_ms", "uptime_s", "watchers", "whole_chunks_waiting", "world"]
+            ["chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "light", "light_sends", "per_player", "player", "players", "sim_ms", "sim_ms_avg", "sim_ms_max", "ticks", "uptime_s", "watchers", "whole_chunks_waiting", "world"]
         );
         let text = json.to_string();
         assert!(!text.contains("name") && !text.contains("account") && !text.contains("avatar"), "{text}");
@@ -214,12 +258,13 @@ mod tests {
         let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into()]);
         c.name = "unit".into();
         let s = WorldState::open(c).unwrap();
-        let st = s.stats(2.5);
+        let st = s.stats(2.5, TickWindow::default());
         assert_eq!(st.world, "unit");
         assert_eq!((st.players, st.watchers), (0, 0));
         assert!(st.per_player.is_empty());
         assert_eq!(st.light, LightStats { edits_waiting: 0, whole_chunks_waiting: 0, light_sends: 0, edit_sends: 0 });
         assert_eq!(st.sim_ms, 2.5);
+        assert_eq!((st.sim_ms_avg, st.sim_ms_max, st.ticks), (0.0, 0.0, 0));
     }
 
     #[test]
@@ -228,21 +273,61 @@ mod tests {
         let mut p = Publish::new(out.clone());
         let t0 = Instant::now();
         let mut made = 0;
-        p.step(t0, || {
+        p.step(t0, |_| {
             made += 1;
             sample()
         });
         assert_eq!(made, 1);
         assert_eq!(out.lock().unwrap().as_ref().map(|s| s.world.clone()), Some("unit".to_string()));
-        p.step(t0 + Duration::from_secs(5), || {
+        p.step(t0 + Duration::from_secs(5), |_| {
             made += 1;
             sample()
         });
         assert_eq!(made, 1, "no stats between two publishes");
-        p.step(t0 + PUBLISH_EVERY, || {
+        p.step(t0 + PUBLISH_EVERY, |_| {
             made += 1;
             sample()
         });
         assert_eq!(made, 2);
+    }
+
+    #[test]
+    fn stats_window_averages_and_resets() {
+        let out = Arc::new(Mutex::new(None));
+        let mut p = Publish::new(out);
+        let t0 = Instant::now();
+        for ms in [1.0, 2.0, 6.0] {
+            p.record(ms);
+        }
+        let mut seen = None;
+        p.step(t0, |w| {
+            seen = Some(w);
+            sample()
+        });
+        let w = seen.expect("the first publish is due at once");
+        assert_eq!((w.avg(), w.max, w.n), (3.0, 6.0, 3));
+        // the window starts again after a publish
+        p.record(4.0);
+        p.step(t0 + PUBLISH_EVERY, |w| {
+            seen = Some(w);
+            sample()
+        });
+        let w = seen.unwrap();
+        assert_eq!((w.avg(), w.max, w.n), (4.0, 4.0, 1));
+        // a publish with no ticks reports zeros, not NaN
+        p.step(t0 + PUBLISH_EVERY * 2, |w| {
+            seen = Some(w);
+            sample()
+        });
+        let w = seen.unwrap();
+        assert_eq!((w.avg(), w.max, w.n), (0.0, 0.0, 0));
+        // ticks between publishes are kept for the next one
+        p.record(5.0);
+        p.step(t0 + PUBLISH_EVERY * 2 + Duration::from_secs(1), |_| unreachable!("not due"));
+        p.step(t0 + PUBLISH_EVERY * 3, |w| {
+            seen = Some(w);
+            sample()
+        });
+        assert_eq!(seen.unwrap().n, 1);
     }
 }
