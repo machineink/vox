@@ -5,7 +5,8 @@
 //! [--release v0.3.0] [--packs-dir packs] [--pack-moderator "Sam Hill"]...`. With
 //! `--instances-at`, portals to `dungeon:<name>` lead to raid parties' instances, made by that
 //! `vox-host --instances`; `--instances-per-hour <n>` (1 to 1000, default 3) is how many copies a
-//! party may open in an hour. `--publishers <file>` serves the signed publisher list at
+//! party may open in an hour; `--solo-dungeons` (off by default) gives an account with no party a
+//! party of one when it enters a dungeon. `--publishers <file>` serves the signed publisher list at
 //! `/api/signed-packs/publishers`, checked with the built-in official key before it starts;
 //! `--signed-packs-official-key <hex>` replaces that key (tests and local play).
 //! `--support-bundle <out.zip>` writes a support bundle of the crash records beside the database
@@ -252,6 +253,8 @@ async fn main() {
             _ => refuse(&format!("--instances-per-hour {v}: a whole number from 1 to 1000")),
         }
     }
+    // a player with no party may enter a dungeon alone, in a party of one (off: dungeons are for raid parties)
+    dir.set_solo_dungeons(args.iter().any(|a| a == "--solo-dungeons"));
     // mail (B2): a webhook the operators run, Cloudflare Email Service, or (local play) the log;
     // none: the email routes answer 503
     let cloudflare_mail = arg("--mail-cloudflare").or_else(|| env("VOX_MAIL_CLOUDFLARE_ACCOUNT"));
