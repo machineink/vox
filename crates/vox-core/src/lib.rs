@@ -28,6 +28,7 @@
 //! - [`light`]: a chunk's sky and block light, one byte a cell, run-length encoded and checked on decode.
 //! - [`predict`]: a player's view of the world: confirmed blocks plus their own edits that
 //!   the server hasn't answered yet.
+//! - [`combat`]: combat's state: who a fighter is, a stamina pool, cooldowns, the swing lock and status effects (a slow, a knock-back).
 //! - [`shard`]: which shard (host process) holds a planet's tile, the same in Rust and in the edge Worker.
 //!
 //! Positions in here are in blocks: block (x, y, z) spans x..x+1 etc. A block is [`BLOCK_M`]
@@ -44,6 +45,7 @@ pub mod blueprint;
 pub mod body;
 pub mod brain;
 pub mod circuit;
+pub mod combat;
 pub mod dialogue;
 pub mod edit;
 pub mod entitle;
