@@ -20,6 +20,15 @@ fn open(db: &str) -> WorldState {
     WorldState::open(c).unwrap()
 }
 
+/// `open` with the roomy tick budget, for the tests that are about what a script does and not about
+/// time: under load a call can spend more than the real 2 ms of CPU, which stops it with a deadline
+/// failure before the failure the test waits for (the memory bomb's "out of memory").
+fn open_roomy(db: &str) -> WorldState {
+    let mut s = open(db);
+    s.script_budget = ROOMY_BUDGET;
+    s
+}
+
 /// A trigger that calls its script every second (10 script ticks).
 fn timer(name: &str, script: [u8; 16]) -> Trigger {
     Trigger {
@@ -81,12 +90,13 @@ fn steps_until(s: &mut WorldState, what: &str, done: impl Fn(&WorldState) -> boo
 const FAIL_SRC: &str = "function on_event(ev, ctx)\n  error(\"boom\")\nend\n";
 const COUNT_SRC: &str = "function on_event(ev, ctx)\n  ctx.state.n = (ctx.state.n or 0) + 1\nend\n";
 // big tables made in one step each (the sandbox caps table.create at 4096), so the VM's 8 MB runs
-// out within a few calls, well inside a call's 2 ms (small entries are too slow in a debug build)
+// out within a few calls (small entries are too slow in a debug build); the test gives its world
+// the roomy budget, so a loaded machine cannot stop a call at the deadline before the memory does
 const BOMB_SRC: &str = "local cache = {}\nfunction on_event(ev, ctx)\n  for i = 1, 25 do\n    cache[#cache + 1] = table.create(4096, 1)\n  end\nend\n";
 
 #[test]
 fn switch_off_five_errors_in_a_row_switch_the_trigger_off() {
-    let mut s = open(&db("five-errors"));
+    let mut s = open_roomy(&db("five-errors"));
     let hash = s.scripts.add_script(FAIL_SRC.as_bytes()).unwrap();
     let id = put(&mut s, timer("altar", hash));
     steps_until(&mut s, "the fifth failure", |s| failures(s, id) >= 5);
@@ -106,7 +116,7 @@ fn switch_off_five_errors_in_a_row_switch_the_trigger_off() {
 
 #[test]
 fn switch_off_a_script_that_does_not_load_switches_off_at_once() {
-    let mut s = open(&db("compile"));
+    let mut s = open_roomy(&db("compile"));
     let hash = s.scripts.add_script("error(\"nope\")\nfunction on_event(ev, ctx) end\n".as_bytes()).unwrap();
     let id = put(&mut s, timer("gate", hash));
     steps_until(&mut s, "the switch-off", |s| !trigger_of(s, id).enabled);
@@ -117,7 +127,7 @@ fn switch_off_a_script_that_does_not_load_switches_off_at_once() {
 
 #[test]
 fn switch_off_a_memory_bomb_switches_off_only_the_blamed_trigger() {
-    let mut s = open(&db("bomb"));
+    let mut s = open_roomy(&db("bomb"));
     let bomb = s.scripts.add_script(BOMB_SRC.as_bytes()).unwrap();
     let count = s.scripts.add_script(COUNT_SRC.as_bytes()).unwrap();
     let bad = put(&mut s, timer("bomb", bomb));
@@ -136,7 +146,7 @@ fn switch_off_a_memory_bomb_switches_off_only_the_blamed_trigger() {
 
 #[test]
 fn switch_off_a_re_enable_resets_the_failure_window() {
-    let mut s = open(&db("re-enable"));
+    let mut s = open_roomy(&db("re-enable"));
     let hash = s.scripts.add_script(FAIL_SRC.as_bytes()).unwrap();
     let id = put(&mut s, timer("altar", hash));
     steps_until(&mut s, "the first switch-off", |s| !trigger_of(s, id).enabled);
@@ -155,7 +165,7 @@ fn switch_off_a_re_enable_resets_the_failure_window() {
 
 #[test]
 fn switch_off_the_reason_is_never_longer_than_max_off() {
-    let mut s = open(&db("long"));
+    let mut s = open_roomy(&db("long"));
     let hash = s.scripts.add_script("function on_event(ev, ctx)\n  error(string.rep(\"x\", 300))\nend\n".as_bytes()).unwrap();
     let id = put(&mut s, timer("long", hash));
     steps_until(&mut s, "the switch-off", |s| !trigger_of(s, id).enabled);
@@ -173,7 +183,7 @@ fn switch_off_the_reason_is_never_longer_than_max_off() {
 
 #[test]
 fn switch_off_is_versioned_and_told_to_the_owners_players() {
-    let mut s = open(&db("owner"));
+    let mut s = open_roomy(&db("owner"));
     let hash = s.scripts.add_script(FAIL_SRC.as_bytes()).unwrap();
     let mut t = timer("altar", hash);
     t.owner = Some(7);
