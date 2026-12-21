@@ -199,9 +199,8 @@ impl WorldState {
                     self.owner_step(Instant::now());
                     steps.lap(Step::Rest);
                     if !switches.light {
-                        // nothing will light or send: the queues are dropped, not left to grow
-                        self.relights = light::Relights::default();
-                        self.light_sends.clear();
+                        // nothing will light or send: the queues and the light held are dropped (`light_switched_off`)
+                        self.light_switched_off();
                     } else if !shed {
                         // the light follows the tick's edits: one drain, after all of them (light.md 2.4)
                         self.light_drain();

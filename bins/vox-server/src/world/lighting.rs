@@ -57,6 +57,21 @@ impl WorldState {
         }
     }
 
+    /// The tick's work while a world's `"sim": {"light": false}` is set: nothing will light or send, so the
+    /// queues are dropped, not left to grow. The light held is dropped too, with the columns' record of
+    /// it (as a restore does): an edit made while the switch is off would otherwise leave its chunk
+    /// stale inside a column that still counts as lit, and nothing would light it again, so it would
+    /// be served as open sky after the switch came back. With the record empty, `light_step` queues
+    /// every column in view afresh on the first tick the switch is on, and each is lit and sent again,
+    /// paced by `LIGHT_FEED_PER_TICK`. Meanwhile the world serves open light, which fails safe (light.md 2.5).
+    pub(crate) fn light_switched_off(&mut self) {
+        self.relights = light::Relights::default();
+        self.light_sends.clear();
+        self.light_cols.reset();
+        self.light = Default::default();
+        self.light_versions.clear();
+    }
+
     /// Queues the relight of the block that changed at `c` (the world already holds it). Nothing here
     /// waits for the light: the edit is applied and confirmed as it was, and the light follows at the
     /// tick's drain (`light_drain`).
@@ -107,7 +122,7 @@ impl WorldState {
     /// The chunks waiting to have their light sent. An edit's chunks go first, at most
     /// `EDIT_SENDS_PER_TICK` a call on top of the rest, so a player's shadow follows the edit within a
     /// tick even while a fill's backlog waits (`light_drain`). The fills' chunks go at most
-    /// `LIGHT_SENDS_PER_TICK` a tick: a settled fill can move hundreds of chunks and each send encodes
+    /// `LIGHT_SENDS_PER_TICK` a call (the tick makes two): a settled fill can move hundreds of chunks and each send encodes
     /// 32k cells once and the message again per holder, so sending them all at once would be unbounded
     /// work on the world thread — the shape of the two outages of 2026-12-04. Stale light draws fine, so
     /// the queue is simply paced.

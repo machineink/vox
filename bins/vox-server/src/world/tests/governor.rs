@@ -280,3 +280,59 @@ fn tick_governor_switch_shedding_still_runs_an_awake_reaction() {
     s.sim_run(20);
     assert_eq!(s.world.get([4, 10, 4]), id(&s, "obsidian"), "magma under water turns to obsidian while shedding");
 }
+
+/// A world one column wide, with a light thread's event channel, for the light switch's test.
+fn open_lit(name: &str) -> (WorldState, mpsc::Receiver<Event>) {
+    let mut s = open(name);
+    s.world.bounds = vox_core::world::Bounds { lo: [-64, -32, -64], hi: [64, 64, 64] };
+    let (tx, rx) = mpsc::channel(64);
+    s.far_events = Some(tx);
+    (s, rx)
+}
+
+/// Ticks the light as the event loop does until column (0, 0) is lit.
+fn light_until_lit(s: &mut WorldState, rx: &mut mpsc::Receiver<Event>) {
+    for _ in 0..200_000 {
+        s.light_step();
+        while let Ok(ev) = rx.try_recv() {
+            if let Event::ColumnLit { pass, col, chunks, ok } = ev {
+                s.column_lit(pass, col, chunks, ok);
+            }
+        }
+        if s.light_cols.is_lit((0, 0)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_micros(200));
+    }
+    panic!("the light did not land");
+}
+
+#[test]
+fn tick_governor_light_switched_back_on_relights_a_chunk_edited_while_off() {
+    let (mut s, mut rx) = open_lit("light_back_on");
+    let stone = id(&s, "stone");
+    s.world.set([5, 1, 5], stone);
+    s.watcher_interest.insert(
+        1,
+        crate::interest::Interest::new(
+            vox_core::wire::View { centre: ChunkKey([0, 0, 0]), radius: 1, rings: 0, budget_kbps: 0 },
+            crate::interest::Limits { radius: 16, rings: 0 },
+            s.world.bounds,
+        ),
+    );
+    light_until_lit(&mut s, &mut rx);
+    let k = ChunkKey::of([5, 1, 5]);
+    assert_eq!(s.light_versions.get(&k), s.world.chunk(k).map(|c| &c.version), "lit at its version");
+
+    // the switch goes off, a block is placed, and the tick does what it does with light off
+    s.light_switched_off();
+    s.world.set([6, 1, 5], stone);
+    s.light_switched_off();
+    assert!(s.light.get(k).is_none() && s.light_versions.is_empty(), "the light held is let go");
+    assert_eq!(s.light_cols.lit_count(), 0, "and no column counts as lit");
+
+    // switched on: the column is asked for again, and its chunk is lit at the version it has now
+    light_until_lit(&mut s, &mut rx);
+    assert_eq!(s.light_versions.get(&k), s.world.chunk(k).map(|c| &c.version), "the stale chunk is lit again");
+    assert!(s.light.get(k).is_some());
+}
