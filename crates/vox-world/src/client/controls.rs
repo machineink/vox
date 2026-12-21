@@ -38,7 +38,9 @@ fn click_reach(zoom: f32, block_m: f32) -> f32 {
     let height = zoom * tilt.sin() + vox_core::in_blocks(1.2) * block_m;
     let edge = (tilt - HALF_FOV_Y).max(0.05);
     let metres = height / edge.sin() * 1.5;
-    (metres / block_m).max(CLICK_REACH_MIN).min(CLICK_REACH_MAX)
+    let reach = metres / block_m;
+    // a NaN zoom (a page command can set one) must not give the ray an endless reach
+    if reach.is_nan() { CLICK_REACH_MIN } else { reach.clamp(CLICK_REACH_MIN, CLICK_REACH_MAX) }
 }
 
 /// The optional resources the walk reads: the wheels, the prop cells, the plant cells, the
