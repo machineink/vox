@@ -68,6 +68,7 @@ pub mod signed_packs;
 pub mod shadows;
 pub mod sky_hud;
 pub mod talk;
+pub mod telegraph;
 pub mod plants;
 pub mod portals;
 pub mod pose;

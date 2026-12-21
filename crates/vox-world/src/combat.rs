@@ -63,6 +63,8 @@ pub struct ClientCombat {
     pub pushed: u64,
     /// the `seq` of the last ability sent
     pub seq: u16,
+    /// where the last ability sent was aimed (blocks), so your own wind-up's shape faces it
+    pub last_aim: [f32; 3],
     /// the `seq` of the last one the world refused
     pub refused_seq: Option<u16>,
     /// the last few sends, to say which ability a refusal was for
@@ -85,6 +87,7 @@ impl Default for ClientCombat {
             events: VecDeque::new(),
             pushed: 0,
             seq: 0,
+            last_aim: [0.0; 3],
             refused_seq: None,
             pending: VecDeque::new(),
             last_sent: f64::NEG_INFINITY,
@@ -156,6 +159,7 @@ impl ClientCombat {
         let seq = self.seq.wrapping_add(1);
         w.send(&ToServer::Ability { id: id.clone(), aim, target: self.target, seq });
         self.seq = seq;
+        self.last_aim = aim;
         self.last_sent = now;
         // the world's `Cooldown` replaces this; a `Refused` takes it away
         if let Some(d) = def.filter(|d| d.time.cooldown > 0.0) {
@@ -181,7 +185,8 @@ impl Plugin for CombatPlugin {
         app.insert_resource(state)
             .add_systems(Update, combat_input.after(crate::client::controls))
             .add_plugins(crate::combat_hud::CombatHudPlugin)
-            .add_plugins(crate::combat_fx::CombatFxPlugin);
+            .add_plugins(crate::combat_fx::CombatFxPlugin)
+            .add_plugins(crate::telegraph::TelegraphPlugin);
     }
 }
 
