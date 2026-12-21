@@ -52,8 +52,7 @@ pub(crate) struct Vitals {
     pub(crate) swing: Swing,
     pub(crate) cooldowns: Cooldowns,
     pub(crate) status: Status,
-    /// who last hurt it, for what happens when it dies (read by the death hook, B14)
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// who last hurt it, for what happens when it dies (read by the death hook, `on_agent_died`)
     pub(crate) last_hit_by: Option<Who>,
     /// the abilities it may use: the def's, less any the ability file does not have
     pub(crate) abilities: Vec<String>,
@@ -256,13 +255,20 @@ impl Agents {
         let (hp, max) = (v.hp, v.max);
         let died = hp == 0;
         if died {
-            v.down_until = Some(respawn.map_or(u64::MAX, |s| now_tick.saturating_add((f64::from(s) * 10.0).round() as u64)));
+            v.down_until = Some(respawn.map_or(u64::MAX, |s| now_tick.saturating_add((f64::from(s) / f64::from(DT)).round() as u64)));
             v.swing = Swing::default();
             v.status.clear();
             l.mover.set_path(Vec::new(), now_tick);
             l.stand_down();
         }
         Some(HitOutcome { hp, max, died })
+    }
+
+    /// What the death hook needs of agent `id`: its def id and who last hurt it. None when it is not
+    /// live or has no vitals.
+    pub(crate) fn fall_of(&self, id: EntityId) -> Option<(String, Option<Who>)> {
+        let l = self.live.get(&id)?;
+        Some((l.def.clone(), l.vitals.as_ref()?.last_hit_by))
     }
 
     /// Puts a slow (`(share of speed kept, seconds)`) and a knock (blocks to be pushed in all, along

@@ -39,6 +39,10 @@ const SHOT_NEAR_M: f32 = 64.0;
 /// The farthest an aim point may be from the eyes (metres). A cap on what a client may send.
 const AIM_MAX_M: f32 = 128.0;
 
+/// Players this near (blocks, not metres) a death are in `AgentDied::nearby_conns`, for a drop a
+/// boss shares among those who fought it (C11).
+const DEATH_NEARBY_BLOCKS: f32 = 40.0;
+
 /// Why a use was refused, as `CombatEvent::Refused` numbers them.
 mod why {
     pub(super) const UNKNOWN: u8 = 0;
@@ -48,6 +52,20 @@ mod why {
     pub(super) const RANGE: u8 = 4;
     pub(super) const DEAD: u8 = 5;
     pub(super) const OFF: u8 = 6;
+}
+
+/// An agent that has just gone down, as `on_agent_died` is told of it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct AgentDied {
+    pub(crate) agent: u32,
+    /// its def id
+    pub(crate) def: String,
+    /// its feet, in blocks
+    pub(crate) at: [f32; 3],
+    /// the last to hurt it (the rule: the last hitter gets the kill)
+    pub(crate) killer: Option<Who>,
+    /// the connections of the players (not witnesses) within [`DEATH_NEARBY_BLOCKS`] of `at`
+    pub(crate) nearby_conns: Vec<u64>,
 }
 
 /// One player's fighting state, made at their first `Ability`.
@@ -96,11 +114,14 @@ pub(crate) struct CombatWorld {
     /// what to send, by connection; `combat_flush` groups it
     out: Vec<(u64, CombatEvent)>,
     rng: Rng,
+    /// every death `on_agent_died` was told of, for tests to read
+    #[cfg(test)]
+    pub(crate) died_log: Vec<AgentDied>,
 }
 
 impl Default for CombatWorld {
     fn default() -> Self {
-        CombatWorld { players: BTreeMap::new(), shots: Vec::new(), next_shot: 1, tick: 0, pending: Vec::new(), out: Vec::new(), rng: Rng::new(0x636f_6d62_6174) }
+        CombatWorld { players: BTreeMap::new(), shots: Vec::new(), next_shot: 1, tick: 0, pending: Vec::new(), out: Vec::new(), rng: Rng::new(0x636f_6d62_6174), #[cfg(test)] died_log: Vec::new() }
     }
 }
 
@@ -366,6 +387,11 @@ impl WorldState {
                 self.emit_near_units(at, actor, CombatEvent::AgentHp { id: id.0, hp: out.hp, max: out.max });
                 if out.died {
                     self.emit_near_units(at, actor, CombatEvent::Down { id: id.0 });
+                    // `receive_hit` says `died` once, so the hook runs once per death
+                    if let Some((def, killer)) = self.agents.agents.fall_of(id) {
+                        let nearby_conns = self.conns_within(feet, DEATH_NEARBY_BLOCKS);
+                        self.on_agent_died(AgentDied { agent: id.0, def, at: feet, killer, nearby_conns });
+                    }
                 }
             }
             Who::Player(pid) => {
@@ -382,6 +408,52 @@ impl WorldState {
                 self.apply_impulse_to_player(pid, hit.knock, hit.slow);
             }
         }
+    }
+
+    /// The one dispatcher for a death: loot first (C11), then the quest's kill step (D5). Nothing
+    /// else reads a death, so a new consumer is added here and nowhere else.
+    pub(super) fn on_agent_died(&mut self, died: AgentDied) {
+        self.drop_loot_for(&died);
+        let credited = self.kill_credit(&died);
+        if !credited.is_empty() {
+            self.quest_killed(&died.def, &credited);
+        }
+        #[cfg(test)]
+        self.agents.combat.died_log.push(died);
+    }
+
+    /// Where loot is rolled and dropped. C11 replaces this body with the one call
+    /// `crate::loot::drop_for_death(self, died)`, and keeps this function and its call site: it is the
+    /// only place loot is rolled.
+    fn drop_loot_for(&mut self, _died: &AgentDied) {}
+
+    /// The accounts that earn a kill: the killer's, and those of the other players here in the same
+    /// party. `party_of` is keyed by account, so a member is found by their account, not their
+    /// connection. A guest has no account, and a witness is never credited (nor counted as a party
+    /// member), whatever their account. Sorted, no duplicates. Nothing for a kill by an agent.
+    pub(super) fn kill_credit(&self, died: &AgentDied) -> Vec<u64> {
+        let Some(Who::Player(pid)) = died.killer else { return Vec::new() };
+        let Some(account) = self.players.values().find(|p| p.id == pid && !p.witness).and_then(|p| p.account) else { return Vec::new() };
+        let mut out = vec![account];
+        if let Some(party) = self.party_of.get(&account) {
+            out.extend(self.players.values().filter(|p| !p.witness).filter_map(|p| p.account).filter(|a| self.party_of.get(a) == Some(party)));
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The connections of the players (witnesses left out) within `radius` blocks of `at`, in order.
+    fn conns_within(&self, at: [f32; 3], radius: f32) -> Vec<u64> {
+        let mut out: Vec<u64> = self
+            .players
+            .iter()
+            .filter(|(_, p)| !p.witness)
+            .filter(|(_, p)| p.at.is_some_and(|a| (0..3).map(|i| (a[i] - at[i]).powi(2)).sum::<f32>() <= radius * radius))
+            .map(|(c, _)| *c)
+            .collect();
+        out.sort_unstable();
+        out
     }
 
     /// Knock-back and slow on a player. A no-op until A18 feeds them into the authoritative walk

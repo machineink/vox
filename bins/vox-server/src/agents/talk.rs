@@ -520,7 +520,6 @@ impl WorldState {
     /// The kill entry point: an agent of `def` died, and `credited` are the accounts that earn it
     /// (the killer and their party's, in this world). B14's `on_agent_died` calls it. Accounts with
     /// no book here (guests, other worlds) are ignored.
-    #[cfg_attr(not(test), allow(dead_code))] // its caller, `on_agent_died`, is B14's
     pub(crate) fn quest_killed(&mut self, def: &str, credited: &[u64]) {
         for account in credited.iter().copied().collect::<BTreeSet<_>>() {
             self.agents.quests.event(account, QuestEvent::Killed { def: def.to_string() });

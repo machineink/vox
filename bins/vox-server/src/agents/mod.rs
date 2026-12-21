@@ -222,9 +222,10 @@ impl Agents {
     }
 
     /// Where a live agent's feet are, in blocks.
+    /// None for an agent that is down: it is not shown, and nothing can be said to it.
     #[cfg(test)]
     pub(crate) fn position(&self, id: EntityId) -> Option<[f32; 3]> {
-        self.live.get(&id).map(|l| l.mover.at())
+        self.live.get(&id).filter(|l| !l.is_down()).map(|l| l.mover.at())
     }
 
     /// A live agent's mind.
@@ -265,9 +266,10 @@ impl Agents {
         }
     }
 
-    /// A live agent's def id, its dialogue (if its def names one) and its feet, in blocks.
+    /// A live agent's def id, its dialogue (if its def names one) and its feet, in blocks. None for
+    /// an agent that is down, so a talk with it ends on the next `talk_check`.
     pub(crate) fn talk_info(&self, id: EntityId) -> Option<(&str, Option<&vox_core::dialogue::Dialogue>, [f32; 3])> {
-        let l = self.live.get(&id)?;
+        let l = self.live.get(&id).filter(|l| !l.is_down())?;
         let def = self.files.defs.defs.get(&l.def)?;
         let dialogue = def.dialogue.as_ref().and_then(|d| self.files.dialogues.get(d));
         Some((&l.def, dialogue, l.mover.at()))
@@ -324,7 +326,9 @@ impl Agents {
             seen.insert(id);
             if let Some(l) = self.live.get_mut(&id) {
                 if l.def == agent.def {
-                    // an editor moved its home or changed its leash: the next goal heeds them
+                    // an editor moved its home or changed its leash: the next goal heeds them. A changed
+                    // `params.scale` is not applied to a live agent's `vitals.max` (resizing health
+                    // under a fight would be worse); it takes effect when the agent is made again.
                     l.home = agent.home;
                     l.leash = in_blocks(agent.leash_m);
                     l.actor = self.files.actor_of(agent);
