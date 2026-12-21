@@ -79,7 +79,7 @@ use std::{
     sync::Arc,
 };
 
-use vox_host::{Atlas, Host, Instances, Options, Seed, Spec, hosted_config, read_seed, seed_path};
+use vox_host::{Atlas, Host, Instances, Options, Seed, Spec, read_seed, seed_path};
 
 /// The servers' log (G2): tracing events to stderr, one line each with the time and level, at
 /// `info` unless `RUST_LOG` says otherwise. The container's log and `vox-supervise` read stderr.
@@ -189,8 +189,10 @@ async fn main() {
     let pools = vox_format::template::load_pools(&game.join("templates"));
     // where editors may save templates (`--templates-out <dir>`); off unless given, since it writes files
     let templates_out = arg("--templates-out").map(PathBuf::from);
+    // the planets' databases that hold bags from before bags.db, read once for every world's config
+    let bag_imports = vox_host::bag_imports(&data_dir);
     let configure = |db: PathBuf, pal: Vec<String>| {
-        let mut cfg = hosted_config(db, pal, &blocks, &args, &listen).unwrap_or_else(|e| panic!("{e}"));
+        let mut cfg = vox_host::world_base(&data_dir, db, pal, &blocks, &args, &listen, &bag_imports);
         cfg.circuits_json = circuits.clone();
         cfg.reactions_json = reactions.clone();
         cfg.works = works.clone();
@@ -272,7 +274,7 @@ async fn main() {
             let places: Vec<(vox_core::planet::PlaceShape, Arc<vox_format::level::Level>)> =
                 planet.places().iter().cloned().zip(placed).map(|(shape, (_, lvl))| (shape, Arc::new(lvl))).collect();
             let landing = places.first().map(|(shape, _)| shape.tile);
-            let mut base = hosted_config(data_dir.join(format!("atlas-{id}.db")), palette.clone(), &blocks, &args, &listen).unwrap_or_else(|e| panic!("{e}"));
+            let mut base = vox_host::planet_base(&data_dir, &id, palette.clone(), &blocks, &args, &listen, &bag_imports);
             // every tile has the planet's block size (world.ron's `block_m`; Tempest's are half a metre)
             base.block_size = level.file.scale().unwrap_or_else(|e| panic!("vox-host: the planet \"{id}\": {e}")).block_m();
             let snapshots = base.snapshots.is_some();

@@ -63,6 +63,13 @@ pub struct Config {
     /// no link up has its margin's edits read from there, so the ground past the edge shows them
     /// (ADR 0008 decision 7). None: not read.
     pub tile_dir: Option<PathBuf>,
+    /// the database that keeps players' bags and equipment (`inventory.rs`): vox-host sets one
+    /// `bags.db` for every world it runs, so an instance's loot outlives it. None: the planet's
+    /// database on a planet tile, else the world's own.
+    pub bag_db: Option<PathBuf>,
+    /// older databases to copy an account's bag from the first time it is touched in `bag_db`
+    /// (the planets' `atlas-*.db`, where bags used to be kept)
+    pub bag_import: Vec<PathBuf>,
     /// the directory to report to and take plots and portals from (`http://127.0.0.1:7700`),
     /// with the secret it shares with its worlds
     pub directory_url: Option<String>,
@@ -218,6 +225,8 @@ impl Config {
             level: String::new(),
             tile: None,
             tile_dir: None,
+            bag_db: None,
+            bag_import: Vec::new(),
             directory_url: None,
             world_secret: None,
             report_every: Duration::from_secs(60),
