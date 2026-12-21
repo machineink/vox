@@ -288,6 +288,9 @@ impl WorldState {
             account.map_or_else(BTreeSet::new, |a| waypoints::load_found(&self.db, a)),
             account.map_or_else(BTreeSet::new, |a| waypoints::load_planet_found(&self.cfg, a)),
         );
+        // a signed-in player's quest book is read from the directory (quests.rs): the same book on a planet's
+        // tiles and in a party's copy, since the directory is what they share
+        self.agents.quests.join(account, witness);
         // a Limbo's way on is woken as a player arrives, so its respawn (`limbo_step`, `Respawn`) finds
         // the world up rather than stopped: those trips are sent at once, with no hold
         if is_limbo(&self.applied)

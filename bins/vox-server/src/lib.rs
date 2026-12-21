@@ -51,6 +51,7 @@ pub mod required;
 // opens its signed packs with it (`signed_packs::open_world`) and sends the resolved list in `Welcome`
 mod signed_packs;
 mod props;
+mod quests;
 mod reactions;
 mod rescale;
 // the world's Luau VM (ADR 0003); a spike, not yet wired into the world
@@ -203,6 +204,8 @@ enum Event {
     /// the directory's answer on whether the owner of Account triggers is still an editor (None:
     /// no answer, which changes nothing; scripting.md, Authority)
     Owner { account: u64, editor: Option<bool> },
+    /// the directory's answer on a player's quest book (`quests.rs`)
+    Quest(quests::Answer),
     /// the directory's answer to a player's portal call (`status` None: no answer in time)
     Portal { conn: u64, account: u64, id: u32, call: PortalCall, status: Option<u16>, body: serde_json::Value },
     /// a far tile built off the world thread (`world.rs`, `start_far_build`); None if the build
@@ -451,6 +454,7 @@ impl Server {
         let (ask_tx, ask_rx) = mpsc::channel(ASKS_QUEUED);
         let (portal_tx, portal_rx) = mpsc::channel(PORTAL_ASKS_QUEUED);
         let (owner_tx, owner_rx) = mpsc::channel(OWNER_CHECKS_QUEUED);
+        let (quest_tx, quest_rx) = mpsc::channel(quests::QUESTS_QUEUED);
         // woken when the directory has changed its portals, so the rules are fetched at once
         let rules_now = Arc::new(Notify::new());
         // the whole addresses on other hosts the doorways here lead to (see `WorldState::door_urls`)
@@ -483,6 +487,7 @@ impl Server {
             state.goals = Some(goal_tx);
             state.editors = Some(ask_tx);
             state.owner_asks = Some(owner_tx);
+            state.agents.quests.attach(quest_tx);
             state.portals = Some(portal_tx);
             state.rules_now = Some(rules_now.clone());
             state.door_urls = Some(door_urls.clone());
@@ -536,6 +541,7 @@ impl Server {
             tokio::spawn(editor_office(tx.clone(), ask_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(portal_office(tx.clone(), portal_rx, rules_now, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(connection::owner_office(tx.clone(), owner_rx, url.clone(), secret.clone(), world.clone()));
+            tokio::spawn(quests::quest_office(tx.clone(), quest_rx, url.clone(), secret.clone(), world.clone()));
             tokio::spawn(ticket_office(tx.clone(), trip_rx, url, secret, world));
         }
         Ok(Server { tx, gate, thread: Arc::new(Mutex::new(Some(thread))), next_conn: Arc::new(AtomicU64::new(1)), links, keeper: Arc::new(Mutex::new(keeper)), stats })
