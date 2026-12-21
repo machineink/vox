@@ -49,11 +49,10 @@ import type { Worn } from "./preview/placement";
 export type Tab = "who" | "wardrobe" | "inventory";
 
 /**
- * Whether the Inventory tab is shown. Off in launcher 0.3.6: vox.fail's directory does not yet take
- * the launcher's device credential on `/api/inventory` (it answers 401, and a 401 signs the launcher
- * out). Turn it on once a server release with `who_allowed` on those routes is live.
+ * Whether the Inventory tab is shown. It was off in launcher 0.3.6, until vox.fail's directory took
+ * the launcher's device credential on `/api/inventory` (a 401 signs the launcher out); 0.8.6 does.
  */
-export const INVENTORY_TAB = false;
+export const INVENTORY_TAB = true;
 
 /** One thing that can be worn: the game's own, or a collection's (`from` its name). */
 export interface Wearable {

@@ -106,8 +106,8 @@ describe("the Character page", () => {
     expect(html).toContain("Elf (Christmas)");
   });
 
-  test("in 0.3.6 the Inventory tab is off by default: no tab, no loadout, even if asked for", () => {
-    expect(INVENTORY_TAB).toBe(false);
+  test("with the Inventory tab switched off there is no tab and no loadout, even if asked for", () => {
+    expect(INVENTORY_TAB).toBe(true);
     const off = wrap(
       <CharacterEditor
         catalogue={cat}
@@ -129,6 +129,7 @@ describe("the Character page", () => {
         onSave={noop}
         onUndo={noop}
         inventory={<p>the loadout</p>}
+        showInventory={false}
       />,
     );
     expect(off).not.toMatch(/role="tab"[^>]*>(?:(?!<\/button>).)*Inventory/);
