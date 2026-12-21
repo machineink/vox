@@ -2,15 +2,22 @@
 //! (take off, put on, use, drop), then your coins and how full the bag is. The rows are plain data
 //! (`rows`), so they are tested without Bevy; the server checks every action and answers with a
 //! fresh bag, which redraws the screen. Text only: the item models are not in the signed pack yet.
+//!
+//! A full bag is taller than a short window, so the list scrolls: the mouse wheel moves it, and
+//! moving focus to a row scrolls that row into view (`scroll`, with `reveal` as the pure rule).
 
 use std::collections::BTreeMap;
 
-use bevy::prelude::*;
+use bevy::{
+    input::mouse::{AccumulatedMouseScroll, MouseScrollPixelsPerLine, MouseScrollUnit},
+    input_focus::InputFocus,
+    prelude::*,
+};
 use vox_core::gear::{Gearbook, Kind, Slot};
 use vox_core::inventory::{BAG_STACKS, Inventory};
 use vox_core::item::Items;
 
-use super::{Choice, INK, button_node, choice, text, theme};
+use super::{Choice, INK, Menus, Screen, button_node, choice, text, theme};
 use crate::input::hints::HintStyle;
 use crate::items::{InventoryView, ItemKey};
 
@@ -101,10 +108,108 @@ pub(super) fn rows(view: &InventoryView, items: &Items, gear: &Gearbook) -> Vec<
     out
 }
 
+/// The scrolling list the rows are drawn in.
+#[derive(Component)]
+pub(super) struct BagList;
+
+/// How far to move the scroll position (logical pixels, positive is down the list) so an item
+/// spanning `top..bottom` lies inside the view `view_top..view_bottom` (all on one axis, in any one
+/// unit). An item taller than the view shows its top.
+pub(super) fn reveal(top: f32, bottom: f32, view_top: f32, view_bottom: f32) -> f32 {
+    if top < view_top || bottom - top > view_bottom - view_top {
+        top - view_top
+    } else if bottom > view_bottom {
+        bottom - view_bottom
+    } else {
+        0.0
+    }
+}
+
+/// Moves the Bag's list: a newly focused row is brought into view (so the d-pad can reach every
+/// row, and a redraw that resets the list returns to the focused row), then the wheel scrolls it.
+/// Bevy limits the position only in its computed copy, so this keeps the stored one inside the
+/// list (`0..=content - view`) itself, and starts from where the layout really drew it.
+pub(super) fn scroll(
+    menus: Res<Menus>,
+    wheel: Res<AccumulatedMouseScroll>,
+    per_line: Res<MouseScrollPixelsPerLine>,
+    focus: Res<InputFocus>,
+    parents: Query<&ChildOf>,
+    mut seen: Local<Option<Entity>>,
+    mut lists: Query<(Entity, &ComputedNode, &UiGlobalTransform, &mut ScrollPosition), With<BagList>>,
+    nodes: Query<(&ComputedNode, &UiGlobalTransform), Without<BagList>>,
+) {
+    let Ok((list_e, list, at, mut pos)) = lists.single_mut() else {
+        *seen = None;
+        return;
+    };
+    if menus.top() != Some(Screen::Bag) {
+        return;
+    }
+    let k = list.inverse_scale_factor();
+    let max = ((list.content_size().y - list.size().y) * k).max(0.0);
+    // start from the stored value (Bevy rounds its drawn copy down to a pixel, which would eat
+    // sub-pixel wheel steps); the reveal below still measures from where rows are drawn
+    let mut y = pos.y.clamp(0.0, max);
+    // only rows in the list scroll it (the Blocks button below it does not)
+    let in_list = focus.get().filter(|e| std::iter::successors(Some(*e), |c| parents.get(*c).ok().map(ChildOf::parent)).any(|c| c == list_e));
+    if in_list.is_none() {
+        // focus left the list: a row focused again later is revealed again
+        *seen = None;
+    }
+    let row = in_list.filter(|e| Some(*e) != *seen);
+    if let Some(e) = row
+        && let Ok((node, node_at)) = nodes.get(e)
+        // a row new to the layout has no size yet; try again next frame
+        && list.size().y > 0.0
+        && node.size().y > 0.0
+    {
+        let (list_y, row_y) = (at.translation.y, node_at.translation.y);
+        let (half_list, half) = (list.size().y / 2.0, node.size().y / 2.0);
+        y += reveal(row_y - half, row_y + half, list_y - half_list, list_y + half_list) * k;
+        *seen = Some(e);
+    }
+    // a wheel notch is a line, or the pixels a touchpad sends
+    let notch = match wheel.unit {
+        MouseScrollUnit::Line => wheel.delta.y * *per_line,
+        MouseScrollUnit::Pixel => wheel.delta.y,
+    };
+    y = (y - notch).clamp(0.0, max);
+    if pos.y != y {
+        pos.y = y;
+    }
+}
+
 /// Draws the rows into `parent`, telling `note` each button's entity and choice (for the focus).
-pub(super) fn draw(parent: &mut ChildSpawnerCommands, rows: Vec<BagRow>, style: &HintStyle, note: &mut impl FnMut(Entity, Choice)) {
+/// The coins and stacks lines (the last two, no buttons) stay under the list so they never scroll
+/// out of sight; the rest scroll.
+pub(super) fn draw(parent: &mut ChildSpawnerCommands, mut rows: Vec<BagRow>, style: &HintStyle, note: &mut impl FnMut(Entity, Choice)) {
+    let tail = rows.split_off(rows.len().saturating_sub(2));
+    // the panel is capped at the window's height, so the list gives way first (flex shrink); the
+    // view-height cap keeps the hints and the Blocks button on screen on a short window too
+    parent
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(14.0),
+                width: Val::Px(560.0),
+                min_height: Val::Px(0.0),
+                max_height: Val::Vh(50.0),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+            ScrollPosition::default(),
+            BagList,
+        ))
+        .with_children(|list| rows_into(list, rows, style, note));
+    parent
+        .spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), width: Val::Px(560.0), flex_shrink: 0.0, ..default() })
+        .with_children(|t| rows_into(t, tail, style, note));
+}
+
+fn rows_into(parent: &mut ChildSpawnerCommands, rows: Vec<BagRow>, style: &HintStyle, note: &mut impl FnMut(Entity, Choice)) {
     for row in rows {
-        parent.spawn(Node { flex_direction: FlexDirection::Row, justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, width: Val::Px(560.0), ..default() }).with_children(|r| {
+        parent.spawn(Node { flex_direction: FlexDirection::Row, justify_content: JustifyContent::SpaceBetween, align_items: AlignItems::Center, width: Val::Percent(100.0), flex_shrink: 0.0, ..default() }).with_children(|r| {
             r.spawn(text(row.label, style, 15.0, row.colour));
             r.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() }).with_children(|right| {
                 for (c, l) in row.buttons {
@@ -124,6 +229,7 @@ pub(super) fn draw(parent: &mut ChildSpawnerCommands, rows: Vec<BagRow>, style: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::input_focus::FocusCause;
     use vox_core::wire::ItemStack;
 
     const ITEMS: &str = r#"{"version":1,"items":[
@@ -226,5 +332,136 @@ mod tests {
         );
         assert_eq!(r[0].label, "Healing potion x1");
         assert_eq!(labels(&r[0].buttons), ["Use", "Drop"]);
+    }
+
+    /// A bag with `n` one-item stacks of invented tools, and the books that know them.
+    fn full_bag(n: usize) -> (InventoryView, Items, Gearbook) {
+        let list: Vec<String> = (0..n).map(|i| format!(r#"{{"id":"tool_{i:02}","name":"Tool {i}","group":"tool","stack":1,"value":1}}"#)).collect();
+        let items = Items::from_json(&format!(r#"{{"version":1,"items":[{}]}}"#, list.join(","))).unwrap();
+        let gear = Gearbook::from_json(r#"{"version":1,"gear":[]}"#, &items).unwrap();
+        let bag = (0..n).map(|i| stack(&format!("tool_{i:02}"), 1)).collect();
+        (InventoryView { coins: 5, bag, equipped: vec![] }, items, gear)
+    }
+
+    #[test]
+    fn bag_reveal_moves_only_as_far_as_needed() {
+        assert_eq!(reveal(10.0, 60.0, 0.0, 400.0), 0.0, "inside: stays");
+        assert_eq!(reveal(380.0, 430.0, 0.0, 400.0), 30.0, "below: down by the overshoot");
+        assert_eq!(reveal(-20.0, 30.0, 0.0, 400.0), -20.0, "above: up by the overshoot");
+        assert_eq!(reveal(-20.0, 600.0, 0.0, 400.0), -20.0, "taller than the view: its top");
+    }
+
+    #[test]
+    fn bag_a_full_bag_is_reachable_row_by_row_through_a_short_view() {
+        let stacks = BAG_STACKS as usize;
+        let (view, items, gear) = full_bag(stacks);
+        let r = rows(&view, &items, &gear);
+        assert_eq!(r.len(), stacks + 2, "every stack, the coins and the stacks line");
+        // the last two lines are drawn under the list, so the list holds the stacks
+        let listed = &r[..r.len() - 2];
+        assert!(listed.iter().all(|x| !x.buttons.is_empty()), "every listed row has a button to focus");
+        // lay the rows out as the screen does (50 px a row) in a 720p window's worth of list
+        let (row_h, view_h) = (50.0_f32, 360.0_f32);
+        let max = listed.len() as f32 * row_h - view_h;
+        assert!(max > 0.0, "the bag is taller than the view, so it must scroll");
+        // a wheel that overshoots the end stays at the end, and the first row is still reachable after
+        let mut scroll = (max + 500.0).clamp(0.0, max);
+        for i in (0..listed.len()).chain((0..listed.len()).rev()) {
+            let (top, bottom) = (i as f32 * row_h - scroll, (i + 1) as f32 * row_h - scroll);
+            scroll = (scroll + reveal(top, bottom, 0.0, view_h)).clamp(0.0, max);
+            let (top, bottom) = (i as f32 * row_h - scroll, (i + 1) as f32 * row_h - scroll);
+            assert!(top >= 0.0 && bottom <= view_h, "row {i} is in view when focused");
+        }
+    }
+
+    /// A UI app with just enough of Bevy's layout to size and place nodes (as bevy_ui's own layout
+    /// tests set one up) and the Bag's scroll system.
+    fn ui_app() -> (App, Entity) {
+        use bevy::camera::{ComputedCameraValues, RenderTargetInfo, Viewport};
+        let mut app = App::new();
+        // the picking and focus systems of the UI plugin want a window and a pointer; the layout does not,
+        // so the ones that cannot run here are skipped rather than panicking
+        app.set_error_handler(bevy::ecs::error::ignore)
+            .add_plugins((MinimalPlugins, AssetPlugin::default(), bevy::text::TextPlugin, bevy::ui::UiPlugin))
+            .init_asset::<Image>()
+            .init_resource::<HintStyle>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<MouseScrollPixelsPerLine>()
+            .init_resource::<InputFocus>()
+            .init_resource::<Menus>()
+            .add_systems(Update, scroll);
+        app.world_mut().resource_mut::<Menus>().open(Screen::Bag);
+        let size = UVec2::new(1280, 720);
+        let cam = app
+            .world_mut()
+            .spawn((
+                Camera2d,
+                Camera { computed: ComputedCameraValues { target_info: Some(RenderTargetInfo { physical_size: size, scale_factor: 1.0 }), ..default() }, viewport: Some(Viewport { physical_size: size, ..default() }), ..default() },
+            ))
+            .id();
+        (app, cam)
+    }
+
+    #[test]
+    fn bag_scroll_system_keeps_every_row_reachable_after_a_wheel_overshoot() {
+        let (mut app, cam) = ui_app();
+        let (view, items, gear) = full_bag(BAG_STACKS as usize);
+        let style = app.world().resource::<HintStyle>().clone();
+        let mut buttons: Vec<Entity> = Vec::new();
+        let mut outside = Entity::PLACEHOLDER;
+        app.world_mut()
+            .commands()
+            .spawn((Node { width: Val::Px(1280.0), height: Val::Px(720.0), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..default() }, UiTargetCamera(cam)))
+            .with_children(|panel| {
+                draw(panel, rows(&view, &items, &gear), &style, &mut |e, _| buttons.push(e));
+                outside = panel.spawn(Node { width: Val::Px(100.0), height: Val::Px(40.0), flex_shrink: 0.0, ..default() }).id();
+            });
+        app.world_mut().flush();
+        let step = |app: &mut App, n: usize| (0..n).for_each(|_| app.update());
+        step(&mut app, 3);
+        let list_of = |app: &mut App| {
+            let mut q = app.world_mut().query_filtered::<(&ComputedNode, &UiGlobalTransform, &ScrollPosition), With<BagList>>();
+            let (n, t, p) = q.single(app.world()).unwrap();
+            (n.size().y, n.content_size().y, t.translation.y, p.y, n.scroll_position.y)
+        };
+        let (view_h, content_h, _, _, _) = list_of(&mut app);
+        assert!(view_h > 0.0 && content_h > view_h, "a full bag overflows its list ({content_h} in {view_h})");
+        let in_view = |app: &mut App, e: Entity| {
+            let (view_h, _, list_y, _, _) = list_of(app);
+            let (n, t) = {
+                let mut q = app.world_mut().query::<(&ComputedNode, &UiGlobalTransform)>();
+                let (n, t) = q.get(app.world(), e).unwrap();
+                (n.size().y, t.translation.y)
+            };
+            t - n / 2.0 >= list_y - view_h / 2.0 - 0.5 && t + n / 2.0 <= list_y + view_h / 2.0 + 0.5
+        };
+        // a wheel that goes far past the end stops at the end, and does not pile up
+        app.world_mut().resource_mut::<AccumulatedMouseScroll>().delta = Vec2::new(0.0, -50.0);
+        step(&mut app, 3);
+        app.world_mut().resource_mut::<AccumulatedMouseScroll>().delta = Vec2::ZERO;
+        step(&mut app, 2);
+        let (view_h, content_h, _, stored, drawn) = list_of(&mut app);
+        assert!((stored - (content_h - view_h)).abs() < 1.0, "stored {stored} is the end {}", content_h - view_h);
+        assert!((drawn - stored).abs() < 1.0);
+        // the first row, focused, comes into view
+        let first = buttons[0];
+        assert!(!in_view(&mut app, first), "the first row is scrolled away");
+        app.world_mut().resource_mut::<InputFocus>().set(first, FocusCause::Navigated);
+        step(&mut app, 3);
+        assert!(in_view(&mut app, first), "the focused first row is in view");
+        // and the last
+        let last = *buttons.last().unwrap();
+        app.world_mut().resource_mut::<InputFocus>().set(last, FocusCause::Navigated);
+        step(&mut app, 3);
+        assert!(in_view(&mut app, last), "the focused last row is in view");
+        // a node outside the list does not move it
+        let before = list_of(&mut app).3;
+        app.world_mut().resource_mut::<InputFocus>().set(outside, FocusCause::Navigated);
+        step(&mut app, 3);
+        assert_eq!(list_of(&mut app).3, before);
+        // the coins and stacks lines are drawn under the list, never inside it
+        let mut texts = app.world_mut().query::<(&Text, &ChildOf)>();
+        let inside = texts.iter(app.world()).filter(|(t, _)| t.0.starts_with("Coins") || t.0.ends_with("stacks")).count();
+        assert_eq!(inside, 2);
     }
 }

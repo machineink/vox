@@ -1230,7 +1230,7 @@ impl Plugin for MenuPlugin {
             // before the hints: `build` despawns the old menu with its hints, and a hint's redraw
             // queued earlier in the frame would then act on a despawned entity and panic (seen in
             // tools/dev/support_e2e.sh); ordered, the despawn is applied before the hints look
-            (open_close, scenes::spawn_pick, capture, blocks::keys, build, navigate, choose, style_focus, scenes::show_planet, blocks::detail, travel_map::style_map).chain().before(crate::input::hints::update_hints),
+            (open_close, scenes::spawn_pick, capture, blocks::keys, build, navigate, bag::scroll, choose, style_focus, scenes::show_planet, blocks::detail, travel_map::style_map).chain().before(crate::input::hints::update_hints),
         );
     }
 }
