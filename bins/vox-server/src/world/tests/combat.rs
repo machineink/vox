@@ -771,6 +771,18 @@ fn death_credits_the_killer_alone_or_with_their_party_here() {
     assert_eq!(s.agents.combat.died_log.len(), 1);
 }
 
+/// The real path, from a blow to loot on the floor: `apply_hit`, `on_agent_died`, `drop_loot_for`.
+#[test]
+fn loot_a_boss_killed_by_a_hit_lays_its_drops() {
+    let (mut s, id) = arena("loot-real", true, "crypt_lord", 20.0);
+    let _a = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    assert_eq!(s.drops.len(), 0);
+    let pid = s.players[&1].id;
+    strike(&mut s, Who::Player(pid), id, 10);
+    assert!(s.drops.len() > 0, "the dead boss's loot lies at its feet");
+}
+
 #[test]
 fn death_a_guest_kill_credits_nobody() {
     let (mut s, id) = arena("death-guest", true, "dummy", 20.0);

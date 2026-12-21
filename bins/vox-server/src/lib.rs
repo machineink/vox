@@ -41,6 +41,7 @@ mod interest;
 mod inventory;
 // a planet tile's light as it is made: the sky and block passes over its chunks (light.md 2.3)
 mod light;
+mod loot;
 mod neighbours;
 pub mod shard;
 // content packs: a world's required packs from --packs (docs/design/content-packs.md)

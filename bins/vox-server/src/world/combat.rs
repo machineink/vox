@@ -422,10 +422,10 @@ impl WorldState {
         self.agents.combat.died_log.push(died);
     }
 
-    /// Where loot is rolled and dropped. C11 replaces this body with the one call
-    /// `crate::loot::drop_for_death(self, died)`, and keeps this function and its call site: it is the
-    /// only place loot is rolled.
-    fn drop_loot_for(&mut self, _died: &AgentDied) {}
+    /// Where loot is rolled and dropped: the only place it is (`loot.rs`).
+    fn drop_loot_for(&mut self, died: &AgentDied) {
+        crate::loot::drop_for_death(self, died);
+    }
 
     /// The accounts that earn a kill: the killer's, and those of the other players here in the same
     /// party. `party_of` is keyed by account, so a member is found by their account, not their
