@@ -101,7 +101,8 @@ async fn join_with(url: &str, name: &str, token: Option<String>) -> Joined {
     while let Ok(Some(Ok(Message::Binary(b)))) = tokio::time::timeout(Duration::from_millis(150), ws.next()).await {
         match wire::decode(&b).unwrap() {
             ToClient::Joined { name, .. } => others.push(name),
-            ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_) | ToClient::Rights { .. } | ToClient::Waypoints(_) | ToClient::ChunkLight { .. } | ToClient::Light(_) => {}
+            // a signed-in player's bag comes after Ready (C4)
+            ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Entities(_) | ToClient::Rights { .. } | ToClient::Waypoints(_) | ToClient::ChunkLight { .. } | ToClient::Light(_) | ToClient::Inventory { .. } => {}
             m => panic!("{m:?}"),
         }
     }

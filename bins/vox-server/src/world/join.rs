@@ -247,6 +247,12 @@ impl WorldState {
             let _ = Self::send_to(&tx, &ToClient::Health { hp: h.hp(), max: vox_core::health::MAX_HP });
         }
         let health_told = health.map_or(0, |h| h.hp());
+        // what a signed-in player has, from the shared bag (a guest has none, a witness takes none)
+        if let Some(a) = account.filter(|_| !witness)
+            && let Some(msg) = crate::inventory::Store::open(&self.cfg, &self.db).and_then(|s| s.snapshot_message(a))
+        {
+            let _ = Self::send_to(&tx, &msg);
+        }
         if witness {
             // the others learn of it under `WITNESS_NAME`, never its real name, and draw it as a ghost
             // (witness.md section 4); the real name goes to the log only

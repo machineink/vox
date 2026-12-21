@@ -37,6 +37,7 @@ mod far;
 // checks and its change list; the world reads them from E2d
 mod ghosts;
 mod interest;
+mod inventory;
 // a planet tile's light as it is made: the sky and block passes over its chunks (light.md 2.3)
 mod light;
 mod neighbours;
