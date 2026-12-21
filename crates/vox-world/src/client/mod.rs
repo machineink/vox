@@ -373,6 +373,8 @@ pub struct WorldClient {
     move_yaw: Option<f32>,
     /// walking to a point (clicked), in blocks
     goal: Option<Vec3>,
+    /// the talkable person a click is walking up to (`talk::ClickTalk`)
+    click_talk: crate::talk::ClickTalk,
     /// the ray under the mouse (blocks), from the last camera
     pick: Option<(Vec3, Vec3)>,
     pub body: Body,
@@ -592,6 +594,7 @@ impl Default for WorldClient {
             cam_dir: Vec3::NEG_Z,
             move_yaw: None,
             goal: None,
+            click_talk: Default::default(),
             pick: None,
             body: Body { pos: [0.5, 0.0, 0.5], half: HALF_WIDTH, height: HEIGHT },
             spawn: [0.5, 0.0, 0.5],
@@ -912,6 +915,7 @@ impl WorldClient {
         // the commands logged were for a body that is no longer there
         self.predict.clear_cmds();
         self.goal = None;
+        self.click_talk.clear();
         crate::note!("[world] moved {d:.1} blocks by the server");
         let dead = matches!(self.health, Some((0, _)));
         if self.session.correction_note(now, dead) {
@@ -1071,6 +1075,7 @@ impl WorldClient {
         if self.goal.is_some() {
             self.goal = None;
         }
+        self.click_talk.clear();
         self.focus = None;
     }
 
@@ -1454,6 +1459,7 @@ impl WorldClient {
         self.move_yaw = a.move_yaw;
         self.arrived_at = Some(a.pos);
         self.goal = None;
+        self.click_talk.clear();
         self.focus = None;
     }
 

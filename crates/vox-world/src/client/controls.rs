@@ -418,13 +418,24 @@ pub fn controls(
         && !click_taken
         && !view_on
         && let Some((o, d)) = w.pick
-        && let Some(h) = ray::raycast_with(|c| w.solid_at(c), o.to_array(), d.to_array(), 160.0)
     {
-        let p = IVec3::from(h.cell).as_vec3() + Vec3::new(0.5, 1.0, 0.5);
-        w.goal = Some(p);
+        // a press on a talkable person walks up to them (`talk::ClickTalk`); a click elsewhere forgets them
+        let fresh = mouse.just_pressed(MouseButton::Left);
+        let ground = ray::raycast_with(|c| w.solid_at(c), o.to_array(), d.to_array(), 160.0);
+        // a block between the pointer and a person hides them: the click is on the block
+        let wall = ground.as_ref().map_or(160.0, |h| h.distance);
+        let at_agent = agents.as_deref().and_then(|a| w.click_talk.aim(a, (o, d), wall, size, fresh));
+        if let Some(feet) = at_agent {
+            if fresh {
+                w.goal = Some(feet);
+            }
+        } else if let Some(h) = ground {
+            w.goal = Some(IVec3::from(h.cell).as_vec3() + Vec3::new(0.5, 1.0, 0.5));
+        }
     }
     if dir.length() > 0.1 {
         w.goal = None;
+        w.click_talk.clear();
     } else if let Some(g) = w.goal {
         let to = Vec3::new(g.x - w.body.pos[0], 0.0, g.z - w.body.pos[2]);
         if to.length() < 0.4 {
@@ -432,6 +443,15 @@ pub fn controls(
         } else {
             dir = to.normalize() * (to.length() / 2.0).clamp(0.35, 1.0);
         }
+    }
+    let me = Vec3::from(w.body.pos);
+    match agents.as_deref().and_then(|a| w.click_talk.step(a, me, size)) {
+        Some(crate::talk::ClickStep::Walk(feet)) => w.goal = Some(feet),
+        Some(crate::talk::ClickStep::Talk(agent)) => {
+            w.goal = None;
+            w.send(&vox_core::wire::ToServer::Talk { agent });
+        }
+        None => {}
     }
     // a fly-to (the page's go-to, editor::camera) gives way to the player's own motion: any
     // walking, flying or click-to-walk cancels it; while it runs, the keys add nothing, so the
@@ -553,6 +573,7 @@ pub fn controls(
         let moved = Vec2::new(w.body.pos[0] - before[0], w.body.pos[2] - before[2]).length();
         if moved < speed * stepped * 0.05 {
             w.goal = None;
+            w.click_talk.clear();
         }
     }
     // at a tile's edge that leads on: over it
