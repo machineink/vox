@@ -66,6 +66,7 @@ mod persist;
 mod entities_sync;
 mod join;
 mod health;
+pub(crate) mod combat;
 mod sim_tick;
 mod entity_edits;
 mod builds;

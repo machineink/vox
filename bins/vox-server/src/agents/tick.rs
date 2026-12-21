@@ -71,6 +71,8 @@ pub(crate) struct AgentWorld {
     pub(crate) companions: BTreeMap<u32, Vec<vox_core::wire::Companion>>,
     /// the quest books of the players here, kept in the directory (`quests`)
     pub(crate) quests: crate::quests::QuestRuntime,
+    /// the fight's state: players' stamina and cooldowns, wind-ups, shots in the air (`world/combat.rs`)
+    pub(crate) combat: crate::world::combat::CombatWorld,
 }
 
 /// What a player was last sent about one agent.
@@ -166,6 +168,7 @@ impl AgentWorld {
             gossip: Default::default(),
             companions: BTreeMap::new(),
             quests: Default::default(),
+            combat: Default::default(),
         }
     }
 
@@ -212,6 +215,7 @@ impl AgentWorld {
         self.told.remove(&player);
         self.talks.remove(&player);
         self.memory.forget_guest(player);
+        self.combat.forget(player);
     }
 }
 
@@ -237,6 +241,7 @@ impl WorldState {
         // before the early returns: a world with no agents still has players with quests
         self.agents.quests.pump_all();
         self.agent_strikes(); // the blows the last step struck
+        self.combat_step(); // the abilities of players and agents
         let start = cpu_now();
         // rows read at open are checked against the ground, which needs the props first
         let restoring = self.agents.agents.restoring();

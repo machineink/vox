@@ -162,7 +162,7 @@ impl WorldState {
             // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`
             ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
             ToServer::Order { agent, order } => self.order_agent(conn, now, agent, order),
-            ToServer::Ability { .. } => {}
+            ToServer::Ability { id, aim, target, seq } => self.ability_used(conn, now, id, aim, target, seq),
             // wearing, taking off and using a bag's items (docs/design/items.md): `item_act`
             ToServer::EquipItem { item } => self.item_act(conn, now, ItemAct::Equip(item)),
             ToServer::UnequipItem { slot } => self.item_act(conn, now, ItemAct::Unequip(slot)),
