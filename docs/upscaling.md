@@ -1,11 +1,66 @@
 # Upscaling for Vox: an assessment
 
-Status: assessment only, nothing is built. Written alongside the foliage PR (`docs/design/foliage.md`)
+Status: **FSR 1 is built** (the section below); FSR 2/3 is not. The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
 because both aim at the same thing: the Steam Deck is GPU-bound at high resolution, and drawing
 fewer pixels is the other half of drawing fewer triangles.
 
 Numbers marked **est.** are estimates from published figures and the Deck's size, not
 measurements; the first job of any option below is to measure it on a Deck.
+
+## FSR 1 as built
+
+`--upscaler fsr1` (`VOX_UPSCALER=fsr1`) draws the 3D view at `--render-scale` (default 0.67, AMD's
+"Quality", 1.5x per axis) and brings it up to the window with FSR 1; the Deck starts with it on
+(`--upscaler off` turns it off). `--sharpness 0..1` (default 0.8, `VOX_SHARPNESS`) sets RCAS. With
+no upscaler, `--render-scale` still shrinks the whole window as before. `--upscaler bilinear` is the
+same smaller main pass with a plain bilinear filter and no sharpening, the baseline for
+pictures and measurements.
+
+- **Where it runs** (`crates/vox-world/src/upscale/`): the camera's main pass draws into the top-left
+  `scale` of its full-size texture (Bevy's `MainPassResolutionOverride`, the way its DLSS
+  integration does it). **EASU** runs first in `Core3dSystems::EarlyPostProcess` and writes the whole
+  texture, so bloom, tonemapping and the grade see the output's size. **RCAS** runs after
+  tonemapping. The HUD is drawn after both at the window's own size, so it is crisp where
+  `--render-scale` made it soft.
+- **HDR:** EASU is designed for perceptual (gamma-like) input. The desktop camera is HDR, so the
+  shader wraps each tap as `x / (1 + x)` and unwraps the result; the Deck's LDR camera takes the same
+  path. RCAS runs on the tonemapped frame, in the texture's linear values (AMD's reference
+  assumes gamma space, so it sharpens a little more in the shadows than in AMD's own demo).
+- **What else had to know the main pass is smaller:** the far-march pass already did
+  (`MainPassResolutionOverride`); the portal and sky shaders now use `main_pass_viewport`; defocus
+  samples the depth with whole-target coordinates and is dropped while an upscaler is on (it is
+  only on at Medium and High).
+- **Ported from AMD's FidelityFX FSR 1** (`ffx_fsr1.h`, MIT): the algorithms and constants of
+  `FsrEasuF` and `FsrRcasF` are theirs, in `assets/shaders/fsr1_easu.wesl` and `fsr1_rcas.wesl`
+  with AMD's copyright and permission notice kept at the top of each. The plumbing is ours: taps
+  are `textureLoad`s clamped to the rendered rectangle (not gathers), and RCAS has no denoise.
+
+### Measured
+
+`tools/dev/perf_bench.sh`, `--detail deck`, an AMD Radeon 890M (RDNA 3.5, **not** a Deck: more
+compute than the Deck's RDNA 2, so read the ratios), render scale 0.67, 900 flown frames:
+
+| | native | bilinear 0.67 | FSR 1 0.67 |
+| --- | --- | --- | --- |
+| GPU main opaque, median | 5.40 ms | 1.37 ms | 3.03 ms |
+| GPU upscale passes (EASU + RCAS), median | - | 0.14 ms | **0.75 ms** (p95 1.11) |
+| frame, median | 19.0 ms | 17.8 ms | 18.2 ms |
+
+(The frame median barely moves: this scene is limited by something other than the GPU at this size
+on this machine. The main-pass time is noisy between runs, 2.5 and 3.0 ms for the same FSR 1 setting,
+so take its ratio to native, about half, not the digits.) **EASU + RCAS cost 0.75 ms of GPU at a
+1280x720-class output on an RDNA 3.5 iGPU; on the Deck's GPU, which is perhaps a third of that, expect
+roughly 1.5 to 3 ms: an estimate, not a measurement.** That is more than the 0.4 to 0.8 ms this
+assessment guessed for A; it is still less than the main pass saves (5.4 to about 3 ms here).
+
+Pictures, same scene and scale, native / bilinear / FSR 1: `docs/screenshots/upscaling/`
+(`cmp-eye.jpg`, `cmp-far.jpg`, and 3x crops `zoom-*.jpg`). FSR 1 keeps block edges straight and
+the thin sticks of grass distinct where bilinear smears them; it cannot restore sub-pixel detail
+(leaf-card edges, grass blades) and it sharpens the dither of the visibility-range fades slightly.
+Each run is a fresh world clock, so the sky and shadows differ a little between the pictures.
+
+Not done in this stage: no launcher UI or `settings.toml` key (flags and environment only), no
+mip bias, no FXAA/SMAA pass alongside it.
 
 ## Where Vox is today
 

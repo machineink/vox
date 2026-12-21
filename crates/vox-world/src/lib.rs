@@ -45,6 +45,7 @@ pub mod editor;
 pub mod emote;
 pub mod entities;
 pub mod far_march;
+pub mod upscale;
 pub mod far_tree;
 pub mod fire_draw;
 pub mod files;
