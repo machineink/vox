@@ -104,12 +104,18 @@ fn init_pipelines(mut commands: Commands, fullscreen: Res<FullscreenShader>, ass
     commands.insert_resource(FsrPipelines { layout, easu, rcas });
 }
 
+/// A view that still has the upscaler's parts but no longer has [`Upscale`].
+type Stale = (Or<(With<MainPassResolutionOverride>, With<ViewFsrPipelines>)>, Without<Upscale>);
+
+/// What the EASU node reads.
+type EasuView = (&'static ViewTarget, &'static ViewFsrPipelines, &'static DynamicUniformIndex<Fsr1Uniform>);
+
 /// Each camera with [`Upscale`]: the size its main pass is drawn at, and the uniform both passes
 /// read. A scale of 1 draws at the output's size, which takes the override off again.
 fn prepare_views(
     mut commands: Commands,
     views: Query<(Entity, &ExtractedView, &Upscale, Option<&MainPassResolutionOverride>)>,
-    stale: Query<Entity, (Or<(With<MainPassResolutionOverride>, With<ViewFsrPipelines>)>, Without<Upscale>)>,
+    stale: Query<Entity, Stale>,
 ) {
     for e in &stale {
         commands.entity(e).remove::<(MainPassResolutionOverride, Fsr1Uniform, ViewFsrPipelines)>();
@@ -146,20 +152,27 @@ fn prepare_pipelines(
 }
 
 /// One fullscreen pass from the view's source texture into its destination (the pair swaps).
+/// What a pass reads besides its view.
+#[derive(Clone, Copy)]
+struct PassResources<'a> {
+    pipelines: &'a FsrPipelines,
+    cache: &'a PipelineCache,
+    uniforms: &'a ComponentUniforms<Fsr1Uniform>,
+}
+
 fn run_pass(
     ctx: &mut RenderContext,
-    layout: &BindGroupLayoutDescriptor,
-    cache: &PipelineCache,
+    res: PassResources<'_>,
     pipeline: CachedRenderPipelineId,
     target: &ViewTarget,
-    uniforms: &ComponentUniforms<Fsr1Uniform>,
     index: &DynamicUniformIndex<Fsr1Uniform>,
     label: &'static str,
 ) {
+    let PassResources { pipelines, cache, uniforms } = res;
     let Some(pipeline) = cache.get_render_pipeline(pipeline) else { return };
     let Some(binding) = uniforms.binding() else { return };
     let write = target.post_process_write();
-    let bind_group = ctx.render_device().create_bind_group(label, &cache.get_bind_group_layout(layout), &BindGroupEntries::sequential((write.source, binding)));
+    let bind_group = ctx.render_device().create_bind_group(label, &cache.get_bind_group_layout(&pipelines.layout), &BindGroupEntries::sequential((write.source, binding)));
     let descriptor = RenderPassDescriptor {
         label: Some(label),
         color_attachments: &[Some(RenderPassColorAttachment { view: write.destination, depth_slice: None, resolve_target: None, ops: Operations::default() })],
@@ -185,7 +198,7 @@ fn run_pass(
 /// EASU: the rendered corner of the texture, upsampled to the whole of it. Before bloom and
 /// tonemapping, which want the output's size.
 fn easu(
-    view: ViewQuery<(&ViewTarget, &ViewFsrPipelines, &DynamicUniformIndex<Fsr1Uniform>), (With<Upscale>, With<MainPassResolutionOverride>)>,
+    view: ViewQuery<EasuView, (With<Upscale>, With<MainPassResolutionOverride>)>,
     pipelines: Res<FsrPipelines>,
     cache: Res<PipelineCache>,
     uniforms: Res<ComponentUniforms<Fsr1Uniform>>,
@@ -193,7 +206,7 @@ fn easu(
 ) {
     let (target, ids, index) = view.into_inner();
     if let Some(id) = ids.easu {
-        run_pass(&mut ctx, &pipelines.layout, &cache, id, target, &uniforms, index, "fsr1_easu");
+        run_pass(&mut ctx, PassResources { pipelines: &pipelines, cache: &cache, uniforms: &uniforms }, id, target, index, "fsr1_easu");
     }
 }
 
@@ -207,7 +220,7 @@ fn rcas(
 ) {
     let (target, ids, index) = view.into_inner();
     if let Some(id) = ids.rcas {
-        run_pass(&mut ctx, &pipelines.layout, &cache, id, target, &uniforms, index, "fsr1_rcas");
+        run_pass(&mut ctx, PassResources { pipelines: &pipelines, cache: &cache, uniforms: &uniforms }, id, target, index, "fsr1_rcas");
     }
 }
 
