@@ -1,6 +1,6 @@
 # Upscaling for Vox: an assessment
 
-Status: **FSR 1, a temporal FSR 2/3-style upscaler and DLSS are built** (the sections below; DLSS is in the Windows and Linux release builds, and untested on RTX); FSR 3 frame generation is not, and is not planned (its note is under "FSR 2 as built"). The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
+Status: **FSR 1, a temporal FSR 2/3-style upscaler and DLSS are built** (the sections below; DLSS is in the Windows and Linux release builds, and untested on RTX); frame generation is a pacing spike only (see "FSR 3-style frame generation"). The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
 because both aim at the same thing: the Steam Deck is GPU-bound at high resolution, and drawing
 fewer pixels is the other half of drawing fewer triangles.
 
@@ -148,17 +148,159 @@ softest part, since every frame the leaves move, the history is resampled and lo
 - Prepass cost on the Deck, and the 0.5 scale and below the quality of this path is built for,
   are untested on that hardware.
 
-### FSR 3 frame generation: not built
+### FSR 3-style frame generation: pacing spike (not built into the game)
 
-FSR 3 adds frame interpolation on top of FSR 2's upscaler: it needs the upscaler's motion vectors
-and depth, an optical-flow pass between two real frames, a swap chain that presents the
-generated frame between them (Vulkan/DX12 frame pacing, which wgpu does not expose), and a
-HUD-less composite so the interface is not interpolated. It adds a frame of latency and wants a
-base of about 60 fps to look right; AMD's own guidance is that frame generation below that
-feels worse than not using it. On the Deck, which is GPU-bound at 30 to 40 fps in places, that is the
-wrong regime, and the optical-flow and interpolation passes would spend GPU that the base frame needs.
-**Not recommended for the Deck, and not built here.** This path's motion vectors and depth are the
-prerequisites if it is wanted later on desktop.
+John asked for frame generation as a desktop option (not the Deck). It needs the upscaler's motion vectors
+and depth (this path has them), an interpolation pass between two real frames, the HUD drawn on top of the
+generated frame un-interpolated, and, the hard part, a way to **present the generated frame between the real
+ones at an even pace**. AMD's SDK cannot take wgpu resources, so it would be our own pass like the FSR 2 one.
+Frame generation adds a frame of latency and wants a base of about 60 fps; below that it feels worse than not
+using it. This section is the result of a spike on the pacing question only (`bins/vox-client/examples/framegen_pacing.rs`:
+a scene of tunable cost, rendered on every second update into an image; the window shows a plain 50/50 blend
+of the last two real frames in between, standing in for the interpolation shader; no game code).
+
+**What the stack allows.** Bevy presents exactly one swapchain image per update, from one submission of that
+update's whole render graph; I found no present timing in wgpu 29's API (nothing like `VK_GOOGLE_display_timing`, so the table below is a model), and no second present per update. So a generated frame has to be an update of its own, and the display's rate is the
+update rate: **every update presents once, and updates alternate real (draws the scene into an image, presents
+the previous real frame) and generated (presents the blend)**. The scene's cost is paid inside the real update's
+submission, so that update's present waits behind it.
+
+**Measured** (the Radeon 890M, 60 Hz, Fifo; the display time of each present is *modelled* from the GPU's
+completion times on the vblank grid, because nothing in wgpu reports when a frame was actually shown; the CPU
+side of Bevy's pipelined rendering is as in the game). "Base" is the plain loop with the same scene, "framegen" the
+alternating loop; intervals are between consecutive presents, in ms:
+
+| scene (`FG_COST`) | plain loop: updates/s, interval mean (sd) | framegen: updates/s, real-to-generated, generated-to-real |
+|---|---|---|
+| 6000 spheres | 45.7, 21.9 (7.8; a mix of 16.7 and 33.3) | 60.1, 16.65 (0.0), 16.72 (0.8, max 33) |
+| 9000 | 41.3, 24.2 (9.5) | 57.5, 16.65 (0.0), 18.1 (5.5, max 67) |
+| 10500 | 39.0, 25.7 (8.4) | 54.5, 16.65 (0.0), 20.0 (6.7, max 33) |
+
+So **with a vsync display and the base capped to half the refresh, even pacing is achievable**: while the
+real frame is as cheap as the 6000-sphere scene (the plain loop manages about 46 fps on it, so it costs very roughly 20 ms) every present lands on its own vblank, and the
+picture is 60 presents a second where the plain loop gave an irregular 45. With the scene 50% bigger the real frame spills into
+a third vblank now and then and the generated frames land late (the max column; sd 5 to 7 ms). The budget is therefore "base fps cap = refresh/2, and the real frame
+must finish in not much more than one vblank of the 60 Hz display"; the same rule on a 144 Hz display would cap the base at 72 and want
+the real frame done in about 7 to 10 ms (not measured). The cost is latency: a real frame is shown two
+updates after it is drawn (about 33 ms at 60 Hz) on top of its own render time, and the motion the eye gets is
+still the base rate's (30 real frames a second), only smoother.
+
+**Timed present for an uncapped or VRR display: not achieved.** The attempt (Immediate present; wait for the
+real frame's GPU completion, present the generated frame at once, the real frame half an interval later) ran at
+8 updates a second and did not converge: the generated update's present is held behind the whole real update's
+submission, so the two cannot be spaced apart unless the real frame's GPU work is kept out of the presenting
+submission. Bevy 0.20 submits one batch per update, so that needs a change to its renderer (a second queue
+submission ordered before the window's camera) or a separate present thread, neither of which I tried to build.
+Not offered.
+
+**Options** (for John): (1) build the vsync-only version: world camera into an offscreen image, the HUD/UI on a
+separate camera onto the window every update, our interpolation pass (motion-vector warp of the last two real
+frames plus disocclusion fallback), a "Frame generation" setting that is only allowed with a temporal upscaler (FSR 2
+or DLSS) or the motion-vector prepass and that caps the base to half the refresh with Fifo; my rough estimate is about a week, and
+the GPU cost of the interpolation pass is not yet measured; (2) wait for Bevy's present-timing and multi-submission
+work before an uncapped mode; (3) leave it out and rely on DLSS 3/4 frame generation through NVIDIA's own
+(Streamline) path on RTX cards, which is not integrated here. Run it yourself:
+`FG_MODE=plain|vsync|timed FG_COST=6000 cargo run --release -p vox-client --example framegen_pacing`.
+
+## DLSS as built (optional, RTX only)
+
+`--upscaler dlss` (`VOX_UPSCALER=dlss`) with `--dlss-quality auto|dlaa|quality|balanced|performance|ultra`
+(`VOX_DLSS_QUALITY`, default `auto`) uses NVIDIA DLSS Super Resolution through Bevy 0.20's own
+integration (`bevy_anti_alias::dlss`, which wraps NVIDIA's SDK with the `dlss_wgpu` crate). It sits behind the `dlss`
+cargo feature of `vox-client` (and `vox-world`), which is **off for a plain `cargo build`** (so a developer
+needs no NVIDIA software) and **on in CI and in every Windows and Linux release build**
+(`.github/actions/dlss-sdk` fetches the SDK on the runner; see "Builds" below). The browser and macOS builds
+do not have it: the browser cannot, and `dlss_wgpu` is built for Windows and Linux only.
+
+**Untested on RTX hardware.** The machine this was written on has a Radeon GPU. What was checked: it
+compiles and links with the feature against NVIDIA's SDK (v310.9.1), the default build is unchanged, and
+on a GPU without DLSS the client says so and runs FSR 2 instead. Nothing has drawn a frame through DLSS.
+
+- **Where it runs:** NVIDIA RTX GPU, Vulkan (Windows and Linux), a driver that offers DLSS. Anywhere else,
+  and in any build without the feature, `--upscaler dlss` logs one line
+  (`[display] --upscaler dlss: ...; using fsr2 instead`) and runs the FSR 2 path with the same scale and
+  sharpness, so the flag is safe to leave in a launcher shortcut. The decision is made once the renderer
+  has started (`DlssAvailable`, `upscale::effective_mode`), not at the command line.
+- **What it reuses from FSR 2:** the depth and motion-vector prepasses, the wind-aware foliage motion
+  vectors and the leaf-card prepass are what DLSS reads for the plants too. It does *not* reuse the
+  jitter, mip bias or render size: Bevy's DLSS component sets all three itself (NVIDIA's jitter sequence,
+  its suggested mip bias, and the render size from the quality mode, so `--render-scale` does not apply
+  to it). The camera therefore gets Bevy's `Dlss` component and none of our `Upscale` (no second jitter,
+  no second `MainPassResolutionOverride`, no RCAS). Bevy requires HDR on the camera (it adds it) and MSAA
+  must be off, which also means the far-march rings do not run, as with FSR 2.
+- **Build it:** you need (1) the DLSS SDK at the tag matching `dlss_wgpu` (v310.9.1 for `dlss_wgpu` 6.0):
+  `git clone --branch v310.9.1 https://github.com/NVIDIA/DLSS` and `DLSS_SDK=/absolute/path/to/it`;
+  (2) the Vulkan SDK's headers, `VULKAN_SDK=/path` (the `include/vulkan` folder is all that is read; the
+  Khronos `Vulkan-Headers` repository is enough); (3) clang for bindgen. Then
+  `cargo build --release -p vox-client --features dlss`. The SDK repository is about 1.6 GB.
+- **Ship it:** the binary needs `libnvidia-ngx-dlss.so.310.9.1` (Linux) or `nvngx_dlss.dll` (Windows) from
+  `$DLSS_SDK/lib/<platform>/rel/` beside it, unmodified and unrenamed (NVIDIA's signature must stay on
+  it). The release depots and the PR Windows zip carry it (`tools/release/dlss_stage.py`, run by the
+  `dlss-sdk` action, and `deploy/steam/stage.sh` with `VOX_STAGE_EXTRA`), and about 59 MB is added to
+  each. Without that file DLSS is reported unavailable and FSR 2 runs; it does not crash.
+- **Licence (read `LICENSE.txt` in the SDK; this is a summary, not legal advice):** NVIDIA grants the right
+  to distribute the SDK's runtime library as part of an application that has material functionality of its
+  own, on terms at least as protective as theirs (our end-user terms need to cover this), and to notify
+  NVIDIA of any known misuse. Do not put any part of the SDK in this repository or distribute it on its
+  own. The application must carry the licence and copyright text of the Programming Guide's section 9.5
+  and attribute DLSS with NVIDIA's marks on a splash screen, in the about box and in the credits; use of
+  the marks needs NVIDIA's approval of the artwork. What is done: the notices (guide 9.5.1 to 9.6, which
+  includes the third-party licences of the library) are read out of the SDK's own guide at build time and
+  shipped as `licenses/NVIDIA-DLSS-NOTICES.txt` beside the game, and the Graphics screens of the game and
+  the launcher say, in text, that DLSS is NVIDIA's and a trademark of NVIDIA Corporation. **Still to do, by
+  the owner:** NVIDIA's logo artwork and its approval, for the splash screen and an about box (the game has
+  no credits screen yet); until then the attribution is text only. NVIDIA may also name the application as
+  a DLSS user in its marketing.
+- **Not done:** DLSS ray reconstruction, frame generation and DLAA-specific tuning (the `dlaa` quality is
+  passed through).
+
+## Settings, presets and builds
+
+**Settings** (`settings.toml`, `[graphics]`; the launcher's Graphics page and the game's Graphics tab write the
+same keys, per profile): `upscaler = off|fsr1|fsr2|dlss`, `upscale_quality = native|quality|balanced|performance|ultra`,
+`sharpness = 0..1` and `anti_aliasing = off|msaa|fxaa|smaa`. An unset key is the preset's own. A flag
+(`--upscaler`, `--sharpness`, `--dlss-quality`, `--render-scale`, `--aa`) or its variable (`VOX_UPSCALER`,
+`VOX_SHARPNESS`, `VOX_DLSS_QUALITY`, `VOX_RENDER_SCALE`, `VOX_AA`) wins over the file; a render scale or DLSS
+quality given that way wins over the quality mode too. The quality modes set FSR's render scale to 1.0, 0.67,
+0.58, 0.5 and 0.33, and DLSS's mode to DLAA, Quality, Balanced, Performance and Ultra Performance.
+
+**Presets.** Every preset starts with the upscaler off, except **Steam Deck, which starts with FSR 1 at
+Quality** (John's call: "turn it on with FSR if it is supported"; FSR 1 is a single pass with no prepass, and
+FSR 2 has not been run on a real Deck, so changing the Deck's default to FSR 2 is one line, the `deck`
+argument of `upscale::Settings::from_words`, once a Deck test says it is better). Choosing `Off` in the
+settings keeps it off there. DLSS chosen on a machine that cannot run it uses FSR 2 and logs why.
+
+**Anti-aliasing** (`vox_world::aa`): the preset's own by default (MSAA on Standard and High, off on Low and the
+Steam Deck, as before). `fxaa` and `smaa` are Bevy's post-process filters on a camera with MSAA off.
+They are **not used with an upscaler**: FSR 2 and DLSS do their own, and with FSR 1 the right order is
+anti-aliasing before the upscale, which MSAA gives at the low render size and these filters (they run after
+tonemapping, after our upscale) do not. The far ray march needs a multisampled camera, so with FXAA, SMAA or
+Off it does not run and the far rings are drawn instead (the march is experimental and off in most
+presets, so no preset loses its rings).
+
+**Measured** (`tools/dev/perf_bench.sh`, `--detail deck`, upscaler off, a Radeon 890M that is *not* a Deck,
+1280x720 window, two runs of each mode; the `load` pass stands still for 600 frames, the median frame time in
+ms; run to run the same mode varied by about 3 ms, so read the differences as rough):
+
+| anti-aliasing | run 1 | run 2 | mean |
+|---|---|---|---|
+| off (the Deck's own) | 20.5 | 15.7 | 18.1 |
+| FXAA | 20.8 | 18.4 | 19.6 |
+| SMAA (high) | 25.2 | 18.4 | 21.8 |
+| MSAA 4x | 24.4 | 19.2 | 21.8 |
+
+FXAA cost about 1.5 ms here, SMAA and MSAA about 3.5 ms each, and the flying pass shows the same order with
+more noise (its worst frames are world loading, not drawing). That is not a clear enough win for FXAA over
+off to change the Deck's default, so **no preset's anti-aliasing changed**: it stays what it was. The
+picture (`docs/screenshots/aa-compare.png`, the same view at 3x: no AA, MSAA, FXAA, SMAA): FXAA smooths edges
+softly and also softens textures and the leaf cards; SMAA keeps edges closer to MSAA's and leaves the
+textures sharper; on thin dotted leaf cards neither filter does what MSAA does. The GPU pass timer in the
+bench does not list the FXAA and SMAA passes by name, so these are whole-frame times.
+
+**Builds.** The `dlss` feature is on for: CI's `Check the client with DLSS`, the PR Windows client, and the
+Windows and Linux release depots (`steam.yml`; the Linux one builds inside the Steam Linux Runtime SDK
+container, which gets clang from apt if the image has none). The SDK (tag v310.9.1, shallow) and the Khronos
+Vulkan headers are cloned on the runner and cached, never committed. macOS and the browser build without it.
 
 ## DLSS as built (optional, RTX only)
 
