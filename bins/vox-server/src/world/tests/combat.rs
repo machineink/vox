@@ -197,6 +197,50 @@ fn ability_on_cooldown_is_refused_with_1_and_does_no_damage() {
 }
 
 #[test]
+fn ability_cast_exactly_one_cooldown_later_is_not_refused() {
+    // the cooldown is an f32 widened to f64 and the clock is tick * 0.1: 8 ticks must be enough
+    let (mut s, _id) = arena("cd-exact", true, "dummy", 20.0);
+    let mut rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    for round in 0..6_u16 {
+        let _ = events(&mut rx);
+        use_ability(&mut s, 1, "cleave", CHEST, round + 1, 1.0);
+        let ev = events(&mut rx);
+        assert!(refused(&ev).is_empty(), "round {round}: {ev:?}");
+        tick(&mut s, 7);
+        // refill, so only the cooldown and the swing are in question
+        let pid = s.players[&1].id;
+        let pc = s.agents.combat.players.get_mut(&pid).expect("their entry");
+        pc.stamina.cur = pc.stamina.max;
+        let _ = events(&mut rx);
+        use_ability(&mut s, 1, "cleave", CHEST, 100 + round, 2.0);
+        assert_eq!(refused(&events(&mut rx)), [(100 + round, 1)], "a tick early, round {round}");
+        tick(&mut s, 1);
+    }
+}
+
+#[test]
+fn ability_a_wind_up_resolves_on_the_tick_it_announced_before_the_next_cast() {
+    // power_shot: cast 0.6 s, recover 0. Its swing and its wind-up end together, so the wind-up
+    // must resolve with the swing's slack, or `shoot` could start a tick before it launched
+    let (mut s, _id) = arena("windup-slack", true, "dummy", 20.0);
+    let mut rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    let _ = events(&mut rx);
+    use_ability(&mut s, 1, "power_shot", CHEST, 1, 1.0);
+    let ev = events(&mut rx);
+    assert!(ev.iter().any(|e| matches!(e, CombatEvent::Started { cast_x10: 6, .. })), "{ev:?}");
+    assert_eq!(s.agents.combat.pending.len(), 1);
+    tick(&mut s, 5);
+    assert_eq!(s.agents.combat.pending.len(), 1, "still winding up at 0.5 s");
+    tick(&mut s, 1);
+    assert!(s.agents.combat.pending.is_empty(), "resolved on the sixth tick, as announced");
+    let _ = events(&mut rx);
+    use_ability(&mut s, 1, "shoot", CHEST, 2, 2.0);
+    assert!(refused(&events(&mut rx)).is_empty(), "the swing is over when the wind-up is");
+}
+
+#[test]
 fn ability_without_stamina_is_refused_with_2() {
     let (mut s, id) = arena("stamina", true, "dummy", 20.0);
     let mut rx = join(&mut s, 1, NEAR);

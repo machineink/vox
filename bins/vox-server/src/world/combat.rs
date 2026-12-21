@@ -471,7 +471,9 @@ impl WorldState {
     pub(crate) fn combat_step(&mut self) {
         self.agents.combat.tick += 1;
         let now = self.agents.combat.now_s();
-        let (due, wait): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut self.agents.combat.pending).into_iter().partition(|p| p.ready_at <= now);
+        // with the swing's slack (`Swing::busy`), so a wind-up resolves no later than the swing that guards it ends
+        let slack = vox_core::combat::pool::TIME_SLACK_S;
+        let (due, wait): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut self.agents.combat.pending).into_iter().partition(|p| p.ready_at <= now + slack);
         self.agents.combat.pending = wait;
         // taken every tick, and dropped where damage is off: no one is told of a blow that cannot land
         let attacks = self.agents.agents.take_attacks();

@@ -6,6 +6,13 @@
 
 use super::MAX_COOLDOWNS;
 
+/// How early, in seconds, a cooldown or a swing may be taken as over. Durations come from data
+/// as `f32` and are widened to `f64` (0.8 becomes 0.800000011920929), while the server's clock
+/// is a tick count times 0.1, so a cast exactly one cooldown later would land a hair early and
+/// be refused. An `f32` is off by up to 6e-8 of its size, about 2e-6 s on a 30 s cooldown; a
+/// millisecond covers that and is far below the 0.1 s tick, so no cast can slip in a tick early.
+pub const TIME_SLACK_S: f64 = 1e-3;
+
 /// A pool that spends in lumps and refills with time: stamina. `cur` stays within `0..=max`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pool {
@@ -107,7 +114,7 @@ impl Cooldowns {
 
     /// Is `id` ready at `now`? An ability never started is. A NaN `now` is never ready.
     pub fn ready(&self, id: &str, now: f64) -> bool {
-        !now.is_nan() && self.left(id, now) <= 0.0
+        !now.is_nan() && self.left(id, now) <= TIME_SLACK_S
     }
 
     /// Start `id`'s cooldown for `secs` seconds from `now`, replacing a running one. Returns
@@ -146,9 +153,9 @@ impl Cooldowns {
         }
     }
 
-    /// Drop the cooldowns that have run out by `now`.
+    /// Drop the cooldowns that have run out by `now`, by the same slack as [`Cooldowns::ready`].
     pub fn prune(&mut self, now: f64) {
-        self.list.retain(|(_, ready_at)| *ready_at > now);
+        self.list.retain(|(_, ready_at)| *ready_at > now + TIME_SLACK_S);
     }
 
     /// How many are held, running or not.
@@ -173,9 +180,9 @@ pub struct Swing {
 }
 
 impl Swing {
-    /// Is a swing still playing at `now`?
+    /// Is a swing still playing at `now`? One that ends within [`TIME_SLACK_S`] counts as over.
     pub fn busy(&self, now: f64) -> bool {
-        now < self.ends_at
+        now + TIME_SLACK_S < self.ends_at
     }
 
     /// Start `ability`, locked for `secs` (its cast and its recovery together) from `now`.
@@ -381,6 +388,31 @@ mod tests {
         }
         let ids: Vec<&str> = c.list.iter().map(|(k, _)| k.as_str()).collect();
         assert_eq!(ids, ["a", "c", "m", "x"]);
+    }
+
+    #[test]
+    fn a_cooldown_widened_from_f32_is_ready_exactly_one_cooldown_later() {
+        // the server's clock is tick * 0.1 and durations are f32 widened to f64
+        let secs = f64::from(0.8_f32);
+        assert!(secs > 0.8);
+        for tick in 0..200_u64 {
+            let mut c = Cooldowns::new();
+            let t = tick as f64 * 0.1;
+            assert!(c.start("slash", t, secs));
+            assert!(!c.ready("slash", (tick + 7) as f64 * 0.1), "a tick early is refused");
+            assert!(c.ready("slash", (tick + 8) as f64 * 0.1), "exactly one cooldown later, tick {tick}");
+        }
+    }
+
+    #[test]
+    fn a_swing_widened_from_f32_is_over_exactly_when_its_time_is() {
+        let secs = f64::from(0.3_f32 + 0.5_f32);
+        for tick in 0..200_u64 {
+            let mut s = Swing::default();
+            assert!(s.begin("slash", tick as f64 * 0.1, secs));
+            assert!(s.busy((tick + 7) as f64 * 0.1));
+            assert!(!s.busy((tick + 8) as f64 * 0.1), "tick {tick}");
+        }
     }
 
     #[test]
