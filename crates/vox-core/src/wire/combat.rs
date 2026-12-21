@@ -5,13 +5,14 @@
 use serde::{Deserialize, Serialize};
 
 use crate::combat::Who;
+use crate::item::id_ok;
 
 /// Most events in one [`ToClient::Combat`](super::ToClient::Combat). The receiver's cap: a longer list is refused whole.
 pub const MAX_COMBAT_EVENTS: usize = 64;
 /// Most shots in one [`ToClient::Shots`](super::ToClient::Shots). The receiver's cap: a longer list is refused whole.
 pub const MAX_SHOTS_SENT: usize = 64;
 /// Longest ability or item id on the wire, in bytes.
-pub const MAX_COMBAT_ID: usize = 32;
+pub const MAX_COMBAT_ID: usize = crate::item::MAX_ID;
 
 /// The area a telegraph marks, in quarter blocks (`_x4`).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,11 +65,6 @@ pub struct ShotState {
     pub at: [i32; 3],
     /// velocity in 1/16 of a block per tenth of a second
     pub vel: [i16; 3],
-}
-
-/// Whether an ability or item id is well formed: 1 to [`MAX_COMBAT_ID`] bytes of `[a-z0-9_]`.
-fn id_ok(id: &str) -> bool {
-    !id.is_empty() && id.len() <= MAX_COMBAT_ID && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// Whether a [`ToClient::Combat`](super::ToClient::Combat) is one to use: at most

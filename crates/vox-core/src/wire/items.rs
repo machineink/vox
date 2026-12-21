@@ -12,7 +12,7 @@ pub const MAX_DROP_CHANGES: usize = 64;
 /// Most equipped slots in one [`ToClient::Inventory`](super::ToClient::Inventory).
 pub const MAX_EQUIPPED: usize = 16;
 /// Longest item id, in bytes.
-pub const MAX_ITEM_ID: usize = 32;
+pub const MAX_ITEM_ID: usize = crate::item::MAX_ID;
 
 /// A stack of one kind of item in a player's bag.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -34,7 +34,7 @@ pub enum DropChange {
 /// Whether an item id is well formed: 1 to [`MAX_ITEM_ID`] bytes of `[a-z0-9_]`. The receivers of
 /// [`ToServer::EquipItem`](super::ToServer::EquipItem), `UseItem` and `DropItem` check their `item` with it.
 pub fn sane_item_id(id: &str) -> bool {
-    !id.is_empty() && id.len() <= MAX_ITEM_ID && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    crate::item::id_ok(id)
 }
 
 /// Whether a [`ToClient::Inventory`](super::ToClient::Inventory) is one to use: at most
