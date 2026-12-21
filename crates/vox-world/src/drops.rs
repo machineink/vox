@@ -15,7 +15,7 @@ use crate::{
     WorldCamera,
     client::WorldClient,
     input::hints::{HintStyle, pixel_shadow},
-    items::DropView,
+    items::{DropView, Group, name_of},
 };
 
 /// Most cubes drawn at once; the nearest to you win.
@@ -90,17 +90,45 @@ pub fn drop_label(name: &str, count: u16) -> String {
 
 /// The cube's colour for an item group: the Bag's colours, a little stronger, plain white for a
 /// group not listed.
-pub fn group_colour(group: &str) -> Color {
+pub fn group_colour(group: Group) -> Color {
     match group {
-        "weapon" => Color::srgb(1.0, 0.45, 0.35),
-        "ammo" => Color::srgb(0.85, 0.65, 0.35),
-        "consumable" => Color::srgb(0.35, 0.95, 0.5),
-        "food" | "fruit" | "crop" | "seed" => Color::srgb(0.7, 0.9, 0.3),
-        "valuable" => Color::srgb(1.0, 0.8, 0.2),
-        "tool" | "household" => Color::srgb(0.45, 0.7, 1.0),
-        "animal" => Color::srgb(0.8, 0.6, 0.4),
-        _ => Color::WHITE,
+        Group::Weapon => Color::srgb(1.0, 0.45, 0.35),
+        Group::Ammo => Color::srgb(0.85, 0.65, 0.35),
+        Group::Consumable => Color::srgb(0.35, 0.95, 0.5),
+        Group::Food => Color::srgb(0.7, 0.9, 0.3),
+        Group::Valuable => Color::srgb(1.0, 0.8, 0.2),
+        Group::Tool => Color::srgb(0.45, 0.7, 1.0),
+        Group::Animal => Color::srgb(0.8, 0.6, 0.4),
+        Group::Other => Color::WHITE,
     }
+}
+
+/// What one press on the ground does, in the order [`click_target`] chooses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ClickTarget {
+    /// a person under the pointer: walk up to them (only a fresh press sets the goal)
+    Agent(Vec3),
+    /// loot under the pointer
+    Drop(DropHit),
+    /// the button is held on after a press that chose a far drop: keep walking to it
+    Held(Vec3),
+    /// the ground under the pointer
+    Ground(Vec3),
+}
+
+/// What a press goes to, first match wins: a person, a drop chosen by this press, a drop held from
+/// an earlier press (so the held button does not walk on to the ground behind it), the ground.
+pub fn click_target(at_agent: Option<Vec3>, at_drop: Option<DropHit>, held: Option<Vec3>, ground: Option<Vec3>) -> Option<ClickTarget> {
+    at_agent
+        .map(ClickTarget::Agent)
+        .or(at_drop.map(ClickTarget::Drop))
+        .or(held.map(ClickTarget::Held))
+        .or(ground.map(ClickTarget::Ground))
+}
+
+/// Whether a drop `dist_blocks` from you shows its label.
+pub fn label_in_range(dist_blocks: f32, block_m: f32) -> bool {
+    dist_blocks * block_m <= LABEL_RANGE_M
 }
 
 /// How high above its rest height a drop floats at `now`; each drop is out of step with the next.
@@ -183,15 +211,10 @@ struct DropViews {
     views: HashMap<u32, View>,
     /// the shared cube mesh and one material per colour group
     cube: Option<Handle<Mesh>>,
-    materials: HashMap<&'static str, Handle<StandardMaterial>>,
+    materials: HashMap<Group, Handle<StandardMaterial>>,
     /// buffers for [`nearest_into`], kept to avoid an allocation a frame
     scratch: Vec<(f32, u32)>,
     want: Vec<u32>,
-}
-
-/// The group's name as a static key for [`DropViews::materials`]; "other" for one not listed.
-fn group_key(group: &str) -> &'static str {
-    ["weapon", "ammo", "consumable", "food", "fruit", "crop", "seed", "valuable", "tool", "household", "animal"].into_iter().find(|g| *g == group).unwrap_or("other")
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -233,7 +256,7 @@ fn show(
     for &id in &want {
         let Some(d) = w.items.drops.iter().find(|d| d.id == id) else { continue };
         let group = items.get(&d.item).map_or("", |i| i.group.as_str());
-        let key = group_key(group);
+        let key = Group::of(group);
         if !views.views.contains_key(&id) {
             let mesh = views.cube.get_or_insert_with(|| meshes.add(Cuboid::new(CUBE_M, CUBE_M, CUBE_M))).clone();
             let mat = views.materials.entry(key).or_insert_with(|| mats.add(StandardMaterial { base_color: group_colour(key), unlit: true, ..default() })).clone();
@@ -241,14 +264,14 @@ fn show(
             views.views.insert(id, View { cube, label: None, shown: d.count });
         }
         let at = centre_blocks(d.at, block_m) * block_m + Vec3::Y * bob_m(now, id);
-        let near = Vec3::from(d.at).distance(me) * block_m <= LABEL_RANGE_M;
+        let near = label_in_range(Vec3::from(d.at).distance(me), block_m);
         let Some(view) = views.views.get_mut(&id) else { continue };
         if let Ok(mut tf) = tfs.get_mut(view.cube) {
             tf.translation = at;
             tf.rotation = Quat::from_rotation_y(now as f32 * 1.2 + id as f32);
         }
         if near && view.label.is_none() {
-            let name = items.get(&d.item).map_or_else(|| crate::hud::pretty(&d.item), |i| i.name.clone());
+            let name = name_of(items, &d.item);
             let font = style.as_ref().map(|s| s.font.clone());
             let text_font = TextFont { font: font.map(Into::into).unwrap_or_default(), font_size: bevy::text::FontSize::Px(15.0), ..default() };
             let label = commands
@@ -271,7 +294,7 @@ fn show(
         // the count can change while it lies there (a heap grows)
         if view.shown != d.count {
             view.shown = d.count;
-            let name = items.get(&d.item).map_or_else(|| crate::hud::pretty(&d.item), |i| i.name.clone());
+            let name = name_of(items, &d.item);
             text.0 = drop_label(&name, d.count);
         }
         let spot = match cam {
@@ -395,10 +418,27 @@ mod tests {
 
     #[test]
     fn drops_colours_and_keys_cover_the_groups_and_fall_back() {
-        assert_eq!(group_key("weapon"), "weapon");
-        assert_eq!(group_key("nonsense"), "other");
-        assert_ne!(group_colour("weapon"), group_colour("ammo"));
-        assert_eq!(group_colour("nonsense"), Color::WHITE);
+        assert_ne!(group_colour(Group::of("weapon")), group_colour(Group::of("ammo")));
+        assert_eq!(group_colour(Group::of("fruit")), group_colour(Group::of("food")));
+        assert_eq!(group_colour(Group::of("nonsense")), Color::WHITE);
+    }
+
+    #[test]
+    fn drops_a_press_goes_to_a_person_then_a_fresh_drop_then_a_held_one_then_the_ground() {
+        let (a, g, h, d) = (Vec3::X, Vec3::Y, Vec3::Z, DropHit::Take(4));
+        assert_eq!(click_target(Some(a), Some(d), Some(h), Some(g)), Some(ClickTarget::Agent(a)));
+        assert_eq!(click_target(None, Some(d), Some(h), Some(g)), Some(ClickTarget::Drop(d)));
+        assert_eq!(click_target(None, None, Some(h), Some(g)), Some(ClickTarget::Held(h)));
+        assert_eq!(click_target(None, None, None, Some(g)), Some(ClickTarget::Ground(g)));
+        assert_eq!(click_target(None, None, None, None), None);
+    }
+
+    #[test]
+    fn drops_the_label_shows_within_four_metres() {
+        // 16 blocks of 0.25 m are 4 m
+        assert!(label_in_range(16.0, 0.25));
+        assert!(!label_in_range(16.5, 0.25));
+        assert!(label_in_range(8.0, 0.5));
     }
 
     #[test]

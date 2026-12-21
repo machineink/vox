@@ -6,7 +6,7 @@
 
 use std::sync::OnceLock;
 
-use vox_core::gear::Gearbook;
+use vox_core::gear::{Gearbook, Kind};
 use vox_core::item::Items;
 use vox_core::wire::{self, DropChange, ItemStack, MAX_DROP_CHANGES, ToServer};
 
@@ -26,6 +26,49 @@ pub fn items() -> &'static Items {
 pub fn gearbook() -> &'static Gearbook {
     static GEAR: OnceLock<Gearbook> = OnceLock::new();
     GEAR.get_or_init(|| Gearbook::from_json(include_str!("../../../data/gear.json"), items()).expect("data/gear.json checks"))
+}
+
+/// An item's name for display: the catalogue's, as its file writes it, or its id spelt out for one
+/// it lacks. The Bag, the strip and the drops' labels all use this one rule.
+pub fn name_of(items: &Items, id: &str) -> String {
+    items.get(id).map_or_else(|| crate::hud::pretty(id), |i| i.name.clone())
+}
+
+/// Whether the item heals when used: the one rule behind the Bag's Use button and the quick-use
+/// key.
+pub fn heals(gear: &Gearbook, id: &str) -> bool {
+    gear.get(id).is_some_and(|g| g.kind == Kind::Consumable && g.heal.is_some())
+}
+
+/// The item groups the client draws apart, shared by the Bag's text colours and the drops' cubes
+/// (each picks its own colour for a group). A group not listed is [`Group::Other`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Group {
+    Weapon,
+    Ammo,
+    Consumable,
+    Food,
+    Valuable,
+    Tool,
+    Animal,
+    Other,
+}
+
+impl Group {
+    /// The group a catalogue group name falls in; an empty name (an item the catalogue lacks) is
+    /// [`Group::Other`].
+    pub fn of(name: &str) -> Group {
+        match name {
+            "weapon" => Group::Weapon,
+            "ammo" => Group::Ammo,
+            "consumable" => Group::Consumable,
+            "food" | "fruit" | "crop" | "seed" => Group::Food,
+            "valuable" => Group::Valuable,
+            "tool" | "household" => Group::Tool,
+            "animal" => Group::Animal,
+            _ => Group::Other,
+        }
+    }
 }
 
 /// An item id that is `Copy`, so a menu button can carry it (`menu::Choice` is `Copy`). It holds
@@ -160,6 +203,30 @@ mod tests {
     fn items_the_data_files_load() {
         assert!(items().get("iron_sword").is_some());
         assert!(gearbook().get("iron_sword").is_some());
+    }
+
+    #[test]
+    fn items_name_of_uses_the_catalogue_or_spells_the_id_out() {
+        assert_eq!(name_of(items(), "healing_potion"), "Healing potion");
+        assert_eq!(name_of(items(), "mystery_thing"), "Mystery thing");
+    }
+
+    #[test]
+    fn items_heals_only_for_consumables_that_heal() {
+        assert!(heals(gearbook(), "healing_potion"));
+        assert!(!heals(gearbook(), "iron_sword"));
+        assert!(!heals(gearbook(), "mystery_thing"));
+    }
+
+    #[test]
+    fn items_groups_fold_the_food_names_and_leave_the_rest_other() {
+        for n in ["food", "fruit", "crop", "seed"] {
+            assert_eq!(Group::of(n), Group::Food);
+        }
+        assert_eq!(Group::of("household"), Group::Tool);
+        assert_eq!(Group::of("weapon"), Group::Weapon);
+        assert_eq!(Group::of(""), Group::Other);
+        assert_eq!(Group::of("nonsense"), Group::Other);
     }
 
     #[test]
