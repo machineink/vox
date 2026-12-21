@@ -11,12 +11,21 @@
 //!
 //! The directory is the store both ends reach, so the planet and its instances share a book without
 //! sharing a database (`bins/vox-directory/src/quests.rs`): one row per quest (a
-//! [`QuestState`]), and a `_book` row for the flags (read here; the claim that writes it comes with
-//! the rewards). A write says which version it read (compare-and-set). A 409 carries the current
-//! row. If that row is the state just sent, the save did go through (a retry after a lost answer),
+//! [`QuestState`]), and a `_book` row for the flags. A write says which version it read
+//! (compare-and-set). A 409 carries the current row. If that row is the state just sent, the save did go through (a retry after a lost answer),
 //! and nothing is applied again. Otherwise the runtime takes the row, applies the changes that
 //! lost again, once, and saves. A second conflict in a row drops them and keeps the other world's
 //! row.
+//!
+//! A reward is paid in two phases ([`QuestRuntime::claim`]): the quest is marked paid (and its flags
+//! kept), the rows are saved, and only when the directory has confirmed them does the grant come out
+//! of [`QuestRuntime::take_ready`] for the world to pay. A reward is never paid before its save, so
+//! a crash between the two loses a reward at worst (the row says paid); it is never paid twice. A
+//! 409 on the quest's row that shows it paid is never a confirmation: two worlds that claim at once
+//! write the same paid row, and a 409 cannot say whose write landed. The claim is dropped, so at
+//! most one of them (the one whose write was stored) pays. The loss that is accepted: a world's own
+//! paid write that was stored while its answer was lost, whose retry then meets its own row as a
+//! 409, pays nobody. A conflict that shows the row done and unpaid makes the claim again.
 //!
 //! Guests and witnesses have no book, and a world with no directory (no [`QuestRuntime::attach`])
 //! does nothing. The runtime lives in `AgentWorld`; [`quest_office`] is the task that talks HTTP.
@@ -27,7 +36,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
-use vox_core::quest::{QuestBook, QuestEvent, QuestSet, QuestState};
+use vox_core::quest::{Applied, Goal, QuestBook, QuestEvent, QuestSet, QuestState, Rewards, Start};
 
 use crate::Event;
 
@@ -36,7 +45,7 @@ pub(crate) const QUESTS_QUEUED: usize = 256;
 /// The most events held for a player whose book has not loaded yet, and the most kept per quest
 /// to apply again after a conflict.
 const MAX_HELD: usize = 64;
-/// The row that holds the flags of finished quests (the directory takes the name). Only read here.
+/// The row that holds the flags of finished quests (the directory takes the name). Read when a book loads, and written by a claim's flags.
 const BOOK: &str = "_book";
 /// The most flags read back from a stored book.
 const MAX_FLAGS: usize = 64;
@@ -48,6 +57,12 @@ const MAX_LOAD_TRIES: u8 = 5;
 const MAX_UNCONFIRMED: usize = 4;
 /// Failed saves a player who has left is kept for.
 const MAX_LEAVING_FAILS: u8 = 3;
+/// The most step notices held for a player until the world sends them.
+const MAX_NEWS: usize = 16;
+/// How long a reward that could not be paid (a full bag, a bag that would not open) waits to try again.
+pub(crate) const PAY_RETRY: Duration = Duration::from_secs(5);
+/// How often a position is looked at for a quest's `reach` step, seconds.
+const REACH_EVERY: f64 = 0.25;
 /// Tries a call to the directory gets, with 2 and 4 seconds between them.
 const TRIES: u64 = 3;
 
@@ -96,6 +111,20 @@ struct Flight {
     events: Vec<QuestEvent>,
 }
 
+/// A reward whose rows are being saved: paid only once every row in `waiting` is confirmed.
+struct Pending {
+    rewards: Rewards,
+    waiting: BTreeSet<String>,
+}
+
+/// A reward whose rows are saved: the world pays it.
+#[derive(Debug)]
+pub(crate) struct Grant {
+    pub account: u64,
+    pub quest: String,
+    pub rewards: Rewards,
+}
+
 /// One online account's book as this world holds it.
 struct Cache {
     loaded: bool,
@@ -121,6 +150,12 @@ struct Cache {
     /// conflicts a row has had since it was last saved
     conflicts: BTreeMap<String, u8>,
     fails: u8,
+    /// rewards claimed and waiting for their saves, by quest
+    pending: BTreeMap<String, Pending>,
+    /// steps done by events, for the world to tell the player (quest id and what the event did)
+    news: Vec<(String, Applied)>,
+    /// when a position was last looked at for a `reach` step
+    reach_at: f64,
     /// the player has left; the entry stays only until its saves are done
     leaving: bool,
     /// a rejoin is reading the rows again to merge them in
@@ -144,6 +179,9 @@ impl Cache {
             flight: None,
             unconfirmed: BTreeMap::new(),
             conflicts: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            news: Vec::new(),
+            reach_at: f64::NEG_INFINITY,
             fails: 0,
             leaving: false,
             merging: false,
@@ -159,13 +197,13 @@ impl Cache {
         self.retry_at.is_some_and(|t| Instant::now() < t)
     }
 
-    /// Applies one event to one quest and notes the change. True if the book changed.
-    fn apply_one(&mut self, set: &QuestSet, id: &str, event: &QuestEvent) -> bool {
-        let changed = match (set.get(id), self.book.quests.get_mut(id)) {
-            (Some(def), Some(state)) => def.apply(state, event).changed,
-            _ => false,
+    /// Applies one event to one quest and notes the change.
+    fn apply_one(&mut self, set: &QuestSet, id: &str, event: &QuestEvent) -> Applied {
+        let applied = match (set.get(id), self.book.quests.get_mut(id)) {
+            (Some(def), Some(state)) => def.apply(state, event),
+            _ => Applied::default(),
         };
-        if changed {
+        if applied.changed {
             // kept for a conflict, which applies it to the other world's row
             self.dirty.insert(id.to_string());
             let log = self.log.entry(id.to_string()).or_default();
@@ -180,14 +218,37 @@ impl Cache {
                 }
             }
         }
-        changed
+        applied
     }
 
-    /// Applies an event to every quest under way.
-    fn apply_all(&mut self, set: &QuestSet, event: &QuestEvent) {
-        let ids: Vec<String> = self.book.active().map(|(id, _)| id.clone()).collect();
+    /// The directory has stored `sent` as the row `quest`: a claim waits no longer for it, if the
+    /// state held what the claim needs (paid; or the flags).
+    fn confirm(&mut self, quest: &str, sent: &Value) {
+        for (id, p) in self.pending.iter_mut() {
+            let holds = if quest == BOOK {
+                let flags = flags_of(sent);
+                p.rewards.flags.iter().all(|f| flags.contains(f))
+            } else {
+                quest == id && sent["paid"] == json!(true)
+            };
+            if holds {
+                p.waiting.remove(quest);
+            }
+        }
+    }
+
+    /// Applies an event to one quest, or to every quest under way (`only` none), and keeps the
+    /// steps it finished for the world to tell the player.
+    fn apply_event(&mut self, set: &QuestSet, only: Option<&str>, event: &QuestEvent) {
+        let ids: Vec<String> = match only {
+            Some(id) => self.book.active().filter(|(q, _)| q.as_str() == id).map(|(q, _)| q.clone()).collect(),
+            None => self.book.active().map(|(id, _)| id.clone()).collect(),
+        };
         for id in ids {
-            self.apply_one(set, &id, event);
+            let applied = self.apply_one(set, &id, event);
+            if applied.step_done && self.news.len() < MAX_NEWS {
+                self.news.push((id, applied));
+            }
         }
     }
 }
@@ -197,19 +258,22 @@ impl Cache {
 pub(crate) struct QuestRuntime {
     calls: Option<mpsc::Sender<QuestCall>>,
     books: BTreeMap<u64, Cache>,
+    /// rewards whose rows are saved and that the world has yet to pay
+    ready: Vec<Grant>,
+    /// accounts whose reward could not be paid just now, and when to try again
+    hold: BTreeMap<u64, Instant>,
+    /// accounts told their reward waits for room in the bag; cleared when it is paid or they leave
+    told: BTreeSet<u64>,
     /// the quests the rules are read from (the shipped file; a test's own set)
     set: &'static QuestSet,
 }
 
 impl Default for QuestRuntime {
     fn default() -> Self {
-        QuestRuntime { calls: None, books: BTreeMap::new(), set: quest_set() }
+        QuestRuntime { calls: None, books: BTreeMap::new(), ready: Vec::new(), hold: BTreeMap::new(), told: BTreeSet::new(), set: quest_set() }
     }
 }
 
-// `event` and `book` are for the callers that come next (the goals' event sources, talk); the tests
-// use them now.
-#[allow(dead_code)]
 impl QuestRuntime {
     /// Gives the runtime its line to the office.
     pub(crate) fn attach(&mut self, calls: mpsc::Sender<QuestCall>) {
@@ -219,6 +283,8 @@ impl QuestRuntime {
     /// A player joined: their book is loaded. A guest (no account) and a witness have none.
     pub(crate) fn join(&mut self, account: Option<u64>, witness: bool) {
         let (Some(account), false, Some(_)) = (account, witness, &self.calls) else { return };
+        // a held reward is announced again to a player who comes back
+        self.told.remove(&account);
         let c = self.books.entry(account).or_insert_with(Cache::new);
         // a rejoin while the last leave's saves are still out keeps what it holds, and reads the rows
         // again: another world (the one they crossed to) may have changed them meanwhile
@@ -234,6 +300,7 @@ impl QuestRuntime {
     /// A player left: whatever is unsaved goes out (the backstop; changes are saved as they happen).
     pub(crate) fn leave(&mut self, account: Option<u64>, witness: bool) {
         if let (Some(account), false) = (account, witness) {
+            self.told.remove(&account);
             self.flush(account);
         }
     }
@@ -263,8 +330,139 @@ impl QuestRuntime {
             }
             return;
         }
-        c.apply_all(set, &event);
+        c.apply_event(set, None, &event);
         self.pump(account);
+    }
+
+    /// What the player did to one quest (a dialogue names it). Held, like [`event`](Self::event),
+    /// only if the book has loaded: a dialogue's effect is not replayed later, so an unloaded book
+    /// refuses. True if the quest took it.
+    pub(crate) fn event_for(&mut self, account: u64, quest: &str, event: QuestEvent) -> bool {
+        let set = self.set;
+        let Some(c) = self.books.get_mut(&account).filter(|c| c.loaded && !c.leaving) else { return false };
+        let before = c.book.quests.get(quest).cloned();
+        c.apply_event(set, Some(quest), &event);
+        let changed = c.book.quests.get(quest) != before.as_ref();
+        self.pump(account);
+        changed
+    }
+
+    /// A position for a quest's `reach` step. Nothing unless the book has an active reach step, and
+    /// at most every [`REACH_EVERY`] seconds (poses come many times a second). True if it looked.
+    pub(crate) fn reach(&mut self, account: u64, now: f64, event: QuestEvent) -> bool {
+        let set = self.set;
+        let Some(c) = self.books.get_mut(&account).filter(|c| c.loaded && !c.leaving) else { return false };
+        let wants = c.book.active().any(|(id, s)| set.get(id).and_then(|d| d.steps.get(usize::from(s.step))).is_some_and(|st| matches!(st.goal, Goal::Reach { .. })));
+        if !wants || now - c.reach_at < REACH_EVERY {
+            return false;
+        }
+        c.reach_at = now;
+        self.event(account, event);
+        true
+    }
+
+    /// Starts a quest for a loaded book; none while the book has not loaded.
+    pub(crate) fn start(&mut self, account: u64, id: &str) -> Option<Start> {
+        let set = self.set;
+        let c = self.books.get_mut(&account).filter(|c| c.loaded && !c.leaving)?;
+        let out = c.book.start(set, id);
+        if out == Start::Started {
+            c.dirty.insert(id.to_string());
+            self.pump(account);
+        }
+        Some(out)
+    }
+
+    /// The steps finished since this was last called, as (quest, what the event did).
+    pub(crate) fn take_news(&mut self, account: u64) -> Vec<(String, Applied)> {
+        self.books.get_mut(&account).map(|c| std::mem::take(&mut c.news)).unwrap_or_default()
+    }
+
+    /// The quests finished whose rewards nobody has claimed yet.
+    pub(crate) fn unpaid(&self, account: u64) -> Vec<String> {
+        let Some(c) = self.books.get(&account).filter(|c| c.loaded && !c.leaving) else { return Vec::new() };
+        c.book.quests.iter().filter(|(id, s)| s.done && !s.paid && !c.pending.contains_key(*id)).map(|(id, _)| id.clone()).collect()
+    }
+
+    /// First phase of a reward: the quest is marked paid and its flags kept, and both rows are sent.
+    /// Nothing is paid yet; [`take_ready`](Self::take_ready) has it once the directory has the rows.
+    /// False if the quest is not finished and unpaid, or already claimed.
+    pub(crate) fn claim(&mut self, account: u64, id: &str) -> bool {
+        let set = self.set;
+        let Some(def) = set.get(id) else { return false };
+        let Some(c) = self.books.get_mut(&account).filter(|c| c.loaded && !c.leaving) else { return false };
+        if c.pending.contains_key(id) {
+            return false;
+        }
+        let Some(rewards) = c.book.claim(set, id) else { return false };
+        let mut waiting = BTreeSet::from([id.to_string()]);
+        c.dirty.insert(id.to_string());
+        if !def.rewards.flags.is_empty() {
+            waiting.insert(BOOK.to_string());
+            c.dirty.insert(BOOK.to_string());
+        }
+        c.pending.insert(id.to_string(), Pending { rewards, waiting });
+        self.pump(account);
+        true
+    }
+
+    /// Second phase: the rewards of `account` whose rows the directory has confirmed.
+    pub(crate) fn take_ready(&mut self, account: u64) -> Vec<Grant> {
+        let (mine, rest): (Vec<Grant>, Vec<Grant>) = std::mem::take(&mut self.ready).into_iter().partition(|g| g.account == account);
+        self.ready = rest;
+        mine
+    }
+
+    /// True the first time it is asked for an account since its reward was last paid: the "make
+    /// room" notice goes out once, not at every retry.
+    pub(crate) fn tell_once(&mut self, account: u64) -> bool {
+        self.told.insert(account)
+    }
+
+    /// The account's reward was paid: a later one may tell them again.
+    pub(crate) fn told_clear(&mut self, account: u64) {
+        self.told.remove(&account);
+    }
+
+    /// A reward the world could not pay now goes back, and the account waits [`PAY_RETRY`].
+    pub(crate) fn requeue(&mut self, grant: Grant) {
+        self.hold.insert(grant.account, Instant::now() + PAY_RETRY);
+        self.ready.push(grant);
+    }
+
+    /// Rewards for this account wait for [`PAY_RETRY`] from now (a claim that would not fit).
+    pub(crate) fn hold_off(&mut self, account: u64) {
+        self.hold.insert(account, Instant::now() + PAY_RETRY);
+    }
+
+    /// The accounts whose wait for a reward is over: they are looked at again (once each).
+    pub(crate) fn retry_due(&mut self) -> Vec<u64> {
+        let now = Instant::now();
+        let due: Vec<u64> = self.hold.iter().filter(|(_, t)| now >= **t).map(|(a, _)| *a).collect();
+        for a in &due {
+            self.hold.remove(a);
+        }
+        due
+    }
+
+    /// The tests' way to let every wait run out.
+    #[cfg(test)]
+    pub(crate) fn release_holds(&mut self) {
+        for t in self.hold.values_mut() {
+            *t = Instant::now();
+        }
+    }
+
+    /// Whether a failed payment for this account is still being waited out.
+    pub(crate) fn held_off(&mut self, account: u64) -> bool {
+        match self.hold.get(&account) {
+            Some(t) if Instant::now() < *t => true,
+            Some(_) => {
+                self.hold.remove(&account);
+                false
+            }
+            None => false,
+        }
     }
 
     /// A player's book once it has loaded.
@@ -299,7 +497,8 @@ impl QuestRuntime {
             return;
         }
         while let Some(quest) = c.dirty.iter().next().cloned() {
-            let Some(state) = c.book.quests.get(&quest).and_then(|s| serde_json::to_value(s).ok()) else {
+            let state = if quest == BOOK { Some(json!({ "flags": c.book.flags })) } else { c.book.quests.get(&quest).and_then(|s| serde_json::to_value(s).ok()) };
+            let Some(state) = state else {
                 c.dirty.remove(&quest);
                 continue;
             };
@@ -320,8 +519,9 @@ impl QuestRuntime {
             Answer::Loaded { account, rows } => self.loaded(account, rows),
             Answer::Saved { account, quest, version } => {
                 let Some(c) = self.books.get_mut(&account) else { return };
-                if c.flight.as_ref().is_some_and(|f| f.quest == quest) {
-                    c.flight = None;
+                let sent = c.flight.take_if(|f| f.quest == quest).map(|f| f.sent);
+                if let Some(sent) = sent {
+                    c.confirm(&quest, &sent);
                 }
                 c.versions.insert(quest.clone(), version);
                 c.conflicts.remove(&quest);
@@ -371,6 +571,8 @@ impl QuestRuntime {
                 c.log.remove(&quest);
                 c.conflicts.remove(&quest);
                 c.unconfirmed.remove(&quest);
+                // a refused row cannot be paid on: the quest keeps its paid mark in memory, unpaid
+                c.pending.retain(|q, p| *q != quest && !(quest == BOOK && p.waiting.contains(BOOK)));
                 self.settle(account);
             }
         }
@@ -378,6 +580,14 @@ impl QuestRuntime {
 
     /// After a save has ended: the next row goes out, or a player who left is forgotten.
     fn settle(&mut self, account: u64) {
+        if let Some(c) = self.books.get_mut(&account) {
+            let done: Vec<String> = c.pending.iter().filter(|(_, p)| p.waiting.is_empty()).map(|(q, _)| q.clone()).collect();
+            for quest in done {
+                if let Some(p) = c.pending.remove(&quest) {
+                    self.ready.push(Grant { account, quest, rewards: p.rewards });
+                }
+            }
+        }
         self.pump(account);
         if self.books.get(&account).is_some_and(|c| c.leaving && c.idle()) {
             self.books.remove(&account);
@@ -423,7 +633,7 @@ impl QuestRuntime {
         c.loaded = true;
         c.retry_at = None;
         for event in std::mem::take(&mut c.queued) {
-            c.apply_all(set, &event);
+            c.apply_event(set, None, &event);
         }
         self.settle(account);
     }
@@ -438,8 +648,16 @@ impl QuestRuntime {
     fn conflict(&mut self, account: u64, quest: String, row: Row) {
         let set = self.set;
         let Some(c) = self.books.get_mut(&account) else { return };
+        // a paid row under a claim that waits on it: written by this world or by another one that
+        // claimed too, and a 409 cannot tell which. Dropped, not confirmed: never paid twice.
+        if row.state["paid"] == json!(true) && c.pending.get(&quest).is_some_and(|p| p.waiting.contains(&quest)) {
+            c.pending.remove(&quest);
+        }
         if c.flight.as_ref().is_some_and(|f| f.quest == quest && f.sent == row.state) {
             return self.answer(Answer::Saved { account, quest, version: row.version });
+        }
+        if quest == BOOK {
+            return self.book_conflict(account, row);
         }
         let sent = c.flight.take().filter(|f| f.quest == quest).map(|f| f.events).unwrap_or_default();
         // events already in the row, if it is a state an earlier failed try sent (the log keeps its order)
@@ -464,6 +682,33 @@ impl QuestRuntime {
         } else {
             tracing::warn!("quests: account {account}'s row {quest:?} changed twice under a save; the other world's is kept");
             c.conflicts.remove(&quest);
+        }
+        // A claim whose row is not paid is dropped too: the other world's row is what stands, and
+        // an unpaid one is claimed again from `unpaid`.
+        c.pending.remove(&quest);
+        self.settle(account);
+    }
+
+    /// The flags row changed under a save. Flags only grow, so the two sets are joined, and sent
+    /// again if the other world's lacked any of ours.
+    fn book_conflict(&mut self, account: u64, row: Row) {
+        let Some(c) = self.books.get_mut(&account) else { return };
+        c.flight.take_if(|f| f.quest == BOOK);
+        c.unconfirmed.remove(BOOK);
+        c.versions.insert(BOOK.to_string(), row.version);
+        let theirs = flags_of(&row.state);
+        let lacking = !c.book.flags.is_subset(&theirs);
+        c.book.flags.extend(theirs.iter().cloned());
+        // the row holds these flags whoever wrote it
+        for p in c.pending.values_mut() {
+            if p.rewards.flags.iter().all(|f| theirs.contains(f)) {
+                p.waiting.remove(BOOK);
+            }
+        }
+        if lacking {
+            c.dirty.insert(BOOK.to_string());
+        } else {
+            c.conflicts.remove(BOOK);
         }
         self.settle(account);
     }
