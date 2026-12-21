@@ -111,7 +111,7 @@ fn a_bad_recipe_writes_nothing() {
     let _ = fs::remove_dir_all(&src);
 }
 
-/// The 80 items: every id in `data/items.json` has a model in the built catalogue and the other way
+/// Every item: every id in `data/items.json` has a model in the built catalogue and the other way
 /// round, and `data/items` is what the tool makes from `source/items`, byte for byte.
 #[test]
 fn the_items_have_their_models_and_data_items_is_in_step() {

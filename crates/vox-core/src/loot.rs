@@ -31,9 +31,39 @@ struct File {
     version: u32,
     tables: Vec<RawTable>,
     #[serde(default)]
-    agents: BTreeMap<String, String>,
+    agents: Links,
     #[serde(default)]
-    chests: BTreeMap<String, String>,
+    chests: Links,
+}
+
+/// A name-to-table map that refuses a repeated key. serde_json would let the later one replace
+/// the earlier, so a file that maps one agent twice would be taken silently.
+#[derive(Default)]
+struct Links(BTreeMap<String, String>);
+
+impl<'de> Deserialize<'de> for Links {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Links;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a map of names to table ids")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Links, A::Error> {
+                let mut out = BTreeMap::new();
+                while let Some((k, v)) = m.next_entry::<String, String>()? {
+                    if out.contains_key(&k) {
+                        return Err(serde::de::Error::custom(format!("{k:?} is listed twice")));
+                    }
+                    out.insert(k, v);
+                }
+                Ok(Links(out))
+            }
+        }
+        d.deserialize_map(V)
+    }
 }
 
 #[derive(Deserialize)]
@@ -117,7 +147,7 @@ impl Loot {
         if file.tables.len() > MAX_TABLES {
             return Err(format!("loot.json: more than {MAX_TABLES} tables"));
         }
-        if file.agents.len() > MAX_LINKS || file.chests.len() > MAX_LINKS {
+        if file.agents.0.len() > MAX_LINKS || file.chests.0.len() > MAX_LINKS {
             return Err(format!("loot.json: more than {MAX_LINKS} agents or chests"));
         }
         let mut tables = BTreeMap::new();
@@ -164,7 +194,7 @@ impl Loot {
                 return Err(format!("table {id} is listed twice"));
             }
         }
-        for (what, map) in [("agent", &file.agents), ("chest", &file.chests)] {
+        for (what, map) in [("agent", &file.agents.0), ("chest", &file.chests.0)] {
             for (key, target) in map {
                 // agent keys follow the agent def rule (`pack:` prefix, `-`, up to 64), chest tags ours
                 let ok = if what == "agent" { crate::agent::is_id(key) } else { good_id(key) };
@@ -176,7 +206,7 @@ impl Loot {
                 }
             }
         }
-        Ok(Loot { tables, agents: file.agents, chests: file.chests })
+        Ok(Loot { tables, agents: file.agents.0, chests: file.chests.0 })
     }
 
     pub fn table(&self, id: &str) -> Option<&Table> {
@@ -216,7 +246,7 @@ impl Table {
     /// What one kill or one chest drops: the `always` items, then the table's weighted rolls, with
     /// equal items merged into one count (first seen first). The draws come from `rng` in a fixed
     /// order, so the same generator state gives the same drops. A merged count may exceed one
-    /// stack (`ItemDef::stack`): the caller splits it into stacks.
+    /// stack ([`crate::item::Item::stack`]): the caller splits it into stacks.
     pub fn roll(&self, rng: &mut Rng) -> Vec<(String, u16)> {
         let mut out: Vec<(String, u16)> = Vec::new();
         let mut add = |item: &str, n: u16| {
@@ -391,5 +421,16 @@ mod tests {
         let entries = vec![entry; MAX_ENTRIES + 1].join(",");
         let text = format!(r#"{{"version":1,"tables":[{{"id":"t","rolls":[1,1],"entries":[{entries}]}}]}}"#);
         assert!(Loot::from_json(&text, &items).unwrap_err().contains("entries"));
+    }
+
+    #[test]
+    fn loot_a_repeated_agent_or_chest_key_is_refused() {
+        let items = items();
+        let agents = ONE.replace("\"agents\":{\"imp\":\"t\"}", "\"agents\":{\"imp\":\"t\",\"imp\":\"t\"}");
+        assert_ne!(agents, ONE);
+        assert!(Loot::from_json(&agents, &items).unwrap_err().contains("twice"));
+        let chests = ONE.replace("\"chests\":{\"vault_room\":\"t\"}", "\"chests\":{\"vault_room\":\"t\",\"vault_room\":\"t\"}");
+        assert_ne!(chests, ONE);
+        assert!(Loot::from_json(&chests, &items).unwrap_err().contains("twice"));
     }
 }
