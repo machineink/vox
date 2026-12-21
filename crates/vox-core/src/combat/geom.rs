@@ -16,6 +16,11 @@ use crate::world::Cell;
 /// little up and down, so a fighter on a step or in a jump is still hit.
 pub const ARC_VERTICAL_SLACK: f32 = 0.5;
 
+/// The longest line [`line_of_sight`] walks, in blocks. A longer one is not in sight: the
+/// block walk adds 1.0 to a float distance, which stops changing it near 2^24 blocks, so a huge
+/// finite length could spin for ever.
+pub const MAX_SIGHT: f32 = 1024.0;
+
 /// A block whose entry face is within this many blocks of the target point does not block the
 /// line, so a point exactly on a face, give or take rounding, is not hidden by the block it
 /// touches.
@@ -72,11 +77,17 @@ pub fn forward(yaw: f32) -> [f32; 2] {
 }
 
 /// Whether `body` is in a fan from `origin`: a sector `deg` degrees wide (at most 360) centred on
-/// the heading `yaw`, `reach` blocks long. The test is on the body's nearest point on the ground
-/// plane, so a wide body whose edge is in the fan is hit. Vertically, `origin`'s height must be
-/// within the body's height plus or minus [`ARC_VERTICAL_SLACK`]. Anything not finite is a miss.
+/// the heading `yaw`, `reach` blocks long. The test is on the body's footprint on the ground
+/// plane: it is hit if its nearest point, one of its corners, or where a fan edge or the line to
+/// its middle first meets it is in the fan and within reach, so a wide body only partly inside
+/// the fan is hit. Vertically, `origin`'s height must be within the body's height plus or minus
+/// [`ARC_VERTICAL_SLACK`]. Anything not finite is a miss, and so is a `deg` that is not
+/// positive or a negative `reach`.
 pub fn in_arc(origin: [f32; 3], yaw: f32, deg: f32, reach: f32, body: &Body) -> bool {
     if !origin.iter().all(|v| v.is_finite()) || !yaw.is_finite() || !deg.is_finite() || !reach.is_finite() || !body.is_valid() {
+        return false;
+    }
+    if deg <= 0.0 || reach < 0.0 {
         return false;
     }
     let (lo, hi) = body.aabb();
@@ -95,8 +106,42 @@ pub fn in_arc(origin: [f32; 3], yaw: f32, deg: f32, reach: f32, body: &Body) -> 
         return true;
     }
     let f = forward(yaw);
-    let cos = (dx * f[0] + dz * f[1]) / d2.sqrt();
-    cos >= (deg.to_radians() * 0.5).cos()
+    let half = deg.to_radians() * 0.5;
+    let min_cos = half.cos();
+    // Whether the offset `(x, z)` from the origin is within reach and inside the fan.
+    let in_fan = |x: f32, z: f32| {
+        let l2 = x * x + z * z;
+        l2 <= reach * reach && l2 > 1e-12 && (x * f[0] + z * f[1]) / l2.sqrt() >= min_cos
+    };
+    if in_fan(dx, dz) {
+        return true;
+    }
+    for cx in [lo[0], hi[0]] {
+        for cz in [lo[2], hi[2]] {
+            if in_fan(cx - origin[0], cz - origin[2]) {
+                return true;
+            }
+        }
+    }
+    // The fan's two edge rays, and the line to the body's middle if that heads into the fan.
+    let (s, c) = half.sin_cos();
+    let edges = [[f[0] * c + f[1] * s, f[1] * c - f[0] * s], [f[0] * c - f[1] * s, f[1] * c + f[0] * s]];
+    let (mx, mz) = (body.feet[0] - origin[0], body.feet[2] - origin[2]);
+    let ml = (mx * mx + mz * mz).sqrt();
+    let mut rays = vec![edges[0], edges[1]];
+    if ml > 1e-6 && (mx * f[0] + mz * f[1]) / ml >= min_cos {
+        rays.push([mx / ml, mz / ml]);
+    }
+    rays.iter().any(|d| match slab(
+        [origin[0], 0.0, origin[2]],
+        [d[0], 0.0, d[1]],
+        [lo[0], -1.0, lo[2]],
+        [hi[0], 1.0, hi[2]],
+        reach,
+    ) {
+        Some(t) => t <= reach,
+        None => false,
+    })
 }
 
 /// How far along a ray, `origin + d * t` for `t` in `0..=t_max`, the slab test first meets the box
@@ -147,7 +192,7 @@ pub fn segment_vs_aabb(a: [f32; 3], b: [f32; 3], min: [f32; 3], max: [f32; 3]) -
 
 /// Whether nothing solid lies between `from` and `to`. A block whose entry face is before `to`
 /// blocks the line, so a target point inside a solid block is not in sight; one exactly on a
-/// block's face is (see [`SIGHT_EPSILON`]). Non-finite points are not in sight.
+/// block's face is (see [`SIGHT_EPSILON`]). Non-finite points, and points more than [`MAX_SIGHT`] apart, are not in sight.
 pub fn line_of_sight(solid: &impl Fn(Cell) -> bool, from: [f32; 3], to: [f32; 3]) -> bool {
     if !from.iter().all(|v| v.is_finite()) || !to.iter().all(|v| v.is_finite()) {
         return false;
@@ -156,6 +201,9 @@ pub fn line_of_sight(solid: &impl Fn(Cell) -> bool, from: [f32; 3], to: [f32; 3]
     let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt();
     if len < 1e-6 {
         return true;
+    }
+    if len > MAX_SIGHT {
+        return false;
     }
     match raycast_with(solid, from, dir, len) {
         Some(h) => h.distance >= len - SIGHT_EPSILON,
@@ -246,6 +294,30 @@ mod tests {
     }
 
     #[test]
+    fn arc_hits_a_wide_body_only_partly_in_the_fan() {
+        let o = [0.0, 3.0, 0.0];
+        // a 100-degree fan; the body's middle is 56 degrees round (outside), its near point
+        // (1.8, 0.8) 66 degrees round (outside), but its corner (1.8, 3.2) is 29 degrees round
+        let b = body_at(3.0, 0.0, 2.0);
+        assert!(in_arc(o, 0.0, 100.0, 6.0, &b));
+        // a 10-degree fan with reach 7: the nearest point (0.5, 2), the middle and the corners
+        // within reach are all outside it, but its edge ray crosses the body at about 5.7 blocks
+        let big = Body { who: Who::Agent(1), feet: [5.5, 0.0, 7.0], half: 5.0, height: 7.2 };
+        assert!(in_arc(o, 0.0, 10.0, 7.0, &big), "an edge of the fan meets it");
+        assert!(!in_arc(o, 0.0, 10.0, 5.0, &big), "but not within a reach of 5");
+        // and one it misses
+        assert!(!in_arc(o, std::f32::consts::PI, 100.0, 6.0, &b));
+    }
+
+    #[test]
+    fn arc_refuses_a_fan_with_no_width_or_a_negative_reach() {
+        let b = thin(0.0, 0.0, 5.0);
+        assert!(!in_arc([0.0, 3.0, 0.0], 0.0, 0.0, 12.0, &b));
+        assert!(!in_arc([0.0, 3.0, 0.0], 0.0, -90.0, 12.0, &b));
+        assert!(!in_arc([0.0, 3.0, 0.0], 0.0, 90.0, -12.0, &b));
+    }
+
+    #[test]
     fn arc_checks_height_with_half_a_block_of_slack() {
         let o = [0.0, 3.0, 0.0];
         // the origin is at 3.0: feet 0.6 above it are outside the slack, 0.4 above inside
@@ -329,9 +401,18 @@ mod tests {
     }
 
     #[test]
-    fn a_point_inside_a_block_is_not_in_sight_but_one_on_its_face_is() {
+    fn a_point_inside_a_block_is_not_in_sight() {
         let wall = |c: Cell| c[2] == -5;
         assert!(!line_of_sight(&wall, [0.5, 3.5, 0.5], [0.5, 3.5, -4.5]), "inside the wall");
+    }
+
+    #[test]
+    fn a_line_longer_than_the_cap_is_not_in_sight_and_returns() {
+        let none = |_: Cell| false;
+        assert!(line_of_sight(&none, [0.5, 0.5, 0.5], [0.5, 0.5, MAX_SIGHT - 1.0]));
+        assert!(!line_of_sight(&none, [0.5, 0.5, 0.5], [0.5, 0.5, MAX_SIGHT + 2.0]));
+        // a huge finite length would never end the block walk
+        assert!(!line_of_sight(&none, [0.0, 0.0, 0.0], [1.0e30, 0.0, 0.0]));
     }
 
     #[test]

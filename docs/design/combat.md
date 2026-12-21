@@ -38,6 +38,8 @@ Pure, wasm-safe, tested rules in the style of `health.rs` and `moves.rs`.
   interrupt, stealth break, and world effects through existing systems: ignite (fire), freeze and
   water (reactions, flow), break or place blocks (under laws).
 - **Every ability carries both timings:** seconds for real time, action points for turn-based.
+  In M1 only the seconds are used: `turn.ap` is optional in `data/abilities.json`, no ability
+  there has it, and the parser (`ability.rs`) reads it but nothing uses it yet.
 - **Classes are bundles of abilities.** Classless by default with sample warrior, ranger, mage and
   rogue kits; fixed classes are data too.
 

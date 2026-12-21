@@ -280,10 +280,11 @@ impl Agents {
             v.status.apply_slow(factor, now + f64::from(secs.max(0.0)));
         }
         if knock != [0.0; 3] {
-            // `take_knock` gives velocity * dt and halves the velocity every half-life: choose the
-            // starting velocity whose steps add up to the distance asked for
-            let keep = 0.5f32.powf(DT / KNOCK_HALF_LIFE_S);
-            let k = (1.0 - keep) / DT;
+            // `take_knock` moves a step by the exact distance the decaying velocity covers, so
+            // over the knock's `KNOCK_SECS` a velocity `v` carries the agent
+            // `v * (half-life / ln 2) * (1 - 0.5^(KNOCK_SECS / half-life))`: choose the starting
+            // velocity whose total is the distance asked for, whatever the tick
+            let k = std::f32::consts::LN_2 / (KNOCK_HALF_LIFE_S * (1.0 - 0.5f32.powf(KNOCK_SECS as f32 / KNOCK_HALF_LIFE_S)));
             v.status.apply_knock(knock.map(|d| d * k), now + KNOCK_SECS);
         }
         true

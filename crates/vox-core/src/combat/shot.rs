@@ -51,6 +51,10 @@ pub struct Shot {
     pub left_m: f32,
     /// seconds since launch
     pub age: f32,
+    /// whether a step has started with the shot's middle outside the owner's box grown by the
+    /// radius, the owner being among the bodies. Until then the owner is not hit, however old
+    /// the shot is, so a slow, wide shot still leaving the owner does not hit it.
+    pub cleared_owner: bool,
 }
 
 /// What one step of a shot met.
@@ -79,6 +83,7 @@ impl Shot {
             gravity: spawn.gravity,
             left_m: spawn.range,
             age: 0.0,
+            cleared_owner: false,
         }
     }
 
@@ -91,12 +96,42 @@ impl Shot {
             && self.age.is_finite()
     }
 
+    /// Whether a solid block overlaps the shot's box (its radius either side of the middle) where
+    /// it is now. Touching a face is not overlapping. A box that spans more than 4,096 cells, as
+    /// the sweep also refuses, counts as overlapping.
+    fn box_overlaps_a_block(&self, solid: &impl Fn(Cell) -> bool) -> bool {
+        // The span is measured in `f64` so that an absurd position or radius cannot overflow
+        // it, and the cap is checked before any cell is visited. `Shot`'s fields are public, so
+        // these are not limited to what `launch` makes.
+        let lo: [f64; 3] = std::array::from_fn(|i| (f64::from(self.pos[i]) - f64::from(self.radius)).floor());
+        let hi: [f64; 3] = std::array::from_fn(|i| (f64::from(self.pos[i]) + f64::from(self.radius)).ceil() - 1.0);
+        let cells: f64 = (0..3).map(|i| (hi[i] - lo[i] + 1.0).max(1.0)).product();
+        if cells > 4096.0 || !cells.is_finite() {
+            return true;
+        }
+        let (lo, hi) = (lo.map(|v| v as i64), hi.map(|v| v as i64));
+        // The span is at most 4,096 cells, so a cell index that does not fit an `i32` can only
+        // come from a position far outside any world: `solid` is asked about the nearest `i32` cell.
+        let cell = |v: i64| v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
+        for x in lo[0]..=hi[0] {
+            for y in lo[1]..=hi[1] {
+                for z in lo[2]..=hi[2] {
+                    if solid([cell(x), cell(y), cell(z)]) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// Fly for `dt` seconds. Gravity changes the velocity first and the new velocity moves the
     /// shot (semi-implicit Euler). The step's segment is tested against the blocks with the shot's
     /// box swept through them, and against each fighter's box grown by the radius; whichever is
     /// met first along the segment wins, a block before a fighter at the same point. The owner's
-    /// box is ignored for [`MUZZLE_GRACE_S`] after launch. A hit, or the end of the range or of
-    /// [`MAX_AGE_S`], ends the shot: the caller drops it. A negative or non-finite `dt`, or a shot
+    /// box is ignored for [`MUZZLE_GRACE_S`] after launch, and after that until a step starts
+    /// with the shot's middle outside it (grown by the radius; see `cleared_owner`). A hit, or
+    /// the end of the range or of [`MAX_AGE_S`], ends the shot: the caller drops it. A negative or non-finite `dt`, or a shot
     /// with non-finite numbers, expires.
     pub fn step(&mut self, dt: f32, solid: &impl Fn(Cell) -> bool, bodies: &[Body]) -> ShotStep {
         if !dt.is_finite() || dt < 0.0 || !self.is_finite() {
@@ -158,17 +193,36 @@ impl Shot {
             }
         }
 
-        // A body's box grown by the radius, tested as a segment from the shot's middle.
+        // A body's box grown by the radius, tested as a segment from the shot's middle. When the
+        // shot's box already overlaps a block at the start (pressed against a wall thinner than
+        // the radius), the grown box would reach a fighter on the far side before the middle
+        // point meets the wall, so the fighters' plain boxes are used: the wall still shields.
+        // The same holds for a shot that only skims a wall or floor without hitting it: for that
+        // step it hits fighters with its middle alone, not its box. That is the accepted cost of
+        // the fix (the shipped radius is small).
+        let grow = if self.box_overlaps_a_block(solid) { 0.0 } else { self.radius };
+        if !self.cleared_owner {
+            // Only a step that starts outside the owner's grown box, with the owner present,
+            // counts as clear. An owner missing from one step's list (out of interest, a bad
+            // box) must not latch the flag while the shot is still inside, or the owner would
+            // be hit once it is back.
+            self.cleared_owner = bodies.iter().find(|b| b.who == self.owner && b.is_valid()).is_some_and(|b| {
+                let (lo, hi) = b.aabb();
+                (0..3).any(|i| from[i] < lo[i] - self.radius || from[i] > hi[i] + self.radius)
+            });
+        }
         for body in bodies {
-            if body.who == self.owner && self.age < MUZZLE_GRACE_S {
+            // The time grace is a floor: the owner is spared at least that long, and after it
+            // until the shot has cleared the owner's box.
+            if body.who == self.owner && (self.age < MUZZLE_GRACE_S || !self.cleared_owner) {
                 continue;
             }
             if !body.is_valid() {
                 continue;
             }
             let (lo, hi) = body.aabb();
-            let lo = lo.map(|v| v - self.radius);
-            let hi = hi.map(|v| v + self.radius);
+            let lo = lo.map(|v| v - grow);
+            let hi = hi.map(|v| v + grow);
             let Some(t) = segment_vs_aabb(from, to, lo, hi) else {
                 continue;
             };
@@ -319,6 +373,29 @@ mod tests {
     }
 
     #[test]
+    fn a_thin_ceiling_shields_a_fighter_standing_on_it() {
+        // The radius is 1.2 blocks and the ceiling one thick, with the box pressed against it at
+        // the muzzle. The fighter's feet are at 6, on the ceiling's top; the radius-grown box
+        // would reach down to 4.8 and be met before the ceiling at 5.0.
+        let ceiling = |c: Cell| c[1] == 5;
+        let bodies = [body(Who::Player(2), [0.5, 6.0, 0.5])];
+        let mut s = spawn([0.5, 4.2, 0.5], [0.0, 10.0, 0.0]);
+        s.radius = 1.2;
+        let ShotStep::HitBlock { cell, .. } = s.step(0.1, &ceiling, &bodies) else { panic!("hit the fighter through the ceiling") };
+        assert_eq!(cell, [0, 5, 0]);
+    }
+
+    #[test]
+    fn a_wide_shot_in_the_open_still_hits_by_the_grown_box() {
+        // The same shot with no ceiling: the box is clear of blocks, so the fighter's box grows
+        // by the radius and a graze 1 block short of its feet counts.
+        let bodies = [body(Who::Player(2), [0.5, 6.0, 0.5])];
+        let mut s = spawn([0.5, 4.2, 0.5], [0.0, 10.0, 0.0]);
+        s.radius = 1.2;
+        assert!(matches!(s.step(0.1, &open, &bodies), ShotStep::HitBody { .. }));
+    }
+
+    #[test]
     fn a_body_in_front_of_a_wall_is_hit_first() {
         let wall = |c: Cell| c[0] >= 10;
         let target = Who::Player(2);
@@ -340,13 +417,79 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_is_spared_at_the_muzzle_but_not_later() {
+    fn the_owner_is_spared_at_the_muzzle_but_not_once_cleared_and_later() {
         let bodies = [body(OWNER, [0.5, 5.0, 0.5])];
         let mut s = spawn([0.5, 5.8, 0.5], [1.0, 0.0, 0.0]);
         assert_eq!(s.step(0.05, &open, &bodies), ShotStep::Flying);
         let mut late = spawn([0.5, 5.8, 0.5], [1.0, 0.0, 0.0]);
         late.age = 0.2;
+        late.cleared_owner = true;
         assert!(matches!(late.step(0.05, &open, &bodies), ShotStep::HitBody { who, .. } if who == OWNER));
+    }
+
+    #[test]
+    fn a_slow_wide_shot_does_not_hit_its_owner_while_leaving() {
+        // A full-size owner (half 1.2, height 7.2 blocks), a shot at 5 m/s (20 blocks a second at
+        // 0.25 m blocks) with a 1 m (4 block) radius, fired level from the eye 6.4 up. It takes
+        // longer than the time grace to leave the owner's grown box.
+        let owner = Body { who: OWNER, feet: [0.5, 0.0, 0.5], half: 1.2, height: 7.2 };
+        let target = Body { who: Who::Player(2), feet: [30.5, 0.0, 0.5], half: 1.2, height: 7.2 };
+        let bodies = [owner, target];
+        let mut s = spawn([0.5, 6.4, 0.5], [20.0, 0.0, 0.0]);
+        s.radius = 4.0;
+        let mut result = ShotStep::Flying;
+        for _ in 0..200 {
+            result = s.step(0.05, &open, &bodies);
+            if result != ShotStep::Flying {
+                break;
+            }
+            assert!(s.age < 3.0, "never met anything");
+        }
+        assert!(matches!(result, ShotStep::HitBody { who, .. } if who == Who::Player(2)), "{result:?}");
+        assert!(s.cleared_owner);
+    }
+
+    #[test]
+    fn the_time_grace_is_a_floor_under_cleared_owner() {
+        // A shot marked clear, with the owner's box around its middle and younger than the
+        // grace, still spares the owner; older than the grace, it hits.
+        let bodies = [body(OWNER, [0.5, 5.0, 0.5])];
+        let mut young = spawn([0.5, 5.8, 0.5], [1.0, 0.0, 0.0]);
+        young.cleared_owner = true;
+        young.age = 0.05;
+        assert!(young.age < MUZZLE_GRACE_S);
+        assert_eq!(young.step(0.01, &open, &bodies), ShotStep::Flying);
+        let mut old = spawn([0.5, 5.8, 0.5], [1.0, 0.0, 0.0]);
+        old.cleared_owner = true;
+        old.age = MUZZLE_GRACE_S + 0.01;
+        assert!(matches!(old.step(0.01, &open, &bodies), ShotStep::HitBody { who, .. } if who == OWNER));
+    }
+
+    #[test]
+    fn an_owner_missing_for_a_step_does_not_count_as_cleared() {
+        let owner = Body { who: OWNER, feet: [0.5, 0.0, 0.5], half: 1.2, height: 7.2 };
+        let mut s = spawn([0.5, 6.4, 0.5], [1.0, 0.0, 0.0]);
+        s.radius = 1.0;
+        // one step with the owner left out of the list, the shot inside its box
+        assert_eq!(s.step(0.01, &open, &[]), ShotStep::Flying);
+        assert!(!s.cleared_owner);
+        // past the grace, with the owner back, the shot is still inside and does not hit it
+        s.age = MUZZLE_GRACE_S + 0.1;
+        assert_eq!(s.step(0.01, &open, &[owner]), ShotStep::Flying);
+        assert!(!s.cleared_owner);
+    }
+
+    #[test]
+    fn a_huge_position_or_radius_does_not_overflow_or_loop() {
+        let mut far = spawn([-3.0e9, 5.0, 3.0e9], [1.0, 0.0, 0.0]);
+        far.radius = 0.5;
+        let _ = far.step(0.01, &open, &[]);
+        let mut wide = spawn([0.5, 5.0, 0.5], [1.0, 0.0, 0.0]);
+        wide.radius = 1.0e10;
+        let _ = wide.step(0.01, &open, &[]);
+        let mut both = spawn([3.0e30, 5.0, -3.0e30], [1.0, 0.0, 0.0]);
+        both.radius = 1.0e30;
+        let _ = both.step(0.01, &open, &[]);
     }
 
     #[test]
