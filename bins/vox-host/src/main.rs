@@ -375,6 +375,10 @@ async fn main() {
         eprintln!("vox-host: running {running}; the others start when asked for and stop after {} s unused", idle.as_secs());
     }
     let stop = host.clone();
+    // axum::serve leaves Nagle's batching on; a pose sent behind an unacked one would wait for its ACK.
+    let listener = axum::serve::ListenerExt::tap_io(listener, |s| {
+        let _ = s.set_nodelay(true);
+    });
     axum::serve(listener, host.router())
         .with_graceful_shutdown(async move {
             stop_asked().await;

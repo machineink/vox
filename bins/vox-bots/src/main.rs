@@ -509,6 +509,11 @@ async fn local_world(a: &Args) -> Result<(Server, String), String> {
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.map_err(|e| e.to_string())?;
     let url = format!("ws://{}/ws", l.local_addr().map_err(|e| e.to_string())?);
     let router = server.router();
+    // The same as vox-host's listener, so the bots measure what production does: axum::serve leaves
+    // Nagle's batching on, and a pose sent behind an unacked one would wait for its ACK.
+    let l = axum::serve::ListenerExt::tap_io(l, |s| {
+        let _ = s.set_nodelay(true);
+    });
     tokio::spawn(async move {
         if let Err(e) = axum::serve(l, router).await {
             eprintln!("the world's listener stopped: {e}");
