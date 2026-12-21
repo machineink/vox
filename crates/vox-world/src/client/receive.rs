@@ -857,7 +857,8 @@ pub fn receive(
                     }
                     ToClient::Combat(ev) => crate::combat::on_events(combat.as_deref_mut(), w.now(), ev),
                     ToClient::Shots(s) => crate::combat::on_shots(combat.as_deref_mut(), s),
-                    ToClient::Inventory { .. } | ToClient::Drops(_) => {}
+                    ToClient::Inventory { coins, bag, equipped } => w.inventory_said(coins, bag, equipped),
+                    ToClient::Drops(v) => w.drops_said(v),
                     ToClient::Companions(v) => {
                         if v.len() <= wire::MAX_COMPANIONS
                             && let Some(views) = agents.as_mut()
@@ -1166,6 +1167,10 @@ mod pack_tests;
 /// The hearts (`ToClient::Health`): what the arm leaves in `health`, and what a welcome clears.
 #[cfg(test)]
 mod health_tests;
+
+/// The bag and the drops (`ToClient::Inventory`, `Drops`): the item actions' messages, and a welcome clearing both.
+#[cfg(test)]
+mod items_tests;
 
 /// A witness (`ToClient::Ghost`): the state the three arms leave behind, as the client keeps it.
 #[cfg(test)]
