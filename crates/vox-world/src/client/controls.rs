@@ -1,6 +1,7 @@
 //! Walking, looking and building from the input actions.
 
 use super::*;
+use crate::drops::{ClickTarget, DropHit};
 use vox_core::body::{Body, Occupancy};
 use vox_core::movement::{MoveCmd, MoveEnv, MoveState, push_from_others, step};
 use vox_core::shape::Box16;
@@ -460,22 +461,19 @@ pub fn controls(
         // a press on loot lying there takes it (or walks up to it) instead of walking to the ground
         // behind it, and the drop is kept for the length of the press (`drops::ClickDrop`)
         let at_drop = if at_agent.is_none() && fresh { repeat.click_drop.press(crate::drops::pick(&w.items.drops, (o, d), wall, size, Vec3::from(w.body.pos))) } else { None };
-        if let Some(feet) = at_agent {
-            if fresh {
-                w.goal = Some(feet);
-            }
-        } else if let Some(hit) = at_drop {
-            match hit {
-                crate::drops::DropHit::Take(id) => {
-                    w.goal = None;
-                    w.pickup(id);
+        let ground_spot = ground.map(|h| IVec3::from(h.cell).as_vec3() + Vec3::new(0.5, 1.0, 0.5));
+        match crate::drops::click_target(at_agent, at_drop, repeat.click_drop.held(), ground_spot) {
+            Some(ClickTarget::Agent(feet)) => {
+                if fresh {
+                    w.goal = Some(feet);
                 }
-                crate::drops::DropHit::Walk(spot) => w.goal = Some(spot),
             }
-        } else if let Some(spot) = repeat.click_drop.held() {
-            w.goal = Some(spot);
-        } else if let Some(h) = ground {
-            w.goal = Some(IVec3::from(h.cell).as_vec3() + Vec3::new(0.5, 1.0, 0.5));
+            Some(ClickTarget::Drop(DropHit::Take(id))) => {
+                w.goal = None;
+                w.pickup(id);
+            }
+            Some(ClickTarget::Drop(DropHit::Walk(spot))) | Some(ClickTarget::Held(spot)) | Some(ClickTarget::Ground(spot)) => w.goal = Some(spot),
+            None => {}
         }
     }
     if dir.length() > 0.1 {

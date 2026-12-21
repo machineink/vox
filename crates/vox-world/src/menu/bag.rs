@@ -13,13 +13,13 @@ use bevy::{
     input_focus::InputFocus,
     prelude::*,
 };
-use vox_core::gear::{Gearbook, Kind, Slot};
+use vox_core::gear::{Gearbook, Slot};
 use vox_core::inventory::{BAG_STACKS, Inventory};
 use vox_core::item::Items;
 
 use super::{Choice, INK, Menus, Screen, button_node, choice, text, theme};
 use crate::input::hints::HintStyle;
-use crate::items::{InventoryView, ItemKey};
+use crate::items::{Group, InventoryView, ItemKey, heals, name_of};
 
 /// One line of the Bag screen: a label in its item group's colour, and the buttons after it.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,15 +31,15 @@ pub(super) struct BagRow {
 
 /// The colour a group's items are written in. Small on purpose: a group not listed is plain ink.
 pub(super) fn group_colour(group: &str) -> Color {
-    match group {
-        "weapon" => Color::srgb(1.0, 0.55, 0.45),
-        "ammo" => Color::srgb(0.85, 0.72, 0.50),
-        "consumable" => Color::srgb(0.55, 0.90, 0.60),
-        "food" | "fruit" | "crop" | "seed" => Color::srgb(0.75, 0.88, 0.45),
-        "valuable" => Color::srgb(1.0, 0.82, 0.35),
-        "tool" | "household" => Color::srgb(0.60, 0.78, 1.0),
-        "animal" => Color::srgb(0.80, 0.65, 0.50),
-        _ => INK,
+    match Group::of(group) {
+        Group::Weapon => Color::srgb(1.0, 0.55, 0.45),
+        Group::Ammo => Color::srgb(0.85, 0.72, 0.50),
+        Group::Consumable => Color::srgb(0.55, 0.90, 0.60),
+        Group::Food => Color::srgb(0.75, 0.88, 0.45),
+        Group::Valuable => Color::srgb(1.0, 0.82, 0.35),
+        Group::Tool => Color::srgb(0.60, 0.78, 1.0),
+        Group::Animal => Color::srgb(0.80, 0.65, 0.50),
+        Group::Other => INK,
     }
 }
 
@@ -50,12 +50,6 @@ pub(super) fn line(view: Option<&InventoryView>) -> &'static str {
         Some(v) if v.bag.is_empty() && v.equipped.is_empty() => "Your bag is empty.",
         Some(_) => "Put on, use or drop what you carry.",
     }
-}
-
-/// An item's name for display: the catalogue's, as its file writes it, or its id spelt out for one
-/// it lacks.
-fn name_of(items: &Items, id: &str) -> String {
-    items.get(id).map_or_else(|| crate::hud::pretty(id), |i| i.name.clone())
 }
 
 /// What an equipment slot code is called. The codes are fixed wire codes (`Slot::code`), not the
@@ -95,7 +89,7 @@ pub(super) fn rows(view: &InventoryView, items: &Items, gear: &Gearbook) -> Vec<
             if g.is_some_and(|g| g.slot.is_some()) && !worn_ammo {
                 buttons.push((Choice::Equip(key), "Equip".to_string()));
             }
-            if g.is_some_and(|g| g.kind == Kind::Consumable && g.heal.is_some()) {
+            if heals(gear, id) {
                 buttons.push((Choice::Use(key), "Use".to_string()));
             }
             buttons.push((Choice::Drop(key), "Drop".to_string()));
@@ -462,8 +456,15 @@ mod tests {
         step(&mut app, 3);
         assert_eq!(list_of(&mut app).3, before);
         // the coins and stacks lines are drawn under the list, never inside it
-        let mut texts = app.world_mut().query::<(&Text, &ChildOf)>();
-        let inside = texts.iter(app.world()).filter(|(t, _)| t.0.starts_with("Coins") || t.0.ends_with("stacks")).count();
-        assert_eq!(inside, 2);
+        let mut texts = app.world_mut().query::<(Entity, &Text)>();
+        let lines: Vec<Entity> = texts.iter(app.world()).filter(|(_, t)| t.0.starts_with("Coins") || t.0.ends_with("stacks")).map(|(e, _)| e).collect();
+        assert_eq!(lines.len(), 2, "both lines are drawn");
+        for line in lines {
+            let mut at = line;
+            while let Some(parent) = app.world().get::<ChildOf>(at).map(ChildOf::parent) {
+                assert!(app.world().get::<BagList>(parent).is_none(), "a line sits inside the scrolling list");
+                at = parent;
+            }
+        }
     }
 }
