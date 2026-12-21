@@ -21,8 +21,8 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
 use vox_core::gear::{Gearbook, Slot};
-use vox_core::inventory::{COIN_ITEM, Inventory};
-use vox_core::wire::{ItemStack, ToClient};
+use vox_core::inventory::{COIN_ITEM, Inventory, MAX_COINS};
+use vox_core::wire::{ItemStack, MAX_BAG_STACKS, ToClient, sane_item_id};
 
 use crate::Config;
 use crate::agents::trade;
@@ -128,13 +128,11 @@ impl<'a> Store<'a> {
 
     /// Puts up to `n` of `id` in the account's bag and returns how many fitted (C2's rules: coins
     /// to the purse, the rest by stacks).
-    #[allow(dead_code)] // pickups (C7) are its caller
     pub(crate) fn add_item(&self, account: u64, id: &str, n: u32) -> Option<u32> {
         self.mutate(account, |inv| inv.add(trade::items(), id, n))
     }
 
     /// Takes up to `n` of `id` out and returns how many came out.
-    #[allow(dead_code)] // drops (C7) call it
     pub(crate) fn remove_item(&self, account: u64, id: &str, n: u32) -> Option<u32> {
         self.mutate(account, |inv| inv.remove(id, n))
     }
@@ -190,10 +188,13 @@ impl<'a> Store<'a> {
             if pay && next.coins < price {
                 return false;
             }
+            // a sale that would overflow the purse is refused: the shop would pay for coins that vanish
+            if !pay && u64::from(next.coins) + u64::from(price) > u64::from(MAX_COINS) {
+                return false;
+            }
             if give.is_some_and(|item| next.remove(item, 1) == 0) || take.is_some_and(|item| next.add(trade::items(), item, 1) == 0) {
                 return false;
             }
-            // a purse at its cap takes what fits, as a sale always did
             if pay {
                 next.remove(COIN_ITEM, price);
             } else {
@@ -205,12 +206,19 @@ impl<'a> Store<'a> {
         .unwrap_or(false)
     }
 
-    /// The `ToClient::Inventory` for the account: what it has now.
+    /// The `ToClient::Inventory` for the account: what it has now. The message holds at most
+    /// `MAX_BAG_STACKS` stacks of well formed ids, since the client refuses a longer or unclean one
+    /// whole; an imported bag may hold more (the old shop had no stack cap). The rest stays in the
+    /// database, so nothing is lost, only not listed.
     pub(crate) fn snapshot_message(&self, account: u64) -> Option<ToClient> {
         let inv = self.load(account)?;
+        let (shown, hidden): (Vec<_>, Vec<_>) = inv.bag.into_iter().partition(|(id, count)| sane_item_id(id) && *count > 0);
+        if !hidden.is_empty() || shown.len() > MAX_BAG_STACKS {
+            tracing::warn!("account {account}'s bag has {} stacks the client cannot be sent (of {}); they stay in {}", hidden.len() + shown.len().saturating_sub(MAX_BAG_STACKS), hidden.len() + shown.len(), self.named);
+        }
         Some(ToClient::Inventory {
             coins: inv.coins,
-            bag: inv.bag.into_iter().map(|(id, count)| ItemStack { id, count }).collect(),
+            bag: shown.into_iter().take(MAX_BAG_STACKS).map(|(id, count)| ItemStack { id, count }).collect(),
             equipped: inv.equipped.into_iter().map(|(slot, id)| (slot.code(), id)).collect(),
         })
     }
@@ -413,6 +421,40 @@ mod tests {
             assert!(!s.exchange(1, None, Some("ingot_iron"), STARTER_COINS + 1, true));
             let inv = s.load(1).unwrap();
             assert_eq!((inv.coins, inv.count("ingot_iron")), (STARTER_COINS, 0), "a refused trade changes nothing");
+        });
+    }
+
+    #[test]
+    fn inventory_a_sale_into_a_full_purse_is_refused_and_keeps_the_wheat() {
+        let f = Tmp::new("purse-cap");
+        let c = cfg(Some(&f.0), &[]);
+        with(&c, |s| {
+            assert_eq!(s.add_item(1, COIN_ITEM, MAX_COINS), Some(MAX_COINS - STARTER_COINS));
+            assert_eq!(s.add_item(1, "wheat", 1), Some(1));
+            assert!(!s.exchange(1, Some("wheat"), None, 2, false), "the price would not fit");
+            let inv = s.load(1).unwrap();
+            assert_eq!((inv.coins, inv.count("wheat")), (MAX_COINS, 1));
+            s.remove_item(1, COIN_ITEM, 2);
+            assert!(s.exchange(1, Some("wheat"), None, 2, false), "it fits exactly");
+            assert_eq!(s.load(1).unwrap().coins, MAX_COINS);
+        });
+    }
+
+    #[test]
+    fn inventory_an_imported_bag_over_the_stack_cap_is_still_sent_in_part() {
+        let planet = Tmp::new("big-planet");
+        let bags = Tmp::new("big-bags");
+        let names: Vec<String> = trade::items().iter().map(|i| i.id.clone()).filter(|id| id != COIN_ITEM).take(40).collect();
+        assert_eq!(names.len(), 40, "the item list has enough kinds");
+        let rows: Vec<(i64, &str, i64)> = names.iter().map(|n| (3, n.as_str(), 1)).chain([(3, "Bad Id", 1)]).collect();
+        old_planet(&planet.0, &rows);
+        let c = cfg(Some(&bags.0), &[&planet.0]);
+        with(&c, |s| {
+            let Some(ToClient::Inventory { bag, equipped, .. }) = s.snapshot_message(3) else { panic!("a snapshot") };
+            assert_eq!(bag.len(), MAX_BAG_STACKS);
+            assert!(vox_core::wire::sane_inventory(&bag, &equipped), "the client keeps it");
+            let kept: i64 = Connection::open(&bags.0).unwrap().query_row("SELECT count(*) FROM player_bag WHERE account = 3", [], |r| r.get(0)).unwrap();
+            assert_eq!(kept, 41, "every row stays in the database (40 items and the bad id)");
         });
     }
 
