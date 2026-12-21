@@ -223,13 +223,16 @@ impl AgentWorld {
     }
 }
 
-#[cfg(test)]
 impl AgentWorld {
-    /// Do the agents take `c` for a colliding prop's cell?
+    /// Is `c` a cell of a colliding prop? Combat's shots read it, so it must be current in a world
+    /// with no agents too (`WorldState::follow_props`).
     pub(crate) fn prop_at(&self, c: vox_core::Cell) -> bool {
         self.props.contains(c)
     }
+}
 
+#[cfg(test)]
+impl AgentWorld {
     /// The agents' clock.
     pub(crate) fn clock(&self) -> u64 {
         self.tick
@@ -244,6 +247,8 @@ impl WorldState {
     pub(crate) fn agent_step(&mut self) {
         // before the early returns: a world with no agents still has players with quests
         self.agents.quests.pump_all();
+        // before combat and before the early returns: a shot meets the props of a world with no agents
+        self.follow_props();
         self.agent_strikes(); // the blows the last step struck
         self.combat_step(); // the abilities of players and agents
         let start = cpu_now();
@@ -253,37 +258,20 @@ impl WorldState {
             let WorldState { agents: aw, entities, .. } = self;
             aw.agents.sync(placed(entities), &|_| false, aw.tick);
             // a world with no agents pays for the scan alone (not the time of day, which reads
-            // the settings). The props' changes stay where they are (`Moved` is capped), so
-            // agents placed later start from them.
+            // the settings). Its props' cells are already followed (`follow_props`).
             if aw.agents.len() == 0 {
                 return;
             }
         }
         let hour = self.script_time();
         let floor = self.endless_floor();
-        let WorldState { agents: aw, world, players, entities, props, .. } = self;
+        let WorldState { agents: aw, world, players, entities, .. } = self;
         // the floor is a setting, not a block: no chunk's version says it moved
         if floor != aw.floor {
             aw.floor = floor;
             aw.agents.clear_layers();
         }
 
-        // a prop placed, moved or removed: the occupancy again, and the layers it reaches
-        let moved = props.take_moved();
-        if moved.all || !moved.cells.is_empty() {
-            let mut occ = Occupancy::default();
-            for (_, c) in entities.map.values() {
-                if let Component::Prop(p) = c {
-                    occ.extend(props.colliding_cells(p));
-                }
-            }
-            aw.props = occ;
-            if moved.all {
-                aw.agents.clear_layers();
-            } else {
-                aw.agents.mark_stale_cells(moved.cells);
-            }
-        }
         let ground = Ground { world, water: aw.water, floor, props: &aw.props };
         if restoring {
             aw.agents.sync(placed(entities), &|c| ground.solid(c), aw.tick);
@@ -331,6 +319,31 @@ impl WorldState {
         }
         aw.deliver_gossip(tick);
         aw.agents.check_versions(|k| world.chunk(k).map(|c| c.version));
+    }
+}
+
+impl WorldState {
+    /// A prop placed, moved or removed: the occupancy again, and the nav layers it reaches. Run
+    /// every agent step, agents or not, so the shots' solid test and agents placed later both
+    /// start from the props as they are.
+    fn follow_props(&mut self) {
+        let WorldState { agents: aw, entities, props, .. } = self;
+        let moved = props.take_moved();
+        if !moved.all && moved.cells.is_empty() {
+            return;
+        }
+        let mut occ = Occupancy::default();
+        for (_, c) in entities.map.values() {
+            if let Component::Prop(p) = c {
+                occ.extend(props.colliding_cells(p));
+            }
+        }
+        aw.props = occ;
+        if moved.all {
+            aw.agents.clear_layers();
+        } else {
+            aw.agents.mark_stale_cells(moved.cells);
+        }
     }
 }
 
