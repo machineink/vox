@@ -835,6 +835,48 @@ fn level_markers_are_empty_without_a_generator() {
     assert!(level.markers(&Default::default(), None).unwrap().is_empty());
 }
 
+/// With the real template pools every Normal room is a `crypt_hall`, which has no Spawn anchor, so
+/// the planner must scatter its mobs and loot; before that, the crypt had a boss and nothing else.
+#[test]
+fn level_the_generated_crypt_with_the_real_templates_has_mobs_and_loot_outside_the_goal() {
+    use vox_core::generator::{Encounters, MarkerKind};
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/worlds/dungeons/generated");
+    let level = Level::read_dir(&dir).unwrap();
+    let Some(Generator::Dungeon(params)) = level.file.generator.clone() else {
+        panic!("the sample names a dungeon generator");
+    };
+    let encounters = Encounters::from_json(&fs::read_to_string(data_dir().join("encounters.json")).unwrap()).unwrap();
+    let pools = crate::template::load_pools(&data_dir().join("templates"));
+    assert!(!pools.tagged("crypt_room").is_empty(), "the real pools hold crypt rooms");
+    let bounds = level.bounds().expect("the sample has bounds from its generator");
+    let pal = level.file.palette.clone();
+    for seed in 0..6 {
+        let spec = Generator::Dungeon(vox_core::generator::DungeonParams { seed, ..params.clone() });
+        let made = spec.build(None, None, pools.clone()).unwrap();
+        let marks = made.markers([0, 0]);
+        let goal = marks.iter().find(|m| m.kind == MarkerKind::Goal).expect("a goal marker").room;
+        let outside = |k: MarkerKind| marks.iter().filter(|m| m.kind == k && m.room != goal).count();
+        assert!(outside(MarkerKind::Mob) > 0, "seed {seed}: no minions outside the goal room");
+        assert!(outside(MarkerKind::Loot) > 0, "seed {seed}: no chests outside the goal room");
+        // each spot is a standing place in the world the generator fills: air for feet and head,
+        // something under the feet (the hall's pillars are not in the way)
+        let mut world = vox_core::World::new(bounds, pal.len() as u16);
+        made.fill(&mut world, [0, 0], &pal, vox_core::generator::Detail::Full);
+        for m in marks.iter().filter(|m| matches!(m.kind, MarkerKind::Mob | MarkerKind::Loot)) {
+            let [x, y, z] = [m.at[0] as i32, m.at[1] as i32, m.at[2] as i32];
+            assert_eq!(world.get([x, y, z]), 0, "seed {seed}: {m:?} is inside a block");
+            assert_eq!(world.get([x, y + 1, z]), 0, "seed {seed}: {m:?} has a block over its head");
+            assert_ne!(world.get([x, y - 1, z]), 0, "seed {seed}: {m:?} has nothing under it");
+        }
+        // the plan the server runs: chests for a lone player, and more mobs for a party of two
+        let solo = encounters.plan_all(&params.rules, &marks, 1, seed);
+        let duo = encounters.plan_all(&params.rules, &marks, 2, seed);
+        let mobs = |plans: &[vox_core::generator::RoomPlan]| plans.iter().map(|p| p.mobs.len()).sum::<usize>();
+        assert!(solo.iter().any(|p| !p.chests.is_empty()), "seed {seed}: no chests planned");
+        assert!(mobs(&duo) > mobs(&solo), "seed {seed}: a party of 2 gets no more mobs than one player");
+    }
+}
+
 /// Home's doorway to the Generated Crypt (planet.ron `entrances`): the landing tile puts one on dry
 /// ground beside the hand-built Crypt's gate, and no other tile does.
 #[test]
