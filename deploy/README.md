@@ -383,7 +383,8 @@ has run for `launcher-v0.1.0`, which is published.
 ### Data, backups and restores
 
 - **What's stored:** the databases in R2, under `vox-data/vox/<name>.db/`: `directory.db`
-  (accounts, characters, wallets and ledger, plots, structures) and one per world.
+  (accounts, characters, wallets and ledger, plots, structures), `bags.db` (the players' bags, one
+  per host; a shard's under `vox-s<n>/`) and one per world.
 - **History:** Litestream keeps a daily snapshot and every change for a week.
 - **Point-in-time restore:** with the container asleep, run
   `litestream restore -timestamp <time> -o directory.db s3://vox-data/vox/directory.db?endpoint=https://<account>.r2.cloudflarestorage.com`

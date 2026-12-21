@@ -5,7 +5,8 @@
 #
 #   1. start; sign up an account; note the directory's public key; stop (SIGTERM)
 #   2. empty disk: start; directory.db and the worlds are restored from R2; the account signs in
-#      with its password and the public key is the same (from VOX_DIRECTORY_KEY)
+#      with its password and the public key is the same (from VOX_DIRECTORY_KEY); bags.db is
+#      restored too, with the row a stand-in bag wrote in round 1 (needs the sqlite3 command)
 #
 #   tools/dev/container_probe.sh <env file> [litestream binary]
 #
@@ -18,6 +19,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ENV_FILE="${1:?usage: container_probe.sh <env file> [litestream binary]}"
 LITESTREAM="${2:-$(command -v litestream || true)}"
 [ -x "$LITESTREAM" ] || { echo "needs the litestream binary"; exit 1; }
+command -v sqlite3 >/dev/null || { echo "needs the sqlite3 command"; exit 1; }
 for b in vox-directory vox-host; do
   [ -x "$ROOT/target/release/$b" ] || { echo "build first: cargo build --release -p vox-directory -p vox-host"; exit 1; }
 done
@@ -74,12 +76,17 @@ code="$(post /api/signup "$login")"
 KEY1="$(curl -fsS "$D/api/key")"
 curl -fsS "$H/w/limbo/" >/dev/null || fail "vox-host doesn't serve Limbo"
 curl -fsS "$H/w/void/" >/dev/null || fail "vox-host doesn't serve Limbo under its old name void"
+# a world makes bags.db when a signed-in player joins; the probe has no player, so it writes a
+# stand-in for Litestream's watch to pick up
+sqlite3 "$DATA/bags.db" "PRAGMA journal_mode=WAL; CREATE TABLE probe_bag(id INTEGER PRIMARY KEY, note TEXT); INSERT INTO probe_bag(note) VALUES ('kept');" >/dev/null
 stop
 grep -q 'restored directory.db' "$WORK/log" && fail "round 1 found a copy in R2 under a fresh prefix"
 echo "round 1: signed up $NAME, stopped cleanly"
 
 start
 grep -q 'restored directory.db' "$WORK/log" || fail "round 2 didn't restore directory.db"
+grep -q 'restored bags.db' "$WORK/log" || fail "round 2 didn't restore bags.db"
+[ "$(sqlite3 "$DATA/bags.db" "SELECT note FROM probe_bag")" = kept ] || fail "bags.db came back without round 1's row"
 code="$(post /api/signin "$login")"
 [ "$code" = 200 ] || fail "sign-in after the restart answered $code: $(cat "$WORK/out")"
 KEY2="$(curl -fsS "$D/api/key")"

@@ -3,7 +3,7 @@
 # every time, so:
 #   1. write the directory's signing key from VOX_DIRECTORY_KEY (the same key every start, or
 #      every sign-in token would stop working);
-#   2. restore each database from R2 (the directory's and each world's), when R2 has one;
+#   2. restore each database from R2 (the directory's, the bags' and each world's), when R2 has one;
 #   3. run Litestream, which streams every change back to R2, with vox-supervise (the directory
 #      and vox-host) as its child: when they stop, Litestream syncs once more and stops too.
 #
@@ -59,11 +59,13 @@ else
   unset VOX_DIRECTORY_KEY key # the servers don't need it in their environment
 fi
 
-# 2. restore: the directory, and each world named in host.args (--world <id>@<port>), and each
-# world's tile list (atlas-<id>.db, written by vox-host as tiles are made; a planet's tiles, or an
-# atlas's)
-names=(directory)
-if [ "${VOX_ROLE:-}" = host ]; then names=(); fi # a shard after the first runs no directory
+# 2. restore: the directory, the host's bags (bags.db, which every world on the host shares), and
+# each world named in host.args (--world <id>@<port>), and each world's tile list
+# (atlas-<id>.db, written by vox-host as tiles are made; a planet's tiles, or an atlas's)
+# Without bags.db an empty one would start every time, and each account would import its old
+# bag again, losing what it has bought, sold or looted since.
+names=(directory bags)
+if [ "${VOX_ROLE:-}" = host ]; then names=(bags); fi # a shard after the first runs no directory, but holds bags
 hosts=()
 if [ -f "$ETC/$host_args_file" ]; then
   while IFS= read -r line; do
