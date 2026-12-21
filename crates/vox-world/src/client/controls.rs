@@ -413,8 +413,10 @@ pub fn controls(
     let fwd = Vec3::new(-basis.sin(), 0.0, -basis.cos());
     let right = Vec3::new(basis.cos(), 0.0, -basis.sin());
     let mut dir = fwd * stick.y + right * stick.x;
-    // a click (or holding the button) on the ground walks there
+    // a click (or holding the button) on the ground walks there; a press that has talked does not
+    let press_free = w.click_talk.track(mouse.pressed(MouseButton::Left), mouse.just_pressed(MouseButton::Left));
     if diablo
+        && press_free
         && !wheel_open
         && mouse.pressed(MouseButton::Left)
         // in combat mode the left click attacks: Shift + Left walks there instead

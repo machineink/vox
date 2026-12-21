@@ -2,7 +2,8 @@
 
 use super::*;
 
-/// How the camera follows you. A start begins in `Diablo` (see [`start_camera`]).
+/// How the camera follows you. vox-client's start begins in `Diablo` (see [`start_camera`]); a
+/// `WorldClient` starts in `First`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CamMode {
     /// Through your own eyes, the mouse (or right stick) looks round.
@@ -82,7 +83,8 @@ impl Shot {
 /// `VOX_SCREENSHOT`, `VOX_SCREENSHOT_SIZE` set), else the view from above. Those runs look
 /// and shoot as if in first person, so they keep it unless `--camera` says otherwise. `env_set`
 /// says whether an environment variable is set, so a test need not change the real environment.
-pub(super) fn start_camera(args: &[String], env_set: &dyn Fn(&str) -> bool) -> CamMode {
+/// Only `vox-client` calls it: a `WorldClient` starts in first person, as Vox Stream wants.
+pub fn start_camera(args: &[String], env_set: &dyn Fn(&str) -> bool) -> CamMode {
     let asked = args.iter().position(|a| a == "--camera").and_then(|i| args.get(i + 1));
     let scripted = args.iter().any(|a| a == "--witness" || a == "--script" || a.starts_with("--script="));
     let plain_run = ["VOX_FRAME_LOG", "VOX_SCREENSHOT", "VOX_SCREENSHOT_SIZE"].iter().any(|k| env_set(k));
@@ -108,8 +110,9 @@ mod tests {
     }
 
     #[test]
-    fn cam_mode_default_is_diablo() {
-        assert_eq!(WorldClient::new(None, "me".into()).cam_mode, CamMode::Diablo);
+    fn world_client_starts_first_and_the_client_start_is_diablo() {
+        // the type itself starts in first person (Vox Stream builds it as is); the client's start picks the view
+        assert_eq!(WorldClient::new(None, "me".into()).cam_mode, CamMode::First);
         assert_eq!(start_camera(&args(&["vox-client", "--name", "Sam"]), &no_env), CamMode::Diablo);
     }
 

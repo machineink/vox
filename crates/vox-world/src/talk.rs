@@ -367,14 +367,26 @@ pub enum ClickStep {
 }
 
 /// The agent a click on a person (from above) is walking up to, until the body is in reach of it.
-/// Any other motion or click forgets it (`client::controls`).
+/// Any other motion or click forgets it (`client::controls`). The second field is set when a
+/// press has talked: the button may still be held, and that press must not walk on to the ground
+/// behind the person, so it is ignored until the button is let go ([`track`](Self::track)).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ClickTalk(Option<u32>);
+pub struct ClickTalk(Option<u32>, bool);
 
 impl ClickTalk {
     /// Forget the agent.
     pub fn clear(&mut self) {
         self.0 = None;
+    }
+
+    /// Call every frame with whether the button is down and whether it went down this frame:
+    /// a release or a new press ends a spent press. Returns whether the held button may still
+    /// choose a walk (false while it is the press that already talked).
+    pub fn track(&mut self, down: bool, fresh: bool) -> bool {
+        if !down || fresh {
+            self.1 = false;
+        }
+        !self.1
     }
 
     /// The click's ray (blocks; `wall` is how far it goes before a block, see
@@ -420,6 +432,7 @@ impl ClickTalk {
         let near = flat <= reach;
         if near && (feet.y - me.y).abs() <= reach {
             self.0 = None;
+            self.1 = true;
             Some(ClickStep::Talk(id))
         } else if near {
             // over or under it but not within reach: walking on would not change that
@@ -474,7 +487,7 @@ mod tests {
 
     #[test]
     fn talk_click_walks_up_then_talks_once() {
-        let mut c = ClickTalk(Some(7));
+        let mut c = ClickTalk(Some(7), false);
         let feet = Vec3::new(0.0, 0.0, 30.0);
         // 30 blocks is 7.5 m: walk; 2.5 m is 10 blocks: in reach from there
         assert_eq!(c.advance(7, Some(feet), Vec3::ZERO, 0.25), Some(ClickStep::Walk(feet)));
@@ -485,19 +498,35 @@ mod tests {
     }
 
     #[test]
+    fn talk_click_held_after_a_talk_does_not_walk_until_released() {
+        let mut c = ClickTalk(Some(7), false);
+        assert!(c.track(true, true), "a fresh press may walk");
+        let feet = Vec3::new(0.0, 0.0, 5.0);
+        assert_eq!(c.advance(7, Some(feet), Vec3::ZERO, 0.25), Some(ClickStep::Talk(7)));
+        assert!(!c.track(true, false), "the same press, still held, is spent");
+        assert!(!c.track(true, false));
+        assert!(c.track(false, false), "let go");
+        assert!(c.track(true, false) && c.track(true, true), "the next press is free");
+        // a press that talks, then a new press while the old one is somehow held, also frees it
+        let mut c = ClickTalk(Some(7), false);
+        c.advance(7, Some(feet), Vec3::ZERO, 0.25);
+        assert!(c.track(true, true));
+    }
+
+    #[test]
     fn talk_click_is_forgotten_when_cancelled_or_the_agent_is_gone() {
-        let mut c = ClickTalk(Some(7));
+        let mut c = ClickTalk(Some(7), false);
         c.clear();
         assert_eq!(c, ClickTalk::default());
-        let mut c = ClickTalk(Some(7));
+        let mut c = ClickTalk(Some(7), false);
         assert_eq!(c.advance(7, None, Vec3::ZERO, 0.25), None, "gone");
         assert_eq!(c.0, None);
         // another floor is not in reach, however near on the map: given up, not asked for again
-        let mut c = ClickTalk(Some(7));
+        let mut c = ClickTalk(Some(7), false);
         assert_eq!(c.advance(7, Some(Vec3::new(0.0, 40.0, 1.0)), Vec3::ZERO, 0.25), None);
         assert_eq!(c.0, None);
         // but a person far off on the map is still walked to, however high
-        let mut c = ClickTalk(Some(7));
+        let mut c = ClickTalk(Some(7), false);
         let far = Vec3::new(0.0, 40.0, 30.0);
         assert_eq!(c.advance(7, Some(far), Vec3::ZERO, 0.25), Some(ClickStep::Walk(far)));
     }

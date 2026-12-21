@@ -46,7 +46,7 @@ mod receive;
 mod rings;
 mod stats;
 mod camera_modes;
-pub use camera_modes::{CamMode, Shot};
+pub use camera_modes::{CamMode, Shot, start_camera};
 mod session;
 #[cfg(target_arch = "wasm32")]
 mod web_link;
@@ -583,7 +583,7 @@ impl Default for WorldClient {
             weather_task: None,
             floor: None,
             pick_top: None,
-            cam_mode: CamMode::Diablo,
+            cam_mode: CamMode::First,
             zoom: 13.0,
             zoom_now: 13.0,
             focus: None,
@@ -669,8 +669,13 @@ impl WorldClient {
             .filter(|t| !t.trim().is_empty());
         let url = url.map(|u| ws_url(&u));
         let token_host = url.as_deref().map(url_host);
-        let cam_mode = camera_modes::start_camera(&std::env::args().collect::<Vec<_>>(), &|k| std::env::var_os(k).is_some());
-        WorldClient { url, name, token, token_host, cam_mode, ..default() }
+        WorldClient { url, name, token, token_host, ..default() }
+    }
+
+    /// Start in this camera: only `vox-client` picks one (`start_camera`), so Vox Stream stays in first person.
+    pub fn with_start_camera(mut self, mode: CamMode) -> Self {
+        self.cam_mode = mode;
+        self
     }
 
     /// Watch instead of play: see [`WorldClient::watch`].

@@ -213,6 +213,22 @@ touched by `.6` and `.9`, `bins/vox-client/src/lib.rs` by `.4`, `.6` and `.9`, a
 `.6` and `.7`. `vox-p2k.5` is also needed by D11. Each render bead says that listed files may not
 grow and ends with `bash tools/ci/file_budget.sh`.
 
+`vox-p2k.4` (far plane fitted to the zoom) is parked on branch `m1/P4`; its speed-up target moved
+to `vox-p2k.6`, which no longer waits for it in practice.
+
+Results of the top-down beads, from the bench (`tools/dev/topdown_bench.sh`). Each number is a
+single run on an AMD Radeon 890M laptop, so read them as a direction, not a measurement with an
+error bar.
+
+| Bead | View | Before | After |
+| --- | --- | --- | --- |
+| `vox-p2k.6` | home `diablo13_default`, frame median | 28.1 ms (the audit's `home.diablo13_high`; the desktop default is High) | 9.65 ms (first run), 12.77 ms (after its fix round) |
+| `vox-p2k.6` | GPU main opaque | 11.6 ms | 2.73 ms (first run), 4.94 ms (after its fix round) |
+| `vox-p2k.6` | `far_rings` | about 11,500 (the audit); about 10,000 in the p2k.4 runs | 0 |
+| `vox-p2k.7` | zoom 13, frame median (idle machine, against `m1/integration`) | 10.20 ms | 9.34 ms |
+| `vox-p2k.7` | zoom 13, GPU main opaque | 2.59 ms | 2.20 ms |
+| `vox-p2k.7` | zoom 45, frame median | 7.77 ms | 10.00 ms (worse; noted, not fixed here) |
+
 ## 5. Order
 
 Waves are the earliest start by dependency, as `bd` has them after the review fixes, with as many
