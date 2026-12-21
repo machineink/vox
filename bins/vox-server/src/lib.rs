@@ -716,10 +716,11 @@ struct Player {
     dead: bool,
     /// breath under water (health.md section c, "Drowning"); stepped once a second by `health_step`
     breath: vox_core::health::Breath,
-    /// the pose blob they last sent, kept on a planet tile for the neighbours' ghosts (`ghosts.rs`);
-    /// empty elsewhere
+    /// the pose blob they last sent, on every world: the fast tick sends it on to those it is for
+    /// (`world::replicate`), and a planet tile's neighbours' ghosts read it (`ghosts.rs`)
     blob: Vec<u8>,
-    /// counts their accepted poses: a neighbour is sent a new pose when this moved (`ghosts.rs`)
+    /// counts their accepted poses: a flush sends a new pose when this moved (`world::replicate`),
+    /// and so does a neighbour's ghost (`ghosts.rs`)
     pose_n: u64,
     /// the waypoints they found (docs/design/waypoints.md): read for their account on joining
     found: world::waypoints::Found,
@@ -1017,6 +1018,8 @@ struct WorldState {
     sim_at: Instant,
     /// counts slow ticks and says when the optional steps are shed (`world::governor`)
     governor: world::governor::Governor,
+    /// which pose each sender's last flush sent (`world::replicate`)
+    repl: world::replicate::Flush,
     /// the seed the fire's dice are rolled from: the world's name, as the weather's is
     sim_seed: u32,
     /// the exposure cache of this tick (`sim::exposed_in`): cleared every tick
