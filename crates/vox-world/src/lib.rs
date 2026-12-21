@@ -61,6 +61,7 @@ pub mod icicles;
 pub mod icons;
 pub mod input;
 pub mod items;
+pub mod journal;
 pub mod looks;
 pub mod materials;
 pub mod menu;

@@ -165,6 +165,9 @@ pub struct AgentViews {
     pub talkable: std::collections::HashSet<u32>,
     /// the tame animals the player can order (`ToClient::Companions`; the orders panel's list)
     pub companions: Vec<vox_core::wire::Companion>,
+    /// the player's quests as the world last told them (`ToClient::Quests`; the tracker and the
+    /// minimap's markers, `crate::journal`)
+    pub quests: Vec<vox_core::wire::QuestView>,
     /// the talk going on, if any: the agent's last line and the choices
     pub dialogue: Option<Said>,
     /// the talkable agent a press of Place would talk to now (`crate::talk::target`)
@@ -181,6 +184,7 @@ impl AgentViews {
         }
         self.talkable.clear();
         self.companions.clear();
+        self.quests.clear();
         self.dialogue = None;
         self.target = None;
     }
