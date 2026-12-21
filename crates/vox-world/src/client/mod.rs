@@ -478,6 +478,8 @@ pub struct WorldClient {
     /// left and the most. None until it says, and again after a new connection or world, and never
     /// set in a world with damage off (health.md section g)
     pub health: Option<(u8, u8)>,
+    /// the bag and the drops near you, as the server last said (`crate::items`)
+    pub items: crate::items::ItemsState,
     /// whether this world has damage on (its settings' `"damage": true`, `apply_settings`): flight is
     /// off here (`controls::fly_allowed`), as the server cannot tell a flight from a fall
     pub damage: bool,
@@ -647,6 +649,7 @@ impl Default for WorldClient {
             voice_radius: crate::voice::plugin::NEARBY_RADIUS,
             rights: None,
             health: None,
+            items: Default::default(),
             damage: false,
             prepared: None,
             crossing: None,
@@ -2211,6 +2214,7 @@ impl WorldClient {
         self.rights = None;
         // and its hearts and found waypoints: the server says them again
         self.health = None;
+        self.items = Default::default();
         self.ways = self.ways.next_world(self.now(), self.world == "limbo");
         self.you = Some(you);
         self.world = world;

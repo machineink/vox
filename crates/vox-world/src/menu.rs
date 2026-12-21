@@ -31,6 +31,7 @@ use crate::{
     voice::plugin::{VoiceSettings, next_channel},
     emote::EmoteSettings,
 };
+mod bag;
 mod blocks;
 mod graphics;
 mod rows;
@@ -49,6 +50,8 @@ pub use rows::step_emote;
 pub enum Screen {
     Pause,
     Inventory,
+    /// what you wear and carry (the items; docs/design/combat.md), a tab beside Blocks
+    Bag,
     Controls,
     Settings,
     Voice,
@@ -70,6 +73,7 @@ impl Screen {
         match self {
             Screen::Pause => "Paused",
             Screen::Inventory => "Blocks",
+            Screen::Bag => "Bag",
             Screen::Controls => "Controls",
             Screen::Settings => "Settings",
             Screen::Voice => "Voice",
@@ -175,6 +179,11 @@ struct Capture {
     started: f32,
 }
 
+/// The Blocks screen's Bag button and the Bag's Blocks button: tabs that switch screens, never
+/// push one (named once, so the round-trip test presses the real buttons).
+const BAG_TAB: Choice = Choice::Tab(Screen::Bag);
+const BLOCKS_TAB: Choice = Choice::Tab(Screen::Inventory);
+
 /// What a focusable thing in a menu does.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub enum Choice {
@@ -210,6 +219,16 @@ pub enum Choice {
     PropPage(i8),
     /// put this stock blueprint (its index) in your hand (the Blocks screen's Blueprints tab)
     Blueprint(usize),
+    /// switch to this screen in place of the one on top (the Blocks and Bag tabs), so going to and fro never stacks screens
+    Tab(Screen),
+    /// put on this item from the bag (the Bag screen)
+    Equip(crate::items::ItemKey),
+    /// take off what is in this equipment slot (`vox_core::gear::Slot` order)
+    Unequip(u8),
+    /// use one of this item (eat, drink)
+    Use(crate::items::ItemKey),
+    /// drop one of this item in front of you
+    Drop(crate::items::ItemKey),
     /// make this quick slot the current one
     Slot(usize),
     /// step the emote in this slot of the emote wheel through the character's clips
@@ -256,6 +275,8 @@ struct Seen {
     roster: Vec<(u32, String)>,
     /// the animals the Companions screen lists, to redraw when an order changes one
     companions: Vec<vox_core::wire::Companion>,
+    /// the bag the Bag screen drew, to redraw when the server says a new one
+    bag: Option<crate::items::InventoryView>,
 }
 
 fn text(s: impl Into<String>, style: &HintStyle, size: f32, colour: Color) -> impl Bundle {
@@ -301,6 +322,7 @@ fn pause_items(at_waypoint: bool, companions: bool) -> Vec<(&'static str, Choice
         ("Companions", Choice::Open(Screen::Companions)),
         ("Respawn", Choice::Respawn),
         ("Blocks", Choice::Open(Screen::Inventory)),
+        ("Bag", Choice::Open(Screen::Bag)),
         ("Worlds", Choice::Open(Screen::Worlds)),
         ("Controls", Choice::Open(Screen::Controls)),
         ("Emotes", Choice::Open(Screen::Emotes)),
@@ -361,13 +383,15 @@ pub fn open_close(
     } else if actions.just_pressed(Action::Back) {
         // (Escape is both Back and Menu: one screen back)
         menus.back();
-    } else if actions.just_pressed(Action::Menu) || (actions.just_pressed(Action::Inventory) && menus.top() == Some(Screen::Inventory)) {
+    } else if actions.just_pressed(Action::Menu) || (actions.just_pressed(Action::Inventory) && matches!(menus.top(), Some(Screen::Inventory | Screen::Bag))) {
         menus.close();
     } else if actions.just_pressed(Action::TabNext) || actions.just_pressed(Action::TabPrev) {
         let step = if actions.just_pressed(Action::TabNext) { 1 } else { -1 };
         match menus.top() {
             Some(s @ (Screen::Controls | Screen::Settings | Screen::Graphics)) => menus.switch(next_tab(s, step)),
             Some(Screen::Inventory) => menus.step_group(step),
+            // the Bag is the tab beside Blocks (Blocks' own Bag button is the way over)
+            Some(Screen::Bag) => menus.switch(Screen::Inventory),
             _ => {}
         }
     }
@@ -419,7 +443,12 @@ fn build(
     if companions_changed {
         seen.companions = companions.clone();
     }
+    let bag_changed = menus.top() == Some(Screen::Bag) && w.items.inventory != seen.bag;
+    if bag_changed {
+        seen.bag = w.items.inventory.clone();
+    }
     let redraw = menus.dirty
+        || bag_changed
         || roster_changed
         || companions_changed
         || (device_changed && menus.top() == Some(Screen::Controls) && menus.capture.is_none())
@@ -662,6 +691,19 @@ fn build(
                         panel.spawn(text("Just you for now.", &style, 15.0, QUIET));
                     }
                 }
+                Screen::Bag => {
+                    panel.spawn(text(bag::line(w.items.inventory.as_ref()), &style, 14.0, QUIET));
+                    if let Some(view) = &w.items.inventory {
+                        bag::draw(panel, bag::rows(view, crate::items::items(), crate::items::gearbook()), &style, &mut note);
+                    }
+                    let e = panel
+                        .spawn(choice(BLOCKS_TAB, button_node()))
+                        .with_children(|b| {
+                            b.spawn(text("Blocks", &style, 15.0, INK));
+                        })
+                        .id();
+                    note(e, BLOCKS_TAB);
+                }
                 Screen::Inventory => {
                     // docs/design/build-prefabs-and-drag.md, section 3: drawn by `menu::blocks`
                     let no_shapes = ShapeMenu::default();
@@ -682,6 +724,13 @@ fn build(
                         }
                     };
                     panel.spawn(text(format!("In your hand: {name}"), &style, 15.0, INK));
+                    let e = panel
+                        .spawn(choice(BAG_TAB, button_node()))
+                        .with_children(|b| {
+                            b.spawn(text("Bag", &style, 15.0, INK));
+                        })
+                        .id();
+                    note(e, BAG_TAB);
                 }
             }
             // what the buttons do, for the device in use
@@ -701,7 +750,7 @@ fn build(
                     if screen == Screen::Inventory {
                         bar.spawn((hint_node(), Hint::with_label(Action::Alternate, "Shapes")));
                     }
-                    if matches!(screen, Screen::Controls | Screen::Settings | Screen::Graphics | Screen::Inventory) {
+                    if matches!(screen, Screen::Controls | Screen::Settings | Screen::Graphics | Screen::Inventory | Screen::Bag) {
                         bar.spawn((hint_node(), Hint::with_label(Action::TabNext, "Next tab")));
                     }
                     bar.spawn((hint_node(), Hint::with_label(Action::Back, "Back")));
@@ -862,6 +911,11 @@ fn choose(
         }
         // an order stays on the page: the next Companions list shows it taken
         Choice::Order(agent, order) => w.send(&vox_core::wire::ToServer::Order { agent, order }),
+        // the server answers each with a fresh bag, which the screen redraws on
+        Choice::Equip(k) => w.equip(k.as_str()),
+        Choice::Unequip(slot) => w.unequip(slot),
+        Choice::Use(k) => w.use_item(k.as_str()),
+        Choice::Drop(k) => w.drop_item(k.as_str(), 1),
         Choice::Respawn => {
             w.respawn();
             menus.close();
@@ -869,6 +923,7 @@ fn choose(
         Choice::Open(s) => {
             menus.open(s);
         }
+        Choice::Tab(s) => menus.switch(s),
         Choice::Leave => leave(&mut exit),
         Choice::Bind(a) => {
             menus.capture = Some(Capture { action: a, gamepad: active.is_gamepad(), armed: false, started: time.elapsed_secs() });
@@ -1234,6 +1289,66 @@ mod tests {
         app.world_mut().resource_mut::<Menus>().open(Screen::Settings);
         press(&mut app, Action::Menu);
         assert_eq!(top(&app), None, "Start closes every screen");
+    }
+
+    /// An app that runs the real `choose` system on clicks (see `click`).
+    fn clicking() -> App {
+        let mut app = app();
+        app.add_message::<AppExit>()
+            .init_resource::<bevy::input_focus::InputFocus>()
+            .init_resource::<Clicked>()
+            .init_resource::<Bindings>()
+            .init_resource::<ActiveDevice>()
+            .init_resource::<GraphicsFile>()
+            .init_resource::<Time<Real>>()
+            .insert_resource(InputSettings::default())
+            .add_systems(Update, choose);
+        app
+    }
+
+    fn click(app: &mut App, c: Choice) {
+        app.world_mut().resource_mut::<Clicked>().0 = Some(c);
+        app.update();
+    }
+
+    #[test]
+    fn bag_menu_opens_from_pause_and_back_leaves_it() {
+        let mut app = app();
+        press(&mut app, Action::Menu);
+        assert!(pause_items(false, false).contains(&("Bag", Choice::Open(Screen::Bag))));
+        app.world_mut().resource_mut::<Menus>().open(Screen::Bag);
+        assert_eq!(top(&app), Some(Screen::Bag));
+        press(&mut app, Action::Back);
+        assert_eq!(top(&app), Some(Screen::Pause), "back leaves the Bag");
+    }
+
+    #[test]
+    fn bag_menu_round_trips_with_blocks_never_stack_screens() {
+        let mut app = clicking();
+        press(&mut app, Action::Inventory);
+        assert_eq!(top(&app), Some(Screen::Inventory));
+        let depth = app.world().resource::<Menus>().stack.len();
+        for _ in 0..3 {
+            // the real buttons on each screen, and the tab key between them
+            click(&mut app, BAG_TAB);
+            assert_eq!(top(&app), Some(Screen::Bag));
+            press(&mut app, Action::TabNext);
+            assert_eq!(top(&app), Some(Screen::Inventory));
+            click(&mut app, BAG_TAB);
+            click(&mut app, BLOCKS_TAB);
+            assert_eq!(top(&app), Some(Screen::Inventory));
+            assert_eq!(app.world().resource::<Menus>().stack.len(), depth, "a round trip adds no screen");
+        }
+        press(&mut app, Action::Back);
+        assert_eq!(top(&app), None, "one Back leaves the menu");
+    }
+
+    #[test]
+    fn bag_menu_inventory_key_closes_it_as_on_blocks() {
+        let mut app = app();
+        app.world_mut().resource_mut::<Menus>().open(Screen::Bag);
+        press(&mut app, Action::Inventory);
+        assert_eq!(top(&app), None);
     }
 
     #[test]
