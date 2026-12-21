@@ -1,5 +1,5 @@
 //! The fast tick: `Event::Fast`, a 25 Hz beat on the world thread beside the 100 ms `Event::Tick`
-//! (`--fast-hz`, 10 to 60). It has nothing on it yet but its own timing. Also the world's one clock
+//! (`--fast-hz`, 10 to 60). It sends the poses on (`replicate::pose_flush`). Also the world's one clock
 //! (`clock_s`) and the guard that keeps a stalled thread from getting a pile of ticks.
 
 use super::*;
@@ -45,6 +45,8 @@ impl WorldState {
             //   A13 the projectiles
             //   A14 the history of positions kept for rewind
             //   A18 the hits checked against that history
+            // the poses go out last, so they carry what this tick's steps settled
+            self.pose_flush();
         }
     }
 
@@ -119,5 +121,46 @@ mod tests {
             assert!(now >= last, "{now} < {last}");
             last = now;
         }
+    }
+
+    /// The poses a connection was sent, as the blobs they carry.
+    fn poses(rx: &mut mpsc::Receiver<Message>) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        while let Ok(Message::Binary(b)) = rx.try_recv() {
+            if let Ok(ToClient::Pose { blob, .. }) = wire::decode::<ToClient>(&b) {
+                out.push(blob);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn pose_interest_flush_sends_only_the_newest_pose_once() {
+        let dir = std::env::temp_dir().join(format!("vox-fast-pose-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("pose.db");
+        let _ = std::fs::remove_file(&p);
+        let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into()]);
+        c.name = "unit".into();
+        c.trust_moves = true;
+        let mut s = WorldState::open(c).unwrap();
+        let view = View { centre: ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
+        let (tx1, _rx1) = mpsc::channel(16_384);
+        let (tx2, mut rx2) = mpsc::channel(16_384);
+        s.join_as(1, tx1, vox_core::wire::PROTOCOL, "Ann".into(), vec![], None, None, Some(view), false);
+        s.join_as(2, tx2, vox_core::wire::PROTOCOL, "Ben".into(), vec![], None, None, Some(view), false);
+        let at = s.spawn;
+        // a player with a view is sent poses once it has a place of its own
+        s.message(2, ToServer::Pose { at, blob: vec![] });
+        s.fast_step(0.04);
+        let _ = poses(&mut rx2);
+        for i in 0..10u8 {
+            s.message(1, ToServer::Pose { at, blob: vec![i] });
+        }
+        assert!(poses(&mut rx2).is_empty(), "a pose waits for the flush");
+        s.fast_step(0.04);
+        assert_eq!(poses(&mut rx2), vec![vec![9u8]], "one pose, the newest");
+        s.fast_step(0.04);
+        assert!(poses(&mut rx2).is_empty(), "nothing new, nothing sent");
     }
 }

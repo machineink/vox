@@ -366,20 +366,18 @@ impl WorldState {
                         p.at = Some(at);
                         p.fell = false;
                         found_at = Some(at);
-                        // a planet tile keeps the pose for its neighbours' ghosts (ghosts.rs, export_ghosts): a copy,
-                        // since the blob moves into the broadcast below, and a count that says it changed
-                        if self.cfg.tile.as_ref().is_some_and(|t| t.planet.is_some()) {
-                            p.blob = blob.clone();
-                            p.pose_n += 1;
-                        }
+                        // kept on every world: the fast tick sends it to those it is for (`replicate::pose_flush`),
+                        // and a planet tile's neighbours' ghosts read it too (ghosts.rs, export_ghosts). A pose that
+                        // comes before the next flush replaces this one: the newest wins.
+                        p.blob = blob;
+                        p.pose_n += 1;
                         // a fall onto a floor hurts (health.md section c): the drop from the highest point since the
                         // last floor, read from the server's blocks under the feet, never from the pose's own flags.
                         // Only a player with health keeps a fall (not a witness, not in a world with damage off). The
                         // moves check is not what this reads, so `--trust-moves` falls are counted too (section h).
                         let fell_by = if p.health.is_some() { p.fall.step(at[1], ground_under(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at), self.cfg.block_size) } else { 0 };
-                        // a witness's pose goes to the others as a player's does; they draw it as a ghost (witness.md section 4)
-                        let m = ToClient::Pose { player: p.id, blob };
-                        self.broadcast(&m, Some(conn));
+                        // a witness's pose goes to the others as a player's does, in the flush; they draw it as a
+                        // ghost (witness.md section 4)
                         if !witness && !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
                             self.reach(None);
                         }

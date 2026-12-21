@@ -1118,6 +1118,7 @@ fn ghost_its_poses_and_leaving_reach_other_players() {
     let _witness = join_witness(&mut s, 2, 8, AT);
     received(&mut player);
     s.message(2, ToServer::Pose { at: SILL, blob: vec![] });
+    s.fast_step(0.04); // poses go out with the fast tick
     assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Pose { player: 2, .. })), "a witness's pose reaches a player");
     s.leave(2);
     assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::Left { player: 2 })), "a witness's leaving is told to a player");
