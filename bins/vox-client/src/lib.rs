@@ -148,6 +148,14 @@ pub struct Start {
     /// `VOX_RENDER_SCALE`); unset keeps the window as the platform gives it, except on the Deck,
     /// where it is the panel's 1280x800 (`display::window_resolution`)
     pub render_scale: Option<String>,
+    /// the upscaler for the 3D view: `off` or `fsr1` (`--upscaler`, or `VOX_UPSCALER`); unset is
+    /// off, except on the Deck, where it is `fsr1` (`vox_world::upscale`). With one on, the render
+    /// scale is the share of the window the 3D view is drawn at and the HUD stays at full size
+    #[serde(default)]
+    pub upscaler: Option<String>,
+    /// the upscaler's sharpening, 0 to 1 (`--sharpness`, or `VOX_SHARPNESS`)
+    #[serde(default)]
+    pub sharpness: Option<String>,
     /// overrides of the far-field numbers, each `key=value` (keys and rules in
     /// vox_world::detail). The desktop fills them from `--far-<key>` flags and `VOX_FAR_<KEY>`
     /// environment variables; the page may send them too. Bad pairs are logged and ignored.
@@ -281,14 +289,26 @@ pub fn app(start: Start, assets: String) -> App {
     });
     #[cfg(target_arch = "wasm32")]
     let screenshot_size: Option<(u32, u32)> = None;
-    // the render scale: the flag, else the environment; pictures and measurement runs keep the
-    // window they ask for (they are compared with others')
+    // the upscaler (`vox_world::upscale`): the flags, else the environment. A picture or a
+    // measurement run keeps the window it asks for, so the Deck's default does not apply to it, but
+    // an upscaler asked for does (that is how it is measured)
+    let word = |flag: &Option<String>, var: &str| flag.clone().or_else(|| std::env::var(var).ok());
+    let scale_word = word(&start.render_scale, "VOX_RENDER_SCALE");
+    let measuring = screenshot_size.is_some() || std::env::var_os("VOX_FRAME_LOG").is_some();
+    let (upscale, upscale_problems) = vox_world::upscale::Settings::from_words(
+        word(&start.upscaler, "VOX_UPSCALER").as_deref(),
+        scale_word.as_deref(),
+        word(&start.sharpness, "VOX_SHARPNESS").as_deref(),
+        profile == vox_world::detail::Profile::Deck && !cfg!(target_arch = "wasm32") && !measuring,
+    );
+    for p in &upscale_problems {
+        vox_world::note!("[display] {p}");
+    }
+    // the render scale of the window itself (the compositor upscales): only when no upscaler
+    // takes the scale over; pictures and measurement runs keep the window they ask for (they are
+    // compared with others')
     #[cfg(not(target_arch = "wasm32"))]
-    let render_scale = if screenshot_size.is_some() || std::env::var_os("VOX_FRAME_LOG").is_some() {
-        None
-    } else {
-        display::render_scale(start.render_scale.as_deref().or(std::env::var("VOX_RENDER_SCALE").ok().as_deref()))
-    };
+    let render_scale = if measuring || upscale.active() { None } else { display::render_scale(scale_word.as_deref()) };
     #[cfg(target_arch = "wasm32")]
     let render_scale: Option<f32> = None;
     // the browser's canvas follows the page: only a desktop window is sized here
@@ -300,6 +320,9 @@ pub fn app(start: Start, assets: String) -> App {
     };
     if let Some(scale) = render_scale {
         vox_world::note!("[display] render scale {scale}");
+    }
+    if upscale.active() {
+        vox_world::note!("[display] upscaler {} at {} (sharpness {})", upscale.mode.name(), upscale.scale, upscale.sharpness);
     }
     // measurement mode (native only, `VOX_FRAME_LOG`): frames are timed, so vsync must not cap them
     #[cfg(not(target_arch = "wasm32"))]
@@ -364,6 +387,8 @@ pub fn app(start: Start, assets: String) -> App {
         MaterialPlugin::<outdoors::RainMaterial>::default(),
         MaterialPlugin::<portals::PortalMaterial>::default(),
     ))
+    .insert_resource(upscale)
+    .add_plugins(vox_world::upscale::UpscalePlugin)
     .add_plugins((vox_world::far_march::FarMarchPlugin, FrameTimeDiagnosticsPlugin::default(), vox_world::input::InputPlugin, vox_world::voice::plugin::VoicePlugin, vox_world::hud::HudPlugin, vox_world::wheel::WheelPlugin, vox_world::menu::MenuPlugin, vox_world::props::PropPlugin, vox_world::fluid::FluidPlugin, vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::works_sound::WorksSoundPlugin))
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
     .add_plugins(vox_world::agents::AgentsPlugin)

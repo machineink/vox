@@ -9,7 +9,7 @@ use bevy::{
 use vox_world::{client as world, far_tree::FarTreeData};
 
 /// The CSV's header; [`csv_row`] writes its columns in this order.
-pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb,mesh_ms,mesh_backlog,chunks_in,bytes_in,light_in,y_m,vy_mps,far_stale,ring_covered,far_planned,far_missing";
+pub const CSV_HEADER: &str = "frame,frame_ms,gpu_main_opaque_ms,gpu_far_march_ms,gpu_main_transparent_ms,gpu_upscale_ms,far_ms,far_rings,far_backlog,far_meshed,far_roots,far_words,far_build_ms,rss_kb,mesh_ms,mesh_backlog,chunks_in,bytes_in,light_in,y_m,vy_mps,far_stale,ring_covered,far_planned,far_missing";
 
 /// Frames over these, in ms: 60 and 30 frames a second.
 const OVER_60FPS_MS: f64 = 16.7;
@@ -74,6 +74,8 @@ pub struct Row {
     pub gpu_main_opaque_ms: f64,
     pub gpu_far_march_ms: f64,
     pub gpu_main_transparent_ms: f64,
+    /// the upscaler's two passes (EASU and RCAS), ms; NaN with none
+    pub gpu_upscale_ms: f64,
     /// the far field's system time this frame, ms
     pub far_ms: f64,
     pub far_rings: usize,
@@ -160,6 +162,7 @@ pub fn csv_row(r: &Row) -> String {
         cell(r.gpu_main_opaque_ms),
         cell(r.gpu_far_march_ms),
         cell(r.gpu_main_transparent_ms),
+        cell(r.gpu_upscale_ms),
         cell(r.far_ms),
         r.far_rings.to_string(),
         r.far_backlog.to_string(),
@@ -260,6 +263,7 @@ pub fn summary(config: &Config, rows: &[Row], times: &Times) -> String {
         ("gpu_main_opaque_ms", column(|r| r.gpu_main_opaque_ms)),
         ("gpu_far_march_ms", column(|r| r.gpu_far_march_ms)),
         ("gpu_main_transparent_ms", column(|r| r.gpu_main_transparent_ms)),
+        ("gpu_upscale_ms", column(|r| r.gpu_upscale_ms)),
         ("far_ms", column(|r| r.far_ms)),
         ("mesh_ms", column(|r| r.mesh_ms)),
     ];
@@ -392,6 +396,11 @@ pub fn record(
         gpu_main_opaque_ms: gpu_ms(&diagnostics, "main_opaque_pass_3d"),
         gpu_far_march_ms: gpu_ms(&diagnostics, "far_march_pass"),
         gpu_main_transparent_ms: gpu_ms(&diagnostics, "main_transparent_pass_3d"),
+        gpu_upscale_ms: {
+            let (e, r) = (gpu_ms(&diagnostics, "fsr1_easu"), gpu_ms(&diagnostics, "fsr1_rcas"));
+            // a pass that did not run (bilinear has no RCAS) adds nothing; none at all is NaN
+            if e.is_nan() && r.is_nan() { f64::NAN } else { e.max(0.0) + r.max(0.0) }
+        },
         far_ms: f64::from(stats.ms_last_frame),
         far_rings: stats.rings,
         far_backlog: stats.backlog,
@@ -490,13 +499,14 @@ mod tests {
             gpu_main_opaque_ms: 0.25,
             gpu_far_march_ms: f64::NAN,
             gpu_main_transparent_ms: f64::NAN,
+            gpu_upscale_ms: f64::NAN,
             far_words: 42,
             rss_kb: 1000,
             ..Row::default()
         };
         let line = csv_row(&row);
         assert_eq!(line.split(',').count(), CSV_HEADER.split(',').count());
-        assert_eq!(line, "3,16.500,0.250,,,0.000,0,0,0,0,42,0.000,1000,0.000,0,0,0,0,0.000,0.000,0,0,0,0");
+        assert_eq!(line, "3,16.500,0.250,,,,0.000,0,0,0,0,42,0.000,1000,0.000,0,0,0,0,0.000,0.000,0,0,0,0");
     }
 
     #[test]
