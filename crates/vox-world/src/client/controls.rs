@@ -2,7 +2,7 @@
 
 use super::*;
 use vox_core::body::{Body, Occupancy};
-use vox_core::movement::{MoveCmd, MoveEnv, MoveState, push_from_others, step_dt};
+use vox_core::movement::{MoveCmd, MoveEnv, MoveState, push_from_others, step};
 use vox_core::shape::Box16;
 use vox_core::world::Cell;
 
@@ -163,6 +163,8 @@ pub fn controls(
     // held then doesn't count
     if !w.ready || w.watch || w.holding_arrival() {
         repeat.armed = false;
+        // nothing steps the body, so it is drawn where it is
+        w.predict.advance(0.0, false);
         return;
     }
     // a menu is open: it has the input, and the mouse
@@ -448,16 +450,19 @@ pub fn controls(
     // the biome you're in: slower on sand, snow and mud; lighter in space (vox_core::biome::rules)
     let rules = w.biome_rules();
     let speed = if w.fly { fly_speed } else { (if run { tune.run } else { tune.walk }) * feel::biome_speed(rules.speed) } / size;
-    // in steps of at most 50 ms, so a slow frame (or a slow machine) still moves in real time
-    let frame = real.delta_secs().min(0.25);
-    // (none while the editor's view is on: the body stands still)
-    let steps = if view_on { 0 } else { (frame / 0.05).ceil().max(1.0) as usize };
+    // in fixed steps of 1/60 s (`predict_move`), as many as the frame's time holds, so a slow frame
+    // (or a slow machine) still moves in real time and a fast one may make none; the frame then
+    // draws the body between its last two places (none while the editor's view is on: the body
+    // stands still)
+    let frame = real.delta_secs().min(predict_move::MAX_FRAME_S);
+    let steps = w.predict.advance(frame, !view_on) as usize;
     // the editor's view holds the body still: it starts again from rest, not at its old speed
     if view_on {
         w.move_v = [0.0; 2];
     }
-    let dt = frame / steps.max(1) as f32;
-    let mut jump = jump;
+    // a jump pressed in a frame with no step waits for the next one
+    w.predict.latch_jump(jump);
+    let mut jump = steps > 0 && w.predict.take_jump();
     let before = w.body.pos;
     // a floor, row or stamp built through the body (the server takes a fill without looking at the
     // builder's box) would hold it fast: lift it onto what was built
@@ -514,12 +519,17 @@ pub fn controls(
         }
     }
     let mut ms = MoveState { body: w.body, vy: w.vy, move_v: w.move_v, grounded: w.grounded };
-    for _ in 0..steps {
+    for i in 0..steps {
         let was_grounded = ms.grounded;
         let cmd = MoveCmd { dir: MoveCmd::quantise([dir.x, dir.z]), flags: if jump { flags | MoveCmd::JUMP } else { flags } };
         let wr: &WorldClient = &w;
         let boxes = walk_boxes(&ms.body, block_boxes(wr, pal), occupancy, trunks);
-        step_dt(&mut ms, cmd, &env, boxes, dt);
+        let from = ms.body.pos;
+        step(&mut ms, cmd, &env, boxes);
+        w.predict.push(cmd);
+        if i + 1 == steps {
+            w.predict.moved(from, ms.body.pos);
+        }
         // a jump is used up once it has left the ground; until then it waits for it
         if was_grounded && !w.fly {
             jump = false;
@@ -530,14 +540,18 @@ pub fn controls(
     w.grounded = ms.grounded;
     w.move_v = ms.move_v;
     // how fast we really moved, for a crossing to carry on
-    if frame > 0.0 {
-        let v = [0, 1, 2].map(|i| (w.body.pos[i] - before[i]) / frame);
+    // (a frame with no step keeps the last speed; the editor's view has none)
+    let stepped = steps as f32 * predict_move::STEP_S;
+    if steps > 0 {
+        let v = [0, 1, 2].map(|i| (w.body.pos[i] - before[i]) / stepped);
         w.velocity = if v.iter().all(|x| x.is_finite()) { v } else { [0.0; 3] };
+    } else if view_on {
+        w.velocity = [0.0; 3];
     }
     // walking to a point and stuck against something: give up
-    if w.goal.is_some() && dir.length() > 0.1 {
+    if steps > 0 && w.goal.is_some() && dir.length() > 0.1 {
         let moved = Vec2::new(w.body.pos[0] - before[0], w.body.pos[2] - before[2]).length();
-        if moved < speed * frame * 0.05 {
+        if moved < speed * stepped * 0.05 {
             w.goal = None;
         }
     }
@@ -586,11 +600,11 @@ pub fn controls(
     if (av.gait_rate - rate).abs() > 1e-3 {
         av.gait_rate = rate;
     }
-    if let Some(e) = w.walker {
-        if let Ok(mut t) = walkers.get_mut(e) {
-            t.translation = Vec3::from(w.body.pos) * size;
-            t.rotation = Quat::from_rotation_y(w.yaw);
-        }
+    if let Some(e) = w.walker
+        && let Ok(mut t) = walkers.get_mut(e)
+    {
+        t.translation = Vec3::from(w.drawn_pos()) * size;
+        t.rotation = Quat::from_rotation_y(w.yaw);
     }
     // ---- what you'd build on: the crosshair (behind), the pointer (from above), or with a
     // controller from above, the spot in front of your feet
