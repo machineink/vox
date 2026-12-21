@@ -133,14 +133,15 @@ impl ClientCombat {
     /// refuse it. `repeat` is a held button coming round again: it waits out the ability's own
     /// cooldown (or recovery) first. Returns whether it was sent.
     fn use_slot(&mut self, w: &WorldClient, slot: usize, aim: [f32; 3], repeat: bool) -> bool {
-        let Some(id) = self.kit.get(slot).cloned() else {
+        // borrowed, not cloned: a held button comes here every frame and mostly sends nothing
+        let Some(id) = self.kit.get(slot) else {
             return false;
         };
         let now = w.now();
-        if self.cooldown_until.get(&id).is_some_and(|t| *t > now) {
+        if self.cooldown_until.get(id).is_some_and(|t| *t > now) {
             return false;
         }
-        let def = abilities_builtin().get(&id);
+        let def = abilities_builtin().get(id.as_str());
         if let Some(d) = def {
             // an unknown maximum (nothing heard yet) does not block: the world decides
             if self.stamina.1 > 0 && f32::from(self.stamina.0) < d.cost.stamina {
@@ -153,9 +154,10 @@ impl ClientCombat {
         } else if repeat && now < self.last_sent + MIN_REPEAT_S {
             return false;
         }
-        if !wire::sane_ability(&id, &aim) {
+        if !wire::sane_ability(id, &aim) {
             return false;
         }
+        let id = id.clone();
         let seq = self.seq.wrapping_add(1);
         w.send(&ToServer::Ability { id: id.clone(), aim, target: self.target, seq });
         self.seq = seq;
@@ -266,18 +268,23 @@ pub fn combat_input(
     if !combat.on || !w.active() || !w.ready || w.watch || *mode != UiMode::Game || wheel_open {
         return;
     }
+    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let left = mouse.pressed(MouseButton::Left) && !shift;
+    let left_press = mouse.just_pressed(MouseButton::Left) && !shift;
+    let right_press = mouse.just_pressed(MouseButton::Right);
+    let digit = actions.digit.filter(|i| *i < 6);
+    let input = left || right_press || digit.is_some();
+    // the agents are only listed when something needs them: a press, or a target to check
+    if !input && combat.target.is_none() {
+        return;
+    }
     let size = if w.block_size() > 0.0 { w.block_size() } else { vox_core::BLOCK_M };
     let agents = views.as_ref().map(|v| v.drawn_blocks(size)).unwrap_or_default();
     // an agent that left the view is no longer the target
     if combat.target.is_some_and(|t| !agents.iter().any(|(id, _)| *id == t)) {
         combat.target = None;
     }
-    let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
-    let left = mouse.pressed(MouseButton::Left) && !shift;
-    let left_press = mouse.just_pressed(MouseButton::Left) && !shift;
-    let right_press = mouse.just_pressed(MouseButton::Right);
-    let digit = actions.digit.filter(|i| *i < 6);
-    if !(left || right_press || digit.is_some()) {
+    if !input {
         return;
     }
     let ray = windows.single().ok().and_then(|win| win.cursor_position()).zip(cams.single().ok()).and_then(|(pos, (cam, gt))| cam.viewport_to_world(gt, pos).ok());
@@ -327,6 +334,8 @@ pub fn on_events(combat: Option<&mut ClientCombat>, now: f64, events: Vec<Combat
             }
             // a downed agent is no target (the target frame goes with it)
             CombatEvent::Down { id } => {
+                // and its health is not kept: ids of new dungeon instances would build up
+                c.hp_of.remove(id);
                 if c.target == Some(*id) {
                     c.target = None;
                 }
@@ -347,6 +356,21 @@ pub fn on_events(combat: Option<&mut ClientCombat>, now: f64, events: Vec<Combat
         while c.events.len() > EVENTS_KEPT {
             c.events.pop_front();
         }
+    }
+}
+
+/// The client is on its way to another world: what it knew of agents and shots is the old world's.
+/// Ids are only unique within a world, so a kept one could show a stranger's health.
+pub fn on_travel(combat: Option<&mut ClientCombat>) {
+    let Some(c) = combat else {
+        return;
+    };
+    c.hp_of.clear();
+    c.target = None;
+    if !c.shots.is_empty() {
+        c.shots.clear();
+        // a new (empty) list, so the drawing of the old one goes
+        c.shots_rev = c.shots_rev.wrapping_add(1);
     }
 }
 
@@ -465,6 +489,21 @@ mod tests {
         on_events(Some(&mut c), 12.0, vec![CombatEvent::Cooldown { id: "Bad Id".into(), secs_x10: 1 }]);
         assert_eq!(c.events.len(), before);
         assert!(!c.cooldown_until.contains_key("Bad Id"));
+    }
+
+    #[test]
+    fn a_downed_agents_health_and_a_trips_old_world_are_forgotten() {
+        let mut c = ClientCombat::default();
+        on_events(Some(&mut c), 1.0, vec![CombatEvent::AgentHp { id: 3, hp: 5, max: 8 }, CombatEvent::AgentHp { id: 4, hp: 2, max: 8 }]);
+        on_events(Some(&mut c), 2.0, vec![CombatEvent::Down { id: 3 }]);
+        assert!(!c.hp_of.contains_key(&3), "a downed agent's health goes");
+        assert!(c.hp_of.contains_key(&4));
+        let shot = |id, kind| ShotState { id, ability_kind: kind, at: [0; 3], vel: [0; 3] };
+        on_shots(Some(&mut c), vec![shot(1, 0)]);
+        c.target = Some(4);
+        on_travel(Some(&mut c));
+        assert!(c.hp_of.is_empty() && c.shots.is_empty() && c.target.is_none());
+        assert_eq!(c.shots_rev, 2, "the drawing is told the list changed");
     }
 
     #[test]

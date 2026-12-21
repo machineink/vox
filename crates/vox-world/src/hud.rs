@@ -181,6 +181,11 @@ struct Shown {
 const HINTS_FIRST_S: f64 = 8.0;
 const HINTS_AGAIN_S: f64 = 5.0;
 
+/// The hearts row's height in pixels. Fixed, not left to its contents, because the row holds the
+/// 22 px low-health icon (hidden, but it keeps its room) whose line is 1.2 times its size; the
+/// ability bar (`combat_hud::BAR_BOTTOM`) counts this number when it clears the stack.
+pub(crate) const HEARTS_ROW_H: f32 = 27.0;
+
 /// The mouse hints of the view from above: left click walks, right click places, Shift and right
 /// click removes, the wheel zooms.
 const ABOVE_HINTS: [(&str, &str); 4] = [("LMB", "Walk"), ("RMB", "Place"), ("Shift+RMB", "Remove"), ("Wheel", "Zoom")];
@@ -281,7 +286,7 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>, hearts: Res<crate::heart
             // the hearts, hidden until the world sends a health (`health_row`); they sit above the
             // hotbar's left edge
             col.spawn((
-                Node { width: Val::Px(HOTBAR_WIDTH), flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(2.0), ..default() },
+                Node { width: Val::Px(HOTBAR_WIDTH), height: Val::Px(HEARTS_ROW_H), flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(2.0), ..default() },
                 UiTransform::default(),
                 Visibility::Hidden,
                 HeartsRow,
@@ -359,6 +364,7 @@ fn update(
     mut slots: Query<(&HotbarSlot, &mut Node, &mut BackgroundColor), Without<HintRow>>,
     mut pics: Query<(&HotbarIcon, &mut ImageNode, &mut Visibility), (Without<HotbarRoot>, Without<HintRow>)>,
     mut names: Query<&mut Text, With<HotbarName>>,
+    combat: Option<Res<crate::combat::ClientCombat>>,
 ) {
     let playing = w.active() && w.ready && !w.watch;
     let want = if playing && *mode == UiMode::Game && !idle.hidden { Visibility::Inherited } else { Visibility::Hidden };
@@ -438,7 +444,9 @@ fn update(
         shown.hints_until = shown.hints_until.max(now + HINTS_AGAIN_S);
     }
     shown.in_menu = in_menu;
-    let (usual, above) = hint_rows(now < shown.hints_until, w.cam_mode, active.device);
+    // the rows' words are for walking and building; in combat mode the buttons do other things
+    let combat_on = combat.is_some_and(|c| c.on);
+    let (usual, above) = hint_rows(now < shown.hints_until && !combat_on, w.cam_mode, active.device);
     for (mut v, mut node, is_above) in &mut rows {
         let on = if is_above { above } else { usual };
         let want = if on { Visibility::Inherited } else { Visibility::Hidden };

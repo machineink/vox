@@ -909,6 +909,7 @@ pub fn receive(
                     // the signed packs' list stays until the new world's Welcome replaces it: a
                     // trip that fails and goes back to the old world is Welcomed again with it
                     ToClient::Travel { url, ticket, arrive, motion, frame, packs } => {
+                        crate::combat::on_travel(combat.as_deref_mut());
                         for act in w.travelled(local, &av, &url, ticket, arrive, motion, frame, packs) {
                             match act {
                                 MeshAct::Shift(e, by) => {

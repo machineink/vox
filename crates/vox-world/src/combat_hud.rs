@@ -12,7 +12,7 @@ use crate::{
     agents::AgentViews,
     client::WorldClient,
     combat::ClientCombat,
-    hud::{FRAME, HudIdle, SLOT, health_text},
+    hud::{FRAME, HEARTS_ROW_H, HudIdle, SLOT, health_text},
     input::{
         UiMode,
         devices::key_cap,
@@ -28,10 +28,10 @@ const KEYS: [&str; MAX_SLOTS] = ["1", "2", "3", "4", "5", "6"];
 const SLOT_W: f32 = 96.0;
 const SLOT_H: f32 = 58.0;
 /// Where the ability bar sits above the screen's bottom, in pixels. `hud::spawn` stacks, from the
-/// bottom edge (14 px up), the hotbar, the hearts, the block's name (about 38 px) and a hints row
-/// (about 34 px), each 8 px apart; hidden ones keep their room. The bar clears the whole stack,
-/// the name and a hints row both showing, with 10 px to spare.
-const BAR_BOTTOM: f32 = 14.0 + SLOT + 8.0 + crate::heart_art::HIGH as f32 * crate::heart_art::SCALE + 8.0 + 38.0 + 8.0 + 34.0 + 10.0;
+/// bottom edge (14 px up), the hotbar, the hearts (a fixed `HEARTS_ROW_H`), the block's name (about
+/// 38 px) and a hints row (about 34 px), each 8 px apart; the hints rows leave the layout when hidden; the sum counts one anyway. The bar
+/// clears the whole stack, the name and a hints row both showing, with 10 px to spare.
+const BAR_BOTTOM: f32 = 14.0 + SLOT + 8.0 + HEARTS_ROW_H + 8.0 + 38.0 + 8.0 + 34.0 + 10.0;
 /// The stamina bar sits in the gap between the hotbar's top (14 + `SLOT` px up) and the hearts.
 const STAMINA_BOTTOM: f32 = 14.0 + SLOT + 2.0;
 const STAMINA_W: f32 = 200.0;
@@ -198,7 +198,9 @@ fn spawn(mut commands: Commands, style: Res<HintStyle>, combat: Res<ClientCombat
                         bold(16.0),
                         TextColor(INK),
                         pixel_shadow(),
-                        Node { position_type: PositionType::Absolute, right: Val::Px(5.0), bottom: Val::Px(2.0), ..default() },
+                        // top right, beside the key cap: the name below it can be wider than the
+                        // room a bottom corner leaves
+                        Node { position_type: PositionType::Absolute, right: Val::Px(5.0), top: Val::Px(2.0), ..default() },
                         AbilityTime(i),
                     ));
                 });
@@ -527,7 +529,10 @@ mod tests {
     #[test]
     fn combat_hud_the_ability_bar_clears_the_hotbars_stack() {
         // hotbar, hearts, name and one hints row with their gaps, as `hud::spawn` stacks them
-        let stack = 14.0 + SLOT + 8.0 + 20.0 + 8.0 + 38.0 + 8.0 + 34.0;
-        assert!(BAR_BOTTOM >= stack);
+        let stack = 14.0 + SLOT + 8.0 + HEARTS_ROW_H + 8.0 + 38.0 + 8.0 + 34.0;
+        assert!(BAR_BOTTOM >= stack + 10.0);
+        // the row's contents fit its fixed height: the hearts, and the 22 px icon's line (1.2 x)
+        assert!(HEARTS_ROW_H >= crate::heart_art::HIGH as f32 * crate::heart_art::SCALE);
+        assert!(HEARTS_ROW_H >= 22.0 * 1.2);
     }
 }
