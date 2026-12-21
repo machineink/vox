@@ -47,16 +47,13 @@ pub fn shrine() -> Template {
     Template::new(spec, [(ChunkKey([0, 0, 0]), c)]).unwrap()
 }
 
-/// A crypt room for the dungeon generator's pools: a 11 × 7 hall of stone brick with pillars and a
-/// lantern in each corner, a doorway in the middle of each end wall. Tagged for entrances and rooms.
+/// A crypt room for the dungeon generator's pools: a 11 × 11 hall of stone brick, bare inside, with a
+/// doorway in the middle of each end wall. Tagged for entrances and rooms. Nothing stands in it, so no
+/// player (2.4 blocks across at the default scale) is held up by a gap between a pillar and a wall, and
+/// the generator can set its exit doorway, with room to walk through it, two blocks to one side
+/// of the way between the doors, clear of a corridor that leaves by either.
 pub fn crypt_hall() -> Template {
-    crypt_room("crypt_hall", [11, 6, 7], &["crypt_room", "crypt_entrance"], |c, [w, _, d]| {
-        for (x, z) in [(2, 2), (w - 3, 2), (2, d - 3), (w - 3, d - 3)] {
-            for y in 1..4 {
-                c.set([x, y, z], 3);
-            }
-        }
-    })
+    crypt_room("crypt_hall", [11, 6, 11], &["crypt_room", "crypt_entrance"], |_, _| {})
 }
 
 /// The goal room: a 13 × 11 vault with an altar of polished stone at its middle, the spawn anchor
@@ -96,8 +93,9 @@ fn crypt_room(name: &str, size: [i32; 3], tags: &[&str], furnish: impl Fn(&mut C
             c.set([x, h - 1, z], 1);
             if x == 0 || x == w - 1 || z == 0 || z == d - 1 {
                 for y in 1..h - 1 {
-                    // the doorways: two blocks high in the middle of the end walls
-                    if !(z == d / 2 && (x == 0 || x == w - 1) && y < 3) {
+                    // the doorways: three wide and the wall's whole height, four blocks, in the middle of
+                    // the end walls, as wide as the corridors that meet them
+                    if !((z - d / 2).abs() <= 1 && (x == 0 || x == w - 1)) {
                         c.set([x, y, z], if (x + z + y) % 5 == 0 { 2 } else { 1 });
                     }
                 }

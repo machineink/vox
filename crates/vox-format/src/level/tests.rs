@@ -859,7 +859,7 @@ fn level_the_generated_crypt_with_the_real_templates_has_mobs_and_loot_outside_t
         assert!(outside(MarkerKind::Mob) > 0, "seed {seed}: no minions outside the goal room");
         assert!(outside(MarkerKind::Loot) > 0, "seed {seed}: no chests outside the goal room");
         // each spot is a standing place in the world the generator fills: air for feet and head,
-        // something under the feet (the hall's pillars are not in the way)
+        // something under the feet
         let mut world = vox_core::World::new(bounds, pal.len() as u16);
         made.fill(&mut world, [0, 0], &pal, vox_core::generator::Detail::Full);
         for m in marks.iter().filter(|m| matches!(m.kind, MarkerKind::Mob | MarkerKind::Loot)) {
@@ -874,6 +874,177 @@ fn level_the_generated_crypt_with_the_real_templates_has_mobs_and_loot_outside_t
         let mobs = |plans: &[vox_core::generator::RoomPlan]| plans.iter().map(|p| p.mobs.len()).sum::<usize>();
         assert!(solo.iter().any(|p| !p.chests.is_empty()), "seed {seed}: no chests planned");
         assert!(mobs(&duo) > mobs(&solo), "seed {seed}: a party of 2 gets no more mobs than one player");
+    }
+}
+
+/// The Generated Crypt as the world file spells it, with the real template pools: the dungeon for
+/// `seed`, the palette and the blocks it makes.
+fn real_crypt(seed: u64) -> (vox_core::generator::Dungeon, Vec<String>, vox_core::World) {
+    use vox_core::generator::Generator as _;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/worlds/dungeons/generated");
+    let level = Level::read_dir(&dir).unwrap();
+    let Some(Generator::Dungeon(params)) = level.file.generator.clone() else {
+        panic!("the sample names a dungeon generator");
+    };
+    let pools = crate::template::load_pools(&data_dir().join("templates"));
+    let pal = level.file.palette.clone();
+    let d = vox_core::generator::Dungeon::new(&vox_core::generator::DungeonParams { seed, ..params }, pools);
+    let mut world = vox_core::World::new(d.params().bounds(), pal.len() as u16);
+    d.fill(&mut world, [0, 0], &pal, vox_core::generator::Detail::Full);
+    (d, pal, world)
+}
+
+/// The sample asks for an open top and an exit, and stays at the default quarter-metre blocks (the
+/// server's agents assume them).
+#[test]
+fn level_the_generated_crypt_is_open_topped_with_an_exit_at_quarter_scale() {
+    let level = Level::read_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/worlds/dungeons/generated")).unwrap();
+    assert_eq!(level.file.block_m, None);
+    let Some(Generator::Dungeon(params)) = level.file.generator.clone() else { panic!("a dungeon") };
+    assert!(params.open_top);
+    let exit = params.exit.expect("an exit");
+    assert_eq!((exit.url.as_str(), exit.level.as_str(), exit.arrive), ("/w/atlas-home-39-154/ws", "", [200.0, 20.0, 4.0]));
+}
+
+/// With the real pools (every room a template), every air cell of a room or corridor has air above
+/// it to the top of the rock: the roofs of the templates are left out, not only the rock over them.
+#[test]
+fn level_the_generated_crypt_with_the_real_templates_is_open_to_the_sky() {
+    for seed in 0..6 {
+        let (d, _, w) = real_crypt(seed);
+        let p = d.plan();
+        // a plan that fell back to the straight line (about one seed in seven) has procedural rooms
+        let line = p.attempt >= d.params().attempts;
+        assert!(line || p.rooms.iter().all(|r| r.placement.is_some()), "seed {seed}: the pool gives every room a template");
+        for b in p.air() {
+            for z in b.min[2]..b.max[2] {
+                for x in b.min[0]..b.max[0] {
+                    for y in b.min[1]..b.max[1] {
+                        if w.get([x, y, z]) != 0 {
+                            continue;
+                        }
+                        for up in y..p.top {
+                            assert_eq!(w.get([x, up, z]), 0, "seed {seed}: the air at {x},{y},{z} is roofed at {up}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The exit with the real pools: it is a portal, all of its volume and the cells before and past it (as
+/// many as a default-size player's half width reaches) are air, so a body can cross it, and the spawn
+/// stands in front of it, outside its opening.
+#[test]
+fn level_the_generated_crypt_with_the_real_templates_has_an_exit_you_can_cross() {
+    use vox_core::entity::{Axis, Component};
+    use vox_core::generator::{Generator as _, MarkerKind};
+    let clear = vox_core::body::PLAYER_HALF.ceil() as i32;
+    let mut made = 0;
+    for seed in 0..20 {
+        let (d, _, w) = real_crypt(seed);
+        let marks = d.markers([0, 0]);
+        let spawn = marks.iter().find(|m| m.kind == MarkerKind::Spawn).unwrap();
+        let comps = vox_core::generator::to_components(&marks);
+        let portals: Vec<_> = comps.iter().filter_map(|c| if let Component::Portal(p) = c { Some(p) } else { None }).collect();
+        // the straight-line fallback (about one seed in seven) has 7 × 7 rooms, too small for the doorway
+        if d.plan().attempt >= d.params().attempts {
+            assert!(portals.is_empty(), "seed {seed}");
+            continue;
+        }
+        made += 1;
+        assert_eq!(portals.len(), 1, "seed {seed}");
+        let p = portals[0];
+        assert_eq!((p.name.as_str(), p.level.as_str(), p.size), ("exit", "", [3.0, 4.0]));
+        assert_eq!(p.travel(), Some((Some("/w/atlas-home-39-154/ws".to_string()), [200.0, 20.0, 4.0])));
+        assert!(comps.iter().all(|c| c.validate().is_ok()));
+        let (across, walk) = if p.axis == Axis::X { ([0, 1], [1, 0]) } else { ([1, 0], [0, 1]) };
+        let (cx, cy, cz) = (p.at[0].floor() as i32, p.at[1] as i32, p.at[2].floor() as i32);
+        for a in -1..=1 {
+            for h in 0..4 {
+                // before it, in it and past it
+                for t in -clear..=clear {
+                    let c = [cx + across[0] * a + walk[0] * t, cy + h, cz + across[1] * a + walk[1] * t];
+                    assert_eq!(w.get(c), 0, "seed {seed}: the exit is blocked at {c:?} (t {t})");
+                }
+            }
+            // and something to stand on under all of it
+            assert_ne!(w.get([cx + across[0] * a, cy - 1, cz + across[1] * a]), 0, "seed {seed}: no floor under the exit");
+        }
+        let door = vox_core::portal::Door::from_portal(p, None, [0.0; 3]);
+        let at = [spawn.at[0] as f32 + 0.5, spawn.at[1] as f32, spawn.at[2] as f32 + 0.5];
+        assert!(!door.within(at), "seed {seed}: the spawn is in the exit's opening, latched at build");
+        assert!((2.0..=4.0).contains(&door.side_of(at).abs()), "seed {seed}: the spawn is {} from the exit's plane", door.side_of(at));
+        // the exit is in the entrance room
+        let room = &d.plan().rooms[spawn.room as usize];
+        assert!(room.contains([cx, cz]));
+        // and not on the way out: each cell of a corridor that leaves the room is on the spawn's side of
+        // the exit's plane, or too far across from its opening for a body to be in it
+        let ax = if p.axis == Axis::X { [0.0, 1.0] } else { [1.0, 0.0] };
+        for q in vox_core::generator::dungeon::room_ways(d.plan(), room).0 {
+            let pt = [q[0] as f32 + 0.5, spawn.at[1] as f32, q[1] as f32 + 0.5];
+            let off = ((pt[0] - p.at[0]) * ax[0] + (pt[2] - p.at[2]) * ax[1]).abs();
+            assert!(door.side_of(pt) * door.side_of(at) > 0.0 || off >= 1.5 + vox_core::body::PLAYER_HALF - 1e-3, "seed {seed}: the way out at {q:?} runs through the exit ({off} across)");
+        }
+    }
+    assert!(made >= 12, "only {made} of 20 seeds made a templated dungeon");
+}
+
+/// A player-sized box (a player's size at the default quarter-metre blocks, 2.4 across and 7.2 high)
+/// walks, over air cells only, from the spawn to the goal room's altar: a flood fill over the places
+/// the box can stand, in half-block steps, up as far as its step (2.1 blocks, so two) or down three.
+#[test]
+fn level_a_player_walks_the_generated_crypt_from_the_spawn_to_the_altar() {
+    use std::collections::HashSet;
+    use vox_core::generator::MarkerKind;
+    let player = vox_core::body::Player::at(vox_core::Scale::Quarter);
+    let (half, height, step) = (player.half, player.height.ceil() as i32, player.step_up.floor() as i32);
+    assert_eq!((half, player.height, step), (1.2, 7.2, 2));
+    for seed in 0..6 {
+        let (d, _, w) = real_crypt(seed);
+        let marks = vox_core::generator::Generator::markers(&d, [0, 0]);
+        let at = |k: MarkerKind| marks.iter().find(|m| m.kind == k).unwrap().at;
+        let (spawn, goal) = (at(MarkerKind::Spawn), at(MarkerKind::Goal));
+        // the cells a box centred at half-blocks (`x2`, `z2`) with its feet at `y` overlaps
+        let cells = |x2: i32, z2: i32| {
+            let span = |v2: i32| ((v2 as f32 * 0.5 - half).floor() as i32)..=((v2 as f32 * 0.5 + half - 1e-3).floor() as i32);
+            (span(x2), span(z2))
+        };
+        let free = |x2: i32, z2: i32, y: i32| {
+            let (xs, zs) = cells(x2, z2);
+            xs.into_iter().all(|x| zs.clone().all(|z| (y..y + height).all(|h| w.get([x, h, z]) == 0)))
+        };
+        let stand = |x2: i32, z2: i32, y: i32| {
+            let (xs, zs) = cells(x2, z2);
+            free(x2, z2, y) && xs.into_iter().any(|x| zs.clone().any(|z| w.get([x, y - 1, z]) != 0))
+        };
+        let start = (2 * spawn[0] as i32 + 1, 2 * spawn[2] as i32 + 1, spawn[1] as i32);
+        assert!(stand(start.0, start.1, start.2), "seed {seed}: the spawn is not a place to stand");
+        let mut seen = HashSet::from([start]);
+        let mut queue = std::collections::VecDeque::from([start]);
+        let mut reached = false;
+        while let Some((x2, z2, y)) = queue.pop_front() {
+            let (gx, gz) = (goal[0] as f32 + 0.5, goal[2] as f32 + 0.5);
+            // the objective's radius is three blocks
+            if ((x2 as f32 * 0.5 - gx).powi(2) + (z2 as f32 * 0.5 - gz).powi(2)).sqrt() <= 3.0 && (y - goal[1] as i32).abs() <= 1 {
+                reached = true;
+                break;
+            }
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, nz) = (x2 + dx, z2 + dz);
+                for ny in (y - 3..=y + step).rev() {
+                    // the box is at the higher of the two heights while it moves over
+                    if stand(nx, nz, ny) && free(nx, nz, y.max(ny)) {
+                        if seen.insert((nx, nz, ny)) {
+                            queue.push_back((nx, nz, ny));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(reached, "seed {seed}: a player cannot walk from the spawn {spawn:?} to the altar {goal:?} ({} places reached)", seen.len());
     }
 }
 
