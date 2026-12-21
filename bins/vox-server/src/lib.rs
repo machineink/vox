@@ -27,6 +27,7 @@ mod air;
 mod config;
 mod connection;
 pub mod doors;
+mod drops;
 mod entities;
 pub mod flags;
 // the world's grown plants (vox_core::plants) as the server sees them: where each one stands and
@@ -749,6 +750,8 @@ struct WorldState {
     world: World,
     /// the agents (NPCs and automata): ticked after the scripts (`agents::tick`)
     agents: agents::tick::AgentWorld,
+    /// the items lying on the floor, in memory only (`drops.rs`)
+    drops: drops::Drops,
     seq: u64,
     players: HashMap<u64, Player>,
     /// connections watching without playing: they get what everyone sees, names left out

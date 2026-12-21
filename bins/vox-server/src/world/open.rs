@@ -724,6 +724,7 @@ impl WorldState {
             sim_env_override: None,
             sim_logged_at: 0,
             snow: snow::SnowSweep::new(),
+            drops: Default::default(),
             snow_logged_at: 0,
             wet: wet::WetSweep::new(),
             wet_logged_at: 0,

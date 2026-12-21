@@ -137,8 +137,13 @@ impl WorldState {
                     }
                     _ => false,
                 };
+                let mut used = false;
                 if near && p.uses.take(now) {
                     self.script_index.use_prop(self.script_tick, prop, p.id);
+                    used = true;
+                }
+                if used {
+                    self.prop_used(conn, prop);
                 }
             }
             ToServer::Put { id, entity, expect, component } => {
@@ -162,7 +167,9 @@ impl WorldState {
             ToServer::EquipItem { item } => self.item_act(conn, now, ItemAct::Equip(item)),
             ToServer::UnequipItem { slot } => self.item_act(conn, now, ItemAct::Unequip(slot)),
             ToServer::UseItem { item } => self.item_act(conn, now, ItemAct::Use(item)),
-            ToServer::DropItem { .. } | ToServer::Pickup { .. } => {}
+            // items on the floor (docs/design/items.md): judged and made in `drops.rs`
+            ToServer::DropItem { item, count } => self.drop_item(conn, now, item, count),
+            ToServer::Pickup { drop } => self.pickup(conn, now, drop),
             // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
             ToServer::SaveTemplate { id, name, tags, ground, anchors } => self.save_template(conn, id, name, tags, ground, anchors),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
