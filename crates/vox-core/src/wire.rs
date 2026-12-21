@@ -721,6 +721,9 @@ pub enum ToClient {
     /// Drops near the player appearing and going; at most [`MAX_DROP_CHANGES`], checked with
     /// [`sane_drops`]. Not droppable: a missed `Appear` or `Gone` is not sent again. Added last.
     Drops(Vec<DropChange>),
+    /// The quests the player has, with the step each is on and a marker for it; at most
+    /// [`MAX_QUESTS`], checked with [`sane_quests`]. Sent when the list changes. Added last.
+    Quests(Vec<QuestView>),
 }
 /// Most waypoints a [`ToClient::Waypoints`] lists.
 pub const MAX_WAYPOINTS: usize = 256;
@@ -731,6 +734,8 @@ mod combat;
 pub use combat::*;
 mod items;
 pub use items::*;
+mod quests;
+pub use quests::*;
 
 /// Whether a far tile from the network is one to read: not too deep, and no bigger than a frame.
 pub fn far_tile_ok(depth: u8, bytes: &[u8]) -> bool {

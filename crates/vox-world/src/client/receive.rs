@@ -859,6 +859,7 @@ pub fn receive(
                     ToClient::Shots(s) => crate::combat::on_shots(combat.as_deref_mut(), s),
                     ToClient::Inventory { coins, bag, equipped } => w.inventory_said(coins, bag, equipped),
                     ToClient::Drops(v) => w.drops_said(v),
+                    ToClient::Quests(_) => {} // placeholder: the quest log is drawn by a later bead
                     ToClient::Companions(v) => {
                         if v.len() <= wire::MAX_COMPANIONS
                             && let Some(views) = agents.as_mut()

@@ -69,6 +69,8 @@ pub(crate) struct AgentWorld {
     pub(crate) gossip: super::gossip::Gossip,
     /// what each player was last told of their tame animals, by player id (`send_companions`)
     pub(crate) companions: BTreeMap<u32, Vec<vox_core::wire::Companion>>,
+    /// what each player was last told of their quests (`quest_send`)
+    pub(crate) quest_sent: super::quest_send::QuestSent,
     /// the quest books of the players here, kept in the directory (`quests`)
     pub(crate) quests: crate::quests::QuestRuntime,
     /// the fight's state: players' stamina and cooldowns, wind-ups, shots in the air (`world/combat.rs`)
@@ -167,6 +169,7 @@ impl AgentWorld {
             taming: Default::default(),
             gossip: Default::default(),
             companions: BTreeMap::new(),
+            quest_sent: Default::default(),
             quests: Default::default(),
             combat: Default::default(),
         }
@@ -214,6 +217,7 @@ impl AgentWorld {
     pub(crate) fn forget_player(&mut self, player: u32) {
         self.told.remove(&player);
         self.talks.remove(&player);
+        self.quest_sent.forget(player);
         self.memory.forget_guest(player);
         self.combat.forget(player);
     }
@@ -349,6 +353,8 @@ impl WorldState {
     /// message is queued. A player whose queue cannot take it is dropped, as `broadcast` drops one:
     /// an `Appear` or `Gone` lost would leave their view wrong for good. Watchers are not sent any.
     pub(crate) fn agent_send(&mut self) {
+        // before the early return below: a world with no agents still has doorways and quests
+        self.send_quests_all();
         // every two seconds each signed-in player is told their tame animals, if that changed
         if self.agents.tick % 20 == 0 && self.agents.agents.len() > 0 {
             let conns: Vec<u64> = self.players.keys().copied().collect();

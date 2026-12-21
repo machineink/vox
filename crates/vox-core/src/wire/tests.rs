@@ -829,3 +829,98 @@ fn the_item_variants_come_after_the_combat_ones() {
     assert_eq!(inv[0], shots[0] + 1);
     assert_eq!(drops[0], shots[0] + 2);
 }
+
+fn quest_view(id: &str) -> QuestView {
+    QuestView {
+        id: id.into(),
+        title: "The Crypt's Heart".into(),
+        step_id: "boss".into(),
+        step: 1,
+        steps: 4,
+        text: "Defeat the Crypt Lord.".into(),
+        have: 0,
+        need: 1,
+        done: false,
+        marker: Some([12.5, 3.0, -8.0]),
+    }
+}
+
+#[test]
+fn quests_round_trip() {
+    let msg = ToClient::Quests(vec![quest_view("crypt_heart"), QuestView { marker: None, done: true, ..quest_view("other") }]);
+    assert_eq!(decode::<ToClient>(&encode(&msg)).unwrap(), msg);
+    let ToClient::Quests(v) = &msg else { unreachable!() };
+    assert!(sane_quests(v));
+    assert!(sane_quests(&[]));
+    assert!(!msg.droppable(), "a quest list is not sent again until it changes");
+}
+
+#[test]
+fn quests_come_after_the_item_variants() {
+    // pinned: appended last, so the earlier variants keep their numbers
+    assert_eq!(encode(&ToClient::Quests(vec![]))[0], encode(&ToClient::Drops(vec![]))[0] + 1);
+}
+
+#[test]
+fn quests_are_checked() {
+    let bad = |f: &dyn Fn(&mut QuestView)| {
+        let mut q = quest_view("crypt_heart");
+        f(&mut q);
+        !sane_quests(&[q])
+    };
+    let many = |n: usize| (0..n).map(|i| quest_view(&format!("q{i}"))).collect::<Vec<_>>();
+    assert!(sane_quests(&many(MAX_QUESTS)));
+    assert!(!sane_quests(&many(MAX_QUESTS + 1)));
+    // two quests with one id
+    assert!(!sane_quests(&[quest_view("a"), quest_view("b"), quest_view("a")]));
+    // ids and step ids are names of at most 32 characters
+    assert!(bad(&|q| q.id = String::new()));
+    assert!(bad(&|q| q.id = "Crypt".into()));
+    assert!(bad(&|q| q.id = "a".repeat(MAX_QUEST_ID + 1)));
+    assert!(bad(&|q| q.step_id = String::new()));
+    assert!(bad(&|q| q.step_id = "bo ss".into()));
+    assert!(bad(&|q| q.step_id = "a".repeat(MAX_QUEST_ID + 1)));
+    assert!(!bad(&|q| q.step_id = "a".repeat(MAX_QUEST_ID)));
+    // strings: length and control characters
+    assert!(bad(&|q| q.title = String::new()));
+    assert!(bad(&|q| q.title = "t".repeat(crate::quest::MAX_TITLE + 1)));
+    assert!(!bad(&|q| q.title = "é".repeat(crate::quest::MAX_TITLE)));
+    assert!(bad(&|q| q.title = "The\u{1b}Crypt".into()));
+    assert!(bad(&|q| q.text = String::new()));
+    assert!(bad(&|q| q.text = "t".repeat(crate::quest::MAX_TEXT + 1)));
+    assert!(bad(&|q| q.text = "line\nbreak".into()));
+    // steps
+    assert!(bad(&|q| q.step = q.steps));
+    assert!(bad(&|q| q.steps = 0));
+    assert!(bad(&|q| q.steps = crate::quest::MAX_STEPS as u8 + 1));
+    // progress
+    assert!(bad(&|q| q.have = 2));
+    assert!(bad(&|q| q.need = crate::quest::MAX_COUNT as u16 + 1));
+    // markers
+    assert!(bad(&|q| q.marker = Some([f32::NAN, 0.0, 0.0])));
+    assert!(bad(&|q| q.marker = Some([0.0, f32::INFINITY, 0.0])));
+    assert!(bad(&|q| q.marker = Some([0.0, 0.0, f32::NEG_INFINITY])));
+    assert!(bad(&|q| q.marker = Some([1e38, 0.0, 0.0])));
+    assert!(bad(&|q| q.marker = Some([0.0, -(crate::quest::MAX_COORD as f32) * 2.0, 0.0])));
+    assert!(!bad(&|q| q.marker = Some([crate::quest::MAX_COORD as f32, -(crate::quest::MAX_COORD as f32), 0.0])));
+    // one bad quest refuses the list whole
+    assert!(!sane_quests(&[quest_view("a"), QuestView { step_id: "Boss".into(), ..quest_view("b") }]));
+}
+
+#[test]
+fn quests_sixteen_of_the_longest_fit_in_a_message() {
+    // four bytes a character is the worst case for the strings
+    let q = QuestView {
+        id: "a".repeat(MAX_QUEST_ID),
+        title: "𝔸".repeat(crate::quest::MAX_TITLE),
+        step_id: "b".repeat(MAX_QUEST_ID),
+        text: "𝔸".repeat(crate::quest::MAX_TEXT),
+        have: 999,
+        need: 999,
+        ..quest_view("x")
+    };
+    let all: Vec<_> = (0..MAX_QUESTS).map(|i| QuestView { id: format!("{i:0>32}"), ..q.clone() }).collect();
+    assert!(sane_quests(&all));
+    let bytes = encode(&ToClient::Quests(all));
+    assert!(bytes.len() < MAX_MESSAGE, "{} bytes", bytes.len());
+}
