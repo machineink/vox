@@ -153,6 +153,8 @@ pub fn controls(
         e.pointer_claimed = false;
     }
     if !w.active() {
+        // nothing steps the body, so it is drawn where it is
+        w.predict.advance(0.0, false);
         return;
     }
     let cmds = std::mem::take(&mut w.cmds);
@@ -178,6 +180,8 @@ pub fn controls(
         }
         repeat.held = None;
         repeat.armed = false;
+        // nothing steps the body while a menu is open, so it is drawn where it is, not a step behind
+        w.predict.advance(0.0, false);
         return;
     }
     use crate::input::Action as A;
@@ -480,8 +484,9 @@ pub fn controls(
     if view_on {
         w.move_v = [0.0; 2];
     }
-    // a jump pressed in a frame with no step waits for the next one
-    w.predict.latch_jump(jump);
+    // a jump pressed in a frame with no step waits for the next one; one pressed while the
+    // editor's view holds the body is dropped (`advance` just cleared the latch)
+    w.predict.latch_jump(jump && !view_on);
     let mut jump = steps > 0 && w.predict.take_jump();
     let before = w.body.pos;
     // a floor, row or stamp built through the body (the server takes a fill without looking at the
