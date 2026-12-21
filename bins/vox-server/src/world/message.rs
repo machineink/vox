@@ -2,7 +2,63 @@
 
 use super::*;
 
+/// What a player asked of their bag and equipment.
+enum ItemAct {
+    Equip(String),
+    Unequip(u8),
+    Use(String),
+}
+
 impl WorldState {
+    /// Equip, unequip or use an item, judged as an edit is: a signed-in player (a guest has no bag)
+    /// within their edit rate, on what the message's fields allow. The change is one transaction in
+    /// the shared bag (`inventory::Store`), and the player is then sent their bag, whatever came of
+    /// it, so a client that asked for something it cannot have corrects itself. A refusal changes
+    /// nothing. A message over the rate is dropped with no reply, so a flood buys no traffic.
+    /// A healing item is used only where damage is on and the player is hurt and alive; the
+    /// half-hearts go to `heal`, and the health flush sends them with the tick.
+    fn item_act(&mut self, conn: u64, now: f64, act: ItemAct) {
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        let Some(account) = p.account else { return };
+        if !p.bucket.take(now) {
+            return;
+        }
+        let tx = p.tx.clone();
+        let hurt = !p.dead && p.health.is_some_and(|h| h.hp() < vox_core::health::MAX_HP);
+        let hurt = hurt && self.damage_here();
+        let Some(store) = crate::inventory::Store::open(&self.cfg, &self.db) else { return };
+        let mut healed = None;
+        match act {
+            ItemAct::Equip(id) => {
+                if wire::sane_item_id(&id) {
+                    store.equip_item(account, &id);
+                }
+            }
+            ItemAct::Unequip(code) => {
+                if wire::sane_slot(code)
+                    && let Some(slot) = vox_core::gear::Slot::from_code(code)
+                {
+                    store.unequip_item(account, slot);
+                }
+            }
+            ItemAct::Use(id) => {
+                if wire::sane_item_id(&id) {
+                    healed = store.use_heal(account, &id, hurt);
+                }
+            }
+        }
+        let snapshot = store.snapshot_message(account);
+        drop(store);
+        if let Some(n) = healed {
+            self.heal(conn, n);
+        }
+        if let Some(msg) = snapshot
+            && !Self::send_to(&tx, &msg)
+        {
+            self.leave(conn);
+        }
+    }
+
     pub(crate) fn message(&mut self, conn: u64, msg: ToServer) {
         let now = self.started.elapsed().as_secs_f64();
         self.message_at(conn, msg, now);
@@ -100,10 +156,14 @@ impl WorldState {
             ToServer::PutScript { id, source } => self.entity_edit(conn, id, Edit::Script { source }),
             // a copy (protocol 18, docs/design/copy-paste.md): judged and read by `start_copy`
             ToServer::Copy { id, min, max } => self.start_copy(conn, id, min, max),
-            // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
             ToServer::Order { agent, order } => self.order_agent(conn, now, agent, order),
             ToServer::Ability { .. } => {}
-            ToServer::EquipItem { .. } | ToServer::UnequipItem { .. } | ToServer::UseItem { .. } | ToServer::DropItem { .. } | ToServer::Pickup { .. } => {}
+            // wearing, taking off and using a bag's items (docs/design/items.md): `item_act`
+            ToServer::EquipItem { item } => self.item_act(conn, now, ItemAct::Equip(item)),
+            ToServer::UnequipItem { slot } => self.item_act(conn, now, ItemAct::Unequip(slot)),
+            ToServer::UseItem { item } => self.item_act(conn, now, ItemAct::Use(item)),
+            ToServer::DropItem { .. } | ToServer::Pickup { .. } => {}
+            // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
             ToServer::SaveTemplate { id, name, tags, ground, anchors } => self.save_template(conn, id, name, tags, ground, anchors),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
             ToServer::Paste { id, at, turn, mirror, air } => self.start_paste(conn, id, at, turn, mirror, air, None, false),

@@ -49,6 +49,27 @@ pub enum Slot {
     Ammo,
 }
 
+impl Slot {
+    /// The slot's number on the wire (`ToClient::Inventory`'s `equipped`, `ToServer::UnequipItem`).
+    /// Fixed once shipped: a new slot takes the next number, whatever the enum's order.
+    pub fn code(self) -> u8 {
+        match self {
+            Slot::Weapon => 0,
+            Slot::Ammo => 1,
+        }
+    }
+
+    /// The slot a wire number names; `None` for a number this build does not know, which a
+    /// receiver of a hostile message must treat as nothing.
+    pub fn from_code(code: u8) -> Option<Slot> {
+        match code {
+            0 => Some(Slot::Weapon),
+            1 => Some(Slot::Ammo),
+            _ => None,
+        }
+    }
+}
+
 /// What one item does.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -199,6 +220,16 @@ fn check(g: &Gear, items: &Items) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slot_codes_round_trip_and_unknown_ones_are_nothing() {
+        for slot in [Slot::Weapon, Slot::Ammo] {
+            assert_eq!(Slot::from_code(slot.code()), Some(slot));
+        }
+        assert_eq!((Slot::Weapon.code(), Slot::Ammo.code()), (0, 1), "the numbers are on the wire");
+        assert_eq!(Slot::from_code(2), None);
+        assert_eq!(Slot::from_code(255), None);
+    }
 
     const ITEMS: &str = r#"{"version":1,"items":[
         {"id":"iron_sword","name":"Iron sword","group":"weapon","stack":1,"value":60},

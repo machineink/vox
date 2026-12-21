@@ -43,3 +43,4 @@ mod planet_waypoints;
 mod waypoints;
 mod resume;
 mod prepare;
+mod inventory;

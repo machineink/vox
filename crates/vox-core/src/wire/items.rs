@@ -37,14 +37,28 @@ pub fn sane_item_id(id: &str) -> bool {
     crate::item::id_ok(id)
 }
 
+/// Whether an equipment slot number is in range: below [`MAX_EQUIPPED`]. The receiver of
+/// [`ToServer::UnequipItem`](super::ToServer::UnequipItem) checks its `slot` with it; a number
+/// in range that names no slot is still nothing (`Slot::from_code`).
+pub fn sane_slot(slot: u8) -> bool {
+    usize::from(slot) < MAX_EQUIPPED
+}
+
+/// Whether a [`ToServer::DropItem`](super::ToServer::DropItem) is one to act on: a well formed
+/// item id and a count above zero. One that fails is dropped.
+pub fn sane_drop_item(item: &str, count: u16) -> bool {
+    sane_item_id(item) && count > 0
+}
+
 /// Whether a [`ToClient::Inventory`](super::ToClient::Inventory) is one to use: at most
 /// [`MAX_BAG_STACKS`] stacks, each with a well formed id and a count above zero, and at most
-/// [`MAX_EQUIPPED`] equipped items with well formed ids. (`coins` is any number.) One that fails is refused whole.
+/// [`MAX_EQUIPPED`] equipped items, each in a slot in range ([`sane_slot`]), no slot twice, with
+/// well formed ids. (`coins` is any number.) One that fails is refused whole.
 pub fn sane_inventory(bag: &[ItemStack], equipped: &[(u8, String)]) -> bool {
     bag.len() <= MAX_BAG_STACKS
         && bag.iter().all(|s| sane_item_id(&s.id) && s.count > 0)
         && equipped.len() <= MAX_EQUIPPED
-        && equipped.iter().all(|(_, id)| sane_item_id(id))
+        && equipped.iter().enumerate().all(|(i, (slot, id))| sane_slot(*slot) && sane_item_id(id) && equipped[..i].iter().all(|(other, _)| other != slot))
 }
 
 /// Whether a [`ToClient::Drops`](super::ToClient::Drops) is one to use: at most
