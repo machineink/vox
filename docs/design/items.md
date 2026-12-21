@@ -1,17 +1,17 @@
 # Design: items, crops, carrying and trade
 
-Status: **phase 1 built (2026-12-19): 80 items with models**; phases 2 to 4 proposed. John asked for real
-crop blocks, villagers who carry and trade, and 80 items with models (2026-12-18).
+Status: **phase 1 built (2026-12-19)**, 84 items with models now (M1 added four); phases 2 to 4 proposed. John
+asked for real crop blocks, villagers who carry and trade, and 80 items with models (2026-12-18).
 
 Related: [animals.md](animals.md) section 5 (the inventory plan this follows), [controls-and-hud.md](controls-and-hud.md)
 (inventory phase 5), [props.md](props.md) (the model pipeline), [ai-navigation.md](ai-navigation.md) (agents).
 
-![the 80 items](img/items-sheet.png)
+![the items](img/items-sheet.png)
 
 ## 1. Items (built)
 
-An item is a thing held, not a block. `data/items.json` lists 80: id, name, group (crop, fruit, food, seed,
-animal, tool, material, valuable, household), the stack a slot holds (1 to 99) and a value in copper coins.
+An item is a thing held, not a block. `data/items.json` lists 84: id, name, group (crop, fruit, food, seed,
+animal, tool, material, valuable, household, weapon, ammo, consumable), the stack a slot holds (1 to 99) and a value in copper coins.
 `vox_core::item::Items` reads it as untrusted data. The copper coin is the unit (value 1); a silver coin is 10
 and a gold coin 100, so trade is whole numbers.
 
@@ -69,7 +69,7 @@ new meshing; this keeps the work to data. Burning and walking are as for moss an
 
 **Why it waits.** `data/blocks.json` and `data/materials.json` are named by hash in the official signed pack,
 `data/packs/vox.signed` (now version 6). Until a new version is signed, a client that uses the old pack does not
-know the four names. The pack also holds the 80 items' files (`data/items/`), which version 6 lacks.
+know the four names. The pack also holds every item's files (`data/items/`), which version 6 lacks.
 Only the owner's key can sign it. Run, with your key file:
 
     tools/assets/sign_official.sh --key <key file>
