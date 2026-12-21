@@ -699,11 +699,11 @@ pub fn swap_packs(
             }
         }
     }
-    let Some(arrays) = arrays else {
-        return;
-    };
+    let Some(arrays) = arrays else { return };
+    let aniso = crate::detail::Detail::of(detail.as_deref()).anisotropy;
     let [colour, normal, data] = arrays.map(|mut img| {
         img.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        crate::detail::set_anisotropy(&mut img, aniso);
         images.add(img)
     });
     // the old handles leave the material, then their images leave `Assets<Image>`
