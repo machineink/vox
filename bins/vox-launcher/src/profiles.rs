@@ -32,7 +32,7 @@ const WORLD_MAX: usize = 256;
 /// The detail names `vox-client --detail` takes (`vox_world::detail::Profile::parse`).
 pub const DETAILS: [&str; 5] = ["desktop", "browser", "mobile", "high", "deck"];
 /// The far-field settings `--far-<key>` takes (`vox_world::detail::OVERRIDE_KEYS`).
-pub const FAR_KEYS: [&str; 16] = [
+pub const FAR_KEYS: [&str; 17] = [
     "far",
     "view_m",
     "march",
@@ -49,6 +49,7 @@ pub const FAR_KEYS: [&str; 16] = [
     "haze",
     "clouds",
     "cloud_shadows",
+    "foliage",
 ];
 
 fn yes() -> bool {

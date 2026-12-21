@@ -49,6 +49,7 @@ pub mod far_tree;
 pub mod fire_draw;
 pub mod files;
 pub mod fluid;
+pub mod foliage;
 pub mod ghost;
 pub mod heart_art;
 pub mod hud;

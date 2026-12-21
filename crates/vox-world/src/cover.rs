@@ -5,8 +5,9 @@
 //! Placement is a pure function of the world's seed, the 4 m cell and the biome there
 //! ([`cover_in_cell`]), so every client scatters the same tufts. Each plant is rooted on the
 //! real top block of its column, as a tree is (`plants.rs`), and never on water. Plants share
-//! one mesh per species and variant. Only cells within `COVER_M` are drawn, nearest first,
-//! and at most `MAX_PLANTS` at a time.
+//! one mesh per species and variant. Only cells within the level's cover reach (`Lods::cover_m`)
+//! are drawn, nearest first, and at most `Lods::cover_max` at a time; the grass sways in the
+//! vertex shader (`foliage::wind`).
 //!
 //! Seagrass is listed for the sea, but there the block above the sand is water, so no seagrass is
 //! drawn yet. Those cells are looked at again every `RETRY_S`, as cells with ground not loaded
@@ -22,13 +23,18 @@ use vox_core::plants::{self as shared, Placed};
 use vox_core::{BLOCK_M, terrain};
 
 use crate::client::WorldClient;
-use crate::plants::mesh;
+use crate::detail::Detail;
+use crate::foliage::{self, FoliageMats, FoliagePlugin, Lods};
+use crate::plants::{mesh, spawn_voxels};
 
+/// The desktop's cover reach and cap (`foliage::Lods::for_level(2)`), which the tests keep to.
 /// Cover is drawn this near, m: a cell is in range when it lies within this distance of the
-/// camera's cell, counted cell to cell (so the reach is about this far, not exact).
+/// camera's cell, counted cell to cell (so the reach is about this far, not exact). A full
+/// meadow's reach holds about 700 plants (grass at 0.35 and flowers at 0.06 per m²), so the cap
+/// of 800 is just above that. The Deck's smaller reach and cap come from its foliage level.
+#[cfg(test)]
 const COVER_M: f32 = 24.0;
-/// Cover plants shown at once: the nearest cells fill it first. A full meadow's reach holds about
-/// 700 (grass at 0.35 and flowers at 0.06 per m²), so this is just above that.
+#[cfg(test)]
 const MAX_PLANTS: usize = 800;
 /// Cells looked at (their ground read and their plants placed) per frame, at most.
 const LOOKS_PER_FRAME: usize = 12;
@@ -64,8 +70,8 @@ pub struct Cover {
     world: Option<String>,
     /// the biomes the cover was placed by: painting starts it over
     biomes: Option<biome::Lookup>,
-    solid: Option<Handle<StandardMaterial>>,
-    glow: Option<Handle<StandardMaterial>>,
+    /// the reach and cap these tufts were placed by: a change of foliage level starts them over
+    lods: Option<Lods>,
     /// (species, variant) -> its meshes (solid, glowing), built once
     meshes: HashMap<(u8, u64), Meshes>,
     /// cell -> the plants shown in it: each one's entity and where it is rooted
@@ -86,13 +92,13 @@ pub struct Cover {
     full: Option<([i32; 2], usize)>,
 }
 
-/// The cells within [`COVER_M`] of cell `centre`, nearest first (`(i² + j²)` in cells).
-fn cells_in_reach(centre: [i32; 2], cell_m: f32) -> Vec<[i32; 2]> {
-    let reach = (COVER_M / cell_m).ceil() as i32;
+/// The cells within `cover_m` metres of cell `centre`, nearest first (`(i² + j²)` in cells).
+fn cells_in_reach(centre: [i32; 2], cell_m: f32, cover_m: f32) -> Vec<[i32; 2]> {
+    let reach = (cover_m / cell_m).ceil() as i32;
     let mut offsets = Vec::new();
     for i in -reach..=reach {
         for j in -reach..=reach {
-            if (i * i + j * j) as f32 * cell_m * cell_m <= COVER_M * COVER_M {
+            if (i * i + j * j) as f32 * cell_m * cell_m <= cover_m * cover_m {
                 offsets.push([i, j]);
             }
         }
@@ -102,10 +108,17 @@ fn cells_in_reach(centre: [i32; 2], cell_m: f32) -> Vec<[i32; 2]> {
     offsets.into_iter().map(|o| [centre[0].saturating_add(o[0]), centre[1].saturating_add(o[1])]).collect()
 }
 
-/// Whether `found` more plants fit under the cap with `shown` already shown. `update` applies the
-/// cap through this one rule, so the rule is tested where it is used.
-fn fits(shown: usize, found: usize) -> bool {
-    shown.saturating_add(found) <= MAX_PLANTS
+/// Whether `found` more plants fit under the cap `max` with `shown` already shown. `update`
+/// applies the cap through this one rule, so the rule is tested where it is used.
+fn fits(shown: usize, found: usize, max: usize) -> bool {
+    shown.saturating_add(found) <= max
+}
+
+/// The fade of a tuft's reach, as a visibility range: it fades out before `cover_m` rather than
+/// vanishing. Cells are kept by their 4 m cell's distance from the camera's cell, so a tuft can
+/// be dropped up to a cell's diagonal (about 5.7 m) inside the reach; the fade is over before that.
+fn fade_range(cover_m: f32) -> VisibilityRange {
+    VisibilityRange { start_margin: 0.0..0.0, end_margin: (cover_m - 10.0)..(cover_m - 6.0), use_aabb: false }
 }
 
 /// The cover in 4 m cell `cell`: for each species the biome lists there, a sub-cell scatter
@@ -173,13 +186,16 @@ pub fn update(
     time: Res<Time>,
     cams: Query<&Transform, With<crate::WorldCamera>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut mats: ResMut<Assets<StandardMaterial>>,
+    mats: Res<FoliageMats>,
+    detail: Option<Res<Detail>>,
     mut commands: Commands,
 ) {
     let cover = &mut *cover;
-    // a new world (or new biomes): clear everything
+    let lods = foliage::lods(detail.as_deref());
+    // a new world (or new biomes, or a new foliage level): clear everything
     let here = (w.active() && w.ready).then(|| w.world.clone());
-    if cover.world != here || cover.biomes.as_ref() != Some(&w.biomes) {
+    if cover.world != here || cover.biomes.as_ref() != Some(&w.biomes) || cover.lods != Some(lods) {
+        cover.lods = Some(lods);
         for (_, list) in cover.shown.drain() {
             for (e, _) in list {
                 commands.entity(e).try_despawn();
@@ -204,18 +220,10 @@ pub fn update(
     let me = cam.translation / size;
     let cell_m = biome::CELL as f32 * size;
     let centre = [(me.x / biome::CELL as f32).floor() as i32, (me.z / biome::CELL as f32).floor() as i32];
-    let solid = cover
-        .solid
-        .get_or_insert_with(|| mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, reflectance: 0.2, ..default() }))
-        .clone();
-    let glow = cover
-        .glow
-        .get_or_insert_with(|| mats.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(2.0, 2.0, 2.0), perceptual_roughness: 0.6, ..default() }))
-        .clone();
     // the cells in range, nearest first, whenever you cross into a new cell
     if cover.centre != Some(centre) {
         cover.centre = Some(centre);
-        let cells = cells_in_reach(centre, cell_m);
+        let cells = cells_in_reach(centre, cell_m, lods.cover_m);
         let keep: HashSet<[i32; 2]> = cells.iter().copied().collect();
         let mut gone = 0;
         cover.shown.retain(|c, list| {
@@ -265,7 +273,7 @@ pub fn update(
     let todo = std::mem::take(&mut cover.todo);
     let mut looked = 0;
     for c in &todo {
-        if looked >= LOOKS_PER_FRAME || roots_left == 0 || cover.count >= MAX_PLANTS {
+        if looked >= LOOKS_PER_FRAME || roots_left == 0 || cover.count >= lods.cover_max {
             break;
         }
         if cover.shown.contains_key(c) {
@@ -280,7 +288,7 @@ pub fn update(
             }
         }
         // a cell refused for room is not read again until its plants fit (the count only falls)
-        if cover.full.is_some_and(|(full_c, need)| full_c == *c && !fits(cover.count, need)) {
+        if cover.full.is_some_and(|(full_c, need)| full_c == *c && !fits(cover.count, need, lods.cover_max)) {
             break;
         }
         looked += 1;
@@ -300,7 +308,7 @@ pub fn update(
             cover.empty.insert(*c, missing.get().then_some(now));
             continue;
         }
-        if !fits(cover.count, found.len()) {
+        if !fits(cover.count, found.len(), lods.cover_max) {
             cover.full = Some((*c, found.len()));
             break;
         }
@@ -316,22 +324,8 @@ pub fn update(
                 .clone();
             let [x, y, z] = p.root;
             let at = Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5) * size;
-            let turn = p.turn as f32;
-            // a tuft fades out before its reach rather than vanishing: cells are kept by their 4 m cell's
-            // distance from the camera's cell, so a tuft can be dropped up to a cell's diagonal (about
-            // 5.7 m) inside COVER_M; the fade is over before that
-            let range = VisibilityRange { start_margin: 0.0..0.0, end_margin: (COVER_M - 10.0)..(COVER_M - 6.0), use_aabb: false };
-            let e = commands
-                .spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn * std::f32::consts::FRAC_PI_2)), Visibility::Visible, Name::new("cover")))
-                .with_children(|parent| {
-                    if let Some(m) = ms {
-                        parent.spawn((Mesh3d(m), MeshMaterial3d(solid.clone()), crate::NoBevel, range.clone()));
-                    }
-                    if let Some(m) = mg {
-                        parent.spawn((Mesh3d(m), MeshMaterial3d(glow.clone()), crate::NoBevel, range));
-                    }
-                })
-                .id();
+            let rot = Quat::from_rotation_y(p.turn as f32 * std::f32::consts::FRAC_PI_2);
+            let e = spawn_voxels(&mut commands, at, rot, ms, mg, &mats, fade_range(lods.cover_m));
             ents.push((e, *p));
         }
         cover.count += ents.len();
@@ -344,6 +338,9 @@ pub struct CoverPlugin;
 
 impl Plugin for CoverPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<FoliagePlugin>() {
+            app.add_plugins(FoliagePlugin);
+        }
         app.init_resource::<Cover>().add_systems(Update, update);
     }
 }
@@ -412,11 +409,11 @@ mod tests {
     #[test]
     fn cover_respects_the_cap() {
         // the rule itself: the last plant that fits, and not one more
-        assert!(fits(0, MAX_PLANTS));
-        assert!(fits(MAX_PLANTS - 3, 3));
-        assert!(!fits(MAX_PLANTS - 2, 3));
-        assert!(!fits(usize::MAX, 1));
-        let cells = cells_in_reach([0, 0], biome::CELL as f32 * 0.25);
+        assert!(fits(0, MAX_PLANTS, MAX_PLANTS));
+        assert!(fits(MAX_PLANTS - 3, 3, MAX_PLANTS));
+        assert!(!fits(MAX_PLANTS - 2, 3, MAX_PLANTS));
+        assert!(!fits(usize::MAX, 1, MAX_PLANTS));
+        let cells = cells_in_reach([0, 0], biome::CELL as f32 * 0.25, COVER_M);
         assert!(cells.len() <= 120, "{}", cells.len());
         assert_eq!(cells[0], [0, 0], "the nearest cell first");
         // a full meadow's cover in range fits the shown cap, so the outer cells are not left bare
@@ -431,7 +428,7 @@ mod tests {
         // stops showing new cells before the reach is full, and never goes over
         let id = biome::table().id("jungle").expect("jungle");
         let src = biome::Lookup { source: None, paint: vec![([-8, -8], [16, 16], id)] };
-        let cells = cells_in_reach([0, 0], biome::CELL as f32 * 0.25);
+        let cells = cells_in_reach([0, 0], biome::CELL as f32 * 0.25, COVER_M);
         let in_reach: usize = cells.iter().map(|c| cover_in_cell(&src, 7, *c, &flat).len()).sum();
         assert!(in_reach > MAX_PLANTS, "{in_reach} plants in reach");
         // the same rule `update` applies, cell by cell, nearest first
@@ -442,7 +439,7 @@ mod tests {
             if found == 0 {
                 continue;
             }
-            if fits(shown, found) {
+            if fits(shown, found, MAX_PLANTS) {
                 shown += found;
             } else {
                 refused += 1;
@@ -461,6 +458,19 @@ mod tests {
             for cz in -4..4 {
                 assert!(cover_in_cell(&src, 7, [cx, cz], &flat).is_empty());
             }
+        }
+    }
+
+    /// Every level's tufts have faded out before their cell can leave the reach (a cell's
+    /// diagonal inside it), and each reach holds the plants its cap allows.
+    #[test]
+    fn a_tuft_has_faded_before_its_cell_can_drop() {
+        let diagonal = biome::CELL as f32 * 0.25 * std::f32::consts::SQRT_2;
+        for level in 0..=crate::detail::FOLIAGE_MAX {
+            let l = Lods::for_level(level);
+            let r = fade_range(l.cover_m);
+            assert!(0.0 < r.end_margin.start && r.end_margin.start < r.end_margin.end, "level {level}: {:?}", r.end_margin);
+            assert!(r.end_margin.end <= l.cover_m - diagonal, "level {level}: {:?} vs reach {}", r.end_margin, l.cover_m);
         }
     }
 }

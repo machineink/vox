@@ -588,7 +588,7 @@ fn panel(
             .id()
     });
     let want = st.on && w.active() && w.ready && !w.watch && *mode == UiMode::Game;
-    commands.entity(e).insert(if want { Visibility::Inherited } else { Visibility::Hidden });
+    commands.entity(e).try_insert(if want { Visibility::Inherited } else { Visibility::Hidden });
     if !want {
         return;
     }
