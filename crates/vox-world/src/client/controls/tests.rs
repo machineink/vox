@@ -263,3 +263,53 @@ fn use_wins_over_placing_only_for_a_prop_in_reach() {
     assert_eq!(super::use_or_place(Some(block), near), None);
     assert_eq!(super::use_or_place(None, near), None);
 }
+
+/// Metres from the from-above camera to flat ground along the ray through a screen point
+/// `ndc` (-1 to 1 across and up), for an aspect and the camera's zoom.
+fn flat_ground_distance(zoom: f32, ndc: (f32, f32), aspect: f32) -> f32 {
+    let tilt = camera::diablo_tilt(zoom);
+    let fwd = Vec3::new(0.0, -tilt.sin(), -tilt.cos());
+    let up = Vec3::new(0.0, tilt.cos(), -tilt.sin());
+    let tan_y = super::HALF_FOV_Y.tan();
+    let ray = fwd + up * (tan_y * ndc.1) + Vec3::X * (tan_y * aspect * ndc.0);
+    let height = zoom * tilt.sin() + 1.2;
+    let down = -ray.y / ray.length();
+    height / down
+}
+
+#[test]
+fn the_click_reach_covers_the_farthest_ground_at_full_zoom() {
+    let size = vox_core::BLOCK_M;
+    // the top of the screen, and its corners at 16:9 and an ultrawide 21:9
+    for (ndc, aspect) in [((0.0, 1.0), 16.0 / 9.0), ((1.0, 1.0), 16.0 / 9.0), ((1.0, 1.0), 21.0 / 9.0), ((-1.0, 1.0), 21.0 / 9.0)] {
+        let far = flat_ground_distance(45.0, ndc, aspect) / size;
+        let reach = super::click_reach(45.0, size);
+        assert!(reach >= far, "reach {reach} blocks falls short of the ground {far} blocks away at {ndc:?}");
+        assert!(reach <= super::CLICK_REACH_MAX);
+    }
+    // the old 160 blocks did not
+    assert!(flat_ground_distance(45.0, (0.0, 1.0), 16.0 / 9.0) / size > 160.0);
+}
+
+#[test]
+fn the_click_reach_follows_the_zoom_inside_its_bounds() {
+    let size = vox_core::BLOCK_M;
+    let mut last = 0.0;
+    for z in [4.0, 10.0, 20.0, 30.0, 45.0] {
+        let r = super::click_reach(z, size);
+        assert!(r >= last, "the reach must not shrink as the camera zooms out: {r} after {last} at {z} m");
+        assert!((super::CLICK_REACH_MIN..=super::CLICK_REACH_MAX).contains(&r), "{r}");
+        let far = flat_ground_distance(z, (0.0, 1.0), 16.0 / 9.0) / size;
+        assert!(r >= far, "zoom {z}: reach {r} < ground {far}");
+        last = r;
+    }
+}
+
+#[test]
+fn the_click_reach_is_finite_whatever_the_zoom() {
+    // a NaN zoom (a page command can set one) must not give the click ray an endless reach
+    for zoom in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 0.0] {
+        let reach = super::click_reach(zoom, vox_core::BLOCK_M);
+        assert!(reach.is_finite() && (super::CLICK_REACH_MIN..=super::CLICK_REACH_MAX).contains(&reach), "{zoom}: {reach}");
+    }
+}
