@@ -70,6 +70,21 @@ on next launch** there first: the next run records 30 s of play and the launcher
   that spot.
   - Covered by: `yard-door.witness`.
 
+## M1: The Crypt's Heart (one quest, from above)
+
+- [ ] **The view from above is the default.** The game starts looking down on your character.
+  - Covered by: `tools/dev/topdown_bench.sh` (the frame-time gate in `docs/design/m1-plan.md`).
+- [ ] **Take the quest.** Find the Warden in the yard (a gold mark on the minimap). Talk, choose
+  "Any work?", then "I will do it." The journal (J) lists the quest.
+- [ ] **Follow the marker** to the doorway east of the yard and go through. The quest moves on to
+  its next step.
+- [ ] **Defeat the Crypt Lord.** The journal moves on to leaving through the door you came in by,
+  you hold the Heart, and the coins the boss drops reach your bag.
+- [ ] **Leave and hand it in.** The exit door brings you back to the gate on the planet, the
+  Warden's marker shows, and handing in the Heart pays 150 coins and a ring. The quest is done.
+- [ ] **Leave and come back.** Log out and in again mid-quest: the step and the Heart are still there.
+  - Covered by: `m1.witness` through `tools/dev/m1_accept.sh` (all but the log-out).
+
 ## After the checklist
 
 The next build slice of the connected world (ADR 0020, `docs/design/one-world.md`) waits for your
