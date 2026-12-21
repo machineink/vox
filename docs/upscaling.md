@@ -1,6 +1,6 @@
 # Upscaling for Vox: an assessment
 
-Status: **FSR 1 and a temporal FSR 2/3-style upscaler are built** (the two sections below); FSR 3 frame generation is not, and is not planned (its note is under "FSR 2 as built"). The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
+Status: **FSR 1, a temporal FSR 2/3-style upscaler and an optional DLSS path are built** (the sections below; DLSS only in a `dlss` build, and untested on RTX); FSR 3 frame generation is not, and is not planned (its note is under "FSR 2 as built"). The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
 because both aim at the same thing: the Steam Deck is GPU-bound at high resolution, and drawing
 fewer pixels is the other half of drawing fewer triangles.
 
@@ -160,6 +160,52 @@ wrong regime, and the optical-flow and interpolation passes would spend GPU that
 **Not recommended for the Deck, and not built here.** This path's motion vectors and depth are the
 prerequisites if it is wanted later on desktop.
 
+## DLSS as built (optional, RTX only)
+
+`--upscaler dlss` (`VOX_UPSCALER=dlss`) with `--dlss-quality auto|dlaa|quality|balanced|performance|ultra`
+(`VOX_DLSS_QUALITY`, default `auto`) uses NVIDIA DLSS Super Resolution through Bevy 0.20's own
+integration (`bevy_anti_alias::dlss`, which wraps NVIDIA's SDK with the `dlss_wgpu` crate). It is
+**compiled out of every normal build**: the `dlss` cargo feature of `vox-client` (and `vox-world`) is off
+by default, so CI, the Steam Deck, the browser and the release builds are unchanged and need no NVIDIA
+software.
+
+**Untested on RTX hardware.** The machine this was written on has a Radeon GPU. What was checked: it
+compiles and links with the feature against NVIDIA's SDK (v310.9.1), the default build is unchanged, and
+on a GPU without DLSS the client says so and runs FSR 2 instead. Nothing has drawn a frame through DLSS.
+
+- **Where it runs:** NVIDIA RTX GPU, Vulkan (Windows and Linux), a driver that offers DLSS. Anywhere else,
+  and in any build without the feature, `--upscaler dlss` logs one line
+  (`[display] --upscaler dlss: ...; using fsr2 instead`) and runs the FSR 2 path with the same scale and
+  sharpness, so the flag is safe to leave in a launcher shortcut. The decision is made once the renderer
+  has started (`DlssAvailable`, `upscale::effective_mode`), not at the command line.
+- **What it reuses from FSR 2:** the depth and motion-vector prepasses, the wind-aware foliage motion
+  vectors and the leaf-card prepass are what DLSS reads for the plants too. It does *not* reuse the
+  jitter, mip bias or render size: Bevy's DLSS component sets all three itself (NVIDIA's jitter sequence,
+  its suggested mip bias, and the render size from the quality mode, so `--render-scale` does not apply
+  to it). The camera therefore gets Bevy's `Dlss` component and none of our `Upscale` (no second jitter,
+  no second `MainPassResolutionOverride`, no RCAS). Bevy requires HDR on the camera (it adds it) and MSAA
+  must be off, which also means the far-march rings do not run, as with FSR 2.
+- **Build it:** you need (1) the DLSS SDK at the tag matching `dlss_wgpu` (v310.9.1 for `dlss_wgpu` 6.0):
+  `git clone --branch v310.9.1 https://github.com/NVIDIA/DLSS` and `DLSS_SDK=/absolute/path/to/it`;
+  (2) the Vulkan SDK's headers, `VULKAN_SDK=/path` (the `include/vulkan` folder is all that is read; the
+  Khronos `Vulkan-Headers` repository is enough); (3) clang for bindgen. Then
+  `cargo build --release -p vox-client --features dlss`. The SDK repository is about 1.6 GB.
+- **Ship it:** the binary needs `libnvidia-ngx-dlss.so.310.9.1` (Linux) or `nvngx_dlss.dll` (Windows) from
+  `$DLSS_SDK/lib/<platform>/rel/` beside it. Without that file DLSS is reported unavailable and FSR 2
+  runs; it does not crash.
+- **Licence (read `LICENSE.txt` in the SDK; this is a summary, not legal advice):** NVIDIA grants the right
+  to distribute the SDK's runtime library as part of an application that has material functionality of its
+  own, on terms at least as protective as theirs (our end-user terms need to cover this), and to notify
+  NVIDIA of any known misuse. Do not put any part of the SDK in this repository or distribute it on its
+  own. The application must carry the licence and copyright text of the Programming Guide's section 9.5
+  (`doc/DLSS_Programming_Guide_Release.pdf`) and attribute DLSS with NVIDIA's marks on a splash screen, in
+  the about box and in the credits; use of the marks needs NVIDIA's approval of the artwork. None of that is
+  in the game yet, so **a release build with `--features dlss` is not ready to ship until the credits and the
+  licence text are added.** NVIDIA may also name the application as a DLSS user in its marketing.
+- **Not done:** DLSS ray reconstruction, frame generation and DLAA-specific tuning (the `dlaa` quality is
+  passed through); no launcher or settings-file option; no Steam or release-workflow change; the
+  CI does not build the feature (it would need the SDK and its licence on the runner).
+
 ## Where Vox is today
 
 - `--render-scale 0.25..1` (`VOX_RENDER_SCALE`, `bins/vox-client/src/display.rs`) shrinks the
@@ -259,7 +305,8 @@ it needs everything B's TAA needs, plus:
   needs an NVIDIA RTX GPU and driver. It cannot run on the Steam Deck (an AMD RDNA 2 APU) or
   any AMD or Intel GPU. As an *optional* extra for RTX desktops it is feasible later, behind a
   Cargo feature and a runtime check, and it needs the same motion vectors and jitter as C
-  (and an SDK licence in the release process). It does nothing for the Deck.
+  (and an SDK licence in the release process). It does nothing for the Deck. (Built that way: see
+  "DLSS as built".)
 - **"FSMR"** is, I take it, FSR (FidelityFX Super Resolution): options A and C above. AMD's
   newest machine-learning FSR (FSR 4) needs RDNA 4 and is not available on the Deck either.
 

@@ -156,6 +156,10 @@ pub struct Start {
     /// the upscaler's sharpening, 0 to 1 (`--sharpness`, or `VOX_SHARPNESS`)
     #[serde(default)]
     pub sharpness: Option<String>,
+    /// for `--upscaler dlss`: `auto`, `dlaa`, `quality`, `balanced`, `performance` or `ultra`
+    /// (`--dlss-quality`, or `VOX_DLSS_QUALITY`); unset is `auto`
+    #[serde(default)]
+    pub dlss_quality: Option<String>,
     /// overrides of the far-field numbers, each `key=value` (keys and rules in
     /// vox_world::detail). The desktop fills them from `--far-<key>` flags and `VOX_FAR_<KEY>`
     /// environment variables; the page may send them too. Bad pairs are logged and ignored.
@@ -301,7 +305,8 @@ pub fn app(start: Start, assets: String) -> App {
         word(&start.sharpness, "VOX_SHARPNESS").as_deref(),
         profile == vox_world::detail::Profile::Deck && !cfg!(target_arch = "wasm32") && !measuring,
     );
-    for p in &upscale_problems {
+    let (upscale, dlss_problems) = upscale.with_dlss_quality_word(word(&start.dlss_quality, "VOX_DLSS_QUALITY").as_deref());
+    for p in upscale_problems.iter().chain(&dlss_problems) {
         vox_world::note!("[display] {p}");
     }
     // the render scale of the window itself (the compositor upscales): only when no upscaler
@@ -322,7 +327,11 @@ pub fn app(start: Start, assets: String) -> App {
         vox_world::note!("[display] render scale {scale}");
     }
     if upscale.active() {
-        vox_world::note!("[display] upscaler {} at {} (sharpness {})", upscale.mode.name(), upscale.scale, upscale.sharpness);
+        if upscale.mode == vox_world::upscale::Mode::Dlss {
+            vox_world::note!("[display] upscaler dlss, quality {} (fsr2 at {} if DLSS cannot run)", upscale.dlss_quality.name(), upscale.scale);
+        } else {
+            vox_world::note!("[display] upscaler {} at {} (sharpness {})", upscale.mode.name(), upscale.scale, upscale.sharpness);
+        }
     }
     // measurement mode (native only, `VOX_FRAME_LOG`): frames are timed, so vsync must not cap them
     #[cfg(not(target_arch = "wasm32"))]
@@ -357,6 +366,8 @@ pub fn app(start: Start, assets: String) -> App {
         let (id, source) = overlay_reader::PackReader::source(assets.clone());
         app.register_asset_source(id, source);
     }
+    // DLSS asks the Vulkan instance for extensions, so its project id is in the world before the renderer starts
+    vox_world::upscale::dlss::init(&mut app);
     app.add_plugins(
         DefaultPlugins
             .set(WindowPlugin {
