@@ -745,9 +745,32 @@ fn an_inventory_over_the_caps_is_refused() {
     let stack = ItemStack { id: "bone".into(), count: 1 };
     assert!(sane_inventory(&vec![stack.clone(); MAX_BAG_STACKS], &[]));
     assert!(!sane_inventory(&vec![stack; MAX_BAG_STACKS + 1], &[]));
-    let slot = (0u8, "bone".to_string());
-    assert!(sane_inventory(&[], &vec![slot.clone(); MAX_EQUIPPED]));
-    assert!(!sane_inventory(&[], &vec![slot; MAX_EQUIPPED + 1]));
+    let slots = |n: usize| (0..n).map(|i| (i as u8, "bone".to_string())).collect::<Vec<_>>();
+    assert!(sane_inventory(&[], &slots(MAX_EQUIPPED)));
+    assert!(!sane_inventory(&[], &slots(MAX_EQUIPPED + 1)));
+}
+
+#[test]
+fn an_inventory_needs_slots_in_range_and_not_repeated() {
+    let at = |slot: u8| [(slot, "bone".to_string())];
+    assert!(sane_inventory(&[], &at(0)));
+    assert!(sane_inventory(&[], &at(MAX_EQUIPPED as u8 - 1)));
+    assert!(!sane_inventory(&[], &at(MAX_EQUIPPED as u8)));
+    assert!(!sane_inventory(&[], &at(255)));
+    let twice = [(1u8, "bone".to_string()), (1u8, "iron_sword".to_string())];
+    assert!(!sane_inventory(&[], &twice), "one slot holds one item");
+    assert!(sane_slot(0) && sane_slot(MAX_EQUIPPED as u8 - 1));
+    assert!(!sane_slot(MAX_EQUIPPED as u8) && !sane_slot(255));
+}
+
+#[test]
+fn a_drop_needs_a_clean_id_and_a_count_above_zero() {
+    assert!(sane_drop_item("bone", 1));
+    assert!(sane_drop_item("bone", u16::MAX));
+    assert!(!sane_drop_item("bone", 0));
+    assert!(!sane_drop_item("", 1));
+    assert!(!sane_drop_item("Bone", 1));
+    assert!(!sane_drop_item(&"a".repeat(MAX_ITEM_ID + 1), 1));
 }
 
 #[test]

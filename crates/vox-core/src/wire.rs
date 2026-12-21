@@ -487,13 +487,14 @@ pub enum ToServer {
     /// worn or held; answered by a fresh [`ToClient::Inventory`]. `item` is checked with
     /// [`sane_item_id`]. Added last.
     EquipItem { item: String },
-    /// Take off what is in equipment slot `slot`. Answered by a fresh [`ToClient::Inventory`]. Added last.
+    /// Take off what is in equipment slot `slot` (`Slot::code`). Nothing is taken off unless [`sane_slot`] holds and names a slot; the bag is sent back either way.
+    /// Answered by a fresh [`ToClient::Inventory`]. Added last.
     UnequipItem { slot: u8 },
     /// Use one of the bag's items `item` (eat, drink, ...). Answered by a fresh [`ToClient::Inventory`].
     /// `item` is checked with [`sane_item_id`]. Added last.
     UseItem { item: String },
-    /// Drop `count` of the bag's items `item` in front of the sender; `count` must be above zero.
-    /// `item` is checked with [`sane_item_id`]. Added last.
+    /// Drop `count` of the bag's items `item` in front of the sender. Checked with
+    /// [`sane_drop_item`]: a clean id and a count above zero. Added last.
     DropItem { item: String, count: u16 },
     /// Pick up the drop `drop`, if it is near enough. Added last.
     Pickup { drop: u32 },

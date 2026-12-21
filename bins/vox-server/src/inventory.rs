@@ -16,10 +16,11 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params};
-use vox_core::gear::Slot;
+use vox_core::gear::{Gearbook, Slot};
 use vox_core::inventory::{COIN_ITEM, Inventory};
 use vox_core::wire::{ItemStack, ToClient};
 
@@ -34,12 +35,10 @@ const SCHEMA: &str = "CREATE TABLE IF NOT EXISTS player_bag(account INTEGER NOT 
 CREATE TABLE IF NOT EXISTS player_equip(account INTEGER NOT NULL, slot TEXT NOT NULL, item TEXT NOT NULL, PRIMARY KEY(account, slot));
 CREATE TABLE IF NOT EXISTS bag_imported(account INTEGER PRIMARY KEY);";
 
-/// The wire's number for an equipment slot (`ToClient::Inventory`'s `equipped`).
-pub(crate) fn slot_code(slot: Slot) -> u8 {
-    match slot {
-        Slot::Weapon => 0,
-        Slot::Ammo => 1,
-    }
+/// What each item does, from the repository's `data/gear.json` (the client reads the same file).
+pub(crate) fn gear() -> &'static Gearbook {
+    static GEAR: OnceLock<Gearbook> = OnceLock::new();
+    GEAR.get_or_init(|| Gearbook::from_json(include_str!("../../../data/gear.json"), trade::items()).expect("data/gear.json checks"))
 }
 
 /// The name a slot is stored under.
@@ -129,15 +128,43 @@ impl<'a> Store<'a> {
 
     /// Puts up to `n` of `id` in the account's bag and returns how many fitted (C2's rules: coins
     /// to the purse, the rest by stacks).
-    #[allow(dead_code)] // the item messages and pickups (C5, C7) are its callers
+    #[allow(dead_code)] // pickups (C7) are its caller
     pub(crate) fn add_item(&self, account: u64, id: &str, n: u32) -> Option<u32> {
         self.mutate(account, |inv| inv.add(trade::items(), id, n))
     }
 
     /// Takes up to `n` of `id` out and returns how many came out.
-    #[allow(dead_code)] // the item messages (C5) call it
+    #[allow(dead_code)] // drops (C7) call it
     pub(crate) fn remove_item(&self, account: u64, id: &str, n: u32) -> Option<u32> {
         self.mutate(account, |inv| inv.remove(id, n))
+    }
+
+    /// Puts the bag's `id` on, by `Inventory::equip`: the weapon it displaces goes back to the bag.
+    /// True if it was equipped; false, with nothing changed, if it is not equippable, not in the
+    /// bag, or the bag has no room for the weapon that would come back. The item's class is advice:
+    /// any account may wield any weapon.
+    pub(crate) fn equip_item(&self, account: u64, id: &str) -> bool {
+        self.mutate(account, |inv| inv.equip(trade::items(), gear(), id).is_ok()).unwrap_or(false)
+    }
+
+    /// Takes off what is in `slot`, by `Inventory::unequip`. True if the slot is now empty; false,
+    /// with nothing changed, if a weapon had no room to go back to the bag.
+    pub(crate) fn unequip_item(&self, account: u64, slot: Slot) -> bool {
+        self.mutate(account, |inv| inv.unequip(trade::items(), slot).is_ok()).unwrap_or(false)
+    }
+
+    /// Uses one `id` that heals, if `hurt` (the player has half-hearts to get back): takes it out
+    /// of the bag and returns the half-hearts it heals. None, with nothing changed, if it is not a
+    /// healing consumable, the bag has none, or `hurt` is false (a potion is not wasted at full health).
+    pub(crate) fn use_heal(&self, account: u64, id: &str, hurt: bool) -> Option<u8> {
+        self.mutate(account, |inv| {
+            if !hurt || !inv.can_use(gear(), id) {
+                return None;
+            }
+            let heal = gear().get(id)?.heal?;
+            (inv.remove(id, 1) == 1).then_some(heal)
+        })
+        .flatten()
     }
 
     /// Names `item` as what is in `slot`, or empties the slot, with no checks: it does not take the
@@ -184,7 +211,7 @@ impl<'a> Store<'a> {
         Some(ToClient::Inventory {
             coins: inv.coins,
             bag: inv.bag.into_iter().map(|(id, count)| ItemStack { id, count }).collect(),
-            equipped: inv.equipped.into_iter().map(|(slot, id)| (slot_code(slot), id)).collect(),
+            equipped: inv.equipped.into_iter().map(|(slot, id)| (slot.code(), id)).collect(),
         })
     }
 
