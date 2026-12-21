@@ -15,7 +15,7 @@ use bevy::{
         component::Component,
         entity::Entity,
         error::BevyError,
-        query::{Has, Or, With, Without},
+        query::{Has, With, Without},
         resource::Resource,
         schedule::IntoScheduleConfigs,
         system::{Commands, Query, Res},
@@ -104,8 +104,9 @@ fn init_pipelines(mut commands: Commands, fullscreen: Res<FullscreenShader>, ass
     commands.insert_resource(FsrPipelines { layout, easu, rcas });
 }
 
-/// A view that still has the upscaler's parts but no longer has [`Upscale`].
-type Stale = (Or<(With<MainPassResolutionOverride>, With<ViewFsrPipelines>)>, Without<Upscale>);
+/// A view that still has the upscaler's parts but no longer has [`Upscale`]. (Keyed on our own
+/// `ViewFsrPipelines`: another upscaler's `MainPassResolutionOverride`, DLSS's, is not ours to remove.)
+type Stale = (With<ViewFsrPipelines>, Without<Upscale>);
 
 /// What the EASU node reads.
 type EasuView = (&'static ViewTarget, &'static ViewFsrPipelines, &'static DynamicUniformIndex<Fsr1Uniform>);
@@ -229,6 +230,7 @@ pub struct UpscalePlugin;
 
 impl Plugin for UpscalePlugin {
     fn build(&self, app: &mut App) {
+        super::dlss::build(app);
         app.init_resource::<Settings>()
             .add_plugins((ExtractComponentPlugin::<Upscale>::default(), UniformComponentPlugin::<Fsr1Uniform>::default(), UniformComponentPlugin::<super::temporal::Fsr2Uniform>::default()))
             .add_systems(Update, apply_settings);

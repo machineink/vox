@@ -62,6 +62,10 @@ jobs:
         run: cargo test --workspace --locked
       - name: Check the workspace
         run: cargo check --workspace --locked
+      # the client as the release builds it, with NVIDIA DLSS (the SDK is fetched, never committed)
+      - uses: ./.github/actions/dlss-sdk
+      - name: Check the client with DLSS
+        run: cargo check -p vox-client --features dlss --locked
       - name: Check the browser client (wasm32)
         run: cargo check -p vox-client --target wasm32-unknown-unknown --locked
       - name: Verify signed pack manifests

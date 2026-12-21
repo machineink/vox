@@ -8,7 +8,10 @@ import {
   DISPLAY_BRIGHTNESS,
   DISPLAY_FPS,
   DISPLAY_WINDOWS,
+  AA_OPTIONS,
   FAR_KEYS,
+  UPSCALER_OPTIONS,
+  UPSCALE_QUALITY_OPTIONS,
   settingsFarValueOk,
   type GameSettings,
 } from "../api";
@@ -129,6 +132,84 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 }
               />
             </Row>
+          </Card>
+
+          <Card title="Anti-aliasing">
+            <Row first label="Edge smoothing" hint="MSAA is best and heaviest; FXAA is lightest">
+              <SegmentedControl
+                size="xs"
+                aria-label="Anti-aliasing"
+                value={s.graphics.anti_aliasing ?? ""}
+                data={AA_OPTIONS}
+                onChange={(value) => setGraphics({ anti_aliasing: value })}
+              />
+              {s.graphics.anti_aliasing !== null && (
+                <Button size="xs" variant="default" onClick={() => setGraphics({ anti_aliasing: null })}>
+                  Automatic
+                </Button>
+              )}
+            </Row>
+            <Text size="xs" c="dimmed" pb="sm">
+              {s.graphics.anti_aliasing === null
+                ? "Automatic: MSAA, except Off on Low and the Steam Deck. "
+                : ""}
+              FXAA and SMAA are not used while an upscaler is on, and they switch off the experimental far ray march.
+            </Text>
+          </Card>
+
+          <Card title="Upscaling">
+            <Row first label="Upscaler" hint="Draws the game smaller, then sharpens it back up">
+              <SegmentedControl
+                size="xs"
+                aria-label="Upscaler"
+                value={s.graphics.upscaler ?? ""}
+                data={UPSCALER_OPTIONS}
+                onChange={(value) => setGraphics({ upscaler: value })}
+              />
+              {s.graphics.upscaler !== null && (
+                <Button size="xs" variant="default" onClick={() => setGraphics({ upscaler: null })}>
+                  Automatic
+                </Button>
+              )}
+            </Row>
+            {s.graphics.upscaler === null && (
+              <Text size="xs" c="dimmed" pb="sm">
+                Automatic: Off, except FSR 1 on the Steam Deck preset.
+              </Text>
+            )}
+            {s.graphics.upscaler === "dlss" && (
+              <Text size="xs" c="dimmed" pb="sm">
+                DLSS needs an NVIDIA RTX graphics card. On any other card the game uses FSR 2 instead.
+              </Text>
+            )}
+            {s.graphics.upscaler !== "off" && (
+              <>
+                <Row label="Quality mode" hint="Native is sharpest; Ultra Performance is fastest">
+                  <SegmentedControl
+                    size="xs"
+                    aria-label="Quality mode"
+                    value={s.graphics.upscale_quality ?? "quality"}
+                    data={UPSCALE_QUALITY_OPTIONS}
+                    onChange={(value) => setGraphics({ upscale_quality: value })}
+                  />
+                </Row>
+                <Row label="Sharpness" hint="How crisp the stretched picture is">
+                  <SliderValue
+                    label="Sharpness"
+                    w={150}
+                    value={s.graphics.sharpness ?? 0.8}
+                    min={0}
+                    max={1}
+                    step={0.1}
+                    show={(s.graphics.sharpness ?? 0.8).toFixed(1)}
+                    onChange={(v) => setGraphics({ sharpness: Math.round(v * 10) / 10 })}
+                  />
+                </Row>
+              </>
+            )}
+            <Text size="xs" c="dimmed" pb="sm">
+              DLSS is NVIDIA's. NVIDIA and DLSS are trademarks of NVIDIA Corporation.
+            </Text>
           </Card>
 
           <Card title="Display">

@@ -53,7 +53,7 @@ pub const PAD: &[&str] = &[
 ];
 
 /// The graphics settings as the page edits them (`vox_settings::Graphics` only serializes).
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct GraphicsForm {
     #[serde(default)]
     pub detail: Option<String>,
@@ -61,6 +61,18 @@ pub struct GraphicsForm {
     pub intro: Option<bool>,
     #[serde(default)]
     pub far: BTreeMap<String, String>,
+    /// `off`, `fsr1`, `fsr2` or `dlss`; `None` is the preset's own (off, FSR 1 on the Deck)
+    #[serde(default)]
+    pub upscaler: Option<String>,
+    /// `native`, `quality`, `balanced`, `performance` or `ultra`
+    #[serde(default)]
+    pub upscale_quality: Option<String>,
+    /// `off`, `msaa`, `fxaa` or `smaa`; `None` is the preset's own
+    #[serde(default)]
+    pub anti_aliasing: Option<String>,
+    /// 0 to 1
+    #[serde(default)]
+    pub sharpness: Option<f64>,
 }
 
 /// The `[display]` table as the page edits it (`vox_settings::Display`). `None` is "the game
@@ -180,7 +192,16 @@ fn check_controls(c: &Controls) -> Result<(), String> {
 }
 
 fn check_graphics(g: &GraphicsForm) -> Result<Graphics, String> {
-    let (clean, problems) = Graphics { detail: g.detail.clone(), intro: g.intro, far: g.far.clone() }.sanitized();
+    let (clean, problems) = Graphics {
+        detail: g.detail.clone(),
+        intro: g.intro,
+        far: g.far.clone(),
+        upscaler: g.upscaler.clone(),
+        upscale_quality: g.upscale_quality.clone(),
+        anti_aliasing: g.anti_aliasing.clone(),
+        sharpness: g.sharpness,
+    }
+    .sanitized();
     if problems.is_empty() { Ok(clean) } else { Err(problems.join("; ")) }
 }
 
@@ -244,7 +265,7 @@ pub fn load(dir: &Path) -> Loaded {
     Loaded {
         folder: dir.to_string_lossy().into_owned(),
         settings: GameSettings {
-            graphics: GraphicsForm { detail: g.detail, intro: g.intro, far: g.far },
+            graphics: GraphicsForm { detail: g.detail, intro: g.intro, far: g.far, upscaler: g.upscaler, upscale_quality: g.upscale_quality, anti_aliasing: g.anti_aliasing, sharpness: g.sharpness },
             controls,
             voice: Voice::load(dir),
             display: DisplayForm { window: display.window, fps: display.fps, brightness: display.brightness },
@@ -310,6 +331,18 @@ pub fn fill_graphics(dir: &Path, own: &Graphics) -> Result<Graphics, String> {
     }
     if merged.intro.is_none() {
         merged.intro = own.intro;
+    }
+    if merged.upscaler.is_none() {
+        merged.upscaler = own.upscaler.clone();
+    }
+    if merged.upscale_quality.is_none() {
+        merged.upscale_quality = own.upscale_quality.clone();
+    }
+    if merged.anti_aliasing.is_none() {
+        merged.anti_aliasing = own.anti_aliasing.clone();
+    }
+    if merged.sharpness.is_none() {
+        merged.sharpness = own.sharpness;
     }
     for (key, value) in &own.far {
         merged.far.entry(key.clone()).or_insert_with(|| value.clone());
@@ -435,6 +468,10 @@ mod tests {
         type Change = Box<dyn Fn(&mut GameSettings)>;
         let cases: Vec<(&str, Change)> = vec![
             ("detail", Box::new(|s| s.graphics.detail = Some("ultra".into()))),
+            ("upscaler", Box::new(|s| s.graphics.upscaler = Some("taa".into()))),
+            ("upscale quality", Box::new(|s| s.graphics.upscale_quality = Some("max".into()))),
+            ("anti-aliasing", Box::new(|s| s.graphics.anti_aliasing = Some("taa".into()))),
+            ("sharpness", Box::new(|s| s.graphics.sharpness = Some(3.0))),
             ("far key", Box::new(|s| drop(s.graphics.far.insert("bogus".into(), "1".into())))),
             ("far value", Box::new(|s| drop(s.graphics.far.insert("march".into(), "1 2".into())))),
             ("action", Box::new(|s| drop(s.controls.keyboard.insert("Teleport".into(), vec![])))),

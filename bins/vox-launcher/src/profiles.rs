@@ -322,7 +322,7 @@ fn read_book(root: &Path, installed: &[String]) -> Result<Option<Profiles>, Stri
 /// The graphics a profile sets, in the form `settings.toml` keeps them. Intro is only moved as
 /// `false`: a file without the key plays the intro, so `true` has nothing to carry.
 fn graphics_of(p: &Profile) -> Graphics {
-    Graphics { detail: p.detail.clone(), intro: (!p.intro).then_some(false), far: p.far.clone() }
+    Graphics { detail: p.detail.clone(), intro: (!p.intro).then_some(false), far: p.far.clone(), ..Default::default() }
 }
 
 /// Whether the profile sets a graphics option the move has to carry.

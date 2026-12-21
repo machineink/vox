@@ -44,6 +44,7 @@ pub mod detail;
 pub mod editor;
 pub mod emote;
 pub mod entities;
+pub mod aa;
 pub mod far_march;
 pub mod upscale;
 pub mod far_tree;

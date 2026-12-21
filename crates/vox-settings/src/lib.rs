@@ -39,6 +39,14 @@ pub const VOICE_FILE: &str = "voice.json";
 pub const DETAILS: [&str; 5] = ["desktop", "browser", "mobile", "high", "deck"];
 /// The keys `--far-<key>` takes (`vox_world::detail::OVERRIDE_KEYS`).
 pub const FAR_KEYS: [&str; 17] = ["far", "view_m", "march", "march_m", "march_steps", "footprint_px", "tree_mb", "far_depth", "far_kbps", "far_mb", "far_ambient", "tex", "water", "haze", "clouds", "cloud_shadows", "foliage"];
+/// The upscalers `[graphics] upscaler` takes (`vox_world::upscale::Mode::WORDS`, less the test-only
+/// bilinear one). `off` is the default; `dlss` falls back to `fsr2` on a machine that cannot run it.
+pub const UPSCALERS: [&str; 4] = ["off", "fsr1", "fsr2", "dlss"];
+/// The quality modes `[graphics] upscale_quality` takes, from the sharpest picture to the fastest:
+/// `native` draws at the window's size (DLAA / FSR native AA), `ultra` is ultra performance.
+pub const UPSCALE_QUALITIES: [&str; 5] = ["native", "quality", "balanced", "performance", "ultra"];
+/// The anti-aliasing modes `[graphics] anti_aliasing` takes (`vox_world::aa::Aa`).
+pub const ANTI_ALIASING: [&str; 4] = ["off", "msaa", "fxaa", "smaa"];
 /// The longest a far value may be, in characters.
 const FAR_VALUE_MAX: usize = 16;
 
@@ -84,7 +92,7 @@ pub fn write_atomic(dir: &Path, name: &str, text: &str) -> io::Result<()> {
 // ---- settings.toml
 
 /// Graphics defaults. Each is `None` (or empty) when the file does not say.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Graphics {
     /// one of [`DETAILS`]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -95,6 +103,18 @@ pub struct Graphics {
     /// far-field overrides by key (one of [`FAR_KEYS`]) to a value of 1 to 16 letters, digits or dots
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub far: BTreeMap<String, String>,
+    /// the upscaler, one of [`UPSCALERS`]; unset is off
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upscaler: Option<String>,
+    /// the upscaler's quality mode, one of [`UPSCALE_QUALITIES`]; unset is `quality`
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upscale_quality: Option<String>,
+    /// anti-aliasing, one of [`ANTI_ALIASING`]; unset is the preset's own
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anti_aliasing: Option<String>,
+    /// the upscaler's sharpening, 0 to 1; unset is the game's own
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sharpness: Option<f64>,
 }
 
 impl Graphics {
@@ -113,6 +133,27 @@ impl Graphics {
                 self.detail = Some(name);
             } else {
                 problems.push(format!("graphics.detail {d:?} is not one of {}; ignored", DETAILS.join(", ")));
+            }
+        }
+        for (field, name, allowed) in [
+            (&mut self.upscaler, "upscaler", &UPSCALERS[..]),
+            (&mut self.upscale_quality, "upscale_quality", &UPSCALE_QUALITIES[..]),
+            (&mut self.anti_aliasing, "anti_aliasing", &ANTI_ALIASING[..]),
+        ] {
+            if let Some(d) = field.take() {
+                let word = d.trim().to_ascii_lowercase();
+                if allowed.contains(&word.as_str()) {
+                    *field = Some(word);
+                } else {
+                    problems.push(format!("graphics.{name} {d:?} is not one of {}; ignored", allowed.join(", ")));
+                }
+            }
+        }
+        if let Some(v) = self.sharpness.take() {
+            if v.is_finite() && (0.0..=1.0).contains(&v) {
+                self.sharpness = Some(v);
+            } else {
+                problems.push(format!("graphics.sharpness {v} is not a number from 0 to 1; ignored"));
             }
         }
         let mut far = BTreeMap::new();
@@ -137,7 +178,7 @@ fn far_value_ok(v: &str) -> bool {
 }
 
 /// The contents of `settings.toml`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Settings {
     /// the `[graphics]` table
     pub graphics: Graphics,
@@ -167,6 +208,19 @@ impl Settings {
                     None => {}
                     Some(toml::Value::Boolean(b)) => g.intro = Some(*b),
                     Some(_) => problems.push("graphics.intro is not true or false; ignored".into()),
+                }
+                for (key, slot) in [("upscaler", &mut g.upscaler), ("upscale_quality", &mut g.upscale_quality), ("anti_aliasing", &mut g.anti_aliasing)] {
+                    match t.get(key) {
+                        None => {}
+                        Some(toml::Value::String(s)) => *slot = Some(s.clone()),
+                        Some(_) => problems.push(format!("graphics.{key} is not text; ignored")),
+                    }
+                }
+                match t.get("sharpness") {
+                    None => {}
+                    Some(toml::Value::Float(f)) => g.sharpness = Some(*f),
+                    Some(toml::Value::Integer(i)) => g.sharpness = Some(*i as f64),
+                    Some(_) => problems.push("graphics.sharpness is not a number; ignored".into()),
                 }
                 match t.get("far") {
                     None => {}
@@ -496,6 +550,26 @@ mod tests {
         assert_eq!(s.graphics.detail.as_deref(), Some("browser"));
         assert_eq!(s.graphics.intro, Some(false));
         assert_eq!(s.graphics.far_pairs(), ["far=false", "far_ambient=0.5", "march=0", "view_m=96"]);
+    }
+
+    #[test]
+    fn upscaler_fields_are_read_and_checked() {
+        let (s, problems) = Settings::parse("[graphics]\nupscaler = \" DLSS \"\nupscale_quality = \"Balanced\"\nanti_aliasing = \"SMAA\"\nsharpness = 1\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(s.graphics.upscaler.as_deref(), Some("dlss"));
+        assert_eq!(s.graphics.upscale_quality.as_deref(), Some("balanced"));
+        assert_eq!(s.graphics.sharpness, Some(1.0));
+        assert_eq!(s.graphics.anti_aliasing.as_deref(), Some("smaa"));
+        let (s, problems) = Settings::parse("[graphics]\nupscaler = \"taa\"\nupscale_quality = 3\nsharpness = 2.5\nanti_aliasing = \"taa\"\n");
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert_eq!(s.graphics, Graphics::default());
+        // what is written reads back the same, and an unset field is not written
+        let mut g = Graphics::default();
+        assert!(!Settings { graphics: g.clone() }.to_toml().contains("upscal"));
+        g.upscaler = Some("fsr2".into());
+        g.sharpness = Some(0.25);
+        let text = Settings { graphics: g.clone() }.to_toml();
+        assert_eq!(Settings::parse(&text).0.graphics, g);
     }
 
     #[test]

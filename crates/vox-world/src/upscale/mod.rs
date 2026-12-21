@@ -21,6 +21,7 @@ use bevy::{
     render::extract_component::ExtractComponent,
 };
 
+pub mod dlss;
 pub mod render;
 pub mod temporal;
 
@@ -47,10 +48,13 @@ pub enum Mode {
     Bilinear,
     /// the temporal upscaler: jittered frames, reprojected history, then RCAS
     Fsr2,
+    /// NVIDIA DLSS Super Resolution (RTX GPUs, Vulkan, a build with the `dlss` feature); anywhere
+    /// else it is [`Mode::Fsr2`] ([`effective_mode`])
+    Dlss,
 }
 
 impl Mode {
-    pub const WORDS: [&'static str; 4] = ["off", "fsr1", "fsr2", "bilinear"];
+    pub const WORDS: [&'static str; 5] = ["off", "fsr1", "fsr2", "dlss", "bilinear"];
 
     /// The mode for a word (trimmed, any case). None for a word that is not one.
     pub fn parse(word: &str) -> Option<Mode> {
@@ -58,6 +62,7 @@ impl Mode {
             "off" | "none" | "native" => Some(Mode::Off),
             "fsr1" | "fsr" | "fsr-1" | "easu" => Some(Mode::Fsr1),
             "fsr2" | "fsr-2" | "fsr3" | "temporal" => Some(Mode::Fsr2),
+            "dlss" | "dlss-sr" => Some(Mode::Dlss),
             "bilinear" | "linear" => Some(Mode::Bilinear),
             _ => None,
         }
@@ -68,6 +73,7 @@ impl Mode {
             Mode::Off => "off",
             Mode::Fsr1 => "fsr1",
             Mode::Fsr2 => "fsr2",
+            Mode::Dlss => "dlss",
             Mode::Bilinear => "bilinear",
         }
     }
@@ -81,19 +87,106 @@ pub struct Settings {
     pub scale: f32,
     /// 0 to 1
     pub sharpness: f32,
+    /// for [`Mode::Dlss`]: how far down DLSS renders (it picks the size; `scale` is only what the
+    /// FSR 2 fallback uses)
+    pub dlss_quality: DlssQuality,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { mode: Mode::Off, scale: 1.0, sharpness: DEFAULT_SHARPNESS }
+        Settings { mode: Mode::Off, scale: 1.0, sharpness: DEFAULT_SHARPNESS, dlss_quality: DlssQuality::Auto }
     }
 }
+
+/// DLSS's quality modes (`--dlss-quality`, `VOX_DLSS_QUALITY`): how far below the output it renders.
+/// The same set as NVIDIA's, with `dlaa` rendering at the output's size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum DlssQuality {
+    /// DLSS chooses from the output's size
+    #[default]
+    Auto,
+    /// native size, antialiased by DLSS
+    Dlaa,
+    /// about 67% per axis
+    Quality,
+    /// about 58%
+    Balanced,
+    /// 50%
+    Performance,
+    /// about 33%
+    UltraPerformance,
+}
+
+impl DlssQuality {
+    pub const WORDS: [&'static str; 6] = ["auto", "dlaa", "quality", "balanced", "performance", "ultra"];
+
+    pub fn parse(word: &str) -> Option<DlssQuality> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(DlssQuality::Auto),
+            "dlaa" | "native" => Some(DlssQuality::Dlaa),
+            "quality" => Some(DlssQuality::Quality),
+            "balanced" => Some(DlssQuality::Balanced),
+            "performance" | "perf" => Some(DlssQuality::Performance),
+            "ultra" | "ultra-performance" | "ultraperformance" => Some(DlssQuality::UltraPerformance),
+            _ => None,
+        }
+    }
+
+    /// The share of the output's size each axis is drawn at in this mode (the same for FSR, where
+    /// the quality words set the render scale); `None` for `auto`, which DLSS picks itself.
+    pub fn scale(self) -> Option<f32> {
+        match self {
+            DlssQuality::Auto => None,
+            DlssQuality::Dlaa => Some(1.0),
+            DlssQuality::Quality => Some(2.0 / 3.0),
+            DlssQuality::Balanced => Some(0.58),
+            DlssQuality::Performance => Some(0.5),
+            DlssQuality::UltraPerformance => Some(1.0 / 3.0),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            DlssQuality::Auto => "auto",
+            DlssQuality::Dlaa => "dlaa",
+            DlssQuality::Quality => "quality",
+            DlssQuality::Balanced => "balanced",
+            DlssQuality::Performance => "performance",
+            DlssQuality::UltraPerformance => "ultra",
+        }
+    }
+}
+
+/// What the machine can do for DLSS, known once the renderer has started: set by [`dlss`] (always
+/// false in a build without the `dlss` feature).
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DlssAvailable(pub bool);
+
+/// The mode that actually runs: DLSS asked for where it cannot run is FSR 2 (the same temporal
+/// inputs, any GPU), and the second value says why, for the log.
+pub fn effective_mode(asked: Mode, dlss_available: bool) -> (Mode, Option<&'static str>) {
+    match (asked, dlss_available) {
+        (Mode::Dlss, false) => (
+            Mode::Fsr2,
+            Some(if cfg!(feature = "dlss") {
+                "DLSS is not available on this machine (it needs an NVIDIA RTX GPU on Vulkan and the DLSS runtime library)"
+            } else {
+                "this build has no DLSS (it is built with the `dlss` feature and the NVIDIA DLSS SDK)"
+            }),
+        ),
+        (m, _) => (m, None),
+    }
+}
+
+/// Marks the world camera as running DLSS, and at which quality.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DlssOn(pub DlssQuality);
 
 impl Settings {
     /// The settings for what was asked, each `None` meaning not asked for. A word that is not a
     /// mode, a number that is not a number, is not asked for either: it comes back as a line to
-    /// log, and the rest is kept. `deck` makes FSR 1 at [`DEFAULT_SCALE`] the default for a
-    /// mode or scale not asked for, since that GPU is a quarter of a desktop's.
+    /// log, and the rest is kept. No mode asked for is off, except that the Deck preset (`deck`) starts with FSR 1 at Quality, which
+    /// settings.toml's `upscaler = "off"` (or a flag) turns off.
     pub fn from_words(mode: Option<&str>, scale: Option<&str>, sharpness: Option<&str>, deck: bool) -> (Settings, Vec<String>) {
         let mut problems = Vec::new();
         let asked_mode = mode.and_then(|w| {
@@ -120,13 +213,48 @@ impl Settings {
             })
             .unwrap_or(DEFAULT_SHARPNESS);
         // a scale asked for with no mode asked for is the old behaviour (the compositor upscales a
-        // smaller window): the mode stays off unless the Deck's default applies
+        // smaller window): the mode stays off unless the Deck preset's default applies
         let mode = asked_mode.unwrap_or(if deck && scale.is_none() { Mode::Fsr1 } else { Mode::Off });
         let scale = match mode {
             Mode::Off => 1.0,
-            Mode::Fsr1 | Mode::Fsr2 | Mode::Bilinear => asked_scale.unwrap_or(DEFAULT_SCALE),
+            Mode::Fsr1 | Mode::Fsr2 | Mode::Dlss | Mode::Bilinear => asked_scale.unwrap_or(DEFAULT_SCALE),
         };
-        (Settings { mode, scale, sharpness: sharp }, problems)
+        (Settings { mode, scale, sharpness: sharp, dlss_quality: DlssQuality::Auto }, problems)
+    }
+
+    /// These settings with a quality mode (settings.toml's `upscale_quality`, or the same words as
+    /// `--dlss-quality`) applied: it sets the render scale of FSR, and DLSS's mode. A render scale or
+    /// DLSS quality asked for by flag or variable (`scale_asked`, `dlss_asked`) is kept over it, and it
+    /// does nothing while the upscaler is off.
+    pub fn with_quality_word(mut self, word: Option<&str>, scale_asked: bool, dlss_asked: bool) -> (Settings, Vec<String>) {
+        let mut problems = Vec::new();
+        let Some(w) = word else { return (self, problems) };
+        let Some(q) = DlssQuality::parse(w).filter(|q| *q != DlssQuality::Auto) else {
+            problems.push(format!("upscale quality {w:?} is not one of native, quality, balanced, performance, ultra; ignored"));
+            return (self, problems);
+        };
+        if self.mode != Mode::Off {
+            if !dlss_asked {
+                self.dlss_quality = q;
+            }
+            if !scale_asked && let Some(s) = q.scale() {
+                self.scale = s;
+            }
+        }
+        (self, problems)
+    }
+
+    /// These settings with the DLSS quality word read (`--dlss-quality`); a word that is not a
+    /// quality is logged by the caller and not asked for.
+    pub fn with_dlss_quality_word(mut self, word: Option<&str>) -> (Settings, Vec<String>) {
+        let mut problems = Vec::new();
+        if let Some(w) = word {
+            match DlssQuality::parse(w) {
+                Some(q) => self.dlss_quality = q,
+                None => problems.push(format!("--dlss-quality {w:?} is not one of {:?}; ignored", DlssQuality::WORDS)),
+            }
+        }
+        (self, problems)
     }
 
     /// Whether the 3D view is upscaled.
@@ -219,14 +347,19 @@ pub struct Upscale {
     pub temporal: bool,
 }
 
+/// What [`apply_settings`] reads from the world camera: its upscaler and its DLSS mark, if any.
+type WorldCameraUpscale = (bevy::ecs::entity::Entity, Option<&'static Upscale>, Option<&'static DlssOn>);
+
 /// Puts [`Upscale`] on the world camera (or takes it off) when [`Settings`] change, and drops
 /// what cannot work at a smaller main pass: defocus samples the depth with whole-target
 /// coordinates. The temporal mode also asks for what it reads: the jitter, the mip bias that goes
 /// with it, the depth and motion-vector prepasses, and no MSAA (the resolve is the antialiasing).
 pub fn apply_settings(
     settings: bevy::ecs::system::Res<Settings>,
-    cams: bevy::ecs::system::Query<(bevy::ecs::entity::Entity, Option<&Upscale>), bevy::ecs::query::With<crate::WorldCamera>>,
+    dlss: bevy::ecs::system::Res<DlssAvailable>,
+    cams: bevy::ecs::system::Query<WorldCameraUpscale, bevy::ecs::query::With<crate::WorldCamera>>,
     mut commands: bevy::ecs::system::Commands,
+    mut told: bevy::ecs::system::Local<bool>,
 ) {
     use bevy::{
         core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass},
@@ -235,13 +368,38 @@ pub fn apply_settings(
             view::Msaa,
         },
     };
-    for (cam, have) in &cams {
-        let want = settings.active().then_some(Upscale {
+    let (mode, why) = effective_mode(settings.mode, dlss.0);
+    if let Some(why) = why
+        && !*told
+    {
+        *told = true;
+        crate::note!("[display] --upscaler dlss: {why}; using fsr2 instead");
+    }
+    for (cam, have, on) in &cams {
+        let want_dlss = (mode == Mode::Dlss).then_some(DlssOn(settings.dlss_quality));
+        let want = (mode != Mode::Off && mode != Mode::Dlss).then_some(Upscale {
             scale: settings.scale,
             sharpness: settings.sharpness,
-            bilinear: settings.mode == Mode::Bilinear,
-            temporal: settings.mode == Mode::Fsr2,
+            bilinear: mode == Mode::Bilinear,
+            temporal: mode == Mode::Fsr2,
         });
+        // DLSS owns the camera's jitter, mip bias and render size, so none of ours runs beside it
+        if on.copied() != want_dlss {
+            let mut e = commands.entity(cam);
+            match want_dlss {
+                Some(w) => {
+                    e.insert(w).remove::<(Upscale, bevy::post_process::dof::DepthOfField)>();
+                    dlss::enable(&mut e, w.0);
+                }
+                None => {
+                    e.remove::<DlssOn>();
+                    dlss::disable(&mut e);
+                }
+            }
+        }
+        if want_dlss.is_some() {
+            continue;
+        }
         match (want, have) {
             (Some(w), Some(h)) if w == *h => {}
             (Some(w), _) => {
@@ -273,10 +431,40 @@ mod tests {
         assert_eq!(Mode::parse("bilinear"), Some(Mode::Bilinear));
         assert_eq!(Mode::parse("fsr2"), Some(Mode::Fsr2));
         assert_eq!(Mode::parse("Temporal"), Some(Mode::Fsr2));
-        assert_eq!(Mode::parse("dlss"), None);
+        assert_eq!(Mode::parse("dlss"), Some(Mode::Dlss));
+        assert_eq!(Mode::parse("dlls"), None);
         for w in Mode::WORDS {
             assert_eq!(Mode::parse(w).map(Mode::name), Some(w));
         }
+    }
+
+    #[test]
+    fn dlss_quality_words() {
+        for w in DlssQuality::WORDS {
+            assert_eq!(DlssQuality::parse(w).map(DlssQuality::name), Some(w));
+        }
+        assert_eq!(DlssQuality::parse(" Performance "), Some(DlssQuality::Performance));
+        assert_eq!(DlssQuality::parse("ultra-performance"), Some(DlssQuality::UltraPerformance));
+        assert_eq!(DlssQuality::parse("max"), None);
+        let (s, p) = Settings::default().with_dlss_quality_word(Some("balanced"));
+        assert_eq!((s.dlss_quality, p.len()), (DlssQuality::Balanced, 0));
+        let (s, p) = Settings::default().with_dlss_quality_word(Some("ludicrous"));
+        assert_eq!((s.dlss_quality, p.len()), (DlssQuality::Auto, 1), "a bad word is logged and not asked for");
+        assert_eq!(Settings::default().with_dlss_quality_word(None).0.dlss_quality, DlssQuality::Auto);
+    }
+
+    #[test]
+    fn dlss_where_it_cannot_run_is_fsr2() {
+        assert_eq!(effective_mode(Mode::Dlss, true), (Mode::Dlss, None));
+        let (m, why) = effective_mode(Mode::Dlss, false);
+        assert_eq!(m, Mode::Fsr2);
+        assert!(why.is_some_and(|w| w.contains("DLSS")), "the log line says why: {why:?}");
+        for m in [Mode::Off, Mode::Fsr1, Mode::Fsr2, Mode::Bilinear] {
+            assert_eq!(effective_mode(m, false), (m, None), "only DLSS falls back");
+        }
+        // asked for with a scale and sharpness, the fallback keeps them
+        let (s, _) = Settings::from_words(Some("dlss"), Some("0.5"), Some("0.3"), false);
+        assert_eq!((s.mode, s.scale, s.sharpness), (Mode::Dlss, 0.5, 0.3));
     }
 
     #[test]
@@ -361,31 +549,54 @@ mod tests {
     }
 
     #[test]
+    fn quality_modes_set_the_scale_and_dlss_unless_asked_otherwise() {
+        let on = |m| Settings::from_words(Some(m), None, None, false).0;
+        let (s, p) = on("fsr2").with_quality_word(Some("performance"), false, false);
+        assert!(p.is_empty());
+        assert_eq!((s.scale, s.dlss_quality), (0.5, DlssQuality::Performance));
+        // a render scale asked for by flag wins over the mode; so does a DLSS quality
+        let (s, _) = on("dlss").with_quality_word(Some("ultra"), true, true);
+        assert_eq!((s.scale, s.dlss_quality), (DEFAULT_SCALE, DlssQuality::Auto));
+        // native is full size
+        assert_eq!(on("fsr1").with_quality_word(Some("native"), false, false).0.scale, 1.0);
+        // off stays off at full scale, whatever mode is saved
+        let (s, _) = on("off").with_quality_word(Some("ultra"), false, false);
+        assert_eq!((s.mode, s.scale), (Mode::Off, 1.0));
+        // auto is not a mode a player picks; a bad word is logged
+        assert_eq!(on("fsr2").with_quality_word(Some("auto"), false, false).1.len(), 1);
+        assert_eq!(on("fsr2").with_quality_word(Some("huge"), false, false).1.len(), 1);
+        assert_eq!(on("fsr2").with_quality_word(None, false, false).0.scale, DEFAULT_SCALE);
+    }
+
+    #[test]
     fn settings_from_what_was_asked() {
-        // nothing asked for: off on a desktop, FSR 1 at Quality on the Deck
+        // nothing asked for: off, and FSR 1 at Quality on the Deck preset
         let (s, p) = Settings::from_words(None, None, None, false);
         assert_eq!((s.mode, s.scale), (Mode::Off, 1.0));
         assert!(p.is_empty());
         let (s, _) = Settings::from_words(None, None, None, true);
         assert_eq!((s.mode, s.scale), (Mode::Fsr1, DEFAULT_SCALE));
+        // asked for off on the Deck is off, at full scale
+        let (s, _) = Settings::from_words(Some("off"), None, None, true);
+        assert_eq!((s.mode, s.scale), (Mode::Off, 1.0));
         // asked for: FSR 1 with its default scale, or with a scale
         let (s, _) = Settings::from_words(Some("fsr1"), None, Some("0.5"), false);
         assert_eq!((s.mode, s.scale, s.sharpness), (Mode::Fsr1, DEFAULT_SCALE, 0.5));
         let (s, _) = Settings::from_words(Some("fsr1"), Some("0.5"), None, false);
         assert_eq!((s.mode, s.scale), (Mode::Fsr1, 0.5));
         // the temporal mode takes the same scale and sharpness
-        let (s, _) = Settings::from_words(Some("fsr2"), Some("0.5"), None, true);
+        let (s, _) = Settings::from_words(Some("fsr2"), Some("0.5"), None, false);
         assert_eq!((s.mode, s.scale), (Mode::Fsr2, 0.5));
         let (s, _) = Settings::from_words(Some("fsr2"), None, None, false);
         assert_eq!((s.mode, s.scale), (Mode::Fsr2, DEFAULT_SCALE));
-        // off asked for on the Deck is off, at full scale
-        let (s, _) = Settings::from_words(Some("off"), None, None, true);
+        // off asked for is off, at full scale
+        let (s, _) = Settings::from_words(Some("off"), None, None, false);
         assert_eq!((s.mode, s.scale), (Mode::Off, 1.0));
-        // a scale alone keeps the old render scale (the compositor does the upscaling), even on the Deck
+        // a scale alone keeps the old render scale (the compositor does the upscaling)
         let (s, _) = Settings::from_words(None, Some("0.75"), None, true);
         assert_eq!(s.mode, Mode::Off);
         // bad words are logged and ignored
-        let (s, p) = Settings::from_words(Some("fsr9"), Some("tiny"), Some("sharp"), true);
+        let (s, p) = Settings::from_words(Some("fsr9"), Some("tiny"), Some("sharp"), false);
         assert_eq!((s.mode, s.sharpness), (Mode::Off, DEFAULT_SHARPNESS), "a bad mode word is not asked for, and a scale was");
         assert_eq!(p.len(), 3);
     }
