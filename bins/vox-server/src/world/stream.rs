@@ -54,9 +54,24 @@ impl WorldState {
     /// message would say nothing. Uniform dark (0, 0) is sent, because sealed rock must not read as open
     /// sky. Not cached: a chunk's light moves with its edits, and most of it is one byte.
     pub(crate) fn chunk_light_message(&self, key: ChunkKey) -> Option<ToClient> {
+        self.light_message(key, false)
+    }
+
+    /// The light of a chunk lit uniform open, as a message. `chunk_light_message` leaves it out because a
+    /// client sent nothing reads open, but a client that already holds other light for the chunk (it was
+    /// dark under a roof that has since gone) keeps drawing that until something replaces it.
+    /// `broadcast_light` goes only to holders, so it sends this too. None when no pass has lit the
+    /// chunk's current version.
+    pub(crate) fn chunk_light_message_for_holders(&self, key: ChunkKey) -> Option<ToClient> {
+        self.light_message(key, true)
+    }
+
+    /// The message behind both: with `send_open` a uniform open chunk is encoded, and a blob too big for
+    /// one message goes as uniform open (a holder would otherwise keep its stale light).
+    fn light_message(&self, key: ChunkKey, send_open: bool) -> Option<ToClient> {
         let version = self.world.chunk(key)?.version;
         let light = self.light_of(key, version)?;
-        if light.is_uniform() && light.get(0) == (15, 0) {
+        if light.is_uniform() && light.get(0) == (15, 0) && !send_open {
             return None;
         }
         let data = light.encode();
@@ -66,7 +81,10 @@ impl WorldState {
         const HEADER: usize = 32;
         if data.len() + HEADER > wire::MAX_MESSAGE {
             tracing::warn!("light for {}: chunk {key:?} is too big for one message ({} bytes); it is sent open", self.cfg.name, data.len());
-            return None;
+            if !send_open {
+                return None;
+            }
+            return Some(ToClient::ChunkLight { key, data: vox_core::light::ChunkLight::uniform(15, 0).encode() });
         }
         Some(ToClient::ChunkLight { key, data })
     }
@@ -141,11 +159,12 @@ impl WorldState {
     /// player who already has a chunk keeps the open light it was served with until something else
     /// resends the chunk, which is how the first build of this feature drew a lamp that lit nothing
     /// (the reviewer of bead `vox-lo1.30` found it). The blocks do not change, so only the light
-    /// goes out, and a chunk whose light is uniform-open still sends nothing.
+    /// goes out. A chunk whose light is uniform open goes too: a holder may hold dark light from before a roof
+    /// came off, and the open light replaces it (`chunk_light_message_for_holders`).
     pub(crate) fn broadcast_light(&mut self, keys: &[ChunkKey]) {
         let mut gone = Vec::new();
         for key in keys {
-            let Some(m) = self.chunk_light_message(*key) else { continue };
+            let Some(m) = self.chunk_light_message_for_holders(*key) else { continue };
             for (conn, p) in self.players.iter_mut() {
                 let holds = p.interest.as_ref().is_none_or(|i| i.holds(*key));
                 if holds && !Self::send_to(&p.tx, &m) {

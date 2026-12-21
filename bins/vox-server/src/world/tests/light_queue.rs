@@ -364,3 +364,68 @@ fn an_edit_is_sent_ahead_of_a_fills_backlog() {
     same_as_server(&s, room, &sent(room).expect("the room's light was sent"));
     same_as_server(&s, ChunkKey::of(last), &sent(ChunkKey::of(last)).expect("the chunk's light was sent"));
 }
+
+/// Bead vox-1eg.16.122: a chunk lit uniform open is not sent at a join (a fresh client reads a missing
+/// chunk as open), but a holder that has the chunk dark under a roof must be sent the open light once the
+/// roof is gone, or it keeps drawing the chunk dark.
+#[test]
+fn a_roof_removed_sends_the_open_light_to_a_holder() {
+    let mut s = open("roof-off");
+    let mut rx = join(&mut s, 1);
+    let under = ChunkKey([1, 0, 1]);
+    // The chunk under is all glass, which light passes (a chunk of air is not kept), shut in by stone: a
+    // roof at y 32 and walls one block out from its sides, so that it is dark to the cell. The chunk
+    // over it is glass above the roof, so that it is kept and the sky reaches down through it.
+    let glass = id(&s, "glass");
+    // the test world's rules take every block as solid; the real ones let glass through
+    s.light_rules.clear = vox_core::octree::Classes::from_palette(&s.cfg.palette, BLOCKS).unwrap();
+    for x in 31..=64 {
+        for z in 31..=64 {
+            let edge = x == 31 || x == 64 || z == 31 || z == 64;
+            for y in 0..=63 {
+                if y == 32 || edge {
+                    s.world.set([x, y, z], 1);
+                } else {
+                    s.world.set([x, y, z], glass);
+                }
+            }
+        }
+    }
+    let keys: Vec<ChunkKey> = s.world.chunk_keys().collect();
+    let _ = vox_core::light::sky_pass(&s.world, &|i: u16| i != glass, &keys, &mut s.light);
+    for k in keys {
+        let v = s.world.chunk(k).unwrap().version;
+        s.light_versions.insert(k, v);
+    }
+    let dark = s.light_of(under, s.world.chunk(under).unwrap().version).expect("the chunk is lit");
+    assert!(dark.is_uniform() && dark.get(0) == (0, 0), "shut in, the chunk is uniform dark");
+    s.players.get_mut(&1).unwrap().interest = Some(view_holding(&s, &[under]));
+    drain(&mut rx);
+    // the roof comes off, cell by cell as edits do
+    for x in 32..64 {
+        for z in 32..64 {
+            s.world.set([x, 32, z], 0);
+            s.light_queue_edit([x, 32, z]);
+        }
+    }
+    let mut got = Vec::new();
+    for _ in 0..100_000 {
+        s.light_drain();
+        s.light_send_step();
+        got.extend(drain(&mut rx));
+        if s.relights.is_empty() && s.light_sends.is_empty() {
+            break;
+        }
+    }
+    assert!(s.relights.is_empty(), "the light settled");
+    let open = s.light_of(under, s.world.chunk(under).unwrap().version).expect("the chunk is lit again");
+    assert!(open.is_uniform() && open.get(0) == (15, 0), "with the roof gone the chunk is uniform open");
+    let sent: Vec<vox_core::light::ChunkLight> = got
+        .into_iter()
+        .filter_map(|m| if let ToClient::ChunkLight { key, data } = m { (key == under).then(|| vox_core::light::ChunkLight::decode(&data).unwrap()) } else { None })
+        .collect();
+    assert_eq!(sent.len(), 1, "the holder is sent the chunk's open light once");
+    assert_eq!(sent[0], vox_core::light::ChunkLight::uniform(15, 0));
+    // a joiner is still sent nothing for it: a missing chunk reads open
+    assert!(s.chunk_light_message(under).is_none());
+}
