@@ -8,6 +8,13 @@ pub(super) fn facing(yaw: f32, pitch: f32) -> Vec3 {
     Vec3::new(-yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos())
 }
 
+/// The from-above camera's tilt below the horizon for a zoom (metres): 38° close in, 62° far out.
+/// The camera and the click raycast's reach (`controls::click_reach`) both read it, so they agree.
+pub(super) fn diablo_tilt(zoom: f32) -> f32 {
+    let t = ((zoom - 4.0) / 41.0).clamp(0.0, 1.0);
+    (38.0 + 24.0 * t).to_radians()
+}
+
 /// The behind camera: behind and a little right of the head, pulled in if a block is in the
 /// way. Metres.
 pub(super) fn behind_spot(w: &WorldClient) -> Vec3 {
@@ -84,8 +91,7 @@ pub fn camera(
     let (follow_at, follow_dir) = match w.cam_mode {
         CamMode::Diablo => {
             // steeper the further out: 38° looking down close in, 62° far out
-            let t = ((w.zoom_now - 4.0) / 41.0).clamp(0.0, 1.0);
-            let tilt = (38.0 + 24.0 * t).to_radians();
+            let tilt = diablo_tilt(w.zoom_now);
             let dir = facing(w.cam_yaw, -tilt);
             (focus - dir * w.zoom_now, dir)
         }

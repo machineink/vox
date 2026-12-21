@@ -20,6 +20,27 @@ fn fly_allowed(damage: bool, edit: bool) -> bool {
 /// eighths lets you drop through it as before (docs/design/water.md section 7).
 const SINK_LEVEL: u8 = 4;
 
+/// The click raycast never reaches further than this, whatever the zoom, in blocks.
+const CLICK_REACH_MAX: f32 = 1024.0;
+/// The shortest click reach, in blocks: what it was before it followed the zoom.
+const CLICK_REACH_MIN: f32 = 160.0;
+/// Half the camera's vertical field of view (Bevy's default, 45°), for the screen's top edge.
+const HALF_FOV_Y: f32 = std::f32::consts::FRAC_PI_8;
+
+/// How far a click's ray looks for the ground from above, in blocks: far enough to hit flat
+/// ground at the top edge of the screen. The camera sits `zoom` metres back along a tilted view
+/// from your chest (`camera::diablo_tilt`), so it is `zoom * sin(tilt) + chest` high and the
+/// top edge looks `tilt - half fov` below the horizon. Zoomed out that is about 250 blocks, more
+/// than the old 160, and the screen's corners are farther still, so it carries a margin. Kept
+/// inside `CLICK_REACH_MIN..=CLICK_REACH_MAX`.
+fn click_reach(zoom: f32, block_m: f32) -> f32 {
+    let tilt = diablo_tilt(zoom);
+    let height = zoom * tilt.sin() + vox_core::in_blocks(1.2) * block_m;
+    let edge = (tilt - HALF_FOV_Y).max(0.05);
+    let metres = height / edge.sin() * 1.5;
+    (metres / block_m).max(CLICK_REACH_MIN).min(CLICK_REACH_MAX)
+}
+
 /// The optional resources the walk reads: the wheels, the prop cells, the plant cells, the
 /// editor's view and its outbox (in edit mode; the outbox takes a brush's refusal), and the
 /// blocks (their shapes; without a palette every solid block is a cube), and the agents on screen
@@ -421,9 +442,10 @@ pub fn controls(
     {
         // a press on a talkable person walks up to them (`talk::ClickTalk`); a click elsewhere forgets them
         let fresh = mouse.just_pressed(MouseButton::Left);
-        let ground = ray::raycast_with(|c| w.solid_at(c), o.to_array(), d.to_array(), 160.0);
+        let reach = click_reach(w.zoom_now, size);
+        let ground = ray::raycast_with(|c| w.solid_at(c), o.to_array(), d.to_array(), reach);
         // a block between the pointer and a person hides them: the click is on the block
-        let wall = ground.as_ref().map_or(160.0, |h| h.distance);
+        let wall = ground.as_ref().map_or(reach, |h| h.distance);
         let at_agent = agents.as_deref().and_then(|a| w.click_talk.aim(a, (o, d), wall, size, fresh));
         if let Some(feet) = at_agent {
             if fresh {
