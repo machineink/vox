@@ -108,6 +108,60 @@ fn quest_data_boss_step_names_crypt_lord_and_marks_the_objective() {
     assert_eq!(boss.marker, Some(Marker::Objective));
 }
 
+/// The def id the crypt_heart quest's kill step names.
+fn quest_boss() -> String {
+    let set = quests();
+    let q = set.get("crypt_heart").expect("the crypt_heart quest");
+    q.steps
+        .iter()
+        .find_map(|s| match &s.goal {
+            Goal::Kill { def, .. } => Some(def.as_str().to_string()),
+            _ => None,
+        })
+        .expect("a kill step in crypt_heart")
+}
+
+#[test]
+fn quest_data_boss_is_in_the_generated_crypt_and_the_encounter_pool() {
+    let boss = quest_boss();
+    // the generated dungeon spawns its boss from this def, so the quest's kill must name it
+    let generated: BTreeSet<String> = read_json("worlds/dungeons/generated/agents/defs.json")["agents"]
+        .as_array()
+        .expect("generated defs: agents")
+        .iter()
+        .map(|d| d["id"].as_str().expect("a def id").to_string())
+        .collect();
+    assert!(generated.contains(&boss), "the generated crypt has no def {boss:?}");
+    // data/encounters.json names the crypt pool's boss; the quest must kill that one
+    let pool_boss = read_json("encounters.json")["crypt"]["boss"]["def"]
+        .as_str()
+        .expect("data/encounters.json: crypt.boss.def")
+        .to_string();
+    assert_eq!(boss, pool_boss, "the quest's kill is not the crypt pool's boss");
+}
+
+#[test]
+fn quest_data_enter_and_exit_markers_match_the_generated_crypt() {
+    let set = quests();
+    let q = set.get("crypt_heart").expect("the crypt_heart quest");
+    let step = |id: &str| q.steps.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("no step {id:?}"));
+    // the enter step's portal must be a doorway the home planet opens to the generated dungeon
+    let Some(Marker::Portal(enter)) = &step("enter").marker else {
+        panic!("the enter step has no portal marker");
+    };
+    let name = enter.strip_prefix("dungeon:").unwrap_or_else(|| panic!("enter marker {enter:?} is not a dungeon url"));
+    let planet = std::fs::read_to_string(data("worlds/home/planet.ron")).expect("data/worlds/home/planet.ron");
+    assert!(
+        planet.contains(&format!("dungeon: \"{name}\"")),
+        "data/worlds/home/planet.ron has no entrance to dungeon {name:?}"
+    );
+    // the exit step names the doorway the generator puts in the dungeon
+    let Some(Marker::Portal(exit)) = &step("exit").marker else {
+        panic!("the exit step has no portal marker");
+    };
+    assert_eq!(exit, vox_core::generator::EXIT_NAME, "the exit step's portal is not the generated exit");
+}
+
 #[test]
 fn quest_data_dialogue_references_resolve_and_limits_hold() {
     let set = quests();

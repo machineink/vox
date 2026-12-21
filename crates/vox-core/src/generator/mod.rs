@@ -34,7 +34,7 @@ pub use claim::{Claim, Footprints, GroundPolicy, Surround, SurroundMode, TERRACE
 pub use dungeon::{Dungeon, DungeonParams, Layout, TemplatePools};
 pub use encounter::{Boss, ChestSpot, Encounters, MAX_ENCOUNTERS_TEXT, MobKind, Pool, RoomPlan};
 pub use flat::{Flat, Void};
-pub use marker::{Marker, MarkerKind, to_components};
+pub use marker::{EXIT_NAME, Marker, MarkerKind, to_components};
 pub use place::{PlaceTemplate, Scatter, TemplatePlacements};
 pub use registry::{Args, NAMES, build};
 pub use request::{TemplateRequest, template_from_cells};

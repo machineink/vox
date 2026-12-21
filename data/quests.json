@@ -12,7 +12,7 @@
       "steps": [
         {
           "id": "enter",
-          "text": "Go through the Crypt's doorway east of the yard.",
+          "text": "Go through the Generated Crypt's doorway, by the Crypt's gate east of the yard.",
           "goal": { "reach": { "world": "generated" } },
           "marker": { "portal": "dungeon:generated" }
         },
