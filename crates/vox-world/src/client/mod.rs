@@ -33,6 +33,7 @@ mod hud;
 mod jobs;
 mod link;
 mod palette_map;
+mod predict_move;
 mod prepared;
 pub(crate) use prepared::{id_table, rekey_into};
 use prepared::{Crossing, HELD_FOR, MeshAct, Prepared, VIEW_LEAD_FALL_SHARE, VIEW_LEAD_FROM_M, VIEW_LEAD_MOST, VIEW_LEAD_S, chunk_shift, has_ground};
@@ -382,6 +383,8 @@ pub struct WorldClient {
     /// the walk's horizontal velocity, blocks a second, eased toward the keys (`feel::approach`);
     /// zero on arrival, respawn and reset, like `vy`
     move_v: [f32; 2],
+    /// the fixed step: its accumulator, command log and the places the frame draws between
+    predict: predict_move::Predict,
     /// chunks of full detail round you to ask the world for (from the device's profile)
     pub stream_radius: u16,
     /// the chunk the last view was centred on (None: none sent on this connection yet)
@@ -595,6 +598,7 @@ impl Default for WorldClient {
             vy: 0.0,
             velocity: [0.0; 3],
             move_v: [0.0; 2],
+            predict: Default::default(),
             door_states: HashMap::new(),
             light: HashMap::new(),
             stream_radius: stream_radius(crate::detail::Detail::default().view_m),
@@ -905,6 +909,8 @@ impl WorldClient {
         self.body.pos = at;
         self.vy = 0.0;
         self.move_v = [0.0; 2];
+        // the commands logged were for a body that is no longer there
+        self.predict.clear_cmds();
         self.goal = None;
         crate::note!("[world] moved {d:.1} blocks by the server");
         let dead = matches!(self.health, Some((0, _)));
