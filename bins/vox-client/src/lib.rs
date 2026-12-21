@@ -397,6 +397,7 @@ pub fn app(start: Start, assets: String) -> App {
         // the start decides the token: on the desktop a launch code refused as expired is
         // `None` here, and must not fall back to the one `new` read from `--token`/`VOX_TOKEN`
         world::WorldClient::new(Some(start.url.clone()), start.name.clone())
+            .with_start_camera(world::start_camera(&std::env::args().collect::<Vec<_>>(), &|k| std::env::var_os(k).is_some()))
             .with_start_token(start.token.clone())
             .with_look(start.model.clone(), start.wear.clone())
             .watching(start.watch),

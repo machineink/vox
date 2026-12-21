@@ -877,7 +877,7 @@ mod tests {
     #[test]
     fn the_hints_show_at_start_in_the_default_camera() {
         // a new start is in the view from above with the keyboard and mouse
-        let cam = crate::client::WorldClient::default().cam_mode;
+        let cam = crate::client::start_camera(&[], &|_| false);
         assert_eq!(cam, CamMode::Diablo);
         let (usual, above) = hint_rows(true, cam, Device::default());
         assert!(above && !usual, "the from-above row shows, not the usual one");

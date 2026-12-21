@@ -1,3 +1,8 @@
+//! Measurement mode: with `VOX_FRAME_LOG` set, the client writes a CSV row per frame (frame time,
+//! the GPU's passes, far-field and mesh work, entity counts, memory) and a summary at the end, so a
+//! change to the renderer can be compared with a run before it. [`CSV_HEADER`] names the columns,
+//! and the run starts in first person unless `--camera` says otherwise.
+
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
