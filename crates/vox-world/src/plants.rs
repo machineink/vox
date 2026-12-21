@@ -13,14 +13,16 @@
 //! `client/controls.rs`). Only plants drawn at plant size have cells: far ones are seen, not touched.
 //! To keep the cost down, each species grows a few shared variants and every plant of that
 //! species uses one of them; plants near you are drawn at plant size, those further off at
-//! block size (about a tenth of the mesh), and none beyond the draw radius. Meshes are built a
-//! few a frame, nearest first. Ground cover (grass, flowers, ferns) isn't drawn yet.
+//! block size (about a tenth of the mesh), those further still as alpha-cutout leaf cards (a
+//! hundredth), and none beyond the draw radius (`foliage::lod`, per `Detail::foliage`). Meshes are
+//! built a few a frame, nearest first. Ground cover is `cover.rs`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::VisibilityRange,
+    light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
@@ -32,21 +34,9 @@ use vox_core::state::Kind;
 use vox_core::world::Cell;
 
 use crate::client::WorldClient;
+use crate::detail::Detail;
+use crate::foliage::{self, FoliageMats, FoliagePlugin, Lod, Lods, cards, wind};
 
-/// Plants nearer than this are drawn at plant size, m. The two sizes crossfade over `FADE_M`
-/// either side of it, so neither pops (see [`range_of`]).
-const NEAR_M: f32 = 18.0;
-/// Half the width of that crossfade, m.
-const FADE_M: f32 = 2.0;
-/// Far plants fade out over this many metres before `FAR_M`, m.
-const FAR_FADE_M: f32 = 8.0;
-/// No plants beyond this, m (less in the browser, which has less to spare). Desktop reaches
-/// 96 m: at 64 m trees popped in, half the 128 m view (the 2026-12-06 playtest). Meshes are
-/// cached per species, variant and look, so the wider reach costs few builds.
-#[cfg(not(target_arch = "wasm32"))]
-const FAR_M: f32 = 96.0;
-#[cfg(target_arch = "wasm32")]
-const FAR_M: f32 = 40.0;
 /// New meshes built per frame, at most.
 const BUILD_PER_FRAME: usize = 4;
 /// Root checks per frame, at most (each scans a column of loaded blocks).
@@ -61,37 +51,13 @@ const CELLS_PER_FRAME: usize = 4000;
 /// Cached offsets before the cache starts over: a few hundred keys, each a whole plant's cells.
 const OFFSETS_MAX: usize = 256;
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Lod {
-    Near,
-    Far,
-}
-
-/// The visibility range of one size's mesh. Each size's end margin is the next size's start
-/// margin, so the two crossfade (Bevy's `VisibilityRange` docs). Bevy needs it on each mesh
-/// entity, not on the plant's root, so it goes on the children.
-fn range_of(lod: Lod) -> VisibilityRange {
-    match lod {
-        Lod::Near => VisibilityRange { start_margin: 0.0..0.0, end_margin: (NEAR_M - FADE_M)..(NEAR_M + FADE_M), use_aabb: false },
-        Lod::Far => VisibilityRange {
-            start_margin: (NEAR_M - FADE_M)..(NEAR_M + FADE_M),
-            end_margin: (FAR_M - FAR_FADE_M)..FAR_M,
-            use_aabb: false,
-        },
-    }
-}
-
-/// Whether a plant at a distance in `[d_min, d_max]` (m, see [`cell_band`]) can be seen at the
-/// size `lod`: near while it is inside the near size's fade out, far from the far size's fade in.
-/// Both hold inside the margin, so both are held there and one fades into the other.
-fn lod_wanted(lod: Lod, d_min: f32, _d_max: f32) -> bool {
-    match lod {
-        Lod::Near => d_min < NEAR_M + FADE_M,
-        // the far size is always held: the cells are counted across the ground, but Bevy's range is
-        // the 3D distance, so a plant seen from well above is far even when its cell is near, and must
-        // have a far size to show. Far meshes are shared by species, variant and look, so it is cheap
-        Lod::Far => true,
-    }
+/// The visibility range of one size's mesh, from the foliage table (`foliage::Lods::range`).
+/// Each size's end margin is the next size's start margin, so the two crossfade (Bevy's
+/// `VisibilityRange` docs). Bevy needs it on each mesh entity, not on a plant's root when the
+/// meshes are its children, so it goes on the entities that carry a mesh.
+fn range_of(lods: &Lods, lod: Lod, cards: bool) -> VisibilityRange {
+    let (start, end) = lods.range(lod, cards);
+    VisibilityRange { start_margin: start, end_margin: end, use_aabb: false }
 }
 
 /// The distances, m, a plant in cell `c` can be at from the camera's cell `centre`. A cell is
@@ -103,47 +69,57 @@ fn cell_band(c: [i32; 2], centre: [i32; 2], cell_m: f32) -> (f32, f32) {
     ((d - slack).max(0.0), d + slack)
 }
 
-/// A cell's shown plant: the root and look it was drawn with, and the entity of each size.
-/// Both sizes are held while the plant is in the margin between them.
+/// A cell's shown plant: the root and look it was drawn with, whether it has a Card size
+/// (`foliage::cards`), and the entity of each size. Neighbouring sizes are both held while the
+/// plant is in the margin between them.
 #[derive(Clone, Copy)]
 struct Shown {
     root: [i32; 3],
     look: Look,
+    cards: bool,
     near: Option<Entity>,
-    far: Option<Entity>,
+    mid: Option<Entity>,
+    card: Option<Entity>,
 }
 
 impl Shown {
+    fn new(root: [i32; 3], look: Look, cards: bool) -> Shown {
+        Shown { root, look, cards, near: None, mid: None, card: None }
+    }
+
     fn slot(&mut self, lod: Lod) -> &mut Option<Entity> {
         match lod {
             Lod::Near => &mut self.near,
-            Lod::Far => &mut self.far,
+            Lod::Mid => &mut self.mid,
+            Lod::Card => &mut self.card,
         }
     }
 
     fn entities(&self) -> impl Iterator<Item = Entity> {
-        self.near.into_iter().chain(self.far)
+        self.near.into_iter().chain(self.mid).chain(self.card)
     }
 }
 
-/// Despawns the size of cell `c`'s plant that its distance no longer wants (`lod_wanted`), and
-/// the cell's record once neither size is left. Its plant cells go with the near size.
-fn drop_unwanted(shown: &mut HashMap<[i32; 2], Shown>, c: [i32; 2], band: (f32, f32), commands: &mut Commands, plant_cells: &mut PlantCells) {
+/// Despawns the sizes of cell `c`'s plant that its distance no longer wants (`Lods::wanted`), and
+/// the cell's record once none is left. Its plant cells go with the near size.
+fn drop_unwanted(shown: &mut HashMap<[i32; 2], Shown>, c: [i32; 2], band: (f32, f32), lods: &Lods, commands: &mut Commands, plant_cells: &mut PlantCells) {
     let Some(s) = shown.get_mut(&c) else { return };
-    if let Some(e) = s.near.take_if(|_| !lod_wanted(Lod::Near, band.0, band.1)) {
-        commands.entity(e).try_despawn();
-        plant_cells.forget(c);
+    let cards = s.cards;
+    for lod in [Lod::Near, Lod::Mid, Lod::Card] {
+        if let Some(e) = s.slot(lod).take_if(|_| !lods.wanted(lod, band.0, cards)) {
+            commands.entity(e).try_despawn();
+            if lod == Lod::Near {
+                plant_cells.forget(c);
+            }
+        }
     }
-    if let Some(e) = s.far.take_if(|_| !lod_wanted(Lod::Far, band.0, band.1)) {
-        commands.entity(e).try_despawn();
-    }
-    if s.near.is_none() && s.far.is_none() {
+    if s.entities().next().is_none() {
         shown.remove(&c);
     }
 }
 
 /// One plant's colours (linear), by material.
-fn colour(m: Mat) -> [u8; 3] {
+pub(crate) fn colour(m: Mat) -> [u8; 3] {
     match m {
         Mat::Bark => [88, 62, 44],
         Mat::BirchBark => [226, 222, 208],
@@ -190,7 +166,10 @@ fn colour(m: Mat) -> [u8; 3] {
 pub fn coarse(plant: &Plant, k: i32) -> Plant {
     let mut counts: std::collections::BTreeMap<[i32; 3], std::collections::BTreeMap<Mat, u32>> = Default::default();
     for (p, m) in &plant.voxels {
-        *counts.entry([p[0].div_euclid(k), p[1].div_euclid(k), p[2].div_euclid(k)]).or_default().entry(*m).or_default() += 1;
+        // leaves weigh three: a crown is a thin shell of them round branch wood, and the plain
+        // majority would turn it brown at block size
+        let w = if shared::part_of(*m) == Some(Part::Crown) { 3 } else { 1 };
+        *counts.entry([p[0].div_euclid(k), p[1].div_euclid(k), p[2].div_euclid(k)]).or_default().entry(*m).or_default() += w;
     }
     let mut out = Plant::default();
     for (b, ms) in counts {
@@ -231,6 +210,12 @@ fn look_at(w: &WorldClient, root: [i32; 3]) -> Look {
     } else {
         Look::Plain
     }
+}
+
+/// The plant `p` grows into, with its `look`, grown on the first call and kept in `slot` for the
+/// rest of the cell's builds.
+fn grown_of<'a>(slot: &'a mut Option<Plant>, p: &Placed, look: Look) -> &'a Plant {
+    slot.get_or_insert_with(|| look.apply(&shared::grow(p)))
 }
 
 /// A plant as it looks burnt: its wood is char, its crown is gone, and its ground cover is
@@ -278,17 +263,41 @@ pub fn snowy(plant: &Plant) -> Plant {
     out
 }
 
-/// Meshes a plant: one quad per visible voxel face, coloured per voxel (a slight shade by a
-/// hash, so a crown isn't flat), glowing voxels in their own mesh. Positions in metres, the
-/// root's voxel centred on the origin.
-pub fn mesh(plant: &Plant, size: f32) -> (Option<Mesh>, Option<Mesh>) {
-    #[derive(Default)]
-    struct Part {
-        pos: Vec<[f32; 3]>,
-        nrm: Vec<[f32; 3]>,
-        col: Vec<[f32; 4]>,
-        idx: Vec<u32>,
+/// One mesh's vertices as built: positions (metres), normals, colours (linear, alpha the wind's
+/// bend weight, `foliage::wind`) and triangle indices.
+#[derive(Default)]
+pub struct Buffers {
+    pub pos: Vec<[f32; 3]>,
+    pub nrm: Vec<[f32; 3]>,
+    pub col: Vec<[f32; 4]>,
+    pub idx: Vec<u32>,
+}
+
+impl Buffers {
+    /// The mesh these make, or none when they are empty.
+    pub fn into_mesh(self) -> Option<Mesh> {
+        (!self.idx.is_empty()).then(|| {
+            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.pos)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.nrm)
+                .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.col)
+                .with_inserted_indices(Indices::U32(self.idx))
+        })
     }
+}
+
+/// A plant's quads: one per visible voxel face, coloured per voxel (a slight shade by a hash, so
+/// a crown isn't flat), glowing voxels apart from the rest. Positions in metres, the root's voxel
+/// centred on the origin. The colour's alpha is the vertex's wind weight (`foliage::wind::weight`).
+pub fn faces(plant: &Plant, size: f32) -> (Buffers, Buffers) {
+    // how tall the plant is, for how far each voxel may sway
+    let height_m = plant.voxels.keys().map(|p| p[1] + 1).max().unwrap_or(0) as f32 * size;
+    faces_in(plant, size, height_m)
+}
+
+/// [`faces`] for a plant whose whole height is `height_m`, when `plant` is only a part of it (the
+/// trunk of a tree's cards): the wind weights are those of the whole.
+pub fn faces_in(plant: &Plant, size: f32, height_m: f32) -> (Buffers, Buffers) {
     const DIRS: [[i32; 3]; 6] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     let corners = |d: [i32; 3]| -> [[f32; 3]; 4] {
         match d {
@@ -301,14 +310,15 @@ pub fn mesh(plant: &Plant, size: f32) -> (Option<Mesh>, Option<Mesh>) {
         }
     };
     let set: HashSet<[i32; 3]> = plant.voxels.keys().copied().collect();
-    let (mut solid, mut glow) = (Part::default(), Part::default());
+    let (mut solid, mut glow) = (Buffers::default(), Buffers::default());
     let off = Vec3::new(-0.5, 0.0, -0.5);
     for (p, m) in &plant.voxels {
         let h = (p[0] as i64 as u64).wrapping_mul(73_856_093) ^ (p[1] as i64 as u64).wrapping_mul(19_349_663) ^ (p[2] as i64 as u64).wrapping_mul(83_492_791);
         let shade = 0.92 + 0.16 * ((h >> 7) & 255) as f32 / 255.0;
         let c = colour(*m);
         let l = Color::srgb_u8(c[0], c[1], c[2]).to_linear();
-        let col = [l.red * shade, l.green * shade, l.blue * shade, 1.0];
+        let sway = wind::weight(*m, (p[1] as f32 + 0.5) * size, height_m);
+        let col = [l.red * shade, l.green * shade, l.blue * shade, sway];
         let part = if m.glows() { &mut glow } else { &mut solid };
         for d in DIRS {
             if set.contains(&[p[0] + d[0], p[1] + d[1], p[2] + d[2]]) {
@@ -324,20 +334,27 @@ pub fn mesh(plant: &Plant, size: f32) -> (Option<Mesh>, Option<Mesh>) {
             part.idx.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
         }
     }
-    let build = |p: Part| {
-        (!p.idx.is_empty()).then(|| {
-            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, p.pos)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, p.nrm)
-                .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, p.col)
-                .with_inserted_indices(Indices::U32(p.idx))
-        })
-    };
-    (build(solid), build(glow))
+    (solid, glow)
+}
+
+/// Meshes a plant (`faces`): its ordinary voxels, and the ones that glow.
+pub fn mesh(plant: &Plant, size: f32) -> (Option<Mesh>, Option<Mesh>) {
+    let (solid, glow) = faces(plant, size);
+    (solid.into_mesh(), glow.into_mesh())
 }
 
 /// A variant's meshes: its ordinary voxels, and the ones that glow.
 type Meshes = (Option<Handle<Mesh>>, Option<Handle<Mesh>>);
+
+/// The meshes of one species, variant and look, each built the first time its size is wanted:
+/// the plant's voxels (Near), the same at block size (Mid), and its leaf cards (Card). `card` is
+/// `Some(None)` once it is known the plant has no crown to make cards of.
+#[derive(Default)]
+struct Set {
+    near: Option<Meshes>,
+    mid: Option<Meshes>,
+    card: Option<Option<Handle<Mesh>>>,
+}
 
 // the crown and cover slow factors (`Body::slow`) are the walk's tunables in `client::feel`
 use crate::client::feel::{COVER_SLOW, CROWN_SLOW};
@@ -454,10 +471,10 @@ pub struct Plants {
     world: Option<String>,
     /// the biomes the plants were placed by: painting starts them over
     biomes: Option<biome::Lookup>,
-    solid: Option<Handle<StandardMaterial>>,
-    glow: Option<Handle<StandardMaterial>>,
-    /// (species, variant, lod, look) -> its meshes (solid, glowing), built once
-    meshes: HashMap<(u8, u64, Lod, Look), Meshes>,
+    /// the distances these plants were placed by: a change of foliage level starts them over
+    lods: Option<Lods>,
+    /// (species, variant, look) -> its meshes, built once ([`Set`])
+    sets: HashMap<(u8, u64, Look), Set>,
     /// cell -> the plant shown there ([`Shown`])
     shown: HashMap<[i32; 2], Shown>,
     /// shown cells still to be looked at again this round ([`RECHECKS_PER_FRAME`])
@@ -510,14 +527,21 @@ pub fn update(
     time: Res<Time>,
     cams: Query<&Transform, With<crate::WorldCamera>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut mats: ResMut<Assets<StandardMaterial>>,
+    mats: Res<FoliageMats>,
+    detail: Option<Res<Detail>>,
     mut plant_cells: ResMut<PlantCells>,
     mut commands: Commands,
 ) {
     let plants = &mut *plants;
-    // a new world: clear everything (the meshes are per species, so they stay)
+    let lods = foliage::lods(detail.as_deref());
+    // a new world, or a new foliage level: clear everything (the meshes are per species, so they
+    // stay, except the cards, which depend on the level's cluster size)
     let here = (w.active() && w.ready).then(|| w.world.clone());
-    if plants.world != here || plants.biomes.as_ref() != Some(&w.biomes) {
+    if plants.world != here || plants.biomes.as_ref() != Some(&w.biomes) || plants.lods != Some(lods) {
+        if plants.lods != Some(lods) {
+            plants.sets.clear();
+        }
+        plants.lods = Some(lods);
         for (_, s) in plants.shown.drain() {
             for e in s.entities() {
                 commands.entity(e).try_despawn();
@@ -542,15 +566,10 @@ pub fn update(
     let me = cam.translation / size;
     let cell_m = biome::CELL as f32 * size;
     let centre = [(me.x / biome::CELL as f32).floor() as i32, (me.z / biome::CELL as f32).floor() as i32];
-    // a cell is in reach while the nearest a plant in it can be is within FAR_M, so one that
-    // leaves the set is already out of its fade (`cell_band`)
+    // a cell is in reach while the nearest a plant in it can be is within the far reach, so one
+    // that leaves the set is already out of its fade (`cell_band`)
     let slack = cell_m * std::f32::consts::SQRT_2;
-    let reach = ((FAR_M + slack) / cell_m).ceil() as i32;
-    let solid = plants.solid.get_or_insert_with(|| mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.9, reflectance: 0.2, ..default() })).clone();
-    let glow = plants
-        .glow
-        .get_or_insert_with(|| mats.add(StandardMaterial { base_color: Color::WHITE, emissive: LinearRgba::rgb(2.0, 2.0, 2.0), perceptual_roughness: 0.6, ..default() }))
-        .clone();
+    let reach = ((lods.far_m + slack) / cell_m).ceil() as i32;
     // the cells in range, nearest first, whenever you cross into a new cell
     if plants.centre != Some(centre) {
         plants.centre = Some(centre);
@@ -558,7 +577,7 @@ pub fn update(
         for i in -reach..=reach {
             for j in -reach..=reach {
                 let c = [centre[0] + i, centre[1] + j];
-                if cell_band(c, centre, cell_m).0 <= FAR_M {
+                if cell_band(c, centre, cell_m).0 <= lods.far_m {
                     cells.push(c);
                 }
             }
@@ -578,7 +597,7 @@ pub fn update(
         });
         // a size the camera has moved out of the margin for goes now, while the rest stay
         for c in &cells {
-            drop_unwanted(&mut plants.shown, *c, cell_band(*c, centre, cell_m), &mut commands, &mut plant_cells);
+            drop_unwanted(&mut plants.shown, *c, cell_band(*c, centre, cell_m), &lods, &mut commands, &mut plant_cells);
         }
         plants.empty.retain(|c, _| keep.contains(c));
         plants.todo = cells;
@@ -615,12 +634,13 @@ pub fn update(
             break;
         }
         let band = cell_band(*c, centre, cell_m);
-        let (want_near, want_far) = (lod_wanted(Lod::Near, band.0, band.1), lod_wanted(Lod::Far, band.0, band.1));
         let held = plants.shown.get(c).copied();
-        let (has_near, has_far) = held.map_or((false, false), |s| (s.near.is_some(), s.far.is_some()));
-        // nothing to show or add for this cell (the other size is dropped by `drop_unwanted`)
-        if (!want_near || has_near) && (!want_far || has_far) {
-            continue;
+        // nothing to show or add for this cell (a size no longer wanted is dropped by `drop_unwanted`)
+        if let Some(s) = held {
+            let mut missing = s;
+            if [Lod::Near, Lod::Mid, Lod::Card].into_iter().all(|lod| !lods.wanted(lod, band.0, s.cards) || missing.slot(lod).is_some()) {
+                continue;
+            }
         }
         // an empty cell is looked at again now and then (its chunk may have arrived since)
         if plants.empty.get(c).is_some_and(|t| now - t < 3.0) {
@@ -641,6 +661,19 @@ pub fn update(
             continue;
         };
         let look = look_at(&w, p.root);
+        // the plant's meshes; its cards are built first, since whether it has any (a crown to
+        // make them of) decides which sizes it is drawn at
+        let key = (p.species as u8, p.variant, look);
+        let mut grown: Option<Plant> = None;
+        let set = plants.sets.entry(key).or_default();
+        let card_mesh = set
+            .card
+            .get_or_insert_with(|| {
+                built += 1;
+                cards::build(grown_of(&mut grown, &p, look), lods.card_cell_vox).map(|b| meshes.add(b.into_mesh()))
+            })
+            .clone();
+        let cards = card_mesh.is_some();
         // a plant that is not the one held here (its ground changed) is replaced whole
         let mut s = match held {
             Some(s) if s.root == p.root && s.look == look => s,
@@ -649,44 +682,36 @@ pub fn update(
                     commands.entity(e).try_despawn();
                 }
                 plant_cells.forget(*c);
-                Shown { root: p.root, look, near: None, far: None }
+                Shown::new(p.root, look, cards)
             }
-            None => Shown { root: p.root, look, near: None, far: None },
+            None => Shown::new(p.root, look, cards),
         };
         // turned by the seed, so a stand of one variant doesn't all face the same way
         let [x, y, z] = p.root;
         let at = Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5) * size;
-        let turn = p.turn as f32;
-        for lod in [Lod::Near, Lod::Far] {
-            if !lod_wanted(lod, band.0, band.1) || s.slot(lod).is_some() {
+        let rot = Quat::from_rotation_y(p.turn as f32 * std::f32::consts::FRAC_PI_2);
+        for lod in [Lod::Near, Lod::Mid, Lod::Card] {
+            if !lods.wanted(lod, band.0, cards) || s.slot(lod).is_some() {
                 continue;
             }
-            let key = (p.species as u8, p.variant, lod, look);
-            let (ms, mg) = plants
-                .meshes
-                .entry(key)
-                .or_insert_with(|| {
-                    let grown = look.apply(&shared::grow(&p));
-                    let m = match lod {
-                        Lod::Near => mesh(&grown, VOXEL_M),
-                        Lod::Far => mesh(&coarse(&grown, (BLOCK_M / VOXEL_M).round() as i32), BLOCK_M),
-                    };
-                    built += 1;
-                    (m.0.map(|m| meshes.add(m)), m.1.map(|m| meshes.add(m)))
-                })
-                .clone();
-            let range = range_of(lod);
-            let e = commands
-                .spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn * std::f32::consts::FRAC_PI_2)), Visibility::Visible, Name::new("plant")))
-                .with_children(|parent| {
-                    if let Some(m) = ms {
-                        parent.spawn((Mesh3d(m), MeshMaterial3d(solid.clone()), crate::NoBevel, range.clone()));
-                    }
-                    if let Some(m) = mg {
-                        parent.spawn((Mesh3d(m), MeshMaterial3d(glow.clone()), crate::NoBevel, range));
-                    }
-                })
-                .id();
+            let range = range_of(&lods, lod, cards);
+            let e = match lod {
+                Lod::Card => spawn_card(&mut commands, at, rot, card_mesh.clone().expect("a card size is only wanted with cards"), &mats, range),
+                Lod::Near | Lod::Mid => {
+                    let slot = if lod == Lod::Near { &mut set.near } else { &mut set.mid };
+                    let (ms, mg) = slot
+                        .get_or_insert_with(|| {
+                            built += 1;
+                            let m = match lod {
+                                Lod::Near => mesh(grown_of(&mut grown, &p, look), VOXEL_M),
+                                _ => mesh(&coarse(grown_of(&mut grown, &p, look), (BLOCK_M / VOXEL_M).round() as i32), BLOCK_M),
+                            };
+                            (m.0.map(|m| meshes.add(m)), m.1.map(|m| meshes.add(m)))
+                        })
+                        .clone();
+                    spawn_voxels(&mut commands, at, rot, ms, mg, &mats, range)
+                }
+            };
             if lod == Lod::Near {
                 // only a plant drawn at plant size has cells to walk against
                 plant_cells.forget(*c);
@@ -704,6 +729,32 @@ pub fn update(
     plants.todo = todo;
 }
 
+/// A plant at one of its voxel sizes: its mesh on the root's own entity, or on children when it
+/// has a glowing part too (a second material). The range goes on each entity that has a mesh.
+pub(crate) fn spawn_voxels(commands: &mut Commands, at: Vec3, rot: Quat, solid: Option<Handle<Mesh>>, glow: Option<Handle<Mesh>>, mats: &FoliageMats, range: VisibilityRange) -> Entity {
+    let t = Transform::from_translation(at).with_rotation(rot);
+    match (solid, glow) {
+        (Some(m), None) => commands.spawn((t, Visibility::Visible, Mesh3d(m), MeshMaterial3d(mats.solid.clone()), crate::NoBevel, range)).id(),
+        (None, Some(m)) => commands.spawn((t, Visibility::Visible, Mesh3d(m), MeshMaterial3d(mats.glow.clone()), crate::NoBevel, range)).id(),
+        (solid, glow) => commands
+            .spawn((t, Visibility::Visible))
+            .with_children(|parent| {
+                if let Some(m) = solid {
+                    parent.spawn((Mesh3d(m), MeshMaterial3d(mats.solid.clone()), crate::NoBevel, range.clone()));
+                }
+                if let Some(m) = glow {
+                    parent.spawn((Mesh3d(m), MeshMaterial3d(mats.glow.clone()), crate::NoBevel, range));
+                }
+            })
+            .id(),
+    }
+}
+
+/// A plant as leaf cards (`foliage::cards`): one entity, one mesh, no shadow.
+fn spawn_card(commands: &mut Commands, at: Vec3, rot: Quat, mesh: Handle<Mesh>, mats: &FoliageMats, range: VisibilityRange) -> Entity {
+    commands.spawn((Transform::from_translation(at).with_rotation(rot), Visibility::Visible, Mesh3d(mesh), MeshMaterial3d(mats.card.clone()), crate::NoBevel, NotShadowCaster, range)).id()
+}
+
 /// A block's edge in metres, as plants are drawn far off (`vox_core::BLOCK_M`).
 const BLOCK_M: f32 = vox_core::BLOCK_M;
 
@@ -711,6 +762,9 @@ pub struct PlantsPlugin;
 
 impl Plugin for PlantsPlugin {
     fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<FoliagePlugin>() {
+            app.add_plugins(FoliagePlugin);
+        }
         app.init_resource::<Plants>().init_resource::<PlantCells>().add_systems(Update, update);
     }
 }
@@ -718,6 +772,19 @@ impl Plugin for PlantsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_crown_stays_green_at_block_size() {
+        let mut p = Plant::default();
+        // a block of 5 branch voxels and 2 leaves: leaves, since they weigh three
+        for i in 0..5 {
+            p.voxels.insert([i % 4, 0, i / 4], Mat::Bark);
+        }
+        p.voxels.insert([0, 1, 0], Mat::Leaf);
+        p.voxels.insert([1, 1, 0], Mat::Leaf);
+        let c = coarse(&p, 4);
+        assert_eq!(c.voxels.get(&[0, 0, 0]), Some(&Mat::Leaf));
+    }
     use vox_art::grow::Species;
     use vox_core::body::{Body, PLAYER_HALF, PLAYER_HEIGHT};
 
@@ -801,32 +868,6 @@ mod tests {
             let _ = offsets_of(&mut cache, &p);
             assert!(cache.len() <= OFFSETS_MAX + 1, "{}", cache.len());
         }
-    }
-
-    /// Each size's margins are in order, and the near size's end margin is the far size's start
-    /// margin, so the two crossfade (`VisibilityRange`'s docs). Far plants are gone by `FAR_M`.
-    #[test]
-    fn the_lod_ranges_crossfade() {
-        for lod in [Lod::Near, Lod::Far] {
-            let r = range_of(lod);
-            assert!(r.start_margin.start <= r.start_margin.end, "{lod:?}");
-            assert!(r.start_margin.end <= r.end_margin.start, "{lod:?}");
-            assert!(r.end_margin.start <= r.end_margin.end, "{lod:?}");
-        }
-        assert_eq!(range_of(Lod::Near).end_margin, range_of(Lod::Far).start_margin);
-        assert!(range_of(Lod::Far).end_margin.end <= FAR_M);
-    }
-
-    /// Inside the margin both sizes are wanted, outside it one; the margin's edges belong to the
-    /// size that is still faded in or not yet out.
-    #[test]
-    fn a_distance_wants_the_sizes_its_margin_shows() {
-        // the near size inside its fade out, and the far size always (a plant seen from above is far)
-        assert!(lod_wanted(Lod::Near, 5.0, 5.0) && lod_wanted(Lod::Far, 5.0, 5.0));
-        assert!(lod_wanted(Lod::Near, NEAR_M, NEAR_M) && lod_wanted(Lod::Far, NEAR_M, NEAR_M));
-        assert!(!lod_wanted(Lod::Near, FAR_M, FAR_M) && lod_wanted(Lod::Far, FAR_M, FAR_M));
-        assert!(lod_wanted(Lod::Near, NEAR_M + FADE_M - 0.1, NEAR_M + FADE_M - 0.1));
-        assert!(!lod_wanted(Lod::Near, NEAR_M + FADE_M, NEAR_M + FADE_M));
     }
 
     /// A cell's band spans its diagonal either side of its count: the camera's own cell can hold

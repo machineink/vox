@@ -620,6 +620,7 @@ export const FAR_KEYS = [
   "haze",
   "clouds",
   "cloud_shadows",
+  "foliage",
 ];
 
 /**
