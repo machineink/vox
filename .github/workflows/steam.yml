@@ -143,7 +143,7 @@ jobs:
             "$SNIPER_SDK" bash -euo pipefail -c '
               # the libraries the client links (cpal: ALSA; gilrs: udev; winit: Wayland) must come from the runtime
               pkg-config --exists alsa libudev wayland-client || { echo "the SDK image lacks the ALSA, udev or Wayland headers"; exit 1; }
-              # DLSS_SDK's bindings are made with clang (bindgen): the SDK image may not have it
+              # the DLSS bindings are made with clang (bindgen); the SDK image may not have it
               command -v clang >/dev/null || { apt-get update -qq && apt-get install -y -qq clang libclang-dev; }
               curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
               # the build id (--build-id) ties the program to its debug file, checked below
