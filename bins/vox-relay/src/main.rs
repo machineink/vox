@@ -51,5 +51,9 @@ async fn main() {
         .await
         .unwrap_or_else(|e| panic!("can't listen on {listen}: {e}"));
     eprintln!("vox-relay listening on {listen}");
+    // axum::serve leaves Nagle's batching on; a chat or show message behind an unacked one would wait for its ACK.
+    let listener = axum::serve::ListenerExt::tap_io(listener, |s| {
+        let _ = s.set_nodelay(true);
+    });
     axum::serve(listener, relay.service()).await.expect("server");
 }
