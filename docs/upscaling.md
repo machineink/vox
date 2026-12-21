@@ -236,6 +236,25 @@ tonemapping, after our upscale) do not. The far ray march needs a multisampled c
 Off it does not run and the far rings are drawn instead (the march is experimental and off in most
 presets, so no preset loses its rings).
 
+**Measured** (`tools/dev/perf_bench.sh`, `--detail deck`, upscaler off, a Radeon 890M that is *not* a Deck,
+1280x720 window, two runs of each mode; the `load` pass stands still for 600 frames, the median frame time in
+ms; run to run the same mode varied by about 3 ms, so read the differences as rough):
+
+| anti-aliasing | run 1 | run 2 | mean |
+|---|---|---|---|
+| off (the Deck's own) | 20.5 | 15.7 | 18.1 |
+| FXAA | 20.8 | 18.4 | 19.6 |
+| SMAA (high) | 25.2 | 18.4 | 21.8 |
+| MSAA 4x | 24.4 | 19.2 | 21.8 |
+
+FXAA cost about 1.5 ms here, SMAA and MSAA about 3.5 ms each, and the flying pass shows the same order with
+more noise (its worst frames are world loading, not drawing). That is not a clear enough win for FXAA over
+off to change the Deck's default, so **no preset's anti-aliasing changed**: it stays what it was. The
+picture (`docs/screenshots/aa-compare.png`, the same view at 3x: no AA, MSAA, FXAA, SMAA): FXAA smooths edges
+softly and also softens textures and the leaf cards; SMAA keeps edges closer to MSAA's and leaves the
+textures sharper; on thin dotted leaf cards neither filter does what MSAA does. The GPU pass timer in the
+bench does not list the FXAA and SMAA passes by name, so these are whole-frame times.
+
 **Builds.** The `dlss` feature is on for: CI's `Check the client with DLSS`, the PR Windows client, and the
 Windows and Linux release depots (`steam.yml`; the Linux one builds inside the Steam Linux Runtime SDK
 container, which gets clang from apt if the image has none). The SDK (tag v310.9.1, shallow) and the Khronos
