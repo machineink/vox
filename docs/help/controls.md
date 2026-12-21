@@ -20,6 +20,7 @@ them in the controls menu (press Esc to open the menu).
 | Lock on, in the emote wheel | Right mouse button |
 | Fly | F |
 | Inventory | E |
+| Use potion (drink the first healing potion in your bag) | H |
 | Performance overlay (full, compact, one line, hidden) | F3 |
 | Change view (first person, behind the shoulder, from above) | F5 |
 | Menu (pause; also backs out of a menu) | Esc |
@@ -47,6 +48,9 @@ From above, the mouse is a pointer:
 - Right click places a block; Shift + right click removes one.
 - The wheel zooms; Shift + wheel changes the quick block.
 - Q and R turn the view.
+- Left click on loot lying on the ground takes it if you are close, and walks you up to it if not.
+- In a world where you can be hurt, a strip down the right edge shows your weapon, your ammo,
+  your potions and your coins. H drinks a potion. The strip and the key work in every view.
 - Z turns combat mode on and off. It works only from above, in a world where you can be hurt.
   In combat mode a left click picks the agent under the pointer and attacks, a right click uses
   your second ability, and the number keys 1 to 6 use your abilities. Clicks do not build, and the

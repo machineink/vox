@@ -437,7 +437,9 @@ pub fn controls(
     let right = Vec3::new(basis.cos(), 0.0, -basis.sin());
     let mut dir = fwd * stick.y + right * stick.x;
     // a click (or holding the button) on the ground walks there; a press that has talked does not
-    let press_free = w.click_talk.track(mouse.pressed(MouseButton::Left), mouse.just_pressed(MouseButton::Left));
+    let (held_down, fresh_press) = (mouse.pressed(MouseButton::Left), mouse.just_pressed(MouseButton::Left));
+    let talk_free = w.click_talk.track(held_down, fresh_press);
+    let press_free = repeat.click_drop.track(held_down, fresh_press) && talk_free;
     if diablo
         && press_free
         && !wheel_open
@@ -455,10 +457,23 @@ pub fn controls(
         // a block between the pointer and a person hides them: the click is on the block
         let wall = ground.as_ref().map_or(reach, |h| h.distance);
         let at_agent = agents.as_deref().and_then(|a| w.click_talk.aim(a, (o, d), wall, size, fresh));
+        // a press on loot lying there takes it (or walks up to it) instead of walking to the ground
+        // behind it, and the drop is kept for the length of the press (`drops::ClickDrop`)
+        let at_drop = if at_agent.is_none() && fresh { repeat.click_drop.press(crate::drops::pick(&w.items.drops, (o, d), wall, size, Vec3::from(w.body.pos))) } else { None };
         if let Some(feet) = at_agent {
             if fresh {
                 w.goal = Some(feet);
             }
+        } else if let Some(hit) = at_drop {
+            match hit {
+                crate::drops::DropHit::Take(id) => {
+                    w.goal = None;
+                    w.pickup(id);
+                }
+                crate::drops::DropHit::Walk(spot) => w.goal = Some(spot),
+            }
+        } else if let Some(spot) = repeat.click_drop.held() {
+            w.goal = Some(spot);
         } else if let Some(h) = ground {
             w.goal = Some(IVec3::from(h.cell).as_vec3() + Vec3::new(0.5, 1.0, 0.5));
         }
@@ -890,6 +905,8 @@ pub struct BuildRepeat {
     /// both buttons were up since the game last got the input back (arriving, a menu closing):
     /// a button already held then doesn't count
     armed: bool,
+    /// the loot a left press chose, for the length of the press (`drops::ClickDrop`)
+    click_drop: crate::drops::ClickDrop,
 }
 
 impl BuildRepeat {
