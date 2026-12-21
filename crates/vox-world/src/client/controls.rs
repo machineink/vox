@@ -33,7 +33,7 @@ const HALF_FOV_Y: f32 = std::f32::consts::FRAC_PI_8;
 /// top edge looks `tilt - half fov` below the horizon. Zoomed out that is about 250 blocks, more
 /// than the old 160, and the screen's corners are farther still, so it carries a margin. Kept
 /// inside `CLICK_REACH_MIN..=CLICK_REACH_MAX`.
-fn click_reach(zoom: f32, block_m: f32) -> f32 {
+pub(crate) fn click_reach(zoom: f32, block_m: f32) -> f32 {
     let tilt = diablo_tilt(zoom);
     let height = zoom * tilt.sin() + vox_core::in_blocks(1.2) * block_m;
     let edge = (tilt - HALF_FOV_Y).max(0.05);

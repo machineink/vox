@@ -30,8 +30,6 @@ const EVENTS_KEPT: usize = 64;
 const PENDING_KEPT: usize = 16;
 /// The least gap between two sends of a held button, in seconds, so a refusal cannot make a flood.
 const MIN_REPEAT_S: f64 = 0.2;
-/// How far a ray goes looking for the ground under the pointer, in blocks.
-const GROUND_REACH: f32 = 160.0;
 /// How far along the pointer's ray the aim lands when it meets nothing, in blocks.
 const SKY_AIM: f32 = 40.0;
 
@@ -298,10 +296,10 @@ pub fn combat_input(
     // the target's chest if there is one, else the ground under the pointer, else a point out in
     // the direction it looks
     let chest = combat.target.and_then(|t| agents.iter().find(|(id, _)| *id == t)).map(|(_, f)| [f[0], f[1] + 0.9 / size, f[2]]);
-    let aim = chest.unwrap_or_else(|| match vox_core::ray::raycast_with(|c| w.pick_solid_at(c), o, d, GROUND_REACH) {
-        Some(h) => h.at,
-        None => [o[0] + d[0] * SKY_AIM, o[1] + d[1] * SKY_AIM, o[2] + d[2] * SKY_AIM],
-    });
+    // the ground ray reaches as far as a click's does at this zoom, or zoomed out the top of the
+    // screen would fall back to the sky point
+    let reach = crate::client::controls::click_reach(w.zoom_now(), size);
+    let aim = chest.unwrap_or_else(|| ground_aim(|c| w.pick_solid_at(c), o, d, reach));
     let c = &mut *combat;
     if left {
         c.use_slot(&w, 0, aim, !left_press);
@@ -384,11 +382,36 @@ pub fn on_shots(combat: Option<&mut ClientCombat>, shots: Vec<ShotState>) {
     }
 }
 
+/// Where the aim lands: the first solid block the pointer's ray meets within `reach` blocks, else
+/// a point `SKY_AIM` blocks out along it.
+fn ground_aim(solid: impl Fn([i32; 3]) -> bool, o: [f32; 3], d: [f32; 3], reach: f32) -> [f32; 3] {
+    match vox_core::ray::raycast_with(solid, o, d, reach) {
+        Some(h) => h.at,
+        None => [o[0] + d[0] * SKY_AIM, o[1] + d[1] * SKY_AIM, o[2] + d[2] * SKY_AIM],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const SIZE: f32 = 0.25;
+
+    #[test]
+    fn the_aim_ray_reaches_the_far_ground_at_full_zoom() {
+        // flat ground below y = 0; a ray from 100 blocks up, aimed 300 blocks out along the ground
+        let flat = |c: [i32; 3]| c[1] < 0;
+        let o = [0.0, 100.0, 0.0];
+        let len = (300.0f32 * 300.0 + 100.0 * 100.0).sqrt();
+        let d = [0.0, -100.0 / len, 300.0 / len];
+        let reach = crate::client::controls::click_reach(45.0, vox_core::BLOCK_M);
+        let aim = ground_aim(flat, o, d, reach);
+        assert!(aim[1].abs() < 1.5, "landed on the ground, not in the air: {aim:?}");
+        assert!(aim[2] > 250.0, "far out, past the old 160 blocks: {aim:?}");
+        // the old fixed reach fell back to the sky point
+        let short = ground_aim(flat, o, d, 160.0);
+        assert!(short[1] > 50.0, "{short:?}");
+    }
 
     /// An agent whose feet are `x` metres east of the origin, `z` metres north, in blocks.
     fn agent(id: u32, x: f32, z: f32) -> (u32, [f32; 3]) {
