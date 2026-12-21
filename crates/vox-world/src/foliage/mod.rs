@@ -67,16 +67,22 @@ impl MaterialExtension for CardExt {
         "shaders/foliage_card.wesl".into()
     }
 
-    /// A card casts no shadow and has no depth prepass of its own: its cutout is in the fragment
-    /// shader (`foliage_card.wesl`), which the shadow pass would not run, so a shadow of the card
-    /// would be its whole square. Plants that reach the cards are past where shadows matter; their
-    /// block-size meshes (`Lod::Mid`) cast.
+    /// A card casts no shadow: its cutout is in the fragment shader (`foliage_card.wesl`), which
+    /// the shadow pass would not run, so a shadow of the card would be its whole square. Plants
+    /// that reach the cards are past where shadows matter; their block-size meshes (`Lod::Mid`)
+    /// cast.
     fn enable_shadows() -> bool {
         false
     }
 
-    fn enable_prepass() -> bool {
-        false
+    /// The depth and motion-vector passes (drawn only for a camera that asks for them, the
+    /// temporal upscaler's) cut the same leaf shape and carry the wind in last frame's position.
+    fn prepass_vertex_shader() -> ShaderRef {
+        "shaders/foliage_prepass.wesl".into()
+    }
+
+    fn prepass_fragment_shader() -> ShaderRef {
+        "shaders/foliage_card_prepass.wesl".into()
     }
 }
 

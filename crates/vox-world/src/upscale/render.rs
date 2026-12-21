@@ -144,7 +144,7 @@ fn prepare_pipelines(
 ) -> Result<(), BevyError> {
     for (e, target, up, scaled) in &views {
         let format = target.main_texture_format();
-        let easu = if scaled { Some(pipelines.easu.specialize(&cache, FormatKey(format))?) } else { None };
+        let easu = if scaled && !up.temporal { Some(pipelines.easu.specialize(&cache, FormatKey(format))?) } else { None };
         let rcas = if up.bilinear || up.sharpness <= 0.0 { None } else { Some(pipelines.rcas.specialize(&cache, FormatKey(format))?) };
         commands.entity(e).insert(ViewFsrPipelines { easu, rcas });
     }
@@ -230,8 +230,9 @@ pub struct UpscalePlugin;
 impl Plugin for UpscalePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Settings>()
-            .add_plugins((ExtractComponentPlugin::<Upscale>::default(), UniformComponentPlugin::<Fsr1Uniform>::default()))
+            .add_plugins((ExtractComponentPlugin::<Upscale>::default(), UniformComponentPlugin::<Fsr1Uniform>::default(), UniformComponentPlugin::<super::temporal::Fsr2Uniform>::default()))
             .add_systems(Update, apply_settings);
+        super::temporal::build(app);
         let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
         render_app
             .add_systems(RenderStartup, init_pipelines)
