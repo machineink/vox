@@ -438,3 +438,19 @@ fn far_two_stones_of_different_mood_draw_two_top_faces() {
     assert_eq!(top_faces(2, 2), 1, "equal moods merge their tops");
     assert_eq!(top_faces(1, 2), 2, "different moods draw two tops");
 }
+
+#[test]
+fn ring_parts_are_not_shadow_casters() {
+    // the rings are the far field: a shadow view each would cost every cascade for nothing
+    let mut world = World::new();
+    let mut commands = world.commands();
+    let ring = commands.spawn_empty().id();
+    let single = part_host(&mut commands, ring, true);
+    let many = part_host(&mut commands, ring, false);
+    world.flush();
+    assert_eq!(single, ring);
+    assert_ne!(many, ring);
+    for e in [single, many] {
+        assert!(world.get::<NotShadowCaster>(e).is_some(), "{e:?}");
+    }
+}

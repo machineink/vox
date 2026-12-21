@@ -1152,6 +1152,11 @@ impl WorldClient {
         vox_core::wire::View { centre: ChunkKey::of(at.map(|v| v.floor() as i32)), radius, rings, budget_kbps: self.far_budget_kbps }
     }
 
+    /// How far the follow camera stands back now, m (`zoom` is where it is heading).
+    pub(crate) fn zoom_now(&self) -> f32 {
+        self.zoom_now
+    }
+
     /// Whether the camera on the screen is the one from above: the Diablo view, not the watcher's
     /// drift, the editor's orbit or a fixed shot (those look from elsewhere, so they keep the
     /// profile's rings and the sky). The one test behind [`crate::detail::Detail::for_camera`] and

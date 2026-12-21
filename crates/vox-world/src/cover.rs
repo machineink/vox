@@ -14,7 +14,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bevy::{camera::visibility::VisibilityRange, prelude::*};
+use bevy::{camera::visibility::VisibilityRange, light::NotShadowCaster, prelude::*};
 use vox_art::Rng;
 use vox_art::grow::{VOXEL_M, place};
 use vox_core::biome;
@@ -317,6 +317,7 @@ pub fn update(
             let [x, y, z] = p.root;
             let at = Vec3::new(x as f32 + 0.5, y as f32, z as f32 + 0.5) * size;
             let turn = p.turn as f32;
+            // (a tuft's 91 quads would cost every cascade for a shadow too small to see: no caster)
             // a tuft fades out before its reach rather than vanishing: cells are kept by their 4 m cell's
             // distance from the camera's cell, so a tuft can be dropped up to a cell's diagonal (about
             // 5.7 m) inside COVER_M; the fade is over before that
@@ -325,10 +326,10 @@ pub fn update(
                 .spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn * std::f32::consts::FRAC_PI_2)), Visibility::Visible, Name::new("cover")))
                 .with_children(|parent| {
                     if let Some(m) = ms {
-                        parent.spawn((Mesh3d(m), MeshMaterial3d(solid.clone()), crate::NoBevel, range.clone()));
+                        parent.spawn((Mesh3d(m), MeshMaterial3d(solid.clone()), crate::NoBevel, NotShadowCaster, range.clone()));
                     }
                     if let Some(m) = mg {
-                        parent.spawn((Mesh3d(m), MeshMaterial3d(glow.clone()), crate::NoBevel, range));
+                        parent.spawn((Mesh3d(m), MeshMaterial3d(glow.clone()), crate::NoBevel, NotShadowCaster, range));
                     }
                 })
                 .id();
