@@ -3,7 +3,8 @@
 //!
 //! A talkable agent (the world said so, `ToClient::Talkable`) within [`TALK_M`] and in front of
 //! you is the target ([`target`]): a hint over its head says which button talks, and a fresh press
-//! of Place talks instead of building (`client::controls`). The world answers with the agent's line
+//! of Place talks instead of building (`client::controls`). In the camera from above, a click on a
+//! talkable person walks up to them and talks once in reach ([`ClickTalk`]). The world answers with the agent's line
 //! and choices (`ToClient::Dialogue`, kept in `AgentViews::dialogue`); the panel shows them at the
 //! bottom of the screen and puts the game in [`UiMode::Menu`] while it is open, so the mouse is
 //! free and the game leaves the input alone. A choice is taken by clicking it, by Confirm on the
@@ -331,6 +332,105 @@ impl Plugin for TalkPlugin {
     }
 }
 
+/// How near a click's ray must pass an agent to be on it, in metres.
+const CLICK_M: f32 = 0.9;
+/// Where on a person the ray is measured to: about the middle of the body, above the feet, in metres.
+const CLICK_BODY_M: f32 = 0.9;
+
+/// The nearest agent a ray (from `origin`, along `dir`, both in blocks) passes within 0.9 m of,
+/// aimed at the middle of its body. `agents` are (id, feet in blocks); `block_m` is metres a block.
+/// Returns its id and feet. An agent behind the origin is not on the ray, and nor is one further
+/// along it than `wall` (blocks: how far the ray goes before it meets a block) plus the click's
+/// reach, so a roof or a wall over a person hides them.
+pub fn pick_agent_by_ray(origin: Vec3, dir: Vec3, block_m: f32, wall: f32, agents: impl Iterator<Item = (u32, Vec3)>) -> Option<(u32, Vec3)> {
+    let dir = dir.try_normalize()?;
+    let radius = CLICK_M / block_m;
+    agents
+        .filter_map(|(id, feet)| {
+            let centre = feet + Vec3::Y * (CLICK_BODY_M / block_m);
+            let t = (centre - origin).dot(dir);
+            // the ray's closest point to the centre, and how far that is from it
+            let off = (origin + dir * t.max(0.0)).distance(centre);
+            (t > 0.0 && t <= wall + radius && off <= radius).then_some((t, id, feet))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, id, feet)| (id, feet))
+}
+
+/// What a click-to-talk asks of the walk this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ClickStep {
+    /// keep walking to this spot (the agent's feet, in blocks; it may have moved)
+    Walk(Vec3),
+    /// in reach: talk to this agent now
+    Talk(u32),
+}
+
+/// The agent a click on a person (from above) is walking up to, until the body is in reach of it.
+/// Any other motion or click forgets it (`client::controls`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClickTalk(Option<u32>);
+
+impl ClickTalk {
+    /// Forget the agent.
+    pub fn clear(&mut self) {
+        self.0 = None;
+    }
+
+    /// The click's ray (blocks; `wall` is how far it goes before a block, see
+    /// [`pick_agent_by_ray`]): the feet of the talkable agent under it, or none. `fresh` is a
+    /// press, not a held button. Only a press chooses the agent, and only a press elsewhere forgets
+    /// it: while the button is held with an agent remembered, that agent's feet are returned
+    /// wherever the pointer is, since the camera follows the body and people wander, so the
+    /// pointer drifts off them.
+    pub fn aim(&mut self, views: &AgentViews, ray: (Vec3, Vec3), wall: f32, block_size: f32, fresh: bool) -> Option<Vec3> {
+        let block_m = if block_size > 0.0 { block_size } else { vox_core::BLOCK_M };
+        if !fresh {
+            // a held button: the remembered agent, or (none remembered) the ground walk goes on
+            return self.0.and_then(|id| views.drawn(id)).map(|at| at / block_m);
+        }
+        let talkable = views.drawn_blocks(block_size).into_iter().filter(|(id, _)| views.talkable.contains(id)).map(|(id, at)| (id, Vec3::from(at)));
+        let Some((id, feet)) = pick_agent_by_ray(ray.0, ray.1, block_m, wall, talkable) else {
+            self.0 = None;
+            return None;
+        };
+        self.0 = Some(id);
+        Some(feet)
+    }
+
+    /// One frame with the body at `me` (blocks): talk once when within [`TALK_M`] of the agent and
+    /// forget it; walk to its feet while it is further; forget it when it is gone or not talkable, or when
+    /// it is out of reach above or below the body however near it stands on the map.
+    pub fn step(&mut self, views: &AgentViews, me: Vec3, block_size: f32) -> Option<ClickStep> {
+        let id = self.0?;
+        let block_m = if block_size > 0.0 { block_size } else { vox_core::BLOCK_M };
+        let feet = views.drawn(id).filter(|_| views.talkable.contains(&id)).map(|at| at / block_m);
+        self.advance(id, feet, me, block_m)
+    }
+
+    /// The part of [`step`](Self::step) that does not need the views: `feet` is where the agent
+    /// stands now, in blocks, or none when it is gone.
+    fn advance(&mut self, id: u32, feet: Option<Vec3>, me: Vec3, block_m: f32) -> Option<ClickStep> {
+        let Some(feet) = feet else {
+            self.0 = None;
+            return None;
+        };
+        let reach = TALK_M / block_m;
+        let flat = Vec2::new(feet.x - me.x, feet.z - me.z).length();
+        let near = flat <= reach;
+        if near && (feet.y - me.y).abs() <= reach {
+            self.0 = None;
+            Some(ClickStep::Talk(id))
+        } else if near {
+            // over or under it but not within reach: walking on would not change that
+            self.0 = None;
+            None
+        } else {
+            Some(ClickStep::Walk(feet))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,5 +446,59 @@ mod tests {
         assert_eq!(pick_target(me, north, 0.25, [(4, Vec3::new(0.0, 0.0, 12.0))].into_iter()), None, "3 m is out of reach");
         assert_eq!(pick_target(me, Vec3::X, 0.25, [(1, Vec3::new(0.0, 0.0, 8.0))].into_iter()), None, "90 degrees off");
         assert_eq!(pick_target(me, north, 0.25, [(5, Vec3::new(0.0, 20.0, 1.0))].into_iter()), None, "far above");
+    }
+
+    #[test]
+    fn talk_pick_agent_by_ray_hits_misses_and_takes_the_nearer() {
+        // blocks of 0.25 m: the body's middle is 3.6 blocks up, the click's reach 3.6 blocks; the ray from (0, 40, 0) is at height 40 - z over z
+        let o = Vec3::new(0.0, 40.0, 0.0);
+        let down = Vec3::new(0.0, -1.0, 1.0);
+        // straight at the middle of the body
+        assert_eq!(pick_agent_by_ray(o, down, 0.25, 1e6, [(1, Vec3::new(0.0, 40.0 - 10.0 - 3.6, 10.0))].into_iter()), Some((1, Vec3::new(0.0, 26.4, 10.0))));
+        // 0.5 m (2 blocks) to the side is still on it; 3 m (12 blocks) is a miss
+        assert!(pick_agent_by_ray(o, down, 0.25, 1e6, [(1, Vec3::new(2.0, 26.4, 10.0))].into_iter()).is_some());
+        assert_eq!(pick_agent_by_ray(o, down, 0.25, 1e6, [(1, Vec3::new(12.0, 26.4, 10.0))].into_iter()), None);
+        // behind the origin, and a ray with no direction, are not hits
+        assert_eq!(pick_agent_by_ray(o, -down, 0.25, 1e6, [(1, Vec3::new(0.0, 26.4, 10.0))].into_iter()), None);
+        assert_eq!(pick_agent_by_ray(o, Vec3::ZERO, 0.25, 1e6, [(1, Vec3::new(0.0, 26.4, 10.0))].into_iter()), None);
+        // a block 5 blocks along the ray hides a person 14 blocks along it, but not one beside it
+        let hidden = [(1, Vec3::new(0.0, 26.4, 10.0))];
+        assert_eq!(pick_agent_by_ray(o, down, 0.25, 5.0, hidden.into_iter()), None);
+        assert!(pick_agent_by_ray(o, down, 0.25, 14.2, hidden.into_iter()).is_some());
+        // two on the ray: the nearer along it wins, whatever their order
+        let far = (2, Vec3::new(0.0, 16.4, 20.0));
+        let near = (3, Vec3::new(0.0, 30.4, 6.0));
+        assert_eq!(pick_agent_by_ray(o, down, 0.25, 1e6, [far, near].into_iter()).map(|p| p.0), Some(3));
+        assert_eq!(pick_agent_by_ray(o, down, 0.25, 1e6, [near, far].into_iter()).map(|p| p.0), Some(3));
+    }
+
+    #[test]
+    fn talk_click_walks_up_then_talks_once() {
+        let mut c = ClickTalk(Some(7));
+        let feet = Vec3::new(0.0, 0.0, 30.0);
+        // 30 blocks is 7.5 m: walk; 2.5 m is 10 blocks: in reach from there
+        assert_eq!(c.advance(7, Some(feet), Vec3::ZERO, 0.25), Some(ClickStep::Walk(feet)));
+        assert_eq!(c.advance(7, Some(feet), Vec3::new(0.0, 0.0, 19.0), 0.25), Some(ClickStep::Walk(feet)));
+        assert_eq!(c.advance(7, Some(feet), Vec3::new(0.0, 0.0, 20.5), 0.25), Some(ClickStep::Talk(7)));
+        // forgotten after the talk: nothing more is asked
+        assert_eq!(c.0, None);
+    }
+
+    #[test]
+    fn talk_click_is_forgotten_when_cancelled_or_the_agent_is_gone() {
+        let mut c = ClickTalk(Some(7));
+        c.clear();
+        assert_eq!(c, ClickTalk::default());
+        let mut c = ClickTalk(Some(7));
+        assert_eq!(c.advance(7, None, Vec3::ZERO, 0.25), None, "gone");
+        assert_eq!(c.0, None);
+        // another floor is not in reach, however near on the map: given up, not asked for again
+        let mut c = ClickTalk(Some(7));
+        assert_eq!(c.advance(7, Some(Vec3::new(0.0, 40.0, 1.0)), Vec3::ZERO, 0.25), None);
+        assert_eq!(c.0, None);
+        // but a person far off on the map is still walked to, however high
+        let mut c = ClickTalk(Some(7));
+        let far = Vec3::new(0.0, 40.0, 30.0);
+        assert_eq!(c.advance(7, Some(far), Vec3::ZERO, 0.25), Some(ClickStep::Walk(far)));
     }
 }
