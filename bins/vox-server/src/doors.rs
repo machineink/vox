@@ -193,6 +193,16 @@ pub(crate) mod tests {
         assert_eq!(state(&Dest::Dungeon, guest, false, None), DoorState::Unknown, "no sign-in, no parties to check");
     }
 
+    /// The solo-dungeons flag is the world's `who`, not the door's rule: the rule stays "a dungeon's way
+    /// is given to a party", and a lone player is counted as one only when the directory will make theirs.
+    #[test]
+    fn solo_dungeons_leave_the_rule_alone_and_a_guest_still_signs_in() {
+        let solo = Who { signed_in: true, in_party: true };
+        assert_eq!(state(&Dest::Dungeon, solo, true, None), DoorState::Open);
+        let guest = Who { signed_in: false, in_party: false };
+        assert_eq!(state(&Dest::Dungeon, guest, true, None), DoorState::Restricted(Restriction::SignIn));
+    }
+
     #[test]
     fn a_whole_address_shows_what_the_directory_says() {
         let open = Remote { known: true, live: true };

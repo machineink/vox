@@ -35,6 +35,10 @@ pub struct Config {
     /// take players' positions as they say (test and automation worlds); otherwise moves
     /// faster than a player can go are sent back
     pub trust_moves: bool,
+    /// the directory makes a one-player party for a signed-in player who goes through a dungeon
+    /// doorway alone (vox-directory `--solo-dungeons`): the doorway then shows open to every
+    /// signed-in player, so the trip is asked of the directory, which still decides (`--solo-dungeons`)
+    pub solo_dungeons: bool,
     /// where snapshots go (a folder; see vox-format): every `snapshot_every` and on shutdown,
     /// kept `keep_snapshots` seconds. None: no snapshots.
     pub snapshots: Option<PathBuf>,
@@ -215,6 +219,7 @@ impl Config {
             max_players: 100,
             fast_hz: 25,
             trust_moves: false,
+            solo_dungeons: false,
             snapshots: None,
             snapshot_oxen: None,
             snapshot_every: Duration::from_secs(300),
