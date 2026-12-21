@@ -1,6 +1,6 @@
 //! Sweeping a box through the blocks: the first solid block that a box touches when it moves
-//! in a straight line. The box is given in blocks, as [`crate::body::Body`] is. Thrown and
-//! falling things will use it; nothing calls it yet.
+//! in a straight line. The box is given in blocks, as [`crate::body::Body`] is. Projectiles
+//! use it (`combat::shot`); thrown and falling things will too.
 
 use crate::world::Cell;
 

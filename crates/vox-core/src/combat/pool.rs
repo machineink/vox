@@ -25,8 +25,13 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// A full pool, as at a join or a respawn. `now` is the time (seconds).
+    /// A full pool, as at a join or a respawn. `now` is the time (seconds). A `max`, rate or
+    /// quiet time that is NaN, infinite or negative is taken as 0, so `cur` stays within
+    /// `0..=max` and the pool never goes backwards.
     pub fn full(max: f32, regen_per_s: f32, regen_after_s: f64, now: f64) -> Pool {
+        let max = if max.is_finite() { max.max(0.0) } else { 0.0 };
+        let regen_per_s = if regen_per_s.is_finite() { regen_per_s.max(0.0) } else { 0.0 };
+        let regen_after_s = if regen_after_s.is_finite() { regen_after_s.max(0.0) } else { 0.0 };
         Pool { cur: max, max, regen_per_s, regen_after_s, spent_at: now, regen_at: now }
     }
 
@@ -100,9 +105,9 @@ impl Cooldowns {
         Cooldowns::default()
     }
 
-    /// Is `id` ready at `now`? An ability never started is.
+    /// Is `id` ready at `now`? An ability never started is. A NaN `now` is never ready.
     pub fn ready(&self, id: &str, now: f64) -> bool {
-        self.left(id, now) <= 0.0
+        !now.is_nan() && self.left(id, now) <= 0.0
     }
 
     /// Start `id`'s cooldown for `secs` seconds from `now`, replacing a running one. Returns
@@ -193,6 +198,27 @@ mod tests {
 
     fn stamina(now: f64) -> Pool {
         Pool::full(STAMINA_MAX, STAMINA_REGEN_PER_S, STAMINA_REGEN_AFTER_S, now)
+    }
+
+    #[test]
+    fn a_pool_made_from_bad_numbers_stays_sane() {
+        let p = Pool::full(f32::NAN, -5.0, f64::NAN, 0.0);
+        assert_eq!((p.cur, p.max, p.regen_per_s, p.regen_after_s), (0.0, 0.0, 0.0, 0.0));
+        let mut q = Pool::full(10.0, -2.0, -1.0, 0.0);
+        assert!(q.spend(4.0, 1.0));
+        assert!(!q.regen_to(100.0), "a negative rate is no rate");
+        assert_eq!(q.cur, 6.0);
+        let inf = Pool::full(f32::INFINITY, 1.0, 0.0, 0.0);
+        assert_eq!(inf.max, 0.0);
+    }
+
+    #[test]
+    fn a_nan_time_is_never_ready() {
+        let mut c = Cooldowns::new();
+        assert!(c.ready("a", 0.0));
+        assert!(!c.ready("a", f64::NAN));
+        c.start("a", 0.0, 5.0);
+        assert!(!c.ready("a", f64::NAN));
     }
 
     #[test]

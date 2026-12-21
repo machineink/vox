@@ -15,9 +15,12 @@ use super::geom::{Body, forward, in_arc, line_of_sight};
 use super::{AbilityDef, Effect, Shape, Who};
 use crate::world::Cell;
 
-/// Most bodies one use may hit, nearest first. Sight is tested nearest first and stops at the
-/// cap, so a crowd does not turn one swing into a walk through the blocks for every body.
+/// Most bodies one use may hit, nearest first.
 pub const MAX_HITS: usize = 8;
+
+/// Most bodies one use tests for sight, nearest first, so a crowd does not turn one swing into a
+/// walk through the blocks for every body. Bodies past it are not hit, even if they are in sight.
+pub const MAX_SIGHT_TESTS: usize = 4 * MAX_HITS;
 
 /// Who is using the ability, and where.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,7 +88,8 @@ pub struct ShotSpawn {
 
 /// The hits of an ability that lands at once: an `Arc` takes every body in the fan and in sight,
 /// a `Target` the picked body if it is within reach and in sight. The caster is never hit.
-/// Hits come nearest first, at most [`MAX_HITS`], and damage is rolled `min..=max` from `rng` in
+/// Hits come nearest first, at most [`MAX_HITS`] from the nearest [`MAX_SIGHT_TESTS`] bodies in
+/// reach, and damage is rolled `min..=max` from `rng` in
 /// that order, so the same seed gives the same hits. Projectile and self shapes give none: a
 /// projectile is made by [`launch`]. Non-finite input gives none.
 pub fn resolve_instant(
@@ -129,7 +133,7 @@ pub fn resolve_instant(
     }
     // Stable, so two at one distance keep the caller's order and the rolls stay reproducible.
     found.sort_by(|a, b| a.0.total_cmp(&b.0));
-    found.into_iter().filter(|(_, b)| seen(b)).take(MAX_HITS).map(|(_, b)| hit(def, caster, b, scale_block_m, rng)).collect()
+    found.into_iter().take(MAX_SIGHT_TESTS).filter(|(_, b)| seen(b)).take(MAX_HITS).map(|(_, b)| hit(def, caster, b, scale_block_m, rng)).collect()
 }
 
 /// One body's hit: the damage rolled, the push and the slow the ability's effects give.
@@ -406,6 +410,21 @@ mod tests {
         assert!(go(Body { feet: [f32::NAN, 0.0, -6.0], ..body(1, 0.0, -6.0) }).is_empty());
         assert!(go(Body { half: -1.0, ..body(1, 0.0, -6.0) }).is_empty());
         assert!(go(Body { height: f32::INFINITY, ..body(1, 0.0, -6.0) }).is_empty());
+    }
+
+    #[test]
+    fn a_walled_off_crowd_is_only_tested_so_far() {
+        // thirty-two bodies behind a wall use up the sight tests, so the open one past them is not tried
+        let d = def(Shape::Arc { deg: 360.0, reach_m: 16.0 }, vec![Effect::Damage { min: 1, max: 1 }]);
+        let wall = |c: Cell| c[2] == -3 && (0..10).contains(&c[1]) && (-5..5).contains(&c[0]);
+        let mut bodies: Vec<Body> = (1..=MAX_SIGHT_TESTS as u32).map(|i| Body { half: 0.0, ..body(i, 0.0, -6.0 - i as f32 * 0.01) }).collect();
+        bodies.push(Body { half: 0.0, ..body(99, 20.0, 0.0) });
+        let hits = resolve_instant(&d, &caster(), &aim_none(), &bodies, &wall, 0.25, &mut Rng::new(1));
+        assert!(hits.is_empty(), "{hits:?}");
+        // one fewer behind the wall and it is
+        bodies.remove(0);
+        let hits = resolve_instant(&d, &caster(), &aim_none(), &bodies, &wall, 0.25, &mut Rng::new(1));
+        assert_eq!(hits.iter().map(|h| h.who).collect::<Vec<_>>(), [Who::Agent(99)]);
     }
 
     #[test]
