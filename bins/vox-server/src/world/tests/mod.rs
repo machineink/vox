@@ -44,3 +44,4 @@ mod waypoints;
 mod resume;
 mod prepare;
 mod inventory;
+mod combat;

@@ -1,0 +1,474 @@
+//! Combat on the server: the one place that decides a hit (docs/design/combat.md). A player's
+//! `ToServer::Ability` and an agent's attack both end in [`WorldState::resolve_use`], which tests
+//! the ability's shape against the server's own bodies (`BodyView`) and lands each hit through
+//! [`WorldState::apply_hit`]. A client says what it wants to use and where it aims, never what it
+//! hit.
+//!
+//! The state lives in [`CombatWorld`], held inside `AgentWorld` (its own clock, one tick per
+//! `combat_step`, so it runs in a world with no agents too) and keyed by player id, so a player who leaves is forgotten with
+//! `AgentWorld::forget_player`. What happened goes out as `ToClient::Combat`, queued by
+//! `emit_*` and sent together by `combat_flush`: to players within [`NEAR_M`] of the event, and
+//! to the actor.
+//!
+//! Telegraph contract (the client draws from it): `at` is the caster's feet in 1/16 block, sizes
+//! named `_x4` are quarter blocks, `yaw` is 256 steps of a turn with 0 facing +z
+//! (`vox_core::combat::geom::forward`). A player caster is not sent their own telegraph: they
+//! draw their wind-up from `Started`, and `Telegraph` has no field to tell their own from another's.
+
+use std::collections::BTreeMap;
+
+use vox_art::Rng;
+use vox_core::body::Player as PlayerSize;
+use vox_core::combat::ability::{self, Shape};
+use vox_core::combat::{
+    Aim, Body, Caster, Cooldowns, Hit, MAX_SHOTS_PER_OWNER, MAX_SHOTS_PER_WORLD, Pool, STAMINA_MAX, STAMINA_REGEN_AFTER_S, STAMINA_REGEN_PER_S, Shot, Status, Swing, Who, launch, resolve_instant,
+};
+use vox_core::entity::EntityId;
+use vox_core::wire::{AGENT_UNITS, CombatEvent, MAX_COMBAT_EVENTS, TelegraphShape, sane_ability};
+
+use super::*;
+use crate::agents::combat::AgentAttack;
+
+/// Players this near an event (metres) are told of it.
+const NEAR_M: f32 = 24.0;
+/// Seconds a combat tick stands for: `agent_step` runs every tick of 0.1 s, and calls `combat_step`.
+const TICK_S: f64 = 0.1;
+/// The farthest an aim point may be from the eyes (metres). A cap on what a client may send.
+const AIM_MAX_M: f32 = 128.0;
+
+/// Why a use was refused, as `CombatEvent::Refused` numbers them.
+mod why {
+    pub(super) const UNKNOWN: u8 = 0;
+    pub(super) const COOLDOWN: u8 = 1;
+    pub(super) const STAMINA: u8 = 2;
+    pub(super) const BUSY: u8 = 3;
+    pub(super) const RANGE: u8 = 4;
+    pub(super) const DEAD: u8 = 5;
+    pub(super) const OFF: u8 = 6;
+}
+
+/// One player's fighting state, made at their first `Ability`.
+pub(crate) struct PlayerCombat {
+    pub(crate) stamina: Pool,
+    pub(crate) cd: Cooldowns,
+    pub(crate) swing: Swing,
+    pub(crate) status: Status,
+    /// the whole points of stamina they were last told (`Resources`)
+    pub(crate) told_stamina: u16,
+}
+
+impl PlayerCombat {
+    fn new(now: f64) -> PlayerCombat {
+        PlayerCombat {
+            stamina: Pool::full(STAMINA_MAX, STAMINA_REGEN_PER_S, STAMINA_REGEN_AFTER_S, now),
+            cd: Cooldowns::new(),
+            swing: Swing::default(),
+            status: Status::default(),
+            told_stamina: STAMINA_MAX as u16,
+        }
+    }
+}
+
+/// A wind-up in progress: the use resolves when the clock reaches `ready_at`. Dropping the entry is
+/// how a wind-up will be interrupted (not in M1).
+pub(crate) struct Pending {
+    caster: Caster,
+    ability: String,
+    aim: Aim,
+    ready_at: f64,
+    /// the id its telegraph carried, and its shot's if it launches one
+    id: u32,
+}
+
+/// Everything combat keeps for a world.
+pub(crate) struct CombatWorld {
+    pub(crate) players: BTreeMap<u32, PlayerCombat>,
+    /// shots in flight (stepped by the fast tick)
+    pub(crate) shots: Vec<Shot>,
+    next_shot: u32,
+    /// combat ticks since the world started, advanced once per `combat_step`. Its own clock, not
+    /// the agents': a world with no agents does not step them, and combat must still go on.
+    tick: u64,
+    pub(crate) pending: Vec<Pending>,
+    /// what to send, by connection; `combat_flush` groups it
+    out: Vec<(u64, CombatEvent)>,
+    rng: Rng,
+}
+
+impl Default for CombatWorld {
+    fn default() -> Self {
+        CombatWorld { players: BTreeMap::new(), shots: Vec::new(), next_shot: 1, tick: 0, pending: Vec::new(), out: Vec::new(), rng: Rng::new(0x636f_6d62_6174) }
+    }
+}
+
+impl CombatWorld {
+    /// The combat clock in seconds, for cooldowns, pools, swings and wind-ups.
+    pub(crate) fn now_s(&self) -> f64 {
+        self.tick as f64 * TICK_S
+    }
+
+    /// Forgets a player who has left: their state and any wind-up of theirs. Shots they fired fly on.
+    pub(crate) fn forget(&mut self, player: u32) {
+        self.players.remove(&player);
+        self.pending.retain(|p| p.caster.who != Who::Player(player));
+    }
+
+    /// The next id for a telegraph or a shot (never 0).
+    fn next_id(&mut self) -> u32 {
+        let id = self.next_shot;
+        self.next_shot = self.next_shot.checked_add(1).unwrap_or(1);
+        id
+    }
+
+    fn shots_of(&self, who: Who) -> usize {
+        self.shots.iter().filter(|s| s.owner == who).count()
+    }
+
+    /// Whether `who` may have one more shot in the air.
+    fn shot_room(&self, who: Who) -> bool {
+        self.shots.len() < MAX_SHOTS_PER_WORLD && self.shots_of(who) < MAX_SHOTS_PER_OWNER
+    }
+}
+
+/// The bodies a hit is tested against.
+pub(crate) trait BodyView {
+    /// Every body that may be hit, as they stood at `at_time` (world seconds, `WorldState::clock_s`).
+    fn bodies(&self, at_time: f64) -> Vec<Body>;
+}
+
+impl BodyView for WorldState {
+    fn bodies(&self, _at_time: f64) -> Vec<Body> {
+        // The present, whatever the time asked: A18 ("Wire Part B's seams") answers this from A14's
+        // position history, so a hit is tested where its target was when the user saw them. The
+        // rewind replaces only this function.
+        let size = PlayerSize::at(self.cfg.scale());
+        let mut out: Vec<Body> = self
+            .players
+            .values()
+            .filter(|p| !p.witness && !p.dead)
+            .filter_map(|p| Some(Body { who: Who::Player(p.id), feet: p.at?, half: size.half, height: size.height }))
+            .collect();
+        out.extend(self.agents.agents.bodies());
+        // players come from a hash map: a fixed order keeps one seed's damage rolls the same
+        out.sort_by_key(|b| match b.who {
+            Who::Player(id) => (0, id),
+            Who::Agent(id) => (1, id),
+        });
+        out
+    }
+}
+
+/// Whether players may hurt players. M1 (owner decision D3): never. This is the hook for PvP zones.
+fn pvp_allowed(_from: Who, _to: Who) -> bool {
+    false
+}
+
+/// Whether a use by `from` may hurt `to`: anyone may hurt an agent but another agent, an agent may
+/// hurt a player, a player hurts a player only where `pvp_allowed` says so.
+fn may_hit(from: Who, to: Who) -> bool {
+    match (from, to) {
+        (Who::Player(_), Who::Agent(_)) | (Who::Agent(_), Who::Player(_)) => true,
+        (Who::Agent(_), Who::Agent(_)) => false,
+        (Who::Player(_), Who::Player(_)) => pvp_allowed(from, to),
+    }
+}
+
+/// A position in 1/16 blocks, as the wire has it (a value out of range saturates, NaN is 0).
+fn units(at: [f32; 3]) -> [i32; 3] {
+    at.map(|v| (v * AGENT_UNITS as f32).round() as i32)
+}
+
+/// A length in blocks as quarter blocks (`_x4` on the wire), at least 1.
+fn x4(blocks: f32) -> u16 {
+    (blocks * 4.0).round().clamp(1.0, f32::from(u16::MAX)) as u16
+}
+
+/// A heading as 256 steps of a turn.
+fn yaw_byte(yaw: f32) -> u8 {
+    if !yaw.is_finite() {
+        return 0;
+    }
+    ((yaw / std::f32::consts::TAU).rem_euclid(1.0) * 256.0).round() as u32 as u8
+}
+
+/// Tenths of a second, at most 255.
+fn tenths_u8(secs: f32) -> u8 {
+    (secs * 10.0).round().clamp(0.0, 255.0) as u8
+}
+
+impl WorldState {
+    /// `ToServer::Ability` (docs/design/combat.md). Refused, with `CombatEvent::Refused` to the sender,
+    /// unless damage is on here and not Limbo, the message is well formed and names a known
+    /// ability, the player is alive, they are under the rate limit (the edit bucket), their swing
+    /// is over, the ability is off cooldown, and they have the stamina; then the swing starts and
+    /// the use runs (now, or after its wind-up).
+    pub(super) fn ability_used(&mut self, conn: u64, now: f64, id: String, aim: [f32; 3], target: Option<u32>, seq: u16) {
+        let refuse = |s: &mut Self, why: u8| {
+            s.emit_to(conn, CombatEvent::Refused { seq, why });
+            s.combat_flush();
+        };
+        if !self.damage_here() {
+            return refuse(self, why::OFF);
+        }
+        if !sane_ability(&id, &aim) {
+            return refuse(self, why::UNKNOWN);
+        }
+        // M1: both kits are open to everyone and the kit is the player's own choice, so the server
+        // checks only that the ability exists
+        let Some(def) = ability::builtin().get(&id) else {
+            return refuse(self, why::UNKNOWN);
+        };
+        let size = PlayerSize::at(self.cfg.scale());
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        let (pid, Some(feet)) = (p.id, p.at) else {
+            return refuse(self, why::DEAD);
+        };
+        if p.dead || p.health.is_none() || p.witness {
+            return refuse(self, why::DEAD);
+        }
+        if !p.bucket.take(now) {
+            return refuse(self, why::BUSY);
+        }
+
+        let who = Who::Player(pid);
+        let eye = [feet[0], feet[1] + size.eyes, feet[2]];
+        let reach = |a: [f32; 3], b: [f32; 3]| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt();
+        if reach(eye, aim) > self.blocks(AIM_MAX_M) {
+            return refuse(self, why::RANGE);
+        }
+        let caster = Caster { who, feet, yaw: (aim[0] - feet[0]).atan2(aim[2] - feet[2]), eyes: size.eyes };
+        let aim = Aim { point: aim, target: target.map(Who::Agent) };
+        let block_m = self.cfg.scale().block_m();
+        let bodies = self.bodies(self.clock_s());
+        match def.shape {
+            // an ability on a picked body needs that body, within reach
+            Shape::Target { reach_m } => {
+                let chest = [feet[0], feet[1] + size.eyes * 0.5, feet[2]];
+                if !bodies.iter().any(|b| Some(b.who) == aim.target && b.distance_from(chest) <= reach_m / block_m) {
+                    return refuse(self, why::RANGE);
+                }
+            }
+            Shape::Projectile { .. } => {
+                if launch(def, &caster, &aim, block_m).is_none() {
+                    return refuse(self, why::RANGE);
+                }
+                if !self.agents.combat.shot_room(who) {
+                    return refuse(self, why::BUSY);
+                }
+            }
+            Shape::Arc { .. } | Shape::SelfOnly => {}
+        }
+
+        let t = self.agents.combat.now_s();
+        let pc = self.agents.combat.players.entry(pid).or_insert_with(|| PlayerCombat::new(t));
+        if pc.swing.busy(t) {
+            return refuse(self, why::BUSY);
+        }
+        if !pc.cd.ready(&id, t) {
+            return refuse(self, why::COOLDOWN);
+        }
+        if !pc.stamina.spend(def.cost.stamina, t) {
+            return refuse(self, why::STAMINA);
+        }
+        pc.cd.start(&id, t, f64::from(def.time.cooldown));
+        pc.swing.begin(&id, t, f64::from(def.time.cast + def.time.recover));
+        let secs_x10 = (def.time.cooldown * 10.0).round().clamp(0.0, f32::from(u16::MAX)) as u16;
+        self.emit_to(conn, CombatEvent::Cooldown { id: id.clone(), secs_x10 });
+        self.begin_use(caster, &id, aim, Some(conn), t, &bodies);
+        self.combat_flush();
+    }
+
+    /// Announces a use and runs it: at once, or after its wind-up (then also telegraphed, to everyone
+    /// near but the caster `actor`).
+    fn begin_use(&mut self, caster: Caster, ability: &str, aim: Aim, actor: Option<u64>, now: f64, bodies: &[Body]) {
+        let Some(def) = ability::builtin().get(ability) else { return };
+        let block_m = self.cfg.scale().block_m();
+        let id = self.agents.combat.next_id();
+        self.emit_near(caster.feet, actor, CombatEvent::Started { who: caster.who, id: ability.to_string(), cast_x10: tenths_u8(def.time.cast) });
+        if def.time.cast <= 0.0 {
+            self.resolve_use(&caster, ability, aim, id, bodies);
+            return;
+        }
+        let shape = match def.shape {
+            Shape::Arc { deg, reach_m } if deg >= 360.0 => Some(TelegraphShape::Circle { r_x4: x4(reach_m / block_m) }),
+            Shape::Arc { deg, reach_m } => Some(TelegraphShape::Arc { deg: deg.round().clamp(1.0, 360.0) as u16, reach_x4: x4(reach_m / block_m) }),
+            Shape::Target { reach_m } => Some(TelegraphShape::Circle { r_x4: x4(reach_m / block_m) }),
+            Shape::Projectile { radius_m, range_m, .. } => Some(TelegraphShape::Line { len_x4: x4(range_m / block_m), w_x4: x4(2.0 * radius_m / block_m) }),
+            Shape::SelfOnly => None,
+        };
+        if let Some(shape) = shape {
+            let ev = CombatEvent::Telegraph { shot_or_zone: id, shape, at: units(caster.feet), yaw: yaw_byte(caster.yaw), secs_x10: tenths_u8(def.time.cast) };
+            self.emit_near_but(caster.feet, actor, ev);
+        }
+        self.agents.combat.pending.push(Pending { caster, ability: ability.to_string(), aim, ready_at: now + f64::from(def.time.cast), id });
+    }
+
+    /// Resolves one use against `bodies`: an arc or an aimed target hits what it hits now, a
+    /// projectile becomes a shot (stepped elsewhere).
+    fn resolve_use(&mut self, caster: &Caster, ability: &str, aim: Aim, id: u32, bodies: &[Body]) {
+        let Some(def) = ability::builtin().get(ability) else { return };
+        let block_m = self.cfg.scale().block_m();
+        match def.shape {
+            Shape::SelfOnly => {}
+            Shape::Projectile { .. } => {
+                let Some(spawn) = launch(def, caster, &aim, block_m) else { return };
+                if self.agents.combat.shot_room(caster.who) {
+                    self.agents.combat.shots.push(Shot::spawn(id, caster.who, &spawn));
+                }
+            }
+            Shape::Arc { .. } | Shape::Target { .. } => {
+                // who may be hit at all, so a crowd of players does not use up the hits an agent could take
+                let targets: Vec<Body> = bodies.iter().filter(|b| may_hit(caster.who, b.who)).copied().collect();
+                let WorldState { world, agents: aw, .. } = self;
+                let solid = |c| world.solid(c);
+                let hits = resolve_instant(def, caster, &aim, &targets, &solid, block_m, &mut aw.combat.rng);
+                for hit in hits {
+                    // where the target stands, from the bodies the hit was tested against
+                    if let Some(feet) = bodies.iter().find(|b| b.who == hit.who).map(|b| b.feet) {
+                        self.apply_hit(caster.who, &hit, feet);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Lands one hit. An agent takes it through `Agents::receive_hit` and `apply_status`. A player
+    /// takes it only from an agent (or where `pvp_allowed`): `hurt` checks the laws and runs the
+    /// existing death path.
+    pub(super) fn apply_hit(&mut self, from: Who, hit: &Hit, feet: [f32; 3]) {
+        if !may_hit(from, hit.who) {
+            return;
+        }
+        let actor = self.conn_of(from);
+        let tick = self.agents.clock_now();
+        match hit.who {
+            Who::Agent(id) => {
+                let id = EntityId(id);
+                let Some(out) = self.agents.agents.receive_hit(id, hit.amount, from, tick) else { return };
+                self.agents.agents.apply_status(id, hit.slow, hit.knock, tick);
+                let at = units(feet);
+                self.emit_near_units(at, actor, CombatEvent::Hit { from, to: hit.who, amount: hit.amount, kill: out.died, at });
+                self.emit_near_units(at, actor, CombatEvent::AgentHp { id: id.0, hp: out.hp, max: out.max });
+                if out.died {
+                    self.emit_near_units(at, actor, CombatEvent::Down { id: id.0 });
+                }
+            }
+            Who::Player(pid) => {
+                let Some(conn) = self.conn_of(hit.who) else { return };
+                let Some(p) = self.players.get(&conn) else { return };
+                let (Some(hp), false) = (p.health.as_ref().map(|h| h.hp()), p.dead) else { return };
+                // the laws may refuse harm here: then nothing happens and nothing is said
+                if self.laws_forbid_harm(conn) {
+                    return;
+                }
+                self.hurt(conn, hit.amount);
+                let at = units(feet);
+                self.emit_near_units(at, Some(conn), CombatEvent::Hit { from, to: hit.who, amount: hit.amount, kill: hit.amount >= hp, at });
+                self.apply_impulse_to_player(pid, hit.knock, hit.slow);
+            }
+        }
+    }
+
+    /// Knock-back and slow on a player. A no-op until A18 feeds them into the authoritative walk
+    /// (A13): until then a player's position is the client's claim, and the server cannot move it.
+    fn apply_impulse_to_player(&mut self, _player: u32, _knock: [f32; 3], _slow: Option<(f32, f32)>) {}
+
+    /// The connection of a player, if `who` is one here.
+    fn conn_of(&self, who: Who) -> Option<u64> {
+        let Who::Player(pid) = who else { return None };
+        self.players.iter().find(|(_, p)| p.id == pid).map(|(c, _)| *c)
+    }
+
+    /// One step of combat, each agent tick, after the agents' last blows: resolves the wind-ups
+    /// that are due, starts the attacks agents began, brings stamina back and sends what happened.
+    pub(crate) fn combat_step(&mut self) {
+        self.agents.combat.tick += 1;
+        let now = self.agents.combat.now_s();
+        let (due, wait): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut self.agents.combat.pending).into_iter().partition(|p| p.ready_at <= now);
+        self.agents.combat.pending = wait;
+        // taken every tick, and dropped where damage is off: no one is told of a blow that cannot land
+        let attacks = self.agents.agents.take_attacks();
+        let attacks = if self.damage_here() { attacks } else { Vec::new() };
+        if !due.is_empty() || !attacks.is_empty() {
+            // one list for the whole step
+            let bodies = self.bodies(self.clock_s());
+            for p in due {
+                // a caster who is gone or down by now does not strike
+                if bodies.iter().any(|b| b.who == p.caster.who) {
+                    self.resolve_use(&p.caster, &p.ability, p.aim, p.id, &bodies);
+                }
+            }
+            for AgentAttack { ability, caster, aim } in attacks {
+                self.begin_use(caster, &ability, aim, None, now, &bodies);
+            }
+        }
+        // stamina: back with time; each player is told when it moved by a whole point
+        for (conn, p) in &self.players {
+            let Some(pc) = self.agents.combat.players.get_mut(&p.id) else { continue };
+            pc.status.prune(now);
+            pc.cd.prune(now);
+            pc.stamina.regen_to(now);
+            let points = pc.stamina.cur.floor() as u16;
+            if points.abs_diff(pc.told_stamina) >= 1 {
+                pc.told_stamina = points;
+                self.agents.combat.out.push((*conn, CombatEvent::Resources { stamina: points, max: pc.stamina.max as u16 }));
+            }
+        }
+        self.combat_flush();
+    }
+
+    fn emit_to(&mut self, conn: u64, ev: CombatEvent) {
+        self.agents.combat.out.push((conn, ev));
+    }
+
+    /// `ev` to every player within [`NEAR_M`] of `at` (blocks), and to `actor`.
+    fn emit_near(&mut self, at: [f32; 3], actor: Option<u64>, ev: CombatEvent) {
+        self.queue_near(at, actor, true, ev);
+    }
+
+    /// As `emit_near`, but not to `actor`.
+    fn emit_near_but(&mut self, at: [f32; 3], actor: Option<u64>, ev: CombatEvent) {
+        self.queue_near(at, actor, false, ev);
+    }
+
+    /// As `emit_near`, from a position in 1/16 blocks.
+    fn emit_near_units(&mut self, at: [i32; 3], actor: Option<u64>, ev: CombatEvent) {
+        self.queue_near(at.map(|v| v as f32 / AGENT_UNITS as f32), actor, true, ev);
+    }
+
+    fn queue_near(&mut self, at: [f32; 3], actor: Option<u64>, to_actor: bool, ev: CombatEvent) {
+        let r = self.blocks(NEAR_M);
+        for (conn, p) in &self.players {
+            let is_actor = Some(*conn) == actor;
+            let near = p.at.is_some_and(|a| (0..3).map(|i| (a[i] - at[i]).powi(2)).sum::<f32>() <= r * r);
+            if (is_actor && to_actor) || (!is_actor && near) {
+                self.agents.combat.out.push((*conn, ev.clone()));
+            }
+        }
+    }
+
+    /// Sends what was queued: one `ToClient::Combat` per player (more only past the receiver's cap
+    /// of [`MAX_COMBAT_EVENTS`]). A player whose queue is full is dropped, as `broadcast` drops one.
+    fn combat_flush(&mut self) {
+        if self.agents.combat.out.is_empty() {
+            return;
+        }
+        let mut by_conn: BTreeMap<u64, Vec<CombatEvent>> = BTreeMap::new();
+        for (conn, ev) in std::mem::take(&mut self.agents.combat.out) {
+            by_conn.entry(conn).or_default().push(ev);
+        }
+        let mut gone = Vec::new();
+        for (conn, events) in by_conn {
+            let Some(p) = self.players.get(&conn) else { continue };
+            for chunk in events.chunks(MAX_COMBAT_EVENTS) {
+                if !Self::send_to(&p.tx, &ToClient::Combat(chunk.to_vec())) {
+                    gone.push(conn);
+                    break;
+                }
+            }
+        }
+        for conn in gone {
+            self.leave(conn);
+        }
+    }
+}
