@@ -2,7 +2,8 @@
 //! (`crate::hud::HudCorner`). It shows the
 //! ground round you from above, in the colours the far field gives each block's top, with you as
 //! an arrow in the middle, other players and the world's characters as dots, and waypoints as
-//! diamonds (filled once found; a found one out of view is pinned to the edge, pointing the way).
+//! diamonds (filled once found; a found one out of view is pinned to the edge, pointing the way),
+//! and the markers of your quests' steps as gold diamonds, pinned to the edge the same way.
 //!
 //! Two ways up, chosen on the menu's Settings screen and kept in `controls.json`: north up (the arrow
 //! turns) or turning with the camera (the arrow points up, the ground turns, an "N" rides the
@@ -119,15 +120,19 @@ const BORDER_PX: f32 = 2.0;
 const ARROW_PX: f32 = 22.0;
 const DOT_PX: f32 = 7.0;
 const WAY_PX: f32 = 9.0;
-/// Markers in the pool: players, characters and waypoints together. More are not drawn.
+/// Markers in the pool: players, characters, waypoints and quest steps together. More are not drawn.
 const MARKERS: usize = 32;
 /// Found waypoints out of view are pinned to the edge, the nearest this many.
 const PINNED: usize = 6;
+/// Quest markers drawn at most, the first quests in the list, so they cannot crowd players out of the pool.
+const QUEST_MARKS: usize = 4;
 
 const YOU: Color = Color::srgb(0.98, 0.98, 1.0);
 const PLAYER: Color = Color::srgb(0.55, 0.72, 1.0);
 const CHARACTER: Color = Color::srgb(1.0, 0.86, 0.35);
 const WAYPOINT: Color = Color::srgb(0.45, 0.95, 0.88);
+/// A quest step's marker: a deeper gold than the characters' dots, so the two read apart.
+const QUEST: Color = Color::srgb(1.0, 0.68, 0.08);
 const EDGE: Color = Color::srgba(1.0, 1.0, 1.0, 0.22);
 const UNKNOWN: [u8; 4] = [0, 0, 0, 0];
 const CROWN: [u8; 4] = [46, 108, 40, 255];
@@ -465,8 +470,26 @@ struct Mark {
     hollow: bool,
 }
 
+/// The marks for the quests still under way that point somewhere: a gold diamond each, drawn where
+/// the step's marker is, or pinned to the edge (as a found waypoint is) when it is off the map. A
+/// finished quest and a step with no marker get none, and at most [`QUEST_MARKS`] are drawn. `feet` is where you are and `size` a block's
+/// metres, as in [`marks`].
+fn quest_marks(quests: &[vox_core::wire::QuestView], feet: [f32; 3], size: f32, turn: f32, view: f32) -> Vec<Mark> {
+    quests
+        .iter()
+        .filter(|q| !q.done)
+        .filter_map(|q| q.marker)
+        .take(QUEST_MARKS)
+        .map(|at| {
+            let rel = [(at[0] - feet[0]) * size, (at[2] - feet[2]) * size];
+            let (p, _) = pin(on_map(rel, turn, view), WAY_PX / 2.0 + 1.0);
+            Mark { at: p, colour: QUEST, px: WAY_PX + 1.0, diamond: true, hollow: false }
+        })
+        .collect()
+}
+
 /// What the markers show: waypoints first (found ones out of view pinned to the edge, nearest
-/// first), then the world's characters, then the players, who are drawn on top.
+/// first), then quest steps (gold diamonds), then the world's characters, then the players, who are drawn on top.
 fn marks(w: &WorldClient, e: &WorldEntities, agents: &AgentViews, turn: f32, view: f32) -> Vec<Mark> {
     let size = w.block_size();
     let feet = w.feet();
@@ -486,6 +509,7 @@ fn marks(w: &WorldClient, e: &WorldEntities, agents: &AgentViews, turn: f32, vie
     }
     pinned.sort_by(|a, b| a.0.total_cmp(&b.0));
     out.extend(pinned.into_iter().take(PINNED).map(|(_, p)| Mark { at: p, colour: WAYPOINT.with_alpha(0.7), px: WAY_PX - 2.0, diamond: true, hollow: false }));
+    out.extend(quest_marks(&agents.quests, feet, size, turn, view));
     let inside = |at: [f32; 3]| {
         let (p, edge) = pin(on_map(rel(at), turn, view), DOT_PX / 2.0);
         (!edge).then_some(p)
@@ -712,5 +736,42 @@ mod tests {
         assert!(edge && close(p, [0.0, -(half - 4.0)]));
         let (p, _) = pin([400.0, 200.0], 0.0);
         assert!(close(p, [half, half / 2.0]), "the bearing is kept");
+    }
+
+    fn quest(marker: Option<[f32; 3]>, done: bool) -> vox_core::wire::QuestView {
+        vox_core::wire::QuestView { id: "q".into(), title: "Q".into(), step_id: "s".into(), step: 0, steps: 1, text: "t".into(), have: 0, need: 0, done, marker }
+    }
+
+    #[test]
+    fn journal_quest_marks_are_gold_diamonds_inside_the_map() {
+        let k = SIDE_PX / VIEW_M;
+        // 10 m east and 20 m north of your feet, at a metre a block
+        let m = quest_marks(&[quest(Some([10.0, 0.0, -20.0]), false)], [0.0; 3], 1.0, 0.0, VIEW_M);
+        assert_eq!(m.len(), 1);
+        assert!(m[0].diamond && !m[0].hollow);
+        assert_eq!(m[0].colour, QUEST);
+        assert!(close(m[0].at, [10.0 * k, -20.0 * k]));
+        assert!(QUEST != CHARACTER && QUEST != WAYPOINT, "a colour of its own");
+    }
+
+    #[test]
+    fn journal_quest_marks_far_off_are_pinned_to_the_edge_on_their_bearing() {
+        let half = SIDE_PX / 2.0 - (WAY_PX / 2.0 + 1.0);
+        let m = quest_marks(&[quest(Some([0.0, 0.0, -1000.0]), false)], [0.0; 3], 1.0, 0.0, VIEW_M);
+        assert_eq!(m.len(), 1);
+        assert!(close(m[0].at, [0.0, -half]), "north, at the edge");
+    }
+
+    #[test]
+    fn journal_quest_marks_are_capped() {
+        let list: Vec<_> = (0..10).map(|i| quest(Some([i as f32, 0.0, 0.0]), false)).collect();
+        assert_eq!(quest_marks(&list, [0.0; 3], 1.0, 0.0, VIEW_M).len(), QUEST_MARKS);
+    }
+
+    #[test]
+    fn journal_quest_marks_skip_done_quests_and_steps_with_no_marker() {
+        let list = [quest(None, false), quest(Some([1.0, 0.0, 1.0]), true)];
+        assert!(quest_marks(&list, [0.0; 3], 1.0, 0.0, VIEW_M).is_empty());
+        assert!(quest_marks(&[], [0.0; 3], 1.0, 0.0, VIEW_M).is_empty());
     }
 }
