@@ -58,12 +58,13 @@ fn name_of(items: &Items, id: &str) -> String {
     items.get(id).map_or_else(|| crate::hud::pretty(id), |i| i.name.clone())
 }
 
-/// What an equipment slot code is called (`vox_core::gear::Slot` declaration order).
+/// What an equipment slot code is called. The codes are fixed wire codes (`Slot::code`), not the
+/// enum's order, so this asks `Slot::from_code` and keeps a number this build lacks readable.
 fn slot_name(code: u8) -> String {
-    match code {
-        0 => "Weapon".to_string(),
-        1 => "Ammo".to_string(),
-        n => format!("Slot {n}"),
+    match Slot::from_code(code) {
+        Some(Slot::Weapon) => "Weapon".to_string(),
+        Some(Slot::Ammo) => "Ammo".to_string(),
+        None => format!("Slot {code}"),
     }
 }
 
