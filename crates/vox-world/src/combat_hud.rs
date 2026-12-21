@@ -531,8 +531,9 @@ mod tests {
         // hotbar, hearts, name and one hints row with their gaps, as `hud::spawn` stacks them
         let stack = 14.0 + SLOT + 8.0 + HEARTS_ROW_H + 8.0 + 38.0 + 8.0 + 34.0;
         assert!(BAR_BOTTOM >= stack + 10.0);
-        // the row's contents fit its fixed height: the hearts, and the 22 px icon's line (1.2 x)
-        assert!(HEARTS_ROW_H >= crate::heart_art::HIGH as f32 * crate::heart_art::SCALE);
-        assert!(HEARTS_ROW_H >= 22.0 * 1.2);
+        // the row's contents fit its fixed height: the hearts, and the 22 px icon's line (1.2 x);
+        // checked when the crate builds, so a change to the row fails at once
+        const { assert!(HEARTS_ROW_H >= crate::heart_art::HIGH as f32 * crate::heart_art::SCALE) };
+        const { assert!(HEARTS_ROW_H >= 22.0 * 1.2) };
     }
 }
