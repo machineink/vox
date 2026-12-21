@@ -103,6 +103,9 @@ Telegraph decals (a ground-projected pass the top-down camera shows clearly); po
 projectiles and effects with caps per quality tier; hit reactions, damage numbers, status icons;
 resource bars, an ability bar with cooldowns, a target frame, a turn-order bar; in combat left click
 targets and attacks, and building moves behind a build-mode toggle.
+  As built in M1: damage numbers and the telegraph fill are capped per tier; shots (the wire's cap
+  of 64) and hit specks (48) keep one cap for every tier, and arrows are spawned per shot rather
+  than pooled; deferred.
 
 ## 8. Federation
 
