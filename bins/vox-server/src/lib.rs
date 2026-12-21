@@ -1012,6 +1012,8 @@ struct WorldState {
     pending_level_hash: Option<String>,
     /// when the next sim tick is due (`sim_step` advances it by one tick at a time)
     sim_at: Instant,
+    /// counts slow ticks and says when the optional steps are shed (`world::governor`)
+    governor: world::governor::Governor,
     /// the seed the fire's dice are rolled from: the world's name, as the weather's is
     sim_seed: u32,
     /// the exposure cache of this tick (`sim::exposed_in`): cleared every tick
