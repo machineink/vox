@@ -918,6 +918,7 @@ export const ACTIONS = [
   "BuildMode",
   "CombatMode",
   "QuickUse",
+  "Journal",
 ];
 
 /** The mouse buttons the game can bind, by name. */

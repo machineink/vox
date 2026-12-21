@@ -64,6 +64,9 @@ impl Default for Bindings {
             // H, not Q: Q (and R) turn the Diablo view, where the potion strip is. Every pad
             // button of the game layer is taken, so a controller binds it by hand.
             (QuickUse, &[K(KeyCode::KeyH)]),
+            // J is free of the game layer's actions (Jump is Space); keyboard build mode reads it as a shoulder
+            // but the journal does not open then (`journal::keys`)
+            (Journal, &[K(KeyCode::KeyJ)]),
         ];
         let pad: &[(Action, &[GamepadButton])] = &[
             (Jump, &[G::South]),
@@ -111,6 +114,7 @@ pub const NO_PAD: &[(Action, &str)] = &[
     (Action::Chat, "the game's chat has no text field yet, so its d-pad button went to build mode (layout 3)"),
     (Action::CombatMode, "combat mode aims with the mouse pointer from above; a controller has no pointer to aim with yet"),
     (Action::QuickUse, "every gamepad button of the game layer is taken; it can be bound by hand"),
+    (Action::Journal, "every gamepad button of the game layer is taken; it can be bound by hand"),
 ];
 
 /// Actions the left stick drives (walking), so they have no button in the table above.
@@ -378,6 +382,11 @@ impl Bindings {
         let h = Input::Key(KeyCode::KeyH);
         if !s.keyboard.contains_key(&action_name(Action::QuickUse)) && Action::ALL.iter().any(|a| *a != Action::QuickUse && a.layer() == 1 && b.kbm(*a).contains(&h)) {
             b.kbm.insert(Action::QuickUse, Vec::new());
+        }
+        // and the journal key (J)
+        let j = Input::Key(KeyCode::KeyJ);
+        if !s.keyboard.contains_key(&action_name(Action::Journal)) && Action::ALL.iter().any(|a| *a != Action::Journal && a.layer() == 1 && b.kbm(*a).contains(&j)) {
+            b.kbm.insert(Action::Journal, Vec::new());
         }
         for (a, v) in s.gamepad.iter().filter_map(|(n, v)| Some((action_from_name(n)?, v))) {
             let pads = v
@@ -712,8 +721,7 @@ mod tests {
 
     #[test]
     fn bindings_quick_use_is_the_last_action_on_h_with_no_pad_button() {
-        assert_eq!(Action::ALL.last(), Some(&Action::QuickUse));
-        assert_eq!(Action::ALL.len(), 30);
+        assert_eq!(Action::ALL.iter().position(|a| *a == Action::QuickUse), Some(29));
         assert_eq!(Action::QuickUse.label(), "Use potion");
         assert!(Action::QuickUse.in_game());
         let b = Bindings::default();
@@ -739,12 +747,41 @@ mod tests {
     }
 
     #[test]
+    fn bindings_journal_is_the_last_action_on_j_and_nothing_shares_it() {
+        assert_eq!(Action::ALL.last(), Some(&Action::Journal));
+        assert_eq!(Action::ALL.len(), 31);
+        assert_eq!(Action::Journal.label(), "Journal");
+        assert!(Action::Journal.in_game());
+        let b = Bindings::default();
+        assert_eq!(b.kbm(Action::Journal), &[Input::Key(KeyCode::KeyJ)]);
+        assert!(b.pad(Action::Journal).is_empty(), "it is in NO_PAD on purpose");
+        for a in Action::ALL.iter().filter(|a| **a != Action::Journal && a.layer() == 1) {
+            assert!(!b.kbm(*a).contains(&Input::Key(KeyCode::KeyJ)), "{a:?} shares J with the journal");
+        }
+        assert_eq!(in_game_clashes(&b), Vec::<String>::new(), "no two default bindings collide");
+    }
+
+    #[test]
+    fn bindings_a_file_with_j_on_another_action_leaves_the_journal_unbound() {
+        let mut b = Bindings::default();
+        b.kbm.remove(&Action::Journal);
+        b.set(Action::Jump, Input::Key(KeyCode::KeyJ));
+        let mut saved = b.to_saved(&InputSettings::default());
+        saved.keyboard.remove("Journal");
+        saved.gamepad.remove("Journal");
+        assert!(Bindings::from_saved(&saved).kbm(Action::Journal).is_empty(), "J is taken, so the journal has no key");
+        // a file with J free gets the default
+        saved.keyboard.insert("Jump".into(), vec!["key:Space".into()]);
+        assert_eq!(Bindings::from_saved(&saved).kbm(Action::Journal), &[Input::Key(KeyCode::KeyJ)]);
+    }
+
+    #[test]
     fn all_lists_every_action_once() {
         // Action's variants have no explicit numbers, so `as usize` is their place in the enum.
-        // QuickUse is the last variant: when adding one after it, move this bound.
+        // Journal is the last variant: when adding one after it, move this bound.
         let mut places: Vec<usize> = Action::ALL.iter().map(|a| *a as usize).collect();
         places.sort_unstable();
-        assert_eq!(places, (0..=Action::QuickUse as usize).collect::<Vec<_>>());
+        assert_eq!(places, (0..=Action::Journal as usize).collect::<Vec<_>>());
     }
 
     #[test]

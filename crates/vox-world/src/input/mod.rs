@@ -88,10 +88,12 @@ pub enum Action {
     CombatMode,
     /// drink the first healing potion in your bag (`items`, `hud` strip). Added last.
     QuickUse,
+    /// open the journal: your quests, under way and done (`journal`). Added last.
+    Journal,
 }
 
 impl Action {
-    pub const ALL: [Action; 30] = [
+    pub const ALL: [Action; 31] = [
         Action::Forward,
         Action::Backward,
         Action::Left,
@@ -122,6 +124,7 @@ impl Action {
         Action::BuildMode,
         Action::CombatMode,
         Action::QuickUse,
+        Action::Journal,
     ];
 
     /// What it's called on the controls screen and in hints.
@@ -157,6 +160,7 @@ impl Action {
             Action::BuildMode => "Build mode",
             Action::CombatMode => "Combat mode",
             Action::QuickUse => "Use potion",
+            Action::Journal => "Journal",
         }
     }
 
