@@ -30,6 +30,7 @@
 //! the most full detail and far rings a world grants a view: a client asks for what its device can draw
 //! (`--detail high` asks for 192 m) and gets no more than this. Each metre is the server's work and
 //! memory per player, so a public world keeps the default; local play can give more.
+//! `--fast-hz <10 to 60>` (the fast tick's rate, 25 by default; out of range is clamped).
 
 use std::{path::PathBuf, time::Duration};
 
@@ -99,6 +100,11 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
             .ok()
             .filter(|r| *r <= vox_core::wire::MAX_VIEW_RINGS)
             .ok_or_else(|| format!("--view-rings takes 0 to {}, not {v:?}", vox_core::wire::MAX_VIEW_RINGS))?;
+    }
+    // the fast tick's rate: a number outside the range is taken at its nearest end
+    if let Some(v) = arg("--fast-hz") {
+        let hz = v.parse::<u32>().map_err(|_| format!("--fast-hz takes a number of beats a second, 10 to 60, not {v:?}"))?;
+        cfg.fast_hz = hz.clamp(10, 60);
     }
     // test and automation worlds: positions as players report them, unchecked
     cfg.trust_moves = has("--trust-moves");
@@ -444,6 +450,20 @@ mod tests {
             let mut c = Config::new("a.db", vec![]);
             assert!(apply(&mut c, &args(bad)).is_err(), "{bad} was taken");
         }
+    }
+
+    #[test]
+    fn fast_tick_hz_flag_is_clamped() {
+        let mut c = Config::new("a.db", vec![]);
+        assert_eq!(c.fast_hz, 25);
+        apply(&mut c, &args("x --fast-hz 40")).unwrap();
+        assert_eq!(c.fast_hz, 40);
+        apply(&mut c, &args("x --fast-hz 1")).unwrap();
+        assert_eq!(c.fast_hz, 10);
+        apply(&mut c, &args("x --fast-hz 500")).unwrap();
+        assert_eq!(c.fast_hz, 60);
+        assert!(apply(&mut c, &args("x --fast-hz often")).is_err());
+        assert!(apply(&mut c, &args("x --fast-hz -3")).is_err());
     }
 
     #[test]

@@ -183,7 +183,10 @@ enum Event {
     Promote { conn: u64, protocol: u32, name: String, avatar: Vec<u8>, account: Option<u64>, arrive: Option<[f32; 3]>, motion: Option<vox_core::travel::Motion>, witness: bool },
     Msg { conn: u64, msg: ToServer },
     Leave { conn: u64 },
-    Tick,
+    /// the 100 ms beat; the token clears its ticker's guard when the world has handled it
+    Tick(world::fast::Beat),
+    /// the fast beat (`Config::fast_hz`), a coalesced one like `Tick`
+    Fast(world::fast::Beat),
     Status(oneshot::Sender<Status>),
     /// who's here for the directory (and start counting edits again)
     Report(oneshot::Sender<serde_json::Value>),
@@ -434,6 +437,7 @@ impl Server {
         // a directory key without an address and secret: no owner check can be made, so Account
         // triggers wait for ever (fail closed); say so once, as the answers never come
         let keyed = cfg.directory.is_some();
+        let fast_hz = cfg.fast_hz.clamp(10, 60);
         let gate = Arc::new(Gate { key: cfg.directory, guests: cfg.guests, witnesses: cfg.witnesses.clone(), no_witness: cfg.no_witness, tickets_only: cfg.tickets_only, world: cfg.name.clone(), secret: cfg.world_secret.clone(), used: Mutex::new(HashMap::new()) });
         let office = match (&cfg.directory_url, &cfg.world_secret) {
             (Some(u), Some(s)) => Some((u.trim_end_matches('/').to_string(), s.clone(), cfg.name.clone())),
@@ -491,11 +495,34 @@ impl Server {
             .name(thread_name)
             .spawn(move || state.run(rx, run_stats))
             .map_err(|e| e.to_string())?;
+        // two beats, each an interval that skips the ones it missed and sends none while the last is
+        // unhandled, so a stalled world thread gets one waiting tick of each kind, not a pile
         let ticker = tx.clone();
         tokio::spawn(async move {
+            let every = Duration::from_millis(100);
+            let mut beat = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+            beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let pending = Arc::new(std::sync::atomic::AtomicBool::new(false));
             loop {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                if ticker.send(Event::Tick).await.is_err() {
+                beat.tick().await;
+                if let Some(p) = world::fast::Beat::claim(&pending)
+                    && ticker.send(Event::Tick(p)).await.is_err()
+                {
+                    break;
+                }
+            }
+        });
+        let fast = tx.clone();
+        tokio::spawn(async move {
+            let every = Duration::from_secs_f64(1.0 / fast_hz as f64);
+            let mut beat = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+            beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let pending = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            loop {
+                beat.tick().await;
+                if let Some(p) = world::fast::Beat::claim(&pending)
+                    && fast.send(Event::Fast(p)).await.is_err()
+                {
                     break;
                 }
             }
