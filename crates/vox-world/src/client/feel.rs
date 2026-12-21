@@ -123,12 +123,12 @@ mod tests {
     use super::*;
     use vox_core::moves::{MAX_RISE, MAX_SPEED};
 
-    /// What the push from other players can add, m/s (`controls::PUSH_MAX`).
-    const PUSH: f32 = 1.0;
+    /// What the push from other players can add, m/s.
+    const PUSH: f32 = vox_core::movement::PUSH_MAX_M;
     // the override's ceiling on its own is inside the check (checked at compile time)
     const _: () = assert!(MAX_GROUND < MAX_SPEED);
-    // the push players give each other (controls.rs PUSH_MAX, 1 m) rides on top of a walk
-    const _: () = assert!(MAX_GROUND + 1.0 <= MAX_SPEED);
+    // the push players give each other (`movement::PUSH_MAX_M`) rides on top of a walk
+    const _: () = assert!(MAX_GROUND + PUSH <= MAX_SPEED);
 
     #[test]
     fn every_speed_stays_inside_the_move_check() {

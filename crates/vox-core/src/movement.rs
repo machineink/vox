@@ -184,13 +184,19 @@ pub fn fall_step(vy: f32, falling: Falling, biome_gravity: f32, dt: f32, size: f
 /// up to the player's step when standing), `vy` held at 0 on a vertical hit, and `grounded` taken
 /// again from what is under the feet. `boxes` gives a cell's boxes, `None` for air, as
 /// [`Body::travel_shaped`] reads them. Returns what the move ran into.
+///
+/// `boxes` is read for the whole step, so the ground check after the move sees the cells as the
+/// caller built them before it. The old client loop rebuilt them after the move, which counted a
+/// body that climbed out of a trunk it started inside as grounded one step sooner. That is
+/// accepted: one step late, and the server's replay (A11) is to use this same closure form, so both agree.
 pub fn step<'a>(s: &mut MoveState, cmd: MoveCmd, env: &MoveEnv, boxes: impl Fn(Cell) -> Option<&'a [Box16]>) -> Contact {
     step_dt(s, cmd, env, boxes, DT)
 }
 
-/// [`step`] for a step `dt` seconds long, for a caller that has not moved to the fixed step yet
-/// (the client walks in frame-time sub-steps). `dt` is held between 0 and [`MAX_DT`]; one that is
-/// not a number is 0, which leaves the velocities and the place as they were.
+/// [`step`] for a step `dt` seconds long (the fixed step is this with `1 / STEP_HZ`; only tests call it
+/// with another). `dt` is held between 0 and [`MAX_DT`]; one that is not a number is 0, so the
+/// body does not move and its walk velocity does not ease, but a jump asked of a grounded body
+/// still takes off (`vy` is set to the launch speed and `grounded` clears).
 pub fn step_dt<'a>(s: &mut MoveState, cmd: MoveCmd, env: &MoveEnv, boxes: impl Fn(Cell) -> Option<&'a [Box16]>, dt: f32) -> Contact {
     let dt = if dt.is_finite() { dt.clamp(0.0, MAX_DT) } else { 0.0 };
     let (tune, size) = (&env.tuning, env.size);
@@ -215,9 +221,9 @@ pub fn step_dt<'a>(s: &mut MoveState, cmd: MoveCmd, env: &MoveEnv, boxes: impl F
         vel[1] = up as f32 * tune.fly_up / size;
     } else {
         if s.grounded && cmd.has(MoveCmd::JUMP) {
-            // the client's launch exactly (controls.rs): at a fixed 60 Hz step the gravity step
+            // the launch speed for the tuned height: at a fixed 60 Hz step the gravity step
             // below takes its share before the first move, so the peak is a few per cent short
-            // of the tuned height, as it is in the client today
+            // of the tuned height
             s.vy = (2.0 * env.falling.gravity * tune.jump).sqrt() / size;
         }
         // a jump leaves the ground as fast anywhere, so where gravity is light it goes higher

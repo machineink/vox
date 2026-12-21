@@ -225,6 +225,19 @@ mod tests {
     }
 
     #[test]
+    fn predict_move_jump_pressed_while_disabled_is_dropped() {
+        let mut p = Predict::default();
+        // the controls' order each frame: advance first, then latch what was pressed (masked by
+        // whether the editor's view has the body, as `controls` does)
+        let view_on = true;
+        assert_eq!(p.advance(0.02, !view_on), 0);
+        p.latch_jump(true && !view_on);
+        // the view lets go: the first step afterwards must not carry the old press
+        assert_eq!(p.advance(0.02, true), 1);
+        assert!(!p.take_jump());
+    }
+
+    #[test]
     fn predict_move_draws_between_the_last_two_places() {
         let mut p = Predict::default();
         p.moved([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]);
