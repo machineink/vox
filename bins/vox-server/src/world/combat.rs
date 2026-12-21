@@ -19,12 +19,13 @@ use std::collections::BTreeMap;
 
 use vox_art::Rng;
 use vox_core::body::Player as PlayerSize;
-use vox_core::combat::ability::{self, Shape};
+use vox_core::Cell;
+use vox_core::combat::ability::{self, Effect, Shape};
 use vox_core::combat::{
-    Aim, Body, Caster, Cooldowns, Hit, MAX_SHOTS_PER_OWNER, MAX_SHOTS_PER_WORLD, Pool, STAMINA_MAX, STAMINA_REGEN_AFTER_S, STAMINA_REGEN_PER_S, Shot, Status, Swing, Who, launch, resolve_instant,
+    Aim, Body, Caster, Cooldowns, Hit, MAX_SHOTS_PER_OWNER, MAX_SHOTS_PER_WORLD, Pool, STAMINA_MAX, STAMINA_REGEN_AFTER_S, STAMINA_REGEN_PER_S, Shot, ShotStep, Status, Swing, Who, launch, resolve_instant,
 };
 use vox_core::entity::EntityId;
-use vox_core::wire::{AGENT_UNITS, CombatEvent, MAX_COMBAT_EVENTS, TelegraphShape, sane_ability};
+use vox_core::wire::{AGENT_UNITS, CombatEvent, MAX_COMBAT_EVENTS, MAX_SHOTS_SENT, ShotState, TelegraphShape, sane_ability};
 
 use super::*;
 use crate::agents::combat::AgentAttack;
@@ -33,6 +34,8 @@ use crate::agents::combat::AgentAttack;
 const NEAR_M: f32 = 24.0;
 /// Seconds a combat tick stands for: `agent_step` runs every tick of 0.1 s, and calls `combat_step`.
 const TICK_S: f64 = 0.1;
+/// Players this near a shot (metres) are told of it, and of its end.
+const SHOT_NEAR_M: f32 = 64.0;
 /// The farthest an aim point may be from the eyes (metres). A cap on what a client may send.
 const AIM_MAX_M: f32 = 128.0;
 
@@ -83,7 +86,7 @@ pub(crate) struct Pending {
 /// Everything combat keeps for a world.
 pub(crate) struct CombatWorld {
     pub(crate) players: BTreeMap<u32, PlayerCombat>,
-    /// shots in flight (stepped by the fast tick)
+    /// shots in flight (stepped each combat tick by `step_shots`; A18 moves them to the fast tick)
     pub(crate) shots: Vec<Shot>,
     next_shot: u32,
     /// combat ticks since the world started, advanced once per `combat_step`. Its own clock, not
@@ -181,6 +184,18 @@ fn units(at: [f32; 3]) -> [i32; 3] {
 /// A length in blocks as quarter blocks (`_x4` on the wire), at least 1.
 fn x4(blocks: f32) -> u16 {
     (blocks * 4.0).round().clamp(1.0, f32::from(u16::MAX)) as u16
+}
+
+/// A shot as the wire lists it: position in 1/16 block, velocity in 1/16 block a tenth of a second.
+/// 0 is an arrow (`shoot`), 1 a bolt (the other ranged abilities).
+fn shot_state(s: &Shot) -> ShotState {
+    let per_tenth = AGENT_UNITS as f32 * 0.1;
+    ShotState {
+        id: s.id,
+        ability_kind: u8::from(s.ability != "shoot"),
+        at: units(s.pos),
+        vel: s.vel.map(|v| (v * per_tenth).round().clamp(f32::from(i16::MIN), f32::from(i16::MAX)) as i16),
+    }
 }
 
 /// A heading as 256 steps of a turn.
@@ -402,6 +417,8 @@ impl WorldState {
                 self.begin_use(caster, &ability, aim, None, now, &bodies);
             }
         }
+        // after the wind-ups, so a shot launched this tick flies at once
+        self.step_shots(TICK_S as f32);
         // stamina: back with time; each player is told when it moved by a whole point
         for (conn, p) in &self.players {
             let Some(pc) = self.agents.combat.players.get_mut(&p.id) else { continue };
@@ -415,6 +432,109 @@ impl WorldState {
             }
         }
         self.combat_flush();
+        self.send_shots();
+    }
+
+    /// Flies every shot for `dt` seconds through the world's blocks and the fighters' boxes, and
+    /// ends the ones that hit or ran out. `dt` is an argument so that a faster tick changes only
+    /// the call. A shot is its owner's only while it leaves them: after that, and for a shot whose
+    /// owner has gone, it meets only what its owner may hurt, so a shot already in the air lands
+    /// after its shooter disconnects, and passes through bodies it could not harm.
+    fn step_shots(&mut self, dt: f32) {
+        if self.agents.combat.shots.is_empty() {
+            return;
+        }
+        let bodies = self.bodies(self.clock_s());
+        let floor = self.endless_floor();
+        let mut shots = std::mem::take(&mut self.agents.combat.shots);
+        let mut ended: Vec<(Shot, ShotStep)> = Vec::new();
+        {
+            // The agents' ground without the props' cells, which the agents keep to themselves: the
+            // endless floor and every block that is not water (a shot flies over water).
+            let (world, palette) = (&self.world, &self.cfg.palette);
+            let solid = |c: Cell| {
+                let b = world.get(c);
+                floor.is_some_and(|f| c[1] < f) || (b != 0 && palette.get(usize::from(b) - 1).is_none_or(|n| n != "water"))
+            };
+            shots.retain_mut(|shot| {
+                let mine: Vec<Body> =
+                    bodies.iter().filter(|b| if b.who == shot.owner { !shot.cleared_owner } else { may_hit(shot.owner, b.who) }).copied().collect();
+                match shot.step(dt, &solid, &mine) {
+                    ShotStep::Flying => true,
+                    end => {
+                        ended.push((shot.clone(), end));
+                        false
+                    }
+                }
+            });
+        }
+        self.agents.combat.shots = shots;
+        for (shot, end) in ended {
+            let (at, hit) = match end {
+                ShotStep::HitBody { who, at } => {
+                    self.shot_lands(&shot, who, &bodies);
+                    (at, true)
+                }
+                ShotStep::HitBlock { at, .. } => (at, true),
+                ShotStep::Expired => (shot.pos, false),
+                ShotStep::Flying => continue,
+            };
+            let owner = self.conn_of(shot.owner);
+            self.queue_within(SHOT_NEAR_M, at, owner, true, CombatEvent::ShotGone { id: shot.id, at: units(at), hit });
+        }
+    }
+
+    /// A shot reached `who`: the damage and slow of its ability land through `apply_hit`.
+    fn shot_lands(&mut self, shot: &Shot, who: Who, bodies: &[Body]) {
+        let Some(def) = ability::builtin().get(&shot.ability) else { return };
+        let Some(feet) = bodies.iter().find(|b| b.who == who).map(|b| b.feet) else { return };
+        let mut amount = 0u8;
+        let mut slow = None;
+        for e in &def.effects {
+            match *e {
+                Effect::Damage { min, max } => {
+                    let span = u32::from(max.saturating_sub(min)) + 1;
+                    amount = amount.saturating_add((u32::from(min) + self.agents.combat.rng.below(span)).min(u32::from(u8::MAX)) as u8);
+                }
+                Effect::Slow { factor, secs } => slow = slow.or(Some((factor, secs))),
+                // no shot in the kits pushes, and a push needs a direction the shot's body has not given
+                Effect::Knockback { .. } => {}
+            }
+        }
+        self.apply_hit(shot.owner, &Hit { who, amount, knock: [0.0; 3], slow }, feet);
+    }
+
+    /// Tells each player the shots within [`SHOT_NEAR_M`] of them, nearest first and at most
+    /// [`MAX_SHOTS_SENT`] (a longer list is refused whole by the receiver), in one message.
+    fn send_shots(&mut self) {
+        if self.agents.combat.shots.is_empty() {
+            return;
+        }
+        let r = self.blocks(SHOT_NEAR_M);
+        let mut gone = Vec::new();
+        for (conn, p) in &self.players {
+            let Some(at) = p.at else { continue };
+            let mut near: Vec<(f32, &Shot)> = self
+                .agents
+                .combat
+                .shots
+                .iter()
+                .map(|s| ((0..3).map(|i| (s.pos[i] - at[i]).powi(2)).sum::<f32>(), s))
+                .filter(|(d, _)| *d <= r * r)
+                .collect();
+            if near.is_empty() {
+                continue;
+            }
+            // stable: shots at one distance keep their launch order
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let list: Vec<ShotState> = near.into_iter().take(MAX_SHOTS_SENT).map(|(_, s)| shot_state(s)).collect();
+            if !Self::send_to(&p.tx, &ToClient::Shots(list)) {
+                gone.push(*conn);
+            }
+        }
+        for conn in gone {
+            self.leave(conn);
+        }
     }
 
     fn emit_to(&mut self, conn: u64, ev: CombatEvent) {
@@ -437,7 +557,12 @@ impl WorldState {
     }
 
     fn queue_near(&mut self, at: [f32; 3], actor: Option<u64>, to_actor: bool, ev: CombatEvent) {
-        let r = self.blocks(NEAR_M);
+        self.queue_within(NEAR_M, at, actor, to_actor, ev);
+    }
+
+    /// `ev` to every player within `metres` of `at` (blocks), and to `actor` when `to_actor`.
+    fn queue_within(&mut self, metres: f32, at: [f32; 3], actor: Option<u64>, to_actor: bool, ev: CombatEvent) {
+        let r = self.blocks(metres);
         for (conn, p) in &self.players {
             let is_actor = Some(*conn) == actor;
             let near = p.at.is_some_and(|a| (0..3).map(|i| (a[i] - at[i]).powi(2)).sum::<f32>() <= r * r);

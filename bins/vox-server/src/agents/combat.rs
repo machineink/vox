@@ -11,10 +11,6 @@
 //! One clock: the agents' tick, turned into seconds once, by [`now_s`], for the combat types
 //! (`Cooldowns`, `Swing`, `Status`), which all take seconds.
 
-// The world's side of this (resolving the attacks, landing the hits) comes with the death hook, so
-// until then only the tests call the hand-over methods.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
@@ -56,7 +52,8 @@ pub(crate) struct Vitals {
     pub(crate) swing: Swing,
     pub(crate) cooldowns: Cooldowns,
     pub(crate) status: Status,
-    /// who last hurt it, for what happens when it dies
+    /// who last hurt it, for what happens when it dies (read by the death hook, B14)
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) last_hit_by: Option<Who>,
     /// the abilities it may use: the def's, less any the ability file does not have
     pub(crate) abilities: Vec<String>,
