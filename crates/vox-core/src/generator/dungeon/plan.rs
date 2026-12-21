@@ -23,6 +23,10 @@ pub const MARGIN: i32 = 3;
 /// A room's side, in blocks, when it is procedural.
 const ROOM_MIN: i32 = 7;
 const ROOM_MAX: i32 = 15;
+/// The fallback's entrance room is this wide. The exit's volume (three across, five along its
+/// plane's normal) goes west of the spawn at the room's middle, 2 blocks off at the nearest, and
+/// must clear the west wall and the corner lights, which a 7-wide room cannot hold.
+const ENTRANCE_WIDTH: i32 = 11;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoomKind {
@@ -886,25 +890,34 @@ fn finish(
 }
 
 /// The fallback: procedural rooms in a straight row, each joined to the next by a level corridor.
+/// The entrance room is wider than the rest so that the exit has room (`ENTRANCE_WIDTH`); without
+/// that, a dungeon that fell back to the line had no way out but dying.
 fn line_plan(params: &DungeonParams) -> Plan {
     let [w, d] = params.size;
     let (rw, gap) = (ROOM_MIN, 6);
-    let n = (((w - 2 * MARGIN - 2) / (rw + gap)).clamp(2, i32::from(params.rooms))) as usize;
+    let extra = ENTRANCE_WIDTH - rw;
+    let n = (((w - 2 * MARGIN - 2 - extra) / (rw + gap)).clamp(2, i32::from(params.rooms))) as usize;
     let rd = ROOM_MIN.min(d - 2 * MARGIN - 4);
     let z = (d - rd) / 2;
     let rooms: Vec<Room> = (0..n)
         .map(|i| {
-            let min = [MARGIN + 1 + i as i32 * (rw + gap), z];
+            // the first room is `extra` wider, so the rest are slid east by as much
+            let (width, x) = if i == 0 {
+                (ENTRANCE_WIDTH, MARGIN + 1)
+            } else {
+                (rw, MARGIN + 1 + extra + i as i32 * (rw + gap))
+            };
+            let min = [x, z];
             Room {
                 id: i,
                 kind: kind_of(i, n),
                 min,
-                size: [rw, rd],
+                size: [width, rd],
                 floor: BASE_FLOOR,
                 height: params.height,
                 placement: None,
                 ports: vec![Port {
-                    at: [min[0] + rw / 2, min[1] + rd / 2],
+                    at: [min[0] + width / 2, min[1] + rd / 2],
                     out: None,
                 }],
             }

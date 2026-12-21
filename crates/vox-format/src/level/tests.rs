@@ -935,25 +935,22 @@ fn level_the_generated_crypt_with_the_real_templates_is_open_to_the_sky() {
 
 /// The exit with the real pools: it is a portal, all of its volume and the cells before and past it (as
 /// many as a default-size player's half width reaches) are air, so a body can cross it, and the spawn
-/// stands in front of it, outside its opening.
+/// stands in front of it, outside its opening. Every seed gets one, the straight-line fallback's
+/// included (its entrance room is made wide enough).
 #[test]
 fn level_the_generated_crypt_with_the_real_templates_has_an_exit_you_can_cross() {
     use vox_core::entity::{Axis, Component};
     use vox_core::generator::{Generator as _, MarkerKind};
     let clear = vox_core::body::PLAYER_HALF.ceil() as i32;
-    let mut made = 0;
-    for seed in 0..20 {
+    let mut fell_back = 0;
+    for seed in 0..100 {
         let (d, _, w) = real_crypt(seed);
         let marks = d.markers([0, 0]);
         let spawn = marks.iter().find(|m| m.kind == MarkerKind::Spawn).unwrap();
         let comps = vox_core::generator::to_components(&marks);
         let portals: Vec<_> = comps.iter().filter_map(|c| if let Component::Portal(p) = c { Some(p) } else { None }).collect();
-        // the straight-line fallback (about one seed in seven) has 7 × 7 rooms, too small for the doorway
-        if d.plan().attempt >= d.params().attempts {
-            assert!(portals.is_empty(), "seed {seed}");
-            continue;
-        }
-        made += 1;
+        // the straight-line fallback (about one seed in seven) is checked like the rest
+        fell_back += usize::from(d.plan().attempt >= d.params().attempts);
         assert_eq!(portals.len(), 1, "seed {seed}");
         let p = portals[0];
         assert_eq!((p.name.as_str(), p.level.as_str(), p.size), ("exit", "", [3.0, 4.0]));
@@ -988,7 +985,7 @@ fn level_the_generated_crypt_with_the_real_templates_has_an_exit_you_can_cross()
             assert!(door.side_of(pt) * door.side_of(at) > 0.0 || off >= 1.5 + vox_core::body::PLAYER_HALF - 1e-3, "seed {seed}: the way out at {q:?} runs through the exit ({off} across)");
         }
     }
-    assert!(made >= 12, "only {made} of 20 seeds made a templated dungeon");
+    assert!(fell_back > 0, "no seed of 100 fell back to the line, so its exit went unchecked");
 }
 
 /// A player-sized box (a player's size at the default quarter-metre blocks, 2.4 across and 7.2 high)
