@@ -190,6 +190,11 @@ impl AgentViews {
         self.views.get(&id).map(|v| v.name.as_str())
     }
 
+    /// An agent's entity, for what is drawn on it (`combat_fx`'s hit flash).
+    pub fn entity(&self, id: u32) -> Option<Entity> {
+        self.views.get(&id).map(|v| v.entity)
+    }
+
     /// Where an agent is drawn, in world units, once it has been placed.
     pub fn drawn(&self, id: u32) -> Option<Vec3> {
         self.views.get(&id).and_then(|v| v.drawn)

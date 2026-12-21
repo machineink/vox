@@ -40,6 +40,7 @@ pub mod blocks;
 pub mod client;
 pub mod clips;
 pub mod combat;
+pub mod combat_fx;
 pub mod combat_hud;
 pub mod cover;
 pub mod detail;

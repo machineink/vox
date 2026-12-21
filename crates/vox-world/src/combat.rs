@@ -45,6 +45,9 @@ pub struct ClientCombat {
     /// the latest list of shots in flight (`ToClient::Shots`), replaced by each. `ability_kind`
     /// is 0 for an arrow and 1 for a bolt on the wire today; a reader must not trust that.
     pub shots: Vec<ShotState>,
+    /// how many lists of shots have been taken in; a drawing module that sees it change knows
+    /// `shots` is a new list
+    pub shots_rev: u64,
     /// until when (client time, `WorldClient::now`) an ability is on cooldown
     pub cooldown_until: BTreeMap<String, f64>,
     /// stamina and its most, in whole points; `(0, 0)` until the world has said
@@ -55,6 +58,9 @@ pub struct ClientCombat {
     pub hp_of: BTreeMap<u32, (u8, u8)>,
     /// the latest events with the client time they came, oldest first, at most 64
     pub events: VecDeque<(f64, CombatEvent)>,
+    /// how many events have ever been queued in `events`, so a reader that keeps the last count
+    /// it saw reads each one once even though the queue drops its oldest
+    pub pushed: u64,
     /// the `seq` of the last ability sent
     pub seq: u16,
     /// the `seq` of the last one the world refused
@@ -71,11 +77,13 @@ impl Default for ClientCombat {
             on: false,
             kit: kit_ids(DEFAULT_KIT).unwrap_or_default(),
             shots: Vec::new(),
+            shots_rev: 0,
             cooldown_until: BTreeMap::new(),
             stamina: (0, 0),
             target: None,
             hp_of: BTreeMap::new(),
             events: VecDeque::new(),
+            pushed: 0,
             seq: 0,
             refused_seq: None,
             pending: VecDeque::new(),
@@ -172,7 +180,8 @@ impl Plugin for CombatPlugin {
         let state = ClientCombat::default();
         app.insert_resource(state)
             .add_systems(Update, combat_input.after(crate::client::controls))
-            .add_plugins(crate::combat_hud::CombatHudPlugin);
+            .add_plugins(crate::combat_hud::CombatHudPlugin)
+            .add_plugins(crate::combat_fx::CombatFxPlugin);
     }
 }
 
@@ -329,6 +338,7 @@ pub fn on_events(combat: Option<&mut ClientCombat>, now: f64, events: Vec<Combat
             _ => {}
         }
         c.events.push_back((now, ev));
+        c.pushed = c.pushed.wrapping_add(1);
         while c.events.len() > EVENTS_KEPT {
             c.events.pop_front();
         }
@@ -341,6 +351,7 @@ pub fn on_shots(combat: Option<&mut ClientCombat>, shots: Vec<ShotState>) {
         && wire::sane_shots(&shots)
     {
         c.shots = shots;
+        c.shots_rev = c.shots_rev.wrapping_add(1);
     }
 }
 
@@ -443,6 +454,7 @@ mod tests {
             on_events(Some(&mut c), 11.0, vec![CombatEvent::Resources { stamina: i, max: 100 }]);
         }
         assert_eq!(c.events.len(), EVENTS_KEPT);
+        assert_eq!(c.pushed, 74, "the count goes on past the queue's cap");
         // a list with a malformed id is dropped whole
         let before = c.events.len();
         on_events(Some(&mut c), 12.0, vec![CombatEvent::Cooldown { id: "Bad Id".into(), secs_x10: 1 }]);
@@ -469,5 +481,6 @@ mod tests {
         assert_eq!(c.shots, vec![shot(3, 1)]);
         on_shots(Some(&mut c), (0..65).map(|i| shot(i, 0)).collect());
         assert_eq!(c.shots.len(), 1, "a list over the cap is dropped");
+        assert_eq!(c.shots_rev, 2, "only the lists taken in count");
     }
 }
