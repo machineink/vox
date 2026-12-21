@@ -1,6 +1,6 @@
 # Upscaling for Vox: an assessment
 
-Status: **FSR 1, a temporal FSR 2/3-style upscaler and DLSS are built** (the sections below; DLSS is in the Windows and Linux release builds, and untested on RTX); FSR 3 frame generation is not, and is not planned (its note is under "FSR 2 as built"). The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
+Status: **FSR 1, a temporal FSR 2/3-style upscaler and DLSS are built** (the sections below; DLSS is in the Windows and Linux release builds, and untested on RTX); frame generation is a pacing spike only (see "FSR 3-style frame generation"). The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
 because both aim at the same thing: the Steam Deck is GPU-bound at high resolution, and drawing
 fewer pixels is the other half of drawing fewer triangles.
 
@@ -148,17 +148,59 @@ softest part, since every frame the leaves move, the history is resampled and lo
 - Prepass cost on the Deck, and the 0.5 scale and below the quality of this path is built for,
   are untested on that hardware.
 
-### FSR 3 frame generation: not built
+### FSR 3-style frame generation: pacing spike (not built into the game)
 
-FSR 3 adds frame interpolation on top of FSR 2's upscaler: it needs the upscaler's motion vectors
-and depth, an optical-flow pass between two real frames, a swap chain that presents the
-generated frame between them (Vulkan/DX12 frame pacing, which wgpu does not expose), and a
-HUD-less composite so the interface is not interpolated. It adds a frame of latency and wants a
-base of about 60 fps to look right; AMD's own guidance is that frame generation below that
-feels worse than not using it. On the Deck, which is GPU-bound at 30 to 40 fps in places, that is the
-wrong regime, and the optical-flow and interpolation passes would spend GPU that the base frame needs.
-**Not recommended for the Deck, and not built here.** This path's motion vectors and depth are the
-prerequisites if it is wanted later on desktop.
+John asked for frame generation as a desktop option (not the Deck). It needs the upscaler's motion vectors
+and depth (this path has them), an interpolation pass between two real frames, the HUD drawn on top of the
+generated frame un-interpolated, and, the hard part, a way to **present the generated frame between the real
+ones at an even pace**. AMD's SDK cannot take wgpu resources, so it would be our own pass like the FSR 2 one.
+Frame generation adds a frame of latency and wants a base of about 60 fps; below that it feels worse than not
+using it. This section is the result of a spike on the pacing question only (`bins/vox-client/examples/framegen_pacing.rs`:
+a scene of tunable cost, rendered on every second update into an image; the window shows a plain 50/50 blend
+of the last two real frames in between, standing in for the interpolation shader; no game code).
+
+**What the stack allows.** Bevy presents exactly one swapchain image per update, from one submission of that
+update's whole render graph; I found no present timing in wgpu 29's API (nothing like `VK_GOOGLE_display_timing`, so the table below is a model), and no second present per update. So a generated frame has to be an update of its own, and the display's rate is the
+update rate: **every update presents once, and updates alternate real (draws the scene into an image, presents
+the previous real frame) and generated (presents the blend)**. The scene's cost is paid inside the real update's
+submission, so that update's present waits behind it.
+
+**Measured** (the Radeon 890M, 60 Hz, Fifo; the display time of each present is *modelled* from the GPU's
+completion times on the vblank grid, because nothing in wgpu reports when a frame was actually shown; the CPU
+side of Bevy's pipelined rendering is as in the game). "Base" is the plain loop with the same scene, "framegen" the
+alternating loop; intervals are between consecutive presents, in ms:
+
+| scene (`FG_COST`) | plain loop: updates/s, interval mean (sd) | framegen: updates/s, real-to-generated, generated-to-real |
+|---|---|---|
+| 6000 spheres | 45.7, 21.9 (7.8; a mix of 16.7 and 33.3) | 60.1, 16.65 (0.0), 16.72 (0.8, max 33) |
+| 9000 | 41.3, 24.2 (9.5) | 57.5, 16.65 (0.0), 18.1 (5.5, max 67) |
+| 10500 | 39.0, 25.7 (8.4) | 54.5, 16.65 (0.0), 20.0 (6.7, max 33) |
+
+So **with a vsync display and the base capped to half the refresh, even pacing is achievable**: while the
+real frame is as cheap as the 6000-sphere scene (the plain loop manages about 46 fps on it, so it costs very roughly 20 ms) every present lands on its own vblank, and the
+picture is 60 presents a second where the plain loop gave an irregular 45. With the scene 50% bigger the real frame spills into
+a third vblank now and then and the generated frames land late (the max column; sd 5 to 7 ms). The budget is therefore "base fps cap = refresh/2, and the real frame
+must finish in not much more than one vblank of the 60 Hz display"; the same rule on a 144 Hz display would cap the base at 72 and want
+the real frame done in about 7 to 10 ms (not measured). The cost is latency: a real frame is shown two
+updates after it is drawn (about 33 ms at 60 Hz) on top of its own render time, and the motion the eye gets is
+still the base rate's (30 real frames a second), only smoother.
+
+**Timed present for an uncapped or VRR display: not achieved.** The attempt (Immediate present; wait for the
+real frame's GPU completion, present the generated frame at once, the real frame half an interval later) ran at
+8 updates a second and did not converge: the generated update's present is held behind the whole real update's
+submission, so the two cannot be spaced apart unless the real frame's GPU work is kept out of the presenting
+submission. Bevy 0.20 submits one batch per update, so that needs a change to its renderer (a second queue
+submission ordered before the window's camera) or a separate present thread, neither of which I tried to build.
+Not offered.
+
+**Options** (for John): (1) build the vsync-only version: world camera into an offscreen image, the HUD/UI on a
+separate camera onto the window every update, our interpolation pass (motion-vector warp of the last two real
+frames plus disocclusion fallback), a "Frame generation" setting that is only allowed with a temporal upscaler (FSR 2
+or DLSS) or the motion-vector prepass and that caps the base to half the refresh with Fifo; my rough estimate is about a week, and
+the GPU cost of the interpolation pass is not yet measured; (2) wait for Bevy's present-timing and multi-submission
+work before an uncapped mode; (3) leave it out and rely on DLSS 3/4 frame generation through NVIDIA's own
+(Streamline) path on RTX cards, which is not integrated here. Run it yourself:
+`FG_MODE=plain|vsync|timed FG_COST=6000 cargo run --release -p vox-client --example framegen_pacing`.
 
 ## DLSS as built (optional, RTX only)
 
