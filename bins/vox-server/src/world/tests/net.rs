@@ -1856,3 +1856,59 @@ fn a_refused_trip_keeps_the_player_and_says_why() {
     s.ticket_answered(1, ("/w/crypt-1/ws".into(), Some("t".into()), SILL, motion, Frame::SAME), Some("gate".into()), None);
     assert_eq!(trips_in(&received(&mut player)).len(), 1, "a ticket goes on");
 }
+
+/// A signed-in world whose gate leads to a dungeon, with a trip channel so a trip asked of the
+/// directory can be seen. `solo` is `--solo-dungeons`.
+fn dungeon_gate(name: &str, solo: bool) -> (WorldState, mpsc::Receiver<crate::Trip>) {
+    let mut s = open(name);
+    s.cfg.directory = Some(vox_core::auth::key_from_seed([9; 32]).verifying_key());
+    s.cfg.solo_dungeons = solo;
+    let (trip_tx, trips) = mpsc::channel(8);
+    s.trips = Some(trip_tx);
+    // a dungeon doorway as a level writes it (`Dest::Dungeon`), not an address that happens to start with "dungeon:"
+    let p = Portal { name: "gate".into(), at: SILL, axis: Axis::Z, size: [8.0, 16.0], yaw: 0.0, level: "gate".into(), to: Dest::Dungeon { name: "crypt".into(), arrive: [9.0, 3.0, 9.0] }, key: None };
+    let seq = s.seq + 1;
+    s.entities.put(seq, 0, "unit".into(), None, None, Component::Portal(p)).expect("a doorway");
+    s.seq = seq;
+    s.refresh_from_entities();
+    (s, trips)
+}
+
+/// Without `--solo-dungeons` a lone signed-in player is no party: the doorway shows restricted and
+/// the directory is never asked.
+#[test]
+fn a_lone_player_at_a_dungeon_doorway_is_refused_by_the_world_without_solo_dungeons() {
+    let (mut s, mut trips) = dungeon_gate("solo-off", false);
+    let mut player = join_as(&mut s, 1, 7, SILL);
+    move_to(&mut s, 1, SILL);
+    s.check_doors();
+    assert!(received(&mut player).iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "gate" && matches!(state, DoorState::Restricted(_)))));
+    s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+    assert!(trips.try_recv().is_err(), "no trip asked of the directory");
+}
+
+/// With `--solo-dungeons` the doorway shows open to a lone signed-in player, and going through asks
+/// the directory (which makes their party); a guest is still told to sign in, and the directory's
+/// refusal is shown as before (`ticket_answered`).
+#[test]
+fn a_lone_player_may_ask_for_a_dungeon_with_solo_dungeons() {
+    let (mut s, mut trips) = dungeon_gate("solo-on", true);
+    let mut player = join_as(&mut s, 1, 7, SILL);
+    move_to(&mut s, 1, SILL);
+    s.check_doors();
+    let got = received(&mut player);
+    assert!(got.iter().any(|m| matches!(m, ToClient::DoorState { portal, state } if portal == "gate" && *state == DoorState::Open)), "shown open before the trip");
+    s.message(1, ToServer::Through { portal: "gate".into(), side: 1, motion: Motion::still(0.0) });
+    let trip = trips.try_recv().expect("the directory is asked");
+    assert_eq!((trip.account, trip.to.as_str(), trip.door.as_deref()), (7, "dungeon:crypt", Some("gate")));
+    let got = received(&mut player);
+    assert!(!got.iter().any(|m| matches!(m, ToClient::DoorState { state: DoorState::Restricted(_), .. })), "{got:?}");
+
+    s.ticket_answered(1, ("dungeon:crypt".into(), None, SILL, Motion::still(0.0), Frame::SAME), Some("gate".into()), Some("no witnesses".into()));
+    let got = received(&mut player);
+    assert!(got.iter().any(|m| matches!(m, ToClient::Notice { text } if text == "no witnesses")), "{got:?}");
+    assert!(got.iter().any(|m| matches!(m, ToClient::DoorState { state: DoorState::Unlinked, .. })), "{got:?}");
+
+    // a guest has no account: the flag does not make them a party
+    assert!(!s.who(None).in_party);
+}

@@ -3,7 +3,7 @@
 //!
 //! `--directory-url` (with `VOX_WORLD_SECRET`), `--max-players`, `--max-watchers`, `--witnesses <a,b>` (local play only, refused with a
 //! directory: guests of those names are witnesses) `--no-witness` (refuse witness tokens and tickets), `--max-witnesses <n>` and `--witness-triggers` (a witness's position sets off the world's box triggers),
-//! `--trust-moves`, `--voice-radius <blocks>`, `--directory-key <hex or file>` with `--guests`, `--no-snapshots`,
+//! `--trust-moves`, `--solo-dungeons` (a signed-in player alone may ask for a dungeon: use it with the directory's flag of the same name), `--voice-radius <blocks>`, `--directory-key <hex or file>` with `--guests`, `--no-snapshots`,
 //! `--oxen [<binary>]` (or `VOX_OXEN`), `--snapshot-every <seconds>`, `--props <folder>`, `--packs <folder>` (unpacked content packs, by BLAKE3), `--signed-packs <folder>` (the signed packs' folder, by default `<db>.signed-packs`), `--signed-packs-official-key <hex>` (the official signed packs' key), and `--editors-all` (local play and tests
 //! only, refused with a directory: every signed-in player may make advanced edits, with no question to the
 //! directory), `--link-base <ws url>` (where this host answers, for links to neighbouring worlds; by default
@@ -108,6 +108,9 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
     }
     // test and automation worlds: positions as players report them, unchecked
     cfg.trust_moves = has("--trust-moves");
+    // with the directory's `--solo-dungeons`: a lone player may ask for a dungeon (the directory makes
+    // their party and still refuses what it must), so its doorway does not show closed to them
+    cfg.solo_dungeons = has("--solo-dungeons");
     // local play and tests only: every signed-in player is an editor (see `Config::editors_all`).
     // With a directory it would make every account an editor, so the two are refused together.
     cfg.editors_all = has("--editors-all");
@@ -338,6 +341,10 @@ mod tests {
         apply(&mut c, &args("x --max-players 8 --trust-moves --snapshot-every 60")).unwrap();
         assert_eq!(c.max_players, 8);
         assert!(c.trust_moves);
+        assert!(!c.solo_dungeons, "off unless asked");
+        let mut solo = Config::new("/var/lib/vox/yard.db", vec![]);
+        apply(&mut solo, &args("x --solo-dungeons")).unwrap();
+        assert!(solo.solo_dungeons, "--solo-dungeons turns it on");
         assert_eq!(c.snapshot_every, Duration::from_secs(60));
         assert_eq!(c.props, PathBuf::from("data/props"));
         apply(&mut c, &args("x --props /srv/props")).unwrap();

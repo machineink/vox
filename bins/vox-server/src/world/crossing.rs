@@ -128,9 +128,11 @@ impl WorldState {
         }
     }
 
-    /// Who a player is, for what doorways show them.
+    /// Who a player is, for what doorways show them. With `--solo-dungeons` a signed-in player counts
+    /// as able to enter a dungeon without a party: the directory makes theirs when the trip is asked,
+    /// so refusing here would stop it before it is ever asked (it still refuses witnesses and caps copies).
     pub(crate) fn who(&self, account: Option<u64>) -> doors::Who {
-        doors::Who { signed_in: account.is_some(), in_party: account.is_some_and(|a| self.party_of.contains_key(&a)) }
+        doors::Who { signed_in: account.is_some(), in_party: account.is_some_and(|a| self.cfg.solo_dungeons || self.party_of.contains_key(&a)) }
     }
 
     /// Every player near a doorway is told what it shows, when that changes (ADR 0004 decision
