@@ -239,14 +239,10 @@ pub fn app(start: Start, assets: String) -> App {
     // taken before `start` moves into the app
     let pack_driver = pack_driver(start.directory.clone());
     // a world's content packs are fetched from the directory the player signed in with
-    // (`--directory`, as `main` reads it for Steam); the browser fetches from its own origin
+    // (`Start::directory`, as the publisher list is: both always come from the same directory);
+    // the browser fetches from its own origin
     #[cfg(not(target_arch = "wasm32"))]
-    {
-        let args: Vec<String> = std::env::args().collect();
-        if let Some(d) = args.iter().position(|a| a == "--directory").and_then(|i| args.get(i + 1)) {
-            vox_world::packs::set_directory(d);
-        }
-    }
+    set_pack_directory(start.directory.as_deref());
     #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
     let start_edit = start.edit;
     #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
@@ -1042,6 +1038,15 @@ fn entry_for<'a>(m: &'a vox_core::signed_pack::Manifest, path: &str) -> Option<&
     m.entries.iter().find(|e| e.path == pack_path)
 }
 
+/// Points the pack file fetches at the directory the player started with. Read from `Start`, not
+/// from the raw arguments, so every spelling of the flag that `main` accepts reaches the fetches too.
+#[cfg(not(target_arch = "wasm32"))]
+fn set_pack_directory(directory: Option<&str>) {
+    if let Some(d) = directory {
+        vox_world::packs::set_directory(d);
+    }
+}
+
 /// The pack driver for this target, with its fetcher (packs.rs; signed-packs.md, step R4.5).
 fn pack_driver(directory: Option<String>) -> vox_world::signed_packs::PackDriver {
     #[cfg(not(target_arch = "wasm32"))]
@@ -1596,6 +1601,14 @@ mod web {
 mod tests {
     use super::*;
     use vox_core::auth::{self, Character, Claims};
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_start_directory_sets_the_pack_fetch_address() {
+        // the address is a process-wide set-once value, so this is the only test that sets it
+        set_pack_directory(Some("https://dir.example.test/"));
+        assert_eq!(vox_world::packs::directory(), "https://dir.example.test");
+    }
 
     #[test]
     fn a_path_maps_to_its_entrys_hash() {
