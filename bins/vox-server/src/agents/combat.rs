@@ -8,6 +8,12 @@
 //! not shown, not hit and not thought for, until its respawn time passes (or for good when its def
 //! has none). The `Agent` entity itself is never touched.
 //!
+//! A brain's `cooldown` node starts its timer when its `ability` node finishes, and that node
+//! always succeeds, even when [`Live::try_ability`] refuses the cast (a swing still running). So
+//! the cooldown numbers in a brain's JSON are a ceiling on the rate, not the rate: the Crypt Lord's
+//! cleave on the tick after a slam does nothing and still spends its 5 s. A later fix would have
+//! the `ability` node fail when the cast is refused; tune the crypt's numbers with this in mind.
+//!
 //! One clock: the agents' tick, turned into seconds once, by [`now_s`], for the combat types
 //! (`Cooldowns`, `Swing`, `Status`), which all take seconds.
 
