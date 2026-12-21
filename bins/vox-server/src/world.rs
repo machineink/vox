@@ -80,6 +80,7 @@ mod lighting;
 mod neighbours_io;
 mod crossing;
 mod stats;
+pub(crate) mod fast;
 pub(crate) mod waypoints;
 pub use self::stats::{LightStats, PlayerStats, Stats};
 use self::stats::Publish;
@@ -129,6 +130,7 @@ impl WorldState {
     /// (`Server::stats`).
     pub(super) fn run(mut self, mut rx: mpsc::Receiver<Event>, published: Arc<Mutex<Option<Stats>>>) {
         let mut publish = Publish::new(published);
+        let mut fast_at = Instant::now();
         while let Some(ev) = rx.blocking_recv() {
             match ev {
                 Event::Join { conn, tx, protocol, name, avatar, account, arrive, motion, view, witness, resume } => {
@@ -140,7 +142,14 @@ impl WorldState {
                     self.admit_promoted(conn, protocol, name, avatar, account, arrive, motion, witness);
                 }
                 Event::Leave { conn } => self.leave(conn),
-                Event::Tick => {
+                Event::Fast(_pending) => {
+                    let t = Instant::now();
+                    let dt = fast::fast_dt(fast_at, t);
+                    fast_at = t;
+                    self.fast_step(dt);
+                    publish.record_fast(t.elapsed().as_secs_f32() * 1000.0);
+                }
+                Event::Tick(_pending) => {
                     let tick_at = Instant::now();
                     self.send_border_edits();
                     self.export_air();

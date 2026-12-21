@@ -1,5 +1,5 @@
 //! The world's stats for the operator: who is connected and what each is still owed (chunks, far
-//! tiles), the light's queues, and how long the sim ticks took (the last, and the average and worst of the window). Made on the world thread and
+//! tiles), the light's queues, and how long the sim ticks and the fast ticks took (the last, and the average and worst of the window). Made on the world thread and
 //! published every ten seconds for readers on other threads (`Server::stats`, `vox-host`'s
 //! `/api/host/stats`), with one log line of the totals a minute. A player is named by its connection
 //! number and player id only: no names, no accounts.
@@ -26,6 +26,10 @@ pub struct Stats {
     pub sim_ms_max: f32,
     /// how many sim ticks ran in that window
     pub ticks: u32,
+    /// the average fast tick time over the same window, in milliseconds (0 when none ran)
+    pub fast_ms_avg: f32,
+    /// the longest fast tick in that window, in milliseconds
+    pub fast_ms_max: f32,
     /// connections playing (witnesses included)
     pub players: usize,
     /// connections watching without playing
@@ -83,6 +87,8 @@ impl Stats {
             "sim_ms_avg": self.sim_ms_avg,
             "sim_ms_max": self.sim_ms_max,
             "ticks": self.ticks,
+            "fast_ms_avg": self.fast_ms_avg,
+            "fast_ms_max": self.fast_ms_max,
             "players": self.players,
             "watchers": self.watchers,
             "light": {
@@ -122,6 +128,8 @@ impl WorldState {
             sim_ms_avg: window.avg(),
             sim_ms_max: window.max,
             ticks: window.n,
+            fast_ms_avg: window.fast_avg(),
+            fast_ms_max: window.fast_max,
             players: self.players.len(),
             watchers: self.watchers.len(),
             light: LightStats { edits_waiting, whole_chunks_waiting, light_sends: self.light_sends.len(), edit_sends: self.relights.edit_sends.len() },
@@ -137,12 +145,21 @@ pub(crate) struct TickWindow {
     sum: f32,
     max: f32,
     n: u32,
+    /// the same for the fast ticks
+    fast_sum: f32,
+    fast_max: f32,
+    fast_n: u32,
 }
 
 impl TickWindow {
     /// The average tick time in milliseconds; 0 with no ticks.
     fn avg(&self) -> f32 {
         if self.n == 0 { 0.0 } else { self.sum / self.n as f32 }
+    }
+
+    /// The average fast tick time in milliseconds; 0 with none.
+    fn fast_avg(&self) -> f32 {
+        if self.fast_n == 0 { 0.0 } else { self.fast_sum / self.fast_n as f32 }
     }
 }
 
@@ -166,6 +183,13 @@ impl Publish {
         self.window.sum += sim_ms;
         self.window.max = self.window.max.max(sim_ms);
         self.window.n = self.window.n.saturating_add(1);
+    }
+
+    /// Adds one fast tick's time, in milliseconds, to the window being collected.
+    pub(crate) fn record_fast(&mut self, ms: f32) {
+        self.window.fast_sum += ms;
+        self.window.fast_max = self.window.fast_max.max(ms);
+        self.window.fast_n = self.window.fast_n.saturating_add(1);
     }
 
     /// Makes and publishes the stats when one is due at `now`; `make` is not called otherwise. It is
@@ -213,6 +237,8 @@ mod tests {
             sim_ms_avg: 1.25,
             sim_ms_max: 3.0,
             ticks: 8,
+            fast_ms_avg: 0.5,
+            fast_ms_max: 1.0,
             players: 1,
             watchers: 2,
             light: LightStats { edits_waiting: 3, whole_chunks_waiting: 4, light_sends: 5, edit_sends: 6 },
@@ -243,7 +269,7 @@ mod tests {
         all.dedup();
         assert_eq!(
             all,
-            ["chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "light", "light_sends", "per_player", "player", "players", "sim_ms", "sim_ms_avg", "sim_ms_max", "ticks", "uptime_s", "watchers", "whole_chunks_waiting", "world"]
+            ["chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "fast_ms_avg", "fast_ms_max", "light", "light_sends", "per_player", "player", "players", "sim_ms", "sim_ms_avg", "sim_ms_max", "ticks", "uptime_s", "watchers", "whole_chunks_waiting", "world"]
         );
         let text = json.to_string();
         assert!(!text.contains("name") && !text.contains("account") && !text.contains("avatar"), "{text}");
@@ -265,6 +291,7 @@ mod tests {
         assert_eq!(st.light, LightStats { edits_waiting: 0, whole_chunks_waiting: 0, light_sends: 0, edit_sends: 0 });
         assert_eq!(st.sim_ms, 2.5);
         assert_eq!((st.sim_ms_avg, st.sim_ms_max, st.ticks), (0.0, 0.0, 0));
+        assert_eq!((st.fast_ms_avg, st.fast_ms_max), (0.0, 0.0));
     }
 
     #[test]
@@ -329,5 +356,22 @@ mod tests {
             sample()
         });
         assert_eq!(seen.unwrap().n, 1);
+    }
+
+    #[test]
+    fn fast_tick_window_averages_apart_from_the_sim_ticks() {
+        let out = Arc::new(Mutex::new(None));
+        let mut p = Publish::new(out);
+        p.record(10.0);
+        p.record_fast(1.0);
+        p.record_fast(3.0);
+        let mut seen = None;
+        p.step(Instant::now(), |w| {
+            seen = Some(w);
+            sample()
+        });
+        let w = seen.unwrap();
+        assert_eq!((w.fast_avg(), w.fast_max, w.fast_n), (2.0, 3.0, 2));
+        assert_eq!((w.avg(), w.n), (10.0, 1));
     }
 }

@@ -30,6 +30,8 @@ pub struct Config {
     /// level takes a seed of its own from the world's name
     pub instance: bool,
     pub max_players: usize,
+    /// beats a second of the fast tick (`Event::Fast`), beside the 100 ms one (`--fast-hz`, 10 to 60)
+    pub fast_hz: u32,
     /// take players' positions as they say (test and automation worlds); otherwise moves
     /// faster than a player can go are sent back
     pub trust_moves: bool,
@@ -211,6 +213,7 @@ impl Config {
             templates_out: None,
             instance: false,
             max_players: 100,
+            fast_hz: 25,
             trust_moves: false,
             snapshots: None,
             snapshot_oxen: None,
