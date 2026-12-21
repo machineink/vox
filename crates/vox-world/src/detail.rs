@@ -131,6 +131,8 @@ impl Profile {
                 cloud_shadows: true,
                 volumetric_fog: true,
                 depth_of_field: true,
+                anti_alias: AntiAlias::Msaa,
+                anisotropy: 8,
             },
             // measured on a Ryzen 7 9800X3D and an RTX 5080 (docs/design/load-performance.md): the
             // meshing runs on the async compute threads, so the frame's share stays small; 192 m of
@@ -163,6 +165,8 @@ impl Profile {
                 cloud_shadows: true,
                 volumetric_fog: true,
                 depth_of_field: true,
+                anti_alias: AntiAlias::Msaa,
+                anisotropy: 8,
             },
             // a Steam Deck in orbit ran 10 to 20 fps on the desktop profile, with the GPU at 17 ms
             // and frames of over half a second: the far rings' planning and spawning on four slow
@@ -199,6 +203,8 @@ impl Profile {
                 cloud_shadows: false,
                 volumetric_fog: true,
                 depth_of_field: true,
+                anti_alias: AntiAlias::Off,
+                anisotropy: 4,
             },
             Profile::Browser => Detail {
                 profile: self,
@@ -225,7 +231,9 @@ impl Profile {
                 clouds: 1,
                 cloud_shadows: false,
                 volumetric_fog: true,
-                depth_of_field: true,
+                depth_of_field: false,
+                anti_alias: AntiAlias::Fxaa,
+                anisotropy: 4,
             },
             Profile::Mobile => Detail {
                 profile: self,
@@ -252,7 +260,9 @@ impl Profile {
                 clouds: 0,
                 cloud_shadows: false,
                 volumetric_fog: true,
-                depth_of_field: true,
+                depth_of_field: false,
+                anti_alias: AntiAlias::Fxaa,
+                anisotropy: 2,
             },
         }
     }
@@ -335,6 +345,33 @@ pub struct Detail {
     /// the camera may keep its near-plane defocus (`vox-client`'s `near_focus`). Off from above,
     /// where it softens the character under the cursor for nothing
     pub depth_of_field: bool,
+    /// how the world camera smooths edges. A multisampled target costs every pass its samples,
+    /// which a browser, a phone or an integrated GPU pays for in per-pixel work (audit 2026-12-19
+    /// item 9: about 14 of High's 18 ms extra at 1080p on the 890M were post and MSAA); a voxel
+    /// image has few long diagonals, so FXAA after the resolve is enough there. The far march needs a multisampled camera (`far_march`), so on the FXAA rows `march=1` draws no march.
+    pub anti_alias: AntiAlias,
+    /// the block texture arrays' anisotropic filtering, 1 to 16 (8 on the desktop and `high`, 4 in
+    /// a browser and on the Deck, 2 on a phone): fewer taps for the ground at grazing angles
+    pub anisotropy: u16,
+}
+
+/// How a camera smooths edges ([`Detail::anti_alias`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AntiAlias {
+    /// Bevy's 4x multisampling
+    Msaa,
+    /// no multisampling and FXAA over the finished image
+    Fxaa,
+    /// none
+    Off,
+}
+
+impl AntiAlias {
+    /// What a draw level leaves of it: `Low` draws without multisampling (the Deck's reason was
+    /// its small GPU, the browser's the same), while FXAA is one cheap pass and stays.
+    pub fn at(self, level: Level) -> AntiAlias {
+        if self == AntiAlias::Msaa && level == Level::Low { AntiAlias::Off } else { self }
+    }
 }
 
 impl Default for Detail {
@@ -491,6 +528,29 @@ pub fn start_level(quality: Option<&str>, profile: Profile) -> (Level, bool, Opt
             None => (default, auto, Some(format!("{q:?} is not low, medium, high or auto; using the default"))),
         },
     }
+}
+
+/// Sets the anisotropic filtering of a texture array's sampler to `clamp` ([`Detail::anisotropy`]).
+/// The arrays are decoded with 8x (`materials::decode_array`) because the file does not know the
+/// device; a clamp over 1 needs the linear filters they already have.
+pub fn set_anisotropy(image: &mut Image, clamp: u16) {
+    if let bevy::image::ImageSampler::Descriptor(d) = &mut image.sampler {
+        d.anisotropy_clamp = clamp.clamp(1, 16);
+    }
+}
+
+/// Whether an adapter draws on the CPU (a software rasteriser: llvmpipe, SwiftShader, WARP). Named by
+/// its adapter name, the way the browser and the desktop both report it.
+pub fn is_software_adapter(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    ["llvmpipe", "softpipe", "lavapipe", "swiftshader", "software", "basic render", "warp"].iter().any(|s| n.contains(s))
+}
+
+/// The highest draw level an adapter holds at its default: `Low` for a software rasteriser (it
+/// cannot run shadows or the post stack at a usable rate), else `High`. Only a default: a level
+/// the player named is kept.
+pub fn adapter_cap(name: &str) -> Level {
+    if is_software_adapter(name) { Level::Low } else { Level::High }
 }
 
 /// A bool setting: 1, 0, true, false, on or off (any case).
@@ -661,10 +721,59 @@ mod tests {
             assert_eq!(top.view_m, d.view_m.min(p.topdown_view_m()), "{p:?}");
             assert!(top.view_m <= d.view_m, "{p:?}");
             // the rest is the profile's own
-            assert_eq!(Detail { view_m: d.view_m, lod_rings: d.lod_rings, volumetric_fog: true, depth_of_field: true, ..top }, d, "{p:?}");
+            assert_eq!(Detail { view_m: d.view_m, lod_rings: d.lod_rings, volumetric_fog: d.volumetric_fog, depth_of_field: d.depth_of_field, ..top }, d, "{p:?}");
         }
         assert_eq!(Profile::Desktop.detail().for_camera(true).view_m, 64.0);
         assert_eq!(Profile::High.detail().for_camera(true).view_m, 96.0);
+    }
+
+    #[test]
+    fn the_post_stack_follows_the_tier() {
+        // multisampling only where the GPU is big; FXAA in the browser and on a phone; the Deck none
+        assert_eq!(Profile::Desktop.detail().anti_alias, AntiAlias::Msaa);
+        assert_eq!(Profile::High.detail().anti_alias, AntiAlias::Msaa);
+        assert_eq!(Profile::Deck.detail().anti_alias, AntiAlias::Off);
+        assert_eq!(Profile::Browser.detail().anti_alias, AntiAlias::Fxaa);
+        assert_eq!(Profile::Mobile.detail().anti_alias, AntiAlias::Fxaa);
+        // the browser keeps Medium (shadows, bloom, grade) but not the defocus
+        assert!(!Profile::Browser.detail().depth_of_field && !Profile::Mobile.detail().depth_of_field);
+        assert!(Profile::Desktop.detail().depth_of_field);
+        // anisotropy falls with the tier and stays in the range the sampler takes
+        let a = |p: Profile| p.detail().anisotropy;
+        assert!(a(Profile::High) >= a(Profile::Deck) && a(Profile::Deck) >= a(Profile::Mobile));
+        for p in [Profile::Desktop, Profile::High, Profile::Deck, Profile::Browser, Profile::Mobile] {
+            assert!((1..=16).contains(&a(p)), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn anisotropy_is_set_and_stays_in_range() {
+        use bevy::image::{ImageSampler, ImageSamplerDescriptor};
+        let mut img = Image { sampler: ImageSampler::Descriptor(ImageSamplerDescriptor::linear()), ..Image::default() };
+        set_anisotropy(&mut img, 2);
+        let ImageSampler::Descriptor(d) = &img.sampler else { panic!("a descriptor sampler") };
+        assert_eq!(d.anisotropy_clamp, 2);
+        set_anisotropy(&mut img, 0);
+        let ImageSampler::Descriptor(d) = &img.sampler else { panic!("a descriptor sampler") };
+        assert_eq!(d.anisotropy_clamp, 1, "never below 1");
+    }
+
+    #[test]
+    fn low_drops_multisampling_but_keeps_fxaa() {
+        assert_eq!(AntiAlias::Msaa.at(Level::Low), AntiAlias::Off);
+        assert_eq!(AntiAlias::Msaa.at(Level::Medium), AntiAlias::Msaa);
+        assert_eq!(AntiAlias::Fxaa.at(Level::Low), AntiAlias::Fxaa);
+        assert_eq!(AntiAlias::Off.at(Level::High), AntiAlias::Off);
+    }
+
+    #[test]
+    fn a_software_adapter_is_capped_at_low() {
+        for n in ["llvmpipe (LLVM 17.0.6, 256 bits)", "SwiftShader Device (Subzero)", "Microsoft Basic Render Driver", "Microsoft Direct3D12 (WARP)", "lavapipe"] {
+            assert_eq!(adapter_cap(n), Level::Low, "{n}");
+        }
+        for n in ["NVIDIA GeForce RTX 4070", "AMD Radeon 890M Graphics (RADV GFX1150)", "Apple M2", "Intel(R) Arc(tm) Graphics", ""] {
+            assert_eq!(adapter_cap(n), Level::High, "{n}");
+        }
     }
 
     #[test]

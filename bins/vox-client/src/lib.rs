@@ -270,6 +270,7 @@ pub fn app(start: Start, assets: String) -> App {
     if let Some(problem) = problem {
         vox_world::note!("[quality] {problem}");
     }
+    let quality_named = start.quality.as_deref().map(|q| q.trim().to_ascii_lowercase()).is_some_and(|q| !q.is_empty() && q != "auto");
     if profile == vox_world::detail::Profile::Deck {
         vox_world::note!("[detail] deck profile, {} quality{}", level.name(), if auto_quality_on { ", auto" } else { "" });
     }
@@ -436,6 +437,10 @@ pub fn app(start: Start, assets: String) -> App {
     app.add_systems(Update, (web::fetch_wanted, web::fetch_packs, web::remember_position.after(world::controls)));
     if auto_quality_on {
         app.add_systems(Update, auto_quality);
+    }
+    // a level the player named is theirs; otherwise the adapter may cap it (software rasterisers)
+    if !quality_named {
+        app.add_systems(Update, adapter_tier);
     }
     // bevelled characters are opt-in (`--bevel on`): without it the bevel pass is not registered,
     // and no atlas is painted (the pass paints it on the first marked mesh)
@@ -622,12 +627,45 @@ fn auto_quality(
         render.level = next;
         vox_world::note!("[quality] stepped down to {} ({rate:.0} fps)", next.name());
         if next == Level::Low {
-            for cam in &cams {
-                commands.entity(cam).remove::<(Bloom, Hdr, ColorGrading, bevy::post_process::dof::DepthOfField)>().insert(Msaa::Off);
-            }
+            drop_post(&cams, &mut commands);
         }
     }
     *window = (now, 0);
+}
+
+/// Takes the HDR, bloom, grade and defocus passes and the multisampling off the world camera (the
+/// `Low` level's camera). FXAA, one cheap pass, is left where a profile gave it.
+fn drop_post(cams: &Query<Entity, With<WorldCamera>>, commands: &mut Commands) {
+    for cam in cams {
+        commands.entity(cam).remove::<(Bloom, Hdr, ColorGrading, bevy::post_process::dof::DepthOfField)>().insert(Msaa::Off);
+    }
+}
+
+/// Picks the starting level from the adapter, once it is known: a software rasteriser (llvmpipe,
+/// SwiftShader, WARP) cannot run shadows and the post stack at a usable rate, so it starts at
+/// `Low`. It is only registered when the player did not name a level (`--quality low|medium|high`),
+/// so a named level is never overridden. `vox_world::detail::adapter_cap` names the adapters.
+fn adapter_tier(
+    info: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
+    mut render: ResMut<WorldRender>,
+    cams: Query<Entity, With<WorldCamera>>,
+    mut commands: Commands,
+    mut done: Local<bool>,
+) {
+    if *done {
+        return;
+    }
+    let Some(info) = info else { return };
+    if cams.is_empty() {
+        return;
+    }
+    *done = true;
+    let cap = vox_world::detail::adapter_cap(&info.name);
+    if cap < render.level {
+        vox_world::note!("[quality] {} is a software adapter; starting at {}", info.name, cap.name());
+        render.level = cap;
+        drop_post(&cams, &mut commands);
+    }
 }
 
 /// Bloom that only emissive surfaces and the sun reach.
@@ -697,17 +735,29 @@ fn setup(mut commands: Commands, render: Res<WorldRender>, detail: Option<Res<vo
         vox_world::outdoors::SkyGrade,
         Transform::from_xyz(0.0, 6.0, 10.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+    let d = vox_world::detail::Detail::of(detail.as_deref());
     // the grade is part of the tonemapping pass, but it is still one more thing to run; Low leaves
     // it off, and so do the two passes below (HDR and bloom, defocus). The browser's default level is
-    // Medium, so it carries all of them.
+    // Medium (kept: shadows, bloom and the grade are the look), so it carries the grade and bloom;
+    // its profile and a phone's leave the defocus off (`Detail::depth_of_field`).
     if render.level >= Level::Medium {
-        cam.insert((Hdr, emissive_bloom(), ColorGrading::default(), near_focus()));
+        cam.insert((Hdr, emissive_bloom(), ColorGrading::default()));
+        if d.depth_of_field {
+            cam.insert(near_focus());
+        }
     }
-    // multisampling (Bevy's default is 4x) costs every pass its samples: Low and the Deck draw
-    // without it (at the Deck's 1280x800 the edges it smooths are a few pixels, and its GPU is
-    // the size of a phone's)
-    if render.level == Level::Low || detail.is_some_and(|d| d.profile == vox_world::detail::Profile::Deck) {
-        cam.insert(Msaa::Off);
+    // multisampling (Bevy's default is 4x) costs every pass its samples: a profile says whether it
+    // pays for it (`Detail::anti_alias`). The browser and the phone draw one sample and let FXAA
+    // smooth the finished image, the Deck and Low draw without either (at the Deck's 1280x800 the
+    // edges are a few pixels, and its GPU is the size of a phone's)
+    match d.anti_alias.at(render.level) {
+        vox_world::detail::AntiAlias::Msaa => {}
+        vox_world::detail::AntiAlias::Fxaa => {
+            cam.insert((Msaa::Off, bevy::anti_alias::fxaa::Fxaa::default()));
+        }
+        vox_world::detail::AntiAlias::Off => {
+            cam.insert(Msaa::Off);
+        }
     }
     commands.spawn((
         DirectionalLight { illuminance: 8000.0, shadow_maps_enabled: render.shadows, ..default() },
