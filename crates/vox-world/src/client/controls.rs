@@ -600,11 +600,11 @@ pub fn controls(
     if (av.gait_rate - rate).abs() > 1e-3 {
         av.gait_rate = rate;
     }
-    if let Some(e) = w.walker {
-        if let Ok(mut t) = walkers.get_mut(e) {
-            t.translation = Vec3::from(w.drawn_pos()) * size;
-            t.rotation = Quat::from_rotation_y(w.yaw);
-        }
+    if let Some(e) = w.walker
+        && let Ok(mut t) = walkers.get_mut(e)
+    {
+        t.translation = Vec3::from(w.drawn_pos()) * size;
+        t.rotation = Quat::from_rotation_y(w.yaw);
     }
     // ---- what you'd build on: the crosshair (behind), the pointer (from above), or with a
     // controller from above, the spot in front of your feet
