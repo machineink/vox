@@ -1714,18 +1714,40 @@ async fn instance_for(d: &Directory, account: u64, template: &str) -> Res<String
             return Err(no(StatusCode::TOO_MANY_REQUESTS, "your party has opened enough dungeons for now: try again later"));
         }
     }
-    let r = ask(true).await.map_err(|_| no(StatusCode::SERVICE_UNAVAILABLE, "the dungeons can't be reached just now"))?;
-    match r.status().as_u16() {
-        200 => {}
-        404 => return Err(no(StatusCode::NOT_FOUND, "no such dungeon")),
-        _ => return Err(no(StatusCode::SERVICE_UNAVAILABLE, "that dungeon can't be opened just now")),
-    }
-    let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
-    db.execute("INSERT INTO instance_opens (party, at) VALUES (?1, ?2)", params![party, t]).map_err(oops)?;
+    // A new instance is written down before the host makes it: the world asks for its rules the
+    // moment it starts, and `known_world` answers 400 to a name it has no row for.
     if new {
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
         db.execute("INSERT INTO instances (id, template, party, created, ends) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, template, party, t, ends])
             .map_err(oops)?;
     }
+    // a copy the host would not make is not kept, so no row names a world that doesn't exist
+    let forget = || {
+        if new {
+            let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = db.execute("DELETE FROM instances WHERE id = ?1", params![id]);
+        }
+    };
+    let r = match ask(true).await {
+        Ok(r) => r,
+        Err(_) => {
+            forget();
+            return Err(no(StatusCode::SERVICE_UNAVAILABLE, "the dungeons can't be reached just now"));
+        }
+    };
+    match r.status().as_u16() {
+        200 => {}
+        404 => {
+            forget();
+            return Err(no(StatusCode::NOT_FOUND, "no such dungeon"));
+        }
+        _ => {
+            forget();
+            return Err(no(StatusCode::SERVICE_UNAVAILABLE, "that dungeon can't be opened just now"));
+        }
+    }
+    let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+    db.execute("INSERT INTO instance_opens (party, at) VALUES (?1, ?2)", params![party, t]).map_err(oops)?;
     Ok(id)
 }
 /// Most raid parties a world's rules list, and most members shown for each.

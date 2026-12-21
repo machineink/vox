@@ -631,6 +631,44 @@ async fn solo_dungeon_makes_a_party_of_one_and_reuses_it() {
     assert_eq!(ann.get("/api/people").await.to_string().matches("Ann's party").count(), 1);
 }
 
+/// The world asks the directory for its rules the moment the host starts it, so the directory
+/// must already know the instance's name while the host is still making it.
+#[tokio::test]
+async fn a_new_instances_first_rules_fetch_succeeds() {
+    let dir = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, u16)>::new()));
+    let (dir2, seen2) = (dir.clone(), seen.clone());
+    let host = axum::Router::new().route(
+        "/api/host/instance",
+        axum::routing::post(move |axum::Json(v): axum::Json<Value>| {
+            let (dir, seen) = (dir2.clone(), seen2.clone());
+            async move {
+                // as the world does when it starts: ask for its rules, while the host is still making it
+                if v["make"] == true {
+                    let id = v["id"].as_str().unwrap().to_string();
+                    let base = dir.lock().unwrap().clone();
+                    let got = Client::new().get(format!("{base}/api/world/{id}/rules")).bearer_auth(SECRET).send().await.unwrap();
+                    seen.lock().unwrap().push((id, got.status().as_u16()));
+                }
+                axum::Json(json!({}))
+            }
+        }),
+    );
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host_url = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, host).await.unwrap() });
+    let (d, base) = serve_with(Some(host_url)).await;
+    *dir.lock().unwrap() = base.clone();
+    d.set_solo_dungeons(true);
+    let ann = P::new(&base, "Ann").await;
+    let (st, v) = travel(&base, SECRET, json!({ "world": "void", "account": ann.id, "to": "dungeon:crypt", "arrive": [0.0, 0.0, 4.0] })).await;
+    assert_eq!(st, 200, "{v}");
+    let id = v["world"].as_str().unwrap().to_string();
+    assert_eq!(*seen.lock().unwrap(), vec![(id.clone(), 200)]);
+    // and later fetches go on succeeding
+    assert!(rules(&base, &id).await["parties"].is_array());
+}
+
 #[tokio::test]
 async fn solo_off_keeps_the_refusal() {
     let (_d, base) = serve_with(Some(solo_host().await)).await;
