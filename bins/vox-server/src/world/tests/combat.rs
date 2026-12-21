@@ -5,9 +5,11 @@
 use crate::agents::tick::AgentWorld;
 use crate::world::*;
 use vox_core::agent::Agent;
-use vox_core::combat::Who;
+use vox_core::body::Player as PlayerSize;
+use vox_core::combat::ability::{self, Shape};
+use vox_core::combat::{Shot, ShotSpawn, Who};
 use vox_core::entity::EntityId;
-use vox_core::wire::{CombatEvent, TelegraphShape};
+use vox_core::wire::{CombatEvent, ShotState, TelegraphShape};
 use vox_format::level::AgentFiles;
 
 const WALKER: &str = r#"{ "profile": "walker", "version": 1,
@@ -388,4 +390,252 @@ fn combat_agent_attacks_are_dropped_where_damage_is_off() {
     let mut rx = join(&mut s, 1, [0.5, 1.0, 3.5]);
     tick(&mut s, 5);
     assert!(events(&mut rx).is_empty(), "no Started or Telegraph for a blow that cannot land");
+}
+
+// Shots (B13): `shot_*`. A shot lives in `CombatWorld::shots` and flies a tenth of a second a tick.
+
+/// The shooter's place for the far tests: 80 blocks (20 m) from the agent at `HOME`.
+const FAR: [f32; 3] = [0.5, 1.0, 80.5];
+
+/// An arena with floor all the way to `FAR`, and the shooter (connection 1) standing on it.
+fn far_arena(name: &str) -> (WorldState, EntityId, mpsc::Receiver<Message>) {
+    let (mut s, id) = arena(name, true, "dummy", 20.0);
+    for x in -8..=8 {
+        for z in 20..=90 {
+            s.world.set([x, 0, z], 2);
+        }
+    }
+    let rx = join(&mut s, 1, FAR);
+    tick(&mut s, 2);
+    (s, id, rx)
+}
+
+fn eye_of(s: &WorldState, feet: [f32; 3]) -> [f32; 3] {
+    [feet[0], feet[1] + PlayerSize::at(s.cfg.scale()).eyes, feet[2]]
+}
+
+/// The aim point that sends a shot of `ability` from `eye` through `target` along its flatter
+/// ballistic arc, so a test does not depend on a guessed drop.
+fn lob(s: &WorldState, ability: &str, eye: [f32; 3], target: [f32; 3]) -> [f32; 3] {
+    let Shape::Projectile { speed_mps, gravity_mps2, .. } = ability::builtin().get(ability).expect("known").shape else {
+        panic!("{ability} is not a projectile");
+    };
+    let block_m = s.cfg.scale().block_m();
+    let (v, g) = (speed_mps / block_m, gravity_mps2 / block_m);
+    let (dx, dz, y) = (target[0] - eye[0], target[2] - eye[2], target[1] - eye[1]);
+    let x = dx.hypot(dz);
+    let disc = v.powi(4) - g * (g * x * x + 2.0 * y * v * v);
+    let tan = (v * v - disc.sqrt()) / (g * x);
+    let h = 10.0 / (1.0 + tan * tan).sqrt();
+    [eye[0] + dx / x * h, eye[1] + tan * h, eye[2] + dz / x * h]
+}
+
+/// Every `ToClient::Shots` list queued for the receiver, in order.
+fn shot_lists(rx: &mut mpsc::Receiver<Message>) -> Vec<Vec<ShotState>> {
+    let mut out = Vec::new();
+    while let Ok(m) = rx.try_recv() {
+        if let Message::Binary(b) = m
+            && let Ok(ToClient::Shots(v)) = wire::decode(&b)
+        {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// What each `ShotGone` of `ev` says about a hit.
+fn gone(ev: &[CombatEvent]) -> Vec<bool> {
+    ev.iter()
+        .filter_map(|e| match e {
+            CombatEvent::ShotGone { hit, .. } => Some(*hit),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A shot that stays in the air for the next tick: no speed, no gravity.
+fn hanging(id: u32, owner: Who, pos: [f32; 3]) -> Shot {
+    Shot::spawn(id, owner, &ShotSpawn { from: pos, vel: [0.0; 3], radius: 0.1, range: 100.0, gravity: 0.0, ability: "shoot".into() })
+}
+
+#[test]
+fn shot_hits_an_agent_20_m_away_after_its_travel_time() {
+    let (mut s, id, mut rx) = far_arena("shot-far");
+    let aim = lob(&s, "shoot", eye_of(&s, FAR), CHEST);
+    use_ability(&mut s, 1, "shoot", aim, 1, 1.0);
+    assert_eq!(s.agents.combat.shots.len(), 1);
+    let _ = events(&mut rx);
+    // 80 blocks at 28 m/s (112 blocks a second); the agent's box and the shot's radius start about
+    // 2.3 blocks short of its middle, so the shot reaches it at about 0.7 s: not in 6 ticks, in 8
+    tick(&mut s, 6);
+    let ev = events(&mut rx);
+    assert!(hits(&ev).is_empty() && gone(&ev).is_empty(), "{ev:?}");
+    assert_eq!(agent_hp(&mut s, id), 10);
+    assert_eq!(s.agents.combat.shots.len(), 1);
+    tick(&mut s, 2);
+    let ev = events(&mut rx);
+    let got = hits(&ev);
+    assert_eq!(got.len(), 1, "{ev:?}");
+    assert_eq!((got[0].0, got[0].1), (Who::Player(s.players[&1].id), Who::Agent(id.0)));
+    assert!((2..=3).contains(&got[0].2), "a shot does 2 to 3, did {}", got[0].2);
+    assert_eq!(agent_hp(&mut s, id), 10 - got[0].2);
+    assert_eq!(gone(&ev), [true], "{ev:?}");
+    assert!(s.agents.combat.shots.is_empty(), "a spent shot is taken out");
+}
+
+#[test]
+fn shot_arcs_over_a_wall_at_the_right_angle_and_not_a_low_one() {
+    let (mut s, id, mut rx) = far_arena("shot-wall");
+    // a wall of 5 blocks (1.25 m) half way: the shooter's eye is above it, but a shot aimed straight
+    // at the agent's chest drops into it, and the ballistic aim clears it
+    for x in -6..=6 {
+        for y in 1..=5 {
+            s.world.set([x, y, 40], 2);
+        }
+    }
+    let eye = eye_of(&s, FAR);
+    use_ability(&mut s, 1, "shoot", CHEST, 1, 1.0);
+    tick(&mut s, 10);
+    let ev = events(&mut rx);
+    assert!(hits(&ev).is_empty(), "{ev:?}");
+    assert_eq!(gone(&ev), [true], "a shot that meets a block ends with a hit: {ev:?}");
+    assert_eq!(agent_hp(&mut s, id), 10);
+    assert!(s.agents.combat.shots.is_empty());
+    // the cooldown (0.2 s) and swing (0.35 s) are over
+    let aim = lob(&s, "shoot", eye, CHEST);
+    use_ability(&mut s, 1, "shoot", aim, 2, 3.0);
+    tick(&mut s, 10);
+    let ev = events(&mut rx);
+    assert_eq!(hits(&ev).len(), 1, "{ev:?}");
+    assert!(agent_hp(&mut s, id) < 10);
+}
+
+#[test]
+fn shot_does_not_hit_its_owner() {
+    let (mut s, id) = arena("shot-owner", true, "dummy", 20.0);
+    let mut rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    let before = player_hp(&s, 1);
+    use_ability(&mut s, 1, "shoot", CHEST, 1, 1.0);
+    tick(&mut s, 5);
+    let ev = events(&mut rx);
+    assert!(!ev.iter().any(|e| matches!(e, CombatEvent::Hit { to: Who::Player(_), .. })), "{ev:?}");
+    assert_eq!(player_hp(&s, 1), before);
+    // it left the owner's box and went on to the agent
+    assert_eq!(hits(&ev).len(), 1, "{ev:?}");
+    assert!(agent_hp(&mut s, id) < 10);
+}
+
+#[test]
+fn shot_caps_per_owner_and_per_world_refuse_a_launch_with_3() {
+    let (mut s, _id) = arena("shot-caps", true, "dummy", 20.0);
+    let mut rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    let pid = s.players[&1].id;
+    for i in 0..4 {
+        s.agents.combat.shots.push(hanging(1 + i, Who::Player(pid), [0.5, 30.0, 6.5]));
+    }
+    use_ability(&mut s, 1, "shoot", CHEST, 7, 1.0);
+    let ev = events(&mut rx);
+    assert_eq!(refused(&ev), [(7, 3)], "{ev:?}");
+    assert!(!ev.iter().any(|e| matches!(e, CombatEvent::Cooldown { .. } | CombatEvent::Started { .. })), "a refused launch costs nothing: {ev:?}");
+    assert_eq!(s.agents.combat.shots.len(), 4);
+    // another owner's room is not used up by this one's shots
+    s.agents.combat.shots.clear();
+    for i in 0..128 {
+        s.agents.combat.shots.push(hanging(1 + i, Who::Agent(1_000 + i), [0.5, 30.0, 6.5]));
+    }
+    use_ability(&mut s, 1, "shoot", CHEST, 8, 2.0);
+    assert_eq!(refused(&events(&mut rx)), [(8, 3)]);
+    assert_eq!(s.agents.combat.shots.len(), 128);
+    // one fewer and it goes
+    s.agents.combat.shots.pop();
+    use_ability(&mut s, 1, "shoot", CHEST, 9, 3.0);
+    let ev = events(&mut rx);
+    assert!(refused(&ev).is_empty(), "{ev:?}");
+    assert_eq!(s.agents.combat.shots.len(), 128);
+}
+
+#[test]
+fn shot_expires_at_its_range_and_gives_its_room_back() {
+    let (mut s, _id) = arena("shot-expire", true, "dummy", 20.0);
+    let mut rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    // up and away from the agent: 40 m of range is 1.4 s at 28 m/s, and the ground is far below
+    let aim = [0.5, 30.0, 30.0];
+    for round in 0..5u16 {
+        use_ability(&mut s, 1, "shoot", aim, round, 1.0 + f64::from(round) * 3.0);
+        let ev = events(&mut rx);
+        assert!(refused(&ev).is_empty(), "round {round}: {ev:?}");
+        tick(&mut s, 20);
+        let ev = events(&mut rx);
+        assert_eq!(gone(&ev), [false], "round {round}: {ev:?}");
+        assert!(s.agents.combat.shots.is_empty());
+    }
+}
+
+#[test]
+fn shot_in_flight_still_lands_when_its_shooter_disconnects() {
+    let (mut s, id, rx) = far_arena("shot-leave");
+    let aim = lob(&s, "shoot", eye_of(&s, FAR), CHEST);
+    use_ability(&mut s, 1, "shoot", aim, 1, 1.0);
+    drop(rx);
+    s.leave(1);
+    assert_eq!(s.agents.combat.shots.len(), 1, "the shot flies on");
+    tick(&mut s, 8);
+    assert!(s.agents.combat.shots.is_empty());
+    assert!(agent_hp(&mut s, id) < 10);
+}
+
+#[test]
+fn shot_message_goes_to_a_nearby_player_and_not_to_one_200_m_away() {
+    let (mut s, _id) = arena("shot-send", true, "dummy", 20.0);
+    let mut shooter = join(&mut s, 1, NEAR);
+    let mut near = join(&mut s, 2, [8.5, 1.0, 6.5]);
+    let mut far = join(&mut s, 3, [0.5, 1.0, 800.5]);
+    tick(&mut s, 2);
+    for rx in [&mut shooter, &mut near, &mut far] {
+        let _ = shot_lists(rx);
+    }
+    use_ability(&mut s, 1, "shoot", [0.5, 30.0, 30.0], 1, 1.0);
+    tick(&mut s, 1);
+    let id = s.agents.combat.shots[0].id;
+    for (name, rx) in [("shooter", &mut shooter), ("near", &mut near)] {
+        let lists = shot_lists(rx);
+        assert_eq!(lists.len(), 1, "{name}: once per tick");
+        assert_eq!(lists[0].len(), 1);
+        assert_eq!(lists[0][0].id, id);
+        assert_eq!(lists[0][0].ability_kind, 0, "shoot is an arrow");
+        assert!(lists[0][0].vel[2] > 0, "it flies toward +z: {:?}", lists[0][0]);
+    }
+    assert!(shot_lists(&mut far).is_empty(), "200 m away is told nothing");
+}
+
+#[test]
+fn shot_list_sent_is_nearest_first_and_at_most_64() {
+    let (mut s, _id) = arena("shot-list", true, "dummy", 20.0);
+    let mut rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    let _ = shot_lists(&mut rx);
+    // 100 shots every 6 blocks out to 600 blocks (150 m) away, 29 blocks up, the farther ones launched first
+    for i in (0..100u32).rev() {
+        s.agents.combat.shots.push(hanging(1 + i, Who::Agent(1_000 + i), [0.5, 30.0, 6.5 + 6.0 * i as f32]));
+    }
+    tick(&mut s, 1);
+    let lists = shot_lists(&mut rx);
+    assert_eq!(lists.len(), 1);
+    // only those within 64 m (256 blocks) of the player: i = 0..=42 (6i blocks along, 29 up)
+    let ids: Vec<u32> = lists[0].iter().map(|l| l.id).collect();
+    assert_eq!(ids, (1..=43).collect::<Vec<u32>>());
+    // all 100 in range are cut at 64, the nearest kept
+    let (mut s, _id) = arena("shot-list-2", true, "dummy", 20.0);
+    let mut rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    let _ = shot_lists(&mut rx);
+    for i in (0..100u32).rev() {
+        s.agents.combat.shots.push(hanging(1 + i, Who::Agent(1_000 + i), [0.5, 30.0, 6.5 + 2.0 * i as f32]));
+    }
+    tick(&mut s, 1);
+    let ids: Vec<u32> = shot_lists(&mut rx)[0].iter().map(|l| l.id).collect();
+    assert_eq!(ids, (1..=64).collect::<Vec<u32>>());
 }

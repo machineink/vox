@@ -51,7 +51,6 @@ impl WorldState {
     /// The world's one clock, in seconds since it started. Rewind takes its times from here: A14's
     /// history, B12's `BodyView::bodies(at_time)` and A18's hits. The agents' own time
     /// (`tick * DT`) is not used for rewind.
-    #[allow(dead_code)] // its readers (A14, A18, B12) come in later beads
     pub(crate) fn clock_s(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
     }
