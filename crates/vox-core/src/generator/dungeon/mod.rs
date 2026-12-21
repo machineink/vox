@@ -23,8 +23,9 @@ use plan::{AirBox, Plan, RoomKind};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-/// Version of the dungeon's output.
-pub const DUNGEON_VERSION: u32 = 1;
+/// Version of the dungeon's output. 2: the straight-line fallback's entrance room is 11 wide (room
+/// for the exit), so fallback seeds lay out differently.
+pub const DUNGEON_VERSION: u32 = 2;
 
 /// How the rooms are laid out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
