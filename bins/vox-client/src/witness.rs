@@ -17,8 +17,11 @@ use bevy::prelude::{Commands, MessageWriter, Res, ResMut, Resource};
 use bevy::ecs::observer::On;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 use bevy::time::{Real, Time};
+use vox_core::wire::QuestView;
+use vox_world::agents::AgentViews;
 use vox_world::client::WorldClient;
 use vox_world::entities::WorldEntities;
+use vox_world::items::InventoryView;
 
 mod play;
 pub use play::{PlayCond, PlayStep, QuestState};
@@ -469,8 +472,9 @@ pub fn ground_loaded(view: &vox_core::World, target: [f32; 3]) -> bool {
 }
 
 /// What the runner reads from the client on one frame: the state `commands.rs` shows on the control
-/// page (`ready`, `travelling`, `status`, `world`, `url`, `pos`).
-#[derive(Debug, Clone, Copy)]
+/// page (`ready`, `travelling`, `status`, `world`, `url`, `pos`), and what the play conditions read
+/// (the quests, the open dialogue, the agents in view, the bag).
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Facts<'a> {
     pub ready: bool,
     pub travelling: bool,
@@ -478,6 +482,18 @@ pub struct Facts<'a> {
     pub world: &'a str,
     pub url: &'a str,
     pub pos: [f32; 3],
+    /// the player's quests as the world last told them
+    pub quests: &'a [QuestView],
+    /// the open dialogue's agent id and its line
+    pub dialogue: Option<(u32, &'a str)>,
+    /// the agents in view: id, name and position in blocks
+    pub agents: &'a [(u32, &'a str, [f32; 3])],
+    /// the ids of the agents the world said can be talked to
+    pub talkable: &'a [u32],
+    /// the bag, once the server has sent it (`None` counts 0 of everything)
+    pub bag: Option<&'a InventoryView>,
+    /// the item counts when the first inventory arrived: `bag gained` measures from them
+    pub bag_base: &'a [(String, u32)],
 }
 
 /// Whether a condition holds on these facts now (a leading `not` negates it).
@@ -493,9 +509,7 @@ pub fn holds(cond: &Cond, f: &Facts) -> bool {
             let d = [f.pos[0] - *x, f.pos[1] - *y, f.pos[2] - *z];
             d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= r * r
         }
-        // the facts carry nothing a play condition reads yet, so it never holds, `not` or no `not`:
-        // an `until` times out and an `expect` fails rather than passing on a guess
-        CondKind::Play(_) => return false,
+        CondKind::Play(p) => play::holds(p, f),
     };
     value != cond.negated
 }
@@ -722,6 +736,8 @@ pub struct Runner {
     edge_asked: Option<f64>,
     /// the picture of the current `shot`: whether it is written, and its file
     picture: Option<(Arc<AtomicBool>, PathBuf)>,
+    /// what the play steps keep between frames, and the bag's join snapshot
+    play: play::PlayState,
 }
 
 impl Runner {
@@ -757,6 +773,7 @@ impl Runner {
             land_world: String::new(),
             edge_asked: None,
             picture: None,
+            play: play::PlayState::default(),
             outcome: Outcome::default(),
             last_now: 0.0,
         })
@@ -827,6 +844,7 @@ pub fn run(
     mut runner: ResMut<Runner>,
     mut w: ResMut<WorldClient>,
     entities: Res<WorldEntities>,
+    views: Option<Res<AgentViews>>,
     mut commands: Commands,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -848,6 +866,22 @@ pub fn run(
     let status = w.status.clone();
     let url = w.url.clone().unwrap_or_default();
     let pos = w.body.pos;
+    // the play facts are copies, as the strings above are: the steps push commands to `w`
+    let inventory = w.items.inventory.clone();
+    let drops = w.items.drops.clone();
+    // kept across travel, when the client clears its inventory
+    if runner.play.bag_base.is_none() {
+        runner.play.bag_base = inventory.as_ref().map(play::snapshot);
+    }
+    let bag_base = runner.play.bag_base.clone().unwrap_or_default();
+    let quests = views.as_ref().map(|v| v.quests.clone()).unwrap_or_default();
+    let dialogue = views.as_ref().and_then(|v| v.dialogue.as_ref()).map(|d| (d.agent, d.line.clone()));
+    let talkable: Vec<u32> = views.as_ref().map(|v| v.talkable.iter().copied().collect()).unwrap_or_default();
+    let named: Vec<(u32, String, [f32; 3])> = views
+        .as_ref()
+        .map(|v| v.drawn_blocks(w.block_size()).into_iter().map(|(id, at)| (id, v.name(id).unwrap_or_default().to_string(), at)).collect())
+        .unwrap_or_default();
+    let agents: Vec<(u32, &str, [f32; 3])> = named.iter().map(|(id, n, at)| (*id, n.as_str(), *at)).collect();
     // read before this frame's commands run: a `goto` or `through` logs the state from before it
     let facts = Facts {
         ready: w.ready,
@@ -856,6 +890,12 @@ pub fn run(
         world: &world,
         url: &url,
         pos,
+        quests: &quests,
+        dialogue: dialogue.as_ref().map(|(agent, line)| (*agent, line.as_str())),
+        agents: &agents,
+        talkable: &talkable,
+        bag: inventory.as_ref(),
+        bag_base: &bag_base,
     };
     let Some((line, step)) = runner.script.steps.get(runner.at).cloned() else {
         let n = runner.script.steps.len();
@@ -1010,8 +1050,11 @@ pub fn run(
             }
         }
         Step::Fail { text } => Progress::Failed(text.clone()),
-        // parsed but not run yet: failing is honest, a pass would hide that nothing happened
-        Step::Play(_) => Progress::Failed("play steps are not run by this client yet".to_string()),
+        Step::Play(p) => {
+            let portals = play::portals(&entities);
+            let cx = play::Ctx { now, line, facts: &facts, block_m: w.block_size(), portals: &portals, drops: &drops };
+            play::run_step(&mut runner, &mut w.cmds, p, &cx)
+        }
     };
 
     match progress {
