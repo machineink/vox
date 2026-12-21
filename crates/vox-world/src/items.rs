@@ -60,7 +60,7 @@ pub struct InventoryView {
     pub coins: u32,
     /// one entry per bag stack's item, with how many are held
     pub bag: Vec<ItemStack>,
-    /// equipment slot code (`vox_core::gear::Slot` declaration order: weapon 0, ammo 1) and the item in it
+    /// equipment slot code (a fixed wire code, `vox_core::gear::Slot::code`) and the item in it
     pub equipped: Vec<(u8, String)>,
 }
 
@@ -119,7 +119,7 @@ impl WorldClient {
         }
     }
 
-    /// Take off what is in equipment slot `slot` (weapon 0, ammo 1).
+    /// Take off what is in equipment slot `slot`: a fixed wire code (`vox_core::gear::Slot::code`).
     pub fn unequip(&self, slot: u8) {
         self.send(&ToServer::UnequipItem { slot });
     }
