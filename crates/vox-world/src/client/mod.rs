@@ -22,7 +22,7 @@ mod avatar;
 mod camera;
 mod chunks;
 mod commands;
-mod controls;
+pub(crate) mod controls;
 pub mod drag;
 pub mod pad_build;
 pub mod stamp;

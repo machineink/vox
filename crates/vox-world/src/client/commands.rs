@@ -59,7 +59,8 @@ pub(super) fn run_command(w: &mut WorldClient, cmd: &str) {
             _ => w.notice("world:camera:diablo|behind|auto|fixed:<name>"),
         },
         "zoom" => {
-            if let Some(z) = num(1) {
+            // `clamp` keeps a NaN, and a NaN zoom would poison the camera and the click reach
+            if let Some(z) = num(1).filter(|z| z.is_finite()) {
                 w.zoom = z.clamp(4.0, 45.0);
             }
         }
@@ -177,4 +178,23 @@ pub fn json(w: &WorldClient) -> serde_json::Value {
         "refused": w.refused,
         "notice": w.notice.as_ref().map(|n| n.0.clone()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zoom_that_is_not_a_finite_number_leaves_the_zoom_alone() {
+        let mut w = WorldClient::new(None, "test".into());
+        let before = w.zoom;
+        for bad in ["NaN", "inf", "-inf"] {
+            run_command(&mut w, &format!("zoom:{bad}"));
+            assert_eq!(w.zoom, before, "zoom:{bad}");
+        }
+        run_command(&mut w, "zoom:30");
+        assert_eq!(w.zoom, 30.0);
+        run_command(&mut w, "zoom:1000");
+        assert_eq!(w.zoom, 45.0, "a finite number is still clamped");
+    }
 }
