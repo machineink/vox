@@ -188,6 +188,7 @@
         "sky": "islands",
         "time": 0.0,
         "weather": "none",
+        "damage": true,
     },
     generator: Some(Dungeon((
         seed: 1,
