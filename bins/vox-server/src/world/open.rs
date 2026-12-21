@@ -719,6 +719,7 @@ impl WorldState {
             sim_tick,
             script_tick,
             sim_at: Instant::now(),
+            governor: governor::Governor::default(),
             sim_seed,
             sim_expose: HashMap::new(),
             sim_env_override: None,

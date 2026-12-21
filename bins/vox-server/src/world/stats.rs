@@ -1,9 +1,10 @@
 //! The world's stats for the operator: who is connected and what each is still owed (chunks, far
-//! tiles), the light's queues, and how long the sim ticks and the fast ticks took (the last, and the average and worst of the window). Made on the world thread and
+//! tiles), the light's queues, how long the sim ticks and the fast ticks took (the last, and the average and worst of the window), and the worst time of each step of the tick (`governor::Stepper`). Made on the world thread and
 //! published every ten seconds for readers on other threads (`Server::stats`, `vox-host`'s
 //! `/api/host/stats`), with one log line of the totals a minute. A player is named by its connection
 //! number and player id only: no names, no accounts.
 
+use super::governor::{STEP_COUNT, STEP_NAMES};
 use super::*;
 
 /// How often the stats are published; a reader sees one at most this old.
@@ -30,6 +31,10 @@ pub struct Stats {
     pub fast_ms_avg: f32,
     /// the longest fast tick in that window, in milliseconds
     pub fast_ms_max: f32,
+    /// the longest each step of the sim tick took in the window, in milliseconds, in `governor::Step` order
+    pub step_ms_max: [f32; STEP_COUNT],
+    /// whether the tick governor is skipping the optional steps now
+    pub shedding: bool,
     /// connections playing (witnesses included)
     pub players: usize,
     /// connections watching without playing
@@ -80,6 +85,8 @@ impl Stats {
                 })
             })
             .collect();
+        let step_ms_max: serde_json::Map<String, serde_json::Value> =
+            STEP_NAMES.iter().zip(self.step_ms_max).map(|(name, ms)| (name.to_string(), serde_json::json!(ms))).collect();
         serde_json::json!({
             "world": self.world,
             "uptime_s": self.uptime_s,
@@ -89,6 +96,8 @@ impl Stats {
             "ticks": self.ticks,
             "fast_ms_avg": self.fast_ms_avg,
             "fast_ms_max": self.fast_ms_max,
+            "step_ms_max": step_ms_max,
+            "shedding": self.shedding,
             "players": self.players,
             "watchers": self.watchers,
             "light": {
@@ -130,6 +139,8 @@ impl WorldState {
             ticks: window.n,
             fast_ms_avg: window.fast_avg(),
             fast_ms_max: window.fast_max,
+            step_ms_max: window.step_max,
+            shedding: self.governor.shedding(),
             players: self.players.len(),
             watchers: self.watchers.len(),
             light: LightStats { edits_waiting, whole_chunks_waiting, light_sends: self.light_sends.len(), edit_sends: self.relights.edit_sends.len() },
@@ -149,6 +160,8 @@ pub(crate) struct TickWindow {
     fast_sum: f32,
     fast_max: f32,
     fast_n: u32,
+    /// the longest each step of the tick took
+    step_max: [f32; STEP_COUNT],
 }
 
 impl TickWindow {
@@ -178,8 +191,11 @@ impl Publish {
         Publish { out, window: TickWindow::default(), next: now, next_log: now + LOG_EVERY }
     }
 
-    /// Adds one sim tick's time, in milliseconds, to the window being collected.
-    pub(crate) fn record(&mut self, sim_ms: f32) {
+    /// Adds one sim tick's time, in milliseconds, and each of its steps' times, to the window being collected.
+    pub(crate) fn record(&mut self, sim_ms: f32, steps: &[f32; STEP_COUNT]) {
+        for (max, ms) in self.window.step_max.iter_mut().zip(steps) {
+            *max = max.max(*ms);
+        }
         self.window.sum += sim_ms;
         self.window.max = self.window.max.max(sim_ms);
         self.window.n = self.window.n.saturating_add(1);
@@ -239,6 +255,8 @@ mod tests {
             ticks: 8,
             fast_ms_avg: 0.5,
             fast_ms_max: 1.0,
+            step_ms_max: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7],
+            shedding: false,
             players: 1,
             watchers: 2,
             light: LightStats { edits_waiting: 3, whole_chunks_waiting: 4, light_sends: 5, edit_sends: 6 },
@@ -269,7 +287,7 @@ mod tests {
         all.dedup();
         assert_eq!(
             all,
-            ["chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "fast_ms_avg", "fast_ms_max", "light", "light_sends", "per_player", "player", "players", "sim_ms", "sim_ms_avg", "sim_ms_max", "ticks", "uptime_s", "watchers", "whole_chunks_waiting", "world"]
+            ["agent", "chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "fast_ms_avg", "fast_ms_max", "light", "light_sends", "per_player", "player", "players", "rest", "script", "shedding", "sim", "sim_ms", "sim_ms_avg", "sim_ms_max", "step_ms_max", "stream", "ticks", "uptime_s", "watchers", "weather", "whole_chunks_waiting", "world"]
         );
         let text = json.to_string();
         assert!(!text.contains("name") && !text.contains("account") && !text.contains("avatar"), "{text}");
@@ -324,7 +342,7 @@ mod tests {
         let mut p = Publish::new(out);
         let t0 = Instant::now();
         for ms in [1.0, 2.0, 6.0] {
-            p.record(ms);
+            p.record(ms, &[0.0; STEP_COUNT]);
         }
         let mut seen = None;
         p.step(t0, |w| {
@@ -334,7 +352,7 @@ mod tests {
         let w = seen.expect("the first publish is due at once");
         assert_eq!((w.avg(), w.max, w.n), (3.0, 6.0, 3));
         // the window starts again after a publish
-        p.record(4.0);
+        p.record(4.0, &[0.0; STEP_COUNT]);
         p.step(t0 + PUBLISH_EVERY, |w| {
             seen = Some(w);
             sample()
@@ -349,7 +367,7 @@ mod tests {
         let w = seen.unwrap();
         assert_eq!((w.avg(), w.max, w.n), (0.0, 0.0, 0));
         // ticks between publishes are kept for the next one
-        p.record(5.0);
+        p.record(5.0, &[0.0; STEP_COUNT]);
         p.step(t0 + PUBLISH_EVERY * 2 + Duration::from_secs(1), |_| unreachable!("not due"));
         p.step(t0 + PUBLISH_EVERY * 3, |w| {
             seen = Some(w);
@@ -362,7 +380,7 @@ mod tests {
     fn fast_tick_window_averages_apart_from_the_sim_ticks() {
         let out = Arc::new(Mutex::new(None));
         let mut p = Publish::new(out);
-        p.record(10.0);
+        p.record(10.0, &[0.0; STEP_COUNT]);
         p.record_fast(1.0);
         p.record_fast(3.0);
         let mut seen = None;

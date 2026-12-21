@@ -1,4 +1,4 @@
-//! Rules read from a world's settings: building allowed, Limbo and respawn, the objective, the seed (moved verbatim from world.rs, G2).
+//! Rules read from a world's settings: building allowed, Limbo and respawn, the objective, the seed (moved verbatim from world.rs, G2), the subsystem switches (`"sim"`) and the tick budget (`"tick_budget_ms"`).
 
 use super::*;
 
@@ -81,4 +81,30 @@ pub(super) fn seed_from_settings(settings: &str) -> Vec<Component> {
 
 pub(super) fn finite(p: [f32; 3]) -> bool {
     p.iter().all(|v| v.is_finite())
+}
+
+/// The optional subsystems a world's settings can turn off: `"sim": {"weather": false, "light":
+/// false, "water": false, "fire": false}`. Off here, or off in the server's flags (`Config`), means
+/// off. Lightning needs both `fire` and `weather` (it reads the weather's clock); snow and wetness
+/// follow `weather`, as they read it. `fire` off also stops anyone lighting a fire and puts out
+/// those that burn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Switches {
+    pub(super) weather: bool,
+    pub(super) light: bool,
+    pub(super) water: bool,
+    pub(super) fire: bool,
+}
+
+/// The switches in a world's applied settings. Only an explicit `false` turns one off.
+pub(super) fn sim_switches(applied: &serde_json::Value) -> Switches {
+    let on = |k: &str| !matches!(applied.get("sim").and_then(|s| s.get(k)), Some(serde_json::Value::Bool(false)));
+    Switches { weather: on("weather"), light: on("light"), water: on("water"), fire: on("fire") }
+}
+
+/// A world's tick budget in milliseconds: its settings' `tick_budget_ms`, clamped to 10..=90; 60
+/// when there is none or it is not a finite number.
+pub(super) fn tick_budget_ms(applied: &serde_json::Value) -> f32 {
+    let ms = applied.get("tick_budget_ms").and_then(|v| v.as_f64()).map_or(governor::DEFAULT_BUDGET_MS, |v| v as f32);
+    if ms.is_finite() { ms.clamp(governor::MIN_BUDGET_MS, governor::MAX_BUDGET_MS) } else { governor::DEFAULT_BUDGET_MS }
 }

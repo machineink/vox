@@ -45,3 +45,4 @@ mod resume;
 mod prepare;
 mod inventory;
 mod combat;
+mod governor;

@@ -82,8 +82,10 @@ mod neighbours_io;
 mod crossing;
 mod stats;
 pub(crate) mod fast;
+pub(crate) mod governor;
 pub(crate) mod waypoints;
 pub use self::stats::{LightStats, PlayerStats, Stats};
+use self::governor::{Step, Stepper};
 use self::stats::Publish;
 
 /// Drop a removed content pack's range from a world (closed): its cells become air for good
@@ -152,37 +154,66 @@ impl WorldState {
                 }
                 Event::Tick(_pending) => {
                     let tick_at = Instant::now();
+                    // the governor's budget follows the settings; the switches are read where they apply
+                    self.governor.set_budget(tick_budget_ms(&self.applied));
+                    let switches = sim_switches(&self.applied);
+                    let shed = self.governor.shedding();
+                    let mut steps = Stepper::new(tick_at);
                     self.send_border_edits();
                     self.export_air();
                     self.export_ghosts();
                     self.ghosts_expire(Instant::now());
-                    let behind = self.weather_at.elapsed().as_secs_f32();
-                    if behind >= WEATHER_STEP {
-                        if let Some(w) = &mut self.weather {
-                            w.step(behind.min(5.0));
+                    steps.lap(Step::Rest);
+                    // the weather's clock is kept even while shedding (the sim reads it); its keyframes are not
+                    if switches.weather {
+                        let behind = self.weather_at.elapsed().as_secs_f32();
+                        if behind >= WEATHER_STEP {
+                            if let Some(w) = &mut self.weather {
+                                w.step(behind.min(5.0));
+                            }
+                            self.weather_at = Instant::now();
                         }
-                        self.weather_at = Instant::now();
+                        if !shed && self.weather.is_some() && self.keyframe_at.elapsed().as_secs_f32() >= KEYFRAME_EVERY {
+                            self.send_weather();
+                        }
                     }
-                    if self.weather.is_some() && self.keyframe_at.elapsed().as_secs_f32() >= KEYFRAME_EVERY {
-                        self.send_weather();
-                    }
+                    steps.lap(Step::Weather);
                     if self.last_flush.elapsed() >= self.cfg.flush_every {
                         self.save();
                     }
                     self.build_step();
-                    self.light_step();
+                    steps.lap(Step::Rest);
+                    if switches.light && !shed {
+                        self.light_step();
+                    }
+                    steps.lap(Step::Light);
                     self.sim_step();
+                    steps.lap(Step::Sim);
                     self.script_step();
+                    steps.lap(Step::Script);
                     self.agent_step();
                     self.agent_send();
+                    steps.lap(Step::Agent);
                     self.talk_check();
                     self.owner_step(Instant::now());
-                    // the light follows the tick's edits: one drain, after all of them (light.md 2.4)
-                    self.light_drain();
-                    self.light_send_step();
-                    self.light_send_step();
+                    steps.lap(Step::Rest);
+                    if !switches.light {
+                        // nothing will light or send: the queues are dropped, not left to grow
+                        self.relights = light::Relights::default();
+                        self.light_sends.clear();
+                    } else if !shed {
+                        // the light follows the tick's edits: one drain, after all of them (light.md 2.4)
+                        self.light_drain();
+                        // twice on purpose: each call sends up to `EDIT_SENDS_PER_TICK` edit chunks and
+                        // `LIGHT_SENDS_PER_TICK` fill chunks, and the pacing constants are sized for two a tick
+                        self.light_send_step();
+                        self.light_send_step();
+                    }
+                    steps.lap(Step::Light);
                     self.broadcast_states();
+                    steps.lap(Step::Rest);
                     self.stream_step();
+                    steps.lap(Step::Stream);
                     self.limbo_step();
                     self.health_step();
                     self.health_flush();
@@ -207,8 +238,19 @@ impl WorldState {
                         }
                     }
                     // the tick's time up to here: the stats are made at its end, so this is the work above
+                    steps.lap(Step::Rest);
                     let sim_ms = tick_at.elapsed().as_secs_f32() * 1000.0;
-                    publish.record(sim_ms);
+                    publish.record(sim_ms, &steps.ms);
+                    match self.governor.observe(sim_ms) {
+                        governor::Change::Entered => tracing::warn!(
+                            "world {}: ticks over {:.0} ms for {} in a row (last {sim_ms:.1} ms); skipping the optional steps (weather keyframes, light, fire, snow, wet, decay, water) until it is quiet",
+                            self.cfg.name,
+                            self.governor.budget_ms,
+                            governor::ENTER_AFTER,
+                        ),
+                        governor::Change::Left => tracing::info!("world {}: ticks are quiet again; the optional steps run", self.cfg.name),
+                        governor::Change::None => {}
+                    }
                     publish.step(Instant::now(), |window| self.stats(sim_ms, window));
                 }
                 Event::Status(reply) => {
