@@ -203,6 +203,15 @@
         pool: "crypt",
         rules: "crypt",
         attempts: 16,
+        // a top-down camera sees into the rooms
+        open_top: true,
+        // out to the crypt-gate pad on Home's tile (39, 154): the arrival the Crypt's `out` doorway has
+        // (data/levels/dungeons/crypt.json), 20 blocks up where the pad is laid. No echo level: the
+        // gate's level file does not cover this arrival point (see `ExitSpec::level`).
+        exit: Some((
+            url: "/w/atlas-home-39-154/ws",
+            arrive: (200.0, 20.0, 4.0),
+        )),
     ))),
     entities: [],
 )
