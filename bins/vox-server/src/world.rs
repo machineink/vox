@@ -253,6 +253,7 @@ impl WorldState {
                 Event::Ticket { conn, url, ticket, arrive, motion, frame, door, refused } => self.ticket_answered(conn, (url, ticket, arrive, motion, frame), door, refused),
                 Event::Editor { conn, account, editor } => self.editor_answer(conn, account, editor),
                 Event::Owner { account, editor } => self.owner_answer(account, editor),
+                Event::Quest(answer) => self.agents.quests.answer(answer),
                 Event::Portal { conn, account, id, call, status, body } => self.portal_answer(conn, account, id, call, status, body),
                 Event::FarBuilt { key, made: Some(made) } => {
                     let tick = self.far.current_tick();
@@ -459,6 +460,8 @@ impl WorldState {
         if let Some(mut p) = self.players.remove(&conn) {
             // what they were told of the agents is forgotten (`agent_send`)
             self.agents.forget_player(p.id);
+            // their quest book's last changes go out, and the book is dropped here (quests.rs)
+            self.agents.quests.leave(p.account, p.witness);
             // a witness's leaving is written to its own audit log; the count is of players (witness.md section 3)
             if p.witness {
                 audit_flush(&mut p);
