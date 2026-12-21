@@ -46,3 +46,4 @@ mod prepare;
 mod inventory;
 mod combat;
 mod governor;
+mod pose_interest;

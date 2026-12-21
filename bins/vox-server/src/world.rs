@@ -83,6 +83,7 @@ mod crossing;
 mod stats;
 pub(crate) mod fast;
 pub(crate) mod governor;
+pub(crate) mod replicate;
 pub(crate) mod waypoints;
 pub use self::stats::{LightStats, PlayerStats, Stats};
 use self::governor::{Step, Stepper};
