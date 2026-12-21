@@ -1,5 +1,7 @@
 //! Tests for the walk and build controls (moved out of `controls.rs` to keep it under its budget).
 
+use vox_core::movement::{PUSH_MAX_M, WATER_FALL, fall_step, water_falling};
+
 #[test]
 fn no_flight_in_a_damage_world_except_in_edit_mode() {
     assert!(super::fly_allowed(false, false), "a world without damage flies as before");
@@ -10,12 +12,12 @@ fn no_flight_in_a_damage_world_except_in_edit_mode() {
 
 #[test]
 fn water_holds_a_fall_to_a_sinking_pace() {
-    let f = super::water_falling(Falling::default());
+    let f = water_falling(Falling::default());
     let mut vy = -60.0 / 0.25;
     for _ in 0..10 {
-        vy = super::fall_step(vy, f, 1.0, 0.05, 0.25);
+        vy = fall_step(vy, f, 1.0, 0.05, 0.25);
     }
-    assert!(vy >= -super::WATER_FALL / 0.25 - 1e-3, "{vy}");
+    assert!(vy >= -WATER_FALL / 0.25 - 1e-3, "{vy}");
 }
 
 use super::*;

@@ -204,13 +204,9 @@ impl AgentViews {
     }
 }
 
-/// The id an agent takes among the bodies a player is pushed off: `u32::MAX - 1 - agent`. Players
-/// are numbered from 1 up, so this top of the range never meets one; it is never `u32::MAX`, which
-/// `controls` uses for a player with no number yet. Saturating, so an agent id of `u32::MAX` (which
-/// a world does not hand out in practice) gives 0 rather than wrapping.
-pub fn push_id(agent: u32) -> u32 {
-    (u32::MAX - 1).saturating_sub(agent)
-}
+/// The id an agent takes among the bodies a player is pushed off (`vox_core::movement::push_id`,
+/// shared with the server's walk).
+pub use vox_core::movement::push_id;
 
 /// The model file for a character id, or `None` when the id is not a safe name: 1 to 64 bytes of
 /// `a-z`, `0-9`, `_` and `-` (the bytes an agent def's ids may use, `vox_core::agent`). Anything

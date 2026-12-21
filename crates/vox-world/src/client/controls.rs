@@ -1,17 +1,14 @@
 //! Walking, looking and building from the input actions.
 
 use super::*;
-use vox_core::body::{Body, Occupancy, push_apart};
-use vox_core::moves::Falling;
+use vox_core::body::{Body, Occupancy};
+use vox_core::movement::{MoveCmd, MoveEnv, MoveState, push_from_others, step_dt};
 use vox_core::shape::Box16;
 use vox_core::world::Cell;
 
 /// One full cube: the boxes of a solid cell with no shape (and of a prop or a trunk cell).
 const FULL_CUBE: &[Box16] = &[Box16::FULL];
 
-/// How a body falls in water: no faster than [`WATER_FALL`] (a sinking pace), so a fall from
-/// the sky into the sea ends in the sea, not on its floor at full speed.
-const WATER_FALL: f32 = 4.0;
 /// May the player fly? Not in a world with damage: the server cannot tell a flight from a fall, so
 /// a flier who lands would be hurt by the drop (health.md section c). Edit mode keeps its flight
 /// (a lead decision in health.md), so it is allowed whatever the damage.
@@ -22,17 +19,6 @@ fn fly_allowed(damage: bool, edit: bool) -> bool {
 /// The lowest water level (of 8) that holds a fall to the sinking pace. A film of one to three
 /// eighths lets you drop through it as before (docs/design/water.md section 7).
 const SINK_LEVEL: u8 = 4;
-fn water_falling(f: Falling) -> Falling {
-    Falling { terminal: f.terminal.min(WATER_FALL), ..f }
-}
-
-/// Vertical speed after one step of gravity, in blocks a second, never falling faster than the
-/// world's terminal speed. The world's `falling` is the same one the server's move check uses
-/// (its `max_fall` is above the terminal speed, so a fall here is always accepted there).
-/// `biome_gravity` is the biome's factor on gravity (`vox_core::biome::Rules::gravity`).
-fn fall_step(vy: f32, falling: Falling, biome_gravity: f32, dt: f32, size: f32) -> f32 {
-    (vy - falling.gravity * biome_gravity / size * dt).max(-falling.terminal / size)
-}
 
 /// The optional resources the walk reads: the wheels, the prop cells, the plant cells, the
 /// editor's view and its outbox (in edit mode; the outbox takes a brush's refusal), and the
@@ -51,14 +37,6 @@ type Overlay<'w> = (
     Option<ResMut<'w, super::drag::Drag>>,
     Option<Res<'w, crate::combat::ClientCombat>>,
 );
-
-/// The most a player is pushed by the others, in blocks a second (1 m/s), and the overlap it
-/// takes before the push starts (a dead zone of 0.1 m, so players can stand close).
-/// All three in metres; a world reads them in its own blocks.
-const PUSH_MAX_M: f32 = 1.0;
-const PUSH_DEAD_ZONE_M: f32 = 0.1;
-/// Players farther apart than this are not looked at for a push (3 m).
-const PUSH_REACH_M: f32 = 3.0;
 
 /// The shape of the block at `c` in this app's palette. A connecting block (a fence, wall, pane or
 /// stair corner) takes its arms from its four horizontal neighbours, read from the view only when
@@ -126,30 +104,6 @@ pub fn use_or_place(hit: Option<crate::editor::pick::Hit>, prop_in_reach: impl F
         Some(crate::editor::pick::Hit::Entity { id, .. }) if prop_in_reach(id) => Some(id),
         _ => None,
     }
-}
-
-/// The push (blocks a second, horizontal) the other players give `me` (id `my_id`): each one's
-/// `push_apart`, summed and capped at [`PUSH_MAX_M`]. Positions are in blocks of `scale`. The
-/// lower id breaks a tie when two stand on the same spot, so they part instead of moving together.
-fn push_from_others(me: [f32; 3], my_id: u32, others: &[(u32, [f32; 3])], scale: vox_core::Scale) -> [f32; 2] {
-    let p = vox_core::body::Player::at(scale);
-    let (push_max, dead, reach) = (scale.blocks(PUSH_MAX_M), scale.blocks(PUSH_DEAD_ZONE_M), scale.blocks(PUSH_REACH_M));
-    let mut sum = [0.0f32; 2];
-    for &(id, o) in others {
-        // the cheap test first: nobody farther than 3 m away is looked at
-        let (dx, dz) = (o[0] - me[0], o[2] - me[2]);
-        if dx * dx + dz * dz > reach * reach {
-            continue;
-        }
-        let [px, pz] = push_apart(me, o, 2.0 * p.half, dead, push_max, my_id < id, p.height);
-        sum[0] += px;
-        sum[1] += pz;
-    }
-    let n = sum[0].hypot(sum[1]);
-    if n > push_max {
-        sum = sum.map(|v| v * push_max / n);
-    }
-    sum
 }
 
 /// Walking, flying, looking, choosing and building.
@@ -535,55 +489,46 @@ pub fn controls(
         push_from_others(w.body.pos, w.you.unwrap_or(u32::MAX), &others, w.scale())
     };
     // water slows a fall (ADR 0004 decision 9): in water of level 4 or more the fall is held to a
-    // sinking pace
+    // sinking pace (`movement::step` does it, told `in_water`)
     let feet = w.body.pos.map(|v| v.floor() as i32);
     let sinks = |c: [i32; 3]| w.water_level(w.view.get(c)) >= SINK_LEVEL;
     let in_water = sinks([feet[0], feet[1] + 1, feet[2]]) || sinks(feet);
-    let falling = if in_water { water_falling(w.falling) } else { w.falling };
-    // the walk's own horizontal velocity eases toward what the keys ask (`feel::approach`): quick
-    // to start and quicker to stop, and slower in the air. Flying takes the ask at once. The push
-    // from others is added on top and is not eased.
-    let want = {
-        let v = dir * speed * slow;
-        Vec2::new(v.x, v.z)
+    // the walk itself is the shared step (`vox_core::movement`): its velocity eases toward what the
+    // keys ask, quick to start and quicker to stop and slower in the air; flying takes the ask at
+    // once; the push from others is added on top and is not eased
+    let env = MoveEnv {
+        falling: w.falling,
+        biome_gravity: rules.gravity,
+        speed_factor: rules.speed,
+        slow,
+        in_water,
+        push,
+        // edit mode flies at its own speed, both ways
+        tuning: vox_core::movement::Tuning { fly: fly_speed, fly_up: up_speed, ..*tune },
+        size,
     };
-    let mut walk_v = Vec2::from_array(w.move_v);
-    for _ in 0..steps {
-        if w.fly {
-            walk_v = want;
-        } else {
-            let air = if w.grounded { 1.0 } else { feel::AIR_FACTOR };
-            walk_v = feel::approach(walk_v, want, tune.accel * air / size, tune.decel * air / size, dt);
+    let mut flags = 0;
+    for (on, flag) in [(run, MoveCmd::RUN), (w.fly, MoveCmd::FLY), (up, MoveCmd::UP), (down, MoveCmd::DOWN)] {
+        if on {
+            flags |= flag;
         }
-        let mut vel = Vec3::new(walk_v.x + push[0], 0.0, walk_v.y + push[1]);
-        if w.fly {
-            vel.y = (up as i32 - down as i32) as f32 * up_speed / size;
-        } else {
-            if w.grounded && std::mem::take(&mut jump) {
-                w.vy = (2.0 * w.falling.gravity * tune.jump).sqrt() / size;
-            }
-            // a jump leaves the ground as fast anywhere, so where gravity is light it goes higher
-            w.vy = fall_step(w.vy, falling, rules.gravity, dt, size);
-            vel.y = w.vy;
-        }
-        let step = if w.grounded && !w.fly { w.player().step_up } else { 0.0 };
-        let mut body = w.body;
-        let contact = {
-            let wr: &WorldClient = &w;
-            let boxes = walk_boxes(&body, block_boxes(wr, pal), occupancy, trunks);
-            body.travel_shaped(boxes, (vel * dt).to_array(), step)
-        };
-        w.body = body;
-        if contact.hit[1] {
-            w.vy = 0.0;
-        }
-        // the ground is what the body would be stopped by: a trunk it starts inside is not ground
-        w.grounded = !w.fly && {
-            let wr: &WorldClient = &w;
-            contact.ground || (w.vy <= 0.0 && wr.body.on_ground_shaped(walk_boxes(&wr.body, block_boxes(wr, pal), occupancy, trunks)))
-        };
     }
-    w.move_v = walk_v.to_array();
+    let mut ms = MoveState { body: w.body, vy: w.vy, move_v: w.move_v, grounded: w.grounded };
+    for _ in 0..steps {
+        let was_grounded = ms.grounded;
+        let cmd = MoveCmd { dir: MoveCmd::quantise([dir.x, dir.z]), flags: if jump { flags | MoveCmd::JUMP } else { flags } };
+        let wr: &WorldClient = &w;
+        let boxes = walk_boxes(&ms.body, block_boxes(wr, pal), occupancy, trunks);
+        step_dt(&mut ms, cmd, &env, boxes, dt);
+        // a jump is used up once it has left the ground; until then it waits for it
+        if was_grounded && !w.fly {
+            jump = false;
+        }
+    }
+    w.body = ms.body;
+    w.vy = ms.vy;
+    w.grounded = ms.grounded;
+    w.move_v = ms.move_v;
     // how fast we really moved, for a crossing to carry on
     if frame > 0.0 {
         let v = [0, 1, 2].map(|i| (w.body.pos[i] - before[i]) / frame);
