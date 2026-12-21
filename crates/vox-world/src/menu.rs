@@ -356,8 +356,10 @@ pub fn open_close(
     mut menus: ResMut<Menus>,
     mut mode: ResMut<UiMode>,
     views: Option<Res<crate::agents::AgentViews>>,
+    journal: Option<Res<crate::journal::Open>>,
 ) {
     if crate::talk::talking(views.as_deref()) { return } // an open talk has the input (talk.rs)
+    if crate::journal::is_open(journal.as_deref()) { return } // so has the open journal (journal.rs)
     let playing = in_world(&w);
     if playing && menus.stack.is_empty() && std::mem::take(&mut menus.title_once) {
         menus.open(Screen::Title);
