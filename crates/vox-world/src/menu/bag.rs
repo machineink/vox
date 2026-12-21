@@ -128,7 +128,8 @@ pub(super) fn reveal(top: f32, bottom: f32, view_top: f32, view_bottom: f32) -> 
 /// Moves the Bag's list: a newly focused row is brought into view (so the d-pad can reach every
 /// row, and a redraw that resets the list returns to the focused row), then the wheel scrolls it.
 /// Bevy limits the position only in its computed copy, so this keeps the stored one inside the
-/// list (`0..=content - view`) itself, and starts from where the layout really drew it.
+/// list (`0..=content - view`) itself; a reveal measures from where the layout drew the rows.
+#[allow(clippy::too_many_arguments)] // a Bevy system: its parameters are its queries
 pub(super) fn scroll(
     menus: Res<Menus>,
     wheel: Res<AccumulatedMouseScroll>,
