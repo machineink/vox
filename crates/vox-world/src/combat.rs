@@ -170,7 +170,9 @@ impl Plugin for CombatPlugin {
         let state = from_args();
         #[cfg(target_arch = "wasm32")]
         let state = ClientCombat::default();
-        app.insert_resource(state).add_systems(Update, combat_input.after(crate::client::controls));
+        app.insert_resource(state)
+            .add_systems(Update, combat_input.after(crate::client::controls))
+            .add_plugins(crate::combat_hud::CombatHudPlugin);
     }
 }
 
@@ -309,6 +311,12 @@ pub fn on_events(combat: Option<&mut ClientCombat>, now: f64, events: Vec<Combat
             CombatEvent::AgentHp { id, hp, max } => {
                 c.hp_of.insert(*id, (*hp, *max));
             }
+            // a downed agent is no target (the target frame goes with it)
+            CombatEvent::Down { id } => {
+                if c.target == Some(*id) {
+                    c.target = None;
+                }
+            }
             CombatEvent::Refused { seq, .. } => {
                 c.refused_seq = Some(*seq);
                 // the cooldown set when it was sent did not happen
@@ -440,6 +448,15 @@ mod tests {
         on_events(Some(&mut c), 12.0, vec![CombatEvent::Cooldown { id: "Bad Id".into(), secs_x10: 1 }]);
         assert_eq!(c.events.len(), before);
         assert!(!c.cooldown_until.contains_key("Bad Id"));
+    }
+
+    #[test]
+    fn a_down_event_clears_that_agent_as_the_target() {
+        let mut c = ClientCombat { target: Some(3), ..ClientCombat::default() };
+        on_events(Some(&mut c), 1.0, vec![CombatEvent::Down { id: 4 }]);
+        assert_eq!(c.target, Some(3), "another agent going down leaves it");
+        on_events(Some(&mut c), 2.0, vec![CombatEvent::Down { id: 3 }]);
+        assert_eq!(c.target, None);
     }
 
     #[test]
