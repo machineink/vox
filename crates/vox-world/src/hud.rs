@@ -842,6 +842,7 @@ impl Plugin for HudPlugin {
             .add_plugins(crate::heart_art::HeartArtPlugin)
             .add_plugins(crate::sky_hud::SkyHudPlugin)
             .add_plugins(crate::minimap::MinimapPlugin)
+            .add_plugins(crate::combat::CombatPlugin)
             .init_resource::<HudIdle>()
             .add_systems(PreStartup, spawn_corner)
             .add_systems(Startup, (spawn, spawn_voice_mark))

@@ -47,6 +47,11 @@ From above, the mouse is a pointer:
 - Right click places a block; Shift + right click removes one.
 - The wheel zooms; Shift + wheel changes the quick block.
 - Q and R turn the view.
+- Z turns combat mode on and off. It works only from above, in a world where you can be hurt.
+  In combat mode a left click picks the agent under the pointer and attacks, a right click uses
+  your second ability, and the number keys 1 to 6 use your abilities. Clicks do not build, and the
+  number keys do not pick blocks. Shift + left click still walks to the point. Leaving the view
+  from above turns combat mode off. In build mode (C), Z undoes instead.
 
 ## Controller
 
