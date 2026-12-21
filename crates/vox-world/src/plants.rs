@@ -21,10 +21,11 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use bevy::{
     asset::RenderAssetUsages,
     camera::visibility::VisibilityRange,
+    light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
 };
-use vox_art::grow::{Mat, Plant, VOXEL_M};
+use vox_art::grow::{Mat, Plant, Species, VOXEL_M};
 use vox_core::body::Occupancy;
 use vox_core::biome;
 use vox_core::plants::{self as shared, Part, Placed};
@@ -78,6 +79,35 @@ fn range_of(lod: Lod) -> VisibilityRange {
             end_margin: (FAR_M - FAR_FADE_M)..FAR_M,
             use_aabb: false,
         },
+    }
+}
+
+/// Whether a plant of `species` casts a shadow. Trees, cacti and the like do; the grass, flowers,
+/// shrubs and water plants do not, so they cost no cascade a draw (their shadows are too small to
+/// see, and there are thousands of them).
+fn casts_shadow(species: Species) -> bool {
+    // (every species is named, so a new one must be decided here)
+    match species {
+        Species::Oak
+        | Species::Birch
+        | Species::Acacia
+        | Species::SwampTree
+        | Species::AutumnMaple
+        | Species::Pine
+        | Species::SnowPine
+        | Species::Cactus
+        | Species::Snag
+        | Species::Palm
+        | Species::CrystalSpire => true,
+        Species::Shrub
+        | Species::GrassTuft
+        | Species::Flower
+        | Species::Fern
+        | Species::BeachGrass
+        | Species::Kelp
+        | Species::Coral
+        | Species::Seagrass
+        | Species::GlowBulb => false,
     }
 }
 
@@ -680,10 +710,16 @@ pub fn update(
                 .spawn((Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn * std::f32::consts::FRAC_PI_2)), Visibility::Visible, Name::new("plant")))
                 .with_children(|parent| {
                     if let Some(m) = ms {
-                        parent.spawn((Mesh3d(m), MeshMaterial3d(solid.clone()), crate::NoBevel, range.clone()));
+                        let mut part = parent.spawn((Mesh3d(m), MeshMaterial3d(solid.clone()), crate::NoBevel, range.clone()));
+                        if !casts_shadow(p.species) {
+                            part.insert(NotShadowCaster);
+                        }
                     }
                     if let Some(m) = mg {
-                        parent.spawn((Mesh3d(m), MeshMaterial3d(glow.clone()), crate::NoBevel, range));
+                        let mut part = parent.spawn((Mesh3d(m), MeshMaterial3d(glow.clone()), crate::NoBevel, range));
+                        if !casts_shadow(p.species) {
+                            part.insert(NotShadowCaster);
+                        }
                     }
                 })
                 .id();

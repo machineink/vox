@@ -48,7 +48,7 @@ use bevy::{
     asset::RenderAssetUsages,
     ecs::system::SystemParam,
     image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
-    light::{CascadeShadowConfigBuilder, FogVolume, NotShadowCaster, NotShadowReceiver, VolumetricFog, VolumetricLight},
+    light::{DirectionalLightShadowMap, FogVolume, NotShadowCaster, NotShadowReceiver, VolumetricFog, VolumetricLight},
     pbr::{DistanceFog, FogFalloff},
     prelude::*,
     render::render_resource::{
@@ -59,7 +59,7 @@ use bevy::{
 
 use crate::{FillLight, KeyLight, RimLight, WorldRender as Studio};
 use crate::detail::Detail;
-use crate::client::{LightKind, WorldClient};
+use crate::client::{CamMode, LightKind, WorldClient};
 use crate::props::{PropCache, light_spots};
 use crate::entities::WorldEntities;
 use vox_core::noise::value_noise_periodic;
@@ -381,6 +381,8 @@ pub struct Outdoors {
     /// the dome is drawing the planet's map below you this frame (set by [`update`]); the sky
     /// must not be hidden then
     map_shown: bool,
+    /// the key light's cascades as last fitted to the camera (`shadows`)
+    cascades: Option<crate::shadows::Fitted>,
 }
 
 impl Default for Outdoors {
@@ -430,6 +432,7 @@ impl Default for Outdoors {
             flash_light: 0.0,
             dof_held: None,
             map_shown: false,
+            cascades: None,
         }
     }
 }
@@ -2004,25 +2007,32 @@ pub fn update(
                 .id();
             out.pool.push(e);
         }
-        for (e, _, _, key, _, _) in &lights {
-            if key {
-                commands.entity(e).insert(
-                    CascadeShadowConfigBuilder {
-                        num_cascades: 3,
-                        minimum_distance: 0.1,
-                        first_cascade_far_bound: 7.0,
-                        maximum_distance: 70.0,
-                        overlap_proportion: 0.25,
-                    }
-                    .build(),
-                );
-            }
+    }
+    // ---- the key light's cascades follow the camera: from above they end just past the ground the
+    // screen shows (`shadows::cascades_for`), made again when the mode, level or zoom moves by a
+    // tenth. Vox Stream has no `Detail` and keeps the fixed set it always had.
+    let mode = if w.topdown_view() { CamMode::Diablo } else if w.cam_mode == CamMode::Diablo { CamMode::Behind } else { w.cam_mode };
+    // (the zoom the camera is at, or heading to if that is further: zooming out must not outrun the fit)
+    let zoom = w.zoom.max(w.zoom_now());
+    let refit = out.cascades.is_none_or(|f| f.stale(mode, zoom, studio.level));
+    let fit = refit.then(|| match extras.detail.as_deref() {
+        Some(d) => crate::shadows::cascades_for(mode, zoom, studio.level).on(d.profile, mode),
+        None => crate::shadows::Cascades::LEGACY,
+    });
+    if let Some(c) = fit {
+        // (Vox Stream sets the map itself, every frame)
+        if extras.detail.is_some() && out.cascades.is_none_or(|f| f.cascades.map != c.map) {
+            commands.insert_resource(DirectionalLightShadowMap { size: c.map as usize });
         }
+        out.cascades = Some(crate::shadows::Fitted { mode, level: studio.level, zoom, cascades: c });
     }
     // ---- the key light (the sun or a moon); the studio's fill and rim off
     let shadows = studio.shadows && studio.level >= crate::Level::Medium;
-    for (_, mut l, mut t, key, fill, rim) in &mut lights {
+    for (e, mut l, mut t, key, fill, rim) in &mut lights {
         if key {
+            if let Some(c) = fit {
+                commands.entity(e).insert(c.config());
+            }
             l.illuminance = look.lux;
             l.color = Color::linear_rgb(look.light.x, look.light.y, look.light.z);
             l.shadow_maps_enabled = shadows;
