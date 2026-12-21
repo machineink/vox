@@ -1,0 +1,3 @@
+{"brain":"crypt_archer","version":1,"root":{"selector":[
+ {"guard":{"player_in_sight":16},"do":{"sequence":[{"face":"nearest_player"},{"ability":"shoot"},{"wait":2}]}},
+ {"sequence":[{"wander":4},{"wait":3}]}]}}

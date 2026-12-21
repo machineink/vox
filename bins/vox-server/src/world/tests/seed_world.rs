@@ -146,6 +146,84 @@ fn a_generated_dungeon_world_is_made_with_its_spawn_and_objective() {
     assert!(a.cfg.bounds.hi[0] >= 160 && a.cfg.bounds.lo[0] <= 0);
 }
 
+/// Every string under a key named `key`, at any depth of a JSON value.
+fn strings_under(v: &serde_json::Value, key: &str, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Object(m) => {
+            for (k, x) in m {
+                if k == key {
+                    match x {
+                        serde_json::Value::String(s) => out.push(s.clone()),
+                        serde_json::Value::Array(a) => out.extend(a.iter().filter_map(|s| s.as_str().map(str::to_string))),
+                        _ => {}
+                    }
+                }
+                strings_under(x, key, out);
+            }
+        }
+        serde_json::Value::Array(a) => a.iter().for_each(|x| strings_under(x, key, out)),
+        _ => {}
+    }
+}
+
+/// The generated crypt's agent files (`agents/`): each def has a combat block whose abilities are
+/// in `data/abilities.json`, each brain parses and names only those abilities in its `ability`
+/// nodes, and the three kinds the encounter planner spawns are the defs, so a typo fails here.
+#[test]
+fn generated_dungeon_agents_name_real_abilities_and_the_planner_kinds() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/worlds/dungeons/generated");
+    let level = Level::read_dir(&dir).unwrap();
+    let files = &level.agents;
+    let ids: Vec<&str> = files.defs.defs.keys().map(String::as_str).collect();
+    assert_eq!(ids, ["crypt_archer", "crypt_lord", "crypt_skeleton"]);
+    let abilities = vox_core::combat::ability::builtin();
+    for (id, def) in &files.defs.defs {
+        let c = def.combat.as_ref().unwrap_or_else(|| panic!("{id} has no combat block"));
+        for a in &c.abilities {
+            assert!(abilities.get(a).is_some(), "{id} names no ability {a}");
+        }
+    }
+    let mut brains = 0;
+    for (path, text) in files.sources.iter().filter(|(p, _)| p.contains("/brains/")) {
+        vox_core::brain::Tree::parse(text).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let json: serde_json::Value = serde_json::from_str(text).unwrap();
+        let mut used = Vec::new();
+        strings_under(&json, "ability", &mut used);
+        assert!(!used.is_empty(), "{path} has an ability node");
+        for a in &used {
+            assert!(abilities.get(a).is_some(), "{path} names no ability {a}");
+        }
+        brains += 1;
+    }
+    assert_eq!(brains, 3, "one brain per def");
+    // the planner's pool names the same kinds, so its spawns have defs
+    let root: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/encounters.json")).unwrap()).unwrap();
+    let mut named = Vec::new();
+    strings_under(&root["crypt"], "def", &mut named);
+    strings_under(&root["crypt"], "minions", &mut named);
+    for n in &named {
+        assert!(files.defs.defs.contains_key(n), "the planner spawns {n}, which has no def");
+    }
+}
+
+/// Every crypt def with a combat block has its loot link in `data/loot.json`'s `agents` map, and
+/// every link names a def that ships (`crates/vox-core/tests/quest_data.rs` checks the same way).
+#[test]
+fn generated_dungeon_defs_and_loot_links_agree() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/worlds/dungeons/generated");
+    let level = Level::read_dir(&dir).unwrap();
+    let loot: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/loot.json")).unwrap()).unwrap();
+    let links = loot["agents"].as_object().expect("data/loot.json: agents");
+    for (id, def) in &level.agents.defs.defs {
+        if def.combat.is_some() {
+            assert!(links.contains_key(id), "{id} has no loot.json agents link");
+        }
+    }
+    for id in links.keys() {
+        assert!(level.agents.defs.defs.contains_key(id), "loot.json links {id}, which no shipped def has");
+    }
+}
+
 /// The generated town (step 4): made on the first open, its spawn on the plaza, standing on paving.
 #[test]
 fn a_generated_town_world_is_made_with_its_spawn_on_the_plaza() {
