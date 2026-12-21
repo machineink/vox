@@ -3,12 +3,15 @@
 //! agents' clock (one tick a tenth of a second) is stepped with `agent_step`.
 
 use crate::agents::tick::AgentWorld;
+use crate::quests::{Answer, QUESTS_QUEUED};
+use crate::world::combat::AgentDied;
 use crate::world::*;
 use vox_core::agent::Agent;
 use vox_core::body::Player as PlayerSize;
 use vox_core::combat::ability::{self, Shape};
-use vox_core::combat::{Shot, ShotSpawn, Who};
+use vox_core::combat::{Hit, Shot, ShotSpawn, Who};
 use vox_core::entity::EntityId;
+use vox_core::quest::QuestEvent;
 use vox_core::wire::{CombatEvent, ShotState, TelegraphShape};
 use vox_format::level::AgentFiles;
 
@@ -26,6 +29,8 @@ const DEFS: &str = r#"{"version":1,"agents":[
   {"id":"beast","name":"Beast","look":"none","profile":"walker","brain":"melee","speed":1.5,
    "combat":{"hp":10,"abilities":["cleave"]}},
   {"id":"dummy","name":"Dummy","look":"none","profile":"walker","brain":"idle","speed":1.5,
+   "combat":{"hp":10}},
+  {"id":"crypt_lord","name":"Lord","look":"none","profile":"walker","brain":"idle","speed":1.5,
    "combat":{"hp":10}}]}"#;
 
 fn files() -> AgentFiles {
@@ -638,4 +643,182 @@ fn shot_list_sent_is_nearest_first_and_at_most_64() {
     tick(&mut s, 1);
     let ids: Vec<u32> = shot_lists(&mut rx)[0].iter().map(|l| l.id).collect();
     assert_eq!(ids, (1..=64).collect::<Vec<u32>>());
+}
+
+/// A hit of `amount` on the agent from `from`, through the one path every hit takes.
+fn strike(s: &mut WorldState, from: Who, id: EntityId, amount: u8) {
+    s.apply_hit(from, &Hit { who: Who::Agent(id.0), amount, knock: [0.0; 3], slow: None }, HOME);
+}
+
+/// Joins `conn` as a guest: no account.
+fn join_guest(s: &mut WorldState, conn: u64, at: [f32; 3]) -> mpsc::Receiver<Message> {
+    let (tx, rx) = mpsc::channel(16_384);
+    s.join(conn, tx, PROTOCOL, format!("G{conn}"), vec![], None, Some(at), None);
+    s.players.get_mut(&conn).unwrap().at = Some(at);
+    rx
+}
+
+/// The account `join` gives `conn`.
+fn account(conn: u64) -> u64 {
+    conn + 100
+}
+
+#[test]
+fn death_records_one_died_with_def_killer_and_nearby() {
+    let (mut s, id) = arena("death-one", true, "crypt_lord", 20.0);
+    let _a = join(&mut s, 1, NEAR);
+    let _b = join(&mut s, 2, [0.5, 1.0, 10.5]);
+    tick(&mut s, 2);
+    let pid = s.players[&1].id;
+    strike(&mut s, Who::Player(pid), id, 4);
+    assert!(s.agents.combat.died_log.is_empty(), "alive: no death");
+    strike(&mut s, Who::Player(pid), id, 6);
+    let log = &s.agents.combat.died_log;
+    assert_eq!(log, &[AgentDied { agent: id.0, def: "crypt_lord".into(), at: HOME, killer: Some(Who::Player(pid)), nearby_conns: vec![1, 2] }]);
+}
+
+#[test]
+fn death_second_hit_on_the_down_agent_records_nothing_more() {
+    let (mut s, id) = arena("death-twice", true, "dummy", 20.0);
+    let _a = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    let pid = s.players[&1].id;
+    strike(&mut s, Who::Player(pid), id, 10);
+    strike(&mut s, Who::Player(pid), id, 10);
+    strike(&mut s, Who::Player(pid), id, 1);
+    assert_eq!(s.agents.combat.died_log.len(), 1);
+}
+
+#[test]
+fn death_the_last_hitter_is_the_killer() {
+    let (mut s, id) = arena("death-last", true, "dummy", 20.0);
+    let _a = join(&mut s, 1, NEAR);
+    let _b = join(&mut s, 2, NEAR);
+    tick(&mut s, 2);
+    let (p1, p2) = (s.players[&1].id, s.players[&2].id);
+    strike(&mut s, Who::Player(p1), id, 5);
+    strike(&mut s, Who::Player(p2), id, 5);
+    assert_eq!(s.agents.combat.died_log[0].killer, Some(Who::Player(p2)));
+}
+
+#[test]
+fn death_credits_the_killer_alone_or_with_their_party_here() {
+    let (mut s, id) = arena("death-credit", true, "dummy", 20.0);
+    let _a = join(&mut s, 1, NEAR);
+    let _b = join(&mut s, 2, NEAR);
+    let _c = join(&mut s, 3, NEAR);
+    let _d = join(&mut s, 4, NEAR);
+    tick(&mut s, 2);
+    let died = |killer| AgentDied { agent: id.0, def: "dummy".into(), at: HOME, killer, nearby_conns: Vec::new() };
+    let p = |conn: u64| Some(Who::Player(s.players[&conn].id));
+    // no party: the killer alone
+    assert_eq!(s.kill_credit(&died(p(2))), [account(2)]);
+    // 1, 2 and 4 are in party 7, 3 in party 8; account 500 is in party 7 but is not in this world
+    for c in [1, 2, 4] {
+        s.party_of.insert(account(c), 7);
+    }
+    s.party_of.insert(account(3), 8);
+    s.party_of.insert(500, 7);
+    assert_eq!(s.kill_credit(&died(p(2))), [account(1), account(2), account(4)]);
+    assert_eq!(s.kill_credit(&died(p(3))), [account(3)]);
+    // and the real path records the death once
+    let pid = s.players[&4].id;
+    strike(&mut s, Who::Player(pid), id, 10);
+    assert_eq!(s.agents.combat.died_log.len(), 1);
+}
+
+#[test]
+fn death_a_guest_kill_credits_nobody() {
+    let (mut s, id) = arena("death-guest", true, "dummy", 20.0);
+    let _a = join_guest(&mut s, 1, NEAR);
+    let _b = join(&mut s, 2, NEAR);
+    tick(&mut s, 2);
+    s.party_of.insert(account(2), 7);
+    let pid = s.players[&1].id;
+    let died = AgentDied { agent: id.0, def: "dummy".into(), at: HOME, killer: Some(Who::Player(pid)), nearby_conns: Vec::new() };
+    assert!(s.kill_credit(&died).is_empty());
+}
+
+#[test]
+fn death_a_witness_is_never_credited_nor_counted_in_a_party() {
+    let (mut s, id) = arena("death-witness", true, "dummy", 20.0);
+    let _a = join(&mut s, 1, NEAR);
+    let _b = join(&mut s, 2, NEAR);
+    tick(&mut s, 2);
+    s.party_of.insert(account(1), 7);
+    s.party_of.insert(account(2), 7);
+    s.players.get_mut(&2).unwrap().witness = true;
+    let (p1, p2) = (s.players[&1].id, s.players[&2].id);
+    let died = |killer| AgentDied { agent: id.0, def: "dummy".into(), at: HOME, killer: Some(Who::Player(killer)), nearby_conns: Vec::new() };
+    // the witness kills: nobody
+    assert!(s.kill_credit(&died(p2)).is_empty());
+    // a player kills: the witness in their party is left out
+    assert_eq!(s.kill_credit(&died(p1)), [account(1)]);
+    // and a witness is not in `nearby_conns`
+    strike(&mut s, Who::Player(p1), id, 10);
+    assert_eq!(s.agents.combat.died_log[0].nearby_conns, vec![1]);
+}
+
+#[test]
+fn death_by_an_agent_or_with_no_killer_credits_nobody() {
+    let (mut s, id) = arena("death-agent", true, "dummy", 20.0);
+    let _a = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    let died = |killer| AgentDied { agent: id.0, def: "dummy".into(), at: HOME, killer, nearby_conns: Vec::new() };
+    assert!(s.kill_credit(&died(Some(Who::Agent(9)))).is_empty());
+    assert!(s.kill_credit(&died(None)).is_empty());
+    // a killer who has left the world is nobody either
+    assert!(s.kill_credit(&died(Some(Who::Player(999)))).is_empty());
+}
+
+#[test]
+fn death_far_players_are_not_nearby() {
+    let (mut s, id) = arena("death-far", true, "dummy", 20.0);
+    let _a = join(&mut s, 1, NEAR);
+    let _b = join(&mut s, 2, NEAR);
+    tick(&mut s, 2);
+    // 100 blocks off; the near one is 6
+    s.players.get_mut(&2).unwrap().at = Some([0.5, 1.0, 100.5]);
+    let pid = s.players[&1].id;
+    strike(&mut s, Who::Player(pid), id, 10);
+    assert_eq!(s.agents.combat.died_log[0].nearby_conns, vec![1]);
+}
+
+/// A world where `account(1)` has taken the Crypt's Heart and is at its boss step.
+fn quest_arena(name: &str) -> (WorldState, EntityId, mpsc::Receiver<Message>, mpsc::Receiver<crate::quests::QuestCall>) {
+    let (mut s, id) = arena(name, true, "crypt_lord", 20.0);
+    let (tx, calls) = mpsc::channel(QUESTS_QUEUED);
+    s.agents.quests.attach(tx);
+    let rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    s.quest_answer(Answer::Loaded { account: account(1), rows: Some(Vec::new()) });
+    s.agents.quests.start(account(1), "crypt_heart");
+    let at = [0.5, 3.0, 0.5];
+    s.agents.quests.event(account(1), QuestEvent::Reached { world: "generated-ab12".into(), at });
+    (s, id, rx, calls)
+}
+
+fn heart_step(s: &WorldState) -> Option<u8> {
+    s.agents.quests.book(account(1)).and_then(|b| b.quests.get("crypt_heart")).map(|q| q.step)
+}
+
+#[test]
+fn death_of_the_crypt_lord_advances_the_wardens_kill_step() {
+    let (mut s, id, _rx, _calls) = quest_arena("death-quest");
+    assert_eq!(heart_step(&s), Some(1), "at the boss step");
+    let pid = s.players[&1].id;
+    strike(&mut s, Who::Player(pid), id, 10);
+    assert_eq!(heart_step(&s), Some(2), "the kill was counted");
+}
+
+#[test]
+fn death_of_another_def_or_by_an_agent_leaves_the_kill_step() {
+    let (mut s, id, _rx, _calls) = quest_arena("death-quest-other");
+    let pid = s.players[&1].id;
+    let died = |def: &str, killer| AgentDied { agent: id.0, def: def.into(), at: HOME, killer, nearby_conns: Vec::new() };
+    s.on_agent_died(died("dummy", Some(Who::Player(pid))));
+    s.on_agent_died(died("crypt_lord", Some(Who::Agent(9))));
+    s.on_agent_died(died("crypt_lord", None));
+    assert_eq!(heart_step(&s), Some(1));
+    assert_eq!(s.agents.combat.died_log.len(), 3);
 }
