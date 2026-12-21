@@ -491,6 +491,7 @@ impl WorldState {
         }
         if let Some(at) = found_at {
             self.find_waypoints(conn, at, now);
+            self.quest_reach(conn, at, now);
             self.laws_flight(conn, at, now);
         }
     }

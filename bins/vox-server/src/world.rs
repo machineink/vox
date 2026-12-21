@@ -296,7 +296,7 @@ impl WorldState {
                 Event::Ticket { conn, url, ticket, arrive, motion, frame, door, refused } => self.ticket_answered(conn, (url, ticket, arrive, motion, frame), door, refused),
                 Event::Editor { conn, account, editor } => self.editor_answer(conn, account, editor),
                 Event::Owner { account, editor } => self.owner_answer(account, editor),
-                Event::Quest(answer) => self.agents.quests.answer(answer),
+                Event::Quest(answer) => self.quest_answer(answer),
                 Event::Portal { conn, account, id, call, status, body } => self.portal_answer(conn, account, id, call, status, body),
                 Event::FarBuilt { key, made: Some(made) } => {
                     let tick = self.far.current_tick();
@@ -389,6 +389,7 @@ impl WorldState {
     pub(super) fn reach(&mut self, name: Option<&str>) {
         let Some(name) = name.map(str::to_owned).or_else(|| self.objective.as_ref().map(|o| o.name.clone())) else { return };
         self.reached = true;
+        self.quest_objective(&name, &self.quest_accounts());
         let mut c = name.chars();
         let name = c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect());
         tracing::info!("{name} reached");
