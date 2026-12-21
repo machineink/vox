@@ -58,6 +58,9 @@ impl Default for Bindings {
             (PushToTalk, &[K(KeyCode::KeyV)]),
             (VoiceChannel, &[K(KeyCode::KeyN)]),
             (BuildMode, &[K(KeyCode::KeyC)]),
+            // Z, not R: R (and Q) turn the Diablo view, the mode combat needs. Ctrl+Z is undo
+            // (`client::drag`), which the toggle leaves alone (`combat::combat_input`).
+            (CombatMode, &[K(KeyCode::KeyZ)]),
         ];
         let pad: &[(Action, &[GamepadButton])] = &[
             (Jump, &[G::South]),
@@ -101,7 +104,10 @@ impl Default for Bindings {
 pub const UNBOUND: &[(Action, &str)] = &[(Action::QuickWheel, "the block wheel is off for now (wheel::BLOCK_WHEEL); the hotbar takes its place")];
 
 /// Actions with a key but, on purpose, no gamepad button, and why.
-pub const NO_PAD: &[(Action, &str)] = &[(Action::Chat, "the game's chat has no text field yet, so its d-pad button went to build mode (layout 3)")];
+pub const NO_PAD: &[(Action, &str)] = &[
+    (Action::Chat, "the game's chat has no text field yet, so its d-pad button went to build mode (layout 3)"),
+    (Action::CombatMode, "combat mode aims with the mouse pointer from above; a controller has no pointer to aim with yet"),
+];
 
 /// Actions the left stick drives (walking), so they have no button in the table above.
 pub const STICK_ACTIONS: &[Action] = &[Action::Forward, Action::Backward, Action::Left, Action::Right];
@@ -357,6 +363,12 @@ impl Bindings {
         // an action this version doesn't know (from a newer one) is left out
         for (a, v) in s.keyboard.iter().filter_map(|(n, v)| Some((action_from_name(n)?, v))) {
             b.kbm.insert(a, v.iter().filter_map(|n| input_from_str(n)).filter(|i| !matches!(i, Input::Pad(_))).collect());
+        }
+        // a file from before combat mode has no entry for it: it gets Z only if the player has not
+        // put Z on something else
+        let z = Input::Key(KeyCode::KeyZ);
+        if !s.keyboard.contains_key(&action_name(Action::CombatMode)) && Action::ALL.iter().any(|a| *a != Action::CombatMode && a.layer() == 1 && b.kbm(*a).contains(&z)) {
+            b.kbm.insert(Action::CombatMode, Vec::new());
         }
         for (a, v) in s.gamepad.iter().filter_map(|(n, v)| Some((action_from_name(n)?, v))) {
             let pads = v
@@ -654,12 +666,49 @@ mod tests {
     }
 
     #[test]
+    fn combat_mode_is_bound_to_z_and_the_key_is_free() {
+        let b = Bindings::default();
+        assert_eq!(b.kbm(Action::CombatMode), &[Input::Key(KeyCode::KeyZ)]);
+        assert!(b.pad(Action::CombatMode).is_empty(), "it is in NO_PAD on purpose");
+        for a in Action::ALL.iter().filter(|a| **a != Action::CombatMode && a.layer() == 1) {
+            assert!(!b.kbm(*a).contains(&Input::Key(KeyCode::KeyZ)), "{a:?} shares Z with combat mode");
+        }
+    }
+
+    #[test]
+    fn a_file_with_z_on_another_action_leaves_combat_mode_unbound() {
+        let mut b = Bindings::default();
+        b.kbm.remove(&Action::CombatMode);
+        b.set(Action::Fly, Input::Key(KeyCode::KeyZ));
+        let mut saved = b.to_saved(&InputSettings::default());
+        saved.keyboard.remove("CombatMode");
+        saved.gamepad.remove("CombatMode");
+        let loaded = Bindings::from_saved(&saved);
+        assert_eq!(loaded.kbm(Action::Fly), &[Input::Key(KeyCode::KeyZ)]);
+        assert!(loaded.kbm(Action::CombatMode).is_empty(), "Z is taken, so combat mode has no key");
+        // a file with Z free gets the default
+        saved.keyboard.insert("Fly".into(), vec!["key:F".into()]);
+        assert_eq!(Bindings::from_saved(&saved).kbm(Action::CombatMode), &[Input::Key(KeyCode::KeyZ)]);
+        // a file that names it keeps what it says
+        saved.keyboard.insert("CombatMode".into(), vec![]);
+        saved.keyboard.insert("Fly".into(), vec!["key:Z".into()]);
+        assert!(Bindings::from_saved(&saved).kbm(Action::CombatMode).is_empty());
+    }
+
+    #[test]
+    fn combat_mode_is_the_last_action_and_is_labelled() {
+        assert_eq!(Action::ALL.last(), Some(&Action::CombatMode));
+        assert_eq!(Action::CombatMode.label(), "Combat mode");
+        assert!(Action::CombatMode.in_game());
+    }
+
+    #[test]
     fn all_lists_every_action_once() {
         // Action's variants have no explicit numbers, so `as usize` is their place in the enum.
-        // BuildMode is the last variant: when adding one after it, move this bound.
+        // CombatMode is the last variant: when adding one after it, move this bound.
         let mut places: Vec<usize> = Action::ALL.iter().map(|a| *a as usize).collect();
         places.sort_unstable();
-        assert_eq!(places, (0..=Action::BuildMode as usize).collect::<Vec<_>>());
+        assert_eq!(places, (0..=Action::CombatMode as usize).collect::<Vec<_>>());
     }
 
     #[test]

@@ -467,10 +467,10 @@ pub fn receive(
     // (works_sound.rs) and the steam of a fire put out in water or of ice a reaction melts
     // (fire_draw.rs) are a client thing, not vox_stream's; nothing on the wire
     // (and the agents in view, agents.rs: their queue is kept here, nothing on the wire)
-    client_fx: (Option<ResMut<crate::works_sound::WorksSounds>>, Option<ResMut<crate::fire_draw::Steam>>, Option<ResMut<crate::agents::AgentViews>>),
+    client_fx: (Option<ResMut<crate::works_sound::WorksSounds>>, Option<ResMut<crate::fire_draw::Steam>>, Option<ResMut<crate::agents::AgentViews>>, Option<ResMut<crate::combat::ClientCombat>>),
     mut chunk_t: Query<&mut Transform, With<ChunkMesh>>,
 ) {
-    let (mut works, mut steam, mut agents) = client_fx;
+    let (mut works, mut steam, mut agents, mut combat) = client_fx;
     // how far this device sees (its profile can change: the page picks one for a phone)
     // the rows for the camera we are in: from above there are no rings and a shorter reach
     let d = w.detail_now(detail.as_deref());
@@ -855,7 +855,8 @@ pub fn receive(
                             views.talkable.extend(v);
                         }
                     }
-                    ToClient::Combat(_) | ToClient::Shots(_) => {}
+                    ToClient::Combat(ev) => crate::combat::on_events(combat.as_deref_mut(), w.now(), ev),
+                    ToClient::Shots(s) => crate::combat::on_shots(combat.as_deref_mut(), s),
                     ToClient::Inventory { .. } | ToClient::Drops(_) => {}
                     ToClient::Companions(v) => {
                         if v.len() <= wire::MAX_COMPANIONS

@@ -39,6 +39,7 @@ pub mod biomes;
 pub mod blocks;
 pub mod client;
 pub mod clips;
+pub mod combat;
 pub mod cover;
 pub mod detail;
 pub mod editor;
