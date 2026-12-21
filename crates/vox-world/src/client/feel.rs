@@ -15,26 +15,10 @@
 use bevy::math::Vec2;
 use std::sync::OnceLock;
 
-/// Walking, running and flying sideways, m/s (the defaults; see [`Tuning`]).
-pub const WALK: f32 = 4.5;
-pub const RUN: f32 = 7.5;
-pub const FLY: f32 = 9.0;
-/// Flying up and down, m/s. Its own number: the server's climb budget is 9 m/s, below its
-/// sideways 11.
-pub const FLY_UP: f32 = 8.0;
-/// A jump clears this many metres.
-pub const JUMP_HEIGHT: f32 = 0.9;
-/// How fast the body turns to face where it walks, per second (`1 - e^(-rate * dt)` of the way).
-pub const TURN_RATE: f32 = 25.0;
-/// Ground acceleration and deceleration, m/s². Stopping is quicker than starting, so the walk
-/// is quick to answer and does not carry on like ice.
-pub const ACCEL: f32 = 40.0;
-pub const DECEL: f32 = 60.0;
-/// In the air the speed changes this share as fast as on the ground.
-pub const AIR_FACTOR: f32 = 0.35;
-/// A biome's walking factor is never below this (its data may ask for less; see
-/// `vox_core::biome::Rules`), so sand and snow are milder.
-pub const BIOME_SPEED_FLOOR: f32 = 0.9;
+// The walk's numbers and rules are `vox_core::movement`'s, which the server's replay shares; they
+// are re-exported here so the client's other code keeps its paths. (FLY_UP is its own number: the
+// server's climb budget is 9 m/s, below its sideways 11.)
+pub use vox_core::movement::{ACCEL, AIR_FACTOR, BIOME_SPEED_FLOOR, DECEL, FLY, FLY_UP, JUMP_HEIGHT, RUN, TURN_RATE, Tuning, WALK, biome_speed};
 /// Ground cover (grass, flowers) slows a walk to this share, and a crown to the next.
 pub const COVER_SLOW: f32 = 0.9;
 pub const CROWN_SLOW: f32 = 0.6;
@@ -44,34 +28,6 @@ pub const CROWN_SLOW: f32 = 0.6;
 pub const MAX_GROUND: f32 = 10.0;
 /// The most a climb may be sped up to by an override, m/s.
 pub const MAX_UP: f32 = 8.0;
-
-/// The walk's numbers, read once. Defaults are the constants above.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Tuning {
-    pub walk: f32,
-    pub run: f32,
-    pub fly: f32,
-    pub fly_up: f32,
-    pub jump: f32,
-    pub turn: f32,
-    pub accel: f32,
-    pub decel: f32,
-}
-
-impl Default for Tuning {
-    fn default() -> Self {
-        Tuning {
-            walk: WALK,
-            run: RUN,
-            fly: FLY,
-            fly_up: FLY_UP,
-            jump: JUMP_HEIGHT,
-            turn: TURN_RATE,
-            accel: ACCEL,
-            decel: DECEL,
-        }
-    }
-}
 
 /// The walk's numbers from `get` (a lookup of `VOX_FEEL_<NAME>`): a value that parses and is
 /// finite is clamped to its range; anything else keeps the default. Pure, so the environment
@@ -110,21 +66,11 @@ pub fn tuning() -> &'static Tuning {
     })
 }
 
-/// A biome's walking factor, held at no less than [`BIOME_SPEED_FLOOR`].
-pub fn biome_speed(factor: f32) -> f32 {
-    factor.max(BIOME_SPEED_FLOOR)
-}
-
-/// The horizontal velocity one step on: from `v` toward `target` by at most `accel * dt` when
-/// it speeds up in the direction it goes, and by at most `decel * dt` when it slows or turns.
-/// It never overshoots, and lands on `target` once it is that near.
+/// The horizontal velocity one step on (`vox_core::movement::approach`, on a `Vec2`): from `v`
+/// toward `target` by at most `accel * dt` when it speeds up in the direction it goes, and by at
+/// most `decel * dt` when it slows or turns. It never overshoots.
 pub fn approach(v: Vec2, target: Vec2, accel: f32, decel: f32, dt: f32) -> Vec2 {
-    let speeding_up = target.length() > v.length() && v.dot(target) >= 0.0;
-    let rate = if speeding_up { accel } else { decel };
-    let d = target - v;
-    let max = rate * dt;
-    let len = d.length();
-    if len <= max { target } else { v + d * (max / len) }
+    Vec2::from_array(vox_core::movement::approach(v.to_array(), target.to_array(), accel, decel, dt))
 }
 
 /// Which clip the character plays: chosen from how the body really moves (see [`gait`]), so the

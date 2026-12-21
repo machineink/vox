@@ -6,9 +6,9 @@
 //! cells' boxes (`boxes`), the body's surroundings ([`MoveEnv`]) and the command ([`MoveCmd`]), and
 //! gets the body, its velocities and whether it stands on something back in the [`MoveState`].
 //!
-//! The walk's numbers ([`Tuning`], [`AIR_FACTOR`], [`biome_speed`], [`approach`]) are copies of
-//! the client's `client::feel`, written with `[f32; 2]` where Bevy has `Vec2`, since this crate
-//! has no engine.
+//! The walk's numbers ([`Tuning`], [`AIR_FACTOR`], [`biome_speed`], [`approach`]) live here, written
+//! with `[f32; 2]` where Bevy has `Vec2` since this crate has no engine; the client's `client::feel`
+//! re-exports them, so client and server cannot drift apart.
 
 use crate::Scale;
 use crate::body::{Body, Contact, push_apart};
@@ -22,6 +22,9 @@ pub const STEP_HZ: u32 = 60;
 
 /// One step's time, seconds.
 const DT: f32 = 1.0 / STEP_HZ as f32;
+/// The longest step [`step_dt`] takes, seconds: a longer (or not-a-number) `dt` is held to this
+/// (or to none), so a bad frame time cannot throw a body across the world.
+pub const MAX_DT: f32 = 0.05;
 
 /// Walking, running and flying sideways, m/s (the defaults; see [`Tuning`]).
 pub const WALK: f32 = 4.5;
@@ -43,7 +46,7 @@ pub const BIOME_SPEED_FLOOR: f32 = 0.9;
 
 /// How a body falls in water: no faster than this, m/s (a sinking pace), so a fall from the sky
 /// into the sea ends in the sea, not on its floor at full speed.
-const WATER_FALL: f32 = 4.0;
+pub const WATER_FALL: f32 = 4.0;
 
 /// The walk's numbers. Defaults are the constants above.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -165,9 +168,14 @@ pub struct MoveEnv {
     pub size: f32,
 }
 
+/// A fall held to a sinking pace ([`WATER_FALL`]) where the body is in water deep enough.
+pub fn water_falling(f: Falling) -> Falling {
+    Falling { terminal: f.terminal.min(WATER_FALL), ..f }
+}
+
 /// Vertical speed after one step of gravity, in blocks a second, never falling faster than the
 /// world's terminal speed. `biome_gravity` is the biome's factor on gravity.
-fn fall_step(vy: f32, falling: Falling, biome_gravity: f32, dt: f32, size: f32) -> f32 {
+pub fn fall_step(vy: f32, falling: Falling, biome_gravity: f32, dt: f32, size: f32) -> f32 {
     (vy - falling.gravity * biome_gravity / size * dt).max(-falling.terminal / size)
 }
 
@@ -177,10 +185,18 @@ fn fall_step(vy: f32, falling: Falling, biome_gravity: f32, dt: f32, size: f32) 
 /// again from what is under the feet. `boxes` gives a cell's boxes, `None` for air, as
 /// [`Body::travel_shaped`] reads them. Returns what the move ran into.
 pub fn step<'a>(s: &mut MoveState, cmd: MoveCmd, env: &MoveEnv, boxes: impl Fn(Cell) -> Option<&'a [Box16]>) -> Contact {
+    step_dt(s, cmd, env, boxes, DT)
+}
+
+/// [`step`] for a step `dt` seconds long, for a caller that has not moved to the fixed step yet
+/// (the client walks in frame-time sub-steps). `dt` is held between 0 and [`MAX_DT`]; one that is
+/// not a number is 0, which leaves the velocities and the place as they were.
+pub fn step_dt<'a>(s: &mut MoveState, cmd: MoveCmd, env: &MoveEnv, boxes: impl Fn(Cell) -> Option<&'a [Box16]>, dt: f32) -> Contact {
+    let dt = if dt.is_finite() { dt.clamp(0.0, MAX_DT) } else { 0.0 };
     let (tune, size) = (&env.tuning, env.size);
     let fly = cmd.has(MoveCmd::FLY);
     let dir = MoveCmd::dequantise(cmd.dir);
-    let falling = if env.in_water { Falling { terminal: env.falling.terminal.min(WATER_FALL), ..env.falling } } else { env.falling };
+    let falling = if env.in_water { water_falling(env.falling) } else { env.falling };
 
     let speed = if fly { tune.fly } else { (if cmd.has(MoveCmd::RUN) { tune.run } else { tune.walk }) * biome_speed(env.speed_factor) } / size;
     let slow = if fly { 1.0 } else { env.slow };
@@ -190,7 +206,7 @@ pub fn step<'a>(s: &mut MoveState, cmd: MoveCmd, env: &MoveEnv, boxes: impl Fn(C
         want
     } else {
         let air = if s.grounded { 1.0 } else { AIR_FACTOR };
-        approach(s.move_v, want, tune.accel * air / size, tune.decel * air / size, DT)
+        approach(s.move_v, want, tune.accel * air / size, tune.decel * air / size, dt)
     };
     let push = if fly { [0.0; 2] } else { env.push };
     let mut vel = [s.move_v[0] + push[0], 0.0, s.move_v[1] + push[1]];
@@ -205,11 +221,11 @@ pub fn step<'a>(s: &mut MoveState, cmd: MoveCmd, env: &MoveEnv, boxes: impl Fn(C
             s.vy = (2.0 * env.falling.gravity * tune.jump).sqrt() / size;
         }
         // a jump leaves the ground as fast anywhere, so where gravity is light it goes higher
-        s.vy = fall_step(s.vy, falling, env.biome_gravity, DT, size);
+        s.vy = fall_step(s.vy, falling, env.biome_gravity, dt, size);
         vel[1] = s.vy;
     }
     let step_up = if s.grounded && !fly { crate::body::Player::at(Scale::of(size).unwrap_or_default()).step_up } else { 0.0 };
-    let contact = s.body.travel_shaped(&boxes, vel.map(|v| v * DT), step_up);
+    let contact = s.body.travel_shaped(&boxes, vel.map(|v| v * dt), step_up);
     if contact.hit[1] {
         s.vy = 0.0;
     }
@@ -507,6 +523,39 @@ mod tests {
         assert_eq!(push_id(0), u32::MAX - 1);
         assert_eq!(push_id(1), u32::MAX - 2);
         assert_eq!(push_id(u32::MAX), 0);
+    }
+
+    #[test]
+    fn movement_step_is_step_dt_at_the_fixed_step() {
+        let mut e = env();
+        e.push = [0.3, -0.2];
+        let world = |c: Cell| if c[1] < 0 || (c[1] == 0 && c[0] % 6 == 0) { Some(FULL) } else { None };
+        for (dir, flags) in [([0i8, 127], 0u8), ([90, -90], MoveCmd::RUN), ([0, 0], MoveCmd::JUMP), ([127, 0], MoveCmd::JUMP | MoveCmd::RUN), ([5, 5], MoveCmd::FLY | MoveCmd::UP)] {
+            let (mut a, mut b) = (standing([0.5, 0.0, 0.5]), standing([0.5, 0.0, 0.5]));
+            let cmd = MoveCmd { dir, flags };
+            for _ in 0..90 {
+                step(&mut a, cmd, &e, world);
+                step_dt(&mut b, cmd, &e, world, DT);
+                assert_eq!(bits(&a), bits(&b), "{cmd:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn movement_step_dt_holds_a_bad_dt() {
+        let e = env();
+        let cmd = MoveCmd { dir: [0, 127], flags: 0 };
+        for dt in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 0.0] {
+            let mut s = standing([0.5, 0.0, 0.5]);
+            step_dt(&mut s, cmd, &e, floor, dt);
+            assert_eq!(s.body.pos, [0.5, 0.0, 0.5], "dt {dt}");
+            assert_eq!(s.move_v, [0.0; 2], "dt {dt}");
+        }
+        // a huge dt is the longest step, no more
+        let (mut a, mut b) = (standing([0.5, 0.0, 0.5]), standing([0.5, 0.0, 0.5]));
+        step_dt(&mut a, cmd, &e, floor, 100.0);
+        step_dt(&mut b, cmd, &e, floor, MAX_DT);
+        assert_eq!(bits(&a), bits(&b));
     }
 
     #[test]
