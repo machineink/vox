@@ -7,6 +7,11 @@
 //! (MIT; the notices are in the shaders), ported to WESL: `assets/shaders/fsr1_easu.wesl` and
 //! `fsr1_rcas.wesl`. The design and the numbers are in `docs/upscaling.md`.
 //!
+//! **FSR 2** ([`Mode::Fsr2`]): the temporal path, in the style of FSR 2 and 3's upscaler. The main
+//! pass is jittered by a Halton sequence, and a resolve pass (`assets/shaders/fsr2_resolve.wesl`,
+//! in [`temporal`]) folds each frame into a full-size history using Bevy's depth and motion-vector
+//! prepasses, then RCAS sharpens as above. The design is in `docs/upscaling.md`.
+//!
 //! This file is the part with no GPU in it: the modes and numbers the player can ask for, the
 //! size arithmetic, and the camera component the render side reads ([`render`]).
 
@@ -17,6 +22,7 @@ use bevy::{
 };
 
 pub mod render;
+pub mod temporal;
 
 pub use render::UpscalePlugin;
 
@@ -39,16 +45,19 @@ pub enum Mode {
     /// the same smaller main pass, brought up with a plain bilinear filter and no sharpening: the
     /// baseline FSR 1 is compared with (a picture, or a measurement, at the same render scale)
     Bilinear,
+    /// the temporal upscaler: jittered frames, reprojected history, then RCAS
+    Fsr2,
 }
 
 impl Mode {
-    pub const WORDS: [&'static str; 3] = ["off", "fsr1", "bilinear"];
+    pub const WORDS: [&'static str; 4] = ["off", "fsr1", "fsr2", "bilinear"];
 
     /// The mode for a word (trimmed, any case). None for a word that is not one.
     pub fn parse(word: &str) -> Option<Mode> {
         match word.trim().to_ascii_lowercase().as_str() {
             "off" | "none" | "native" => Some(Mode::Off),
             "fsr1" | "fsr" | "fsr-1" | "easu" => Some(Mode::Fsr1),
+            "fsr2" | "fsr-2" | "fsr3" | "temporal" => Some(Mode::Fsr2),
             "bilinear" | "linear" => Some(Mode::Bilinear),
             _ => None,
         }
@@ -58,6 +67,7 @@ impl Mode {
         match self {
             Mode::Off => "off",
             Mode::Fsr1 => "fsr1",
+            Mode::Fsr2 => "fsr2",
             Mode::Bilinear => "bilinear",
         }
     }
@@ -114,7 +124,7 @@ impl Settings {
         let mode = asked_mode.unwrap_or(if deck && scale.is_none() { Mode::Fsr1 } else { Mode::Off });
         let scale = match mode {
             Mode::Off => 1.0,
-            Mode::Fsr1 | Mode::Bilinear => asked_scale.unwrap_or(DEFAULT_SCALE),
+            Mode::Fsr1 | Mode::Fsr2 | Mode::Bilinear => asked_scale.unwrap_or(DEFAULT_SCALE),
         };
         (Settings { mode, scale, sharpness: sharp }, problems)
     }
@@ -154,6 +164,46 @@ pub fn rcas_attenuation(sharpness: f32) -> f32 {
     if s <= 0.0 { 0.0 } else { (-(1.0 - s) * 2.0).exp2() }
 }
 
+/// The Halton sequence's `index`th value in `base` (index 1 is the first non-zero one).
+pub fn halton(mut index: u32, base: u32) -> f32 {
+    let (mut f, mut r) = (1.0f32, 0.0f32);
+    let b = base as f32;
+    while index > 0 {
+        f /= b;
+        r += f * (index % base) as f32;
+        index /= base;
+    }
+    r
+}
+
+/// How many frames the jitter sequence runs before it repeats: FSR 2's `8 * (1/scale)^2`, so each
+/// output pixel is covered by about eight distinct samples over a cycle.
+pub fn jitter_phases(scale: f32) -> u32 {
+    let s = scale.clamp(MIN_SCALE, 1.0);
+    (8.0 * (1.0 / s) * (1.0 / s)).ceil() as u32
+}
+
+/// The sub-pixel jitter for frame `frame`, in pixels of the rendered image, each axis in -0.5..0.5:
+/// Halton (2, 3), centred. The same for the same frame mod [`jitter_phases`].
+pub fn jitter(frame: u32, scale: f32) -> bevy::math::Vec2 {
+    let i = frame % jitter_phases(scale) + 1;
+    bevy::math::Vec2::new(halton(i, 2) - 0.5, halton(i, 3) - 0.5)
+}
+
+/// The texture mip bias for a render scale: FSR 2's `log2(render / display) - 1`, which keeps
+/// texture detail at the output's resolution instead of the smaller render's.
+pub fn mip_bias(scale: f32) -> f32 {
+    scale.clamp(MIN_SCALE, 1.0).log2() - 1.0
+}
+
+/// The rotation that takes a direction in this frame's view space to the same world direction in
+/// the last frame's view space (`R_prev^T * R_cur`): how far the camera has turned. A sky pixel,
+/// which has no motion vector, is reprojected with it. Rotations are the cameras' world-from-view
+/// rotations.
+pub fn view_delta(prev: bevy::math::Quat, cur: bevy::math::Quat) -> bevy::math::Mat3 {
+    bevy::math::Mat3::from_quat(prev.inverse() * cur)
+}
+
 /// What the render side reads from a camera: the share of the camera's target the main pass is
 /// drawn at and the sharpness. Put on the world camera by [`apply_settings`]; taken off when the
 /// mode is off.
@@ -164,25 +214,47 @@ pub struct Upscale {
     pub sharpness: f32,
     /// a bilinear filter in place of EASU, and no RCAS
     pub bilinear: bool,
+    /// the temporal path: jitter, the depth and motion-vector prepasses, and the resolve pass in
+    /// place of EASU
+    pub temporal: bool,
 }
 
 /// Puts [`Upscale`] on the world camera (or takes it off) when [`Settings`] change, and drops
 /// what cannot work at a smaller main pass: defocus samples the depth with whole-target
-/// coordinates.
+/// coordinates. The temporal mode also asks for what it reads: the jitter, the mip bias that goes
+/// with it, the depth and motion-vector prepasses, and no MSAA (the resolve is the antialiasing).
 pub fn apply_settings(
     settings: bevy::ecs::system::Res<Settings>,
     cams: bevy::ecs::system::Query<(bevy::ecs::entity::Entity, Option<&Upscale>), bevy::ecs::query::With<crate::WorldCamera>>,
     mut commands: bevy::ecs::system::Commands,
 ) {
+    use bevy::{
+        core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass},
+        render::{
+            camera::{MipBias, TemporalJitter},
+            view::Msaa,
+        },
+    };
     for (cam, have) in &cams {
-        let want = settings.active().then_some(Upscale { scale: settings.scale, sharpness: settings.sharpness, bilinear: settings.mode == Mode::Bilinear });
+        let want = settings.active().then_some(Upscale {
+            scale: settings.scale,
+            sharpness: settings.sharpness,
+            bilinear: settings.mode == Mode::Bilinear,
+            temporal: settings.mode == Mode::Fsr2,
+        });
         match (want, have) {
             (Some(w), Some(h)) if w == *h => {}
             (Some(w), _) => {
-                commands.entity(cam).insert(w).remove::<bevy::post_process::dof::DepthOfField>();
+                let mut e = commands.entity(cam);
+                e.insert(w).remove::<bevy::post_process::dof::DepthOfField>();
+                if w.temporal {
+                    e.insert((TemporalJitter::default(), MipBias(mip_bias(w.scale)), DepthPrepass, MotionVectorPrepass, Msaa::Off));
+                } else {
+                    e.remove::<(TemporalJitter, MotionVectorPrepass)>();
+                }
             }
             (None, Some(_)) => {
-                commands.entity(cam).remove::<Upscale>();
+                commands.entity(cam).remove::<(Upscale, TemporalJitter, MotionVectorPrepass)>();
             }
             (None, None) => {}
         }
@@ -199,10 +271,61 @@ mod tests {
         assert_eq!(Mode::parse(" FSR1 "), Some(Mode::Fsr1));
         assert_eq!(Mode::parse("off"), Some(Mode::Off));
         assert_eq!(Mode::parse("bilinear"), Some(Mode::Bilinear));
+        assert_eq!(Mode::parse("fsr2"), Some(Mode::Fsr2));
+        assert_eq!(Mode::parse("Temporal"), Some(Mode::Fsr2));
         assert_eq!(Mode::parse("dlss"), None);
         for w in Mode::WORDS {
             assert_eq!(Mode::parse(w).map(Mode::name), Some(w));
         }
+    }
+
+    #[test]
+    fn halton_is_the_radical_inverse() {
+        assert_eq!([1, 2, 3, 4].map(|i| halton(i, 2)), [0.5, 0.25, 0.75, 0.125]);
+        assert!((halton(1, 3) - 1.0 / 3.0).abs() < 1e-6);
+        assert!((halton(5, 3) - (2.0 / 3.0 + 1.0 / 9.0)).abs() < 1e-6);
+        assert_eq!(halton(0, 2), 0.0);
+    }
+
+    #[test]
+    fn jitter_stays_in_the_pixel_and_cycles() {
+        let phases = jitter_phases(DEFAULT_SCALE);
+        assert_eq!(phases, 18, "8 * 1.5^2");
+        assert_eq!(jitter_phases(1.0), 8);
+        assert_eq!(jitter_phases(0.5), 32);
+        let all: Vec<_> = (0..phases).map(|f| jitter(f, DEFAULT_SCALE)).collect();
+        for j in &all {
+            assert!(j.x.abs() < 0.5 && j.y.abs() < 0.5, "{j:?}");
+        }
+        // every phase is a different sub-pixel position
+        for (i, a) in all.iter().enumerate() {
+            for b in &all[i + 1..] {
+                assert!(a.distance(*b) > 1e-4, "{a:?} repeats");
+            }
+        }
+        assert_eq!(jitter(phases, DEFAULT_SCALE), all[0], "the sequence repeats");
+        // the first jitter is (0.5, 1/3) - 0.5
+        assert!(all[0].x.abs() < 1e-6 && (all[0].y + 1.0 / 6.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn mip_bias_follows_the_scale() {
+        assert!((mip_bias(1.0) + 1.0).abs() < 1e-6, "no upscale is Bevy's own -1");
+        assert!((mip_bias(0.5) + 2.0).abs() < 1e-6);
+        assert!((mip_bias(2.0 / 3.0) - (-1.585_f32)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn view_delta_is_how_far_the_camera_turned() {
+        use bevy::math::{Mat3, Quat, Vec3};
+        assert!(view_delta(Quat::IDENTITY, Quat::IDENTITY).abs_diff_eq(Mat3::IDENTITY, 1e-6));
+        // turned 90 degrees about +Y since the last frame: the direction straight ahead now is, in
+        // last frame's view, off to the side
+        let cur = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let d = view_delta(Quat::IDENTITY, cur) * Vec3::NEG_Z;
+        assert!((d - Vec3::new(-1.0, 0.0, 0.0)).length() < 1e-5, "{d:?}");
+        // no turn since the last frame is no change
+        assert!(view_delta(cur, cur).abs_diff_eq(Mat3::IDENTITY, 1e-6));
     }
 
     #[test]
@@ -250,6 +373,11 @@ mod tests {
         assert_eq!((s.mode, s.scale, s.sharpness), (Mode::Fsr1, DEFAULT_SCALE, 0.5));
         let (s, _) = Settings::from_words(Some("fsr1"), Some("0.5"), None, false);
         assert_eq!((s.mode, s.scale), (Mode::Fsr1, 0.5));
+        // the temporal mode takes the same scale and sharpness
+        let (s, _) = Settings::from_words(Some("fsr2"), Some("0.5"), None, true);
+        assert_eq!((s.mode, s.scale), (Mode::Fsr2, 0.5));
+        let (s, _) = Settings::from_words(Some("fsr2"), None, None, false);
+        assert_eq!((s.mode, s.scale), (Mode::Fsr2, DEFAULT_SCALE));
         // off asked for on the Deck is off, at full scale
         let (s, _) = Settings::from_words(Some("off"), None, None, true);
         assert_eq!((s.mode, s.scale), (Mode::Off, 1.0));

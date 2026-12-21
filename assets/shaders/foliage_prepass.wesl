@@ -74,11 +74,14 @@ fn vertex(packed: Vertex) -> VertexOutput {
     @if(VERTEX_COLORS)
     out.color = v.color;
     @if(MOTION_VECTOR_PREPASS) {
-        // the wind's own motion is not carried into last frame's position
-        out.previous_world_position = mesh_functions::mesh_position_local_to_world(
-            mesh_functions::get_previous_world_from_local(v.instance_index),
-            vec4<f32>(v.position, 1.0)
-        );
+        // where this vertex was last frame, the wind's sway included: the same sway at last
+        // frame's clock, from last frame's root, so the temporal upscaler's motion vectors
+        // follow the leaves and not only the camera
+        let previous_world_from_local = mesh_functions::get_previous_world_from_local(v.instance_index);
+        var pwp = mesh_functions::mesh_position_local_to_world(previous_world_from_local, vec4<f32>(v.position, 1.0));
+        @if(VERTEX_COLORS)
+        pwp = vec4<f32>(pwp.xyz + wind_offset(previous_world_from_local[3].xyz, pwp.xyz, v.color.a, globals.time - globals.delta_time), pwp.w);
+        out.previous_world_position = pwp;
     }
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = v.instance_index;

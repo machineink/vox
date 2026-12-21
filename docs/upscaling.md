@@ -1,6 +1,6 @@
 # Upscaling for Vox: an assessment
 
-Status: **FSR 1 is built** (the section below); FSR 2/3 is not. The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
+Status: **FSR 1 and a temporal FSR 2/3-style upscaler are built** (the two sections below); FSR 3 frame generation is not, and is not planned (its note is under "FSR 2 as built"). The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
 because both aim at the same thing: the Steam Deck is GPU-bound at high resolution, and drawing
 fewer pixels is the other half of drawing fewer triangles.
 
@@ -59,8 +59,106 @@ the thin sticks of grass distinct where bilinear smears them; it cannot restore 
 (leaf-card edges, grass blades) and it sharpens the dither of the visibility-range fades slightly.
 Each run is a fresh world clock, so the sky and shadows differ a little between the pictures.
 
-Not done in this stage: no launcher UI or `settings.toml` key (flags and environment only), no
+Not done in FSR 1's stage: no launcher UI or `settings.toml` key (flags and environment only), no
 mip bias, no FXAA/SMAA pass alongside it.
+
+## FSR 2 as built (the temporal path)
+
+`--upscaler fsr2` (`VOX_UPSCALER=fsr2`; `fsr3` and `temporal` are accepted words for the same mode)
+takes the same `--render-scale` and `--sharpness` as FSR 1. The 3D view is drawn jittered at the
+smaller size, a resolve pass folds each frame into a full-size history, and RCAS sharpens the
+result. It is **not AMD's FSR 2 code**: AMD's is C++ with a Vulkan backend, and wgpu cannot be handed
+to it. This is one pass in our own graph that follows the same design (jitter, depth and motion
+vector reprojection, history rectification, per-pixel history length) and takes its clamp and
+reversible tonemap from Bevy's TAA (`bevy_anti_alias/src/taa`). Bevy's TAA itself was checked first:
+it is the right starting point for the reprojection and the clamp, but it works at the output's
+size only, so it cannot upscale; this pass replaces it for the camera.
+
+- **Jitter:** a Halton (2, 3) sequence, `ceil(8 / scale^2)` phases (18 at 0.67), applied with
+  Bevy's `TemporalJitter`; mip bias `log2(scale) - 1` (`MipBias`).
+- **What it asks of the camera:** depth and motion-vector prepasses, no MSAA (the resolve is the
+  antialiasing). The prepass textures are full-size with only the rendered corner valid (the same
+  `MainPassResolutionOverride` as FSR 1).
+- **The resolve** (`assets/shaders/fsr2_resolve.wesl`, `upscale/temporal.rs`), per output pixel:
+  1. a window over the 3x3 nearest new samples (each sample sits at `j + 0.5 + jitter`);
+  2. the closest of those samples' depth picks the motion vector (a dilation); a pixel with no
+     depth (the sky dome, which is at infinity and has no motion vector) is reprojected with the
+     camera's rotation since last frame instead (`view_delta`), so a turn does not smear the sky;
+  3. last frame's result is sampled there with a 5-tap Catmull-Rom;
+  4. it is dropped if the linear depth differs from the depth stored with the history by more
+     than 12% (and 0.25 m): a disocclusion;
+  5. what is kept is clamped to the new samples' mean and spread in YCoCg (variance clipping), and
+     its length (up to 16 frames, 8 for the sky) shrinks with the pixel's motion;
+  6. blend by `1 / (frames + 1)`.
+  History is `Rgba16Float` (wrapped colour, frames in alpha) plus an `R32Float` linear depth, both
+  ping-ponged. A history is thrown away on the first frame, a resize, a gap in frames, or a camera
+  that moves more than 8 m in a frame (a teleport or portal).
+- **Wind-animated foliage:** the foliage prepass vertex stage now puts the wind's sway at last
+  frame's clock into `previous_world_position`, so the leaves' motion vector is the leaves', not
+  just the camera's (before, they would have ghosted). The leaf cards, which had no prepass,
+  now have one that cuts the same leaf shape as their main pass and writes a motion vector.
+- **Voxel terrain** uses Bevy's own prepass. **Sky and clouds** (`sky.wesl`) have no depth: they
+  take the rotation path above, with a shorter history so drifting clouds do not smear. **The
+  far-march rings:** that pass only runs on a multisampled camera and the temporal path turns MSAA
+  off, so on desktop detail the ring meshes draw instead while FSR 2 is on. I did not look at
+  that at desktop detail, only at the Deck's (which has no far march).
+- **Verified:** the jitter sign by forcing a 10 px jitter at scale 1 and checking that the resolve
+  puts the picture back where the unjittered frame had it (it did, for `+x` and `+y` as derived).
+  Static ground matches native sharpness; flying (16 m/s) shows no ghosting on terrain or
+  trees (`fsr2-motion.jpg`).
+
+### Measured
+
+Same machine and settings as above (`--detail deck`, 0.67, a Radeon 890M, not a Deck), 900 flown
+frames and 600 frames standing, FSR 1 and FSR 2 run back to back (the main-pass numbers are noisy
+between runs, 2.5 to 3.9 ms for the same setting, so read the pair, not the digits):
+
+| | FSR 1 | FSR 2 |
+| --- | --- | --- |
+| GPU upscale passes (EASU + RCAS / resolve + RCAS), median, flying | 0.85 ms | **0.88 ms** (p95 1.63) |
+| GPU upscale passes, median, standing | 0.54 ms | 0.70 ms |
+| GPU main opaque, median, flying | 3.30 ms | 2.23 ms |
+| GPU main opaque, median, standing | 3.91 ms | 1.91 ms |
+| frame, median, flying | 18.6 ms | 17.7 ms |
+| frame, median, standing | 16.9 ms | 14.4 ms |
+
+The resolve plus RCAS costs about what EASU plus RCAS do. The prepass is where FSR 2 pays, and it
+is hidden in this table: the main pass gets cheaper by about as much (the prepass's depth gives it
+early-Z, so shading is done once), so on this GPU the whole frame is not slower. The prepass span's own
+GPU time (`gpu_prepass_ms`, new in the measure CSV) reads 0.05 ms median and 3.4 ms p95, which I
+do not trust as a total (it undercounts what the two together did to the frame); the frame median
+is the number to believe, and it is a GPU with far more headroom than the Deck's. **On the Deck's
+GPU assume the resolve and RCAS cost roughly 1.5 to 3 ms as with FSR 1 (an estimate) and that the
+prepass is a wash on an overdraw-heavy scene and a cost on a light one. It has not been run on a
+Deck.**
+
+Pictures: `docs/screenshots/upscaling/fsr2-cmp-*.jpg` (native, bilinear, FSR 1, FSR 2, same scale),
+`fsr2-zoom-*.jpg` (3x crops), `fsr2-motion.jpg` (flying). On a still view FSR 2 recovers the straight
+block edges and removes the stair-stepping FSR 1 only sharpens; on the leaf cards it settles on a
+softer, painted look (history clamped against 3x3 jittered neighbours). Wind-moved foliage is the
+softest part, since every frame the leaves move, the history is resampled and loses a little.
+
+### Known limits
+
+- The water is transparent and has no depth or motion vector: what is under it reprojects as the
+  ground does, and its surface can lag. No reactive mask yet. Rain, flames and other transparent effects are
+  drawn in the main pass with no depth or motion vector, so they are accumulated like what is
+  behind them and can smear when they move (not examined closely).
+- No FXAA/SMAA alongside, no launcher UI or `settings.toml` key; flags and environment only.
+- Prepass cost on the Deck, and the 0.5 scale and below the quality of this path is built for,
+  are untested on that hardware.
+
+### FSR 3 frame generation: not built
+
+FSR 3 adds frame interpolation on top of FSR 2's upscaler: it needs the upscaler's motion vectors
+and depth, an optical-flow pass between two real frames, a swap chain that presents the
+generated frame between them (Vulkan/DX12 frame pacing, which wgpu does not expose), and a
+HUD-less composite so the interface is not interpolated. It adds a frame of latency and wants a
+base of about 60 fps to look right; AMD's own guidance is that frame generation below that
+feels worse than not using it. On the Deck, which is GPU-bound at 30 to 40 fps in places, that is the
+wrong regime, and the optical-flow and interpolation passes would spend GPU that the base frame needs.
+**Not recommended for the Deck, and not built here.** This path's motion vectors and depth are the
+prerequisites if it is wanted later on desktop.
 
 ## Where Vox is today
 
