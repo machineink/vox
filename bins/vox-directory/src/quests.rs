@@ -26,12 +26,13 @@ use serde_json::{Value, json};
 use crate::util::now;
 use crate::{ApiError, Directory, Res, bad};
 
-/// The most rows one account may have.
-pub const QUESTS_MAX: usize = 32;
+/// The most rows one account may have: a row for every quest a book can hold (finished ones keep
+/// theirs) and the `_book` row of flags.
+pub const QUESTS_MAX: usize = vox_core::quest::MAX_QUESTS + 1;
 /// The longest a quest's `state` may be, as JSON text (bytes).
 pub const STATE_MAX: usize = 2048;
 /// The most rows a read returns (a little over [`QUESTS_MAX`], so a read never cuts a full set).
-const READ_MAX: i64 = 40;
+const READ_MAX: i64 = QUESTS_MAX as i64 + 8;
 
 fn no(code: StatusCode, s: impl Into<String>) -> ApiError {
     ApiError(code, s.into())

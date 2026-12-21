@@ -359,8 +359,11 @@ it into `BodyView::bodies(at_time)`, so the rewind is wired in M1. It is asked o
 4. **Quest and reward races.** D4 saves each book change as it happens (a step change is rare) and
    flushes on leave as a backstop, so an instance's read at join finds the planet's write. A world
    that crashes before a write lands, or a crossing faster than the write's retry, can still lose
-   the last quest event. Reward payment is at least once: a crash between the bag write and the
-   `paid` flag pays twice. It cannot lose a reward silently.
+   the last quest event. Reward payment is at most once: the `paid` row is saved and confirmed
+   first, and the bag is written after. A crash between the two loses that reward. So does a world
+   whose own paid write was stored but whose answer was lost: it drops the claim with a warning
+   naming the account and quest. If two worlds claim at once, only the one whose write was stored
+   pays. It never pays twice.
 5. **Size budgets are tight.** `lib.rs` is at 1384 of 1384 until A0 moves `Config` out. `controls.rs`
    is 1189 of 1200 until B15 moves the file's test module (about `:925` to the end) to `client/controls/tests.rs` (RR7). `receive.rs` is 1171 of
    1200, so each new arm is one line calling a helper. `witness.rs` is 1605 lines (its listed 1789

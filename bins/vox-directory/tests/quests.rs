@@ -129,8 +129,10 @@ async fn quests_caps_and_bad_input() {
         let (s, _) = put(&base, json!({"account": a, "quest": bad, "state": {}, "expect": 0})).await;
         assert_eq!(s, 400, "{bad:?}");
     }
-    // the row count: 31 more fill it to 32, the 33rd is refused, an update still works
-    for i in 0..31 {
+    // the row count: a full book (every quest it can hold, and `_book`) fits, the next row is
+    // refused, and an update still works. One row is taken already.
+    let most = vox_core::quest::MAX_QUESTS + 1;
+    for i in 0..most - 1 {
         let (s, _) = put(&base, json!({"account": a, "quest": format!("q{i}"), "state": {}, "expect": 0})).await;
         assert_eq!(s, 200, "row {i}");
     }
@@ -138,8 +140,8 @@ async fn quests_caps_and_bad_input() {
     assert_eq!(s, 400);
     let (s, _) = put(&base, json!({"account": a, "quest": "q0", "state": {"n": 1}, "expect": 1})).await;
     assert_eq!(s, 200);
-    // a read gives all 32
-    assert_eq!(rows(&base, a).await.1["rows"].as_array().unwrap().len(), 32);
+    // a read gives every row
+    assert_eq!(rows(&base, a).await.1["rows"].as_array().unwrap().len(), most);
 }
 
 #[tokio::test]
