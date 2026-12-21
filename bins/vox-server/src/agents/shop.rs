@@ -41,8 +41,16 @@ impl WorldState {
     }
 
     /// Moves one item for coins in the player's bag (see [`Store::exchange`]).
-    fn bag_exchange(&self, account: u64, give: Option<&str>, take: Option<&str>, price: u32, pay: bool) -> bool {
-        Store::open(&self.cfg, &self.db).is_some_and(|s| s.exchange(account, give, take, price, pay))
+    /// On success the player is sent their new bag, so the client's view is not stale.
+    fn bag_exchange(&self, conn: u64, account: u64, give: Option<&str>, take: Option<&str>, price: u32, pay: bool) -> bool {
+        let Some(store) = Store::open(&self.cfg, &self.db) else { return false };
+        if !store.exchange(account, give, take, price, pay) {
+            return false;
+        }
+        if let (Some(p), Some(msg)) = (self.players.get(&conn), store.snapshot_message(account)) {
+            let _ = Self::send_to(&p.tx, &msg);
+        }
+        true
     }
 
     /// Shows the agent's shop to the player, with `said` above the coins when a trade just happened.
@@ -114,20 +122,20 @@ impl WorldState {
             let price = trade::pay_price(item.value);
             if !shopkeeper || self.agents.agents.bag_count(agent, COINS) < price {
                 "The shop cannot pay for that."
-            } else if self.bag_exchange(account, Some(&item.id), None, price, false) {
+            } else if self.bag_exchange(conn, account, Some(&item.id), None, price, false) {
                 let (stock, purse) = (self.agents.agents.bag_count(agent, &key), self.agents.agents.bag_count(agent, COINS));
                 self.agents.agents.bag_put(agent, &key, stock + 1);
                 self.agents.agents.bag_put(agent, COINS, purse - price);
                 "Sold."
             } else {
-                "You have none to sell."
+                "You have none to sell, or your purse is full."
             }
         } else {
             let price = if shopkeeper { trade::shop_price(item.value) } else { trade::farm_price(item.value) };
             let stock = self.agents.agents.bag_count(agent, &key);
             if stock == 0 {
                 "That is sold out."
-            } else if self.bag_exchange(account, None, Some(&item.id), price, true) {
+            } else if self.bag_exchange(conn, account, None, Some(&item.id), price, true) {
                 let purse = self.agents.agents.bag_count(agent, COINS);
                 self.agents.agents.bag_put(agent, &key, stock - 1);
                 self.agents.agents.bag_put(agent, COINS, purse + price);

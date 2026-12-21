@@ -52,8 +52,9 @@ own otherwise; a new account starts with 100 coins and a guest has no bag. A sho
 at 125 per cent of an item's value and buys at 80 per cent from its own purse. A farmer (village farmers
 now talk, `farm_talk`) sells what it carries at 70 per cent and buys nothing, so wheat bought at the farm
 and sold at the shop earns a small profit until the farm's stock runs out. Every trade is checked on the
-server and moves coins and items in one step. Not built: a bag panel on the client (the bag shows only as the
-coin count), paging past three offers, players trading with players, ways to earn items other than buying.
+server and moves coins and items in one step. Each shard keeps its own `bags.db` (`VOX_SHARDS` is 1 today), so with
+more than one shard an account would have a separate bag, and starter coins, on each. Not built: a bag
+panel on the client (the bag shows only as the coin count), paging past three offers, players trading with players, ways to earn items other than buying.
 
 
 ## Crop blocks (2026-12-19, built; waiting for the pack to be signed)

@@ -490,7 +490,7 @@ pub enum ToServer {
     /// Take off what is in equipment slot `slot` (`Slot::code`). Nothing is taken off unless [`sane_slot`] holds and names a slot; the bag is sent back either way.
     /// Answered by a fresh [`ToClient::Inventory`]. Added last.
     UnequipItem { slot: u8 },
-    /// Use one of the bag's items `item` (eat, drink, ...). Answered by a fresh [`ToClient::Inventory`].
+    /// Use one of the bag's items `item`: a healing consumable, used only when the player is hurt. Answered by a fresh [`ToClient::Inventory`].
     /// `item` is checked with [`sane_item_id`]. Added last.
     UseItem { item: String },
     /// Drop `count` of the bag's items `item` in front of the sender. Checked with
