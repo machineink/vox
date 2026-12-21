@@ -81,6 +81,7 @@ mod lighting;
 mod neighbours_io;
 mod crossing;
 mod stats;
+pub(crate) mod encounters;
 pub(crate) mod fast;
 pub(crate) mod governor;
 pub(crate) mod replicate;

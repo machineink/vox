@@ -1,5 +1,5 @@
 {"brain":"crypt_melee","version":1,"root":{"selector":[
  {"guard":{"player_near":10},"do":{"selector":[
-  {"guard":{"player_near":2.5},"do":{"sequence":[{"face":"nearest_player"},{"ability":"cleave"},{"wait":2}]}},
+  {"guard":{"player_near":2.5},"do":{"sequence":[{"face":"nearest_player"},{"cooldown":6,"do":{"ability":"cleave"}}]}},
   {"follow":"nearest_player","distance":2}]}},
  {"sequence":[{"wander":4},{"wait":3}]}]}}
