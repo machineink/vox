@@ -313,18 +313,20 @@ fn clean_up(mut commands: Commands, views: Query<(Entity, &Upscale), With<Tempor
     }
 }
 
+/// What the resolve node reads from a view.
+type ResolveView = (
+    &'static ViewTarget,
+    &'static HistoryTextures,
+    &'static ViewPrepassTextures,
+    &'static ResolvePipeline,
+    &'static DynamicUniformIndex<Fsr2Uniform>,
+    &'static Upscale,
+);
+
 /// The resolve: this frame's jittered corner and the history in, the full-size frame and the new
 /// history out.
-#[allow(clippy::type_complexity)]
 fn resolve(
-    view: ViewQuery<(
-        &ViewTarget,
-        &HistoryTextures,
-        &ViewPrepassTextures,
-        &ResolvePipeline,
-        &DynamicUniformIndex<Fsr2Uniform>,
-        &Upscale,
-    )>,
+    view: ViewQuery<ResolveView>,
     pipelines: Option<Res<ResolvePipelines>>,
     cache: Res<PipelineCache>,
     uniforms: Res<ComponentUniforms<Fsr2Uniform>>,
