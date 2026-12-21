@@ -621,6 +621,8 @@ impl WorldState {
             .as_ref()
             .and_then(|t| t.planet.as_deref())
             .map_or(0, |p| far::identity(p, cfg.bounds, &cfg.places, &cfg.palette, &cfg.far_classes));
+        // only the open that seeds a party's copy fills its rooms: a restart must not put the mobs twice
+        let encounters = if reseeded { encounters::Encounter::open(&cfg) } else { None };
         let mut s = WorldState {
             agents,
             cfg,
@@ -726,6 +728,7 @@ impl WorldState {
             sim_logged_at: 0,
             snow: snow::SnowSweep::new(),
             drops: Default::default(),
+            encounters,
             snow_logged_at: 0,
             wet: wet::WetSweep::new(),
             wet_logged_at: 0,

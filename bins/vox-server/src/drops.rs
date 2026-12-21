@@ -107,6 +107,11 @@ impl Drops {
         self.map.len() < MAX_DROPS || self.map.values().any(|d| !d.held(self.clock))
     }
 
+    /// Whether `n` more drops could be laid at `tick`: free places, plus drops not held that would be pushed out.
+    pub(crate) fn room_for(&self, n: usize, tick: u64) -> bool {
+        MAX_DROPS.saturating_sub(self.map.len()) + self.map.values().filter(|d| !d.held(tick)).count() >= n
+    }
+
     /// Whether nothing is lying here and nobody is owed word of anything: the step has no work.
     pub(crate) fn is_idle(&self) -> bool {
         self.map.is_empty() && self.told.values().all(BTreeSet::is_empty)
@@ -138,7 +143,6 @@ impl WorldState {
     /// `&[conn]`. The drops are spread a few centimetres so stacks do not lie on one another. Items
     /// the server does not know are left out, and so is any item when the floor is full of held
     /// drops (it cannot be laid; the caller keeps it).
-    #[allow(dead_code)] // chests (C10) and dead agents (C11) call it
     pub(crate) fn spawn_loot(&mut self, loot: &[(String, u16)], at: [f32; 3], for_conns: &[u64]) {
         self.drops.clock = self.sim_tick;
         let until = if for_conns.is_empty() { 0 } else { self.sim_tick + LOOT_HOLD_TICKS };
@@ -154,9 +158,11 @@ impl WorldState {
         }
     }
 
-    /// A player used a prop (`ToServer::Use`, reach and rate already checked). C10 fills this in:
-    /// a chest it opens gives its loot through `spawn_loot`. Nothing happens here yet.
-    pub(crate) fn prop_used(&mut self, _conn: u64, _prop: EntityId) {}
+    /// A player used a prop (`ToServer::Use`, reach and rate already checked): a chest of a
+    /// dungeon's encounters opens and gives its loot through `spawn_loot` (`world/encounters.rs`).
+    pub(crate) fn prop_used(&mut self, conn: u64, prop: EntityId) {
+        self.chest_used(conn, prop);
+    }
 
     /// The drops' step, once per sim tick: what lay too long goes, players take the drops they
     /// stand on, and each player is told which drops came into view and which left it.

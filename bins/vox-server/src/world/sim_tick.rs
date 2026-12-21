@@ -41,6 +41,7 @@ impl WorldState {
     /// is that the rules give the same changes for the same Env sequence (`sim::tests`), and two
     /// servers agree while they see the same weather.
     pub(crate) fn sim_step(&mut self) {
+        self.encounters_step();
         // the drops' step (`drops.rs`) rides this clock, so it keeps running while anything lies on the floor
         if !self.cfg.fire && !self.cfg.snow && !self.cfg.wet && !self.cfg.decay && !self.cfg.circuits && !self.cfg.reactions && !self.cfg.water && self.drops.is_idle() {
             // an idle world keeps its clock current, so the next drop's holds are not eaten by catch-up

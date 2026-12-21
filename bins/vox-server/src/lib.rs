@@ -758,6 +758,8 @@ struct WorldState {
     agents: agents::tick::AgentWorld,
     /// the items lying on the floor, in memory only (`drops.rs`)
     drops: drops::Drops,
+    /// a generated instance's rooms to fill and chests to open (`world/encounters.rs`)
+    encounters: Option<world::encounters::Encounter>,
     seq: u64,
     players: HashMap<u64, Player>,
     /// connections watching without playing: they get what everyone sees, names left out
