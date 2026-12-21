@@ -4,7 +4,7 @@
 # loads from assets/, and data/). steam.yml runs it for both depots: inside the Steam Linux
 # Runtime SDK container on Linux, and under Git Bash on windows-latest.
 #
-# Usage: deploy/steam/stage.sh <client binary> <folder>   (run from anywhere; paths are relative
+# Usage: [VOX_STAGE_EXTRA=<folder>] deploy/steam/stage.sh <client binary> <folder>   (run from anywhere; paths are relative
 #        to the repository root, the way the workflow gives them)
 #   e.g. deploy/steam/stage.sh target/release/vox-client /tmp/stage
 #
@@ -69,6 +69,15 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     fail "'$line' in $list matches nothing"
   fi
 done < "$list"
+
+# VOX_STAGE_EXTRA names a folder whose files go into the staged tree as they are: the DLSS runtime
+# library beside the program, and NVIDIA's notices under licenses/ (the .github/actions/dlss-sdk
+# action lays it out; the library must sit next to the program, unmodified and unrenamed)
+if [[ -n "${VOX_STAGE_EXTRA:-}" ]]; then
+  [[ -d "$VOX_STAGE_EXTRA" ]] || fail "VOX_STAGE_EXTRA is '$VOX_STAGE_EXTRA', which is not a folder"
+  cp -r -- "$VOX_STAGE_EXTRA"/. "$out/"
+  echo "stage: added $(find "$VOX_STAGE_EXTRA" -type f | wc -l) files from $VOX_STAGE_EXTRA"
+fi
 
 [[ -f "$out/data/blocks.json" ]] || fail "the staged tree has no data/blocks.json"
 [[ -d "$out/assets/shaders" ]] || fail "the staged tree has no assets/shaders"

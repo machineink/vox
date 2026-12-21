@@ -39,6 +39,7 @@ mod theme;
 mod companions;
 mod travel_map;
 pub use graphics::{Gfx, GraphicsFile};
+use graphics::sync_dlss;
 pub use scenes::{PLANETS, place_name};
 use theme::{BUTTON, BUTTON_FOCUS, CLEAR, EDGE, EDGE_FOCUS, INK, PANEL, QUIET};
 use rows::*;
@@ -594,7 +595,11 @@ fn build(
                         if let Some(p) = &gfx.problem {
                             panel.spawn(text(p.clone(), &style, 14.0, theme::ACCENT));
                         }
-                        graphics::rows(&gfx.settings, &gfx.display)
+                        panel.spawn(text(graphics::UPSCALING_NOTE, &style, 12.0, QUIET));
+                        if cfg!(feature = "dlss") {
+                            panel.spawn(text(graphics::DLSS_CREDIT, &style, 12.0, QUIET));
+                        }
+                        graphics::rows(&gfx.settings, &gfx.display, gfx.dlss)
                     } else if screen == Screen::Travel {
                         let ways = w.found_waypoints(entities.as_deref().unwrap_or(&no_entities));
                         let rows = travel_rows(&ways, here, w.feet());
@@ -1170,7 +1175,7 @@ impl Plugin for MenuPlugin {
         if !app.is_plugin_added::<DirectionalNavigationPlugin>() {
             app.add_plugins(DirectionalNavigationPlugin);
         }
-        app.init_resource::<Menus>().init_resource::<Clicked>().init_resource::<GraphicsFile>().add_observer(clicked).add_systems(
+        app.init_resource::<Menus>().init_resource::<Clicked>().init_resource::<GraphicsFile>().add_observer(clicked).add_systems(Update, sync_dlss).add_systems(
             Update,
             // before the hints: `build` despawns the old menu with its hints, and a hint's redraw
             // queued earlier in the frame would then act on a despawned entity and panic (seen in

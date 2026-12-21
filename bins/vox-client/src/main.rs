@@ -14,8 +14,9 @@
 //! `--upscaler <off|fsr1|fsr2|dlss|bilinear>` (`VOX_UPSCALER`; `dlss` needs a build with the `dlss` feature and an
 //! NVIDIA RTX GPU, else it runs `fsr2`; `--dlss-quality <auto|dlaa|quality|balanced|performance|ultra>`) draws the 3D view at the render scale (`--render-scale`, default
 //! 0.67 with an upscaler) and upscales it to the window with AMD's FSR 1 (`vox_world::upscale`); the HUD
-//! stays at full size. `--sharpness <0 to 1>` (`VOX_SHARPNESS`) is its sharpening. The Deck starts
-//! with `fsr1`; `--upscaler off` turns that off.
+//! stays at full size. `--sharpness <0 to 1>` (`VOX_SHARPNESS`) is its sharpening. A start is
+//! `off` unless the flag, the variable or settings.toml's `upscaler` says otherwise; the Deck preset
+//! starts with `fsr1` at Quality.
 //! `--quality <low|medium|high|auto>` sets the draw level; `auto` steps down by itself while the
 //! frame rate stays low, and never up. `--bevel on` draws the characters bevelled (the block
 //! rig's bevels, `vox_world::bevel`); off by default, and `--bevel off` says so outright.
@@ -38,7 +39,8 @@
 //!
 //! `settings.toml` in that folder (`vox_settings::Settings`) gives defaults for the graphics flags:
 //! `[graphics]` takes `detail` (`desktop`, `browser`, `mobile`, `high` or `deck`), `intro` (`false` leaves the intro
-//! out) and a `[graphics.far]` table of the same keys as `--far-<key>`. A flag or environment
+//! out), `upscaler` (`off`, `fsr1`, `fsr2` or `dlss`; off if unset), `upscale_quality` (`native`, `quality`,
+//! `balanced`, `performance` or `ultra`), `anti_aliasing` (`off`, `msaa`, `fxaa` or `smaa`; `--aa`) and `sharpness` (0 to 1), and a `[graphics.far]` table of the same keys as `--far-<key>`. A flag or environment
 //! variable that is given wins over the file; a value the file gets wrong is ignored and
 //! `vox.log` says so. The browser client has no such file.
 //!
@@ -163,9 +165,12 @@ fn main() {
         // `low`, `medium`, `high` or `auto` (vox_client `auto_quality`); unset keeps the platform's level
         quality: arg("--quality"),
         render_scale: arg("--render-scale"),
-        upscaler: arg("--upscaler"),
-        sharpness: arg("--sharpness"),
+        // the flag, else the variable, else settings.toml (the lib reads the variables after these)
+        upscaler: arg("--upscaler").or_else(|| env_word("VOX_UPSCALER")).or_else(|| graphics.upscaler.clone()),
+        sharpness: arg("--sharpness").or_else(|| env_word("VOX_SHARPNESS")).or_else(|| graphics.sharpness.map(|v| v.to_string())),
         dlss_quality: arg("--dlss-quality"),
+        upscale_quality: graphics.upscale_quality.clone(),
+        aa: arg("--aa").or_else(|| env_word("VOX_AA")).or_else(|| graphics.anti_aliasing.clone()),
         far: far_with_defaults(&graphics, far_overrides(&args)),
         bevel: bevel_flag(arg("--bevel").as_deref()),
         intro: intro_on(args.iter().any(|a| a == "--no-intro" || a == "--witness"), std::env::var("VOX_NO_INTRO").ok().as_deref(), graphics.intro),
@@ -227,6 +232,11 @@ fn flag_path(args: &[String], flag: &str) -> Option<PathBuf> {
         let v = if a == flag { args.get(i + 1).filter(|v| !v.starts_with("--"))?.as_str() } else { a.strip_prefix(eq.as_str())? };
         (!v.is_empty()).then(|| PathBuf::from(v))
     })
+}
+
+/// An environment variable's text, when it is set to something.
+fn env_word(name: &str) -> Option<String> {
+    std::env::var(name).ok().filter(|v| !v.trim().is_empty())
 }
 
 /// `settings.toml`'s graphics, from the player's folder. What is wrong with the file is noted in

@@ -132,6 +132,19 @@ impl DlssQuality {
         }
     }
 
+    /// The share of the output's size each axis is drawn at in this mode (the same for FSR, where
+    /// the quality words set the render scale); `None` for `auto`, which DLSS picks itself.
+    pub fn scale(self) -> Option<f32> {
+        match self {
+            DlssQuality::Auto => None,
+            DlssQuality::Dlaa => Some(1.0),
+            DlssQuality::Quality => Some(2.0 / 3.0),
+            DlssQuality::Balanced => Some(0.58),
+            DlssQuality::Performance => Some(0.5),
+            DlssQuality::UltraPerformance => Some(1.0 / 3.0),
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             DlssQuality::Auto => "auto",
@@ -172,8 +185,8 @@ pub struct DlssOn(pub DlssQuality);
 impl Settings {
     /// The settings for what was asked, each `None` meaning not asked for. A word that is not a
     /// mode, a number that is not a number, is not asked for either: it comes back as a line to
-    /// log, and the rest is kept. `deck` makes FSR 1 at [`DEFAULT_SCALE`] the default for a
-    /// mode or scale not asked for, since that GPU is a quarter of a desktop's.
+    /// log, and the rest is kept. No mode asked for is off, except that the Deck preset (`deck`) starts with FSR 1 at Quality, which
+    /// settings.toml's `upscaler = "off"` (or a flag) turns off.
     pub fn from_words(mode: Option<&str>, scale: Option<&str>, sharpness: Option<&str>, deck: bool) -> (Settings, Vec<String>) {
         let mut problems = Vec::new();
         let asked_mode = mode.and_then(|w| {
@@ -200,13 +213,35 @@ impl Settings {
             })
             .unwrap_or(DEFAULT_SHARPNESS);
         // a scale asked for with no mode asked for is the old behaviour (the compositor upscales a
-        // smaller window): the mode stays off unless the Deck's default applies
+        // smaller window): the mode stays off unless the Deck preset's default applies
         let mode = asked_mode.unwrap_or(if deck && scale.is_none() { Mode::Fsr1 } else { Mode::Off });
         let scale = match mode {
             Mode::Off => 1.0,
             Mode::Fsr1 | Mode::Fsr2 | Mode::Dlss | Mode::Bilinear => asked_scale.unwrap_or(DEFAULT_SCALE),
         };
         (Settings { mode, scale, sharpness: sharp, dlss_quality: DlssQuality::Auto }, problems)
+    }
+
+    /// These settings with a quality mode (settings.toml's `upscale_quality`, or the same words as
+    /// `--dlss-quality`) applied: it sets the render scale of FSR, and DLSS's mode. A render scale or
+    /// DLSS quality asked for by flag or variable (`scale_asked`, `dlss_asked`) is kept over it, and it
+    /// does nothing while the upscaler is off.
+    pub fn with_quality_word(mut self, word: Option<&str>, scale_asked: bool, dlss_asked: bool) -> (Settings, Vec<String>) {
+        let mut problems = Vec::new();
+        let Some(w) = word else { return (self, problems) };
+        let Some(q) = DlssQuality::parse(w).filter(|q| *q != DlssQuality::Auto) else {
+            problems.push(format!("upscale quality {w:?} is not one of native, quality, balanced, performance, ultra; ignored"));
+            return (self, problems);
+        };
+        if self.mode != Mode::Off {
+            if !dlss_asked {
+                self.dlss_quality = q;
+            }
+            if !scale_asked && let Some(s) = q.scale() {
+                self.scale = s;
+            }
+        }
+        (self, problems)
     }
 
     /// These settings with the DLSS quality word read (`--dlss-quality`); a word that is not a
@@ -514,31 +549,54 @@ mod tests {
     }
 
     #[test]
+    fn quality_modes_set_the_scale_and_dlss_unless_asked_otherwise() {
+        let on = |m| Settings::from_words(Some(m), None, None, false).0;
+        let (s, p) = on("fsr2").with_quality_word(Some("performance"), false, false);
+        assert!(p.is_empty());
+        assert_eq!((s.scale, s.dlss_quality), (0.5, DlssQuality::Performance));
+        // a render scale asked for by flag wins over the mode; so does a DLSS quality
+        let (s, _) = on("dlss").with_quality_word(Some("ultra"), true, true);
+        assert_eq!((s.scale, s.dlss_quality), (DEFAULT_SCALE, DlssQuality::Auto));
+        // native is full size
+        assert_eq!(on("fsr1").with_quality_word(Some("native"), false, false).0.scale, 1.0);
+        // off stays off at full scale, whatever mode is saved
+        let (s, _) = on("off").with_quality_word(Some("ultra"), false, false);
+        assert_eq!((s.mode, s.scale), (Mode::Off, 1.0));
+        // auto is not a mode a player picks; a bad word is logged
+        assert_eq!(on("fsr2").with_quality_word(Some("auto"), false, false).1.len(), 1);
+        assert_eq!(on("fsr2").with_quality_word(Some("huge"), false, false).1.len(), 1);
+        assert_eq!(on("fsr2").with_quality_word(None, false, false).0.scale, DEFAULT_SCALE);
+    }
+
+    #[test]
     fn settings_from_what_was_asked() {
-        // nothing asked for: off on a desktop, FSR 1 at Quality on the Deck
+        // nothing asked for: off, and FSR 1 at Quality on the Deck preset
         let (s, p) = Settings::from_words(None, None, None, false);
         assert_eq!((s.mode, s.scale), (Mode::Off, 1.0));
         assert!(p.is_empty());
         let (s, _) = Settings::from_words(None, None, None, true);
         assert_eq!((s.mode, s.scale), (Mode::Fsr1, DEFAULT_SCALE));
+        // asked for off on the Deck is off, at full scale
+        let (s, _) = Settings::from_words(Some("off"), None, None, true);
+        assert_eq!((s.mode, s.scale), (Mode::Off, 1.0));
         // asked for: FSR 1 with its default scale, or with a scale
         let (s, _) = Settings::from_words(Some("fsr1"), None, Some("0.5"), false);
         assert_eq!((s.mode, s.scale, s.sharpness), (Mode::Fsr1, DEFAULT_SCALE, 0.5));
         let (s, _) = Settings::from_words(Some("fsr1"), Some("0.5"), None, false);
         assert_eq!((s.mode, s.scale), (Mode::Fsr1, 0.5));
         // the temporal mode takes the same scale and sharpness
-        let (s, _) = Settings::from_words(Some("fsr2"), Some("0.5"), None, true);
+        let (s, _) = Settings::from_words(Some("fsr2"), Some("0.5"), None, false);
         assert_eq!((s.mode, s.scale), (Mode::Fsr2, 0.5));
         let (s, _) = Settings::from_words(Some("fsr2"), None, None, false);
         assert_eq!((s.mode, s.scale), (Mode::Fsr2, DEFAULT_SCALE));
-        // off asked for on the Deck is off, at full scale
-        let (s, _) = Settings::from_words(Some("off"), None, None, true);
+        // off asked for is off, at full scale
+        let (s, _) = Settings::from_words(Some("off"), None, None, false);
         assert_eq!((s.mode, s.scale), (Mode::Off, 1.0));
-        // a scale alone keeps the old render scale (the compositor does the upscaling), even on the Deck
+        // a scale alone keeps the old render scale (the compositor does the upscaling)
         let (s, _) = Settings::from_words(None, Some("0.75"), None, true);
         assert_eq!(s.mode, Mode::Off);
         // bad words are logged and ignored
-        let (s, p) = Settings::from_words(Some("fsr9"), Some("tiny"), Some("sharp"), true);
+        let (s, p) = Settings::from_words(Some("fsr9"), Some("tiny"), Some("sharp"), false);
         assert_eq!((s.mode, s.sharpness), (Mode::Off, DEFAULT_SHARPNESS), "a bad mode word is not asked for, and a scale was");
         assert_eq!(p.len(), 3);
     }

@@ -148,8 +148,8 @@ pub struct Start {
     /// `VOX_RENDER_SCALE`); unset keeps the window as the platform gives it, except on the Deck,
     /// where it is the panel's 1280x800 (`display::window_resolution`)
     pub render_scale: Option<String>,
-    /// the upscaler for the 3D view: `off` or `fsr1` (`--upscaler`, or `VOX_UPSCALER`); unset is
-    /// off, except on the Deck, where it is `fsr1` (`vox_world::upscale`). With one on, the render
+    /// the upscaler for the 3D view: `off`, `fsr1`, `fsr2` or `dlss` (`--upscaler`, or `VOX_UPSCALER`, else
+    /// `settings.toml`); unset is off, except on the Deck preset, where it is `fsr1` at Quality (`vox_world::upscale`). With one on, the render
     /// scale is the share of the window the 3D view is drawn at and the HUD stays at full size
     #[serde(default)]
     pub upscaler: Option<String>,
@@ -160,6 +160,15 @@ pub struct Start {
     /// (`--dlss-quality`, or `VOX_DLSS_QUALITY`); unset is `auto`
     #[serde(default)]
     pub dlss_quality: Option<String>,
+    /// the quality mode saved in `settings.toml` (`upscale_quality`): `native`, `quality`, `balanced`,
+    /// `performance` or `ultra`. It sets FSR's render scale and DLSS's mode unless `--render-scale`
+    /// or `--dlss-quality` say otherwise; it does nothing while the upscaler is off
+    #[serde(default)]
+    pub upscale_quality: Option<String>,
+    /// anti-aliasing: `off`, `msaa`, `fxaa` or `smaa` (`--aa`, or `VOX_AA`, else `settings.toml`'s
+    /// `anti_aliasing`); unset is the preset's own (`vox_world::aa`)
+    #[serde(default)]
+    pub aa: Option<String>,
     /// overrides of the far-field numbers, each `key=value` (keys and rules in
     /// vox_world::detail). The desktop fills them from `--far-<key>` flags and `VOX_FAR_<KEY>`
     /// environment variables; the page may send them too. Bad pairs are logged and ignored.
@@ -294,8 +303,8 @@ pub fn app(start: Start, assets: String) -> App {
     #[cfg(target_arch = "wasm32")]
     let screenshot_size: Option<(u32, u32)> = None;
     // the upscaler (`vox_world::upscale`): the flags, else the environment. A picture or a
-    // measurement run keeps the window it asks for, so the Deck's default does not apply to it, but
-    // an upscaler asked for does (that is how it is measured)
+    // measurement run keeps the window it asks for; an upscaler asked for applies (that is how it is
+    // measured). With none asked for the upscaler is off, on the Deck too
     let word = |flag: &Option<String>, var: &str| flag.clone().or_else(|| std::env::var(var).ok());
     let scale_word = word(&start.render_scale, "VOX_RENDER_SCALE");
     let measuring = screenshot_size.is_some() || std::env::var_os("VOX_FRAME_LOG").is_some();
@@ -303,10 +312,23 @@ pub fn app(start: Start, assets: String) -> App {
         word(&start.upscaler, "VOX_UPSCALER").as_deref(),
         scale_word.as_deref(),
         word(&start.sharpness, "VOX_SHARPNESS").as_deref(),
+        // the Deck preset starts with FSR 1 at Quality, which `upscaler = "off"` or a flag overrides;
+        // a measurement run keeps the picture it asks for
         profile == vox_world::detail::Profile::Deck && !cfg!(target_arch = "wasm32") && !measuring,
     );
-    let (upscale, dlss_problems) = upscale.with_dlss_quality_word(word(&start.dlss_quality, "VOX_DLSS_QUALITY").as_deref());
-    for p in upscale_problems.iter().chain(&dlss_problems) {
+    let dlss_word = word(&start.dlss_quality, "VOX_DLSS_QUALITY");
+    let (upscale, dlss_problems) = upscale.with_dlss_quality_word(dlss_word.as_deref());
+    // the quality mode saved in settings.toml, under a render scale or DLSS quality asked for by flag
+    let (upscale, quality_problems) = upscale.with_quality_word(start.upscale_quality.as_deref(), scale_word.is_some(), dlss_word.is_some());
+    let (aa, aa_problem) = vox_world::aa::Aa::from_word(word(&start.aa, "VOX_AA").as_deref());
+    if aa != vox_world::aa::Aa::Auto {
+        if upscale.active() && matches!(aa, vox_world::aa::Aa::Fxaa | vox_world::aa::Aa::Smaa) {
+            vox_world::note!("[display] anti-aliasing {}: not used with the {} upscaler, which does its own", aa.name(), upscale.mode.name());
+        } else {
+            vox_world::note!("[display] anti-aliasing {}", aa.name());
+        }
+    }
+    for p in upscale_problems.iter().chain(&dlss_problems).chain(&quality_problems).chain(&aa_problem) {
         vox_world::note!("[display] {p}");
     }
     // the render scale of the window itself (the compositor upscales): only when no upscaler
@@ -399,6 +421,7 @@ pub fn app(start: Start, assets: String) -> App {
         MaterialPlugin::<portals::PortalMaterial>::default(),
     ))
     .insert_resource(upscale)
+    .insert_resource(aa)
     .add_plugins(vox_world::upscale::UpscalePlugin)
     .add_plugins((vox_world::far_march::FarMarchPlugin, FrameTimeDiagnosticsPlugin::default(), vox_world::input::InputPlugin, vox_world::voice::plugin::VoicePlugin, vox_world::hud::HudPlugin, vox_world::wheel::WheelPlugin, vox_world::menu::MenuPlugin, vox_world::props::PropPlugin, vox_world::fluid::FluidPlugin, vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::works_sound::WorksSoundPlugin))
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
@@ -712,7 +735,13 @@ fn near_focus() -> bevy::post_process::dof::DepthOfField {
     }
 }
 
-fn setup(mut commands: Commands, render: Res<WorldRender>, detail: Option<Res<vox_world::detail::Detail>>) {
+fn setup(
+    mut commands: Commands,
+    render: Res<WorldRender>,
+    detail: Option<Res<vox_world::detail::Detail>>,
+    aa: Res<vox_world::aa::Aa>,
+    upscale: Res<vox_world::upscale::Settings>,
+) {
     // The far-march pass samples the depth the meshes wrote (`far_march.rs`), so the depth texture
     // needs TEXTURE_BINDING as well as the render attachment.
     let depth_usages = bevy::render::render_resource::TextureUsages::RENDER_ATTACHMENT
@@ -742,6 +771,12 @@ fn setup(mut commands: Commands, render: Res<WorldRender>, detail: Option<Res<vo
     if render.level == Level::Low || detail.is_some_and(|d| d.profile == vox_world::detail::Profile::Deck) {
         cam.insert(Msaa::Off);
     }
+    // the anti-aliasing asked for, over the preset's (FXAA and SMAA are filters on an unmultisampled
+    // camera; an upscaler does its own)
+    if let Some(m) = aa.msaa(upscale.active()) {
+        cam.insert(m);
+    }
+    aa.apply_filter(&mut cam, upscale.active());
     commands.spawn((
         DirectionalLight { illuminance: 8000.0, shadow_maps_enabled: render.shadows, ..default() },
         Transform::from_xyz(4.0, 10.0, 6.0).looking_at(Vec3::ZERO, Vec3::Y),

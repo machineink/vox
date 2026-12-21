@@ -77,8 +77,11 @@ jobs:
           lfs: true
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # the DLSS SDK (fetched, never committed): the client is built with it, and the runtime
+      # library and NVIDIA's notices are staged into the depot beside the program
+      - uses: ./.github/actions/dlss-sdk
       - name: Build
-        run: cargo build --profile release-sym --locked -p vox-client
+        run: cargo build --profile release-sym --locked -p vox-client --features dlss
       - name: Keep the debug info aside
         shell: bash
         run: |
@@ -118,6 +121,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
+      # the DLSS SDK (fetched on the runner, never committed) goes into the build container with the tree
+      - uses: ./.github/actions/dlss-sdk
       - uses: actions/cache@v4
         with:
           # the downloaded crates only: release builds are rare, and target/ would pile up a
@@ -134,12 +139,15 @@ jobs:
           docker run --rm -v "$PWD:/src" -w /src \
             -e CARGO_HOME=/src/.steam-build/cargo -e RUSTUP_HOME=/src/.steam-build/rustup \
             -e VOX_BUILD="$GITHUB_SHA" \
+            -e DLSS_SDK=/src/.dlss/sdk -e VULKAN_SDK=/src/.dlss/vulkan -e VOX_STAGE_EXTRA=.dlss/stage \
             "$SNIPER_SDK" bash -euo pipefail -c '
               # the libraries the client links (cpal: ALSA; gilrs: udev; winit: Wayland) must come from the runtime
               pkg-config --exists alsa libudev wayland-client || { echo "the SDK image lacks the ALSA, udev or Wayland headers"; exit 1; }
+              # DLSS_SDK's bindings are made with clang (bindgen): the SDK image may not have it
+              command -v clang >/dev/null || { apt-get update -qq && apt-get install -y -qq clang libclang-dev; }
               curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --no-modify-path
               # the build id (--build-id) ties the program to its debug file, checked below
-              RUSTFLAGS="-C link-arg=-Wl,--build-id=sha1" "$CARGO_HOME/bin/cargo" build --profile release-sym --locked -p vox-client
+              RUSTFLAGS="-C link-arg=-Wl,--build-id=sha1" "$CARGO_HOME/bin/cargo" build --profile release-sym --locked -p vox-client --features dlss
               # the newest glibc symbol the binary uses, i.e. the oldest glibc it runs on (the runtime has 2.31)
               { objdump -T target/release-sym/vox-client | grep -o "GLIBC_[0-9.]*" | sort -uV | tail -1; } || echo "(could not read the glibc versions)"
               # the debug info moves to a file of its own, for the symbol store; the program keeps a link

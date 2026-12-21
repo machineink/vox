@@ -797,7 +797,39 @@ export interface GraphicsSettings {
   detail: string | null;
   intro: boolean | null;
   far: Record<string, string>;
+  /** off, fsr1, fsr2 or dlss; null is the preset's own (off, FSR 1 on the Steam Deck). */
+  upscaler: string | null;
+  /** native, quality, balanced, performance or ultra; null is quality. */
+  upscale_quality: string | null;
+  /** off, msaa, fxaa or smaa; null is the preset's own. */
+  anti_aliasing: string | null;
+  /** 0 to 1; null is the game's own. */
+  sharpness: number | null;
 }
+
+/** The anti-aliasing choices (the file's `anti_aliasing` values). */
+export const AA_OPTIONS = [
+  { value: "off", label: "Off" },
+  { value: "msaa", label: "MSAA" },
+  { value: "fxaa", label: "FXAA" },
+  { value: "smaa", label: "SMAA" },
+];
+
+/** The upscalers the page offers, with the words it shows (the file's `upscaler` values). */
+export const UPSCALER_OPTIONS = [
+  { value: "off", label: "Off" },
+  { value: "fsr1", label: "FSR 1" },
+  { value: "fsr2", label: "FSR 2" },
+  { value: "dlss", label: "DLSS" },
+];
+/** The quality modes, sharpest first (the file's `upscale_quality` values). */
+export const UPSCALE_QUALITY_OPTIONS = [
+  { value: "native", label: "Native" },
+  { value: "quality", label: "Quality" },
+  { value: "balanced", label: "Balanced" },
+  { value: "performance", label: "Performance" },
+  { value: "ultra", label: "Ultra Performance" },
+];
 
 /** controls.json: inputs by action name, as `key:Space`, `mouse:Left click` or `pad:South`. */
 export interface ControlsFile {

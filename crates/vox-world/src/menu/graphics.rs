@@ -5,7 +5,7 @@
 //! such file, so the tab is the desktop's only.
 
 use bevy::prelude::*;
-use vox_settings::{BRIGHTNESS_STOPS, Display, FPS_LIMITS, Settings, WINDOW_MODES};
+use vox_settings::{BRIGHTNESS_STOPS, Display, FPS_LIMITS, Settings, ANTI_ALIASING, UPSCALERS, UPSCALE_QUALITIES, WINDOW_MODES};
 
 use super::{Choice, rows::Row};
 
@@ -22,7 +22,22 @@ pub enum Gfx {
     Brightness(i8),
     /// the studio intro on or off
     Intro,
+    /// the upscaler: 0 is Auto (the preset's), then each of `UPSCALERS` after it
+    Upscaler(u8),
+    /// the upscaler's quality mode, by its place in `UPSCALE_QUALITIES`
+    UpscaleQuality(u8),
+    /// anti-aliasing: 0 is Auto (the preset's), then each of `ANTI_ALIASING` after it
+    Aa(u8),
+    /// the upscaler's sharpness down (-1) or up (1) a tenth
+    Sharpness(i8),
 }
+
+/// The words the Upscaling row shows, in the order of `UPSCALERS`.
+/// The words the Anti-aliasing row shows, in the order of `ANTI_ALIASING`.
+const AA_WORDS: [&str; 4] = ["Off", "MSAA", "FXAA", "SMAA"];
+const UPSCALER_WORDS: [&str; 4] = ["Off", "FSR 1", "FSR 2", "DLSS"];
+/// The words the Quality mode row shows, in the order of `UPSCALE_QUALITIES`.
+const QUALITY_WORDS: [&str; 5] = ["Native", "Quality", "Balanced", "Performance", "Ultra Performance"];
 
 /// The detail profiles offered here, as the file names them, with the words the tab shows. The
 /// browser and mobile profiles are for those builds and are not offered on a desktop.
@@ -36,6 +51,8 @@ const STEP: f64 = 0.25;
 pub struct GraphicsFile {
     pub settings: Settings,
     pub display: Display,
+    /// whether this computer can run DLSS (set from `upscale::DlssAvailable` by [`sync_dlss`])
+    pub dlss: bool,
     loaded: bool,
     /// what went wrong with the last save, shown under the rows
     pub problem: Option<String>,
@@ -81,6 +98,21 @@ pub fn step(settings: &mut Settings, display: &mut Display, g: Gfx) {
             display.brightness = (b.abs() > 1e-9).then_some(b);
         }
         Gfx::Intro => settings.graphics.intro = Some(!settings.graphics.intro.unwrap_or(true)),
+        Gfx::Upscaler(i) => settings.graphics.upscaler = (i as usize).checked_sub(1).and_then(|i| UPSCALERS.get(i)).map(|w| w.to_string()),
+        Gfx::Aa(i) => settings.graphics.anti_aliasing = (i as usize).checked_sub(1).and_then(|i| ANTI_ALIASING.get(i)).map(|w| w.to_string()),
+        Gfx::UpscaleQuality(i) => settings.graphics.upscale_quality = UPSCALE_QUALITIES.get(i as usize).map(|w| w.to_string()),
+        Gfx::Sharpness(d) => {
+            let v = (settings.graphics.sharpness.unwrap_or(f64::from(crate::upscale::DEFAULT_SHARPNESS)) + f64::from(d) * 0.1).clamp(0.0, 1.0);
+            settings.graphics.sharpness = Some((v * 10.0).round() / 10.0);
+        }
+    }
+}
+
+/// Keeps [`GraphicsFile::dlss`] as the upscaler's own startup check found it.
+pub fn sync_dlss(mut gfx: ResMut<GraphicsFile>, available: Option<Res<crate::upscale::DlssAvailable>>) {
+    let now = available.is_some_and(|a| a.0);
+    if gfx.dlss != now {
+        gfx.dlss = now;
     }
 }
 
@@ -94,12 +126,27 @@ fn title_case(s: &str) -> String {
 }
 
 /// The tab's rows. A row's value is the word of its current choice, which `draw_rows` marks.
-pub fn rows(settings: &Settings, display: &Display) -> Vec<Row> {
+pub fn rows(settings: &Settings, display: &Display, dlss: bool) -> Vec<Row> {
     let detail = settings.graphics.detail.as_deref().and_then(|d| DETAILS.iter().find(|(n, _)| *n == d)).map_or("Standard", |(_, w)| *w);
     let window = title_case(display.window.as_deref().unwrap_or("windowed"));
     let fps = display.fps.map_or_else(|| "None".to_string(), fps_word);
     let b = display.brightness.unwrap_or(0.0);
-    vec![
+    let g = &settings.graphics;
+    let upscaler = g.upscaler.as_deref().and_then(|u| UPSCALERS.iter().position(|w| *w == u)).map_or("Auto", |i| UPSCALER_WORDS[i]);
+    let upscaler_on = !matches!(g.upscaler.as_deref(), Some("off"));
+    let quality = g.upscale_quality.as_deref().and_then(|q| UPSCALE_QUALITIES.iter().position(|w| *w == q)).map_or("Quality", |i| QUALITY_WORDS[i]);
+    let sharp = g.sharpness.unwrap_or(f64::from(crate::upscale::DEFAULT_SHARPNESS));
+    let mut upscaling: Vec<(Choice, String)> = vec![(Choice::Gfx(Gfx::Upscaler(0)), "Auto".into())];
+    for (i, w) in UPSCALER_WORDS.iter().enumerate() {
+        // DLSS needs an NVIDIA RTX card: where this computer has none the game uses FSR 2 instead, and says so here
+        let word = if UPSCALERS[i] == "dlss" && !dlss { "DLSS (uses FSR 2 here)" } else { w };
+        upscaling.push((Choice::Gfx(Gfx::Upscaler(i as u8 + 1)), word.into()));
+    }
+    let upscaler = if upscaler == "DLSS" && !dlss { "DLSS (uses FSR 2 here)" } else { upscaler };
+    let aa = g.anti_aliasing.as_deref().and_then(|a| ANTI_ALIASING.iter().position(|w| *w == a)).map_or("Auto", |i| AA_WORDS[i]);
+    let mut aa_choices: Vec<(Choice, String)> = vec![(Choice::Gfx(Gfx::Aa(0)), "Auto".into())];
+    aa_choices.extend(AA_WORDS.iter().enumerate().map(|(i, w)| (Choice::Gfx(Gfx::Aa(i as u8 + 1)), w.to_string())));
+    let mut v = vec![
         ("Detail".into(), detail.into(), DETAILS.iter().enumerate().map(|(i, (_, w))| (Choice::Gfx(Gfx::Detail(i as u8)), w.to_string())).collect()),
         ("Window".into(), window, WINDOW_MODES.iter().enumerate().map(|(i, m)| (Choice::Gfx(Gfx::Window(i as u8)), title_case(m))).collect()),
         ("Frame limit".into(), fps, FPS_LIMITS.iter().enumerate().map(|(i, f)| (Choice::Gfx(Gfx::Fps(i as u8)), fps_word(*f))).collect()),
@@ -109,8 +156,31 @@ pub fn rows(settings: &Settings, display: &Display) -> Vec<Row> {
             vec![(Choice::Gfx(Gfx::Brightness(-1)), "-".into()), (Choice::Gfx(Gfx::Brightness(1)), "+".into())],
         ),
         ("Studio intro".into(), String::new(), vec![(Choice::Gfx(Gfx::Intro), if settings.graphics.intro.unwrap_or(true) { "On" } else { "Off" }.into())]),
-    ]
+        ("Anti-aliasing".into(), aa.into(), aa_choices),
+        ("Upscaling".into(), upscaler.into(), upscaling),
+    ];
+    // the quality mode and sharpness only mean something while an upscaler is on
+    if upscaler_on {
+        v.push((
+            "Quality mode".into(),
+            quality.into(),
+            QUALITY_WORDS.iter().enumerate().map(|(i, w)| (Choice::Gfx(Gfx::UpscaleQuality(i as u8)), w.to_string())).collect(),
+        ));
+        v.push((
+            "Sharpness".into(),
+            format!("{sharp:.1}"),
+            vec![(Choice::Gfx(Gfx::Sharpness(-1)), "-".into()), (Choice::Gfx(Gfx::Sharpness(1)), "+".into())],
+        ));
+    }
+    v
 }
+
+/// The credit for NVIDIA DLSS, shown where it is offered (text only: the artwork is for NVIDIA to
+/// approve). The notices NVIDIA requires are in `licenses/NVIDIA-DLSS-NOTICES.txt` beside the game.
+pub const DLSS_CREDIT: &str = "Upscaling can use NVIDIA DLSS. NVIDIA and DLSS are trademarks of NVIDIA Corporation. Notices: licenses/NVIDIA-DLSS-NOTICES.txt in the game's folder.";
+
+/// What the Upscaling rows mean, in plain words, for the tab's foot.
+pub const UPSCALING_NOTE: &str = "Anti-aliasing smooths jagged edges: MSAA is the best and the heaviest, FXAA the lightest, SMAA in between; FXAA and SMAA turn off the experimental far ray march, and are not used while an upscaler is on. Upscaling draws the game smaller and stretches it back up, for more frames a second. Auto is Off, except FSR 1 on a Steam Deck. FSR works on any graphics card; DLSS needs an NVIDIA RTX card. Quality mode: Native is sharpest, Ultra Performance is fastest.";
 
 #[cfg(test)]
 mod tests {
@@ -143,15 +213,43 @@ mod tests {
     }
 
     #[test]
+    fn upscaling_steps_write_words_the_file_takes() {
+        let (mut s, mut d) = (Settings::default(), Display::default());
+        let rows_now = |s: &Settings, d: &Display, dlss| rows(s, d, dlss);
+        // unset is Auto, and the quality rows are offered (Auto may mean the Deck's FSR 1)
+        assert_eq!(rows_now(&s, &d, true)[6].1, "Auto");
+        step(&mut s, &mut d, Gfx::Upscaler(3));
+        assert_eq!(s.graphics.upscaler.as_deref(), Some("fsr2"));
+        step(&mut s, &mut d, Gfx::UpscaleQuality(3));
+        assert_eq!(s.graphics.upscale_quality.as_deref(), Some("performance"));
+        for _ in 0..30 {
+            step(&mut s, &mut d, Gfx::Sharpness(1));
+        }
+        assert_eq!(s.graphics.sharpness, Some(1.0));
+        step(&mut s, &mut d, Gfx::Upscaler(4));
+        assert_eq!(rows_now(&s, &d, false)[6].1, "DLSS (uses FSR 2 here)");
+        assert_eq!(rows_now(&s, &d, true)[6].1, "DLSS");
+        // Off hides the quality rows; Auto clears the key
+        step(&mut s, &mut d, Gfx::Upscaler(1));
+        assert_eq!(rows_now(&s, &d, true).len(), 7);
+        step(&mut s, &mut d, Gfx::Upscaler(0));
+        assert_eq!(s.graphics.upscaler, None);
+        // every word written is one the file reads back unchanged
+        let (back, problems) = Settings::parse(&s.to_toml());
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back.graphics, s.graphics);
+    }
+
+    #[test]
     fn the_rows_name_the_current_choice() {
         let (s, mut d) = (Settings::default(), Display::default());
-        let r = rows(&s, &d);
+        let r = rows(&s, &d, false);
         assert_eq!(r[0].1, "Standard");
         assert_eq!(r[1].1, "Windowed");
         d.fps = Some(60);
-        assert_eq!(rows(&s, &d)[2].1, "60");
+        assert_eq!(rows(&s, &d, false)[2].1, "60");
         // each segmented row's value is one of its buttons' words, so `draw_rows` can mark it
-        for row in rows(&s, &d).iter().take(3) {
+        for row in rows(&s, &d, false).iter().take(3) {
             assert!(row.2.iter().any(|(_, w)| *w == row.1), "{}", row.0);
         }
     }
