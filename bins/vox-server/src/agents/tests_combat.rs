@@ -146,6 +146,24 @@ fn an_ability_respects_its_cooldown_and_its_swing() {
 }
 
 #[test]
+fn an_ability_is_ready_exactly_one_cooldown_later_from_any_tick() {
+    // cleave: 0.8 s cooldown, kept as an f32 and widened; the clock is tick * DT
+    let near = [(7u32, [6.5, 1.0, 0.5])];
+    for start in 1..=120_u64 {
+        let mut a = one("beast", "{}");
+        let v = a.live.get_mut(&ID).unwrap();
+        v.try_ability("cleave", &near, 1.0, start);
+        assert!(!a.take_attacks().is_empty(), "first cast at tick {start}");
+        let v = a.live.get_mut(&ID).unwrap();
+        v.try_ability("cleave", &near, 1.0, start + 7);
+        assert!(a.take_attacks().is_empty(), "a tick early at {start}");
+        let v = a.live.get_mut(&ID).unwrap();
+        v.try_ability("cleave", &near, 1.0, start + 8);
+        assert!(!a.take_attacks().is_empty(), "exactly one cooldown later at {start}");
+    }
+}
+
+#[test]
 fn an_attack_carries_the_caster_and_the_nearest_players_chest() {
     let world = floor_world();
     let mut a = one("beast", "{}");
