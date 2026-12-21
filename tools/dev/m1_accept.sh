@@ -110,7 +110,7 @@ rm -f "$jar"
 
 # --instances with no folder uses the dungeons' world folders (data/worlds/dungeons)
 ./target/release/vox-host --listen "127.0.0.1:$HOST_PORT" --data "$run/worlds" "${worlds[@]}" \
-  --instances --trust-moves \
+  --instances --trust-moves --solo-dungeons \
   --directory-key "$run/directory.key.pub" --directory-url "$dir_url" > "$run/host.log" 2>&1 &
 pids+=($!)
 wait_port "$HOST_PORT" "${pids[-1]}" vox-host "$run/host.log"
