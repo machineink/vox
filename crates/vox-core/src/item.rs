@@ -17,6 +17,15 @@ pub const MAX_STACK: u16 = 99;
 /// The groups an item may be in.
 pub const GROUPS: [&str; 12] = ["crop", "fruit", "food", "seed", "animal", "tool", "material", "valuable", "household", "weapon", "ammo", "consumable"];
 
+/// Longest item or ability id, in bytes.
+pub const MAX_ID: usize = 32;
+
+/// Whether an item or ability id is well formed: 1 to [`MAX_ID`] bytes of `[a-z0-9_]`. The item
+/// file, gear, abilities and the wire's item and combat checks all call it.
+pub fn id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_ID && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
 /// One kind of item.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,8 +69,8 @@ impl Items {
         let mut by_id = BTreeMap::new();
         for item in file.items {
             let id = item.id.clone();
-            if id.is_empty() || id.len() > 32 || !id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_') {
-                return Err(format!("item {id:?}: an id is 1 to 32 of a-z, 0-9 and _"));
+            if !id_ok(&id) {
+                return Err(format!("item {id:?}: an id is 1 to {MAX_ID} of a-z, 0-9 and _"));
             }
             if item.name.is_empty() || item.name.len() > 40 || item.name.chars().any(char::is_control) {
                 return Err(format!("item {id}: a name is 1 to 40 characters, none a control"));

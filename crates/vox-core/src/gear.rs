@@ -94,7 +94,7 @@ pub struct Gearbook {
 
 /// A short lowercase word: 1 to 32 of a-z, 0-9 and `_`.
 fn word_ok(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 32 && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+    crate::item::id_ok(s)
 }
 
 impl Gearbook {

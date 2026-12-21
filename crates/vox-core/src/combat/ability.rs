@@ -21,7 +21,7 @@ pub const MAX_KIT: usize = 12;
 /// Most effects on one ability.
 pub const MAX_EFFECTS: usize = 4;
 /// Longest id, in bytes (the rule `agent.rs` uses for the ability ids in an agent's def).
-pub const MAX_ID: usize = 32;
+pub const MAX_ID: usize = crate::item::MAX_ID;
 /// Longest name, in characters.
 pub const MAX_NAME: usize = 40;
 
@@ -200,7 +200,8 @@ fn string(obj: &Obj, key: &str, path: &str) -> Result<String, String> {
 }
 
 fn is_id(s: &str) -> bool {
-    (1..=MAX_ID).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+    // the same rule the wire's ability check uses, so a loaded ability is never refused on the wire
+    crate::item::id_ok(s)
 }
 
 fn id(obj: &Obj, path: &str) -> Result<String, String> {
