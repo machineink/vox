@@ -73,8 +73,10 @@ on next launch** there first: the next run records 30 s of play and the launcher
 ## M1: The Crypt's Heart (one quest, from above)
 
 - [ ] **The view from above is the default.** The game starts looking down on your character.
-  - Covered by: `tools/dev/topdown_bench.sh` (the frame-time gate in `docs/design/m1-plan.md`).
-- [ ] **Take the quest.** Find the Warden in the yard (a gold mark on the minimap). Talk, choose
+  - Covered by: the test `start_camera` in `crates/vox-world/src/client/camera_modes.rs` (the
+    default view); `tools/dev/topdown_bench.sh` measures its frame time (the gate in
+    `docs/design/m1-plan.md`).
+- [ ] **Take the quest.** The Warden stands beside you where you start in the yard. Talk, choose
   "Any work?", then "I will do it." The journal (J) lists the quest.
 - [ ] **Follow the marker** to the doorway east of the yard and go through. The quest moves on to
   its next step.

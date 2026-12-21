@@ -14,6 +14,7 @@ wait 1
 talk Warden
 until dialogue Heart 5
 choose 1
+until dialogue Take the Heart 5
 choose 1
 until quest crypt_heart step enter 5
 shot m1-quest-taken
