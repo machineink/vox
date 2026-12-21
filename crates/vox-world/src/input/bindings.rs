@@ -61,6 +61,9 @@ impl Default for Bindings {
             // Z, not R: R (and Q) turn the Diablo view, the mode combat needs. Ctrl+Z is undo
             // (`client::drag`), which the toggle leaves alone (`combat::combat_input`).
             (CombatMode, &[K(KeyCode::KeyZ)]),
+            // H, not Q: Q (and R) turn the Diablo view, where the potion strip is. Every pad
+            // button of the game layer is taken, so a controller binds it by hand.
+            (QuickUse, &[K(KeyCode::KeyH)]),
         ];
         let pad: &[(Action, &[GamepadButton])] = &[
             (Jump, &[G::South]),
@@ -107,6 +110,7 @@ pub const UNBOUND: &[(Action, &str)] = &[(Action::QuickWheel, "the block wheel i
 pub const NO_PAD: &[(Action, &str)] = &[
     (Action::Chat, "the game's chat has no text field yet, so its d-pad button went to build mode (layout 3)"),
     (Action::CombatMode, "combat mode aims with the mouse pointer from above; a controller has no pointer to aim with yet"),
+    (Action::QuickUse, "every gamepad button of the game layer is taken; it can be bound by hand"),
 ];
 
 /// Actions the left stick drives (walking), so they have no button in the table above.
@@ -369,6 +373,11 @@ impl Bindings {
         let z = Input::Key(KeyCode::KeyZ);
         if !s.keyboard.contains_key(&action_name(Action::CombatMode)) && Action::ALL.iter().any(|a| *a != Action::CombatMode && a.layer() == 1 && b.kbm(*a).contains(&z)) {
             b.kbm.insert(Action::CombatMode, Vec::new());
+        }
+        // the same for the potion key (H)
+        let h = Input::Key(KeyCode::KeyH);
+        if !s.keyboard.contains_key(&action_name(Action::QuickUse)) && Action::ALL.iter().any(|a| *a != Action::QuickUse && a.layer() == 1 && b.kbm(*a).contains(&h)) {
+            b.kbm.insert(Action::QuickUse, Vec::new());
         }
         for (a, v) in s.gamepad.iter().filter_map(|(n, v)| Some((action_from_name(n)?, v))) {
             let pads = v
@@ -696,19 +705,46 @@ mod tests {
     }
 
     #[test]
-    fn combat_mode_is_the_last_action_and_is_labelled() {
-        assert_eq!(Action::ALL.last(), Some(&Action::CombatMode));
+    fn combat_mode_is_labelled_and_in_game() {
         assert_eq!(Action::CombatMode.label(), "Combat mode");
         assert!(Action::CombatMode.in_game());
     }
 
     #[test]
+    fn bindings_quick_use_is_the_last_action_on_h_with_no_pad_button() {
+        assert_eq!(Action::ALL.last(), Some(&Action::QuickUse));
+        assert_eq!(Action::ALL.len(), 30);
+        assert_eq!(Action::QuickUse.label(), "Use potion");
+        assert!(Action::QuickUse.in_game());
+        let b = Bindings::default();
+        assert_eq!(b.kbm(Action::QuickUse), &[Input::Key(KeyCode::KeyH)]);
+        assert!(b.pad(Action::QuickUse).is_empty(), "it is in NO_PAD on purpose");
+        for a in Action::ALL.iter().filter(|a| **a != Action::QuickUse && a.layer() == 1) {
+            assert!(!b.kbm(*a).contains(&Input::Key(KeyCode::KeyH)), "{a:?} shares H with quick use");
+        }
+    }
+
+    #[test]
+    fn bindings_a_file_with_h_on_another_action_leaves_quick_use_unbound() {
+        let mut b = Bindings::default();
+        b.kbm.remove(&Action::QuickUse);
+        b.set(Action::Fly, Input::Key(KeyCode::KeyH));
+        let mut saved = b.to_saved(&InputSettings::default());
+        saved.keyboard.remove("QuickUse");
+        saved.gamepad.remove("QuickUse");
+        assert!(Bindings::from_saved(&saved).kbm(Action::QuickUse).is_empty(), "H is taken, so quick use has no key");
+        // a file with H free gets the default
+        saved.keyboard.insert("Fly".into(), vec!["key:F".into()]);
+        assert_eq!(Bindings::from_saved(&saved).kbm(Action::QuickUse), &[Input::Key(KeyCode::KeyH)]);
+    }
+
+    #[test]
     fn all_lists_every_action_once() {
         // Action's variants have no explicit numbers, so `as usize` is their place in the enum.
-        // CombatMode is the last variant: when adding one after it, move this bound.
+        // QuickUse is the last variant: when adding one after it, move this bound.
         let mut places: Vec<usize> = Action::ALL.iter().map(|a| *a as usize).collect();
         places.sort_unstable();
-        assert_eq!(places, (0..=Action::CombatMode as usize).collect::<Vec<_>>());
+        assert_eq!(places, (0..=Action::QuickUse as usize).collect::<Vec<_>>());
     }
 
     #[test]

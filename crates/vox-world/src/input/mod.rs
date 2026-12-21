@@ -84,12 +84,14 @@ pub enum Action {
     /// left stick sizes it, and it is painted in a pattern. Press again to leave.
     BuildMode,
     /// switch between building and fighting (`combat`): in combat mode a click targets and attacks
-    /// and the number keys use abilities. Added last.
+    /// and the number keys use abilities.
     CombatMode,
+    /// drink the first healing potion in your bag (`items`, `hud` strip). Added last.
+    QuickUse,
 }
 
 impl Action {
-    pub const ALL: [Action; 29] = [
+    pub const ALL: [Action; 30] = [
         Action::Forward,
         Action::Backward,
         Action::Left,
@@ -119,6 +121,7 @@ impl Action {
         Action::VoiceChannel,
         Action::BuildMode,
         Action::CombatMode,
+        Action::QuickUse,
     ];
 
     /// What it's called on the controls screen and in hints.
@@ -153,6 +156,7 @@ impl Action {
             Action::VoiceChannel => "Voice channel",
             Action::BuildMode => "Build mode",
             Action::CombatMode => "Combat mode",
+            Action::QuickUse => "Use potion",
         }
     }
 
