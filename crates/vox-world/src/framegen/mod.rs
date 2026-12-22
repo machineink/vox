@@ -236,6 +236,7 @@ fn drive(
     mut virtual_time: ResMut<Time<Virtual>>,
     mut images: ResMut<Assets<Image>>,
     windows: Query<&Window, With<PrimaryWindow>>,
+    monitors: Query<(&bevy::window::Monitor, bevy::ecs::query::Has<bevy::window::PrimaryMonitor>)>,
     cam_info: Query<(Option<&upscale::Upscale>, Option<&upscale::DlssOn>), With<WorldCamera>>,
     others: Query<&RenderTarget, OtherCameras>,
     mut world_cam: Query<(Entity, &mut Camera), With<WorldCamera>>,
@@ -245,6 +246,14 @@ fn drive(
 ) {
     let dt = real.delta_secs();
     let window = windows.single().ok();
+    // the display's own interval where the system says it: the primary monitor's, else the first listed
+    // (which monitor the window is on is not known here)
+    let refresh = monitors
+        .iter()
+        .max_by_key(|(_, primary)| *primary)
+        .and_then(|(m, _)| m.refresh_rate_millihertz)
+        .filter(|mhz| *mhz > 0)
+        .map(|mhz| 1000.0 / mhz as f32);
     let state = &mut *state;
     if settings.is_changed() {
         state.governor.reset();
@@ -268,7 +277,7 @@ fn drive(
         && want
         && let (Some(window), Ok((cam, _))) = (window, world_cam.single())
     {
-        crate::note!("[framegen] on at {}x{}", size.x, size.y);
+        crate::note!("[framegen] on at {}x{} (display refresh: {})", size.x, size.y, refresh.map_or_else(|| "unknown".to_string(), |r| format!("{:.2} Hz", 1.0 / r)));
         engage(&mut commands, state, &mut images, window, cam, size);
     }
     status.running = state.rig.is_some();
@@ -285,7 +294,7 @@ fn drive(
     let first = rig.index == 0;
     if this_real && rig.index >= 2 {
         // `dt` is how long the generated update before this took, and `last_real` the real one
-        if !state.pinned && !state.governor.pair(rig.last_real, dt).eq(&governor::Verdict::On) {
+        if !state.pinned && !state.governor.pair(rig.last_real, dt, refresh).eq(&governor::Verdict::On) {
             // the cap is not holding: the next update draws the window as it was
             status.running = false;
             status.why_not = Some(WhyNot::CapMissed);

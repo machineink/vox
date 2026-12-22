@@ -83,8 +83,12 @@ impl Governor {
     }
 
     /// One real update and the generated one after it: how long each took (seconds from the start
-    /// of one update to the start of the next). Returns the verdict after it.
-    pub fn pair(&mut self, real: f32, generated: f32) -> Verdict {
+    /// of one update to the start of the next), and the display's refresh interval where the system
+    /// reports it. Without it the interval is read from the updates (see [`Governor::refresh_interval`]),
+    /// which is only right where the generated updates really are the cheap ones: with the renderer
+    /// pipelined the wait for a real frame's GPU work lands on the update after it, and the
+    /// "generated" intervals then run long. Returns the verdict after it.
+    pub fn pair(&mut self, real: f32, generated: f32, refresh: Option<f32>) -> Verdict {
         if self.verdict != Verdict::On {
             return self.verdict;
         }
@@ -93,7 +97,7 @@ impl Governor {
         if self.intervals.len() > INTERVALS {
             self.intervals.remove(0);
         }
-        let Some(v) = self.refresh_interval() else { return self.verdict };
+        let Some(v) = refresh.filter(|r| r.is_finite() && *r > 0.0).or_else(|| self.refresh_interval()) else { return self.verdict };
         self.periods.push((real + generated) / v.max(1.0e-4));
         if self.periods.len() > WINDOW {
             self.periods.remove(0);
@@ -145,7 +149,7 @@ mod tests {
 
     fn run(g: &mut Governor, pairs: usize, real: f32) {
         for _ in 0..pairs {
-            g.pair(real, V);
+            g.pair(real, V, None);
         }
     }
 
@@ -172,7 +176,7 @@ mod tests {
     fn an_occasional_slow_frame_does_not_turn_it_off() {
         let mut g = Governor::default();
         for i in 0..400 {
-            g.pair(if i % 10 == 0 { V * 3.0 } else { V }, V);
+            g.pair(if i % 10 == 0 { V * 3.0 } else { V }, V, None);
         }
         assert!(g.running(), "one in ten is under the share");
     }
@@ -191,7 +195,7 @@ mod tests {
         for _ in 0..6 {
             // fails fast: every pair misses
             while g.running() {
-                g.pair(V * 3.0, V);
+                g.pair(V * 3.0, V, None);
             }
             waits.push(g.wait_left());
             // not yet
@@ -210,7 +214,7 @@ mod tests {
     fn a_long_good_run_forgives_earlier_failures() {
         let mut g = Governor::default();
         while g.running() {
-            g.pair(V * 3.0, V);
+            g.pair(V * 3.0, V, None);
         }
         assert_eq!(g.wait_left(), RETRY_FIRST_S);
         g.idle(RETRY_FIRST_S + 1.0);
@@ -219,7 +223,7 @@ mod tests {
         run(&mut g, pairs, V);
         assert!(g.running());
         while g.running() {
-            g.pair(V * 3.0, V);
+            g.pair(V * 3.0, V, None);
         }
         assert_eq!(g.wait_left(), RETRY_FIRST_S, "the wait started over");
     }
@@ -228,7 +232,7 @@ mod tests {
     fn reset_clears_the_wait() {
         let mut g = Governor::default();
         while g.running() {
-            g.pair(V * 3.0, V);
+            g.pair(V * 3.0, V, None);
         }
         g.reset();
         assert!(g.running());
@@ -239,9 +243,55 @@ mod tests {
     fn the_refresh_interval_follows_the_display_not_the_slow_frames() {
         let mut g = Governor::default();
         for i in 0..100 {
-            g.pair(V, if i % 5 == 0 { V * 2.0 } else { V });
+            g.pair(V, if i % 5 == 0 { V * 2.0 } else { V }, None);
         }
         let v = g.refresh_interval().unwrap();
         assert!((v - V).abs() < 1.0e-6, "{v}");
+    }
+
+    /// 100 updates of the real game (Home, FSR 2, a 59.88 Hz display) with generation on, as the client's
+    /// frame log recorded them: `real` is 1 for a real update, the interval is the time since the update
+    /// before. The renderer is pipelined, so a real update's cost shows up in the generated update after
+    /// it: the "real" intervals run about 14 ms and the "generated" ones about 31 ms, a pair about 45 ms.
+    const HOME_ON: &str = include_str!("testdata/home_on.csv");
+    const DISPLAY: f32 = 1.0 / 59.88;
+
+    /// Feeds the recorded updates as the driver does: at each real update, how long the real update
+    /// before it took (the interval the generated update's row records) and how long this took.
+    fn feed_home(g: &mut Governor, refresh: Option<f32>) -> usize {
+        let mut last = 0.0_f32;
+        let mut pairs = 0;
+        for (i, line) in HOME_ON.lines().skip(1).enumerate() {
+            let (real, ms) = line.split_once(',').unwrap();
+            let dt = ms.parse::<f32>().unwrap() / 1000.0;
+            if real == "0" {
+                last = dt;
+            } else if i >= 2 {
+                g.pair(last, dt, refresh);
+                pairs += 1;
+            }
+        }
+        pairs
+    }
+
+    #[test]
+    fn the_recorded_home_run_turns_it_off() {
+        // the pairs took about 45 ms against a 33 ms cap: nearly every one lost a vblank
+        let mut g = Governor::default();
+        let pairs = feed_home(&mut g, Some(DISPLAY));
+        assert!(pairs >= MIN_SAMPLES, "{pairs}");
+        assert_eq!(g.verdict(), Verdict::Backoff);
+        assert!(g.wait_left() > 0.0);
+    }
+
+    #[test]
+    fn a_steady_33_ms_run_stays_on_however_the_renderer_splits_it() {
+        for (real, generated) in [(DISPLAY, DISPLAY), (0.008, 2.0 * DISPLAY - 0.008), (0.014, 2.0 * DISPLAY - 0.014)] {
+            let mut g = Governor::default();
+            for _ in 0..600 {
+                g.pair(real, generated, Some(DISPLAY));
+            }
+            assert!(g.running(), "{real} + {generated}");
+        }
     }
 }
