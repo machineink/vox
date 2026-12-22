@@ -1723,7 +1723,7 @@ async fn instance_for(d: &Directory, account: u64, template: &str) -> Res<String
         404 => return Err(no(StatusCode::NOT_FOUND, "no such dungeon")),
         _ => return Err(no(StatusCode::SERVICE_UNAVAILABLE, "that dungeon can't be opened just now")),
     }
-    row.map(crate::people::NewInstance::keep);
+    if let Some(row) = row { row.keep() }
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     db.execute("INSERT INTO instance_opens (party, at) VALUES (?1, ?2)", params![party, t]).map_err(oops)?;
     Ok(id)
