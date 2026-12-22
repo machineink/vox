@@ -571,7 +571,7 @@ mod shape_tests {
     fn walk_shadow_a_kept_shape_is_the_plants_cells_at_any_root_and_turn() {
         for turn in 0..4u8 {
             for root in [[5, 20, -7], [-130, 3, 44]] {
-                let p = Placed { cell: [0, 0], species: plants::Species::ALL[0], root, variant: 1, turn };
+                let p = Placed { cell: [0, 0], species: vox_art::grow::Species::ALL[0], root, variant: 1, turn };
                 let kept = shape(&p);
                 let at = |c: &[i32; 3]| [c[0] + root[0], c[1] + root[1], c[2] + root[2]];
                 let own = plants::cells(&p, &plants::grow(&p));

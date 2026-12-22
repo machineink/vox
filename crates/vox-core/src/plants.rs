@@ -1,5 +1,6 @@
 //! Which grown plant stands where, and the 0.25 m block cells it fills: the rules the server
-//! (burning, and the walk it simulates: trunks and the slow of crowns and cover) and the client (drawing, walking) share.
+//! (burning, and the walk it simulates: trunks, and the slow of crowns and cover) and the client
+//! (drawing, walking) share.
 //!
 //! Placement is the client's rule moved here unchanged: the world's seed and the biome of the
 //! 4 m cell (`biome::plant`), the root on the column's natural ground, and the sea's depth for
