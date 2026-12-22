@@ -47,6 +47,9 @@ pub const UPSCALERS: [&str; 4] = ["off", "fsr1", "fsr2", "dlss"];
 pub const UPSCALE_QUALITIES: [&str; 5] = ["native", "quality", "balanced", "performance", "ultra"];
 /// The anti-aliasing modes `[graphics] anti_aliasing` takes (`vox_world::aa::Aa`).
 pub const ANTI_ALIASING: [&str; 4] = ["off", "msaa", "fxaa", "smaa"];
+/// The frame-generation choices `[graphics] frame_generation` takes (`off` is the default and
+/// `on` still needs FSR 2 or DLSS, a vsync present mode and a game that holds half the refresh rate).
+pub const FRAME_GENERATION: [&str; 2] = ["off", "on"];
 /// The longest a far value may be, in characters.
 const FAR_VALUE_MAX: usize = 16;
 
@@ -115,6 +118,9 @@ pub struct Graphics {
     /// the upscaler's sharpening, 0 to 1; unset is the game's own
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sharpness: Option<f64>,
+    /// frame generation, one of [`FRAME_GENERATION`]; unset is off
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frame_generation: Option<String>,
 }
 
 impl Graphics {
@@ -139,6 +145,7 @@ impl Graphics {
             (&mut self.upscaler, "upscaler", &UPSCALERS[..]),
             (&mut self.upscale_quality, "upscale_quality", &UPSCALE_QUALITIES[..]),
             (&mut self.anti_aliasing, "anti_aliasing", &ANTI_ALIASING[..]),
+            (&mut self.frame_generation, "frame_generation", &FRAME_GENERATION[..]),
         ] {
             if let Some(d) = field.take() {
                 let word = d.trim().to_ascii_lowercase();
@@ -209,7 +216,7 @@ impl Settings {
                     Some(toml::Value::Boolean(b)) => g.intro = Some(*b),
                     Some(_) => problems.push("graphics.intro is not true or false; ignored".into()),
                 }
-                for (key, slot) in [("upscaler", &mut g.upscaler), ("upscale_quality", &mut g.upscale_quality), ("anti_aliasing", &mut g.anti_aliasing)] {
+                for (key, slot) in [("upscaler", &mut g.upscaler), ("upscale_quality", &mut g.upscale_quality), ("anti_aliasing", &mut g.anti_aliasing), ("frame_generation", &mut g.frame_generation)] {
                     match t.get(key) {
                         None => {}
                         Some(toml::Value::String(s)) => *slot = Some(s.clone()),

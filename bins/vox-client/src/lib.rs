@@ -169,6 +169,11 @@ pub struct Start {
     /// `anti_aliasing`); unset is the preset's own (`vox_world::aa`)
     #[serde(default)]
     pub aa: Option<String>,
+    /// frame generation: `on` or `off` (`--frame-generation`, or `VOX_FRAME_GENERATION`, else
+    /// `settings.toml`'s `frame_generation`); unset is off. It runs only with FSR 2 or DLSS, on a
+    /// vsync present mode (`vox_world::framegen`)
+    #[serde(default)]
+    pub frame_generation: Option<String>,
     /// overrides of the far-field numbers, each `key=value` (keys and rules in
     /// vox_world::detail). The desktop fills them from `--far-<key>` flags and `VOX_FAR_<KEY>`
     /// environment variables; the page may send them too. Bad pairs are logged and ignored.
@@ -422,7 +427,9 @@ pub fn app(start: Start, assets: String) -> App {
     ))
     .insert_resource(upscale)
     .insert_resource(aa)
+    .insert_resource(vox_world::framegen::Settings { enabled: start.frame_generation.as_deref().is_some_and(|w| matches!(w.trim().to_ascii_lowercase().as_str(), "on" | "true" | "1" | "yes")) })
     .add_plugins(vox_world::upscale::UpscalePlugin)
+    .add_plugins(vox_world::framegen::FrameGenPlugin)
     .add_plugins((vox_world::far_march::FarMarchPlugin, FrameTimeDiagnosticsPlugin::default(), vox_world::input::InputPlugin, vox_world::voice::plugin::VoicePlugin, vox_world::hud::HudPlugin, vox_world::wheel::WheelPlugin, vox_world::menu::MenuPlugin, vox_world::props::PropPlugin, vox_world::fluid::FluidPlugin, vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::works_sound::WorksSoundPlugin))
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
     .add_plugins(vox_world::agents::AgentsPlugin)
