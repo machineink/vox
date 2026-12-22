@@ -345,6 +345,9 @@ go through `home` first. The id is checked to be lower-case letters, digits and 
 
 ### Player mode
 
+The local rig for it is `tools/dev/m1_accept.sh`: it makes the player account and runs the host with
+`--instances`, `--trust-moves` and `--solo-dungeons`.
+
 A witness may not enter a dungeon (the directory refuses it one), and the server allows it only a few
 messages (it may not cast an ability or pick up a drop). To walk a quest the way a player does, a script
 runs as a normal signed-in player:
@@ -395,7 +398,7 @@ spaces and matches a part of an agent's name, in any case.
 | `talk <name>` | Talk to the nearest talkable agent with that name; fails, listing the names seen, if there is none | `ToServer::Talk` |
 | `choose <n>` | Pick line `n` (from 1) of the open dialogue; fails with `choose: no open dialogue` if none is open (wait for the line first: `until dialogue <text> s`) | `ToServer::Choose` |
 | `goto_agent <name>` | Teleport one block from the nearest agent with that name; fails, listing the names seen, if there is none | `world:goto` |
-| `goto_portal <name>` | Teleport one block from the portal of this world | `world:goto` |
+| `goto_portal <name>` | Teleport one block from the nearest portal in this world whose name contains the text (any case) | `world:goto` |
 | `goto_marker <quest>` | Teleport to the quest's marker; fails, listing the quests and markers seen, if it has none | `world:goto` |
 | `fight <name> <s>` | Face the nearest agent with that name and cast the first ability of the warrior kit at it, once per its ready interval (the longer of the cooldown and cast plus recovery), going to it when it is out of reach. Ends when the agent is gone after it was seen; fails after `s` seconds | `ToServer::Ability` |
 | `pickup` | Ask for the drops within 3 m, after going to the nearest one if none is; at most three rounds, and it never fails (check with `bag gained`). With no drops left it passes at once | `ToServer::Pickup` |
