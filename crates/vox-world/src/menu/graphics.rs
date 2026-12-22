@@ -175,16 +175,35 @@ pub fn rows(settings: &Settings, display: &Display, dlss: bool) -> Vec<Row> {
     v
 }
 
-/// The credit for NVIDIA DLSS, shown where it is offered (text only: the artwork is for NVIDIA to
-/// approve). The notices NVIDIA requires are in `licenses/NVIDIA-DLSS-NOTICES.txt` beside the game.
-pub const DLSS_CREDIT: &str = "Upscaling can use NVIDIA DLSS. NVIDIA and DLSS are trademarks of NVIDIA Corporation. Notices: licenses/NVIDIA-DLSS-NOTICES.txt in the game's folder.";
-
-/// What the Upscaling rows mean, in plain words, for the tab's foot.
-pub const UPSCALING_NOTE: &str = "Anti-aliasing smooths jagged edges: MSAA is the best and the heaviest, FXAA the lightest, SMAA in between; FXAA and SMAA turn off the experimental far ray march, and are not used while an upscaler is on. Upscaling draws the game smaller and stretches it back up, for more frames a second. Auto is Off, except FSR 1 on a Steam Deck. FSR works on any graphics card; DLSS needs an NVIDIA RTX card. Quality mode: Native is sharpest, Ultra Performance is fastest.";
+/// The one short line under the rows for the row that has focus: what it does, in plain words. The
+/// longer explanations are in `docs/upscaling.md`. The NVIDIA notices the DLSS licence asks for are in
+/// `licenses/NVIDIA-DLSS-NOTICES.txt` beside the game.
+pub fn hint(g: Gfx) -> &'static str {
+    match g {
+        Gfx::Detail(_) => "How much the game draws. Handheld is the lightest.",
+        Gfx::Window(_) => "Windowed, or the whole screen.",
+        Gfx::Fps(_) => "The game will not draw faster than this.",
+        Gfx::Brightness(_) => "Makes everything lighter or darker.",
+        Gfx::Intro => "The studio logo shown when the game starts.",
+        Gfx::Upscaler(_) => "Draws smaller, then sharpens, for more frames. DLSS is NVIDIA's (licenses folder).",
+        Gfx::UpscaleQuality(_) => "Native is sharpest. Ultra Performance is fastest.",
+        Gfx::Sharpness(_) => "How crisp the stretched picture looks.",
+        Gfx::Aa(_) => "Smooths jagged edges. MSAA is best, FXAA is lightest.",
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_row_has_one_short_plain_hint() {
+        let all = [Gfx::Detail(0), Gfx::Window(0), Gfx::Fps(0), Gfx::Brightness(1), Gfx::Intro, Gfx::Upscaler(0), Gfx::UpscaleQuality(0), Gfx::Aa(0), Gfx::Sharpness(1)];
+        for g in all {
+            let h = hint(g);
+            assert!(!h.is_empty() && h.len() <= 90 && !h.contains('\n'), "{g:?}: {h}");
+        }
+    }
 
     #[test]
     fn steps_write_only_what_the_file_takes() {

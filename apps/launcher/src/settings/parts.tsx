@@ -68,7 +68,7 @@ export function Row({
   stacked?: boolean;
 }) {
   const text = (
-    <div style={{ flex: 1, minWidth: 0 }}>
+    <div style={{ flex: "1 1 170px", minWidth: 0 }}>
       <Text size="sm" fw={600}>
         {label}
       </Text>
@@ -91,9 +91,10 @@ export function Row({
     );
   }
   return (
-    <Group justify="space-between" wrap="nowrap" gap="md" py="sm" style={border}>
+    // a control too wide for the room goes under the label, instead of squeezing it
+    <Group justify="space-between" wrap="wrap" gap="xs md" py="sm" style={border}>
       {text}
-      <Group gap="sm" wrap="nowrap">
+      <Group gap="sm" wrap="nowrap" ml="auto">
         {children}
       </Group>
     </Group>

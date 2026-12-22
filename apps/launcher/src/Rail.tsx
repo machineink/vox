@@ -49,7 +49,7 @@ function Item(p: {
 export function Rail({ view, onView, inWorld, attention = 0, account }: Props) {
   const item = { view, onView };
   return (
-    <Flex direction="column" w={232} miw={232} bg="dark.8" style={{ borderRight: "1px solid rgba(255,255,255,0.12)" }}>
+    <Flex direction="column" w={232} miw={232} bg="dark.8" style={{ borderRight: "1px solid rgba(255,255,255,0.12)", overflowY: "auto", overflowX: "hidden" }}>
       <Box px="md" pt="lg" pb="md">
         <Flex align="center" gap={10}>
           <Mark />

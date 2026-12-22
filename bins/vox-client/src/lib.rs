@@ -227,7 +227,11 @@ fn fit_ui_scale(steam: Res<SteamEnv>, mut scale: ResMut<bevy::ui::UiScale>, wind
     let Ok(window) = windows.single() else { return };
     let size = (window.width().round() as u32, window.height().round() as u32);
     let deck = vox_world::hud::deck_like(steam.deck.as_deref(), steam.os.as_deref(), size);
-    let want = vox_world::hud::ui_scale_for(deck, window.height());
+    let mut want = vox_world::hud::ui_scale_for(deck, window.height());
+    // `VOX_UI_SCALE=1.5`: a fixed scale, to look at the menus as they are on a large or high-density screen
+    if let Some(forced) = std::env::var("VOX_UI_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| (0.5..=4.0).contains(v)) {
+        want = forced;
+    }
     if scale.0 != want {
         scale.0 = want;
     }

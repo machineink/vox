@@ -27,8 +27,18 @@ pub(super) fn draw_rows(parent: &mut ChildSpawnerCommands, rows: Vec<Row>, style
                 ..default()
             })
             .with_children(|row| {
-                row.spawn(text(label, style, 15.0, INK));
-                row.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(8.0), align_items: AlignItems::Center, ..default() })
+                row.spawn((text(label, style, 15.0, INK), Node { flex_shrink: 0.0, margin: UiRect::right(Val::Px(16.0)), ..default() }));
+                // a row with many or wide options wraps its buttons rather than running out of the panel
+                row.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    flex_wrap: FlexWrap::Wrap,
+                    justify_content: JustifyContent::FlexEnd,
+                    column_gap: Val::Px(8.0),
+                    row_gap: Val::Px(8.0),
+                    align_items: AlignItems::Center,
+                    flex_shrink: 1.0,
+                    ..default()
+                })
                     .with_children(|right| {
                         let n = buttons.len();
                         for (i, (c, l)) in buttons.into_iter().enumerate() {
