@@ -82,7 +82,7 @@ pub(crate) enum Rate {
     Full,
     /// one pose in every `n`
     Every(u8),
-    /// one pose in every `n`, for a raid party member at any distance
+    /// one pose in every `n`, for a raid party member beyond the receiver's view (in view it is `Every`)
     Party(u8),
     /// none
     Skip,
@@ -97,9 +97,9 @@ pub(crate) const PARTY_EVERY: u8 = 6;
 /// into blocks with the world's `Scale`; `near_blocks` does it for the near radius). In order:
 /// a sender with no usable position gets `Skip`; a receiver with no view (`view_blocks` is
 /// `None`, an old client) gets `Full`, as before; a watcher gets `Every(3)`; within `near_blocks` it
-/// is `Full` (a party member beside you too: never fewer poses than a stranger there); a party
-/// member farther off gets `Party(6)` at any distance; within the receiver's view radius
-/// `Every(3)`; otherwise `Skip`.
+/// is `Full`; within the receiver's view radius `Every(3)` (a party member in view too: never
+/// fewer poses than a stranger there); a party member beyond the view gets `Party(6)` at any
+/// distance; otherwise `Skip`.
 pub(crate) fn pose_rate(dist_blocks: f32, near_blocks: f32, view_blocks: Option<f32>, same_party: bool, watcher: bool) -> Rate {
     if !dist_blocks.is_finite() {
         return Rate::Skip;
@@ -110,13 +110,45 @@ pub(crate) fn pose_rate(dist_blocks: f32, near_blocks: f32, view_blocks: Option<
     }
     if dist_blocks <= near_blocks {
         Rate::Full
-    } else if same_party {
-        Rate::Party(PARTY_EVERY)
     } else if dist_blocks <= view {
         Rate::Every(FAR_EVERY)
+    } else if same_party {
+        Rate::Party(PARTY_EVERY)
     } else {
         Rate::Skip
     }
+}
+
+/// How far the sender at `sender` is from a receiver, in blocks, for `pose_rate`: the smaller of
+/// the distance to the receiver's body (`body`, `None` before its first pose) and the distance to
+/// the middle of its view's centre chunk (`centre`, x and z in blocks, `None` with no view). The
+/// server streams a sphere of chunks round the view's centre, and an editor's camera or a fast
+/// mover's view sits away from the body: an avatar on ground the receiver has loaded must not be
+/// hidden. No place at all counts as 0 (the caller gives such a receiver no view).
+pub(crate) fn pose_dist(body: Option<[f32; 3]>, centre: Option<[f32; 2]>, sender: [f32; 3]) -> f32 {
+    let by_body = body.map(|a| ((a[0] - sender[0]).powi(2) + (a[2] - sender[2]).powi(2)).sqrt());
+    let by_view = centre.map(|c| ((c[0] - sender[0]).powi(2) + (c[1] - sender[2]).powi(2)).sqrt());
+    match (by_body, by_view) {
+        (Some(b), Some(v)) => b.min(v),
+        (Some(d), None) | (None, Some(d)) => d,
+        (None, None) => 0.0,
+    }
+}
+
+/// How far past a view's radius a sender can stand on a chunk the view streams: a chunk is kept when
+/// its middle is inside the radius, so its far corner is half a chunk's diagonal beyond it.
+const VIEW_SLACK: f32 = CHUNK as f32 * std::f32::consts::SQRT_2 / 2.0;
+
+/// How far a receiver's view reaches, in blocks: its radius in chunks and the rim's slack.
+fn view_blocks(i: &Interest) -> f32 {
+    f32::from(i.radius()) * CHUNK as f32 + VIEW_SLACK
+}
+
+/// The middle of the chunk a view is centred on, x and z in blocks.
+fn view_centre(i: &Interest) -> [f32; 2] {
+    let k = i.centre().0;
+    let half = CHUNK as f32 / 2.0;
+    [k[0] as f32 * CHUNK as f32 + half, k[2] as f32 * CHUNK as f32 + half]
 }
 
 /// Whether the sender's `n`th pose, taken alone, goes out at `rate`. `n` is the sender's own pose
@@ -151,18 +183,21 @@ pub(crate) struct Flush {
     sent: HashMap<u64, u64>,
     /// the players by place, rebuilt each flush that has something to send
     grid: Grid,
+    /// the same players by where their view is centred: a receiver whose view is not at its body
+    /// is found from its view too
+    centres: Grid,
 }
 
 impl Flush {
     pub(crate) fn new() -> Flush {
-        Flush { sent: HashMap::new(), grid: Grid::new() }
+        Flush { sent: HashMap::new(), grid: Grid::new(), centres: Grid::new() }
     }
 }
 
 impl WorldState {
     /// Send each sender's newest pose, once, to the players it is for. A receiver gets it when it
-    /// is near (inside the largest view in the world, cut by `pose_rate` to that receiver's own),
-    /// when it has no view (an old client: everything, as before), or when it is in the sender's
+    /// is near (its body, or its view's centre, inside the largest view in the world, cut by
+    /// `pose_rate` to that receiver's own), when it has no view (an old client: everything, as before), or when it is in the sender's
     /// raid party; a watcher gets one in three. Poses that came since the last flush were
     /// replaced by the newest in `Player.blob`, so a busy sender costs no more than a quiet one.
     /// A receiver whose queue has closed leaves, as a broadcast would have made it.
@@ -176,9 +211,15 @@ impl WorldState {
         }
         let near = near_blocks(cfg.scale());
         // what the grid is asked for: as far as anyone's view reaches (at least the near radius)
-        let chunk = CHUNK as f32;
-        let reach = players.values().filter_map(|p| p.interest.as_ref()).map(|i| f32::from(i.radius()) * chunk).fold(near, f32::max);
+        let reach = players.values().filter_map(|p| p.interest.as_ref()).map(view_blocks).fold(near, f32::max);
         repl.grid.rebuild(players.iter().filter_map(|(c, p)| p.at.map(|at| (*c, at))));
+        repl.centres.rebuild(players.iter().filter_map(|(c, p)| match (p.at, p.interest.as_ref()) {
+            (Some(_), Some(i)) => {
+                let m = view_centre(i);
+                Some((*c, [m[0], 0.0, m[1]]))
+            }
+            _ => None,
+        }));
         // with no view, or no place yet (it has not sent its first pose), a player is sent everything, as
         // before; and a party's members are sent at any distance
         let no_view: Vec<u64> = players.iter().filter(|(_, p)| p.interest.is_none() || p.at.is_none()).map(|(c, _)| *c).collect();
@@ -198,14 +239,17 @@ impl WorldState {
             // encoded once; each receiver gets a cheap clone of the same frame
             let frame = Message::Binary(wire::encode(&ToClient::Pose { player: from.id, blob: from.blob.clone() }).into());
             let mut to: HashSet<u64> = repl.grid.near(at, reach).collect();
+            // a receiver whose view is centred away from its body is found by its centre
+            to.extend(repl.centres.near(at, reach));
             to.extend(no_view.iter().copied());
             to.extend(party.and_then(|q| parties.get(&q)).into_iter().flatten().copied());
             to.remove(&conn);
             for c in to {
                 let Some(r) = players.get(&c) else { continue };
                 // no place yet: no view is taken either (above), so the distance does not matter
-                let dist = r.at.map_or(0.0, |a| ((a[0] - at[0]).powi(2) + (a[2] - at[2]).powi(2)).sqrt());
-                let view = r.interest.as_ref().filter(|_| r.at.is_some()).map(|i| f32::from(i.radius()) * chunk);
+                let seen = r.interest.as_ref().filter(|_| r.at.is_some());
+                let dist = pose_dist(r.at, seen.map(view_centre), at);
+                let view = seen.map(view_blocks);
                 let same_party = party.is_some() && r.account.and_then(|a| party_of.get(&a)).copied() == party;
                 let rate = pose_rate(dist, near, view, same_party, false);
                 // a full queue drops a pose (the next one makes it up); a closed one ends the player
@@ -265,6 +309,33 @@ mod tests {
                 assert_eq!(sent(Rate::Every(3), start, steps, flushes).len(), 40, "every three, steps {steps:?}, start {start}");
             }
         }
+    }
+
+    #[test]
+    fn pose_interest_party_in_view_gets_the_stranger_rate() {
+        const NEAR: f32 = 128.0;
+        const VIEW: f32 = 256.0;
+        assert_eq!(pose_rate(NEAR + 1.0, NEAR, Some(VIEW), true, false), Rate::Every(3));
+        assert_eq!(pose_rate(NEAR + 1.0, NEAR, Some(VIEW), false, false), Rate::Every(3));
+        assert_eq!(pose_rate(NEAR - 1.0, NEAR, Some(VIEW), true, false), Rate::Full);
+        assert_eq!(pose_rate(VIEW + 1.0, NEAR, Some(VIEW), true, false), Rate::Party(6));
+        assert_eq!(pose_rate(VIEW + 1.0, NEAR, Some(VIEW), false, false), Rate::Skip);
+    }
+
+    #[test]
+    fn pose_interest_distance_is_the_smaller_of_body_and_view_centre() {
+        let sender = [0.0, 0.0, 0.0];
+        // body far off, view centred beside the sender: the view's
+        assert_eq!(pose_dist(Some([1600.0, 0.0, 0.0]), Some([30.0, -40.0]), sender), 50.0);
+        // body beside the sender, view far off: the body's
+        assert_eq!(pose_dist(Some([3.0, 0.0, 4.0]), Some([1600.0, 0.0]), sender), 5.0);
+        // a diagonal corner is farther than the side: the view is a sphere, not a box, so it is not near
+        let corner = pose_dist(Some([1600.0, 0.0, 1600.0]), Some([100.0, 100.0]), sender);
+        assert!((corner - 141.42).abs() < 0.01, "{corner}");
+        assert_eq!(pose_rate(corner, 128.0, Some(200.0), false, false), Rate::Every(3));
+        assert_eq!(pose_rate(100.0, 128.0, Some(200.0), false, false), Rate::Full);
+        assert_eq!(pose_dist(None, None, sender), 0.0);
+        assert_eq!(pose_dist(None, Some([3.0, 4.0]), sender), 5.0);
     }
 
     #[test]

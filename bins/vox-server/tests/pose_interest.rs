@@ -129,6 +129,8 @@ async fn pose_interest_near_gets_far_with_a_view_does_not_no_view_gets_all() {
     for (who, name) in [(cal.id, "Cal"), (dee.id, "Dee")] {
         assert!(told.iter().any(|m| matches!(m, ToClient::Joined { player, .. } if *player == who)), "Ann was told {name} joined");
     }
+    // Cal's view moves with his body (chunk 50 is 1,600 blocks out), as a walking client's does
+    send(&mut cal.ws, &ToServer::View(View { centre: ChunkKey([50, 0, 0]), radius: VIEW_CHUNKS, rings: 0, budget_kbps: 0 })).await;
     place(&mut [(&mut cal, [1600.0, 0.0, 0.0]), (&mut dee, [0.0, 0.0, 1000.0])]).await;
 
     // (a) each of the two near ones gets the other's pose
@@ -150,6 +152,19 @@ async fn pose_interest_near_gets_far_with_a_view_does_not_no_view_gets_all() {
     let (a, b, d) = (drain(&mut ann.ws).await, drain(&mut ben.ws).await, drain(&mut dee.ws).await);
     assert!(poses(&a, cal.id).is_empty() && poses(&b, cal.id).is_empty(), "the near ones are shown nothing of Cal");
     assert_eq!(poses(&d, cal.id), vec![vec![3u8]], "Dee still gets it");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pose_interest_a_view_centred_beside_the_sender_gets_its_poses_whatever_the_body() {
+    let url = serve(config()).await;
+    let mut ann = join(&url, "Ann", true, None).await;
+    // Cal's body is 400 m (1,600 blocks) from Ann, but his view is still centred at chunk 0, as an
+    // editor's camera is when it orbits away from the body: Ann stands on ground he has loaded
+    let mut cal = join(&url, "Cal", true, None).await;
+    place(&mut [(&mut ann, [10.0, 0.0, 0.0]), (&mut cal, [1600.0, 0.0, 0.0])]).await;
+    send(&mut ann.ws, &ToServer::Pose { at: [10.0, 0.0, 0.0], blob: vec![7] }).await;
+    let got = poses(&drain(&mut cal.ws).await, ann.id);
+    assert_eq!(got, vec![vec![7u8]], "Cal's view is beside Ann, so he gets her pose");
 }
 
 #[tokio::test(flavor = "multi_thread")]
