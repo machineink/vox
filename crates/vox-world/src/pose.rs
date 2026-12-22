@@ -531,7 +531,7 @@ mod tests {
         step(&mut c, 0.5, &mut t);
         assert!(delay_for(c.gap) <= 0.15);
         // a hitch just under the limit is kept only as far as the delay can use it, and gone
-        // within a second
+        // within a second and a half
         step(&mut c, 0.35, &mut t);
         let mut after = 0.0;
         for g in real_gaps() {
