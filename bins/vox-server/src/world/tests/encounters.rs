@@ -17,12 +17,16 @@ fn root() -> std::path::PathBuf {
 }
 
 /// A party's copy of the generated crypt, named `name` (the name is the instance key, so it picks
-/// the layout). `instance` false is a plain copy.
+/// the layout). `instance` false is a plain copy. Each call gets its own database file: tests run
+/// on parallel threads in one process, and two that share an instance key (`probe-0`) must not
+/// delete each other's file.
 fn open(name: &str, instance: bool) -> WorldState {
     let level = std::sync::Arc::new(Level::read_dir(&root().join("data/worlds/dungeons/generated")).unwrap());
     let dir = std::env::temp_dir().join(format!("vox-encounters-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let p = dir.join(format!("{name}.db"));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let p = dir.join(format!("{name}-{n}.db"));
     let _ = std::fs::remove_file(&p);
     let mut c = Config::new(p.to_str().unwrap(), vox_core::palette_names(BLOCKS).unwrap());
     c.name = name.into();
