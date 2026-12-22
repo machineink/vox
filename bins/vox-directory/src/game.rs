@@ -1714,18 +1714,18 @@ async fn instance_for(d: &Directory, account: u64, template: &str) -> Res<String
             return Err(no(StatusCode::TOO_MANY_REQUESTS, "your party has opened enough dungeons for now: try again later"));
         }
     }
+    // written down before the host makes it (its world asks for its rules at once); dropped again
+    // unless the host made it, so no row names a world that doesn't exist
+    let row = if new { Some(crate::people::NewInstance::note(d, &id, template, party, t, ends)?) } else { None };
     let r = ask(true).await.map_err(|_| no(StatusCode::SERVICE_UNAVAILABLE, "the dungeons can't be reached just now"))?;
     match r.status().as_u16() {
         200 => {}
         404 => return Err(no(StatusCode::NOT_FOUND, "no such dungeon")),
         _ => return Err(no(StatusCode::SERVICE_UNAVAILABLE, "that dungeon can't be opened just now")),
     }
+    if let Some(row) = row { row.keep() }
     let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
     db.execute("INSERT INTO instance_opens (party, at) VALUES (?1, ?2)", params![party, t]).map_err(oops)?;
-    if new {
-        db.execute("INSERT INTO instances (id, template, party, created, ends) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, template, party, t, ends])
-            .map_err(oops)?;
-    }
     Ok(id)
 }
 /// Most raid parties a world's rules list, and most members shown for each.
