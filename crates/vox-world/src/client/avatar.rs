@@ -86,7 +86,7 @@ impl Other {
     }
 }
 
-/// Everyone else, 100 ms behind, blended between their nearest poses.
+/// Everyone else, 0.1 to 0.4 s behind (by how far apart their poses come), blended between their nearest poses.
 pub fn apply_others(
     mut w: ResMut<WorldClient>,
     time: Res<Time<Real>>,
