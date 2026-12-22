@@ -1,6 +1,6 @@
 //! Combat on the server (`world/combat.rs`): a player's `Ability` and an agent's attack are decided
 //! by the server against its own positions. No socket: messages go through `message_at`, and the
-//! agents' clock (one tick a tenth of a second) is stepped with `agent_step`.
+//! combat clock (`CombatWorld.tick`, one tick a tenth of a second) is stepped from `agent_step`.
 
 use crate::agents::tick::AgentWorld;
 use crate::quests::{Answer, QUESTS_QUEUED};
@@ -30,8 +30,13 @@ const DEFS: &str = r#"{"version":1,"agents":[
    "combat":{"hp":10,"abilities":["cleave"]}},
   {"id":"dummy","name":"Dummy","look":"none","profile":"walker","brain":"idle","speed":1.5,
    "combat":{"hp":10}},
+  {"id":"talker","name":"Talker","look":"none","profile":"walker","brain":"idle","speed":1.5,
+   "dialogue":"chat","combat":{"hp":10}},
   {"id":"crypt_lord","name":"Lord","look":"none","profile":"walker","brain":"idle","speed":1.5,
    "combat":{"hp":10}}]}"#;
+
+/// A one-line dialogue, for the def that can both talk and fight.
+const CHAT: &str = r#"{"dialogue":"chat","version":1,"start":["n"],"nodes":{"n":{"line":"hi"}}}"#;
 
 fn files() -> AgentFiles {
     let mut s = std::collections::BTreeMap::new();
@@ -39,6 +44,7 @@ fn files() -> AgentFiles {
     s.insert("agents/brains/melee.json".to_string(), MELEE.to_string());
     s.insert("agents/brains/idle.json".to_string(), IDLE.to_string());
     s.insert("agents/profiles/walker.json".to_string(), WALKER.to_string());
+    s.insert("agents/dialogue/chat.json".to_string(), CHAT.to_string());
     AgentFiles::from_sources(s).expect("the agent files parse")
 }
 
@@ -108,10 +114,9 @@ fn use_ability(s: &mut WorldState, conn: u64, id: &str, aim: [f32; 3], seq: u16,
     s.message_at(conn, ToServer::Ability { id: id.into(), aim, target: None, seq }, now);
 }
 
-/// The agent's hp, asked of the agents (a hit for nothing answers with it).
-fn agent_hp(s: &mut WorldState, id: EntityId) -> u8 {
-    let t = s.agents.clock_now();
-    s.agents.agents.receive_hit(id, 0, Who::Player(0), t).expect("a live agent").hp
+/// The agent's hp, read from the agents without touching its state.
+fn agent_hp(s: &WorldState, id: EntityId) -> u8 {
+    s.agents.agents.hp_of(id).expect("a live agent")
 }
 
 fn player_hp(s: &WorldState, conn: u64) -> u8 {
@@ -141,7 +146,7 @@ fn ability_cleave_hurts_an_agent_in_the_arc() {
     let (mut s, id) = arena("arc", true, "dummy", 20.0);
     let mut rx = join(&mut s, 1, NEAR);
     tick(&mut s, 2);
-    assert_eq!(agent_hp(&mut s, id), 10);
+    assert_eq!(agent_hp(&s, id), 10);
     use_ability(&mut s, 1, "cleave", CHEST, 7, 1.0);
     let pid = s.players[&1].id;
     let ev = events(&mut rx);
@@ -150,7 +155,7 @@ fn ability_cleave_hurts_an_agent_in_the_arc() {
     let (from, to, amount) = got[0];
     assert_eq!((from, to), (Who::Player(pid), Who::Agent(id.0)));
     assert!((3..=4).contains(&amount), "cleave does 3 to 4 half-hearts, did {amount}");
-    assert_eq!(agent_hp(&mut s, id), 10 - amount);
+    assert_eq!(agent_hp(&s, id), 10 - amount);
     assert!(ev.contains(&CombatEvent::AgentHp { id: id.0, hp: 10 - amount, max: 10 }));
     assert!(ev.iter().any(|e| matches!(e, CombatEvent::Started { who, .. } if *who == Who::Player(pid))));
     assert!(ev.iter().any(|e| matches!(e, CombatEvent::Cooldown { id, secs_x10: 8 } if id == "cleave")), "{ev:?}");
@@ -165,14 +170,14 @@ fn ability_cleave_outside_the_arc_or_reach_does_nothing() {
     // aimed the other way: the agent is behind the player
     use_ability(&mut s, 1, "cleave", [0.5, 4.0, 12.5], 1, 1.0);
     assert!(hits(&events(&mut rx)).is_empty());
-    assert_eq!(agent_hp(&mut s, id), 10);
+    assert_eq!(agent_hp(&s, id), 10);
     // facing it, but 18 blocks (4.5 m) away: past the 2.5 m reach
     tick(&mut s, 10);
     s.players.get_mut(&1).unwrap().at = Some([0.5, 1.0, 18.5]);
     use_ability(&mut s, 1, "cleave", CHEST, 2, 2.0);
     let ev = events(&mut rx);
     assert!(hits(&ev).is_empty(), "{ev:?}");
-    assert_eq!(agent_hp(&mut s, id), 10);
+    assert_eq!(agent_hp(&s, id), 10);
 }
 
 #[test]
@@ -181,7 +186,7 @@ fn ability_on_cooldown_is_refused_with_1_and_does_no_damage() {
     let mut rx = join(&mut s, 1, NEAR);
     tick(&mut s, 2);
     use_ability(&mut s, 1, "cleave", CHEST, 1, 1.0);
-    let after_first = agent_hp(&mut s, id);
+    let after_first = agent_hp(&s, id);
     assert!(after_first < 10);
     // at once, the swing is still on: busy
     let _ = events(&mut rx);
@@ -193,7 +198,7 @@ fn ability_on_cooldown_is_refused_with_1_and_does_no_damage() {
     use_ability(&mut s, 1, "cleave", CHEST, 2, 2.0);
     let ev = events(&mut rx);
     assert_eq!(refused(&ev), [(2, 1)], "{ev:?}");
-    assert_eq!(agent_hp(&mut s, id), after_first);
+    assert_eq!(agent_hp(&s, id), after_first);
 }
 
 #[test]
@@ -249,11 +254,11 @@ fn ability_without_stamina_is_refused_with_2() {
     let pid = s.players[&1].id;
     s.agents.combat.players.get_mut(&pid).expect("their entry").stamina.cur = 0.0;
     tick(&mut s, 10);
-    let hp = agent_hp(&mut s, id);
+    let hp = agent_hp(&s, id);
     let _ = events(&mut rx);
     use_ability(&mut s, 1, "cleave", CHEST, 2, 2.0);
     assert_eq!(refused(&events(&mut rx)), [(2, 2)]);
-    assert_eq!(agent_hp(&mut s, id), hp);
+    assert_eq!(agent_hp(&s, id), hp);
 }
 
 #[test]
@@ -265,7 +270,7 @@ fn ability_does_nothing_where_damage_is_off() {
     let ev = events(&mut rx);
     assert_eq!(refused(&ev), [(4, 6)], "{ev:?}");
     assert!(hits(&ev).is_empty());
-    assert_eq!(agent_hp(&mut s, id), 10);
+    assert_eq!(agent_hp(&s, id), 10);
 }
 
 #[test]
@@ -362,7 +367,7 @@ fn combat_a_wall_blocks_an_arc_hit() {
     use_ability(&mut s, 1, "cleave", CHEST, 1, 1.0);
     let ev = events(&mut rx);
     assert!(hits(&ev).is_empty(), "{ev:?}");
-    assert_eq!(agent_hp(&mut s, id), 10);
+    assert_eq!(agent_hp(&s, id), 10);
     // the swing still happened
     assert!(ev.iter().any(|e| matches!(e, CombatEvent::Started { .. })));
 }
@@ -382,11 +387,11 @@ fn ability_a_wind_up_is_telegraphed_to_others_and_lands_later() {
     let tele: Vec<_> = eb.iter().filter(|e| matches!(e, CombatEvent::Telegraph { .. })).collect();
     assert_eq!(tele.len(), 1, "{eb:?}");
     assert!(matches!(tele[0], CombatEvent::Telegraph { shape: TelegraphShape::Circle { r_x4: 48 }, at: [8, 16, 104], secs_x10: 4, .. }), "{:?}", tele[0]);
-    assert_eq!(agent_hp(&mut s, id), 10);
+    assert_eq!(agent_hp(&s, id), 10);
     tick(&mut s, 5);
     let ea = events(&mut a);
     assert_eq!(hits(&ea).len(), 1, "{ea:?}");
-    assert!(agent_hp(&mut s, id) < 10);
+    assert!(agent_hp(&s, id) < 10);
 }
 
 #[test]
@@ -439,6 +444,22 @@ fn combat_agent_attacks_are_dropped_where_damage_is_off() {
     let mut rx = join(&mut s, 1, [0.5, 1.0, 3.5]);
     tick(&mut s, 5);
     assert!(events(&mut rx).is_empty(), "no Started or Telegraph for a blow that cannot land");
+}
+
+#[test]
+fn combat_wind_ups_already_due_are_dropped_when_damage_goes_off() {
+    let (mut s, id) = arena("off-windup", true, "dummy", 20.0);
+    let mut rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    use_ability(&mut s, 1, "slam", CHEST, 1, 1.0);
+    assert_eq!(s.agents.combat.pending.len(), 1, "the wind-up waits");
+    let _ = events(&mut rx);
+    // damage goes off while the blow is wound up
+    s.applied = serde_json::json!({});
+    tick(&mut s, 5);
+    assert!(s.agents.combat.pending.is_empty(), "the wind-up ended");
+    assert!(hits(&events(&mut rx)).is_empty());
+    assert_eq!(agent_hp(&s, id), 10);
 }
 
 // Shots (B13): `shot_*`. A shot lives in `CombatWorld::shots` and flies a tenth of a second a tick.
@@ -519,7 +540,7 @@ fn shot_hits_an_agent_20_m_away_after_its_travel_time() {
     tick(&mut s, 6);
     let ev = events(&mut rx);
     assert!(hits(&ev).is_empty() && gone(&ev).is_empty(), "{ev:?}");
-    assert_eq!(agent_hp(&mut s, id), 10);
+    assert_eq!(agent_hp(&s, id), 10);
     assert_eq!(s.agents.combat.shots.len(), 1);
     tick(&mut s, 2);
     let ev = events(&mut rx);
@@ -527,7 +548,7 @@ fn shot_hits_an_agent_20_m_away_after_its_travel_time() {
     assert_eq!(got.len(), 1, "{ev:?}");
     assert_eq!((got[0].0, got[0].1), (Who::Player(s.players[&1].id), Who::Agent(id.0)));
     assert!((2..=3).contains(&got[0].2), "a shot does 2 to 3, did {}", got[0].2);
-    assert_eq!(agent_hp(&mut s, id), 10 - got[0].2);
+    assert_eq!(agent_hp(&s, id), 10 - got[0].2);
     assert_eq!(gone(&ev), [true], "{ev:?}");
     assert!(s.agents.combat.shots.is_empty(), "a spent shot is taken out");
 }
@@ -548,7 +569,7 @@ fn shot_arcs_over_a_wall_at_the_right_angle_and_not_a_low_one() {
     let ev = events(&mut rx);
     assert!(hits(&ev).is_empty(), "{ev:?}");
     assert_eq!(gone(&ev), [true], "a shot that meets a block ends with a hit: {ev:?}");
-    assert_eq!(agent_hp(&mut s, id), 10);
+    assert_eq!(agent_hp(&s, id), 10);
     assert!(s.agents.combat.shots.is_empty());
     // the cooldown (0.2 s) and swing (0.35 s) are over
     let aim = lob(&s, "shoot", eye, CHEST);
@@ -556,7 +577,7 @@ fn shot_arcs_over_a_wall_at_the_right_angle_and_not_a_low_one() {
     tick(&mut s, 10);
     let ev = events(&mut rx);
     assert_eq!(hits(&ev).len(), 1, "{ev:?}");
-    assert!(agent_hp(&mut s, id) < 10);
+    assert!(agent_hp(&s, id) < 10);
 }
 
 /// A colliding prop (one cell, two high) placed on the block column (0, 30) of a world whose
@@ -579,7 +600,7 @@ fn prop_in_the_way(s: &mut WorldState, tag: &str) -> Vec<[i32; 3]> {
 #[test]
 fn shot_is_stopped_by_a_colliding_prop_in_a_world_with_no_agents() {
     let (mut s, id, mut rx) = far_arena("shot-prop");
-    // no agents: the step that follows the props takes the early return
+    // no agents: the agent step returns early, after it has followed the props
     s.entities.remove(s.seq + 1, 0, "unit".into(), None, id).expect("the agent was placed");
     tick(&mut s, 2);
     assert_eq!(s.agents.agents.len(), 0);
@@ -599,7 +620,25 @@ fn shot_is_stopped_by_a_colliding_prop_in_a_world_with_no_agents() {
     tick(&mut s, 3);
     let ev = events(&mut rx);
     assert_eq!(gone(&ev), [true], "a shot that meets a prop ends with a hit: {ev:?}");
+    // it ends at the prop (positions are in 1/16 block), not further along its row
+    let at = ev.iter().find_map(|e| if let CombatEvent::ShotGone { at, .. } = e { Some(*at) } else { None }).expect("a ShotGone");
+    assert!((at[2] as f32 / 16.0 - z as f32).abs() <= 2.0, "it ended at the prop (z {z}): {at:?}");
     assert!(s.agents.combat.shots.is_empty());
+}
+
+#[test]
+fn shot_in_flight_does_no_harm_when_damage_goes_off() {
+    let (mut s, id, mut rx) = far_arena("shot-off");
+    let aim = lob(&s, "shoot", eye_of(&s, FAR), CHEST);
+    use_ability(&mut s, 1, "shoot", aim, 1, 1.0);
+    assert_eq!(s.agents.combat.shots.len(), 1);
+    s.applied = serde_json::json!({});
+    let _ = events(&mut rx);
+    tick(&mut s, 10);
+    let ev = events(&mut rx);
+    assert!(hits(&ev).is_empty(), "{ev:?}");
+    assert_eq!(agent_hp(&s, id), 10);
+    assert!(s.agents.combat.shots.is_empty(), "the shot still ends");
 }
 
 #[test]
@@ -615,7 +654,7 @@ fn shot_does_not_hit_its_owner() {
     assert_eq!(player_hp(&s, 1), before);
     // it left the owner's box and went on to the agent
     assert_eq!(hits(&ev).len(), 1, "{ev:?}");
-    assert!(agent_hp(&mut s, id) < 10);
+    assert!(agent_hp(&s, id) < 10);
 }
 
 #[test]
@@ -676,7 +715,7 @@ fn shot_in_flight_still_lands_when_its_shooter_disconnects() {
     assert_eq!(s.agents.combat.shots.len(), 1, "the shot flies on");
     tick(&mut s, 8);
     assert!(s.agents.combat.shots.is_empty());
-    assert!(agent_hp(&mut s, id) < 10);
+    assert!(agent_hp(&s, id) < 10);
 }
 
 #[test]
@@ -868,6 +907,25 @@ fn death_by_an_agent_or_with_no_killer_credits_nobody() {
     assert!(s.kill_credit(&died(None)).is_empty());
     // a killer who has left the world is nobody either
     assert!(s.kill_credit(&died(Some(Who::Player(999)))).is_empty());
+}
+
+#[test]
+fn death_an_open_talk_ends_when_its_agent_goes_down() {
+    let (mut s, id) = arena("death-talk", true, "talker", 20.0);
+    let mut rx = join(&mut s, 1, NEAR);
+    tick(&mut s, 2);
+    let pid = s.players[&1].id;
+    s.talk_start(1, 1.0, id.0);
+    assert!(s.agents.talks.contains_key(&pid), "the talk opened");
+    while rx.try_recv().is_ok() {}
+    strike(&mut s, Who::Player(pid), id, 10);
+    s.talk_check();
+    assert!(s.agents.talks.is_empty(), "the talk ended");
+    let mut ended = false;
+    while let Ok(Message::Binary(b)) = rx.try_recv() {
+        ended |= matches!(wire::decode(&b), Ok(ToClient::DialogueEnd { agent }) if agent == id.0);
+    }
+    assert!(ended, "the player is told the talk is over");
 }
 
 #[test]

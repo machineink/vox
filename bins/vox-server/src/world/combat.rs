@@ -5,10 +5,10 @@
 //! hit.
 //!
 //! The state lives in [`CombatWorld`], held inside `AgentWorld` (its own clock, one tick per
-//! `combat_step`, so it runs in a world with no agents too) and keyed by player id, so a player who leaves is forgotten with
-//! `AgentWorld::forget_player`. What happened goes out as `ToClient::Combat`, queued by
-//! `emit_*` and sent together by `combat_flush`: to players within [`NEAR_M`] of the event, and
-//! to the actor.
+//! `combat_step`, so it runs in a world with no agents too) and keyed by player id, so a player
+//! who leaves is forgotten with `AgentWorld::forget_player`. What happened goes out as
+//! `ToClient::Combat`, queued by `emit_*` and sent together by `combat_flush`: to players within
+//! [`NEAR_M`] of the event, and to the actor.
 //!
 //! Telegraph contract (the client draws from it): `at` is the caster's feet in 1/16 block, sizes
 //! named `_x4` are quarter blocks, `yaw` is 256 steps of a turn with 0 facing +z
@@ -369,8 +369,8 @@ impl WorldState {
     }
 
     /// Lands one hit. An agent takes it through `Agents::receive_hit` and `apply_status`. A player
-    /// takes it only from an agent (or where `pvp_allowed`): `hurt` checks the laws and runs the
-    /// existing death path.
+    /// takes it only from an agent (or where `pvp_allowed`): `laws_forbid_harm` is asked once,
+    /// then `hurt_now` runs the existing death path.
     pub(super) fn apply_hit(&mut self, from: Who, hit: &Hit, feet: [f32; 3]) {
         if !may_hit(from, hit.who) {
             return;
@@ -402,7 +402,8 @@ impl WorldState {
                 if self.laws_forbid_harm(conn) {
                     return;
                 }
-                self.hurt(conn, hit.amount);
+                // the laws have just said yes, so `hurt_now` does not ask them again
+                self.hurt_now(conn, hit.amount);
                 let at = units(feet);
                 self.emit_near_units(at, Some(conn), CombatEvent::Hit { from, to: hit.who, amount: hit.amount, kill: hit.amount >= hp, at });
                 self.apply_impulse_to_player(pid, hit.knock, hit.slow);
@@ -475,9 +476,13 @@ impl WorldState {
         let slack = vox_core::combat::pool::TIME_SLACK_S;
         let (due, wait): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut self.agents.combat.pending).into_iter().partition(|p| p.ready_at <= now + slack);
         self.agents.combat.pending = wait;
-        // taken every tick, and dropped where damage is off: no one is told of a blow that cannot land
+        // taken every tick, and dropped where damage is off: no one is told of a blow that cannot
+        // land. The wind-ups already due go the same way, so damage turned off stops a blow that
+        // was begun just before.
         let attacks = self.agents.agents.take_attacks();
-        let attacks = if self.damage_here() { attacks } else { Vec::new() };
+        let damage = self.damage_here();
+        let attacks = if damage { attacks } else { Vec::new() };
+        let due = if damage { due } else { Vec::new() };
         if !due.is_empty() || !attacks.is_empty() {
             // one list for the whole step
             let bodies = self.bodies(self.clock_s());
@@ -546,7 +551,10 @@ impl WorldState {
         for (shot, end) in ended {
             let (at, hit) = match end {
                 ShotStep::HitBody { who, at } => {
-                    self.shot_lands(&shot, who, &bodies);
+                    // a shot already in the air when damage went off ends without harm
+                    if self.damage_here() {
+                        self.shot_lands(&shot, who, &bodies);
+                    }
                     (at, true)
                 }
                 ShotStep::HitBlock { at, .. } => (at, true),

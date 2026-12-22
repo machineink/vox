@@ -270,6 +270,13 @@ impl Agents {
         Some(HitOutcome { hp, max, died })
     }
 
+    /// Agent `id`'s hp, read without changing anything (a hit for nothing would set its killer and
+    /// restart its heal timer). None when it is not live or has no vitals.
+    #[cfg(test)]
+    pub(crate) fn hp_of(&self, id: EntityId) -> Option<u8> {
+        self.live.get(&id)?.vitals.as_ref().map(|v| v.hp)
+    }
+
     /// What the death hook needs of agent `id`: its def id and who last hurt it. None when it is not
     /// live or has no vitals.
     pub(crate) fn fall_of(&self, id: EntityId) -> Option<(String, Option<Who>)> {
