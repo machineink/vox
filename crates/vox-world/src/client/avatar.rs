@@ -188,4 +188,21 @@ mod tests {
         assert_eq!(app.world().get::<Visibility>(e), Some(&Visibility::Inherited));
         assert_eq!(app.world().resource::<WorldClient>().others_at().len(), 1);
     }
+
+    #[test]
+    fn a_pose_after_a_silence_forgets_the_old_ones() {
+        let mut w = posted(3.0);
+        let now = w.now();
+        let root = crate::proto::Packed { rot: crate::proto::Rot(0, [0; 3]), pos: [0; 3], scale: [0; 3] };
+        let pose = |tick| crate::proto::Pose { tick, who: 1, root, camera: None, face: 0, nodes: vec![] };
+        w.others.get_mut(&7).unwrap().stream.push(pose(1), now - 3.0);
+        let placed = Placed { at: [40.0, 0.0, 4.0], yaw: 0.0, pose: pose(200) };
+        w.take_pose(7, placed, now);
+        let o = &w.others[&7];
+        assert_eq!(o.places.len(), 1);
+        assert_eq!(o.places[0].0, 200);
+        assert_eq!(o.stream.poses.len(), 1);
+        assert_eq!(o.stream.poses[0].tick, 200);
+        assert!(!o.silent(now));
+    }
 }

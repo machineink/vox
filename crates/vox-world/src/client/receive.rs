@@ -27,8 +27,13 @@ impl WorldClient {
 
     /// A player's pose (`ToClient::Pose`), stored with the player's offset to this tile added
     /// (`Elsewhere`), so a player across the edge is placed where they stand on the planet.
-    fn take_pose(&mut self, player: u32, p: Placed, now: f64) {
+    pub(super) fn take_pose(&mut self, player: u32, p: Placed, now: f64) {
         if let Some(o) = self.others.get_mut(&player) {
+            // back from a silence: drop the old poses, or the avatar is blended from where it was
+            if o.silent(now) {
+                o.stream.poses.clear();
+                o.places.clear();
+            }
             let tick = p.pose.tick;
             let at = Vec3::from(p.at) + o.offset;
             o.stream.push(p.pose, now);
