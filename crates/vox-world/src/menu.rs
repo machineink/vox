@@ -34,6 +34,7 @@ use crate::{
 mod blocks;
 mod graphics;
 mod rows;
+mod scroll;
 mod scenes;
 mod theme;
 mod companions;
@@ -381,7 +382,7 @@ pub fn open_close(
 // ---- drawing
 
 /// The voice and emote settings, the props and the shape families, for `build`: one parameter, to stay within Bevy's sixteen.
-type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>, Option<Res<'w, crate::entities::WorldEntities>>, ResMut<'w, GraphicsFile>, Option<Res<'w, crate::agents::AgentViews>>);
+type Extra<'w> = (Option<Res<'w, VoiceSettings>>, Option<Res<'w, EmoteSettings>>, Option<ResMut<'w, PropMenu>>, Option<ResMut<'w, ShapeMenu>>, Option<Res<'w, crate::entities::WorldEntities>>, ResMut<'w, GraphicsFile>, Option<Res<'w, crate::agents::AgentViews>>, Res<'w, scroll::Kept>);
 
 #[allow(clippy::too_many_arguments)]
 fn build(
@@ -402,7 +403,7 @@ fn build(
     choices: Query<(Entity, &Choice)>,
     mut seen: Local<Seen>,
 ) {
-    let (voice, emotes, mut props, mut shapes, entities, mut gfx, views) = extra;
+    let (voice, emotes, mut props, mut shapes, entities, mut gfx, views, scroll_kept) = extra;
     // a copy, so the screen's closures do not borrow the menus
     // the controls screen shows the device in use: redraw when it changes
     let device_changed = seen.device != Some(active.generation);
@@ -458,6 +459,7 @@ fn build(
     let want_focus = menus.last.iter().find(|(s, _)| *s == screen).map(|(_, c)| *c);
     let mut first: Option<Entity> = None;
     let mut wanted: Option<Entity> = None;
+    let mut last: Option<Entity> = None;
     let root = commands
         .spawn((
             Node {
@@ -480,6 +482,7 @@ fn build(
         .id();
     let mut note = |e: Entity, c: Choice| {
         first.get_or_insert(e);
+        last = Some(e);
         if Some(c) == want_focus {
             wanted = Some(e);
         }
@@ -531,167 +534,167 @@ fn build(
                     }
                 });
             }
-            match screen {
-                // drawn on the whole window by `scenes`, above
-                Screen::Title | Screen::Pause | Screen::Worlds => {}
-                Screen::Controls => {
-                    panel.spawn(text(
-                        if gamepad { "Controller: pick an action, then press its new button" } else { "Keyboard and mouse: pick an action, then press its new key" },
-                        &style,
-                        9.0,
-                        QUIET,
-                    ));
-                    let game: Vec<Action> = Action::ALL.iter().copied().filter(|a| a.in_game()).collect();
-                    let half = game.len().div_ceil(2);
-                    panel
-                        .spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(28.0), ..default() })
-                        .with_children(|cols| {
-                            for column in [&game[..half], &game[half..]] {
-                                cols.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }).with_children(|col| {
-                                    for a in column {
-                                        col.spawn(Node {
-                                            flex_direction: FlexDirection::Row,
-                                            justify_content: JustifyContent::SpaceBetween,
-                                            align_items: AlignItems::Center,
-                                            width: Val::Px(330.0),
-                                            ..default()
-                                        })
-                                        .with_children(|row| {
-                                            row.spawn(text(a.label(), &style, 15.0, INK));
-                                            let c = Choice::Bind(*a);
-                                            let e = row
-                                                .spawn(choice(c, Node { min_width: Val::Px(120.0), padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..button_node() }))
-                                                .with_children(|b| {
-                                                    let device = active.device;
-                                                    match hints::cap_for(*a, device, &bindings, &settings) {
-                                                        Some(cap) => hints::spawn_cap(b, cap, &style, 20.0),
-                                                        None => {
-                                                            b.spawn(text("-", &style, 15.0, QUIET));
+            let kept = if scroll_kept.screen == Some(screen) { scroll_kept.y } else { 0.0 };
+            scroll::area(panel, screen != Screen::Inventory, if matches!(screen, Screen::Inventory) { 10.0 } else { 14.0 }, kept, |panel| {
+                match screen {
+                    // drawn on the whole window by `scenes`, above
+                    Screen::Title | Screen::Pause | Screen::Worlds => {}
+                    Screen::Controls => {
+                        panel.spawn(text(
+                            if gamepad { "Controller: pick an action, then press its new button" } else { "Keyboard and mouse: pick an action, then press its new key" },
+                            &style,
+                            9.0,
+                            QUIET,
+                        ));
+                        let game: Vec<Action> = Action::ALL.iter().copied().filter(|a| a.in_game()).collect();
+                        let half = game.len().div_ceil(2);
+                        panel
+                            .spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(28.0), ..default() })
+                            .with_children(|cols| {
+                                for column in [&game[..half], &game[half..]] {
+                                    cols.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }).with_children(|col| {
+                                        for a in column {
+                                            col.spawn(Node {
+                                                flex_direction: FlexDirection::Row,
+                                                justify_content: JustifyContent::SpaceBetween,
+                                                align_items: AlignItems::Center,
+                                                width: Val::Px(330.0),
+                                                ..default()
+                                            })
+                                            .with_children(|row| {
+                                                row.spawn(text(a.label(), &style, 15.0, INK));
+                                                let c = Choice::Bind(*a);
+                                                let e = row
+                                                    .spawn(choice(c, Node { min_width: Val::Px(120.0), padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..button_node() }))
+                                                    .with_children(|b| {
+                                                        let device = active.device;
+                                                        match hints::cap_for(*a, device, &bindings, &settings) {
+                                                            Some(cap) => hints::spawn_cap(b, cap, &style, 20.0),
+                                                            None => {
+                                                                b.spawn(text("-", &style, 15.0, QUIET));
+                                                            }
                                                         }
-                                                    }
-                                                })
-                                                .id();
-                                            note(e, c);
-                                        });
-                                    }
-                                });
+                                                    })
+                                                    .id();
+                                                note(e, c);
+                                            });
+                                        }
+                                    });
+                                }
+                            });
+                        panel.spawn((text("", &style, 15.0, Color::srgb(1.0, 0.85, 0.4)), CaptureNote));
+                        let e = panel
+                            .spawn(choice(Choice::ResetAll, button_node()))
+                            .with_children(|b| {
+                                b.spawn(text("Reset all to defaults", &style, 15.0, INK));
+                            })
+                            .id();
+                        note(e, Choice::ResetAll);
+                    }
+                    Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel | Screen::Companions | Screen::Graphics => {
+                        let rows: Vec<Row> = if screen == Screen::Companions {
+                            panel.spawn(text(companions::line(companions.is_empty()), &style, 14.0, QUIET));
+                            companions::rows(&companions)
+                        } else if screen == Screen::Graphics {
+                            gfx.load_once();
+                            panel.spawn(text("Changes apply the next time the game starts.", &style, 14.0, QUIET));
+                            if let Some(p) = &gfx.problem {
+                                panel.spawn(text(p.clone(), &style, 14.0, theme::ACCENT));
                             }
-                        });
-                    panel.spawn((text("", &style, 15.0, Color::srgb(1.0, 0.85, 0.4)), CaptureNote));
-                    let e = panel
-                        .spawn(choice(Choice::ResetAll, button_node()))
-                        .with_children(|b| {
-                            b.spawn(text("Reset all to defaults", &style, 15.0, INK));
-                        })
-                        .id();
-                    note(e, Choice::ResetAll);
-                }
-                Screen::Settings | Screen::Voice | Screen::Emotes | Screen::Travel | Screen::Companions | Screen::Graphics => {
-                    let rows: Vec<Row> = if screen == Screen::Companions {
-                        panel.spawn(text(companions::line(companions.is_empty()), &style, 14.0, QUIET));
-                        companions::rows(&companions)
-                    } else if screen == Screen::Graphics {
-                        gfx.load_once();
-                        panel.spawn(text("Saved. Restart the game to see changes.", &style, 14.0, QUIET));
-                        if let Some(p) = &gfx.problem {
-                            panel.spawn(text(p.clone(), &style, 14.0, theme::ACCENT));
-                        }
-                        panel.spawn(text(graphics::UPSCALING_NOTE, &style, 12.0, QUIET));
-                        if cfg!(feature = "dlss") {
-                            panel.spawn(text(graphics::DLSS_CREDIT, &style, 12.0, QUIET));
-                        }
-                        if !gfx.frame_status.is_empty() {
-                            panel.spawn(text(gfx.frame_status.clone(), &style, 14.0, theme::ACCENT));
-                        }
-                        graphics::rows(&gfx.settings, &gfx.display, gfx.dlss)
-                    } else if screen == Screen::Travel {
-                        let ways = w.found_waypoints(entities.as_deref().unwrap_or(&no_entities));
-                        let rows = travel_rows(&ways, here, w.feet());
-                        panel.spawn(text(travel_line(here.is_some(), w.spawn_jump(), rows.is_empty()), &style, 14.0, QUIET));
-                        // the map beside the rows, of the same waypoints
-                        let lay = travel_map::layout(&travel_shown(&ways, here, w.feet()), w.feet(), travel_map::MAP_PX);
-                        panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(24.0), align_items: AlignItems::Start, ..default() }).with_children(|both| {
-                            if !lay.dots.is_empty() {
-                                travel_map::spawn(both, &lay, &style);
-                            }
-                            both.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(14.0), ..default() })
-                                .with_children(|list| draw_rows(list, rows, &style, &mut note));
-                        });
-                        Vec::new()
-                    } else if screen == Screen::Emotes {
-                        panel.spawn(text("Emote wheel: hold B, or D-pad left on a controller. Saved on this device.", &style, 14.0, QUIET));
-                        emotes.as_deref().map(emote_rows).unwrap_or_default()
-                    } else if screen == Screen::Voice {
-                        if let Some(line) = voice_browser_line(cfg!(target_arch = "wasm32")) {
-                            // the browser has no voice yet, so the line is all it shows
-                            panel.spawn(text(line, &style, 15.0, INK));
+                            graphics::rows(&gfx.settings, &gfx.display, gfx.dlss)
+                        } else if screen == Screen::Travel {
+                            let ways = w.found_waypoints(entities.as_deref().unwrap_or(&no_entities));
+                            let rows = travel_rows(&ways, here, w.feet());
+                            panel.spawn(text(travel_line(here.is_some(), w.spawn_jump(), rows.is_empty()), &style, 14.0, QUIET));
+                            // the map beside the rows, of the same waypoints
+                            let lay = travel_map::layout(&travel_shown(&ways, here, w.feet()), w.feet(), travel_map::MAP_PX);
+                            panel.spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(24.0), align_items: AlignItems::Start, ..default() }).with_children(|both| {
+                                if !lay.dots.is_empty() {
+                                    travel_map::spawn(both, &lay, &style);
+                                }
+                                both.spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(14.0), ..default() })
+                                    .with_children(|list| draw_rows(list, rows, &style, &mut note));
+                            });
                             Vec::new()
+                        } else if screen == Screen::Emotes {
+                            panel.spawn(text("Emote wheel: hold B, or D-pad left on a controller. Saved on this device.", &style, 14.0, QUIET));
+                            emotes.as_deref().map(emote_rows).unwrap_or_default()
+                        } else if screen == Screen::Voice {
+                            if let Some(line) = voice_browser_line(cfg!(target_arch = "wasm32")) {
+                                // the browser has no voice yet, so the line is all it shows
+                                panel.spawn(text(line, &style, 15.0, INK));
+                                Vec::new()
+                            } else {
+                                let mut rows = voice.as_deref().map(voice_rows).unwrap_or_default();
+                                rows.extend(voice.as_deref().map(|v| mute_rows(&roster, &v.muted)).unwrap_or_default());
+                                rows
+                            }
                         } else {
-                            let mut rows = voice.as_deref().map(voice_rows).unwrap_or_default();
-                            rows.extend(voice.as_deref().map(|v| mute_rows(&roster, &v.muted)).unwrap_or_default());
-                            rows
+                            vec![
+                            ("Invert look".into(), String::new(), vec![(Choice::InvertY, if settings.invert_y { "On" } else { "Off" }.into())]),
+                            (
+                                "Mouse look".into(),
+                                format!("{:.1}", settings.mouse_look * 1000.0),
+                                vec![(Choice::Adjust(Setting::MouseLook, -1), "-".into()), (Choice::Adjust(Setting::MouseLook, 1), "+".into())],
+                            ),
+                            (
+                                "Stick look".into(),
+                                format!("{:.1}", settings.stick_look),
+                                vec![(Choice::Adjust(Setting::StickLook, -1), "-".into()), (Choice::Adjust(Setting::StickLook, 1), "+".into())],
+                            ),
+                            (
+                                "Stick dead zone".into(),
+                                format!("{:.2}", settings.dead_zone),
+                                vec![(Choice::Adjust(Setting::DeadZone, -1), "-".into()), (Choice::Adjust(Setting::DeadZone, 1), "+".into())],
+                            ),
+                            (
+                                "Confirm on the right button (Nintendo)".into(),
+                                String::new(),
+                                vec![(Choice::Nintendo, if settings.nintendo_confirm { "On" } else { "Off" }.into())],
+                            ),
+                            (
+                                "Minimap".into(),
+                                settings.minimap.label().into(),
+                                [crate::minimap::Minimap::North, crate::minimap::Minimap::Turn, crate::minimap::Minimap::Off].map(|m| (Choice::Minimap(m), m.label().into())).to_vec(),
+                            ),
+                            (
+                                "Minimap size".into(),
+                                format!("{:.0} m", crate::minimap::view_m(settings.minimap_zoom)),
+                                (0..3u8).map(|z| (Choice::MinimapZoom(z), format!("{:.0} m", crate::minimap::view_m(z)))).collect(),
+                            ),
+                            ]
+                        };
+                        draw_rows(panel, rows, &style, &mut note);
+                        if screen == Screen::Voice && roster.is_empty() && voice_browser_line(cfg!(target_arch = "wasm32")).is_none() {
+                            panel.spawn(text("Just you for now.", &style, 15.0, QUIET));
                         }
-                    } else {
-                        vec![
-                        ("Invert look".into(), String::new(), vec![(Choice::InvertY, if settings.invert_y { "On" } else { "Off" }.into())]),
-                        (
-                            "Mouse look".into(),
-                            format!("{:.1}", settings.mouse_look * 1000.0),
-                            vec![(Choice::Adjust(Setting::MouseLook, -1), "-".into()), (Choice::Adjust(Setting::MouseLook, 1), "+".into())],
-                        ),
-                        (
-                            "Stick look".into(),
-                            format!("{:.1}", settings.stick_look),
-                            vec![(Choice::Adjust(Setting::StickLook, -1), "-".into()), (Choice::Adjust(Setting::StickLook, 1), "+".into())],
-                        ),
-                        (
-                            "Stick dead zone".into(),
-                            format!("{:.2}", settings.dead_zone),
-                            vec![(Choice::Adjust(Setting::DeadZone, -1), "-".into()), (Choice::Adjust(Setting::DeadZone, 1), "+".into())],
-                        ),
-                        (
-                            "Confirm on the right button (Nintendo)".into(),
-                            String::new(),
-                            vec![(Choice::Nintendo, if settings.nintendo_confirm { "On" } else { "Off" }.into())],
-                        ),
-                        (
-                            "Minimap".into(),
-                            settings.minimap.label().into(),
-                            [crate::minimap::Minimap::North, crate::minimap::Minimap::Turn, crate::minimap::Minimap::Off].map(|m| (Choice::Minimap(m), m.label().into())).to_vec(),
-                        ),
-                        (
-                            "Minimap size".into(),
-                            format!("{:.0} m", crate::minimap::view_m(settings.minimap_zoom)),
-                            (0..3u8).map(|z| (Choice::MinimapZoom(z), format!("{:.0} m", crate::minimap::view_m(z)))).collect(),
-                        ),
-                        ]
-                    };
-                    draw_rows(panel, rows, &style, &mut note);
-                    if screen == Screen::Voice && roster.is_empty() && voice_browser_line(cfg!(target_arch = "wasm32")).is_none() {
-                        panel.spawn(text("Just you for now.", &style, 15.0, QUIET));
+                    }
+                    Screen::Inventory => {
+                        // docs/design/build-prefabs-and-drag.md, section 3: drawn by `menu::blocks`
+                        let no_shapes = ShapeMenu::default();
+                        let shapes_now = shapes.as_deref().unwrap_or(&no_shapes);
+                        let groups = inventory_groups(&w, &blocks, shapes_now);
+                        let ctx = blocks::Ctx { w: &w, blocks: &blocks, assets: &assets, style: &style, shapes: shapes_now };
+                        blocks::draw(panel, &mut menus, &mut icons, props.as_deref_mut(), &groups, &ctx, &mut note);
+                        let name = match &w.hand_prop {
+                            Some(p) => p.name.clone(),
+                            None => {
+                                let held = w.hotbar().get(w.slot).copied();
+                                let base = held.map(|b| pretty(w.block_name(b))).unwrap_or_default();
+                                // a shape family in hand (a stair, a slab) says so, not just its base
+                                match shapes_now.held.as_ref().filter(|(b, _)| Some(*b) == held) {
+                                    Some((_, family)) => format!("{base} {family}"),
+                                    None => base,
+                                }
+                            }
+                        };
+                        panel.spawn(text(format!("In your hand: {name}"), &style, 15.0, INK));
                     }
                 }
-                Screen::Inventory => {
-                    // docs/design/build-prefabs-and-drag.md, section 3: drawn by `menu::blocks`
-                    let no_shapes = ShapeMenu::default();
-                    let shapes_now = shapes.as_deref().unwrap_or(&no_shapes);
-                    let groups = inventory_groups(&w, &blocks, shapes_now);
-                    let ctx = blocks::Ctx { w: &w, blocks: &blocks, assets: &assets, style: &style, shapes: shapes_now };
-                    blocks::draw(panel, &mut menus, &mut icons, props.as_deref_mut(), &groups, &ctx, &mut note);
-                    let name = match &w.hand_prop {
-                        Some(p) => p.name.clone(),
-                        None => {
-                            let held = w.hotbar().get(w.slot).copied();
-                            let base = held.map(|b| pretty(w.block_name(b))).unwrap_or_default();
-                            // a shape family in hand (a stair, a slab) says so, not just its base
-                            match shapes_now.held.as_ref().filter(|(b, _)| Some(*b) == held) {
-                                Some((_, family)) => format!("{base} {family}"),
-                                None => base,
-                            }
-                        }
-                    };
-                    panel.spawn(text(format!("In your hand: {name}"), &style, 15.0, INK));
-                }
+            });
+            if screen == Screen::Graphics {
+                // one short line about the row that has focus (`show_hint`); its room is kept so the rows do not jump
+                panel.spawn((text(" ", &style, 13.0, QUIET), FocusHint, Node { min_height: Val::Px(20.0), flex_shrink: 0.0, max_width: Val::Px(560.0), ..default() }));
             }
             // what the buttons do, for the device in use
             panel
@@ -717,8 +720,28 @@ fn build(
                 });
         });
     });
-    if let Some(e) = wanted.or(first) {
+    // `VOX_MENU_FOCUS_LAST=1`: starts on the last button of the screen, to look at a long screen scrolled to its end
+    let at_end = std::env::var_os("VOX_MENU_FOCUS_LAST").is_some_and(|v| !v.is_empty() && v != "0");
+    if let Some(e) = if at_end { last.or(first) } else { wanted.or(first) } {
         focus.set(e, FocusCause::Navigated);
+    }
+}
+
+/// The line under the Graphics rows.
+#[derive(Component)]
+struct FocusHint;
+
+/// Fills the Graphics screen's hint line from the row that has focus (or the pointer over it).
+fn show_hint(focus: Res<InputFocus>, choices: Query<&Choice>, gfx: Res<GraphicsFile>, mut line: Query<&mut Text, With<FocusHint>>) {
+    let Ok(mut t) = line.single_mut() else { return };
+    let want = match focus.get().and_then(|e| choices.get(e).ok()) {
+        // the Frame generation row says what it is doing right now, when it is on in this run or the file
+        Some(Choice::Gfx(g @ Gfx::FrameGen(_))) if !gfx.frame_status.is_empty() => gfx.frame_status.as_str(),
+        Some(Choice::Gfx(g)) => graphics::hint(*g),
+        _ => " ",
+    };
+    if t.0 != want {
+        t.0 = want.to_string();
     }
 }
 
@@ -1179,7 +1202,8 @@ impl Plugin for MenuPlugin {
         if !app.is_plugin_added::<DirectionalNavigationPlugin>() {
             app.add_plugins(DirectionalNavigationPlugin);
         }
-        app.init_resource::<Menus>().init_resource::<Clicked>().init_resource::<GraphicsFile>().add_observer(clicked).add_systems(Update, (sync_dlss, sync_frame_generation)).add_systems(
+        scroll::plugin(app);
+        app.init_resource::<Menus>().init_resource::<Clicked>().init_resource::<GraphicsFile>().add_observer(clicked).add_systems(Update, (sync_dlss, sync_frame_generation, show_hint)).add_systems(
             Update,
             // before the hints: `build` despawns the old menu with its hints, and a hint's redraw
             // queued earlier in the frame would then act on a despawned entity and panic (seen in

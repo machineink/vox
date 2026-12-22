@@ -121,13 +121,13 @@ pub fn sync_dlss(mut gfx: ResMut<GraphicsFile>, available: Option<Res<crate::ups
     }
 }
 
-/// What frame generation is doing, in plain words, for the line under the rows. `asked` is whether this run
+/// What frame generation is doing, in plain words: the hint line says it while the Frame generation row has focus. `asked` is whether this run
 /// was started with it on; `in_file` is what the file says now (a change there waits for the next start).
 pub fn frame_generation_line(asked: bool, status: &crate::framegen::Status, in_file: bool) -> String {
     use crate::framegen::WhyNot;
     match (asked, in_file) {
         (false, false) => String::new(),
-        (false, true) => "Frame generation: turns on the next time the game starts".into(),
+        (false, true) => "Turns on the next time the game starts".into(),
         (true, _) => {
             let tail = if !in_file { " (turns off the next time the game starts)" } else { "" };
             let now = if status.running {
@@ -139,7 +139,7 @@ pub fn frame_generation_line(asked: bool, status: &crate::framegen::Status, in_f
                     None => "Starting".to_string(),
                 }
             };
-            format!("Frame generation: {now}{tail}")
+            format!("{now}{tail}")
         }
     }
 }
@@ -210,25 +210,42 @@ pub fn rows(settings: &Settings, display: &Display, dlss: bool) -> Vec<Row> {
             vec![(Choice::Gfx(Gfx::Sharpness(-1)), "-".into()), (Choice::Gfx(Gfx::Sharpness(1)), "+".into())],
         ));
     }
-    let frame_gen = if g.frame_generation.as_deref() == Some("on") { "On" } else { "Off" };
-    v.push((
-        "Frame generation".into(),
-        frame_gen.into(),
-        vec![(Choice::Gfx(Gfx::FrameGen(false)), "Off".into()), (Choice::Gfx(Gfx::FrameGen(true)), "On".into())],
-    ));
+    // one button that says the state and flips it, like the intro's
+    let frame_gen_on = g.frame_generation.as_deref() == Some("on");
+    v.push(("Frame generation".into(), String::new(), vec![(Choice::Gfx(Gfx::FrameGen(!frame_gen_on)), if frame_gen_on { "On" } else { "Off" }.into())]));
     v
 }
 
-/// The credit for NVIDIA DLSS, shown where it is offered (text only: the artwork is for NVIDIA to
-/// approve). The notices NVIDIA requires are in `licenses/NVIDIA-DLSS-NOTICES.txt` beside the game.
-pub const DLSS_CREDIT: &str = "Upscaling can use NVIDIA DLSS. NVIDIA and DLSS are trademarks of NVIDIA Corporation. Notices: licenses/NVIDIA-DLSS-NOTICES.txt in the game's folder.";
-
-/// What the Upscaling rows mean, in plain words, for the tab's foot.
-pub const UPSCALING_NOTE: &str = "Anti-aliasing smooths jagged edges: MSAA is the best and the heaviest, FXAA the lightest, SMAA in between; FXAA and SMAA turn off the experimental far ray march, and are not used while an upscaler is on. Upscaling draws the game smaller and stretches it back up, for more frames a second. Auto is Off, except FSR 1 on a Steam Deck. FSR works on any graphics card; DLSS needs an NVIDIA RTX card. Quality mode: Native is sharpest, Ultra Performance is fastest. Frame generation shows an extra, made-up frame between each pair the game draws, so motion looks smoother: it needs FSR 2 or DLSS and vsync, it makes the game draw at half your screen's refresh rate (with a little more delay on your controls), it turns itself off if the game cannot keep that up, and it leaves the HUD alone.";
+/// The one short line under the rows for the row that has focus: what it does, in plain words. The
+/// longer explanations are in `docs/upscaling.md`. The NVIDIA notices the DLSS licence asks for are in
+/// `licenses/NVIDIA-DLSS-NOTICES.txt` beside the game.
+pub fn hint(g: Gfx) -> &'static str {
+    match g {
+        Gfx::Detail(_) => "How much the game draws. Handheld is the lightest.",
+        Gfx::Window(_) => "Windowed, or the whole screen.",
+        Gfx::Fps(_) => "The game will not draw faster than this.",
+        Gfx::Brightness(_) => "Makes everything lighter or darker.",
+        Gfx::Intro => "The studio logo shown when the game starts.",
+        Gfx::Upscaler(_) => "Draws smaller, then sharpens, for more frames. DLSS is NVIDIA's (licenses folder).",
+        Gfx::UpscaleQuality(_) => "Native is sharpest. Ultra Performance is fastest.",
+        Gfx::Sharpness(_) => "How crisp the stretched picture looks.",
+        Gfx::FrameGen(_) => "Makes extra frames between real ones, for smoother motion. Needs FSR 2 or DLSS.",
+        Gfx::Aa(_) => "Smooths jagged edges. MSAA is best, FXAA is lightest.",
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_row_has_one_short_plain_hint() {
+        let all = [Gfx::Detail(0), Gfx::Window(0), Gfx::Fps(0), Gfx::Brightness(1), Gfx::Intro, Gfx::Upscaler(0), Gfx::UpscaleQuality(0), Gfx::Aa(0), Gfx::Sharpness(1)];
+        for g in all {
+            let h = hint(g);
+            assert!(!h.is_empty() && h.len() <= 90 && !h.contains('\n'), "{g:?}: {h}");
+        }
+    }
 
     #[test]
     fn steps_write_only_what_the_file_takes() {
@@ -259,7 +276,7 @@ mod tests {
     #[test]
     fn frame_generation_is_off_until_it_is_turned_on() {
         let (mut s, mut d) = (Settings::default(), Display::default());
-        let word = |s: &Settings, d: &Display| rows(s, d, true).iter().find(|r| r.0 == "Frame generation").map(|r| r.1.clone());
+        let word = |s: &Settings, d: &Display| rows(s, d, true).iter().find(|r| r.0 == "Frame generation").map(|r| r.2[0].1.clone());
         assert_eq!(word(&s, &d).as_deref(), Some("Off"));
         step(&mut s, &mut d, Gfx::FrameGen(true));
         assert_eq!(s.graphics.frame_generation.as_deref(), Some("on"));
@@ -276,10 +293,10 @@ mod tests {
         let idle = Status::default();
         assert_eq!(frame_generation_line(false, &idle, false), "");
         assert!(frame_generation_line(false, &idle, true).contains("next time the game starts"));
-        assert_eq!(frame_generation_line(true, &Status { running: true, ..idle }, true), "Frame generation: Running");
-        assert_eq!(frame_generation_line(true, &Status { why_not: Some(WhyNot::NeedsTemporalUpscaler), ..idle }, true), "Frame generation: Needs FSR 2 or DLSS");
+        assert_eq!(frame_generation_line(true, &Status { running: true, ..idle }, true), "Running");
+        assert_eq!(frame_generation_line(true, &Status { why_not: Some(WhyNot::NeedsTemporalUpscaler), ..idle }, true), "Needs FSR 2 or DLSS");
         let paused = Status { why_not: Some(WhyNot::CapMissed), retry_in: 42.4, ..idle };
-        assert_eq!(frame_generation_line(true, &paused, true), "Frame generation: Paused: frame rate too low (trying again in 42 s)");
+        assert_eq!(frame_generation_line(true, &paused, true), "Paused: frame rate too low (trying again in 42 s)");
         assert!(frame_generation_line(true, &Status { running: true, ..idle }, false).ends_with("(turns off the next time the game starts)"));
     }
 

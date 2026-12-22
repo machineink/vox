@@ -305,6 +305,22 @@ on a GPU without DLSS the client says so and runs FSR 2 instead. Nothing has dra
 - **Not done:** DLSS ray reconstruction, NVIDIA's own frame generation (DLSS 3/4 through Streamline; ours is above) and DLAA-specific tuning (the `dlaa` quality is
   passed through).
 
+## What each Graphics row means (the longer text)
+
+The Graphics screens show one short line per row (in the game, under the rows, for the row that has
+focus). The longer explanations live here.
+
+- **Anti-aliasing.** MSAA is the best and the heaviest, FXAA the lightest, SMAA in between. FXAA and
+  SMAA turn off the experimental far ray march, and are not used while an upscaler is on. Automatic is
+  MSAA, except Off on Low and the Steam Deck.
+- **Upscaling.** The game is drawn smaller and stretched back up, for more frames a second. Automatic is
+  Off, except FSR 1 on a Steam Deck. FSR works on any graphics card; DLSS needs an NVIDIA RTX card (on
+  any other the game uses FSR 2 and says so).
+- **Quality mode.** Native is sharpest, Ultra Performance is fastest.
+- **NVIDIA.** The credit and trademark notices for DLSS are in `licenses/NVIDIA-DLSS-NOTICES.txt` beside
+  the game, and the launcher's Graphics page says "NVIDIA and DLSS are trademarks of NVIDIA
+  Corporation".
+
 ## Settings, presets and builds
 
 **Settings** (`settings.toml`, `[graphics]`; the launcher's Graphics page and the game's Graphics tab write the
