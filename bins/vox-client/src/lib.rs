@@ -169,6 +169,11 @@ pub struct Start {
     /// `anti_aliasing`); unset is the preset's own (`vox_world::aa`)
     #[serde(default)]
     pub aa: Option<String>,
+    /// frame generation: `on` or `off` (`--frame-generation`, or `VOX_FRAME_GENERATION`, else
+    /// `settings.toml`'s `frame_generation`); unset is off. It runs only with FSR 2 or DLSS, on a
+    /// vsync present mode (`vox_world::framegen`)
+    #[serde(default)]
+    pub frame_generation: Option<String>,
     /// overrides of the far-field numbers, each `key=value` (keys and rules in
     /// vox_world::detail). The desktop fills them from `--far-<key>` flags and `VOX_FAR_<KEY>`
     /// environment variables; the page may send them too. Bad pairs are logged and ignored.
@@ -364,7 +369,9 @@ pub fn app(start: Start, assets: String) -> App {
     let frame_log = measure::Config::from_env();
     #[cfg(target_arch = "wasm32")]
     let frame_log: Option<()> = None;
-    let present_mode = if frame_log.is_some() { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync };
+    // (`VOX_FRAME_VSYNC=1` keeps vsync for a run that times frame generation: it needs the display's pace)
+    let keep_vsync = std::env::var("VOX_FRAME_VSYNC").is_ok_and(|v| !v.is_empty() && v != "0");
+    let present_mode = if frame_log.is_some() && !keep_vsync { bevy::window::PresentMode::AutoNoVsync } else { bevy::window::PresentMode::AutoVsync };
     // the display settings (display.rs). A measurement run or a picture (`VOX_SCREENSHOT`) keeps the
     // defaults: its frame times and pictures are compared with others', so the player's window mode,
     // frame limit and brightness do not apply to it. The browser's settings are the defaults too
@@ -426,7 +433,9 @@ pub fn app(start: Start, assets: String) -> App {
     ))
     .insert_resource(upscale)
     .insert_resource(aa)
+    .insert_resource(vox_world::framegen::Settings { enabled: start.frame_generation.as_deref().is_some_and(|w| matches!(w.trim().to_ascii_lowercase().as_str(), "on" | "true" | "1" | "yes")) })
     .add_plugins(vox_world::upscale::UpscalePlugin)
+    .add_plugins(vox_world::framegen::FrameGenPlugin)
     .add_plugins((vox_world::far_march::FarMarchPlugin, FrameTimeDiagnosticsPlugin::default(), vox_world::input::InputPlugin, vox_world::voice::plugin::VoicePlugin, vox_world::hud::HudPlugin, vox_world::wheel::WheelPlugin, vox_world::menu::MenuPlugin, vox_world::props::PropPlugin, vox_world::fluid::FluidPlugin, vox_world::biomes::BiomePlugin, vox_world::plants::PlantsPlugin, vox_world::fire_draw::FirePlugin, vox_world::icicles::IciclesPlugin, vox_world::ambience::AmbiencePlugin, vox_world::works_sound::WorksSoundPlugin))
     // the agents the server moves (ai-navigation.md section 6): a call of its own, the tuple above is full
     .add_plugins(vox_world::agents::AgentsPlugin)
@@ -540,6 +549,8 @@ pub fn app(start: Start, assets: String) -> App {
         }
         app.add_plugins(capture::CapturePlugin(capture::Setup { overrides: far_overrides, auto_quality: auto_quality_on, env_seconds, delay_s }));
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    framegen_log::install(&mut app);
     // measurement mode is native only (`measure` is not built for the browser)
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(config) = frame_log {
@@ -1781,6 +1792,8 @@ impl TaskPluginThreads {
 /// (`WgpuSettingsPriority::Functionality`), so nothing is forced here.
 #[cfg(not(target_arch = "wasm32"))]
 mod measure;
+#[cfg(not(target_arch = "wasm32"))]
+mod framegen_log;
 
 /// The log plugin: Bevy's defaults, and on the desktop the journal's layer and span filter
 /// (`journal.rs`).

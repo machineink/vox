@@ -73,6 +73,9 @@ pub struct GraphicsForm {
     /// 0 to 1
     #[serde(default)]
     pub sharpness: Option<f64>,
+    /// `off` or `on`; `None` is off
+    #[serde(default)]
+    pub frame_generation: Option<String>,
 }
 
 /// The `[display]` table as the page edits it (`vox_settings::Display`). `None` is "the game
@@ -200,6 +203,7 @@ fn check_graphics(g: &GraphicsForm) -> Result<Graphics, String> {
         upscale_quality: g.upscale_quality.clone(),
         anti_aliasing: g.anti_aliasing.clone(),
         sharpness: g.sharpness,
+        frame_generation: g.frame_generation.clone(),
     }
     .sanitized();
     if problems.is_empty() { Ok(clean) } else { Err(problems.join("; ")) }
@@ -265,7 +269,7 @@ pub fn load(dir: &Path) -> Loaded {
     Loaded {
         folder: dir.to_string_lossy().into_owned(),
         settings: GameSettings {
-            graphics: GraphicsForm { detail: g.detail, intro: g.intro, far: g.far, upscaler: g.upscaler, upscale_quality: g.upscale_quality, anti_aliasing: g.anti_aliasing, sharpness: g.sharpness },
+            graphics: GraphicsForm { detail: g.detail, intro: g.intro, far: g.far, upscaler: g.upscaler, upscale_quality: g.upscale_quality, anti_aliasing: g.anti_aliasing, sharpness: g.sharpness, frame_generation: g.frame_generation },
             controls,
             voice: Voice::load(dir),
             display: DisplayForm { window: display.window, fps: display.fps, brightness: display.brightness },
@@ -343,6 +347,9 @@ pub fn fill_graphics(dir: &Path, own: &Graphics) -> Result<Graphics, String> {
     }
     if merged.sharpness.is_none() {
         merged.sharpness = own.sharpness;
+    }
+    if merged.frame_generation.is_none() {
+        merged.frame_generation = own.frame_generation.clone();
     }
     for (key, value) in &own.far {
         merged.far.entry(key.clone()).or_insert_with(|| value.clone());
@@ -472,6 +479,7 @@ mod tests {
             ("upscale quality", Box::new(|s| s.graphics.upscale_quality = Some("max".into()))),
             ("anti-aliasing", Box::new(|s| s.graphics.anti_aliasing = Some("taa".into()))),
             ("sharpness", Box::new(|s| s.graphics.sharpness = Some(3.0))),
+            ("frame generation", Box::new(|s| s.graphics.frame_generation = Some("auto".into()))),
             ("far key", Box::new(|s| drop(s.graphics.far.insert("bogus".into(), "1".into())))),
             ("far value", Box::new(|s| drop(s.graphics.far.insert("march".into(), "1 2".into())))),
             ("action", Box::new(|s| drop(s.controls.keyboard.insert("Teleport".into(), vec![])))),

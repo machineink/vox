@@ -40,7 +40,7 @@
 //! `settings.toml` in that folder (`vox_settings::Settings`) gives defaults for the graphics flags:
 //! `[graphics]` takes `detail` (`desktop`, `browser`, `mobile`, `high` or `deck`), `intro` (`false` leaves the intro
 //! out), `upscaler` (`off`, `fsr1`, `fsr2` or `dlss`; off if unset), `upscale_quality` (`native`, `quality`,
-//! `balanced`, `performance` or `ultra`), `anti_aliasing` (`off`, `msaa`, `fxaa` or `smaa`; `--aa`) and `sharpness` (0 to 1), and a `[graphics.far]` table of the same keys as `--far-<key>`. A flag or environment
+//! `balanced`, `performance` or `ultra`), `anti_aliasing` (`off`, `msaa`, `fxaa` or `smaa`; `--aa`), `frame_generation` (`on` or `off`; off if unset; `--frame-generation`) and `sharpness` (0 to 1), and a `[graphics.far]` table of the same keys as `--far-<key>`. A flag or environment
 //! variable that is given wins over the file; a value the file gets wrong is ignored and
 //! `vox.log` says so. The browser client has no such file.
 //!
@@ -171,6 +171,7 @@ fn main() {
         dlss_quality: arg("--dlss-quality"),
         upscale_quality: graphics.upscale_quality.clone(),
         aa: arg("--aa").or_else(|| env_word("VOX_AA")).or_else(|| graphics.anti_aliasing.clone()),
+        frame_generation: arg("--frame-generation").or_else(|| env_word("VOX_FRAME_GENERATION")).or_else(|| graphics.frame_generation.clone()),
         far: far_with_defaults(&graphics, far_overrides(&args)),
         bevel: bevel_flag(arg("--bevel").as_deref()),
         intro: intro_on(args.iter().any(|a| a == "--no-intro" || a == "--witness"), std::env::var("VOX_NO_INTRO").ok().as_deref(), graphics.intro),

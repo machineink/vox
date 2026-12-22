@@ -1,6 +1,6 @@
 # Upscaling for Vox: an assessment
 
-Status: **FSR 1, a temporal FSR 2/3-style upscaler and DLSS are built** (the sections below; DLSS is in the Windows and Linux release builds, and untested on RTX); frame generation is a pacing spike only (see "FSR 3-style frame generation"). The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
+Status: **FSR 1, a temporal FSR 2/3-style upscaler and DLSS are built** (the sections below; DLSS is in the Windows and Linux release builds, and untested on RTX); frame generation is built for vsync displays (see "Frame generation (vsync only)"; off by default). The assessment was written alongside the foliage PR (`docs/design/foliage.md`)
 because both aim at the same thing: the Steam Deck is GPU-bound at high resolution, and drawing
 fewer pixels is the other half of drawing fewer triangles.
 
@@ -148,59 +148,110 @@ softest part, since every frame the leaves move, the history is resampled and lo
 - Prepass cost on the Deck, and the 0.5 scale and below the quality of this path is built for,
   are untested on that hardware.
 
-### FSR 3-style frame generation: pacing spike (not built into the game)
+### Frame generation (vsync only)
 
-John asked for frame generation as a desktop option (not the Deck). It needs the upscaler's motion vectors
-and depth (this path has them), an interpolation pass between two real frames, the HUD drawn on top of the
-generated frame un-interpolated, and, the hard part, a way to **present the generated frame between the real
-ones at an even pace**. AMD's SDK cannot take wgpu resources, so it would be our own pass like the FSR 2 one.
-Frame generation adds a frame of latency and wants a base of about 60 fps; below that it feels worse than not
-using it. This section is the result of a spike on the pacing question only (`bins/vox-client/examples/framegen_pacing.rs`:
-a scene of tunable cost, rendered on every second update into an image; the window shows a plain 50/50 blend
-of the last two real frames in between, standing in for the interpolation shader; no game code).
+`frame_generation = "on"` under `[graphics]` (or `--frame-generation on`, `VOX_FRAME_GENERATION=on`; the Graphics
+screen and the launcher's Graphics page have it; **off in every preset, the Steam Deck's too**). The display shows
+twice as many frames as the world draws: the world is drawn on every second update, and the update between shows a
+frame made from the real frames either side of it. Code: `crates/vox-world/src/framegen/` (`mod.rs` the rig,
+`governor.rs` the switching rule, `render.rs` + `assets/shaders/framegen_interp.wesl` the pass).
 
-**What the stack allows.** Bevy presents exactly one swapchain image per update, from one submission of that
-update's whole render graph; I found no present timing in wgpu 29's API (nothing like `VK_GOOGLE_display_timing`, so the table below is a model), and no second present per update. So a generated frame has to be an update of its own, and the display's rate is the
-update rate: **every update presents once, and updates alternate real (draws the scene into an image, presents
-the previous real frame) and generated (presents the blend)**. The scene's cost is paid inside the real update's
-submission, so that update's present waits behind it.
+**What the player gets, and costs.** Smoother motion on a 60 Hz or faster display, from a base of half the refresh rate
+(30 real frames a second at 60 Hz). It is not more real frames: the picture still changes 30 times a second, with
+a made-up frame between, and a real frame reaches the screen one update (half a real frame, 16.7 ms at 60 Hz) after it
+is drawn, on top of the extra frame the interpolation needs, so controls feel a little later. The HUD and menus are not
+interpolated (see below). Worth it for a world that runs at 35 to 50 fps without it; not for one already at 60.
 
-**Measured** (the Radeon 890M, 60 Hz, Fifo; the display time of each present is *modelled* from the GPU's
-completion times on the vblank grid, because nothing in wgpu reports when a frame was actually shown; the CPU
-side of Bevy's pipelined rendering is as in the game). "Base" is the plain loop with the same scene, "framegen" the
-alternating loop; intervals are between consecutive presents, in ms:
+**What it needs.** FSR 2 or DLSS (their motion vectors and depth; `WhyNot::NeedsTemporalUpscaler` otherwise), a vsync
+present mode (the game's default; the browser build never), and the world camera alone on the window (the studio intro
+draws over it, so generation starts when the game does). The in-game screen and the launcher say so in plain words.
 
-| scene (`FG_COST`) | plain loop: updates/s, interval mean (sd) | framegen: updates/s, real-to-generated, generated-to-real |
-|---|---|---|
-| 6000 spheres | 45.7, 21.9 (7.8; a mix of 16.7 and 33.3) | 60.1, 16.65 (0.0), 16.72 (0.8, max 33) |
-| 9000 | 41.3, 24.2 (9.5) | 57.5, 16.65 (0.0), 18.1 (5.5, max 67) |
-| 10500 | 39.0, 25.7 (8.4) | 54.5, 16.65 (0.0), 20.0 (6.7, max 33) |
+**How it works.**
+1. The world camera draws into an image (two of them in turn: the last real frame stays); `upscaling` ends the
+   camera's graph, then `interpolate` (`render.rs`) draws the half-way frame into a third image and this frame's
+   linear depth into one of two depth images, which the next pass reads as the "depth before".
+2. The pass (`framegen_interp.wesl`): for an output pixel it finds where the surface that is there half way between the
+   two frames sits in the later frame (the motion vector at that place, the nearest surface's of a 3x3, three steps,
+   so a surface that moves far is not given its neighbour's motion), takes the later frame there and the earlier frame
+   one motion vector back, and averages them. Where the depths of the two do not agree (a surface uncovered or covered
+   between the frames) it takes the nearer one's colour; where one of the two is off the screen it takes the other;
+   the sky, which has no motion vector, gets the camera's turn (the same `view_delta` the FSR 2 resolve uses). After a
+   cut (the camera moved more than 8 m, a resize, the first frame) it shows the real frame.
+3. A second camera (the presenter, order 100) draws the window: one full-window `ImageNode` under everything (the
+   generated image on a real update, the real image on the next) and the HUD and menus on top of it. The presenter is the
+   default UI camera while generation runs, so the HUD is drawn every update at the display's rate, sharp and never
+   blended.
+4. Time: the world's `Time<Virtual>` is paused on the generated updates and runs at double speed on the real ones,
+   so the simulation advances in whole real frames, Bevy's motion vectors (which come from the last frame the world
+   moved) span exactly one real frame, and `FrameCount` (which the upscalers jitter by) counts real frames only.
+5. **Pacing.** Every update presents once and a vsync present is one display interval, so the display itself
+   spaces the frames; the real frames come at half the refresh rate with no frame limiter of our own. (The
+   Graphics screen's frame limit is not special-cased: not tried together.)
 
-So **with a vsync display and the base capped to half the refresh, even pacing is achievable**: while the
-real frame is as cheap as the 6000-sphere scene (the plain loop manages about 46 fps on it, so it costs very roughly 20 ms) every present lands on its own vblank, and the
-picture is 60 presents a second where the plain loop gave an irregular 45. With the scene 50% bigger the real frame spills into
-a third vblank now and then and the generated frames land late (the max column; sd 5 to 7 ms). The budget is therefore "base fps cap = refresh/2, and the real frame
-must finish in not much more than one vblank of the 60 Hz display"; the same rule on a 144 Hz display would cap the base at 72 and want
-the real frame done in about 7 to 10 ms (not measured). The cost is latency: a real frame is shown two
-updates after it is drawn (about 33 ms at 60 Hz) on top of its own render time, and the motion the eye gets is
-still the base rate's (30 real frames a second), only smoother.
+**When it switches itself off.** `governor.rs`: it needs the real frame, and the update after it, to fit in two
+refresh intervals. It watches the last 40 pairs (judging from 20); if 30% of them took longer than 2.5 intervals
+(a vblank lost) it turns generation off and waits 10 s, then tries again, doubling the wait (to 120 s) each time
+it fails, and starting from 10 s again after a minute of running well. The game says so in `vox.log`
+(`[framegen] ...`), and `framegen::Status` has the reason for the screens. Turning the setting off and on again
+starts over. `VOX_FRAMEGEN_PIN=1` stops it switching off (for looking at it, or timing, on a machine that cannot hold
+the cap).
 
-**Timed present for an uncapped or VRR display: not achieved.** The attempt (Immediate present; wait for the
-real frame's GPU completion, present the generated frame at once, the real frame half an interval later) ran at
-8 updates a second and did not converge: the generated update's present is held behind the whole real update's
-submission, so the two cannot be spaced apart unless the real frame's GPU work is kept out of the presenting
-submission. Bevy 0.20 submits one batch per update, so that needs a change to its renderer (a second queue
-submission ordered before the window's camera) or a separate present thread, neither of which I tried to build.
-Not offered.
+**Not supported: uncapped and variable-refresh displays.** There the generated frame would have to be presented
+half way between two real ones in time, and a present cannot be timed in this stack (Bevy presents one image per update
+from one submission of the whole update and wgpu 29 reports no present times). The attempt (Immediate present; wait for
+the real frame's GPU completion, present the generated frame at once, the real frame half an interval later) ran
+at 8 updates a second and did not converge, because the generated update's present is held behind the whole real
+update's submission. It needs a change to Bevy's renderer (a second submission before the window's camera) or a
+present thread. A window that is not on a vsync present mode therefore does not generate frames (it says "Needs vsync on").
 
-**Options** (for John): (1) build the vsync-only version: world camera into an offscreen image, the HUD/UI on a
-separate camera onto the window every update, our interpolation pass (motion-vector warp of the last two real
-frames plus disocclusion fallback), a "Frame generation" setting that is only allowed with a temporal upscaler (FSR 2
-or DLSS) or the motion-vector prepass and that caps the base to half the refresh with Fifo; my rough estimate is about a week, and
-the GPU cost of the interpolation pass is not yet measured; (2) wait for Bevy's present-timing and multi-submission
-work before an uncapped mode; (3) leave it out and rely on DLSS 3/4 frame generation through NVIDIA's own
-(Streamline) path on RTX cards, which is not integrated here. Run it yourself:
-`FG_MODE=plain|vsync|timed FG_COST=6000 cargo run --release -p vox-client --example framegen_pacing`.
+#### Measured
+
+`tools/dev/framegen_bench.sh` (the game in the Home world; `FG_UPSCALE`, `FG_SIZE`), `bins/vox-client/examples/framegen_scene.rs`
+(spheres on an orbiting camera with a HUD counter; `FG`, `FG_COST`, `FG_TESS`, `FG_SPEED`), both with
+`VOX_FRAMEGEN_LOG=<csv>` (`framegen_log.rs`). The machine is a Radeon 890M laptop at 59.88 Hz, X11 through the
+compositor, **shared with other jobs (load average 3 to 40 across these runs)**, and the figures are of the update interval
+(an update ends when its frame is presented; wgpu reports no present times), not of when a frame was seen.
+
+* **Cost of the pass:** the interpolation pass takes 0.19 to 0.51 ms of GPU time at 1280x720 (mean 0.25 ms in the
+  clean run; the higher figures were while other jobs used the GPU). The presenter's quad and the second camera are not
+  timed separately. Five extra images at the window's size while it runs (two real frames, the generated one, two depth images: about 18 MB at 1280x720, 166 MB at 4K).
+* **Pacing, a clean run** (load average about 3; `framegen_scene`, 1500 spheres cut at 125, FSR 2 at 0.67; a GPU-bound
+  scene): without generation 20.4 ms an update (49 a second, sd 1.5); with it **60.0 updates a second**, mean 16.67 ms,
+  sd 3.1, p95 21.0, p99 22.2, max 24.1 (the display's 16.7 ms), a real frame and the update after it together 33.3 ms
+  (the cap held). So the display gets 60 frames a second where the plain loop gave 49, from 30 real frames.
+* **Not a clean result elsewhere.** The next two repeats ran while the machine's load rose to 23 (other jobs): the first
+  switched generation off partway (the governor doing its job: 34 ms updates once it was off), the second did not
+  hold the cap at all (the plain loop was 46 ms an update then). In the game (Home world, 1280x720, FSR 2) the plain loop
+  already runs at 29 to 40 ms an update on this machine with this load, and generation did not hold the cap there; the CPU
+  cost of the game's systems, which run on every update, is paid twice per real frame (the generated update still runs the
+  whole `Update` schedule), so a world that is CPU-bound rather than GPU-bound gains little. On a quiet machine with a
+  GPU-bound world it should hold; I could not show that for the game itself here.
+* **The picture** (`docs/screenshots/framegen-compare.png`: real frame before, generated, real frame after, and the world
+  drawn at the half-way camera angle, for the truth; `-fast.png` the same at a much faster turn). `framegen_scene`
+  writes the camera's angle at every update (`FG_ANGLES`) and draws the world still at any angle (`FG_ANGLE`,
+  `FG_SHOT`), so the generated frame can be scored against the frame it stands in for (the HUD counter masked out).
+  Mean absolute error in 8-bit levels (PSNR in dB), against the world at the middle angle:
+
+  | camera turn | real frames apart (truth vs truth) | generated | plain 50/50 blend | either real frame | the real frame against its own truth (noise floor) |
+  |---|---|---|---|---|---|
+  | 15 degrees a second (about 0.6 degrees a real frame, 7 pixels) | 12.6 | **3.3** (24.4 dB) | 4.8 (24.8 dB) | 7.1 (21.3 dB) | 1.7 |
+  | 40 degrees a second (about 1.6 degrees a real frame, 25 pixels) | 30.3 | **8.9** (19.0 dB) | 13.1 (19.4 dB) | 17.5 (16.2 dB) | 1.8 |
+
+  So the generated frame is about a third closer to the truth than a plain blend by mean error and about as
+  close by PSNR (its errors are fewer but sharper), and far closer than showing a real frame twice. At 7 pixels of motion
+  it looks clean. **At 25 pixels it shows ghosted edges on near objects** (second picture): where a near surface passes
+  in front of a far one, the single motion vector per pixel is wrong for some of the pixels next to the edge, and the
+  nearer-wins rule picks a displaced copy. That is a known limit of this kind of interpolation; a better pass would
+  search a neighbourhood of motion vectors, or use the optical flow of the two colour frames as well. Real play (walking,
+  a camera that turns gently) is mostly in the first row. Not tried: fast rotation at 120 Hz, particles (they have no
+  motion vectors of their own) and water, the sky's clouds, which drift with no vector (the camera's turn is used).
+* **Not measured:** the Steam Deck, DLSS (no RTX here), a 120 Hz or faster display, 4K.
+
+**Earlier spike** (`examples/framegen_pacing.rs`, kept): a scene of tunable cost drawn on every second update into an image and a
+plain 50/50 blend as the in-between frame, with the display time of each present modelled from GPU completions
+on the vblank grid. At 6000 spheres the plain loop ran 45.7 updates a second (21.9 ms, sd 7.8, a mix of 16.7 and 33.3) and
+generation 60.1 with 16.65 (sd 0.0) and 16.72 (sd 0.8, max 33); at 9000 and 10500 spheres the real frame spilled into a
+third vblank now and then (sd 5.5 to 6.7, max 33 to 67 ms), which is why the governor exists.
 
 ## DLSS as built (optional, RTX only)
 
@@ -251,7 +302,7 @@ on a GPU without DLSS the client says so and runs FSR 2 instead. Nothing has dra
   the owner:** NVIDIA's logo artwork and its approval, for the splash screen and an about box (the game has
   no credits screen yet); until then the attribution is text only. NVIDIA may also name the application as
   a DLSS user in its marketing.
-- **Not done:** DLSS ray reconstruction, frame generation and DLAA-specific tuning (the `dlaa` quality is
+- **Not done:** DLSS ray reconstruction, NVIDIA's own frame generation (DLSS 3/4 through Streamline; ours is above) and DLAA-specific tuning (the `dlaa` quality is
   passed through).
 
 ## What each Graphics row means (the longer text)

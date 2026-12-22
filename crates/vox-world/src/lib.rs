@@ -46,6 +46,7 @@ pub mod emote;
 pub mod entities;
 pub mod aa;
 pub mod far_march;
+pub mod framegen;
 pub mod upscale;
 pub mod far_tree;
 pub mod fire_draw;

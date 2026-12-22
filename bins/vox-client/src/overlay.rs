@@ -9,7 +9,8 @@
 //! what came in, the link, the far backlog) to the larger panels, where there is room.
 
 use bevy::prelude::*;
-use vox_hud::{PerfHudConfig, PerfHudExtras, PerfHudMode, PerfHudSystems};
+use vox_hud::{FrameGeneration, FrameGenerationState, PerfHudConfig, PerfHudExtras, PerfHudMode, PerfHudSystems};
+use vox_world::framegen::{FrameGenSystems, Settings as FrameGenSettings, Status as FrameGenStatus, WhyNot};
 use vox_support::perf::Second;
 use vox_world::client::{FarStats, WorldClient};
 
@@ -25,6 +26,31 @@ pub struct OverlayPlugin;
 impl Plugin for OverlayPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Update, refresh.before(PerfHudSystems::Refresh));
+        // tells the overlay about generated frames, in the update that shows them (see `frame_generation`)
+        app.add_systems(Update, frame_generation.after(FrameGenSystems).before(PerfHudSystems::Sample));
+    }
+}
+
+/// What the overlay should say about frame generation: Running while frames are being made, Paused when
+/// it is on in the settings but the governor has it off (the frame rate was too low), Off otherwise (also
+/// when it cannot run here, which the Graphics screen says). `Status::generated_frame` is true in the
+/// update that puts a generated frame on screen: rendering is pipelined, so the frame a real update
+/// interpolates is shown during the update after it, and that is the one marked, so the overlay's
+/// per-frame times and colours line up with what the display got.
+fn frame_generation(status: Option<Res<FrameGenStatus>>, settings: Option<Res<FrameGenSettings>>, generation: Option<ResMut<FrameGeneration>>) {
+    let (Some(status), Some(mut generation)) = (status, generation) else { return };
+    let want = if status.running {
+        FrameGenerationState::Running
+    } else if settings.is_some_and(|s| s.enabled) && status.why_not == Some(WhyNot::CapMissed) {
+        FrameGenerationState::Paused
+    } else {
+        FrameGenerationState::Off
+    };
+    if generation.state != want {
+        generation.state = want;
+    }
+    if status.running && status.generated_frame {
+        generation.mark_generated();
     }
 }
 

@@ -196,6 +196,25 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 </Row>
               </>
             )}
+            <Row label="Frame generation" hint="Shows a made-up frame between each pair the game draws, for smoother motion">
+              <SegmentedControl
+                size="xs"
+                aria-label="Frame generation"
+                value={s.graphics.frame_generation ?? "off"}
+                data={[
+                  { value: "off", label: "Off" },
+                  { value: "on", label: "On" },
+                ]}
+                onChange={(value) => setGraphics({ frame_generation: value })}
+              />
+            </Row>
+            {s.graphics.frame_generation === "on" && (
+              <Text size="xs" c="dimmed" pb="sm">
+                Needs FSR 2 or DLSS above, and vsync. The game then draws at half your screen's refresh rate, with a
+                little more delay on your controls, and turns frame generation off by itself if it cannot keep that up.
+                The HUD is not affected.
+              </Text>
+            )}
             <Text size="xs" c="dimmed" pb="sm">
               NVIDIA and DLSS are trademarks of NVIDIA Corporation.
             </Text>

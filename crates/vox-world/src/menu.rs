@@ -40,7 +40,7 @@ mod theme;
 mod companions;
 mod travel_map;
 pub use graphics::{Gfx, GraphicsFile};
-use graphics::sync_dlss;
+use graphics::{sync_dlss, sync_frame_generation};
 pub use scenes::{PLANETS, place_name};
 use theme::{BUTTON, BUTTON_FOCUS, CLEAR, EDGE, EDGE_FOCUS, INK, PANEL, QUIET};
 use rows::*;
@@ -427,6 +427,7 @@ fn build(
         || (device_changed && menus.top() == Some(Screen::Controls) && menus.capture.is_none())
         || (bindings.is_changed() && menus.top() == Some(Screen::Controls))
         || (settings.is_changed() && menus.top() == Some(Screen::Settings))
+        || (gfx.is_changed() && menus.top() == Some(Screen::Graphics))
         || (emotes.as_ref().is_some_and(|e| e.is_changed()) && menus.top() == Some(Screen::Emotes));
     if !redraw {
         return;
@@ -731,9 +732,11 @@ fn build(
 struct FocusHint;
 
 /// Fills the Graphics screen's hint line from the row that has focus (or the pointer over it).
-fn show_hint(focus: Res<InputFocus>, choices: Query<&Choice>, mut line: Query<&mut Text, With<FocusHint>>) {
+fn show_hint(focus: Res<InputFocus>, choices: Query<&Choice>, gfx: Res<GraphicsFile>, mut line: Query<&mut Text, With<FocusHint>>) {
     let Ok(mut t) = line.single_mut() else { return };
     let want = match focus.get().and_then(|e| choices.get(e).ok()) {
+        // the Frame generation row says what it is doing right now, when it is on in this run or the file
+        Some(Choice::Gfx(g @ Gfx::FrameGen(_))) if !gfx.frame_status.is_empty() => gfx.frame_status.as_str(),
         Some(Choice::Gfx(g)) => graphics::hint(*g),
         _ => " ",
     };
@@ -1200,7 +1203,7 @@ impl Plugin for MenuPlugin {
             app.add_plugins(DirectionalNavigationPlugin);
         }
         scroll::plugin(app);
-        app.init_resource::<Menus>().init_resource::<Clicked>().init_resource::<GraphicsFile>().add_observer(clicked).add_systems(Update, (sync_dlss, show_hint)).add_systems(
+        app.init_resource::<Menus>().init_resource::<Clicked>().init_resource::<GraphicsFile>().add_observer(clicked).add_systems(Update, (sync_dlss, sync_frame_generation, show_hint)).add_systems(
             Update,
             // before the hints: `build` despawns the old menu with its hints, and a hint's redraw
             // queued earlier in the frame would then act on a despawned entity and panic (seen in

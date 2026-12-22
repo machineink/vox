@@ -805,6 +805,8 @@ export interface GraphicsSettings {
   anti_aliasing: string | null;
   /** 0 to 1; null is the game's own. */
   sharpness: number | null;
+  /** off or on; null is off. */
+  frame_generation: string | null;
 }
 
 /** The anti-aliasing choices (the file's `anti_aliasing` values). */
