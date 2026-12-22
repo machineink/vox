@@ -117,7 +117,7 @@ impl WhyNot {
             WhyNot::NeedsTemporalUpscaler => "Needs FSR 2 or DLSS",
             WhyNot::NeedsVsync => "Needs vsync on",
             WhyNot::Busy => "Starts when the game does",
-            WhyNot::CapMissed => "Paused: the game cannot reach half your refresh rate",
+            WhyNot::CapMissed => "Paused: frame rate too low",
         }
     }
 }

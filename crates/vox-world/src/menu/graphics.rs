@@ -55,6 +55,8 @@ pub struct GraphicsFile {
     pub display: Display,
     /// whether this computer can run DLSS (set from `upscale::DlssAvailable` by [`sync_dlss`])
     pub dlss: bool,
+    /// what frame generation is doing right now, in words (set by [`sync_frame_generation`]); empty when it is off
+    pub frame_status: String,
     loaded: bool,
     /// what went wrong with the last save, shown under the rows
     pub problem: Option<String>,
@@ -116,6 +118,39 @@ pub fn sync_dlss(mut gfx: ResMut<GraphicsFile>, available: Option<Res<crate::ups
     let now = available.is_some_and(|a| a.0);
     if gfx.dlss != now {
         gfx.dlss = now;
+    }
+}
+
+/// What frame generation is doing, in plain words, for the line under the rows. `asked` is whether this run
+/// was started with it on; `in_file` is what the file says now (a change there waits for the next start).
+pub fn frame_generation_line(asked: bool, status: &crate::framegen::Status, in_file: bool) -> String {
+    use crate::framegen::WhyNot;
+    match (asked, in_file) {
+        (false, false) => String::new(),
+        (false, true) => "Frame generation: turns on the next time the game starts".into(),
+        (true, _) => {
+            let tail = if !in_file { " (turns off the next time the game starts)" } else { "" };
+            let now = if status.running {
+                "Running".to_string()
+            } else {
+                match status.why_not {
+                    Some(WhyNot::CapMissed) if status.retry_in >= 1.0 => format!("{} (trying again in {:.0} s)", WhyNot::CapMissed.text(), status.retry_in),
+                    Some(why) => why.text().to_string(),
+                    None => "Starting".to_string(),
+                }
+            };
+            format!("Frame generation: {now}{tail}")
+        }
+    }
+}
+
+/// Keeps [`GraphicsFile::frame_status`] as the running game has it.
+pub fn sync_frame_generation(mut gfx: ResMut<GraphicsFile>, settings: Option<Res<crate::framegen::Settings>>, status: Option<Res<crate::framegen::Status>>) {
+    let asked = settings.is_some_and(|s| s.enabled);
+    let in_file = gfx.settings.graphics.frame_generation.as_deref() == Some("on");
+    let line = frame_generation_line(asked, &status.map(|s| *s).unwrap_or_default(), in_file);
+    if gfx.frame_status != line {
+        gfx.frame_status = line;
     }
 }
 
@@ -233,6 +268,19 @@ mod tests {
         assert_eq!(s.graphics.frame_generation.as_deref(), Some("off"));
         // what it writes is a word the file takes
         assert!(vox_settings::FRAME_GENERATION.contains(&s.graphics.frame_generation.as_deref().unwrap()));
+    }
+
+    #[test]
+    fn frame_generation_says_what_it_is_doing() {
+        use crate::framegen::{Status, WhyNot};
+        let idle = Status::default();
+        assert_eq!(frame_generation_line(false, &idle, false), "");
+        assert!(frame_generation_line(false, &idle, true).contains("next time the game starts"));
+        assert_eq!(frame_generation_line(true, &Status { running: true, ..idle }, true), "Frame generation: Running");
+        assert_eq!(frame_generation_line(true, &Status { why_not: Some(WhyNot::NeedsTemporalUpscaler), ..idle }, true), "Frame generation: Needs FSR 2 or DLSS");
+        let paused = Status { why_not: Some(WhyNot::CapMissed), retry_in: 42.4, ..idle };
+        assert_eq!(frame_generation_line(true, &paused, true), "Frame generation: Paused: frame rate too low (trying again in 42 s)");
+        assert!(frame_generation_line(true, &Status { running: true, ..idle }, false).ends_with("(turns off the next time the game starts)"));
     }
 
     #[test]
