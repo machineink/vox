@@ -190,11 +190,14 @@ impl Plugin for FrameGenPlugin {
     }
 }
 
+/// Every camera but the world's and the presenter's.
+type OtherCameras = (With<Camera>, Without<WorldCamera>, Without<Presenter>);
+
 /// Why the world camera cannot run frame generation right now, if it cannot.
 fn blocked(
     cams: &Query<(Option<&upscale::Upscale>, Option<&upscale::DlssOn>), With<WorldCamera>>,
     window: Option<&Window>,
-    others: &Query<&RenderTarget, (With<Camera>, Without<WorldCamera>, Without<Presenter>)>,
+    others: &Query<&RenderTarget, OtherCameras>,
 ) -> Option<WhyNot> {
     let Ok((up, dlss)) = cams.single() else { return Some(WhyNot::Busy) };
     if !(dlss.is_some() || up.is_some_and(|u| u.temporal)) {
@@ -234,7 +237,7 @@ fn drive(
     mut images: ResMut<Assets<Image>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cam_info: Query<(Option<&upscale::Upscale>, Option<&upscale::DlssOn>), With<WorldCamera>>,
-    others: Query<&RenderTarget, (With<Camera>, Without<WorldCamera>, Without<Presenter>)>,
+    others: Query<&RenderTarget, OtherCameras>,
     mut world_cam: Query<(Entity, &mut Camera), With<WorldCamera>>,
     mut shown: Query<&mut ImageNode, With<Shown>>,
     mut dump: Local<Dump>,
@@ -261,11 +264,12 @@ fn drive(
         disengage(&mut commands, state, &mut virtual_time, &mut world_cam);
         *frame = FrameState::default();
     }
-    if state.rig.is_none() && want {
-        if let (Some(window), Ok((cam, _))) = (window, world_cam.single()) {
-            crate::note!("[framegen] on at {}x{}", size.x, size.y);
-            engage(&mut commands, state, &mut images, window, cam, size);
-        }
+    if state.rig.is_none()
+        && want
+        && let (Some(window), Ok((cam, _))) = (window, world_cam.single())
+    {
+        crate::note!("[framegen] on at {}x{}", size.x, size.y);
+        engage(&mut commands, state, &mut images, window, cam, size);
     }
     status.running = state.rig.is_some();
     status.why_not = match (settings.enabled, block) {
@@ -420,6 +424,7 @@ impl Dump {
                         }
                     });
                 }
+                crate::note!("[framegen] dump: real frames {} and {} (the {}th and {}th real updates since it began)", rig.reals - 1, rig.reals, rig.reals - 1, rig.reals);
                 self.done_at = Some(rig.index);
             }
         }

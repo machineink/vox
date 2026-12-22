@@ -21,7 +21,7 @@ pub fn install(app: &mut App) {
     if !app.is_plugin_added::<bevy::render::diagnostic::RenderDiagnosticsPlugin>() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
     }
-    app.insert_resource(Log { path, ..Default::default() }).add_systems(Last, record);
+    app.insert_resource(Log { path }).add_systems(Last, record);
 }
 
 #[derive(bevy::ecs::resource::Resource, Default)]

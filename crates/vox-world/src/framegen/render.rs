@@ -133,11 +133,13 @@ fn init_pipelines(mut commands: Commands, device: Res<RenderDevice>, fullscreen:
     commands.insert_resource(InterpPipelines { layout, linear, variants });
 }
 
+type PrepareView = (Entity, &'static ExtractedView, Option<&'static MainPassResolutionOverride>, Option<&'static InterpState>);
+
 /// The uniform, and what this frame leaves for the next.
 fn prepare_views(
     mut commands: Commands,
     state: Res<FrameState>,
-    views: Query<(Entity, &ExtractedView, Option<&MainPassResolutionOverride>, Option<&InterpState>), With<FrameGenCamera>>,
+    views: Query<PrepareView, With<FrameGenCamera>>,
 ) {
     if !state.active {
         return;

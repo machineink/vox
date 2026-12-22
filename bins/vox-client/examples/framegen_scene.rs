@@ -3,7 +3,7 @@
 //! camera orbiting at a steady rate (so the motion is known), FSR 2 as the upscaler, and a HUD (a
 //! frame counter that changes every update) over it.
 //!
-//! `FG` is `on` or `off` (default on); `FG_COST` the number of spheres (default 3000); `FG_SPEED`
+//! `FG` is `on` or `off` (default on); `FG_COST` the number of spheres (default 3000) and `FG_TESS` how finely each is cut (default 48; more makes it GPU-bound); `FG_SPEED`
 //! the orbit in degrees a second (default 30); `FG_SECONDS` / `FG_WARMUP` the timed run (default 20
 //! and 4). `VOX_FRAMEGEN_LOG=<csv>` times the run (`framegen_log.rs`); `VOX_FRAMEGEN_DUMP=<folder>`
 //! saves the real frame before, the generated frame and the real frame after; `VOX_FRAMEGEN_PIN=1`
@@ -14,7 +14,7 @@
 #[path = "../src/framegen_log.rs"]
 mod framegen_log;
 
-use bevy::{prelude::*, window::PresentMode};
+use bevy::{app::AppExit, prelude::*, render::view::screenshot::{Screenshot, save_to_disk}, window::PresentMode};
 use vox_world::{WorldCamera, framegen, upscale};
 
 #[derive(Component)]
@@ -31,14 +31,17 @@ fn main() {
     .insert_resource(framegen::Settings { enabled: on })
     .add_plugins((upscale::UpscalePlugin, framegen::FrameGenPlugin))
     .add_systems(Startup, setup)
-    .add_systems(Update, (orbit, count));
+    .init_resource::<Angles>()
+    .add_systems(Update, (orbit, count, still_shot))
+    .add_systems(Last, (note_angle, write_angles));
     framegen_log::install(&mut app);
     app.run();
 }
 
 fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>) {
     let n: usize = std::env::var("FG_COST").ok().and_then(|s| s.parse().ok()).unwrap_or(3000);
-    let sphere = meshes.add(Sphere::new(0.45).mesh().uv(48, 24));
+    let tess: u32 = std::env::var("FG_TESS").ok().and_then(|s| s.parse().ok()).unwrap_or(48);
+    let sphere = meshes.add(Sphere::new(0.45).mesh().uv(tess, tess / 2));
     let colours = [Color::srgb(0.85, 0.35, 0.3), Color::srgb(0.3, 0.6, 0.85), Color::srgb(0.9, 0.8, 0.3), Color::srgb(0.4, 0.8, 0.45)];
     let mats: Vec<_> = colours.iter().map(|c| mats.add(StandardMaterial { base_color: *c, perceptual_roughness: 0.45, ..default() })).collect();
     let side = (n as f32).sqrt().ceil() as usize;
@@ -53,11 +56,48 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: Res
     commands.spawn((Text::new("frame 0"), Node { position_type: PositionType::Absolute, top: Val::Px(12.0), left: Val::Px(12.0), ..default() }, TextFont { font_size: bevy::text::FontSize::Px(28.0), ..default() }, Counter));
 }
 
+/// The camera's angle (degrees) at every update, and whether the update drew the world: written to
+/// `FG_ANGLES=<file>` at the end of a run, so a generated frame can be compared with the world drawn
+/// at the angle half way between the two real frames' (`FG_ANGLE=<degrees>` holds the camera still
+/// at one angle; `FG_SHOT=<png>` saves the window after a while and quits).
+#[derive(Resource, Default)]
+struct Angles {
+    now: f32,
+    rows: Vec<(f32, bool)>,
+}
+
+fn note_angle(mut a: ResMut<Angles>, state: Res<framegen::FrameState>) {
+    let row = (a.now, state.active && state.real);
+    a.rows.push(row);
+}
+
+fn write_angles(a: Res<Angles>, mut exit: MessageReader<AppExit>) {
+    if exit.read().next().is_some()
+        && let Ok(path) = std::env::var("FG_ANGLES")
+    {
+        let text: String = a.rows.iter().enumerate().map(|(i, (deg, real))| format!("{i},{deg},{}\n", u8::from(*real))).collect();
+        let _ = std::fs::write(path, text);
+    }
+}
+
+fn still_shot(mut commands: Commands, mut n: Local<u32>, mut exit: MessageWriter<AppExit>) {
+    let Ok(path) = std::env::var("FG_SHOT") else { return };
+    *n += 1;
+    if *n == 60 {
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+    }
+    if *n == 100 {
+        exit.write(AppExit::Success);
+    }
+}
+
 /// The camera goes round at a steady rate on the game's clock, which frame generation pauses on the
 /// updates it adds.
-fn orbit(time: Res<Time>, mut cam: Query<&mut Transform, With<WorldCamera>>) {
+fn orbit(time: Res<Time>, mut angles: ResMut<Angles>, mut cam: Query<&mut Transform, With<WorldCamera>>) {
     let speed: f32 = std::env::var("FG_SPEED").ok().and_then(|s| s.parse().ok()).unwrap_or(30.0);
-    let a = (time.elapsed_secs() * speed).to_radians();
+    let deg = std::env::var("FG_ANGLE").ok().and_then(|s| s.parse().ok()).unwrap_or_else(|| time.elapsed_secs() * speed);
+    angles.now = deg;
+    let a = deg.to_radians();
     for mut t in &mut cam {
         *t = Transform::from_xyz(a.sin() * 14.0, 4.0, a.cos() * 14.0).looking_at(Vec3::new(0.0, 1.0, 0.0), Vec3::Y);
     }
