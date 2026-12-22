@@ -44,7 +44,9 @@ const SQUASH_S: f64 = 0.1;
 const SQUASH_Y: f32 = 0.92;
 /// How far a flash moves a colour toward red, 0 to 1.
 const TINT: f32 = 0.65;
-/// How far behind the newest sample a shot is drawn, as players are (`pose::DELAY`), in seconds.
+/// How far behind the newest sample a shot is drawn, as a near player is (`pose::DELAY`), in
+/// seconds. A far player's avatar is held back longer (`pose::delay_for`), so its shots may
+/// lead it by up to the difference.
 const SHOT_DELAY_S: f64 = 0.1;
 /// Samples kept per shot.
 const SHOT_SAMPLES: usize = 4;

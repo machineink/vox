@@ -3,7 +3,7 @@
 //! The world's blocks arrive in chunks and are drawn chunk by chunk. You walk (or fly) your
 //! character around, first person by default, and build: break, place, pick, from the hotbar.
 //! Edits show at once and are undone if the server refuses them (vox-core's [`View`]).
-//! Everyone else in the world is drawn from their poses, played 100 ms behind.
+//! Everyone else in the world is drawn from their poses, played 0.1 to 0.4 s behind.
 //!
 //! Controls are actions ([`crate::input`]): the keyboard and mouse or a gamepad, rebindable;
 //! the HUD, quick wheel and menus are [`crate::hud`] and [`crate::menu`].
