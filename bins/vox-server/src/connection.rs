@@ -314,6 +314,7 @@ fn to_server_name(msg: &ToServer) -> &'static str {
         ToServer::DropItem { .. } => "DropItem",
         ToServer::Pickup { .. } => "Pickup",
         ToServer::Stamp { .. } => "Stamp",
+        ToServer::Input { .. } => "Input",
     }
 }
 
@@ -393,7 +394,7 @@ pub(super) async fn run_connection(server: Server, socket: WebSocket) {
 async fn player_loop(server: &Server, conn: u64, mut stream: futures_util::stream::SplitStream<WebSocket>, writer: tokio::task::JoinHandle<()>) {
     // poses and voice have no limit further on: cap them here, before they queue. Each has its
     // own count in the same one-second window.
-    let (mut window, mut poses, mut voices, mut views) = (Instant::now(), 0u32, 0u32, 0u32);
+    let (mut window, mut poses, mut voices, mut views, mut inputs) = (Instant::now(), 0u32, 0u32, 0u32, 0u32);
     while let Some(Ok(m)) = stream.next().await {
         match m {
             Message::Binary(b) => match wire::decode::<ToServer>(&b) {
@@ -404,7 +405,7 @@ async fn player_loop(server: &Server, conn: u64, mut stream: futures_util::strea
                             break;
                         }
                         if window.elapsed() >= Duration::from_secs(1) {
-                            (window, poses, voices, views) = (Instant::now(), 0, 0, 0);
+                            (window, poses, voices, views, inputs) = (Instant::now(), 0, 0, 0, 0);
                         }
                         poses += 1;
                         if poses > MAX_POSES_PER_SECOND {
@@ -415,10 +416,20 @@ async fn player_loop(server: &Server, conn: u64, mut stream: futures_util::strea
                     // more is someone making the world thread work for nothing
                     if let ToServer::View(_) = &msg {
                         if window.elapsed() >= Duration::from_secs(1) {
-                            (window, poses, voices, views) = (Instant::now(), 0, 0, 0);
+                            (window, poses, voices, views, inputs) = (Instant::now(), 0, 0, 0, 0);
                         }
                         views += 1;
                         if views > MAX_VIEWS_PER_SECOND {
+                            continue;
+                        }
+                    }
+                    // move commands are counted like poses: a client sends one batch a tick
+                    if let ToServer::Input { cmds, .. } = &msg {
+                        if window.elapsed() >= Duration::from_secs(1) {
+                            (window, poses, voices, views, inputs) = (Instant::now(), 0, 0, 0, 0);
+                        }
+                        inputs += 1;
+                        if !input_allowed(cmds, inputs) {
                             continue;
                         }
                     }
@@ -428,7 +439,7 @@ async fn player_loop(server: &Server, conn: u64, mut stream: futures_util::strea
                             continue;
                         }
                         if window.elapsed() >= Duration::from_secs(1) {
-                            (window, poses, voices, views) = (Instant::now(), 0, 0, 0);
+                            (window, poses, voices, views, inputs) = (Instant::now(), 0, 0, 0, 0);
                         }
                         voices += 1;
                         if voices > MAX_VOICE_PER_SECOND {
@@ -454,6 +465,16 @@ async fn player_loop(server: &Server, conn: u64, mut stream: futures_util::strea
 /// Voice packets per connection per second. Over this, packets are dropped here, before they
 /// reach the world thread.
 const MAX_VOICE_PER_SECOND: u32 = 120;
+
+/// [`ToServer::Input`] messages per connection per second, counted like poses. Over this they
+/// are dropped here (the connection stays), before they reach the world thread.
+const MAX_INPUTS_PER_SECOND: u32 = 40;
+
+/// Whether an `Input` that is the `n`th this second goes on to the world: within the cap and
+/// sane ([`wire::sane_input`]). One that is not is dropped, not a reason to disconnect.
+fn input_allowed(cmds: &[vox_core::movement::MoveCmd], n: u32) -> bool {
+    n <= MAX_INPUTS_PER_SECOND && wire::sane_input(cmds)
+}
 
 /// Raid parties from the directory's rules: an array of arrays of account ids. A missing or
 /// malformed key is no parties; non-numeric members are skipped. Capped, because the list
@@ -715,10 +736,29 @@ mod tests {
     }
 
     #[test]
+    fn connection_input_cap_drops_the_forty_first_in_a_second() {
+        use super::{MAX_INPUTS_PER_SECOND, input_allowed};
+        let cmds = [vox_core::movement::MoveCmd::default(); 4];
+        assert_eq!(MAX_INPUTS_PER_SECOND, 40);
+        assert!((1..=MAX_INPUTS_PER_SECOND).all(|n| input_allowed(&cmds, n)));
+        assert!(!input_allowed(&cmds, MAX_INPUTS_PER_SECOND + 1));
+    }
+
+    #[test]
+    fn connection_input_cap_drops_an_insane_list_whole() {
+        use super::input_allowed;
+        use vox_core::movement::MoveCmd;
+        assert!(!input_allowed(&[MoveCmd::default(); 17], 1), "more than 16 commands");
+        assert!(!input_allowed(&[MoveCmd { dir: [0, 0], flags: 0x80 }], 1), "an unknown flag");
+        assert!(input_allowed(&[], 1));
+    }
+
+    #[test]
     fn the_first_message_is_named_by_its_variant() {
         use super::to_server_name;
         assert_eq!(to_server_name(&ToServer::Respawn), "Respawn");
         assert_eq!(to_server_name(&ToServer::Pose { at: [0.0; 3], blob: Vec::new() }), "Pose");
+        assert_eq!(to_server_name(&ToServer::Input { first: 0, cmds: Vec::new() }), "Input");
         let view = vox_core::wire::View { centre: vox_core::world::ChunkKey([0, 0, 0]), radius: 4, rings: 0, budget_kbps: 0 };
         assert_eq!(to_server_name(&ToServer::View(view)), "View");
     }

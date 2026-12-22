@@ -178,7 +178,7 @@ def main():
             b = p.read_bytes()
             files.append({"path": p.relative_to(OUT).as_posix(), "sha256": hashlib.sha256(b).hexdigest(), "size": len(b)})
     manifest = {"schema": 2, "id": "vox-christmas", "version": "1.0.0", "name": "Christmas", "season": "christmas",
-                "protocol": {"min": 21, "max": 21}, "files": files}
+                "protocol": {"min": 21, "max": 22}, "files": files}
     (OUT / "pack.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"{len(items)} items, {len(emotes)} emotes, {len(files)} files in {OUT}")
 

@@ -650,7 +650,8 @@ pub(crate) mod tests {
         files.extend(tiles.into_iter().map(|(n, b)| (format!("blocks/tiles/{n}.png"), b)));
         let listed: Vec<String> = files.iter().map(|(p, b)| format!(r#"{{"path":"{p}","sha256":"{}","size":{}}}"#, sha256_hex(b), b.len())).collect();
         let pack_json = format!(
-            r#"{{"schema":1,"id":"cave-stone","version":"1.0.0","kind":"content","name":"Cave stone","protocol":{{"min":16,"max":21}},"files":[{}]}}"#,
+            r#"{{"schema":1,"id":"cave-stone","version":"1.0.0","kind":"content","name":"Cave stone","protocol":{{"min":16,"max":{}}},"files":[{}]}}"#,
+            vox_core::wire::PROTOCOL,
             listed.join(",")
         )
         .into_bytes();
@@ -847,8 +848,12 @@ pub(crate) mod tests {
             let h = vox_dist::pack::pack_hash(&j);
             (Loader::new(vec![want(&h, None)], "https://dir".into(), 0.0).unwrap(), j)
         };
-        let (l, j) = other(r#""min":16,"max":21"#, r#""min":22,"max":22"#);
-        assert!(l.manifest(0, &j).unwrap_err().contains("version of the game"));
+        let now = vox_core::wire::PROTOCOL;
+        // a pack for a newer protocol, and one for an older one
+        for (min, max) in [(now + 1, now + 1), (15, now - 1)] {
+            let (l, j) = other(&format!(r#""min":16,"max":{now}"#), &format!(r#""min":{min},"max":{max}"#));
+            assert!(l.manifest(0, &j).unwrap_err().contains("version of the game"), "{min}..{max}");
+        }
         let (l, j) = other("blocks/tiles/rock.png", "shaders/rock.wgsl");
         assert!(l.manifest(0, &j).unwrap_err().contains("not a file"));
     }
@@ -891,7 +896,8 @@ pub(crate) mod tests {
         ];
         let listed: Vec<String> = files.iter().map(|(p, b)| format!(r#"{{"path":"{p}","sha256":"{}","size":{}}}"#, sha256_hex(b), b.len())).collect();
         let pack_json = format!(
-            r#"{{"schema":1,"id":"props-only","version":"1.0.0","kind":"content","name":"Props","protocol":{{"min":16,"max":21}},"files":[{}]}}"#,
+            r#"{{"schema":1,"id":"props-only","version":"1.0.0","kind":"content","name":"Props","protocol":{{"min":16,"max":{}}},"files":[{}]}}"#,
+            vox_core::wire::PROTOCOL,
             listed.join(",")
         )
         .into_bytes();

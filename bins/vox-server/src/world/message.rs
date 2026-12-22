@@ -170,6 +170,8 @@ impl WorldState {
             // items on the floor (docs/design/items.md): judged and made in `drops.rs`
             ToServer::DropItem { item, count } => self.drop_item(conn, now, item, count),
             ToServer::Pickup { drop } => self.pickup(conn, now, drop),
+            // move commands (protocol 22): read and run by the movement step, not yet handled here
+            ToServer::Input { .. } => {}
             // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
             ToServer::SaveTemplate { id, name, tags, ground, anchors } => self.save_template(conn, id, name, tags, ground, anchors),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`

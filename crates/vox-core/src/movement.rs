@@ -15,6 +15,7 @@ use crate::body::{Body, Contact, push_apart};
 use crate::moves::Falling;
 use crate::shape::Box16;
 use crate::world::Cell;
+use serde::{Deserialize, Serialize};
 
 /// Steps a second. A command is one step long, so a client and a server that both run
 /// [`step`] once a command agree on the time as well as the rules.
@@ -99,8 +100,9 @@ pub struct MoveState {
     pub grounded: bool,
 }
 
-/// One step's command: the direction asked and what is held.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// One step's command: the direction asked and what is held. It crosses the wire in
+/// `ToServer::Input`, so a received one is checked with `wire::sane_input`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveCmd {
     /// the direction on the ground (x, z) in 127ths, a length of at most 127 (see [`MoveCmd::quantise`])
     pub dir: [i8; 2],
