@@ -35,6 +35,16 @@ pub struct Stats {
     pub step_ms_max: [f32; STEP_COUNT],
     /// whether the tick governor is skipping the optional steps now
     pub shedding: bool,
+    /// the farthest the server's shadow walk (`walk.rs`) ended from a client's own pose in the window, in metres
+    pub walk_diverge_max_m: f32,
+    /// the mean of those distances over the window, in metres (0 when none were measured)
+    pub walk_diverge_avg_m: f32,
+    /// walks that started again from the pose in the window. A distance over 3 m is not counted in the two figures above, so
+    /// `walk_diverge_max_m` never shows more than 3 m: read this count with it, because a real disagreement (a stair taken for a
+    /// cube) also ends as a reseed
+    pub walk_reseeds: u32,
+    /// move commands the walk dropped in the window: for waiting more than 12 steps past what the clock allows (a client that sends in bursts or floods), or because 120 already waited
+    pub walk_dropped: u32,
     /// connections playing (witnesses included)
     pub players: usize,
     /// connections watching without playing
@@ -98,6 +108,10 @@ impl Stats {
             "fast_ms_max": self.fast_ms_max,
             "step_ms_max": step_ms_max,
             "shedding": self.shedding,
+            "walk_diverge_max_m": self.walk_diverge_max_m,
+            "walk_diverge_avg_m": self.walk_diverge_avg_m,
+            "walk_reseeds": self.walk_reseeds,
+            "walk_dropped": self.walk_dropped,
             "players": self.players,
             "watchers": self.watchers,
             "light": {
@@ -114,8 +128,9 @@ impl Stats {
 impl WorldState {
     /// The world's stats now. `sim_ms` is the last sim tick's time, which the run loop measures;
     /// `window` is the ticks since the last publish.
-    pub(super) fn stats(&self, sim_ms: f32, window: TickWindow) -> Stats {
+    pub(super) fn stats(&mut self, sim_ms: f32, window: TickWindow) -> Stats {
         let now = self.started.elapsed().as_secs_f64();
+        let walk = self.walk_window();
         let mut per_player: Vec<PlayerStats> = self
             .players
             .iter()
@@ -141,6 +156,10 @@ impl WorldState {
             fast_ms_max: window.fast_max,
             step_ms_max: window.step_max,
             shedding: self.governor.shedding(),
+            walk_diverge_max_m: walk.max_m,
+            walk_diverge_avg_m: walk.avg_m(),
+            walk_reseeds: walk.reseeds,
+            walk_dropped: walk.dropped,
             players: self.players.len(),
             watchers: self.watchers.len(),
             light: LightStats { edits_waiting, whole_chunks_waiting, light_sends: self.light_sends.len(), edit_sends: self.relights.edit_sends.len() },
@@ -257,6 +276,10 @@ mod tests {
             fast_ms_max: 1.0,
             step_ms_max: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7],
             shedding: false,
+            walk_diverge_max_m: 0.5,
+            walk_diverge_avg_m: 0.25,
+            walk_reseeds: 1,
+            walk_dropped: 2,
             players: 1,
             watchers: 2,
             light: LightStats { edits_waiting: 3, whole_chunks_waiting: 4, light_sends: 5, edit_sends: 6 },
@@ -287,7 +310,7 @@ mod tests {
         all.dedup();
         assert_eq!(
             all,
-            ["agent", "chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "fast_ms_avg", "fast_ms_max", "light", "light_sends", "per_player", "player", "players", "rest", "script", "shedding", "sim", "sim_ms", "sim_ms_avg", "sim_ms_max", "step_ms_max", "stream", "ticks", "uptime_s", "watchers", "weather", "whole_chunks_waiting", "world"]
+            ["agent", "chunks_pending", "chunks_sent", "conn", "edit_sends", "edits_waiting", "far_pending", "fast_ms_avg", "fast_ms_max", "light", "light_sends", "per_player", "player", "players", "rest", "script", "shedding", "sim", "sim_ms", "sim_ms_avg", "sim_ms_max", "step_ms_max", "stream", "ticks", "uptime_s", "walk_diverge_avg_m", "walk_diverge_max_m", "walk_dropped", "walk_reseeds", "watchers", "weather", "whole_chunks_waiting", "world"]
         );
         let text = json.to_string();
         assert!(!text.contains("name") && !text.contains("account") && !text.contains("avatar"), "{text}");
@@ -301,7 +324,7 @@ mod tests {
         let _ = std::fs::remove_file(&p);
         let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into()]);
         c.name = "unit".into();
-        let s = WorldState::open(c).unwrap();
+        let mut s = WorldState::open(c).unwrap();
         let st = s.stats(2.5, TickWindow::default());
         assert_eq!(st.world, "unit");
         assert_eq!((st.players, st.watchers), (0, 0));

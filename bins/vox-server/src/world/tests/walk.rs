@@ -1,0 +1,460 @@
+//! The server's shadow walk (`world::walk`): commands stepped against the world's blocks, the bank
+//! that keeps a flood from outrunning the clock, and the divergence from the client's own pose.
+
+use crate::world::walk::{BACKLOG_MAX, BANK_SLACK, QUEUE_MAX, Walk};
+use crate::world::*;
+use vox_core::body::Player as BodyPlayer;
+use vox_core::moves::Falling;
+use vox_core::movement::{MoveCmd, MoveEnv, MoveState, Tuning, push_from_others, step};
+use vox_core::shape::Box16;
+
+const BLOCK_M: f32 = vox_core::BLOCK_M;
+/// A tick of the fast clock, seconds (25 Hz).
+const TICK: f32 = 0.04;
+
+fn open(name: &str) -> WorldState {
+    let dir = std::env::temp_dir().join(format!("vox-walk-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("walk.db");
+    let _ = std::fs::remove_file(&p);
+    let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into()]);
+    c.name = "unit".into();
+    c.trust_moves = true;
+    WorldState::open(c).unwrap()
+}
+
+/// A flat grass floor 60 blocks each way round the spawn, its top the returned feet's height.
+fn floor(s: &mut WorldState) -> [f32; 3] {
+    let at = s.spawn;
+    let (bx, bz) = (at[0].floor() as i32, at[2].floor() as i32);
+    let y = at[1].floor() as i32 - 1;
+    for x in bx - 60..bx + 60 {
+        for z in bz - 60..bz + 60 {
+            s.world.set([x, y, z], 1);
+        }
+    }
+    [bx as f32 + 0.5, y as f32 + 1.0, bz as f32 + 0.5]
+}
+
+/// Players `1..=n`, all standing at `at`, with the walks `join` makes from it.
+fn join(s: &mut WorldState, n: u64, at: [f32; 3]) -> Vec<mpsc::Receiver<Message>> {
+    (1..=n)
+        .map(|conn| {
+            let (tx, rx) = mpsc::channel(16_384);
+            s.join_as(conn, tx, vox_core::wire::PROTOCOL, format!("P{conn}"), vec![], None, Some(at), None, false);
+            rx
+        })
+        .collect()
+}
+
+fn walk(s: &WorldState, conn: u64) -> &Walk {
+    s.players[&conn].walk.as_ref().expect("a walk")
+}
+
+fn pos(s: &WorldState, conn: u64) -> [f32; 3] {
+    walk(s, conn).state.body.pos
+}
+
+/// The number the next command of `conn`'s stream is to have.
+fn next_seq(s: &WorldState, conn: u64) -> u32 {
+    let w = walk(s, conn);
+    w.queue.back().map_or(w.acked, |&(n, _)| n).wrapping_add(1)
+}
+
+fn send(s: &mut WorldState, conn: u64, first: u32, cmds: Vec<MoveCmd>) {
+    s.message(conn, ToServer::Input { first, cmds });
+}
+
+fn forward() -> MoveCmd {
+    MoveCmd { dir: [0, 127], flags: 0 }
+}
+
+/// Sends `n` copies of `cmd` a few at a time, so no more than the backlog allowed waits, and ticks the
+/// fast clock until all have been stepped.
+fn drive(s: &mut WorldState, conn: u64, cmd: MoveCmd, n: usize) {
+    let mut left = n;
+    for _ in 0..10_000 {
+        if left == 0 && walk(s, conn).queue.is_empty() {
+            return;
+        }
+        let room = BACKLOG_MAX.saturating_sub(walk(s, conn).queue.len()).min(16);
+        if left > 0 && room > 0 {
+            let k = left.min(room);
+            let first = if walk(s, conn).acked == 0 && walk(s, conn).queue.is_empty() { 1 } else { next_seq(s, conn) };
+            send(s, conn, first, vec![cmd; k]);
+            left -= k;
+        }
+        s.fast_step(TICK);
+    }
+    panic!("the commands were not stepped");
+}
+
+fn metres(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>().sqrt() * BLOCK_M
+}
+
+/// A client's own prediction of its body, for the pose it sends after its commands: the same step on
+/// the same floor, so a server that agrees measures nothing.
+struct Client {
+    st: MoveState,
+    seq: u32,
+    floor_y: i32,
+}
+
+impl Client {
+    fn new(at: [f32; 3]) -> Client {
+        let st = MoveState { body: BodyPlayer::at(vox_core::Scale::Quarter).body(at), vy: 0.0, move_v: [0.0; 2], grounded: true };
+        Client { st, seq: 1, floor_y: at[1] as i32 }
+    }
+
+    /// Steps `cmds` here, sends them to `conn` as `Input` (in messages of at most 16) and then its pose.
+    fn send(&mut self, s: &mut WorldState, conn: u64, cmds: &[MoveCmd]) {
+        let env = MoveEnv { falling: Falling::default(), biome_gravity: 1.0, speed_factor: 1.0, slow: 1.0, in_water: false, push: [0.0; 2], tuning: Tuning::default(), size: BLOCK_M };
+        let floor_y = self.floor_y;
+        for chunk in cmds.chunks(16) {
+            for &c in chunk {
+                step(&mut self.st, c, &env, |cell| (cell[1] < floor_y).then_some(&[Box16::FULL][..]));
+            }
+            send(s, conn, self.seq, chunk.to_vec());
+            self.seq = self.seq.wrapping_add(chunk.len() as u32);
+        }
+        s.message(conn, ToServer::Pose { at: self.st.body.pos, blob: vec![] });
+    }
+}
+
+#[test]
+fn walk_shadow_sixty_forward_commands_walk_4_5_m() {
+    let mut s = open("sixty");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    drive(&mut s, 1, forward(), 60);
+    let m = metres(pos(&s, 1), at);
+    // one second at 4.5 m/s, less the short run-up to speed
+    assert!((m - 4.5).abs() <= 4.5 * 0.05, "{m} m");
+    assert_eq!(walk(&s, 1).acked, 60);
+}
+
+#[test]
+fn walk_shadow_a_flood_in_one_tick_moves_no_more_than_the_bank_allows() {
+    let mut s = open("flood");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    // 608 commands in 38 messages, before any tick: no more than QUEUE_MAX wait
+    for i in 0..38u32 {
+        send(&mut s, 1, 1 + i * 16, vec![forward(); 16]);
+    }
+    assert_eq!(walk(&s, 1).queue.len(), QUEUE_MAX);
+    s.fast_step(TICK);
+    // the slack and what 40 ms of the clock earns; the rest that waits is no more than the backlog allowed
+    let allowed = (BANK_SLACK + TICK * 60.0) as usize;
+    assert!(walk(&s, 1).queue.len() <= BACKLOG_MAX, "{} wait", walk(&s, 1).queue.len());
+    let m = metres(pos(&s, 1), at);
+    assert!(m > 0.0 && m <= allowed as f32 * 4.5 / 60.0 + 0.01, "{m} m");
+    assert!(s.walk_window().dropped > 0, "the commands past the backlog are counted");
+}
+
+#[test]
+fn walk_shadow_a_sustained_flood_stays_within_the_clock() {
+    let mut s = open("sustained");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    // 1,600 commands a second for two seconds of the fast clock
+    let ticks = 50;
+    for _ in 0..ticks {
+        for _ in 0..4 {
+            let first = if walk(&s, 1).queue.is_empty() && walk(&s, 1).acked == 0 { 1 } else { next_seq(&s, 1) };
+            send(&mut s, 1, first, vec![forward(); 16]);
+        }
+        s.fast_step(TICK);
+    }
+    // steps <= 6 + 60 t, so no farther than walking speed over that many
+    let steps = BANK_SLACK + 60.0 * TICK * ticks as f32;
+    let m = metres(pos(&s, 1), at);
+    assert!(m <= steps * 4.5 / 60.0 + 0.01, "{m} m in {steps} steps");
+    // and it did walk, at about real time
+    assert!(m > 0.8 * steps * 4.5 / 60.0, "{m} m");
+    assert!(s.walk_window().dropped > 0);
+}
+
+#[test]
+fn walk_shadow_a_wall_stops_the_body() {
+    let mut s = open("wall");
+    let at = floor(&mut s);
+    let wall_z = at[2].floor() as i32 + 6;
+    for x in -4..=4 {
+        for y in 0..6 {
+            s.world.set([at[0].floor() as i32 + x, at[1] as i32 + y, wall_z], 1);
+        }
+    }
+    let _rx = join(&mut s, 1, at);
+    drive(&mut s, 1, forward(), 120);
+    let z = pos(&s, 1)[2];
+    // the box's half width is 0.3 m, 1.2 blocks: flush against the wall's face, and no further
+    let flush = wall_z as f32 - 1.2;
+    assert!(z > at[2] + 2.0 && z <= flush + 0.01, "z {z}, wall at {wall_z}");
+    assert!(z >= flush - 0.2, "z {z} stopped short of the wall at {wall_z}");
+}
+
+#[test]
+fn walk_shadow_a_plant_trunk_stops_the_body() {
+    use vox_core::entity::BiomePaint;
+    use vox_core::plants::{self, Part};
+    let mut s = open("trunk");
+    let ground = floor(&mut s);
+    let settings = serde_json::json!({ "biome": "forest" });
+    let paint = BiomePaint { at: [-8, -8], size: [16, 16], biome: "forest".into() };
+    s.flora.rebuild(&settings, "unit", [&paint]);
+    // the floor is round the spawn: a plant in one of its 4 m cells with a trunk at the height of the feet,
+    // four blocks of it standing, and room to walk to it from the south
+    let (bx, bz) = (ground[0].floor() as i32, ground[2].floor() as i32);
+    let mut found = None;
+    let skips = s.rules.root_skips();
+    for cx in (bx - 40).div_euclid(16)..=(bx + 40).div_euclid(16) {
+        for cz in (bz - 40).div_euclid(16)..=(bz + 40).div_euclid(16) {
+            let Some(p) = s.flora.at_cell([cx, cz], &s.world, &s.cfg.palette, &skips).cloned() else { continue };
+            let trunk: Vec<[i32; 3]> = plants::cells(&p.placed, &plants::grow(&p.placed)).into_iter().filter(|&(_, part)| part == Part::Trunk).map(|(c, _)| c).collect();
+            let y = ground[1] as i32;
+            let tall = |c: [i32; 3]| (0..4).all(|d| trunk.contains(&[c[0], y + d, c[2]]));
+            let Some(&c) = trunk.iter().find(|c| c[1] == y && tall(**c) && (c[2] - bz).abs() < 30 && (c[0] - bx).abs() < 30 && c[2] > bz + 6) else { continue };
+            found = Some(c);
+        }
+    }
+    drop(skips);
+    let t = found.expect("a plant with a trunk to walk into");
+    let start = [t[0] as f32 + 0.5, ground[1], t[2] as f32 - 10.0];
+    let _rx = join(&mut s, 1, start);
+    drive(&mut s, 1, forward(), 120);
+    let z = pos(&s, 1)[2];
+    assert!(z <= t[2] as f32 - 1.2 + 0.01, "z {z} passed the trunk at {t:?}");
+    assert!(z > start[2] + 2.0, "z {z} did not walk from {}", start[2]);
+}
+
+#[test]
+fn walk_shadow_a_backwards_sequence_number_clears_the_queue() {
+    let mut s = open("backwards");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    send(&mut s, 1, 10, vec![forward(); 8]);
+    assert_eq!(walk(&s, 1).queue.len(), 8);
+    // one that runs on from the last is queued after it
+    send(&mut s, 1, 18, vec![forward(); 2]);
+    assert_eq!(walk(&s, 1).queue.len(), 10);
+    // one that goes back, wholly over what was sent, is a break: what waited is gone, and the stream starts from the new number
+    send(&mut s, 1, 12, vec![forward(); 3]);
+    let nums = |s: &WorldState| walk(s, 1).queue.iter().map(|&(n, _)| n).collect::<Vec<_>>();
+    assert_eq!(nums(&s), [12, 13, 14]);
+    // one that reaches back over the queue and on past it has only its new part queued
+    send(&mut s, 1, 13, vec![forward(); 4]);
+    assert_eq!(nums(&s), [12, 13, 14, 15, 16]);
+    // an empty one is nothing, and a message that is not sane (a flag nobody has) is not queued
+    send(&mut s, 1, 0, vec![]);
+    send(&mut s, 1, 17, vec![MoveCmd { dir: [0, 0], flags: 0x80 }]);
+    assert_eq!(nums(&s), [12, 13, 14, 15, 16]);
+}
+
+#[test]
+fn walk_shadow_an_empty_message_does_not_start_the_stream() {
+    let mut s = open("empty");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    send(&mut s, 1, 500, vec![]);
+    send(&mut s, 1, 7, vec![forward(); 2]);
+    assert_eq!(walk(&s, 1).queue.iter().map(|&(n, _)| n).collect::<Vec<_>>(), [7, 8]);
+}
+
+#[test]
+fn walk_shadow_sequence_numbers_wrap() {
+    let mut s = open("wrap");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    let first = u32::MAX - 3;
+    send(&mut s, 1, first, vec![forward(); 8]);
+    assert_eq!(walk(&s, 1).queue.iter().map(|&(n, _)| n).collect::<Vec<_>>(), [u32::MAX - 3, u32::MAX - 2, u32::MAX - 1, u32::MAX, 0, 1, 2, 3]);
+    // a next message across the end runs on without a break
+    send(&mut s, 1, 4, vec![forward(); 2]);
+    assert_eq!(walk(&s, 1).queue.len(), 10);
+    s.fast_step(TICK);
+    s.fast_step(TICK);
+    s.fast_step(TICK);
+    assert!(walk(&s, 1).queue.is_empty());
+    assert_eq!(walk(&s, 1).acked, 5);
+    assert_eq!(s.walk_window().dropped, 0);
+}
+
+#[test]
+fn walk_shadow_diverge_uses_claimed_pose() {
+    let mut s = open("diverge");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    // a client that predicts the same walk and sends its pose after its commands: nothing to measure
+    let mut c = Client::new(at);
+    // 60 commands, three to a tick
+    for _ in 0..20 {
+        c.send(&mut s, 1, &[forward(); 3]);
+        s.fast_step(TICK);
+    }
+    while !walk(&s, 1).queue.is_empty() {
+        s.fast_step(TICK);
+    }
+    assert!((metres(pos(&s, 1), at) - 4.5).abs() <= 4.5 * 0.05);
+    let w = s.walk_window();
+    assert!(w.n >= 15, "only {} poses measured", w.n);
+    assert!(w.max_m < 0.01, "max {} m", w.max_m);
+    assert_eq!((w.reseeds, w.dropped), (0, 0));
+    // then a pose 0.5 m ahead of the body, which has no command left to move it
+    let here = pos(&s, 1);
+    let claim = [here[0], here[1], here[2] + 0.5 / BLOCK_M];
+    s.message(1, ToServer::Pose { at: claim, blob: vec![] });
+    s.fast_step(TICK);
+    assert_eq!(s.players[&1].at, Some(claim), "the position is the pose's, never the simulation's");
+    assert_ne!(pos(&s, 1), claim);
+    let w = s.walk_window();
+    assert!((w.max_m - 0.5).abs() <= 0.05, "max {} m", w.max_m);
+    assert_eq!(w.reseeds, 0);
+    // the window starts again
+    assert_eq!(s.walk_window().max_m, 0.0);
+}
+
+#[test]
+fn walk_shadow_a_late_burst_keeps_the_backlog_bounded_and_measures_nothing() {
+    let mut s = open("burst");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    let mut c = Client::new(at);
+    let (mut made, mut sent) = (0usize, 0usize);
+    let mut worst = 0;
+    // a client making 60 commands a second, walking for two seconds and then standing; the first
+    // 300 ms of them arrive together, as after a stall on the network, and the rest as made
+    for k in 0..75 {
+        let total = (k as f32 * 2.4).floor() as usize;
+        let cmd = |i: usize| if i < 120 { forward() } else { MoveCmd::default() };
+        let t = k as f32 * TICK;
+        made = made.max(total);
+        if t >= 0.3 {
+            let batch: Vec<MoveCmd> = (sent..made).map(cmd).collect();
+            if !batch.is_empty() {
+                c.send(&mut s, 1, &batch);
+            }
+            sent = made;
+        }
+        s.fast_step(TICK);
+        worst = worst.max(walk(&s, 1).queue.len());
+    }
+    assert!(worst <= BACKLOG_MAX, "{worst} waited");
+    let w = s.walk_window();
+    assert_eq!(w.dropped, 0);
+    assert_eq!(w.reseeds, 0);
+    assert!(w.n > 20, "only {} poses measured", w.n);
+    assert!(w.max_m < 0.01, "max {} m", w.max_m);
+}
+
+#[test]
+fn walk_shadow_push_matches_movement_push() {
+    let mut s = open("push");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at).into_iter().chain(join(&mut s, 2, at)).collect::<Vec<_>>();
+    let id = |c: u64| s.players[&c].id;
+    let (a, b) = (id(1), id(2));
+    let want = |me: u32, other: u32| push_from_others(at, me, &[(other, at)], s.cfg.scale());
+    let (push_a, push_b) = (want(a, b), want(b, a));
+    assert!(push_a.iter().any(|v| *v != 0.0), "two on one spot are pushed");
+    assert_ne!(push_a, push_b, "to opposite sides");
+    // one idle step each: the body moves by the push and nothing else
+    let idle = MoveCmd::default();
+    send(&mut s, 1, 1, vec![idle]);
+    send(&mut s, 2, 1, vec![idle]);
+    s.fast_step(TICK);
+    for (conn, push) in [(1, push_a), (2, push_b)] {
+        let p = pos(&s, conn);
+        let got = [(p[0] - at[0]) * 60.0, (p[2] - at[2]) * 60.0];
+        assert!((got[0] - push[0]).abs() < 1e-3 && (got[1] - push[1]).abs() < 1e-3, "player {conn}: {got:?} vs {push:?}");
+    }
+}
+
+#[test]
+fn walk_shadow_no_moved_and_reseed() {
+    let mut s = open("reseed");
+    let at = floor(&mut s);
+    let mut rx = join(&mut s, 1, at);
+    let mut c = Client::new(at);
+    c.send(&mut s, 1, &[forward(); 16]);
+    while !walk(&s, 1).queue.is_empty() {
+        s.fast_step(TICK);
+    }
+    assert_eq!(s.walk_window().reseeds, 0);
+    // a teleport (a goto under --trust-moves, a door): 10 m off, so the walk starts from there
+    let here = pos(&s, 1);
+    let far = [here[0] + 40.0, here[1], here[2]];
+    s.message(1, ToServer::Pose { at: far, blob: vec![] });
+    s.fast_step(TICK);
+    let w = s.walk_window();
+    assert_eq!(w.reseeds, 1);
+    assert_eq!(w.max_m, 0.0, "a teleport is no divergence");
+    assert_eq!(pos(&s, 1), far);
+    // the client stays the authority: nothing was sent to say where the server's body is
+    let rx = &mut rx[0];
+    while let Ok(m) = rx.try_recv() {
+        if let Message::Binary(b) = m
+            && let Ok(msg) = wire::decode::<ToClient>(&b)
+        {
+            assert!(!matches!(msg, ToClient::Moved { .. }), "Moved sent in shadow mode");
+        }
+    }
+}
+
+#[test]
+fn walk_shadow_a_gap_in_the_commands_is_not_counted_as_disagreement() {
+    let mut s = open("resync");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    let mut c = Client::new(at);
+    // walking steadily, at 60 commands a second
+    let mut made = 0usize;
+    let mut pace = |k: usize| {
+        let total = (k as f32 * 2.4).floor() as usize;
+        let n = total - made;
+        made = total;
+        n
+    };
+    for k in 0..20 {
+        let n = pace(k);
+        c.send(&mut s, 1, &vec![forward(); n]);
+        s.fast_step(TICK);
+    }
+    assert_eq!(s.walk_window().dropped, 0);
+    // then 40 commands at once, as after a stall: those past the backlog are dropped, and the body misses their steps
+    // (the floor is 60 blocks each way, so the walk is kept short)
+    c.send(&mut s, 1, &[forward(); 40]);
+    for k in 20..50 {
+        let n = pace(k);
+        c.send(&mut s, 1, &vec![forward(); n]);
+        s.fast_step(TICK);
+    }
+    let w = s.walk_window();
+    assert!(w.dropped > 10, "{} dropped", w.dropped);
+    assert_eq!(w.reseeds, 0);
+    assert!(w.n > 20, "only {} poses measured", w.n);
+    assert!(w.max_m < 0.01, "max {} m", w.max_m);
+}
+
+#[test]
+fn walk_shadow_a_pose_outside_the_world_is_not_kept_and_cannot_overflow() {
+    let mut s = open("huge");
+    let at = floor(&mut s);
+    let _rx = join(&mut s, 1, at);
+    let mut c = Client::new(at);
+    c.send(&mut s, 1, &[forward(); 6]);
+    for bad in [[1e30, at[1], at[2]], [-1e30, at[1], at[2]], [at[0], 1e30, at[2]], [at[0], -1e30, at[2]], [at[0], at[1], f32::MAX]] {
+        s.message(1, ToServer::Pose { at: bad, blob: vec![] });
+        let first = next_seq(&s, 1);
+        send(&mut s, 1, first, vec![forward()]);
+        s.fast_step(TICK);
+        assert_ne!(walk(&s, 1).claimed, Some(bad));
+    }
+    for _ in 0..5 {
+        s.fast_step(TICK);
+    }
+    let w = s.walk_window();
+    assert_eq!(w.reseeds, 0);
+    assert!(pos(&s, 1).iter().all(|v| v.abs() < 1e6), "{:?}", pos(&s, 1));
+}
