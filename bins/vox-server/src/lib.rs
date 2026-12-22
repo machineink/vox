@@ -726,6 +726,8 @@ struct Player {
     found: world::waypoints::Found,
     /// their body as the server's own walk steps it from their `Input`, in shadow mode (`world::walk`); None until a place is known
     walk: Option<world::walk::Walk>,
+    /// where they stood each fast tick, by the world clock, for rewinding a hit (`world::fast`); emptied by a `Correct`
+    history: vox_core::history::PosRing,
 }
 
 /// A player held at a waking doorway's sill until the world it leads to is up (ADR 0004
@@ -760,6 +762,8 @@ struct WorldState {
     world: World,
     /// the agents (NPCs and automata): ticked after the scripts (`agents::tick`)
     agents: agents::tick::AgentWorld,
+    /// where each agent that can be hit stood each agent tick, by the world clock (`world::fast`), by wire id
+    agent_history: HashMap<u32, vox_core::history::PosRing>,
     /// the items lying on the floor, in memory only (`drops.rs`)
     drops: drops::Drops,
     /// a generated instance's rooms to fill and chests to open (`world/encounters.rs`)

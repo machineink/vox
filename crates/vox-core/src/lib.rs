@@ -55,6 +55,7 @@ pub mod flow;
 pub mod gear;
 pub mod generator;
 pub mod health;
+pub mod history;
 pub mod icicle;
 pub mod inventory;
 pub mod level;

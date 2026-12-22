@@ -197,8 +197,8 @@ impl WorldState {
         };
         p.moves.start(spawn, now);
         p.at = Some(spawn);
-        let _ = Self::send_to(&p.tx, &ToClient::Correct { at: spawn });
         p.fall.reset();
+        self.correct(conn, spawn);
     }
 
     /// Watches a pose for flight (`vox_core::rules::FlyWatch`): while the player has had nothing
@@ -254,8 +254,8 @@ impl WorldState {
             let to = back.unwrap_or(spawn);
             p.moves.start(to, now);
             p.at = Some(to);
-            let _ = Self::send_to(&p.tx, &ToClient::Correct { at: to });
             p.fall.reset();
+            self.correct(conn, to);
         }
     }
 

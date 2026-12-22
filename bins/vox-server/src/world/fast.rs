@@ -4,6 +4,7 @@
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
+use vox_core::combat::Who;
 
 /// The longest step a fast tick is told, in seconds: after a stall the steps that follow are not
 /// made to catch up with the wall time lost.
@@ -43,9 +44,16 @@ impl WorldState {
             //   A6  the bodies' step
             //   A11 the walk, in shadow mode (`walk::walk_step`)
             //   A13 the projectiles
-            //   A14 the history of positions kept for rewind
+            //   A14 the history of positions kept for rewind (below)
             //   A18 the hits checked against that history
             self.walk_step(dt);
+            // after the steps: the place a player is in when the poses go out is the place kept
+            let (t, fastest) = (self.clock_s(), self.fastest_speed());
+            for p in self.players.values_mut() {
+                if let Some(at) = p.at {
+                    p.history.push(t, at, fastest);
+                }
+            }
             // the poses go out last, so they carry what this tick's steps settled
             self.pose_flush();
         }
@@ -53,9 +61,62 @@ impl WorldState {
 
     /// The world's one clock, in seconds since it started. Rewind takes its times from here: A14's
     /// history, B12's `BodyView::bodies(at_time)` and A18's hits. The agents' own time
-    /// (`tick * DT`) is not used for rewind.
+    /// (`tick * DT`) is not used for rewind, and neither is combat's (`CombatWorld::now_s` is
+    /// `tick * 0.1`, which falls behind this clock after a stall): look up by `clock_s()` only.
     pub(crate) fn clock_s(&self) -> f64 {
         self.started.elapsed().as_secs_f64()
+    }
+
+    /// The fastest a body legally moves here, in blocks a second: the speed past which
+    /// `message.rs` calls a pose a teleport (the world's fastest fall, or going on foot if that is
+    /// more). A history push beyond it empties the ring.
+    pub(super) fn fastest_speed(&self) -> f32 {
+        let scale = self.cfg.scale();
+        scale.blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(scale.blocks(FOOT_SPEED_M))
+    }
+
+    /// Keeps where each agent that can be hit stands, at the world clock, after the agents' tick
+    /// (10 Hz, which is as often as they move). An agent that is gone or down is forgotten, so the
+    /// map holds only those standing.
+    pub(super) fn record_agents(&mut self) {
+        let (t, fastest) = (self.clock_s(), self.fastest_speed());
+        let bodies = self.agents.agents.bodies();
+        let live: HashSet<u32> = bodies.iter().filter_map(|b| match b.who {
+            Who::Agent(id) => Some(id),
+            Who::Player(_) => None,
+        }).collect();
+        self.agent_history.retain(|id, _| live.contains(id));
+        for b in bodies {
+            if let Who::Agent(id) = b.who {
+                self.agent_history.entry(id).or_default().push(t, b.feet, fastest);
+            }
+        }
+    }
+
+    /// Where every body that may be hit stood at `at_s` (world seconds), held to the last
+    /// [`MAX_REWIND_S`](vox_core::history::MAX_REWIND_S) by `clamp_back`. A body with no sample for
+    /// that time (it just joined, or a `Correct` or a teleport emptied its ring) is given at its place now, not
+    /// left out. Witnesses, the dead and a player with no place yet are not bodies, as in
+    /// `BodyView::bodies`; the order is fixed (players, then agents, by id).
+    // A18 ("Wire Part B's seams") makes `BodyView::bodies(at_time)` answer from this.
+    #[allow(dead_code)]
+    pub(crate) fn rewound(&self, at_s: f64) -> Vec<(Who, [f32; 3])> {
+        let t = vox_core::history::clamp_back(self.clock_s(), at_s);
+        let mut out: Vec<(Who, [f32; 3])> = self
+            .players
+            .values()
+            .filter(|p| !p.witness && !p.dead)
+            .filter_map(|p| Some((Who::Player(p.id), p.history.at(t).or(p.at)?)))
+            .collect();
+        for b in self.agents.agents.bodies() {
+            let Who::Agent(id) = b.who else { continue };
+            out.push((b.who, self.agent_history.get(&id).and_then(|r| r.at(t)).unwrap_or(b.feet)));
+        }
+        out.sort_by_key(|(who, _)| match who {
+            Who::Player(id) => (0, *id),
+            Who::Agent(id) => (1, *id),
+        });
+        out
     }
 }
 

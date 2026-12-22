@@ -234,6 +234,8 @@ impl WorldState {
         }
         p.moves.start(arrive, now);
         p.at = Some(arrive);
+        // no rewind across the trip, however short it was
+        p.history.clear();
         // poses already on their way from where they were are not answered with a Correct (they
         // are dropped, as within any half second after a correction): the client is moving them
         p.corrected_at = now;
