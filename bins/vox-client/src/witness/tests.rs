@@ -840,3 +840,9 @@ fn witness_play_unknown_commands_stay_unknown() {
     assert!(play_err("dance").contains("unknown command `dance`"));
     assert!(play_err("expect dance").contains("unknown condition `dance`"));
 }
+
+#[test]
+fn m1_script_parses() {
+    let script = parse(include_str!("../../../../tools/witness/m1.witness")).expect("m1.witness parses");
+    assert!(script.steps.len() > 40, "m1.witness has its steps");
+}

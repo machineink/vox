@@ -1,0 +1,60 @@
+# M1: The Crypt's Heart. Run: tools/dev/m1_accept.sh tools/witness/m1.witness [out]
+# Needs: a player account (the rig makes one); D14's --solo-dungeons makes its party on the first
+# trip; vox-host --instances --trust-moves (player-mode goto is checked by the move rules otherwise).
+until ready 90
+expect not travelling
+expect status In
+expect world atlas-home
+camera diablo
+shot m1-start
+# 1. take the quest from the Warden (yard, tile 39,154): talk, choose (D13)
+until agent Warden within 80 10
+goto_agent Warden
+wait 1
+talk Warden
+until dialogue Heart 5
+choose 1
+until dialogue Take the Heart 5
+choose 1
+until quest crypt_heart step enter 5
+shot m1-quest-taken
+# 2. through the doorway into the party's own Crypt (D14 solo party, D10 open top)
+goto_portal dungeon-generated-0
+wait 1
+through dungeon-generated-0
+until world generated- 120
+until ready 60
+expect not travelling
+expect status In
+until quest crypt_heart step boss 10
+camera diablo
+shot m1-crypt
+# 3. the boss: the goal room wakes when a player reaches it (C10), so go there first
+goto_marker crypt_heart
+until agent Crypt Lord within 80 30
+goto_agent Crypt Lord
+fight Crypt Lord 120
+until not agent Crypt Lord within 80 10
+until quest crypt_heart step exit 10
+wait 1
+# loot (C11): the boss always drops at least 40 copper coins; `gained` skips the starter coins
+pickup
+until bag gained coin_copper 40 10
+shot m1-boss-down
+# 4. back out and hand it in
+goto_portal exit
+wait 1
+through exit
+until world atlas-home 120
+until ready 60
+expect not travelling
+until quest crypt_heart step return 15
+until agent Warden within 400 15
+goto_agent Warden
+wait 1
+talk Warden
+until dialogue You have it 5
+choose 1
+until quest crypt_heart done 10
+until dialogue coins 5
+shot m1-done
