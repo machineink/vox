@@ -428,3 +428,36 @@ pub(crate) async fn leave(State(d): State<Directory>, h: HeaderMap, Json(l): Jso
     tx.commit().map_err(oops)?;
     Ok(Json(json!({ "left": l.crew })))
 }
+
+/// A dungeon instance's row, written before the host is asked to make it: the instance's world
+/// asks for its rules the moment it starts, and `known_world` answers 400 to a name with no row.
+/// Dropped without [`NewInstance::keep`] (the host refused, could not be reached, or the request
+/// was cancelled), it deletes the row again, so no row names a world that was never made.
+pub(crate) struct NewInstance<'a> {
+    d: &'a Directory,
+    id: String,
+    kept: bool,
+}
+
+impl<'a> NewInstance<'a> {
+    pub(crate) fn note(d: &'a Directory, id: &str, template: &str, party: i64, created: i64, ends: i64) -> Res<NewInstance<'a>> {
+        let db = d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+        db.execute("INSERT INTO instances (id, template, party, created, ends) VALUES (?1, ?2, ?3, ?4, ?5)", params![id, template, party, created, ends])
+            .map_err(oops)?;
+        Ok(NewInstance { d, id: id.to_string(), kept: false })
+    }
+
+    /// The host made it: the row stays.
+    pub(crate) fn keep(mut self) {
+        self.kept = true;
+    }
+}
+
+impl Drop for NewInstance<'_> {
+    fn drop(&mut self) {
+        if !self.kept {
+            let db = self.d.0.db.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = db.execute("DELETE FROM instances WHERE id = ?1", params![self.id]);
+        }
+    }
+}
