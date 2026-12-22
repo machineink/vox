@@ -170,8 +170,14 @@ impl WorldState {
             // items on the floor (docs/design/items.md): judged and made in `drops.rs`
             ToServer::DropItem { item, count } => self.drop_item(conn, now, item, count),
             ToServer::Pickup { drop } => self.pickup(conn, now, drop),
-            // move commands (protocol 22): read and run by the movement step, not yet handled here
-            ToServer::Input { .. } => {}
+            // move commands (protocol 22): queued for the walk, which steps them in shadow mode (`walk.rs`)
+            ToServer::Input { first, cmds } => {
+                if wire::sane_input(&cmds)
+                    && let Some(w) = p.walk.as_mut()
+                {
+                    w.feed(first, &cmds);
+                }
+            }
             // the clipboard saved as a template folder (step 6 of world-generators.md): `save_template`
             ToServer::SaveTemplate { id, name, tags, ground, anchors } => self.save_template(conn, id, name, tags, ground, anchors),
             // a paste (protocol 18, docs/design/copy-paste.md): the sender's clipboard, written by `start_paste`
@@ -301,6 +307,7 @@ impl WorldState {
                 self.send_weather();
             }
             ToServer::Pose { at, blob } => {
+                walk::claim(&mut p.walk, at, self.cfg.scale(), self.cfg.bounds);
                 let b = self.cfg.bounds;
                 // a witness goes anywhere (witness.md section 3): its moves are not checked, and it
                 // reaches no objective; the bounds and the fall to Limbo are the same for it
@@ -319,13 +326,7 @@ impl WorldState {
                     return self.to_limbo(conn, account, &tx);
                 }
                 // where they say they are must be somewhere they could have got to
-                let inside = at.iter().all(|v| v.is_finite())
-                    && (at[0] as i32) > b.lo[0] - 64
-                    && (at[0] as i32) < b.hi[0] + 64
-                    && (at[2] as i32) > b.lo[2] - 64
-                    && (at[2] as i32) < b.hi[2] + 64
-                    && (at[1] as i32) > b.lo[1] - 64
-                    && (at[1] as i32) < b.hi[1] + 128;
+                let inside = walk::pose_inside(b, at);
                 let checked = if !inside {
                     Err(p.moves.last().unwrap_or(self.spawn))
                 } else if self.cfg.trust_moves || witness {

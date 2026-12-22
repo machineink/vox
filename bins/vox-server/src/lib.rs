@@ -724,6 +724,8 @@ struct Player {
     pose_n: u64,
     /// the waypoints they found (docs/design/waypoints.md): read for their account on joining
     found: world::waypoints::Found,
+    /// their body as the server's own walk steps it from their `Input`, in shadow mode (`world::walk`); None until a place is known
+    walk: Option<world::walk::Walk>,
 }
 
 /// A player held at a waking doorway's sill until the world it leads to is up (ADR 0004

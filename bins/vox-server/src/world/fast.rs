@@ -36,15 +36,16 @@ pub(super) fn fast_dt(prev: Instant, now: Instant) -> f32 {
 
 impl WorldState {
     /// One fast tick. `dt` is the seconds since the previous one (see [`fast_dt`]).
-    pub(super) fn fast_step(&mut self, _dt: f32) {
+    pub(super) fn fast_step(&mut self, dt: f32) {
         // an idle world (a vox-host keeps many) must not run a 25 Hz tick for nothing
         if !self.players.is_empty() {
             // Hooks hang here, each as one call, in this order:
             //   A6  the bodies' step
-            //   A11 the carried and thrown things
+            //   A11 the walk, in shadow mode (`walk::walk_step`)
             //   A13 the projectiles
             //   A14 the history of positions kept for rewind
             //   A18 the hits checked against that history
+            self.walk_step(dt);
             // the poses go out last, so they carry what this tick's steps settled
             self.pose_flush();
         }
