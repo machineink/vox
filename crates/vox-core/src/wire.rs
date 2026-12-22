@@ -22,6 +22,7 @@
 //! answered with [`ToClient::EntityRefused`] to its sender only; an applied Put or Remove is
 //! answered with [`ToClient::EntityDone`] to its sender only.
 
+use crate::movement::MoveCmd;
 use crate::entity::{Component, EntityId, EntityWhy};
 use crate::signed_pack::PackUse;
 use crate::travel::{DoorState, Frame, Motion};
@@ -72,7 +73,12 @@ use serde::{Deserialize, Serialize};
 /// 21: the server builds each player's look. The `avatar` bytes of `ToClient::Joined` (and of a
 /// ghost's intro) are a [`Look`] made from the verified token's character, not what the client's
 /// `Hello` said (ADR 0022 decision 6). A 20 client would read them as its old hello and show no one.
-pub const PROTOCOL: u32 = 21;
+/// 22: the M1 messages: `ToServer::Ability` and `ToClient::Combat`, `Shots` (combat); `ToClient::Inventory`,
+/// `Drops` and `ToServer::EquipItem`, `UnequipItem`, `UseItem`, `DropItem`, `Pickup` (items);
+/// `ToClient::Quests`; and authoritative movement: `ToServer::Input` (the player's move commands,
+/// numbered from `first`) and `ToClient::Moved` (where the server's body for the player is after
+/// a command, for the client to reconcile). A 21 client would not know them, so it must not come in.
+pub const PROTOCOL: u32 = 22;
 
 /// What a player looks like to others: the model and what they wear, built by the server from
 /// the sign-in token ([`crate::auth::Character`]) and sent as the opaque `avatar` bytes of
@@ -245,6 +251,45 @@ pub fn sane_packs(v: &[PackRef]) -> bool {
 /// Whether a [`ToClient::State`] is one to apply: no longer than [`MAX_STATE_CHANGES`].
 pub fn sane_changes(v: &[StateChange]) -> bool {
     v.len() <= MAX_STATE_CHANGES
+}
+
+/// Most commands one [`ToServer::Input`] carries.
+pub const MAX_INPUT_CMDS: usize = 16;
+
+/// The flags a [`MoveCmd`] may hold (jump, run, fly, up, down).
+const MOVE_FLAGS: u8 = MoveCmd::JUMP | MoveCmd::RUN | MoveCmd::FLY | MoveCmd::UP | MoveCmd::DOWN;
+
+/// Whether a [`ToServer::Input`] is one to act on: at most [`MAX_INPUT_CMDS`] commands, each with
+/// only known flags and a direction `quantise` could have made (no -128, a length of at most 128
+/// 127ths: rounding may take 127 a little over). That a sequence runs on from the last one is
+/// judged later; a list that fails here is dropped whole.
+pub fn sane_input(cmds: &[MoveCmd]) -> bool {
+    cmds.len() <= MAX_INPUT_CMDS
+        && cmds.iter().all(|c| {
+            let [x, z] = c.dir.map(i32::from);
+            c.flags & !MOVE_FLAGS == 0 && x > -128 && z > -128 && x * x + z * z <= 128 * 128
+        })
+}
+
+/// The player's feet (x, y, z, in metres) at the head of a pose blob: its first 12 bytes, three
+/// little-endian `f32`s, as postcard writes the client's `Placed.at`. `None` if the blob is shorter
+/// or any of the three is not finite (the blob comes from the network).
+pub fn pose_blob_at(blob: &[u8]) -> Option<[f32; 3]> {
+    let head = blob.get(..12)?;
+    let part = |i: usize| f32::from_le_bytes([head[i], head[i + 1], head[i + 2], head[i + 3]]);
+    let at = [part(0), part(4), part(8)];
+    at.iter().all(|v| v.is_finite()).then_some(at)
+}
+
+/// Writes `at` over the first 12 bytes of a pose blob (see [`pose_blob_at`]), so the server can
+/// put the body it simulated into a pose it relays. `false`, and the blob left as it was, if it
+/// is shorter.
+pub fn set_pose_blob_at(blob: &mut [u8], at: [f32; 3]) -> bool {
+    let Some(head) = blob.get_mut(..12) else { return false };
+    for (i, v) in at.into_iter().enumerate() {
+        head[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    true
 }
 
 /// One cell's light, as sent in [`ToClient::Light`] (protocol 18): the sky light and the block
@@ -498,6 +543,10 @@ pub enum ToServer {
     DropItem { item: String, count: u16 },
     /// Pick up the drop `drop`, if it is near enough. Added last.
     Pickup { drop: u32 },
+    /// The player's move commands, numbered from `first` (one more for each next one), at most
+    /// [`MAX_INPUT_CMDS`]; checked with [`sane_input`]. The server counts these
+    /// per connection, its own count per second in the poses' window. Answered by [`ToClient::Moved`]. Added last.
+    Input { first: u32, cmds: Vec<MoveCmd> },
 }
 
 /// A named point in a saved template (see [`ToServer::SaveTemplate`]): `kind` is 0 door, 1 road,
@@ -724,6 +773,10 @@ pub enum ToClient {
     /// The quests the player has, with the step each is on and a marker for it; at most
     /// [`MAX_QUESTS`], checked with [`sane_quests`]. Sent when the list changes. Added last.
     Quests(Vec<QuestView>),
+    /// Where the server's simulation of the player's body is after the command numbered `seq`:
+    /// `at` in blocks (feet, as in [`ToClient::Correct`]); `vy` and `move_v` (x, z), blocks a second,
+    /// are the `MoveState` fields copied unconverted; and whether it is `grounded`. Droppable: the next one replaces it. Added last.
+    Moved { seq: u32, at: [f32; 3], vy: f32, move_v: [f32; 2], grounded: bool },
 }
 /// Most waypoints a [`ToClient::Waypoints`] lists.
 pub const MAX_WAYPOINTS: usize = 256;
@@ -755,7 +808,7 @@ impl ToClient {
     /// May be dropped when a player can't keep up (a newer one will follow).
     pub fn droppable(&self) -> bool {
         // (a missed weather keyframe is made up by the next one)
-        matches!(self, ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Voice { .. } | ToClient::AgentActs(_) | ToClient::Shots(_))
+        matches!(self, ToClient::Pose { .. } | ToClient::Weather(_) | ToClient::Voice { .. } | ToClient::AgentActs(_) | ToClient::Shots(_) | ToClient::Moved { .. })
     }
 }
 

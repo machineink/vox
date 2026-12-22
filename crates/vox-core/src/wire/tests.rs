@@ -372,8 +372,8 @@ fn the_largest_packs_message_stays_a_frame() {
 }
 
 #[test]
-fn protocol_is_21_and_welcome_carries_signed_packs() {
-    assert_eq!(PROTOCOL, 21);
+fn protocol_is_22_and_welcome_carries_signed_packs() {
+    assert_eq!(PROTOCOL, 22);
     let pack = |i: usize| PackUse {
         name: format!("pack-{i}"),
         publisher: "ab".repeat(32),
@@ -596,8 +596,8 @@ fn a_guests_look_keeps_the_model_and_nothing_worn() {
 }
 
 #[test]
-fn the_protocol_is_21_with_server_built_looks() {
-    assert_eq!(PROTOCOL, 21);
+fn the_protocol_is_22_with_server_built_looks() {
+    assert_eq!(PROTOCOL, 22);
 }
 
 #[test]
@@ -923,4 +923,87 @@ fn quests_sixteen_of_the_longest_fit_in_a_message() {
     assert!(sane_quests(&all));
     let bytes = encode(&ToClient::Quests(all));
     assert!(bytes.len() < MAX_MESSAGE, "{} bytes", bytes.len());
+}
+
+fn cmd(dir: [i8; 2], flags: u8) -> MoveCmd {
+    MoveCmd { dir, flags }
+}
+
+#[test]
+fn wire_input_and_moved_come_last() {
+    // pinned: `Input` follows `Pickup` and `Moved` follows `Quests`, so nothing before them moves
+    let pickup = encode(&ToServer::Pickup { drop: 0 })[0];
+    let input = ToServer::Input { first: 7, cmds: vec![cmd([127, 0], MoveCmd::RUN), cmd([-5, 90], MoveCmd::JUMP | MoveCmd::FLY)] };
+    assert_eq!(encode(&input)[0], pickup + 1);
+    let quests = encode(&ToClient::Quests(vec![]))[0];
+    let moved = ToClient::Moved { seq: 9, at: [1.5, -2.0, 300.25], vy: -3.5, move_v: [0.5, 1.0], grounded: true };
+    assert_eq!(encode(&moved)[0], quests + 1);
+    assert_eq!(decode::<ToServer>(&encode(&input)).unwrap(), input);
+    assert_eq!(decode::<ToClient>(&encode(&moved)).unwrap(), moved);
+}
+
+#[test]
+fn wire_moved_is_droppable_and_input_is_small() {
+    // the next `Moved` replaces a missed one
+    assert!(ToClient::Moved { seq: 0, at: [0.0; 3], vy: 0.0, move_v: [0.0; 2], grounded: false }.droppable());
+    let full = ToServer::Input { first: u32::MAX, cmds: vec![cmd([127, 127], 31); MAX_INPUT_CMDS] };
+    assert!(encode(&full).len() < 64, "{} bytes", encode(&full).len());
+}
+
+#[test]
+fn wire_sane_input_checks_every_field_of_a_command() {
+    assert!(sane_input(&[]));
+    assert!(sane_input(&[cmd([0, 0], 0); MAX_INPUT_CMDS]));
+    assert!(!sane_input(&[cmd([0, 0], 0); MAX_INPUT_CMDS + 1]));
+    // what `quantise` makes is allowed, a full diagonal included
+    for dir in [[1.0, 0.0], [0.0, -1.0], [0.7, 0.7], [-0.7, -0.7], [1.0, 1.0], [0.0, 0.0]] {
+        assert!(sane_input(&[cmd(MoveCmd::quantise(dir), 31)]), "{dir:?}");
+    }
+    assert!(!sane_input(&[cmd([-128, 0], 0)]), "-128 is never made by quantise");
+    assert!(!sane_input(&[cmd([0, -128], 0)]));
+    assert!(!sane_input(&[cmd([127, 127], 0)]), "longer than a full ask");
+    assert!(!sane_input(&[cmd([0, 0], 32)]), "an unknown flag");
+    assert!(!sane_input(&[cmd([0, 0], 0x80)]));
+    assert!(!sane_input(&[cmd([0, 0], 0), cmd([0, 0], 64)]), "one bad command fails the list");
+}
+
+#[test]
+fn wire_pose_blob_at_reads_and_writes_the_first_twelve_bytes() {
+    // a pose as the client writes it: postcard of (at, yaw, pose)
+    #[derive(Serialize)]
+    struct Placed {
+        at: [f32; 3],
+        yaw: f32,
+        pose: Vec<u8>,
+    }
+    let at = [12.5, -3.25, 1000.0];
+    let mut blob = postcard::to_stdvec(&Placed { at, yaw: 0.5, pose: vec![1, 2, 3] }).unwrap();
+    assert_eq!(pose_blob_at(&blob), Some(at));
+    let tail = blob[12..].to_vec();
+    assert!(set_pose_blob_at(&mut blob, [1.0, 2.0, 3.0]));
+    assert_eq!(pose_blob_at(&blob), Some([1.0, 2.0, 3.0]));
+    assert_eq!(&blob[12..], &tail[..], "only the first 12 bytes change");
+    // the same layout decoded with serde
+    #[derive(serde::Deserialize)]
+    struct Head {
+        at: [f32; 3],
+    }
+    let head: Head = postcard::take_from_bytes(&blob).unwrap().0;
+    assert_eq!(head.at, [1.0, 2.0, 3.0]);
+    // a short blob is not read or written
+    assert_eq!(pose_blob_at(&[0; 11]), None);
+    let mut short = [7u8; 11];
+    assert!(!set_pose_blob_at(&mut short, at));
+    assert_eq!(short, [7u8; 11]);
+    assert_eq!(pose_blob_at(&[0; 12]), Some([0.0; 3]));
+    // a position from the network that is not a number is not read
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        for i in 0..3 {
+            let mut at = [1.0; 3];
+            at[i] = bad;
+            let mut b = [0u8; 12];
+            assert!(set_pose_blob_at(&mut b, at));
+            assert_eq!(pose_blob_at(&b), None, "{at:?}");
+        }
+    }
 }

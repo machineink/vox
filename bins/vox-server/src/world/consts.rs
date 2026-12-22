@@ -140,6 +140,7 @@ pub(super) fn to_server_kind(msg: &ToServer) -> &'static str {
         ToServer::UseItem { .. } => "UseItem",
         ToServer::DropItem { .. } => "DropItem",
         ToServer::Pickup { .. } => "Pickup",
+        ToServer::Input { .. } => "Input",
     }
 }
 
