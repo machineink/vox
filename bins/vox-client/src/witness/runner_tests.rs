@@ -10,6 +10,7 @@ fn facts<'a>(status: &'a str, world: &'a str, url: &'a str, pos: [f32; 3]) -> Fa
         world,
         url,
         pos,
+        ..Facts::default()
     }
 }
 
@@ -26,6 +27,7 @@ fn witness_runner_holds_each_condition() {
         world: "Limbo",
         url: "wss://vox.fail/w/7780/ws",
         pos: [1.0, 2.0, 2.0],
+        ..Facts::default()
     };
     assert!(holds(&cond(false, CondKind::Ready), &f));
     assert!(!holds(&cond(false, CondKind::Travelling), &f));

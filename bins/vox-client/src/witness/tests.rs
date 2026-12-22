@@ -828,10 +828,11 @@ fn witness_play_cannot_hide_a_hash() {
 }
 
 #[test]
-fn witness_play_conditions_never_hold_until_run() {
-    let f = Facts { ready: true, travelling: false, status: "In", world: "w", url: "", pos: [0.0; 3] };
+fn witness_play_conditions_on_facts_that_say_nothing() {
+    // no quests, no dialogue, no agents, no bag: a condition has nothing to hold on, and `not` flips it
+    let f = Facts { ready: true, travelling: false, status: "In", world: "w", url: "", pos: [0.0; 3], ..Facts::default() };
     assert!(!holds(&play_cond("quest q done"), &f));
-    assert!(!holds(&play_cond("not quest q done"), &f));
+    assert!(holds(&play_cond("not quest q done"), &f));
 }
 
 #[test]
