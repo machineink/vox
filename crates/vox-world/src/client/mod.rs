@@ -30,6 +30,7 @@ pub mod feel;
 mod far;
 mod far_rings;
 mod hud;
+mod inbox;
 mod jobs;
 mod link;
 mod palette_map;
