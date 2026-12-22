@@ -135,7 +135,7 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
           </Card>
 
           <Card title="Anti-aliasing">
-            <Row first label="Edge smoothing" hint="MSAA is best and heaviest; FXAA is lightest">
+            <Row first label="Edge smoothing" hint="MSAA is best, FXAA is lightest. Not used with an upscaler.">
               <SegmentedControl
                 size="xs"
                 aria-label="Anti-aliasing"
@@ -149,12 +149,6 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 </Button>
               )}
             </Row>
-            <Text size="xs" c="dimmed" pb="sm">
-              {s.graphics.anti_aliasing === null
-                ? "Automatic: MSAA, except Off on Low and the Steam Deck. "
-                : ""}
-              FXAA and SMAA are not used while an upscaler is on, and they switch off the experimental far ray march.
-            </Text>
           </Card>
 
           <Card title="Upscaling">
@@ -172,14 +166,9 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 </Button>
               )}
             </Row>
-            {s.graphics.upscaler === null && (
-              <Text size="xs" c="dimmed" pb="sm">
-                Automatic: Off, except FSR 1 on the Steam Deck preset.
-              </Text>
-            )}
             {s.graphics.upscaler === "dlss" && (
               <Text size="xs" c="dimmed" pb="sm">
-                DLSS needs an NVIDIA RTX graphics card. On any other card the game uses FSR 2 instead.
+                DLSS needs an NVIDIA RTX card. Other cards use FSR 2.
               </Text>
             )}
             {s.graphics.upscaler !== "off" && (
@@ -208,7 +197,7 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
               </>
             )}
             <Text size="xs" c="dimmed" pb="sm">
-              DLSS is NVIDIA's. NVIDIA and DLSS are trademarks of NVIDIA Corporation.
+              NVIDIA and DLSS are trademarks of NVIDIA Corporation.
             </Text>
           </Card>
 
@@ -258,9 +247,6 @@ export function Graphics({ draft, loaded, folder, edit }: Props) {
                 </Button>
               )}
             </Row>
-            <Text size="xs" c="dimmed" pb="sm">
-              Automatic: the game decides. A value you set is saved in settings.toml's [display] table.
-            </Text>
           </Card>
         </Stack>
 
