@@ -865,7 +865,7 @@ pub fn receive(
                     ToClient::Inventory { coins, bag, equipped } => w.inventory_said(coins, bag, equipped),
                     ToClient::Drops(v) => w.drops_said(v),
                     ToClient::Quests(v) => if let Some(views) = agents.as_mut() { crate::journal::on_quests(views, v) },
-                    ToClient::Moved { .. } => {}
+                    ToClient::Moved { seq, at, vy, move_v, grounded } => predict_move::on_moved(&mut w, seq, at, vy, move_v, grounded),
                     ToClient::Companions(v) => {
                         if v.len() <= wire::MAX_COMPANIONS
                             && let Some(views) = agents.as_mut()

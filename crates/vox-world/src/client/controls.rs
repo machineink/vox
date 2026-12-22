@@ -3,7 +3,7 @@
 use super::*;
 use crate::drops::{ClickTarget, DropHit};
 use vox_core::body::{Body, Occupancy};
-use vox_core::movement::{MoveCmd, MoveEnv, MoveState, push_from_others, step};
+use vox_core::movement::{MoveCmd, MoveEnv, MoveState, Tuning, push_from_others, step};
 use vox_core::shape::Box16;
 use vox_core::world::Cell;
 
@@ -108,6 +108,72 @@ fn walk_boxes<'a, B: Fn(Cell) -> Option<&'a [Box16]> + 'a>(body: &Body, blocks: 
     }
 }
 
+/// What the walk reads besides the body and the command: the blocks' shapes, the cells the props
+/// and trunks hold, the plants, the agents and the tuning. The live steps and the replay of the
+/// server's `Moved` (`predict_move`) both go through it, so the two cannot come to differ.
+#[derive(Clone, Copy)]
+pub(super) struct Walk<'a> {
+    pub pal: Option<&'a crate::blocks::Palette>,
+    pub props: &'a Occupancy,
+    pub trunks: &'a Occupancy,
+    pub plants: Option<&'a crate::plants::PlantCells>,
+    pub agents: Option<&'a crate::agents::AgentViews>,
+    pub tuning: Tuning,
+    pub edit: bool,
+}
+
+impl Walk<'_> {
+    /// The surroundings of the body where it stands now.
+    pub(super) fn env(&self, w: &WorldClient) -> MoveEnv {
+        // the biome you're in: slower on sand, snow and mud; lighter in space (vox_core::biome::rules)
+        let rules = w.biome_rules();
+        // a walk is slowed where the body stands in a crown or cover (not while flying, which passes
+        // through them)
+        let slow = if w.fly { 1.0 } else { w.body.slow(|c| self.plants.map_or(1.0, |p| p.slow_at(c))) };
+        // players push apart: a velocity from the others' places, so solid cells and step-up still
+        // hold (not while flying or editing, which pass through)
+        let push = if w.fly || self.edit {
+            [0.0; 2]
+        } else {
+            let mut others: Vec<(u32, [f32; 3])> = w.others_at().into_iter().map(|(id, p)| (id, p.to_array())).collect();
+            // agents push a player as players do, drawn where the player sees them
+            if let Some(views) = self.agents {
+                others.extend(views.drawn_blocks(w.block_size).into_iter().map(|(id, p)| (crate::agents::push_id(id), p)));
+            }
+            push_from_others(w.body.pos, w.you.unwrap_or(u32::MAX), &others, w.scale())
+        };
+        // water slows a fall (ADR 0004 decision 9): in water of level 4 or more the fall is held to
+        // a sinking pace (`movement::step` does it, told `in_water`)
+        let feet = w.body.pos.map(|v| v.floor() as i32);
+        let sinks = |c: [i32; 3]| w.water_level(w.view.get(c)) >= SINK_LEVEL;
+        let in_water = sinks([feet[0], feet[1] + 1, feet[2]]) || sinks(feet);
+        MoveEnv {
+            falling: w.falling,
+            biome_gravity: rules.gravity,
+            speed_factor: rules.speed,
+            slow,
+            in_water,
+            push,
+            tuning: self.tuning,
+            size: w.block_size,
+        }
+    }
+
+    /// One step of the walk, against what stops the body where it is.
+    pub(super) fn step(&self, w: &WorldClient, env: &MoveEnv, ms: &mut MoveState, cmd: MoveCmd) {
+        let boxes = walk_boxes(&ms.body, block_boxes(w, self.pal), self.props, self.trunks);
+        step(ms, cmd, env, boxes);
+    }
+
+    /// Takes up the server's waiting `Moved`, if there is one, replaying with this walk.
+    pub(super) fn reconcile(&self, w: &mut WorldClient) {
+        if w.predict.has_moved() {
+            let env = self.env(w);
+            predict_move::apply_moved(w, |wr, ms, cmd| self.step(wr, &env, ms, cmd));
+        }
+    }
+}
+
 /// Whether a pointer may target `cell` (and so break it, build against it, or outline it). The server
 /// refuses an edit outside the world's bounds (`Why::Outside`), and on a planet tile the ground past
 /// them is the neighbouring tile's, which you walk on but do not build in: no target there.
@@ -176,14 +242,24 @@ pub fn controls(
     if let Some(e) = editor.as_mut() {
         e.pointer_claimed = false;
     }
+    // before the frame logs a command: a new world's link starts with fresh ones (`predict_move`)
+    {
+        let w = &mut *w;
+        w.predict.on_link(w.url.as_deref());
+    }
     if !w.active() {
         // nothing steps the body, so it is drawn where it is
         w.predict.advance(0.0, false);
         return;
     }
     let cmds = std::mem::take(&mut w.cmds);
+    let stood = w.body.pos;
     for c in cmds {
         run_command(&mut w, &c);
+    }
+    if w.body.pos != stood {
+        // a `goto`: the commands before it lead to the old place
+        w.predict.clear_cmds();
     }
     // arriving (or through a portal, or by a waypoint until its ground is here): a button already
     // held then doesn't count
@@ -191,6 +267,8 @@ pub fn controls(
         repeat.armed = false;
         // nothing steps the body, so it is drawn where it is
         w.predict.advance(0.0, false);
+        // nor is it walking: nothing waiting to be sent or taken up is kept
+        w.predict.stand();
         return;
     }
     // a menu is open: it has the input, and the mouse
@@ -236,7 +314,18 @@ pub fn controls(
     // plant trunks block like props; a crown or the ground cover slows you (`plants::PlantCells`)
     let no_trunks = Occupancy::default();
     let trunks = plant_cells.as_ref().map_or(&no_trunks, |p| &p.trunks);
-    let slow_at = |c: Cell| plant_cells.as_ref().map_or(1.0, |p| p.slow_at(c));
+    let walk = Walk {
+        pal,
+        props: occupancy,
+        trunks,
+        plants: plant_cells.as_deref(),
+        agents: agents.as_deref(),
+        // edit mode flies at its own speed, both ways
+        tuning: Tuning { fly: fly_speed, fly_up: up_speed, ..*tune },
+        edit,
+    };
+    // the server's word first, so this frame walks on from it
+    walk.reconcile(&mut w);
     if actions.just_pressed(A::View) && !view_on {
         w.cam_mode = w.cam_mode.next();
         let s = w.cam_mode.label();
@@ -542,40 +631,10 @@ pub fn controls(
             w.vy = w.vy.max(0.0);
         }
     }
-    // a walk is slowed where the body stands in a crown or cover (not while flying, which passes
-    // through them)
-    let slow = if w.fly { 1.0 } else { w.body.slow(slow_at) };
-    // players push apart: a velocity from the others' places, so solid cells and step-up still
-    // hold (not while flying or editing, which pass through)
-    let push = if w.fly || edit {
-        [0.0; 2]
-    } else {
-        let mut others: Vec<(u32, [f32; 3])> = w.others_at().into_iter().map(|(id, p)| (id, p.to_array())).collect();
-        // agents push a player as players do, drawn where the player sees them
-        if let Some(views) = &agents {
-            others.extend(views.drawn_blocks(w.block_size).into_iter().map(|(id, p)| (crate::agents::push_id(id), p)));
-        }
-        push_from_others(w.body.pos, w.you.unwrap_or(u32::MAX), &others, w.scale())
-    };
-    // water slows a fall (ADR 0004 decision 9): in water of level 4 or more the fall is held to a
-    // sinking pace (`movement::step` does it, told `in_water`)
-    let feet = w.body.pos.map(|v| v.floor() as i32);
-    let sinks = |c: [i32; 3]| w.water_level(w.view.get(c)) >= SINK_LEVEL;
-    let in_water = sinks([feet[0], feet[1] + 1, feet[2]]) || sinks(feet);
     // the walk itself is the shared step (`vox_core::movement`): its velocity eases toward what the
     // keys ask, quick to start and quicker to stop and slower in the air; flying takes the ask at
     // once; the push from others is added on top and is not eased
-    let env = MoveEnv {
-        falling: w.falling,
-        biome_gravity: rules.gravity,
-        speed_factor: rules.speed,
-        slow,
-        in_water,
-        push,
-        // edit mode flies at its own speed, both ways
-        tuning: vox_core::movement::Tuning { fly: fly_speed, fly_up: up_speed, ..*tune },
-        size,
-    };
+    let env = walk.env(&w);
     let mut flags = 0;
     for (on, flag) in [(run, MoveCmd::RUN), (w.fly, MoveCmd::FLY), (up, MoveCmd::UP), (down, MoveCmd::DOWN)] {
         if on {
@@ -586,10 +645,8 @@ pub fn controls(
     for i in 0..steps {
         let was_grounded = ms.grounded;
         let cmd = MoveCmd { dir: MoveCmd::quantise([dir.x, dir.z]), flags: if jump { flags | MoveCmd::JUMP } else { flags } };
-        let wr: &WorldClient = &w;
-        let boxes = walk_boxes(&ms.body, block_boxes(wr, pal), occupancy, trunks);
         let from = ms.body.pos;
-        step(&mut ms, cmd, &env, boxes);
+        walk.step(&w, &env, &mut ms, cmd);
         w.predict.push(cmd);
         if i + 1 == steps {
             w.predict.moved(from, ms.body.pos);
@@ -630,6 +687,8 @@ pub fn controls(
         w.body.pos = w.spawn;
         w.vy = 0.0;
         w.move_v = [0.0; 2];
+        // the commands logged, and any answer to them, were for the body that fell
+        w.predict.clear_cmds();
         w.notice("Back to the start");
     }
     // ---- face where you walk; walk while moving
