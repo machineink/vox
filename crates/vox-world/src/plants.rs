@@ -369,9 +369,6 @@ pub fn mesh(plant: &Plant, size: f32) -> (Option<Mesh>, Option<Mesh>) {
 /// A variant's meshes: its ordinary voxels, and the ones that glow.
 type Meshes = (Option<Handle<Mesh>>, Option<Handle<Mesh>>);
 
-// the crown and cover slow factors (`Body::slow`) are the walk's tunables in `client::feel`
-use crate::client::feel::{COVER_SLOW, CROWN_SLOW};
-
 /// The block cells of the plants on screen (`docs/design/block-state.md`, section 1). Trunks
 /// block like props; crowns and cover only slow you. Only plants drawn at plant size have cells:
 /// far plants are drawn at block size, and nobody walks there.
@@ -445,13 +442,9 @@ impl PlantCells {
         }
     }
 
-    /// The speed factor of cell `c`: 0.45 in a crown, 0.7 in cover, 1 on open ground.
+    /// The speed factor of cell `c` (`Part::slow`): a crown's or cover's share, 1 on open ground.
     pub fn slow_at(&self, c: Cell) -> f32 {
-        match self.soft.get(&c) {
-            Some(Part::Crown) => CROWN_SLOW,
-            Some(Part::Cover) => COVER_SLOW,
-            _ => 1.0,
-        }
+        self.soft.get(&c).map_or(1.0, |p| p.slow())
     }
 }
 
@@ -756,6 +749,7 @@ mod tests {
     use super::*;
     use vox_art::grow::Species;
     use vox_core::body::{Body, PLAYER_HALF, PLAYER_HEIGHT};
+    use vox_core::plants::{COVER_SLOW, CROWN_SLOW};
 
     #[test]
     fn every_species_a_biome_names_can_grow() {

@@ -1,5 +1,5 @@
 //! Which grown plant stands where, and the 0.25 m block cells it fills: the rules the server
-//! (burning, later collision) and the client (drawing, walking) share.
+//! (burning, and the walk it simulates: trunks and the slow of crowns and cover) and the client (drawing, walking) share.
 //!
 //! Placement is the client's rule moved here unchanged: the world's seed and the biome of the
 //! 4 m cell (`biome::plant`), the root on the column's natural ground, and the sea's depth for
@@ -19,6 +19,10 @@ use crate::{Cell, biome, terrain, whole_blocks};
 pub const VARIANTS: u64 = 4;
 /// Trunk cells this high (metres, from the root) and above are crown: you duck under them.
 const HEAD_M: f32 = 2.2;
+/// Ground cover (grass, kelp, coral) slows a walk to this share, and a crown to the next. Here,
+/// not with the client's other walk numbers, because the server's walk reads them too.
+pub const COVER_SLOW: f32 = 0.9;
+pub const CROWN_SLOW: f32 = 0.6;
 
 /// A species by its name in `data/biomes.json`.
 pub fn species(name: &str) -> Option<Species> {
@@ -174,6 +178,17 @@ pub enum Part {
     Trunk,
     Crown,
     Cover,
+}
+
+impl Part {
+    /// The share of walking speed a cell of this part leaves: 1.0 for a trunk, which is solid.
+    pub fn slow(self) -> f32 {
+        match self {
+            Part::Trunk => 1.0,
+            Part::Crown => CROWN_SLOW,
+            Part::Cover => COVER_SLOW,
+        }
+    }
 }
 
 /// The part a voxel material belongs to. Every material is classified: the match has no
