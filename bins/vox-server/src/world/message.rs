@@ -221,7 +221,6 @@ impl WorldState {
                     // no Limbo here: back to the spawn, and the moves check starts from there
                     p.moves.start(self.spawn, now);
                     p.at = Some(self.spawn);
-                    let _ = Self::send_to(&tx, &ToClient::Correct { at: self.spawn });
                     // a respawn is a fresh start: no fall in progress, not dead, and full health (health.md d.3);
                     // the tick's `health_flush` sends the health
                     p.fall.reset();
@@ -230,6 +229,7 @@ impl WorldState {
                     if let Some(h) = p.health.as_mut() {
                         h.heal(vox_core::health::MAX_HP);
                     }
+                    self.correct(conn, self.spawn);
                 }
             }
             // where they are and how far they see: what comes into view is queued, nearest first;
@@ -393,8 +393,7 @@ impl WorldState {
                         // not shown to anyone; they're told to go back
                         if now - p.corrected_at >= 0.5 {
                             p.corrected_at = now;
-                            let tx = p.tx.clone();
-                            let _ = Self::send_to(&tx, &ToClient::Correct { at: back });
+                            self.correct(conn, back);
                         }
                     }
                 }

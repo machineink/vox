@@ -93,13 +93,13 @@ impl WorldState {
         let Some(p) = self.players.get_mut(&conn) else { return };
         p.moves.start(spawn, now);
         p.at = Some(spawn);
-        let _ = Self::send_to(&p.tx, &ToClient::Correct { at: spawn });
         p.fall.reset();
         p.dead = false;
         p.breath = vox_core::health::Breath::full();
         if let Some(h) = p.health.as_mut() {
             h.heal(vox_core::health::MAX_HP);
         }
+        self.correct(conn, spawn);
         // back at full health: sent now, not at the next tick
         self.health_flush();
     }

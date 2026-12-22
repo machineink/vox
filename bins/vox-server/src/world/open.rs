@@ -669,6 +669,7 @@ impl WorldState {
             spawn,
             settings,
             started: Instant::now(),
+            agent_history: HashMap::new(),
             last_flush: Instant::now(),
             weather,
             weather_at: Instant::now(),

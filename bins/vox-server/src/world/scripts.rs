@@ -655,13 +655,13 @@ impl WorldState {
     /// since the judge is skipped.
     pub(crate) fn script_move(&mut self, player: u32, at: [f32; 3]) {
         let now = self.started.elapsed().as_secs_f64();
-        let Some(p) = self.players.values_mut().find(|q| q.id == player) else { return };
+        let Some((&conn, p)) = self.players.iter_mut().find(|(_, q)| q.id == player) else { return };
         p.moves.start(at, now);
         p.at = Some(at);
-        let _ = Self::send_to(&p.tx, &ToClient::Correct { at });
         // a teleport is not a fall (health.md d)
         p.fall.reset();
         p.dead = false;
+        self.correct(conn, at);
     }
 
     /// A script's trip (`vox.players.send_through`): the player goes through the named doorway from

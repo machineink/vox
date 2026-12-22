@@ -195,6 +195,7 @@ impl WorldState {
                     self.script_step();
                     steps.lap(Step::Script);
                     self.agent_step();
+                    self.record_agents();
                     self.agent_send();
                     steps.lap(Step::Agent);
                     self.talk_check();
@@ -334,6 +335,15 @@ impl WorldState {
         if let Err(e) = self.snapshot() {
             tracing::warn!("couldn't take a snapshot: {e}");
         }
+    }
+
+    /// Tells a player to go to `at` (`ToClient::Correct`): the one place a `Correct` is sent. Their
+    /// position history is emptied, so a rewind never interpolates across the jump. A player who
+    /// has left is skipped.
+    pub(super) fn correct(&mut self, conn: u64, at: [f32; 3]) {
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        let _ = Self::send_to(&p.tx, &ToClient::Correct { at });
+        p.history.clear();
     }
 
     /// Queue a message for one player; a player who can't keep up with reliable messages
