@@ -261,6 +261,8 @@ impl WorldClient {
         self.body.pos = at;
         self.vy = 0.0;
         self.move_v = [0.0; 2];
+        // the commands logged were for where you stood before the trip
+        self.predict.clear_cmds();
         self.goal = None;
         self.focus = None;
         // the camera looks the way the waypoint faces; the body faces away from it (-Z forward)

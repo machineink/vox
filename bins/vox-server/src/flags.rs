@@ -31,6 +31,27 @@
 //! (`--detail high` asks for 192 m) and gets no more than this. Each metre is the server's work and
 //! memory per player, so a public world keeps the default; local play can give more.
 //! `--fast-hz <10 to 60>` (the fast tick's rate, 25 by default; out of range is clamped).
+//!
+//! `--authoritative-moves on|off` (off by default; the owner decides the default, as this changes who
+//! decides a player's position for plots and portals): the server's own walk of each player's
+//! `Input` is where they are, and their pose moves nothing. Ignored with `--trust-moves`; witnesses
+//! and guests in worlds without sign-in keep the old path. Editing flight and `VOX_FEEL_*` are not
+//! modelled by the server: an editor flying at the editor's speed is held to the default speed.
+//! A body is moved only while its player's poses come (within 0.25 s), so a client that sends none
+//! cannot walk on out of the others' sight.
+//! Do not recommend it on until all of these hold (world/walk.rs):
+//! - `walk_diverge_max_m` in shadow mode (flag off, a real client sending `Input`) is below 0.05 m
+//!   on a walk through trees and stairs (A16 records it; the bots' figure is not this gate);
+//! - open doors, gates, trapdoors, stairs and fences are no longer read as cubes by the server's
+//!   walk (today nobody could walk through an open door): vox-1eg.16.138;
+//! - the server's walk reads the borrowed ground past a planet tile's edge (today a player over the
+//!   edge is dragged down): vox-1eg.16.138;
+//! - the server checks more of a pose than that it can hold a place (today a modified client that
+//!   sends junk, or one old tick, still moves while the others do not see it): vox-1eg.17;
+//! - a player can walk before their avatar has loaded (the client sends no pose until then, so they
+//!   are pulled back), and at 2 to 3 frames a second: vox-1eg.17;
+//! - it is accepted that a silent player hangs: with no `Input`, or no pose, their body is not
+//!   stepped, so one who stops in mid-air stays there, as the pose's path allows too.
 
 use std::{path::PathBuf, time::Duration};
 
@@ -108,6 +129,13 @@ pub fn apply(cfg: &mut Config, args: &[String]) -> Result<(), String> {
     }
     // test and automation worlds: positions as players report them, unchecked
     cfg.trust_moves = has("--trust-moves");
+    // the server's walk as where players are (see the module doc)
+    match arg("--authoritative-moves").as_deref() {
+        Some("on") => cfg.authoritative_moves = true,
+        Some("off") => cfg.authoritative_moves = false,
+        None if !has("--authoritative-moves") => cfg.authoritative_moves = false,
+        _ => return Err("--authoritative-moves takes off or on".into()),
+    }
     // with the directory's `--solo-dungeons`: a lone player may ask for a dungeon (the directory makes
     // their party and still refuses what it must), so its doorway does not show closed to them
     cfg.solo_dungeons = has("--solo-dungeons");
@@ -318,6 +346,20 @@ mod tests {
 
     fn args(s: &str) -> Vec<String> {
         s.split_whitespace().map(String::from).collect()
+    }
+
+    #[test]
+    fn authoritative_move_flag_is_off_by_default_and_takes_on_or_off() {
+        let mut c = Config::new(":memory:", vec!["grass".into()]);
+        assert!(!c.authoritative_moves);
+        apply(&mut c, &args("x")).unwrap();
+        assert!(!c.authoritative_moves);
+        apply(&mut c, &args("x --authoritative-moves on")).unwrap();
+        assert!(c.authoritative_moves);
+        apply(&mut c, &args("x --authoritative-moves off")).unwrap();
+        assert!(!c.authoritative_moves);
+        assert!(apply(&mut c, &args("x --authoritative-moves")).is_err());
+        assert!(apply(&mut c, &args("x --authoritative-moves yes")).is_err());
     }
 
     #[test]

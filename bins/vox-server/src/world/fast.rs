@@ -42,11 +42,13 @@ impl WorldState {
         if !self.players.is_empty() {
             // Hooks hang here, each as one call, in this order:
             //   A6  the bodies' step
-            //   A11 the walk, in shadow mode (`walk::walk_step`)
-            //   A13 the projectiles
+            //   A11 the walk (`walk::walk_step`); with `--authoritative-moves` it moves the players
+            //   A13 what is read from where owned players stand (`walk::owned_reads`)
+            //   the projectiles
             //   A14 the history of positions kept for rewind (below)
             //   A18 the hits checked against that history
             self.walk_step(dt);
+            self.owned_reads();
             // after the steps: the place a player is in when the poses go out is the place kept
             let (t, fastest) = (self.clock_s(), self.fastest_speed());
             for p in self.players.values_mut() {
@@ -55,6 +57,7 @@ impl WorldState {
                 }
             }
             // the poses go out last, so they carry what this tick's steps settled
+            self.owned_tell();
             self.pose_flush();
         }
     }
@@ -67,9 +70,9 @@ impl WorldState {
         self.started.elapsed().as_secs_f64()
     }
 
-    /// The fastest a body legally moves here, in blocks a second: the speed past which
-    /// `message.rs` calls a pose a teleport (the world's fastest fall, or going on foot if that is
-    /// more). A history push beyond it empties the ring.
+    /// The fastest a body legally moves here, in blocks a second (the world's fastest fall, or going
+    /// on foot if that is more): the speed past which `walk::here` and the witness log call a jump a
+    /// teleport. A history push beyond it empties the ring.
     pub(super) fn fastest_speed(&self) -> f32 {
         let scale = self.cfg.scale();
         scale.blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(scale.blocks(FOOT_SPEED_M))

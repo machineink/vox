@@ -96,8 +96,6 @@ impl WorldState {
         let mut broke: Option<(String, Option<u64>, [i32; 3])> = None;
         // a fire block placed: the blocks round it are lit once the edit is made (`ignite_around`)
         let mut lit_by: Option<([i32; 3], Option<u64>)> = None;
-        // an accepted pose: the waypoints near it are looked for once the player is no longer borrowed
-        let mut found_at: Option<[f32; 3]> = None;
         match msg {
             ToServer::Hello { .. } | ToServer::Watch { .. } | ToServer::Promote { .. } => {}
             ToServer::UseBlock { id, cell } => {
@@ -170,7 +168,7 @@ impl WorldState {
             // items on the floor (docs/design/items.md): judged and made in `drops.rs`
             ToServer::DropItem { item, count } => self.drop_item(conn, now, item, count),
             ToServer::Pickup { drop } => self.pickup(conn, now, drop),
-            // move commands (protocol 22): queued for the walk, which steps them in shadow mode (`walk.rs`)
+            // move commands (protocol 22): queued for the walk, which steps them (`walk.rs`)
             ToServer::Input { first, cmds } => {
                 if wire::sane_input(&cmds)
                     && let Some(w) = p.walk.as_mut()
@@ -306,30 +304,38 @@ impl WorldState {
                 }
                 self.send_weather();
             }
-            ToServer::Pose { at, blob } => {
+            ToServer::Pose { at, mut blob } => {
+                let fastest = self.fastest_speed();
+                let out = at.iter().all(|v| v.is_finite()) && self.fallen_out(at[1]);
+                let Some(p) = self.players.get_mut(&conn) else { return };
                 walk::claim(&mut p.walk, at, self.cfg.scale(), self.cfg.bounds);
+                // the server steps this player's body itself (`--authoritative-moves`): the pose is only
+                // what they say, and it moves nothing
+                let owned = p.walk.as_ref().is_some_and(|w| w.owned);
                 let b = self.cfg.bounds;
                 // a witness goes anywhere (witness.md section 3): its moves are not checked, and it
                 // reaches no objective; the bounds and the fall to Limbo are the same for it
                 let witness = p.witness;
+                // where they say they are must be somewhere they could have got to
+                let inside = walk::pose_inside(b, at);
+                // an owned body is where the server has it, so such a pose is only dropped: a `Correct`
+                // would reset its fall and let it jump again in mid-air
+                if owned && !inside {
+                    return;
+                }
                 // a fall 64 blocks under the floor goes to Limbo, once per fall, where this world has
                 // one (a Limbo itself has no fall to take). Once they are back in bounds the next
                 // fall counts again; until then the pose is corrected as any out-of-bounds one is.
-                if at.iter().all(|v| v.is_finite())
-                    && at[1] < (b.lo[1] - 64) as f32
-                    && self.cfg.limbo.is_some()
-                    && !is_limbo(&self.applied)
-                    && !p.fell
-                {
+                // (an owned player's fall is the server body's, `owned_reads`)
+                if out && !owned && !p.fell {
                     p.fell = true;
                     let (account, tx) = (p.account, p.tx.clone());
                     return self.to_limbo(conn, account, &tx);
                 }
-                // where they say they are must be somewhere they could have got to
-                let inside = walk::pose_inside(b, at);
                 let checked = if !inside {
                     Err(p.moves.last().unwrap_or(self.spawn))
-                } else if self.cfg.trust_moves || witness {
+                } else if owned || self.cfg.trust_moves || witness {
+                    // (an owned player's moves are checked on the simulated places, `walk_step`)
                     Ok(())
                 } else {
                     // the world's falling, from the settings it runs on (the same numbers the client's
@@ -339,12 +345,9 @@ impl WorldState {
                 };
                 match checked {
                     Ok(()) => {
-                        // the velocity from a baseline pose at least VELOCITY_MIN_DT old (`check_prepare` reads
-                        // it); the baseline stays until then. A pose that jumps farther than the fastest plausible
-                        // speed over PREPARE_SECS is a teleport (a correction, a doorway), not a velocity: the
-                        // baseline moves to it and the velocity is zero.
-                        let scale = self.cfg.scale();
-                        let fastest = scale.blocks(vox_core::moves::Falling::from_settings(&self.applied).max_fall).max(scale.blocks(FOOT_SPEED_M));
+                        if !owned {
+                            p.fell = false;
+                        }
                         // a witness's teleport (witness.md section 6): a pose farther than a player could go over
                         // PREPARE_SECS from where it stood. Its moves are not checked, so this is only logged.
                         if let (true, Some(from)) = (witness, p.at) {
@@ -353,40 +356,27 @@ impl WorldState {
                                 audit_paced(p, now, &format!("teleport from {} to {}", at_text(from), at_text(at)));
                             }
                         }
-                        match p.last_pose {
-                            Some((_, t)) if now - t < VELOCITY_MIN_DT => {}
-                            Some((from, t)) => {
-                                let dt = (now - t) as f32;
-                                let jump = (0..3).map(|i| (at[i] - from[i]).powi(2)).sum::<f32>().sqrt();
-                                p.velocity = if jump > fastest * PREPARE_SECS { [0.0; 3] } else { std::array::from_fn(|i| (at[i] - from[i]) / dt) };
-                                p.last_pose = Some((at, now));
-                            }
-                            None => {
-                                p.velocity = [0.0; 3];
-                                p.last_pose = Some((at, now));
-                            }
+                        if owned {
+                            self.back_to_start(conn, at, now);
                         }
-                        p.at = Some(at);
-                        p.fell = false;
-                        found_at = Some(at);
                         // kept on every world: the fast tick sends it to those it is for (`replicate::pose_flush`),
                         // and a planet tile's neighbours' ghosts read it too (ghosts.rs, export_ghosts). A pose that
-                        // comes before the next flush replaces this one: the newest wins.
-                        p.blob = blob;
-                        p.pose_n += 1;
-                        // a fall onto a floor hurts (health.md section c): the drop from the highest point since the
-                        // last floor, read from the server's blocks under the feet, never from the pose's own flags.
-                        // Only a player with health keeps a fall (not a witness, not in a world with damage off). The
-                        // moves check is not what this reads, so `--trust-moves` falls are counted too (section h).
-                        let fell_by = if p.health.is_some() { p.fall.step(at[1], ground_under(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at), self.cfg.block_size) } else { 0 };
-                        // a witness's pose goes to the others as a player's does, in the flush; they draw it as a
-                        // ghost (witness.md section 4)
-                        if !witness && !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
-                            self.reach(None);
+                        // comes before the next flush replaces this one: the newest wins. An owned player's
+                        // place in it is the server's (metres); a blob too short to hold one is dropped.
+                        let size = self.cfg.block_size;
+                        let Some(p) = self.players.get_mut(&conn) else { return };
+                        if !owned || p.at.is_some_and(|a| wire::set_pose_blob_at(&mut blob, a.map(|v| v * size))) {
+                            p.blob = blob;
+                            p.pose_n += 1;
+                            // others can be shown them: their body may be stepped (`walk_step`)
+                            if let Some(w) = p.walk.as_mut() {
+                                w.shown = Some(now);
+                            }
                         }
-                        // after the pose is kept and shown: a fatal fall sends them to Limbo or the spawn (health.md d)
-                        if fell_by > 0 {
-                            self.hurt(conn, fell_by);
+                        // a witness's pose goes to the others as a player's does, in the flush; they draw it as a
+                        // ghost (witness.md section 4). An owned player's place is read in the fast tick.
+                        if !owned {
+                            self.here(conn, at, now);
                         }
                     }
                     Err(back) => {
@@ -488,11 +478,6 @@ impl WorldState {
         }
         if let Some((cell, account)) = lit_by {
             self.ignite_around(cell, account);
-        }
-        if let Some(at) = found_at {
-            self.find_waypoints(conn, at, now);
-            self.quest_reach(conn, at, now);
-            self.laws_flight(conn, at, now);
         }
     }
 }

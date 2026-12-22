@@ -35,6 +35,10 @@ pub struct Config {
     /// take players' positions as they say (test and automation worlds); otherwise moves
     /// faster than a player can go are sent back
     pub trust_moves: bool,
+    /// the server's own walk is where players are, not their poses (`--authoritative-moves`, off by
+    /// default; world/walk.rs, which says what it must not be turned on before). Ignored with
+    /// `trust_moves`; witnesses and guests in worlds without sign-in keep the old path.
+    pub authoritative_moves: bool,
     /// the directory makes a one-player party for a signed-in player who goes through a dungeon
     /// doorway alone (vox-directory `--solo-dungeons`): the doorway then shows open to every
     /// signed-in player, so the trip is asked of the directory, which still decides (`--solo-dungeons`)
@@ -219,6 +223,7 @@ impl Config {
             max_players: 100,
             fast_hz: 25,
             trust_moves: false,
+            authoritative_moves: false,
             solo_dungeons: false,
             snapshots: None,
             snapshot_oxen: None,

@@ -338,12 +338,15 @@ impl WorldState {
     }
 
     /// Tells a player to go to `at` (`ToClient::Correct`): the one place a `Correct` is sent. Their
-    /// position history is emptied, so a rewind never interpolates across the jump. A player who
-    /// has left is skipped.
+    /// position history is emptied, so a rewind never interpolates across the jump, and their walk
+    /// starts again from there with nothing queued. A player who has left is skipped.
     pub(super) fn correct(&mut self, conn: u64, at: [f32; 3]) {
         let Some(p) = self.players.get_mut(&conn) else { return };
         let _ = Self::send_to(&p.tx, &ToClient::Correct { at });
         p.history.clear();
+        if let Some(w) = p.walk.as_mut() {
+            w.place(at);
+        }
     }
 
     /// Queue a message for one player; a player who can't keep up with reliable messages

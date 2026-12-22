@@ -1,9 +1,51 @@
-//! The server's walk, run in shadow mode (M1 A11): each player's body is stepped from the move
-//! commands they send (`ToServer::Input`) with the shared step in `vox_core::movement`, and how far
-//! it ends up from the client's own `Pose.at` is counted. Nothing here is enforced: `p.at` still
-//! comes from the pose, no `ToClient::Moved` is sent, and a player whose commands never come (an
-//! older client) is not simulated at all. The number it makes, `walk_diverge_max_m` and
-//! `walk_diverge_avg_m` in the stats, is what the step to a server-owned position (A13) is judged by.
+//! The server's walk (M1 A11, A13): each player's body is stepped from the move commands they
+//! send (`ToServer::Input`) with the shared step in `vox_core::movement`.
+//!
+//! Shadow mode (the default): nothing here is enforced. `p.at` comes from the pose, no
+//! `ToClient::Moved` is sent, and what is counted is how far the body ends up from the client's own
+//! `Pose.at` (`walk_diverge_max_m` and `walk_diverge_avg_m` in the stats).
+//!
+//! `--authoritative-moves on`: for a player the server owns (see [`owns`]) the body here is the
+//! truth. After each fast tick's steps `p.at` is the body's place, what the world reads from where
+//! a player stands is read from it ([`WorldState::here`]), the pose sent on to others carries it,
+//! and the player is told where it is (`Moved`, at most once a tick, when it changed). The
+//! client's `Pose.at` is only kept to be measured, so the same stats can still be read. Their pose
+//! never moves the body: there is no resync and no reseed to it, and an unstarted walk stands
+//! where the server put them (arrival or spawn). The one exception is the spawn, which the move
+//! check always lets a player reach: a pose at the spawn right after a break in their commands is
+//! the client's "back to the start", and they are put there. `Moves::check` stays as an outer
+//! budget on the simulated places, judged every [`SANITY_EVERY_S`]: a move it could not pay for is
+//! undone. A pose outside the bounds or not finite is dropped: no `Correct`, which would reset the
+//! body's fall and let it jump again in mid-air. The body is held inside the bounds a pose is taken
+//! in. The spawn keeps the fall: the drop to it is judged as on the pose's path. An arrival rises no
+//! faster than a jump, and the fall to Limbo is read from the server's body.
+//!
+//! An owned body is stepped only while the player shows themself: a pose with a blob that holds a
+//! place came within [`SHOWN_WITHIN_S`]. Others are sent a player only with their pose (an old one
+//! is never sent again as new: clients order poses by the sender's tick inside the blob), so
+//! without this a client that sends commands and no pose would move unseen. (Only that the blob can
+//! hold a place is checked, so a modified client can still send one the others cannot draw: see the
+//! gates.) Commands wait that
+//! long for a pose and are then let go as a break in the stream, so `Moved` says where the body
+//! still stands. A player who sends no commands does not move; one whose poses stop moves
+//! on for up to that long.
+//!
+//! A13 gates: the flag is off by default, is the owner's to turn on, and must not be recommended
+//! on until all of these hold.
+//! - `walk_diverge_max_m` in shadow mode (flag off, a real client sending `Input`) stays below
+//!   0.05 m on a walk through trees and stairs (recorded by A16; the bots' figure is a load
+//!   number, not this gate).
+//! - Open doors, gates and trapdoors, stairs and fences are read as cubes or slabs (see the shapes
+//!   gap below), so with the flag on nobody can walk through an open door (vox-1eg.16.138).
+//! - Borrowed ground past a planet tile's edge is not read, so a player who steps over an edge (a
+//!   waking tile can hold them metres past it) has no ground under the server's body, which falls
+//!   and drags the client down (vox-1eg.16.138).
+//! - A pose's blob is not decoded here. Junk, or a blob that repeats one old tick, counts as showing
+//!   the player though no other client can draw it (vox-1eg.17).
+//! - The client sends no pose until its avatar has loaded, so until then a walking player is pulled
+//!   back; at 2 to 3 frames a second some commands outlive the last pose and are let go (vox-1eg.17).
+//! - A silent player hangs: with no commands, or no pose, the body is not stepped, so there is no
+//!   gravity and one who stops in mid-air stays there (the pose's path allowed the same).
 //!
 //! The commands are spent against the server's own clock, never faster than real time: a bank
 //! earns [`STEP_HZ`] steps a second (read from the fast tick's step) plus [`BANK_SLACK`] of slack,
@@ -26,11 +68,10 @@
 //! [`RESEED_M`]; read `walk_reseeds` with it (a real disagreement, a stair taken for a cube, shows
 //! up there). After commands were dropped or the stream broke, the body has missed steps the
 //! client took, so the first pose after the gap puts the body at the pose (keeping its speeds) and
-//! is not measured; otherwise that offset would be counted as disagreement.
+//! is not measured; otherwise that offset would be counted as disagreement. An owned body is never
+//! put at a pose: a reseed is only counted, and the pose after a gap is only left unmeasured.
 //!
 //! Known gaps between this walk and the client's, so a divergence is read with them in mind:
-//! - A resync or a reseed moves the body to the client's pose unchecked: right in shadow mode, a
-//!   bypass once enforced. A13 must check such a target with `moves` (or refuse it) first.
 //! - Shapes beyond cubes. A block's box is a full cube or, where the rules give a floor lower than
 //!   a block (`sim::Rules::floor_top`), a bottom slab of that height. A stair, a fence, a top slab
 //!   or a connecting block is a cube or a bottom slab here, where the client reads its real shape.
@@ -41,14 +82,20 @@
 //!   over the cells the body overlaps, none from a burnt plant's crown or cover. It is read before
 //!   each step, where the client reads it once a frame, so the two can differ for a step or so at a
 //!   plant's edge when a frame holds more than one. The client has the cells of the plants it has
-//!   built (a few a frame) and sees a burn or a regrowth some frames after the server.
-//!   A13's tolerance must cover both.
+//!   built (a few a frame) and sees a burn or a regrowth some frames after the server. An owned
+//!   player needs no other tolerance for these: the client ignores an error under 5 cm and blends
+//!   one up to 2 m (`client::predict_move`).
 //! - Tuning. The server uses `Tuning::default()`; a native client reads `VOX_FEEL_*` (`client::feel`),
-//!   and the two agree only at the defaults. Edit mode's own flying speed is not modelled either.
+//!   and the two agree only at the defaults. Edit mode's own flying speed is not modelled either:
+//!   with authority on, an editor flying at the editor's speed is held to the default speed.
 //! - Flight is honoured where the world has no damage. The client also allows it in edit mode, which
-//!   the server does not know, and forbids it in a Limbo whose settings say `"damage": true`, where the
-//!   server allows it (`damage_here` excepts Limbo); A13 should settle which is right.
-//! - The client lifts a body out of a floor built through it (`Body::pop_out`); the server's does not.
+//!   the server does not know (so with authority on an editor cannot fly in a world with damage),
+//!   and forbids it in a Limbo whose settings say `"damage": true`, where the server allows it
+//!   (`damage_here` excepts Limbo).
+//! - A doorway the world shows as closed bumps the client back, but the server's body walks on
+//!   through its plane (doorways are not blocks), so under authority it holds nobody back.
+//! - The commands already on their way when the server moves a player (a `Correct`) are stepped
+//!   from the new place, about a round trip's worth of walking.
 //! - The other bodies are the other players' last poses and the agents' places, as the client draws
 //!   them; a pose is older than the body it stands for, so the push can differ a little.
 //!
@@ -74,6 +121,7 @@ use vox_core::biome::{self, CELL};
 use vox_core::body::Body;
 use vox_core::moves::Falling;
 use vox_core::movement::{MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tuning, push_from_others, push_id, step};
+use vox_core::moves::SPAWN_RADIUS_M;
 use vox_core::plants::{self, Part, Placed};
 use vox_core::shape::Box16;
 
@@ -93,6 +141,19 @@ const SINK_LEVEL: u8 = 4;
 const REACH_MARGIN: i32 = 3;
 /// Poses kept to be measured when the step of their command comes.
 const CLAIMS_MAX: usize = 64;
+/// An owned body is stepped only if its player sent a pose others can be shown this recently
+/// (seconds, on `clock_s`): a client sends one 30 times a second, after its commands.
+pub(crate) const SHOWN_WITHIN_S: f64 = 0.25;
+/// Seconds between the move check's looks at an owned body. Not every tick: the check saves nothing
+/// up while a player is by the spawn, so the burst of commands a tick may step would be refused as
+/// they walk away from it; over a second the budget is well past what the walk's bank allows.
+const SANITY_EVERY_S: f64 = 1.0;
+
+/// Whether the server owns a player's position (`--authoritative-moves`): not where moves are
+/// trusted, not a witness, and not a guest in a world with no sign-in, who all keep the old path.
+pub(crate) fn owns(cfg: &Config, account: Option<u64>, witness: bool) -> bool {
+    cfg.authoritative_moves && !cfg.trust_moves && !witness && (account.is_some() || cfg.directory.is_some())
+}
 
 const FULL: &[Box16] = &[Box16::FULL];
 
@@ -188,6 +249,10 @@ fn shape(p: &Placed) -> Arc<Shape> {
     })
 }
 
+/// What a `Moved` says: the command number, place, vertical speed, walking velocity and whether on
+/// the ground.
+type Told = (u32, [f32; 3], f32, [f32; 2], bool);
+
 /// One player's simulated body and the commands waiting to move it.
 #[derive(Debug)]
 pub(crate) struct Walk {
@@ -206,6 +271,20 @@ pub(crate) struct Walk {
     resync: Option<u32>,
     /// the stream has started: the first `Input` has come, so the walk is the commands' and not the pose's
     started: bool,
+    /// the server owns the player's place (see [`owns`]): the pose never moves the body
+    pub(crate) owned: bool,
+    /// the stream broke since the last pose (what a "back to the start" follows)
+    broke: bool,
+    /// when the move check last looked at the body (world seconds); None since it was put somewhere
+    pub(crate) checked: Option<f64>,
+    /// when the last pose others can be shown came (`clock_s`), owned only
+    pub(crate) shown: Option<f64>,
+    /// since when the commands queued have waited for such a pose
+    waiting: Option<f64>,
+    /// stepped or given a pose since the world last read where the player is (owned only)
+    due: bool,
+    /// the `Moved` last sent
+    told: Option<Told>,
     window: Window,
 }
 
@@ -221,8 +300,34 @@ impl Walk {
             claims: VecDeque::new(),
             started: false,
             resync: None,
+            owned: false,
+            broke: false,
+            checked: None,
+            shown: None,
+            waiting: None,
+            due: false,
+            told: None,
             window: Window::default(),
         }
+    }
+
+    /// The walk, with the server owning the player's place or not.
+    pub(crate) fn owned_by_server(self, owned: bool) -> Walk {
+        Walk { owned, ..self }
+    }
+
+    /// The player was put at `at` by the server: the body stands there, still, and what waited is
+    /// gone. The commands taken are counted as run, so the client drops them and the stream runs on.
+    pub(crate) fn place(&mut self, at: [f32; 3]) {
+        self.reseed(at);
+        if let Some(&(newest, _)) = self.queue.back() {
+            self.acked = newest;
+        }
+        self.queue.clear();
+        self.claims.clear();
+        self.resync = None;
+        self.broke = false;
+        self.checked = None;
     }
 
     /// Takes a message's commands, numbered from `first`. One that does not run on from the last
@@ -231,6 +336,9 @@ impl Walk {
     pub(crate) fn feed(&mut self, first: u32, cmds: &[MoveCmd]) {
         if cmds.is_empty() {
             return;
+        }
+        if self.queue.is_empty() {
+            self.waiting = None;
         }
         if !self.started {
             self.started = true;
@@ -247,6 +355,7 @@ impl Walk {
             self.claims.clear();
             // what the client took between is lost to the body; every pose from here on is after it
             self.resync = Some(self.acked);
+            self.broke = true;
         }
         for (i, &cmd) in cmds.iter().enumerate() {
             // the oldest give way, so the stream stays whole and a client that is far behind
@@ -268,13 +377,31 @@ impl Walk {
         }
     }
 
+    /// An owned player is not showing themself, so nothing is stepped. What has waited
+    /// [`SHOWN_WITHIN_S`] for a pose is let go, so it is never stepped in a burst later: a break,
+    /// with the numbers counted as run, so the stream runs on and `Moved` says where the body still
+    /// stands. The body keeps its speeds and footing (a reset would give a jump in mid-air).
+    fn hold(&mut self, now: f64) {
+        let Some(&(newest, _)) = self.queue.back() else { return };
+        if now - *self.waiting.get_or_insert(now) < SHOWN_WITHIN_S {
+            return;
+        }
+        self.window.dropped = self.window.dropped.saturating_add(self.queue.len() as u32);
+        self.acked = newest;
+        self.queue.clear();
+        self.claims.clear();
+        self.resync = Some(newest);
+    }
+
     /// The client's pose `at` (blocks). Until commands come, the body stands where the pose says, so
-    /// a player who is not sending commands is not measured against a body left behind.
+    /// a player who is not sending commands is not measured against a body left behind; an owned body
+    /// stays where the server has it.
     pub(crate) fn claim(&mut self, at: [f32; 3]) {
         if !at.iter().all(|v| v.is_finite()) {
             return;
         }
-        if !self.started {
+        self.due = true;
+        if !self.started && !self.owned {
             self.state.body.pos = at;
         }
         self.claimed = Some(at);
@@ -305,8 +432,9 @@ impl Walk {
     /// Measures the body against each pose whose command has just been stepped (or whose command is
     /// the last one stepped, for a pose that came with nothing waiting). Poses whose number has gone
     /// by without being stepped (dropped) are passed over. The first pose after a gap in the commands
-    /// puts the body at the pose instead (keeping its speeds) and is not counted. True if the body
-    /// was moved to a pose, by that or a reseed, so what was gathered round it is stale.
+    /// puts the body at the pose instead (keeping its speeds) and is not counted. An owned body is
+    /// never moved: that pose is passed over, and a reseed is only counted. True if the body was
+    /// moved to a pose, by that or a reseed, so what was gathered round it is stale.
     fn measure(&mut self, size: f32) -> bool {
         let mut moved = false;
         if !self.started {
@@ -323,16 +451,20 @@ impl Walk {
             self.claims.pop_front();
             if self.resync.is_some_and(|gap| !at_or_before(seq, gap)) {
                 self.resync = None;
-                self.state.body.pos = claimed;
-                moved = true;
+                if !self.owned {
+                    self.state.body.pos = claimed;
+                    moved = true;
+                }
                 continue;
             }
             let pos = self.state.body.pos;
             let m = (0..3).map(|i| (pos[i] - claimed[i]).powi(2)).sum::<f32>().sqrt() * size;
             if m > RESEED_M {
-                self.reseed(claimed);
+                if !self.owned {
+                    self.reseed(claimed);
+                    moved = true;
+                }
                 self.window.reseeds = self.window.reseeds.saturating_add(1);
-                moved = true;
             } else {
                 self.window.fold(m);
             }
@@ -399,6 +531,20 @@ impl Near {
     }
 }
 
+/// What stops a body, cell by cell: props, blocks and trunks. `inside` are the cells it overlaps
+/// now, whose trunks are open to it.
+fn boxes<'a>(sur: &'a Surroundings, near: &'a Near, inside: Vec<[i32; 3]>) -> impl Fn([i32; 3]) -> Option<&'static [Box16]> + 'a {
+    move |c| {
+        if near.props.contains(&c) {
+            return Some(FULL);
+        }
+        if let Some(b) = sur.block(c) {
+            return Some(b);
+        }
+        (near.trunks.contains(&c) && !inside.contains(&c)).then_some(FULL)
+    }
+}
+
 impl WorldState {
     /// The colliding props' cells and the trunk cells in `lo..=hi` (blocks), and the plants with a
     /// crown or cover to meet there, each found from the props' columns and the plants' boxes rather
@@ -455,11 +601,18 @@ impl WorldState {
     pub(super) fn walk_step(&mut self, dt: f32) {
         let earn = dt.clamp(0.0, fast::FAST_DT_MAX) * STEP_HZ as f32;
         let mut work: Vec<u64> = Vec::new();
+        let clock = self.clock_s();
         for (&conn, p) in self.players.iter_mut() {
             let Some(w) = p.walk.as_mut() else { continue };
             // the bank earns even when nothing waits; a pose whose command is already stepped is measured at once
             let steps = w.plan(earn);
             w.measure(self.cfg.block_size);
+            // a player others cannot be shown is not moved
+            if w.owned && w.shown.is_none_or(|t| clock - t > SHOWN_WITHIN_S) {
+                w.hold(clock);
+                continue;
+            }
+            w.waiting = None;
             if steps > 0 {
                 work.push(conn);
             }
@@ -473,6 +626,9 @@ impl WorldState {
         let fly_ok = !self.damage_here();
         let floor = self.endless_floor();
         let tuning = Tuning::default();
+        let (now, spawn) = (self.started.elapsed().as_secs_f64(), self.spawn);
+        // owned bodies the move check would not pay for, to be told once the players are free
+        let mut undone = Vec::new();
         // the bodies a player is pushed off: the other players where their poses say, and the agents
         let mut bodies: Vec<(u32, [f32; 3])> = self.players.values().filter(|o| !o.witness).filter_map(|o| o.at.map(|a| (o.id, a))).collect();
         bodies.extend(self.agents.agents.views().map(|a| (push_id(a.id.0), a.at)));
@@ -489,7 +645,8 @@ impl WorldState {
             // the position and reach are floats from the network's poses: the casts saturate, so the sums must too
             let lo = [(b.pos[0] - rh).floor() as i32, (b.pos[1] - rv).floor() as i32, (b.pos[2] - rh).floor() as i32].map(|v| v.saturating_sub(REACH_MARGIN));
             let hi = [(b.pos[0] + rh).floor() as i32, (b.pos[1] + b.height + rv).floor() as i32, (b.pos[2] + rh).floor() as i32].map(|v| v.saturating_add(REACH_MARGIN));
-            let near = self.near_cells(lo, hi);
+            // (and what a body lifted out of a floor built through it can reach, `pop_out`)
+            let near = self.near_cells(lo, [hi[0], hi[1].saturating_add(b.height.ceil() as i32 + 1), hi[2]]);
             let others: Vec<(u32, [f32; 3])> = bodies.iter().copied().filter(|&(i, _)| i != id).collect();
             // the biome round the body, read as the client reads it: the block under the feet names the ground
             let cell = b.pos.map(|v| v.floor() as i32);
@@ -498,10 +655,178 @@ impl WorldState {
             let biome = self.flora.rules_at(cell, ground);
             let sur = Surroundings { world: &self.world, rules: &self.rules, floor, size, biome };
             walk.advance(id, &sur, &near, &others, falling, fly_ok, scale);
+            // held where a pose is still taken (`pose_inside`): past it every pose would be dropped, and
+            // a body nobody shows is never stepped, so it could not walk back. (Not from below: the fall
+            // to Limbo.)
+            if walk.owned {
+                let Bounds { lo, hi } = self.cfg.bounds;
+                let pos = &mut walk.state.body.pos;
+                for i in [0, 2] {
+                    pos[i] = pos[i].clamp(lo[i] as f32 - 63.0, hi[i] as f32 + 63.0);
+                }
+                pos[1] = pos[1].min(hi[1] as f32 + 127.0);
+            }
+            // held at the bottom for a waking world below, as the client holds itself (`hold_for_answer`):
+            // a body left to fall would be far past the sill, and the hold given up
+            if walk.owned && self.held.iter().any(|h| h.conn == conn && h.door == "edge:down") {
+                let lowest = self.cfg.bounds.lo[1] as f32 + 1.0;
+                walk.state.body.pos[1] = walk.state.body.pos[1].max(lowest);
+            }
             if let Some(p) = self.players.get_mut(&conn) {
+                if walk.owned {
+                    walk.due = true;
+                    let at = walk.state.body.pos;
+                    p.at = Some(at);
+                    let since = *walk.checked.get_or_insert(now);
+                    if now - since >= SANITY_EVERY_S {
+                        walk.checked = Some(now);
+                        p.moves.set_falling(falling);
+                        if let Err(back) = p.moves.check(at, now, size, spawn) {
+                            tracing::debug!("{}'s simulated body moved farther than a player can: put back", p.name);
+                            walk.place(back);
+                            p.at = Some(back);
+                            if now - p.corrected_at >= 0.5 {
+                                p.corrected_at = now;
+                                undone.push((conn, back));
+                            }
+                        }
+                    }
+                }
                 p.walk = Some(walk);
             }
         }
+        for (conn, back) in undone {
+            self.correct(conn, back);
+        }
+    }
+
+    /// What the world reads from where a player is, all in one place: their velocity, a fall, the
+    /// objective, the waypoints, quest places and the flight laws. `at` is the pose's place, or for
+    /// a player the server owns the simulated body's (`owned_reads`). `now` is seconds since the
+    /// world started.
+    pub(super) fn here(&mut self, conn: u64, at: [f32; 3], now: f64) {
+        // the velocity from a baseline place at least VELOCITY_MIN_DT old (`check_prepare` reads it);
+        // the baseline stays until then. A jump farther than the fastest plausible speed over
+        // PREPARE_SECS is a teleport (a correction, a doorway), not a velocity: the baseline moves to
+        // it and the velocity is zero.
+        let fastest = self.fastest_speed();
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        match p.last_pose {
+            Some((_, t)) if now - t < VELOCITY_MIN_DT => {}
+            Some((from, t)) => {
+                let dt = (now - t) as f32;
+                let jump = (0..3).map(|i| (at[i] - from[i]).powi(2)).sum::<f32>().sqrt();
+                p.velocity = if jump > fastest * PREPARE_SECS { [0.0; 3] } else { std::array::from_fn(|i| (at[i] - from[i]) / dt) };
+                p.last_pose = Some((at, now));
+            }
+            None => {
+                p.velocity = [0.0; 3];
+                p.last_pose = Some((at, now));
+            }
+        }
+        p.at = Some(at);
+        let witness = p.witness;
+        // a fall onto a floor hurts (health.md section c): the drop from the highest point since the
+        // last floor, read from the server's blocks under the feet, never from the pose's own flags.
+        // Only a player with health keeps a fall (not a witness, not in a world with damage off). The
+        // moves check is not what this reads, so `--trust-moves` falls are counted too (section h).
+        let fell_by = if p.health.is_some() { p.fall.step(at[1], ground_under(&self.world, &self.rules, &mut self.flora, &self.cfg.palette, at), self.cfg.block_size) } else { 0 };
+        if !witness && !self.reached && self.objective.as_ref().is_some_and(|o| o.holds(at)) {
+            self.reach(None);
+        }
+        // after the pose is kept and shown: a fatal fall sends them to Limbo or the spawn (health.md d)
+        if fell_by > 0 {
+            self.hurt(conn, fell_by);
+        }
+        self.find_waypoints(conn, at, now);
+        self.quest_reach(conn, at, now);
+        self.laws_flight(conn, at, now);
+    }
+
+    /// [`Self::here`] for each owned player whose body was stepped, or who sent a pose, since last
+    /// time: the fast tick's, so one who sends commands and no pose is read all the same.
+    pub(super) fn owned_reads(&mut self) {
+        let now = self.started.elapsed().as_secs_f64();
+        let due: Vec<(u64, [f32; 3])> = self
+            .players
+            .iter_mut()
+            .filter_map(|(&conn, p)| {
+                let w = p.walk.as_mut()?;
+                (w.owned && std::mem::take(&mut w.due)).then_some((conn, p.at?))
+            })
+            .collect();
+        for (conn, at) in due {
+            // the fall to Limbo, read from the server's body as the Pose arm reads it from a pose
+            let out = self.fallen_out(at[1]);
+            let Some(p) = self.players.get_mut(&conn) else { continue };
+            if !out {
+                p.fell = false;
+                self.here(conn, at, now);
+            } else if !std::mem::replace(&mut p.fell, true) {
+                let (account, tx) = (p.account, p.tx.clone());
+                self.to_limbo(conn, account, &tx);
+            }
+        }
+    }
+
+    /// Whether height `y` is 64 blocks under the floor of a world with a Limbo to fall to (a Limbo
+    /// itself has no fall to take).
+    pub(super) fn fallen_out(&self, y: f32) -> bool {
+        y < (self.cfg.bounds.lo[1] - 64) as f32 && self.cfg.limbo.is_some() && !is_limbo(&self.applied)
+    }
+
+    /// Tells what the tick settled about owned players: the place in the pose sent on (metres), and
+    /// to the player `Moved`, when it changed.
+    pub(super) fn owned_tell(&mut self) {
+        let size = self.cfg.block_size;
+        let mut gone = Vec::new();
+        for (&conn, p) in self.players.iter_mut() {
+            let Some(w) = p.walk.as_mut().filter(|w| w.owned) else { continue };
+            if let Some(at) = p.at {
+                // (nothing to write into before their first pose)
+                wire::set_pose_blob_at(&mut p.blob, at.map(|v| v * size));
+            }
+            if !w.started {
+                continue;
+            }
+            let MoveState { body, vy, move_v, grounded } = w.state;
+            let state = (w.acked, body.pos, vy, move_v, grounded);
+            if w.told != Some(state) {
+                w.told = Some(state);
+                if !Self::send_to(&p.tx, &ToClient::Moved { seq: w.acked, at: body.pos, vy, move_v, grounded }) {
+                    gone.push(conn);
+                }
+            }
+        }
+        for conn in gone {
+            self.leave(conn);
+        }
+    }
+
+    /// An owned player's pose at `claimed`: at the spawn right after a break in their commands it is
+    /// the client's "back to the start" (it fell out of the world, say), and they are put there, the
+    /// one place their own word moves them to (the move check always lets them reach it).
+    pub(super) fn back_to_start(&mut self, conn: u64, claimed: [f32; 3], now: f64) {
+        let (spawn, radius) = (self.spawn, self.blocks(SPAWN_RADIUS_M));
+        let near = |a: [f32; 3]| (0..3).map(|i| (a[i] - spawn[i]).powi(2)).sum::<f32>().sqrt() <= radius;
+        let Some(p) = self.players.get_mut(&conn) else { return };
+        let Some(w) = p.walk.as_mut() else { return };
+        // (a body already there needs no moving: a `Correct` to the spawn leaves the same trace)
+        if !std::mem::take(&mut w.broke) || p.dead || !near(claimed) || near(w.state.body.pos) {
+            return;
+        }
+        // the commands queued came after the break, so from the spawn: they stay
+        w.reseed(spawn);
+        w.claims.clear();
+        w.resync = None;
+        w.checked = None;
+        p.history.clear();
+        p.moves.start(spawn, now);
+        p.last_pose = None;
+        p.velocity = [0.0; 3];
+        // read there as the pose's path reads that pose: the fall in progress is kept, so the drop
+        // from its highest point to the spawn hurts the same
+        self.here(conn, spawn, now);
     }
 
     /// The divergence figures of every player's walk since the last call, which start again (the stats'
@@ -532,6 +857,16 @@ impl Walk {
         let sinks = |c: [i32; 3]| sur.rules.water_level(sur.world.get(c)).is_some_and(|l| l >= SINK_LEVEL);
         let in_water = sinks([feet[0], feet[1].saturating_add(1), feet[2]]) || sinks(feet);
         let mut env = MoveEnv { falling, biome_gravity: sur.biome.gravity, speed_factor: sur.biome.speed, slow: 1.0, in_water, push, tuning: Tuning::default(), size: sur.size };
+        // a floor, row or stamp built through the body would hold it fast: lift it onto what was
+        // built, as the client does (not while flying)
+        if self.queue.front().is_some_and(|(_, c)| !fly_ok || c.flags & MoveCmd::FLY == 0) {
+            let mut body = self.state.body;
+            let max_up = vox_core::body::Player::at(scale).height + 1.0;
+            if body.pop_out(boxes(sur, near, body.overlapped()), max_up) {
+                self.state.body = body;
+                self.state.vy = self.state.vy.max(0.0);
+            }
+        }
         for done in 0..steps {
             let Some((n, mut cmd)) = self.queue.pop_front() else { break };
             // flight is the client's to ask only where the world lets players fly
@@ -540,16 +875,7 @@ impl Walk {
             }
             self.acked = n;
             // a trunk the body starts inside can be walked out of, as on the client
-            let inside = self.state.body.overlapped();
-            let boxes = |c: [i32; 3]| -> Option<&'static [Box16]> {
-                if near.props.contains(&c) {
-                    return Some(FULL);
-                }
-                if let Some(b) = sur.block(c) {
-                    return Some(b);
-                }
-                (near.trunks.contains(&c) && !inside.contains(&c)).then_some(FULL)
-            };
+            let boxes = boxes(sur, near, self.state.body.overlapped());
             // the crown or cover the body stands in before this step (`step` leaves flight unslowed)
             env.slow = self.state.body.slow(|c| near.slow_at(c));
             step(&mut self.state, cmd, &env, boxes);

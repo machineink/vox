@@ -6,6 +6,7 @@ use crate::world::*;
 use vox_core::body::Player as BodyPlayer;
 use vox_core::moves::Falling;
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 use vox_core::movement::{MoveCmd, MoveEnv, MoveState, Tuning, push_from_others, step};
 use vox_core::plants::{self, COVER_SLOW, CROWN_SLOW, Part};
 use vox_core::state::Kind;
@@ -86,6 +87,10 @@ fn drive(s: &mut WorldState, conn: u64, cmd: MoveCmd, n: usize) {
             let first = if walk(s, conn).acked == 0 && walk(s, conn).queue.is_empty() { 1 } else { next_seq(s, conn) };
             send(s, conn, first, vec![cmd; k]);
             left -= k;
+        }
+        // an owned body is stepped only while its player's poses come, after the commands as a client's
+        if walk(s, conn).owned {
+            show(s, conn, pos(s, conn));
         }
         s.fast_step(TICK);
     }
@@ -645,4 +650,311 @@ fn walk_shadow_a_burnt_plants_crown_and_cover_do_not_slow() {
     assert!(w.max_m < 0.01, "max {} m", w.max_m);
     assert_eq!(w.reseeds, 0);
     assert!(end[2] > slowed.st.body.pos[2] + 1.0, "{end:?} is no farther than a slowed walk {:?}", slowed.st.body.pos);
+}
+
+// --- `--authoritative-moves` (A13): what the socket tests (tests/authoritative_move.rs) cannot reach
+
+/// A world that owns where its players are.
+fn open_owned(name: &str) -> WorldState {
+    let dir = std::env::temp_dir().join(format!("vox-walk-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("walk.db");
+    let _ = std::fs::remove_file(&p);
+    let mut c = Config::new(p.to_str().unwrap(), vec!["grass".into()]);
+    c.name = "unit".into();
+    c.authoritative_moves = true;
+    WorldState::open(c).unwrap()
+}
+
+/// Player 1, signed in, standing at `at`.
+fn join_owned(s: &mut WorldState, at: [f32; 3]) -> mpsc::Receiver<Message> {
+    let (tx, rx) = mpsc::channel(16_384);
+    s.join_as(1, tx, vox_core::wire::PROTOCOL, "P1".into(), vec![], Some(7), Some(at), None, false);
+    assert!(walk(s, 1).owned);
+    rx
+}
+
+#[test]
+fn authoritative_move_a_body_built_over_is_lifted_out() {
+    let mut s = open_owned("built-over");
+    let at = floor(&mut s);
+    let _rx = join_owned(&mut s, at);
+    let feet = at.map(|v| v.floor() as i32);
+    s.world.set(feet, 1);
+    drive(&mut s, 1, MoveCmd::default(), 6);
+    let y = s.players[&1].at.expect("a place")[1];
+    assert!((y - (at[1] + 1.0)).abs() < 0.01, "y {y}, the block's top is {}", at[1] + 1.0);
+}
+
+#[test]
+fn authoritative_move_the_move_check_undoes_a_body_flung_too_far() {
+    let mut s = open_owned("budget");
+    let at = floor(&mut s);
+    let mut rx = join_owned(&mut s, at);
+    // an honest walk away from the spawn is never refused: a second passes between the batches, so
+    // the check looks at it each time
+    let mut looks = Vec::new();
+    for _ in 0..6 {
+        drive(&mut s, 1, forward(), 20);
+        looks.push(walk(&s, 1).checked.expect("the check has run"));
+        s.started -= Duration::from_secs(1);
+    }
+    assert!(looks.windows(2).all(|w| w[1] > w[0]), "the check did not look each second: {looks:?}");
+    let good = s.players[&1].at.expect("a place");
+    assert!(metres(good, at) > 4.0, "walked to {good:?}");
+    assert!(corrects(&mut rx).is_empty(), "an honest walk was corrected");
+    // the check is due: the place it looks at now is the last good one
+    let due = |s: &mut WorldState| s.players.get_mut(&1).unwrap().walk.as_mut().unwrap().checked = Some(f64::MIN);
+    let now = s.clock_s();
+    s.players.get_mut(&1).unwrap().moves.start(good, now);
+    // a body that went farther than any player could (a push gone wrong, say)
+    s.players.get_mut(&1).unwrap().walk.as_mut().unwrap().state.body.pos[0] += 200.0;
+    due(&mut s);
+    drive(&mut s, 1, forward(), 1);
+    assert_eq!(s.players[&1].at, Some(good));
+    assert_eq!(pos(&s, 1), good);
+    assert_eq!(corrects(&mut rx), [good], "told to go back");
+}
+
+/// The places of the `Correct`s waiting.
+fn corrects(rx: &mut mpsc::Receiver<Message>) -> Vec<[f32; 3]> {
+    let mut out = Vec::new();
+    while let Ok(Message::Binary(b)) = rx.try_recv() {
+        if let Ok(ToClient::Correct { at }) = vox_core::wire::decode::<ToClient>(&b) {
+            out.push(at);
+        }
+    }
+    out
+}
+
+#[test]
+fn authoritative_move_what_is_read_is_the_servers_body_not_the_poses() {
+    let mut s = open_owned("no-pose");
+    s.applied = serde_json::json!({ "damage": true });
+    let at = floor(&mut s);
+    // 40 blocks (10 m) up: the fall hurts, though every pose says they never left that height
+    let up = [at[0], at[1] + 40.0, at[2]];
+    let _rx = join_owned(&mut s, up);
+    let full = s.players[&1].health.expect("health").hp();
+    for first in (1..150).step_by(3) {
+        send(&mut s, 1, first, vec![MoveCmd::default(); 3]);
+        show(&mut s, 1, up);
+        s.fast_step(TICK);
+    }
+    let p = &s.players[&1];
+    assert!(p.health.expect("health").hp() < full || p.dead, "no damage from a 10 m fall");
+}
+
+#[test]
+fn authoritative_move_no_pose_after_a_gap_takes_the_body() {
+    let mut s = open_owned("no-resync");
+    let at = floor(&mut s);
+    let _rx = join_owned(&mut s, at);
+    drive(&mut s, 1, forward(), 12);
+    let here = pos(&s, 1);
+    // a gap in the stream (shadow mode would take the next pose), then a pose far enough to reseed
+    send(&mut s, 1, 1000, vec![MoveCmd::default()]);
+    for z in [here[2] + 4.0, here[2] + 100.0] {
+        s.message(1, ToServer::Pose { at: [here[0], here[1], z], blob: vec![] });
+        s.fast_step(TICK);
+    }
+    assert!(metres(pos(&s, 1), here) < 0.5, "the body went to a pose: {:?} from {here:?}", pos(&s, 1));
+    assert_eq!(s.players[&1].at, Some(pos(&s, 1)));
+}
+
+#[test]
+fn authoritative_move_a_fall_held_for_a_waking_world_stays_at_the_bottom() {
+    let mut s = open_owned("held-down");
+    // no floor under them: a fall from a block above the bottom
+    let lowest = s.cfg.bounds.lo[1] as f32 + 1.0;
+    let _rx = join_owned(&mut s, [0.5, lowest, 0.5]);
+    s.held.push(crate::Held { conn: 1, name: "below".into(), door: "edge:down".into(), sill: [0.5, lowest, 0.5], reach: 12.0, url: ":7781".into(), arrive: [0.0; 3], motion: vox_core::travel::Motion::still(0.0), frame: vox_core::travel::Frame::SAME, since: Instant::now() });
+    drive(&mut s, 1, MoveCmd::default(), 60);
+    assert_eq!(s.players[&1].at.expect("a place")[1], lowest);
+}
+
+/// A pose from `conn` claiming `at`, with a blob others can be shown.
+fn show(s: &mut WorldState, conn: u64, at: [f32; 3]) {
+    s.message(conn, ToServer::Pose { at, blob: vec![0; 40] });
+}
+
+fn jump() -> MoveCmd {
+    MoveCmd { dir: [0, 0], flags: MoveCmd::JUMP }
+}
+
+#[test]
+fn authoritative_move_an_outside_pose_in_mid_air_changes_nothing() {
+    let mut s = open_owned("outside");
+    let at = floor(&mut s);
+    let mut rx = join_owned(&mut s, at);
+    show(&mut s, 1, at);
+    send(&mut s, 1, 1, vec![jump(); 12]);
+    s.fast_step(TICK);
+    let state = |s: &WorldState| {
+        let (w, p) = (walk(s, 1), &s.players[&1]);
+        (w.state.body.pos, w.state.vy, w.state.move_v, w.state.grounded, w.queue.len(), p.at, p.pose_n)
+    };
+    let before = state(&s);
+    assert!(!before.3 && before.1 > 0.0, "rising: {before:?}");
+    for bad in [[1.0e9, at[1], at[2]], [f32::NAN, at[1], at[2]], [at[0], f32::INFINITY, at[2]]] {
+        show(&mut s, 1, bad);
+        assert_eq!(state(&s), before, "after a pose at {bad:?}");
+    }
+    assert!(corrects(&mut rx).is_empty(), "no Correct for an owned player");
+    // and no second jump from where they hang
+    let next = next_seq(&s, 1);
+    send(&mut s, 1, next, vec![jump(); 3]);
+    for _ in 0..3 {
+        show(&mut s, 1, at);
+        s.fast_step(TICK);
+    }
+    assert!(!walk(&s, 1).state.grounded);
+    assert!(walk(&s, 1).state.vy < before.1, "rose again: {} after {}", walk(&s, 1).state.vy, before.1);
+}
+
+/// The `Moved`s waiting, as (command number, place).
+fn moveds(rx: &mut mpsc::Receiver<Message>) -> Vec<(u32, [f32; 3])> {
+    let mut out = Vec::new();
+    while let Ok(Message::Binary(b)) = rx.try_recv() {
+        if let Ok(ToClient::Moved { seq, at, .. }) = vox_core::wire::decode::<ToClient>(&b) {
+            out.push((seq, at));
+        }
+    }
+    out
+}
+
+#[test]
+fn authoritative_move_commands_wait_a_moment_for_the_pose_that_follows_them() {
+    let mut s = open_owned("first");
+    let at = floor(&mut s);
+    let _rx = join_owned(&mut s, at);
+    // the client's order: its commands, then its pose, and a tick may fall between
+    send(&mut s, 1, 1, vec![forward(); 8]);
+    s.fast_step(TICK);
+    assert_eq!((pos(&s, 1), walk(&s, 1).queue.len()), (at, 8), "not yet stepped, and not dropped");
+    show(&mut s, 1, at);
+    for _ in 0..4 {
+        s.fast_step(TICK);
+    }
+    assert_eq!((walk(&s, 1).acked, walk(&s, 1).queue.len(), s.walk_window().dropped), (8, 0, 0));
+    assert!(pos(&s, 1)[2] > at[2]);
+}
+
+#[test]
+fn authoritative_move_commands_with_no_pose_are_let_go_and_never_burst() {
+    let mut s = open_owned("hidden");
+    let at = floor(&mut s);
+    let mut rx = join_owned(&mut s, at);
+    send(&mut s, 1, 1, vec![forward(); 8]);
+    s.fast_step(TICK);
+    s.started -= Duration::from_millis(300);
+    s.fast_step(TICK);
+    assert_eq!((pos(&s, 1), walk(&s, 1).queue.len(), walk(&s, 1).acked), (at, 0, 8));
+    assert_eq!(moveds(&mut rx).last(), Some(&(8, at)), "told where the body still stands");
+    assert_eq!(s.walk_window().dropped, 8);
+    // a pose now steps nothing that was let go; the stream runs on from its next number
+    show(&mut s, 1, at);
+    s.fast_step(TICK);
+    assert_eq!(pos(&s, 1), at);
+    send(&mut s, 1, 9, vec![forward(); 4]);
+    show(&mut s, 1, at);
+    s.fast_step(TICK);
+    assert!(pos(&s, 1)[2] > at[2]);
+    // and a pose too old stops them again, mid-air or not
+    s.started -= Duration::from_millis(300);
+    let here = pos(&s, 1);
+    send(&mut s, 1, 13, vec![forward(); 4]);
+    s.fast_step(TICK);
+    assert_eq!(pos(&s, 1), here);
+}
+
+#[test]
+fn authoritative_move_back_to_the_start_hurts_as_the_poses_path_does() {
+    let hearts = |s: &WorldState| s.players[&1].health.expect("health").hp();
+    // the path of the pose: seen 42 blocks up, then at the spawn
+    let mut off = open("spawn-fall-off");
+    off.applied = serde_json::json!({ "damage": true });
+    let at = floor(&mut off);
+    let up = [at[0], at[1] + 42.0, at[2]];
+    let (tx, _rx) = mpsc::channel(16_384);
+    off.join_as(1, tx, vox_core::wire::PROTOCOL, "P1".into(), vec![], Some(7), Some(up), None, false);
+    let full = hearts(&off);
+    show(&mut off, 1, up);
+    show(&mut off, 1, at);
+    let lost = full - hearts(&off);
+    assert!(lost > 0, "the drop hurts");
+    // the server's own body: up there, falling, then a break in the commands and a claim of the spawn
+    let mut on = open_owned("spawn-fall-on");
+    on.applied = serde_json::json!({ "damage": true });
+    let at = floor(&mut on);
+    let _rx = join_owned(&mut on, [at[0], at[1] + 42.0, at[2]]);
+    show(&mut on, 1, at);
+    on.fast_step(TICK);
+    send(&mut on, 1, 1, vec![MoveCmd::default()]);
+    on.fast_step(TICK);
+    assert_eq!(hearts(&on), full, "still in the air");
+    send(&mut on, 1, 3, vec![MoveCmd::default()]);
+    show(&mut on, 1, at);
+    assert!(metres(pos(&on, 1), at) < 1.0, "back at the start: {:?}", pos(&on, 1));
+    drive(&mut on, 1, MoveCmd::default(), 12);
+    assert_eq!(full - hearts(&on), lost);
+}
+
+#[test]
+fn authoritative_move_an_arrival_rises_no_faster_than_a_jump() {
+    let rise = vox_core::travel::Motion { velocity: [0.0, 1000.0, 0.0], yaw: 0.0 };
+    let mut s = open_owned("arrive-up");
+    let at = floor(&mut s);
+    let _rx = join_owned(&mut s, at);
+    s.arrive_moving(1, Some(rise));
+    let jump = (2.0 * Falling::default().gravity * Tuning::default().jump).sqrt() / BLOCK_M;
+    assert_eq!((walk(&s, 1).state.vy, s.players[&1].velocity[1]), (jump, jump));
+    // a fall goes on as it came
+    s.arrive_moving(1, Some(vox_core::travel::Motion { velocity: [0.0, -100.0, 0.0], yaw: 0.0 }));
+    assert_eq!(walk(&s, 1).state.vy, -100.0);
+}
+
+/// The urls of the `Travel`s waiting.
+fn travels(rx: &mut mpsc::Receiver<Message>) -> Vec<String> {
+    let mut out = Vec::new();
+    while let Ok(Message::Binary(b)) = rx.try_recv() {
+        if let Ok(ToClient::Travel { url, .. }) = vox_core::wire::decode::<ToClient>(&b) {
+            out.push(url);
+        }
+    }
+    out
+}
+
+#[test]
+fn authoritative_move_the_fall_to_limbo_is_the_servers_bodys() {
+    let mut s = open_owned("limbo-fall");
+    s.cfg.limbo = Some(":7780".into());
+    let at = floor(&mut s);
+    let mut rx = join_owned(&mut s, at);
+    let below = s.cfg.bounds.lo[1] as f32 - 80.0;
+    // a claim of being below goes nowhere
+    show(&mut s, 1, [at[0], below, at[2]]);
+    s.fast_step(TICK);
+    assert!(travels(&mut rx).is_empty(), "the pose's word sent them");
+    // the server's body down there does, once
+    s.players.get_mut(&1).unwrap().walk.as_mut().unwrap().state.body.pos[1] = below;
+    for first in [1, 2, 3] {
+        send(&mut s, 1, first, vec![MoveCmd::default()]);
+        show(&mut s, 1, at);
+        s.fast_step(TICK);
+    }
+    assert_eq!(travels(&mut rx), [":7780"]);
+}
+
+#[test]
+fn authoritative_move_a_body_is_held_where_a_pose_is_taken() {
+    let mut s = open_owned("edge-of-bounds");
+    let at = floor(&mut s);
+    let limit = s.cfg.bounds.hi[0] as f32 + 63.0;
+    let _rx = join_owned(&mut s, [limit - 8.0, at[1], at[2]]);
+    let fly = |x: i8| MoveCmd { dir: [x, 0], flags: MoveCmd::FLY };
+    drive(&mut s, 1, fly(127), 60);
+    assert_eq!(pos(&s, 1)[0], limit);
+    drive(&mut s, 1, fly(-127), 30);
+    assert!(pos(&s, 1)[0] < limit - 4.0, "it walks back: {}", pos(&s, 1)[0]);
 }
