@@ -130,16 +130,29 @@ impl WorldState {
     /// agent is not live, has no dialogue or is out of reach, or the player's use rate is spent. A
     /// talk the player had with another agent ends first.
     pub(crate) fn talk_start(&mut self, conn: u64, now: f64, agent: u32) {
-        let Some((pid, who, at)) = self.talker(conn) else { return };
+        // each early return says why at debug level: a dropped Talk has no answer on the wire, so
+        // the log is the only way to tell which check refused it
+        let Some((pid, who, at)) = self.talker(conn) else {
+            tracing::debug!("talk: conn {conn} to agent {agent}: dropped, the player has no position yet");
+            return;
+        };
         let agent = EntityId(agent);
-        let Some((def, dialogue, feet)) = self.agents.agents.talk_info(agent) else { return };
+        let Some((def, dialogue, feet)) = self.agents.agents.talk_info(agent) else {
+            tracing::debug!("talk: player {pid} to agent {}: dropped, the agent is not live", agent.0);
+            return;
+        };
         if dist2(at, feet) > TALK_REACH * TALK_REACH {
+            tracing::debug!("talk: player {pid} to agent {}: dropped, out of reach (player at {at:?}, agent at {feet:?})", agent.0);
             return;
         }
         if dialogue.is_none() {
             // an animal: its owner gets the orders panel (taming.rs); anyone else, nothing
-            let Who::Account(account) = who else { return };
+            let Who::Account(account) = who else {
+                tracing::debug!("talk: player {pid} to agent {}: dropped, no dialogue and the player is a guest", agent.0);
+                return;
+            };
             if self.agents.agents.owner(agent) != Some(account) || !self.players.get_mut(&conn).is_some_and(|p| p.uses.take(now)) {
+                tracing::debug!("talk: player {pid} to agent {}: dropped, not the owner or the use rate is spent", agent.0);
                 return;
             }
             self.orders_show(conn, pid, agent);
@@ -147,6 +160,7 @@ impl WorldState {
         }
         let def = def.to_string();
         if !self.players.get_mut(&conn).is_some_and(|p| p.uses.take(now)) {
+            tracing::debug!("talk: player {pid} to agent {}: dropped, the use rate is spent", agent.0);
             return;
         }
         // a reward that waited (a full bag, a world that could not keep it) is tried again here

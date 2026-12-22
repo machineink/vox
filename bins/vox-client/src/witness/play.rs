@@ -45,7 +45,7 @@ pub enum QuestState {
 pub enum PlayStep {
     /// `camera <mode>`: set the camera mode (`camera diablo`).
     Camera(String),
-    /// `talk <name>`: talk to the nearest agent with this name.
+    /// `talk <name>`: talk to the nearest agent with this name, and wait for its first line.
     Talk(String),
     /// `choose <n>`: pick the n-th line (from 1) of the open dialogue.
     Choose(u32),
@@ -267,6 +267,12 @@ pub const PICKUP_TRIES: u8 = 3;
 pub const SETTLE_S: f64 = 0.5;
 /// How far from a target a `goto_agent`, `goto_portal` or a fight's close-in teleport puts you, in blocks.
 pub const GOTO_GAP: f32 = 1.0;
+/// How long a `talk` waits for the agent's first line before it asks once more, in seconds.
+pub const TALK_RETRY_S: f64 = 3.0;
+/// How long a `talk` waits in all for the first line, in seconds. The world answers at once; the
+/// line is queued behind the chunks of a world still streaming in, which on a busy machine takes
+/// many seconds, so this is longer than the `until dialogue` waits in `tools/witness/m1.witness`.
+pub const TALK_WAIT_S: f64 = 30.0;
 /// The kit a scripted player fights with (`data/abilities.json`): its first ability is slot 1.
 pub const FIGHT_KIT: &str = "warrior";
 
@@ -455,6 +461,10 @@ pub struct PlayState {
     tries: u8,
     /// a `pickup` waits until this time for its teleport to reach the server
     settle_until: Option<f64>,
+    /// a `talk`: the agent asked, when it was last asked, and whether it was asked again
+    talk_agent: u32,
+    talk_sent: f64,
+    talk_retried: bool,
 }
 
 /// What `run_step` reads besides the facts: the frame's time and line, the block size, the portals of this world and
@@ -491,13 +501,7 @@ pub fn run_step(runner: &mut Runner, cmds: &mut Vec<String>, step: &PlayStep, cx
             cmds.push(format!("camera:{mode}"));
             Progress::Done
         }
-        PlayStep::Talk(name) => match plan_talk(f.pos, f.agents, f.talkable, name) {
-            Ok(id) => {
-                cmds.push(format!("talk:{id}"));
-                Progress::Done
-            }
-            Err(why) => Progress::Failed(why),
-        },
+        PlayStep::Talk(name) => run_talk(runner, cmds, cx, name),
         PlayStep::Choose(n) => match f.dialogue {
             // the line arrives after the talk was answered; a script waits for it (`until dialogue`)
             Some((agent, _)) => {
@@ -535,6 +539,44 @@ pub fn run_step(runner: &mut Runner, cmds: &mut Vec<String>, step: &PlayStep, cx
         PlayStep::Pickup => pickup(runner, cmds, cx),
         PlayStep::Fight { name, secs } => run_fight(runner, cmds, cx, name, *secs),
     }
+}
+
+/// `talk <name>`: ask the nearest talkable agent of that name, then wait for its first line. A
+/// Talk the world drops has no answer on the wire, and its answer can be late (it queues behind
+/// the world's chunks on the client), so the step asks once more after [`TALK_RETRY_S`] and fails
+/// after [`TALK_WAIT_S`]. A second Talk only restarts the dialogue from its start (a start node's effects run again), which is what
+/// the script expects. A dialogue with that agent already open is not waited for: the step sends
+/// the Talk and is done, as it always was.
+fn run_talk(runner: &mut Runner, cmds: &mut Vec<String>, cx: &Ctx, name: &str) -> Progress {
+    let (f, now) = (cx.facts, cx.now);
+    if !runner.started {
+        let id = match plan_talk(f.pos, f.agents, f.talkable, name) {
+            Ok(id) => id,
+            Err(why) => return Progress::Failed(why),
+        };
+        cmds.push(format!("talk:{id}"));
+        if f.dialogue.is_some_and(|(agent, _)| agent == id) {
+            return Progress::Done;
+        }
+        runner.begin(now, TALK_WAIT_S);
+        runner.play.talk_agent = id;
+        runner.play.talk_sent = now;
+        runner.play.talk_retried = false;
+        return Progress::Pending;
+    }
+    let id = runner.play.talk_agent;
+    if f.dialogue.is_some_and(|(agent, _)| agent == id) {
+        return Progress::Done;
+    }
+    if now >= runner.deadline {
+        return Progress::Failed(format!("talk: {name} gave no line in {TALK_WAIT_S} s"));
+    }
+    if !runner.play.talk_retried && now >= runner.play.talk_sent + TALK_RETRY_S {
+        runner.play.talk_retried = true;
+        runner.write(&event_line(now, &format!("line {}: talk: no line from {name} in {TALK_RETRY_S} s; asking again", cx.line)));
+        cmds.push(format!("talk:{id}"));
+    }
+    Progress::Pending
 }
 
 /// `pickup`: ask for the drops in reach; when none are, go to the nearest and ask again, at most
@@ -836,6 +878,62 @@ mod tests {
         assert!(why.contains("Smith") && why.contains("Warden"), "{why}");
         assert!(matches!(run_step(&mut runner, &mut cmds, &PlayStep::GotoAgent("warden".into()), &cx), Progress::Done));
         assert_eq!(cmds, ["goto:4:0:0"], "one block from the agent, on the player's side");
+        drop(runner);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn witness_talk_waits_for_the_first_line_and_asks_again_once() {
+        let dir = std::env::temp_dir().join(format!("vox-witness-talk-{}", std::process::id()));
+        let script = dir.join("a.witness");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&script, "talk Warden\n").unwrap();
+        let mut runner = Runner::open(&script, &dir).expect("a runner");
+        let agents = [(7, "Warden", [1.0, 0.0, 0.0])];
+        let step = PlayStep::Talk("Warden".into());
+        let mut cmds = Vec::new();
+        let none = Facts { agents: &agents, talkable: &[7], ..Facts::default() };
+        let at = |now: f64, f: &Facts, cmds: &mut Vec<String>, runner: &mut Runner| {
+            let cx = Ctx { now, line: 1, facts: f, block_m: BLOCK_M, portals: &[], drops: &[] };
+            run_step(runner, cmds, &step, &cx)
+        };
+        // asked at once, then the step waits: the world's answer may be late, not dropped
+        assert!(matches!(at(0.0, &none, &mut cmds, &mut runner), Progress::Pending));
+        assert_eq!(cmds, ["talk:7"]);
+        assert!(matches!(at(TALK_RETRY_S - 0.1, &none, &mut cmds, &mut runner), Progress::Pending));
+        assert_eq!(cmds.len(), 1, "not asked again before the retry time");
+        // no line in time: asked once more, and only once
+        assert!(matches!(at(TALK_RETRY_S, &none, &mut cmds, &mut runner), Progress::Pending));
+        assert!(matches!(at(TALK_RETRY_S + 1.0, &none, &mut cmds, &mut runner), Progress::Pending));
+        assert_eq!(cmds, ["talk:7", "talk:7"]);
+        // a line from another agent does not end it; one from the Warden does
+        let other = Facts { dialogue: Some((9, "Hi")), ..none };
+        assert!(matches!(at(TALK_RETRY_S + 2.0, &other, &mut cmds, &mut runner), Progress::Pending));
+        let open = Facts { dialogue: Some((7, "The Crypt's lord keeps a Heart")), ..none };
+        assert!(matches!(at(TALK_RETRY_S + 3.0, &open, &mut cmds, &mut runner), Progress::Done));
+        // and with no line ever, it fails with the name
+        runner.advance();
+        cmds.clear();
+        assert!(matches!(at(100.0, &none, &mut cmds, &mut runner), Progress::Pending));
+        let Progress::Failed(why) = at(100.0 + TALK_WAIT_S, &none, &mut cmds, &mut runner) else { panic!("no line is a failure") };
+        assert!(why.contains("Warden"), "{why}");
+        drop(runner);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn witness_talk_with_a_dialogue_already_open_with_that_agent_does_not_wait() {
+        let dir = std::env::temp_dir().join(format!("vox-witness-talk-open-{}", std::process::id()));
+        let script = dir.join("a.witness");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&script, "talk Warden\n").unwrap();
+        let mut runner = Runner::open(&script, &dir).expect("a runner");
+        let agents = [(7, "Warden", [1.0, 0.0, 0.0])];
+        let f = Facts { agents: &agents, talkable: &[7], dialogue: Some((7, "old line")), ..Facts::default() };
+        let mut cmds = Vec::new();
+        let cx = Ctx { now: 0.0, line: 1, facts: &f, block_m: BLOCK_M, portals: &[], drops: &[] };
+        assert!(matches!(run_step(&mut runner, &mut cmds, &PlayStep::Talk("Warden".into()), &cx), Progress::Done));
+        assert_eq!(cmds, ["talk:7"]);
         drop(runner);
         let _ = std::fs::remove_dir_all(&dir);
     }
