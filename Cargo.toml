@@ -29,8 +29,9 @@ vox-link = { path = "crates/vox-link" }
 vox-format = { path = "crates/vox-format" }
 vox-settings = { path = "crates/vox-settings" }
 vox-support = { path = "crates/vox-support" }
-# the performance overlay (F3); pinned, it is a separate repository
-vox_hud = { git = "https://github.com/machineink/vox-hud", rev = "d3bfbf93d7ddb539de339b2cd07fedfb464e6305" }
+# the performance overlay (F3); pinned, it is a separate repository. This rev is vox-hud's draft PR #2
+# (frame generation rows): point it at vox-hud's main once that merges
+vox_hud = { git = "https://github.com/machineink/vox-hud", rev = "6952569336d0fab51185c1849978dc6ddb3c5e21" }
 vox-server = { path = "bins/vox-server" }
 bevy = "0.20.1"
 serde = { version = "1.0.229", features = ["derive"] }

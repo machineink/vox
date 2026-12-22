@@ -97,7 +97,16 @@ pub struct Status {
     pub why_not: Option<WhyNot>,
     /// seconds until it tries again, after the cap was missed
     pub retry_in: f32,
+    /// the frame this update puts on screen is a generated one. Rendering is pipelined, so the frame
+    /// made in a real update (the interpolated one) reaches the screen during the update after it, and
+    /// this is true in that update: it is where the HUD's per-frame times line up with what is shown.
+    pub generated_frame: bool,
 }
+
+/// The system that drives frame generation each update, for ordering other systems against it (the HUD's
+/// report of generated frames runs after it).
+#[derive(bevy::ecs::schedule::SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FrameGenSystems;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WhyNot {
@@ -183,7 +192,7 @@ impl Plugin for FrameGenPlugin {
             .init_resource::<FrameState>()
             .init_resource::<State>()
             .add_plugins(ExtractResourcePlugin::<FrameState>::default())
-            .add_systems(Update, drive)
+            .add_systems(Update, drive.in_set(FrameGenSystems))
             // after the frame counter: a generated update gives its tick back
             .add_systems(Last, pace_time.after(update_frame_count));
         render::build(app);
@@ -245,6 +254,9 @@ fn drive(
     mut exit: MessageWriter<AppExit>,
 ) {
     let dt = real.delta_secs();
+    // the frame a real update made is the one shown by the update after it (unless it was a plain copy of the real frame)
+    let prev_made_generated = frame.active && frame.real && !frame.reset;
+    status.generated_frame = false;
     let window = windows.single().ok();
     // the display's own interval where the system says it: the primary monitor's, else the first listed
     // (which monitor the window is on is not known here)
@@ -307,6 +319,7 @@ fn drive(
     } else if !this_real {
         rig.last_real = dt;
     }
+    status.generated_frame = !this_real && prev_made_generated;
     let slot = (rig.reals % 2) as usize;
     if this_real {
         rig.reals += 1;
