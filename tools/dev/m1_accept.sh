@@ -8,9 +8,10 @@
 # "Player mode"):
 #   - the account is a player, "hero", with a character, not a witness; it has no party, so the
 #     directory runs with --solo-dungeons (a party of one when it enters a dungeon);
-#   - vox-host runs with --instances (as deploy/docker/host.args), so a portal to `dungeon:crypt`
+#   - vox-host runs with --instances (as deploy/docker/host.args), so a portal to `dungeon:generated`
 #     leads to a private copy, and with --trust-moves, because a player's `goto` is checked by the
 #     server's move rules unless the world (and so its instances, which share the host's flags) trusts moves;
+#   - vox-host also runs with --solo-dungeons, so a dungeon doorway shows open to a lone player;
 #   - the directory runs with --instances-at the host and --instances-per-hour 30, so running the
 #     script again inside one hour does not hit the default cap of 3 copies.
 # The client runs as `--play-login hero`: it signs in with the password in VOX_PLAY_PASSWORD, which this
@@ -24,6 +25,10 @@
 # ~/.cache/voxtmp): never /tmp, and never the repository's own *.db or directory.key files. Only the
 # processes this script starts are stopped.
 set -euo pipefail
+# paths given from elsewhere are resolved before moving to the repository root
+for i in 1 2; do
+  a="${!i:-}"; if [ -n "$a" ] && [ "$a" != "--check" ]; then set -- "${@:1:i-1}" "$(realpath -m -- "$a")" "${@:i+1}"; fi
+done
 cd "$(dirname "$0")/../.."
 
 check=0
@@ -141,10 +146,9 @@ fi
 code=0
 # WITNESS_CLIENT_FLAGS: extra client flags, as for witness.sh (e.g. `--quality low`)
 # shellcheck disable=SC2086
-VOX_PLAY_PASSWORD="$password" ./target/release/vox-client --play-login hero --directory "$dir_url" \
+env -u VOX_WORLD_SECRET VOX_PLAY_PASSWORD="$password" ./target/release/vox-client --play-login hero --directory "$dir_url" \
   ${WITNESS_CLIENT_FLAGS:-} --data-dir "$run/home" \
   --world "ws://127.0.0.1:$HOST_PORT/w/atlas-home-39-154/ws" --script "$script" --out "$out" > "$run/client.log" 2>&1 || code=$?
-unset VOX_WORLD_SECRET
 echo "witness.log: $out/witness.log"
 tail -n 3 "$out/witness.log" 2>/dev/null || true
 echo "host log: $run/host.log"

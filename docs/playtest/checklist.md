@@ -72,6 +72,10 @@ on next launch** there first: the next run records 30 s of play and the launcher
 
 ## M1: The Crypt's Heart (one quest, from above)
 
+`m1.witness` through `tools/dev/m1_accept.sh` checks the quest's steps, the Warden's lines, the
+boss kill, the boss's coins and the reward (a ring and at least 130 more coins; the Warden says 150). The journal panel, the minimap
+marker, walking to the doorway and the log-out are checked by hand.
+
 - [ ] **The view from above is the default.** The game starts looking down on your character.
   - Covered by: the test `start_camera` in `crates/vox-world/src/client/camera_modes.rs` (the
     default view); `tools/dev/topdown_bench.sh` measures its frame time (the gate in
@@ -85,7 +89,6 @@ on next launch** there first: the next run records 30 s of play and the launcher
 - [ ] **Leave and hand it in.** The exit door brings you back to the gate on the planet, the
   Warden's marker shows, and handing in the Heart pays 150 coins and a ring. The quest is done.
 - [ ] **Leave and come back.** Log out and in again mid-quest: the step and the Heart are still there.
-  - Covered by: `m1.witness` through `tools/dev/m1_accept.sh` (all but the log-out).
 
 ## After the checklist
 
