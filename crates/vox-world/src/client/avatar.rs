@@ -64,6 +64,11 @@ pub fn send_pose(mut w: ResMut<WorldClient>, tf: Query<&Transform>) {
         return;
     }
     w.last_pose = now;
+    // the commands go first, on the same socket: the server judges a pose against the command it
+    // follows (`world/walk.rs`), so it must already have them
+    for (first, cmds) in w.predict.take_input() {
+        w.send(&ToServer::Input { first, cmds });
+    }
     let Some((root, rig)) = &w.rig else { return };
     let tick = (now * HZ) as u64;
     let pose = net::capture(tick, net::WORLD_PLAYER, *root, rig, None, &tf);
