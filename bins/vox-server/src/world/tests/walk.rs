@@ -5,7 +5,10 @@ use crate::world::walk::{BACKLOG_MAX, BANK_SLACK, QUEUE_MAX, Walk};
 use crate::world::*;
 use vox_core::body::Player as BodyPlayer;
 use vox_core::moves::Falling;
+use std::collections::{HashMap, HashSet};
 use vox_core::movement::{MoveCmd, MoveEnv, MoveState, Tuning, push_from_others, step};
+use vox_core::plants::{self, COVER_SLOW, CROWN_SLOW, Part};
+use vox_core::state::Kind;
 use vox_core::shape::Box16;
 
 const BLOCK_M: f32 = vox_core::BLOCK_M;
@@ -99,21 +102,34 @@ struct Client {
     st: MoveState,
     seq: u32,
     floor_y: i32,
+    /// the plants' cells, as the client's `PlantCells` holds them: trunks are solid, the rest slows
+    trunks: HashSet<[i32; 3]>,
+    soft: HashMap<[i32; 3], Part>,
+    /// the slowest share of speed a step has had
+    slowest: f32,
 }
 
 impl Client {
     fn new(at: [f32; 3]) -> Client {
         let st = MoveState { body: BodyPlayer::at(vox_core::Scale::Quarter).body(at), vy: 0.0, move_v: [0.0; 2], grounded: true };
-        Client { st, seq: 1, floor_y: at[1] as i32 }
+        Client { st, seq: 1, floor_y: at[1] as i32, trunks: HashSet::new(), soft: HashMap::new(), slowest: 1.0 }
+    }
+
+    /// Steps one command as the client does, reading the slow where the body stands.
+    fn step(&mut self, cmd: MoveCmd) {
+        let slow = self.st.body.slow(|c| self.soft.get(&c).map_or(1.0, |p| p.slow()));
+        self.slowest = self.slowest.min(slow);
+        let env = MoveEnv { falling: Falling::default(), biome_gravity: 1.0, speed_factor: 1.0, slow, in_water: false, push: [0.0; 2], tuning: Tuning::default(), size: BLOCK_M };
+        let inside = self.st.body.overlapped();
+        let (floor_y, trunks) = (self.floor_y, &self.trunks);
+        step(&mut self.st, cmd, &env, |cell| (cell[1] < floor_y || (trunks.contains(&cell) && !inside.contains(&cell))).then_some(&[Box16::FULL][..]));
     }
 
     /// Steps `cmds` here, sends them to `conn` as `Input` (in messages of at most 16) and then its pose.
     fn send(&mut self, s: &mut WorldState, conn: u64, cmds: &[MoveCmd]) {
-        let env = MoveEnv { falling: Falling::default(), biome_gravity: 1.0, speed_factor: 1.0, slow: 1.0, in_water: false, push: [0.0; 2], tuning: Tuning::default(), size: BLOCK_M };
-        let floor_y = self.floor_y;
         for chunk in cmds.chunks(16) {
             for &c in chunk {
-                step(&mut self.st, c, &env, |cell| (cell[1] < floor_y).then_some(&[Box16::FULL][..]));
+                self.step(c);
             }
             send(s, conn, self.seq, chunk.to_vec());
             self.seq = self.seq.wrapping_add(chunk.len() as u32);
@@ -198,7 +214,6 @@ fn walk_shadow_a_wall_stops_the_body() {
 #[test]
 fn walk_shadow_a_plant_trunk_stops_the_body() {
     use vox_core::entity::BiomePaint;
-    use vox_core::plants::{self, Part};
     let mut s = open("trunk");
     let ground = floor(&mut s);
     let settings = serde_json::json!({ "biome": "forest" });
@@ -526,4 +541,108 @@ fn walk_shadow_a_biome_slows_walking_on_its_own_ground() {
     drive(&mut swamp, 1, forward(), 120);
     let slow = metres(pos(&swamp, 1), at);
     assert!(slow < far * 0.95 && slow > far * 0.85, "swamp {slow} m against {far} m");
+}
+
+/// A floor of grass in the forest (painted, so plants grow by the world's name), and the client's
+/// cells of every plant on it, worked out from each placed plant as `vox_world::plants` does.
+fn forest(s: &mut WorldState) -> ([f32; 3], Client, Vec<[i32; 3]>) {
+    let ground = floor(s);
+    let settings = serde_json::json!({ "biome": "forest" });
+    let paint = vox_core::entity::BiomePaint { at: [-8, -8], size: [16, 16], biome: "forest".into() };
+    s.flora.rebuild(&settings, "unit", [&paint]);
+    let mut client = Client::new(ground);
+    let mut anchors = Vec::new();
+    let skips = s.rules.root_skips();
+    let (bx, bz) = (ground[0].floor() as i32, ground[2].floor() as i32);
+    for cx in (bx - 70).div_euclid(16)..=(bx + 70).div_euclid(16) {
+        for cz in (bz - 70).div_euclid(16)..=(bz + 70).div_euclid(16) {
+            let Some(p) = s.flora.at_cell([cx, cz], &s.world, &s.cfg.palette, &skips) else { continue };
+            anchors.push(p.anchor);
+            for (cell, part) in plants::cells(&p.placed, &plants::grow(&p.placed)) {
+                if part == Part::Trunk {
+                    client.trunks.insert(cell);
+                } else {
+                    let held = client.soft.entry(cell).or_insert(part);
+                    *held = (*held).min(part);
+                }
+            }
+        }
+    }
+    drop(skips);
+    (ground, client, anchors)
+}
+
+/// The commands of a walk through the plants: long enough to go in and out, short enough to meet
+/// cover with no crown beside it.
+const THROUGH: usize = 45;
+
+/// Where to start walking forward (+z) so the client's body is slowed to `share` and no more, and
+/// still gets past: tried from in front of each cell that leaves that share at body height.
+fn way_through(client: &Client, ground: [f32; 3], share: f32) -> [f32; 3] {
+    let y = ground[1] as i32;
+    let mut cells: Vec<[i32; 3]> = client.soft.iter().filter(|(c, p)| p.slow() == share && (y..y + 6).contains(&c[1])).map(|(c, _)| *c).collect();
+    cells.sort();
+    cells
+        .into_iter()
+        .filter(|c| (c[0] as f32 - ground[0]).abs() < 40.0 && (c[2] as f32 - ground[2]).abs() < 30.0)
+        .flat_map(|c| [-1.5, 0.0, 1.5, 2.5].map(|dx| [c[0] as f32 + 0.5 + dx, ground[1], c[2] as f32 - 5.0]))
+        .find(|&start| {
+            let mut c = Client::new(start);
+            (c.trunks, c.soft) = (client.trunks.clone(), client.soft.clone());
+            (0..THROUGH).for_each(|_| c.step(forward()));
+            c.slowest == share && c.st.body.pos[2] > start[2] + 8.0
+        })
+        .expect("a way through the plants")
+}
+
+/// Walks [`THROUGH`] commands forward from `start`, three to a tick with a pose after each three, as `client`
+/// predicts them, and says where the server's body ends.
+fn walk_through(s: &mut WorldState, client: &mut Client, start: [f32; 3]) -> [f32; 3] {
+    (client.st, client.slowest) = (Client::new(start).st, 1.0);
+    let _rx = join(s, 1, start);
+    for _ in 0..THROUGH / 3 {
+        client.send(s, 1, &[forward(); 3]);
+        s.fast_step(TICK);
+    }
+    while !walk(s, 1).queue.is_empty() {
+        s.fast_step(TICK);
+    }
+    pos(s, 1)
+}
+
+#[test]
+fn walk_shadow_cover_and_crowns_slow_the_body_as_the_client_does() {
+    for (share, name) in [(COVER_SLOW, "cover"), (CROWN_SLOW, "crown")] {
+        let mut s = open(name);
+        let (ground, mut client, _) = forest(&mut s);
+        let start = way_through(&client, ground, share);
+        let end = walk_through(&mut s, &mut client, start);
+        assert_eq!(client.slowest, share, "{name}: the walk was not slowed");
+        let w = s.walk_window();
+        assert!(w.n >= 12, "{name}: only {} poses measured", w.n);
+        assert!(w.max_m < 0.01, "{name}: max {} m", w.max_m);
+        assert_eq!((w.reseeds, w.dropped), (0, 0), "{name}");
+        assert!(metres(end, client.st.body.pos) < 0.01, "{name}: {end:?} against {:?}", client.st.body.pos);
+    }
+}
+
+#[test]
+fn walk_shadow_a_burnt_plants_crown_and_cover_do_not_slow() {
+    let mut s = open("burnt");
+    let (ground, mut client, anchors) = forest(&mut s);
+    let start = way_through(&client, ground, CROWN_SLOW);
+    let mut slowed = Client::new(start);
+    (slowed.trunks, slowed.soft) = (client.trunks.clone(), client.soft.clone());
+    (0..THROUGH).for_each(|_| slowed.step(forward()));
+    for a in anchors {
+        s.world.set_state(a, Kind::PlantChar, 255).unwrap();
+    }
+    // the client holds a burnt plant's trunk only
+    client.soft.clear();
+    let end = walk_through(&mut s, &mut client, start);
+    let w = s.walk_window();
+    assert!(w.n >= 12, "only {} poses measured", w.n);
+    assert!(w.max_m < 0.01, "max {} m", w.max_m);
+    assert_eq!(w.reseeds, 0);
+    assert!(end[2] > slowed.st.body.pos[2] + 1.0, "{end:?} is no farther than a slowed walk {:?}", slowed.st.body.pos);
 }

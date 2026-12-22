@@ -19,9 +19,6 @@ use std::sync::OnceLock;
 // are re-exported here so the client's other code keeps its paths. (FLY_UP is its own number: the
 // server's climb budget is 9 m/s, below its sideways 11.)
 pub use vox_core::movement::{ACCEL, AIR_FACTOR, BIOME_SPEED_FLOOR, DECEL, FLY, FLY_UP, JUMP_HEIGHT, RUN, TURN_RATE, Tuning, WALK, biome_speed};
-/// Ground cover (grass, flowers) slows a walk to this share, and a crown to the next.
-pub const COVER_SLOW: f32 = 0.9;
-pub const CROWN_SLOW: f32 = 0.6;
 
 /// The most a walk may be sped up to by an override, m/s (the move check allows 11 with the
 /// push from others on top, which is 1 m/s).

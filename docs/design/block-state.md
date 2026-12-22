@@ -56,7 +56,7 @@ gains nothing. A test pins that `Moves::check` still accepts and refuses what it
   `grow`) cuts the plant to 0.25 m cells; `Part` is `Trunk` (solid, up to head height) or
   `Crown`/`Cover` (slows). Trunk cells go into `body::Occupancy` beside `with_props` in
   `client/controls.rs`; `Body::slow(&self, overlap: impl Fn(Cell) -> f32) -> f32` gives the speed
-  factor from the crown/cover cells the box overlaps (0.45 for crown, 0.7 for cover), and the walk
+  factor from the crown/cover cells the box overlaps (`vox_core::plants`: `CROWN_SLOW` 0.6, `COVER_SLOW` 0.9), and the walk
   multiplies by it. **Escape rule:** a body already overlapping a solid plant cell after a
   spawn, teleport or portal arrival is not blocked by that cell until it has left it (tested).
 - **Data flag** `"foliage": <0..1>` on a block (speed factor) is read but set on no block in 0.2.

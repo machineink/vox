@@ -34,11 +34,15 @@
 //! - Shapes beyond cubes. A block's box is a full cube or, where the rules give a floor lower than
 //!   a block (`sim::Rules::floor_top`), a bottom slab of that height. A stair, a fence, a top slab
 //!   or a connecting block is a cube or a bottom slab here, where the client reads its real shape.
-//! - The slow of a crown or cover is 1.0 here ([`STAND_IN`]). Biome speed and gravity are read as the
-//!   client reads them (`WorldClient::biome_rules`), by `Flora::rules_at` for the cell the body
-//!   stands in at the start of a tick's steps (the client reads it once a frame). The client's body
-//!   is slower in plant cover than this one, so A13 must read that slow, or allow for it, before it
-//!   enforces a position.
+//! - Biome speed and gravity are read as the client reads them (`WorldClient::biome_rules`), by
+//!   `Flora::rules_at` for the cell the body stands in at the start of a tick's steps (the client
+//!   reads it once a frame).
+//! - The slow of a crown or cover is the client's (`PlantCells::slow_at`, `Part::slow`): the least
+//!   over the cells the body overlaps, none from a burnt plant's crown or cover. It is read before
+//!   each step, where the client reads it once a frame, so the two can differ for a step or so at a
+//!   plant's edge when a frame holds more than one. The client has the cells of the plants it has
+//!   built (a few a frame) and sees a burn or a regrowth some frames after the server.
+//!   A13's tolerance must cover both.
 //! - Tuning. The server uses `Tuning::default()`; a native client reads `VOX_FEEL_*` (`client::feel`),
 //!   and the two agree only at the defaults. Edit mode's own flying speed is not modelled either.
 //! - Flight is honoured where the world has no damage. The client also allows it in edit mode, which
@@ -50,19 +54,20 @@
 //!
 //! Cost, per fast tick and per player with commands waiting: the bank and queue work is a few
 //! operations; the colliding props near the body are read once (from the props' columns, not cell
-//! by cell) and so are the trunks of the plants whose boxes the body's reach touches; the step then
-//! probes two small sets. The biome's rules are looked up once: on a planet tile that works out the
-//! ground column twice (its height, then its biome). A plant's trunk cells are grown once and kept for the thread, because they
-//! depend on the plant alone (about 2,000 cells each to work out). No measurement under load yet;
+//! by cell) and so are the plants whose boxes the body's reach touches (their trunk cells, and a
+//! note of each for its crown and cover); a step then probes two small sets, and the cells the body
+//! overlaps in each plant whose box holds them. The biome's rules are looked up once: on a planet
+//! tile that works out the ground column twice (its height, then its biome). A plant's cells are
+//! grown once for its species, variant and turn and kept for the thread (about 2,000 cells each to
+//! work out). No measurement under load yet;
 //! `vox-bots` with `Input` sent (A12) is what to run, in a forest and among props. The other
 //! bodies a player is pushed off are copied once a player, which is quadratic in the players and
 //! cheap at 25 to 40.
 
 use super::*;
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use vox_art::grow::Plant as Grown;
 use vox_core::Scale;
 use vox_core::world::Bounds;
 use vox_core::biome::{self, CELL};
@@ -82,16 +87,12 @@ pub(crate) const BACKLOG_MAX: usize = 12;
 /// A simulated body farther than this from the pose's place (metres) is a teleport (a goto under
 /// `--trust-moves`, a doorway): the walk starts again from the pose.
 pub(crate) const RESEED_M: f32 = 3.0;
-/// A crown's or cover's share of speed, until the server knows it.
-const STAND_IN: f32 = 1.0;
 /// Water of this level (eighths) or more holds a fall to a sinking pace, as on the client.
 const SINK_LEVEL: u8 = 4;
 /// Blocks added all round the reach of a tick's steps when the cells to probe are gathered.
 const REACH_MARGIN: i32 = 3;
 /// Poses kept to be measured when the step of their command comes.
 const CLAIMS_MAX: usize = 64;
-/// Plants whose trunk cells a thread keeps; over this the cache starts again. A set is small.
-const TRUNK_PLANTS_MAX: usize = 4096;
 
 const FULL: &[Box16] = &[Box16::FULL];
 
@@ -160,36 +161,30 @@ fn at_or_before(a: u32, b: u32) -> bool {
     b.wrapping_sub(a) as i32 >= 0
 }
 
-type TrunkCells = Arc<BTreeSet<[i32; 3]>>;
-/// What a placed plant is, as a key: the cell, root, variant, turn and species.
-type PlantKey = ([i32; 2], [i32; 3], u64, u8, u8);
-
-thread_local! {
-    /// The trunk cells of the plants the world thread has met. They are worked out from the plant
-    /// alone (`plants::cells`), so one entry serves every walk in the world (a world has its own thread).
-    static TRUNKS: RefCell<HashMap<PlantKey, TrunkCells>> = RefCell::default();
-    /// Each species' variant grown once, as `Flora` does: the plant's shape does not depend on where it stands.
-    static GROWN: RefCell<HashMap<(u8, u64), Grown>> = RefCell::default();
+/// A plant's block cells by their offset from its root's block.
+struct Shape {
+    trunk: Vec<[i32; 3]>,
+    /// the crown and cover cells, each with the share of speed it leaves (`Part::slow`)
+    soft: HashMap<[i32; 3], f32>,
 }
 
-/// The trunk cells of `p`, grown once.
-fn trunk_cells(p: &Placed) -> TrunkCells {
-    let key = (p.cell, p.root, p.variant, p.turn, p.species as u8);
-    TRUNKS.with(|t| {
-        let mut t = t.borrow_mut();
-        if let Some(set) = t.get(&key) {
-            return set.clone();
-        }
-        if t.len() >= TRUNK_PLANTS_MAX {
-            t.clear();
-        }
-        let set: TrunkCells = GROWN.with(|g| {
-            let mut g = g.borrow_mut();
-            let grown = g.entry((p.species as u8, p.variant)).or_insert_with(|| plants::grow(p));
-            Arc::new(plants::cells(p, grown).into_iter().filter(|&(_, part)| part == Part::Trunk).map(|(cell, _)| cell).collect())
+thread_local! {
+    /// The shapes of the plants the world thread has met, by species, variant and turn: a plant's
+    /// cells only move with its root, so one entry serves every plant and walk like it (a world has
+    /// its own thread). There are only so many keys, so it is never emptied.
+    static SHAPES: RefCell<HashMap<(u8, u64, u8), Arc<Shape>>> = RefCell::default();
+}
+
+/// The shape of `p`, grown once.
+fn shape(p: &Placed) -> Arc<Shape> {
+    SHAPES.with(|s| {
+        let mut s = s.borrow_mut();
+        let shape = s.entry((p.species as u8, p.variant, p.turn)).or_insert_with(|| {
+            let origin = Placed { root: [0, 0, 0], ..*p };
+            let (trunk, soft): (Vec<_>, Vec<_>) = plants::cells(&origin, &plants::grow(&origin)).into_iter().partition(|&(_, part)| part == Part::Trunk);
+            Arc::new(Shape { trunk: trunk.into_iter().map(|(c, _)| c).collect(), soft: soft.into_iter().map(|(c, part)| (c, part.slow())).collect() })
         });
-        t.insert(key, set.clone());
-        set
+        shape.clone()
     })
 }
 
@@ -376,16 +371,38 @@ impl Surroundings<'_> {
     }
 }
 
-/// The cells of colliding props and plant trunks inside the box a tick's steps can reach.
+/// A plant near the body whose crown and cover slow it: its root, the box its cells lie in, and
+/// its shape.
+struct Soft {
+    root: [i32; 3],
+    min: [i32; 3],
+    max: [i32; 3],
+    shape: Arc<Shape>,
+}
+
+/// The cells of colliding props and plant trunks inside the box a tick's steps can reach, and the
+/// plants whose crowns and cover are in it.
 #[derive(Default)]
 struct Near {
     props: HashSet<[i32; 3]>,
     trunks: HashSet<[i32; 3]>,
+    soft: Vec<Soft>,
+}
+
+impl Near {
+    /// The share of speed cell `c` leaves, as the client's `PlantCells::slow_at`: where plants
+    /// touch, the slowest counts.
+    fn slow_at(&self, c: [i32; 3]) -> f32 {
+        let holds = |p: &&Soft| (0..3).all(|i| p.min[i] <= c[i] && c[i] <= p.max[i]);
+        let at = |p: &Soft| p.shape.soft.get(&std::array::from_fn(|i| c[i].saturating_sub(p.root[i]))).copied();
+        self.soft.iter().filter(holds).filter_map(at).fold(1.0, f32::min)
+    }
 }
 
 impl WorldState {
-    /// The colliding props' cells and the trunk cells in `lo..=hi` (blocks), each found from the props'
-    /// columns and the plants' boxes rather than by asking cell by cell.
+    /// The colliding props' cells and the trunk cells in `lo..=hi` (blocks), and the plants with a
+    /// crown or cover to meet there, each found from the props' columns and the plants' boxes rather
+    /// than by asking cell by cell.
     fn near_cells(&mut self, lo: [i32; 3], hi: [i32; 3]) -> Near {
         let inside = |c: &[i32; 3]| (0..3).all(|i| lo[i] <= c[i] && c[i] <= hi[i]);
         let mut near = Near::default();
@@ -422,7 +439,12 @@ impl WorldState {
                 if (0..3).any(|i| p.max[i] < lo[i] || p.min[i] > hi[i]) {
                     continue;
                 }
-                near.trunks.extend(trunk_cells(&p.placed).iter().copied().filter(inside));
+                let (root, shape) = (p.placed.root, shape(&p.placed));
+                near.trunks.extend(shape.trunk.iter().map(|o| std::array::from_fn(|i| root[i].saturating_add(o[i]))).filter(inside));
+                // a burnt plant keeps its trunk only, as the client draws it (`PlantChar` on the ground under its root)
+                if !shape.soft.is_empty() && self.world.state(p.anchor, Kind::PlantChar) == 0 {
+                    near.soft.push(Soft { root, min: p.min, max: p.max, shape });
+                }
             }
         }
         near
@@ -509,7 +531,7 @@ impl Walk {
         let feet = self.state.body.pos.map(|v| v.floor() as i32);
         let sinks = |c: [i32; 3]| sur.rules.water_level(sur.world.get(c)).is_some_and(|l| l >= SINK_LEVEL);
         let in_water = sinks([feet[0], feet[1].saturating_add(1), feet[2]]) || sinks(feet);
-        let env = MoveEnv { falling, biome_gravity: sur.biome.gravity, speed_factor: sur.biome.speed, slow: STAND_IN, in_water, push, tuning: Tuning::default(), size: sur.size };
+        let mut env = MoveEnv { falling, biome_gravity: sur.biome.gravity, speed_factor: sur.biome.speed, slow: 1.0, in_water, push, tuning: Tuning::default(), size: sur.size };
         for done in 0..steps {
             let Some((n, mut cmd)) = self.queue.pop_front() else { break };
             // flight is the client's to ask only where the world lets players fly
@@ -528,11 +550,34 @@ impl Walk {
                 }
                 (near.trunks.contains(&c) && !inside.contains(&c)).then_some(FULL)
             };
+            // the crown or cover the body stands in before this step (`step` leaves flight unslowed)
+            env.slow = self.state.body.slow(|c| near.slow_at(c));
             step(&mut self.state, cmd, &env, boxes);
             // the body moved to a pose: what was gathered round it is stale, so the rest wait for the next tick
             if self.measure(sur.size) {
                 self.bank += (steps - done - 1) as f32;
                 break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod shape_tests {
+    use super::*;
+
+    /// A kept shape moved to a plant's root is that plant's own cells, whatever its turn and root.
+    #[test]
+    fn walk_shadow_a_kept_shape_is_the_plants_cells_at_any_root_and_turn() {
+        for turn in 0..4u8 {
+            for root in [[5, 20, -7], [-130, 3, 44]] {
+                let p = Placed { cell: [0, 0], species: vox_art::grow::Species::ALL[0], root, variant: 1, turn };
+                let kept = shape(&p);
+                let at = |c: &[i32; 3]| [c[0] + root[0], c[1] + root[1], c[2] + root[2]];
+                let own = plants::cells(&p, &plants::grow(&p));
+                assert_eq!(kept.trunk.len() + kept.soft.len(), own.len());
+                assert!(kept.trunk.iter().all(|c| own.get(&at(c)) == Some(&Part::Trunk)), "turn {turn} at {root:?}");
+                assert!(kept.soft.iter().all(|(c, slow)| own.get(&at(c)).is_some_and(|part| part.slow() == *slow)), "turn {turn} at {root:?}");
             }
         }
     }
