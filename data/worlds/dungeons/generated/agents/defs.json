@@ -10,7 +10,7 @@
    "speed": 1.4,
    "roles": ["mob"],
    "factions": ["crypt"],
-   "combat": {"hp": 12, "abilities": ["cleave"], "aggro": 12}
+   "combat": {"hp": 12, "abilities": ["cleave"], "aggro": 4}
   },
   {
    "id": "crypt_archer",
@@ -21,7 +21,7 @@
    "speed": 1.2,
    "roles": ["mob"],
    "factions": ["crypt"],
-   "combat": {"hp": 8, "abilities": ["shoot"], "aggro": 16}
+   "combat": {"hp": 8, "abilities": ["shoot"], "aggro": 10}
   },
   {
    "id": "crypt_lord",
@@ -32,7 +32,7 @@
    "speed": 1.0,
    "roles": ["mob"],
    "factions": ["crypt"],
-   "combat": {"hp": 20, "abilities": ["cleave", "slam"], "aggro": 20}
+   "combat": {"hp": 20, "abilities": ["cleave", "slam"], "aggro": 14}
   }
  ]
 }

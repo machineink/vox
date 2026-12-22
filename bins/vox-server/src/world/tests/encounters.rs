@@ -262,13 +262,13 @@ fn chest_gives_its_loot_once() {
     assert_eq!(state_of(&s), 1);
 }
 
-/// The witness script's run in a copy of the crypt named `name`: wait at the spawn, go to the
-/// objective, then next to the boss and cast slot 1 (cleave) at its rate. The warrior kit's first
-/// ability recovers in 0.6 s and cools down in 0.8 s, so it is ready every 0.8 s. A cast sent on
-/// exactly the 8th tick is refused half the time (the cooldown runs out a hair after the tick),
-/// so the hero casts every 9th: the cooldown, rounded up to a tick, plus a tick for the message.
-/// (The refusal is a float edge in the cooldown itself, bead vox-1eg.16.123, fixed apart from
-/// this one; the 9th tick stays so this test does not depend on that fix.)
+/// The witness script's run (`m1.witness`) in a copy of the crypt named `name`: the hero is at the
+/// objective before the wake grace ends, so every room within reach of the goal wakes together
+/// around the fight; there is no wait at the spawn. Then it stands next to the boss and casts
+/// slot 1 (cleave) at its rate. The warrior kit's first ability recovers in 0.6 s and cools down
+/// in 0.8 s, so it is ready every 0.8 s: the hero casts every 8th tick, as the script's runner
+/// does (the cooldown's slack, `TIME_SLACK_S`, lets a cast on exactly the 8th tick through). The real
+/// runner lands about a block off the boss and goes again once it is more than 10 blocks away.
 /// Stamina (20 a cast, 100 in all, 18 a second back after 0.8 s of quiet) then limits the rate, as
 /// it does for a real player.
 /// Returns the ticks the fight took and the hero's half-hearts at the end.
@@ -276,35 +276,26 @@ fn solo_run(name: &str) -> Result<(u32, u8), String> {
     let mut s = open(name, true);
     let mut rx = join(&mut s, 1);
     let spawn = s.spawn;
-    settle(&mut s);
-    // the script's wait at the spawn: ten seconds in which the near rooms' mobs act
-    let mut before = hp(&s);
-    for _ in 0..100 {
-        step(&mut s);
-        // a fall sends the hero back to the spawn at full health: hp that jumps up is a death
-        if hp(&s) > before + 1 {
-            return Err(format!("{name}: the hero fell in the wait at the spawn"));
-        }
-        before = hp(&s);
-    }
-    let waited = hp(&s);
-    // `goto_marker`: the objective, which wakes every room within reach of it
+    // `goto_marker` runs the moment the quest step is up: the hero stands at the objective while
+    // the grace still runs, and the rooms wake on the first step after it
     let objective = s.entities.map.values().find_map(|(_, c)| if let Component::Objective(o) = c { Some(o.at) } else { None }).expect("an objective");
     put_at(&mut s, 1, objective);
+    settle(&mut s);
     step(&mut s);
-    let boss = *agents_of(&s, "crypt_lord").first().expect("the boss is up once the objective is reached");
+    let boss = *agents_of(&s, "crypt_lord").first().expect("the boss is up once the grace is over");
     assert_eq!(agents_of(&s, "crypt_lord").len(), 1);
     // `goto_agent`, then the fight: the hero keeps next to the boss (the real one walks there)
     let mut seq = 0u16;
     for tick in 0..1200u32 {
         let at = s.agents.agents.position(boss).expect("the boss is live");
         let me = s.players[&1].at.unwrap();
-        // the hero keeps within reach and in sight, as the script's `fight` walks round a pillar
-        if tick == 0 || (0..3).map(|i| (me[i] - at[i]).powi(2)).sum::<f32>() > 8.0f32.powi(2) || !in_sight(&s, me, at) {
+        // the hero goes again when more than 10 blocks off or out of sight, as the script's `fight`
+        // walks round a pillar
+        if tick == 0 || (0..3).map(|i| (me[i] - at[i]).powi(2)).sum::<f32>() > 10.0f32.powi(2) || !in_sight(&s, me, at) {
             let spot = beside(&s, at);
             put_at(&mut s, 1, spot);
         }
-        if tick % 9 == 0 {
+        if tick % 8 == 0 {
             seq = seq.wrapping_add(1);
             s.message_at(1, ToServer::Ability { id: "cleave".into(), aim: [at[0], at[1] + 3.0, at[2]], target: None, seq }, f64::from(tick) / 10.0);
         }
@@ -320,7 +311,7 @@ fn solo_run(name: &str) -> Result<(u32, u8), String> {
         }
         // a hero who fell is sent back to the spawn at full health (`health_died`)
         if s.players[&1].at == Some(spawn) {
-            return Err(format!("{name}: the hero fell at tick {tick} (hp {waited} after the wait)"));
+            return Err(format!("{name}: the hero fell at tick {tick}"));
         }
         if slain {
             return Ok((tick, hp(&s)));
@@ -329,16 +320,17 @@ fn solo_run(name: &str) -> Result<(u32, u8), String> {
     Err(format!("{name}: the boss is not slain within 120 seconds"))
 }
 
-/// A lone warrior beats the shipped crypt: the script's wait at the spawn, the move to the
-/// objective, then slot 1 only. Sixteen layouts (the instance name picks one), so a tuning that
-/// only suits one dungeon fails here.
+/// A lone warrior beats the shipped crypt as the witness script runs it: the move to the objective
+/// before the grace ends, then slot 1 only, and at least 8 half-hearts are left. Sixteen layouts
+/// (the instance name picks one), so a tuning that only suits one dungeon fails here: in one of
+/// them a skeleton room lies about 20 blocks from the goal.
 #[test]
 fn encounter_solo_winnable() {
     let mut failed = Vec::new();
     for name in ["enc-solo", "enc-solo-2", "enc-solo-3", "enc-solo-4", "enc-solo-5", "enc-solo-6", "enc-solo-7", "enc-solo-8", "enc-solo-9", "enc-solo-10", "enc-solo-11", "enc-solo-12", "enc-solo-13", "enc-solo-14", "enc-solo-15", "enc-solo-16"] {
         match solo_run(name) {
             // the hero is left with hearts, and the fight is far inside the script's 120 seconds
-            Ok((ticks, left)) if left >= 4 && ticks < 1200 => println!("{name}: boss down after {ticks} ticks, hero has {left} half-hearts"),
+            Ok((ticks, left)) if left >= 8 && ticks < 1200 => println!("{name}: boss down after {ticks} ticks, hero has {left} half-hearts"),
             Ok((ticks, left)) => failed.push(format!("{name}: boss down after {ticks} ticks, but the hero has only {left} half-hearts")),
             Err(e) => failed.push(e),
         }
@@ -357,13 +349,13 @@ fn in_sight(s: &WorldState, from: [f32; 3], to: [f32; 3]) -> bool {
     })
 }
 
-/// A place to stand 1.5 m (6 blocks) from `at`: open air with a floor, as `goto_agent` finds one.
+/// A place to stand 1 to 4 blocks from `at`: open air with a floor, as `goto_agent` finds one.
 fn beside(s: &WorldState, at: [f32; 3]) -> [f32; 3] {
     let free = |p: [f32; 3]| {
         let c = [p[0].floor() as i32, p[1].floor() as i32, p[2].floor() as i32];
         s.world.get(c) == 0 && s.world.get([c[0], c[1] + 1, c[2]]) == 0 && s.world.get([c[0], c[1] + 2, c[2]]) == 0 && s.world.get([c[0], c[1] - 1, c[2]]) != 0
     };
-    for d in [6.0f32, 5.0, 7.0, 4.0] {
+    for d in [3.0f32, 2.0, 4.0, 1.0] {
         for (dx, dz) in [(d, 0.0), (-d, 0.0), (0.0, d), (0.0, -d)] {
             let p = [at[0] + dx, at[1], at[2] + dz];
             if free(p) && in_sight(s, p, at) {

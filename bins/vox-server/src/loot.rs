@@ -75,9 +75,10 @@ impl WorldState {
     /// `ev.nearby_conns` is everyone within 40 blocks, so when a player made the kill, only their
     /// connection and the connections of the players in their party stay. Any other killer leaves
     /// the whole list. A party is found by account (`party_of`); a guest has no account, so their
-    /// party is themselves. For ordinary loot the killer comes first, even from beyond 40 blocks
-    /// (an arrow from far off): a drop is held for at most 8 connections, in list order, so the
-    /// killer's claim is never the one cut. The boss's list is the near ones only.
+    /// party is themselves. The killer comes first, even from beyond 40 blocks (an arrow from far
+    /// off): a drop is held for at most 8 connections, in list order, so the killer's claim is
+    /// never the one cut. For the boss it also means a ranger who kills it from afar still gets
+    /// their copy; the rest of its list is the near party members.
     fn loot_takers(&self, ev: &AgentDied) -> Option<Vec<u64>> {
         let Some(Who::Player(pid)) = ev.killer else { return Some(ev.nearby_conns.clone()) };
         let Some((&killer_conn, killer)) = self.players.iter().find(|(_, p)| p.id == pid) else { return Some(ev.nearby_conns.clone()) };
@@ -91,10 +92,8 @@ impl WorldState {
             .copied()
             .filter(|c| *c == killer_conn || party.is_some() && self.players.get(c).and_then(|p| p.account).and_then(|a| self.party_of.get(&a)) == party)
             .collect();
-        if ev.def != BOSS_DEF {
-            out.retain(|c| *c != killer_conn);
-            out.insert(0, killer_conn);
-        }
+        out.retain(|c| *c != killer_conn);
+        out.insert(0, killer_conn);
         Some(out)
     }
 }
@@ -237,8 +236,8 @@ mod tests {
         // the killer comes first, however high their connection, and even from beyond 40 blocks
         assert_eq!(s.loot_takers(&died(&s, "crypt_skeleton", 2, vec![1, 2, 3])), Some(vec![2, 1]));
         assert_eq!(s.loot_takers(&died(&s, "crypt_skeleton", 2, vec![1, 3])), Some(vec![2, 1]));
-        // but the boss's list is only the near ones
-        assert_eq!(s.loot_takers(&died(&s, "crypt_lord", 2, vec![1, 3])), Some(vec![1]));
+        // and so does the boss's: a ranger's kill from beyond 40 blocks still has their copy
+        assert_eq!(s.loot_takers(&died(&s, "crypt_lord", 2, vec![1, 3])), Some(vec![2, 1]));
         // no party: the killer alone
         s.party_of.clear();
         assert_eq!(s.loot_takers(&died(&s, "crypt_skeleton", 1, vec![1, 2, 3])), Some(vec![1]));
