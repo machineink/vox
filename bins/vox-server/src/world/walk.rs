@@ -34,12 +34,11 @@
 //! - Shapes beyond cubes. A block's box is a full cube or, where the rules give a floor lower than
 //!   a block (`sim::Rules::floor_top`), a bottom slab of that height. A stair, a fence, a top slab
 //!   or a connecting block is a cube or a bottom slab here, where the client reads its real shape.
-//! - Biome speed, biome gravity and the slow of a crown or cover. All are 1.0 here ([`STAND_IN`]).
-//!   The client takes the first two from the biome round the camera (`WorldClient::biome_rules`);
-//!   the server's biome lookup is private to `Flora`, so reading it takes an accessor there, left
-//!   for a later change. The space biomes' gravity of 0.35 will show as divergence on jumps and falls.
-//!   A13 must not enforce a position until the server reads the biome's speed and gravity: until then
-//!   a player in such a biome would be pulled back for walking as the client does.
+//! - The slow of a crown or cover is 1.0 here ([`STAND_IN`]). Biome speed and gravity are read as the
+//!   client reads them (`WorldClient::biome_rules`), by `Flora::rules_at` for the cell the body
+//!   stands in at the start of a tick's steps (the client reads it once a frame). The client's body
+//!   is slower in plant cover than this one, so A13 must read that slow, or allow for it, before it
+//!   enforces a position.
 //! - Tuning. The server uses `Tuning::default()`; a native client reads `VOX_FEEL_*` (`client::feel`),
 //!   and the two agree only at the defaults. Edit mode's own flying speed is not modelled either.
 //! - Flight is honoured where the world has no damage. The client also allows it in edit mode, which
@@ -52,7 +51,8 @@
 //! Cost, per fast tick and per player with commands waiting: the bank and queue work is a few
 //! operations; the colliding props near the body are read once (from the props' columns, not cell
 //! by cell) and so are the trunks of the plants whose boxes the body's reach touches; the step then
-//! probes two small sets. A plant's trunk cells are grown once and kept for the thread, because they
+//! probes two small sets. The biome's rules are looked up once: on a planet tile that works out the
+//! ground column twice (its height, then its biome). A plant's trunk cells are grown once and kept for the thread, because they
 //! depend on the plant alone (about 2,000 cells each to work out). No measurement under load yet;
 //! `vox-bots` with `Input` sent (A12) is what to run, in a forest and among props. The other
 //! bodies a player is pushed off are copied once a player, which is quadratic in the players and
@@ -65,7 +65,7 @@ use std::sync::Arc;
 use vox_art::grow::Plant as Grown;
 use vox_core::Scale;
 use vox_core::world::Bounds;
-use vox_core::biome::CELL;
+use vox_core::biome::{self, CELL};
 use vox_core::body::Body;
 use vox_core::moves::Falling;
 use vox_core::movement::{MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tuning, push_from_others, push_id, step};
@@ -82,7 +82,7 @@ pub(crate) const BACKLOG_MAX: usize = 12;
 /// A simulated body farther than this from the pose's place (metres) is a teleport (a goto under
 /// `--trust-moves`, a doorway): the walk starts again from the pose.
 pub(crate) const RESEED_M: f32 = 3.0;
-/// The biome's speed and gravity factors and a crown's or cover's share of speed, until the server knows them.
+/// A crown's or cover's share of speed, until the server knows it.
 const STAND_IN: f32 = 1.0;
 /// Water of this level (eighths) or more holds a fall to a sinking pace, as on the client.
 const SINK_LEVEL: u8 = 4;
@@ -361,6 +361,8 @@ struct Surroundings<'a> {
     rules: &'a sim::Rules,
     floor: Option<i32>,
     size: f32,
+    /// the biome's speed and gravity where the body stands
+    biome: biome::Rules,
 }
 
 impl Surroundings<'_> {
@@ -467,7 +469,12 @@ impl WorldState {
             let hi = [(b.pos[0] + rh).floor() as i32, (b.pos[1] + b.height + rv).floor() as i32, (b.pos[2] + rh).floor() as i32].map(|v| v.saturating_add(REACH_MARGIN));
             let near = self.near_cells(lo, hi);
             let others: Vec<(u32, [f32; 3])> = bodies.iter().copied().filter(|&(i, _)| i != id).collect();
-            let sur = Surroundings { world: &self.world, rules: &self.rules, floor, size };
+            // the biome round the body, read as the client reads it: the block under the feet names the ground
+            let cell = b.pos.map(|v| v.floor() as i32);
+            let under = self.world.get([cell[0], cell[1].saturating_sub(1), cell[2]]);
+            let ground = (under != 0).then(|| self.cfg.palette.get(usize::from(under) - 1).map_or("?", |s| s.as_str()));
+            let biome = self.flora.rules_at(cell, ground);
+            let sur = Surroundings { world: &self.world, rules: &self.rules, floor, size, biome };
             walk.advance(id, &sur, &near, &others, falling, fly_ok, scale);
             if let Some(p) = self.players.get_mut(&conn) {
                 p.walk = Some(walk);
@@ -502,7 +509,7 @@ impl Walk {
         let feet = self.state.body.pos.map(|v| v.floor() as i32);
         let sinks = |c: [i32; 3]| sur.rules.water_level(sur.world.get(c)).is_some_and(|l| l >= SINK_LEVEL);
         let in_water = sinks([feet[0], feet[1].saturating_add(1), feet[2]]) || sinks(feet);
-        let env = MoveEnv { falling, biome_gravity: STAND_IN, speed_factor: STAND_IN, slow: STAND_IN, in_water, push, tuning: Tuning::default(), size: sur.size };
+        let env = MoveEnv { falling, biome_gravity: sur.biome.gravity, speed_factor: sur.biome.speed, slow: STAND_IN, in_water, push, tuning: Tuning::default(), size: sur.size };
         for done in 0..steps {
             let Some((n, mut cmd)) = self.queue.pop_front() else { break };
             // flight is the client's to ask only where the world lets players fly
