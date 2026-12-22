@@ -567,6 +567,12 @@ mod tests {
         assert_eq!(s.graphics.upscale_quality.as_deref(), Some("balanced"));
         assert_eq!(s.graphics.sharpness, Some(1.0));
         assert_eq!(s.graphics.anti_aliasing.as_deref(), Some("smaa"));
+        let (s, problems) = Settings::parse("[graphics]\nframe_generation = \" ON \"\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(s.graphics.frame_generation.as_deref(), Some("on"));
+        let (s, problems) = Settings::parse("[graphics]\nframe_generation = \"auto\"\n");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(s.graphics.frame_generation, None);
         let (s, problems) = Settings::parse("[graphics]\nupscaler = \"taa\"\nupscale_quality = 3\nsharpness = 2.5\nanti_aliasing = \"taa\"\n");
         assert_eq!(problems.len(), 4, "{problems:?}");
         assert_eq!(s.graphics, Graphics::default());

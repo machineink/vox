@@ -321,7 +321,7 @@ describe("the game's input names", () => {
 
 describe("changedSections", () => {
   const base: GameSettings = {
-    graphics: { detail: null, intro: null, far: {}, upscaler: null, upscale_quality: null, anti_aliasing: null, sharpness: null },
+    graphics: { detail: null, intro: null, far: {}, upscaler: null, upscale_quality: null, anti_aliasing: null, sharpness: null, frame_generation: null },
     controls: { version: 1, keyboard: {}, gamepad: {}, settings: { mouse_look: 0.005, stick_look: 2.6, invert_y: false, dead_zone: 0.2, nintendo_confirm: false } },
     voice: { enabled: true, device_in: null, device_out: null, in_gain: 1, out_gain: 1, ptt: false, channel: 0 },
     display: { window: null, fps: null, brightness: null },

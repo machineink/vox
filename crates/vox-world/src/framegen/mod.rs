@@ -34,7 +34,7 @@ pub mod governor;
 mod render;
 
 use bevy::{
-    app::{App, Last, Plugin, Update},
+    app::{App, AppExit, Last, Plugin, Update},
     camera::{Camera, ImageRenderTarget, RenderTarget},
     diagnostic::{FrameCount, update_frame_count},
     ecs::{
@@ -44,7 +44,8 @@ use bevy::{
         query::{With, Without},
         resource::Resource,
         schedule::IntoScheduleConfigs,
-        system::{Commands, Query, Res, ResMut},
+        message::MessageWriter,
+        system::{Commands, Local, Query, Res, ResMut},
     },
     image::Image,
     asset::{Assets, Handle, RenderAssetUsages},
@@ -158,10 +159,19 @@ struct Rig {
     last_real: f32,
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource)]
 struct State {
     rig: Option<Rig>,
     governor: Governor,
+    /// `VOX_FRAMEGEN_PIN=1`: the governor never turns it off (to look at, or time, a machine that
+    /// cannot hold the cap)
+    pinned: bool,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State { rig: None, governor: Governor::default(), pinned: std::env::var("VOX_FRAMEGEN_PIN").is_ok_and(|v| !v.is_empty() && v != "0") }
+    }
 }
 
 pub struct FrameGenPlugin;
@@ -205,6 +215,9 @@ fn target_image(size: UVec2, format: TextureFormat, view: Option<TextureFormat>)
     let mut image = Image::new_target_texture(size.x, size.y, format, view);
     // nothing to upload (it is drawn into before it is read) and nothing the CPU reads
     image.data = None;
+    image.copy_on_resize = false;
+    // so a picture of it can be taken (`VOX_FRAMEGEN_DUMP`)
+    image.texture_descriptor.usage |= bevy::render::render_resource::TextureUsages::COPY_SRC;
     image.asset_usage = RenderAssetUsages::RENDER_WORLD;
     image
 }
@@ -224,6 +237,8 @@ fn drive(
     others: Query<&RenderTarget, (With<Camera>, Without<WorldCamera>, Without<Presenter>)>,
     mut world_cam: Query<(Entity, &mut Camera), With<WorldCamera>>,
     mut shown: Query<&mut ImageNode, With<Shown>>,
+    mut dump: Local<Dump>,
+    mut exit: MessageWriter<AppExit>,
 ) {
     let dt = real.delta_secs();
     let window = windows.single().ok();
@@ -242,11 +257,13 @@ fn drive(
     let want = can && state.governor.running();
     let resized = state.rig.as_ref().is_some_and(|r| r.size != size);
     if state.rig.is_some() && (!want || resized) {
+        crate::note!("[framegen] off ({})", if resized { "the window changed size" } else if !can { "not possible now" } else { "the cap was missed" });
         disengage(&mut commands, state, &mut virtual_time, &mut world_cam);
         *frame = FrameState::default();
     }
     if state.rig.is_none() && want {
         if let (Some(window), Ok((cam, _))) = (window, world_cam.single()) {
+            crate::note!("[framegen] on at {}x{}", size.x, size.y);
             engage(&mut commands, state, &mut images, window, cam, size);
         }
     }
@@ -264,11 +281,12 @@ fn drive(
     let first = rig.index == 0;
     if this_real && rig.index >= 2 {
         // `dt` is how long the generated update before this took, and `last_real` the real one
-        if !state.governor.pair(rig.last_real, dt).eq(&governor::Verdict::On) {
+        if !state.pinned && !state.governor.pair(rig.last_real, dt).eq(&governor::Verdict::On) {
             // the cap is not holding: the next update draws the window as it was
             status.running = false;
             status.why_not = Some(WhyNot::CapMissed);
             status.retry_in = state.governor.wait_left();
+            crate::note!("[framegen] off: the cap was missed; trying again in {:.0} s", state.governor.wait_left());
             disengage(&mut commands, state, &mut virtual_time, &mut world_cam);
             *frame = FrameState::default();
             return;
@@ -294,6 +312,7 @@ fn drive(
         node.image = if this_real { rig.targets.generated.clone() } else { rig.targets.real[slot].clone() };
     }
     *frame = FrameState { active: true, real: this_real, slot, reset: first || resized, targets: Some(rig.targets.clone()) };
+    dump.step(&mut commands, rig, this_real, slot, &mut exit);
     rig.index += 1;
 }
 
@@ -351,5 +370,60 @@ fn pace_time(state: Res<State>, mut time: ResMut<Time<Virtual>>, mut count: ResM
         time.set_relative_speed(2.0);
     } else {
         time.pause();
+    }
+}
+
+/// `VOX_FRAMEGEN_DUMP=<folder>` (native only): after `VOX_FRAMEGEN_DUMP_AT` real frames (default 90)
+/// it saves the real frame before (`prev.png`), the generated frame between (`gen.png`) and the real
+/// frame after (`curr.png`) as the pass made them (no HUD), then quits. For looking at the
+/// interpolation's quality.
+#[derive(Default)]
+pub struct Dump {
+    asked: bool,
+    folder: Option<std::path::PathBuf>,
+    at: u64,
+    done_at: Option<u64>,
+}
+
+impl Dump {
+    fn step(&mut self, commands: &mut Commands, rig: &Rig, real: bool, slot: usize, exit: &mut MessageWriter<AppExit>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use bevy::render::gpu_readback::{Readback, ReadbackComplete};
+            if !self.asked {
+                self.asked = true;
+                self.folder = std::env::var_os("VOX_FRAMEGEN_DUMP").map(Into::into);
+                self.at = std::env::var("VOX_FRAMEGEN_DUMP_AT").ok().and_then(|v| v.parse().ok()).unwrap_or(90);
+            }
+            let Some(folder) = &self.folder else { return };
+            if let Some(at) = self.done_at {
+                if rig.index > at + 20 {
+                    exit.write(AppExit::Success);
+                }
+                return;
+            }
+            // on the generated update after real frame `at`: all three are drawn by now
+            if !real && rig.reals == self.at {
+                let _ = std::fs::create_dir_all(folder);
+                let (w, h) = (rig.size.x, rig.size.y);
+                for (name, handle) in [("prev", &rig.targets.real[1 - slot]), ("gen", &rig.targets.generated), ("curr", &rig.targets.real[slot])] {
+                    let path = folder.join(format!("{name}.png"));
+                    commands.spawn(Readback::texture(handle.clone())).observe(move |t: bevy::ecs::observer::On<ReadbackComplete>, mut commands: Commands| {
+                        // once: a readback repeats every frame until it is removed
+                        commands.entity(t.entity).despawn();
+                        let Ok(file) = std::fs::File::create(&path) else { return };
+                        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w, h);
+                        enc.set_color(png::ColorType::Rgba);
+                        enc.set_depth(png::BitDepth::Eight);
+                        if let Ok(mut writer) = enc.write_header() {
+                            let _ = writer.write_image_data(&t.data);
+                        }
+                    });
+                }
+                self.done_at = Some(rig.index);
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (commands, rig, real, slot, exit);
     }
 }

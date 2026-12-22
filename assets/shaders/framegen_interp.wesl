@@ -8,7 +8,8 @@
 // just uncovered something, only one frame saw it, and the one that is nearer wins.
 //
 // The motion is the nearest surface's within a 3x3 of the rendered pixels (as the temporal upscaler
-// does), so an edge does not take the motion of what is behind it. The sky has no motion vector
+// does), so an edge does not take the motion of what is behind it, and it is read where the surface
+// is in `curr`, not at the output pixel, which matters for a surface that moves far. The sky has no motion vector
 // and gets the camera's turn instead.
 //
 // It also writes this frame's linear depth, at the output's size, for the next pass to read as
@@ -100,9 +101,15 @@ fn interpolate(@builtin(position) frag: vec4<f32>) -> Output {
         return out;
     }
 
-    let mv = motion_at(uv);
-    let uv_curr = uv + 0.5 * mv;
-    let uv_prev = uv - 0.5 * mv;
+    // where in `curr` is the surface that is at `uv` half way between? The motion belongs to the
+    // surface at its place in `curr`, so look there: q = uv + mv(q) / 2, by a few steps (a surface
+    // that moves a long way, as one near the camera does, is not where its neighbour's motion says)
+    var q = uv;
+    for (var i = 0; i < 3; i++) {
+        q = uv + 0.5 * motion_at(clamp(q, vec2(0.0), vec2(1.0)));
+    }
+    let uv_curr = q;
+    let uv_prev = q - motion_at(clamp(q, vec2(0.0), vec2(1.0)));
     let ok_curr = inside(uv_curr);
     let ok_prev = inside(uv_prev);
     let c = textureSampleLevel(curr, linear_sampler, clamp(uv_curr, vec2(0.0), vec2(1.0)), 0.0).rgb;

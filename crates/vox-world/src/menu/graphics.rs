@@ -30,6 +30,8 @@ pub enum Gfx {
     Aa(u8),
     /// the upscaler's sharpness down (-1) or up (1) a tenth
     Sharpness(i8),
+    /// frame generation on or off
+    FrameGen(bool),
 }
 
 /// The words the Upscaling row shows, in the order of `UPSCALERS`.
@@ -101,6 +103,7 @@ pub fn step(settings: &mut Settings, display: &mut Display, g: Gfx) {
         Gfx::Upscaler(i) => settings.graphics.upscaler = (i as usize).checked_sub(1).and_then(|i| UPSCALERS.get(i)).map(|w| w.to_string()),
         Gfx::Aa(i) => settings.graphics.anti_aliasing = (i as usize).checked_sub(1).and_then(|i| ANTI_ALIASING.get(i)).map(|w| w.to_string()),
         Gfx::UpscaleQuality(i) => settings.graphics.upscale_quality = UPSCALE_QUALITIES.get(i as usize).map(|w| w.to_string()),
+        Gfx::FrameGen(on) => settings.graphics.frame_generation = Some(if on { "on" } else { "off" }.to_string()),
         Gfx::Sharpness(d) => {
             let v = (settings.graphics.sharpness.unwrap_or(f64::from(crate::upscale::DEFAULT_SHARPNESS)) + f64::from(d) * 0.1).clamp(0.0, 1.0);
             settings.graphics.sharpness = Some((v * 10.0).round() / 10.0);
@@ -172,6 +175,12 @@ pub fn rows(settings: &Settings, display: &Display, dlss: bool) -> Vec<Row> {
             vec![(Choice::Gfx(Gfx::Sharpness(-1)), "-".into()), (Choice::Gfx(Gfx::Sharpness(1)), "+".into())],
         ));
     }
+    let frame_gen = if g.frame_generation.as_deref() == Some("on") { "On" } else { "Off" };
+    v.push((
+        "Frame generation".into(),
+        frame_gen.into(),
+        vec![(Choice::Gfx(Gfx::FrameGen(false)), "Off".into()), (Choice::Gfx(Gfx::FrameGen(true)), "On".into())],
+    ));
     v
 }
 
@@ -180,7 +189,7 @@ pub fn rows(settings: &Settings, display: &Display, dlss: bool) -> Vec<Row> {
 pub const DLSS_CREDIT: &str = "Upscaling can use NVIDIA DLSS. NVIDIA and DLSS are trademarks of NVIDIA Corporation. Notices: licenses/NVIDIA-DLSS-NOTICES.txt in the game's folder.";
 
 /// What the Upscaling rows mean, in plain words, for the tab's foot.
-pub const UPSCALING_NOTE: &str = "Anti-aliasing smooths jagged edges: MSAA is the best and the heaviest, FXAA the lightest, SMAA in between; FXAA and SMAA turn off the experimental far ray march, and are not used while an upscaler is on. Upscaling draws the game smaller and stretches it back up, for more frames a second. Auto is Off, except FSR 1 on a Steam Deck. FSR works on any graphics card; DLSS needs an NVIDIA RTX card. Quality mode: Native is sharpest, Ultra Performance is fastest.";
+pub const UPSCALING_NOTE: &str = "Anti-aliasing smooths jagged edges: MSAA is the best and the heaviest, FXAA the lightest, SMAA in between; FXAA and SMAA turn off the experimental far ray march, and are not used while an upscaler is on. Upscaling draws the game smaller and stretches it back up, for more frames a second. Auto is Off, except FSR 1 on a Steam Deck. FSR works on any graphics card; DLSS needs an NVIDIA RTX card. Quality mode: Native is sharpest, Ultra Performance is fastest. Frame generation shows an extra, made-up frame between each pair the game draws, so motion looks smoother: it needs FSR 2 or DLSS and vsync, it makes the game draw at half your screen's refresh rate (with a little more delay on your controls), it turns itself off if the game cannot keep that up, and it leaves the HUD alone.";
 
 #[cfg(test)]
 mod tests {
@@ -213,6 +222,20 @@ mod tests {
     }
 
     #[test]
+    fn frame_generation_is_off_until_it_is_turned_on() {
+        let (mut s, mut d) = (Settings::default(), Display::default());
+        let word = |s: &Settings, d: &Display| rows(s, d, true).iter().find(|r| r.0 == "Frame generation").map(|r| r.1.clone());
+        assert_eq!(word(&s, &d).as_deref(), Some("Off"));
+        step(&mut s, &mut d, Gfx::FrameGen(true));
+        assert_eq!(s.graphics.frame_generation.as_deref(), Some("on"));
+        assert_eq!(word(&s, &d).as_deref(), Some("On"));
+        step(&mut s, &mut d, Gfx::FrameGen(false));
+        assert_eq!(s.graphics.frame_generation.as_deref(), Some("off"));
+        // what it writes is a word the file takes
+        assert!(vox_settings::FRAME_GENERATION.contains(&s.graphics.frame_generation.as_deref().unwrap()));
+    }
+
+    #[test]
     fn upscaling_steps_write_words_the_file_takes() {
         let (mut s, mut d) = (Settings::default(), Display::default());
         let rows_now = |s: &Settings, d: &Display, dlss| rows(s, d, dlss);
@@ -231,7 +254,7 @@ mod tests {
         assert_eq!(rows_now(&s, &d, true)[6].1, "DLSS");
         // Off hides the quality rows; Auto clears the key
         step(&mut s, &mut d, Gfx::Upscaler(1));
-        assert_eq!(rows_now(&s, &d, true).len(), 7);
+        assert_eq!(rows_now(&s, &d, true).len(), 8);
         step(&mut s, &mut d, Gfx::Upscaler(0));
         assert_eq!(s.graphics.upscaler, None);
         // every word written is one the file reads back unchanged
