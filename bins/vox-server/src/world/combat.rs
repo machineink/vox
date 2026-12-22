@@ -523,12 +523,12 @@ impl WorldState {
         let mut shots = std::mem::take(&mut self.agents.combat.shots);
         let mut ended: Vec<(Shot, ShotStep)> = Vec::new();
         {
-            // The agents' ground without the props' cells, which the agents keep to themselves: the
-            // endless floor and every block that is not water (a shot flies over water).
-            let (world, palette) = (&self.world, &self.cfg.palette);
+            // The agents' ground: the endless floor, every block that is not water (a shot flies
+            // over water) and the cells of colliding props.
+            let (world, palette, agents) = (&self.world, &self.cfg.palette, &self.agents);
             let solid = |c: Cell| {
                 let b = world.get(c);
-                floor.is_some_and(|f| c[1] < f) || (b != 0 && palette.get(usize::from(b) - 1).is_none_or(|n| n != "water"))
+                floor.is_some_and(|f| c[1] < f) || (b != 0 && palette.get(usize::from(b) - 1).is_none_or(|n| n != "water")) || agents.prop_at(c)
             };
             shots.retain_mut(|shot| {
                 let mine: Vec<Body> =

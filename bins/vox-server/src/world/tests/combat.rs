@@ -559,6 +559,49 @@ fn shot_arcs_over_a_wall_at_the_right_angle_and_not_a_low_one() {
     assert!(agent_hp(&mut s, id) < 10);
 }
 
+/// A colliding prop (one cell, two high) placed on the block column (0, 30) of a world whose
+/// agents have all gone, as an edit places it. Returns the cells it covers.
+fn prop_in_the_way(s: &mut WorldState, tag: &str) -> Vec<[i32; 3]> {
+    use vox_core::entity::{PROP_UNITS_PER_BLOCK, Prop};
+    let (folder, hash) = super::script_index::one_prop_pack(tag);
+    s.props = crate::props::PropLibrary::load(std::path::Path::new("/no/such/props"));
+    s.props.add_pack("cave-stone", &folder);
+    let at = [0, 0, 30 * PROP_UNITS_PER_BLOCK];
+    let prop = Prop { prop: hash, at, yaw: 0, variant: 0, state: 0, channel: None, text: None, owner: None };
+    s.seq += 1;
+    let comp = Component::Prop(prop.clone());
+    let id = s.entities.put(s.seq, 0, "unit".into(), None, None, comp.clone()).expect("prop");
+    s.props.index_change(id, None, Some(&comp));
+    let _ = std::fs::remove_dir_all(folder);
+    s.props.colliding_cells(&prop)
+}
+
+#[test]
+fn shot_is_stopped_by_a_colliding_prop_in_a_world_with_no_agents() {
+    let (mut s, id, mut rx) = far_arena("shot-prop");
+    // no agents: the step that follows the props takes the early return
+    s.entities.remove(s.seq + 1, 0, "unit".into(), None, id).expect("the agent was placed");
+    tick(&mut s, 2);
+    assert_eq!(s.agents.agents.len(), 0);
+    let cells = prop_in_the_way(&mut s, "shot-prop");
+    assert!(!cells.is_empty(), "the prop covers cells");
+    assert!(!s.agents.prop_at(cells[0]), "nothing has followed the prop yet");
+    tick(&mut s, 1);
+    assert!(cells.iter().all(|c| s.agents.prop_at(*c)), "the occupancy follows the props with no agents");
+    // from beyond the prop along the row of its highest cell (above the stone floor, so only the
+    // prop is in the way), straight at it, at 112 blocks a second
+    let [x, y, z] = *cells.iter().max_by_key(|c| c[1]).expect("a cell");
+    assert!(y > 0, "the prop stands above the floor: {cells:?}");
+    let owner = Who::Player(s.players[&1].id);
+    let from = [x as f32 + 0.5, y as f32 + 0.5, z as f32 + 25.5];
+    s.agents.combat.shots.push(Shot::spawn(99, owner, &ShotSpawn { from, vel: [0.0, 0.0, -112.0], radius: 0.1, range: 200.0, gravity: 0.0, ability: "shoot".into() }));
+    let _ = events(&mut rx);
+    tick(&mut s, 3);
+    let ev = events(&mut rx);
+    assert_eq!(gone(&ev), [true], "a shot that meets a prop ends with a hit: {ev:?}");
+    assert!(s.agents.combat.shots.is_empty());
+}
+
 #[test]
 fn shot_does_not_hit_its_owner() {
     let (mut s, id) = arena("shot-owner", true, "dummy", 20.0);

@@ -359,7 +359,7 @@ fn spend_refuses_past_the_bucket_and_charges_nothing_on_refusal() {
 
 /// A pack folder in the temp dir with one prop `crate` (one cell, colliding); returns the folder
 /// and the prop's hash. The caller removes the folder.
-fn one_prop_pack(tag: &str) -> (std::path::PathBuf, [u8; 16]) {
+pub(super) fn one_prop_pack(tag: &str) -> (std::path::PathBuf, [u8; 16]) {
     let folder = std::env::temp_dir().join(format!("vox-world-pack-{}-{tag}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(folder.join("props")).unwrap();
@@ -454,10 +454,11 @@ fn agents_placed_later_see_the_props_already_there() {
     let (folder, _) = put_prop(&mut s, "agent-props");
     s.props.index_all(s.entities.map.iter().map(|(id, (_, c))| (*id, c)));
     let under = cell_under_prop(&s).expect("the prop covers a cell");
+    // the agents' files first: the occupancy is followed on every step, so it lives in this one
+    s.agents = crate::agents::tick::AgentWorld::new(crate::agents::tests::files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
     for _ in 0..3 {
         s.agent_step();
     }
-    s.agents = crate::agents::tick::AgentWorld::new(crate::agents::tests::files(), &s.cfg.palette, None, &s.cfg.palette, "unit");
     let agent = Component::Agent(vox_core::agent::Agent { def: "villager".into(), home: [8.5, 1.0, 8.5], leash_m: 2.0, params: "{}".into() });
     s.entities.put(1, 0, "p".into(), None, None, agent).unwrap();
     s.agent_step();
