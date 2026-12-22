@@ -458,3 +458,72 @@ fn walk_shadow_a_pose_outside_the_world_is_not_kept_and_cannot_overflow() {
     assert_eq!(w.reseeds, 0);
     assert!(pos(&s, 1).iter().all(|v| v.abs() < 1e6), "{:?}", pos(&s, 1));
 }
+
+/// The highest the feet get (blocks) over a jump and the fall back, two commands a tick so the
+/// queue never waits.
+fn apex(s: &mut WorldState, conn: u64) -> f32 {
+    let mut top = pos(s, conn)[1];
+    let mut first = 1;
+    for i in 0..60 {
+        let cmds = if i == 0 { vec![MoveCmd { dir: [0, 0], flags: MoveCmd::JUMP }, MoveCmd::default()] } else { vec![MoveCmd::default(); 2] };
+        send(s, conn, first, cmds);
+        first += 2;
+        s.fast_step(TICK);
+        top = top.max(pos(s, conn)[1]);
+    }
+    top
+}
+
+#[test]
+fn walk_shadow_low_gravity_biome_lifts_the_jump_as_the_client_does() {
+    let mut plain = open("grav-plain");
+    let at = floor(&mut plain);
+    let _rx = join(&mut plain, 1, at);
+    let plain_up = apex(&mut plain, 1) - at[1];
+
+    let mut moon = open("grav-space");
+    let at = floor(&mut moon);
+    moon.flora.rebuild(&serde_json::json!({ "biome": "space" }), "unit", std::iter::empty());
+    let _rx = join(&mut moon, 1, at);
+    let moon_up = apex(&mut moon, 1) - at[1];
+
+    // a jump's height is v^2 / 2g with v set for the default gravity, so 0.35 of it lifts three times as high
+    assert!(plain_up > 0.5, "the plain jump rose {plain_up}");
+    let ratio = moon_up / plain_up;
+    assert!((ratio - 1.0 / 0.35).abs() < 0.3, "moon {moon_up} against plain {plain_up}: {ratio}");
+    // and the same rules the client reads for that cell
+    let rules = moon.flora.rules_at([at[0].floor() as i32, at[1] as i32, at[2].floor() as i32], Some("grass"));
+    assert_eq!(rules.gravity, 0.35);
+}
+
+/// An editor's painted area is read too, by both low-gravity biomes, and only inside it.
+#[test]
+fn walk_shadow_a_painted_low_gravity_biome_counts_only_inside_its_area() {
+    for biome in ["space", "regolith"] {
+        let mut s = open(&format!("grav-paint-{biome}"));
+        let paint = vox_core::entity::BiomePaint { at: [-2, -2], size: [4, 4], biome: biome.into() };
+        s.flora.rebuild(&serde_json::json!({}), "unit", std::iter::once(&paint));
+        assert_eq!(s.flora.rules_at([0, 10, 0], None).gravity, 0.35, "{biome} inside");
+        let out = 3 * vox_core::biome::CELL;
+        assert_eq!(s.flora.rules_at([out, 10, out], None).gravity, 1.0, "{biome} outside");
+    }
+}
+
+#[test]
+fn walk_shadow_a_biome_slows_walking_on_its_own_ground() {
+    let mut plain = open("speed-plain");
+    let at = floor(&mut plain);
+    let _rx = join(&mut plain, 1, at);
+    drive(&mut plain, 1, forward(), 120);
+    let far = metres(pos(&plain, 1), at);
+
+    // the floor is grass, a swamp's own ground: its walking speed is 0.75, which the shared step
+    // holds at `BIOME_SPEED_FLOOR` (0.9)
+    let mut swamp = open("speed-swamp");
+    let at = floor(&mut swamp);
+    swamp.flora.rebuild(&serde_json::json!({ "biome": "swamp" }), "unit", std::iter::empty());
+    let _rx = join(&mut swamp, 1, at);
+    drive(&mut swamp, 1, forward(), 120);
+    let slow = metres(pos(&swamp, 1), at);
+    assert!(slow < far * 0.95 && slow > far * 0.85, "swamp {slow} m against {far} m");
+}
