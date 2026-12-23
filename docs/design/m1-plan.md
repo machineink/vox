@@ -229,6 +229,34 @@ error bar.
 | `vox-p2k.7` | zoom 13, GPU main opaque | 2.59 ms | 2.20 ms |
 | `vox-p2k.7` | zoom 45, frame median | 7.77 ms | 10.00 ms (worse; noted, not fixed here) |
 
+### The M1 performance gate, measured 2026-12-23
+
+**Passed, against the proposed target** (median frame 16.7 ms or less at zoom 13, default tier, and
+no far rings, on the Home tile and the generated dungeon; the owner sets the real target).
+
+`tools/dev/topdown_bench.sh`, 600 frames a run after an 8 s warm-up (45 s in runs 4 and 5), vsync
+off, on the same AMD Radeon 890M laptop with nothing else building. The code is `m1/integration`
+with bead `vox-1eg.16.138`; what merged after it does not draw anything. `diablo13_default`:
+
+| Run | Home: median / p95 ms | Dungeon: median / p95 ms | `far_rings` max |
+| --- | --- | --- | --- |
+| 1 | 15.88 / 23.14 | 3.78 / 4.05 | 0 |
+| 2 | 15.01 / 18.93 | 4.39 / 4.75 | 0 |
+| 3 | 8.61 / 10.76 | 4.35 / 4.62 | 0 |
+| 4 (45 s warm-up) | 8.94 / 10.91 | not run | 0 |
+| 5 (45 s warm-up) | 9.08 / 11.36 | not run | 0 |
+
+- **Home is about 9 ms, with slow runs near 16 ms.** In run 1 only `diablo13_default` was slow; its
+  variants took 5.8 to 8.9 ms. In run 2 `diablo13_farOff` (16.60 ms) and `diablo13_noCloudSh`
+  (12.64 ms) were slow too. A slow run also turned up once in each of `dungeon.diablo13_low` (run 1,
+  16.46 ms against 3.2 ms in runs 2 and 3) and `home.diablo45_default` (run 4, 16.63 ms). The cause
+  is not known. Two guesses: the desktop pacing the window near the display's 60 Hz, or the host
+  still making the tile's ground (Home's default is the first view a fresh host serves, and it was
+  not slow after the 45 s warm-up). In the slow default runs 255 and 171 of the 600 frames took
+  over 16.7 ms.
+- **Zoom 45 on Home** is 8.64 to 9.39 ms in four runs and 16.63 ms in one.
+- The generated dungeon is far inside the target.
+
 ## 5. Order
 
 Waves are the earliest start by dependency, as `bd` has them after the review fixes, with as many
@@ -323,7 +351,7 @@ Each default is what the bead implements. The owner can change it before the bea
 | Instance cap | `--instances-per-hour` 3; the M1 rig passes 30 | C14, D15 | Sizing C |
 | Warden | Yard files (`data/levels/yard.agents/`). A fresh tile gets him. The live tile (39,154) does not gain him from a place that is already marked: an editor places him or the tile is reseeded | D9 | Sizing D, risk 2 |
 | Bag | `bags.db`, one per host; per account, not per character | C4 | Sizing C, decisions 1 and 3 |
-| Perf gate | Median frame 16.7 ms at zoom 13 on the Home tile and the generated dungeon, default tier. A proposal; confirm after the first bench run (the dungeon run comes after D10) | P2 | Sizing D, section 3.3 |
+| Perf gate | Median frame 16.7 ms at zoom 13 on the Home tile and the generated dungeon, default tier. A proposal, met on 2026-12-23 (section 4, the M1 performance gate); the owner confirms the target | P2 | Sizing D, section 3.3 |
 | Planet shape | Cylinder in M1. Owner answer 6 (cube-sphere) is the target for M2 | (M2) | [realms-and-identity.md](realms-and-identity.md) section 9 |
 | PvP | Off; the hook exists | B12 | Owner answer 2 |
 | Combat default | Real time in the M1 dungeon; turn-based deferred | B1 to B18 | Owner answer 1 |
