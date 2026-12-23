@@ -539,13 +539,8 @@ pub fn receive(
         }
     }
     let now = w.now();
-    // a burst of chunks (a join, a fast walk) is taken in over several frames, not in one: what the
-    // frame's share (the device's meshing budget) has no time for waits, in order, for the next. As
-    // with the packs (`holds`), only the link's data and its "Closed" wait; its other statuses are
-    // taken at once (a reconnect's "Connected" must say hello, and a dropped link forgets the data)
-    let taken_in = Instant::now();
-    let share = std::time::Duration::from_millis(u64::from(d.mesh_budget_ms));
-    let (mut handled, mut deferring) = (0usize, false);
+    // what there is no time for in this frame's share waits, in order (`inbox`)
+    let mut intake = super::inbox::Intake::new(std::time::Duration::from_millis(u64::from(d.mesh_budget_ms)));
     for m in msgs {
         // the world's blocks are not known until its packs are here: nothing it said after
         // `Packs` is used before then (content-packs.md, g). Its statuses are not held: a
@@ -558,16 +553,10 @@ pub fn receive(
             }
             continue;
         }
-        let waits = match &m {
-            Incoming::Data(_) => true,
-            Incoming::Status(s) => s == "Closed",
-        };
-        if waits && (deferring || (handled > 0 && taken_in.elapsed() >= share)) {
-            deferring = true;
+        if intake.waits(&m) {
             w.deferred.push(m);
             continue;
         }
-        handled += 1;
         match m {
             Incoming::Status(s) => on_status(&mut w, &av, s),
             Incoming::Data(b) => {
