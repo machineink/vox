@@ -8535,6 +8535,7 @@ version = "0.8.5"
 dependencies = [
  "axum 0.8.9",
  "futures-util",
+ "serde_json",
  "tokio",
  "tokio-tungstenite 0.30.0",
  "tracing",
