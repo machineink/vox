@@ -5,10 +5,8 @@ use crate::drops::{ClickTarget, DropHit};
 use vox_core::body::{Body, Occupancy};
 use vox_core::movement::{MoveCmd, MoveEnv, MoveState, Tuning, push_from_others, step};
 use vox_core::shape::Box16;
+use vox_core::walk_shape::FULL_CUBE;
 use vox_core::world::Cell;
-
-/// One full cube: the boxes of a solid cell with no shape (and of a prop or a trunk cell).
-const FULL_CUBE: &[Box16] = &[Box16::FULL];
 
 /// May the player fly? Not in a world with damage: the server cannot tell a flight from a fall, so
 /// a flier who lands would be hurt by the drop (health.md section c). Edit mode keeps its flight
@@ -67,11 +65,7 @@ type Overlay<'w> = (
 /// it connects (`Palette::shape_around`); both the walk and the pick use this.
 fn shape_at<'a>(w: &'a WorldClient, pal: &'a crate::blocks::Palette, c: Cell) -> Option<&'a vox_core::shape::Shape> {
     let id = w.local(w.view.get(c));
-    pal.shape_around(id, || {
-        // north, east, south, west: `vox_core::shape::Facing::ALL`
-        const AROUND: [[i32; 3]; 4] = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]];
-        AROUND.map(|d| w.local(w.view.get([c[0] + d[0], c[1] + d[1], c[2] + d[2]])))
-    })
+    pal.shape_around(id, || vox_core::walk_shape::AROUND.map(|d| w.local(w.view.get([c[0] + d[0], c[1] + d[1], c[2] + d[2]]))))
 }
 
 /// The boxes of each cell a walking body meets: a solid block's shape (a slab, stairs, a post),
@@ -83,10 +77,7 @@ fn block_boxes<'a>(w: &'a WorldClient, pal: Option<&'a crate::blocks::Palette>) 
         if !w.stands_on(c) {
             return None;
         }
-        match pal.and_then(|p| shape_at(w, p, c)) {
-            Some(s) => Some(s.boxes()),
-            None => Some(FULL_CUBE),
-        }
+        Some(vox_core::walk_shape::boxes(pal.and_then(|p| shape_at(w, p, c))))
     }
 }
 
@@ -894,10 +885,7 @@ fn pick_boxes<'a>(w: &'a WorldClient, pal: Option<&'a crate::blocks::Palette>) -
         if !w.pick_solid_at(c) {
             return None;
         }
-        match pal.and_then(|p| shape_at(w, p, c)) {
-            Some(s) => Some(s.boxes()),
-            None => Some(FULL_CUBE),
-        }
+        Some(vox_core::walk_shape::boxes(pal.and_then(|p| shape_at(w, p, c))))
     }
 }
 

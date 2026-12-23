@@ -3,6 +3,7 @@
 //! - [`world`]: blocks in 32³ chunks, the world's bounds, edits and the checks on them.
 //! - [`ray`]: which block the crosshair is on (a voxel walk).
 //! - [`body`]: moving a box through the blocks (walking, falling, bumping into walls).
+//! - [`walk_shape`]: which shape a walking body meets in a cell, for the client and the server alike.
 //! - [`circuit`]: how charge moves through blocks in a tick (the solver, its rules and timers).
 //! - [`reaction`]: the data-driven table of reactions (`data/reactions.json`): its checks and predicates.
 //! - [`level`]: reading a level file (boxes of blocks) into a world.
@@ -91,6 +92,7 @@ pub mod terrain;
 pub mod travel;
 pub mod tree64;
 pub mod trigger;
+pub mod walk_shape;
 pub mod weather;
 pub mod wildlife;
 pub mod wire;

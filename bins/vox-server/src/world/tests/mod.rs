@@ -48,5 +48,6 @@ mod combat;
 mod governor;
 mod pose_interest;
 mod walk;
+mod walk_shapes;
 mod encounters;
 mod rewind;

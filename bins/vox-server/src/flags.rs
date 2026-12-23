@@ -42,10 +42,6 @@
 //! Do not recommend it on until all of these hold (world/walk.rs):
 //! - `walk_diverge_max_m` in shadow mode (flag off, a real client sending `Input`) is below 0.05 m
 //!   on a walk through trees and stairs (A16 records it; the bots' figure is not this gate);
-//! - open doors, gates, trapdoors, stairs and fences are no longer read as cubes by the server's
-//!   walk (today nobody could walk through an open door): vox-1eg.16.138;
-//! - the server's walk reads the borrowed ground past a planet tile's edge (today a player over the
-//!   edge is dragged down): vox-1eg.16.138;
 //! - the server checks more of a pose than that it can hold a place (today a modified client that
 //!   sends junk, or one old tick, still moves while the others do not see it): vox-1eg.17;
 //! - a player can walk before their avatar has loaded (the client sends no pose until then, so they
