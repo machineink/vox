@@ -144,9 +144,9 @@ const CLAIMS_MAX: usize = 64;
 /// An owned body is stepped only if its player sent a pose others can be shown this recently
 /// (seconds, on `clock_s`): a client sends one 30 times a second, after its commands.
 pub(crate) const SHOWN_WITHIN_S: f64 = 0.25;
-/// Seconds between the move check's looks at an owned body. Not every tick: the check saves nothing
-/// up while a player is by the spawn, so the burst of commands a tick may step would be refused as
-/// they walk away from it; over a second the budget is well past what the walk's bank allows.
+/// Seconds between the move check's looks at an owned body. Not every tick: a tick may step a
+/// burst of commands, and just after a join or a free move to the spawn the check has nothing saved
+/// up; over a second the budget is well past what the walk's bank allows.
 const SANITY_EVERY_S: f64 = 1.0;
 
 /// Whether the server owns a player's position (`--authoritative-moves`): not where moves are

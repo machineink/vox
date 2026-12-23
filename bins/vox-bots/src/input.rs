@@ -63,12 +63,6 @@ const PITCH: i32 = 32;
 const REACH: i32 = 24;
 /// How high a bot flies from the spawn to its course, in blocks: over the columns.
 const FLY_HEIGHT: f32 = 20.0;
-/// How far a bot creeps from the spawn (blocks), and at what share of flying speed, before it
-/// flies fast. The server's move check saves up nothing for a player within a metre (4 blocks) of
-/// the spawn, so a fast start is refused (`Correct`) whenever two poses arrive close together.
-/// The bots start slowly until the move check near the spawn is fixed.
-const LEAVE_FAR: f32 = 8.0;
-const LEAVE_SPEED: f32 = 0.125;
 
 const FULL: &[Box16] = &[Box16::FULL];
 
@@ -180,8 +174,6 @@ const HOME_STEPS: u32 = 3 * STEP_HZ;
 /// way round the other courses), then lap after lap of [`ROUTE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
-    /// creep away from the spawn (see [`LEAVE_FAR`])
-    Leave,
     Rise,
     Cross,
     /// fly down to the floor: a falling body would be pushed by the bots that pass over it
@@ -196,7 +188,6 @@ pub struct Walker {
     pub state: MoveState,
     env: MoveEnv,
     scale: Scale,
-    spawn: [f32; 3],
     anchor: [f32; 3],
     /// the height to fly over at
     rise_to: f32,
@@ -230,10 +221,9 @@ impl Walker {
                 size: block_size,
             },
             scale,
-            spawn,
             anchor,
             rise_to: spawn[1] + FLY_HEIGHT,
-            phase: Phase::Leave,
+            phase: Phase::Rise,
             spent: 0,
             next: 1,
             unacked: authoritative.then(VecDeque::new),
@@ -247,10 +237,6 @@ impl Walker {
             let (dx, dz) = (self.anchor[0] - pos[0], self.anchor[2] - pos[2]);
             let dist = (dx * dx + dz * dz).sqrt();
             let next = match self.phase {
-                Phase::Leave if (pos[0] - self.spawn[0]).hypot(pos[2] - self.spawn[2]) < LEAVE_FAR && dist > 0.05 => {
-                    return MoveCmd { dir: MoveCmd::quantise([dx / dist * LEAVE_SPEED, dz / dist * LEAVE_SPEED]), flags: MoveCmd::FLY };
-                }
-                Phase::Leave => Phase::Rise,
                 Phase::Rise if pos[1] < self.rise_to => return MoveCmd { dir: [0, 0], flags: MoveCmd::FLY | MoveCmd::UP },
                 Phase::Rise => Phase::Cross,
                 Phase::Cross if dist > 0.05 => {
@@ -333,7 +319,7 @@ impl Walker {
         if let Some(q) = self.unacked.as_mut() {
             q.clear();
         }
-        self.phase = Phase::Leave;
+        self.phase = Phase::Rise;
         self.spent = 0;
     }
 }
@@ -379,23 +365,6 @@ mod tests {
         assert!(laps >= 5, "only {laps} laps");
         assert!(top >= 2.9, "never got up the stairs: {top}");
         assert!(south > 14.0 && air > 12.0, "did not go round the column: {south} {air}");
-    }
-
-    #[test]
-    fn a_bot_creeps_away_from_the_spawn_before_it_flies_fast() {
-        let course = Course::new(50, 60.0);
-        for i in 0..50 {
-            let mut w = Walker::new([0.5, 0.0, 0.5], course.anchor(i), BLOCK_M, Falling::default(), false);
-            while w.phase == Phase::Leave {
-                let from = w.state.body.pos;
-                w.advance(1, 1, &[], &course);
-                let moved = (0..3).map(|a| (w.state.body.pos[a] - from[a]).powi(2)).sum::<f32>().sqrt();
-                // a command's move, well under what a command that just left a metre of the spawn needs
-                assert!(w.phase != Phase::Leave || moved < 0.1, "bot {i} moved {moved} blocks");
-            }
-            let p = w.state.body.pos;
-            assert!((p[0] - 0.5).hypot(p[2] - 0.5) >= LEAVE_FAR - 0.1, "bot {i} left from {p:?}");
-        }
     }
 
     #[test]
