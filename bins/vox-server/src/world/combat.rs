@@ -4,9 +4,11 @@
 //! [`WorldState::apply_hit`]. A client says what it wants to use and where it aims, never what it
 //! hit.
 //!
-//! The state lives in [`CombatWorld`], held inside `AgentWorld` (its own clock, one tick per
-//! `combat_step`, so it runs in a world with no agents too) and keyed by player id, so a player
-//! who leaves is forgotten with `AgentWorld::forget_player`. What happened goes out as
+//! The state lives in [`CombatWorld`], held inside `AgentWorld` (its own clock, one tick per 100 ms
+//! `agent_step`, so it runs in a world with no agents too) and keyed by player id, so a player
+//! who leaves is forgotten with `AgentWorld::forget_player`. `combat_step` runs on the fast tick
+//! (`fast_step`): wind-ups, agents' attacks and shots are resolved there (and a wind-up already due
+//! before a player's next use, so the two land in the order they were begun). What happened goes out as
 //! `ToClient::Combat`, queued by `emit_*` and sent together by `combat_flush`: to players within
 //! [`NEAR_M`] of the event, and to the actor.
 //!
@@ -32,8 +34,11 @@ use crate::agents::combat::AgentAttack;
 
 /// Players this near an event (metres) are told of it.
 const NEAR_M: f32 = 24.0;
-/// Seconds a combat tick stands for: `agent_step` runs every tick of 0.1 s, and calls `combat_step`.
+/// Seconds a combat tick stands for: `agent_step` runs every tick of 0.1 s, and advances the clock.
 const TICK_S: f64 = 0.1;
+/// A time this near the present (seconds) is the present to `BodyView::bodies`: the history holds
+/// one sample a fast tick, so it has nothing finer, and its newest is older than a pose taken since.
+const NOW_SLACK_S: f64 = 0.01;
 /// Players this near a shot (metres) are told of it, and of its end.
 const SHOT_NEAR_M: f32 = 64.0;
 /// The farthest an aim point may be from the eyes (metres). A cap on what a client may send.
@@ -104,10 +109,10 @@ pub(crate) struct Pending {
 /// Everything combat keeps for a world.
 pub(crate) struct CombatWorld {
     pub(crate) players: BTreeMap<u32, PlayerCombat>,
-    /// shots in flight (stepped each combat tick by `step_shots`; A18 moves them to the fast tick)
+    /// shots in flight (stepped each fast tick by `step_shots`)
     pub(crate) shots: Vec<Shot>,
     next_shot: u32,
-    /// combat ticks since the world started, advanced once per `combat_step`. Its own clock, not
+    /// combat ticks since the world started, advanced once per `agent_step`. Its own clock, not
     /// the agents': a world with no agents does not step them, and combat must still go on.
     tick: u64,
     pub(crate) pending: Vec<Pending>,
@@ -129,6 +134,11 @@ impl CombatWorld {
     /// The combat clock in seconds, for cooldowns, pools, swings and wind-ups.
     pub(crate) fn now_s(&self) -> f64 {
         self.tick as f64 * TICK_S
+    }
+
+    /// One agent tick has passed.
+    pub(crate) fn advance(&mut self) {
+        self.tick += 1;
     }
 
     /// Forgets a player who has left: their state and any wind-up of theirs. Shots they fired fly on.
@@ -161,10 +171,7 @@ pub(crate) trait BodyView {
 }
 
 impl BodyView for WorldState {
-    fn bodies(&self, _at_time: f64) -> Vec<Body> {
-        // The present, whatever the time asked: A18 ("Wire Part B's seams") answers this from A14's
-        // position history, so a hit is tested where its target was when the user saw them. The
-        // rewind replaces only this function.
+    fn bodies(&self, at_time: f64) -> Vec<Body> {
         let size = PlayerSize::at(self.cfg.scale());
         let mut out: Vec<Body> = self
             .players
@@ -178,6 +185,17 @@ impl BodyView for WorldState {
             Who::Player(id) => (0, id),
             Who::Agent(id) => (1, id),
         });
+        // A time in the past moves each body's feet to where the history has it. Every caller asks
+        // for now today (no message names a past moment), so no hit is rewound yet. A body the
+        // history does not know stays where it stands.
+        if at_time < self.clock_s() - NOW_SLACK_S {
+            let past = self.rewound(at_time);
+            for b in &mut out {
+                if let Some(&(_, feet)) = past.iter().find(|(who, _)| *who == b.who) {
+                    b.feet = feet;
+                }
+            }
+        }
         out
     }
 }
@@ -255,6 +273,10 @@ impl WorldState {
             return refuse(self, why::UNKNOWN);
         };
         let size = PlayerSize::at(self.cfg.scale());
+        // A wind-up due by now lands before this use: the fast tick that would resolve it may not
+        // have run since the combat clock reached it. Before the player is read, as an agent's blow
+        // may kill them.
+        self.resolve_due(self.agents.combat.now_s());
         let Some(p) = self.players.get_mut(&conn) else { return };
         let (pid, Some(feet)) = (p.id, p.at) else {
             return refuse(self, why::DEAD);
@@ -394,7 +416,7 @@ impl WorldState {
                     }
                 }
             }
-            Who::Player(pid) => {
+            Who::Player(_) => {
                 let Some(conn) = self.conn_of(hit.who) else { return };
                 let Some(p) = self.players.get(&conn) else { return };
                 let (Some(hp), false) = (p.health.as_ref().map(|h| h.hp()), p.dead) else { return };
@@ -405,8 +427,12 @@ impl WorldState {
                 // the laws have just said yes, so `hurt_now` does not ask them again
                 self.hurt_now(conn, hit.amount);
                 let at = units(feet);
-                self.emit_near_units(at, Some(conn), CombatEvent::Hit { from, to: hit.who, amount: hit.amount, kill: hit.amount >= hp, at });
-                self.apply_impulse_to_player(pid, hit.knock, hit.slow);
+                let kill = hit.amount >= hp;
+                self.emit_near_units(at, Some(conn), CombatEvent::Hit { from, to: hit.who, amount: hit.amount, kill, at });
+                // a killed player has been sent back already: the blow does not push them there
+                if !kill {
+                    self.apply_impulse_to_player(conn, hit.knock);
+                }
             }
         }
     }
@@ -457,9 +483,16 @@ impl WorldState {
         out
     }
 
-    /// Knock-back and slow on a player. A no-op until A18 feeds them into the authoritative walk
-    /// (A13): until then a player's position is the client's claim, and the server cannot move it.
-    fn apply_impulse_to_player(&mut self, _player: u32, _knock: [f32; 3], _slow: Option<(f32, f32)>) {}
+    /// Knock-back on a player (`knock`: blocks to be pushed in all). Only a body the server owns
+    /// (`--authoritative-moves`) is pushed: otherwise the player's place is the client's claim, and
+    /// the server cannot move it. A blow's slow is not applied to players: the client's walk knows
+    /// none and `Moved` carries none, so the server slowing alone would only pull them back.
+    fn apply_impulse_to_player(&mut self, conn: u64, knock: [f32; 3]) {
+        let size = self.cfg.block_size;
+        if let Some(w) = self.players.get_mut(&conn).and_then(|p| p.walk.as_mut()).filter(|w| w.owned) {
+            w.push(knock, size);
+        }
+    }
 
     /// The connection of a player, if `who` is one here.
     fn conn_of(&self, who: Who) -> Option<u64> {
@@ -467,37 +500,23 @@ impl WorldState {
         self.players.iter().find(|(_, p)| p.id == pid).map(|(c, _)| *c)
     }
 
-    /// One step of combat, each agent tick, after the agents' last blows: resolves the wind-ups
-    /// that are due, starts the attacks agents began, brings stamina back and sends what happened.
-    pub(crate) fn combat_step(&mut self) {
-        self.agents.combat.tick += 1;
+    /// One step of combat, each fast tick of `dt` seconds: resolves the wind-ups that are due,
+    /// starts the attacks agents began, flies the shots, brings stamina back and sends what happened.
+    pub(crate) fn combat_step(&mut self, dt: f32) {
         let now = self.agents.combat.now_s();
-        // with the swing's slack (`Swing::busy`), so a wind-up resolves no later than the swing that guards it ends
-        let slack = vox_core::combat::pool::TIME_SLACK_S;
-        let (due, wait): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut self.agents.combat.pending).into_iter().partition(|p| p.ready_at <= now + slack);
-        self.agents.combat.pending = wait;
-        // taken every tick, and dropped where damage is off: no one is told of a blow that cannot
-        // land. The wind-ups already due go the same way, so damage turned off stops a blow that
-        // was begun just before.
+        self.resolve_due(now);
+        // taken every step, and dropped where damage is off: no one is told of a blow that cannot
+        // land
         let attacks = self.agents.agents.take_attacks();
-        let damage = self.damage_here();
-        let attacks = if damage { attacks } else { Vec::new() };
-        let due = if damage { due } else { Vec::new() };
-        if !due.is_empty() || !attacks.is_empty() {
-            // one list for the whole step
+        let attacks = if self.damage_here() { attacks } else { Vec::new() };
+        // a list for each use: an earlier blow of this step may have killed a player, who then
+        // stands somewhere else
+        for AgentAttack { ability, caster, aim } in attacks {
             let bodies = self.bodies(self.clock_s());
-            for p in due {
-                // a caster who is gone or down by now does not strike
-                if bodies.iter().any(|b| b.who == p.caster.who) {
-                    self.resolve_use(&p.caster, &p.ability, p.aim, p.id, &bodies);
-                }
-            }
-            for AgentAttack { ability, caster, aim } in attacks {
-                self.begin_use(caster, &ability, aim, None, now, &bodies);
-            }
+            self.begin_use(caster, &ability, aim, None, now, &bodies);
         }
-        // after the wind-ups, so a shot launched this tick flies at once
-        self.step_shots(TICK_S as f32);
+        // after the wind-ups, so a shot launched this step flies at once
+        self.step_shots(dt);
         // stamina: back with time; each player is told when it moved by a whole point
         for (conn, p) in &self.players {
             let Some(pc) = self.agents.combat.players.get_mut(&p.id) else { continue };
@@ -514,9 +533,28 @@ impl WorldState {
         self.send_shots();
     }
 
+    /// Resolves the wind-ups due by `now` (combat's clock). Where damage is off they are dropped, so
+    /// damage turned off stops a blow that was begun just before.
+    fn resolve_due(&mut self, now: f64) {
+        // with the swing's slack (`Swing::busy`), so a wind-up resolves no later than the swing that guards it ends
+        let slack = vox_core::combat::pool::TIME_SLACK_S;
+        let (due, wait): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut self.agents.combat.pending).into_iter().partition(|p| p.ready_at <= now + slack);
+        self.agents.combat.pending = wait;
+        if !self.damage_here() {
+            return;
+        }
+        for p in due {
+            // a list for each: an earlier blow may have killed a player
+            let bodies = self.bodies(self.clock_s());
+            // a caster who is gone or down by now does not strike
+            if bodies.iter().any(|b| b.who == p.caster.who) {
+                self.resolve_use(&p.caster, &p.ability, p.aim, p.id, &bodies);
+            }
+        }
+    }
+
     /// Flies every shot for `dt` seconds through the world's blocks and the fighters' boxes, and
-    /// ends the ones that hit or ran out. `dt` is an argument so that a faster tick changes only
-    /// the call. A shot is its owner's only while it leaves them: after that, and for a shot whose
+    /// ends the ones that hit or ran out. A shot is its owner's only while it leaves them: after that, and for a shot whose
     /// owner has gone, it meets only what its owner may hurt, so a shot already in the air lands
     /// after its shooter disconnects, and passes through bodies it could not harm.
     fn step_shots(&mut self, dt: f32) {
@@ -570,6 +608,11 @@ impl WorldState {
     fn shot_lands(&mut self, shot: &Shot, who: Who, bodies: &[Body]) {
         let Some(def) = ability::builtin().get(&shot.ability) else { return };
         let Some(feet) = bodies.iter().find(|b| b.who == who).map(|b| b.feet) else { return };
+        // the shots of a step fly against one list: an earlier one may have killed the target, who
+        // no longer stands there
+        if !self.bodies(self.clock_s()).iter().any(|b| b.who == who && b.feet == feet) {
+            return;
+        }
         let mut amount = 0u8;
         let mut slow = None;
         for e in &def.effects {

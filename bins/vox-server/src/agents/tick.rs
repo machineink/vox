@@ -250,7 +250,7 @@ impl WorldState {
         // before combat and before the early returns: a shot meets the props of a world with no agents
         self.follow_props();
         self.agent_strikes(); // the blows the last step struck
-        self.combat_step(); // the abilities of players and agents
+        self.agents.combat.advance(); // combat's clock; its step is the fast tick's
         let start = cpu_now();
         // rows read at open are checked against the ground, which needs the props first
         let restoring = self.agents.agents.restoring();

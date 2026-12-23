@@ -6,10 +6,12 @@
 //! interpolated. A time older than the oldest sample, or more than [`MAX_EXTRAP_S`] later than the
 //! newest, has no answer: the ring never guesses beyond what it saw. Positions are in blocks.
 //!
-//! A sample further from the newest than the body could have gone since is a teleport (a control
-//! page's goto, a fall back to the spawn): the ring is emptied before it is kept, so a rewind does
-//! not interpolate across the jump. Only a jump beyond that limit (about 14 m at the default
-//! speeds) is seen; whoever knows a body was moved calls [`PosRing::clear`].
+//! Two samples are a step, not interpolated across, when the later one is further off than the body
+//! could have gone since (a teleport: a control page's goto) or more than [`MAX_EXTRAP_S`] later: the
+//! body is at the earlier place until the later sample's time, and at the later one from it. The past
+//! is kept, so a body that froze and then jumped can still be hit where it stood. Only a jump beyond
+//! that limit (about 14 m at the default speeds) is seen; whoever moves a body itself (a `Correct`,
+//! a waypoint trip) calls [`PosRing::clear`], which empties the ring.
 //!
 //! The times are whatever clock the caller pushes with; the server pushes and asks by the world
 //! clock only, never by a combat or agent tick count.
@@ -32,10 +34,19 @@ pub fn clamp_back(now_s: f64, at_s: f64) -> f64 {
     at_s.clamp(now_s - MAX_REWIND_S, now_s)
 }
 
+/// Where the body was at one time.
+#[derive(Clone, Copy, Debug)]
+struct Sample {
+    t: f64,
+    at: [f32; 3],
+    /// the body did not move here from the sample before through the places between
+    step: bool,
+}
+
 /// A body's recent positions, oldest first, by time.
 #[derive(Clone, Debug, Default)]
 pub struct PosRing {
-    samples: VecDeque<(f64, [f32; 3])>,
+    samples: VecDeque<Sample>,
 }
 
 impl PosRing {
@@ -43,47 +54,54 @@ impl PosRing {
     /// is not finite, or older than the newest, is ignored; one at the same time replaces it.
     ///
     /// `fastest` is the fastest a body legally moves, in blocks a second. A sample further from the
-    /// newest than that over the time between them empties the ring first. The time counted is at
-    /// least [`MAX_EXTRAP_S`]: poses arrive unevenly, so one tick may carry several ticks' movement.
+    /// newest than that over the time between them, or more than [`MAX_EXTRAP_S`] after it, is a
+    /// step (see the module doc). The distance allowed counts at least [`MAX_EXTRAP_S`]: poses arrive
+    /// unevenly, so one tick may carry several ticks' movement.
     pub fn push(&mut self, t_s: f64, at: [f32; 3], fastest: f32) {
         if !t_s.is_finite() || !at.iter().all(|v| v.is_finite()) {
             return;
         }
-        if let Some(&(last, from)) = self.samples.back() {
-            if t_s < last {
+        let mut step = false;
+        if let Some(&last) = self.samples.back() {
+            if t_s < last.t {
                 return;
             }
-            let reach = f64::from(fastest) * (t_s - last).max(MAX_EXTRAP_S);
-            let jump = (0..3).map(|k| f64::from(at[k] - from[k]).powi(2)).sum::<f64>().sqrt();
-            if jump > reach {
-                self.samples.clear();
-            } else if t_s == last {
+            let since = t_s - last.t;
+            let reach = f64::from(fastest) * since.max(MAX_EXTRAP_S);
+            let jump = (0..3).map(|k| f64::from(at[k] - last.at[k]).powi(2)).sum::<f64>().sqrt();
+            step = since > MAX_EXTRAP_S || jump > reach;
+            // a jump at the same time is kept beside the one it left, so the past before it stays
+            if t_s == last.t && !step {
                 self.samples.pop_back();
+                step = last.step;
             }
         }
         if self.samples.len() == CAPACITY {
             self.samples.pop_front();
         }
-        self.samples.push_back((t_s, at));
+        self.samples.push_back(Sample { t: t_s, at, step });
     }
 
-    /// Where the body was at `t_s`, linearly between the samples either side. None: no samples, `t_s`
-    /// older than the oldest, or later than the newest by more than [`MAX_EXTRAP_S`]. A time a little
-    /// past the newest gives the newest.
+    /// Where the body was at `t_s`, linearly between the samples either side; across a step, the
+    /// earlier one. None: no samples, `t_s` older than the oldest, or later than the newest by more
+    /// than [`MAX_EXTRAP_S`]. A time a little past the newest gives the newest.
     pub fn at(&self, t_s: f64) -> Option<[f32; 3]> {
-        let (&(t0, _), &(t1, newest)) = (self.samples.front()?, self.samples.back()?);
-        if !t_s.is_finite() || t_s < t0 || t_s > t1 + MAX_EXTRAP_S {
+        let (oldest, newest) = (self.samples.front()?, self.samples.back()?);
+        if !t_s.is_finite() || t_s < oldest.t || t_s > newest.t + MAX_EXTRAP_S {
             return None;
         }
-        if t_s >= t1 {
-            return Some(newest);
+        if t_s >= newest.t {
+            return Some(newest.at);
         }
-        // the first sample later than `t_s`; there is one, and one before it, as `t0 <= t_s < t1`
-        let i = self.samples.partition_point(|&(t, _)| t <= t_s);
-        let (ta, a) = *self.samples.get(i.checked_sub(1)?)?;
-        let (tb, b) = *self.samples.get(i)?;
-        let f = if tb > ta { ((t_s - ta) / (tb - ta)) as f32 } else { 0.0 };
-        Some(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * f))
+        // the first sample later than `t_s`; there is one, and one before it, as `oldest <= t_s < newest`
+        let i = self.samples.partition_point(|s| s.t <= t_s);
+        let a = self.samples.get(i.checked_sub(1)?)?;
+        let b = self.samples.get(i)?;
+        if b.step {
+            return Some(a.at);
+        }
+        let f = if b.t > a.t { ((t_s - a.t) / (b.t - a.t)) as f32 } else { 0.0 };
+        Some(std::array::from_fn(|k| a.at[k] + (b.at[k] - a.at[k]) * f))
     }
 
     /// Forgets every sample (the body was moved by the server, so the past is no use).
@@ -131,8 +149,8 @@ mod tests {
     fn history_midpoint_of_two_samples_is_the_mean() {
         let mut r = PosRing::default();
         r.push(1.0, [0.0, 2.0, 4.0], FASTEST);
-        r.push(2.0, [2.0, 4.0, 8.0], FASTEST);
-        assert_eq!(r.at(1.5), Some([1.0, 3.0, 6.0]));
+        r.push(1.125, [2.0, 4.0, 8.0], FASTEST);
+        assert_eq!(r.at(1.0625), Some([1.0, 3.0, 6.0]));
     }
 
     #[test]
@@ -189,51 +207,90 @@ mod tests {
     }
 
     /// A ring fed a body going at `speed` (blocks a second) along `axis`: one sample per 0.04 s tick,
-    /// each tick having moved for `moved[i % len]` seconds (uneven poses). Returns it and the ticks.
-    fn moving(speed: f32, axis: usize, moved: &[f64]) -> (PosRing, usize) {
+    /// each tick having moved for `moved[i % len]` seconds (uneven poses). Returns it and the places.
+    fn moving(speed: f32, axis: usize, moved: &[f64]) -> (PosRing, Vec<[f32; 3]>) {
         let mut r = PosRing::default();
         let mut at = [0.0f32; 3];
+        let mut places = Vec::new();
         for i in 0..20 {
             at[axis] += speed * moved[i % moved.len()] as f32;
             r.push(i as f64 * 0.04, at, FASTEST);
+            places.push(at);
         }
-        (r, 20)
+        (r, places)
     }
 
     #[test]
-    fn history_keeps_the_fastest_legal_flight_and_fall() {
+    fn history_interpolates_the_fastest_legal_flight_and_fall() {
         // 30 Hz poses on a 25 Hz tick (some ticks carry two), and a 0.2 s bunch after a hitch
         let uneven: [f64; 5] = [1.0 / 30.0, 1.0 / 30.0, 1.0 / 30.0, 1.0 / 30.0, 2.0 / 30.0];
         let bunched: [f64; 5] = [0.0, 0.0, 0.0, 0.0, 0.2];
         for (speed, axis) in [(crate::in_blocks(MAX_SPEED), 0), (-FASTEST, 1)] {
             for moved in [&[0.04][..], &uneven, &bunched] {
-                let (r, n) = moving(speed, axis, moved);
-                assert_eq!(r.len(), n, "speed {speed} moved {moved:?}");
+                let (r, places) = moving(speed, axis, moved);
+                assert_eq!(r.len(), places.len());
+                for (i, pair) in places.windows(2).enumerate() {
+                    let got = r.at((i as f64 + 0.5) * 0.04).unwrap()[axis];
+                    let mean = 0.5 * (pair[0][axis] + pair[1][axis]);
+                    assert!((got - mean).abs() < 0.01, "speed {speed} moved {moved:?} at {i}: {got} not {mean}");
+                }
             }
         }
     }
 
     #[test]
-    fn history_empties_on_a_jump_no_body_could_make() {
+    fn history_steps_over_a_jump_no_body_could_make_and_keeps_the_past() {
         let mut r = ring(5);
         // the newest is x = 4 at 0.16; a place 200 blocks off one tick later is a teleport
         r.push(0.2, [204.0, 0.0, 0.0], FASTEST);
-        assert_eq!(r.len(), 1);
-        assert_eq!(r.at(0.18), None, "no place between the two");
+        assert_eq!(r.len(), 6);
+        for t in [0.16, 0.17, 0.18, 0.19999] {
+            assert_eq!(r.at(t), Some([4.0, 0.0, 0.0]), "at {t}");
+        }
         assert_eq!(r.at(0.2), Some([204.0, 0.0, 0.0]));
-        // one at the same time is a jump too, and a sideways or downward one
+        assert_eq!(r.at(0.04), Some([1.0, 0.0, 0.0]), "the past is kept");
+        // one at the same time is a jump too: the later place from that time, the past as it was
         r.push(0.2, [204.0, -200.0, 0.0], FASTEST);
-        assert_eq!(r.len(), 1);
+        assert_eq!(r.at(0.19), Some([4.0, 0.0, 0.0]));
+        assert_eq!(r.at(0.2), Some([204.0, -200.0, 0.0]));
         r.push(0.24, [204.0, -200.0, 200.0], FASTEST);
-        assert_eq!(r.len(), 1);
+        assert_eq!(r.at(0.22), Some([204.0, -200.0, 0.0]));
+        assert_eq!(r.at(0.24), Some([204.0, -200.0, 200.0]));
+    }
+
+    #[test]
+    fn history_a_small_move_at_the_time_of_a_jump_keeps_the_step() {
+        let mut r = ring(5);
+        r.push(0.2, [204.0, 0.0, 0.0], FASTEST);
+        r.push(0.2, [205.0, 0.0, 0.0], FASTEST);
+        assert_eq!(r.len(), 6, "replaced, not added");
+        assert_eq!(r.at(0.18), Some([4.0, 0.0, 0.0]), "no place between the two sides");
+        assert_eq!(r.at(0.2), Some([205.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn history_steps_over_a_gap_longer_than_it_extrapolates() {
+        let mut r = PosRing::default();
+        r.push(0.0, [0.0; 3], FASTEST);
+        // 8 blocks in 0.4 s is an easy walk, but nothing says where the body was in between
+        r.push(0.4, [8.0, 0.0, 0.0], FASTEST);
+        for t in [0.0, 0.1, 0.3, 0.39999] {
+            assert_eq!(r.at(t), Some([0.0; 3]), "at {t}");
+        }
+        assert_eq!(r.at(0.4), Some([8.0, 0.0, 0.0]));
+        // a gap within it is interpolated
+        r.push(0.6, [10.0, 0.0, 0.0], FASTEST);
+        assert!((r.at(0.5).unwrap()[0] - 9.0).abs() < 1e-4);
     }
 
     #[test]
     fn history_counts_the_time_between_samples_for_a_jump() {
-        // 200 blocks in one second is a legal fall (280 blocks a second); in a tick it is not
-        let mut r = PosRing::default();
-        r.push(0.0, [0.0; 3], FASTEST);
-        r.push(1.0, [0.0, -200.0, 0.0], FASTEST);
-        assert_eq!(r.len(), 2);
+        // 50 blocks in 0.2 s is a legal fall (280 blocks a second); 60 is not
+        for (far, between) in [(50.0, 25.0), (60.0, 0.0)] {
+            let mut r = PosRing::default();
+            r.push(0.0, [0.0; 3], FASTEST);
+            r.push(0.2, [far, 0.0, 0.0], FASTEST);
+            assert!((r.at(0.1).unwrap()[0] - between).abs() < 1e-3, "{far}: {:?}", r.at(0.1));
+        }
     }
 }

@@ -107,6 +107,7 @@ fn events(rx: &mut mpsc::Receiver<Message>) -> Vec<CombatEvent> {
 fn tick(s: &mut WorldState, n: u32) {
     for _ in 0..n {
         s.agent_step();
+        s.fast_step(0.1);
     }
 }
 

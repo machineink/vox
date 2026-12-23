@@ -18,7 +18,8 @@
 //! undone. A pose outside the bounds or not finite is dropped: no `Correct`, which would reset the
 //! body's fall and let it jump again in mid-air. The body is held inside the bounds a pose is taken
 //! in. The spawn keeps the fall: the drop to it is judged as on the pose's path. An arrival rises no
-//! faster than a jump, and the fall to Limbo is read from the server's body.
+//! faster than a jump, and the fall to Limbo is read from the server's body. A blow's knock-back is
+//! added to its walking speed ([`Walk::push`]).
 //!
 //! An owned body is stepped only while the player shows themself: a pose with a blob that holds a
 //! place came within [`SHOWN_WITHIN_S`]. Others are sent a player only with their pose (an old one
@@ -122,8 +123,9 @@ use vox_core::Scale;
 use vox_core::world::Bounds;
 use vox_core::biome::{self, CELL};
 use vox_core::body::Body;
+use vox_core::combat::ability::KNOCK_MAX_M;
 use vox_core::moves::Falling;
-use vox_core::movement::{MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tuning, push_from_others, push_id, step};
+use vox_core::movement::{AIR_FACTOR, MoveCmd, MoveEnv, MoveState, PUSH_MAX_M, STEP_HZ, Tuning, push_from_others, push_id, step};
 use vox_core::moves::SPAWN_RADIUS_M;
 use vox_core::plants::{self, Part, Placed};
 use vox_core::shape::Box16;
@@ -306,6 +308,29 @@ impl Walk {
     /// The walk, with the server owning the player's place or not.
     pub(crate) fn owned_by_server(self, owned: bool) -> Walk {
         Walk { owned, ..self }
+    }
+
+    /// A blow knocks the body `knock` blocks along the ground: the speed that braking takes to
+    /// nothing over that distance is added to the walking speed, so the next steps carry the body
+    /// and `Moved` tells the client. The walking speed is then held to what carries
+    /// [`KNOCK_MAX_M`], so neither a bad ability nor many blows at once fling the body. An upward
+    /// part of `knock` is ignored: no blow lifts. An owned body is stepped only while its player's
+    /// poses come, so one whose poses have stopped is not pushed until they come again (the speed is
+    /// kept till then).
+    pub(crate) fn push(&mut self, knock: [f32; 3], size: f32) {
+        let far = knock[0].hypot(knock[2]);
+        if !far.is_finite() || far <= 0.0 {
+            return;
+        }
+        let rate = Tuning::default().decel * if self.state.grounded { 1.0 } else { AIR_FACTOR } / size;
+        // braking a step at a time from `v` covers `v² / 2 rate - v / 2 STEP_HZ`; solved for `v`
+        let lost = rate / STEP_HZ as f32;
+        let speed_for = |blocks: f32| 0.5 * (lost + (lost * lost + 8.0 * rate * blocks).sqrt());
+        let farthest = KNOCK_MAX_M / size;
+        let v = speed_for(far.min(farthest));
+        let [x, z] = [self.state.move_v[0] + knock[0] / far * v, self.state.move_v[1] + knock[2] / far * v];
+        let k = (speed_for(farthest) / x.hypot(z)).min(1.0);
+        self.state.move_v = [x * k, z * k];
     }
 
     /// The player was put at `at` by the server: the body stands there, still, and what waited is
@@ -673,8 +698,10 @@ impl WorldState {
             let (Some(mut walk), id) = (p.walk.take(), p.id) else { continue };
             let steps = walk.bank.max(0.0) as usize;
             let steps = steps.min(walk.queue.len());
-            // the box the body can reach in these steps: its speed any way, plus the push and a margin
-            let per_step_h = (tuning.fly.max(tuning.run) + PUSH_MAX_M) / size / STEP_HZ as f32;
+            // the box the body can reach in these steps: its speed any way (a knocked body's is past a
+            // run's), plus the push and a margin
+            let knocked = walk.state.move_v[0].hypot(walk.state.move_v[1]) * size;
+            let per_step_h = (tuning.fly.max(tuning.run).max(knocked) + PUSH_MAX_M) / size / STEP_HZ as f32;
             let per_step_v = (tuning.fly_up.max(falling.terminal).max(falling.max_fall) / size + walk.state.vy.abs()) / STEP_HZ as f32;
             let (rh, rv) = (walk.state.body.half + steps as f32 * per_step_h, steps as f32 * per_step_v);
             let b = walk.state.body;

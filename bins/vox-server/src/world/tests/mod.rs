@@ -45,6 +45,7 @@ mod resume;
 mod prepare;
 mod inventory;
 mod combat;
+mod combat_seams;
 mod governor;
 mod pose_interest;
 mod walk;
