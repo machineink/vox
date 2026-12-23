@@ -137,8 +137,19 @@ impl WorldState {
     pub(crate) fn arrive_moving(&mut self, conn: u64, motion: Option<Motion>) {
         let Some(m) = motion else { return };
         let block_size = self.cfg.block_size;
+        let gravity = vox_core::moves::Falling::from_settings(&self.applied).gravity;
         if let Some(p) = self.players.get_mut(&conn) {
             p.velocity = m.sane(block_size).velocity;
+            // the walk falls on as the client does from its arrival
+            if let Some(w) = p.walk.as_mut() {
+                // the motion is what the client said at the doorway: a body the server owns rises no
+                // faster than it could jump
+                if w.owned {
+                    let jump = (2.0 * gravity * vox_core::movement::Tuning::default().jump).sqrt() / block_size;
+                    p.velocity[1] = p.velocity[1].min(jump);
+                }
+                w.state.vy = p.velocity[1];
+            }
         }
     }
 
@@ -267,10 +278,12 @@ impl WorldState {
         // Where they start, as far as move checks go: a ticket's arrival point, or for someone
         // signed in without one the spawn (a signed-in player coming through a portal brings a
         // ticket). Guests, who can't get tickets, and worlds without sign-in take the first
-        // position as it is.
+        // position as it is, unless the server owns their place (`--authoritative-moves`): then it
+        // starts at the spawn, never at their first pose.
+        let owned = walk::owns(&self.cfg, account, witness);
         let mut moves = vox_core::moves::Moves::default();
         let now = self.started.elapsed().as_secs_f64();
-        let start = arrive.or_else(|| (account.is_some() && !self.cfg.trust_moves).then_some(self.spawn));
+        let start = arrive.or_else(|| (owned || account.is_some() && !self.cfg.trust_moves).then_some(self.spawn));
         if let Some(at) = start {
             moves.start(at, now);
         }
@@ -298,7 +311,7 @@ impl WorldState {
         {
             self.wake_on_host(&url);
         }
-        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), fly: Default::default(), dead: false, breath: vox_core::health::Breath::full(), blob: Vec::new(), pose_n: 0, found, walk: start.map(|at| walk::Walk::new(at, self.cfg.scale())), history: Default::default() });
+        self.players.insert(conn, Player { id, name: name.clone(), avatar, tx, at: start, moves, corrected_at: -1.0, bucket, voice, account, witness, witness_dropped: HashMap::new(), audit: None, reported_at: None, edits, fill_cells, uses, pending: None, pending_fill: None, clipboard: None, kept, doors: HashMap::new(), interest, far, last_rights: None, joined_at: now, auto_sent: false, fell: false, struck_told: None, last_pose: None, velocity: [0.0; 3], prepared: HashMap::new(), health, health_told, fall: vox_core::health::Fall::default(), fly: Default::default(), dead: false, breath: vox_core::health::Breath::full(), blob: Vec::new(), pose_n: 0, found, walk: start.map(|at| walk::Walk::new(at, self.cfg.scale()).owned_by_server(owned)), history: Default::default() });
         // a signed-in account that joins here for real is no ghost here any more (ghosts.rs): a crossing
         // does not show the same account twice
         if let Some(a) = account {
