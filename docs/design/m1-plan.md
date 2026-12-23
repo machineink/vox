@@ -246,12 +246,14 @@ with bead `vox-1eg.16.138`; what merged after it does not draw anything. `diablo
 | 4 (45 s warm-up) | 8.94 / 10.91 | not run | 0 |
 | 5 (45 s warm-up) | 9.08 / 11.36 | not run | 0 |
 
-- **Home is about 9 ms, with slow runs near 16 ms.** Runs 1 and 2 were slow only in this
-  configuration: every variant of it in the same runs took 6 to 9 ms. A slow run also turned up twice
-  elsewhere (`dungeon.diablo13_low` in run 1, 16.46 ms against 3.2 ms in runs 2 and 3;
-  `home.diablo45_default` in run 4, 16.63 ms against 8.6 to 9.4 ms). They come one configuration at a
-  time and close to the display's 60 Hz, so the desktop may have paced those windows, but that is
-  not shown. In a slow run 171 to 287 of the 600 frames took over 16.7 ms.
+- **Home is about 9 ms, with slow runs near 16 ms.** In run 1 only `diablo13_default` was slow; its
+  variants took 5.8 to 8.9 ms. In run 2 `diablo13_farOff` (16.60 ms) and `diablo13_noCloudSh`
+  (12.64 ms) were slow too. A slow run also turned up once in each of `dungeon.diablo13_low` (run 1,
+  16.46 ms against 3.2 ms in runs 2 and 3) and `home.diablo45_default` (run 4, 16.63 ms). The cause
+  is not known. Two guesses: the desktop pacing the window near the display's 60 Hz, or the host
+  still making the tile's ground (Home's default is the first view a fresh host serves, and it was
+  not slow after the 45 s warm-up). In the slow default runs 255 and 171 of the 600 frames took
+  over 16.7 ms.
 - **Zoom 45 on Home** is 8.64 to 9.39 ms in four runs and 16.63 ms in one.
 - The generated dungeon is far inside the target.
 
